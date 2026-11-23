@@ -1,8 +1,9 @@
 // Controlled experiment-runner diagnostics with a fake provider; no upstream model and no claim of
-// autonomous behavior. Checks arm setup, pinned settings, resumable targets and engine records.
+// autonomous behavior. Checks arm setup, pinned settings, resumable targets and engine records,
+// for the OpenCode driver (a fake executable) and the agent driver (a fake chat server).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -37,6 +38,7 @@ const definition = (changes = {}) => ({
   version: 'open-society-experiment-v1',
   name: 'fixture',
   model: 'fixture/model',
+  driver: 'opencode',
   opencode: executable,
   timeoutMs: 20000,
   concurrency: 2,
@@ -45,10 +47,16 @@ const definition = (changes = {}) => ({
   arms,
   ...changes,
 });
-const experiment = (value) => {
+const withoutProvider = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith('AIVILIZATION_LLM_')),
+);
+const experiment = (value, env = withoutProvider) => {
   const file = join(root, 'experiment.json');
   writeFileSync(file, JSON.stringify(value));
-  return spawnSync(process.execPath, [cli, 'experiment', '--file', file], { encoding: 'utf8' });
+  return spawnSync(process.execPath, [cli, 'experiment', '--file', file], {
+    encoding: 'utf8',
+    env,
+  });
 };
 const opportunities = (town) =>
   JSON.parse(
@@ -104,12 +112,80 @@ try {
   assert.notEqual(mixed.status, 0);
   assert.match(mixed.stderr, /experiment-arm-wake-grid-mismatch:baseline/);
   for (const arm of arms) assert.equal(opportunities(arm.root), 5);
+
+  // The agent driver (the default) pins its prompt version; another driver or prompt is refused.
+  const chat = spawn(
+    process.execPath,
+    [resolve(import.meta.dirname, 'fake-chat-provider.mjs'), '--latency-ms', '5'],
+    { stdio: ['ignore', 'pipe', 'inherit'] },
+  );
+  const agentArm = {
+    name: 'agent',
+    root: join(root, 'agent'),
+    profile: 'town-v1',
+    count: 2,
+    initialization: 'settled',
+  };
+  try {
+    const { url } = JSON.parse(
+      await new Promise((resolveLine) => {
+        let buffer = '';
+        chat.stdout.on('data', (chunk) => {
+          buffer += chunk;
+          if (buffer.includes('\n')) resolveLine(buffer.slice(0, buffer.indexOf('\n')));
+        });
+      }),
+    );
+    const env = {
+      ...withoutProvider,
+      AIVILIZATION_LLM_ENDPOINT: url,
+      AIVILIZATION_LLM_API_KEY: 'fake-provider-key',
+    };
+    const agent = (changes = {}) =>
+      definition({ name: 'agent-fixture', targetOpportunities: 2, arms: [agentArm], ...changes });
+    const agentDefault = agent();
+    delete agentDefault.driver;
+    delete agentDefault.opencode;
+    // Without an endpoint and key nothing is touched.
+    const missing = experiment(agentDefault);
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /the agent driver needs/);
+    assert.equal(existsSync(join(agentArm.root, 'manifest.json')), false);
+    const ran = experiment(agentDefault, env);
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    assert.equal(opportunities(agentArm.root), 2);
+    const pin = JSON.parse(readFileSync(join(agentArm.root, 'experiment.json'), 'utf8'));
+    assert.equal(pin.driver, 'agent');
+    assert.match(pin.promptVersion, /^resident-agent-prompt-v\d+$/);
+    const [record] = runs(agentArm.root).map((line) => JSON.parse(line));
+    assert.equal(record.engine.driver.driver, 'agent');
+    assert.equal(record.engine.driver.promptVersion, pin.promptVersion);
+    // Switching the same arm to OpenCode is refused before anything runs.
+    const switched = experiment(agent({ targetOpportunities: 3 }), env);
+    assert.notEqual(switched.status, 0);
+    assert.match(switched.stderr, /experiment-arm-settings-changed:agent/);
+    // An arm that ran under another prompt version cannot be extended by this build.
+    writeFileSync(
+      join(agentArm.root, 'experiment.json'),
+      readFileSync(join(agentArm.root, 'experiment.json'), 'utf8').replace(
+        pin.promptVersion,
+        'resident-agent-prompt-v0',
+      ),
+    );
+    const stale = experiment({ ...agentDefault, targetOpportunities: 3 }, env);
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /experiment-arm-settings-changed:agent/);
+    assert.equal(opportunities(agentArm.root), 2);
+  } finally {
+    chat.kill('SIGTERM');
+  }
   console.log(
     JSON.stringify(
       {
         ok: true,
         evidenceKind: 'controlled-local-process-diagnostics-not-real-provider',
         arms: arms.map((arm) => ({ name: arm.name, opportunities: opportunities(arm.root) })),
+        agentArm: { opportunities: opportunities(agentArm.root) },
       },
       null,
       2,

@@ -1,16 +1,23 @@
 // Scripted load test of the open-society runtime: no model, no network. Residents take turns
 // through the same runtime calls a real run makes (beginTurn, context, invoke, finishTurn,
-// advanceTime), so it measures the engine and the journal, not cognition. It is an executable
-// pipeline for mechanism work; its numbers say nothing about what a real society does.
+// advanceTime), in rounds chosen by the same scheduler (planResidentRound) as `run`, so it
+// measures the engine, the journal and the schedule, not cognition. It is an executable pipeline
+// for mechanism work; its numbers say nothing about what a real society does.
 //
 //   node scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1] [--breakdown]
+//     [--concurrency N (default: everyone due at once)] [--wake-grid off|QUANTUM_MS (default: profile)]
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
-import { createTownManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  createTownManifest,
+  OpenSocietyRuntime,
+  planResidentRound,
+  postRoundAdvanceMs,
+} from '@aivilization/worker';
 
 const { values } = parseArgs({
   options: {
@@ -18,10 +25,13 @@ const { values } = parseArgs({
     days: { type: 'string', default: '1' },
     profile: { type: 'string', default: 'town-interdependent-v1' },
     breakdown: { type: 'boolean', default: false },
+    concurrency: { type: 'string' },
+    'wake-grid': { type: 'string' },
   },
 });
 const count = Number(values.count);
 const simDays = Number(values.days);
+const concurrency = Number(values.concurrency ?? count);
 const root = mkdtempSync(join(tmpdir(), `town-bench-${count}-`));
 const dirBytes = (dir) =>
   readdirSync(dir, { withFileTypes: true }).reduce(
@@ -34,11 +44,18 @@ const dirBytes = (dir) =>
   );
 const round = (value) => Math.round(value * 10) / 10;
 try {
-  const manifest = createTownManifest({
+  const created = createTownManifest({
     profile: values.profile,
     count,
     initialization: 'settled',
   });
+  // Compare schedules on the same town: without the grid (historical) or with another quantum.
+  const grid = values['wake-grid'];
+  const policy = { ...created.policy };
+  if (grid !== undefined) delete policy.wakeGrid;
+  if (grid !== undefined && grid !== 'off')
+    policy.wakeGrid = { version: 'resident-wake-grid-v1', quantumMs: Number(grid) };
+  const manifest = { ...created, policy };
   let runtime = new OpenSocietyRuntime(root, manifest);
   const ids = manifest.residents.map((resident) => resident.id);
   const locations = Object.keys(manifest.initialWorld.locations);
@@ -61,43 +78,60 @@ try {
     if (!result.ok)
       refusals[`${name}:${result.error}`] = (refusals[`${name}:${result.error}`] ?? 0) + 1;
   };
+  const advance = (deltaMs) => {
+    calls.advance++;
+    const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
+    if (!advanced.ok) throw new Error(advanced.error);
+  };
   let turns = 0;
+  const rounds = { count: 0, due: 0, maxDue: 0 };
+  // Turn bookkeeping (beginTurn + finishTurn) per simulated day, to see whether it grows with age.
+  const bookkeepingByDay = [];
   const wallStart = performance.now();
   while (runtime.state.world.clock.now < end) {
-    const actorId = runtime.nextResident();
-    const now = runtime.state.world.clock.now;
-    if (actorId === undefined) {
-      const nextWake = Math.min(
-        ...Object.values(runtime.state.residents).map((resident) => resident.nextWakeAt),
-        ...Object.values(runtime.state.world.activityTimeByAgent)
-          .filter((activity) => activity.availableAt > now)
-          .map((activity) => activity.availableAt),
-      );
-      calls.advance++;
-      const advanced = timed('advance', () =>
-        runtime.advanceTime(Math.min(86_400_000, Math.max(1, nextWake - now)), randomUUID()),
-      );
-      if (!advanced.ok) throw new Error(advanced.error);
+    const plan = planResidentRound(runtime.state, runtime.manifest.policy, concurrency);
+    if (plan.kind === 'idle') break;
+    if (plan.kind === 'advance') {
+      advance(plan.deltaMs);
       continue;
     }
-    timed('begin', () => runtime.beginTurn(actorId));
-    calls.contextBytes += JSON.stringify(timed('context', () => runtime.context(actorId))).length;
-    const turn = turns++;
-    call(actorId, 'world.observe', { view: 'self' });
-    call(actorId, 'world.observe', { view: 'location' });
+    rounds.count++;
+    rounds.due += plan.due;
+    rounds.maxDue = Math.max(rounds.maxDue, plan.due);
+    const now = runtime.state.world.clock.now;
+    const day = (bookkeepingByDay[Math.floor((now - start) / 86_400_000)] ??= { ms: 0, turns: 0 });
+    const bookkeeping = (action) => {
+      const from = performance.now();
+      action();
+      day.ms += performance.now() - from;
+    };
+    // Everyone in the round begins on the same world, then acts, then finishes (as in `run`).
+    for (const actorId of plan.actorIds) {
+      bookkeeping(() => timed('begin', () => runtime.beginTurn(actorId)));
+      calls.contextBytes += JSON.stringify(timed('context', () => runtime.context(actorId))).length;
+    }
     const hour = Math.floor(((now - start) / 3_600_000) % 24);
-    if (turn % 5 === 0)
-      call(actorId, 'messages.send', {
-        recipientId: ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length],
-        content: 'How is the harvest going today? '.repeat(4),
-      });
-    if (hour >= 22 || hour < 6) call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
-    else if (turn % 2 === 0)
-      call(actorId, 'world.move', { targetLocationId: locations[turn % locations.length] });
-    else call(actorId, 'world.study', { durationSeconds: 3600 });
-    timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' }));
-    calls.advance++;
-    timed('advance', () => runtime.advanceTime(1000, randomUUID()));
+    for (const actorId of plan.actorIds) {
+      const turn = turns++;
+      day.turns++;
+      call(actorId, 'world.observe', { view: 'self' });
+      call(actorId, 'world.observe', { view: 'location' });
+      if (turn % 5 === 0)
+        call(actorId, 'messages.send', {
+          recipientId: ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length],
+          content: 'How is the harvest going today? '.repeat(4),
+        });
+      if (hour >= 22 || hour < 6) call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
+      else if (turn % 2 === 0)
+        call(actorId, 'world.move', { targetLocationId: locations[turn % locations.length] });
+      else call(actorId, 'world.study', { durationSeconds: 3600 });
+    }
+    for (const actorId of plan.actorIds)
+      bookkeeping(() =>
+        timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' })),
+      );
+    const cadence = postRoundAdvanceMs(runtime.manifest.policy);
+    if (cadence !== undefined) advance(cadence);
   }
   const wallMs = performance.now() - wallStart;
   const commits = runtime.state.revision;
@@ -127,6 +161,8 @@ try {
       {
         count,
         profile: values.profile,
+        wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
+        concurrency,
         simulatedDays: round(simulated),
         turns,
         commits,
@@ -137,7 +173,14 @@ try {
         msPerInvoke: round(spent.invoke / calls.invoke),
         msPerAdvance: round(spent.advance / calls.advance),
         msPerTurnBookkeeping: round((spent.begin + spent.finish) / turns),
+        msPerTurnBookkeepingByDay: bookkeepingByDay.map((day) => round(day.ms / day.turns)),
+        rounds: rounds.count,
+        roundsPerDay: round(rounds.count / simulated),
+        avgDuePerRound: round(rounds.due / rounds.count),
+        maxDuePerRound: rounds.maxDue,
+        advanceCommitsPerDay: round(calls.advance / simulated),
         contextKB: round(calls.contextBytes / turns / 1024),
+        msPerContext: round(spent.context / turns),
         heapMB,
         reopenSeconds: round(reopenMs / 1000),
         refusals,

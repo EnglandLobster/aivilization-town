@@ -5,7 +5,7 @@ export const MATERIAL_EXTRACTION_POLICY = {
   version: 'resident-extraction-v1',
   source: 'explicit-finite-scenario-endowment',
   access: 'scenario-open-access',
-  maxSources: 64,
+  maxSources: 4096,
   regeneration: 'none',
   legacyProduction: 'disabled',
   reservationDurationMs: 86400000,

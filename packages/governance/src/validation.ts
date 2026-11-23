@@ -33,7 +33,6 @@ function ids(values: readonly string[]) {
   require(
     isArray(values) &&
       values.length > 0 &&
-      values.length <= PUBLIC_GOVERNANCE_POLICY.maxElectors &&
       values.every(publicId) &&
       new Set(values).size === values.length,
   );

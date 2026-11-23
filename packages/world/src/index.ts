@@ -29,6 +29,7 @@ export * from './residentParticipation';
 export * from './residentRestTime';
 export * from './residentRest';
 export * from './residentTimeSettlement';
+export * from './worldEventBatch';
 export * from './residentStudy';
 export * from './residentStudyModel';
 export * from './residentLabor';

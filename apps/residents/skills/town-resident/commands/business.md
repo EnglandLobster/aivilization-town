@@ -128,6 +128,6 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ## 实际企业工资
 
-显式enterprise-labor模式只覆盖真实企业雇佣，初始公共岗位仍使用其记录的制度。先用city observe --view rules --section labor查看范围；business work本人开始，不预付未来工资或产品。实际工时形成本人债权，现金不足保留未付，不从别人欠薪里领钱。life stop-work使用当前劳动过程修订；business claim-wage使用当前债权修订，两者通过city observe --view labor --section ID查询。离职不抹债，补资后仍可领本人已赚工资。
+显式enterprise-labor模式只覆盖真实企业雇佣，初始公共岗位仍使用其记录的制度。先用city observe --view rules --section labor查看范围；business work本人开始，不预付未来工资或产品。实际工时形成本人债权，现金不足保留未付，不从别人欠薪里领钱。life stop-work使用当前劳动过程修订；business claim-wage使用当前债权修订，两者通过city observe --view labor --section ID查询。列表里保留进行中的、最近一次结束的和仍有欠薪的班次；开始下一班时，已结清的旧班次不再列出（工资债权仍在雇主处）。离职不抹债，补资后仍可领本人已赚工资。
 
 税档按开始时声明的工资参照周期计算，按累计实际付款预扣；更频繁领取不重新获得低税档。有活跃劳动/未付工资/待归属旧欠薪时阻止分红和直接关闭，破产先保留资产与债权，不能假装清算完成。学习和实物生产仍分别占用本人真实时间。显式productive-employment模式下，雇主可在production create/gather增加--enterprise-id，给本公司员工授权真实生产任务，工资按招聘时写明的工资计；其他物质权限仍需独立满足。员工本人production start即以同一次生产劳动形成工资，不要再开business work。production read查看本人报价、真实库存控制者；产物不因企业付款改变产权。production leave或business leave停止未来劳动，已赚欠薪继续用city observe --view labor查询、business claim-wage领取。

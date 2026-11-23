@@ -8,10 +8,10 @@ import { allocateScenarioLocationIds, allocateScenarioResidenceLocationIds } fro
  * mechanic requires residents to be at (home, school, workplace) and the square where newcomers
  * arrive holds all of a district's residents at once. District 1 keeps the template's IDs, so a
  * town of up to that many residents is the historical map; district k >= 2 suffixes every ID with
- * `-dNN`. Districts sit row by row on a grid of fixed width and their town
- * squares are linked to the left and upper neighbours, so distance between districts is real
- * travel time. District k (its places, its links to earlier districts and its residents) depends
- * only on k and the template, so a running town can later gain district k + 1 with this function.
+ * `-dNN`. Districts sit row by row on a grid of fixed width and their town squares are linked to
+ * the left and upper neighbours, so distance between districts is real travel time. District k
+ * (its places, its links to earlier districts and its residents) depends only on k and the
+ * template, so a running town can later gain district k + 1 with this function.
  */
 export const TOWN_DISTRICTS_POLICY = {
   version: 'town-districts-v1',
@@ -97,18 +97,14 @@ export function createTownDistrictLocations(districts: number): TownLocationConf
     built.flatMap((d) => d.locations.map((l) => [l.locationId, [...(l.connections ?? [])]])),
   );
   for (const link of built.flatMap((d) => d.links)) {
-    connections
-      .get(link.fromLocationId)!
-      .push({
-        targetLocationId: link.toLocationId,
-        travelDurationSeconds: link.travelDurationSeconds,
-      });
-    connections
-      .get(link.toLocationId)!
-      .push({
-        targetLocationId: link.fromLocationId,
-        travelDurationSeconds: link.travelDurationSeconds,
-      });
+    connections.get(link.fromLocationId)!.push({
+      targetLocationId: link.toLocationId,
+      travelDurationSeconds: link.travelDurationSeconds,
+    });
+    connections.get(link.toLocationId)!.push({
+      targetLocationId: link.fromLocationId,
+      travelDurationSeconds: link.travelDurationSeconds,
+    });
   }
   return built.flatMap((d) =>
     d.locations.map((l) => ({ ...l, connections: connections.get(l.locationId)! })),

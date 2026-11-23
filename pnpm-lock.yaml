@@ -53,6 +53,9 @@ importers:
       '@aivilization/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
+      '@aivilization/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@aivilization/worker':
         specifier: workspace:*
         version: link:../worker

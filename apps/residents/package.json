@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",
+    "@aivilization/llm": "workspace:*",
     "@aivilization/worker": "workspace:*",
     "opencode-ai": "1.18.31"
   },

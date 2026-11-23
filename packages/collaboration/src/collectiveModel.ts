@@ -1,15 +1,17 @@
+/**
+ * v2: no fixed member count (a charter must still fit one read, maxObjectChars); the founder quota
+ * counts pending and active charters; only open decisions are capped.
+ */
 export const COLLECTIVES_POLICY = {
-  version: 'resident-collectives-v1',
+  version: 'resident-collectives-v2',
   maxCollectivesPerFounder: 20,
-  maxMembers: 30,
   maxOpenDecisions: 20,
-  maxDecisions: 500,
   maxText: 8000,
   maxActionChars: 12000,
   maxObjectChars: 20000,
   maxHorizonMs: 30 * 86_400_000,
 } as const;
-export type CollectivesPolicy = { readonly version: 'resident-collectives-v1' } & {
+export type CollectivesPolicy = { readonly version: 'resident-collectives-v2' } & {
   readonly [K in Exclude<keyof typeof COLLECTIVES_POLICY, 'version'>]: number;
 };
 export type CollectiveConfiguration = {
@@ -125,7 +127,7 @@ export const canReadCollectiveDecision = (
   !!s.charters[d.collectiveId]?.members.includes(actorId);
 export function assertCollectivesPolicy(p: CollectivesPolicy) {
   if (
-    p.version !== 'resident-collectives-v1' ||
+    p.version !== 'resident-collectives-v2' ||
     Object.keys(COLLECTIVES_POLICY).some(
       (k) =>
         k !== 'version' &&
@@ -158,7 +160,6 @@ export function parseCollectiveConfiguration(
     !Array.isArray(v.members) ||
     !Array.isArray(v.voters) ||
     v.members.length < 1 ||
-    v.members.length > p.maxMembers ||
     !v.members.every((id: unknown) => collectiveId(id) && exists(id)) ||
     new Set(v.members).size !== v.members.length ||
     v.voters.length < 1 ||

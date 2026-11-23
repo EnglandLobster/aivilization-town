@@ -15,22 +15,21 @@ export function assertGroupControlPolicy(p: GroupControlPolicy) {
   if (p.version !== GROUP_CONTROL_POLICY.version) throw new Error('invalid-group-control-policy');
 }
 
+/** v2: no fixed member cap; members are existing residents, so the population bounds a group. */
 export const COMMUNICATION_POLICY = {
-  version: 'communication-v1',
-  maxMembers: 100,
+  version: 'communication-v2',
   maxText: 8000,
   maxGroups: 30,
 } as const;
 export type CommunicationPolicy = {
-  readonly version: 'communication-v1';
-  readonly maxMembers: number;
+  readonly version: 'communication-v2';
   readonly maxText: number;
   readonly maxGroups: number;
 };
 export function assertCommunicationPolicy(p: CommunicationPolicy) {
   if (
-    p.version !== 'communication-v1' ||
-    [p.maxMembers, p.maxText, p.maxGroups].some((n) => !Number.isSafeInteger(n) || n < 1)
+    p.version !== 'communication-v2' ||
+    [p.maxText, p.maxGroups].some((n) => !Number.isSafeInteger(n) || n < 1)
   )
     throw new Error('invalid-communication-policy');
 }
@@ -254,12 +253,6 @@ export function decideCommunication(input: {
         communicationBlocked(s, i.residentId, contact))
     )
       return no('communication-blocked');
-    if (
-      c.type === 'accept' &&
-      g.members.length >= s.policy.maxMembers &&
-      !g.members.includes(i.residentId)
-    )
-      return no('group-full');
     return yes(
       {
         type: 'GroupInvitationChanged',

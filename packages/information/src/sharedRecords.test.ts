@@ -149,6 +149,30 @@ test('schema boundaries, prototype keys, nonfinite values and quotas reject with
       },
     }),
   ).toEqual({ accepted: false, reason: 'record-quota' });
+  // A deleted record no longer counts; restoring a deleted key counts again.
+  let state = first.events.reduce(applySharedRecordsEvent, atLimit);
+  const write = (
+    command: Parameters<typeof decideSharedRecords>[0]['command'],
+  ): ReturnType<typeof decideSharedRecords> => {
+    const d = decideSharedRecords({ state, actorId: 'a', at: 0, exists: () => true, command });
+    if (d.accepted) state = d.events.reduce(applySharedRecordsEvent, state);
+    return d;
+  };
+  expect(
+    write({ type: 'records.delete', registerId: 'ledger', key: 'one', expectedRevision: 1 })
+      .accepted,
+  ).toBe(true);
+  const two = {
+    type: 'records.put',
+    registerId: 'ledger',
+    key: 'two',
+    values: { note: '', amount: 0 },
+    expectedRevision: 0,
+  } as const;
+  expect(write(two).accepted).toBe(true);
+  expect(
+    write({ ...two, key: 'one', expectedRevision: 2 }),
+  ).toEqual({ accepted: false, reason: 'record-quota' });
 });
 test('ACL revocation applies to delegated authority; ownership requires nominated personal acceptance', () => {
   const t = setup();

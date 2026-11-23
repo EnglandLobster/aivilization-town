@@ -12,8 +12,12 @@ import {
   type ProgramActionsPolicy,
   type ProgramExecutionRecord,
 } from './programActions';
+/**
+ * v2: the per-owner quota counts active programs (disabled ones stay readable); an advance over
+ * maxDuePerAdvance is shortened by the runtime instead of refused.
+ */
 export const COORDINATION_POLICY = {
-  version: 'resident-coordination-v1',
+  version: 'resident-coordination-v2',
   maxProgramsPerOwner: 20,
   maxSteps: 8,
   maxRunners: 10,
@@ -26,7 +30,7 @@ export const COORDINATION_POLICY = {
   minIntervalMs: 60_000,
   maxDuePerAdvance: 128,
 } as const;
-export type CoordinationPolicy = { readonly version: 'resident-coordination-v1' } & {
+export type CoordinationPolicy = { readonly version: 'resident-coordination-v2' } & {
   readonly [K in Exclude<keyof typeof COORDINATION_POLICY, 'version'>]: number;
 };
 export type ProgramStep = {
@@ -167,7 +171,7 @@ export const canReadProgram = (p: ResidentProgram, actor: string) =>
   p.ownerId === actor || p.runners.includes(actor) || programPrincipals(p).includes(actor);
 export function assertCoordinationPolicy(p: CoordinationPolicy) {
   if (
-    p.version !== 'resident-coordination-v1' ||
+    p.version !== 'resident-coordination-v2' ||
     Object.keys(COORDINATION_POLICY).some(
       (k) =>
         k !== 'version' &&

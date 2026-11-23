@@ -12,7 +12,7 @@ export function applyCommonAccountsProjection(
   e: WorldEvent,
 ): WorldProjection | undefined {
   if (e.type !== 'ResidentCommonAccountsCommitted') return undefined;
-  if (e.payload.policyVersion !== 'resident-common-accounts-v1')
+  if (e.payload.policyVersion !== 'resident-common-accounts-v2')
     throw new Error('unsupported-common-accounts-policy');
   let state: CommonAccountsState | undefined = w.commonAccounts;
   for (const event of e.payload.events) state = applyCommonAccountEvent(state, event);

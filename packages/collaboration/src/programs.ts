@@ -45,9 +45,10 @@ export function decideCoordination(input: {
       return no('program-not-found');
     if (c.type === 'programs.revise' && old?.revision !== c.expectedRevision)
       return no('revision-conflict');
+    // Publishing or re-enabling counts against the owner's active programs only.
     if (
-      !old &&
-      Object.values(s.programs).filter((p) => p.ownerId === actor).length >=
+      !old?.active &&
+      Object.values(s.programs).filter((p) => p.ownerId === actor && p.active).length >=
         s.policy.maxProgramsPerOwner
     )
       return no('program-quota');

@@ -177,4 +177,36 @@ describe('information aggregates', () => {
     }
     expect(events.reduce(applyInformationEvent, emptyInformationState())).toEqual(state);
   });
+  test('a shared channel caps each author separately and stops counting deleted documents', () => {
+    const policy = { ...DEFAULT_INFORMATION_POLICY, maxDocumentsPerAuthorPerSpace: 2 };
+    const run = (s: InformationState, actorId: string, command: InformationCommand) =>
+      decideInformationCommand({
+        state: s,
+        actorId,
+        command,
+        at: 100,
+        policy,
+        agentExists: (id) => ['alice', 'bob', 'eve'].includes(id),
+      });
+    let state = apply(emptyInformationState(), 'alice', space);
+    const post = (actorId: string, path: string) => {
+      const d = run(state, actorId, { type: 'file.create', spaceId: 'food', path, content: 'x' });
+      if (d.accepted) state = d.events.reduce(applyInformationEvent, state);
+      return d;
+    };
+    for (const actor of ['alice', 'bob', 'eve'])
+      for (const n of [1, 2]) expect(post(actor, `${actor}/${n}.md`).accepted).toBe(true);
+    expect(post('bob', 'bob/3.md')).toEqual({ accepted: false, reason: 'document-limit' });
+    const d = run(state, 'bob', {
+      type: 'file.delete',
+      spaceId: 'food',
+      path: 'bob/1.md',
+      expectedRevision: 1,
+    });
+    if (!d.accepted) throw Error(d.reason);
+    state = d.events.reduce(applyInformationEvent, state);
+    expect(post('bob', 'bob/3.md').accepted).toBe(true);
+    // The deleted path stays taken.
+    expect(post('bob', 'bob/1.md')).toEqual({ accepted: false, reason: 'path-unavailable' });
+  });
 });

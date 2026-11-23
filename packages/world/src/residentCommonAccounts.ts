@@ -12,7 +12,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 export type ResidentCommonAccountsPayload = {
-  readonly policyVersion: 'resident-common-accounts-v1';
+  readonly policyVersion: 'resident-common-accounts-v2';
   readonly events: readonly CommonAccountEvent[];
   readonly transactions: readonly AccountingTransaction[];
   readonly enterpriseFunding: readonly {
@@ -101,7 +101,7 @@ export function residentCommonAccountEvent(input: {
         sequence: input.nextSequence,
         occurredAt: w.clock.now,
         payload: {
-          policyVersion: 'resident-common-accounts-v1' as const,
+          policyVersion: 'resident-common-accounts-v2' as const,
           events: d.events,
           transactions: d.transactions,
           enterpriseFunding,
@@ -124,7 +124,7 @@ export function enableCommonAccountsEvent(input: {
     sequence: input.nextSequence,
     occurredAt: input.at,
     payload: {
-      policyVersion: 'resident-common-accounts-v1' as const,
+      policyVersion: 'resident-common-accounts-v2' as const,
       events: [{ type: 'CommonAccountsEnabled' as const, policy: input.policy }],
       transactions: [],
       enterpriseFunding: [],

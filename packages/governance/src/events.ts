@@ -1,4 +1,5 @@
 import type { PublicGovernanceState, PublicGovernanceEvent, PublicProposal } from './model';
+import { livePublicProposals, publicObjectionsOn } from './model';
 import {
   assertPublicAction,
   assertPublicProcedure,
@@ -34,7 +35,7 @@ export function applyPublicGovernanceEvent(
       p.expiresAt <= p.closesAt ||
       Object.keys(p.votes).length ||
       Object.keys(p.voteChanges).length ||
-      Object.keys(s.proposals).length >= s.policy.maxProposals ||
+      livePublicProposals(s, p.createdAt) >= s.policy.maxLiveProposals ||
       p.result ||
       p.closedAt !== undefined ||
       p.executedAt !== undefined ||
@@ -54,7 +55,7 @@ export function applyPublicGovernanceEvent(
       !publicText(o.text) ||
       !publicTime(o.at) ||
       o.at < s.proposals[o.proposalId]!.createdAt ||
-      Object.keys(s.objections).length >= s.policy.maxProposals
+      publicObjectionsOn(s, o.proposalId) >= s.policy.maxObjectionsPerProposal
     )
       fail();
     return { ...s, objections: { ...s.objections, [o.id]: o } };

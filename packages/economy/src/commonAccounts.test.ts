@@ -235,18 +235,28 @@ test('settlement stops incoming obligations and cannot close while money or exte
   });
   t.replay();
 });
-test('funding admission budgets never trap existing money or prevent settlement', () => {
-  const t = fixture({ ...COMMON_ACCOUNTS_POLICY, maxFundingReceiptsPerAccount: 1 });
+test('funding history never caps contributions, and settlement still pays out exactly', () => {
+  const t = fixture();
   t.open();
   t.contribute();
-  expect(
-    t.act({ type: 'contribute', id: 'pool', expectedRevision: 2, amount: 1, note: 'x' }, 'b'),
-  ).toMatchObject({ accepted: false, reason: 'common-account-funding-quota-exceeded' });
+  for (let revision = 2; revision < 12; revision++)
+    t.ok({ type: 'contribute', id: 'pool', expectedRevision: revision, amount: 1, note: 'x' }, 'b');
   t.ok({ type: 'beginSettlement', id: 'pool', controlVersion: 1, authority: authority() });
   t.pay(25);
-  t.pay(25);
+  t.pay(35);
   t.ok({ type: 'close', id: 'pool', controlVersion: 2, authority: authority() });
   expect(t.external['agent:b']).toBe(100);
+  t.replay();
+});
+test('the per-collective account cap counts accounts that are not closed', () => {
+  const t = fixture({ ...COMMON_ACCOUNTS_POLICY, maxAccountsPerCollective: 1 });
+  t.open();
+  expect(
+    t.act({ type: 'open', id: 'second', collectiveId: 'club', title: '第二个' }),
+  ).toMatchObject({ accepted: false, reason: 'common-account-quota-exceeded' });
+  t.ok({ type: 'beginSettlement', id: 'pool', controlVersion: 1, authority: authority() });
+  t.ok({ type: 'close', id: 'pool', controlVersion: 2, authority: authority() });
+  t.ok({ type: 'open', id: 'second', collectiveId: 'club', title: '第二个' });
   t.replay();
 });
 test('finite amounts, representable deltas, exact revisions and duplicate receipts protect balances', () => {

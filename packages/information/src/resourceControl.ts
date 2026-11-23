@@ -344,7 +344,6 @@ export function decideInformationResourceManagement(input: {
   }
   if (op.kind === 'space') {
     if (
-      op.members.length > 100 ||
       new Set(op.members).size !== op.members.length ||
       !op.members.every((v) => validInformationId(v) && input.exists(v))
     )

@@ -1,4 +1,6 @@
 import {
+  livePublicProposals,
+  publicObjectionsOn,
   PUBLIC_GOVERNANCE_POLICY,
   type PublicGovernanceState,
   type PublicJurisdictionGrant,
@@ -53,7 +55,7 @@ export function decidePublicCommand(
     if (c.expectedProcedureRevision !== s.procedureRevision)
       return no('public-procedure-revision-conflict');
     if (Object.hasOwn(s.proposals, c.id)) return no('public-proposal-id-exists');
-    if (Object.keys(s.proposals).length >= s.policy.maxProposals)
+    if (livePublicProposals(s, at) >= s.policy.maxLiveProposals)
       return no('public-proposal-limit');
     try {
       assertPublicAction(c.action, s.grant);
@@ -98,7 +100,7 @@ export function decidePublicCommand(
     if (!s.proposals[c.proposalId] || !publicText(c.text))
       return no('public-objection-needs-existing-proposal-and-text');
     if (Object.hasOwn(s.objections, c.id)) return no('public-objection-id-exists');
-    if (Object.keys(s.objections).length >= s.policy.maxProposals)
+    if (publicObjectionsOn(s, c.proposalId) >= s.policy.maxObjectionsPerProposal)
       return no('public-objection-limit');
     return yes({
       type: 'PublicObjectionRecorded',

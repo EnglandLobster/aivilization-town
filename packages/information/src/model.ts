@@ -1,5 +1,6 @@
 import { personallyControls, type ResourceControl } from '@aivilization/authority';
-export const INFORMATION_POLICY_VERSION = 'information-space-v1';
+/** v2: the document cap counts one author's live documents in a space; deleted ones do not count. */
+export const INFORMATION_POLICY_VERSION = 'information-space-v2';
 export const DOCUMENT_METADATA_POLICY = {
   version: 'document-metadata-v1',
   maxTitleLength: 120,
@@ -11,13 +12,13 @@ export type InformationPolicy = {
   readonly version: typeof INFORMATION_POLICY_VERSION;
   readonly maxTextLength: number;
   readonly maxSpacesPerOwner: number;
-  readonly maxDocumentsPerSpace: number;
+  readonly maxDocumentsPerAuthorPerSpace: number;
 };
 export const DEFAULT_INFORMATION_POLICY: InformationPolicy = {
   version: INFORMATION_POLICY_VERSION,
   maxTextLength: 8_000,
   maxSpacesPerOwner: 30,
-  maxDocumentsPerSpace: 1_000,
+  maxDocumentsPerAuthorPerSpace: 1_000,
 };
 export type InformationSpace = {
   readonly control?: ResourceControl;
@@ -120,7 +121,7 @@ export type InformationDecision =
 export function assertInformationPolicy(policy: InformationPolicy): void {
   if (
     policy.version !== INFORMATION_POLICY_VERSION ||
-    [policy.maxTextLength, policy.maxSpacesPerOwner, policy.maxDocumentsPerSpace].some(
+    [policy.maxTextLength, policy.maxSpacesPerOwner, policy.maxDocumentsPerAuthorPerSpace].some(
       (value) => !Number.isSafeInteger(value) || value < 1,
     )
   ) {

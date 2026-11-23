@@ -4,9 +4,9 @@ import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './p
 import { isPassiveResidentTimeEvent } from './residentTimeSettlement';
 
 /**
- * The per-resident tables a passive time event changes, each keyed by the event's resident or by
- * that resident's sessions of the event's process. Its reducer reads and writes them by those keys
- * only; every other table it reads in full and leaves alone.
+ * The per-resident tables a passive time event's reducer copies to change, each keyed by the
+ * event's resident or by that resident's sessions of the event's process. The reducer reads and
+ * writes them by those keys only. It sees every other table whole and changes it as usual.
  */
 type Keyed = 'resident' | 'sessions';
 type Tables = readonly (readonly [string, Keyed | Tables])[];
@@ -22,8 +22,8 @@ const session = (process: Tables = []): Tables => [
   ...process,
 ];
 const BODY: Tables = [['agents', 'resident']];
+// Time never interrupts a sleep, so its rest events leave activity reservations alone.
 const REST: Tables = [
-  ['activityTimeByAgent', 'resident'],
   [
     'residentRest',
     [

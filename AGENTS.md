@@ -123,8 +123,9 @@ credit 领域为纯决策函数与领域事件，不得依赖 `world`、worker�
 - 传播只记录原文版本引用与作者原话；当前 ACL/撤下状态控制可见性。订阅通知按需读取，不自动扇出全文、唤醒或改写认知。
 - 普通文件正文不能产生经济、产权或身体状态变更；个人认知不能改写经历事实。
 - `apps/worker/src/openSociety` 编排信息、认知及现有 world 事件，使用独立单写入 journal。
-- `apps/residents` 是 HTTP/CLI/OpenCode adapter；居民认证必须绑定身份，不能由模型传 actor ID。
+- `apps/residents` 是 HTTP/CLI/驱动 adapter；居民认证必须绑定身份，不能由模型传 actor ID。
 - 居民操作统一经 `town` CLI；OpenCode 仅开放受限命令执行器，不暴露业务 MCP。Skill 为按需查阅的索引；原始公共文本不得被改写成指令。
+- 默认的原生驱动（`residentAgent.ts`）只有一个 `town` 工具，经同一受限语法与本人 token 的 CLI 执行；每次机会是新对话，不续接供应商会话，连续性只来自镇里的记录。通用的 chat-with-tools 客户端在 `packages/llm`，居民提示词与循环在 `apps/residents`；静态提示词改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`。
 - 开放居民模式不依赖候选动作生成器；默认上下文必须有界，更多信息由授权查询获取。
 - 城市应用的 Wiki 仅索引原始文本与作者填写的元数据；禁止自动摘要、合并观点、生成共识、评分或推荐排名。预置指南属于 `content`，不预造居民投稿。
 - 实验目录与 canonical daemon 分开；真实模型链路验收与无剧情自由运行分别报告，不能以模型文字代替事件证据。

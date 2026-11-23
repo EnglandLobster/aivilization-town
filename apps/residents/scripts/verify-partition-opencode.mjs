@@ -51,6 +51,8 @@ try {
             credentialPath,
             '--claim-id',
             `acceptance-${p.id}`,
+            '--driver',
+            'opencode',
             '--model',
             process.argv[3] ?? 'opencode-go/deepseek-v4.1-flash',
             '--timeout',

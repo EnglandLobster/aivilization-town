@@ -76,13 +76,16 @@ source run is stopped/quiescent and manifest-bound.
 
 ### Open-resident society (experimental, separate runtime)
 
-`apps/residents` (`pnpm residents …` = `node apps/residents/dist/cli.js`) runs LLM residents through
-OpenCode. Requires OpenCode installed and authenticated for the chosen model.
+`apps/residents` (`pnpm residents …` = `node apps/residents/dist/cli.js`) runs LLM residents. The
+default `--driver agent` is a native in-process tool loop (`residentAgent.ts`) against an
+OpenAI-compatible endpoint: `AIVILIZATION_LLM_ENDPOINT`/`--endpoint`, `AIVILIZATION_LLM_API_KEY`,
+`AIVILIZATION_LLM_MODEL`/`--model`. `--driver opencode` keeps OpenCode (installed and authenticated)
+as a comparison driver.
 
 ```sh
 pnpm --filter @aivilization/residents... build
 pnpm residents init --root .local/open-residents/my-town --count 2   # --profile society-integrated-v1, --initialization newcomers
-pnpm residents run --root .local/open-residents/my-town --mode free --turns 6 --model <provider/model>
+pnpm residents run --root .local/open-residents/my-town --mode free --turns 6 [--driver agent|opencode] [--model <model>]
 pnpm residents serve --root .local/open-residents/my-town --port 4320  # observer + resident HTTP; admin token in credentials.json
 node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320 --model <m>  # daemon
 pnpm --filter @aivilization/residents verify:<feature>   # compiled-CLI acceptance scripts in apps/residents/scripts/
@@ -124,7 +127,7 @@ their manifests; new features are enabled on them only by explicit `pnpm residen
 - **`packages/observability`** — traces, validation, paper metrics, immutable experiment artifacts, SVG figures.
 - **`apps/api`** — pure HTTP/SSE handlers + participant access control (auth, roles, quotas, rate limits). No I/O ownership.
 - **`apps/worker`** — the runtime engine (see below), including `src/openSociety/` for open residents.
-- **`apps/residents`** — HTTP/CLI/OpenCode adapter for open residents (identity-bound `town` CLI,
+- **`apps/residents`** — HTTP/CLI/driver adapter for open residents (identity-bound `town` CLI,
   generated Skill, daemon, partition compute, replica).
 - **`apps/server`** — composition root: wires worker + api + web + llm + residents into CLIs, HTTP server,
   scheduler, queue worker, recovery host, graceful shutdown.
@@ -183,7 +186,7 @@ migration, and the fail-closed contracts that must not regress.
 ### Open-resident society (`apps/worker/src/openSociety` + `apps/residents`)
 
 A second agent mode alongside the canonical planner. There is **no candidate-action menu**: each
-resident is an OpenCode session whose only tool is a restricted command executor that runs the
+resident's only tool is a restricted command executor (native agent: one `town` tool; OpenCode: a restricted shell) that runs the
 identity-bound `town` CLI (no pipes/redirection/host commands; identity comes from the token, never
 from a model-supplied actor ID). Residents set their own goals.
 

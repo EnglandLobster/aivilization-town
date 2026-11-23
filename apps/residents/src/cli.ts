@@ -21,7 +21,13 @@ import {
 import type { OpenSocietyManifest } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { syncSocietyReplica } from './replica';
-import { createOpenCodeResidentDriver } from './openCode';
+import {
+  createResidentDriver,
+  describeResidentDriver,
+  residentDriverDirectory,
+  resolveResidentDriver,
+  type ResidentDriverConfig,
+} from './residentDriver';
 import { residentReport, verifyResidentChain } from './report';
 import { startResidentServer, record } from './server';
 import { cityAppsVerificationTask, verifyCityAppsChain } from './cityAppsVerification';
@@ -48,7 +54,10 @@ const { values, positionals } = parseArgs({
     'advertise-host': { type: 'string' },
     'tls-key': { type: 'string' },
     'tls-cert': { type: 'string' },
-    model: { type: 'string', default: 'opencode-go/deepseek-v4.1-flash' },
+    // Default: AIVILIZATION_LLM_MODEL for the agent driver, the pinned OpenCode model otherwise.
+    model: { type: 'string' },
+    driver: { type: 'string', default: 'agent' },
+    endpoint: { type: 'string' },
     turns: { type: 'string', default: '4' },
     'target-opportunities': { type: 'string' },
     'max-outage-minutes': { type: 'string', default: '180' },
@@ -78,16 +87,20 @@ function print(value: unknown) {
 const HELP = `Open Agent Society — one authoritative experimental town
   init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
-  run     --root DIR --turns 4 --mode free|verification|apps-verification --model PROVIDER/MODEL [--concurrency N]
+  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
+          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
+          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY
+          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS); every opportunity is a fresh conversation
+          --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]
           free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): residents due at the same simulated time act
-          in parallel, N at a time; each slot is one OpenCode process (about 550 MB resident memory), so size N to memory
+          in parallel, N at a time
           free mode: [--target-opportunities N (run until the town has N opportunities in which a resident acted; resumable)]
           free mode: a provider failure before any call hands the opportunity back and is retried after a wait
           (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180
   call CAPABILITY --root DIR --actor ID --args '{...}'
   advance --root DIR --delta MILLISECONDS
-  partition-daemon --root COMPUTE_DIR --source URL --source-credentials FILE [--max-opportunities N] [--poll-ms 1000]
-  partition-run --root COMPUTE_DIR --source URL --source-credentials FILE [--claim-id ID] (one autonomous assigned opportunity)
+  partition-daemon --root COMPUTE_DIR --source URL --source-credentials FILE [--max-opportunities N] [--poll-ms 1000] [--driver ...]
+  partition-run --root COMPUTE_DIR --source URL --source-credentials FILE [--claim-id ID] [--driver ...] (one assigned opportunity)
   replicate --root REPLICA_DIR --source URL --source-credentials FILE [--pages 16] (trusted operator only)
   recover-journal --root DIR          (offline explicit tail recovery, preserves original bytes)
   verify-journal --root DIR           (offline full replay from genesis: hash chain, index, snapshots, state)
@@ -98,7 +111,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
   register-construction-site --root DIR --args JSON (explicit operator geometry migration with sourceId)
 init creates a town; replicate creates or resumes a read replica. Other commands open an existing town. Stop serve before using another writer command.
 Credentials live in DIR/credentials.json; never put them into prompts or URLs.
-run saves report.json, report.md, and per-resident OpenCode execution evidence.
+run saves report.json, report.md, and per-resident driver evidence (agent/<id>/<turn>.json or opencode/...).
 `;
 
 function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
@@ -129,6 +142,7 @@ function advance(runtime: OpenSocietyRuntime, deltaMs: number) {
  */
 async function runConcurrentRounds(input: {
   readonly runtime: OpenSocietyRuntime;
+  readonly driver: ResidentDriverConfig;
   readonly endpoint: string;
   readonly tokens: Readonly<Record<string, string>>;
   /** Turns to start in this invocation, or a town-wide target of acted opportunities. */
@@ -163,18 +177,16 @@ async function runConcurrentRounds(input: {
     const round = plan.actorIds.map((actorId) => {
       const sessionId = runtime.state.residents[actorId]?.sessionId;
       const turn = runtime.beginTurn(actorId);
-      const driver = createOpenCodeResidentDriver({
+      const driver = createResidentDriver(input.driver, {
         connection: { endpoint: input.endpoint, token: input.tokens[actorId]! },
-        model: values.model,
-        directory: join(root, 'opencode', actorId),
-        ...(values.opencode === undefined ? {} : { executable: values.opencode }),
+        directory: residentDriverDirectory(root, input.driver.kind, actorId),
         ...(sessionId === undefined ? {} : { sessionId }),
       });
       print({
         opportunity: ++started,
         actorId,
         turnId: turn.id,
-        model: values.model,
+        model: input.driver.model,
         mode: values.mode,
         concurrency: input.concurrency,
         due: plan.due,
@@ -289,6 +301,15 @@ async function main() {
   if (command === 'serve') resolveResidentListener(listenerOptions);
   if (values['partition-config'] && command !== 'serve')
     throw Error('partition-config-requires-serve');
+  // Resolve the driver before opening the town or claiming anyone's opportunity.
+  const driver = ['run', 'partition-run', 'partition-daemon'].includes(command)
+    ? resolveResidentDriver({
+        driver: values.driver,
+        model: values.model,
+        endpoint: values.endpoint,
+        opencode: values.opencode,
+      })
+    : undefined;
   if (command === 'partition-run' || command === 'partition-daemon') {
     if (!values.source || !values['source-credentials']) throw Error('partition-source-required');
     const credentials = record(
@@ -304,7 +325,7 @@ async function main() {
       const options = {
         connection: { endpoint: values.source, token: credentials.partitionToken },
         directory: root,
-        model: values.model,
+        driver: driver!,
         signal: controller.signal,
         timeoutMs: integer(values.timeout, 1000, 600000),
       };
@@ -484,7 +505,11 @@ async function main() {
       return;
     }
     // Refuse an incompatible driver before taking anyone's opportunity.
-    print({ opencode: preflightOpenCode(values.opencode) });
+    const config = driver!;
+    print({
+      ...describeResidentDriver(config),
+      ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
+    });
     const server = await startResidentServer(runtime, credentials);
     try {
       const turnCount = integer(values.turns, 1, 1000);
@@ -497,6 +522,7 @@ async function main() {
       if (values.mode === 'free') {
         await runConcurrentRounds({
           runtime,
+          driver: config,
           endpoint: server.url,
           tokens: credentials.residents,
           limit:
@@ -523,11 +549,9 @@ async function main() {
         const actorId = plan.actorIds[0]!;
         const sessionId = runtime.state.residents[actorId]?.sessionId;
         const turn = runtime.beginTurn(actorId);
-        const driver = createOpenCodeResidentDriver({
+        const resident = createResidentDriver(config, {
           connection: { endpoint: server.url, token: credentials.residents[actorId]! },
-          model: values.model,
-          directory: join(root, 'opencode', actorId),
-          ...(values.opencode === undefined ? {} : { executable: values.opencode }),
+          directory: residentDriverDirectory(root, config.kind, actorId),
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(values.mode === 'verification' ? { task: verificationTask(runtime, actorId) } : {}),
           ...(values.mode === 'apps-verification'
@@ -538,13 +562,13 @@ async function main() {
           opportunity: index + 1,
           actorId,
           turnId: turn.id,
-          model: values.model,
+          model: config.model,
           mode: values.mode,
           simulationTime: runtime.state.world.clock.now,
           status: 'running',
         });
         try {
-          const result = await driver.run({
+          const result = await resident.run({
             actorId,
             turnId: turn.id,
             context: runtime.context(actorId),
@@ -604,14 +628,14 @@ async function main() {
       writeFileSync(join(root, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
       writeFileSync(
         join(root, 'report.md'),
-        `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${values.model}\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +
+        `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${config.model} (driver ${config.kind})\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +
           report.turns
             .map(
               (turn) =>
                 `## ${turn.actorId} / ${turn.id}\n\n${turn.status}; ${turn.calls} capability calls.\n\n${turn.summary}\n`,
             )
             .join('\n') +
-          '\nDetailed authority evidence: report.json and journal.jsonl. Provider evidence: opencode/<resident>/<turn>.json. Verification mode is prompted integration testing, not evidence of spontaneous emergence.\n',
+          `\nDetailed authority evidence: report.json and journal.jsonl. Provider evidence: ${config.kind}/<resident>/<turn>.json. Verification mode is prompted integration testing, not evidence of spontaneous emergence.\n`,
         { mode: 0o600 },
       );
       print({

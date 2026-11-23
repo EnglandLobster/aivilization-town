@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -177,7 +177,8 @@ test('provider failure stops rather than silently retrying; waiting is abortable
   const stopped = runResidentPartitionWorker({
     connection: { endpoint: t.server.url, token: p.token },
     directory: join(t.root, 'idle'),
-    model: 'test',
+    // Never claims a turn here; any explicit driver avoids resolving a provider.
+    driver: { kind: 'opencode', model: 'test' },
     signal: controller.signal,
     pollMs: 1000,
   });
@@ -218,4 +219,50 @@ test('a compute directory cannot adopt another authority with identical scenario
   ).rejects.toThrow('partition-compute-directory-mismatch');
   expect(other.state.revision).toBe(revision);
   expect(Object.values(other.state.turns)).toHaveLength(0);
+});
+
+test('a partition opportunity runs the native agent with its short-lived actor token', async () => {
+  const t = await fixture();
+  const p = t.config.partitions[0]!;
+  const until = t.runtime.state.world.clock.now + 600_000;
+  const replies = [
+    { content: null, toolCalls: [{ id: 'c1', name: 'town', arguments: '{"command":"context"}' }] },
+    {
+      content: null,
+      toolCalls: [
+        {
+          id: 'c2',
+          name: 'town',
+          arguments: JSON.stringify({ command: `schedule wait --until ${until} --summary '等'` }),
+        },
+      ],
+    },
+  ];
+  const result = await runResidentPartitionOpportunity({
+    connection: { endpoint: t.server.url, token: p.token },
+    directory: join(t.root, p.id),
+    claimId: 'agent-claim',
+    driver: {
+      kind: 'agent',
+      model: 'scripted',
+      client: {
+        url: 'http://127.0.0.1:9/v1/chat/completions',
+        complete: () => {
+          const message = replies.shift();
+          if (message === undefined) throw new Error('script exhausted');
+          return Promise.resolve({
+            model: 'scripted',
+            message: { role: 'assistant' as const, ...message },
+            finishReason: 'tool_calls',
+            attempts: 1,
+          });
+        },
+      },
+    },
+  });
+  expect(result).toMatchObject({ status: 'completed', actorId: p.actors[0] });
+  const turn = Object.values(t.runtime.state.turns).find((x) => x.actorId === p.actors[0]);
+  expect(turn).toMatchObject({ status: 'waiting', summary: '等', calls: 1 });
+  expect(turn?.sessionId).toBeUndefined();
+  expect(readdirSync(join(t.root, p.id, p.actors[0]!))).toContain(`${turn!.id}.json`);
 });

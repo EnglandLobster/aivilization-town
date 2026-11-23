@@ -16,3 +16,6 @@ export * from './authorityEndpoint';
 export * from './residentListener';
 
 export * from './providerWorkspace';
+export * from './residentAgent';
+export * from './residentAgentPrompt';
+export * from './residentDriver';

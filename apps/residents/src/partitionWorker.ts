@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { runResidentPartitionOpportunity } from './partitionRunner';
+import { resolveResidentDriver } from './residentDriver';
 type OpportunityInput = Parameters<typeof runResidentPartitionOpportunity>[0];
 /** Persistent compute loop, never an alternative world scheduler or automatic model retry. */
 export async function runResidentPartitionWorker(
@@ -22,6 +23,11 @@ export async function runResidentPartitionWorker(
       (!Number.isSafeInteger(input.maxOpportunities) || input.maxOpportunities < 1))
   )
     throw Error('invalid-partition-worker-budget');
+  // One driver configuration for the whole loop, resolved before the first claim.
+  const driver =
+    input.createDriver === undefined
+      ? (input.driver ?? resolveResidentDriver({ model: input.model }))
+      : undefined;
   let opportunities = 0,
     completed = 0,
     claimId = randomUUID();
@@ -31,7 +37,11 @@ export async function runResidentPartitionWorker(
   ) {
     let result: Awaited<ReturnType<typeof runResidentPartitionOpportunity>>;
     try {
-      result = await runResidentPartitionOpportunity({ ...input, claimId });
+      result = await runResidentPartitionOpportunity({
+        ...input,
+        ...(driver === undefined ? {} : { driver }),
+        claimId,
+      });
     } catch (error) {
       if (input.signal?.aborted) break;
       throw error;

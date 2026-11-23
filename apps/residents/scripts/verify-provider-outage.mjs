@@ -40,6 +40,8 @@ const run = (town, failFirst, extra) => {
       town,
       '--mode',
       'free',
+      '--driver',
+      'opencode',
       '--model',
       'fixture/model',
       '--opencode',

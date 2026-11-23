@@ -48,7 +48,7 @@ save('observation-plan.json', {
 const application = await startResidentSocietyDaemon({
   root,
   port: 0,
-  model: 'opencode-go/deepseek-v4.1-flash',
+  driver: { kind: 'opencode', model: 'opencode-go/deepseek-v4.1-flash' },
   maxOpportunities: 8,
   timeoutMs: 300000,
   onProgress: (event) => console.log(JSON.stringify(event)),

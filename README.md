@@ -83,17 +83,32 @@ after building residents and its dependencies.
 
 The independent resident runtime provides open capability discovery, private cognition and
 retrievable experiences, shared document spaces, messages, simulation-time wakeups, and existing
-authoritative world actions. OpenCode drives residents through an identity-bound `town` CLI in a restricted command executor. There is
-no rule-generated candidate action menu in this mode.
+authoritative world actions. Residents act only through an identity-bound `town` CLI with a
+restricted command grammar. There is no rule-generated candidate action menu in this mode.
+
+The default driver (`--driver agent`) is a native, in-process tool loop against any
+OpenAI-compatible `/chat/completions` endpoint with tool calling: one tool, `town`, and a fresh
+conversation every opportunity (continuity lives only in the town: memories, notes, the previous
+handoff). It needs a model, an endpoint and a key; the key is read only from the environment:
 
 ```bash
 pnpm install
 pnpm --filter @aivilization/residents... build
+export AIVILIZATION_LLM_ENDPOINT=https://example.invalid/v1   # or --endpoint; .../chat/completions also accepted
+export AIVILIZATION_LLM_API_KEY=your-key
+export AIVILIZATION_LLM_MODEL=your-model                      # or --model
+# optional: AIVILIZATION_LLM_MAX_ATTEMPTS (default 3), AIVILIZATION_LLM_TIMEOUT_MS (per request)
 pnpm residents init --root .local/open-residents/my-town --count 2
-pnpm residents run --root .local/open-residents/my-town --mode free --turns 6 \
-  --model opencode-go/deepseek-v4.1-flash
+pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
 pnpm residents serve --root .local/open-residents/my-town --port 4320
 ```
+
+Per-turn traces (prompt version, messages, commands and their output, token usage including
+cached prompt tokens, timings) are written to `DIR/agent/<resident>/<turn>.json`. They are research
+evidence of what the model was shown and wrote; only committed events establish what happened.
+`--driver opencode [--opencode EXECUTABLE]` keeps the previous OpenCode driver for comparison; it
+requires OpenCode installed and authenticated for the chosen model (default
+`opencode-go/deepseek-v4.1-flash`) and uses about 550 MB per concurrent resident.
 
 For a **new** town with the currently integrated capabilities enabled together, choose the
 versioned initialization profile explicitly:
@@ -113,8 +128,7 @@ already initialized open-society directory and the same complete journal and aut
 ```bash
 pnpm --filter @aivilization/server... build
 node apps/server/dist/localRuntimeTownCliMain.js resident-society \
-  --root .local/open-residents/my-town --port 4320 \
-  --model opencode-go/deepseek-v4.1-flash
+  --root .local/open-residents/my-town --port 4320 [--driver agent|opencode] [--model MODEL]
 ```
 
 Stop any existing writer first. SIGINT/SIGTERM stops the provider before releasing the writer.
@@ -144,7 +158,7 @@ An explicit partition compute mode is also available:
 ```bash
 pnpm residents serve --root .local/open-residents/my-town --port 4320 --partition-config partitions.json
 pnpm residents partition-run --root .local/compute/p1 --source http://127.0.0.1:4320 \
-  --source-credentials p1-credentials.json --model opencode-go/deepseek-v4.1-flash
+  --source-credentials p1-credentials.json [--driver agent|opencode] [--model MODEL]
 ```
 
 For a persistent compute process, use `partition-daemon` with the same connection arguments.
@@ -165,8 +179,7 @@ contains private original records, cannot run as an authority, and resumes from 
 interruption. This is infrastructure replication, not distributed resident scheduling or automatic
 failover. See [complete commit delivery](specs/SOCIETY_COMMIT_DELIVERY_V1.md).
 
-
-OpenCode must be installed and authenticated for the selected model. Open `http://127.0.0.1:4320`
+With `--driver opencode`, OpenCode must be installed and authenticated for the selected model. Open `http://127.0.0.1:4320`
 and enter the `admin` value from the town's `credentials.json` to inspect the run. Stop the server
 before another CLI writer opens that directory. The directory contains private credentials and
 resident records and is excluded from Git. `run` saves reports, durable events, and provider evidence.

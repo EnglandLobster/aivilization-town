@@ -1,0 +1,303 @@
+import type { OpenAiCompatibleFetch } from './openAiCompatibleProvider';
+
+/**
+ * A provider-agnostic client for OpenAI-compatible `/chat/completions` with function tools: one
+ * request per call, no streaming, no conversation state. Callers own the tool loop. Transient
+ * failures (network errors, timeouts, HTTP 408/429/5xx, unreadable bodies) are retried with
+ * exponential backoff; anything else fails at once. The API key is sent only as a bearer header
+ * and is never part of an error message.
+ */
+export type ChatTool = {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+};
+export type ChatToolCall = {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: string;
+};
+export type ChatAssistantMessage = {
+  readonly role: 'assistant';
+  readonly content: string | null;
+  readonly toolCalls?: readonly ChatToolCall[];
+  /** Some providers (e.g. DeepSeek thinking mode) require this to be sent back within a tool loop. */
+  readonly reasoningContent?: string;
+};
+export type ChatMessage =
+  | { readonly role: 'system' | 'user'; readonly content: string }
+  | ChatAssistantMessage
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly content: string };
+export type ChatCompletionRequest = {
+  readonly model: string;
+  readonly messages: readonly ChatMessage[];
+  readonly tools: readonly ChatTool[];
+  readonly toolChoice?: 'auto' | 'none';
+  readonly signal?: AbortSignal;
+};
+export type ChatCompletionUsage = {
+  readonly promptTokens: number;
+  /** Prompt tokens the provider served from its prefix cache (0 when it does not report them). */
+  readonly cachedPromptTokens: number;
+  readonly completionTokens: number;
+};
+export type ChatCompletionResult = {
+  readonly model: string;
+  readonly message: ChatAssistantMessage;
+  readonly finishReason: string;
+  readonly usage?: ChatCompletionUsage;
+  /** Requests made, including retries. */
+  readonly attempts: number;
+};
+export type ChatCompletionClient = {
+  /** The exact URL requests are posted to (no credentials). */
+  readonly url: string;
+  complete(request: ChatCompletionRequest): Promise<ChatCompletionResult>;
+};
+export type ChatCompletionClientConfig = {
+  /** A base URL such as `https://host/v1`, or the full `.../chat/completions` URL. */
+  readonly endpoint: string;
+  readonly apiKey?: string;
+  readonly fetch?: OpenAiCompatibleFetch;
+  /** Total requests per completion, including the first (default 3). */
+  readonly maxAttempts?: number;
+  /** First retry delay; doubles per retry, at most 60 s (default 1000 ms). */
+  readonly retryBaseMs?: number;
+  /** Per-request timeout; the caller's signal still applies (default: none). */
+  readonly timeoutMs?: number;
+};
+export class ChatCompletionError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly status?: number,
+    readonly attempts = 1,
+  ) {
+    super(message);
+    this.name = 'ChatCompletionError';
+  }
+}
+
+export function chatCompletionsUrl(endpoint: string): string {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new Error('chat endpoint must be an absolute http(s) URL');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:')
+    throw new Error('chat endpoint must be an absolute http(s) URL');
+  if (url.username || url.password)
+    throw new Error('chat endpoint must not contain credentials; pass the key separately');
+  if (!url.pathname.endsWith('/chat/completions'))
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`;
+  return url.toString();
+}
+
+export function createChatCompletionClient(
+  config: ChatCompletionClientConfig,
+): ChatCompletionClient {
+  const url = chatCompletionsUrl(config.endpoint);
+  const maxAttempts = config.maxAttempts ?? 3;
+  const retryBaseMs = config.retryBaseMs ?? 1000;
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 20)
+    throw new Error('maxAttempts must be an integer in [1, 20]');
+  if (config.apiKey !== undefined && !config.apiKey.trim()) throw new Error('apiKey is empty');
+  const fetchImplementation = config.fetch ?? fetch;
+  const redact = (text: string) =>
+    config.apiKey ? text.replaceAll(config.apiKey, '[REDACTED]') : text;
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (config.apiKey !== undefined) headers.authorization = `Bearer ${config.apiKey}`;
+  return {
+    url,
+    complete: async (request) => {
+      const body = JSON.stringify(requestBody(request));
+      for (let attempt = 1; ; attempt++) {
+        request.signal?.throwIfAborted();
+        let failure: ChatCompletionError;
+        let retryAfterMs: number | undefined;
+        try {
+          const signals = [
+            ...(request.signal ? [request.signal] : []),
+            ...(config.timeoutMs === undefined ? [] : [AbortSignal.timeout(config.timeoutMs)]),
+          ];
+          const response = await fetchImplementation(url, {
+            method: 'POST',
+            headers,
+            body,
+            ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }),
+          });
+          if (response.ok) {
+            const text = await response.text();
+            try {
+              return {
+                ...parseResponse(JSON.parse(text) as unknown, request.model),
+                attempts: attempt,
+              };
+            } catch (error) {
+              failure = new ChatCompletionError(
+                `unreadable chat completion: ${error instanceof Error ? error.message : 'invalid'}`,
+                true,
+                response.status,
+              );
+            }
+          } else {
+            const text = redact((await response.text().catch(() => '')).slice(0, 500));
+            const status = response.status;
+            failure = new ChatCompletionError(
+              `chat completion failed with HTTP ${status}${text ? `: ${text}` : ''}`,
+              status === 408 || status === 429 || status >= 500,
+              status,
+            );
+            const header = response.headers.get('retry-after');
+            const seconds = header === null || header.trim() === '' ? NaN : Number(header);
+            if (Number.isFinite(seconds) && seconds >= 0) retryAfterMs = seconds * 1000;
+          }
+        } catch (error) {
+          // The caller's own abort ends the request; it is not a provider failure to retry.
+          if (request.signal?.aborted) throw error;
+          failure = new ChatCompletionError(
+            `chat completion request failed: ${redact(error instanceof Error ? error.message : String(error))}`,
+            true,
+          );
+        }
+        if (!failure.retryable || attempt >= maxAttempts)
+          throw new ChatCompletionError(
+            failure.message,
+            failure.retryable,
+            failure.status,
+            attempt,
+          );
+        await delay(
+          Math.min(retryAfterMs ?? retryBaseMs * 2 ** (attempt - 1), 60_000),
+          request.signal,
+        );
+      }
+    },
+  };
+}
+
+function requestBody(request: ChatCompletionRequest) {
+  return {
+    model: request.model,
+    messages: request.messages.map((message) => {
+      if (message.role === 'tool')
+        return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+      if (message.role !== 'assistant') return { role: message.role, content: message.content };
+      return {
+        role: 'assistant',
+        content: message.content,
+        ...(message.toolCalls?.length
+          ? {
+              tool_calls: message.toolCalls.map((call) => ({
+                id: call.id,
+                type: 'function',
+                function: { name: call.name, arguments: call.arguments },
+              })),
+            }
+          : {}),
+        ...(message.reasoningContent === undefined
+          ? {}
+          : { reasoning_content: message.reasoningContent }),
+      };
+    }),
+    ...(request.tools.length === 0
+      ? {}
+      : {
+          tools: request.tools.map((tool) => ({
+            type: 'function',
+            function: {
+              name: tool.name,
+              description: tool.description,
+              parameters: tool.parameters,
+            },
+          })),
+          tool_choice: request.toolChoice ?? 'auto',
+        }),
+  };
+}
+
+const record = (value: unknown, name: string): Record<string, unknown> => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`${name} must be an object`);
+  return value as Record<string, unknown>;
+};
+const count = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+
+function parseResponse(value: unknown, requestedModel: string) {
+  const response = record(value, 'response');
+  if (!Array.isArray(response.choices) || response.choices.length === 0)
+    throw new Error('response has no choices');
+  const choice = record(response.choices[0], 'choice');
+  const message = record(choice.message, 'message');
+  if (
+    message.content !== null &&
+    message.content !== undefined &&
+    typeof message.content !== 'string'
+  )
+    throw new Error('message content must be a string');
+  const toolCalls = (Array.isArray(message.tool_calls) ? message.tool_calls : []).map(
+    (item: unknown, index): ChatToolCall => {
+      const call = record(item, 'tool call');
+      const fn = record(call.function, 'tool call function');
+      if (typeof fn.name !== 'string') throw new Error('tool call name must be a string');
+      return {
+        id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
+        name: fn.name,
+        // Some servers send parsed objects; the wire format is a JSON string.
+        arguments:
+          typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
+      };
+    },
+  );
+  const usage =
+    response.usage === null || typeof response.usage !== 'object'
+      ? undefined
+      : (response.usage as Record<string, unknown>);
+  const details =
+    usage?.prompt_tokens_details !== null && typeof usage?.prompt_tokens_details === 'object'
+      ? (usage.prompt_tokens_details as Record<string, unknown>)
+      : {};
+  return {
+    model: typeof response.model === 'string' && response.model ? response.model : requestedModel,
+    message: {
+      role: 'assistant' as const,
+      content: typeof message.content === 'string' ? message.content : null,
+      ...(toolCalls.length === 0 ? {} : { toolCalls }),
+      ...(typeof message.reasoning_content === 'string'
+        ? { reasoningContent: message.reasoning_content }
+        : {}),
+    },
+    finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason : 'unknown',
+    ...(usage === undefined
+      ? {}
+      : {
+          usage: {
+            promptTokens: count(usage.prompt_tokens),
+            // OpenAI reports prompt_tokens_details.cached_tokens; DeepSeek prompt_cache_hit_tokens.
+            cachedPromptTokens: count(details.cached_tokens ?? usage.prompt_cache_hit_tokens),
+            completionTokens: count(usage.completion_tokens),
+          },
+        }),
+  };
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      done();
+      reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'));
+    };
+    const timer = setTimeout(() => {
+      done();
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+  });
+}

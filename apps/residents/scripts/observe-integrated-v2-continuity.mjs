@@ -100,7 +100,7 @@ try {
       const application = await startResidentSocietyDaemon({
         root: worldRoot,
         port: 0,
-        model,
+        driver: { kind: 'opencode', model },
         maxOpportunities: plan.opportunitiesPerSegment,
         timeoutMs: plan.timeoutMs,
         onProgress: (e) =>

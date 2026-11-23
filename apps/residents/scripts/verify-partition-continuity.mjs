@@ -57,7 +57,7 @@ try {
       connection: { endpoint: server.url, token: config.partitions[0].token },
       directory: compute,
       claimId: 'interrupted',
-      model,
+      driver: { kind: 'opencode', model },
       timeoutMs: 180000,
       signal: abort.signal,
     });
@@ -82,7 +82,7 @@ try {
     connection: { endpoint: server.url, token: config.partitions[0].token },
     directory: compute,
     claimId: 'restore-handoff',
-    model,
+    driver: { kind: 'opencode', model },
   });
   assert.equal(restored.status, 'provider-error');
   assert.deepEqual(
@@ -110,6 +110,8 @@ try {
         '2',
         '--timeout',
         '300000',
+        '--driver',
+        'opencode',
         '--model',
         model,
       ],

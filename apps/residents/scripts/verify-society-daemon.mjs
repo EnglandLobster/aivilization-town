@@ -40,6 +40,8 @@ for (const count of [2, 1]) {
         root,
         '--port',
         '0',
+        '--driver',
+        'opencode',
         '--model',
         model,
         '--max-opportunities',

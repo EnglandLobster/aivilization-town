@@ -1,3 +1,4 @@
+export * from './chatCompletions';
 export * from './openAiCompatibleProvider';
 export * from './providerFactory';
 export * from './scriptedProvider';

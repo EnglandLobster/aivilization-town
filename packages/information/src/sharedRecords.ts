@@ -146,8 +146,7 @@ export function decideSharedRecords(input: {
   if (!exists(actor) || !exists(authority) || !Number.isSafeInteger(at) || at < 0)
     return no('invalid-actor-or-time');
   const members = (ids: readonly string[]) =>
-    new Set(ids).size === ids.length &&
-    ids.every((id) => validInformationId(id) && exists(id));
+    new Set(ids).size === ids.length && ids.every((id) => validInformationId(id) && exists(id));
   if (c.type === 'registers.create') {
     if (actor !== authority) return no('direct-authority-required');
     if (!validInformationId(c.id) || Object.hasOwn(s.registers, c.id))

@@ -338,12 +338,12 @@ test('closed proposals no longer count toward the proposal cap; objections are c
   for (const id of ['p1', 'p2', 'p3']) {
     expect(propose(id).accepted).toBe(true);
     expect(propose(`${id}-extra`)).toMatchObject({ reason: 'public-proposal-limit' });
-    expect(run('b', { type: 'object', id: `${id}-o1`, proposalId: id, text: '反对' }).accepted).toBe(
-      true,
-    );
-    expect(run('c', { type: 'object', id: `${id}-o2`, proposalId: id, text: '反对' })).toMatchObject(
-      { reason: 'public-objection-limit' },
-    );
+    expect(
+      run('b', { type: 'object', id: `${id}-o1`, proposalId: id, text: '反对' }).accepted,
+    ).toBe(true);
+    expect(
+      run('c', { type: 'object', id: `${id}-o2`, proposalId: id, text: '反对' }),
+    ).toMatchObject({ reason: 'public-objection-limit' });
     expect(
       run('a', { type: 'withdraw', id, expectedRevision: s.proposals[id]!.revision }).accepted,
     ).toBe(true);

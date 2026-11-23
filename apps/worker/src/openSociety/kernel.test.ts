@@ -392,13 +392,7 @@ test('an advance over the program budget ends at the last boundary within it; th
     expect(result.ok, result.error).toBe(true);
     ends.push(result.simulationTime);
   }
-  expect(ends).toEqual([
-    start + 60_000,
-    start + 120_000,
-    start + 180_000,
-    start + 240_000,
-    target,
-  ]);
+  expect(ends).toEqual([start + 60_000, start + 120_000, start + 180_000, start + 240_000, target]);
   expect(Object.values(bounded.r.state.coordination!.runs)).toHaveLength(15);
   for (const key of ['world', 'sharedRecords', 'information'] as const)
     expect(bounded.r.state[key], key).toEqual(unbounded.r.state[key]);

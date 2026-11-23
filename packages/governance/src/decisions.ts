@@ -55,8 +55,7 @@ export function decidePublicCommand(
     if (c.expectedProcedureRevision !== s.procedureRevision)
       return no('public-procedure-revision-conflict');
     if (Object.hasOwn(s.proposals, c.id)) return no('public-proposal-id-exists');
-    if (livePublicProposals(s, at) >= s.policy.maxLiveProposals)
-      return no('public-proposal-limit');
+    if (livePublicProposals(s, at) >= s.policy.maxLiveProposals) return no('public-proposal-limit');
     try {
       assertPublicAction(c.action, s.grant);
     } catch {

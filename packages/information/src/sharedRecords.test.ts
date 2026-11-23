@@ -170,9 +170,10 @@ test('schema boundaries, prototype keys, nonfinite values and quotas reject with
     expectedRevision: 0,
   } as const;
   expect(write(two).accepted).toBe(true);
-  expect(
-    write({ ...two, key: 'one', expectedRevision: 2 }),
-  ).toEqual({ accepted: false, reason: 'record-quota' });
+  expect(write({ ...two, key: 'one', expectedRevision: 2 })).toEqual({
+    accepted: false,
+    reason: 'record-quota',
+  });
 });
 test('ACL revocation applies to delegated authority; ownership requires nominated personal acceptance', () => {
   const t = setup();

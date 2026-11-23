@@ -206,8 +206,7 @@ export function applyResidentLaborProjection(
   const retired = old
     ? process
     : retireResidentLaborSessions(process, s.actorId, (id) => {
-        const claim =
-          enterprises[process.sessions[id]!.enterpriseId]?.earnedPayroll?.claims[id];
+        const claim = enterprises[process.sessions[id]!.enterpriseId]?.earnedPayroll?.claims[id];
         return claim !== undefined && claim.paidMicros < claim.earnedMicros;
       });
   let termsBySession: Readonly<Record<string, ResidentLaborTerms>> = p.terms

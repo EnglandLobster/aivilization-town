@@ -284,7 +284,8 @@ export function nextProgramBoundary(s: CoordinationState | undefined): number | 
 /** Scheduled runs that fall due at exactly `at` (one per active schedule whose next run is then). */
 export function programRunsDueAt(s: CoordinationState | undefined, at: number): number {
   let n = 0;
-  for (const v of Object.values(s?.schedules ?? {})) if (v.status === 'active' && v.nextAt === at) n++;
+  for (const v of Object.values(s?.schedules ?? {}))
+    if (v.status === 'active' && v.nextAt === at) n++;
   return n;
 }
 export function applyCoordinationEvent(

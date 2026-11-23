@@ -181,7 +181,7 @@ test('a tool call runs the command as the resident, the result goes back, the fi
   );
 });
 
-test('a successful schedule wait ends the turn; its summary is the handoff unless the model wrote one', async () => {
+test('a successful schedule wait ends the turn; its summary is the handoff, before any text in the same reply', async () => {
   const waitCall = call("town schedule wait --until 5000 --summary '等回信'");
   const t = driverWith([say(null, [waitCall, call('messages list')])], () =>
     ok({ status: 'waiting' }),
@@ -194,10 +194,10 @@ test('a successful schedule wait ends the turn; its summary is the handoff unles
   expect(t.trace()).toMatchObject({ end: 'waiting' });
 
   const withText = driverWith(
-    [say('我去等邻居回信。', [call("schedule wait --until 5000 --summary 'x'")])],
+    [say('我去等邻居回信。', [call("schedule wait --until 5000 --summary '等邻居回信'")])],
     () => ok({ status: 'waiting' }),
   );
-  expect((await withText.run()).summary).toBe('我去等邻居回信。');
+  expect((await withText.run()).summary).toBe('等邻居回信');
   // A refused wait does not end the turn.
   const refusedWait = driverWith(
     [say(null, [call("schedule wait --until 1 --summary 'x'")]), say('没等成。')],

@@ -169,7 +169,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             const result = parsedOutput(executed.trace.output);
             if (executed.argv?.[0] === 'schedule' && executed.argv[1] === 'wait' && result.ok) {
               stop = 'waiting';
-              summary = text || flagValue(executed.argv, '--summary');
+              // The handoff the resident wrote for the wait wins over text in the same reply,
+              // which is usually narration ("I'll wait now").
+              summary = flagValue(executed.argv, '--summary') || text;
             } else if (result.error === 'turn-budget-exhausted') stop = 'budget-exhausted';
           }
           input.signal.throwIfAborted();

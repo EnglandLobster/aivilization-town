@@ -121,7 +121,7 @@ export function buildOpenResidentContext(
     delivery: {
       ...delivery,
       stage: 'opportunity-start-or-explicit-refresh',
-      note: 'Previews are literal excerpts, not complete records or read receipts. Query details when useful; omitted data may still exist. Prior CLI results may remain in provider session history.',
+      note: 'Previews are literal excerpts, not complete records or read receipts. Query details when useful; omitted data may still exist. Results of earlier commands are not part of this context; query again when needed.',
     },
     simulationTime: state.world.clock.now,
     revision: state.revision,

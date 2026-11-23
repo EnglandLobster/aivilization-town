@@ -1,0 +1,166 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  applyWorldEvent,
+  isPassiveResidentTimeEvent,
+  residentTimeSettledEvent,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
+import type { SocietyEffectOrder } from './effectOrder';
+import { applyOpenSocietyEffects } from './state';
+import type { OpenSocietyEffects, OpenSocietyState } from './types';
+
+/** Structural equality that skips shared subtrees, as undefined-valued keys are absent in JSON. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null)
+    return isDeepStrictEqual(a, b);
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((v, i) => same(v, b[i]));
+  const x = a as Record<string, unknown>,
+    y = b as Record<string, unknown>;
+  const keys = Object.keys(x).filter((k) => x[k] !== undefined);
+  return (
+    keys.length === Object.keys(y).filter((k) => y[k] !== undefined).length &&
+    keys.every((k) => same(x[k], y[k]))
+  );
+}
+
+/** A recorded world event: an original non-passive event (by index) or a settlement. */
+type Recorded = { readonly event: WorldEvent; readonly origin?: number };
+type Input = {
+  readonly state: OpenSocietyState;
+  readonly effects: OpenSocietyEffects;
+  readonly settled: OpenSocietyState;
+  readonly simulationId: string;
+  readonly id: string;
+};
+
+/**
+ * Records the passive per-cadence world events of one time advance as their outcome. The
+ * per-cadence computation is unchanged. Normally one ResidentTimeSettled event at the end replaces
+ * them all; a remaining event that can only be replayed on the state of its own moment (a formal
+ * promotion checks the score earned so far) gets the settlement up to that moment just before it.
+ * The record is used only when replaying it reproduces exactly the state the per-cadence events
+ * produced (`settled`); otherwise the advance keeps them. World event sequences stay contiguous.
+ */
+export function compactPassiveTime(input: Input): OpenSocietyEffects {
+  const events = input.effects.worldEvents ?? [];
+  if (!input.state.world.residentRest || !events.some(isPassiveResidentTimeEvent))
+    return input.effects;
+  for (const record of [settleAtEnd, settleBeforeDependents]) {
+    try {
+      const recorded = record(input, events);
+      if (recorded === undefined) continue;
+      const compacted = withWorldEvents(input.effects, recorded);
+      // Fewer recorded events: only the world event count may differ.
+      const replayed = applyOpenSocietyEffects(input.state, compacted);
+      if (same({ ...replayed, worldSequence: 0 }, { ...input.settled, worldSequence: 0 }))
+        return compacted;
+    } catch {
+      // Not replayable without per-cadence state; try the next form or keep the events.
+    }
+  }
+  return input.effects;
+}
+
+function settlement(
+  input: Input,
+  stale: WorldProjection,
+  settled: WorldProjection,
+  passive: readonly WorldEvent[],
+  sequence: number,
+) {
+  return residentTimeSettledEvent({
+    stale,
+    settled,
+    passive,
+    simulationId: input.simulationId,
+    id: `${input.id}-${sequence}`,
+    sequence,
+    from: input.state.world.clock.now,
+  });
+}
+
+function settleAtEnd(input: Input, events: readonly WorldEvent[]): Recorded[] | undefined {
+  const kept = renumber(input.state, events);
+  const stale = applyOpenSocietyEffects(input.state, withWorldEvents(input.effects, kept));
+  const event = settlement(
+    input,
+    stale.world,
+    input.settled.world,
+    events.filter(isPassiveResidentTimeEvent),
+    stale.worldSequence + 1,
+  );
+  return event && [...kept, { event }];
+}
+
+function settleBeforeDependents(
+  input: Input,
+  events: readonly WorldEvent[],
+): Recorded[] | undefined {
+  const recorded: Recorded[] = [];
+  let pending: WorldEvent[] = [];
+  let truth = input.state.world,
+    stale = input.state.world;
+  const sequence = () => input.state.worldSequence + recorded.length + 1;
+  const settle = () => {
+    const event = pending.length ? settlement(input, stale, truth, pending, sequence()) : undefined;
+    if (!event) return false;
+    recorded.push({ event });
+    stale = applyWorldEvent(stale, event);
+    pending = [];
+    return true;
+  };
+  for (const [origin, original] of events.entries()) {
+    if (isPassiveResidentTimeEvent(original)) pending.push(original);
+    else {
+      let next: WorldProjection;
+      try {
+        next = applyWorldEvent(stale, { ...original, sequence: sequence() });
+      } catch (error) {
+        if (!settle()) throw error;
+        next = applyWorldEvent(stale, { ...original, sequence: sequence() });
+      }
+      recorded.push({ event: { ...original, sequence: sequence() }, origin });
+      stale = next;
+    }
+    truth = applyWorldEvent(truth, original);
+  }
+  return pending.length && !settle() ? undefined : recorded;
+}
+
+function renumber(state: OpenSocietyState, events: readonly WorldEvent[]): Recorded[] {
+  const kept: Recorded[] = [];
+  for (const [origin, e] of events.entries())
+    if (!isPassiveResidentTimeEvent(e))
+      kept.push({ event: { ...e, sequence: state.worldSequence + kept.length + 1 }, origin });
+  return kept;
+}
+
+/** Replaces the world events and keeps every other effect at its place in the effect order. */
+function withWorldEvents(
+  effects: OpenSocietyEffects,
+  recorded: readonly Recorded[],
+): OpenSocietyEffects {
+  const worldEvents = recorded.map((r) => r.event);
+  if (!effects.effectOrder) return { ...effects, worldEvents };
+  const position = new Map(
+    recorded.flatMap((r, i) => (r.origin === undefined ? [] : [[r.origin, i] as const])),
+  );
+  const entries: SocietyEffectOrder['entries'][number][] = [];
+  let next = 0;
+  const upTo = (end: number) => {
+    for (; next < end; next++) entries.push({ family: 'worldEvents', index: next });
+  };
+  for (const entry of effects.effectOrder.entries) {
+    if (entry.family !== 'worldEvents') entries.push(entry);
+    else {
+      const at = position.get(entry.index);
+      if (at !== undefined) upTo(at + 1);
+    }
+  }
+  upTo(recorded.length);
+  return { ...effects, worldEvents, effectOrder: { ...effects.effectOrder, entries } };
+}

@@ -15,6 +15,7 @@ import type {
 } from '@aivilization/enterprise';
 import type { PublicEmploymentState, PublicEmploymentChanged } from '@aivilization/society';
 import type { PublicLaborConfiguration, PublicLaborCommittedPayload } from './publicLaborModel';
+import type { ResidentTimeSettledPayload } from './residentTimeSettlement';
 import type { EducationAuthorityEnabledPayload } from './educationAuthority';
 import type { QualificationOrigin } from '@aivilization/society';
 import type { ResidentExtractionPayload } from './residentExtraction';
@@ -1721,6 +1722,7 @@ export type WorldEventPayloadByType = {
   };
   readonly PublicLaborEnabled: PublicLaborConfiguration;
   readonly PublicLaborCommitted: PublicLaborCommittedPayload;
+  readonly ResidentTimeSettled: ResidentTimeSettledPayload;
   readonly ResidentLaborEnabled: ResidentLaborEnabledPayload;
   readonly ResidentEducationAuthorityEnabled: EducationAuthorityEnabledPayload;
   readonly ResidentProductiveEmploymentEnabled: ProductiveEmploymentState;

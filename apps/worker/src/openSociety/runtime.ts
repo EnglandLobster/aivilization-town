@@ -52,6 +52,7 @@ import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects, hasExperience } from './state';
+import { compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import type {
@@ -868,9 +869,10 @@ export class OpenSocietyRuntime {
         oldActivity.availableAt <= next.world.clock.now
       ) {
         const resident = next.residents[actorId]!;
+        // The exact end, not the end of whichever advance crossed it.
         residents.set(actorId, {
           ...resident,
-          nextWakeAt: next.world.clock.now,
+          nextWakeAt: oldActivity.availableAt,
           wakeReason: 'activity-completed',
         });
       }
@@ -883,7 +885,7 @@ export class OpenSocietyRuntime {
       if (resident !== undefined)
         residents.set(reminder.ownerId, {
           ...resident,
-          nextWakeAt: next.world.clock.now,
+          nextWakeAt: reminder.at,
           wakeReason: `reminder:${reminder.text}`,
         });
       experiences.push({
@@ -897,13 +899,22 @@ export class OpenSocietyRuntime {
         provenance: 'firsthand',
       });
     }
+    // Passive per-cadence progress is recorded as its outcome: one event, not one per resident,
+    // kind and cadence.
+    const recorded = compactPassiveTime({
+      state: this.state,
+      effects: advanceEffects,
+      settled: next,
+      simulationId: this.manifest.simulationId,
+      id: `time-${digest(['system', requestId]).slice(0, 32)}`,
+    });
     const advanced = this.journal.commit({
       actorId: 'system',
       requestId,
       fingerprint,
       capability: 'system.advance-time',
       effects: {
-        ...mergeProgramEffects(advanceEffects, {
+        ...mergeProgramEffects(recorded, {
           ...(next.collaboration
             ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
             : {}),
@@ -914,7 +925,7 @@ export class OpenSocietyRuntime {
       },
       result: {
         ok: true,
-        data: { eventCount: events.length },
+        data: { eventCount: recorded.worldEvents?.length ?? 0 },
         revision: this.state.revision + 1,
         simulationTime: next.world.clock.now,
       },

@@ -17,6 +17,7 @@ export type CoreEventType =
   | 'ResidentEnterpriseControlCommitted'
   | 'PublicLaborEnabled'
   | 'PublicLaborCommitted'
+  | 'ResidentTimeSettled'
   | 'ResidentLaborEnabled'
   | 'ResidentEducationAuthorityEnabled'
   | 'ResidentProductiveEmploymentEnabled'

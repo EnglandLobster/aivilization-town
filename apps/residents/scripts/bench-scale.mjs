@@ -4,9 +4,13 @@
 // measures the engine, the journal and the schedule, not cognition. It is an executable pipeline
 // for mechanism work; its numbers say nothing about what a real society does.
 //
-//   node scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1] [--breakdown]
-//     [--concurrency N (default: everyone due at once)] [--wake-grid off|QUANTUM_MS (default: profile)]
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+//   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1]
+//     [--breakdown] [--concurrency N (default: everyone due at once)]
+//     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
+//
+// Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
+// (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection.
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +21,7 @@ import {
   OpenSocietyRuntime,
   planResidentRound,
   postRoundAdvanceMs,
+  verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 
 const { values } = parseArgs({
@@ -27,6 +32,7 @@ const { values } = parseArgs({
     breakdown: { type: 'boolean', default: false },
     concurrency: { type: 'string' },
     'wake-grid': { type: 'string' },
+    verify: { type: 'boolean', default: false },
   },
 });
 const count = Number(values.count);
@@ -43,6 +49,14 @@ const dirBytes = (dir) =>
     0,
   );
 const round = (value) => Math.round(value * 10) / 10;
+const newestSnapshotBytes = (dir) => {
+  try {
+    const names = readdirSync(join(dir, 'journal-snapshots')).filter((n) => n.endsWith('.json'));
+    return names.length ? statSync(join(dir, 'journal-snapshots', names.sort().at(-1))).size : 0;
+  } catch {
+    return 0;
+  }
+};
 try {
   const created = createTownManifest({
     profile: values.profile,
@@ -79,11 +93,35 @@ try {
     spent[key] += performance.now() - from;
     return result;
   };
+  // Turn bookkeeping (beginTurn + finishTurn), invoke cost and state size per simulated day, to see
+  // whether any of them grows with the town's age.
+  const byDay = [];
+  const dayOf = (now) => {
+    const index = Math.floor((now - start) / 86_400_000);
+    if (byDay[index] === undefined) {
+      globalThis.gc?.();
+      byDay[index] = {
+        ms: 0,
+        turns: 0,
+        invokeMs: 0,
+        invokes: 0,
+        // At the start of the day: everything the town remembers so far.
+        stateMB: round(JSON.stringify(runtime.state).length / 1e6),
+        snapshotMB: round(newestSnapshotBytes(root) / 1e6),
+        heapMB: Math.round(process.memoryUsage().heapUsed / 1e6),
+      };
+    }
+    return byDay[index];
+  };
   const call = (actorId, name, args) => {
     calls.invoke++;
+    const from = performance.now();
     const result = timed('invoke', () =>
       runtime.invoke(actorId, { name, arguments: args, requestId: randomUUID() }),
     );
+    const day = dayOf(runtime.state.world.clock.now);
+    day.invokeMs += performance.now() - from;
+    day.invokes++;
     if (!result.ok)
       refusals[`${name}:${result.error}`] = (refusals[`${name}:${result.error}`] ?? 0) + 1;
   };
@@ -94,8 +132,6 @@ try {
   };
   let turns = 0;
   const rounds = { count: 0, due: 0, maxDue: 0 };
-  // Turn bookkeeping (beginTurn + finishTurn) per simulated day, to see whether it grows with age.
-  const bookkeepingByDay = [];
   const wallStart = performance.now();
   while (runtime.state.world.clock.now < end) {
     const plan = planResidentRound(runtime.state, runtime.manifest.policy, concurrency);
@@ -108,7 +144,7 @@ try {
     rounds.due += plan.due;
     rounds.maxDue = Math.max(rounds.maxDue, plan.due);
     const now = runtime.state.world.clock.now;
-    const day = (bookkeepingByDay[Math.floor((now - start) / 86_400_000)] ??= { ms: 0, turns: 0 });
+    const day = dayOf(now);
     const bookkeeping = (action) => {
       const from = performance.now();
       action();
@@ -148,7 +184,9 @@ try {
   const wallMs = performance.now() - wallStart;
   const commits = runtime.state.revision;
   const simulated = (runtime.state.world.clock.now - start) / 86_400_000;
+  globalThis.gc?.();
   const heapMB = Math.round(process.memoryUsage().heapUsed / 1e6);
+  const stateMB = round(JSON.stringify(runtime.state).length / 1e6);
   const breakdown = {};
   if (values.breakdown)
     for (let sequence = 1; sequence <= commits; sequence += 500)
@@ -162,12 +200,33 @@ try {
           breakdown[key].bytes += JSON.stringify(event).length;
         }
       }
+  // What the in-memory state is made of (top-level and world parts), in MB of snapshot JSON.
+  const sizes = (value) =>
+    Object.fromEntries(
+      Object.entries(value)
+        .map(([key, part]) => [key, round(JSON.stringify(part ?? null).length / 1e6)])
+        .filter(([, mb]) => mb >= 0.05)
+        .sort(([, x], [, y]) => y - x),
+    );
+  const stateBreakdown = values.breakdown
+    ? { ...sizes(runtime.state), world: sizes(runtime.state.world) }
+    : undefined;
   runtime.close();
   const bytes = dirBytes(root);
+  const historyBytes = ['resident-history.jsonl', 'resident-history-index.bin'].reduce(
+    (sum, name) => sum + (existsSync(join(root, name)) ? statSync(join(root, name)).size : 0),
+    0,
+  );
   const openStart = performance.now();
   runtime = new OpenSocietyRuntime(root);
   const reopenMs = performance.now() - openStart;
   runtime.close();
+  let verifyMs;
+  if (values.verify) {
+    const verifyStart = performance.now();
+    verifyOpenSocietyJournal(root);
+    verifyMs = performance.now() - verifyStart;
+  }
   console.log(
     JSON.stringify(
       {
@@ -180,12 +239,18 @@ try {
         commits,
         engineSeconds: round(wallMs / 1000),
         townMB: round(bytes / 1e6),
+        // Every experience and reminder/cognition version, on disk (derived from the journal).
+        historyMB: round(historyBytes / 1e6),
         mbPerResidentDay: round(bytes / 1e6 / count / simulated),
         bytesPerCommit: Math.round(bytes / commits),
         msPerInvoke: round(spent.invoke / calls.invoke),
         msPerAdvance: round(spent.advance / calls.advance),
         msPerTurnBookkeeping: round((spent.begin + spent.finish) / turns),
-        msPerTurnBookkeepingByDay: bookkeepingByDay.map((day) => round(day.ms / day.turns)),
+        msPerTurnBookkeepingByDay: byDay.map((day) => round(day.ms / day.turns)),
+        msPerInvokeByDay: byDay.map((day) => round(day.invokeMs / day.invokes)),
+        stateMBByDay: byDay.map((day) => day.stateMB),
+        snapshotMBByDay: byDay.map((day) => day.snapshotMB),
+        heapMBByDay: byDay.map((day) => day.heapMB),
         rounds: rounds.count,
         roundsPerDay: round(rounds.count / simulated),
         avgDuePerRound: round(rounds.due / rounds.count),
@@ -194,7 +259,10 @@ try {
         contextKB: round(calls.contextBytes / turns / 1024),
         msPerContext: round(spent.context / turns),
         heapMB,
+        stateMB,
+        snapshotMB: round(newestSnapshotBytes(root) / 1e6),
         reopenSeconds: round(reopenMs / 1000),
+        ...(verifyMs === undefined ? {} : { verifyJournalSeconds: round(verifyMs / 1000) }),
         refusals,
         ...(values.breakdown
           ? {
@@ -207,6 +275,7 @@ try {
                     { count: value.commits, mb: round(value.bytes / 1e6) },
                   ]),
               ),
+              stateBreakdown,
             }
           : {}),
       },

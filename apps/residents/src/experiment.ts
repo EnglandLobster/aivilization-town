@@ -16,6 +16,8 @@ import {
   isTownProfile,
   type OpenSocietyManifest,
 } from '@aivilization/worker';
+import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
+import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
 
 /**
  * A free-run experiment: arms (towns) that run in parallel with the same model and settings until
@@ -24,7 +26,7 @@ import {
  * change later (to extend a run). Every start records which engine build ran.
  */
 export const EXPERIMENT_VERSION = 'open-society-experiment-v1';
-/** Parallel resident slots in one run; each is one OpenCode process, so memory is the real limit. */
+/** Parallel resident slots in one run (with OpenCode, each is a process of about 550 MB). */
 export const MAX_RUN_CONCURRENCY = 1000;
 export type ExperimentArm = {
   readonly name: string;
@@ -37,6 +39,9 @@ export type ExperimentDefinition = {
   readonly version: typeof EXPERIMENT_VERSION;
   readonly name: string;
   readonly model: string;
+  /** Default `agent`; its endpoint and key come from `endpoint` or the environment. */
+  readonly driver?: 'agent' | 'opencode';
+  readonly endpoint?: string;
   readonly opencode?: string;
   readonly timeoutMs: number;
   readonly concurrency: number;
@@ -64,6 +69,8 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
     'version',
     'name',
     'model',
+    'driver',
+    'endpoint',
     'opencode',
     'timeoutMs',
     'concurrency',
@@ -93,10 +100,16 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
   });
   if (new Set(arms.map((a) => resolve(a.root))).size !== arms.length) fail('arms.root-duplicate');
   if (new Set(arms.map((a) => a.name)).size !== arms.length) fail('arms.name-duplicate');
+  if (v.driver !== undefined && v.driver !== 'agent' && v.driver !== 'opencode') fail('driver');
+  const driver = v.driver ?? 'agent';
+  if (v.opencode !== undefined && driver !== 'opencode') fail('opencode-requires-driver-opencode');
+  if (v.endpoint !== undefined && driver !== 'agent') fail('endpoint-requires-driver-agent');
   return {
     version: EXPERIMENT_VERSION,
     name: text(v.name, 'name'),
     model: text(v.model, 'model'),
+    driver,
+    ...(v.endpoint === undefined ? {} : { endpoint: text(v.endpoint, 'endpoint') }),
     ...(v.opencode === undefined ? {} : { opencode: text(v.opencode, 'opencode') }),
     timeoutMs: int(v.timeoutMs, 'timeoutMs', 1000, 600_000),
     concurrency: int(v.concurrency, 'concurrency', 1, MAX_RUN_CONCURRENCY),
@@ -106,12 +119,19 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
   };
 }
 
-/** What may not change once an arm has run: everything except the target and outage limit. */
+/**
+ * What may not change once an arm has run: everything except the target and outage limit. The
+ * agent driver also pins its prompt version, so a changed prompt cannot extend an arm silently;
+ * OpenCode arms keep the pin shape they had before drivers were selectable.
+ */
 function pinned(definition: ExperimentDefinition, arm: ExperimentArm) {
   return {
     version: definition.version,
     name: definition.name,
     model: definition.model,
+    ...(definition.driver === 'opencode'
+      ? {}
+      : { driver: 'agent', promptVersion: RESIDENT_AGENT_PROMPT_VERSION }),
     opencode: definition.opencode ?? null,
     timeoutMs: definition.timeoutMs,
     concurrency: definition.concurrency,
@@ -138,11 +158,19 @@ function fileDigest(path: string): string {
 /** Prepare every arm (init, check, pin) before any of them starts running. */
 export function prepareExperiment(definition: ExperimentDefinition, cli: string) {
   const require = createRequire(import.meta.url);
+  // Fails before any arm is touched when the agent's endpoint, key or model is missing.
+  const driver = resolveResidentDriver({
+    driver: definition.driver,
+    model: definition.model,
+    endpoint: definition.endpoint,
+    opencode: definition.opencode,
+  });
   const engine = {
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
     skill: RESIDENT_SKILL_VERSION,
     residentsCli: fileDigest(cli),
     worker: fileDigest(require.resolve('@aivilization/worker')),
+    driver: describeResidentDriver(driver),
   };
   let wakeGrid: string | undefined;
   return definition.arms.map((arm) => {
@@ -221,8 +249,11 @@ export async function runExperiment(
               root,
               '--mode',
               'free',
+              '--driver',
+              definition.driver ?? 'agent',
               '--model',
               definition.model,
+              ...(definition.endpoint === undefined ? [] : ['--endpoint', definition.endpoint]),
               '--target-opportunities',
               String(definition.targetOpportunities),
               '--concurrency',

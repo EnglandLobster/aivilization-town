@@ -8,13 +8,19 @@ import { join } from 'node:path';
 import type { OpenAgentDriver, OpenToolResult } from '@aivilization/agent-runtime';
 import type { ResidentPartitionExecution } from './partitionExecution';
 import { townRequest, type TownConnection } from './townConnection';
-import { createOpenCodeResidentDriver } from './openCode';
+import {
+  createResidentDriver,
+  resolveResidentDriver,
+  type ResidentDriverConfig,
+} from './residentDriver';
 /** One remote compute opportunity. Only a short-lived actor token reaches the resident driver. */
 export async function runResidentPartitionOpportunity(input: {
   readonly connection: TownConnection;
   readonly directory: string;
   readonly claimId: string;
-  readonly model: string;
+  /** Default: the agent driver from the environment (`model` overrides its model). */
+  readonly driver?: ResidentDriverConfig;
+  readonly model?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly createDriver?: (input: {
@@ -28,6 +34,11 @@ export async function runResidentPartitionOpportunity(input: {
   const timeout = input.timeoutMs ?? 180000;
   if (!Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 600000)
     throw Error('invalid-partition-timeout');
+  // Resolved before claiming, so a missing provider setting never takes an opportunity.
+  const driverConfig =
+    input.createDriver === undefined
+      ? (input.driver ?? resolveResidentDriver({ model: input.model }))
+      : undefined;
   const identity = (await townRequest(input.connection, '/partition/identity')) as ReturnType<
     ResidentPartitionExecution['identity']
   >;
@@ -68,8 +79,7 @@ export async function runResidentPartitionOpportunity(input: {
     };
     try {
       const driver =
-        input.createDriver?.(driverInput) ??
-        createOpenCodeResidentDriver({ ...driverInput, model: input.model });
+        input.createDriver?.(driverInput) ?? createResidentDriver(driverConfig!, driverInput);
       const signals = [
         AbortSignal.timeout(Math.min(timeout, Math.max(1, claim.remainingLeaseMs - 250))),
         ...(input.signal ? [input.signal] : []),

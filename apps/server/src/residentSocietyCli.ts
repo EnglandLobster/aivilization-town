@@ -1,9 +1,15 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
-import { startResidentSocietyDaemon } from '@aivilization/residents';
+import {
+  describeResidentDriver,
+  resolveResidentDriver,
+  startResidentSocietyDaemon,
+} from '@aivilization/residents';
 
-export const RESIDENT_SOCIETY_CLI_HELP = `resident-society --root DIR [--port 4320] [--model PROVIDER/MODEL] [--timeout 180000] [--max-opportunities N]
-Runs autonomous OpenCode residents through the original identity-bound town CLI and complete society journal.
+export const RESIDENT_SOCIETY_CLI_HELP = `resident-society --root DIR [--port 4320] [--driver agent|opencode] [--model MODEL] [--endpoint URL] [--timeout 180000] [--max-opportunities N]
+Runs autonomous residents through the original identity-bound town CLI and complete society journal.
+--driver agent (default) is the native resident agent: it needs --model or AIVILIZATION_LLM_MODEL, --endpoint or
+AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY. --driver opencode runs OpenCode residents (default model opencode-go/deepseek-v4.1-flash).
 DIR must already contain an explicitly initialized open society manifest; canonical data is never implicitly migrated.
 No task/story is injected. Provider failure stops this process for inspection. SIGINT/SIGTERM stops the provider before releasing the writer.
 The existing canonical planner remains the default without the resident-society subcommand.
@@ -16,7 +22,9 @@ export function resolveResidentSocietyCli(argv: readonly string[]) {
     options: {
       root: { type: 'string' },
       port: { type: 'string', default: '4320' },
-      model: { type: 'string', default: 'opencode-go/deepseek-v4.1-flash' },
+      driver: { type: 'string', default: 'agent' },
+      model: { type: 'string' },
+      endpoint: { type: 'string' },
       timeout: { type: 'string', default: '180000' },
       'max-opportunities': { type: 'string' },
       help: { type: 'boolean' },
@@ -36,7 +44,9 @@ export function resolveResidentSocietyCli(argv: readonly string[]) {
     help: false as const,
     options: {
       root: resolve(values.root),
-      model: values.model,
+      driver: values.driver,
+      ...(values.model === undefined ? {} : { model: values.model }),
+      ...(values.endpoint === undefined ? {} : { endpoint: values.endpoint }),
       port: integer(values.port, 0, 65535),
       timeoutMs: integer(values.timeout, 1000, 600000),
       ...(values['max-opportunities'] === undefined
@@ -51,8 +61,15 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
     console.log(RESIDENT_SOCIETY_CLI_HELP);
     return;
   }
+  const { driver: kind, model, endpoint, ...options } = config.options;
+  // Resolved before the town opens: a missing endpoint or key stops here, not mid-opportunity.
+  const driver = resolveResidentDriver({ driver: kind, model, endpoint });
+  console.log(
+    JSON.stringify({ event: 'resident-society-driver', ...describeResidentDriver(driver) }),
+  );
   const application = await startResidentSocietyDaemon({
-    ...config.options,
+    ...options,
+    driver,
     onProgress: (event) => console.log(JSON.stringify({ event: 'resident-opportunity', ...event })),
   });
   const stop = () => {

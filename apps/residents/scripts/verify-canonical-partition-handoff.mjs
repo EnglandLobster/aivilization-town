@@ -153,6 +153,8 @@ try {
           server.url,
           '--source-credentials',
           join(output, `${partition.id}-credentials.json`),
+          '--driver',
+          'opencode',
           '--model',
           model,
           '--timeout',

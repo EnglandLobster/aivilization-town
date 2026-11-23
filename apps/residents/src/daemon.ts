@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
 import { OpenSocietyRuntime, planResidentRound, postRoundAdvanceMs } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
-import { createOpenCodeResidentDriver } from './openCode';
+import {
+  createResidentDriver,
+  residentDriverDirectory,
+  resolveResidentDriver,
+  type ResidentDriverConfig,
+} from './residentDriver';
 import { startResidentServer } from './server';
 import type { TownConnection } from './townConnection';
 
@@ -17,7 +21,9 @@ type DriverFactory = (input: {
 export type ResidentSocietyDaemonOptions = {
   readonly root: string;
   readonly port?: number;
-  readonly model: string;
+  /** Default: the agent driver from the environment (`model` overrides its model). */
+  readonly driver?: ResidentDriverConfig;
+  readonly model?: string;
   readonly timeoutMs?: number;
   readonly maxOpportunities?: number;
   readonly createDriver?: DriverFactory;
@@ -38,6 +44,11 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
     (!Number.isSafeInteger(options.maxOpportunities) || options.maxOpportunities < 1)
   )
     throw Error('invalid-daemon-opportunity-limit');
+  // Resolved before the town opens, so a missing provider setting fails before any opportunity.
+  const driverConfig =
+    options.createDriver === undefined
+      ? (options.driver ?? resolveResidentDriver({ model: options.model }))
+      : undefined;
   const runtime = new OpenSocietyRuntime(options.root);
   const controller = new AbortController();
   let server: Awaited<ReturnType<typeof startResidentServer>>;
@@ -81,12 +92,11 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
         const driverInput = {
           actorId,
           connection: { endpoint: server.url, token: credentials.residents[actorId]! },
-          directory: join(options.root, 'opencode', actorId),
+          directory: residentDriverDirectory(options.root, driverConfig?.kind ?? 'agent', actorId),
           ...(sessionId ? { sessionId } : {}),
         };
         const driver =
-          options.createDriver?.(driverInput) ??
-          createOpenCodeResidentDriver({ ...driverInput, model: options.model });
+          options.createDriver?.(driverInput) ?? createResidentDriver(driverConfig!, driverInput);
         result = await driver.run({
           actorId,
           turnId: turn.id,

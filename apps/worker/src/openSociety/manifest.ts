@@ -63,6 +63,10 @@ import {
   createAivilizationPopulationScenarioPreset,
   createCommodityMarketPoolSeeds,
   productionRecipes,
+  allocateTownDistrictResidents,
+  createTownDistrictLocations,
+  townDistrictCount,
+  TOWN_DISTRICTS_POLICY,
 } from '@aivilization/content';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
@@ -78,17 +82,30 @@ import {
   DOCUMENT_METADATA_POLICY,
 } from '@aivilization/information';
 import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
-import { asLocationId } from '@aivilization/sim-core';
-import type { WorldProjection } from '@aivilization/world';
+import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { createWorldProjectionFromScenario } from '../scenarioProjection';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
+/** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
+export const OPEN_SOCIETY_MAX_RESIDENTS = 2_000;
+/**
+ * What one district brings to a town (town-districts-v1). A town of D districts has D times each, so
+ * per-capita amounts stay those of a full small-town district at any size. Places, homes, sources and
+ * construction sites come with each district's map; these are the town-wide accounts.
+ */
+export const TOWN_DISTRICT_ENDOWMENT = {
+  treasury: 50_000,
+  bankReserves: 200_000,
+  marketCommodityReserve: 100,
+  marketCurrencyReserve: 1_000,
+} as const;
 /**
  * Explicit economy shape for experiments about interdependence. `raw-materials-only` keeps the
  * outside market for extractable raw goods but leaves every processed good to residents.
+ * `treasury` is per district.
  */
 export type OpenSocietyEconomyShape = {
   readonly treasury: number;
@@ -195,8 +212,9 @@ export function createOpenSocietyManifest(input: {
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
   const count = input.count ?? 3;
-  if (!Number.isSafeInteger(count) || count < 1 || count > 50)
-    throw new Error('open-experiment-count-must-be-1-to-50');
+  if (!Number.isSafeInteger(count) || count < 1 || count > OPEN_SOCIETY_MAX_RESIDENTS)
+    throw new Error(`open-experiment-count-must-be-1-to-${OPEN_SOCIETY_MAX_RESIDENTS}`);
+  const districts = townDistrictCount(count);
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
@@ -209,17 +227,20 @@ export function createOpenSocietyManifest(input: {
     agentCount: count,
     idPrefix: 'resident',
     displayNamePrefix: '市民',
-    ...(initialization === 'newcomers'
-      ? { initialLocationIds: Array.from({ length: count }, () => asLocationId('town-square')) }
-      : {}),
+    serialDigits: 4,
+    locations: createTownDistrictLocations(districts),
+    ...allocateTownDistrictResidents(count, initialization),
   });
   const initialized = continuity
     ? initializeResidentPopulation(rawPreset, seed, initialization, rhythm!.physiologyMaximum)
     : undefined;
   const preset = initialized?.preset ?? rawPreset;
-  const treasury = input.economy?.treasury ?? 50_000;
-  const bankReserves = 200_000;
-  const pools = createCommodityMarketPoolSeeds({ commodityReserve: 100, currencyReserve: 1000 });
+  const treasury = (input.economy?.treasury ?? TOWN_DISTRICT_ENDOWMENT.treasury) * districts;
+  const bankReserves = TOWN_DISTRICT_ENDOWMENT.bankReserves * districts;
+  const pools = createCommodityMarketPoolSeeds({
+    commodityReserve: TOWN_DISTRICT_ENDOWMENT.marketCommodityReserve * districts,
+    currencyReserve: TOWN_DISTRICT_ENDOWMENT.marketCurrencyReserve * districts,
+  });
   const baseWorld = createWorldProjectionFromScenario({
     preset,
     treasury,
@@ -256,7 +277,9 @@ export function createOpenSocietyManifest(input: {
   };
   const premisesWorld = {
     ...materialsWorld,
-    ...(premisesEnabled ? seedOpenPremises(materialsWorld, input.facilityUse !== false) : {}),
+    ...(premisesEnabled
+      ? seedOpenPremises(materialsWorld, input.facilityUse !== false, districts)
+      : {}),
   };
   let world: WorldProjection = {
     ...premisesWorld,
@@ -269,7 +292,7 @@ export function createOpenSocietyManifest(input: {
       enableResidentExtractionEvent({
         projection: world,
         policies: openWorldPolicies(seed, world, rhythm),
-        sources: seedOpenMaterialSources(world),
+        sources: seedOpenMaterialSources(world, districts),
         requestId: 'seed-physical-production-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -390,7 +413,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicEmploymentEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: perDistrictPublicHiring(openWorldPolicies(seed, world, rhythm), districts),
         requestId: 'seed-public-employment-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -584,6 +607,8 @@ export function createOpenSocietyManifest(input: {
             coordination: SOCIETY_KERNEL_POLICY.coordination.version,
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
+      townWorld: TOWN_DISTRICTS_POLICY.version,
+      townDistricts: String(districts),
       mode: 'experimental-open-agent',
       worldPolicyAdapter: rhythm ? 'resident-natural-day-adapter-v1' : 'canonical-world-adapter-v1',
       ...(rhythm
@@ -633,6 +658,28 @@ export function createOpenSocietyManifest(input: {
       ...(input.cityApps === false ? {} : { cityApps: CITY_APPS_VERSION }),
       documentIndex: 'document-index-v1',
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
+    },
+  };
+}
+/** Public recruitment opens the inherited per-cycle places per occupation in every district. */
+function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: number) {
+  const application = policies.jobApplication;
+  if (!application?.recruitmentCycle) return policies;
+  const cycle = application.recruitmentCycle;
+  return {
+    ...policies,
+    jobApplication: {
+      ...application,
+      recruitmentCycle: {
+        ...cycle,
+        defaultOccupationCapacity: cycle.defaultOccupationCapacity * districts,
+        occupationCapacityOverrides: Object.fromEntries(
+          Object.entries(cycle.occupationCapacityOverrides).map(([name, n]) => [
+            name,
+            n * districts,
+          ]),
+        ),
+      },
     },
   };
 }

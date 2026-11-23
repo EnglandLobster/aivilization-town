@@ -1,4 +1,4 @@
-import { productionRecipes } from '@aivilization/content';
+import { productionRecipes, townDistrictLocationId, townLocations } from '@aivilization/content';
 import {
   assertMaterialSourceOrigin,
   type MaterialSourceOrigin,
@@ -6,16 +6,34 @@ import {
 } from '@aivilization/materials';
 import type { WorldProjection } from '@aivilization/world';
 export const EXTRACTION_SEED_VERSION = 'explicit-finite-material-sources-v1';
-/** Explicit coarse initial resource area; no inferred history, automatic regeneration or duplicate legacy pool. */
-export function seedOpenMaterialSources(world: WorldProjection): readonly MaterialSourceSeed[] {
-  const location = Object.values(world.locations)
-    .filter((l) => l.kind === 'production')
-    .sort((a, b) => a.locationId.localeCompare(b.locationId, 'en'))[0];
-  if (!location) throw Error('finite-material-sources-require-production-location');
+/**
+ * Explicit coarse initial resource area in each district's production place; no inferred history,
+ * automatic regeneration or duplicate legacy pool.
+ */
+export function seedOpenMaterialSources(
+  world: WorldProjection,
+  districts = 1,
+): readonly MaterialSourceSeed[] {
+  return Array.from({ length: districts }, (_, index) =>
+    districtMaterialSources(world, index + 1),
+  ).flat();
+}
+/** District k's raw sources depend only on k, so a district added later gets the same land. */
+export function districtMaterialSources(
+  world: WorldProjection,
+  district: number,
+): MaterialSourceSeed[] {
+  const template = townLocations.find((l) => l.kind === 'production')!.locationId;
+  const location = world.locations[townDistrictLocationId(template, district)];
+  if (location?.kind !== 'production')
+    throw Error('finite-material-sources-require-production-location');
   return productionRecipes
     .filter((r) => Object.keys(r.inputs).length === 0)
     .map((r) => ({
-      id: `source-${r.output.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      id: townDistrictLocationId(
+        `source-${r.output.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        district,
+      ),
       locationId: location.locationId,
       commodity: r.output,
       initialQuantity: 100,

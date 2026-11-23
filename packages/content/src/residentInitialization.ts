@@ -36,18 +36,22 @@ export function initializeResidentPopulation(
   const pick = (items: readonly string[]) => items[Math.floor(rng.nextFloat() * items.length)]!;
   const backgrounds: Record<string, string> = {};
   const acquaintances: Record<string, readonly string[]> = {};
-  const agentSeeds = preset.agentSeeds.map((agent, index) => {
+  // Neighbours are people who share a home location (in a districted town, a district).
+  const neighbourhoods = new Map<string | null, string[]>();
+  const position = new Map<string, number>();
+  for (const agent of preset.agentSeeds) {
+    const ring = neighbourhoods.get(agent.residenceLocationId ?? null) ?? [];
+    neighbourhoods.set(agent.residenceLocationId ?? null, ring);
+    position.set(agent.agentId, ring.push(agent.agentId) - 1);
+  }
+  const agentSeeds = preset.agentSeeds.map((agent) => {
     backgrounds[agent.agentId] =
       `初始化设定（不是实际运行经历）：${pick(interests)}；${pick(tendencies)}；${pick(contact)}。这些只是起点，你可以改变看法，也没有指定的任务或成功标准。`;
+    const ring = neighbourhoods.get(agent.residenceLocationId ?? null)!,
+      at = position.get(agent.agentId)!;
     acquaintances[agent.agentId] =
-      mode === 'settled' && preset.agentSeeds.length > 1
-        ? [
-            ...new Set([
-              preset.agentSeeds[(index + preset.agentSeeds.length - 1) % preset.agentSeeds.length]!
-                .agentId,
-              preset.agentSeeds[(index + 1) % preset.agentSeeds.length]!.agentId,
-            ]),
-          ]
+      mode === 'settled' && ring.length > 1
+        ? [...new Set([ring[(at + ring.length - 1) % ring.length]!, ring[(at + 1) % ring.length]!])]
         : [];
     const job =
       mode === 'settled' && rng.nextFloat() < 0.7

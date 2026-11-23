@@ -791,7 +791,8 @@ export class OpenSocietyRuntime {
       : {};
     const appendEffects = (batch: OpenSocietyEffects) => {
       advanceEffects = mergeProgramEffects(advanceEffects, batch);
-      events.push(...(batch.worldEvents ?? []));
+      // A loop, not push(...): one advance of a large town can exceed the engine's argument limit.
+      for (const event of batch.worldEvents ?? []) events.push(event);
       working = applyOpenSocietyEffects(working, batch);
     };
     while (working.world.clock.now < target) {

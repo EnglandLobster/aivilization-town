@@ -35,6 +35,7 @@ import type { ToolExecution } from './informationTools';
 import { controllerAvailable, principalVisibleTo } from './resourceControlAccess';
 import { parseMaterialCommand } from './materialCommands';
 import { ToolRefusal, stringArg, pageItems } from './arguments';
+import { nearestFirst } from './nearby';
 import { digest } from './journal';
 import { worldExperiences } from './worldTools';
 import { openWorldPolicies } from './manifest';
@@ -166,9 +167,14 @@ export function executeMaterialTool(
         : {}),
       ...(name === 'sources.list'
         ? pageItems(
-            Object.values(state.extraction.sources)
-              .sort((a, b) => a.id.localeCompare(b.id, 'en'))
-              .map(sourceMetadata),
+            nearestFirst(
+              s.world,
+              a,
+              Object.values(state.extraction.sources).sort((a, b) =>
+                a.id.localeCompare(b.id, 'en'),
+              ),
+              (v) => v.locationId,
+            ).map(sourceMetadata),
             args,
           )
         : { source: sourceMetadata(source!) }),

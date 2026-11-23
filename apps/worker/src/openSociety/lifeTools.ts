@@ -4,6 +4,7 @@ import {
   resolveResidentialOccupancy,
 } from '@aivilization/world';
 import { pageItems, ToolRefusal } from './arguments';
+import { nearestFirst } from './nearby';
 import type { OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
 /** Where people can live: residential locations, their capacity and current occupancy. */
@@ -14,29 +15,37 @@ export function executeLifeTool(
   args: Readonly<Record<string, unknown>>,
 ): ToolExecution {
   if (name !== 'housing.list') throw new ToolRefusal('unknown-life-command');
-  return {
-    data: pageItems(
-      Object.values(state.world.locations)
-        .filter((l) => l.kind === 'residence')
-        .map((l) => {
-          const premises = premisesAtLocation(state.world, l.locationId);
-          return {
-            id: l.locationId,
-            name: l.name,
-            capacity: l.capacity,
-            occupied: resolveResidentialOccupancy(state.world, l.locationId),
-            ...(premises
-              ? {
-                  premisesStatus: premises.status,
-                  condition: premises.condition,
-                  mayChooseResidence: mayResideWorldPremises(state.world, actorId, l.locationId),
-                  details: `town premises read --id ${premises.id}`,
-                }
-              : {}),
-          };
-        }),
-      args,
+  // Nearest homes first; occupancy is counted only for the page that is returned.
+  const page = pageItems(
+    nearestFirst(
+      state.world,
+      actorId,
+      Object.values(state.world.locations).filter((l) => l.kind === 'residence'),
+      (l) => String(l.locationId),
     ),
+    args,
+  );
+  return {
+    data: {
+      ...page,
+      items: page.items.map((l) => {
+        const premises = premisesAtLocation(state.world, l.locationId);
+        return {
+          id: l.locationId,
+          name: l.name,
+          capacity: l.capacity,
+          occupied: resolveResidentialOccupancy(state.world, l.locationId),
+          ...(premises
+            ? {
+                premisesStatus: premises.status,
+                condition: premises.condition,
+                mayChooseResidence: mayResideWorldPremises(state.world, actorId, l.locationId),
+                details: `town premises read --id ${premises.id}`,
+              }
+            : {}),
+        };
+      }),
+    },
     effects: {},
   };
 }

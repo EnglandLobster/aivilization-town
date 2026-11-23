@@ -17,6 +17,7 @@ export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
 }
 export const INTERDEPENDENT_ECONOMY = {
+  /** Per district (town-districts-v1). */
   treasury: 3_000,
   outsideMarket: 'raw-materials-only',
 } as const;

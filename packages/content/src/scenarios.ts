@@ -625,6 +625,8 @@ export type CreateAivilizationPopulationAgentSeedsInput = {
   /** Optional per-agent durable homes, used by scenario capacity allocation. */
   readonly residenceLocationIds?: readonly (LocationId | null)[];
   readonly residentialTier?: number;
+  /** Zero-padded width of the serial in IDs and display names; defaults to 3. */
+  readonly serialDigits?: number;
   readonly source?: string;
 };
 
@@ -648,6 +650,8 @@ export type CreateAivilizationPopulationScenarioPresetInput = {
    * partition, otherwise every shard can consume the same finite slots.
    */
   readonly residenceLocationIds?: readonly (LocationId | null)[];
+  /** Zero-padded width of the serial in IDs and display names; defaults to 3. */
+  readonly serialDigits?: number;
   readonly source?: string;
 };
 
@@ -1553,8 +1557,10 @@ export function createAivilizationPopulationAgentSeeds(
   const locationIds = input.locationIds ?? townLocations.map((location) => location.locationId);
   const residenceLocationId =
     input.residenceLocationId === undefined ? null : input.residenceLocationId;
+  const serialDigits = input.serialDigits ?? 3;
 
   assertPositiveInteger(input.agentCount, 'agentCount');
+  assertPositiveInteger(serialDigits, 'serialDigits');
   assertNonEmptyString(idPrefix, 'idPrefix');
   assertNonEmptyString(displayNamePrefix, 'displayNamePrefix');
   assertPositiveInteger(startingIndex, 'startingIndex');
@@ -1564,7 +1570,7 @@ export function createAivilizationPopulationAgentSeeds(
 
   return Array.from({ length: input.agentCount }, (_, index) => {
     const serial = startingIndex + index;
-    const serialLabel = formatAgentSerial(serial);
+    const serialLabel = formatAgentSerial(serial, serialDigits);
     const mbti =
       aivilizationScenarioDefaults.mbtiTypes[
         index % aivilizationScenarioDefaults.mbtiTypes.length
@@ -1637,6 +1643,7 @@ export function createAivilizationPopulationScenarioPreset(
         : { displayNamePrefix: input.displayNamePrefix }),
       ...(input.startingIndex === undefined ? {} : { startingIndex: input.startingIndex }),
       ...(input.residentialTier === undefined ? {} : { residentialTier: input.residentialTier }),
+      ...(input.serialDigits === undefined ? {} : { serialDigits: input.serialDigits }),
       locationIds: initialLocationIds,
       residenceLocationIds,
       source,
@@ -1706,8 +1713,8 @@ export const aivilizationAblationScenarioPreset = {
   source: ablationSetupSource,
 } as const satisfies ScenarioPreset;
 
-function formatAgentSerial(value: number): string {
-  return String(value).padStart(3, '0');
+function formatAgentSerial(value: number, digits = 3): string {
+  return String(value).padStart(digits, '0');
 }
 
 function assertNonEmptyString(value: string, name: string): void {

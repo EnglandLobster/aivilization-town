@@ -33,6 +33,7 @@ import {
   constructionKind,
 } from './premisesCommands';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
+import { nearestFirst } from './nearby';
 import { digest } from './journal';
 import { worldExperiences } from './worldTools';
 export function premisesAuthorization(
@@ -123,7 +124,10 @@ export function executePremisesTool(
   if (name === 'sites.list')
     return result({
       landUsePolicy: state.landUsePolicy,
-      ...pageItems(Object.values(state.sites), args),
+      ...pageItems(
+        nearestFirst(s.world, a, Object.values(state.sites), (v) => v.parentLocationId),
+        args,
+      ),
     });
   if (name === 'sites.read') {
     const site = state.sites[id];

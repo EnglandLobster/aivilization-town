@@ -172,6 +172,33 @@ export function resolveSpatialRoute(input: {
   });
 }
 
+/**
+ * Uncongested travel seconds from one location to every reachable one over explicit connections,
+ * for "nearest first" reads. Unreachable locations are absent; a route still decides each journey.
+ */
+export function travelSecondsFrom(
+  locations: Readonly<Record<string, WorldLocationState>>,
+  fromLocationId: LocationId,
+): ReadonlyMap<LocationId, number> {
+  const settled = new Map<LocationId, number>();
+  const frontier = new Map<LocationId, number>([[fromLocationId, 0]]);
+  while (frontier.size > 0) {
+    let current: LocationId | undefined;
+    for (const [id, seconds] of frontier)
+      if (current === undefined || seconds < frontier.get(current)!) current = id;
+    const seconds = frontier.get(current!)!;
+    frontier.delete(current!);
+    settled.set(current!, seconds);
+    for (const connection of locations[current!]?.connections ?? []) {
+      if (settled.has(connection.targetLocationId)) continue;
+      const candidate = seconds + connection.travelDurationSeconds;
+      if (candidate < (frontier.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY))
+        frontier.set(connection.targetLocationId, candidate);
+    }
+  }
+  return settled;
+}
+
 function createRoute(input: {
   readonly locationIds: readonly LocationId[];
   readonly baseTravelDurationSeconds: number;

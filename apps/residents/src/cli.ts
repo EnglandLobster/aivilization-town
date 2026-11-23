@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import {
   createTownManifest,
   isTownProfile,
+  OPEN_SOCIETY_MAX_RESIDENTS,
   OpenSocietyRuntime,
   recoverOpenSocietyJournal,
   createSocietyMetrics,
@@ -75,7 +76,7 @@ function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 const HELP = `Open Agent Society — one authoritative experimental town
-  init    --root DIR --count 3 --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
+  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification --model PROVIDER/MODEL [--concurrency N]
           free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): residents due at the same simulated time act
@@ -390,7 +391,7 @@ async function main() {
     command === 'init'
       ? createTownManifest({
           ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
-          count: integer(values.count, 1, 50),
+          count: integer(values.count, 1, OPEN_SOCIETY_MAX_RESIDENTS),
           initialization: values.initialization as 'settled' | 'newcomers',
         })
       : undefined,

@@ -59,6 +59,15 @@ try {
   let runtime = new OpenSocietyRuntime(root, manifest);
   const ids = manifest.residents.map((resident) => resident.id);
   const locations = Object.keys(manifest.initialWorld.locations);
+  // Residents move within their home district (town-districts-v1 suffixes IDs with -dNN) and
+  // study only at a course location, going to their district's school first.
+  const districtOf = (locationId) => /-d\d+$/.exec(locationId ?? '')?.[0] ?? '';
+  const localPlaces = (actorId) =>
+    locations.filter(
+      (id) =>
+        districtOf(id) === districtOf(manifest.initialWorld.agents[actorId].residenceLocationId),
+    );
+  const isSchool = (id) => manifest.initialWorld.locations[id]?.kind === 'education';
   const start = runtime.state.world.clock.now;
   const end = start + simDays * 86_400_000;
   const spent = { invoke: 0, advance: 0, begin: 0, finish: 0, context: 0 };
@@ -121,10 +130,13 @@ try {
           recipientId: ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length],
           content: 'How is the harvest going today? '.repeat(4),
         });
+      const here = runtime.state.world.agents[actorId].locationId;
+      const local = localPlaces(actorId).filter((id) => id !== here);
       if (hour >= 22 || hour < 6) call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
       else if (turn % 2 === 0)
-        call(actorId, 'world.move', { targetLocationId: locations[turn % locations.length] });
-      else call(actorId, 'world.study', { durationSeconds: 3600 });
+        call(actorId, 'world.move', { targetLocationId: local[turn % local.length] });
+      else if (isSchool(here)) call(actorId, 'world.study', { durationSeconds: 3600 });
+      else call(actorId, 'world.move', { targetLocationId: local.find(isSchool) });
     }
     for (const actorId of plan.actorIds)
       bookkeeping(() =>

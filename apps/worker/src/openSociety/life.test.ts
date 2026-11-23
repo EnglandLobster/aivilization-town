@@ -79,7 +79,7 @@ test('independent group consent, proposals, block enforcement, bounded perceptio
   ok(b, 'proposals.respond', { id: 'p', expectedRevision: 1, accept: true });
   ok(c, 'proposals.respond', { id: 'p', expectedRevision: 2, accept: true });
   ok(b, 'commitments.declare', { id: 'p', kind: 'disputed', content: '我认为还未完成' });
-  expect(call('resident-003', 'groups.members', { groupId: 'g' }).ok).toBe(false);
+  expect(call(c, 'groups.members', { groupId: 'g' }).ok).toBe(false);
   expect(r.context(a).lifeInbox?.items.length).toBeLessThanOrEqual(6);
   const before = structuredClone(r.state);
   r.close();

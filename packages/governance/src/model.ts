@@ -11,7 +11,6 @@ import type {
 export const PUBLIC_GOVERNANCE_POLICY = {
   version: 'resident-public-governance-v1',
   minimumBudgetCadenceMs: 60000,
-  maxElectors: 100,
   maxProposals: 10000,
   maxVotingMs: 30 * 86400000,
   maxExecutionMs: 30 * 86400000,

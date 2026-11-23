@@ -6,6 +6,7 @@ import {
   assertPublicAction,
   type PublicAction,
   type PublicCommand,
+  type PublicProcedure,
 } from '@aivilization/governance';
 import { residentPublicGovernanceCommand, type WorldCommandPolicies } from '@aivilization/world';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
@@ -14,6 +15,25 @@ import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { controllerAvailable } from './resourceControlAccess';
 
+/** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
+const MEMBER_PREVIEW = 100;
+function members(ids: readonly string[], actorId: string) {
+  return ids.length <= MEMBER_PREVIEW
+    ? ids
+    : {
+        count: ids.length,
+        includesYou: ids.includes(actorId),
+        preview: ids.slice(0, MEMBER_PREVIEW),
+        truncated: true,
+      };
+}
+function procedureView(p: PublicProcedure, actorId: string) {
+  return {
+    ...p,
+    electorate: members(p.electorate, actorId),
+    executors: p.executors === 'electorate' ? p.executors : members(p.executors, actorId),
+  };
+}
 export function executePublicGovernanceTool(
   s: OpenSocietyState,
   m: OpenSocietyManifest,
@@ -34,8 +54,8 @@ export function executePublicGovernanceTool(
   if (name === 'governance.status')
     return result({
       policy: a.policy,
-      grant: a.grant,
-      procedure: a.procedure,
+      grant: { ...a.grant, residents: members(a.grant.residents, actorId) },
+      procedure: procedureView(a.procedure, actorId),
       procedureRevision: a.procedureRevision,
       institutionLimits: state.institutionPolicy,
       housing: a.grant.housing
@@ -107,6 +127,7 @@ export function executePublicGovernanceTool(
     void voteChanges;
     return result({
       ...original,
+      procedure: procedureView(original.procedure, actorId),
       voteCount: Object.keys(votes).length,
       executionExpired: at >= p.expiresAt,
       procedureSuperseded: p.procedureRevision !== a.procedureRevision,

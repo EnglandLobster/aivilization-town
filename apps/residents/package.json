@@ -17,6 +17,7 @@
     "test": "vitest run",
     "town": "node dist/town.js",
     "skill:generate": "node dist/writeSkill.js",
+    "bench:scale": "node scripts/bench-scale.mjs",
     "verify:cli": "node scripts/verify-cli.mjs",
     "verify:provider-outage": "node scripts/verify-provider-outage.mjs",
     "verify:experiment": "node scripts/verify-experiment.mjs",

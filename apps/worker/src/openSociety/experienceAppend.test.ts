@@ -73,7 +73,11 @@ test('clock-driven bookkeeping is current state, not a memory per tick', () => {
         expect(runtime.advanceTime(3_600_000, `tick-${hour}`).ok).toBe(true);
       const events = runtime.journal.commits.flatMap((c) => c.worldEvents ?? []);
       // The day really charged upkeep and moved bodies; none of it became a memory.
-      expect(events.some((e) => e.type === 'PhysiologyChanged')).toBe(true);
+      expect(
+        events.some(
+          (e) => e.type === 'ResidentTimeSettled' && e.payload.bodies[actor] !== undefined,
+        ),
+      ).toBe(true);
       const added = (runtime.state.experiences[actor] ?? []).slice(before);
       const tick =
         /^(ResidentialUpkeepCharged|ResidentialUpkeepArrearsUpdated|SubsidyPaid):|^PhysiologyChanged:.*"reason":"elapsed-physiology"/;

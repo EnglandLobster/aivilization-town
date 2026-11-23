@@ -147,31 +147,13 @@ test('actual wear splits ongoing rest and source evidence; large and irregular s
   expect(large.r.state.world.premises!.buildings.home!.condition).toBe(
     small.r.state.world.premises!.buildings.home!.condition,
   );
-  const effects = large.r.journal.commits
+  // Elapsed time is recorded as one settlement per advance; it names the roofs that set recovery.
+  const roofs = large.r.journal.commits
     .flatMap((c) => c.worldEvents ?? [])
-    .filter(
-      (e) =>
-        e.type === 'PhysiologyChanged' &&
-        e.payload.agentId === large.c &&
-        e.payload.elapsed?.physicalHousing,
-    );
-  expect(
-    effects.some(
-      (e) => e.type === 'PhysiologyChanged' && e.payload.elapsed?.physicalHousing?.multiplier === 1,
-    ),
-  ).toBe(true);
-  expect(
-    effects.some(
-      (e) =>
-        e.type === 'PhysiologyChanged' && (e.payload.elapsed?.physicalHousing?.multiplier ?? 1) < 1,
-    ),
-  ).toBe(true);
-  const effect = effects.find(
-    (e) =>
-      e.type === 'PhysiologyChanged' &&
-      e.payload.elapsed?.physicalHousing?.source.kind === 'resident-built-residence',
-  );
-  expect(effect).toBeDefined();
+    .flatMap((e) => (e.type === 'ResidentTimeSettled' ? (e.payload.shelter[large.c] ?? []) : []));
+  expect(roofs.some((roof) => roof.multiplier === 1)).toBe(true);
+  expect(roofs.some((roof) => roof.multiplier < 1)).toBe(true);
+  expect(roofs.some((roof) => roof.source.kind === 'resident-built-residence')).toBe(true);
   // Standalone forged source validation is covered in world tests; complete journal includes actual prior building facts.
   replay(large);
   replay(small);

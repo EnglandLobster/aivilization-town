@@ -230,7 +230,10 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     const type = str(event.type) ?? 'unknown';
     const p = record(event.payload) ?? {};
     const at = num(event.occurredAt) || commitAt;
-    const transactions = accountingTransactions(p);
+    // Passive time records its resulting state too; only its declared flows are money movements.
+    const transactions = accountingTransactions(
+      type === 'ResidentTimeSettled' ? p.transactions : p,
+    );
     for (const transaction of transactions)
       tracer.transaction(transaction, {
         inflow: (id, label, amount) => money(inflow, id, label, amount),
@@ -254,6 +257,10 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       }
       case 'ResidentialUpkeepCharged':
         money(outflow, str(p.agentId), 'upkeep', num(p.amount));
+        return;
+      case 'ResidentTimeSettled':
+        for (const [agentId, amount] of Object.entries(record(p.upkeep) ?? {}))
+          money(outflow, agentId, 'upkeep', num(amount));
         return;
       case 'MedicalTreatmentCharged':
         money(outflow, str(p.agentId), 'medical', num(p.amount));

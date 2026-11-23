@@ -51,6 +51,7 @@ import { digest, OpenSocietyJournal } from './journal';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { applyOpenSocietyEffects, hasExperience } from './state';
+import { compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import type {
@@ -887,13 +888,22 @@ export class OpenSocietyRuntime {
         provenance: 'firsthand',
       });
     }
+    // Passive per-cadence progress is recorded as its outcome: one event, not one per resident,
+    // kind and cadence.
+    const recorded = compactPassiveTime({
+      state: this.state,
+      effects: advanceEffects,
+      settled: next,
+      simulationId: this.manifest.simulationId,
+      id: `time-${digest(['system', requestId]).slice(0, 32)}`,
+    });
     const advanced = this.journal.commit({
       actorId: 'system',
       requestId,
       fingerprint,
       capability: 'system.advance-time',
       effects: {
-        ...mergeProgramEffects(advanceEffects, {
+        ...mergeProgramEffects(recorded, {
           ...(next.collaboration
             ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
             : {}),
@@ -904,7 +914,7 @@ export class OpenSocietyRuntime {
       },
       result: {
         ok: true,
-        data: { eventCount: events.length },
+        data: { eventCount: recorded.worldEvents?.length ?? 0 },
         revision: this.state.revision + 1,
         simulationTime: next.world.clock.now,
       },

@@ -1,0 +1,214 @@
+import { describe, expect, test } from 'vitest';
+import {
+  ChatCompletionError,
+  chatCompletionsUrl,
+  createChatCompletionClient,
+  type ChatCompletionRequest,
+} from './chatCompletions';
+
+type Call = { url: string; init: RequestInit };
+const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+const reply = (message: Record<string, unknown>, usage?: Record<string, unknown>) =>
+  json({
+    model: 'served-model',
+    choices: [{ finish_reason: 'stop', message }],
+    ...(usage ? { usage } : {}),
+  });
+const request: ChatCompletionRequest = {
+  model: 'm',
+  messages: [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'hi' },
+    {
+      role: 'assistant',
+      content: null,
+      toolCalls: [{ id: 'c1', name: 'town', arguments: '{"command":"help"}' }],
+      reasoningContent: 'r',
+    },
+    { role: 'tool', toolCallId: 'c1', content: 'out' },
+  ],
+  tools: [{ name: 'town', description: 'd', parameters: { type: 'object' } }],
+};
+function client(responses: (() => Response | Promise<Response>)[], options = {}) {
+  const calls: Call[] = [];
+  const instance = createChatCompletionClient({
+    endpoint: 'https://llm.example.test/v1',
+    apiKey: 'secret-key',
+    retryBaseMs: 1,
+    fetch: (url, init) => {
+      calls.push({ url: url instanceof Request ? url.url : url.toString(), init: init! });
+      const next = responses.shift();
+      if (next === undefined) throw new Error('no scripted response');
+      return Promise.resolve(next());
+    },
+    ...options,
+  });
+  return { instance, calls };
+}
+
+describe('chat completions client', () => {
+  test('posts OpenAI tool-calling wire format and parses tool calls and cache usage', async () => {
+    const { instance, calls } = client([
+      () =>
+        reply(
+          {
+            content: null,
+            tool_calls: [
+              { id: 'a', type: 'function', function: { name: 'town', arguments: '{"x":1}' } },
+              { type: 'function', function: { name: 'town', arguments: { command: 'help' } } },
+            ],
+          },
+          {
+            prompt_tokens: 100,
+            completion_tokens: 7,
+            prompt_tokens_details: { cached_tokens: 64 },
+          },
+        ),
+    ]);
+    const result = await instance.complete(request);
+    expect(calls[0]!.url).toBe('https://llm.example.test/v1/chat/completions');
+    expect(calls[0]!.init.headers).toEqual({
+      'content-type': 'application/json',
+      authorization: 'Bearer secret-key',
+    });
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      model: 'm',
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hi' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: 'c1',
+              type: 'function',
+              function: { name: 'town', arguments: '{"command":"help"}' },
+            },
+          ],
+          reasoning_content: 'r',
+        },
+        { role: 'tool', tool_call_id: 'c1', content: 'out' },
+      ],
+      tools: [
+        {
+          type: 'function',
+          function: { name: 'town', description: 'd', parameters: { type: 'object' } },
+        },
+      ],
+      tool_choice: 'auto',
+    });
+    expect(result).toEqual({
+      model: 'served-model',
+      message: {
+        role: 'assistant',
+        content: null,
+        toolCalls: [
+          { id: 'a', name: 'town', arguments: '{"x":1}' },
+          { id: 'call_1', name: 'town', arguments: '{"command":"help"}' },
+        ],
+      },
+      finishReason: 'stop',
+      usage: { promptTokens: 100, cachedPromptTokens: 64, completionTokens: 7 },
+      attempts: 1,
+    });
+  });
+
+  test('reads DeepSeek cache hits and keeps a full chat/completions URL as given', async () => {
+    expect(chatCompletionsUrl('http://127.0.0.1:9/v1/chat/completions')).toBe(
+      'http://127.0.0.1:9/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('http://127.0.0.1:9/')).toBe('http://127.0.0.1:9/chat/completions');
+    expect(() => chatCompletionsUrl('https://user:pw@x.test/v1')).toThrow(/credentials/);
+    expect(() => chatCompletionsUrl('file:///etc')).toThrow(/http/);
+    const { instance } = client([
+      () =>
+        reply(
+          { content: 'done', reasoning_content: 'thought' },
+          { prompt_tokens: 10, completion_tokens: 2, prompt_cache_hit_tokens: 8 },
+        ),
+    ]);
+    const result = await instance.complete({ ...request, toolChoice: 'none' });
+    expect(result.message).toEqual({
+      role: 'assistant',
+      content: 'done',
+      reasoningContent: 'thought',
+    });
+    expect(result.usage?.cachedPromptTokens).toBe(8);
+  });
+
+  test('retries 429, 5xx, network errors and unreadable bodies with backoff, then succeeds', async () => {
+    const { instance, calls } = client(
+      [
+        () => json({ error: 'slow down' }, 429, { 'retry-after': '0' }),
+        () => json({ error: 'down' }, 503),
+        () => {
+          throw new TypeError('fetch failed');
+        },
+        () => new Response('<html>gateway</html>', { status: 200 }),
+        () => reply({ content: 'ok' }),
+      ],
+      { maxAttempts: 5, retryBaseMs: 5 },
+    );
+    const started = Date.now();
+    const result = await instance.complete(request);
+    expect(result.attempts).toBe(5);
+    expect(result.message.content).toBe('ok');
+    expect(calls).toHaveLength(5);
+    // Backoff after the 503 (5 ms), the network error (10 ms) and the bad body (20 ms).
+    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+  });
+
+  test('gives up after maxAttempts and does not retry client errors; never leaks the key', async () => {
+    const exhausted = client([() => json({}, 500), () => json({}, 502)], { maxAttempts: 2 });
+    const error = await exhausted.instance.complete(request).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ChatCompletionError);
+    expect(error).toMatchObject({ retryable: true, status: 502, attempts: 2 });
+    const unauthorized = client([
+      () => json({ error: { message: 'bad key secret-key' } }, 401),
+      () => reply({ content: 'never' }),
+    ]);
+    const refused = await unauthorized.instance.complete(request).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ retryable: false, status: 401, attempts: 1 });
+    expect((refused as Error).message).not.toContain('secret-key');
+    expect(unauthorized.calls).toHaveLength(1);
+  });
+
+  test('the caller abort stops the request and any backoff without further attempts', async () => {
+    const controller = new AbortController();
+    const { instance, calls } = client([() => json({}, 503), () => reply({ content: 'late' })], {
+      retryBaseMs: 10_000,
+    });
+    const pending = instance.complete({ ...request, signal: controller.signal });
+    setTimeout(() => controller.abort(new Error('turn-timeout')), 20);
+    await expect(pending).rejects.toThrow('turn-timeout');
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a per-request timeout is a retryable failure', async () => {
+    const hang = (_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error)),
+      );
+    let calls = 0;
+    const instance = createChatCompletionClient({
+      endpoint: 'https://llm.example.test/v1',
+      timeoutMs: 10,
+      maxAttempts: 2,
+      retryBaseMs: 1,
+      fetch: (url, init) => {
+        calls++;
+        return hang(url, init);
+      },
+    });
+    await expect(instance.complete(request)).rejects.toMatchObject({
+      retryable: true,
+      attempts: 2,
+    });
+    expect(calls).toBe(2);
+  });
+});

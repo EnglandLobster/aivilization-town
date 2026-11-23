@@ -226,7 +226,8 @@ test('resident wait stays authoritative and daemon advances to its actual wake b
   await d.stop();
   const r = new OpenSocietyRuntime(t.root);
   try {
-    expect(Object.values(r.state.turns)[0]).toMatchObject({
+    // The first turn is no longer referenced by the state; the journal keeps every turn.
+    expect(r.turnHistory()[0]).toMatchObject({
       status: 'waiting',
       nextWakeAt: 9000,
       summary: '本人选择等待',

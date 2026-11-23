@@ -73,17 +73,17 @@ test('all stored plans and available progress stay historical, privately readabl
       ...manifest,
       canonicalCognitiveDocuments: source,
     });
-    const docs = runtime.state.experiences[a]!;
+    const docs = runtime.experiences(a);
     expect(new Set(docs.map((d) => d.id)).size).toBe(129);
     const doc = docs.find((d) => d.canonicalDocument?.kind === 'branch-progress')!;
     expect(
-      executeCognitionTool(runtime.state, a, 'memory.read', { id: doc.id }).data,
+      executeCognitionTool(runtime.state, runtime.history, a, 'memory.read', { id: doc.id }).data,
     ).toMatchObject({
       canonicalDocument: { value: { blockedSubtasks: [{ reason: 'old obstacle' }] } },
     });
-    expect(() => executeCognitionTool(runtime!.state, b, 'memory.read', { id: doc.id })).toThrow(
-      'not-found',
-    );
+    expect(() =>
+      executeCognitionTool(runtime!.state, runtime!.history, b, 'memory.read', { id: doc.id }),
+    ).toThrow('not-found');
     expect(runtime.state.world).toEqual(manifest.initialWorld);
     expect(runtime.state.cognition).toEqual({});
     expect(runtime.state.reminders).toEqual({});

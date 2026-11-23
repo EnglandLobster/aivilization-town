@@ -176,9 +176,9 @@ test('real common spending and proof consumption commit together exactly once; o
   const commit = t.r.journal.commits.find((c) => c.actorId === t.a && c.requestId === 'pay-once')!;
   expect(commit.worldEvents).toHaveLength(1);
   expect(commit.collectiveEvents).toHaveLength(1);
-  const experience = t.r.state.experiences[t.d]!.find((e) =>
-    e.summary.startsWith('ResidentCommonAccountsCommitted:'),
-  )!;
+  const experience = t.r
+    .experiences(t.d)
+    .find((e) => e.summary.startsWith('ResidentCommonAccountsCommitted:'))!;
   expect(experience.provenance).toBe('firsthand');
   expect(experience.summary).toContain('collective:pool');
   expect(experience.summary).not.toContain('balance');
@@ -278,19 +278,18 @@ test('ledger pages preserve actual reading and reject oversized originals withou
   const t = setup();
   t.seed();
   for (let i = 0; i < 13; i++) t.contribute(1, t.a, 'x'.repeat(1900));
-  const before = t.r.state.experiences[t.b]?.length ?? 0;
+  const before = t.r.experiences(t.b).length;
   expect(t.call(t.b, 'funds.ledger', { id: 'pool', limit: 30 }).error).toBe(
     'read-result-too-large',
   );
-  expect(t.r.state.experiences[t.b]?.length ?? 0).toBe(before);
+  expect(t.r.experiences(t.b).length).toBe(before);
   t.ok(t.b, 'funds.ledger', { id: 'pool', limit: 1 });
   t.ok(t.b, 'funds.ledger', { id: 'pool', limit: 1 });
   expect(
-    t.r.state.experiences[t.b]!.filter((e) => e.summary.startsWith('funds.ledger succeeded')),
+    t.r.experiences(t.b).filter((e) => e.summary.startsWith('funds.ledger succeeded')),
   ).toHaveLength(1);
   expect(
-    t.r.state.experiences[t.b]!.find((e) => e.summary.startsWith('funds.ledger succeeded'))!
-      .provenance,
+    t.r.experiences(t.b).find((e) => e.summary.startsWith('funds.ledger succeeded'))!.provenance,
   ).toBe('firsthand');
   t.reconcile();
   t.replay();

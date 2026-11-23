@@ -20,7 +20,14 @@ import {
 import { join } from 'node:path';
 import { assertOpenAgentPolicy, type OpenToolResult } from '@aivilization/agent-runtime';
 import { assertInformationPolicy } from '@aivilization/information';
-import { applyOpenSocietyCommit, initialOpenSocietyState } from './state';
+import { applyOpenSocietyCommit, initialExperiences, initialOpenSocietyState } from './state';
+import {
+  HistoryVerification,
+  ResidentHistory,
+  commitHistory,
+  type HistoryCheckpoint,
+  type HistoryLines,
+} from './residentHistory';
 import {
   OPEN_SOCIETY_SCHEMA_VERSION,
   type OpenSocietyCommit,
@@ -105,8 +112,12 @@ export type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
 const DEFAULT_SEGMENT_BYTES = 64 * 1024 * 1024;
 const DEFAULT_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 const KEEP_SNAPSHOTS = 2;
-const SNAPSHOT_VERSION = 'society-journal-snapshot-v1';
-/** State after commit `sequence`, bound to that commit's hash and end, and to the index prefix. */
+/** v2: the state keeps live records only, and names the resident history prefix it goes with. */
+const SNAPSHOT_VERSION = 'society-journal-snapshot-v2';
+/**
+ * State after commit `sequence`, bound to that commit's hash and end, to the index prefix and to
+ * the resident history prefix.
+ */
 type Snapshot = {
   readonly version: typeof SNAPSHOT_VERSION;
   readonly manifestHash: string;
@@ -116,6 +127,7 @@ type Snapshot = {
   readonly end: number;
   /** SHA-256 of the first `sequence` entries of the index file. */
   readonly indexSha256: string;
+  readonly history: HistoryCheckpoint;
   readonly state: OpenSocietyState;
 };
 function parseSnapshot(value: unknown, sequence: number, manifestHash: string) {
@@ -128,6 +140,7 @@ function parseSnapshot(value: unknown, sequence: number, manifestHash: string) {
     typeof snapshot.hash === 'string' &&
     typeof snapshot.indexSha256 === 'string' &&
     Number.isSafeInteger(snapshot.end) &&
+    typeof snapshot.history === 'object' &&
     typeof snapshot.state === 'object' &&
     snapshot.state !== null &&
     snapshot.state.revision === sequence
@@ -165,12 +178,15 @@ export type JournalVerificationReport = {
  * per-commit index and verified snapshots. Opening restores the newest snapshot that verifies and
  * replays only the commits after it. Memory holds the current state and a fixed-width index entry
  * per commit; full commits, including retry results, are read back from the segments on demand.
+ * The resident history store (`history`) is kept in step with every commit applied.
  */
 export class OpenSocietyJournal {
   readonly manifest: OpenSocietyManifest;
   readonly recoveryReport?: JournalRecoveryReport;
   /** Sequence of the snapshot this journal was opened from; 0 means a full replay from genesis. */
   readonly openedFromSnapshot: number = 0;
+  /** Every experience and every reminder and cognition version, derived from this journal. */
+  readonly history: ResidentHistory;
   private current: OpenSocietyState;
   private readonly lockPath: string;
   private readonly journalPath: string;
@@ -201,6 +217,8 @@ export class OpenSocietyJournal {
     this.lockPath = join(rootDir, 'writer.lock');
     this.journalPath = join(rootDir, ACTIVE_SEGMENT);
     acquireWriterLock(this.lockPath);
+    this.history = new ResidentHistory(rootDir);
+    this.history.rebuild = () => this.rebuildHistory();
     this.replica = options.replica === true;
     this.segmentBytes = options.segmentBytes ?? DEFAULT_SEGMENT_BYTES;
     this.snapshotBytes = options.snapshotBytes ?? DEFAULT_SNAPSHOT_BYTES;
@@ -257,6 +275,7 @@ export class OpenSocietyJournal {
       // Snapshots are derived data: one that fails its own digest or the index is skipped. A
       // genuine snapshot still proves its commit was acknowledged, so the journal must reach it.
       let acknowledged = 0;
+      let restored: Snapshot | undefined;
       for (const file of listSnapshots(rootDir)) {
         const snapshot = parseSnapshot(readSnapshotFile(file), file.sequence, this.manifestHash);
         if (snapshot === undefined) continue;
@@ -266,8 +285,15 @@ export class OpenSocietyJournal {
         this.lastHash = snapshot.hash;
         this.openedFromSnapshot = snapshot.sequence;
         this.lastSnapshotBytes = statSync(file.path).size;
+        restored = snapshot;
         break;
       }
+      // The history store follows the state: the snapshot's prefix (rebuilt from the commits up
+      // to the snapshot if the files do not hold it), or empty at genesis; replay appends the rest.
+      if (restored === undefined) {
+        this.history.reset();
+        this.history.append(this.genesisHistory());
+      } else if (!this.history.restore(restored.history)) this.rebuildHistory();
       const indexPath = join(rootDir, INDEX_FILE);
       if (existsSync(indexPath)) {
         this.indexFd = openSync(indexPath, 'r+');
@@ -313,6 +339,7 @@ export class OpenSocietyJournal {
       }
       if (this.index.length < active.first - 1) throw new Error('journal-segment-gap');
       if (acknowledged > this.index.length) throw new Error('journal-missing-snapshotted-commits');
+      this.history.flush();
       this.bytesSinceSnapshot = this.indexedEnd - replayFrom;
       if (!options.incompleteTail) this.maybeSnapshot();
     } catch (error) {
@@ -451,6 +478,8 @@ export class OpenSocietyJournal {
     const seen = new CommitIndex();
     const snapshots = new Map(listSnapshots(this.rootDir).map((file) => [file.sequence, file]));
     const checked: { sequence: number; status: 'equal' | 'invalid-file' }[] = [];
+    const history = new HistoryVerification(this.history);
+    history.next(this.genesisHistory());
     this.scan(0, this.indexedEnd, (line, offset, segment) => {
       const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
       const { hash, ...body } = commit;
@@ -462,6 +491,7 @@ export class OpenSocietyJournal {
         throw new Error('invalid-open-society-journal-hash');
       this.assertCurrentRequest(commit.requestId);
       state = applyOpenSocietyCommit(state, commit);
+      history.next(commitHistory(commit));
       if (commit.sequence < segment.first || commit.sequence > segment.last)
         throw new Error('journal-segment-range-mismatch');
       const key = requestKeyHash(commit.actorId, commit.requestId);
@@ -484,9 +514,12 @@ export class OpenSocietyJournal {
       if (snapshot === undefined) checked.push({ sequence: file.sequence, status: 'invalid-file' });
       else if (digest(snapshot.state) !== digest(state))
         throw new Error('journal-snapshot-state-mismatch');
+      else if (digest(snapshot.history) !== digest(history.checkpoint()))
+        throw new Error('journal-snapshot-history-mismatch');
       else checked.push({ sequence: file.sequence, status: 'equal' });
     });
     if (state.revision !== this.index.length) throw new Error('journal-verification-incomplete');
+    history.finish();
     const stateDigest = digest(state);
     if (stateDigest !== digest(this.current)) throw new Error('journal-state-mismatch');
     return {
@@ -512,6 +545,23 @@ export class OpenSocietyJournal {
   private closeFiles(): void {
     for (const fd of [this.activeFd, this.indexFd]) if (fd !== undefined) closeSync(fd);
     this.activeFd = this.indexFd = undefined;
+    this.history.close();
+  }
+  /** The manifest's historical records: the store's first lines. */
+  private genesisHistory(): HistoryLines {
+    return initialExperiences(this.manifest).map((e) => ['experience', e] as const);
+  }
+  /**
+   * Re-derives the history store from the manifest and every commit applied so far, read back
+   * (and checked against the index) in bounded pages. Only for a store that is missing or damaged.
+   */
+  private rebuildHistory(): void {
+    this.history.reset();
+    this.history.append(this.genesisHistory());
+    for (let sequence = 1; sequence <= this.index.length; sequence += 256)
+      for (const commit of this.readCommits(sequence, 256))
+        this.history.append(commitHistory(commit));
+    this.history.flush();
   }
   /**
    * Visits the complete lines in byte range [from, to) of the journal, segment by segment, and
@@ -609,12 +659,14 @@ export class OpenSocietyJournal {
       throw new Error('invalid-open-society-journal-hash');
     this.assertCurrentRequest(commit.requestId);
     this.current = applyOpenSocietyCommit(this.current, commit);
+    this.history.assertNewExperiences(commit.experiences ?? []);
     if (commit.sequence < segment.first || commit.sequence > segment.last)
       throw new Error('journal-segment-range-mismatch');
     const key = requestKeyHash(commit.actorId, commit.requestId);
     if (this.findRequest(key, commit.actorId, commit.requestId))
       throw new Error('duplicate-journal-request');
     this.remember(hash, key, offset, offset + line.length + 1);
+    this.history.append(commitHistory(commit));
   }
   /** The key hash narrows to candidates; the real key is compared on the commit read from disk. */
   private findRequest(
@@ -630,6 +682,7 @@ export class OpenSocietyJournal {
   }
   private appendRecord(record: OpenSocietyCommit, key: Buffer): OpenToolResult {
     const next = applyOpenSocietyCommit(this.current, record);
+    this.history.assertNewExperiences(record.experiences ?? []);
     const bytes = Buffer.from(`${stableJson(record)}\n`);
     try {
       if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first)
@@ -643,6 +696,9 @@ export class OpenSocietyJournal {
       active.size += bytes.length;
       this.current = next;
       this.remember(record.hash, key, offset, offset + bytes.length);
+      // Derived data, written once the commit is durable; a crash before this is repaired on open.
+      this.history.append(commitHistory(record));
+      this.history.flush();
     } catch (error) {
       this.closed = true;
       throw error;
@@ -719,8 +775,9 @@ export class OpenSocietyJournal {
       return;
     this.bytesSinceSnapshot = 0;
     try {
-      // The snapshot names an index prefix, which must be durable before the snapshot is.
+      // The snapshot names index and history prefixes, which must be durable before it is.
       if (this.indexFd !== undefined) fsyncSync(this.indexFd);
+      this.history.sync();
       const snapshot: Snapshot = {
         version: SNAPSHOT_VERSION,
         manifestHash: this.manifestHash,
@@ -728,6 +785,7 @@ export class OpenSocietyJournal {
         hash: this.lastHash,
         end: this.indexedEnd,
         indexSha256: this.indexHash.copy().digest('hex'),
+        history: this.history.checkpoint(),
         state: this.current,
       };
       const bytes = Buffer.from(snapshotJson(snapshot));

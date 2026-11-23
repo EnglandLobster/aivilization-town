@@ -102,10 +102,7 @@ run saves report.json, report.md, and per-resident OpenCode execution evidence.
 `;
 
 function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
-  const prior = Object.values(runtime.state.turns).filter(
-    (turn) => turn.actorId === actorId && turn.status !== 'running',
-  );
-  if (prior.length > 0)
+  if (runtime.state.residents[actorId]?.lastFinishedTurnId !== undefined)
     return '链路验收模式（不是自然涌现研究）：这是再次唤醒。请查询实际地点/活动，检索自己的经历和认知，读取收到的消息或已知公共文档，依据真实证据更新一条自己的认知，并向另一位居民发送简短真实反馈。可继续自己想做的事，最后使用等待工具交接。不得声称没有工具证据的结果。';
   const others = runtime.manifest.residents
     .filter((identity) => identity.id !== actorId)
@@ -113,12 +110,6 @@ function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string 
   return `链路验收模式（不是自然涌现研究）：请用真实工具验证完整链路。先自主发现所需能力并观察世界；检索个人经历；创建一条自己的目标或认识；查询已有公共信息空间，若没有合适空间可创建允许大家投稿的公共空间，并写一篇你自己的文档（内容由你决定）；通过消息告知一位居民 ${others.join(' / ')} 这份文档的位置；发起前往一个可达地点的真实移动并确认工具返回的行程状态；最后使用等待工具等待到达并留下摘要。已有消息可阅读、回应。具体想法、地点和文字由你决定。动作失败时根据实际错误修正，不伪造成功。`;
 }
 
-/** Opportunities in which a resident actually acted: finished turns that were not handed back. */
-function actedOpportunities(runtime: OpenSocietyRuntime): number {
-  return Object.values(runtime.state.turns).filter(
-    (turn) => turn.status !== 'running' && !turn.requeued,
-  ).length;
-}
 function advance(runtime: OpenSocietyRuntime, deltaMs: number) {
   const result = runtime.advanceTime(deltaMs, randomUUID());
   if (!result.ok) throw new Error(result.error);
@@ -149,8 +140,8 @@ async function runConcurrentRounds(input: {
 }) {
   const { runtime } = input;
   let started = 0;
-  // Counted once, then kept up to date, so a round never rescans the turn history.
-  let acted = 'turns' in input.limit ? 0 : actedOpportunities(runtime);
+  // Opportunities in which a resident actually acted: finished turns that were not handed back.
+  let acted = 'turns' in input.limit ? 0 : runtime.state.actedOpportunities;
   let outageSince: number | undefined;
   let failedRounds = 0;
   const remaining = () =>

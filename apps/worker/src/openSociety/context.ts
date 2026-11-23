@@ -72,10 +72,9 @@ export function buildOpenResidentContext(
         b.updatedAt - a.updatedAt ||
         a.key.localeCompare(b.key),
     );
-  const allMemories = state.experiences[actorId] ?? [];
-  const memories = allMemories
-    .filter((entry) => !entry.canonicalSource && !entry.canonicalDocument)
-    .reverse();
+  const own = state.memories[actorId];
+  // The newest experiences that are not historical records; the store holds every one.
+  const memories = [...(own?.recent ?? [])].reverse();
   const unread = resident.unreadMessageIds
     .map((id) => state.information.messages[id])
     .filter((message) => message !== undefined);
@@ -165,10 +164,8 @@ export function buildOpenResidentContext(
         truncated: entry.summary.length > delivery.textPreviewChars,
         readWith: 'town memory read',
       })),
-      total: allMemories.length,
-      ...(allMemories.length !== memories.length
-        ? { historicalRecords: allMemories.length - memories.length }
-        : {}),
+      total: own?.total ?? 0,
+      ...(own?.historical ? { historicalRecords: own.historical } : {}),
       expandedBy: 'memory.search/read',
     },
     inbox: {

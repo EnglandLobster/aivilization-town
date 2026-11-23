@@ -33,9 +33,8 @@ try {
   for (let i = 0; i < tasks.length; i++) {
     const actorId = i === 1 ? b : a;
     const turn = runtime.beginTurn(actorId, 'society-kernel-prompted-acceptance');
-    const previous = Object.values(runtime.state.turns)
-      .filter((t) => t.actorId === actorId && t.sessionId)
-      .at(-1);
+    // The provider session of this resident's latest turn that reported one.
+    const previous = runtime.state.residents[actorId];
     console.log(JSON.stringify({ stage: i + 1, actorId, status: 'running' }));
     const driver = createOpenCodeResidentDriver({
       connection: { endpoint: server.url, token: credentials.residents[actorId] },

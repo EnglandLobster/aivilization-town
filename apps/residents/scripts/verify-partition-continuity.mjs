@@ -89,7 +89,10 @@ try {
     readdirSync(join(compute, actor)).filter((x) => x.startsWith('turn-') && x.endsWith('.json')),
     filesBefore,
   );
-  assert.equal(runtime.state.turns[observed.turnId].sessionId, observed.sessionId);
+  assert.equal(
+    runtime.turnHistory().find((t) => t.id === observed.turnId).sessionId,
+    observed.sessionId,
+  );
   console.log(JSON.stringify({ stage: 'persistent-free-continuation', status: 'running' }));
   processResult = await new Promise((done, reject) => {
     const child = spawn(
@@ -129,7 +132,7 @@ try {
     mode: 0o600,
   });
   assert.equal(processResult.code, 0, processResult.err);
-  const turns = Object.values(runtime.state.turns);
+  const turns = runtime.turnHistory();
   assert.equal(turns.length, 3);
   assert.ok(turns.every((t) => t.sessionId === observed.sessionId));
   assert.equal(turns[0].status, 'provider-error');
@@ -139,6 +142,7 @@ try {
   failure = error instanceof Error ? error.message : String(error);
 }
 const state = structuredClone(runtime.state);
+const turnHistory = runtime.turnHistory();
 await server.close();
 runtime.close();
 const bytes = readFileSync(join(worldRoot, 'journal.jsonl'));
@@ -171,7 +175,7 @@ const report = {
   lostHandoff,
   processCode: processResult?.code ?? null,
   providers,
-  turns: Object.values(state.turns).map((t) => ({
+  turns: turnHistory.map((t) => ({
     id: t.id,
     actorId: t.actorId,
     status: t.status,

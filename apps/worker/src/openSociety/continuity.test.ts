@@ -60,11 +60,11 @@ test('original reads persist by person/source, page receipts do not skip unseen 
   const id = latest.items[0]!.id;
   expect(r.state.communication?.readMessageIds?.[a]).toEqual([id]);
   expect(r.context(a).lifeInbox?.sections.find((s) => s.section === 'messages')?.total).toBe(5);
-  const memories = r.state.experiences[a]!.filter((e) => e.sourceIds.includes(id));
+  const memories = r.experiences(a).filter((e) => e.sourceIds.includes(id));
   expect(memories).toHaveLength(1);
   expect(memories[0]?.people).toContain(b);
   ok(a, 'groups.messages', { groupId: 'g', limit: 1 });
-  expect(r.state.experiences[a]!.filter((e) => e.sourceIds.includes(id))).toHaveLength(1);
+  expect(r.experiences(a).filter((e) => e.sourceIds.includes(id))).toHaveLength(1);
   expect(ok(a, 'memory.search', { personId: b, sourceId: id }).total).toBe(1);
   ok(a, 'groups.close', { groupId: 'g', expectedRevision: 2 });
   expect(ok(a, 'memory.read', { id: memories[0]!.id }).summary).toContain('原话-5');
@@ -105,12 +105,12 @@ test('oversized original read cannot mark messages read or manufacture perceptio
   const { r, a, b, call, ok, group } = setup(true, 1200);
   group();
   ok(b, 'groups.send', { groupId: 'g', content: '原'.repeat(1800) });
-  const before = r.state.experiences[a]?.length ?? 0;
+  const before = r.experiences(a).length;
   expect(call(a, 'groups.messages', { groupId: 'g' })).toMatchObject({
     ok: false,
     error: 'read-result-too-large',
   });
-  expect(r.state.experiences[a]?.length ?? 0).toBe(before);
+  expect(r.experiences(a).length).toBe(before);
   expect(r.state.communication?.readMessageIds?.[a]).toBeUndefined();
 });
 
@@ -168,9 +168,9 @@ test('disputed partial refund can be settled with independent consent and exact 
   expect(r.state.world.agents[a]!.balance).toBe(startingA + 8);
   expect(r.state.world.agents[b]!.balance).toBe(startingB - 8);
   expect(r.state.world.moneySupply).toBe(supply);
-  expect(
-    r.state.experiences[b]!.some((e) => e.summary.includes('settled') && e.people.includes(a)),
-  ).toBe(true);
+  expect(r.experiences(b).some((e) => e.summary.includes('settled') && e.people.includes(a))).toBe(
+    true,
+  );
   replay();
 });
 

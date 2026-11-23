@@ -154,9 +154,9 @@ test('delegated payment, shared record and original message commit atomically wi
   expect(commit.worldEvents?.length).toBeGreaterThan(0);
   expect(commit.sharedRecordsEvents).toHaveLength(1);
   expect(commit.informationEvents).toHaveLength(1);
-  expect(
-    t.r.state.experiences[t.b]?.some((e) => e.summary.includes('authorized-program-execution')),
-  ).toBe(true);
+  expect(t.r.experiences(t.b).some((e) => e.summary.includes('authorized-program-execution'))).toBe(
+    true,
+  );
   t.replay();
 });
 test('late domain rejection rolls back payment, record, message and usage; ACL changes are rechecked', () => {
@@ -286,9 +286,7 @@ test('handover revokes former owner access even through a live mandate; exact re
   const record = Object.values(t.r.state.sharedRecords!.records)[0]!;
   t.ok(t.c, 'records.read', { registerId: 'ledger', key: record.key });
   t.ok(t.c, 'records.read', { registerId: 'ledger', key: record.key });
-  expect(
-    t.r.state.experiences[t.c]!.filter((e) => e.summary.startsWith('records.read')),
-  ).toHaveLength(1);
+  expect(t.r.experiences(t.c).filter((e) => e.summary.startsWith('records.read'))).toHaveLength(1);
   t.ok(t.b, 'registers.nominate', { id: 'ledger', expectedRevision: 1, successorId: t.c });
   t.ok(t.c, 'registers.accept', { id: 'ledger', expectedRevision: 2 });
   const world = structuredClone(t.r.state.world);

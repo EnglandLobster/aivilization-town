@@ -44,15 +44,16 @@ test('full ledger exceeds fast buffer, remains personally readable after restart
       canonicalMemoryContinuation: continuation,
     });
     expect(runtime.state.cognition).toEqual({});
-    const own = runtime.state.experiences[a]!;
+    const own = runtime.experiences(a);
     expect(own).toHaveLength(601);
     expect(
-      executeCognitionTool(runtime.state, a, 'memory.read', { id: own[0]!.id }).data,
+      executeCognitionTool(runtime.state, runtime.history, a, 'memory.read', { id: own[0]!.id })
+        .data,
     ).toMatchObject({ canonicalSource: { record: records[0] }, provenance: 'legacy-record' });
     expect(() =>
-      executeCognitionTool(runtime!.state, b, 'memory.read', { id: own[0]!.id }),
+      executeCognitionTool(runtime!.state, runtime!.history, b, 'memory.read', { id: own[0]!.id }),
     ).toThrow('not-found');
-    const search = executeCognitionTool(runtime.state, a, 'memory.search', {
+    const search = executeCognitionTool(runtime.state, runtime.history, a, 'memory.search', {
       query: 'suggestion',
       limit: 2,
     });

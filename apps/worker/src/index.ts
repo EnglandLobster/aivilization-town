@@ -28,6 +28,11 @@ export {
   verifyOpenSocietyJournal,
 } from './openSociety/journal';
 export type { JournalVerificationReport, OpenSocietyJournalStorage } from './openSociety/journal';
+export {
+  latestVersions,
+  type HistoryReader,
+  type HistoryStream,
+} from './openSociety/residentHistory';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export * from './experimentalFeatures';
 export * from './agentScheduling';
@@ -120,4 +125,3 @@ export * from './canonicalCognitiveDocuments';
 export * from './canonicalSocietyCandidate';
 
 export * from './canonicalRequestHistory';
-

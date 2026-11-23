@@ -18,7 +18,7 @@ const seeded = new OpenSocietyRuntime(
   root,
   resume ? undefined : createOpenSocietyManifest({ count: 2, continuity: true }),
 );
-const previousTurns = Object.values(seeded.state.turns);
+const previousTurns = seeded.turnHistory();
 const previousRevision = seeded.state.revision;
 const suffix = resume ? `-resume-${previousRevision}` : '';
 seeded.close();
@@ -73,7 +73,7 @@ for (const count of [2, 1]) {
 }
 const r = new OpenSocietyRuntime(root);
 const state = structuredClone(r.state);
-const allTurns = Object.values(state.turns);
+const allTurns = r.turnHistory();
 const turns = allTurns.slice(previousTurns.length);
 const commits = r.journal.commits.slice(previousRevision);
 const calls = commits.filter((c) => !c.capability.startsWith('turn.') && c.actorId !== 'system');

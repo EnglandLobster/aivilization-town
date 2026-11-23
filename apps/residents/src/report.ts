@@ -1,4 +1,4 @@
-import type { OpenSocietyRuntime } from '@aivilization/worker';
+import { latestVersions, type OpenSocietyRuntime } from '@aivilization/worker';
 
 /** Administrator projection; never served through a resident credential. */
 export function residentReport(runtime: OpenSocietyRuntime) {
@@ -24,13 +24,16 @@ export function residentReport(runtime: OpenSocietyRuntime) {
       runtime: state.residents[identity.id],
       activity: state.world.activityTimeByAgent[identity.id],
       transit: state.world.transitByAgent?.[identity.id],
-      cognition: state.cognition[identity.id],
-      experiences: state.experiences[identity.id],
+      // Every entry as it is now, archived ones included (the state keeps active ones).
+      cognition: Object.fromEntries(
+        latestVersions(runtime.history, 'cognition', identity.id).map((e) => [e.key, e]),
+      ),
+      experiences: runtime.experiences(identity.id),
     })),
     spaces: Object.values(state.information.spaces),
     documents: Object.values(state.information.documents),
     messages: Object.values(state.information.messages),
-    turns: Object.values(state.turns),
+    turns: runtime.turnHistory(),
     trace: runtime.journal.commits.map((commit) => ({
       sequence: commit.sequence,
       at: commit.at,
@@ -49,12 +52,13 @@ export function residentReport(runtime: OpenSocietyRuntime) {
 
 /** Acceptance is evaluated from durable effects, never the model's narrative. */
 export function verifyResidentChain(runtime: OpenSocietyRuntime) {
+  const allTurns = runtime.turnHistory();
   const checks = runtime.manifest.residents.map(({ id }) => {
     const commits = runtime.journal.commits.filter(
       (commit) => commit.actorId === id && commit.result.ok,
     );
     const did = (capability: string) => commits.some((commit) => commit.capability === capability);
-    const turns = Object.values(runtime.state.turns).filter((turn) => turn.actorId === id);
+    const turns = allTurns.filter((turn) => turn.actorId === id);
     const facts = {
       repeatedOpportunity:
         turns.filter((turn) => turn.status !== 'running' && turn.status !== 'provider-error')

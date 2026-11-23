@@ -82,16 +82,26 @@ describe('communication consent and replay', () => {
       accepted: true,
       events: [],
     });
-    const full = { ...f.state, policy: { ...f.state.policy, maxMembers: 1 } };
+    // No fixed member cap: a group of the whole town is possible.
+    const town = {
+      ...f.state,
+      groups: {
+        ...f.state.groups,
+        g: {
+          ...f.state.groups.g!,
+          members: Array.from({ length: 150 }, (_, i) => `r${i}`).concat(['a']),
+        },
+      },
+    };
     expect(
       decideCommunication({
-        state: full,
+        state: town,
         actorId: 'b',
         at: 0,
         command: { type: 'accept', id: 'j', expectedRevision: 1 },
         exists: () => true,
       }),
-    ).toMatchObject({ accepted: false, reason: 'group-full' });
+    ).toMatchObject({ accepted: true });
     expect(
       f.call('a', { type: 'send', id: 'x', groupId: 'g', content: 'x'.repeat(8001) }).accepted,
     ).toBe(false);

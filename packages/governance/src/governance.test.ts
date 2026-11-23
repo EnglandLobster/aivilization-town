@@ -9,6 +9,7 @@ import {
   type PublicCommand,
   type PublicDecision,
   type PublicGovernanceEvent,
+  type PublicGovernanceState,
   type PublicProcedure,
   type PublicJurisdictionGrant,
 } from './index';
@@ -316,4 +317,43 @@ test('unbounded fiscal cadence and backward personal statements cannot produce d
       .accepted,
   ).toBe(false);
   t.replay();
+});
+
+test('closed proposals no longer count toward the proposal cap; objections are capped per proposal', () => {
+  const base = createPublicGovernanceState(grant, procedure);
+  // The shipped policy is a literal constant; a tiny cap is a test-only state.
+  let s = {
+    ...base,
+    policy: { ...base.policy, maxLiveProposals: 1, maxObjectionsPerProposal: 1 },
+  } as unknown as PublicGovernanceState;
+  const run = (a: string, c: PublicCommand) => {
+    const d = decidePublicCommand(s, a, 0, c);
+    if (d.accepted) for (const e of d.events) s = applyPublicGovernanceEvent(s, e);
+    return d;
+  };
+  const propose = (id: string) =>
+    run('a', {
+      type: 'propose',
+      id,
+      text: '提案',
+      action: tax,
+      closesAt: 100,
+      expectedProcedureRevision: s.procedureRevision,
+    });
+  for (const id of ['p1', 'p2', 'p3']) {
+    expect(propose(id).accepted).toBe(true);
+    expect(propose(`${id}-extra`)).toMatchObject({ reason: 'public-proposal-limit' });
+    expect(
+      run('b', { type: 'object', id: `${id}-o1`, proposalId: id, text: '反对' }).accepted,
+    ).toBe(true);
+    expect(
+      run('c', { type: 'object', id: `${id}-o2`, proposalId: id, text: '反对' }),
+    ).toMatchObject({ reason: 'public-objection-limit' });
+    expect(
+      run('a', { type: 'withdraw', id, expectedRevision: s.proposals[id]!.revision }).accepted,
+    ).toBe(true);
+  }
+  // Closed proposals remain readable, and objections to them are still possible.
+  expect(Object.values(s.proposals).map((p) => p.status)).toEqual(Array(3).fill('withdrawn'));
+  expect(Object.keys(s.objections)).toHaveLength(3);
 });

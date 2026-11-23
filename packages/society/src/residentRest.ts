@@ -1,11 +1,12 @@
 import { ELAPSED_PHYSIOLOGY_VERSION } from './elapsedPhysiology';
+import { retireFinishedSessions } from './sessionRetention';
 
 export const RESIDENT_REST_POLICY = {
-  version: 'resident-rest-v1',
+  /** v2: only the resident's own active session limits a start; finished sessions leave the table. */
+  version: 'resident-rest-v2',
   physiologyVersion: ELAPSED_PHYSIOLOGY_VERSION,
   cadenceMs: 60000,
   maxDurationMs: 86400000,
-  maxSessions: 100000,
 } as const;
 export type ResidentRestPolicy = typeof RESIDENT_REST_POLICY;
 export type ResidentRestSession = {
@@ -23,6 +24,7 @@ export type ResidentRestSession = {
 };
 export type ResidentRestState = {
   readonly policy: ResidentRestPolicy;
+  /** Active sessions and each resident's latest finished one (see retireFinishedSessions). */
   readonly sessions: Readonly<Record<string, ResidentRestSession>>;
   readonly activeByActor: Readonly<Record<string, string>>;
 };
@@ -80,8 +82,6 @@ export function startResidentRest(input: {
     return no('invalid-resident-rest');
   if (Object.hasOwn(state.sessions, id)) return no('rest-id-exists');
   if (state.activeByActor[actorId]) return no('rest-already-active');
-  if (Object.keys(state.sessions).length >= state.policy.maxSessions)
-    return no('rest-history-limit');
   return yes({
     type: 'ResidentRestSessionChanged',
     previousRevision: 0,
@@ -175,7 +175,6 @@ export function applyResidentRestEvent(
       event.previousRevision !== 0 ||
       s.status !== 'active' ||
       s.elapsedMs !== 0 ||
-      Object.keys(state.sessions).length >= state.policy.maxSessions ||
       state.activeByActor[s.actorId]
     )
       throw Error('invalid-rest-start');
@@ -197,5 +196,6 @@ export function applyResidentRestEvent(
   const activeByActor = { ...state.activeByActor };
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
-  return { ...state, sessions: { ...state.sessions, [s.id]: s }, activeByActor };
+  const sessions = previous ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
+  return { ...state, sessions: { ...sessions, [s.id]: s }, activeByActor };
 }

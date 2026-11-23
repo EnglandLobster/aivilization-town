@@ -2,7 +2,10 @@ import {
   resolveCanonicalPolicyContinuation,
   type CanonicalPolicyContinuation,
 } from '../canonicalPolicyContinuation';
-import { enablePhysicalHousingRestEvent } from '@aivilization/world';
+import {
+  enablePhysicalHousingRestEvent,
+  WORLD_REJECTED_ACTION_RING_VERSION,
+} from '@aivilization/world';
 import { PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
@@ -23,7 +26,13 @@ import {
 } from '@aivilization/world';
 import { seedOpenMaterialSources, EXTRACTION_SEED_VERSION } from './extractionPolicy';
 
-import { emptyResidentRestState, RESIDENT_REST_POLICY } from '@aivilization/society';
+import {
+  emptyResidentRestState,
+  ELAPSED_STUDY_POLICY,
+  PUBLIC_LABOR_POLICY,
+  RESIDENT_LABOR_POLICY,
+  RESIDENT_REST_POLICY,
+} from '@aivilization/society';
 import { assertResidentRestTimeCompatibility, applyWorldEvent } from '@aivilization/world';
 import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
 import {
@@ -55,7 +64,7 @@ import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization
 import { applyResidentRhythm } from './rhythmPolicy';
 import { COMMERCE_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
-import { SOCIETY_KERNEL_POLICY } from './kernelPolicy';
+import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import {
   CITY_APPS_VERSION,
   initializeResidentPopulation,
@@ -286,6 +295,8 @@ export function createOpenSocietyManifest(input: {
   };
   let world: WorldProjection = {
     ...premisesWorld,
+    // Refusals are in the journal; the projection keeps a recent window, not every refusal ever.
+    rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 256 },
     ...(input.publicGovernance ? { publicGovernance: seedPublicGovernance(premisesWorld) } : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
   };
@@ -455,7 +466,7 @@ export function createOpenSocietyManifest(input: {
     ...(input.societyKernel === false
       ? {}
       : {
-          societyKernelPolicy: SOCIETY_KERNEL_POLICY,
+          societyKernelPolicy: societyKernelPolicy(count),
           ...(input.enterprisePrograms === true || input.programActions === true
             ? {
                 programActionsPolicy: input.enterprisePrograms
@@ -510,6 +521,7 @@ export function createOpenSocietyManifest(input: {
       ...(initialized ? { acquaintances: initialized.acquaintances[agent.agentId] ?? [] } : {}),
     })),
     provenance: {
+      rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
       ...(input.materialGrowth
         ? {
             materialExpertise: MATERIAL_EXPERTISE_POLICY.version,
@@ -525,7 +537,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.publicLabor
         ? {
-            publicLabor: 'resident-public-labor-v1',
+            publicLabor: PUBLIC_LABOR_POLICY.version,
             publicLaborBody: 'resident-public-labor-body-v1',
             publicLaborFunding: 'treasury-prefunded-gross-wage',
           }
@@ -578,7 +590,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.elapsedLabor
         ? {
-            elapsedLabor: 'resident-enterprise-labor-v1',
+            elapsedLabor: RESIDENT_LABOR_POLICY.version,
             earnedPayroll: 'enterprise-earned-payroll-v1',
             withholding: 'labor-reference-period-withholding-v1',
             employmentOpportunityCost: 'education-opportunity-cost-v3',
@@ -595,7 +607,10 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       ...(input.elapsedStudy
-        ? { elapsedStudy: 'resident-elapsed-study-v1', studySource: 'scenario-education-course-v1' }
+        ? {
+            elapsedStudy: ELAPSED_STUDY_POLICY.version,
+            studySource: 'scenario-education-course-v1',
+          }
         : {}),
       ...(input.societyKernel === false || input.resourceControl === false
         ? {}

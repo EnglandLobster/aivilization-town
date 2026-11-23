@@ -299,3 +299,42 @@ test('system construction interruption preserves the plan and materials and requ
     reason: 'active-construction-required',
   });
 });
+test('finished projects stay readable but no longer count toward the project caps', () => {
+  const t = fixture();
+  const d = createConstruction(t.state, 'builder', 0, 'create-project', t.command, t.ports);
+  if (!d.accepted) throw Error(d.reason);
+  const open = d.events.reduce(applyPremisesEvent, t.state);
+  const policy = { ...open.policy, maxProjects: 1, maxProjectsPerController: 1 };
+  const project = open.projects.project!;
+  const history = Object.fromEntries(
+    (['completed', 'cancelled', 'completed'] as const).map((status, i) => [
+      `old-${i}`,
+      { ...project, id: `old-${i}`, status },
+    ]),
+  );
+  expect(
+    createConstruction(
+      { ...t.state, policy, projects: history },
+      'builder',
+      0,
+      'create-project',
+      t.command,
+      t.ports,
+    ).accepted,
+  ).toBe(true);
+  expect(
+    createConstruction(
+      { ...open, policy },
+      'builder',
+      0,
+      'create-second',
+      {
+        ...t.command,
+        id: 'project-2',
+        buildingId: 'building-2',
+        expectedSiteRevision: open.sites.site!.revision,
+      },
+      t.ports,
+    ),
+  ).toMatchObject({ accepted: false, reason: 'construction-project-limit' });
+});

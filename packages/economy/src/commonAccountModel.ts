@@ -1,13 +1,16 @@
 import type { AccountingTransaction } from './accounting';
+/**
+ * v2: no lifetime count of funding receipts (receipts are history, not capacity); the per-collective
+ * account cap counts accounts that are not closed.
+ */
 export const COMMON_ACCOUNTS_POLICY = {
-  version: 'resident-common-accounts-v1',
+  version: 'resident-common-accounts-v2',
   maxAccountsPerCollective: 20,
   maxBalance: 1_000_000_000,
   maxTransfer: 1_000_000,
-  maxFundingReceiptsPerAccount: 10000,
   maxNoteChars: 2000,
 } as const;
-export type CommonAccountsPolicy = { readonly version: 'resident-common-accounts-v1' } & {
+export type CommonAccountsPolicy = { readonly version: 'resident-common-accounts-v2' } & {
   readonly [K in Exclude<keyof typeof COMMON_ACCOUNTS_POLICY, 'version'>]: number;
 };
 export type CommonAccount = {
@@ -101,7 +104,7 @@ export const commonAccountId = (v: unknown): v is string =>
   !Object.hasOwn(Object.prototype, v);
 export function assertCommonAccountsPolicy(p: CommonAccountsPolicy) {
   if (
-    p.version !== 'resident-common-accounts-v1' ||
+    p.version !== 'resident-common-accounts-v2' ||
     Object.keys(COMMON_ACCOUNTS_POLICY).some(
       (k) =>
         k !== 'version' &&
@@ -109,7 +112,6 @@ export function assertCommonAccountsPolicy(p: CommonAccountsPolicy) {
           Number(p[k as keyof CommonAccountsPolicy]) <= 0),
     ) ||
     !Number.isSafeInteger(p.maxAccountsPerCollective) ||
-    !Number.isSafeInteger(p.maxFundingReceiptsPerAccount) ||
     !Number.isSafeInteger(p.maxNoteChars) ||
     p.maxTransfer > p.maxBalance
   )

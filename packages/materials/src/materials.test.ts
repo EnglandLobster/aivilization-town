@@ -17,7 +17,7 @@ import {
   type MaterialEvent,
 } from './index';
 const policy: MaterialsPolicy = {
-  version: 'resident-materials-v1',
+  version: 'resident-materials-v2',
   control: RESOURCE_CONTROL_POLICY,
   maxStocksPerController: 3,
   maxStocks: 10,
@@ -540,3 +540,46 @@ test.each([0, 500])(
     ).toThrow('material-interruption-source-mismatch');
   },
 );
+
+test('finished batches and closed stocks stay readable but stop counting; the caps still bind live ones', () => {
+  const t = setup({ ...policy, maxJobs: 1, maxJobsPerStock: 1, maxStocks: 2, maxWorkers: 1 });
+  t.seed(20);
+  // Access lists are not batch crews: the population, not maxWorkers, bounds them.
+  t.ok('a', {
+    type: 'configure-stock',
+    id: 's',
+    expectedRevision: t.stock().revision,
+    contributors: ['a', 'b', 'c'],
+    readers: ['a', 'b', 'c'],
+  });
+  const batch = (id: string) =>
+    t.call('a', {
+      type: 'create-production',
+      id,
+      stockId: 's',
+      expectedRevision: t.stock().revision,
+      recipeId: 'boards',
+      quantity: 1,
+      workers: ['a'],
+      productName: 'boards',
+      description: '',
+    });
+  for (let i = 0; i < 5; i++) {
+    expect(batch(`job-${i}`).accepted).toBe(true);
+    expect(batch(`extra-${i}`)).toMatchObject({ accepted: false, reason: 'production-limit' });
+    const job = t.state.productions[`job-${i}`]!;
+    t.ok('a', { type: 'cancel-production', id: job.id, expectedRevision: job.revision });
+  }
+  expect(Object.values(t.state.productions).map((j) => j.status)).toEqual(
+    Array(5).fill('cancelled'),
+  );
+  for (let i = 0; i < 4; i++) {
+    t.ok('a', { type: 'create-stock', id: `bin-${i}`, title: 'bin', locationId: 'site' });
+    expect(
+      t.call('a', { type: 'create-stock', id: `over-${i}`, title: 'bin', locationId: 'site' }),
+    ).toMatchObject({ accepted: false, reason: 'material-stock-limit' });
+    const bin = t.state.stocks[`bin-${i}`]!;
+    t.ok('a', { type: 'close-stock', id: bin.id, expectedRevision: bin.revision });
+  }
+  t.replay();
+});

@@ -4,7 +4,7 @@ import {
   decideCoordination,
   prepareProgramRun,
   recordProgramRun,
-  programAdvanceWithinBudget,
+  programRunsDueAt,
   nextProgramBoundary,
 } from './programs';
 import {
@@ -216,12 +216,8 @@ test('scheduled executions have bounded cadence, stop on failure and do not resc
     }).accepted,
   ).toBe(true);
   expect(nextProgramBoundary(t.state)).toBe(10);
-  expect(
-    programAdvanceWithinBudget(
-      { ...t.state, policy: { ...t.state.policy, maxDuePerAdvance: 1 } },
-      70_000,
-    ),
-  ).toBe(false);
+  expect(programRunsDueAt(t.state, 10)).toBe(1);
+  expect(programRunsDueAt(t.state, 60_010)).toBe(0);
   t.apply(
     recordProgramRun(t.state, {
       id: 'run-s-0',
@@ -289,4 +285,34 @@ test('admission prevents same-instant scheduler deadlock and successful facts re
       exists,
     }).accepted,
   ).toBe(true);
+});
+
+test('the per-owner quota counts active programs; disabled ones stay readable', () => {
+  let state = emptyCoordinationState({ ...COORDINATION_POLICY, maxProgramsPerOwner: 1 });
+  const call = (command: CoordinationCommand) => {
+    const d = decideCoordination({ state, actorId: 'a', at: 0, command, exists });
+    if (d.accepted) for (const e of d.events) state = applyCoordinationEvent(state, e);
+    return d;
+  };
+  const publish = (id: string) =>
+    call({ type: 'programs.publish', id, title: 't', purpose: 'p', runners: ['a'], definition });
+  for (const id of ['p1', 'p2', 'p3']) {
+    expect(publish(id).accepted).toBe(true);
+    expect(publish(`${id}-extra`)).toMatchObject({ reason: 'program-quota' });
+    expect(call({ type: 'programs.disable', id, expectedRevision: 1 }).accepted).toBe(true);
+  }
+  expect(Object.values(state.programs).map((p) => p.active)).toEqual([false, false, false]);
+  // Re-enabling a disabled program is a new active program for the quota.
+  expect(publish('p4').accepted).toBe(true);
+  expect(
+    call({
+      type: 'programs.revise',
+      id: 'p1',
+      expectedRevision: 2,
+      title: 't',
+      purpose: 'p',
+      runners: ['a'],
+      definition,
+    }),
+  ).toMatchObject({ reason: 'program-quota' });
 });

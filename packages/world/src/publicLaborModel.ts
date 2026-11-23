@@ -21,7 +21,7 @@ export type PublicLaborWorldState = {
   readonly process: PublicLaborState;
 };
 export type PublicLaborCommittedPayload = {
-  readonly policyVersion: 'resident-public-labor-v1';
+  readonly policyVersion: (typeof PUBLIC_LABOR_POLICY)['version'];
   readonly actorId: string;
   readonly events: readonly PublicLaborEvent[];
   readonly body?: PublicLaborBody;

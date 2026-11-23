@@ -4,7 +4,7 @@ export function premisesConstructionFacts(state: PremisesState, id: string) {
   const project = state.projects[id];
   if (!project) return undefined;
   return {
-    sourceVersion: 'resident-premises-v1' as const,
+    sourceVersion: 'resident-premises-v2' as const,
     specification: structuredClone({
       projectId: project.id,
       kind: project.kind,

@@ -27,7 +27,7 @@ export type ResidentStudyState = {
 };
 export type ResidentStudyPayload = {
   readonly departure?: ResidentDepartureActivitySource;
-  readonly policyVersion: 'resident-elapsed-study-v1';
+  readonly policyVersion: ElapsedStudyPolicy['version'];
   readonly actorId: string;
   readonly event: ElapsedStudyEvent;
   readonly transactions: readonly AccountingTransaction[];

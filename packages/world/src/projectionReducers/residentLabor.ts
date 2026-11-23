@@ -1,5 +1,6 @@
 import {
   applyResidentLaborEvent,
+  retireResidentLaborSessions,
   emptyResidentLaborState,
   earnedLaborWithholding,
   EARNED_LABOR_WITHHOLDING_VERSION,
@@ -7,6 +8,7 @@ import {
 import { applyEnterpriseDomainEvent } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
+import type { ResidentLaborTerms } from '../residentLaborModel';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import { applyEarnedCompensationProof } from '../earnedCompensation';
 import { assertResidentLaborConfiguration } from '../residentLabor';
@@ -198,20 +200,38 @@ export function applyResidentLaborProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
+  const enterprises = { ...w.enterprises, [p.enterpriseId]: enterprise };
+  // A start retires the worker's finished sessions whose wages are fully paid; a session with an
+  // unpaid claim stays so the worker can still claim it. The claim itself stays with the employer.
+  const retired = old
+    ? process
+    : retireResidentLaborSessions(process, s.actorId, (id) => {
+        const claim = enterprises[process.sessions[id]!.enterpriseId]?.earnedPayroll?.claims[id];
+        return claim !== undefined && claim.paidMicros < claim.earnedMicros;
+      });
+  let termsBySession: Readonly<Record<string, ResidentLaborTerms>> = p.terms
+    ? { ...state.termsBySession, [s.id]: structuredClone(terms) }
+    : state.termsBySession;
+  let withheldMicrosBySession: Readonly<Record<string, number>> =
+    state.withheldMicrosBySession[s.id] === withheld
+      ? state.withheldMicrosBySession
+      : { ...state.withheldMicrosBySession, [s.id]: withheld };
+  if (retired !== process) {
+    const kept = ([id]: [string, unknown]) => Object.hasOwn(retired.sessions, id);
+    termsBySession = Object.fromEntries(Object.entries(termsBySession).filter(kept));
+    withheldMicrosBySession = Object.fromEntries(
+      Object.entries(withheldMicrosBySession).filter(kept),
+    );
+  }
   return {
     ...w,
-    enterprises: { ...w.enterprises, [p.enterpriseId]: enterprise },
+    enterprises,
     agents: a
       ? { ...w.agents, [s.actorId]: { ...a, balance: a.balance + (paidMicros - tax) / 1e6 } }
       : w.agents,
     ...(residentExits ? { residentExits } : {}),
     ...(tax ? { treasury: w.treasury! + tax / 1e6 } : {}),
     activityTimeByAgent,
-    residentLabor: {
-      ...state,
-      process,
-      termsBySession: { ...state.termsBySession, [s.id]: structuredClone(terms) },
-      withheldMicrosBySession: { ...state.withheldMicrosBySession, [s.id]: withheld },
-    },
+    residentLabor: { ...state, process: retired, termsBySession, withheldMicrosBySession },
   };
 }

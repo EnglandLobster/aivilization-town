@@ -34,7 +34,7 @@ export type ResidentLaborEnabledPayload = {
 };
 export type ResidentLaborPayload = {
   readonly estatePayment?: EarnedWageEstatePayment;
-  readonly policyVersion: 'resident-enterprise-labor-v1';
+  readonly policyVersion: ResidentLaborPolicy['version'];
   readonly actorId: string;
   readonly enterpriseId: string;
   readonly sessionId: string;

@@ -55,8 +55,8 @@ export function decideInformationCommand(input: {
         policy.maxSpacesPerOwner
       )
         return reject('space-limit');
-      if (command.members.length > 100 || command.members.some((id) => !input.agentExists(id)))
-        return reject('invalid-members');
+      // Members are existing residents (duplicates collapse); the population bounds the list.
+      if (command.members.some((id) => !input.agentExists(id))) return reject('invalid-members');
       return accept({
         type: 'SpaceCreated',
         space: {
@@ -110,9 +110,12 @@ export function decideInformationCommand(input: {
       if (command.type === 'file.create') {
         if (!canPostToSpace(space, actorId)) return reject('permission-denied');
         if (existing !== undefined) return reject('path-unavailable');
+        // A shared public channel is one space for the whole town: the cap is per author, and a
+        // deleted document no longer counts (its path stays taken).
         if (
-          Object.values(state.documents).filter((doc) => doc.spaceId === space.id).length >=
-          policy.maxDocumentsPerSpace
+          Object.values(state.documents).filter(
+            (doc) => doc.spaceId === space.id && doc.authorId === actorId && !doc.deleted,
+          ).length >= policy.maxDocumentsPerAuthorPerSpace
         )
           return reject('document-limit');
         return accept({

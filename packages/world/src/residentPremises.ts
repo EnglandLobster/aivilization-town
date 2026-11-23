@@ -47,7 +47,7 @@ import {
 } from './events';
 export type ResidentPremisesPayload = {
   readonly departure?: ResidentDepartureActivitySource;
-  readonly policyVersion: 'resident-premises-v1';
+  readonly policyVersion: 'resident-premises-v2';
   readonly events: readonly PremisesEvent[];
   readonly materialEvents: readonly MaterialEvent[];
   readonly efforts: readonly ConstructionEffort[];
@@ -190,7 +190,7 @@ function wrap(input: Context, d: ConstructionWorkDecision) {
       }
     : undefined;
   const payload: ResidentPremisesPayload = {
-    policyVersion: 'resident-premises-v1',
+    policyVersion: 'resident-premises-v2',
     ...(input.departure ? { departure: input.departure } : {}),
     events: d.events,
     materialEvents,
@@ -362,7 +362,7 @@ export function enableResidentPremisesEvent(
   )
     return no('construction-site-graph-required');
   const payload: ResidentPremisesPayload = {
-    policyVersion: 'resident-premises-v1',
+    policyVersion: 'resident-premises-v2',
     efforts: [],
     events: [
       { type: 'PremisesEnabled', policy: input.policy, landUsePolicy: input.landUsePolicy },

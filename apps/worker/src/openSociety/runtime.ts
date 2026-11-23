@@ -17,7 +17,7 @@ import { executeResourceControlTool } from './resourceControlTools';
 import { executeCommonAccountTool } from './commonAccountTools';
 import { nextCollectiveBoundary, advanceCollectives } from '@aivilization/collaboration';
 import { executeCollectiveTool } from './collectiveTools';
-import { nextProgramBoundary, programAdvanceWithinBudget } from '@aivilization/collaboration';
+import { nextProgramBoundary, programRunsDueAt } from '@aivilization/collaboration';
 import { executeCoordinationTool } from './coordinationTools';
 import { executeSharedRecordTool } from './sharedRecordTools';
 import { executeDuePrograms, mergeProgramEffects } from './programExecution';
@@ -808,10 +808,13 @@ export class OpenSocietyRuntime {
         : this.failure('request-id-conflict');
     const events: WorldEvent[] = [];
     let working = this.state;
-    const target = working.world.clock.now + deltaMs;
-    if (!Number.isSafeInteger(target)) return this.failure('invalid-time-target');
-    if (!programAdvanceWithinBudget(working.coordination, target))
-      return this.failure('program-advance-budget-exceeded');
+    const requested = working.world.clock.now + deltaMs;
+    if (!Number.isSafeInteger(requested)) return this.failure('invalid-time-target');
+    let target = requested;
+    // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
+    // advance at the last boundary within budget, and the caller's next advance continues from
+    // there; admission keeps every single instant within the budget, so time always progresses.
+    let programRuns = 0;
     let advanceEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
       ? { effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }
       : {};
@@ -837,6 +840,16 @@ export class OpenSocietyRuntime {
         nextProgramBoundary(working.coordination) ?? target,
         nextCollectiveBoundary(working.collectives) ?? target,
       );
+      const due = programRunsDueAt(working.coordination, until);
+      if (
+        due > 0 &&
+        programRuns > 0 &&
+        programRuns + due > working.coordination!.policy.maxDuePerAdvance
+      ) {
+        target = working.world.clock.now;
+        break;
+      }
+      programRuns += due;
       if (until > working.world.clock.now) {
         const step = dispatchOpenWorldCommand({
           state: working,
@@ -946,7 +959,10 @@ export class OpenSocietyRuntime {
       },
       result: {
         ok: true,
-        data: { eventCount: recorded.worldEvents?.length ?? 0 },
+        data: {
+          eventCount: recorded.worldEvents?.length ?? 0,
+          ...(target < requested ? { shortenedFrom: requested } : {}),
+        },
         revision: this.state.revision + 1,
         simulationTime: next.world.clock.now,
       },

@@ -8,16 +8,19 @@ import {
 /** Resident-authored records are claims, never a second economic or physical ledger. */
 import { validInformationId } from './model';
 
+/**
+ * v2: maxRecords counts a register's live (undeleted) records; reader and editor lists name existing
+ * residents once each, so the population bounds them.
+ */
 export const SHARED_RECORDS_POLICY = {
-  version: 'shared-records-v1',
+  version: 'shared-records-v2',
   maxRegistersPerOwner: 20,
   maxRecords: 1000,
   maxFields: 16,
   maxText: 2000,
   maxValuesChars: 8000,
-  maxMembers: 30,
 } as const;
-export type SharedRecordsPolicy = { readonly version: 'shared-records-v1' } & {
+export type SharedRecordsPolicy = { readonly version: 'shared-records-v2' } & {
   readonly [K in Exclude<keyof typeof SHARED_RECORDS_POLICY, 'version'>]: number;
 };
 export type RecordFields = Readonly<Record<string, 'string' | 'number' | 'boolean'>>;
@@ -90,7 +93,7 @@ export type SharedRecordsCommand =
 
 export function assertSharedRecordsPolicy(p: SharedRecordsPolicy): void {
   if (
-    p.version !== 'shared-records-v1' ||
+    p.version !== 'shared-records-v2' ||
     Object.keys(SHARED_RECORDS_POLICY).some(
       (k) =>
         k !== 'version' &&
@@ -143,9 +146,7 @@ export function decideSharedRecords(input: {
   if (!exists(actor) || !exists(authority) || !Number.isSafeInteger(at) || at < 0)
     return no('invalid-actor-or-time');
   const members = (ids: readonly string[]) =>
-    ids.length <= s.policy.maxMembers &&
-    new Set(ids).size === ids.length &&
-    ids.every((id) => validInformationId(id) && exists(id));
+    new Set(ids).size === ids.length && ids.every((id) => validInformationId(id) && exists(id));
   if (c.type === 'registers.create') {
     if (actor !== authority) return no('direct-authority-required');
     if (!validInformationId(c.id) || Object.hasOwn(s.registers, c.id))
@@ -208,8 +209,9 @@ export function decideSharedRecords(input: {
     if (c.expectedRevision !== (old?.revision ?? 0)) return no('revision-conflict');
     if (c.type === 'records.delete' && (!old || old.deleted)) return no('record-not-found');
     if (
-      !old &&
-      Object.values(s.records).filter((v) => v.registerId === r.id).length >= s.policy.maxRecords
+      c.type === 'records.put' &&
+      (!old || old.deleted) &&
+      sharedRegisterRecords(s, r.id).filter((v) => !v.deleted).length >= s.policy.maxRecords
     )
       return no('record-quota');
     let values: RecordValues = old?.values ?? {};

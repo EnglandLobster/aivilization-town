@@ -82,10 +82,10 @@ export function decideMaterialStock(
       !ports.mayStoreAt(actorId, c.locationId)
     )
       return no('invalid-stock-or-location');
+    const live = Object.values(s.stocks).filter((v) => v.status !== 'closed');
     if (
-      Object.keys(s.stocks).length >= s.policy.maxStocks ||
-      Object.values(s.stocks).filter((v) => personallyControls(v, actorId) && v.status !== 'closed')
-        .length >= s.policy.maxStocksPerController
+      live.length >= s.policy.maxStocks ||
+      live.filter((v) => personallyControls(v, actorId)).length >= s.policy.maxStocksPerController
     )
       return no('material-stock-limit');
     return receipt({
@@ -184,11 +184,9 @@ export function decideMaterialStock(
   if (c.type === 'configure-stock') {
     if (
       v.status !== 'open' ||
+      // Access lists name existing residents once each; the population bounds their length.
       [c.contributors, c.readers].some(
-        (ids) =>
-          ids.length > s.policy.maxWorkers ||
-          new Set(ids).size !== ids.length ||
-          ids.some((id) => !ports.exists(id)),
+        (ids) => new Set(ids).size !== ids.length || ids.some((id) => !ports.exists(id)),
       )
     )
       return no('invalid-material-permissions');

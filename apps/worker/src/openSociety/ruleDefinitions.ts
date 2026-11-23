@@ -1,6 +1,6 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 
-export const SOCIETY_RULEBOOK_VERSION = 'society-rulebook-v60';
+export const SOCIETY_RULEBOOK_VERSION = 'society-rulebook-v61';
 type RuleKind =
   | 'integrity'
   | 'world-model'
@@ -229,7 +229,7 @@ export const SOCIETY_RULES: readonly Rule[] = [
     changeAuthority:
       'Residents choose actions; model changes require an explicit versioned engineering policy.',
     limits:
-      'Model effects are assumptions, not measured real-world medical or physical laws. Explicit resident-rest-v1 settles actual sleep. Explicit resident-elapsed-study-v1 reserves tuition, earns learning/charges by actual time, and permits personal early exit with unused funds returned. The initial compulsory grant and scenario/external course are named sources, not resident teachers or newly approved public procurement. Explicit resident-enterprise-labor-v1 records actual work and personal earned wages, independently of payment and withholding. Explicit resident-public-labor-v1 protects a full initial public wage from the actual treasury before participation, pays only actual time, and refunds unworked funds. Public titles do not produce goods or treatment; insufficient funding refuses the start. Old experiments retain their recorded policy; other long activities retain their own policy.',
+      'Model effects are assumptions, not measured real-world medical or physical laws. Explicit resident-rest-v2 settles actual sleep. Explicit resident-elapsed-study-v2 reserves tuition, earns learning/charges by actual time, and permits personal early exit with unused funds returned. The initial compulsory grant and scenario/external course are named sources, not resident teachers or newly approved public procurement. Explicit resident-enterprise-labor-v2 records actual work and personal earned wages, independently of payment and withholding. Explicit resident-public-labor-v2 protects a full initial public wage from the actual treasury before participation, pays only actual time, and refunds unworked funds. Public titles do not produce goods or treatment; insufficient funding refuses the start. Old experiments retain their recorded policy; other long activities retain their own policy.',
     groups: ['city', 'travel', 'life', 'schedule'],
   },
   {

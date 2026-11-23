@@ -1,6 +1,6 @@
 /** Version of the resident CLI contract and generated on-demand Skill, shared with manifest provenance. */
 export const RESIDENT_CLI_VERSION = 'resident-cli-v4';
-export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v79';
+export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v80';
 const worldRoutes: Readonly<Record<string, string>> = {
   observe: 'city observe',
   move: 'travel go',

@@ -408,3 +408,46 @@ test('resource names admit real hyphenated CLI routes without granting authority
     }),
   ).toMatchObject({ accepted: false, reason: 'unsupported-collective-resource-action' });
 });
+
+test('membership is bounded by the town and one readable charter, not a fixed count; the founder quota counts live charters', () => {
+  const town = Array.from({ length: 300 }, (_, i) => `r${String(i).padStart(3, '0')}`);
+  let s = emptyCollectivesState({ ...COLLECTIVES_POLICY, maxCollectivesPerFounder: 1 });
+  const create = (id: string, members: readonly string[]) =>
+    decideCollective({
+      state: s,
+      actorId: 'r000',
+      at: 0,
+      exists: (v) => town.includes(v),
+      command: {
+        type: 'create',
+        id,
+        configuration: config({ members: [...members], voters: ['r000'], threshold: 1, quorum: 1 }),
+        expiresAt: 100,
+      },
+    });
+  const commit = (r: ReturnType<typeof create>) => {
+    if (!r.accepted) throw Error(r.reason);
+    for (const e of r.events) s = applyCollectiveEvent(s, e);
+  };
+  const large = create('union', town.slice(0, 60));
+  expect(large.accepted).toBe(true);
+  expect(create('too-large', town)).toMatchObject({
+    accepted: false,
+    reason: 'collective-charter-too-large-to-read',
+  });
+  commit(large);
+  expect(create('second', town.slice(0, 2))).toMatchObject({
+    accepted: false,
+    reason: 'collective-quota-exceeded',
+  });
+  commit(
+    decideCollective({
+      state: s,
+      actorId: 'r000',
+      at: 0,
+      exists: (v) => town.includes(v),
+      command: { type: 'withdraw', id: 'union', expectedRevision: s.charters.union!.revision },
+    }),
+  );
+  expect(create('second', town.slice(0, 2)).accepted).toBe(true);
+});

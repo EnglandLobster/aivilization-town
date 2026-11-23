@@ -4,14 +4,15 @@ import {
   EARNED_LABOR_WITHHOLDING_VERSION,
   type EarnedLaborCompensation,
 } from './wage';
+import { retireFinishedSessions } from './sessionRetention';
 
 export const PUBLIC_LABOR_POLICY = {
-  version: 'resident-public-labor-v1',
+  /** v2: only the worker's own active session limits a start; finished sessions leave the table. */
+  version: 'resident-public-labor-v2',
   funding: 'treasury-prefunded-gross-wage',
   source: 'initial-public-employment-regime',
   cadenceMs: 60000,
   maxDurationMs: 86400000,
-  maxSessions: 100000,
   moneyScale: 1000000,
 } as const;
 export type PublicLaborTerms = EarnedLaborCompensation & {
@@ -47,6 +48,7 @@ export type PublicLaborSession = {
 };
 export type PublicLaborState = {
   readonly policy: typeof PUBLIC_LABOR_POLICY;
+  /** Active sessions and each worker's latest finished one; finished sessions hold no escrow. */
   readonly sessions: Readonly<Record<string, PublicLaborSession>>;
   readonly activeByActor: Readonly<Record<string, string>>;
 };
@@ -116,6 +118,7 @@ export function startPublicLabor(input: {
   if (input.availableTreasuryMicros < input.terms.grossMicros)
     return no('public-wage-full-funding-required');
   if (Object.hasOwn(input.state.sessions, input.id)) return no('public-labor-id-exists');
+  if (input.state.activeByActor[input.actorId]) return no('public-labor-already-active');
   return decision(input.state, {
     type: 'PublicLaborSessionChanged',
     previousRevision: 0,
@@ -245,8 +248,7 @@ export function applyPublicLaborEvent(
       event.previousRevision !== 0 ||
       s.status !== 'active' ||
       s.elapsedMs !== 0 ||
-      state.activeByActor[s.actorId] ||
-      Object.keys(state.sessions).length >= state.policy.maxSessions
+      state.activeByActor[s.actorId]
     )
       throw Error('invalid-public-labor-start');
   } else if (
@@ -262,9 +264,11 @@ export function applyPublicLaborEvent(
   const activeByActor = { ...state.activeByActor };
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
+  // A finished session's escrow is settled (gross = paid + refunded), so retiring it moves no money.
+  const sessions = old ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
   const next = {
     ...state,
-    sessions: { ...state.sessions, [s.id]: structuredClone(s) },
+    sessions: { ...sessions, [s.id]: structuredClone(s) },
     activeByActor,
   };
   publicLaborEscrowBalance(next);

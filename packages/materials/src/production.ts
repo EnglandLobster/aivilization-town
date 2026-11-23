@@ -107,10 +107,11 @@ export function decideMaterialProduction(
       c.workers.some((id) => !ports.exists(id))
     )
       return no('invalid-production-definition');
+    // Open batches only: finished ones stay readable but no longer hold capacity.
+    const open = Object.values(s.productions).filter((j) => j.status === 'open');
     if (
-      Object.keys(s.productions).length >= s.policy.maxJobs ||
-      Object.values(s.productions).filter((j) => j.stockId === stock.id).length >=
-        s.policy.maxJobsPerStock
+      open.length >= s.policy.maxJobs ||
+      open.filter((j) => j.stockId === stock.id).length >= s.policy.maxJobsPerStock
     )
       return no('production-limit');
     const held = scaleInventory(recipe.inputs, c.quantity);

@@ -8,10 +8,15 @@ import type {
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
+/**
+ * v2: the proposal cap counts live proposals (voting, or approved and still executable); objections
+ * are capped per proposal instead of sharing the town-wide proposal count.
+ */
 export const PUBLIC_GOVERNANCE_POLICY = {
-  version: 'resident-public-governance-v1',
+  version: 'resident-public-governance-v2',
   minimumBudgetCadenceMs: 60000,
-  maxProposals: 10000,
+  maxLiveProposals: 10000,
+  maxObjectionsPerProposal: 10000,
   maxVotingMs: 30 * 86400000,
   maxExecutionMs: 30 * 86400000,
   maxVoteChanges: 100,
@@ -132,6 +137,18 @@ export type PublicProposal = {
   readonly effectIds?: readonly string[];
   readonly invalidatedByProposal?: string;
 };
+/** Voting, or approved and still inside its execution window: what a new proposal competes with. */
+export function livePublicProposals(s: PublicGovernanceState, at: number): number {
+  let n = 0;
+  for (const p of Object.values(s.proposals))
+    if (p.status === 'voting' || (p.status === 'approved' && p.expiresAt > at)) n++;
+  return n;
+}
+export function publicObjectionsOn(s: PublicGovernanceState, proposalId: string): number {
+  let n = 0;
+  for (const o of Object.values(s.objections)) if (o.proposalId === proposalId) n++;
+  return n;
+}
 export type PublicObjection = {
   readonly id: string;
   readonly proposalId: string;

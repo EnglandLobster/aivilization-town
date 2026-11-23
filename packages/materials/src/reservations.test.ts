@@ -12,6 +12,7 @@ import {
   type MaterialPorts,
   type MaterialDecision,
   type MaterialEvent,
+  type MaterialsState,
 } from './index';
 const policy = createMaterialsPolicy([
   {
@@ -261,4 +262,45 @@ test('old materials state stays unchanged until explicit enable; forged reservat
     ]),
   ).toThrow('material-reservations-already-enabled');
   t.replay();
+});
+test('settled reservations stay as receipts but no longer hold capacity', () => {
+  const t = setup();
+  const s = t.state;
+  let state: MaterialsState = {
+    ...s,
+    reservations: { ...s.reservations!, policy: { ...s.reservations!.policy, maxPerStock: 1 } },
+  };
+  const offer = (id: string) =>
+    offerMaterialReservation(
+      state,
+      'a',
+      0,
+      `offer-${id}`,
+      {
+        id,
+        stockId: 's',
+        expectedStockRevision: state.stocks.s!.revision,
+        items: { Wood: 1 },
+        beneficiary: { kind: 'resident', id: 'b' },
+        consumer: { domain: 'premises', id: 'project' },
+        terms: 'one board',
+        expiresAt: 10000,
+      },
+      t.ports,
+    );
+  for (let i = 0; i < 4; i++) {
+    const d = offer(`r${i}`);
+    if (!d.accepted) throw Error(d.reason);
+    state = applyMaterialCommit(state, d.events).state;
+    expect(offer(`extra${i}`)).toMatchObject({
+      accepted: false,
+      reason: 'material-reservation-limit',
+    });
+    const back = returnUnboundMaterialReservation(state, 'a', 0, `back-${i}`, `r${i}`, 1, t.ports);
+    if (!back.accepted) throw Error(back.reason);
+    state = applyMaterialCommit(state, back.events).state;
+  }
+  expect(Object.values(state.reservations!.records).map((r) => r.status)).toEqual(
+    Array(4).fill('settled'),
+  );
 });

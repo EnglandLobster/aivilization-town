@@ -6,17 +6,28 @@ import { OpenSocietyRuntime } from './runtime';
 import { createOpenSocietyManifest } from './manifest';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
 import { capabilityRuleIds } from './rulebook';
+import { societyKernelPolicy } from './kernelPolicy';
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.reverse()) f();
   cleanup.length = 0;
 });
-function setup(enabled = true) {
+function setup(enabled = true, maxDuePerAdvance?: number) {
   const root = mkdtempSync(join(tmpdir(), 'society-kernel-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = createOpenSocietyManifest({ count: 4, societyKernel: enabled });
+  const kernel = manifest.societyKernelPolicy;
   const r = new OpenSocietyRuntime(
     root,
-    createOpenSocietyManifest({ count: 4, societyKernel: enabled }),
+    maxDuePerAdvance === undefined || !kernel
+      ? manifest
+      : {
+          ...manifest,
+          societyKernelPolicy: {
+            ...kernel,
+            coordination: { ...kernel.coordination, maxDuePerAdvance },
+          },
+        },
   );
   cleanup.push(() => r.close());
   const [a, b, c, outsider] = r.manifest.residents.map((v) => v.id) as [
@@ -312,12 +323,6 @@ test('schedule cancellation and advance budgets are atomic; changing a program i
       intervalMs: 60_000,
       runs: 100,
     });
-  const before = structuredClone(t.r.state);
-  expect(t.r.advanceTime(6_000_000, 'too-many')).toMatchObject({
-    ok: false,
-    error: 'program-advance-budget-exceeded',
-  });
-  expect(t.r.state).toEqual(before);
   t.ok(t.a, 'programs.cancel', { id: 'second', expectedRevision: 1 });
   t.ok(t.a, 'programs.disable', { id: 'coop', expectedRevision: 1 });
   expect(t.r.advanceTime(120_000, 'advance').ok).toBe(true);
@@ -325,4 +330,84 @@ test('schedule cancellation and advance budgets are atomic; changing a program i
   expect(t.r.state.coordination!.schedules.second?.status).toBe('cancelled');
   expect(Object.values(t.r.state.coordination!.runs)).toHaveLength(1);
   t.replay();
+});
+
+test('an advance over the program budget ends at the last boundary within it; the caller continues to the same world', () => {
+  const schedule = (t: ReturnType<typeof setup>) => {
+    t.define();
+    t.grant(100);
+    for (const id of ['first', 'second', 'third'])
+      t.ok(t.a, 'programs.schedule', {
+        id,
+        programId: 'coop',
+        programRevision: 1,
+        startAt: 60_000,
+        intervalMs: 60_000,
+        runs: 5,
+      });
+  };
+  const unbounded = setup(true, 1_000);
+  const bounded = setup(true, 4);
+  schedule(unbounded);
+  schedule(bounded);
+  // Each instant holds 3 runs; a fourth on the same instant would not fit one advance.
+  expect(
+    bounded.call(bounded.a, 'programs.schedule', {
+      id: 'fourth',
+      programId: 'coop',
+      programRevision: 1,
+      startAt: 60_000,
+      intervalMs: 60_000,
+      runs: 1,
+    }).ok,
+  ).toBe(true);
+  expect(
+    bounded.call(bounded.a, 'programs.schedule', {
+      id: 'fifth',
+      programId: 'coop',
+      programRevision: 1,
+      startAt: 60_000,
+      intervalMs: 60_000,
+      runs: 1,
+    }).error,
+  ).toBe('schedule-concurrency-quota');
+  bounded.ok(bounded.a, 'programs.cancel', { id: 'fourth', expectedRevision: 1 });
+  unbounded.ok(unbounded.a, 'programs.schedule', {
+    id: 'fourth',
+    programId: 'coop',
+    programRevision: 1,
+    startAt: 60_000,
+    intervalMs: 60_000,
+    runs: 1,
+  });
+  unbounded.ok(unbounded.a, 'programs.cancel', { id: 'fourth', expectedRevision: 1 });
+  const start = unbounded.r.state.world.clock.now;
+  const target = start + 600_000;
+  expect(unbounded.r.advanceTime(600_000, 'once')).toMatchObject({ ok: true });
+  // The same window in shortened advances, the way every clock (run, daemon, partition) loops.
+  const ends: number[] = [];
+  for (let i = 0; bounded.r.state.world.clock.now < target; i++) {
+    const result = bounded.r.advanceTime(target - bounded.r.state.world.clock.now, `step-${i}`);
+    expect(result.ok, result.error).toBe(true);
+    ends.push(result.simulationTime);
+  }
+  expect(ends).toEqual([start + 60_000, start + 120_000, start + 180_000, start + 240_000, target]);
+  expect(Object.values(bounded.r.state.coordination!.runs)).toHaveLength(15);
+  for (const key of ['world', 'sharedRecords', 'information'] as const)
+    expect(bounded.r.state[key], key).toEqual(unbounded.r.state[key]);
+  expect({ ...bounded.r.state.coordination, policy: undefined }).toEqual({
+    ...unbounded.r.state.coordination,
+    policy: undefined,
+  });
+  bounded.replay();
+});
+
+test('per-object kernel bounds a town must reach scale with its population', () => {
+  expect(societyKernelPolicy(4).coordination.maxDuePerAdvance).toBe(128);
+  expect(societyKernelPolicy(4).records.maxRecords).toBe(1000);
+  expect(societyKernelPolicy(1500).coordination.maxDuePerAdvance).toBe(1500);
+  expect(societyKernelPolicy(1500).records.maxRecords).toBe(1500);
+  expect(createOpenSocietyManifest({ count: 4 }).societyKernelPolicy).toEqual(
+    societyKernelPolicy(4),
+  );
 });

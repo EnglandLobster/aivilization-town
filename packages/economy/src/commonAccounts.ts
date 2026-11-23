@@ -60,8 +60,9 @@ export function decideCommonAccount(input: {
     if (typeof c.title !== 'string' || !c.title.trim() || c.title.length > 120)
       return no('invalid-common-account-title');
     if (
-      Object.values(s.accounts).filter((a) => a.collectiveId === c.collectiveId).length >=
-      s.policy.maxAccountsPerCollective
+      Object.values(s.accounts).filter(
+        (a) => a.collectiveId === c.collectiveId && a.status !== 'closed',
+      ).length >= s.policy.maxAccountsPerCollective
     )
       return no('common-account-quota-exceeded');
     changes.push({
@@ -185,20 +186,6 @@ export function decideCommonAccount(input: {
       }
     }
   }
-  // Admission limits must never lock existing money by preventing withdrawal or closure.
-  const creditedAccounts =
-    transaction?.entries
-      .filter((e) => e.account.sector === 'collective' && e.amount > 0)
-      .map((e) => e.account.accountId) ?? [];
-  if (
-    creditedAccounts.some(
-      (id) =>
-        Object.values(s.receipts).filter((r) =>
-          r.transaction?.entries.some((e) => e.account.accountId === id && e.amount > 0),
-        ).length >= s.policy.maxFundingReceiptsPerAccount,
-    )
-  )
-    return no('common-account-funding-quota-exceeded');
   const receipt: CommonAccountReceipt = {
     id: requestId,
     actorId,

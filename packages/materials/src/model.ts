@@ -37,7 +37,7 @@ export type MaterialRecipe = {
   readonly minResidentialTier: number;
 };
 export type MaterialsPolicy = {
-  readonly version: 'resident-materials-v1';
+  readonly version: 'resident-materials-v2';
   readonly control: ResourceControlPolicy;
   readonly maxStocksPerController: number;
   readonly maxStocks: number;
@@ -326,7 +326,7 @@ export const validInventory = (
 export function assertMaterialsPolicy(p: MaterialsPolicy) {
   assertResourceControlPolicy(p.control);
   if (
-    p.version !== 'resident-materials-v1' ||
+    p.version !== 'resident-materials-v2' ||
     ![
       p.maxStocksPerController,
       p.maxStocks,

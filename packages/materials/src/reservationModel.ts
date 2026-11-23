@@ -1,14 +1,15 @@
 import type { Controller, ResourcePrincipal } from '@aivilization/authority';
 import type { Inventory } from '@aivilization/economy';
 export const MATERIAL_RESERVATIONS_POLICY = {
-  version: 'material-reservations-v1',
+  /** v2: caps count unsettled reservations only. */
+  version: 'material-reservations-v2',
   maxPerStock: 100,
   maxTotal: 10000,
   maxHorizonMs: 30 * 86400000,
   maxTermsChars: 2000,
 } as const;
 export type MaterialReservationsPolicy = {
-  readonly version: 'material-reservations-v1';
+  readonly version: 'material-reservations-v2';
   readonly maxPerStock: number;
   readonly maxTotal: number;
   readonly maxHorizonMs: number;
@@ -70,7 +71,7 @@ export type MaterialConsumerAuthorization = {
 };
 export function assertMaterialReservationsPolicy(p: MaterialReservationsPolicy) {
   if (
-    p.version !== 'material-reservations-v1' ||
+    p.version !== 'material-reservations-v2' ||
     ![p.maxPerStock, p.maxTotal, p.maxHorizonMs, p.maxTermsChars].every(
       (n) => Number.isSafeInteger(n) && n > 0,
     )

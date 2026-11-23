@@ -155,18 +155,16 @@ export function decideCollective(input: {
   if (cmd.type === 'create') {
     if (Object.hasOwn(s.charters, cmd.id)) return no('collective-already-exists');
     if (
-      Object.values(s.charters).filter((c) => c.founderId === a).length >=
-      s.policy.maxCollectivesPerFounder
+      Object.values(s.charters).filter(
+        (c) => c.founderId === a && (c.status === 'pending' || c.status === 'active'),
+      ).length >= s.policy.maxCollectivesPerFounder
     )
       return no('collective-quota-exceeded');
     const config = parseCollectiveConfiguration(cmd.configuration, s.policy, input.exists);
-    if (
-      !config ||
-      !config.members.includes(a) ||
-      !future(cmd.expiresAt) ||
-      !readableConfiguration(config)
-    )
+    if (!config || !config.members.includes(a) || !future(cmd.expiresAt))
       return no('invalid-collective-configuration');
+    // Members are bounded by the population; a charter must still fit one read.
+    if (!readableConfiguration(config)) return no('collective-charter-too-large-to-read');
     return yes(
       charterEvent({
         ...config,
@@ -225,10 +223,9 @@ export function decideCollective(input: {
     if (c.version !== cmd.expectedVersion) return no('collective-version-conflict');
     if (!collectiveOperable(c)) return no('collective-procedure-suspended');
     if (Object.hasOwn(s.decisions, cmd.id)) return no('decision-already-exists');
-    const previous = Object.values(s.decisions).filter((d) => d.collectiveId === c.id);
     if (
-      previous.length >= s.policy.maxDecisions ||
-      previous.filter((d) => d.status === 'open').length >= s.policy.maxOpenDecisions
+      Object.values(s.decisions).filter((d) => d.collectiveId === c.id && d.status === 'open')
+        .length >= s.policy.maxOpenDecisions
     )
       return no('decision-quota-exceeded');
     if (
@@ -239,8 +236,9 @@ export function decideCollective(input: {
     )
       return no('invalid-decision-terms-or-time');
     const action = parseCollectiveAction(cmd.action, s.policy, input.exists);
-    if (!action || (action.kind === 'amend' && !readableConfiguration(action.configuration)))
-      return no('invalid-collective-action');
+    if (!action) return no('invalid-collective-action');
+    if (action.kind === 'amend' && !readableConfiguration(action.configuration))
+      return no('collective-charter-too-large-to-read');
     const allMembers = action.kind === 'amend' ? action.configuration.members : [];
     const futureSize =
       JSON.stringify({

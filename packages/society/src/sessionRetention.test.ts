@@ -138,6 +138,7 @@ test('public labor: retiring finished sessions moves no escrow', () => {
     });
   for (let i = 0; i < N; i++) {
     state = commit(state, work(i), applyPublicLaborEvent);
+    expect(work(i + 1)).toMatchObject({ reason: 'public-labor-already-active' });
     expect(publicLaborEscrowBalance(state)).toBe(terms.grossMicros / 1e6);
     state = commit(
       state,

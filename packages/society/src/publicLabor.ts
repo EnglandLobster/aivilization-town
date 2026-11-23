@@ -118,6 +118,7 @@ export function startPublicLabor(input: {
   if (input.availableTreasuryMicros < input.terms.grossMicros)
     return no('public-wage-full-funding-required');
   if (Object.hasOwn(input.state.sessions, input.id)) return no('public-labor-id-exists');
+  if (input.state.activeByActor[input.actorId]) return no('public-labor-already-active');
   return decision(input.state, {
     type: 'PublicLaborSessionChanged',
     previousRevision: 0,

@@ -280,19 +280,11 @@ export function nextProgramBoundary(s: CoordinationState | undefined): number | 
     .map((v) => v.nextAt);
   return times.length ? Math.min(...times) : undefined;
 }
-export function programAdvanceWithinBudget(
-  s: CoordinationState | undefined,
-  target: number,
-): boolean {
-  if (!s) return true;
-  return (
-    Object.values(s.schedules)
-      .filter((v) => v.status === 'active' && v.nextAt <= target)
-      .reduce(
-        (n, v) => n + Math.min(v.remainingRuns, 1 + Math.floor((target - v.nextAt) / v.intervalMs)),
-        0,
-      ) <= s.policy.maxDuePerAdvance
-  );
+/** Scheduled runs that fall due at exactly `at` (one per active schedule whose next run is then). */
+export function programRunsDueAt(s: CoordinationState | undefined, at: number): number {
+  let n = 0;
+  for (const v of Object.values(s?.schedules ?? {})) if (v.status === 'active' && v.nextAt === at) n++;
+  return n;
 }
 export function applyCoordinationEvent(
   s: CoordinationState | undefined,

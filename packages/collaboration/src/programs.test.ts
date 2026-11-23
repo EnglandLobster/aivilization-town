@@ -4,7 +4,7 @@ import {
   decideCoordination,
   prepareProgramRun,
   recordProgramRun,
-  programAdvanceWithinBudget,
+  programRunsDueAt,
   nextProgramBoundary,
 } from './programs';
 import {
@@ -216,12 +216,8 @@ test('scheduled executions have bounded cadence, stop on failure and do not resc
     }).accepted,
   ).toBe(true);
   expect(nextProgramBoundary(t.state)).toBe(10);
-  expect(
-    programAdvanceWithinBudget(
-      { ...t.state, policy: { ...t.state.policy, maxDuePerAdvance: 1 } },
-      70_000,
-    ),
-  ).toBe(false);
+  expect(programRunsDueAt(t.state, 10)).toBe(1);
+  expect(programRunsDueAt(t.state, 60_010)).toBe(0);
   t.apply(
     recordProgramRun(t.state, {
       id: 'run-s-0',

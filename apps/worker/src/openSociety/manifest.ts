@@ -61,7 +61,7 @@ import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization
 import { applyResidentRhythm } from './rhythmPolicy';
 import { COMMERCE_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
-import { SOCIETY_KERNEL_POLICY } from './kernelPolicy';
+import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import {
   CITY_APPS_VERSION,
   initializeResidentPopulation,
@@ -461,7 +461,7 @@ export function createOpenSocietyManifest(input: {
     ...(input.societyKernel === false
       ? {}
       : {
-          societyKernelPolicy: SOCIETY_KERNEL_POLICY,
+          societyKernelPolicy: societyKernelPolicy(count),
           ...(input.enterprisePrograms === true || input.programActions === true
             ? {
                 programActionsPolicy: input.enterprisePrograms

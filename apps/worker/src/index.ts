@@ -19,6 +19,7 @@ export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
 export * from './openSociety/commitDelivery';
 export * from './openSociety/runtime';
+export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';
 export * from './openSociety/commandGrammar';
 export { recoverOpenSocietyJournal } from './openSociety/journal';

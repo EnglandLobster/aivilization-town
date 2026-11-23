@@ -453,6 +453,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         commits,
         simulatedDays: round((lastAt - (firstAt ?? 0) || 0) / dayMs),
         attention: {
+          // Opportunity counts and rounds depend on the schedule; never compare across grids.
+          wakeGrid: manifest.policy.wakeGrid ?? null,
           opportunities: Object.values(opportunities).reduce((a, b) => a + b, 0),
           opportunitiesByResident: opportunities,
           wakeReasons,

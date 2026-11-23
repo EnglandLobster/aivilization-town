@@ -148,6 +148,10 @@ export type ResidentRuntimeState = {
   readonly unreadMessageIds: readonly string[];
   readonly freeActivityIntervalMs?: number;
   readonly activeTurnId?: string;
+  /** Latest finished turn, whose summary is the handoff into the next opportunity. */
+  readonly lastFinishedTurnId?: string;
+  /** Provider session of the latest turn that reported one; the next opportunity resumes it. */
+  readonly sessionId?: string;
 };
 export type OpenSocietyState = {
   /** Copied from the manifest policy so capability availability can be read from state. */

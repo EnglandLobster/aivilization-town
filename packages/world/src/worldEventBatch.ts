@@ -1,0 +1,250 @@
+import type { WorldEvent } from './events';
+import type { PrincipalCollectivePort } from './principalCollectivePort';
+import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './projection';
+import { isPassiveResidentTimeEvent } from './residentTimeSettlement';
+
+/**
+ * The per-resident tables a passive time event's reducer copies to change, each keyed by the
+ * event's resident or by that resident's sessions of the event's process. The reducer reads and
+ * writes them by those keys only. It sees every other table whole and changes it as usual.
+ */
+type Keyed = 'resident' | 'sessions';
+type Tables = readonly (readonly [string, Keyed | Tables])[];
+type Keys = Readonly<Record<Keyed, readonly string[]>>;
+const session = (process: Tables = []): Tables => [
+  [
+    'process',
+    [
+      ['sessions', 'sessions'],
+      ['activeByActor', 'resident'],
+    ],
+  ],
+  ...process,
+];
+const BODY: Tables = [['agents', 'resident']];
+// Time never interrupts a sleep, so its rest events leave activity reservations alone.
+const REST: Tables = [
+  [
+    'residentRest',
+    [
+      ['sessions', 'sessions'],
+      ['activeByActor', 'resident'],
+    ],
+  ],
+];
+const ACTIVITY: Tables = [
+  ['agents', 'resident'],
+  ['activityTimeByAgent', 'resident'],
+];
+const STUDY: Tables = [...ACTIVITY, ['residentStudy', session()]];
+const LABOR: Tables = [
+  ...ACTIVITY,
+  [
+    'residentLabor',
+    session([
+      ['termsBySession', 'sessions'],
+      ['withheldMicrosBySession', 'sessions'],
+    ]),
+  ],
+];
+const PUBLIC_LABOR: Tables = [...ACTIVITY, ['publicLabor', session()]];
+
+type Plain = Record<string, unknown>;
+const plain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The tables a passive time event changes and their keys: its resident, and the sessions it names
+ * or the resident's active one.
+ */
+function passiveTables(
+  w: WorldProjection,
+  e: WorldEvent,
+): { readonly tables: Tables; readonly keys: Keys } | undefined {
+  const of = (
+    tables: Tables,
+    actor: string | undefined,
+    named: readonly string[] = [],
+    active?: string,
+  ) =>
+    actor === undefined
+      ? undefined
+      : {
+          tables,
+          keys: {
+            resident: [actor],
+            sessions: active === undefined || named.includes(active) ? named : [active, ...named],
+          },
+        };
+  switch (e.type) {
+    case 'PhysiologyChanged':
+    case 'ResidentialUpkeepCharged':
+    case 'ResidentialUpkeepArrearsUpdated':
+      return of(BODY, e.payload.agentId);
+    case 'ResidentRestSessionChanged': {
+      const actor = e.payload.session.actorId;
+      return of(REST, actor, [e.payload.session.id], w.residentRest?.activeByActor[actor]);
+    }
+    case 'ResidentStudyCommitted': {
+      const actor = e.payload.event.session.actorId;
+      const active = w.residentStudy?.process.activeByActor[actor];
+      return of(STUDY, actor, [e.payload.event.session.id], active);
+    }
+    case 'ResidentLaborCommitted': {
+      const actor =
+        e.payload.labor?.session.actorId ??
+        w.residentLabor?.process.sessions[e.payload.sessionId]?.actorId;
+      const active = actor && w.residentLabor?.process.activeByActor[actor];
+      return of(LABOR, actor, [e.payload.sessionId], active);
+    }
+    case 'PublicLaborCommitted': {
+      const actor = e.payload.events[0]?.session.actorId;
+      const active = actor && w.publicLabor?.process.activeByActor[actor];
+      const named = [...new Set(e.payload.events.map((changed) => changed.session.id))];
+      return of(PUBLIC_LABOR, actor, named, active);
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** `value` with each table below reduced to the event's keys; every other field shared. */
+function narrow(tables: Tables, value: Plain, keys: Keys): Plain {
+  const out: Plain = { ...value };
+  for (const [key, inner] of tables) {
+    const child = value[key];
+    if (!plain(child)) continue;
+    if (typeof inner === 'string') {
+      const picked: Plain = {};
+      for (const id of keys[inner]) if (Object.hasOwn(child, id)) picked[id] = child[id];
+      out[key] = picked;
+    } else out[key] = narrow(inner, child, keys);
+  }
+  return out;
+}
+/** The same projection with fewer entries in the given per-resident tables. */
+function narrowProjection(w: WorldProjection, tables: Tables, keys: Keys): WorldProjection {
+  return narrow(tables, w, keys) as WorldProjection;
+}
+/** Whether every narrowed object is still an object in `next` (no narrowed part was replaced). */
+function mergeable(tables: Tables, view: Plain, next: unknown): boolean {
+  if (next === view) return true;
+  if (!plain(next)) return false;
+  return tables.every(
+    ([key, inner]) =>
+      !plain(view[key]) ||
+      next[key] === view[key] ||
+      (typeof inner === 'string' ? plain(next[key]) : mergeable(inner, view[key], next[key])),
+  );
+}
+
+/**
+ * Applies world events exactly as `applyWorldEvent` one after another, for time advances that
+ * apply thousands of per-resident events to a projection of thousands of residents.
+ *
+ * One at a time, every per-resident event copies whole per-resident tables (all residents, all
+ * sessions), so a cadence step costs residents × table size. Here a passive time event (see
+ * `isPassiveResidentTimeEvent`) is applied by the same reducer to a projection whose per-resident
+ * tables hold only that resident's entries; everything else the reducer returns is taken as is, and
+ * the entries it changed are written into copies of the full tables that belong to this batch: one
+ * table copy per batch instead of one per event. If the reduced projection is not enough for the
+ * reducer (it throws), the event is applied to the whole projection instead. Other events are
+ * always applied to the whole projection.
+ *
+ * `projection` is valid until the next `apply`, which may update the tables it holds in place.
+ * Nothing passed in is modified, and nothing reachable from the result of `done` is modified later.
+ */
+export class WorldEventBatch {
+  #current: WorldProjection;
+  #owned = new WeakSet<object>();
+  readonly #collective: PrincipalCollectivePort | undefined;
+  constructor(projection: WorldProjection, collective?: PrincipalCollectivePort) {
+    this.#current = projection;
+    this.#collective = collective;
+  }
+  get projection(): WorldProjection {
+    return this.#current;
+  }
+  apply(events: readonly WorldEvent[]): this {
+    for (const event of events)
+      if (!(isPassiveResidentTimeEvent(event) && this.#applyNarrowed(event)))
+        this.#current = applyWorldEventWithPrincipalAuthority(
+          this.#current,
+          event,
+          this.#collective,
+        );
+    return this;
+  }
+  /** The resulting projection; this batch never changes anything reachable from it. */
+  done(): WorldProjection {
+    this.#owned = new WeakSet();
+    return this.#current;
+  }
+  #applyNarrowed(event: WorldEvent): boolean {
+    const passive = passiveTables(this.#current, event);
+    if (passive === undefined) return false;
+    const view = narrowProjection(this.#current, passive.tables, passive.keys);
+    let next: WorldProjection;
+    try {
+      next = applyWorldEventWithPrincipalAuthority(view, event, this.#collective);
+    } catch {
+      return false;
+    }
+    if (!mergeable(passive.tables, view, next)) return false;
+    this.#current = this.#restore(passive.tables, this.#current, view, next) as WorldProjection;
+    return true;
+  }
+  /**
+   * `next` with the full tables put back: unchanged parts are the current ones, changed parts are
+   * the reducer's fresh objects holding the current tables with the changed entries written in.
+   */
+  #restore(tables: Tables, current: Plain, view: Plain, next: Plain): Plain {
+    if (next === view) return current;
+    for (const [key, inner] of tables) {
+      const narrowed = view[key];
+      if (!plain(narrowed)) continue;
+      const full = current[key] as Plain,
+        changed = next[key] as Plain;
+      next[key] =
+        changed === narrowed
+          ? full
+          : typeof inner === 'string'
+            ? this.#write(full, narrowed, changed)
+            : this.#restore(inner, full, narrowed, changed);
+    }
+    return next;
+  }
+  /** The full table with the entries that changed from `narrowed` to `changed`. */
+  #write(full: Plain, narrowed: Plain, changed: Plain): Plain {
+    let table = full;
+    if (!this.#owned.has(table)) {
+      table = { ...full };
+      this.#owned.add(table);
+    }
+    for (const id of Object.keys(changed))
+      if (!Object.hasOwn(narrowed, id) || narrowed[id] !== changed[id]) table[id] = changed[id];
+    for (const id of Object.keys(narrowed)) if (!Object.hasOwn(changed, id)) delete table[id];
+    return table;
+  }
+}
+
+/** `events.reduce(applyWorldEvent, projection)`, applied as one `WorldEventBatch`. */
+export function applyWorldEvents(
+  projection: WorldProjection,
+  events: readonly WorldEvent[],
+  collective?: PrincipalCollectivePort,
+): WorldProjection {
+  return new WorldEventBatch(projection, collective).apply(events).done();
+}
+
+/**
+ * The projection as the decision about one resident's study in progress sees it: the tables study
+ * events change hold only that resident's entries, so the decision's own trial applications copy
+ * nothing of other residents. That decision reads nothing else of those tables, and nothing at all
+ * for a resident who is not studying; the view is never applied to or kept.
+ */
+export function residentStudyView(projection: WorldProjection, actorId: string): WorldProjection {
+  const active = projection.residentStudy?.process.activeByActor[actorId];
+  return active === undefined
+    ? projection
+    : narrowProjection(projection, STUDY, { resident: [actorId], sessions: [active] });
+}

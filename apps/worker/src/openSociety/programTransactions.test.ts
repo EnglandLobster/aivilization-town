@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import { executeResidentProgram, mergeProgramEffects } from './programExecution';
+import {
+  executeResidentProgram,
+  mergeProgramEffects,
+  mergeProgramEffectsInOrder,
+} from './programExecution';
 import { programResourceFixture as fixture } from './testFixtures/programResourceExchange';
 import { applyOpenSocietyEffects } from './state';
 import { validatedEffectOrder } from './effectOrder';
@@ -143,4 +147,25 @@ test('appending metadata preserves all ordered references and does not drop othe
   expect(applyOpenSocietyEffects(f.state, merged)).toEqual(
     applyOpenSocietyEffects(f.state, execution.effects),
   );
+});
+test('a time advance merges its batches in one pass exactly as pairwise', () => {
+  const ordered = run(fixture('group')).effects;
+  const { effectOrder, ...unordered } = ordered;
+  expect(effectOrder).toBeDefined();
+  const metadata: OpenSocietyEffects = {
+    experiences: ordered.experiences ?? [],
+    reminders: [],
+    turns: [],
+  };
+  const sequences: [OpenSocietyEffects, OpenSocietyEffects[]][] = [
+    [{}, [unordered, {}, unordered]],
+    [{}, [unordered, ordered, unordered, metadata]],
+    [{ effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }, [unordered, {}]],
+    [ordered, [unordered, metadata, ordered]],
+  ];
+  for (const [first, rest] of sequences)
+    expect(JSON.stringify(mergeProgramEffectsInOrder(first, rest))).toBe(
+      JSON.stringify(rest.reduce(mergeProgramEffects, first)),
+    );
+  expect(mergeProgramEffectsInOrder(ordered, [])).toBe(ordered);
 });

@@ -20,7 +20,11 @@ import { executeCollectiveTool } from './collectiveTools';
 import { nextProgramBoundary, programRunsDueAt } from '@aivilization/collaboration';
 import { executeCoordinationTool } from './coordinationTools';
 import { executeSharedRecordTool } from './sharedRecordTools';
-import { executeDuePrograms, mergeProgramEffects } from './programExecution';
+import {
+  executeDuePrograms,
+  mergeProgramEffects,
+  mergeProgramEffectsInOrder,
+} from './programExecution';
 import { executeRulebookTool } from './rulebook';
 import {
   assertCapabilityEffects,
@@ -52,7 +56,7 @@ import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
-import { compactPassiveTime } from './timeSettlement';
+import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import type {
@@ -815,14 +819,15 @@ export class OpenSocietyRuntime {
     // advance at the last boundary within budget, and the caller's next advance continues from
     // there; admission keeps every single instant within the budget, so time always progresses.
     let programRuns = 0;
-    let advanceEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
+    const initialEffects: OpenSocietyEffects = working.coordination?.actionsPolicy
       ? { effectOrder: { version: 'ordered-society-effects-v1', entries: [] } }
       : {};
-    const appendEffects = (batch: OpenSocietyEffects) => {
-      advanceEffects = mergeProgramEffects(advanceEffects, batch);
+    const batches: OpenSocietyEffects[] = [];
+    const appendEffects = (batch: OpenSocietyEffects, apply = applyOpenSocietyEffects) => {
+      batches.push(batch);
       // A loop, not push(...): one advance of a large town can exceed the engine's argument limit.
       for (const event of batch.worldEvents ?? []) events.push(event);
-      working = applyOpenSocietyEffects(working, batch);
+      working = apply(working, batch);
     };
     while (working.world.clock.now < target) {
       const until = Math.min(
@@ -865,7 +870,7 @@ export class OpenSocietyRuntime {
           commandType: 'AdvanceSimulationTime',
           payload: { deltaMs: until - working.world.clock.now },
         });
-        appendEffects({ worldEvents: step });
+        appendEffects({ worldEvents: step }, applyTimeStep);
       }
       const materialEvents = advanceOpenMaterials(
         working,
@@ -887,6 +892,7 @@ export class OpenSocietyRuntime {
       appendEffects(dueEffects);
       if (until <= this.state.world.clock.now) throw new Error('advance-clock-stalled');
     }
+    const advanceEffects = mergeProgramEffectsInOrder(initialEffects, batches);
     const next = working;
     const experiences = [
       ...worldExperiences(this.state, events),

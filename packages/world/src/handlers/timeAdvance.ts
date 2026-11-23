@@ -127,6 +127,7 @@ import { appendCreditAccrualEvents } from './creditLifecycle';
 import { isMatterExpiryWithoutBreach } from '../matters';
 import { resolveRegionalServiceQualitySummary } from '../serviceQuality';
 import { makeEvent, makeMemoryEvent } from './shared';
+import { residentStudyView, WorldEventBatch } from '../worldEventBatch';
 
 export type AdvanceSimulationTimeInput = {
   readonly command: CommandEnvelope<'AdvanceSimulationTime', unknown>;
@@ -457,6 +458,20 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     ]),
   );
   if (input.projection.residentRest) {
+    // Every resident's intervals are also cut at every job's boundaries. Only a boundary inside the
+    // advance can cut one, and cutting twice at the same moment changes nothing.
+    const productionBoundaries = input.projection.productiveEmployment
+      ? [
+          ...new Set(
+            Object.values(input.projection.materials?.productions ?? {}).flatMap((job) => [
+              job.session?.until,
+              job.sourceExpiresAt,
+            ]),
+          ),
+        ].filter(
+          (boundary) => boundary !== undefined && boundary > previous.now && boundary < next.now,
+        )
+      : [];
     for (const [actorId, intervals] of settlementIntervalsByAgent) {
       const id = input.projection.residentRest.activeByActor[actorId];
       const session = id ? input.projection.residentRest.sessions[id] : undefined;
@@ -481,14 +496,22 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         actorId,
         splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, publicWork?.until),
       );
-      if (input.projection.productiveEmployment)
-        for (const job of Object.values(input.projection.materials?.productions ?? {}))
-          for (const boundary of [job.session?.until, job.sourceExpiresAt])
-            settlementIntervalsByAgent.set(
-              actorId,
-              splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
-            );
+      for (const boundary of productionBoundaries)
+        settlementIntervalsByAgent.set(
+          actorId,
+          splitRestIntervals(settlementIntervalsByAgent.get(actorId)!, boundary),
+        );
     }
+  }
+  // Each agent's interval ending at a settlement time (the first, as a search would find).
+  type Interval = ReturnType<typeof createSettlementIntervalsForCadences>[number];
+  const intervalEndingAt = new Map<AgentId, Map<number, Interval>>();
+  for (const [agentId, intervals] of settlementIntervalsByAgent) {
+    const byEnd = new Map<number, Interval>();
+    for (const interval of intervals)
+      if (!byEnd.has(interval.currentSimulationTime))
+        byEnd.set(interval.currentSimulationTime, interval);
+    intervalEndingAt.set(agentId, byEnd);
   }
   const settlementTimes = [
     ...new Set(
@@ -534,6 +557,17 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       transitByAgent: input.projection.transitByAgent,
     };
   }
+  // A resident town folds thousands of per-resident events per advance into the settlement
+  // projection; one batch keeps that from copying whole per-resident tables for each of them.
+  // Other towns keep folding one event at a time.
+  const settlementBatch = input.projection.residentRest
+    ? new WorldEventBatch(settlementProjection)
+    : undefined;
+  const fold = (folded: readonly WorldEvent[]) => {
+    settlementProjection = settlementBatch
+      ? settlementBatch.apply(folded).projection
+      : folded.reduce(applyWorldEvent, settlementProjection);
+  };
   // Running town-bank state across settlement times; the credit domain decides
   // each accrual boundary and this adapter applies the emitted events locally
   // so subsequent boundaries settle against the evolved book.
@@ -549,7 +583,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       treasury: settlementProjection.treasury,
     });
     budgetSettledAt = until;
-    settlementProjection = events.slice(start).reduce(applyWorldEvent, settlementProjection);
+    fold(events.slice(start));
   };
 
   for (const currentSettlementTime of settlementTimes) {
@@ -559,15 +593,11 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       .filter(
         (agent) =>
           !deceasedAgentIds.has(agent.agentId) &&
-          settlementIntervalsByAgent
-            .get(agent.agentId)
-            ?.some((interval) => interval.currentSimulationTime === currentSettlementTime) === true,
+          intervalEndingAt.get(agent.agentId)?.has(currentSettlementTime) === true,
       )
       .map((agent) => settlementProjection.agents[agent.agentId] ?? agent);
     const currentInterval = (agent: WorldAgentState) => {
-      const interval = settlementIntervalsByAgent
-        .get(agent.agentId)
-        ?.find((candidate) => candidate.currentSimulationTime === currentSettlementTime);
+      const interval = intervalEndingAt.get(agent.agentId)?.get(currentSettlementTime);
       if (interval === undefined) {
         throw new Error(`missing settlement interval for agent ${agent.agentId}`);
       }
@@ -595,7 +625,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         if (!materialEvents.length) continue;
         composedBodyActors.add(agent.agentId);
         events.push(...materialEvents);
-        settlementProjection = materialEvents.reduce(applyWorldEvent, settlementProjection);
+        fold(materialEvents);
         physiologyByAgent.set(
           agent.agentId,
           settlementProjection.agents[agent.agentId]!.physiology,
@@ -623,7 +653,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           throw Error('duplicate-public-labor-body-reservation');
         composedBodyActors.add(agent.agentId);
         events.push(...publicEvents);
-        settlementProjection = publicEvents.reduce(applyWorldEvent, settlementProjection);
+        fold(publicEvents);
         physiologyByAgent.set(
           agent.agentId,
           settlementProjection.agents[agent.agentId]!.physiology,
@@ -1072,14 +1102,14 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       });
     }
 
-    settlementProjection = events.slice(eventStart).reduce(applyWorldEvent, settlementProjection);
+    fold(events.slice(eventStart));
 
     // The study domain owns the earned portion. All prior physical/time facts are now folded;
     // each actor's money and learning event is atomically applied before the next interval.
     if (settlementProjection.residentStudy) {
       for (const agent of agents) {
         const studyEvents = progressResidentStudyEvents({
-          projection: settlementProjection,
+          projection: residentStudyView(settlementProjection, agent.agentId),
           actorId: agent.agentId,
           settledAt: currentSettlementTime,
           simulationId: input.command.simulationId,
@@ -1087,7 +1117,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           nextSequence: input.nextSequence + events.length,
         });
         events.push(...studyEvents);
-        settlementProjection = studyEvents.reduce(applyWorldEvent, settlementProjection);
+        fold(studyEvents);
         balanceByAgent.set(agent.agentId, settlementProjection.agents[agent.agentId]!.balance);
         const promotionEvents = residentStudyPromotionEvents({
           projection: settlementProjection,
@@ -1098,7 +1128,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           nextSequence: input.nextSequence + events.length,
         });
         events.push(...promotionEvents);
-        settlementProjection = promotionEvents.reduce(applyWorldEvent, settlementProjection);
+        fold(promotionEvents);
       }
     }
 
@@ -1114,7 +1144,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           nextSequence: input.nextSequence + events.length,
         });
         events.push(...laborEvents);
-        settlementProjection = laborEvents.reduce(applyWorldEvent, settlementProjection);
+        fold(laborEvents);
       }
       // Debt and real wages precede this boundary's solvency/dividend decision. No future-span distributions.
       const lifecycleStart = events.length;
@@ -1128,9 +1158,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         ...(input.enterprise ? { policy: input.enterprise } : {}),
         ...(input.tax ? { tax: input.tax } : {}),
       });
-      settlementProjection = events
-        .slice(lifecycleStart)
-        .reduce(applyWorldEvent, settlementProjection);
+      fold(events.slice(lifecycleStart));
       const stopped = stopUnavailableResidentLabor({
         projection: settlementProjection,
         simulationId: input.command.simulationId,
@@ -1138,7 +1166,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         nextSequence: input.nextSequence + events.length,
       });
       events.push(...stopped);
-      settlementProjection = stopped.reduce(applyWorldEvent, settlementProjection);
+      fold(stopped);
       const productiveStops = stopUnavailableProductiveWork({
         projection: settlementProjection,
         at: currentSettlementTime,
@@ -1146,7 +1174,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         nextSequence: input.nextSequence + events.length,
       });
       events.push(...productiveStops);
-      settlementProjection = productiveStops.reduce(applyWorldEvent, settlementProjection);
+      fold(productiveStops);
       if (events.length !== laborStart)
         for (const agent of agents)
           balanceByAgent.set(agent.agentId, settlementProjection.agents[agent.agentId]!.balance);
@@ -1199,9 +1227,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         deceasedAgentIds,
         retiredAgentIds,
       });
-      settlementProjection = events
-        .slice(lifecycleStart)
-        .reduce(applyWorldEvent, settlementProjection);
+      fold(events.slice(lifecycleStart));
     }
     if (settlementProjection.publicLabor) {
       if (input.recruitmentCycle) {
@@ -1215,9 +1241,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           policy: input.recruitmentCycle,
           excludeAgentIds: excludeFromApplicationSettlement(deceasedAgentIds, retiredAgentIds),
         });
-        settlementProjection = events
-          .slice(recruitmentStart)
-          .reduce(applyWorldEvent, settlementProjection);
+        fold(events.slice(recruitmentStart));
       }
       const publicStops = stopUnavailablePublicLabor({
         projection: settlementProjection,
@@ -1227,7 +1251,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         nextSequence: input.nextSequence + events.length,
       });
       events.push(...publicStops);
-      settlementProjection = publicStops.reduce(applyWorldEvent, settlementProjection);
+      fold(publicStops);
       for (const agent of Object.values(settlementProjection.agents))
         balanceByAgent.set(agent.agentId, agent.balance);
     }

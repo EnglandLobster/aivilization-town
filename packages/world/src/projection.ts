@@ -64,6 +64,7 @@ import { applyCommonAccountsProjection } from './projectionReducers/commonAccoun
 import { applyResidentParticipationEnded } from './projectionReducers/residentParticipation';
 import type { ResidentRestState } from '@aivilization/society';
 import { applyResidentRestProjection } from './projectionReducers/residentRest';
+import { applyResidentTimeSettlement } from './residentTimeSettlement';
 import type { CommerceState } from '@aivilization/commerce';
 import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import {
@@ -1052,6 +1053,8 @@ export function applyWorldEventWithPrincipalAuthority(
   event: WorldEvent,
   collective?: PrincipalCollectivePort,
 ): WorldProjection {
+  const timeSettled = applyResidentTimeSettlement(sourceProjection, event);
+  if (timeSettled) return timeSettled;
   const estateCredit = applyResidentEstateCreditProjection(sourceProjection, event);
   if (estateCredit) return estateCredit;
   const succession = applyResidentSuccessionProjection(sourceProjection, event);

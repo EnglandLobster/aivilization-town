@@ -5,10 +5,46 @@ import {
   physicalHousingRestEffect,
   type PhysicalRestSource,
 } from '@aivilization/society';
-import { residentialStructureAt, assertResidentialStructureInterval } from '@aivilization/premises';
+import {
+  residentialStructureAt,
+  assertResidentialStructureInterval,
+  type PremisesState,
+} from '@aivilization/premises';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { premisesAtLocation } from './premisesAccess';
+
+/**
+ * Every sleeping resident's every cadence asks for its roof and for settled premises, each a scan of
+ * all buildings, when deciding and again when applying. Both depend only on the premises state,
+ * which is never changed in place, so each answer is kept per premises state.
+ */
+type Roof = {
+  readonly structure: ReturnType<typeof residentialStructureAt>;
+  readonly building: boolean;
+};
+const roofs = new WeakMap<PremisesState, Map<string, Roof>>();
+const settledIntervals = new WeakMap<PremisesState, Set<string>>();
+function roofAt(w: WorldProjection, premises: PremisesState, locationId: string): Roof {
+  const byLocation = roofs.get(premises) ?? new Map<string, Roof>();
+  roofs.set(premises, byLocation);
+  const known = byLocation.get(locationId);
+  if (known) return known;
+  const roof = {
+    structure: residentialStructureAt(premises, locationId),
+    building: premisesAtLocation(w, locationId) !== undefined,
+  };
+  byLocation.set(locationId, roof);
+  return roof;
+}
+function assertSettledPremises(premises: PremisesState, from: number, until: number) {
+  const key = `${from}:${until}`,
+    settled = settledIntervals.get(premises) ?? new Set<string>();
+  if (settled.has(key)) return;
+  assertResidentialStructureInterval(premises, from, until);
+  settled.add(key);
+  settledIntervals.set(premises, settled);
+}
 
 function assertActivation(w: WorldProjection) {
   if (w.physicalHousingRest) throw Error('physical-housing-rest-already-enabled');
@@ -39,7 +75,7 @@ export function assertPhysicalHousingTimeInterval(w: WorldProjection, from: numb
   assertPhysicalHousingRestPolicy(w.physicalHousingRest);
   if (!w.residentRest || !w.premises || !w.housingOccupancy)
     throw Error('physical-housing-needs-elapsed-rest-premises-and-occupancy');
-  assertResidentialStructureInterval(w.premises, from, until);
+  assertSettledPremises(w.premises, from, until);
 }
 /** Read only actual location. An expired contract cannot make the physical structure disappear. */
 export function residentPhysicalRestSource(
@@ -49,9 +85,9 @@ export function residentPhysicalRestSource(
   const actor = w.agents[actorId],
     locationId = actor?.locationId;
   if (!locationId || !w.locations[locationId]) throw Error('physical-rest-location-unavailable');
-  const physical = w.premises ? residentialStructureAt(w.premises, locationId) : undefined;
-  if (physical) return { kind: 'resident-built-residence', ...physical };
-  if (!premisesAtLocation(w, locationId) && w.locations[locationId].kind === 'residence')
+  const roof = w.premises ? roofAt(w, w.premises, locationId) : undefined;
+  if (roof?.structure) return { kind: 'resident-built-residence', ...roof.structure };
+  if (!roof?.building && w.locations[locationId].kind === 'residence')
     return { kind: 'initial-world-residence', locationId };
   return { kind: 'unsheltered', locationId };
 }

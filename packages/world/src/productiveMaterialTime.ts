@@ -8,6 +8,34 @@ import { mayStoreWorldPremises } from './premisesAccess';
 import type { WorldProjection } from './projection';
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
+import type { MaterialProduction } from '@aivilization/materials';
+
+/**
+ * Jobs by the actor holding their session, in table order, per productions table. Tables are never
+ * changed in place, so a table's index stays valid; every resident is asked at every cadence.
+ */
+const jobsBySessionActor = new WeakMap<
+  object,
+  ReadonlyMap<string, readonly MaterialProduction[]>
+>();
+function sessionJobs(
+  productions: Readonly<Record<string, MaterialProduction>>,
+  actorId: string,
+): readonly MaterialProduction[] {
+  let index = jobsBySessionActor.get(productions);
+  if (index === undefined) {
+    const built = new Map<string, MaterialProduction[]>();
+    for (const job of Object.values(productions)) {
+      const holder = job.session?.actorId;
+      if (holder === undefined) continue;
+      const jobs = built.get(holder);
+      if (jobs) jobs.push(job);
+      else built.set(holder, [job]);
+    }
+    jobsBySessionActor.set(productions, (index = built));
+  }
+  return index.get(actorId) ?? [];
+}
 
 /** Material/body application composition. The same actual interval drives output and later payroll. */
 export function settleProductiveMaterialInterval(input: {
@@ -23,7 +51,7 @@ export function settleProductiveMaterialInterval(input: {
   const w = input.projection,
     s = w.materials;
   if (!w.productiveEmployment || !s) return [];
-  const jobs = Object.values(s.productions).filter((j) => j.session?.actorId === input.actorId);
+  const jobs = sessionJobs(s.productions, input.actorId);
   if (jobs.length > 1) throw Error('multiple-material-body-reservations');
   const job = jobs[0],
     session = job?.session;

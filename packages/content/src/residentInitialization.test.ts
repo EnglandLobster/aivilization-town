@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
 import { createAivilizationPopulationScenarioPreset } from './scenarios';
 import { initializeResidentPopulation } from './residentInitialization';
+import {
+  allocateTownDistrictResidents,
+  createTownDistrictLocations,
+  townDistrictCount,
+} from './townDistricts';
 test('settled population has deterministic varied starting resources, optional jobs and reciprocal acquaintances without fabricated memories', () => {
   const preset = createAivilizationPopulationScenarioPreset({
     id: 'test',
@@ -30,4 +35,24 @@ test('settled population has deterministic varied starting resources, optional j
     ),
   ).toBe(true);
   expect(Object.values(newcomers.acquaintances).every((ids) => ids.length === 0)).toBe(true);
+});
+test('settled acquaintances are neighbours who share a home district', () => {
+  const preset = createAivilizationPopulationScenarioPreset({
+    id: 'test',
+    name: 'test',
+    description: 'test',
+    agentCount: 120,
+    locations: createTownDistrictLocations(townDistrictCount(120)),
+    ...allocateTownDistrictResidents(120, 'settled'),
+  });
+  const { acquaintances } = initializeResidentPopulation(preset, 'one', 'settled');
+  const home = new Map<string, unknown>(
+    preset.agentSeeds.map((r) => [r.agentId, r.residenceLocationId]),
+  );
+  expect(new Set(home.values()).size).toBe(3);
+  for (const r of preset.agentSeeds) {
+    expect(acquaintances[r.agentId]).toHaveLength(2);
+    for (const other of acquaintances[r.agentId]!)
+      expect(home.get(other)).toBe(r.residenceLocationId);
+  }
 });

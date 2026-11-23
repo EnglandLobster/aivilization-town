@@ -5,3 +5,4 @@ export * from './locations';
 export * from './scenarios';
 export * from './cityApps';
 export * from './residentInitialization';
+export * from './townDistricts';

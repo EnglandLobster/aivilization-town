@@ -8,14 +8,14 @@ import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   createTownManifest,
+  forEachCommittedRecord,
   isTownProfile,
   OpenSocietyRuntime,
   recoverOpenSocietyJournal,
   createSocietyMetrics,
+  verifyOpenSocietyJournal,
 } from '@aivilization/worker';
-import type { OpenSocietyCommit, OpenSocietyManifest } from '@aivilization/worker';
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
+import type { OpenSocietyManifest } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { syncSocietyReplica } from './replica';
 import { createOpenCodeResidentDriver } from './openCode';
@@ -85,6 +85,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
   partition-run --root COMPUTE_DIR --source URL --source-credentials FILE [--claim-id ID] (one autonomous assigned opportunity)
   replicate --root REPLICA_DIR --source URL --source-credentials FILE [--pages 16] (trusted operator only)
   recover-journal --root DIR          (offline explicit tail recovery, preserves original bytes)
+  verify-journal --root DIR           (offline full replay from genesis: hash chain, index, snapshots, state)
   report  --root DIR
   metrics --root DIR                  (read-only emergence metrics from the journal; safe while a town runs)
   experiment --file FILE              (open-society-experiment-v1: init/check arms, pin settings, run all arms to the target)
@@ -262,6 +263,7 @@ async function main() {
       'report',
       'metrics',
       'recover-journal',
+      'verify-journal',
       'replicate',
       'partition-run',
       'partition-daemon',
@@ -359,6 +361,10 @@ async function main() {
     print(recoverOpenSocietyJournal(root));
     return;
   }
+  if (command === 'verify-journal') {
+    print(verifyOpenSocietyJournal(root));
+    return;
+  }
   if (command === 'experiment') {
     if (values.file === undefined) throw new Error('experiment-file-required');
     const definition = parseExperiment(
@@ -375,15 +381,8 @@ async function main() {
       readFileSync(join(root, 'manifest.json'), 'utf8'),
     ) as OpenSocietyManifest;
     const metrics = createSocietyMetrics(manifest);
-    const lines = createInterface({ input: createReadStream(join(root, 'journal.jsonl')) });
-    for await (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        metrics.add(JSON.parse(line) as OpenSocietyCommit);
-      } catch {
-        break; // An incomplete tail written by a live writer is not yet a fact.
-      }
-    }
+    // An incomplete tail written by a live writer is not yet a fact; reading stops before it.
+    forEachCommittedRecord(root, (commit) => metrics.add(commit));
     print(metrics.result());
     return;
   }

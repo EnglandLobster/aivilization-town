@@ -79,11 +79,21 @@ try {
   reopened.close();
 }
 assert.equal(recover().action, 'unchanged');
+// The explicit operator check replays from genesis and compares with the state the town opens with.
+const verified = spawnSync(process.execPath, [cli, 'verify-journal', '--root', root], {
+  encoding: 'utf8',
+  timeout: 30000,
+});
+assert.equal(verified.status, 0, verified.stderr);
+const journalVerification = JSON.parse(verified.stdout);
+assert.equal(journalVerification.commits, expected.revision);
+assert.deepEqual(readFileSync(journal), prefix);
 const verification = {
   passed: true,
   mode: 'killed-writer-and-compiled-operator-CLI-not-emergence',
   killedSignal: child.signal,
   report,
+  journalVerification,
   fullStateReplayEqual: true,
   requestRetryUnchanged: true,
   manifestUnchanged: true,

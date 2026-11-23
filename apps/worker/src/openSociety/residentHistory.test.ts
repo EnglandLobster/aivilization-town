@@ -21,7 +21,8 @@ import { digest, verifyOpenSocietyJournal } from './journal';
 import { createOpenSocietyManifest } from './manifest';
 import { HISTORY_FILE, HISTORY_INDEX_FILE } from './residentHistory';
 import { OpenSocietyRuntime } from './runtime';
-import { initialExperiences } from './state';
+import { executeInformationTool, MAX_UNREAD_MESSAGES } from './informationTools';
+import { initialExperiences, initialOpenSocietyState } from './state';
 import type { OpenSocietyManifest, ResidentExperience, ResidentReminder } from './types';
 
 /** Tiny segments and the smallest snapshot interval, so a short town rotates and snapshots. */
@@ -572,4 +573,27 @@ test('archived cognition leaves the state; list, update and the limits read it f
     expect(reopened.state).toEqual(live);
     expect(reopened.history.latest('cognition', a, 'second')).toMatchObject({ revision: 3 });
   }
+});
+
+test('the unread inbox keeps the newest 1,000 message IDs; older ones stay readable', () => {
+  const manifest = createOpenSocietyManifest({ count: 2 });
+  const [a, b] = manifest.residents.map((resident) => resident.id) as [string, string];
+  const initial = initialOpenSocietyState(manifest);
+  const old = Array.from({ length: MAX_UNREAD_MESSAGES }, (_, i) => `msg-old-${i}`);
+  const state = {
+    ...initial,
+    residents: { ...initial.residents, [a]: { ...initial.residents[a]!, unreadMessageIds: old } },
+  };
+  const sent = executeInformationTool({
+    state,
+    manifest,
+    actorId: b,
+    requestId: 'one-more',
+    name: 'messages.send',
+    args: { recipientId: a, content: 'Hello' },
+  });
+  const receiver = sent.effects.residents!.find((resident) => resident.actorId === a)!;
+  expect(receiver.unreadMessageIds).toHaveLength(MAX_UNREAD_MESSAGES);
+  expect(receiver.unreadMessageIds[0]).toBe('msg-old-1');
+  expect(receiver.unreadMessageIds.at(-1)).toBe((sent.data as { id: string }).id);
 });

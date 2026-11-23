@@ -18,6 +18,11 @@ import { digest } from './journal';
 import { messageWakeAt } from './attention';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
+/**
+ * Unread direct messages a resident's inbox keeps, newest last. Older unread messages stay in
+ * `messages.list`/`messages.read`; only the inbox preview and its count stop at this bound.
+ */
+export const MAX_UNREAD_MESSAGES = 1000;
 export function executeInformationTool(input: {
   state: OpenSocietyState;
   manifest: OpenSocietyManifest;
@@ -199,7 +204,7 @@ export function executeInformationTool(input: {
               wakeReason: `message:${message.id}`,
             }
           : {}),
-        unreadMessageIds: [...receiver.unreadMessageIds, message.id],
+        unreadMessageIds: [...receiver.unreadMessageIds, message.id].slice(-MAX_UNREAD_MESSAGES),
       });
     }
     for (const ownerId of [...new Set([actorId, message.recipientId])])

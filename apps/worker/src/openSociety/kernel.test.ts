@@ -6,6 +6,7 @@ import { OpenSocietyRuntime } from './runtime';
 import { createOpenSocietyManifest } from './manifest';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
 import { capabilityRuleIds } from './rulebook';
+import { societyKernelPolicy } from './kernelPolicy';
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const f of cleanup.reverse()) f();
@@ -401,4 +402,14 @@ test('an advance over the program budget ends at the last boundary within it; th
     policy: undefined,
   });
   bounded.replay();
+});
+
+test('per-object kernel bounds a town must reach scale with its population', () => {
+  expect(societyKernelPolicy(4).coordination.maxDuePerAdvance).toBe(128);
+  expect(societyKernelPolicy(4).records.maxRecords).toBe(1000);
+  expect(societyKernelPolicy(1500).coordination.maxDuePerAdvance).toBe(1500);
+  expect(societyKernelPolicy(1500).records.maxRecords).toBe(1500);
+  expect(createOpenSocietyManifest({ count: 4 }).societyKernelPolicy).toEqual(
+    societyKernelPolicy(4),
+  );
 });

@@ -24,6 +24,8 @@ import {
  * change later (to extend a run). Every start records which engine build ran.
  */
 export const EXPERIMENT_VERSION = 'open-society-experiment-v1';
+/** Parallel resident slots in one run; each is one OpenCode process, so memory is the real limit. */
+export const MAX_RUN_CONCURRENCY = 1000;
 export type ExperimentArm = {
   readonly name: string;
   readonly root: string;
@@ -97,7 +99,7 @@ export function parseExperiment(value: unknown): ExperimentDefinition {
     model: text(v.model, 'model'),
     ...(v.opencode === undefined ? {} : { opencode: text(v.opencode, 'opencode') }),
     timeoutMs: int(v.timeoutMs, 'timeoutMs', 1000, 600_000),
-    concurrency: int(v.concurrency, 'concurrency', 1, 32),
+    concurrency: int(v.concurrency, 'concurrency', 1, MAX_RUN_CONCURRENCY),
     targetOpportunities: int(v.targetOpportunities, 'targetOpportunities', 1, 1_000_000),
     maxOutageMinutes: int(v.maxOutageMinutes, 'maxOutageMinutes', 0, 10_080),
     arms,
@@ -142,6 +144,7 @@ export function prepareExperiment(definition: ExperimentDefinition, cli: string)
     residentsCli: fileDigest(cli),
     worker: fileDigest(require.resolve('@aivilization/worker')),
   };
+  let wakeGrid: string | undefined;
   return definition.arms.map((arm) => {
     const root = resolve(arm.root);
     if (!existsSync(join(root, 'manifest.json'))) {
@@ -173,6 +176,10 @@ export function prepareExperiment(definition: ExperimentDefinition, cli: string)
       manifest.initialization !== arm.initialization
     )
       throw new Error(`experiment-arm-town-mismatch:${arm.name}`);
+    // Arms scheduled on different wake grids are not comparable (see planResidentRound).
+    const grid = JSON.stringify(manifest.policy.wakeGrid ?? null);
+    if ((wakeGrid ??= grid) !== grid)
+      throw new Error(`experiment-arm-wake-grid-mismatch:${arm.name}`);
     const pinPath = join(root, 'experiment.json');
     const pin = `${sortedJson(pinned(definition, arm))}\n`;
     if (!existsSync(pinPath)) writeFileSync(pinPath, pin, { flag: 'wx', mode: 0o600 });

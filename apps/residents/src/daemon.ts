@@ -1,8 +1,7 @@
-import { nextResidentWakeDelta } from './residentWake';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
-import { OpenSocietyRuntime } from '@aivilization/worker';
+import { OpenSocietyRuntime, planResidentRound, postRoundAdvanceMs } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { createOpenCodeResidentDriver } from './openCode';
 import { startResidentServer } from './server';
@@ -66,20 +65,15 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
       !controller.signal.aborted &&
       (options.maxOpportunities === undefined || opportunities < options.maxOpportunities)
     ) {
-      let actorId = runtime.nextResident();
-      if (!actorId) {
-        const delta = nextResidentWakeDelta(runtime);
-        if (delta === undefined) return { status: 'idle' as const, opportunities };
-        advance(delta);
-        actorId = runtime.nextResident();
-        if (!actorId) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          continue;
-        }
+      const plan = planResidentRound(runtime.state, runtime.manifest.policy, 1);
+      if (plan.kind === 'idle') return { status: 'idle' as const, opportunities };
+      if (plan.kind === 'advance') {
+        advance(plan.deltaMs);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        continue;
       }
-      const prior = Object.values(runtime.state.turns)
-        .filter((t) => t.actorId === actorId && t.sessionId !== undefined)
-        .at(-1);
+      const actorId = plan.actorIds[0]!;
+      const sessionId = runtime.state.residents[actorId]?.sessionId;
       const turn = runtime.beginTurn(actorId);
       options.onProgress?.({ actorId, turnId: turn.id, status: 'running' });
       let result: Awaited<ReturnType<OpenAgentDriver['run']>>;
@@ -88,7 +82,7 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
           actorId,
           connection: { endpoint: server.url, token: credentials.residents[actorId]! },
           directory: join(options.root, 'opencode', actorId),
-          ...(prior?.sessionId ? { sessionId: prior.sessionId } : {}),
+          ...(sessionId ? { sessionId } : {}),
         };
         const driver =
           options.createDriver?.(driverInput) ??
@@ -117,7 +111,8 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
       if (controller.signal.aborted) return { status: 'stopped' as const, opportunities };
       if (result.status === 'provider-error')
         return { status: 'provider-error' as const, opportunities };
-      advance(Math.min(runtime.manifest.policy.opportunityCadenceMs ?? 1000, 86400000));
+      const cadence = postRoundAdvanceMs(runtime.manifest.policy);
+      if (cadence !== undefined) advance(cadence);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     return {

@@ -12,6 +12,8 @@ import {
   OpenSocietyRuntime,
   recoverOpenSocietyJournal,
   createSocietyMetrics,
+  planResidentRound,
+  postRoundAdvanceMs,
 } from '@aivilization/worker';
 import type { OpenSocietyCommit, OpenSocietyManifest } from '@aivilization/worker';
 import { createReadStream } from 'node:fs';
@@ -22,7 +24,7 @@ import { createOpenCodeResidentDriver } from './openCode';
 import { residentReport, verifyResidentChain } from './report';
 import { startResidentServer, record } from './server';
 import { cityAppsVerificationTask, verifyCityAppsChain } from './cityAppsVerification';
-import { parseExperiment, runExperiment } from './experiment';
+import { MAX_RUN_CONCURRENCY, parseExperiment, runExperiment } from './experiment';
 import { preflightOpenCode } from './openCodeExecutable';
 
 const { values, positionals } = parseArgs({
@@ -75,7 +77,9 @@ function print(value: unknown) {
 const HELP = `Open Agent Society — one authoritative experimental town
   init    --root DIR --count 3 --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
-  run     --root DIR --turns 4 --mode free|verification|apps-verification --model PROVIDER/MODEL [--concurrency N (free mode: residents due at the same simulated time act in parallel)]
+  run     --root DIR --turns 4 --mode free|verification|apps-verification --model PROVIDER/MODEL [--concurrency N]
+          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): residents due at the same simulated time act
+          in parallel, N at a time; each slot is one OpenCode process (about 550 MB resident memory), so size N to memory
           free mode: [--target-opportunities N (run until the town has N opportunities in which a resident acted; resumable)]
           free mode: a provider failure before any call hands the opportunity back and is retried after a wait
           (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180
@@ -113,11 +117,17 @@ function actedOpportunities(runtime: OpenSocietyRuntime): number {
     (turn) => turn.status !== 'running' && !turn.requeued,
   ).length;
 }
+function advance(runtime: OpenSocietyRuntime, deltaMs: number) {
+  const result = runtime.advanceTime(deltaMs, randomUUID());
+  if (!result.ok) throw new Error(result.error);
+}
 
 /**
  * Free-mode scheduling with simultaneity: every resident due at the current simulated time (up to
  * `concurrency`) acts in parallel; each capability call still commits atomically in arrival order.
- * The clock advances only after the whole round has finished, so no decision races time.
+ * The clock advances only after the whole round has finished, so no decision races time. Who is
+ * due and when is decided by `planResidentRound` (shared with the daemon and partitions); with a
+ * wake grid, more due residents than slots are served in successive rounds at the same instant.
  *
  * Provider outages: a turn that fails before the resident made any call is handed back (the
  * resident keeps their wake time and reason) and retried. When every turn in a round failed that
@@ -136,49 +146,36 @@ async function runConcurrentRounds(input: {
   readonly maxOutageMs: number;
 }) {
   const { runtime } = input;
-  const everyone = runtime.manifest.residents.map((resident) => resident.id);
   let started = 0;
+  // Counted once, then kept up to date, so a round never rescans the turn history.
+  let acted = 'turns' in input.limit ? 0 : actedOpportunities(runtime);
   let outageSince: number | undefined;
   let failedRounds = 0;
   const remaining = () =>
-    'turns' in input.limit
-      ? input.limit.turns - started
-      : input.limit.targetOpportunities - actedOpportunities(runtime);
+    'turns' in input.limit ? input.limit.turns - started : input.limit.targetOpportunities - acted;
   while (remaining() > 0) {
-    const due: string[] = [];
-    while (due.length < input.concurrency && due.length < remaining()) {
-      const next = runtime.nextResident(new Set(everyone.filter((id) => !due.includes(id))));
-      if (next === undefined) break;
-      due.push(next);
+    const plan = planResidentRound(
+      runtime.state,
+      runtime.manifest.policy,
+      Math.min(input.concurrency, remaining()),
+    );
+    if (plan.kind === 'idle') {
+      print({ status: 'idle', simulationTime: runtime.state.world.clock.now });
+      return;
     }
-    if (!due.length) {
-      const nextWake = Math.min(
-        ...Object.values(runtime.state.residents).map((resident) => resident.nextWakeAt),
-        ...Object.values(runtime.state.reminders)
-          .filter((reminder) => !reminder.done)
-          .map((reminder) => reminder.at),
-        ...Object.values(runtime.state.world.activityTimeByAgent)
-          .filter((activity) => activity.availableAt > runtime.state.world.clock.now)
-          .map((activity) => activity.availableAt),
-      );
-      const result = runtime.advanceTime(
-        Math.min(86_400_000, Math.max(1, nextWake - runtime.state.world.clock.now)),
-        randomUUID(),
-      );
-      if (!result.ok) throw new Error(result.error);
+    if (plan.kind === 'advance') {
+      advance(runtime, plan.deltaMs);
       continue;
     }
-    const round = due.map((actorId) => {
-      const previous = Object.values(runtime.state.turns)
-        .filter((turn) => turn.actorId === actorId && turn.sessionId !== undefined)
-        .at(-1);
+    const round = plan.actorIds.map((actorId) => {
+      const sessionId = runtime.state.residents[actorId]?.sessionId;
       const turn = runtime.beginTurn(actorId);
       const driver = createOpenCodeResidentDriver({
         connection: { endpoint: input.endpoint, token: input.tokens[actorId]! },
         model: values.model,
         directory: join(root, 'opencode', actorId),
         ...(values.opencode === undefined ? {} : { executable: values.opencode }),
-        ...(previous?.sessionId === undefined ? {} : { sessionId: previous.sessionId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
       });
       print({
         opportunity: ++started,
@@ -187,6 +184,7 @@ async function runConcurrentRounds(input: {
         model: values.model,
         mode: values.mode,
         concurrency: input.concurrency,
+        due: plan.due,
         simulationTime: runtime.state.world.clock.now,
         status: 'running',
       });
@@ -224,9 +222,9 @@ async function runConcurrentRounds(input: {
         return finished;
       }),
     );
-    const cadence = runtime.manifest.policy.opportunityCadenceMs ?? 1000;
-    const timeResult = runtime.advanceTime(Math.min(cadence, 86_400_000), randomUUID());
-    if (!timeResult.ok) throw new Error(timeResult.error);
+    acted += results.filter((turn) => !turn.requeued).length;
+    const cadence = postRoundAdvanceMs(runtime.manifest.policy);
+    if (cadence !== undefined) advance(runtime, cadence);
     if (!results.every((turn) => turn.requeued)) {
       outageSince = undefined;
       failedRounds = 0;
@@ -500,7 +498,7 @@ async function main() {
     try {
       const turnCount = integer(values.turns, 1, 1000);
       const timeout = integer(values.timeout, 1000, 600_000);
-      const concurrency = integer(values.concurrency, 1, 32);
+      const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
       if (concurrency > 1 && values.mode !== 'free')
         throw new Error('concurrency-is-only-for-free-mode');
       if (values['target-opportunities'] !== undefined && values.mode !== 'free')
@@ -524,38 +522,22 @@ async function main() {
       }
       // Verification modes keep their explicitly ordered sequential orchestration.
       for (let index = 0; values.mode !== 'free' && index < turnCount; index++) {
-        let actorId = runtime.nextResident();
-        if (actorId === undefined) {
-          const nextWake = Math.min(
-            ...Object.values(runtime.state.residents).map((resident) => resident.nextWakeAt),
-            ...Object.values(runtime.state.reminders)
-              .filter((reminder) => !reminder.done)
-              .map((reminder) => reminder.at),
-            ...Object.values(runtime.state.world.activityTimeByAgent)
-              .filter((activity) => activity.availableAt > runtime.state.world.clock.now)
-              .map((activity) => activity.availableAt),
-          );
-          const result = runtime.advanceTime(
-            Math.min(86_400_000, Math.max(1, nextWake - runtime.state.world.clock.now)),
-            randomUUID(),
-          );
-          if (!result.ok) throw new Error(result.error);
-          actorId = runtime.nextResident();
-          if (actorId === undefined) {
-            index--;
-            continue;
-          }
+        const plan = planResidentRound(runtime.state, runtime.manifest.policy, 1);
+        if (plan.kind === 'idle') break;
+        if (plan.kind === 'advance') {
+          advance(runtime, plan.deltaMs);
+          index--;
+          continue;
         }
-        const previous = Object.values(runtime.state.turns)
-          .filter((turn) => turn.actorId === actorId && turn.sessionId !== undefined)
-          .at(-1);
+        const actorId = plan.actorIds[0]!;
+        const sessionId = runtime.state.residents[actorId]?.sessionId;
         const turn = runtime.beginTurn(actorId);
         const driver = createOpenCodeResidentDriver({
           connection: { endpoint: server.url, token: credentials.residents[actorId]! },
           model: values.model,
           directory: join(root, 'opencode', actorId),
           ...(values.opencode === undefined ? {} : { executable: values.opencode }),
-          ...(previous?.sessionId === undefined ? {} : { sessionId: previous.sessionId }),
+          ...(sessionId === undefined ? {} : { sessionId }),
           ...(values.mode === 'verification' ? { task: verificationTask(runtime, actorId) } : {}),
           ...(values.mode === 'apps-verification'
             ? { task: cityAppsVerificationTask(runtime, actorId) }
@@ -586,7 +568,7 @@ async function main() {
             status: result.status,
             summary: result.summary,
           });
-          let cadence = runtime.manifest.policy.opportunityCadenceMs ?? 1000;
+          let cadence = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
           // Verification explicitly advances to a pending arrival after each population round.
           // This is test orchestration, not a hidden instruction or citizen decision.
           if (
@@ -599,8 +581,7 @@ async function main() {
             if (arrivals.length > 0)
               cadence = Math.max(cadence, Math.min(...arrivals) - runtime.state.world.clock.now);
           }
-          const timeResult = runtime.advanceTime(Math.min(cadence, 86_400_000), randomUUID());
-          if (!timeResult.ok) throw new Error(timeResult.error);
+          if (cadence > 0) advance(runtime, Math.min(cadence, 86_400_000));
           if (result.status === 'provider-error') {
             process.exitCode = 1;
             break;

@@ -1,6 +1,6 @@
 import { bindResidentPartitions, residentPartitionAuthorityId } from './partitionBindings';
-import { nextResidentWakeDelta } from './residentWake';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { planResidentRound } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 export const PARTITION_SCHEDULER_VERSION = 'resident-partition-scheduler-v1';
 export type ResidentPartitionConfiguration = {
@@ -116,15 +116,17 @@ export class ResidentPartitionExecution {
       [...partition.actors].sort().find((a) => this.pending(a)) ?? this.runtime.nextResident(owned);
     if (!actor) {
       const pending = Object.keys(this.runtime.state.residents).some((a) => this.pending(a));
-      if (!pending && !this.grants.size && !this.runtime.nextResident()) {
-        const delta = nextResidentWakeDelta(this.runtime);
-        if (delta !== undefined) {
-          const result = this.runtime.advanceTime(
-            delta,
-            `partition-clock-${this.runtime.state.revision}`,
-          );
-          if (!result.ok) throw Error(result.error ?? 'partition-clock-refused');
-        }
+      // The clock moves only when no turn is out anywhere and nobody, in any partition, is due.
+      const plan =
+        pending || this.grants.size
+          ? undefined
+          : planResidentRound(this.runtime.state, this.runtime.manifest.policy, 1);
+      if (plan?.kind === 'advance') {
+        const result = this.runtime.advanceTime(
+          plan.deltaMs,
+          `partition-clock-${this.runtime.state.revision}`,
+        );
+        if (!result.ok) throw Error(result.error ?? 'partition-clock-refused');
         actor = this.runtime.nextResident(owned);
       }
     }
@@ -143,9 +145,7 @@ export class ResidentPartitionExecution {
     return this.delivery(grant);
   }
   private delivery(grant: Grant) {
-    const prior = Object.values(this.runtime.state.turns)
-      .filter((t) => t.actorId === grant.actorId && t.sessionId)
-      .at(-1);
+    const sessionId = this.runtime.state.residents[grant.actorId]?.sessionId;
     return {
       status: 'claimed' as const,
       authorityId: this.authorityId,
@@ -153,7 +153,7 @@ export class ResidentPartitionExecution {
       remainingLeaseMs: Math.max(0, grant.expiresAt - this.now()),
       turn: this.runtime.state.turns[grant.turnId]!,
       context: this.runtime.context(grant.actorId),
-      ...(prior?.sessionId ? { sessionId: prior.sessionId } : {}),
+      ...(sessionId ? { sessionId } : {}),
     };
   }
   finish(

@@ -1,13 +1,19 @@
 import { canonicalHistoricalRequestIds } from '../canonicalRequestHistory';
+import { createHash, type Hash } from 'node:crypto';
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   fsyncSync,
+  ftruncateSync,
   mkdirSync,
   openSync,
   readFileSync,
   readSync,
+  renameSync,
   rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
@@ -22,6 +28,23 @@ import {
   type OpenSocietyManifest,
   type OpenSocietyState,
 } from './types';
+import {
+  ACTIVE_SEGMENT,
+  CommitIndex,
+  INDEX_ENTRY_BYTES,
+  INDEX_FILE,
+  SEGMENT_DIRECTORY,
+  forEachLine,
+  indexEntry,
+  listSealedSegments,
+  listSnapshots,
+  readSnapshotFile,
+  requestKeyHash,
+  sealedSegmentName,
+  snapshotJson,
+  syncPath,
+  writeSnapshotFile,
+} from './journalStorage';
 
 export { stableJson, digest } from './jsonCommitments';
 import { stableJson, digest } from './jsonCommitments';
@@ -68,25 +91,103 @@ function acquireWriterLock(path: string): void {
 /** What an idempotent retry needs from an earlier commit with the same request ID. */
 export type JournalRequestRecord = Pick<OpenSocietyCommit, 'fingerprint' | 'result'>;
 
+export type OpenSocietyJournalStorage = {
+  /** Seal the active segment before an append once it holds this many bytes (default 64 MiB). */
+  readonly segmentBytes?: number;
+  /** Least journal growth, in bytes, between two snapshots (default 16 MiB; see `maybeSnapshot`). */
+  readonly snapshotBytes?: number;
+};
+export type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
+  readonly incompleteTail?: 'preserve-and-recover';
+  readonly replica?: true;
+};
+
+const DEFAULT_SEGMENT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_SNAPSHOT_BYTES = 16 * 1024 * 1024;
+const KEEP_SNAPSHOTS = 2;
+const SNAPSHOT_VERSION = 'society-journal-snapshot-v1';
+/** State after commit `sequence`, bound to that commit's hash and end, and to the index prefix. */
+type Snapshot = {
+  readonly version: typeof SNAPSHOT_VERSION;
+  readonly manifestHash: string;
+  readonly sequence: number;
+  readonly hash: string;
+  /** Byte position right after commit `sequence` across all segments; replay resumes there. */
+  readonly end: number;
+  /** SHA-256 of the first `sequence` entries of the index file. */
+  readonly indexSha256: string;
+  readonly state: OpenSocietyState;
+};
+function parseSnapshot(value: unknown, sequence: number, manifestHash: string) {
+  if (value === null || typeof value !== 'object') return undefined;
+  const snapshot = value as Partial<Snapshot>;
+  return snapshot.version === SNAPSHOT_VERSION &&
+    snapshot.manifestHash === manifestHash &&
+    snapshot.sequence === sequence &&
+    sequence >= 1 &&
+    typeof snapshot.hash === 'string' &&
+    typeof snapshot.indexSha256 === 'string' &&
+    Number.isSafeInteger(snapshot.end) &&
+    typeof snapshot.state === 'object' &&
+    snapshot.state !== null &&
+    snapshot.state.revision === sequence
+    ? (snapshot as Snapshot)
+    : undefined;
+}
+
+/** A segment placed in the journal's byte space; the active one has no upper sequence bound. */
+type Segment = {
+  readonly path: string;
+  readonly first: number;
+  readonly last: number;
+  readonly start: number;
+  size: number;
+};
+
+export type JournalVerificationReport = {
+  readonly version: 'society-journal-verification-v1';
+  readonly commits: number;
+  readonly segments: number;
+  readonly lastHash: string;
+  /** `digest` of the replayed state; equal to the state the journal opened with. */
+  readonly stateDigest: string;
+  /** Snapshot the journal opened from (0: full replay). */
+  readonly openedFromSnapshot: number;
+  readonly snapshots: readonly {
+    readonly sequence: number;
+    readonly status: 'equal' | 'invalid-file';
+  }[];
+};
+
 /**
  * One authoritative writer; commits contain the complete cross-domain effect before publication.
- * Only the current state, the request index and each commit's hash and byte offset stay in memory;
- * full commits are read back from the journal file on demand, so memory does not grow with every
- * historical effect.
+ * Storage is `society-journal-storage-v1` (see `journalStorage.ts`): bounded segments, a derived
+ * per-commit index and verified snapshots. Opening restores the newest snapshot that verifies and
+ * replays only the commits after it. Memory holds the current state and a fixed-width index entry
+ * per commit; full commits, including retry results, are read back from the segments on demand.
  */
 export class OpenSocietyJournal {
   readonly manifest: OpenSocietyManifest;
   readonly recoveryReport?: JournalRecoveryReport;
+  /** Sequence of the snapshot this journal was opened from; 0 means a full replay from genesis. */
+  readonly openedFromSnapshot: number = 0;
   private current: OpenSocietyState;
   private readonly lockPath: string;
   private readonly journalPath: string;
-  private readonly byRequest = new Map<string, JournalRequestRecord>();
-  /** Hash and byte offset of commit `sequence` at index `sequence - 1`. */
-  private readonly hashes: string[] = [];
-  private readonly offsets: number[] = [];
-  /** Bytes of complete records in the journal file. */
-  private size = 0;
+  private readonly manifestHash: string;
+  private readonly segments: Segment[];
+  private index = new CommitIndex();
+  /** Running SHA-256 over the index entries of commits 1..commitCount. */
+  private indexHash: Hash = createHash('sha256');
+  /** Byte position right after the last commit; the next append starts at or after it. */
+  private indexedEnd = 0;
+  private indexFd: number | undefined;
+  private activeFd: number | undefined;
   private lastHash: string;
+  private readonly segmentBytes: number;
+  private readonly snapshotBytes: number;
+  private bytesSinceSnapshot = 0;
+  private lastSnapshotBytes = 0;
   private closed = false;
   private readonly replica: boolean;
   private lockReleased = false;
@@ -94,14 +195,18 @@ export class OpenSocietyJournal {
   constructor(
     readonly rootDir: string,
     seed?: OpenSocietyManifest,
-    recovery?: { readonly incompleteTail?: 'preserve-and-recover'; readonly replica?: true },
+    options: OpenSocietyJournalOptions = {},
   ) {
     mkdirSync(rootDir, { recursive: true, mode: 0o700 });
     this.lockPath = join(rootDir, 'writer.lock');
-    this.journalPath = join(rootDir, 'journal.jsonl');
+    this.journalPath = join(rootDir, ACTIVE_SEGMENT);
     acquireWriterLock(this.lockPath);
-    this.replica = recovery?.replica === true;
+    this.replica = options.replica === true;
+    this.segmentBytes = options.segmentBytes ?? DEFAULT_SEGMENT_BYTES;
+    this.snapshotBytes = options.snapshotBytes ?? DEFAULT_SNAPSHOT_BYTES;
     try {
+      if (!(this.segmentBytes >= 1) || !(this.snapshotBytes >= 1))
+        throw new Error('invalid-journal-storage-options');
       const rolePath = join(rootDir, 'replica-role.json');
       if (existsSync(rolePath)) {
         if (!this.replica) throw new Error('replica-cannot-own-authority');
@@ -111,35 +216,15 @@ export class OpenSocietyJournal {
         if (existsSync(join(rootDir, 'manifest.json')))
           throw new Error('authority-cannot-become-replica');
         writeFileSync(rolePath, 'society-commit-replica-v1\n', { flag: 'wx', mode: 0o600 });
-        const fd = openSync(rolePath, 'r');
-        try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-        const dir = openSync(rootDir, 'r');
-        try {
-          fsyncSync(dir);
-        } finally {
-          closeSync(dir);
-        }
+        syncPath(rolePath);
+        syncPath(rootDir);
       }
       const manifestPath = join(rootDir, 'manifest.json');
       if (!existsSync(manifestPath)) {
         if (seed === undefined) throw new Error('open-society-not-initialized');
         writeFileSync(manifestPath, stableJson(seed), { flag: 'wx', mode: 0o600 });
-        const fd = openSync(manifestPath, 'r');
-        try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-        const dir = openSync(rootDir, 'r');
-        try {
-          fsyncSync(dir);
-        } finally {
-          closeSync(dir);
-        }
+        syncPath(manifestPath);
+        syncPath(rootDir);
       }
       // The schema/version and hash chain below guard this persisted JSON envelope boundary.
       this.manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as OpenSocietyManifest;
@@ -151,77 +236,87 @@ export class OpenSocietyJournal {
       );
       assertOpenAgentPolicy(this.manifest.policy);
       assertInformationPolicy(this.manifest.informationPolicy);
-      if (seed !== undefined && digest(seed) !== digest(this.manifest))
+      this.manifestHash = digest(this.manifest);
+      if (seed !== undefined && digest(seed) !== this.manifestHash)
         throw new Error('manifest-seed-mismatch');
+      let start = 0;
+      this.segments = listSealedSegments(rootDir).map((segment) => {
+        const placed = { ...segment, start };
+        start += segment.size;
+        return placed;
+      });
+      this.segments.push({
+        path: this.journalPath,
+        first: (this.segments.at(-1)?.last ?? 0) + 1,
+        last: Infinity,
+        start,
+        size: existsSync(this.journalPath) ? statSync(this.journalPath).size : 0,
+      });
       this.current = initialOpenSocietyState(this.manifest);
-      this.lastHash = digest(this.manifest);
-      if (existsSync(this.journalPath)) {
-        const bytes = readFileSync(this.journalPath);
-        const end = bytes.lastIndexOf(10) + 1;
-        const tail = bytes.subarray(end);
-        if (tail.length && !recovery?.incompleteTail)
-          throw new Error('truncated-open-society-journal');
-        const replay = (line: string, offset: number) => {
-          // Persisted envelope boundary: hash, schema, sequence, duplicate ID and domain replay validate it.
-          const commit = JSON.parse(line) as OpenSocietyCommit;
-          const { hash, ...body } = commit;
-          if (
-            commit.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION ||
-            commit.previousHash !== this.lastHash ||
-            hash !== digest(body)
-          )
-            throw new Error('invalid-open-society-journal-hash');
-          this.assertCurrentRequest(commit.requestId);
-          this.current = applyOpenSocietyCommit(this.current, commit);
-          this.remember(commit, offset);
-        };
-        // Decode one record at a time; a whole-file string and line array doubled peak memory.
-        for (let start = 0; start < end; ) {
-          const newline = bytes.indexOf(10, start);
-          if (newline > start) replay(bytes.toString('utf8', start, newline), start);
-          start = newline + 1;
-        }
-        this.size = end;
-        if (recovery?.incompleteTail) {
-          let recovered = bytes;
-          let action: JournalRecoveryReport['action'] = 'unchanged';
-          if (tail.length) {
-            // A whole record lacking only the delimiter is kept, never silently discarded.
-            let complete = true;
-            try {
-              JSON.parse(tail.toString('utf8'));
-            } catch (error) {
-              if (error instanceof SyntaxError) complete = false;
-              else throw error;
-            }
-            if (complete) {
-              replay(tail.toString('utf8'), end);
-              recovered = Buffer.concat([bytes, Buffer.from('\n')]);
-              action = 'completed-record-newline';
-            } else {
-              recovered = bytes.subarray(0, end);
-              action = 'removed-incomplete-tail';
-            }
+      this.lastHash = this.manifestHash;
+      // Snapshots are derived data: one that fails its own digest or the index is skipped. A
+      // genuine snapshot still proves its commit was acknowledged, so the journal must reach it.
+      let acknowledged = 0;
+      for (const file of listSnapshots(rootDir)) {
+        const snapshot = parseSnapshot(readSnapshotFile(file), file.sequence, this.manifestHash);
+        if (snapshot === undefined) continue;
+        acknowledged = Math.max(acknowledged, snapshot.sequence);
+        if (!this.restoreIndex(snapshot)) continue;
+        this.current = snapshot.state;
+        this.lastHash = snapshot.hash;
+        this.openedFromSnapshot = snapshot.sequence;
+        this.lastSnapshotBytes = statSync(file.path).size;
+        break;
+      }
+      const indexPath = join(rootDir, INDEX_FILE);
+      if (existsSync(indexPath)) {
+        this.indexFd = openSync(indexPath, 'r+');
+        ftruncateSync(this.indexFd, this.index.length * INDEX_ENTRY_BYTES);
+      }
+      const replayFrom = this.indexedEnd;
+      const tail = this.scan(replayFrom, Infinity, (line, offset, segment) =>
+        this.replay(line, offset, segment),
+      );
+      const active = this.active;
+      if (tail.length && !options.incompleteTail) throw new Error('truncated-open-society-journal');
+      if (options.incompleteTail) {
+        // The active segment is bounded by the rotation size, so it is read whole here.
+        const bytes = active.size ? readFileSync(this.journalPath) : Buffer.alloc(0);
+        let recovered = bytes;
+        let action: JournalRecoveryReport['action'] = 'unchanged';
+        if (tail.length) {
+          // A whole record lacking only the delimiter is kept, never silently discarded.
+          let complete = true;
+          try {
+            JSON.parse(tail.toString('utf8'));
+          } catch (error) {
+            if (error instanceof SyntaxError) complete = false;
+            else throw error;
           }
-          this.recoveryReport = preserveAndReplaceJournal(
-            rootDir,
-            bytes,
-            recovered,
-            this.current.revision,
-            action,
-          );
-          this.size = recovered.length;
+          if (complete) {
+            this.replay(tail, active.start + active.size - tail.length, active);
+            recovered = Buffer.concat([bytes, Buffer.from('\n')]);
+            action = 'completed-record-newline';
+          } else {
+            recovered = bytes.subarray(0, bytes.length - tail.length);
+            action = 'removed-incomplete-tail';
+          }
         }
-      } else if (recovery?.incompleteTail) {
         this.recoveryReport = preserveAndReplaceJournal(
           rootDir,
-          Buffer.alloc(0),
-          Buffer.alloc(0),
-          0,
-          'unchanged',
+          bytes,
+          recovered,
+          this.current.revision,
+          action,
         );
+        active.size = recovered.length;
       }
+      if (this.index.length < active.first - 1) throw new Error('journal-segment-gap');
+      if (acknowledged > this.index.length) throw new Error('journal-missing-snapshotted-commits');
+      this.bytesSinceSnapshot = this.indexedEnd - replayFrom;
+      if (!options.incompleteTail) this.maybeSnapshot();
     } catch (error) {
+      this.closeFiles();
       rmSync(this.lockPath);
       throw error;
     }
@@ -231,61 +326,53 @@ export class OpenSocietyJournal {
   }
   /** Number of commits; equals `state.revision`. */
   get commitCount(): number {
-    return this.hashes.length;
+    return this.index.length;
   }
   /** Hash of commit `sequence` (1-based). */
   hashAt(sequence: number): string {
-    const hash = this.hashes[sequence - 1];
-    if (hash === undefined) throw new Error('journal-sequence-out-of-range');
-    return hash;
+    if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.index.length)
+      throw new Error('journal-sequence-out-of-range');
+    return this.index.hashAt(sequence);
   }
-  /** Commit `sequence` (1-based), read back from the journal file. */
+  /** Commit `sequence` (1-based), read back from its segment. */
   commitAt(sequence: number): OpenSocietyCommit {
     return this.readCommits(sequence, 1)[0]!;
   }
-  /** Up to `count` commits starting at `sequence` (1-based), read back from the journal file. */
+  /**
+   * Up to `count` commits starting at `sequence` (1-based), read back from the segments in bounded
+   * chunks. Each record must carry the expected sequence and the indexed hash and must hash to it.
+   */
   readCommits(sequence: number, count: number): OpenSocietyCommit[] {
-    if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.hashes.length + 1)
+    if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.index.length + 1)
       throw new Error('journal-sequence-out-of-range');
-    const last = Math.min(this.hashes.length, sequence + Math.max(0, count) - 1);
+    const last = Math.min(this.index.length, sequence + Math.max(0, count) - 1);
     if (last < sequence) return [];
-    const from = this.offsets[sequence - 1]!;
-    const to = last < this.hashes.length ? this.offsets[last]! : this.size;
-    const bytes = Buffer.alloc(to - from);
-    const fd = openSync(this.journalPath, 'r');
-    try {
-      let read = 0;
-      while (read < bytes.length) {
-        const n = readSync(fd, bytes, read, bytes.length - read, from + read);
-        if (n === 0) throw new Error('journal-read-truncated');
-        read += n;
-      }
-    } finally {
-      closeSync(fd);
-    }
+    const from = this.index.offsetAt(sequence);
+    const to = last < this.index.length ? this.index.offsetAt(last + 1) : this.indexedEnd;
     const commits: OpenSocietyCommit[] = [];
-    for (let start = 0; start < bytes.length; ) {
-      const newline = bytes.indexOf(10, start);
-      const stop = newline === -1 ? bytes.length : newline;
-      if (stop > start) {
-        const commit = JSON.parse(bytes.toString('utf8', start, stop)) as OpenSocietyCommit;
-        const expected = sequence + commits.length;
-        // The file is append-only under our lock; a mismatch means it changed underneath us.
-        if (commit.sequence !== expected || commit.hash !== this.hashes[expected - 1])
-          throw new Error('journal-read-mismatch');
-        commits.push(commit);
-      }
-      start = stop + 1;
-    }
+    this.scan(from, to, (line) => {
+      const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
+      const expected = sequence + commits.length;
+      const { hash, ...body } = commit;
+      // Segments are append-only under our lock; a mismatch means a file changed underneath us.
+      if (
+        commit.sequence !== expected ||
+        expected > last ||
+        hash !== this.index.hashAt(expected) ||
+        hash !== digest(body)
+      )
+        throw new Error('journal-read-mismatch');
+      commits.push(commit);
+    });
     if (commits.length !== last - sequence + 1) throw new Error('journal-read-mismatch');
     return commits;
   }
   /**
-   * Every commit, read from the journal file on each call. For reports, verification and tests;
+   * Every commit, read from the segments on each call. For reports, verification and tests;
    * runtime paths read bounded ranges with `readCommits`.
    */
   get commits(): readonly OpenSocietyCommit[] {
-    return this.readCommits(1, this.hashes.length);
+    return this.readCommits(1, this.index.length);
   }
   isHistoricalRequest(requestId: string): boolean {
     return this.historicalRequests.has(requestId);
@@ -294,7 +381,8 @@ export class OpenSocietyJournal {
     if (this.isHistoricalRequest(requestId)) throw new Error('historical-request-id');
   }
   lookup(actorId: string, requestId: string): JournalRequestRecord | undefined {
-    return this.byRequest.get(`${actorId}:${requestId}`);
+    const commit = this.findRequest(requestKeyHash(actorId, requestId), actorId, requestId);
+    return commit && { fingerprint: commit.fingerprint, result: commit.result };
   }
   commit(input: {
     actorId: string;
@@ -307,7 +395,8 @@ export class OpenSocietyJournal {
     if (this.closed) throw new Error('journal-closed');
     if (this.replica) throw new Error('replica-cannot-decide');
     this.assertCurrentRequest(input.requestId);
-    const previous = this.lookup(input.actorId, input.requestId);
+    const key = requestKeyHash(input.actorId, input.requestId);
+    const previous = this.findRequest(key, input.actorId, input.requestId);
     if (previous !== undefined) {
       if (previous.fingerprint !== input.fingerprint) throw new Error('request-id-conflict');
       return previous.result;
@@ -325,7 +414,7 @@ export class OpenSocietyJournal {
       previousHash: this.lastHash,
     };
     const record: OpenSocietyCommit = { ...body, hash: digest(body) };
-    return this.appendRecord(record);
+    return this.appendRecord(record, key);
   }
   /** Trusted authority delivery only; never accepts resident-authored effects. */
   receive(input: OpenSocietyCommit): void {
@@ -336,48 +425,319 @@ export class OpenSocietyJournal {
     const { hash, ...body } = record;
     if (record.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION || hash !== digest(body))
       throw new Error('invalid-open-society-journal-hash');
-    const prior = this.hashes[record.sequence - 1];
-    if (prior !== undefined) {
-      if (prior !== hash) throw new Error('replica-history-conflict');
+    if (
+      Number.isSafeInteger(record.sequence) &&
+      record.sequence >= 1 &&
+      record.sequence <= this.index.length
+    ) {
+      if (this.index.hashAt(record.sequence) !== hash) throw new Error('replica-history-conflict');
       return;
     }
     if (record.previousHash !== this.lastHash) throw new Error('replica-cursor-conflict');
-    if (this.lookup(record.actorId, record.requestId)) throw new Error('duplicate-journal-request');
-    this.appendRecord(record);
+    const key = requestKeyHash(record.actorId, record.requestId);
+    if (this.findRequest(key, record.actorId, record.requestId))
+      throw new Error('duplicate-journal-request');
+    this.appendRecord(record, key);
   }
-  private appendRecord(record: OpenSocietyCommit): OpenToolResult {
-    const next = applyOpenSocietyCommit(this.current, record);
-    const fd = openSync(this.journalPath, 'a', 0o600);
-    const start = this.size;
-    const bytes = Buffer.from(`${stableJson(record)}\n`);
-    try {
-      let offset = 0;
-      while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset);
-      fsyncSync(fd);
-    } catch (error) {
-      this.closed = true;
-      throw error;
-    } finally {
-      closeSync(fd);
-    }
-    this.size += bytes.length;
-    this.current = next;
-    this.remember(record, start);
-    return record.result;
+  /**
+   * Explicit operator check: replays every commit from genesis without snapshots or the index,
+   * verifying the hash chain, sequences, segment ranges and request uniqueness; requires the index
+   * to match; and requires the state to equal (by `digest`) both the state this journal opened with
+   * and every readable retained snapshot at its sequence. Throws on the first disagreement.
+   */
+  verifyFromGenesis(): JournalVerificationReport {
+    let state = initialOpenSocietyState(this.manifest);
+    let previous = this.manifestHash;
+    const seen = new CommitIndex();
+    const snapshots = new Map(listSnapshots(this.rootDir).map((file) => [file.sequence, file]));
+    const checked: { sequence: number; status: 'equal' | 'invalid-file' }[] = [];
+    this.scan(0, this.indexedEnd, (line, offset, segment) => {
+      const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
+      const { hash, ...body } = commit;
+      if (
+        commit.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION ||
+        commit.previousHash !== previous ||
+        hash !== digest(body)
+      )
+        throw new Error('invalid-open-society-journal-hash');
+      this.assertCurrentRequest(commit.requestId);
+      state = applyOpenSocietyCommit(state, commit);
+      if (commit.sequence < segment.first || commit.sequence > segment.last)
+        throw new Error('journal-segment-range-mismatch');
+      const key = requestKeyHash(commit.actorId, commit.requestId);
+      for (const candidate of seen.requestCandidates(key)) {
+        const other = this.commitAt(candidate);
+        if (other.actorId === commit.actorId && other.requestId === commit.requestId)
+          throw new Error('duplicate-journal-request');
+      }
+      seen.push(indexEntry(hash, key, offset));
+      if (
+        commit.sequence > this.index.length ||
+        this.index.hashAt(commit.sequence) !== hash ||
+        this.index.offsetAt(commit.sequence) !== offset
+      )
+        throw new Error('journal-index-mismatch');
+      previous = hash;
+      const file = snapshots.get(commit.sequence);
+      if (file === undefined) return;
+      const snapshot = parseSnapshot(readSnapshotFile(file), file.sequence, this.manifestHash);
+      if (snapshot === undefined) checked.push({ sequence: file.sequence, status: 'invalid-file' });
+      else if (digest(snapshot.state) !== digest(state))
+        throw new Error('journal-snapshot-state-mismatch');
+      else checked.push({ sequence: file.sequence, status: 'equal' });
+    });
+    if (state.revision !== this.index.length) throw new Error('journal-verification-incomplete');
+    const stateDigest = digest(state);
+    if (stateDigest !== digest(this.current)) throw new Error('journal-state-mismatch');
+    return {
+      version: 'society-journal-verification-v1',
+      commits: state.revision,
+      segments: this.segments.filter((segment) => segment.size > 0).length,
+      lastHash: previous,
+      stateDigest,
+      openedFromSnapshot: this.openedFromSnapshot,
+      snapshots: checked,
+    };
   }
   close(): void {
     this.closed = true;
+    this.closeFiles();
     if (this.lockReleased) return;
     if (existsSync(this.lockPath)) rmSync(this.lockPath);
     this.lockReleased = true;
   }
-  private remember(commit: OpenSocietyCommit, offset: number): void {
-    const key = `${commit.actorId}:${commit.requestId}`;
-    if (this.byRequest.has(key)) throw new Error('duplicate-journal-request');
-    this.byRequest.set(key, { fingerprint: commit.fingerprint, result: commit.result });
-    this.hashes.push(commit.hash);
-    this.offsets.push(offset);
-    this.lastHash = commit.hash;
+  private get active(): Segment {
+    return this.segments[this.segments.length - 1]!;
+  }
+  private closeFiles(): void {
+    for (const fd of [this.activeFd, this.indexFd]) if (fd !== undefined) closeSync(fd);
+    this.activeFd = this.indexFd = undefined;
+  }
+  /**
+   * Visits the complete lines in byte range [from, to) of the journal, segment by segment, and
+   * returns the active segment's bytes after its last newline. A sealed segment never has any.
+   */
+  private scan(
+    from: number,
+    to: number,
+    visit: (line: Buffer, offset: number, segment: Segment) => void,
+  ): Buffer {
+    let tail: Buffer = Buffer.alloc(0);
+    for (const segment of this.segments) {
+      const begin = Math.max(from, segment.start);
+      const end = Math.min(to, segment.start + segment.size);
+      if (begin >= end) continue;
+      const fd = openSync(segment.path, 'r');
+      try {
+        tail = forEachLine(fd, begin - segment.start, end - segment.start, (line, offset) =>
+          visit(line, segment.start + offset, segment),
+        );
+      } finally {
+        closeSync(fd);
+      }
+      if (tail.length && segment.last !== Infinity)
+        throw new Error('incomplete-sealed-journal-segment');
+    }
+    return tail;
+  }
+  /**
+   * Loads the snapshot's index prefix if it is intact (otherwise the snapshot is skipped). Once the
+   * index is verified, the journal itself must agree with the snapshot: any disagreement means a
+   * segment changed underneath, and opening fails closed instead of trying older history.
+   */
+  private restoreIndex(snapshot: Snapshot): boolean {
+    const path = join(this.rootDir, INDEX_FILE);
+    const bytes = snapshot.sequence * INDEX_ENTRY_BYTES;
+    if (!existsSync(path) || statSync(path).size < bytes) return false;
+    const index = new CommitIndex();
+    const hash = createHash('sha256');
+    const fd = openSync(path, 'r');
+    try {
+      const chunk = Buffer.allocUnsafe(INDEX_ENTRY_BYTES * 65536);
+      for (let position = 0; position < bytes; ) {
+        const length = Math.min(chunk.length, bytes - position);
+        for (let filled = 0; filled < length; ) {
+          const n = readSync(fd, chunk, filled, length - filled, position + filled);
+          if (n === 0) return false;
+          filled += n;
+        }
+        hash.update(chunk.subarray(0, length));
+        for (let at = 0; at < length; at += INDEX_ENTRY_BYTES)
+          index.push(chunk.subarray(at, at + INDEX_ENTRY_BYTES));
+        position += length;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (hash.copy().digest('hex') !== snapshot.indexSha256) return false;
+    const conflict = () => new Error('journal-snapshot-conflict');
+    if (index.hashAt(snapshot.sequence) !== snapshot.hash) throw conflict();
+    for (const segment of this.segments)
+      if (segment.first <= snapshot.sequence && index.offsetAt(segment.first) !== segment.start)
+        throw conflict();
+    const records: OpenSocietyCommit[] = [];
+    try {
+      this.scan(index.offsetAt(snapshot.sequence), snapshot.end, (line) => {
+        records.push(JSON.parse(line.toString('utf8')) as OpenSocietyCommit);
+      });
+    } catch {
+      throw conflict();
+    }
+    const record = records[0];
+    if (records.length !== 1 || record === undefined) throw conflict();
+    const { hash: recordHash, ...body } = record;
+    if (
+      record.sequence !== snapshot.sequence ||
+      recordHash !== snapshot.hash ||
+      digest(body) !== recordHash
+    )
+      throw conflict();
+    this.index = index;
+    this.indexHash = hash;
+    this.indexedEnd = snapshot.end;
+    return true;
+  }
+  private replay(line: Buffer, offset: number, segment: Segment): void {
+    // Persisted envelope boundary: hash, schema, sequence, duplicate ID and domain replay validate it.
+    const commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
+    const { hash, ...body } = commit;
+    if (
+      commit.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION ||
+      commit.previousHash !== this.lastHash ||
+      hash !== digest(body)
+    )
+      throw new Error('invalid-open-society-journal-hash');
+    this.assertCurrentRequest(commit.requestId);
+    this.current = applyOpenSocietyCommit(this.current, commit);
+    if (commit.sequence < segment.first || commit.sequence > segment.last)
+      throw new Error('journal-segment-range-mismatch');
+    const key = requestKeyHash(commit.actorId, commit.requestId);
+    if (this.findRequest(key, commit.actorId, commit.requestId))
+      throw new Error('duplicate-journal-request');
+    this.remember(hash, key, offset, offset + line.length + 1);
+  }
+  /** The key hash narrows to candidates; the real key is compared on the commit read from disk. */
+  private findRequest(
+    key: Buffer,
+    actorId: string,
+    requestId: string,
+  ): OpenSocietyCommit | undefined {
+    for (const sequence of this.index.requestCandidates(key)) {
+      const commit = this.commitAt(sequence);
+      if (commit.actorId === actorId && commit.requestId === requestId) return commit;
+    }
+    return undefined;
+  }
+  private appendRecord(record: OpenSocietyCommit, key: Buffer): OpenToolResult {
+    const next = applyOpenSocietyCommit(this.current, record);
+    const bytes = Buffer.from(`${stableJson(record)}\n`);
+    try {
+      if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first)
+        this.rotate();
+      const active = this.active;
+      const fd = (this.activeFd ??= this.openActive());
+      for (let written = 0; written < bytes.length; )
+        written += writeSync(fd, bytes, written, bytes.length - written);
+      fsyncSync(fd);
+      const offset = active.start + active.size;
+      active.size += bytes.length;
+      this.current = next;
+      this.remember(record.hash, key, offset, offset + bytes.length);
+    } catch (error) {
+      this.closed = true;
+      throw error;
+    }
+    this.bytesSinceSnapshot += bytes.length;
+    this.maybeSnapshot();
+    // Acknowledge the journaled form: a retry reads the result back from disk, and must return the
+    // identical value, key order included.
+    return JSON.parse(stableJson(record.result)) as OpenToolResult;
+  }
+  private openActive(): number {
+    const created = !existsSync(this.journalPath);
+    const fd = openSync(this.journalPath, 'a', 0o600);
+    try {
+      if (created) syncPath(this.rootDir);
+    } catch (error) {
+      closeSync(fd);
+      throw error;
+    }
+    return fd;
+  }
+  /** Seals the active segment under its sequence range; the next append starts a new one. */
+  private rotate(): void {
+    const active = this.active;
+    if (this.activeFd !== undefined) closeSync(this.activeFd);
+    this.activeFd = undefined;
+    const dir = join(this.rootDir, SEGMENT_DIRECTORY);
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { mode: 0o700 });
+      syncPath(this.rootDir);
+    }
+    const last = this.index.length;
+    const path = join(dir, sealedSegmentName(active.first, last));
+    renameSync(this.journalPath, path);
+    syncPath(dir);
+    syncPath(this.rootDir);
+    this.segments[this.segments.length - 1] = { ...active, path, last };
+    this.segments.push({
+      path: this.journalPath,
+      first: last + 1,
+      last: Infinity,
+      start: active.start + active.size,
+      size: 0,
+    });
+  }
+  private remember(hash: string, key: Buffer, offset: number, end: number): void {
+    const entry = indexEntry(hash, key, offset);
+    this.index.push(entry);
+    const fd = (this.indexFd ??= openSync(
+      join(this.rootDir, INDEX_FILE),
+      constants.O_RDWR | constants.O_CREAT,
+      0o600,
+    ));
+    const position = (this.index.length - 1) * INDEX_ENTRY_BYTES;
+    for (let written = 0; written < entry.length; )
+      written += writeSync(fd, entry, written, entry.length - written, position + written);
+    this.indexHash.update(entry);
+    this.indexedEnd = end;
+    this.lastHash = hash;
+  }
+  /**
+   * Cadence: opening replays every byte written after the newest snapshot, and a snapshot costs
+   * O(state) to write. A new snapshot is taken once the journal has grown by the larger of
+   * `snapshotBytes` (16 MiB) and the size of the previous snapshot. That bounds replay on open to
+   * about that much journal, and keeps snapshot writes at most equal to journal writes, so a growing
+   * state never makes snapshots dominate I/O. It runs after a commit is durable; a failed snapshot
+   * leaves the journal valid (opening falls back) and is retried after the next interval.
+   */
+  private maybeSnapshot(): void {
+    if (
+      this.index.length === 0 ||
+      this.bytesSinceSnapshot < Math.max(this.snapshotBytes, this.lastSnapshotBytes)
+    )
+      return;
+    this.bytesSinceSnapshot = 0;
+    try {
+      // The snapshot names an index prefix, which must be durable before the snapshot is.
+      if (this.indexFd !== undefined) fsyncSync(this.indexFd);
+      const snapshot: Snapshot = {
+        version: SNAPSHOT_VERSION,
+        manifestHash: this.manifestHash,
+        sequence: this.index.length,
+        hash: this.lastHash,
+        end: this.indexedEnd,
+        indexSha256: this.indexHash.copy().digest('hex'),
+        state: this.current,
+      };
+      const bytes = Buffer.from(snapshotJson(snapshot));
+      writeSnapshotFile(this.rootDir, snapshot.sequence, bytes, KEEP_SNAPSHOTS);
+      this.lastSnapshotBytes = bytes.length;
+    } catch (error) {
+      process.emitWarning(
+        `open-society-snapshot-failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
 
@@ -392,5 +752,70 @@ export function recoverOpenSocietyJournal(rootDir: string): JournalRecoveryRepor
     return journal.recoveryReport;
   } finally {
     journal.close();
+  }
+}
+
+/** Explicit operator verification from genesis; takes the writer lock like any other writer. */
+export function verifyOpenSocietyJournal(rootDir: string): JournalVerificationReport {
+  const journal = new OpenSocietyJournal(
+    rootDir,
+    undefined,
+    existsSync(join(rootDir, 'replica-role.json')) ? { replica: true } : {},
+  );
+  try {
+    return journal.verifyFromGenesis();
+  } finally {
+    journal.close();
+  }
+}
+
+/**
+ * Complete records in sequence order without the writer lock, for read-only reports while a town
+ * runs. Stops at the first incomplete line and follows a rotation that happens during the read.
+ */
+export function forEachCommittedRecord(
+  rootDir: string,
+  visit: (commit: OpenSocietyCommit) => void,
+): void {
+  let next = 1;
+  /** 'ahead': the file starts after `next` (renamed away since the listing); 'stopped': incomplete. */
+  const read = (path: string): 'complete' | 'missing' | 'ahead' | 'stopped' => {
+    let fd: number;
+    try {
+      fd = openSync(path, 'r');
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 'missing';
+      throw error;
+    }
+    let status: 'complete' | 'ahead' | 'stopped' = 'complete';
+    try {
+      forEachLine(fd, 0, fstatSync(fd).size, (line) => {
+        let commit: OpenSocietyCommit;
+        try {
+          commit = JSON.parse(line.toString('utf8')) as OpenSocietyCommit;
+        } catch {
+          status = 'stopped';
+          return true;
+        }
+        if (commit.sequence < next) return false;
+        if (commit.sequence > next) {
+          status = 'ahead';
+          return true;
+        }
+        visit(commit);
+        next++;
+        return false;
+      });
+    } finally {
+      closeSync(fd);
+    }
+    return status;
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    for (const segment of listSealedSegments(rootDir))
+      if (segment.last >= next && read(segment.path) !== 'complete')
+        throw new Error('journal-segment-unreadable');
+    const status = read(join(rootDir, ACTIVE_SEGMENT));
+    if (status !== 'missing' && status !== 'ahead') return;
   }
 }

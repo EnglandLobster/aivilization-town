@@ -145,6 +145,8 @@ export function createWorldDecisionContextFromProjection(input: {
   readonly educationOpportunityCost?: EducationOpportunityCostConfig;
   readonly societyDirectory?: LocalSimulationSocietyDirectory;
   readonly marketOverride?: WorldDecisionMarketOverride;
+  /** false skips the route table to every destination, for callers that never read it. */
+  readonly mobility?: false;
 }): WorldDecisionContext {
   const agent = input.projection.agents[input.agentId];
   if (agent === undefined) {
@@ -294,14 +296,18 @@ export function createWorldDecisionContextFromProjection(input: {
             },
           }),
     },
-    ...createMobilityDecisionContext({
-      projection: input.projection,
-      agent,
-      ...(input.societyDirectory === undefined ? {} : { societyDirectory: input.societyDirectory }),
-      ...(input.marketOverride?.transitByAgent === undefined
-        ? {}
-        : { transitByAgent: input.marketOverride.transitByAgent }),
-    }),
+    ...(input.mobility === false
+      ? {}
+      : createMobilityDecisionContext({
+          projection: input.projection,
+          agent,
+          ...(input.societyDirectory === undefined
+            ? {}
+            : { societyDirectory: input.societyDirectory }),
+          ...(input.marketOverride?.transitByAgent === undefined
+            ? {}
+            : { transitByAgent: input.marketOverride.transitByAgent }),
+        })),
     ...(input.societyDirectory === undefined
       ? {}
       : {

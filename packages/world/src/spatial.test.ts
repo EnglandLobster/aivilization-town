@@ -2,7 +2,7 @@ import { asLocationId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 
 import { createWorldProjection } from './projection';
-import { resolveSpatialRoute } from './spatial';
+import { resolveSpatialRoute, travelSecondsFrom } from './spatial';
 
 function createLocations() {
   return createWorldProjection({
@@ -122,4 +122,19 @@ describe('town spatial edge-flow congestion', () => {
       ],
     });
   });
+});
+
+test('travel seconds from one place agree with the uncongested route to every other place', () => {
+  const locations = createLocations();
+  const seconds = travelSecondsFrom(locations, asLocationId('a'));
+  expect(Object.fromEntries(seconds)).toEqual({ a: 0, b: 100, c: 130, d: 200 });
+  for (const target of ['b', 'c', 'd'])
+    expect(seconds.get(asLocationId(target))).toBe(
+      resolveSpatialRoute({
+        locations,
+        fromLocationId: asLocationId('a'),
+        toLocationId: asLocationId(target),
+        destinationOccupancy: 0,
+      })!.baseTravelDurationSeconds,
+    );
 });

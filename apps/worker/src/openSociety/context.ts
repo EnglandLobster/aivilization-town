@@ -13,16 +13,20 @@ import type { WorldCommandPolicies } from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
+import { nearestFirst, travelFromResident } from './nearby';
 
 export function residentWorldContext(
   state: OpenSocietyState,
   actorId: string,
   policies: WorldCommandPolicies,
 ) {
+  // Residents read places through world.observe; the canonical route table to every destination
+  // would grow with the cube of the town's places and is never shown to them.
   return createWorldDecisionContextFromProjection({
     projection: state.world,
     agentId: asAgentId(actorId),
     policies,
+    mobility: false,
   });
 }
 export function visiblePeople(
@@ -333,8 +337,15 @@ export function observeResidentWorld(
           ? { labor: ownLaborContext(state.world, actorId) }
           : {}),
       };
-    case 'locations':
-      return pageItems(Object.values(state.world.locations), args);
+    case 'locations': {
+      const travel = travelFromResident(state.world, actorId);
+      return pageItems(
+        nearestFirst(state.world, actorId, Object.values(state.world.locations), (l) =>
+          String(l.locationId),
+        ).map((l) => ({ ...l, travelSeconds: travel(l.locationId) })),
+        args,
+      );
+    }
     case 'location': {
       const agent = state.world.agents[actorId]!;
       return {

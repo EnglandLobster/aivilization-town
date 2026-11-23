@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asLocationId } from '@aivilization/sim-core';
+import { applyWorldEvent, applyWorldEvents } from '@aivilization/world';
 import { afterEach, expect, test } from 'vitest';
 import { digest } from './journal';
 import { OpenSocietyRuntime } from './runtime';
-import { serializableWorldPolicy } from './manifest';
+import { openWorldPolicies, serializableWorldPolicy } from './manifest';
+import { dispatchOpenWorldCommand } from './worldTools';
 import { createTownManifest } from './runProfile';
 import { openPremisesFixture } from './testFixtures/openPremises';
 
@@ -47,6 +49,22 @@ function outcome(r: OpenSocietyRuntime, root: string) {
   cleanup.push(() => reopened.close());
   expect(digest(reopened.state)).toBe(state);
   return { state, journal };
+}
+
+/** The raw per-cadence events of one time step, applied as a batch and one by one. */
+function batchedLikeOneByOne(r: OpenSocietyRuntime, deltaMs: number) {
+  const { state, manifest } = r;
+  const events = dispatchOpenWorldCommand({
+    state,
+    manifest,
+    policies: openWorldPolicies(manifest.seed, state.world, manifest.rhythm),
+    actorId: 'system',
+    requestId: `batch-check-${state.revision}`,
+    commandType: 'AdvanceSimulationTime',
+    payload: { deltaMs },
+  });
+  const sequential = events.reduce(applyWorldEvent, state.world);
+  expect(JSON.stringify(applyWorldEvents(state.world, events))).toBe(JSON.stringify(sequential));
 }
 
 /**
@@ -100,7 +118,10 @@ test('a scripted town advances to exactly the pinned outcome', () => {
     expect(result.ok, `${name}: ${result.error}`).toBe(true);
     return result;
   };
-  const advance = (ms: number) => expect(r.advanceTime(ms, `advance-${++n}`).ok).toBe(true);
+  const advance = (ms: number) => {
+    batchedLikeOneByOne(r, Math.min(ms, 30 * MINUTE));
+    expect(r.advanceTime(ms, `advance-${++n}`).ok).toBe(true);
+  };
   advance(DAY);
   ok(sleeper, 'world.sleep', { durationSeconds: 2.5 * 3600 });
   ok(student, 'world.study', { durationSeconds: 3600 });

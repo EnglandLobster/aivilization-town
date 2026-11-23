@@ -3,12 +3,32 @@ import {
   applyWorldEvent,
   isPassiveResidentTimeEvent,
   residentTimeSettledEvent,
+  WorldEventBatch,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
 import type { SocietyEffectOrder } from './effectOrder';
+import { principalReplayAuthority } from './principalCollectiveAuthority';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
+
+/**
+ * `applyOpenSocietyEffects(state, { worldEvents })` for the world events of one time step, applied
+ * as one batch: a step holds several events for every resident and cadence it spans.
+ */
+export function applyTimeStep(state: OpenSocietyState, effects: OpenSocietyEffects) {
+  const { worldEvents = [], ...others } = effects;
+  if (Object.keys(others).length) throw Error('time-step-holds-only-world-events');
+  let worldSequence = state.worldSequence;
+  for (const event of worldEvents) {
+    if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
+    worldSequence = event.sequence;
+  }
+  const world = new WorldEventBatch(state.world, principalReplayAuthority(state, effects))
+    .apply(worldEvents)
+    .done();
+  return { ...state, world, worldSequence };
+}
 
 /** Structural equality that skips shared subtrees, as undefined-valued keys are absent in JSON. */
 function same(a: unknown, b: unknown): boolean {
@@ -102,11 +122,16 @@ function settleBeforeDependents(
 ): Recorded[] | undefined {
   const recorded: Recorded[] = [];
   let pending: WorldEvent[] = [];
-  let truth = input.state.world,
+  // The per-cadence state, advanced one event at a time; settlements read it only at their moment.
+  let truth = new WorldEventBatch(input.state.world),
     stale = input.state.world;
   const sequence = () => input.state.worldSequence + recorded.length + 1;
   const settle = () => {
-    const event = pending.length ? settlement(input, stale, truth, pending, sequence()) : undefined;
+    const settled = truth.done();
+    truth = new WorldEventBatch(settled);
+    const event = pending.length
+      ? settlement(input, stale, settled, pending, sequence())
+      : undefined;
     if (!event) return false;
     recorded.push({ event });
     stale = applyWorldEvent(stale, event);
@@ -126,7 +151,7 @@ function settleBeforeDependents(
       recorded.push({ event: { ...original, sequence: sequence() }, origin });
       stale = next;
     }
-    truth = applyWorldEvent(truth, original);
+    truth.apply([original]);
   }
   return pending.length && !settle() ? undefined : recorded;
 }

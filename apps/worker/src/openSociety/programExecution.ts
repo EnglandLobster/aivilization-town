@@ -15,6 +15,9 @@ import type {
   OpenSocietyManifest,
   OpenSocietyState,
   ResidentExperience,
+  ResidentReminder,
+  ResidentRuntimeState,
+  ResidentTurn,
 } from './types';
 import type { ToolExecution } from './informationTools';
 import { executeInformationTool } from './informationTools';
@@ -25,7 +28,14 @@ import { ToolRefusal } from './arguments';
 import { digest } from './jsonCommitments';
 import { assertCapabilityEffects } from './capabilityBoundaries';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
-import { concatenateEffectOrder, legacyEffectOrder, ORDERED_EFFECT_FAMILIES } from './effectOrder';
+import {
+  concatenateEffectOrder,
+  legacyEffectOrder,
+  validatedEffectOrder,
+  ORDERED_EFFECT_FAMILIES,
+  type OrderedEffectFamily,
+  type SocietyEffectOrder,
+} from './effectOrder';
 import { executeProgramResourceControl } from './programResourceExecution';
 import { programEffectCommitments } from './programEffectCommitments';
 import { assertProgramStepEffects } from './programStepProof';
@@ -49,6 +59,69 @@ export function mergeProgramEffects(
       ? { reminders: [...(a.reminders ?? []), ...(b.reminders ?? [])] }
       : {}),
     ...(a.turns || b.turns ? { turns: [...(a.turns ?? []), ...(b.turns ?? [])] } : {}),
+  };
+}
+/**
+ * `rest.reduce(mergeProgramEffects, first)` in one pass. A time advance merges a batch after every
+ * boundary it crosses; merging pairwise copied (and re-validated the order of) everything merged
+ * so far at every boundary.
+ */
+export function mergeProgramEffectsInOrder(
+  first: OpenSocietyEffects,
+  rest: readonly OpenSocietyEffects[],
+): OpenSocietyEffects {
+  if (!rest.length) return first;
+  const families = new Map<OrderedEffectFamily, unknown[]>();
+  const experiences: ResidentExperience[] = [],
+    residents: ResidentRuntimeState[] = [];
+  let reminders: ResidentReminder[] | undefined, turns: ResidentTurn[] | undefined;
+  const append = <T>(into: T[], items: readonly T[] | undefined) => {
+    for (const item of items ?? []) into.push(item);
+    return into;
+  };
+  const absorb = (effects: OpenSocietyEffects) => {
+    for (const family of ORDERED_EFFECT_FAMILIES)
+      if (effects[family] !== undefined)
+        families.set(family, append(families.get(family) ?? [], effects[family]));
+    append(experiences, effects.experiences);
+    append(residents, effects.residents);
+    if (effects.reminders) reminders = append(reminders ?? [], effects.reminders);
+    if (effects.turns) turns = append(turns ?? [], effects.turns);
+  };
+  // Pairwise, once either side is ordered the result is ordered: the left order (by family while
+  // the left has none) followed by the right order, rebased past the left's events.
+  let entries: SocietyEffectOrder['entries'][number][] | undefined;
+  absorb(first);
+  for (const [index, batch] of rest.entries()) {
+    if ((index === 0 && first.cityApps) || batch.cityApps)
+      throw Error('cannot-merge-domain-enablement');
+    if (entries !== undefined || first.effectOrder || batch.effectOrder) {
+      entries ??= first.effectOrder
+        ? [...validatedEffectOrder(first).entries]
+        : ORDERED_EFFECT_FAMILIES.flatMap((family) =>
+            (families.get(family) ?? []).map((_, at) => ({ family, index: at })),
+          );
+      for (const entry of validatedEffectOrder(batch).entries)
+        entries.push({
+          family: entry.family,
+          index: entry.index + (families.get(entry.family)?.length ?? 0),
+        });
+    }
+    absorb(batch);
+  }
+  return {
+    ...Object.fromEntries(
+      ORDERED_EFFECT_FAMILIES.flatMap((family) =>
+        families.has(family) ? [[family, families.get(family)]] : [],
+      ),
+    ),
+    ...(entries
+      ? { effectOrder: { version: 'ordered-society-effects-v1' as const, entries } }
+      : {}),
+    experiences,
+    residents,
+    ...(reminders ? { reminders } : {}),
+    ...(turns ? { turns } : {}),
   };
 }
 export function executeResidentProgram(input: {

@@ -1,6 +1,6 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 
-export const SOCIETY_RULEBOOK_VERSION = 'society-rulebook-v60';
+export const SOCIETY_RULEBOOK_VERSION = 'society-rulebook-v61';
 type RuleKind =
   | 'integrity'
   | 'world-model'

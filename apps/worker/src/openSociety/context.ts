@@ -79,9 +79,10 @@ export function buildOpenResidentContext(
   const reminders = Object.values(state.reminders)
     .filter((reminder) => reminder.ownerId === actorId && !reminder.done)
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
-  const lastTurn = Object.values(state.turns)
-    .filter((turn) => turn.actorId === actorId && turn.status !== 'running')
-    .at(-1);
+  const lastTurn =
+    resident.lastFinishedTurnId === undefined
+      ? undefined
+      : state.turns[resident.lastFinishedTurnId];
   return {
     // Pending group, proposal, order and payment items; present whenever residents can talk.
     ...(state.communication
@@ -208,6 +209,14 @@ export function buildOpenResidentContext(
           messageWake: {
             ...policy.messageWake,
             note: 'Direct messages wake you at most once per minIntervalMs after your last opportunity began, and not during your own activity or journey; they wait in your inbox. To check for a reply sooner, choose a nearer time with town schedule wait.',
+          },
+        }
+      : {}),
+    ...(policy.wakeGrid
+      ? {
+          wakeGrid: {
+            ...policy.wakeGrid,
+            note: 'Opportunities begin only at multiples of quantumMs of simulated time. A wake that falls between them (a wait, reminder, message or the end of an activity or journey) comes at the next one.',
           },
         }
       : {}),

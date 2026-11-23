@@ -2,7 +2,7 @@
 // autonomous behavior. Checks arm setup, pinned settings, resumable targets and engine records.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -21,14 +21,14 @@ const arms = [
   {
     name: 'baseline',
     root: join(root, 'a'),
-    profile: 'society-integrated-v4',
+    profile: 'town-v1',
     count: 2,
     initialization: 'settled',
   },
   {
     name: 'interdependent',
     root: join(root, 'b'),
-    profile: 'society-interdependent-v3',
+    profile: 'town-interdependent-v1',
     count: 2,
     initialization: 'settled',
   },
@@ -62,6 +62,7 @@ try {
     assert.equal(opportunities(arm.root), 3);
     const manifest = JSON.parse(readFileSync(join(arm.root, 'manifest.json'), 'utf8'));
     assert.equal(manifest.provenance.runProfile, arm.profile);
+    assert.equal(manifest.policy.wakeGrid.version, 'resident-wake-grid-v1');
     assert.equal(
       JSON.parse(readFileSync(join(arm.root, 'experiment.json'), 'utf8')).arm.name,
       arm.name,
@@ -84,10 +85,25 @@ try {
   for (const arm of arms) assert.equal(opportunities(arm.root), 5);
   // An arm pointed at a town of another profile is refused.
   const swapped = experiment(
-    definition({ name: 'other', arms: [{ ...arms[0], profile: 'society-interdependent-v3' }] }),
+    definition({ name: 'other', arms: [{ ...arms[0], profile: 'town-interdependent-v1' }] }),
   );
   assert.notEqual(swapped.status, 0);
   assert.match(swapped.stderr, /experiment-arm-town-mismatch:baseline/);
+  // Arms scheduled on different wake grids are refused before anything runs.
+  const ungridded = join(root, 'ungridded');
+  mkdirSync(ungridded);
+  const copy = JSON.parse(readFileSync(join(arms[0].root, 'manifest.json'), 'utf8'));
+  delete copy.policy.wakeGrid;
+  writeFileSync(join(ungridded, 'manifest.json'), JSON.stringify(copy));
+  const mixed = experiment(
+    definition({
+      name: 'mixed',
+      arms: [{ ...arms[0], name: 'ungridded', root: ungridded }, arms[0]],
+    }),
+  );
+  assert.notEqual(mixed.status, 0);
+  assert.match(mixed.stderr, /experiment-arm-wake-grid-mismatch:baseline/);
+  for (const arm of arms) assert.equal(opportunities(arm.root), 5);
   console.log(
     JSON.stringify(
       {

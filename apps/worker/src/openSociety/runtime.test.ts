@@ -362,6 +362,10 @@ test('a provider failure preserves the resident already committed wait and recor
     nextWakeAt: 10000,
   });
   expect(runtime.state.residents[a]!.nextWakeAt).toBe(10000);
+  expect(runtime.state.residents[a]).toMatchObject({
+    sessionId: 'provider-session',
+    lastFinishedTurnId: next.id,
+  });
   expect(runtime.context(a).previousHandoff).toBe(intended);
   expect(runtime.journal.commits.filter((c) => c.capability === 'schedule.wait')).toHaveLength(1);
   const state = structuredClone(runtime.state);

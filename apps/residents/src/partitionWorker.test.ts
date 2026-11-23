@@ -87,7 +87,8 @@ test('persistent independent workers cross a real clock barrier and preserve one
     { status: 'limit-reached', opportunities: 2, completed: 2 },
     { status: 'limit-reached', opportunities: 2, completed: 2 },
   ]);
-  expect(t.runtime.state.world.clock.now).toBe(1000);
+  // The one-second waits are served together at the next instant of the town's wake grid.
+  expect(t.runtime.state.world.clock.now).toBe(t.manifest.policy.wakeGrid!.quantumMs);
   expect(t.runtime.state.world.bank!.balance).toBe(t.manifest.initialWorld.bank!.balance + 4);
   expect(t.runtime.state.world.moneySupply).toBe(t.manifest.initialWorld.moneySupply);
 });

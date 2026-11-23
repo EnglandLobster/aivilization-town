@@ -44,6 +44,10 @@ test('the town opens, residents work and study over real time, and the journal r
   expect(t.runtime.manifest.provenance.runProfile).toBe(TOWN_PROFILE);
   expect(t.runtime.manifest.policy.messageWake?.version).toBe('resident-message-pacing-v1');
   expect(t.runtime.manifest.policy.actionPlans?.version).toBe('resident-action-plans-v2');
+  expect(t.runtime.manifest.policy.wakeGrid).toEqual({
+    version: 'resident-wake-grid-v1',
+    quantumMs: 300_000,
+  });
   expect(t.runtime.state.collectives!.charters).toEqual({});
   expect(t.runtime.state.coordination!.programs).toEqual({});
   for (const [name, args] of [

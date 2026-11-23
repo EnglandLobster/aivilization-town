@@ -11,12 +11,37 @@ export type OpenAgentPolicy = {
   readonly contextPeople: number;
   readonly maxResultChars: number;
   readonly freeActivityIntervalMs: number;
-  /** Simulation time charged at opportunity boundaries; absent v1 manifests use 1000 ms. */
+  /**
+   * Simulation time charged after each round; absent v1 manifests use 1000 ms. Not charged when a
+   * wake grid is set: the grid already separates a resident's opportunities.
+   */
   readonly opportunityCadenceMs?: number;
   /** Absent: every direct message wakes its recipient immediately (historical behavior). */
   readonly messageWake?: OpenAgentMessageWakePolicy;
   /** Absent: residents cannot queue their own actions; every step needs a new opportunity. */
   readonly actionPlans?: OpenAgentActionPlansPolicy;
+  /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
+  readonly wakeGrid?: OpenAgentWakeGridPolicy;
+};
+/**
+ * Opportunities start only at multiples of `quantumMs` of simulated time. A wake that falls
+ * between two grid instants (end of an activity, a reminder, a wait, a paced message) is served at
+ * the next one, so residents whose wakes are minutes apart decide together on the world at the
+ * same instant and can run in parallel. Each resident gets at most one opportunity per instant.
+ * The quantum must divide a day so grid instants stay aligned with day boundaries.
+ */
+export type OpenAgentWakeGridPolicy = {
+  readonly version: 'resident-wake-grid-v1';
+  readonly quantumMs: number;
+};
+/**
+ * Five simulated minutes: a third of the current free-activity interval (15 min) and a sixth of
+ * message pacing (30 min), so those wakes already land on the grid; what moves is the end of an
+ * activity, a journey, a reminder or a chosen wait, by at most five minutes (2.5 on average).
+ */
+export const RESIDENT_WAKE_GRID_POLICY: OpenAgentWakeGridPolicy = {
+  version: 'resident-wake-grid-v1',
+  quantumMs: 300_000,
 };
 /**
  * Residents may queue a short sequence of their own actions that the world carries out in order
@@ -92,7 +117,12 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.actionPlans.version !== 'resident-action-plans-v2') ||
         !Number.isSafeInteger(policy.actionPlans.maxSteps) ||
         policy.actionPlans.maxSteps < 1 ||
-        policy.actionPlans.maxSteps > 16))
+        policy.actionPlans.maxSteps > 16)) ||
+    (policy.wakeGrid !== undefined &&
+      (policy.wakeGrid.version !== 'resident-wake-grid-v1' ||
+        !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
+        policy.wakeGrid.quantumMs < 1000 ||
+        86_400_000 % policy.wakeGrid.quantumMs !== 0))
   )
     throw new Error('invalid-open-agent-policy');
 }

@@ -69,6 +69,7 @@ import {
   RESIDENT_ACTION_PLANS_POLICY,
   RESIDENT_ACTION_PLANS_POLICY_V2,
   RESIDENT_MESSAGE_PACING_POLICY,
+  RESIDENT_WAKE_GRID_POLICY,
   type OpenAgentPolicy,
 } from '@aivilization/agent-runtime';
 import {
@@ -178,6 +179,8 @@ export function createOpenSocietyManifest(input: {
   materialGrowth?: boolean;
   /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
   messagePacing?: boolean;
+  /** Opportunities aligned to a time grid (resident-wake-grid-v1); absent keeps exact wake times. */
+  wakeGrid?: boolean;
   /**
    * Residents may queue their own action sequences. `true` is resident-action-plans-v1 (kept for
    * released profiles); later versions are named explicitly.
@@ -458,6 +461,7 @@ export function createOpenSocietyManifest(input: {
             }
           : DEFAULT_OPEN_AGENT_POLICY)),
       ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
+      ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),
       ...(input.actionPlans === 'resident-action-plans-v2'
         ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY_V2 }
         : input.actionPlans

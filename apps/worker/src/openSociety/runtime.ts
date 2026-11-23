@@ -50,6 +50,7 @@ import { executeInformationTool, type ToolExecution } from './informationTools';
 import { digest, OpenSocietyJournal } from './journal';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
+import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects, hasExperience } from './state';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
@@ -253,6 +254,8 @@ export class OpenSocietyRuntime {
       const restored = {
         ...resident,
         wakeReason: resident.wakeReason === 'turn-active' ? turn.reason : resident.wakeReason,
+        lastFinishedTurnId: turn.id,
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       };
       this.systemCommit(
         actorId,
@@ -320,6 +323,8 @@ export class OpenSocietyRuntime {
             wakeReason: resident.wakeReason.startsWith('message:')
               ? resident.wakeReason
               : 'free-activity',
+            lastFinishedTurnId: turn.id,
+            ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
           },
         ],
       },
@@ -411,17 +416,11 @@ export class OpenSocietyRuntime {
       if (updated.status !== 'active' || busyUntil > now) return;
     }
   }
+  /** The longest-waiting due resident (optionally among `eligible`); see `planResidentRound`. */
   nextResident(eligible?: ReadonlySet<string>): string | undefined {
-    return Object.values(this.state.residents)
-      .filter(
-        (resident) =>
-          (eligible === undefined || eligible.has(resident.actorId)) &&
-          resident.nextWakeAt <= this.state.world.clock.now &&
-          this.state.world.agents[resident.actorId] !== undefined,
-      )
-      .sort(
-        (a, b) => a.lastTurnOrdinal - b.lastTurnOrdinal || a.actorId.localeCompare(b.actorId),
-      )[0]?.actorId;
+    return dueResidents(this.state, this.manifest.policy).find(
+      (actorId) => eligible === undefined || eligible.has(actorId),
+    );
   }
   invoke(
     actorId: string,
@@ -734,7 +733,11 @@ export class OpenSocietyRuntime {
             ],
           }),
     };
-    const after = applyOpenSocietyEffects(this.state, effects);
+    // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
+    // effects when it commits; applying them here as well only to read the clock doubled the cost.
+    const clock = (effects.worldEvents ?? [])
+      .filter((event) => event.type === 'SimulationTimeAdvanced')
+      .at(-1);
     let data = execution.data;
     if (JSON.stringify(data).length > this.manifest.policy.maxResultChars) {
       data = {
@@ -748,7 +751,10 @@ export class OpenSocietyRuntime {
       data,
       ...(error === undefined ? {} : { error }),
       revision: this.state.revision + 1,
-      simulationTime: after.world.clock.now,
+      simulationTime:
+        clock?.type === 'SimulationTimeAdvanced'
+          ? clock.payload.next.now
+          : this.state.world.clock.now,
     };
     return this.journal.commit({
       actorId,

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   assertOpenAgentPolicy,
   DEFAULT_OPEN_AGENT_POLICY,
+  RESIDENT_WAKE_GRID_POLICY,
   validateOpenToolArguments,
   type OpenToolDefinition,
 } from './openAgent';
@@ -15,6 +16,18 @@ test('policy rejects missing or invalid budgets and accepts legacy cadence defau
   const corrupted = { ...legacy };
   Reflect.deleteProperty(corrupted, 'maxCallsPerTurn');
   expect(() => assertOpenAgentPolicy(corrupted)).toThrow('invalid-open-agent-policy');
+});
+
+test('a wake grid must be versioned and divide a day', () => {
+  const grid = (quantumMs: number) => ({
+    ...DEFAULT_OPEN_AGENT_POLICY,
+    wakeGrid: { ...RESIDENT_WAKE_GRID_POLICY, quantumMs },
+  });
+  expect(() => assertOpenAgentPolicy(grid(300_000))).not.toThrow();
+  for (const quantumMs of [0, 999, 7_000, 1.5e6 + 0.5])
+    expect(() => assertOpenAgentPolicy(grid(quantumMs))).toThrow('invalid-open-agent-policy');
+  const other = { ...grid(300_000), wakeGrid: { version: 'resident-wake-grid-v0', quantumMs: 1 } };
+  expect(() => assertOpenAgentPolicy(other as never)).toThrow('invalid-open-agent-policy');
 });
 
 test('array cardinality is enforced at the authority boundary without changing unconstrained empty lists', () => {

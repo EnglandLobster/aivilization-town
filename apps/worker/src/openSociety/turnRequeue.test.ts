@@ -26,12 +26,15 @@ test('a provider failure before any call hands the opportunity back with its wak
   const failed = r.finishTurn(a, {
     status: 'provider-error',
     summary: 'socket closed',
+    sessionId: 'session-1',
     requeue: true,
   });
   expect(failed).toMatchObject({ status: 'provider-error', requeued: true });
   const after = r.state.residents[a]!;
   expect(after.nextWakeAt).toBe(before.nextWakeAt);
   expect(after.wakeReason).toBe(before.wakeReason);
+  // The retry resumes the provider session without searching the turn history.
+  expect(after).toMatchObject({ sessionId: 'session-1', lastFinishedTurnId: failed.id });
   // The resident is still due (the scheduler may serve others first) and the retry is ordinary.
   expect(r.nextResident(new Set([a]))).toBe(a);
   r.beginTurn(a);

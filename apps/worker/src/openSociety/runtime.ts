@@ -857,9 +857,10 @@ export class OpenSocietyRuntime {
         oldActivity.availableAt <= next.world.clock.now
       ) {
         const resident = next.residents[actorId]!;
+        // The exact end, not the end of whichever advance crossed it.
         residents.set(actorId, {
           ...resident,
-          nextWakeAt: next.world.clock.now,
+          nextWakeAt: oldActivity.availableAt,
           wakeReason: 'activity-completed',
         });
       }
@@ -872,7 +873,7 @@ export class OpenSocietyRuntime {
       if (resident !== undefined)
         residents.set(reminder.ownerId, {
           ...resident,
-          nextWakeAt: next.world.clock.now,
+          nextWakeAt: reminder.at,
           wakeReason: `reminder:${reminder.text}`,
         });
       experiences.push({

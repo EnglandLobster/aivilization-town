@@ -267,12 +267,17 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     previousSimulationTime: previous.now,
     nextSimulationTime: next.now,
   });
-  appendPublicBudgetEvents({
-    input,
-    events,
-    previousSimulationTime: previous.now,
-    nextSimulationTime: next.now,
-  });
+  // A resident town settles each budget boundary in time order with its residents' cadences, so
+  // the budget sees the treasury of that moment whatever the advance length.
+  const budgetInSettlement =
+    input.projection.residentRest !== undefined && input.serviceQuality === undefined;
+  if (!budgetInSettlement)
+    appendPublicBudgetEvents({
+      input,
+      events,
+      previousSimulationTime: previous.now,
+      nextSimulationTime: next.now,
+    });
   appendRegionalServiceQualityEvents({
     input,
     events,
@@ -533,8 +538,22 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   // each accrual boundary and this adapter applies the emitted events locally
   // so subsequent boundaries settle against the evolved book.
   let creditBank = preSettlementProjection.bank;
+  let budgetSettledAt = previous.now;
+  const settleBudgetThrough = (until: number) => {
+    const start = events.length;
+    appendPublicBudgetEvents({
+      input,
+      events,
+      previousSimulationTime: budgetSettledAt,
+      nextSimulationTime: until,
+      treasury: settlementProjection.treasury,
+    });
+    budgetSettledAt = until;
+    settlementProjection = events.slice(start).reduce(applyWorldEvent, settlementProjection);
+  };
 
   for (const currentSettlementTime of settlementTimes) {
+    if (budgetInSettlement) settleBudgetThrough(currentSettlementTime);
     let eventStart = events.length;
     const agents = allAgents
       .filter(
@@ -1214,6 +1233,8 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     }
   }
 
+  if (budgetInSettlement) settleBudgetThrough(next.now);
+
   if (amortization !== undefined) {
     for (const agent of allAgents) {
       if (!shouldSettleAgent(agent) || deceasedAgentIds.has(agent.agentId)) {
@@ -1386,6 +1407,7 @@ function appendPublicBudgetEvents(input: {
   readonly events: WorldEvent[];
   readonly previousSimulationTime: number;
   readonly nextSimulationTime: number;
+  readonly treasury?: number | undefined;
 }): void {
   const policy = input.input.publicBudget;
   if (policy === undefined) {
@@ -1396,7 +1418,7 @@ function appendPublicBudgetEvents(input: {
     nextSimulationTime: input.nextSimulationTime,
     cycleDurationMs: policy.cadenceMs,
   });
-  let treasury = input.input.projection.treasury ?? 0;
+  let treasury = ('treasury' in input ? input.treasury : input.input.projection.treasury) ?? 0;
   for (const cycle of cycles) {
     const settledAt = (cycle + 1) * policy.cadenceMs;
     for (const decision of settlePublicBudget({ treasury, policy })) {

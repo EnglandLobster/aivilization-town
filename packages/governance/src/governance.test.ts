@@ -9,6 +9,7 @@ import {
   type PublicCommand,
   type PublicDecision,
   type PublicGovernanceEvent,
+  type PublicGovernanceState,
   type PublicProcedure,
   type PublicJurisdictionGrant,
 } from './index';
@@ -320,7 +321,11 @@ test('unbounded fiscal cadence and backward personal statements cannot produce d
 
 test('closed proposals no longer count toward the proposal cap; objections are capped per proposal', () => {
   const base = createPublicGovernanceState(grant, procedure);
-  let s = { ...base, policy: { ...base.policy, maxLiveProposals: 1, maxObjectionsPerProposal: 1 } };
+  // The shipped policy is a literal constant; a tiny cap is a test-only state.
+  let s = {
+    ...base,
+    policy: { ...base.policy, maxLiveProposals: 1, maxObjectionsPerProposal: 1 },
+  } as unknown as PublicGovernanceState;
   const run = (a: string, c: PublicCommand) => {
     const d = decidePublicCommand(s, a, 0, c);
     if (d.accepted) for (const e of d.events) s = applyPublicGovernanceEvent(s, e);

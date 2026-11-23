@@ -12,6 +12,7 @@ import {
   type MaterialPorts,
   type MaterialDecision,
   type MaterialEvent,
+  type MaterialsState,
 } from './index';
 const policy = createMaterialsPolicy([
   {
@@ -265,7 +266,7 @@ test('old materials state stays unchanged until explicit enable; forged reservat
 test('settled reservations stay as receipts but no longer hold capacity', () => {
   const t = setup();
   const s = t.state;
-  let state = {
+  let state: MaterialsState = {
     ...s,
     reservations: { ...s.reservations!, policy: { ...s.reservations!.policy, maxPerStock: 1 } },
   };
@@ -299,7 +300,7 @@ test('settled reservations stay as receipts but no longer hold capacity', () => 
     if (!back.accepted) throw Error(back.reason);
     state = applyMaterialCommit(state, back.events).state;
   }
-  expect(Object.values(state.reservations.records).map((r) => r.status)).toEqual(
+  expect(Object.values(state.reservations!.records).map((r) => r.status)).toEqual(
     Array(4).fill('settled'),
   );
 });

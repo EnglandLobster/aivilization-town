@@ -14,9 +14,30 @@ import {
   normalizeLegacyWorldProjectionSnapshot,
   type AgentActivityTimeCommittedPayload,
   type WorldEvent,
+  WORLD_REJECTED_ACTION_RING_VERSION,
 } from './index';
 
 describe('world projection', () => {
+  test('rejected actions stay unbounded unless the projection opts into the recent ring', () => {
+    const rejection = (i: number) =>
+      createEventEnvelope({
+        id: `rejected-${i}`,
+        simulationId: 'ring',
+        sequence: i + 1,
+        occurredAt: 0,
+        type: 'ActionRejected',
+        payload: { agentId: asAgentId('a'), commandType: 'AgentEat', reason: `r${i}` },
+      }) as WorldEvent;
+    const events = Array.from({ length: 10 }, (_, i) => rejection(i));
+    const legacy = events.reduce(applyWorldEvent, createWorldProjection({ agents: [] }));
+    expect(legacy.rejectedActions).toHaveLength(10);
+    const ring = events.reduce(applyWorldEvent, {
+      ...createWorldProjection({ agents: [] }),
+      rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 3 },
+    });
+    expect(ring.rejectedActions.map((r) => r.reason)).toEqual(['r7', 'r8', 'r9']);
+  });
+
   test('rejects an invalid bank snapshot at the world hydration boundary', () => {
     expect(() =>
       createWorldProjection({

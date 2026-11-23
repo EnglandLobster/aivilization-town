@@ -70,6 +70,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   socialRelations: 'agreement',
   memoryRecords: 'agreement',
   rejectedActions: 'agreement',
+  rejectedActionRing: 'agreement',
 } as const satisfies Record<
   keyof WorldProjection,
   'authority' | 'agreement' | 'owner-map' | 'owner-rows'

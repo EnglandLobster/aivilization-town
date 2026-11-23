@@ -2,7 +2,10 @@ import {
   resolveCanonicalPolicyContinuation,
   type CanonicalPolicyContinuation,
 } from '../canonicalPolicyContinuation';
-import { enablePhysicalHousingRestEvent } from '@aivilization/world';
+import {
+  enablePhysicalHousingRestEvent,
+  WORLD_REJECTED_ACTION_RING_VERSION,
+} from '@aivilization/world';
 import { PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
@@ -292,6 +295,8 @@ export function createOpenSocietyManifest(input: {
   };
   let world: WorldProjection = {
     ...premisesWorld,
+    // Refusals are in the journal; the projection keeps a recent window, not every refusal ever.
+    rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 256 },
     ...(input.publicGovernance ? { publicGovernance: seedPublicGovernance(premisesWorld) } : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
   };
@@ -516,6 +521,7 @@ export function createOpenSocietyManifest(input: {
       ...(initialized ? { acquaintances: initialized.acquaintances[agent.agentId] ?? [] } : {}),
     })),
     provenance: {
+      rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
       ...(input.materialGrowth
         ? {
             materialExpertise: MATERIAL_EXPERTISE_POLICY.version,
@@ -601,7 +607,10 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       ...(input.elapsedStudy
-        ? { elapsedStudy: ELAPSED_STUDY_POLICY.version, studySource: 'scenario-education-course-v1' }
+        ? {
+            elapsedStudy: ELAPSED_STUDY_POLICY.version,
+            studySource: 'scenario-education-course-v1',
+          }
         : {}),
       ...(input.societyKernel === false || input.resourceControl === false
         ? {}

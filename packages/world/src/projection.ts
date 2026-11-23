@@ -660,7 +660,31 @@ export type WorldProjection = {
     readonly commandType: string;
     readonly reason: string;
   }[];
+  /**
+   * When present, `rejectedActions` keeps only the newest `limit` refusals (a recent-observability
+   * cache; the event stream holds every refusal). Absent keeps the historical unbounded list.
+   */
+  readonly rejectedActionRing?: WorldRejectedActionRing;
 };
+
+export const WORLD_REJECTED_ACTION_RING_VERSION = 'world-rejected-action-ring-v1';
+export type WorldRejectedActionRing = {
+  readonly policyVersion: typeof WORLD_REJECTED_ACTION_RING_VERSION;
+  readonly limit: number;
+};
+function appendRejectedAction(
+  projection: WorldProjection,
+  rejection: WorldProjection['rejectedActions'][number],
+): WorldProjection['rejectedActions'] {
+  const limit = projection.rejectedActionRing?.limit;
+  const kept =
+    limit === undefined
+      ? projection.rejectedActions
+      : projection.rejectedActions.slice(
+          Math.max(0, projection.rejectedActions.length - limit + 1),
+        );
+  return [...kept, rejection];
+}
 
 export const WORLD_PROJECTION_MEMORY_RETENTION_POLICY_VERSION =
   'world-projection-memory-retention-v1';
@@ -1223,14 +1247,11 @@ export function applyWorldEventWithPrincipalAuthority(
     case 'AgentRegistrationRejected':
       return {
         ...projection,
-        rejectedActions: [
-          ...projection.rejectedActions,
-          {
-            agentId: event.payload.agentId,
-            commandType: 'RegisterAgent',
-            reason: event.payload.reason,
-          },
-        ],
+        rejectedActions: appendRejectedAction(projection, {
+          agentId: event.payload.agentId,
+          commandType: 'RegisterAgent',
+          reason: event.payload.reason,
+        }),
       };
     case 'RenewableResourceRegenerated':
       if (projection.materials?.extraction) throw Error('legacy-resource-pool-disabled');
@@ -2326,7 +2347,7 @@ export function applyWorldEventWithPrincipalAuthority(
     case 'ActionRejected':
       return {
         ...projection,
-        rejectedActions: [...projection.rejectedActions, event.payload],
+        rejectedActions: appendRejectedAction(projection, event.payload),
         ...(resolveScarcityRejectionCommodity(event.payload.reason) === undefined
           ? {}
           : {

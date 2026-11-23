@@ -733,7 +733,11 @@ export class OpenSocietyRuntime {
             ],
           }),
     };
-    const after = applyOpenSocietyEffects(this.state, effects);
+    // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
+    // effects when it commits; applying them here as well only to read the clock doubled the cost.
+    const clock = (effects.worldEvents ?? [])
+      .filter((event) => event.type === 'SimulationTimeAdvanced')
+      .at(-1);
     let data = execution.data;
     if (JSON.stringify(data).length > this.manifest.policy.maxResultChars) {
       data = {
@@ -747,7 +751,10 @@ export class OpenSocietyRuntime {
       data,
       ...(error === undefined ? {} : { error }),
       revision: this.state.revision + 1,
-      simulationTime: after.world.clock.now,
+      simulationTime:
+        clock?.type === 'SimulationTimeAdvanced'
+          ? clock.payload.next.now
+          : this.state.world.clock.now,
     };
     return this.journal.commit({
       actorId,

@@ -123,14 +123,12 @@ export function createConstruction(
     return no('construction-building-authority-or-version-conflict');
   if (Object.values(s.projects).some((p) => p.buildingId === c.buildingId && p.status === 'open'))
     return no('construction-already-in-progress');
+  // Open projects only; finished ones stay readable. Land, not a count, bounds the buildings.
+  const open = Object.values(s.projects).filter((p) => p.status === 'open');
   if (
-    Object.keys(s.projects).length >= s.policy.maxProjects ||
-    Object.values(s.projects).filter((p) => sameController(p.controller, c.controller)).length >=
-      s.policy.maxProjectsPerController ||
-    (c.kind === 'build' &&
-      Object.keys(s.buildings).length +
-        Object.values(s.projects).filter((p) => p.kind === 'build' && p.status === 'open').length >=
-        s.policy.maxBuildings)
+    open.length >= s.policy.maxProjects ||
+    open.filter((p) => sameController(p.controller, c.controller)).length >=
+      s.policy.maxProjectsPerController
   )
     return no('construction-project-limit');
   if (

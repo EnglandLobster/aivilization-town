@@ -536,6 +536,42 @@ test('wear is deterministic over split intervals, maintenance uses newly consent
   expect(t.state.buildings.home!.condition).toBe(1000);
   expect(t.state.buildings.home!.embodied.Wood).toBeCloseTo(8.004, 8);
 });
+test('permission lists are bounded by the population, not by the batch crew size', () => {
+  const t = completedBuilding(),
+    b = t.state.buildings.home!,
+    guests = Array.from({ length: t.state.policy.maxWorkers + 10 }, (_, i) => `guest-${i}`);
+  t.apply(
+    managePremises(
+      t.state,
+      'builder',
+      t.now,
+      'home',
+      b.revision,
+      {
+        type: 'configure',
+        title: '会所',
+        access: { entry: 'listed', visitors: guests, operators: guests, residents: guests },
+      },
+      t.ports,
+    ),
+  );
+  expect(t.state.buildings.home!.access.visitors).toHaveLength(guests.length);
+  expect(
+    managePremises(
+      t.state,
+      'builder',
+      t.now,
+      'home',
+      t.state.buildings.home!.revision,
+      {
+        type: 'configure',
+        title: '会所',
+        access: { entry: 'listed', visitors: ['a', 'a'], operators: [], residents: [] },
+      },
+      t.ports,
+    ),
+  ).toMatchObject({ accepted: false, reason: 'invalid-premises-configuration' });
+});
 test('control transfer requires separate acceptance and preserves original author and use grants', () => {
   const t = completedBuilding(),
     b = t.state.buildings.home!;

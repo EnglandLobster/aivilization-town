@@ -143,10 +143,11 @@ function offerReservation(
     c.expiresAt > at + state.policy.maxHorizonMs
   )
     return no('invalid-material-reservation');
+  // Settled reservations stay as receipts but no longer hold capacity.
+  const live = Object.values(state.records).filter((r) => r.status !== 'settled');
   if (
-    Object.keys(state.records).length >= state.policy.maxTotal ||
-    Object.values(state.records).filter((r) => r.stockId === stock.id).length >=
-      state.policy.maxPerStock
+    live.length >= state.policy.maxTotal ||
+    live.filter((r) => r.stockId === stock.id).length >= state.policy.maxPerStock
   )
     return no('material-reservation-limit');
   if (!containsInventory(stock.inventory, c.items)) return no('insufficient-stock-materials');

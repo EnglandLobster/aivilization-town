@@ -8,10 +8,10 @@ import {
   type ConstructionPlan,
 } from './model';
 export const PREMISES_POLICY: PremisesPolicy = {
-  version: 'resident-premises-v1',
+  /** v2: project caps count open projects; land bounds buildings; access lists are not crews. */
+  version: 'resident-premises-v2',
   control: RESOURCE_CONTROL_POLICY,
   maxSites: 1000,
-  maxBuildings: 1000,
   maxProjects: 5000,
   maxProjectsPerController: 100,
   maxFloorArea: 2000,
@@ -54,10 +54,9 @@ export const PUBLIC_LAND_USE_POLICY: PublicLandUsePolicy = {
 export function assertPremisesPolicy(p: PremisesPolicy) {
   assertResourceControlPolicy(p.control);
   if (
-    p.version !== 'resident-premises-v1' ||
+    p.version !== 'resident-premises-v2' ||
     ![
       p.maxSites,
-      p.maxBuildings,
       p.maxProjects,
       p.maxProjectsPerController,
       p.maxFloorArea,

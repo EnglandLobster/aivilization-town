@@ -237,7 +237,7 @@ test('old projections stay without material state and forged material facts fail
     occurredAt: t.w.clock.now,
     type: 'ResidentMaterialsCommitted',
     payload: {
-      policyVersion: 'resident-materials-v1' as const,
+      policyVersion: 'resident-materials-v2' as const,
       events: [
         {
           type: 'MaterialStockChanged' as const,

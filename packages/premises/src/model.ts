@@ -40,10 +40,9 @@ export type PremisesBlueprint = {
   readonly fixtures: Readonly<Record<FixtureKind, number>>;
 };
 export type PremisesPolicy = {
-  readonly version: 'resident-premises-v1';
+  readonly version: 'resident-premises-v2';
   readonly control: ResourceControlPolicy;
   readonly maxSites: number;
-  readonly maxBuildings: number;
   readonly maxProjects: number;
   readonly maxProjectsPerController: number;
   readonly maxFloorArea: number;
@@ -111,7 +110,7 @@ export type PremisesBuilding = {
   readonly at: number;
 };
 export type ConstructionPlan = {
-  readonly modelVersion: 'resident-premises-v1';
+  readonly modelVersion: 'resident-premises-v2';
   readonly blueprint: PremisesBlueprint;
   readonly materials: Inventory;
   readonly workMs: number;

@@ -90,7 +90,7 @@ export type ResidentMaterialsPayload = {
   readonly interruption?: MaterialEmploymentInterruption;
   readonly employment?: ProductiveMaterialEmployment;
   readonly elapsedBody?: ProductiveBodyFact;
-  readonly policyVersion: 'resident-materials-v1';
+  readonly policyVersion: 'resident-materials-v2';
   readonly events: readonly MaterialEvent[];
   readonly reservation?: AgentActivityTimeCommittedPayload;
   readonly release?: {
@@ -210,7 +210,7 @@ function wrap(input: Context, d: MaterialDecision) {
           ...(employment ? { employment } : {}),
           ...(input.interruption ? { interruption: input.interruption } : {}),
           ...(input.elapsedBody ? { elapsedBody: input.elapsedBody } : {}),
-          policyVersion: 'resident-materials-v1' as const,
+          policyVersion: 'resident-materials-v2' as const,
           events: d.events,
           ...(reservation ? { reservation } : {}),
           ...(d.release && (input.elapsedBody?.endedAt ?? at) < d.release.until
@@ -385,7 +385,7 @@ export function enableResidentMaterialsEvent(input: {
     sequence: input.nextSequence,
     occurredAt: input.at,
     payload: {
-      policyVersion: 'resident-materials-v1' as const,
+      policyVersion: 'resident-materials-v2' as const,
       events: [{ type: 'MaterialsEnabled' as const, policy: input.policy }],
     },
   });
@@ -421,7 +421,7 @@ export function enableResidentMaterialGrowthEvent(input: {
     type: 'ResidentMaterialsCommitted',
     sequence: input.nextSequence,
     occurredAt: input.at,
-    payload: { policyVersion: 'resident-materials-v1' as const, events },
+    payload: { policyVersion: 'resident-materials-v2' as const, events },
   });
 }
 /** Time-boundary regrowth of finite sources; empty when regrowth is not enabled. */
@@ -442,7 +442,7 @@ export function regrowResidentMaterialSourcesEvent(input: {
       sequence: input.nextSequence,
       occurredAt: at,
       payload: {
-        policyVersion: 'resident-materials-v1' as const,
+        policyVersion: 'resident-materials-v2' as const,
         events: regrowMaterialSources(s, at),
       },
     }),

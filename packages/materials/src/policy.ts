@@ -1,9 +1,12 @@
 import { RESOURCE_CONTROL_POLICY } from '@aivilization/authority';
 import { assertMaterialsPolicy, type MaterialRecipe, type MaterialsPolicy } from './model';
-/** Limits bound work and retained active resources; they confer no physical capacity or property rights. */
+/**
+ * Limits bound concurrent work and live resources (open stocks, open batches); finished ones stay
+ * readable without counting. They confer no physical capacity or property rights.
+ */
 export function createMaterialsPolicy(recipes: readonly MaterialRecipe[]): MaterialsPolicy {
   const p: MaterialsPolicy = {
-    version: 'resident-materials-v1',
+    version: 'resident-materials-v2',
     control: RESOURCE_CONTROL_POLICY,
     maxStocksPerController: 20,
     maxStocks: 2000,

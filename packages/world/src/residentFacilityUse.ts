@@ -39,7 +39,7 @@ export function enableResidentFacilityUseEvent(input: {
       return no(`premises-workstations-over-capacity-or-not-authorized:${b.id}`);
   }
   const payload: ResidentPremisesPayload = {
-    policyVersion: 'resident-premises-v1',
+    policyVersion: 'resident-premises-v2',
     events: [event],
     materialEvents: [],
     efforts: [],

@@ -144,11 +144,9 @@ export function managePremises(
       !c.title.trim() ||
       c.title.length > 120 ||
       !['public', 'listed'].includes(c.access.entry) ||
+      // Permission lists name existing residents once each; the population bounds their length.
       [c.access.visitors, c.access.operators, c.access.residents].some(
-        (ids) =>
-          ids.length > s.policy.maxWorkers ||
-          new Set(ids).size !== ids.length ||
-          ids.some((a) => !ports.exists(a)),
+        (ids) => new Set(ids).size !== ids.length || ids.some((a) => !ports.exists(a)),
       )
     )
       return no('invalid-premises-configuration');

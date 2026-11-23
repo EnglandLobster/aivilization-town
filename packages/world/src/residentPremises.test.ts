@@ -164,7 +164,7 @@ test('a construction session and its exclusive world reservation cannot be split
   const forged = {
     ...event,
     payload: {
-      policyVersion: 'resident-premises-v1' as const,
+      policyVersion: 'resident-premises-v2' as const,
       events: [],
       materialEvents: [],
       efforts: [],

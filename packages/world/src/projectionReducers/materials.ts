@@ -36,7 +36,7 @@ export function applyMaterialsProjection(
   if (e.payload.events.some((v) => v.type === 'MaterialExtractionEnabled'))
     throw Error('material-extraction-needs-explicit-world-activation');
   if (
-    e.payload.policyVersion !== 'resident-materials-v1' ||
+    e.payload.policyVersion !== 'resident-materials-v2' ||
     (w.productiveEmployment ? e.occurredAt > w.clock.now : e.occurredAt !== w.clock.now)
   )
     throw new Error('invalid-material-commit-version-or-time');

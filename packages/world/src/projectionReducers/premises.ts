@@ -66,7 +66,7 @@ export function applyPremisesProjection(
       throw Error('departure-construction-changed-physical-facts');
   }
 
-  if (e.payload.policyVersion !== 'resident-premises-v1' || e.occurredAt !== w.clock.now)
+  if (e.payload.policyVersion !== 'resident-premises-v2' || e.occurredAt !== w.clock.now)
     throw Error('invalid-premises-commit-version-or-time');
   if (e.payload.events.some((v) => v.type === 'PremisesResourcePrincipalsEnabled'))
     throw Error('premises-principals-need-explicit-world-event');

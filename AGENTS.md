@@ -523,7 +523,7 @@ society的resident-physical-housing-rest-v1拥有显式恢复模型；premises�
 
 ### 开放社会日志恢复
 
-`openSociety/journal`保存完整组合效果，而非只有WorldEvent。运行者`recover-journal`仅在独占写锁下验证完整前缀后处理末尾，先持久保存原始字节/摘要与prepared意图，再原子替换；正常启动不自动修复。完整记录损坏、hash/序号/重复请求错误不得靠截断绕过；完整末记录仅缺换行时验证后保留。恢复不重跑决策或队列、不改manifest、不授予居民管理能力。当前是单机PID锁与本地原子文件恢复，不代表跨主机/分区接入；路线见`specs/SOCIETY_RUNTIME_RECOVERY_V1.md`。
+`openSociety/journal`保存完整组合效果，而非只有WorldEvent。运行者`recover-journal`仅在独占写锁下验证完整前缀后处理末尾，先持久保存原始字节/摘要与prepared意图，再原子替换；正常启动不自动修复。完整记录损坏、hash/序号/重复请求错误不得靠截断绕过；完整末记录仅缺换行时验证后保留。恢复不重跑决策或队列、不改manifest、不授予居民管理能力。当前是单机PID锁与本地原子文件恢复，不代表跨主机/分区接入；路线见`specs/SOCIETY_RUNTIME_RECOVERY_V1.md`。存储为`society-journal-storage-v1`：活动段`journal.jsonl`、按序号范围封存的分段、派生索引和带校验快照；快照与索引是派生数据，打开=最新可验证快照+其后提交，失效时回退更旧快照或全量回放，不得以未验证状态打开，与日志不符则拒绝打开。`verify-journal`是显式全量校验。
 
 ### 完整社会常驻入口
 

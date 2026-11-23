@@ -124,7 +124,11 @@ does not yet supply multi-host partitions or the old participant UI. Without the
 server retains its canonical planner entry. See [daemon integration](specs/SOCIETY_DAEMON_INTEGRATION_V1.md).
 For an interrupted journal append, the separate offline operator command
 `pnpm residents recover-journal --root DIR` preserves original evidence before explicit recovery;
-normal startup never discards a damaged tail automatically.
+normal startup never discards a damaged tail automatically. Opening a town restores the newest
+verified snapshot and replays only the commits after it (`journal.jsonl` is the active segment;
+sealed `journal-segments/`, the derived `journal-index.bin` and `journal-snapshots/` sit beside it).
+`pnpm residents verify-journal --root DIR` is the explicit offline check that replays every commit
+from genesis and compares the result with the snapshot-derived state.
 
 An operator can copy **complete committed society facts** into a read replica while the authority
 server remains running:

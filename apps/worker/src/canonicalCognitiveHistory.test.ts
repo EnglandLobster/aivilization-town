@@ -119,14 +119,17 @@ test('retained revisions include superseded profile, original intention operatio
     expect(runtime.state.world).toEqual(manifest.initialWorld);
     expect(runtime.state.cognition).toEqual({});
     expect(runtime.state.reminders).toEqual({});
-    const experience = runtime.state.experiences[a]!.find(
-      (e) => e.canonicalDocument?.kind === 'retained-revision',
-    )!;
+    const experience = runtime
+      .experiences(a)
+      .find((e) => e.canonicalDocument?.kind === 'retained-revision')!;
     expect(
-      executeCognitionTool(runtime.state, a, 'memory.read', { id: experience.id }).data,
+      executeCognitionTool(runtime.state, runtime.history, a, 'memory.read', { id: experience.id })
+        .data,
     ).toEqual(experience);
     expect(() =>
-      executeCognitionTool(runtime!.state, b, 'memory.read', { id: experience.id }),
+      executeCognitionTool(runtime!.state, runtime!.history, b, 'memory.read', {
+        id: experience.id,
+      }),
     ).toThrow('not-found');
     const state = structuredClone(runtime.state);
     runtime.close();

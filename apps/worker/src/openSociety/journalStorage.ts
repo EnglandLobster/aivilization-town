@@ -26,6 +26,9 @@ import { join } from 'node:path';
  *   Derived data: rewritten from the replay point on every open, verified through snapshots.
  * - `journal-snapshots/<sequence>-<sha256>.json`: verified state snapshots, named by the commit
  *   they follow and the SHA-256 of their own bytes.
+ * - `resident-history.jsonl` and `resident-history-index.bin`: every experience and every version
+ *   of each reminder and cognition entry, derived from the journal (see `residentHistory.ts`);
+ *   snapshots name the prefix they go with.
  */
 export const ACTIVE_SEGMENT = 'journal.jsonl';
 export const SEGMENT_DIRECTORY = 'journal-segments';
@@ -128,17 +131,57 @@ export function indexEntry(hash: string, key: Buffer, offset: number): Buffer {
 }
 
 /**
+ * Open addressing from 64-bit key hashes to non-zero 32-bit values, at most 70% full (12 bytes per
+ * slot). A key hash only narrows a lookup: callers compare the real key on the record it names.
+ */
+export class KeyTable {
+  private keys = new Uint32Array(2 * 1024);
+  private values = new Uint32Array(1024);
+  private size = 0;
+  add(key: Buffer, value: number): void {
+    if (++this.size * 10 > this.values.length * 7) this.rehash(this.values.length * 2);
+    this.insert(key.readUInt32LE(0), key.readUInt32LE(4), value);
+  }
+  /** Values stored under `key`, in insertion order of their slots. */
+  find(key: Buffer): number[] {
+    const hi = key.readUInt32LE(0),
+      lo = key.readUInt32LE(4),
+      mask = this.values.length - 1;
+    const found: number[] = [];
+    for (let slot = lo & mask; this.values[slot] !== 0; slot = (slot + 1) & mask)
+      if (this.keys[2 * slot] === hi && this.keys[2 * slot + 1] === lo)
+        found.push(this.values[slot]!);
+    return found;
+  }
+  private insert(hi: number, lo: number, value: number): void {
+    const mask = this.values.length - 1;
+    let slot = lo & mask;
+    while (this.values[slot] !== 0) slot = (slot + 1) & mask;
+    this.keys[2 * slot] = hi;
+    this.keys[2 * slot + 1] = lo;
+    this.values[slot] = value;
+  }
+  private rehash(capacity: number): void {
+    const keys = this.keys,
+      values = this.values;
+    this.keys = new Uint32Array(2 * capacity);
+    this.values = new Uint32Array(capacity);
+    for (let slot = 0; slot < values.length; slot++)
+      if (values[slot] !== 0) this.insert(keys[2 * slot]!, keys[2 * slot + 1]!, values[slot]!);
+  }
+}
+
+/**
  * What stays in memory per commit: its hash (32 bytes), its byte position across all segments
- * (8 bytes), and a slot in an open-addressing table from the 64-bit request-key hash to the
- * sequence (12 bytes per slot, at most 70% full, so about 17–34 bytes per commit). Results are not
- * kept; a lookup reads the candidate commit back from disk and compares the real key.
+ * (8 bytes), and a slot in a `KeyTable` from the 64-bit request-key hash to the sequence (about
+ * 17–34 bytes per commit). Results are not kept; a lookup reads the candidate commit back from
+ * disk and compares the real key.
  */
 export class CommitIndex {
   length = 0;
   private hashes = new Uint8Array(32 * 1024);
   private offsets = new Float64Array(1024);
-  private keys = new Uint32Array(2 * 1024);
-  private sequences = new Uint32Array(1024);
+  private readonly requests = new KeyTable();
   push(entry: Buffer): void {
     const index = this.length;
     if (index === this.offsets.length) {
@@ -152,8 +195,7 @@ export class CommitIndex {
     this.hashes.set(entry.subarray(0, 32), index * 32);
     this.offsets[index] = entry.readDoubleLE(40);
     this.length = index + 1;
-    if (this.length * 10 > this.sequences.length * 7) this.rehash(this.sequences.length * 2);
-    this.insert(entry.readUInt32LE(32), entry.readUInt32LE(36), this.length);
+    this.requests.add(entry.subarray(32, 40), this.length);
   }
   /** Hex hash of commit `sequence` (1-based, within range). */
   hashAt(sequence: number): string {
@@ -165,31 +207,7 @@ export class CommitIndex {
   }
   /** Sequences whose request-key hash equals `key`, in insertion order of their slots. */
   requestCandidates(key: Buffer): number[] {
-    const hi = key.readUInt32LE(0),
-      lo = key.readUInt32LE(4),
-      mask = this.sequences.length - 1;
-    const found: number[] = [];
-    for (let slot = lo & mask; this.sequences[slot] !== 0; slot = (slot + 1) & mask)
-      if (this.keys[2 * slot] === hi && this.keys[2 * slot + 1] === lo)
-        found.push(this.sequences[slot]!);
-    return found;
-  }
-  private insert(hi: number, lo: number, sequence: number): void {
-    const mask = this.sequences.length - 1;
-    let slot = lo & mask;
-    while (this.sequences[slot] !== 0) slot = (slot + 1) & mask;
-    this.keys[2 * slot] = hi;
-    this.keys[2 * slot + 1] = lo;
-    this.sequences[slot] = sequence;
-  }
-  private rehash(capacity: number): void {
-    const keys = this.keys,
-      sequences = this.sequences;
-    this.keys = new Uint32Array(2 * capacity);
-    this.sequences = new Uint32Array(capacity);
-    for (let slot = 0; slot < sequences.length; slot++)
-      if (sequences[slot] !== 0)
-        this.insert(keys[2 * slot]!, keys[2 * slot + 1]!, sequences[slot]!);
+    return this.requests.find(key);
   }
 }
 

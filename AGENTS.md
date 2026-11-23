@@ -525,6 +525,8 @@ society的resident-physical-housing-rest-v1拥有显式恢复模型；premises�
 
 `openSociety/journal`保存完整组合效果，而非只有WorldEvent。运行者`recover-journal`仅在独占写锁下验证完整前缀后处理末尾，先持久保存原始字节/摘要与prepared意图，再原子替换；正常启动不自动修复。完整记录损坏、hash/序号/重复请求错误不得靠截断绕过；完整末记录仅缺换行时验证后保留。恢复不重跑决策或队列、不改manifest、不授予居民管理能力。当前是单机PID锁与本地原子文件恢复，不代表跨主机/分区接入；路线见`specs/SOCIETY_RUNTIME_RECOVERY_V1.md`。存储为`society-journal-storage-v1`：活动段`journal.jsonl`、按序号范围封存的分段、派生索引和带校验快照；快照与索引是派生数据，打开=最新可验证快照+其后提交，失效时回退更旧快照或全量回放，不得以未验证状态打开，与日志不符则拒绝打开。`verify-journal`是显式全量校验。
 
+常驻状态只保留活的部分：回合表每人至多两条（当前与上次完成），提醒只留未完成的，认知只留在用的，经历只留每人最近 `contextMemories` 条与计数。全部经历、每个提醒与认知条目的每个版本在`resident-history-store-v1`（`openSociety/residentHistory.ts`：`resident-history.jsonl`与32字节索引），是由清单与日志派生的数据：快照记录其前缀，打开时截回前缀并由回放补齐，前缀不符或读到损坏行即从日志重建；`verify-journal`逐字节比对。居民的`memory`/`schedule list`/`cognition list`与上下文结果不变；回合历史从日志读取（`turnHistory`）。
+
 ### 完整社会常驻入口
 
 server的显式resident-society子命令复用residents daemon与OpenSocietyRuntime的完整单写入journal、认证CLI和受限OpenCode。仅打开已初始化目录，不隐式迁移canonical或启用策略。daemon掌管调度时管理员HTTP不可并发start/finish/advance；供应商失败停止，先abort并等待退出再释放writer。居民等待/原交接和requestId去重保持原语义，不注入组织任务。server→residents是外层adapter复用，不得形成反向依赖；跨主机分区和旧界面迁移仍按R01继续。

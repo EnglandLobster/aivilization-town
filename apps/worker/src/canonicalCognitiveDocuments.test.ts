@@ -73,16 +73,19 @@ test('existing profile and intention are readable privately without creating mis
     expect(runtime.state.world).toEqual(manifest.initialWorld);
     expect(runtime.state.cognition).toEqual({});
     expect(runtime.state.reminders).toEqual({});
-    const docs = runtime.state.experiences[a]!;
+    const docs = runtime.experiences(a);
     expect(docs).toHaveLength(2);
     expect(
-      executeCognitionTool(runtime.state, a, 'memory.read', { id: docs[1]!.id }).data,
+      executeCognitionTool(runtime.state, runtime.history, a, 'memory.read', { id: docs[1]!.id })
+        .data,
     ).toMatchObject({ canonicalDocument: { kind: 'intentions', value: intended } });
     expect(() =>
-      executeCognitionTool(runtime!.state, b, 'memory.read', { id: docs[1]!.id }),
+      executeCognitionTool(runtime!.state, runtime!.history, b, 'memory.read', { id: docs[1]!.id }),
     ).toThrow('not-found');
     expect(
-      JSON.stringify(executeCognitionTool(runtime.state, a, 'memory.search', {}).data),
+      JSON.stringify(
+        executeCognitionTool(runtime.state, runtime.history, a, 'memory.search', {}).data,
+      ),
     ).not.toContain('Unexecuted historical purchase');
     const context = buildOpenResidentContext(
       runtime.state,

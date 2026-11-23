@@ -83,7 +83,8 @@ try {
       manifest.residents.map((r) => r.id),
     );
     let previousJournal = Buffer.alloc(0),
-      previousState;
+      previousState,
+      previousTurns = [];
     const segments = [];
     for (let segment = 1; segment <= plan.segmentsPerCondition; segment++) {
       if (previousState) {
@@ -148,10 +149,10 @@ try {
         const resumed = [];
         if (previousState) {
           const known = new Map();
-          for (const t of Object.values(previousState.turns))
-            if (t.sessionId) known.set(t.actorId, t.sessionId);
-          for (const t of Object.values(reopened.state.turns)) {
-            if (previousState.turns[t.id]) continue;
+          const seen = new Set(previousTurns.map((t) => t.id));
+          for (const t of previousTurns) if (t.sessionId) known.set(t.actorId, t.sessionId);
+          for (const t of reopened.turnHistory()) {
+            if (seen.has(t.id)) continue;
             const prior = known.get(t.actorId);
             if (prior && t.status !== 'provider-error') {
               assert.equal(t.sessionId, prior, 'provider-session-not-resumed');
@@ -178,6 +179,7 @@ try {
         save(worldRoot, 'verification.json', { initialization, segments });
         previousJournal = bytes;
         previousState = structuredClone(reopened.state);
+        previousTurns = reopened.turnHistory();
       } finally {
         reopened.close();
       }

@@ -80,6 +80,7 @@ try {
 }
 const replay = new OpenSocietyRuntime(authorityRoot);
 const state = structuredClone(replay.state);
+const turnHistory = replay.turnHistory();
 const actors = new Set(manifest.residents.map((r) => r.id));
 const calls = replay.journal.commits.filter(
   (c) => actors.has(c.actorId) && !c.capability.startsWith('turn.'),
@@ -111,11 +112,8 @@ for (const p of config.partitions) {
     }
 }
 const actorAssignmentCorrect =
-  JSON.stringify(
-    Object.values(state.turns)
-      .map((t) => t.actorId)
-      .sort(),
-  ) === JSON.stringify(manifest.residents.map((r) => r.id).sort());
+  JSON.stringify(turnHistory.map((t) => t.actorId).sort()) ===
+  JSON.stringify(manifest.residents.map((r) => r.id).sort());
 const clockBarrierHeld = state.world.clock.now === 0;
 const report = {
   actorAssignmentCorrect,
@@ -129,7 +127,7 @@ const report = {
   evidenceClass: 'two-real-partition-free-opportunities-not-stable-emergence',
   partitions: results.map(({ partition, code, signal }) => ({ partition, code, signal })),
   providers,
-  turns: Object.values(state.turns).map((t) => ({
+  turns: turnHistory.map((t) => ({
     actorId: t.actorId,
     status: t.status,
     calls: t.calls,

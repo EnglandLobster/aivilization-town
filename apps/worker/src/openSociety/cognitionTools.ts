@@ -1,16 +1,22 @@
-import { decideCognitiveUpdate, type CognitiveEntry } from '@aivilization/memory';
+import {
+  decideCognitiveUpdate,
+  type CognitiveEntry,
+  type CognitiveState,
+} from '@aivilization/memory';
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import type { OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
+import { latestVersions, type HistoryReader } from './residentHistory';
 export function executeCognitionTool(
   state: OpenSocietyState,
+  history: HistoryReader,
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
   policyVersion = 'resident-cognition-v1',
 ): ToolExecution {
-  const experiences = state.experiences[actorId] ?? [];
   if (name === 'memory.search') {
+    const experiences = history.records('experience', actorId);
     const query = stringArg(args, 'query').toLocaleLowerCase();
     const person = stringArg(args, 'personId');
     const after = numberArg(args, 'after', -1);
@@ -50,16 +56,17 @@ export function executeCognitionTool(
     };
   }
   if (name === 'memory.read') {
-    const entry = experiences.find((entry) => entry.id === stringArg(args, 'id'));
+    const entry = history.latest('experience', actorId, stringArg(args, 'id'));
     if (entry === undefined) throw new ToolRefusal('not-found');
     return { data: entry, effects: {} };
   }
-  const cognition = state.cognition[actorId] ?? {};
+  // The state keeps active entries; archived ones (and every version) are in the history store.
+  const active = state.cognition[actorId] ?? {};
   if (name === 'cognition.list') {
     const kind = stringArg(args, 'kind');
     return {
       data: pageItems(
-        Object.values(cognition).filter(
+        latestVersions(history, 'cognition', actorId).filter(
           (entry) =>
             (!kind || entry.kind === kind) &&
             (args.active === undefined || entry.active === args.active) &&
@@ -71,15 +78,29 @@ export function executeCognitionTool(
     };
   }
   if (name !== 'cognition.update') throw new ToolRefusal('unknown-cognition-tool');
+  const key = stringArg(args, 'key');
+  const v2 = policyVersion === 'resident-cognition-v2';
+  // v2 limits active entries and needs only the entry being updated besides them; v1 limits all
+  // entries (at most 256 by that same rule), so it gets every one.
+  const archived = active[key] ? undefined : history.latest('cognition', actorId, key);
+  const cognition: CognitiveState = v2
+    ? { ...active, ...(archived ? { [key]: archived } : {}) }
+    : Object.fromEntries(latestVersions(history, 'cognition', actorId).map((e) => [e.key, e]));
   const evidenceIds = stringArrayArg(args, 'evidenceIds');
+  // Evidence is any of the resident's experience IDs or their source IDs. Only membership of the
+  // cited IDs matters, so look those up, reading every experience only for cited source IDs.
+  const visible = new Set(evidenceIds.filter((id) => history.has('experience', actorId, id)));
+  const rest = new Set(evidenceIds.filter((id) => !visible.has(id)));
+  if (rest.size && evidenceIds.length <= 30)
+    for (const entry of history.records('experience', actorId))
+      for (const id of entry.sourceIds) if (rest.has(id)) visible.add(id);
   const decision = decideCognitiveUpdate({
     state: cognition,
-    policyVersion:
-      policyVersion === 'resident-cognition-v2' ? 'resident-cognition-v2' : 'resident-cognition-v1',
+    policyVersion: v2 ? 'resident-cognition-v2' : 'resident-cognition-v1',
     ownerId: actorId,
     at: state.world.clock.now,
     update: {
-      key: stringArg(args, 'key'),
+      key,
       kind: stringArg(args, 'kind') as CognitiveEntry['kind'],
       statement: stringArg(args, 'statement'),
       confidence: numberArg(args, 'confidence'),
@@ -90,7 +111,7 @@ export function executeCognitionTool(
       ...(args.people === undefined ? {} : { people: stringArrayArg(args, 'people') }),
     },
     visibleEvidenceIds: new Set([
-      ...experiences.flatMap((entry) => [entry.id, ...entry.sourceIds]),
+      ...visible,
       // An immutable message personally sent is firsthand evidence, even before rereading it.
       // Other members' unread messages remain unavailable; this grants no raw-content access.
       ...evidenceIds.filter((id) => state.communication?.messages[id]?.authorId === actorId),

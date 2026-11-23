@@ -44,10 +44,11 @@ process.once('SIGINT', stop);
 const attempts = [],
   copied = [],
   providers = [];
-let failure, before, after, originalJournal, originalManifest, config;
+let failure, before, beforeTurns, after, originalJournal, originalManifest, config;
 try {
   assert.ok(runtime.manifest.canonicalPolicyContinuation, 'canonical-source-required');
   before = structuredClone(runtime.state);
+  beforeTurns = runtime.turnHistory();
   assert.ok(
     Object.values(before.residents).every(
       (r) =>
@@ -80,9 +81,7 @@ try {
       { mode: 0o600 },
     );
     for (const actor of partition.actors) {
-      const prior = Object.values(before.turns)
-        .filter((t) => t.actorId === actor && t.sessionId)
-        .at(-1);
+      const prior = beforeTurns.filter((t) => t.actorId === actor && t.sessionId).at(-1);
       assert.ok(prior?.sessionId, `actual-prior-session-required:${actor}`);
       const actorSource = join(source, 'opencode', actor),
         marker = readFileSync(join(actorSource, 'cli-session.json'));

@@ -145,11 +145,13 @@ test('new joining is personal, private originals are bounded and a new member ca
   t.ok(t.c, 'collectives.read', args);
   t.ok(t.c, 'collectives.read', args);
   expect(
-    t.r.state.experiences[t.c]!.filter(
-      (e) =>
-        e.summary.startsWith('collectives.read succeeded') ||
-        e.summary.startsWith('collectives.history succeeded'),
-    ),
+    t.r
+      .experiences(t.c)
+      .filter(
+        (e) =>
+          e.summary.startsWith('collectives.read succeeded') ||
+          e.summary.startsWith('collectives.history succeeded'),
+      ),
   ).toHaveLength(1);
   expect(JSON.stringify(t.r.context(t.d))).not.toContain('旧程序是全体两人同意');
   t.replay();

@@ -1,10 +1,12 @@
 import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyState, ResidentActionPlan } from './types';
 import type { ToolExecution } from './informationTools';
+import { latestVersions, type HistoryReader } from './residentHistory';
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
 export function executeScheduleTool(
   state: OpenSocietyState,
+  history: HistoryReader,
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
@@ -53,11 +55,9 @@ export function executeScheduleTool(
     return { data: { plan }, effects: { residents: [{ ...resident, plan }] } };
   }
   if (name === 'schedule.list')
+    // Every reminder in the order it was set, each as it is now; done ones are only in history.
     return {
-      data: pageItems(
-        Object.values(state.reminders).filter((item) => item.ownerId === actorId),
-        args,
-      ),
+      data: pageItems(latestVersions(history, 'reminder', actorId), args),
       effects: {},
     };
   if (name === 'schedule.wait') {
@@ -86,7 +86,7 @@ export function executeScheduleTool(
       : suppliedId;
   if (!validInformationId(id)) throw new ToolRefusal('invalid-reminder-id');
   const key = `${actorId}:${id}`;
-  const existing = state.reminders[key];
+  const existing = state.reminders[key] ?? history.latest('reminder', actorId, key);
   if (name === 'schedule.cancel') {
     if (existing === undefined || existing.ownerId !== actorId) throw new ToolRefusal('not-found');
     const reminder = { ...existing, done: true };

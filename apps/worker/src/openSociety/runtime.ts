@@ -51,13 +51,14 @@ import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './jo
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
-import { applyOpenSocietyEffects, hasExperience } from './state';
+import { applyOpenSocietyEffects } from './state';
 import { compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
+  ResidentExperience,
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
@@ -109,6 +110,25 @@ export class OpenSocietyRuntime {
   }
   get state() {
     return this.journal.state;
+  }
+  /** The resident history store: experiences, reminder and cognition versions, read from disk. */
+  get history() {
+    return this.journal.history;
+  }
+  /** Every experience of the resident, oldest first (what `memory.search` searches). */
+  experiences(actorId: string): ResidentExperience[] {
+    return this.journal.history.records('experience', actorId);
+  }
+  /**
+   * Every turn ever, each in its latest version, in the order they began (the state keeps only
+   * the ones residents still refer to). Reads the whole journal: for reports, scripts and tests.
+   */
+  turnHistory(): ResidentTurn[] {
+    const turns = new Map<string, ResidentTurn>();
+    for (let sequence = 1; sequence <= this.journal.commitCount; sequence += 512)
+      for (const commit of this.journal.readCommits(sequence, 512))
+        for (const turn of commit.turns ?? []) turns.set(turn.id, turn);
+    return [...turns.values()];
   }
   close() {
     this.journal.close();
@@ -645,6 +665,7 @@ export class OpenSocietyRuntime {
       } else if (request.name.startsWith('memory.') || request.name.startsWith('cognition.'))
         execution = executeCognitionTool(
           this.state,
+          this.history,
           actorId,
           request.name,
           args,
@@ -685,7 +706,7 @@ export class OpenSocietyRuntime {
           request.requestId,
         );
       else if (request.name.startsWith('schedule.'))
-        execution = executeScheduleTool(this.state, actorId, request.name, args);
+        execution = executeScheduleTool(this.state, this.history, actorId, request.name, args);
       else
         execution = executeInformationTool({
           state: this.state,
@@ -948,7 +969,7 @@ export class OpenSocietyRuntime {
   ) {
     if (ORIGINAL_READS.has(request.name))
       return error === undefined
-        ? readingExperiences(this.state, actorId, request.name, execution.data)
+        ? readingExperiences(this.state, this.history, actorId, request.name, execution.data)
         : [];
     const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
     if (
@@ -968,7 +989,7 @@ export class OpenSocietyRuntime {
         ? `document-${digest([document.id, document.revision])}`
         : `tool-${digest([actorId, request.requestId])}`;
     const id = `experience-${source}-${actorId}`;
-    if (hasExperience(this.state, actorId, id)) return [];
+    if (this.history.has('experience', actorId, id)) return [];
     return [
       {
         id,

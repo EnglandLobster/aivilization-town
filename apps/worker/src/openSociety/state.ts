@@ -13,7 +13,7 @@ import {
   emptyCommunicationState,
   emptyInformationState,
 } from '@aivilization/information';
-import { applyCognitiveEvent } from '@aivilization/memory';
+import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import type {
   OpenSocietyCommit,
@@ -21,11 +21,27 @@ import type {
   OpenSocietyState,
   OpenSocietyEffects,
   ResidentExperience,
+  ResidentMemories,
+  ResidentReminder,
+  ResidentTurn,
 } from './types';
 
-export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
+/**
+ * Historical records imported with the manifest, per resident in manifest order: the first entries
+ * of the resident history store, never part of a commit.
+ */
+export function initialExperiences(manifest: OpenSocietyManifest): ResidentExperience[] {
   const canonicalMemories = canonicalMemoryExperiences(manifest);
   const canonicalDocuments = canonicalCognitiveExperiences(manifest);
+  return manifest.residents.flatMap((r) => [
+    ...(canonicalMemories[r.id] ?? []),
+    ...(canonicalDocuments[r.id] ?? []),
+  ]);
+}
+export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
+  const historical = new Map<string, number>();
+  for (const { ownerId } of initialExperiences(manifest))
+    historical.set(ownerId, (historical.get(ownerId) ?? 0) + 1);
   if (
     manifest.groupControlPolicy &&
     (!manifest.communicationPolicy || !manifest.resourceControlPolicy)
@@ -75,16 +91,16 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       ? { collaboration: emptyCollaborationState(manifest.collaborationPolicy) }
       : {}),
     cognition: {},
-    experiences: Object.fromEntries(
-      manifest.residents
-        .map((r): [string, readonly ResidentExperience[]] => [
-          r.id,
-          [...(canonicalMemories[r.id] ?? []), ...(canonicalDocuments[r.id] ?? [])],
-        ])
-        .filter(([, entries]) => entries.length > 0),
+    memories: Object.fromEntries(
+      [...historical].map(([ownerId, count]): [string, ResidentMemories] => [
+        ownerId,
+        { total: count, historical: count, recent: [] },
+      ]),
     ),
+    memoryWindow: manifest.policy.contextMemories,
     reminders: {},
     turns: {},
+    actedOpportunities: 0,
     residents: Object.fromEntries(
       manifest.residents.map((resident) => [
         resident.id,
@@ -157,13 +173,22 @@ function applyUnorderedSocietyEffects(
   let communication = state.communication;
   for (const event of effects.communicationEvents ?? [])
     communication = applyCommunicationEvent(communication, event);
-  const cognition = { ...state.cognition };
-  for (const event of effects.cognitiveEvents ?? [])
-    cognition[event.entry.ownerId] = applyCognitiveEvent(
-      cognition[event.entry.ownerId] ?? {},
-      event,
-    );
-  const experiences = appendExperiences(state.experiences, effects.experiences ?? []);
+  // Only active entries stay; every version, archived ones included, is in the history store.
+  let cognition = state.cognition;
+  if (effects.cognitiveEvents?.length) {
+    const next = { ...cognition };
+    for (const event of effects.cognitiveEvents) {
+      const own: Record<string, CognitiveEntry> = applyCognitiveEvent(
+        next[event.entry.ownerId] ?? {},
+        event,
+      );
+      if (!event.entry.active) delete own[event.entry.key];
+      next[event.entry.ownerId] = own;
+    }
+    cognition = next;
+  }
+  const memories = appendExperiences(state, effects.experiences ?? []);
+  const residents = upsert(state.residents, effects.residents, (resident) => resident.actorId);
   return {
     ...state,
     ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
@@ -176,10 +201,10 @@ function applyUnorderedSocietyEffects(
     ...(sharedRecords ? { sharedRecords } : {}),
     ...(coordination ? { coordination } : {}),
     cognition,
-    experiences,
-    residents: upsert(state.residents, effects.residents, (resident) => resident.actorId),
-    reminders: upsert(state.reminders, effects.reminders, (reminder) => reminder.id),
-    turns: upsert(state.turns, effects.turns, (turn) => turn.id),
+    memories,
+    residents,
+    reminders: pendingReminders(state.reminders, effects.reminders),
+    ...referencedTurns(state, residents, effects),
   };
 }
 /**
@@ -196,55 +221,87 @@ function upsert<T>(
   return { ...table, ...Object.fromEntries(changed.map((entry) => [key(entry), entry])) };
 }
 /**
- * The IDs in each owner's experience list, keyed by the (immutable) list itself. Appending used to
- * scan and copy the whole list once per experience, which made replay and every commit slower as a
- * town aged (a 13-day town took minutes to open). A missing entry is rebuilt from the list.
+ * Pending reminders by ID. A reminder that is done (fired or cancelled) leaves the state; it and
+ * every earlier version stay readable in the resident history store.
  */
-const experienceIds = new WeakMap<readonly ResidentExperience[], Set<string>>();
-function idsOf(list: readonly ResidentExperience[]): Set<string> {
-  let ids = experienceIds.get(list);
-  if (ids === undefined) {
-    ids = new Set(list.map((entry) => entry.id));
-    experienceIds.set(list, ids);
+function pendingReminders(
+  table: OpenSocietyState['reminders'],
+  changed: readonly ResidentReminder[] | undefined,
+): OpenSocietyState['reminders'] {
+  if (!changed?.length) return table;
+  const next = { ...table };
+  for (const reminder of changed)
+    if (reminder.done) delete next[reminder.id];
+    else next[reminder.id] = reminder;
+  return next;
+}
+const acted = (turn: ResidentTurn | undefined) =>
+  turn !== undefined && turn.status !== 'running' && !turn.requeued ? 1 : 0;
+/**
+ * Merges changed turns, counts acted opportunities, and drops every turn its resident no longer
+ * refers to (as `activeTurnId` or `lastFinishedTurnId`), so the table holds at most two turns per
+ * resident. Only a resident's active turn is ever changed, so a dropped turn never comes back.
+ */
+function referencedTurns(
+  state: OpenSocietyState,
+  residents: OpenSocietyState['residents'],
+  effects: OpenSocietyEffects,
+): Pick<OpenSocietyState, 'turns' | 'actedOpportunities'> {
+  let turns = state.turns;
+  let actedOpportunities = state.actedOpportunities;
+  // Copied on the first change only: most commits change no turn.
+  const writable = (): Record<string, ResidentTurn> =>
+    turns === state.turns ? (turns = { ...state.turns }) : turns;
+  for (const turn of effects.turns ?? []) {
+    actedOpportunities += acted(turn) - acted(turns[turn.id]);
+    writable()[turn.id] = turn;
   }
-  return ids;
+  const candidates = [
+    ...(effects.turns ?? []).map((turn) => turn.id),
+    ...(effects.residents ?? []).flatMap(({ actorId }) => [
+      state.residents[actorId]?.activeTurnId,
+      state.residents[actorId]?.lastFinishedTurnId,
+    ]),
+  ];
+  for (const id of candidates) {
+    const turn = id === undefined ? undefined : turns[id];
+    if (turn === undefined) continue;
+    const owner = residents[turn.actorId];
+    if (owner?.activeTurnId !== turn.id && owner?.lastFinishedTurnId !== turn.id)
+      delete writable()[turn.id];
+  }
+  return { turns, actedOpportunities };
 }
-/** Whether the owner already has an experience with this ID. */
-export function hasExperience(state: OpenSocietyState, ownerId: string, id: string): boolean {
-  const list = state.experiences[ownerId];
-  return list !== undefined && idsOf(list).has(id);
-}
-/** Same result as appending one by one with a duplicate check; copies each owner's list once. */
+/**
+ * Counts each owner's new experiences and keeps the newest `memoryWindow` that are not historical
+ * records. IDs must be unique per owner: this checks one commit's own experiences; the resident
+ * history store checks them against every earlier one before the journal accepts a commit.
+ */
 function appendExperiences(
-  current: OpenSocietyState['experiences'],
+  state: OpenSocietyState,
   added: readonly ResidentExperience[],
-): OpenSocietyState['experiences'] {
+): OpenSocietyState['memories'] {
+  const current = state.memories;
   if (!added.length) return current;
   const byOwner = new Map<string, ResidentExperience[]>();
+  const fresh = new Set<string>();
   for (const experience of added) {
+    const key = JSON.stringify([experience.ownerId, experience.id]);
+    if (fresh.has(key)) throw new Error('duplicate-experience-id');
+    fresh.add(key);
     const items = byOwner.get(experience.ownerId);
     if (items) items.push(experience);
     else byOwner.set(experience.ownerId, [experience]);
   }
-  // Check everything before touching any index, so a refused commit leaves no trace.
-  for (const [ownerId, items] of byOwner) {
-    const ids = idsOf(current[ownerId] ?? []);
-    const fresh = new Set<string>();
-    for (const { id } of items) {
-      if (ids.has(id) || fresh.has(id)) throw new Error('duplicate-experience-id');
-      fresh.add(id);
-    }
-  }
   const next = { ...current };
   for (const [ownerId, items] of byOwner) {
-    const existing = current[ownerId] ?? [];
-    const list = [...existing, ...items];
-    // Move the index to the new list; the old list rebuilds its own if it is ever extended again.
-    const ids = idsOf(existing);
-    experienceIds.delete(existing);
-    for (const { id } of items) ids.add(id);
-    experienceIds.set(list, ids);
-    next[ownerId] = list;
+    const existing = current[ownerId];
+    const kept = items.filter((entry) => !entry.canonicalSource && !entry.canonicalDocument);
+    next[ownerId] = {
+      total: (existing?.total ?? 0) + items.length,
+      historical: (existing?.historical ?? 0) + items.length - kept.length,
+      recent: [...(existing?.recent ?? []), ...kept].slice(-state.memoryWindow),
+    };
   }
   return next;
 }

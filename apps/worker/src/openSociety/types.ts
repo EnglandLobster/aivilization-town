@@ -153,6 +153,19 @@ export type ResidentRuntimeState = {
   /** Provider session of the latest turn that reported one; the next opportunity resumes it. */
   readonly sessionId?: string;
 };
+/**
+ * What the state keeps of one resident's experiences: how many there are and the newest few the
+ * context shows. Every experience, with its full text, is in the resident history store
+ * (`residentHistory.ts`), derived from the journal; read it through `memory.search`/`memory.read`.
+ */
+export type ResidentMemories = {
+  /** Experiences ever recorded for this resident, historical records included. */
+  readonly total: number;
+  /** Historical records imported with the manifest; always the first ones. */
+  readonly historical: number;
+  /** The newest experiences that are not historical records, oldest first (`memoryWindow` at most). */
+  readonly recent: readonly ResidentExperience[];
+};
 export type OpenSocietyState = {
   /** Copied from the manifest policy so capability availability can be read from state. */
   readonly actionPlans?: OpenAgentActionPlansPolicy;
@@ -168,10 +181,20 @@ export type OpenSocietyState = {
   readonly world: WorldProjection;
   readonly information: InformationState;
   readonly cognition: Readonly<Record<string, CognitiveState>>;
-  readonly experiences: Readonly<Record<string, readonly ResidentExperience[]>>;
+  /** Per resident; the experiences themselves are in the resident history store. */
+  readonly memories: Readonly<Record<string, ResidentMemories>>;
+  /** How many recent experiences `memories` keeps per resident (the manifest's `contextMemories`). */
+  readonly memoryWindow: number;
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
+  /** Pending reminders only. Done ones, and every earlier version, are in the history store. */
   readonly reminders: Readonly<Record<string, ResidentReminder>>;
+  /**
+   * Only the turns a resident still refers to: their latest (`activeTurnId`) and their latest
+   * finished one (`lastFinishedTurnId`). Every turn ever is in the journal (`journalTurns`).
+   */
   readonly turns: Readonly<Record<string, ResidentTurn>>;
+  /** Finished turns that were not handed back, town-wide: opportunities in which someone acted. */
+  readonly actedOpportunities: number;
 };
 export type OpenSocietyEffects = {
   readonly effectOrder?: SocietyEffectOrder;

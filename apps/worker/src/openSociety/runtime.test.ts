@@ -117,7 +117,7 @@ describe('open society complete capability chain', () => {
     });
     expect(sent.ok).toBe(true);
     expect(runtime.state.residents[b]?.wakeReason).toMatch(/^message:/);
-    const memories = runtime.state.experiences[b]!;
+    const memories = runtime.experiences(b);
     expect(memories.some((entry) => entry.provenance === 'message-claim')).toBe(true);
     expect(
       invoke(
@@ -192,7 +192,7 @@ describe('open society complete capability chain', () => {
     runtime.beginTurn(a);
     expect(runtime.context(a).previousHandoff).toBe('Continue when I arrive');
     expect(
-      runtime.state.experiences[a]?.some((entry) => entry.summary.includes('AgentLocationChanged')),
+      runtime.experiences(a).some((entry) => entry.summary.includes('AgentLocationChanged')),
     ).toBe(true);
   });
   test('public text does not change money and every committed effect replays identically', () => {
@@ -227,7 +227,9 @@ describe('open society complete capability chain', () => {
     const recovered = new OpenSocietyRuntime(root);
     runtimes.push(recovered);
     expect(recovered.state).toEqual(expected);
-    expect(recovered.state.reminders[`${a}:explore`]?.done).toBe(true);
+    // A done reminder leaves the state; its versions stay in the resident's history.
+    expect(recovered.state.reminders[`${a}:explore`]).toBeUndefined();
+    expect(recovered.history.latest('reminder', a, `${a}:explore`)).toMatchObject({ done: true });
     expect(recovered.state.residents[a]?.wakeReason).toBe('reminder:Consider exploring');
   });
   test('budget and writer fencing are enforced', () => {
@@ -247,7 +249,7 @@ describe('open society complete capability chain', () => {
     expect(runtime.state.world.agents[a]?.balance).toBe(before.agents[a]!.balance - 25);
     expect(runtime.state.world.bank?.balance).toBe(before.bank!.balance + 25);
     expect(runtime.state.world.moneySupply).toBe(before.moneySupply);
-    expect(JSON.stringify(runtime.state.experiences[a])).not.toContain('bankNextBalance');
+    expect(JSON.stringify(runtime.experiences(a))).not.toContain('bankNextBalance');
     const bank = structuredClone(runtime.state.world.bank);
     expect(invoke('world.withdraw', { amount: 999999 })).toMatchObject({ ok: false });
     expect(runtime.state.world.bank).toEqual(bank);
@@ -273,10 +275,10 @@ describe('open society complete capability chain', () => {
     });
     invoke('files.create', { spaceId: 'notes', path: 'story.md', content: 'An unverified story' });
     invoke('files.read', { spaceId: 'notes', path: 'story.md' }, b);
-    const first = runtime.state.experiences[b]!;
+    const first = runtime.experiences(b);
     expect(first).toHaveLength(1);
     invoke('files.read', { spaceId: 'notes', path: 'story.md' }, b);
-    expect(runtime.state.experiences[b]).toHaveLength(1);
+    expect(runtime.experiences(b)).toHaveLength(1);
     expect(
       invoke(
         'cognition.update',
@@ -299,9 +301,9 @@ describe('open society complete capability chain', () => {
     );
     invoke('files.read', { spaceId: 'notes', path: 'story.md' }, b);
     expect(
-      runtime.state.experiences[b]?.filter((entry) => entry.summary.startsWith('files.read')),
+      runtime.experiences(b).filter((entry) => entry.summary.startsWith('files.read')),
     ).toHaveLength(2);
-    expect(runtime.state.experiences[b]?.[0]?.summary).toContain('An unverified story');
+    expect(runtime.experiences(b)[0]?.summary).toContain('An unverified story');
   });
   test('time advancement across cadence boundaries produces the same authoritative state', () => {
     const first = setup();

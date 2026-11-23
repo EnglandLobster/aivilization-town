@@ -129,7 +129,7 @@ try {
   assert.equal(runtime.advanceTime(1, 'candidate-validation').ok, true);
   assert.equal(runtime.state.world.clock.now, before.world.clock.now + 1);
   assert.equal(runtime.state.world.moneySupply, before.world.moneySupply);
-  assert.deepEqual(runtime.state.experiences, before.experiences);
+  assert.deepEqual(runtime.state.memories, before.memories);
   const transits = Object.values(before.world.transitByAgent ?? {});
   const lastArrival = Math.max(before.world.clock.now + 1, ...transits.map((t) => t.arrivesAt));
   if (lastArrival > runtime.state.world.clock.now) {
@@ -155,7 +155,7 @@ try {
     completedOriginalTrips: transits.length,
     retainedMoves: candidate.sourceBarrier.movementContinuity.retainedMoves.length,
     jobApplications: candidate.manifest.initialWorld.jobApplications.length,
-    historicalRecords: Object.values(before.experiences).reduce((n, rows) => n + rows.length, 0),
+    historicalRecords: Object.values(before.memories).reduce((n, m) => n + m.historical, 0),
     moneySupply: before.world.moneySupply,
     sourceTime: before.world.clock.now,
     isolatedValidationTime: after.world.clock.now,

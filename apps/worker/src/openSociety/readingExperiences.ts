@@ -1,6 +1,6 @@
 import type { OpenSocietyState, ResidentExperience } from './types';
 import { digest } from './journal';
-import { hasExperience } from './state';
+import type { HistoryReader } from './residentHistory';
 
 const record = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -105,6 +105,7 @@ function sourceOf(name: string, artifact: Record<string, unknown>): string {
 /** Record exactly the originals returned by a successful authorized read, once per version. */
 export function readingExperiences(
   state: OpenSocietyState,
+  history: HistoryReader,
   actorId: string,
   name: string,
   data: unknown,
@@ -120,7 +121,7 @@ export function readingExperiences(
   return artifacts.flatMap((artifact) => {
     const source = sourceOf(name, artifact);
     const id = `experience-${source}-${actorId}`;
-    if (hasExperience(state, actorId, id) || added.has(id)) return [];
+    if (added.has(id) || history.has('experience', actorId, id)) return [];
     added.add(id);
     const occurredAt =
       typeof artifact.at === 'number'

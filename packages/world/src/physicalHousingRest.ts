@@ -24,7 +24,7 @@ type Roof = {
   readonly building: boolean;
 };
 const roofs = new WeakMap<PremisesState, Map<string, Roof>>();
-const settledIntervals = new WeakMap<PremisesState, Set<string>>();
+const settledIntervals = new WeakMap<PremisesState, Map<number, Set<number>>>();
 function roofAt(w: WorldProjection, premises: PremisesState, locationId: string): Roof {
   const byLocation = roofs.get(premises) ?? new Map<string, Roof>();
   roofs.set(premises, byLocation);
@@ -38,12 +38,13 @@ function roofAt(w: WorldProjection, premises: PremisesState, locationId: string)
   return roof;
 }
 function assertSettledPremises(premises: PremisesState, from: number, until: number) {
-  const key = `${from}:${until}`,
-    settled = settledIntervals.get(premises) ?? new Set<string>();
-  if (settled.has(key)) return;
+  const byStart = settledIntervals.get(premises) ?? new Map<number, Set<number>>(),
+    ends = byStart.get(from) ?? new Set<number>();
+  if (ends.has(until)) return;
   assertResidentialStructureInterval(premises, from, until);
-  settled.add(key);
-  settledIntervals.set(premises, settled);
+  ends.add(until);
+  byStart.set(from, ends);
+  settledIntervals.set(premises, byStart);
 }
 
 function assertActivation(w: WorldProjection) {

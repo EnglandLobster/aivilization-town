@@ -239,13 +239,12 @@ export function applyWorldEvents(
 /**
  * The projection as the decision about one resident's study in progress sees it: the tables study
  * events change hold only that resident's entries, so the decision's own trial applications copy
- * nothing of other residents. That decision reads nothing else of those tables; the view is never
- * applied to or kept.
+ * nothing of other residents. That decision reads nothing else of those tables, and nothing at all
+ * for a resident who is not studying; the view is never applied to or kept.
  */
 export function residentStudyView(projection: WorldProjection, actorId: string): WorldProjection {
   const active = projection.residentStudy?.process.activeByActor[actorId];
-  return narrowProjection(projection, STUDY, {
-    resident: [actorId],
-    sessions: active === undefined ? [] : [active],
-  });
+  return active === undefined
+    ? projection
+    : narrowProjection(projection, STUDY, { resident: [actorId], sessions: [active] });
 }

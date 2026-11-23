@@ -22,7 +22,12 @@ export * from './openSociety/runtime';
 export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';
 export * from './openSociety/commandGrammar';
-export { recoverOpenSocietyJournal } from './openSociety/journal';
+export {
+  forEachCommittedRecord,
+  recoverOpenSocietyJournal,
+  verifyOpenSocietyJournal,
+} from './openSociety/journal';
+export type { JournalVerificationReport, OpenSocietyJournalStorage } from './openSociety/journal';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
 export * from './experimentalFeatures';
 export * from './agentScheduling';

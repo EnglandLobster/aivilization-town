@@ -47,7 +47,7 @@ import { buildOpenResidentContext, observeResidentWorld } from './context';
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
-import { digest, OpenSocietyJournal } from './journal';
+import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
@@ -63,9 +63,13 @@ import type {
 
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
-  constructor(rootDir: string, manifest?: OpenSocietyManifest) {
+  constructor(
+    rootDir: string,
+    manifest?: OpenSocietyManifest,
+    storage?: OpenSocietyJournalStorage,
+  ) {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
-    this.journal = new OpenSocietyJournal(rootDir, manifest);
+    this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
     try {
       if (
         this.manifest.canonicalPolicyContinuation &&

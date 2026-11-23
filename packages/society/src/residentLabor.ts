@@ -1,11 +1,12 @@
 import { advanceElapsedPhysiology, type ElapsedPhysiologyInput } from './elapsedPhysiology';
+import { retireFinishedSessions } from './sessionRetention';
 
 export const RESIDENT_LABOR_POLICY = {
-  version: 'resident-enterprise-labor-v1',
+  /** v2: only the worker's own active session limits a start; settled sessions leave the table. */
+  version: 'resident-enterprise-labor-v2',
   cadenceMs: 60_000,
   automaticPaymentOrder: 'actor-id-ascending',
   maxDurationMs: 86_400_000,
-  maxSessions: 100_000,
 } as const;
 export type ResidentLaborPolicy = typeof RESIDENT_LABOR_POLICY;
 export type ResidentLaborSession = {
@@ -179,8 +180,7 @@ export function applyResidentLaborEvent(
       event.previousRevision !== 0 ||
       s.status !== 'active' ||
       s.elapsedMs !== 0 ||
-      state.activeByActor[s.actorId] ||
-      Object.keys(state.sessions).length >= state.policy.maxSessions
+      state.activeByActor[s.actorId]
     )
       throw Error('invalid-labor-start');
   } else if (
@@ -206,6 +206,18 @@ export function applyResidentLaborEvent(
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
   return { ...state, sessions: { ...state.sessions, [s.id]: structuredClone(s) }, activeByActor };
+}
+/**
+ * Wage claims live with the employer, so the world adapter names the finished sessions that still
+ * carry unpaid wages (`unpaid`); the worker's other finished sessions leave the table.
+ */
+export function retireResidentLaborSessions(
+  state: ResidentLaborState,
+  actorId: string,
+  unpaid: (sessionId: string) => boolean,
+): ResidentLaborState {
+  const sessions = retireFinishedSessions(state.sessions, actorId, unpaid);
+  return sessions === state.sessions ? state : { ...state, sessions };
 }
 function decide(state: ResidentLaborState, event: ResidentLaborEvent): Decision {
   try {

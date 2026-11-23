@@ -1,9 +1,10 @@
 import { cumulativeUnitAllocation } from '@aivilization/economy';
+import { retireFinishedSessions } from './sessionRetention';
 /** Actual study progress. Course/funding authorization and custody belong to the world adapter. */
 export const ELAPSED_STUDY_POLICY = {
-  version: 'resident-elapsed-study-v1',
+  /** v2: only the resident's own active session limits a start; finished sessions leave the table. */
+  version: 'resident-elapsed-study-v2',
   maxDurationMs: 86_400_000,
-  maxSessions: 100_000,
   moneyScale: 1_000_000,
   quantityScale: 1_000_000_000,
   educationScale: 1_000_000_000,
@@ -44,6 +45,7 @@ export type ElapsedStudySession = {
 };
 export type ElapsedStudyState = {
   readonly policy: ElapsedStudyPolicy;
+  /** Active sessions and each resident's latest finished one (see retireFinishedSessions). */
   readonly sessions: Readonly<Record<string, ElapsedStudySession>>;
   readonly activeByActor: Readonly<Record<string, string>>;
 };
@@ -191,8 +193,6 @@ export function startElapsedStudy(input: {
     return no('invalid-study-definition');
   if (Object.hasOwn(state.sessions, input.id)) return no('study-id-exists');
   if (state.activeByActor[actorId]) return no('study-already-active');
-  if (Object.keys(state.sessions).length >= state.policy.maxSessions)
-    return no('study-history-limit');
   return yes({
     type: 'ElapsedStudySessionChanged',
     previousRevision: 0,
@@ -305,8 +305,7 @@ export function applyElapsedStudyEvent(
       event.previousRevision !== 0 ||
       s.status !== 'active' ||
       s.elapsedMs !== 0 ||
-      state.activeByActor[s.actorId] ||
-      Object.keys(state.sessions).length >= state.policy.maxSessions
+      state.activeByActor[s.actorId]
     )
       throw Error('invalid-study-start');
   } else {
@@ -330,7 +329,8 @@ export function applyElapsedStudyEvent(
   const activeByActor = { ...state.activeByActor };
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
-  return { ...state, sessions: { ...state.sessions, [s.id]: s }, activeByActor };
+  const sessions = previous ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
+  return { ...state, sessions: { ...sessions, [s.id]: s }, activeByActor };
 }
 /** The adapter must atomically apply these reserve/use/refund instructions with the session event. */
 export function elapsedStudyEffects(state: ElapsedStudyState, event: ElapsedStudyEvent) {

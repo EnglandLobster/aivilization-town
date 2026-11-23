@@ -23,7 +23,13 @@ import {
 } from '@aivilization/world';
 import { seedOpenMaterialSources, EXTRACTION_SEED_VERSION } from './extractionPolicy';
 
-import { emptyResidentRestState, RESIDENT_REST_POLICY } from '@aivilization/society';
+import {
+  emptyResidentRestState,
+  ELAPSED_STUDY_POLICY,
+  PUBLIC_LABOR_POLICY,
+  RESIDENT_LABOR_POLICY,
+  RESIDENT_REST_POLICY,
+} from '@aivilization/society';
 import { assertResidentRestTimeCompatibility, applyWorldEvent } from '@aivilization/world';
 import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
 import {
@@ -525,7 +531,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.publicLabor
         ? {
-            publicLabor: 'resident-public-labor-v1',
+            publicLabor: PUBLIC_LABOR_POLICY.version,
             publicLaborBody: 'resident-public-labor-body-v1',
             publicLaborFunding: 'treasury-prefunded-gross-wage',
           }
@@ -578,7 +584,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.elapsedLabor
         ? {
-            elapsedLabor: 'resident-enterprise-labor-v1',
+            elapsedLabor: RESIDENT_LABOR_POLICY.version,
             earnedPayroll: 'enterprise-earned-payroll-v1',
             withholding: 'labor-reference-period-withholding-v1',
             employmentOpportunityCost: 'education-opportunity-cost-v3',
@@ -595,7 +601,7 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       ...(input.elapsedStudy
-        ? { elapsedStudy: 'resident-elapsed-study-v1', studySource: 'scenario-education-course-v1' }
+        ? { elapsedStudy: ELAPSED_STUDY_POLICY.version, studySource: 'scenario-education-course-v1' }
         : {}),
       ...(input.societyKernel === false || input.resourceControl === false
         ? {}

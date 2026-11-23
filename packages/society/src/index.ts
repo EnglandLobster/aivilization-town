@@ -21,6 +21,7 @@ export * from './occupation';
 export * from './physiology';
 export * from './elapsedPhysiology';
 export * from './residentRest';
+export * from './sessionRetention';
 export * from './elapsedStudy';
 export * from './residentLabor';
 export * from './publicBudget';

@@ -603,3 +603,33 @@ test.each([0, 30000])(
     ).toMatchObject({ accepted: false, reason: 'rest-progress-must-be-settled' });
   },
 );
+
+test('a new shift retires paid sessions but keeps one with an unpaid wage until it is claimed', () => {
+  const t = fixture({ cash: 0 });
+  t.work('alice', 600);
+  t.time(600000);
+  const unpaid = t.claim();
+  expect(unpaid).toMatchObject({ status: 'ended', paidMicros: 0 });
+  t.act('AgentFundEnterprise', { enterpriseId: 'firm', amount: 500 }, 'owner');
+  // Paid at completion: this shift is fully settled.
+  t.work('alice', 600);
+  t.time(600000);
+  const sessions = () => Object.keys(t.w.residentLabor!.process.sessions).sort();
+  expect(sessions()).toHaveLength(2);
+  t.work('alice', 600);
+  // The paid shift left the table with its terms; the unpaid one is still claimable.
+  expect(sessions()).toHaveLength(2);
+  expect(sessions()).toContain(unpaid.id);
+  expect(Object.keys(t.w.residentLabor!.termsBySession).sort()).toEqual(sessions());
+  expect(Object.keys(t.w.residentLabor!.withheldMicrosBySession).sort()).toEqual(sessions());
+  t.act('AgentClaimWage', { id: unpaid.id, expectedRevision: unpaid.revision });
+  expect(t.w.enterprises.firm!.earnedPayroll!.claims[unpaid.id]).toMatchObject({
+    paidMicros: unpaid.earnedMicros,
+  });
+  t.time(600000);
+  t.work('alice', 600);
+  expect(sessions()).toHaveLength(1);
+  // Claims stay with the employer: the wage history is not lost with the session.
+  expect(Object.keys(t.w.enterprises.firm!.earnedPayroll!.claims)).toHaveLength(4);
+  t.replay();
+});

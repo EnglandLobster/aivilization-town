@@ -21,6 +21,15 @@ in any new code, comments, or documentation. In the open-resident experiments th
 prompted `--mode verification` runs, free runs, and model-written text are distinct evidence; only
 committed events establish that something happened.
 
+**`specs/SOCIETY_ARCHITECTURE.md` is the owner-agreed picture of the whole society** (written in
+Chinese): what the town is for (a fishbowl of individual lives and an engine for society-level
+dynamics), the tensions and facets a living society has, where rules end and autonomy begins, who
+holds the macro levers, how information reaches residents, and how work is prioritised. It exists to
+keep the owner and Claude aligned. Read it before proposing or changing any open-resident mechanism.
+If a change conflicts with it, settle the document with the owner first. When the owner and Claude
+agree on something new about the society, record it there (marked by who said it), not only in
+conversation; progress and implementation detail stay in the other `specs/` files.
+
 **`AGENTS.md` is the authoritative engineering/DDD constraint document** (bounded-context ownership,
 dependency direction, accounting invariants, event/time semantics). Read it before adding a domain
 concept; this file is the quick orientation.
@@ -184,6 +193,9 @@ When touching cross-partition, authority, materializer, or recovery code, read
 migration, and the fail-closed contracts that must not regress.
 
 ### Open-resident society (`apps/worker/src/openSociety` + `apps/residents`)
+
+What this society is meant to become, and the test every mechanism must pass (does it change the
+cost of a choice, or make the choice for someone?), is in `specs/SOCIETY_ARCHITECTURE.md`.
 
 A second agent mode alongside the canonical planner. There is **no candidate-action menu**: each
 resident's only tool is a restricted command executor (native agent: one `town` tool; OpenCode: a restricted shell) that runs the

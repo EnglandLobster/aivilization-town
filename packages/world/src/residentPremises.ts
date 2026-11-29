@@ -1,3 +1,4 @@
+import { worldBodyCapable } from './residentVitality';
 import {
   assertResidentDepartureActivitySource,
   type ResidentDepartureActivitySource,
@@ -104,7 +105,7 @@ function ports(w: WorldProjection, auth: PremisesAuthorization): PremisesPorts {
         ? {
             energy: a.physiology.energy,
             satiety: a.physiology.satiety,
-            capable: a.physiology.health > 0,
+            capable: worldBodyCapable(w, a.physiology.health),
           }
         : undefined;
     },

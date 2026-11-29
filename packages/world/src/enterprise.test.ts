@@ -318,6 +318,28 @@ describe('agent enterprises', () => {
     // the owner does not also receive stale-balance welfare.
     expect(updated.treasury).toBe(100);
     expect(updated.moneySupply).toBe(650);
+    // A holder who died (no body, no account): the dividend waits and the cash stays.
+    const { owner, ...others } = projection.agents;
+    expect(owner).toBeDefined();
+    const ownerless = { ...projection, agents: others };
+    const waiting = dispatchWorldCommand({
+      command: createCommandEnvelope({
+        id: 'advance-dividend-ownerless',
+        simulationId: 'sim-enterprise',
+        source: 'system',
+        type: 'AdvanceSimulationTime',
+        payload: { deltaMs: 1_000 },
+        issuedAt: 0,
+      }),
+      projection: ownerless,
+      policies: dividendPolicies,
+      nextSequence: 1,
+    });
+    expect(waiting.map((event) => event.type)).toEqual(['SimulationTimeAdvanced']);
+    expect(waiting.reduce(applyWorldEvent, ownerless).enterprises['profitable-co']).toMatchObject({
+      balance: 500,
+      retainedEarnings: 200,
+    });
   });
 
   test('marks persistent insolvency, declares bankruptcy, and liquidates atomically', () => {

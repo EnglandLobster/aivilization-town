@@ -13,6 +13,7 @@ import {
   assertPublicEmploymentState,
   assertPublicHousingState,
   assertResidentImmigrationPolicy,
+  assertResidentVitalityPolicy,
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
 } from '@aivilization/society';
@@ -70,6 +71,11 @@ export function assertTownConsistency(
     assertValidTownGovernancePolicy(publicGov.institutionPolicy);
   }
   if (world.residentImmigration) assertResidentImmigrationPolicy(world.residentImmigration.policy);
+  if (world.residentVitality) {
+    assertResidentVitalityPolicy(world.residentVitality.policy);
+    if (!world.residentExits || !world.residentRest)
+      throw Error('inconsistent-resident-vitality-state');
+  }
   assertEducationAuthorityState(world);
   if (world.residentRest) {
     assertResidentRestPolicy(world.residentRest.policy);

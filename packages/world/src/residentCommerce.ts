@@ -57,6 +57,17 @@ export function residentCommerceEvent(input: {
     input.requestId,
   );
   if (!d.accepted) return d;
+  // A party who died has no account and no hands: what they left is in estate custody.
+  if (
+    d.transactions.some((t) =>
+      t.entries.some(
+        (x) =>
+          x.account.sector === 'agent' && !w.agents[x.account.accountId.slice('agent:'.length)],
+      ),
+    ) ||
+    d.stockTransfers.some((t) => [t.from, t.to].some((id) => id !== 'escrow' && !w.agents[id]))
+  )
+    return { accepted: false, reason: 'commerce-party-not-in-town' };
   return {
     accepted: true,
     events: [

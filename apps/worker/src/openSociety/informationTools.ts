@@ -156,6 +156,8 @@ export function executeInformationTool(input: {
       };
       break;
     case 'messages.send':
+      if (state.residents[stringArg(args, 'recipientId')]?.deceased)
+        throw new ToolRefusal('recipient-deceased');
       if (communicationBlocked(state.communication, stringArg(args, 'recipientId'), actorId))
         throw new ToolRefusal('communication-blocked');
       command = {

@@ -11,6 +11,7 @@
 //     [--addressed-wake (resident-addressed-wake-v1 on top of the profile)]
 //     [--grow-to N --arrivals-per-day K [--districts D]] (resident-immigration-v1: start with --count,
 //     newcomers arrive once a simulated day up to N residents; D districts of room, default enough for N)
+//     [--vitality (resident-vitality-v1: bodies can die; residents then also eat, buying Apples when out)]
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
 // (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection,
@@ -45,6 +46,7 @@ const { values } = parseArgs({
     'grow-to': { type: 'string' },
     'arrivals-per-day': { type: 'string' },
     districts: { type: 'string' },
+    vitality: { type: 'boolean', default: false },
   },
 });
 const count = Number(values.count);
@@ -83,6 +85,7 @@ try {
     count,
     initialization: 'settled',
     ...(districts === undefined ? {} : { districts }),
+    ...(values.vitality ? { vitality: true } : {}),
     ...(growTo === undefined
       ? {}
       : {
@@ -245,9 +248,16 @@ try {
             `Who I am\n${'I farm, I study, I ask my neighbours. '.repeat(10)}`,
           );
       }
-      const here = runtime.state.world.agents[actorId].locationId;
+      const body = runtime.state.world.agents[actorId];
+      const here = body.locationId;
       const local = localPlaces(actorId).filter((id) => id !== here);
-      if (hour >= 22 || hour < 6) call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
+      // With vitality a body that never eats dies; these residents eat when hungry.
+      if (values.vitality && body.physiology.satiety < 60) {
+        if ((body.inventory.Apple ?? 0) >= 1)
+          call(actorId, 'world.eat', { commodityName: 'Apple', quantity: 1 });
+        else call(actorId, 'world.trade', { commodityName: 'Apple', quantity: 4, side: 'buy' });
+      } else if (hour >= 22 || hour < 6)
+        call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
       else if (turn % 2 === 0)
         call(actorId, 'world.move', { targetLocationId: local[turn % local.length] });
       else if (isSchool(here)) call(actorId, 'world.study', { durationSeconds: 3600 });
@@ -326,6 +336,19 @@ try {
         wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
         residentMemory: runtime.manifest.policy.memory?.version ?? null,
         addressedWake: runtime.manifest.policy.addressedWake ?? null,
+        vitality: runtime.manifest.provenance.vitality ?? null,
+        ...(values.vitality
+          ? {
+              deaths: Object.values(runtime.state.residents)
+                .filter((r) => r.deceased)
+                .map((r) => ({ residentId: r.actorId, ...r.deceased })),
+              lowestHealth: Math.round(
+                Math.min(
+                  ...Object.values(runtime.state.world.agents).map((a) => a.physiology.health),
+                ),
+              ),
+            }
+          : {}),
         concurrency,
         simulatedDays: round(simulated),
         turns,

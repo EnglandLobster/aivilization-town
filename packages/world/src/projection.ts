@@ -1,3 +1,5 @@
+import { applyResidentVitalityProjection } from './residentVitality';
+import type { ResidentVitalityPolicy } from '@aivilization/society';
 import {
   applyResidentImmigrationProjection,
   type ResidentImmigrationState,
@@ -492,6 +494,8 @@ export type WorldProjection = {
   readonly housingOccupancy?: HousingOccupancyState;
   /** Arrival of new residents (resident-immigration-v1); absent: the population is fixed. */
   readonly residentImmigration?: ResidentImmigrationState;
+  /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
+  readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
   readonly residentRest?: ResidentRestState;
   readonly residentStudy?: ResidentStudyState;
@@ -1096,6 +1100,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (occupancy) return occupancy;
   const immigration = applyResidentImmigrationProjection(sourceProjection, event);
   if (immigration) return immigration;
+  const vitality = applyResidentVitalityProjection(sourceProjection, event);
+  if (vitality) return vitality;
   const housingChoice = applyHousingChoiceProjection(sourceProjection, event);
   if (housingChoice) return housingChoice;
   assertPublicEmploymentEventSource(sourceProjection, event);

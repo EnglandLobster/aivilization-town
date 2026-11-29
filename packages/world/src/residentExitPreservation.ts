@@ -1,12 +1,21 @@
 import {
   economicAccount,
+  applyEstateCashEvent,
   assertEstateCashState,
+  ESTATE_CASH_POLICY,
   type EconomicAccount,
   type EstateCashState,
 } from '@aivilization/economy';
-import { assertEstateMaterialsState, type EstateMaterialsState } from '@aivilization/materials';
 import {
+  applyEstateMaterialEvent,
+  assertEstateMaterialsState,
+  ESTATE_MATERIAL_CUSTODY_POLICY,
+  type EstateMaterialsState,
+} from '@aivilization/materials';
+import {
+  applySuccessionEvent,
   assertSuccessionArrangementsState,
+  RESIDENT_SUCCESSION_POLICY,
   type SuccessionArrangementsState,
 } from '@aivilization/society';
 import type { WorldProjection } from './projection';
@@ -51,6 +60,25 @@ export type ResidentFinancialAccount = {
   readonly sourceRevision: number | null;
   readonly populationEventId?: string;
 };
+/** No exits yet, under resident-exit-preservation-v1 (personal cash and backpack into custody). */
+export function emptyResidentExitState(): ResidentExitState {
+  return {
+    policy: RESIDENT_EXIT_PRESERVATION_POLICY,
+    records: {},
+    cash: applyEstateCashEvent(undefined, {
+      type: 'EstateCashEnabled',
+      policy: ESTATE_CASH_POLICY,
+    }),
+    materials: applyEstateMaterialEvent(undefined, {
+      type: 'EstateMaterialCustodyEnabled',
+      policy: ESTATE_MATERIAL_CUSTODY_POLICY,
+    }),
+    arrangements: applySuccessionEvent(undefined, {
+      type: 'SuccessionArrangementsEnabled',
+      policy: RESIDENT_SUCCESSION_POLICY,
+    }),
+  };
+}
 const validId = (v: unknown) =>
   typeof v === 'string' &&
   /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$/.test(v) &&

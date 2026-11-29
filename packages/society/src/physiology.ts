@@ -48,6 +48,11 @@ export type SleepDeprivationHealthDecayPolicy = {
   readonly energyThreshold: number;
   readonly healthDecayPerSecond: number;
   readonly minHealth: number;
+  /**
+   * resident-vitality-v1 only: health lost per second while satiety is 0, integrated with the
+   * low-energy loss by `advanceElapsedPhysiology`. Absent: hunger costs no health.
+   */
+  readonly hungerHealthDecayPerSecond?: number;
 };
 
 /**

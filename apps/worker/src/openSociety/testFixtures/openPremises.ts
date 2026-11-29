@@ -22,6 +22,8 @@ export function openPremisesFixture(
     principals?: boolean;
     elapsedRest?: boolean;
     initialEnergy?: number;
+    /** Bodies by resident index; the rest start full (with `initialEnergy`). */
+    bodies?: Readonly<Record<number, { energy: number; satiety: number; health: number }>>;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), 'resident-premises-'));
@@ -60,14 +62,18 @@ export function openPremisesFixture(
           }
         : {}),
       agents: Object.fromEntries(
-        Object.entries(m.initialWorld.agents).map(([id, a]) => [
+        Object.entries(m.initialWorld.agents).map(([id, a], index) => [
           id,
           {
             ...a,
             locationId: asLocationId(location),
             // Explicit fixture: donor holds construction stock; builders carry only their later production inputs.
             inventory: id === m.residents[0]!.id ? { Wood: 20, 'Iron Ingot': 5 } : { Wood: 20 },
-            physiology: { energy: options.initialEnergy ?? 100, satiety: 100, health: 100 },
+            physiology: options.bodies?.[index] ?? {
+              energy: options.initialEnergy ?? 100,
+              satiety: 100,
+              health: 100,
+            },
           },
         ]),
       ),

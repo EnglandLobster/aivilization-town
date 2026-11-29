@@ -9,6 +9,8 @@ import {
 } from './residentExitCapture';
 import { stopUnavailableResidentLabor } from './residentLabor';
 import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
+import { publicLaborCommit } from './publicLabor';
+import { stopPublicLabor } from '@aivilization/society';
 
 /** Candidate atomic batch only. The caller owns the actual population decision and must
  * append every event in one journal transaction. This is not natural-population activation. */
@@ -70,6 +72,30 @@ export function prepareResidentEmploymentDeparture(input: {
     });
     append(stopUnavailableProductiveWork(context()));
     append(stopUnavailableResidentLabor(context()));
+    const publicWorkId = w.publicLabor?.process.activeByActor[id];
+    if (publicWorkId) {
+      const s = w.publicLabor!.process.sessions[publicWorkId]!;
+      const stopped = stopPublicLabor({
+        state: w.publicLabor!.process,
+        id: publicWorkId,
+        actorId: 'system',
+        expectedRevision: s.revision,
+        at,
+        reason: 'physical-unavailable',
+      });
+      if (!stopped.accepted) throw Error(stopped.reason);
+      append([
+        publicLaborCommit({
+          projection: w,
+          actorId: 'system',
+          at,
+          events: stopped.events,
+          simulationId: d.simulationId,
+          requestId: `${d.id}:public-labor:${events.length}`,
+          nextSequence: d.sequence + events.length,
+        }),
+      ]);
+    }
     append(
       prepareResidentDepartureActivities({
         projection: w,
@@ -77,13 +103,17 @@ export function prepareResidentEmploymentDeparture(input: {
         nextSequence: d.sequence + events.length,
       }),
     );
-    // Unsupported body participation must be integrated explicitly, never erased by capture.
+    // Unsupported body participation must be integrated explicitly, never erased by capture. A
+    // death ends the journey and the activity time with the body (departure removes both); its
+    // sessions are checked one by one here and above.
+    const died = d.type === 'AgentDied';
     if (
-      w.transitByAgent?.[id] ||
+      (!died && w.transitByAgent?.[id]) ||
       w.residentRest?.activeByActor[id] ||
       w.residentStudy?.process.activeByActor[id] ||
       w.residentLabor?.process.activeByActor[id] ||
-      (w.activityTimeByAgent[id]?.availableAt ?? 0) > at ||
+      w.publicLabor?.process.activeByActor[id] ||
+      (!died && (w.activityTimeByAgent[id]?.availableAt ?? 0) > at) ||
       Object.values(w.materials?.productions ?? {}).some((j) => j.session?.actorId === id) ||
       Object.values(w.premises?.projects ?? {}).some((j) => j.session?.actorId === id)
     )

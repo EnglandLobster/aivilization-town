@@ -8,7 +8,7 @@ import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aiviliza
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState, HousingStandardChoice } from '@aivilization/society';
-import type { ResidentImmigrationPolicy } from '@aivilization/society';
+import type { ResidentImmigrationPolicy, ResidentVitalityPolicy } from '@aivilization/society';
 import type {
   ResidentArrivalsEvaluatedPayload,
   ResidentArrivedPayload,
@@ -1313,7 +1313,8 @@ export type PensionPaidPayload = {
  */
 export type AgentDiedPayload = {
   readonly agentId: AgentId;
-  readonly cause: 'old-age' | 'illness' | 'starvation';
+  /** 'exhaustion' only from resident-vitality-v1 (health spent while energy was too low). */
+  readonly cause: 'old-age' | 'illness' | 'starvation' | 'exhaustion';
   readonly diedAt: number;
   readonly ageDays: number;
   /** Present for lifecycle deaths; starvation can be enabled independently. */
@@ -1693,6 +1694,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentImmigrationEnabled: { readonly policy: ResidentImmigrationPolicy };
   readonly ResidentArrivalsEvaluated: ResidentArrivalsEvaluatedPayload;
   readonly ResidentArrived: ResidentArrivedPayload;
+  readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
   readonly ResidentPublicEmploymentEnabled: { readonly state: PublicEmploymentState };
   readonly ResidentPublicGovernanceEnabled: {

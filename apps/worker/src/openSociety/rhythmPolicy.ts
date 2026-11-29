@@ -1,4 +1,9 @@
-import { assertResidentRhythmPolicy, type ResidentRhythmPolicy } from '@aivilization/society';
+import {
+  assertResidentRhythmPolicy,
+  assertResidentVitalityPolicy,
+  type ResidentRhythmPolicy,
+  type ResidentVitalityPolicy,
+} from '@aivilization/society';
 import type { WorldCommandPolicies } from '@aivilization/world';
 /** Explicit experiment adapter; canonical defaults and historical manifests keep their own rates. */
 export function applyResidentRhythm(
@@ -51,5 +56,31 @@ export function applyResidentRhythm(
         satietyPerHour: rhythm.passiveSatietyPerHour,
       },
     },
+  };
+}
+/**
+ * resident-vitality-v1 (`world.residentVitality`): hunger harms, exhaustion and illness lose their
+ * floor, work needs the policy's minimum health, and the free-food safety net is off. Absent, the
+ * policies are unchanged.
+ */
+export function applyResidentVitality(
+  base: WorldCommandPolicies,
+  vitality?: ResidentVitalityPolicy,
+): WorldCommandPolicies {
+  if (!vitality) return base;
+  assertResidentVitalityPolicy(vitality);
+  if (!base.sleepDeprivation || !base.stochasticIllness)
+    throw Error('resident-vitality-requires-body-harm-policies');
+  const { physiologicalSafetyNet, ...policies } = base;
+  void physiologicalSafetyNet;
+  return {
+    ...policies,
+    criticalThresholds: { ...base.criticalThresholds, health: vitality.workMinimumHealth },
+    sleepDeprivation: {
+      ...base.sleepDeprivation,
+      minHealth: 0,
+      hungerHealthDecayPerSecond: vitality.hungerHealthPerHour / 3600,
+    },
+    stochasticIllness: { ...base.stochasticIllness, minHealth: 0 },
   };
 }

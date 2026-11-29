@@ -1,3 +1,4 @@
+import { worldBodyCapable } from './residentVitality';
 import { productionEmploymentWage } from '@aivilization/enterprise';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
 import {
@@ -145,7 +146,7 @@ function ports(w: WorldProjection, auth: MaterialAuthorization): MaterialPorts {
             energy: a.physiology.energy,
             satiety: a.physiology.satiety,
             residentialTier: a.residentialTier,
-            capable: a.physiology.health > 0,
+            capable: worldBodyCapable(w, a.physiology.health),
           }
         : undefined;
     },
@@ -514,7 +515,7 @@ export function assertResidentMaterialInterruption(
     !employer ||
     employer.enterpriseId !== proof.enterpriseId ||
     (productionEmploymentWage(employer, job.id, asAgentId(proof.workerId)) !== undefined &&
-      actor.physiology.health > 0) ||
+      worldBodyCapable(w, actor.physiology.health)) ||
     receipts.some(
       (e) =>
         e.type !== 'MaterialReceiptRecorded' ||

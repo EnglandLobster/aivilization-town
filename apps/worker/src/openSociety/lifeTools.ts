@@ -47,6 +47,15 @@ export function executeLifeTool(
             : {}),
         };
       }),
+      ...(state.world.residentVitality
+        ? {
+            population: {
+              living: Object.keys(state.world.agents).length,
+              died: Object.keys(state.world.residentExits?.records ?? {}).length,
+              note: 'A home whose resident died is vacant.',
+            },
+          }
+        : {}),
       ...(state.world.residentImmigration
         ? {
             newcomers: newcomerRule(

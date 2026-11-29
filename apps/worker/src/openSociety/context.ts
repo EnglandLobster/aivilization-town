@@ -16,6 +16,7 @@ import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
 import { residentIdentity } from './residentIdentity';
+import { residentVitalityContext } from './vitalityContext';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -63,6 +64,7 @@ export function buildOpenResidentContext(
 ) {
   const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
+  if (resident?.deceased) throw new ToolRefusal('resident-deceased');
   if (identity === undefined || resident === undefined || state.world.agents[actorId] === undefined)
     throw new ToolRefusal('unknown-resident');
   const { policy } = manifest;
@@ -137,6 +139,9 @@ export function buildOpenResidentContext(
         }
       : {}),
     identity: { ...identity, provenance: 'initial-background' },
+    ...(state.world.residentVitality
+      ? { vitality: residentVitalityContext(state, manifest, actorId, policies) }
+      : {}),
     wakeReason:
       (resident.activeTurnId === undefined
         ? undefined
@@ -411,6 +416,9 @@ export function observeResidentWorld(
       const rules = {
         ...baseRules,
         ...(manifest.rhythm ? { living: manifest.rhythm } : {}),
+        ...(state.world.residentVitality
+          ? { vitality: residentVitalityContext(state, manifest, actorId, policies)?.rules }
+          : {}),
         ...(policies.educationSystem
           ? {
               education: {

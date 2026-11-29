@@ -87,7 +87,19 @@ export function advanceElapsedPhysiology(input: ElapsedPhysiologyInput): {
     lowSeconds += segment.belowSeconds;
   }
   const satietyLoss = (input.decay.satietyPerHour * seconds) / 3600;
-  const healthLoss = (input.deprivation?.healthDecayPerSecond ?? 0) * lowSeconds;
+  // Satiety only falls here, so the time spent at 0 is the tail of the segment after it empties.
+  const hunger = input.deprivation?.hungerHealthDecayPerSecond ?? 0;
+  const satietyRate = input.decay.satietyPerHour / 3600;
+  const hungrySeconds =
+    hunger === 0
+      ? 0
+      : input.previous.satiety <= 0
+        ? seconds
+        : satietyRate === 0
+          ? 0
+          : Math.max(0, seconds - input.previous.satiety / satietyRate);
+  const healthLoss =
+    (input.deprivation?.healthDecayPerSecond ?? 0) * lowSeconds + hunger * hungrySeconds;
   if (!Number.isFinite(satietyLoss) || !Number.isFinite(healthLoss))
     throw Error('elapsed-physiology-overflow');
   return {

@@ -70,7 +70,7 @@ import {
   type ResidentImmigrationPolicy,
   type ResidentRhythmPolicy,
 } from '@aivilization/society';
-import { applyResidentRhythm } from './rhythmPolicy';
+import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import { COMMERCE_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
@@ -159,15 +159,18 @@ export function openWorldPolicies(
   if (canonicalSource && rhythm) throw new Error('canonical-policy-rhythm-transition-required');
   const policies = canonicalSource
     ? resolveCanonicalPolicyContinuation(canonicalSource, seed, world)
-    : applyResidentRhythm(
-        createAivilizationWorldCommandPolicies(
-          seed,
-          undefined,
-          world.residentCommerce
-            ? { socialMatters: true, townCollectiveAction: true, townBulletin: true }
-            : undefined,
-        )(world),
-        rhythm,
+    : applyResidentVitality(
+        applyResidentRhythm(
+          createAivilizationWorldCommandPolicies(
+            seed,
+            undefined,
+            world.residentCommerce
+              ? { socialMatters: true, townCollectiveAction: true, townBulletin: true }
+              : undefined,
+          )(world),
+          rhythm,
+        ),
+        world.residentVitality?.policy,
       );
   return publicHousingWorldPolicies(
     world,
@@ -265,6 +268,11 @@ export function createOpenSocietyManifest(input: {
   openResidence?: boolean;
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
+  /**
+   * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
+   * work threshold, death into estate custody); absent: no body can die. Requires continuity.
+   */
+  vitality?: boolean;
 }): OpenSocietyManifest {
   if (
     input.enterprisePrograms &&
@@ -368,6 +376,20 @@ export function createOpenSocietyManifest(input: {
     ...(input.publicGovernance ? { publicGovernance: seedPublicGovernance(premisesWorld) } : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
   };
+  // First, so every activity enabled below records the body rules of this town.
+  if (input.vitality) {
+    if (!rhythm || !input.elapsedRest) throw Error('resident-vitality-requires-continuity');
+    world = applyWorldEvent(
+      { ...world, residentExits: emptyResidentExitState() },
+      enableResidentVitalityEvent({
+        projection: { ...world, residentExits: emptyResidentExitState() },
+        policy: RESIDENT_VITALITY_POLICY,
+        requestId: 'seed-resident-vitality-v1',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
+  }
   if (input.physicalProduction)
     world = applyWorldEvent(
       world,
@@ -719,6 +741,12 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
+      ...(input.vitality
+        ? {
+            vitality: RESIDENT_VITALITY_VERSION,
+            exitPreservation: RESIDENT_EXIT_PRESERVATION_POLICY.version,
+          }
+        : {}),
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
@@ -877,3 +905,9 @@ function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: numb
 }
 import { PUBLIC_GOVERNANCE_POLICY } from '@aivilization/governance';
 import { seedPublicGovernance } from './publicGovernancePolicy';
+import {
+  emptyResidentExitState,
+  enableResidentVitalityEvent,
+  RESIDENT_EXIT_PRESERVATION_POLICY,
+} from '@aivilization/world';
+import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';

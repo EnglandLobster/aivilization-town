@@ -8,6 +8,8 @@ import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilizatio
 import {
   applyWorldEvent,
   nextResidentImmigrationBoundary,
+  prepareResidentDeath,
+  residentsDueToDie,
   registerConstructionSiteEvent,
   residentArrivalsEvaluatedEvent,
   residentArrivedEvent,
@@ -275,6 +277,8 @@ export class OpenSocietyRuntime {
     const turn =
       resident?.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
     if (resident === undefined || turn === undefined) throw new ToolRefusal('no-active-turn');
+    // The death ended the opportunity; a driver that finishes it afterwards changes nothing.
+    if (resident.deceased) return turn;
     if (input.requeue && input.status === 'provider-error' && turn.calls === 0) {
       const failed: ResidentTurn = {
         ...turn,
@@ -840,7 +844,9 @@ export class OpenSocietyRuntime {
       return cached.fingerprint === fingerprint
         ? cached.result
         : this.failure('request-id-conflict');
-    // Arrivals due at the current instant (an earlier advance stopped there) come first.
+    // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
+    // first: a home a death vacated is vacant for the arrivals.
+    this.settleDeaths();
     this.settleImmigration();
     const events: WorldEvent[] = [];
     let working = this.state;
@@ -863,7 +869,7 @@ export class OpenSocietyRuntime {
       working = apply(working, batch);
     };
     while (working.world.clock.now < target) {
-      const until = Math.min(
+      let until = Math.min(
         target,
         (working.world.materials
           ? nextMaterialBoundary(working.world.materials, working.world.clock.now)
@@ -889,21 +895,41 @@ export class OpenSocietyRuntime {
       }
       programRuns += due;
       if (until > working.world.clock.now) {
-        const step = dispatchOpenWorldCommand({
-          state: working,
-          manifest: this.manifest,
-          policies: openWorldPolicies(
-            this.manifest.seed,
-            working.world,
-            this.manifest.rhythm,
-            this.manifest.canonicalPolicyContinuation,
-          ),
-          actorId: 'system',
-          requestId: `${requestId}-step-${events.length}`,
-          commandType: 'AdvanceSimulationTime',
-          payload: { deltaMs: until - working.world.clock.now },
-        });
-        appendEffects({ worldEvents: step }, applyTimeStep);
+        const before = working;
+        const stepTo = (to: number) => {
+          const step = dispatchOpenWorldCommand({
+            state: before,
+            manifest: this.manifest,
+            policies: openWorldPolicies(
+              this.manifest.seed,
+              before.world,
+              this.manifest.rhythm,
+              this.manifest.canonicalPolicyContinuation,
+            ),
+            actorId: 'system',
+            requestId: `${requestId}-step-${events.length}`,
+            commandType: 'AdvanceSimulationTime',
+            payload: { deltaMs: to - before.world.clock.now },
+          });
+          return { step, after: applyTimeStep(before, { worldEvents: step }) };
+        };
+        let stepped = stepTo(until);
+        // resident-vitality-v1: a body dies at the first millisecond its health is 0. Health only
+        // falls while time passes, so that instant is found by halving the step; the advance ends
+        // there and the death is committed at its own time, whatever the length of the advance.
+        if (residentsDueToDie(stepped.after.world).length) {
+          let alive = before.world.clock.now,
+            dead = until;
+          while (dead - alive > 1) {
+            const middle = Math.floor((alive + dead) / 2);
+            if (residentsDueToDie(stepTo(middle).after.world).length) dead = middle;
+            else alive = middle;
+          }
+          if (dead < until) stepped = stepTo(dead);
+          until = dead;
+          target = dead;
+        }
+        appendEffects({ worldEvents: stepped.step }, () => stepped.after);
       }
       const materialEvents = advanceOpenMaterials(
         working,
@@ -1016,9 +1042,72 @@ export class OpenSocietyRuntime {
         simulationTime: next.world.clock.now,
       },
     });
+    this.settleDeaths();
     this.settleImmigration();
     this.runDuePlans();
     return advanced;
+  }
+  /**
+   * resident-vitality-v1: everyone whose health has reached 0 dies at this instant, in one system
+   * commit. Their departure (world events from `prepareResidentDeath`) ends their activities and
+   * places their cash and goods in estate custody; their runtime record keeps the time and cause,
+   * their running opportunity and plan end and their reminders are done. Nobody is woken or told:
+   * the death is a public fact others find through their own reads. Nothing happens when nobody
+   * is due, which is always the case without the policy.
+   */
+  private settleDeaths(): void {
+    const due = residentsDueToDie(this.state.world);
+    if (!due.length) return;
+    const at = this.state.world.clock.now;
+    const requestId = `death-${at}`;
+    const threshold = this.policies().sleepDeprivation?.energyThreshold ?? 0;
+    let world = this.state.world;
+    const events: WorldEvent[] = [];
+    const deaths: { residentId: string; cause: string }[] = [];
+    const residents: ResidentRuntimeState[] = [];
+    const turns: ResidentTurn[] = [];
+    for (const actorId of due) {
+      const d = prepareResidentDeath({
+        projection: world,
+        agentId: actorId,
+        exhaustionEnergyThreshold: threshold,
+        simulationId: this.manifest.simulationId,
+        requestId: `${requestId}:${actorId}`,
+        nextSequence: this.state.worldSequence + events.length + 1,
+      });
+      for (const event of d.events) {
+        world = applyWorldEvent(world, event);
+        events.push(event);
+      }
+      deaths.push({ residentId: actorId, cause: d.cause });
+      const resident = this.state.residents[actorId];
+      if (resident === undefined) continue;
+      const turn =
+        resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
+      if (turn?.status === 'running') turns.push({ ...turn, status: 'completed' });
+      residents.push({
+        ...resident,
+        deceased: { at, cause: d.cause },
+        ...(resident.plan?.status === 'active'
+          ? { plan: { ...resident.plan, status: 'stopped' as const } }
+          : {}),
+      });
+    }
+    const dead = new Set(due);
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.death',
+      {
+        worldEvents: events,
+        residents,
+        turns,
+        reminders: Object.values(this.state.reminders)
+          .filter((reminder) => dead.has(reminder.ownerId))
+          .map((reminder) => ({ ...reminder, done: true })),
+      },
+      { at, deaths },
+    );
   }
   /**
    * At an arrival boundary (resident-immigration-v1), commits the public evaluation and its
@@ -1101,6 +1190,7 @@ export class OpenSocietyRuntime {
     );
   }
   private requireResident(actorId: string) {
+    if (this.state.residents[actorId]?.deceased) throw new ToolRefusal('resident-deceased');
     if (
       this.state.residents[actorId] === undefined ||
       this.state.world.agents[actorId] === undefined

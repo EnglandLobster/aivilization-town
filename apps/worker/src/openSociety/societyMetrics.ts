@@ -137,6 +137,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const initialPopulation = residents.size;
   let arrivals = 0;
   let evaluations = 0;
+  // resident-vitality-v1: each death with its time and cause, in journal order.
+  const deaths: { residentId: string; at: number; cause: string }[] = [];
   const dayMs = manifest.rhythm?.dayLengthMs ?? 86_400_000;
   let commits = 0;
   let firstAt: number | undefined;
@@ -282,6 +284,14 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         return;
       case 'ResidentArrivalsEvaluated':
         evaluations++;
+        return;
+      case 'AgentDied':
+        // Its cash and goods move into estate custody (traced above as accounting transactions).
+        deaths.push({
+          residentId: str(p.agentId) ?? 'unknown',
+          at: num(p.diedAt),
+          cause: str(p.cause) ?? 'unknown',
+        });
         return;
       case 'ResidentialTierUpgraded':
         money(outflow, str(p.agentId), 'housingUpgrade', num(p.currencyCost));
@@ -471,6 +481,11 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         population: residents.size,
         // resident-immigration-v1: newcomers' starting cash is inflow external:resident-immigration.
         immigration: { initialPopulation, arrivals, evaluations },
+        deaths: {
+          total: deaths.length,
+          byCause: deaths.reduce<Bag>((bag, d) => (add(bag, d.cause), bag), {}),
+          items: deaths.map((d) => ({ ...d })),
+        },
         commits,
         simulatedDays: round((lastAt - (firstAt ?? 0) || 0) / dayMs),
         attention: {

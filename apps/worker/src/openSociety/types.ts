@@ -16,7 +16,7 @@ import type {
   CollectivesState,
   CollectiveEvent,
 } from '@aivilization/collaboration';
-import type { ResidentRhythmPolicy } from '@aivilization/society';
+import type { ResidentDeathCause, ResidentRhythmPolicy } from '@aivilization/society';
 import type { SocietyKernelPolicy } from './kernelPolicy';
 import type { SharedRecordsState, SharedRecordsEvent } from '@aivilization/information';
 import type { CoordinationState, CoordinationEvent } from '@aivilization/collaboration';
@@ -152,6 +152,8 @@ export type ResidentRuntimeState = {
   readonly lastFinishedTurnId?: string;
   /** Provider session of the latest turn that reported one; the next opportunity resumes it. */
   readonly sessionId?: string;
+  /** resident-vitality-v1: the resident died (their body left the world at that instant). */
+  readonly deceased?: { readonly at: number; readonly cause: ResidentDeathCause };
 };
 /**
  * What the state keeps of one resident's experiences: how many there are and the newest few the

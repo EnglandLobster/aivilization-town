@@ -1,3 +1,4 @@
+import { worldBodyCapable } from './residentVitality';
 import { asAgentId } from '@aivilization/sim-core';
 import { productionEmploymentWage } from '@aivilization/enterprise';
 import { productionEmployer } from './productiveCompensation';
@@ -26,7 +27,7 @@ export function stopUnavailableProductiveWork(input: {
     if (!employer) continue;
     if (
       productionEmploymentWage(employer, job.id, asAgentId(session.actorId)) !== undefined &&
-      (w.agents[session.actorId]?.physiology.health ?? 0) > 0
+      worldBodyCapable(w, w.agents[session.actorId]?.physiology.health ?? 0)
     )
       continue;
     if (session.settledAt !== input.at)

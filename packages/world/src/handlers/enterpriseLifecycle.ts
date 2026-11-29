@@ -95,6 +95,9 @@ export function appendEnterpriseLifecycleEvents(input: {
             }),
           );
         } else if (domainEvent.type === 'EnterpriseDividendPaid') {
+          // A holder who died has no account to pay into: like a closure distribution, the
+          // dividend waits (the cash stays with the enterprise) while any holder has no body.
+          if (decision.dividendPayments.some((p) => !input.projection.agents[p.agentId])) continue;
           input.events.push(
             makeEvent(input, input.events.length, 'EnterpriseDividendPaid', {
               enterpriseId,

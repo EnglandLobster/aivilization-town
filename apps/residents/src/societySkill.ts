@@ -5,6 +5,8 @@ export function societySkillPages(): Readonly<Record<string, string>> {
 
 用 town city observe --view fiscal 主动查询当前国库余额与已记录的税款、补贴分类汇总。余额是当前存量，不表示过去有没有收支。
 
+启用公共付款（resident-public-payments-v1）的镇里，结果另有publicMoney：国库和每个预算账户的当前余额，以及最近执行的公共付款。预算每期从国库划入预算账户的钱仍是公共的钱，只能经公共程序批准的pay动作付出，见[公共程序](public-procedures.md)。
+
 这是原事件的有限查询，非完整国库总账。只覆盖返回的 supportedEventTypes；其他复合结算中的税款、工资、公共预算、托管等不在范围内，不能用这些分类与余额作完整对账。
 
 groups中的每项amount/count只属于本页扫描范围，来源treasury与mint分开。旧未标来源的补贴仍按原规则视为mint。不给他人姓名、私人余额或合同正文，也不替你解释因果。
@@ -31,6 +33,7 @@ town governance propose 的 --action 接受一个单引号包裹的 JSON 对象�
 - set-subsidy：expectedRevision用currentPolicyRevision；terms为 minimumBalance 与 maxSubsidy，仍受公开财政边界约束。
 - set-procedure：expectedRevision用procedureRevision；terms完整保留或修改status中的procedure。electorate不得超出grant.residents；minimumTurnout与minimumYes是人数；allowVoteChanges是布尔值；minimumVotingMs、maximumVotingMs、executionWindowMs以毫秒计；executors可以是字符串electorate或名册内的居民ID数组。修改必须经旧程序通过，未执行的旧程序权限随后失效。
 - invalidate-decision：此项不用terms；顶层为kind、proposalId、expectedRevision、reason，指向尚未执行的已批准提案。已经发生的事实不能这样删除。
+- pay：仅当status中grant.actions含pay。不用expectedRevision和terms；顶层为kind、source、recipient、amount、purpose。source是 {"kind":"treasury"} 或 {"kind":"budget","service":"服务名"}（预算账户）；recipient是 {"kind":"resident","id":居民ID}、{"kind":"enterprise","id":企业ID}、{"kind":"common-account","id":共同账户ID}，或国库/另一个预算账户。purpose是你写的用途原文，不产生任何效果。执行时一次付清：来源余额不足或收款方不可收款就拒绝，什么都不动，决定不被消费；不会部分支付或欠债。没有条件、分期或撤回；需要条件可用合同或流程。各公共账户余额与最近付款见status的publicMoney或 town city observe --view fiscal。
 
 --expected-procedure-revision另行绑定当前程序。--closes-at是绝对模拟时刻，需考虑其他居民是否有机会阅读与表态，不是持续时长。原文理由放--text，不会被当作执行代码。
 

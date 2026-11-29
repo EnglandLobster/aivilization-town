@@ -206,6 +206,62 @@ export function decideCommonAccount(input: {
     transactions: transaction ? [transaction] : [],
   };
 }
+/**
+ * Money arriving from outside the collective under an external exact decision (a public payment).
+ * The caller's balanced transaction must credit exactly this open account; it is not a member
+ * contribution and grants nothing to anyone.
+ */
+export function decideCommonAccountIncoming(input: {
+  state: CommonAccountsState;
+  accountId: string;
+  actorId: string;
+  at: number;
+  requestId: string;
+  note: string;
+  transaction: AccountingTransaction;
+}): CommonAccountDecision {
+  const { state: s, transaction: t } = input;
+  assertCommonAccountsPolicy(s.policy);
+  const a = Object.hasOwn(s.accounts, input.accountId) ? s.accounts[input.accountId] : undefined;
+  if (!a) return no('common-account-not-found');
+  if (a.status !== 'open') return no('common-account-not-receiving');
+  if (!commonAccountId(input.requestId) || Object.hasOwn(s.receipts, input.requestId))
+    return no('duplicate-common-account-receipt');
+  const credits = t.entries.filter((e) => e.amount > 0);
+  const credit = credits[0];
+  if (
+    credits.length !== 1 ||
+    !credit ||
+    credit.account.sector !== 'collective' ||
+    credit.account.accountId !== economicAccount('collective', a.id).accountId ||
+    t.entries.reduce((sum, e) => sum + e.amount, 0) !== 0
+  )
+    return no('invalid-common-account-incoming-transaction');
+  const next = commonAccountNextBalance(a.balance, credit.amount, s.policy.maxBalance);
+  if (next === undefined || !Number.isSafeInteger(a.revision + 1))
+    return no('unrepresentable-common-account-transfer');
+  if (typeof input.note !== 'string' || input.note.length > s.policy.maxNoteChars)
+    return no('invalid-common-account-transfer');
+  const account: CommonAccount = { ...a, balance: next, revision: a.revision + 1 };
+  const receipt: CommonAccountReceipt = {
+    id: input.requestId,
+    actorId: input.actorId,
+    accountIds: [a.id],
+    accountRevisions: { [a.id]: account.revision },
+    at: input.at,
+    operation: 'receive',
+    note: input.note,
+    transaction: t,
+  };
+  return {
+    accepted: true,
+    events: [
+      { type: 'CommonAccountChanged', account },
+      { type: 'CommonAccountReceiptRecorded', receipt },
+    ],
+    transactions: [t],
+  };
+}
 export function applyCommonAccountEvent(
   s: CommonAccountsState | undefined,
   e: CommonAccountEvent,

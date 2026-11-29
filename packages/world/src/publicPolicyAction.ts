@@ -8,6 +8,7 @@ export function publicPolicyCommand(
   actorId: string,
 ): GovernanceChangeCommand | undefined {
   const a: PublicAction = p.action;
+  if (a.kind !== 'set-tax' && a.kind !== 'set-budget' && a.kind !== 'set-subsidy') return undefined;
   const authority: GovernanceChangeAuthority = {
     kind: 'public-procedure',
     jurisdictionId,

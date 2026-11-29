@@ -1,3 +1,4 @@
+import type { PublicPaymentCommit } from './publicPayment';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -1723,6 +1724,7 @@ export type WorldEventPayloadByType = {
     readonly policyChange?: GovernancePolicyChangedPayload;
     readonly housingChange?: PublicHousingChanged;
     readonly employmentChange?: PublicEmploymentChanged;
+    readonly publicPayment?: PublicPaymentCommit;
   };
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;

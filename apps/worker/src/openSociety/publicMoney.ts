@@ -1,0 +1,46 @@
+import { PUBLIC_PAYMENTS_GRANT } from '@aivilization/governance';
+import type { WorldProjection } from '@aivilization/world';
+
+const RECENT_PAYMENTS = 5;
+
+/**
+ * Public money that residents can spend by public decision (resident-public-payments-v1): every
+ * public account's current balance and the most recent executed payments, copied from state.
+ * Absent when the town has no public payments.
+ */
+export function publicMoneyView(world: WorldProjection) {
+  const authority = world.publicGovernance?.authority;
+  if (!authority?.grant.payments) return undefined;
+  const payments = Object.values(authority.proposals)
+    .filter((p) => p.status === 'executed' && p.action.kind === 'pay')
+    .sort((a, b) => (b.executedAt ?? 0) - (a.executedAt ?? 0) || a.id.localeCompare(b.id, 'en'));
+  return {
+    version: PUBLIC_PAYMENTS_GRANT.version,
+    accounts: [
+      { account: { kind: 'treasury' }, balance: world.treasury ?? null },
+      ...Object.entries(world.publicBudget?.serviceBalances ?? {})
+        .sort(([a], [b]) => a.localeCompare(b, 'en'))
+        .map(([service, balance]) => ({ account: { kind: 'budget', service }, balance })),
+    ],
+    recentPayments: payments.slice(0, RECENT_PAYMENTS).map((p) => ({
+      proposalId: p.id,
+      executedAt: p.executedAt ?? null,
+      executedBy: p.executedBy ?? null,
+      ...(p.action.kind === 'pay'
+        ? {
+            source: p.action.source,
+            recipient: p.action.recipient,
+            amount: p.action.amount,
+            purpose: p.action.purpose,
+          }
+        : {}),
+    })),
+    paymentsExecuted: payments.length,
+    spendWith:
+      'town governance propose with action {"kind":"pay","source":{...},"recipient":{...},"amount":N,"purpose":"..."}',
+    notes: [
+      'Budget accounts hold what the public budget allocated; that money stays public until an approved payment moves it.',
+      'A payment moves the whole amount at execution or is refused; it never makes a balance negative.',
+    ],
+  };
+}

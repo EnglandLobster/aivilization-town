@@ -31,7 +31,25 @@ export type PublicProcedure = {
   readonly executionWindowMs: number;
   readonly executors: 'electorate' | readonly string[];
 };
+/** A public money account: the treasury, or one public budget account named by its service. */
+export type PublicMoneyAccount =
+  | { readonly kind: 'treasury' }
+  | { readonly kind: 'budget'; readonly service: string };
+/** Who a public payment credits: a living resident, an open enterprise, a collective's common account, or public money. */
+export type PublicPaymentRecipient =
+  | PublicMoneyAccount
+  | { readonly kind: 'resident'; readonly id: string }
+  | { readonly kind: 'enterprise'; readonly id: string }
+  | { readonly kind: 'common-account'; readonly id: string };
 export type PublicAction =
+  | {
+      /** One whole transfer of existing public money at execution; purpose is attributed text with no effect. */
+      readonly kind: 'pay';
+      readonly source: PublicMoneyAccount;
+      readonly recipient: PublicPaymentRecipient;
+      readonly amount: number;
+      readonly purpose: string;
+    }
   | {
       readonly kind: 'manage-resource';
       readonly expectedRevision: number;
@@ -91,7 +109,18 @@ export type PublicJurisdictionGrant = {
   readonly housing?: typeof PUBLIC_HOUSING_GRANT;
   readonly construction?: typeof PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT;
   readonly resourceCustody?: typeof PUBLIC_RESOURCE_CUSTODY_GRANT;
+  readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
 };
+/**
+ * Residents may vote to pay existing public money (treasury or a budget account) to a named
+ * recipient. Whole or refused at execution: never partial, never debt; nothing recurring.
+ */
+export const PUBLIC_PAYMENTS_GRANT = {
+  version: 'resident-public-payments-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'existing-public-money-to-named-recipient',
+  effect: 'one-whole-transfer-at-execution',
+} as const;
 export const PUBLIC_RESOURCE_CUSTODY_GRANT = {
   version: 'public-resource-custody-v2',
   source: 'explicit-scenario-extension',

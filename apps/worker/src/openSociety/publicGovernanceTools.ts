@@ -14,6 +14,7 @@ import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { controllerAvailable } from './resourceControlAccess';
+import { publicMoneyView } from './publicMoney';
 
 /** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
 const MEMBER_PREVIEW = 100;
@@ -51,7 +52,8 @@ export function executePublicGovernanceTool(
   if (name === 'governance.housing') return result(publicHousingQuery(s.world, args));
   if (name === 'governance.employment')
     return result(publicEmploymentQuery(s.world, actorId, args));
-  if (name === 'governance.status')
+  if (name === 'governance.status') {
+    const publicMoney = publicMoneyView(s.world);
     return result({
       policy: a.policy,
       grant: { ...a.grant, residents: members(a.grant.residents, actorId) },
@@ -66,6 +68,7 @@ export function executePublicGovernanceTool(
         : null,
       currentPolicyRevision: s.world.governance?.revision ?? 0,
       fiscalWith: 'town city observe --view fiscal',
+      ...(publicMoney === undefined ? {} : { publicMoney }),
       enacted: {
         tax: policies.tax ?? null,
         publicBudget: policies.publicBudget ?? null,
@@ -77,6 +80,7 @@ export function executePublicGovernanceTool(
         'Tax and other effects preserve existing economic rules. Public approval does not invent money or change physical laws.',
       ],
     });
+  }
   if (name === 'governance.list')
     return result(
       pageItems(

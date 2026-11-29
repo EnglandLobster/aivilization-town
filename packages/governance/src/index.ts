@@ -6,3 +6,4 @@ export * from './decisions';
 export * from './events';
 
 export * from './employment';
+export * from './payment';

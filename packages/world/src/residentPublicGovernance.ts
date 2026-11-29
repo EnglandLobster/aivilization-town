@@ -29,6 +29,7 @@ import {
 import type { WorldProjection } from './projection';
 import type { WorldEvent, GovernancePolicyChangedPayload } from './events';
 import { publicPolicyCommand } from './publicPolicyAction';
+import { decidePublicPayment, type PublicPaymentCommit } from './publicPayment';
 import type { Controller } from '@aivilization/authority';
 
 type Context = {
@@ -87,6 +88,7 @@ export function residentPublicGovernanceCommand(
   let change: GovernancePolicyChangedPayload | undefined;
   let housingChange: PublicHousingChanged | undefined;
   let employmentChange: PublicEmploymentChanged | undefined;
+  let publicPayment: PublicPaymentCommit | undefined;
   if (c.type !== 'execute') {
     const d = decidePublicCommand(state.authority, input.actorId, at, c, (id) =>
       Object.hasOwn(input.projection.agents, id),
@@ -177,6 +179,16 @@ export function residentPublicGovernanceCommand(
       return no(error instanceof Error ? error.message : 'invalid-public-employment-change');
     }
   }
+  if (ready.action.kind === 'pay') {
+    const d = decidePublicPayment({
+      projection: input.projection,
+      proposal: ready.proposal,
+      actorId: input.actorId,
+      transactionId: eventId,
+    });
+    if (!d.accepted) return d;
+    publicPayment = d.commit;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, ready.proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -216,6 +228,7 @@ export function residentPublicGovernanceCommand(
           ...(change ? { policyChange: change } : {}),
           ...(housingChange ? { housingChange } : {}),
           ...(employmentChange ? { employmentChange } : {}),
+          ...(publicPayment ? { publicPayment } : {}),
         },
       }),
     ],

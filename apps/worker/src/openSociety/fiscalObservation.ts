@@ -52,6 +52,8 @@ export function readFiscalObservation(input: {
     at(index: number): Pick<OpenSocietyCommit, 'sequence' | 'worldEvents'> | undefined;
   };
   cursor?: string;
+  /** Present only in towns with public payments (resident-public-payments-v1). */
+  publicMoney?: unknown;
 }) {
   const history = input.commits;
   // Out-of-range indexes read as absent (Array.prototype.at would wrap negative ones).
@@ -116,6 +118,7 @@ export function readFiscalObservation(input: {
     scope: 'recorded-tax-and-subsidy-event-types-only',
     supportedEventTypes: SUPPORTED,
     currentTreasury: { amount: input.treasury ?? null, observedAtRevision: input.revision },
+    ...(input.publicMoney === undefined ? {} : { publicMoney: input.publicMoney }),
     historyThroughRevision: anchor,
     groups: [...groups.values()].sort(
       (a, b) =>

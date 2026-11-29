@@ -9,6 +9,12 @@ export function physicalProductionContext(w: WorldProjection) {
     rawMaterialsWith: 'town sources list / read; town production gather / start',
     currentJobsWith: 'town production list / read',
     leaveWith: 'town production leave',
+    ...(w.materials?.products
+      ? {
+          newProductsWith:
+            'town production define (effects come only from its inputs); find products with town production products',
+        }
+      : {}),
     legacyProduction: 'business produce is disabled in this explicitly enabled mode',
   };
 }

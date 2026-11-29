@@ -139,6 +139,34 @@ export const MATERIAL_TOOLS = [
     [],
   ),
   tool(
+    'production.products',
+    'Read resident-defined products (resident-products-v1): the public rule, limits, seeded goods with their effects, then products in the order they were defined, or one by ID.',
+    false,
+    { id: text('One product ID', 48), ...page },
+    [],
+  ),
+  tool(
+    'production.define',
+    'Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with production create --recipe-id ID. A name grants no effect or value.',
+    true,
+    {
+      id: text('New product ID: 2-48 lowercase letters, digits or -', 48),
+      name: text('Your product name', 60),
+      description: text('Your description', 300),
+      inputs: {
+        type: 'object' as const,
+        description:
+          'JSON object of existing goods (seeded or earlier products) to whole units per batch unit, e.g. {"Wheat":2,"Apple":1}',
+      },
+      outputQuantity: {
+        ...integer('Units made per batch unit, at most the input units', 20),
+        minimum: 1,
+      },
+      workMs: integer('Work per batch unit in ms; default and minimum: 60000 per input unit'),
+    },
+    ['id', 'name', 'inputs'],
+  ),
+  tool(
     'production.list',
     'List production orders you may inspect as authorized worker or stock reader/controller.',
     false,

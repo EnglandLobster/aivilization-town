@@ -19,3 +19,5 @@ export * from './transferFacts';
 export * from './estateCustody';
 
 export * from './interruption';
+
+export * from './products';

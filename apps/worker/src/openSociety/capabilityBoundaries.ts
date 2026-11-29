@@ -26,6 +26,7 @@ type Feature =
   | 'group-control'
   | 'materials'
   | 'finite-material-sources'
+  | 'resident-products'
   | 'premises'
   | 'coordination';
 type Boundary = {
@@ -199,6 +200,18 @@ const declarations: readonly Declaration[] = [
     query('materials/world', 'finite-material-sources', ['world-fact', 'authority']),
   ),
   declare('production.gather', resource('materials/enterprise/world', 'finite-material-sources')),
+  declare(
+    'production.products',
+    query('materials/world', 'resident-products', ['world-fact', 'attributed-claim']),
+  ),
+  declare('production.define', {
+    ...resource('materials/world', 'resident-products'),
+    records: ['world-fact'],
+    changes:
+      'A public, immutable product definition under its author: a recipe over existing goods whose effects per unit are derived from its inputs by the public rule.',
+    neverImplies:
+      'No goods, money, licence, ownership of who may make it, or effect beyond what the inputs supply; the name and description change nothing.',
+  }),
   declare('production.create production.cancel', {
     ...resource('materials/enterprise/world', 'materials'),
     changes:
@@ -460,6 +473,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'resource-control': !!state.resourceControlPolicy,
     materials: !!state.world.materials,
     'finite-material-sources': !!state.world.materials?.extraction,
+    'resident-products': !!state.world.materials?.products,
     premises: !!state.world.premises,
     'group-control': !!state.communication?.groupControlPolicy,
     'program-conditions': !!state.coordination?.conditionsPolicy,

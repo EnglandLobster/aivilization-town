@@ -18,6 +18,7 @@ import { enablePublicLaborEvent } from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
+  enableResidentProductsEvent,
   enableResidentStudyEvent,
   enableResidentLaborEvent,
   enableProductiveEmploymentEvent,
@@ -41,6 +42,8 @@ import {
   PREMISES_FACILITY_USE_POLICY,
 } from '@aivilization/premises';
 import {
+  createResidentProductsPolicy,
+  RESIDENT_PRODUCTS_VERSION,
   emptyMaterialsState,
   MATERIAL_EXPERTISE_POLICY,
   MATERIAL_REGROWTH_POLICY,
@@ -76,6 +79,7 @@ import {
   RESIDENT_INITIALIZATION_VERSION,
   createAivilizationPopulationScenarioPreset,
   createCommodityMarketPoolSeeds,
+  commodities,
   productionRecipes,
   allocateTownDistrictResidents,
   createTownDistrictLocations,
@@ -221,6 +225,8 @@ export function createOpenSocietyManifest(input: {
   facilityUse?: boolean;
   /** Learning by doing plus natural source regrowth (versioned material growth policies). */
   materialGrowth?: boolean;
+  /** Residents may define new products over existing goods (resident-products-v1). */
+  residentProducts?: boolean;
   /** Paced direct-message wakes (resident-message-pacing-v1); absent keeps immediate wakes. */
   messagePacing?: boolean;
   /**
@@ -360,6 +366,21 @@ export function createOpenSocietyManifest(input: {
         at: world.clock.now,
         expertise: true,
         regrowth: true,
+      }),
+    );
+  }
+  if (input.residentProducts) {
+    if (!materialsEnabled) throw Error('resident-products-require-materials');
+    world = applyWorldEvent(
+      world,
+      enableResidentProductsEvent({
+        simulationId: 'manifest-seed',
+        requestId: 'seed-resident-products-v1',
+        nextSequence: 1,
+        at: world.clock.now,
+        policy: createResidentProductsPolicy(
+          seededGoodEffects(openWorldPolicies(seed, world, rhythm)),
+        ),
       }),
     );
   }
@@ -673,6 +694,7 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
+      ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       mode: 'experimental-open-agent',
@@ -726,6 +748,25 @@ export function createOpenSocietyManifest(input: {
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },
   };
+}
+/**
+ * Each seeded good with what the engine does with it: satiety when eaten (the town's eat policy)
+ * and utility when consumed (consumable final goods only; a durable good's utility lasts its
+ * lifetime and is not carried into a product).
+ */
+function seededGoodEffects(policies: WorldCommandPolicies) {
+  return Object.fromEntries(
+    commodities.map((c) => {
+      const rule = policies.consumption?.rules[c.name];
+      return [
+        c.name,
+        {
+          satiety: policies.satietyRecoveryByCommodity[c.name] ?? 0,
+          utility: rule?.kind === 'consumable' ? rule.utilityPoints : 0,
+        },
+      ];
+    }),
+  );
 }
 /** One parameter record for resident-immigration-v1: evaluated once per simulated day. */
 export function residentImmigrationPolicy(

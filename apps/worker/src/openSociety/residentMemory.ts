@@ -1,5 +1,6 @@
 import type { OpenAgentMemoryPolicy } from '@aivilization/agent-runtime';
 import type { CognitiveEntry } from '@aivilization/memory';
+import { residentIdentity } from './residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 /**
@@ -95,7 +96,7 @@ export function residentNotebook(
     const notes = about.get(id)!;
     return {
       id,
-      name: manifest.residents.find((resident) => resident.id === id)?.displayName ?? id,
+      name: residentIdentity(state, manifest, id)?.displayName ?? id,
       why,
       notes: notes.slice(0, policy.notesPerPerson).map((e) => indexLine(e, policy.titleChars)),
       notesTotal: notes.length,

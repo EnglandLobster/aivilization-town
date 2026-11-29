@@ -59,3 +59,4 @@ export * from './successionControlExecutionModel';
 export * from './successionControlExecution';
 
 export * from './residentAdmission';
+export * from './residentImmigration';

@@ -186,6 +186,11 @@ export type OpenSocietyState = {
   /** How many recent experiences `memories` keeps per resident (the manifest's `contextMemories`). */
   readonly memoryWindow: number;
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
+  /**
+   * Residents who arrived after the town was created (resident-immigration-v1), by ID. The
+   * manifest lists only the initial residents; absent until the first arrival.
+   */
+  readonly arrivedResidents?: Readonly<Record<string, ResidentIdentity>>;
   /** Pending reminders only. Done ones, and every earlier version, are in the history store. */
   readonly reminders: Readonly<Record<string, ResidentReminder>>;
   /**
@@ -209,6 +214,8 @@ export type OpenSocietyEffects = {
   readonly cognitiveEvents?: readonly CognitiveEvent[];
   readonly experiences?: readonly ResidentExperience[];
   readonly residents?: readonly ResidentRuntimeState[];
+  /** Identities of newcomers; their bodies arrive by world event in the same commit. */
+  readonly arrivals?: readonly ResidentIdentity[];
   readonly reminders?: readonly ResidentReminder[];
   readonly turns?: readonly ResidentTurn[];
 };

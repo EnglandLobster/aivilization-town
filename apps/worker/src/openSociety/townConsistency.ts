@@ -12,6 +12,7 @@ import {
   assertPhysicalHousingRestPolicy,
   assertPublicEmploymentState,
   assertPublicHousingState,
+  assertResidentImmigrationPolicy,
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
 } from '@aivilization/society';
@@ -68,6 +69,7 @@ export function assertTownConsistency(
     assertPublicProcedure(publicGov.authority.procedure, publicGov.authority.grant);
     assertValidTownGovernancePolicy(publicGov.institutionPolicy);
   }
+  if (world.residentImmigration) assertResidentImmigrationPolicy(world.residentImmigration.policy);
   assertEducationAuthorityState(world);
   if (world.residentRest) {
     assertResidentRestPolicy(world.residentRest.policy);

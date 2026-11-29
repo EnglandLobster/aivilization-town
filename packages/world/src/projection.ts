@@ -1,4 +1,8 @@
 import {
+  applyResidentImmigrationProjection,
+  type ResidentImmigrationState,
+} from './residentImmigration';
+import {
   applyResidentAdmissionProjection,
   assertResidentAdmissionSnapshot,
   residentIdentityAdmissionRejection,
@@ -486,6 +490,8 @@ export type WorldProjection = {
   readonly publicHousing?: PublicHousingState;
   readonly physicalHousingRest?: PhysicalHousingRestPolicy;
   readonly housingOccupancy?: HousingOccupancyState;
+  /** Arrival of new residents (resident-immigration-v1); absent: the population is fixed. */
+  readonly residentImmigration?: ResidentImmigrationState;
   readonly housingChoice?: HousingChoiceState;
   readonly residentRest?: ResidentRestState;
   readonly residentStudy?: ResidentStudyState;
@@ -1088,6 +1094,8 @@ export function applyWorldEventWithPrincipalAuthority(
   assertPhysicalHousingRestEvidence(sourceProjection, event);
   const occupancy = applyHousingOccupancyProjection(sourceProjection, event);
   if (occupancy) return occupancy;
+  const immigration = applyResidentImmigrationProjection(sourceProjection, event);
+  if (immigration) return immigration;
   const housingChoice = applyHousingChoiceProjection(sourceProjection, event);
   if (housingChoice) return housingChoice;
   assertPublicEmploymentEventSource(sourceProjection, event);

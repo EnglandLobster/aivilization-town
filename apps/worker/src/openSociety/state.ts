@@ -21,6 +21,7 @@ import type {
   OpenSocietyState,
   OpenSocietyEffects,
   ResidentExperience,
+  ResidentIdentity,
   ResidentMemories,
   ResidentReminder,
   ResidentTurn,
@@ -189,6 +190,33 @@ function applyUnorderedSocietyEffects(
   }
   const memories = appendExperiences(state, effects.experiences ?? []);
   const residents = upsert(state.residents, effects.residents, (resident) => resident.actorId);
+  let arrivedResidents = state.arrivedResidents;
+  if (effects.arrivals?.length) {
+    const added: Record<string, ResidentIdentity> = { ...arrivedResidents };
+    for (const identity of effects.arrivals) {
+      if (
+        Object.hasOwn(added, identity.id) ||
+        !residents[identity.id] ||
+        state.residents[identity.id] ||
+        !world.agents[identity.id]
+      )
+        throw Error('invalid-resident-arrival-effects');
+      added[identity.id] = identity;
+    }
+    arrivedResidents = added;
+    // Bounds sized for the population follow it (see societyKernelPolicy): they only grow.
+    const population = Object.keys(residents).length;
+    if (coordination && coordination.policy.maxDuePerAdvance < population)
+      coordination = {
+        ...coordination,
+        policy: { ...coordination.policy, maxDuePerAdvance: population },
+      };
+    if (sharedRecords && sharedRecords.policy.maxRecords < population)
+      sharedRecords = {
+        ...sharedRecords,
+        policy: { ...sharedRecords.policy, maxRecords: population },
+      };
+  }
   return {
     ...state,
     ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
@@ -203,6 +231,7 @@ function applyUnorderedSocietyEffects(
     cognition,
     memories,
     residents,
+    ...(arrivedResidents ? { arrivedResidents } : {}),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, residents, effects),
   };

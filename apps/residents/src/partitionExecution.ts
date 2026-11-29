@@ -71,10 +71,39 @@ export class ResidentPartitionExecution {
         actors.add(a);
       }
     }
-    if (Object.keys(runtime.state.residents).some((a) => !actors.has(a)))
+    // Every initial resident is listed; residents who arrive later are assigned by `owned`.
+    const arrived = runtime.state.arrivedResidents ?? {};
+    if (
+      Object.keys(runtime.state.residents).some((a) => !actors.has(a) && !Object.hasOwn(arrived, a))
+    )
       throw Error('incomplete-partition-ownership');
     bindResidentPartitions(runtime.journal.rootDir, configuration);
     this.authorityId = residentPartitionAuthorityId(runtime.journal.rootDir);
+  }
+  private ownership?: {
+    readonly arrived: object | undefined;
+    readonly byPartition: Map<string, Set<string>>;
+  };
+  /**
+   * The residents a partition schedules: those its configuration lists, plus the arrived
+   * residents nobody lists, dealt in ID (arrival) order over the partitions sorted by ID. A
+   * newcomer's partition never changes, because later arrivals have later IDs. Recomputed only
+   * when someone arrives (the state's arrival table is then a new object).
+   */
+  private owned(partitionId: string): ReadonlySet<string> {
+    const arrived = this.runtime.state.arrivedResidents;
+    if (this.ownership === undefined || this.ownership.arrived !== arrived) {
+      const partitions = this.configuration.partitions;
+      const byPartition = new Map(partitions.map((p) => [p.id, new Set<string>(p.actors)]));
+      const listed = new Set(partitions.flatMap((p) => p.actors));
+      const order = partitions.map((p) => p.id).sort();
+      Object.keys(arrived ?? {})
+        .filter((id) => !listed.has(id))
+        .sort()
+        .forEach((id, index) => byPartition.get(order[index % order.length]!)!.add(id));
+      this.ownership = { arrived, byPartition };
+    }
+    return this.ownership.byPartition.get(partitionId)!;
   }
   partition(token: string): string | undefined {
     return this.configuration.partitions.find((p) => equal(token, p.token))?.id;
@@ -111,9 +140,8 @@ export class ResidentPartitionExecution {
       return existing.claimId === claimId
         ? this.delivery(existing)
         : { status: 'waiting' as const, simulationTime: this.runtime.state.world.clock.now };
-    const owned = new Set(partition.actors);
-    let actor =
-      [...partition.actors].sort().find((a) => this.pending(a)) ?? this.runtime.nextResident(owned);
+    const owned = this.owned(partition.id);
+    let actor = [...owned].sort().find((a) => this.pending(a)) ?? this.runtime.nextResident(owned);
     if (!actor) {
       const pending = Object.keys(this.runtime.state.residents).some((a) => this.pending(a));
       // The clock moves only when no turn is out anywhere and nobody, in any partition, is due.
@@ -127,7 +155,8 @@ export class ResidentPartitionExecution {
           `partition-clock-${this.runtime.state.revision}`,
         );
         if (!result.ok) throw Error(result.error ?? 'partition-clock-refused');
-        actor = this.runtime.nextResident(owned);
+        // The advance may have brought newcomers, some of them this partition's.
+        actor = this.runtime.nextResident(this.owned(partition.id));
       }
     }
     if (!actor)

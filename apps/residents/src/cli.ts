@@ -16,10 +16,11 @@ import {
   createSocietyMetrics,
   planResidentRound,
   postRoundAdvanceMs,
+  residentIds,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import type { OpenSocietyManifest } from '@aivilization/worker';
-import { loadResidentCredentials } from './credentials';
+import { loadResidentCredentials, type ResidentCredentials } from './credentials';
 import { syncSocietyReplica } from './replica';
 import {
   createResidentDriver,
@@ -39,6 +40,9 @@ const { values, positionals } = parseArgs({
   options: {
     root: { type: 'string', default: '.local/open-residents' },
     count: { type: 'string', default: '3' },
+    districts: { type: 'string' },
+    'immigration-max-per-day': { type: 'string' },
+    'immigration-max-population': { type: 'string' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -81,11 +85,28 @@ function integer(value: string, minimum: number, maximum: number): number {
     throw new Error(`Expected integer in [${minimum}, ${maximum}]`);
   return parsed;
 }
+/** Both limits or neither: immigration is off unless the operator names its hard caps. */
+function immigrationOption() {
+  const perDay = values['immigration-max-per-day'];
+  const population = values['immigration-max-population'];
+  if (perDay === undefined && population === undefined) return {};
+  if (perDay === undefined || population === undefined)
+    throw new Error('immigration-requires-max-per-day-and-max-population');
+  return {
+    immigration: {
+      maxArrivalsPerInterval: integer(perDay, 0, 9999),
+      maxPopulation: integer(population, 1, 9999),
+    },
+  };
+}
 function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 const HELP = `Open Agent Society — one authoritative experimental town
   init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
+          [--districts N (more districts than the count needs: room to grow)]
+          [--immigration-max-per-day N --immigration-max-population N (resident-immigration-v1: newcomers arrive once a
+          simulated day, at most min(N per day, vacant homes, max population - population); off unless both are given)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -117,9 +138,7 @@ run saves report.json, report.md, and per-resident driver evidence (agent/<id>/<
 function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
   if (runtime.state.residents[actorId]?.lastFinishedTurnId !== undefined)
     return '链路验收模式（不是自然涌现研究）：这是再次唤醒。请查询实际地点/活动，检索自己的经历和认知，读取收到的消息或已知公共文档，依据真实证据更新一条自己的认知，并向另一位居民发送简短真实反馈。可继续自己想做的事，最后使用等待工具交接。不得声称没有工具证据的结果。';
-  const others = runtime.manifest.residents
-    .filter((identity) => identity.id !== actorId)
-    .map((identity) => identity.id);
+  const others = residentIds(runtime.state).filter((id) => id !== actorId);
   return `链路验收模式（不是自然涌现研究）：请用真实工具验证完整链路。先自主发现所需能力并观察世界；检索个人经历；创建一条自己的目标或认识；查询已有公共信息空间，若没有合适空间可创建允许大家投稿的公共空间，并写一篇你自己的文档（内容由你决定）；通过消息告知一位居民 ${others.join(' / ')} 这份文档的位置；发起前往一个可达地点的真实移动并确认工具返回的行程状态；最后使用等待工具等待到达并留下摘要。已有消息可阅读、回应。具体想法、地点和文字由你决定。动作失败时根据实际错误修正，不伪造成功。`;
 }
 
@@ -144,7 +163,7 @@ async function runConcurrentRounds(input: {
   readonly runtime: OpenSocietyRuntime;
   readonly driver: ResidentDriverConfig;
   readonly endpoint: string;
-  readonly tokens: Readonly<Record<string, string>>;
+  readonly credentials: ResidentCredentials;
   /** Turns to start in this invocation, or a town-wide target of acted opportunities. */
   readonly limit: { readonly turns: number } | { readonly targetOpportunities: number };
   readonly timeout: number;
@@ -178,7 +197,8 @@ async function runConcurrentRounds(input: {
       const sessionId = runtime.state.residents[actorId]?.sessionId;
       const turn = runtime.beginTurn(actorId);
       const driver = createResidentDriver(input.driver, {
-        connection: { endpoint: input.endpoint, token: input.tokens[actorId]! },
+        // A newcomer who arrived during this run gets their token before their first turn.
+        connection: { endpoint: input.endpoint, token: input.credentials.issue(actorId) },
         directory: residentDriverDirectory(root, input.driver.kind, actorId),
         ...(sessionId === undefined ? {} : { sessionId }),
       });
@@ -280,6 +300,13 @@ async function main() {
     throw new Error('invalid-initialization');
   if (values.profile !== undefined && (command !== 'init' || !isTownProfile(values.profile)))
     throw new Error('invalid-or-conflicting-initialization-profile');
+  if (
+    command !== 'init' &&
+    ['districts', 'immigration-max-per-day', 'immigration-max-population'].some(
+      (key) => values[key as keyof typeof values] !== undefined,
+    )
+  )
+    throw new Error('town-shape-options-require-init');
   if (
     (values.host || values['advertise-host'] || values['tls-key'] || values['tls-cert']) &&
     command !== 'serve'
@@ -404,14 +431,15 @@ async function main() {
           ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
           count: integer(values.count, 1, OPEN_SOCIETY_MAX_RESIDENTS),
           initialization: values.initialization as 'settled' | 'newcomers',
+          ...(values.districts === undefined
+            ? {}
+            : { districts: integer(values.districts, 1, 50) }),
+          ...immigrationOption(),
         })
       : undefined,
   );
   try {
-    const credentials = loadResidentCredentials(
-      root,
-      runtime.manifest.residents.map((resident) => resident.id),
-    );
+    const credentials = loadResidentCredentials(root, residentIds(runtime.state));
     if (command === 'init') {
       print({
         root,
@@ -524,7 +552,7 @@ async function main() {
           runtime,
           driver: config,
           endpoint: server.url,
-          tokens: credentials.residents,
+          credentials,
           limit:
             values['target-opportunities'] === undefined
               ? { turns: turnCount }
@@ -550,7 +578,7 @@ async function main() {
         const sessionId = runtime.state.residents[actorId]?.sessionId;
         const turn = runtime.beginTurn(actorId);
         const resident = createResidentDriver(config, {
-          connection: { endpoint: server.url, token: credentials.residents[actorId]! },
+          connection: { endpoint: server.url, token: credentials.issue(actorId) },
           directory: residentDriverDirectory(root, config.kind, actorId),
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(values.mode === 'verification' ? { task: verificationTask(runtime, actorId) } : {}),
@@ -588,7 +616,7 @@ async function main() {
           // This is test orchestration, not a hidden instruction or citizen decision.
           if (
             values.mode === 'verification' &&
-            (index + 1) % runtime.manifest.residents.length === 0
+            (index + 1) % Object.keys(runtime.state.residents).length === 0
           ) {
             const arrivals = Object.values(runtime.state.world.activityTimeByAgent)
               .map((activity) => activity.availableAt)

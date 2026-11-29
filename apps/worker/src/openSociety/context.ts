@@ -15,6 +15,7 @@ import { createWorldDecisionContextFromProjection } from '../worldDecisionContex
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
+import { residentIdentity } from './residentIdentity';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -48,7 +49,7 @@ export function visiblePeople(
     .map((other) => ({
       id: other.agentId,
       name:
-        manifest.residents.find((resident) => resident.id === other.agentId)?.displayName ??
+        residentIdentity(state, manifest, other.agentId)?.displayName ??
         other.registration?.displayName ??
         other.agentId,
       job: other.job,
@@ -60,7 +61,7 @@ export function buildOpenResidentContext(
   actorId: string,
   policies: WorldCommandPolicies,
 ) {
-  const identity = manifest.residents.find((resident) => resident.id === actorId);
+  const identity = residentIdentity(state, manifest, actorId);
   const resident = state.residents[actorId];
   if (identity === undefined || resident === undefined || state.world.agents[actorId] === undefined)
     throw new ToolRefusal('unknown-resident');

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
-import { OpenSocietyRuntime, planResidentRound, postRoundAdvanceMs } from '@aivilization/worker';
+import {
+  OpenSocietyRuntime,
+  planResidentRound,
+  postRoundAdvanceMs,
+  residentIds,
+} from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
   createResidentDriver,
@@ -54,10 +59,7 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
   let server: Awaited<ReturnType<typeof startResidentServer>>;
   let credentials: ReturnType<typeof loadResidentCredentials>;
   try {
-    credentials = loadResidentCredentials(
-      options.root,
-      runtime.manifest.residents.map((r) => r.id),
-    );
+    credentials = loadResidentCredentials(options.root, residentIds(runtime.state));
     server = await startResidentServer(runtime, credentials, options.port ?? 0, {
       ownsScheduling: true,
     });
@@ -91,7 +93,8 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
       try {
         const driverInput = {
           actorId,
-          connection: { endpoint: server.url, token: credentials.residents[actorId]! },
+          // A newcomer who arrived during this run gets their token here, before their first turn.
+          connection: { endpoint: server.url, token: credentials.issue(actorId) },
           directory: residentDriverDirectory(options.root, driverConfig?.kind ?? 'agent', actorId),
           ...(sessionId ? { sessionId } : {}),
         };

@@ -9,6 +9,8 @@
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
 //     [--resident-memory (resident-memory-v1 context; residents also write notes)]
 //     [--addressed-wake (resident-addressed-wake-v1 on top of the profile)]
+//     [--grow-to N --arrivals-per-day K [--districts D]] (resident-immigration-v1: start with --count,
+//     newcomers arrive once a simulated day up to N residents; D districts of room, default enough for N)
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
 // (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection,
@@ -25,6 +27,7 @@ import {
   OpenSocietyRuntime,
   planResidentRound,
   postRoundAdvanceMs,
+  residentIds,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 
@@ -39,11 +42,22 @@ const { values } = parseArgs({
     verify: { type: 'boolean', default: false },
     'resident-memory': { type: 'boolean', default: false },
     'addressed-wake': { type: 'boolean', default: false },
+    'grow-to': { type: 'string' },
+    'arrivals-per-day': { type: 'string' },
+    districts: { type: 'string' },
   },
 });
 const count = Number(values.count);
 const simDays = Number(values.days);
-const concurrency = Number(values.concurrency ?? count);
+const growTo = values['grow-to'] === undefined ? undefined : Number(values['grow-to']);
+// Room to grow: town-districts-v1 has 100 homes per district.
+const districts =
+  values.districts !== undefined
+    ? Number(values.districts)
+    : growTo === undefined
+      ? undefined
+      : Math.max(Math.ceil(count / 40), Math.ceil(growTo / 100));
+const concurrency = Number(values.concurrency ?? growTo ?? count);
 const root = mkdtempSync(join(tmpdir(), `town-bench-${count}-`));
 const dirBytes = (dir) =>
   readdirSync(dir, { withFileTypes: true }).reduce(
@@ -68,6 +82,15 @@ try {
     profile: values.profile,
     count,
     initialization: 'settled',
+    ...(districts === undefined ? {} : { districts }),
+    ...(growTo === undefined
+      ? {}
+      : {
+          immigration: {
+            maxArrivalsPerInterval: Number(values['arrivals-per-day'] ?? growTo),
+            maxPopulation: growTo,
+          },
+        }),
   });
   // Compare schedules on the same town: without the grid (historical) or with another quantum.
   const grid = values['wake-grid'];
@@ -81,7 +104,8 @@ try {
     policy.addressedWake = { version: 'resident-addressed-wake-v1', maxAddressees: 8 };
   const manifest = { ...created, policy };
   let runtime = new OpenSocietyRuntime(root, manifest);
-  const ids = manifest.residents.map((resident) => resident.id);
+  // Everyone in town now; newcomers join when they arrive.
+  let ids = residentIds(runtime.state);
   const locations = Object.keys(manifest.initialWorld.locations);
   // Residents move within their home district (town-districts-v1 suffixes IDs with -dNN) and
   // study only at a course location, going to their district's school first.
@@ -89,7 +113,7 @@ try {
   const localPlaces = (actorId) =>
     locations.filter(
       (id) =>
-        districtOf(id) === districtOf(manifest.initialWorld.agents[actorId].residenceLocationId),
+        districtOf(id) === districtOf(runtime.state.world.agents[actorId].residenceLocationId),
     );
   const isSchool = (id) => manifest.initialWorld.locations[id]?.kind === 'education';
   const start = runtime.state.world.clock.now;
@@ -119,6 +143,7 @@ try {
         stateMB: round(JSON.stringify(runtime.state).length / 1e6),
         snapshotMB: round(newestSnapshotBytes(root) / 1e6),
         heapMB: Math.round(process.memoryUsage().heapUsed / 1e6),
+        population: Object.keys(runtime.state.residents).length,
       };
     }
     return byDay[index];
@@ -151,9 +176,13 @@ try {
     });
     revisions.set(id, expectedRevision + 1);
   };
+  let residentDays = 0;
   const advance = (deltaMs) => {
     calls.advance++;
+    const from = runtime.state.world.clock.now;
+    const people = Object.keys(runtime.state.residents).length;
     const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
+    residentDays += (people * (runtime.state.world.clock.now - from)) / 86_400_000;
     if (!advanced.ok) throw new Error(advanced.error);
   };
   let turns = 0;
@@ -167,6 +196,8 @@ try {
       advance(plan.deltaMs);
       continue;
     }
+    if (ids.length !== Object.keys(runtime.state.residents).length)
+      ids = residentIds(runtime.state);
     rounds.count++;
     rounds.due += plan.due;
     rounds.maxDue = Math.max(rounds.maxDue, plan.due);
@@ -230,6 +261,7 @@ try {
     if (cadence !== undefined) advance(cadence);
   }
   const wallMs = performance.now() - wallStart;
+  ids = residentIds(runtime.state);
   const commits = runtime.state.revision;
   const simulated = (runtime.state.world.clock.now - start) / 86_400_000;
   globalThis.gc?.();
@@ -268,6 +300,8 @@ try {
   const openStart = performance.now();
   runtime = new OpenSocietyRuntime(root);
   const reopenMs = performance.now() - openStart;
+  // Commits replayed after the newest snapshot: what the reopen time is mostly made of.
+  const reopenReplayedCommits = runtime.state.revision - runtime.journal.openedFromSnapshot;
   runtime.close();
   let verifyMs;
   if (values.verify) {
@@ -279,6 +313,15 @@ try {
     JSON.stringify(
       {
         count,
+        ...(growTo === undefined
+          ? {}
+          : {
+              growTo,
+              arrivalsPerDay: Number(values['arrivals-per-day'] ?? growTo),
+              districts,
+              finalPopulation: ids.length,
+              populationByDay: byDay.map((day) => day.population),
+            }),
         profile: values.profile,
         wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
         residentMemory: runtime.manifest.policy.memory?.version ?? null,
@@ -293,7 +336,7 @@ try {
         townMB: round(bytes / 1e6),
         // Every experience and reminder/cognition version, on disk (derived from the journal).
         historyMB: round(historyBytes / 1e6),
-        mbPerResidentDay: round(bytes / 1e6 / count / simulated),
+        mbPerResidentDay: round(bytes / 1e6 / residentDays),
         bytesPerCommit: Math.round(bytes / commits),
         msPerInvoke: round(spent.invoke / calls.invoke),
         msPerAdvance: round(spent.advance / calls.advance),
@@ -314,6 +357,7 @@ try {
         stateMB,
         snapshotMB: round(newestSnapshotBytes(root) / 1e6),
         reopenSeconds: round(reopenMs / 1000),
+        reopenReplayedCommits,
         ...(verifyMs === undefined ? {} : { verifyJournalSeconds: round(verifyMs / 1000) }),
         refusals,
         ...(values.breakdown

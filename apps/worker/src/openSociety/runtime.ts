@@ -5,7 +5,13 @@ import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import { executeHousingChoiceTool } from './housingChoiceTools';
 import { nextConstructionBoundary, nextPremisesWearBoundary } from '@aivilization/premises';
-import { registerConstructionSiteEvent } from '@aivilization/world';
+import {
+  applyWorldEvent,
+  nextResidentImmigrationBoundary,
+  registerConstructionSiteEvent,
+  residentArrivalsEvaluatedEvent,
+  residentArrivedEvent,
+} from '@aivilization/world';
 import {
   executePremisesTool,
   advanceOpenPremises,
@@ -52,7 +58,7 @@ import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
 import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
-import { openWorldPolicies, serializableWorldPolicy } from './manifest';
+import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
@@ -834,11 +840,14 @@ export class OpenSocietyRuntime {
       return cached.fingerprint === fingerprint
         ? cached.result
         : this.failure('request-id-conflict');
+    // Arrivals due at the current instant (an earlier advance stopped there) come first.
+    this.settleImmigration();
     const events: WorldEvent[] = [];
     let working = this.state;
     const requested = working.world.clock.now + deltaMs;
     if (!Number.isSafeInteger(requested)) return this.failure('invalid-time-target');
-    let target = requested;
+    // An advance ends at the next arrival boundary, so arrivals are decided on the world at it.
+    let target = Math.min(requested, nextResidentImmigrationBoundary(working.world) ?? requested);
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
     // there; admission keeps every single instant within the budget, so time always progresses.
@@ -1004,8 +1013,89 @@ export class OpenSocietyRuntime {
         simulationTime: next.world.clock.now,
       },
     });
+    this.settleImmigration();
     this.runDuePlans();
     return advanced;
+  }
+  /**
+   * At an arrival boundary (resident-immigration-v1), commits the public evaluation and its
+   * arrivals in one system commit: each newcomer's body as a world event (their starting cash an
+   * explicit inflow from outside the town), their identity and their runtime record. A newcomer is
+   * due at once and is scheduled like everyone else. Nothing happens when immigration is off.
+   */
+  private settleImmigration(): void {
+    const world = this.state.world;
+    const boundary = nextResidentImmigrationBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    if (world.clock.now > boundary) throw new Error('resident-immigration-boundary-passed');
+    const requestId = `immigration-${boundary}`;
+    const at = world.clock.now;
+    const evaluated = residentArrivalsEvaluatedEvent({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId: `${requestId}:evaluated`,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (evaluated.type !== 'ResidentArrivalsEvaluated') throw new Error('unexpected-event');
+    const decision = evaluated.payload.decision;
+    const events: WorldEvent[] = [evaluated];
+    let working = applyWorldEvent(world, evaluated);
+    const newcomers = generatedNewcomers(
+      this.manifest,
+      Object.keys(this.state.residents).length,
+      decision.arrivals,
+    );
+    for (const { identity, seed } of newcomers) {
+      if (this.state.residents[identity.id] !== undefined || working.agents[identity.id])
+        throw new Error('resident-id-taken');
+      const arrived = residentArrivedEvent({
+        projection: working,
+        simulationId: this.manifest.simulationId,
+        requestId: `${requestId}:${identity.id}`,
+        nextSequence: this.state.worldSequence + events.length + 1,
+        agentId: identity.id,
+        seed,
+      });
+      events.push(arrived);
+      working = applyWorldEvent(working, arrived);
+    }
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.immigration',
+      {
+        worldEvents: events,
+        arrivals: newcomers.map((n) => n.identity),
+        residents: newcomers.map(({ identity }) => ({
+          actorId: identity.id,
+          lastTurnOrdinal: 0,
+          nextWakeAt: at,
+          wakeReason: 'arrived',
+          unreadMessageIds: [],
+        })),
+        experiences: newcomers.map(({ identity }) => {
+          const home = working.agents[identity.id]!.residenceLocationId!;
+          return {
+            id: `experience-arrival-${identity.id}`,
+            ownerId: identity.id,
+            at,
+            kind: 'observation' as const,
+            summary: `You arrived in town. Your registered home is ${working.locations[home]?.name ?? home} (${home}), where you are now.`,
+            sourceIds: [requestId],
+            people: [],
+            provenance: 'firsthand' as const,
+          };
+        }),
+      },
+      {
+        policyVersion: evaluated.payload.policyVersion,
+        at,
+        population: decision.population,
+        vacancy: decision.vacancy,
+        limitedBy: decision.limitedBy,
+        arrived: newcomers.map((n) => n.identity.id),
+      },
+    );
   }
   private requireResident(actorId: string) {
     if (

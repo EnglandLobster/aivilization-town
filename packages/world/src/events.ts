@@ -8,6 +8,11 @@ import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aiviliza
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState, HousingStandardChoice } from '@aivilization/society';
+import type { ResidentImmigrationPolicy } from '@aivilization/society';
+import type {
+  ResidentArrivalsEvaluatedPayload,
+  ResidentArrivedPayload,
+} from './residentImmigration';
 import type {
   EnterpriseControlEvent,
   EnterpriseManagementAuthority,
@@ -1685,6 +1690,9 @@ export type WorldEventPayloadByType = {
   readonly ResidentRestEnabled: { readonly policy: ResidentRestPolicy };
   readonly ResidentHousingOccupancyEnabled: HousingOccupancyState;
   readonly ResidentHousingVacated: HousingVacated;
+  readonly ResidentImmigrationEnabled: { readonly policy: ResidentImmigrationPolicy };
+  readonly ResidentArrivalsEvaluated: ResidentArrivalsEvaluatedPayload;
+  readonly ResidentArrived: ResidentArrivedPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
   readonly ResidentPublicEmploymentEnabled: { readonly state: PublicEmploymentState };
   readonly ResidentPublicGovernanceEnabled: {

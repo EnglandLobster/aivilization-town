@@ -134,6 +134,9 @@ function roundBag(bag: Bag): Bag {
 const PLAN_STEP_REQUEST = /^plan-[0-9a-f]{32}$/;
 export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const residents = new Set(manifest.residents.map((resident) => resident.id));
+  const initialPopulation = residents.size;
+  let arrivals = 0;
+  let evaluations = 0;
   const dayMs = manifest.rhythm?.dayLengthMs ?? 86_400_000;
   let commits = 0;
   let firstAt: number | undefined;
@@ -230,6 +233,12 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     const type = str(event.type) ?? 'unknown';
     const p = record(event.payload) ?? {};
     const at = num(event.occurredAt) || commitAt;
+    // A newcomer is a resident from the event that brings them, so their starting cash (an
+    // accounting inflow from the external sector, traced below) is their first inflow.
+    if (type === 'ResidentArrived' && str(p.agentId) !== undefined) {
+      residents.add(str(p.agentId)!);
+      arrivals++;
+    }
     // Passive time records its resulting state too; only its declared flows are money movements.
     const transactions = accountingTransactions(
       type === 'ResidentTimeSettled' ? p.transactions : p,
@@ -270,6 +279,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         return;
       case 'ResourceTransferred':
         interact(str(p.sourceAgentId), str(p.targetAgentId), 'gift', at);
+        return;
+      case 'ResidentArrivalsEvaluated':
+        evaluations++;
         return;
       case 'ResidentialTierUpgraded':
         money(outflow, str(p.agentId), 'housingUpgrade', num(p.currencyCost));
@@ -457,6 +469,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         version: SOCIETY_METRICS_VERSION,
         simulationId: manifest.simulationId,
         population: residents.size,
+        // resident-immigration-v1: newcomers' starting cash is inflow external:resident-immigration.
+        immigration: { initialPopulation, arrivals, evaluations },
         commits,
         simulatedDays: round((lastAt - (firstAt ?? 0) || 0) / dayMs),
         attention: {

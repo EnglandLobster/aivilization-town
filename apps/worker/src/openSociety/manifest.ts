@@ -11,7 +11,7 @@ import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
 import { publicHousingWorldPolicies, enablePublicHousingEvent } from '@aivilization/world';
-import { enableHousingChoiceEvent } from '@aivilization/world';
+import { enableHousingChoiceEvent, enableResidentImmigrationEvent } from '@aivilization/world';
 import { enablePublicEmploymentEvent, publicEmploymentWorldPolicies } from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
 import { enablePublicLaborEvent } from '@aivilization/world';
@@ -60,7 +60,12 @@ import {
   INVENTORY_REQUEST_PRECISION,
 } from '@aivilization/economy';
 import { COLLECTIVES_POLICY } from '@aivilization/collaboration';
-import { RESIDENT_RHYTHM_POLICY, type ResidentRhythmPolicy } from '@aivilization/society';
+import {
+  RESIDENT_IMMIGRATION_VERSION,
+  RESIDENT_RHYTHM_POLICY,
+  type ResidentImmigrationPolicy,
+  type ResidentRhythmPolicy,
+} from '@aivilization/society';
 import { applyResidentRhythm } from './rhythmPolicy';
 import { COMMERCE_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
@@ -103,6 +108,17 @@ import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
 /** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
 export const OPEN_SOCIETY_MAX_RESIDENTS = 2_000;
+/** Resident IDs and names: resident-0001, 市民 0001, ... in creation (and arrival) order. */
+const RESIDENT_SERIES = {
+  idPrefix: 'resident',
+  displayNamePrefix: '市民',
+  serialDigits: 4,
+} as const;
+const TEMPLATE_BACKGROUNDS = [
+  '初始化背景：你对新地方和生活方式感兴趣，也重视自己作决定。你尚未决定今天做什么；这不是要求你必须探索或旅游。',
+  '初始化背景：你喜欢倾听与记录，对人的不同看法感到好奇。你可以改变兴趣，也可以独处，不必承担固定任务。',
+  '初始化背景：你愿意尝试动手做事情，珍惜已有的生活经验。你可以重新考虑自己的目标，没有预设的赚钱指标。',
+] as const;
 /**
  * What one district brings to a town (town-districts-v1). A town of D districts has D times each, so
  * per-capita amounts stay those of a full small-town district at any size. Places, homes, sources and
@@ -224,6 +240,14 @@ export function createOpenSocietyManifest(input: {
   /** Economy shape for interdependence experiments; omitted keeps the historical defaults. */
   economy?: OpenSocietyEconomyShape;
   initialization?: 'settled' | 'newcomers';
+  /**
+   * Districts to generate (town-districts-v1); at least the number the population needs, which is
+   * the default. More districts are room to grow into: their homes, places and endowments exist
+   * from the start.
+   */
+  districts?: number;
+  /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
+  immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
 }): OpenSocietyManifest {
   if (
     input.enterprisePrograms &&
@@ -235,7 +259,13 @@ export function createOpenSocietyManifest(input: {
   const count = input.count ?? 3;
   if (!Number.isSafeInteger(count) || count < 1 || count > OPEN_SOCIETY_MAX_RESIDENTS)
     throw new Error(`open-experiment-count-must-be-1-to-${OPEN_SOCIETY_MAX_RESIDENTS}`);
-  const districts = townDistrictCount(count);
+  const districts = input.districts ?? townDistrictCount(count);
+  if (
+    !Number.isSafeInteger(districts) ||
+    districts < townDistrictCount(count) ||
+    districts > townDistrictCount(OPEN_SOCIETY_MAX_RESIDENTS)
+  )
+    throw new Error('invalid-town-district-count');
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
@@ -246,9 +276,7 @@ export function createOpenSocietyManifest(input: {
     name: 'Open residents',
     description: 'Open agent experiment; initial backgrounds are not lived events.',
     agentCount: count,
-    idPrefix: 'resident',
-    displayNamePrefix: '市民',
-    serialDigits: 4,
+    ...RESIDENT_SERIES,
     locations: createTownDistrictLocations(districts),
     ...allocateTownDistrictResidents(count, initialization),
   });
@@ -465,11 +493,17 @@ export function createOpenSocietyManifest(input: {
     );
   if (input.elapsedRest)
     assertResidentRestTimeCompatibility(openWorldPolicies(seed, world, rhythm));
-  const backgrounds = [
-    '初始化背景：你对新地方和生活方式感兴趣，也重视自己作决定。你尚未决定今天做什么；这不是要求你必须探索或旅游。',
-    '初始化背景：你喜欢倾听与记录，对人的不同看法感到好奇。你可以改变兴趣，也可以独处，不必承担固定任务。',
-    '初始化背景：你愿意尝试动手做事情，珍惜已有的生活经验。你可以重新考虑自己的目标，没有预设的赚钱指标。',
-  ];
+  if (input.immigration)
+    world = applyWorldEvent(
+      world,
+      enableResidentImmigrationEvent({
+        projection: world,
+        policy: residentImmigrationPolicy(input.immigration),
+        requestId: 'seed-resident-immigration-v1',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
   return {
     ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
     ...(input.societyKernel === false
@@ -528,7 +562,8 @@ export function createOpenSocietyManifest(input: {
       id: agent.agentId,
       displayName: agent.displayName,
       background:
-        initialized?.backgrounds[agent.agentId] ?? backgrounds[index % backgrounds.length]!,
+        initialized?.backgrounds[agent.agentId] ??
+        TEMPLATE_BACKGROUNDS[index % TEMPLATE_BACKGROUNDS.length]!,
       ...(initialized ? { acquaintances: initialized.acquaintances[agent.agentId] ?? [] } : {}),
     })),
     provenance: {
@@ -637,6 +672,7 @@ export function createOpenSocietyManifest(input: {
             coordination: SOCIETY_KERNEL_POLICY.coordination.version,
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
+      ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       mode: 'experimental-open-agent',
@@ -690,6 +726,62 @@ export function createOpenSocietyManifest(input: {
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },
   };
+}
+/** One parameter record for resident-immigration-v1: evaluated once per simulated day. */
+export function residentImmigrationPolicy(
+  limits: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>,
+): ResidentImmigrationPolicy {
+  return {
+    version: RESIDENT_IMMIGRATION_VERSION,
+    intervalMs: RESIDENT_RHYTHM_POLICY.dayLengthMs,
+    maxArrivalsPerInterval: limits.maxArrivalsPerInterval,
+    maxPopulation: limits.maxPopulation,
+  };
+}
+/**
+ * The residents at creation positions `first`..`first + count - 1` (0-based) as the same generator
+ * `init --initialization newcomers` uses would make them: next IDs in the series, generated
+ * backgrounds (template backgrounds in towns without continuity), no acquaintances, the generated
+ * schooling and cash and a full body. O(first + count): the seeded draws are sequential.
+ */
+export function generatedNewcomers(manifest: OpenSocietyManifest, first: number, count: number) {
+  if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(count) || count < 0)
+    throw Error('invalid-newcomer-range');
+  if (count === 0) return [];
+  const total = first + count;
+  const raw = createAivilizationPopulationScenarioPreset({
+    id: 'open-residents-v1',
+    name: 'Open residents',
+    description: 'Open agent experiment; initial backgrounds are not lived events.',
+    agentCount: total,
+    ...RESIDENT_SERIES,
+    initialLocationIds: Array.from({ length: total }, () => null),
+    residenceLocationIds: Array.from({ length: total }, () => null),
+  });
+  const initialized = manifest.rhythm
+    ? initializeResidentPopulation(
+        raw,
+        manifest.seed,
+        'newcomers',
+        manifest.rhythm.physiologyMaximum,
+      )
+    : undefined;
+  return (initialized?.preset ?? raw).agentSeeds.slice(first).map((agent, offset) => ({
+    identity: {
+      id: agent.agentId,
+      displayName: agent.displayName,
+      background:
+        initialized?.backgrounds[agent.agentId] ??
+        TEMPLATE_BACKGROUNDS[(first + offset) % TEMPLATE_BACKGROUNDS.length]!,
+      ...(initialized ? { acquaintances: [] } : {}),
+    },
+    seed: {
+      physiology: agent.physiology,
+      educationScore: agent.educationScore,
+      balance: agent.balance,
+      residentialTier: agent.residentialTier,
+    },
+  }));
 }
 /** Public recruitment opens the inherited per-cycle places per occupation in every district. */
 function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: number) {

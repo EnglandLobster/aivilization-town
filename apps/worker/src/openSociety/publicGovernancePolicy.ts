@@ -1,9 +1,13 @@
-import { PUBLIC_GOVERNANCE_POLICY, createPublicGovernanceState } from '@aivilization/governance';
+import {
+  PUBLIC_GOVERNANCE_POLICY,
+  createPublicGovernanceState,
+  enablePublicPaymentsAuthority,
+} from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
 import { createAivilizationTownGovernancePolicy } from '../experimentalFeatures';
 
 /** Explicit initial institution. Residents may change this procedure through its own approved amendment. */
-export function seedPublicGovernance(world: WorldProjection) {
+export function seedPublicGovernance(world: WorldProjection, options: { payments?: boolean } = {}) {
   const residents = Object.keys(world.agents).sort();
   const authority = createPublicGovernanceState(
     {
@@ -28,5 +32,8 @@ export function seedPublicGovernance(world: WorldProjection) {
       executors: 'electorate',
     },
   );
-  return { authority, institutionPolicy: createAivilizationTownGovernancePolicy() };
+  return {
+    authority: options.payments ? enablePublicPaymentsAuthority(authority) : authority,
+    institutionPolicy: createAivilizationTownGovernancePolicy(),
+  };
 }

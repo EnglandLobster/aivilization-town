@@ -50,6 +50,7 @@ const { values, positionals } = parseArgs({
     'resident-products': { type: 'boolean' },
     vitality: { type: 'boolean' },
     'town-facilities': { type: 'boolean' },
+    'public-payments': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -126,6 +127,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           a resident dies at health 0 and their cash and goods pass into estate custody)]
           [--town-facilities (town-facilities-v1: treatment, study and processing need a free station where you are, trade
           with the outside market needs a market place; resident buildings add stations and may post a use price)]
+          [--public-payments (resident-public-payments-v1: an approved public decision may pay existing public money, from the
+          treasury or one budget account, to a named resident, enterprise, common account or public account; whole or refused)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -334,6 +337,7 @@ async function main() {
       'resident-products',
       'vitality',
       'town-facilities',
+      'public-payments',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -475,6 +479,7 @@ async function main() {
           ...(values['resident-products'] ? { residentProducts: true } : {}),
           ...(values.vitality ? { vitality: true } : {}),
           ...(values['town-facilities'] ? { townFacilities: true } : {}),
+          ...(values['public-payments'] ? { publicPayments: true } : {}),
         })
       : undefined,
   );

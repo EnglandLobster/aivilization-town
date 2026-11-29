@@ -68,6 +68,7 @@ import { applyOpenSocietyEffects } from './state';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
+import { publicMoneyView } from './publicMoney';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
@@ -682,6 +683,7 @@ export class OpenSocietyRuntime {
                     at: (index) => this.journal.commitAt(index + 1),
                   },
                   ...(args.cursor === undefined ? {} : { cursor: stringArg(args, 'cursor') }),
+                  publicMoney: publicMoneyView(this.state.world),
                 })
               : observeResidentWorld(this.state, this.manifest, actorId, this.policies(), args),
           effects: {},

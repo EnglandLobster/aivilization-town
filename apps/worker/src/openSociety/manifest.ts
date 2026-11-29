@@ -216,6 +216,11 @@ export function createOpenSocietyManifest(input: {
   publicLabor?: boolean;
   physicalProduction?: boolean;
   publicGovernance?: boolean;
+  /**
+   * Residents may vote to pay existing public money (treasury or a budget account) to a named
+   * recipient (resident-public-payments-v1). Requires publicGovernance; absent: no public payments.
+   */
+  publicPayments?: boolean;
   publicEmployment?: boolean;
   housingChoice?: boolean;
   housingOccupancy?: boolean;
@@ -280,6 +285,8 @@ export function createOpenSocietyManifest(input: {
    */
   vitality?: boolean;
 }): OpenSocietyManifest {
+  if (input.publicPayments && !input.publicGovernance)
+    throw Error('public-payments-require-public-governance');
   if (
     input.enterprisePrograms &&
     (input.societyKernel === false ||
@@ -382,7 +389,13 @@ export function createOpenSocietyManifest(input: {
     ...premisesWorld,
     // Refusals are in the journal; the projection keeps a recent window, not every refusal ever.
     rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 256 },
-    ...(input.publicGovernance ? { publicGovernance: seedPublicGovernance(premisesWorld) } : {}),
+    ...(input.publicGovernance
+      ? {
+          publicGovernance: seedPublicGovernance(premisesWorld, {
+            payments: input.publicPayments === true,
+          }),
+        }
+      : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
   };
   // First, so every activity enabled below records the body rules of this town.
@@ -697,6 +710,7 @@ export function createOpenSocietyManifest(input: {
         ? {
             publicGovernance: PUBLIC_GOVERNANCE_POLICY.version,
             publicGrant: 'open-town-public-grant-v1',
+            ...(input.publicPayments ? { publicPayments: PUBLIC_PAYMENTS_GRANT.version } : {}),
           }
         : {}),
       ...(input.physicalProduction
@@ -913,7 +927,7 @@ function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: numb
     },
   };
 }
-import { PUBLIC_GOVERNANCE_POLICY } from '@aivilization/governance';
+import { PUBLIC_GOVERNANCE_POLICY, PUBLIC_PAYMENTS_GRANT } from '@aivilization/governance';
 import { seedPublicGovernance } from './publicGovernancePolicy';
 import {
   emptyResidentExitState,

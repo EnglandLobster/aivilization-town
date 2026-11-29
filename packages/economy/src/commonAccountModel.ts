@@ -41,7 +41,8 @@ export type CommonAccountReceipt = {
   readonly accountIds: readonly string[];
   readonly accountRevisions: Readonly<Record<string, number>>;
   readonly at: number;
-  readonly operation: 'open' | 'contribute' | 'transfer' | 'beginSettlement' | 'close';
+  /** receive: money from outside the collective by an exact external decision (a public payment). */
+  readonly operation: 'open' | 'contribute' | 'transfer' | 'beginSettlement' | 'close' | 'receive';
   readonly note: string;
   readonly authority?: CommonAccountAuthority;
   readonly transaction?: AccountingTransaction;

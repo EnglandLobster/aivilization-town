@@ -86,3 +86,4 @@ export * from './residentAdmission';
 export * from './laborCompensationSource';
 
 export * from './residentEmploymentDeparture';
+export * from './publicPayment';

@@ -15,6 +15,7 @@ import type { WorldEvent, GovernancePolicyChangedPayload } from '../events';
 import { publicPolicyCommand } from '../publicPolicyAction';
 import { applyEnactedGovernancePolicy } from './governance';
 import { applyPublicEmploymentActivation, applyApprovedEmployment } from '../publicEmployment';
+import { applyPublicPayment } from '../publicPayment';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -58,7 +59,8 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.principalChange ||
       e.payload.policyChange ||
       e.payload.employmentChange ||
-      e.payload.housingChange)
+      e.payload.housingChange ||
+      e.payload.publicPayment)
   )
     throw Error('unapproved-public-effects');
   let next = w;
@@ -74,6 +76,8 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-housing-effect');
     if (e.payload.employmentChange && p?.action.kind !== 'set-employment')
       throw Error('unapproved-public-employment-effect');
+    if (!!e.payload.publicPayment !== (p?.action.kind === 'pay'))
+      throw Error('unapproved-public-payment-effect');
     if (!p || first.at !== w.clock.now || !publicEqual(first.effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
     const command = publicPolicyCommand(current.authority.grant.id, p, first.actorId);
@@ -168,6 +172,20 @@ export function applyResidentPublicGovernanceProjection(
       )
         throw Error('public-housing-effect-mismatch');
       next = applyApprovedHousing(w, p, first.actorId, e.payload.housingChange);
+    } else if (p.action.kind === 'pay') {
+      if (
+        second ||
+        e.payload.policyChange ||
+        e.payload.housingChange ||
+        e.payload.employmentChange ||
+        e.payload.principalChange ||
+        e.payload.materialCommit ||
+        e.payload.premisesCommit ||
+        !e.payload.publicPayment ||
+        e.payload.publicPayment.transaction.transactionId !== e.id
+      )
+        throw Error('public-payment-effect-mismatch');
+      next = applyPublicPayment(w, p, first.actorId, e.payload.publicPayment);
     } else if (p.action.kind === 'set-employment') {
       if (second || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');

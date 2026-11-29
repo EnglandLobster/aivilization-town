@@ -14,7 +14,10 @@ import {
   PUBLIC_HOUSING_GRANT,
   PUBLIC_RESOURCE_CUSTODY_GRANT,
   PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT,
+  PUBLIC_PAYMENTS_GRANT,
   type PublicAction,
+  type PublicMoneyAccount,
+  type PublicPaymentRecipient,
   type PublicJurisdictionGrant,
   type PublicProcedure,
 } from './model';
@@ -48,8 +51,10 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    ['employment', 'housing', 'resourceCustody', 'construction'],
+    ['employment', 'housing', 'resourceCustody', 'construction', 'payments'],
   );
+  if (grant.payments) require(publicEqual(grant.payments, PUBLIC_PAYMENTS_GRANT));
+  require(grant.actions.includes('pay') === !!grant.payments);
   if (grant.construction)
     require(
       !!grant.resourceCustody &&
@@ -86,6 +91,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-subsidy',
           'set-procedure',
           'invalidate-decision',
+          'pay',
           'fund-service',
           'fund-goods',
         ].includes(a),
@@ -126,8 +132,38 @@ export function assertPublicProcedure(p: PublicProcedure, grant: PublicJurisdict
     require(p.executors.every((a) => p.electorate.includes(a)));
   }
 }
+function assertPublicMoneyAccount(a: PublicMoneyAccount) {
+  require(!!a && typeof a === 'object');
+  if (a.kind === 'budget') {
+    keys(a, ['kind', 'service']);
+    require(publicId(a.service));
+    return;
+  }
+  keys(a, ['kind']);
+  require(a.kind === 'treasury');
+}
+function assertPublicPaymentRecipient(r: PublicPaymentRecipient) {
+  require(!!r && typeof r === 'object');
+  if (r.kind === 'resident' || r.kind === 'enterprise' || r.kind === 'common-account') {
+    keys(r, ['kind', 'id']);
+    require(publicId(r.id));
+    return;
+  }
+  assertPublicMoneyAccount(r);
+}
 export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGrant) {
-  require(grant.actions.includes(a.kind) && publicTime(a.expectedRevision));
+  require(grant.actions.includes(a.kind));
+  if (a.kind === 'pay') {
+    keys(a, ['kind', 'source', 'recipient', 'amount', 'purpose']);
+    require(!!grant.payments);
+    assertPublicMoneyAccount(a.source);
+    assertPublicPaymentRecipient(a.recipient);
+    require(!publicEqual(a.source, a.recipient));
+    require(typeof a.amount === 'number' && Number.isFinite(a.amount) && a.amount > 0);
+    require(publicText(a.purpose, 500));
+    return;
+  }
+  require(publicTime(a.expectedRevision));
   if (a.kind === 'control-resource' || a.kind === 'manage-resource') {
     keys(a, ['kind', 'expectedRevision', 'request']);
     require(!!grant.resourceCustody && a.expectedRevision >= 1);

@@ -14,6 +14,7 @@ import {
   applyCommonAccountEvent,
   commonAccountNextBalance,
   decideCommonAccount,
+  decideCommonAccountIncoming,
 } from './commonAccounts';
 const authority = (collectiveId = 'club'): CommonAccountAuthority => ({
   collectiveId,
@@ -313,4 +314,43 @@ test('resource parser is closed and cannot accept caller-supplied authority or a
   expect(
     parseCommonAccountOperation('funds.mint', 'pool', value, COMMON_ACCOUNTS_POLICY),
   ).toBeUndefined();
+});
+test('incoming public money credits exactly one open account with a receive receipt; anything else is refused', () => {
+  const t = fixture();
+  t.open();
+  const incoming = (to: string, accountId = 'pool') =>
+    decideCommonAccountIncoming({
+      state: t.s,
+      accountId,
+      actorId: 'c',
+      at: 10,
+      requestId: 'public-1',
+      note: 'Public decision p',
+      transaction: {
+        transactionId: 'public-1',
+        reason: 'public-payment',
+        entries: [
+          {
+            account: { accountId: 'public-service:education', sector: 'public-service' },
+            amount: -5,
+          },
+          { account: { accountId: to, sector: 'collective' }, amount: 5 },
+        ],
+      },
+    });
+  expect(incoming('collective:other')).toEqual({
+    accepted: false,
+    reason: 'invalid-common-account-incoming-transaction',
+  });
+  expect(incoming('collective:pool', 'missing')).toEqual({
+    accepted: false,
+    reason: 'common-account-not-found',
+  });
+  const d = incoming('collective:pool');
+  expect(d.accepted).toBe(true);
+  if (!d.accepted) return;
+  let s = t.s;
+  for (const e of d.events) s = applyCommonAccountEvent(s, e);
+  expect(s.accounts.pool).toMatchObject({ balance: 5, revision: 2 });
+  expect(s.receipts['public-1']).toMatchObject({ operation: 'receive', actorId: 'c' });
 });

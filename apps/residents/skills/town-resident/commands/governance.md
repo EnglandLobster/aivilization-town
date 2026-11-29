@@ -83,10 +83,10 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance propose [flags]
-Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, or enabled set-employment with complete terms from governance employment. Read governance status for scope; residents cannot create public jurisdiction.
+Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, or enabled pay: one whole payment of existing public money. Read governance status for scope and public account balances; residents cannot create public jurisdiction.
 --id <string> (required) maxLength=160 Public proposal or objection ID
 --text <string> (required) maxLength=4000 Your original reason
---action <object> (required) Exact action JSON: kind, expectedRevision, terms; invalidation uses proposalId/reason; fund-service uses engagementId/maximumCharge; fund-goods uses orderId/amount. No actor, authority, source or formula fields.
+--action <object> (required) Exact action JSON: kind, expectedRevision, terms; invalidation uses proposalId/reason; pay uses source ({"kind":"treasury"} or {"kind":"budget","service":S}), recipient ({"kind":"resident"|"enterprise"|"common-account","id":ID} or a public account), amount and purpose, without expectedRevision. No actor, authority or formula fields.
 --closes-at <integer> (required) min=0 max=9007199254740991 Absolute simulation voting deadline
 --expected-procedure-revision <integer> (required) min=0 max=9007199254740991 Current public procedure revision
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

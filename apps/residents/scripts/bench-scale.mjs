@@ -7,9 +7,11 @@
 //   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1]
 //     [--breakdown] [--concurrency N (default: everyone due at once)]
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
+//     [--addressed-wake (resident-addressed-wake-v1 on top of the profile)]
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
-// (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection.
+// (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection,
+// and how many opportunities each wake reason produced.
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +35,7 @@ const { values } = parseArgs({
     concurrency: { type: 'string' },
     'wake-grid': { type: 'string' },
     verify: { type: 'boolean', default: false },
+    'addressed-wake': { type: 'boolean', default: false },
   },
 });
 const count = Number(values.count);
@@ -69,6 +72,8 @@ try {
   if (grid !== undefined) delete policy.wakeGrid;
   if (grid !== undefined && grid !== 'off')
     policy.wakeGrid = { version: 'resident-wake-grid-v1', quantumMs: Number(grid) };
+  if (values['addressed-wake'])
+    policy.addressedWake = { version: 'resident-addressed-wake-v1', maxAddressees: 8 };
   const manifest = { ...created, policy };
   let runtime = new OpenSocietyRuntime(root, manifest);
   const ids = manifest.residents.map((resident) => resident.id);
@@ -131,6 +136,7 @@ try {
     if (!advanced.ok) throw new Error(advanced.error);
   };
   let turns = 0;
+  const wakeReasons = {};
   const rounds = { count: 0, due: 0, maxDue: 0 };
   const wallStart = performance.now();
   while (runtime.state.world.clock.now < end) {
@@ -152,7 +158,10 @@ try {
     };
     // Everyone in the round begins on the same world, then acts, then finishes (as in `run`).
     for (const actorId of plan.actorIds) {
-      bookkeeping(() => timed('begin', () => runtime.beginTurn(actorId)));
+      bookkeeping(() => {
+        const reason = timed('begin', () => runtime.beginTurn(actorId)).reason.split(':')[0];
+        wakeReasons[reason] = (wakeReasons[reason] ?? 0) + 1;
+      });
       calls.contextBytes += JSON.stringify(timed('context', () => runtime.context(actorId))).length;
     }
     const hour = Math.floor(((now - start) / 3_600_000) % 24);
@@ -233,9 +242,12 @@ try {
         count,
         profile: values.profile,
         wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
+        addressedWake: runtime.manifest.policy.addressedWake ?? null,
         concurrency,
         simulatedDays: round(simulated),
         turns,
+        opportunitiesPerResidentDay: round(turns / count / simulated),
+        wakeReasons,
         commits,
         engineSeconds: round(wallMs / 1000),
         townMB: round(bytes / 1e6),

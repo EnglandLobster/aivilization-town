@@ -22,6 +22,23 @@ export type OpenAgentPolicy = {
   readonly actionPlans?: OpenAgentActionPlansPolicy;
   /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
+  /** Absent: of everything addressed to a resident, only direct messages wake them. */
+  readonly addressedWake?: OpenAgentAddressedWakePolicy;
+};
+/**
+ * A committed event addressed to specific residents that asks for their response (an invitation,
+ * a proposal awaiting consent, the next step of an order, a payment request, a handover offer...)
+ * wakes them like a direct message, under the same `messageWake` pacing, which it requires. An
+ * event whose audience is a group, collective or the public wakes nobody, and neither does one
+ * that personally addresses more than `maxAddressees` residents: they see it at their next wake.
+ */
+export type OpenAgentAddressedWakePolicy = {
+  readonly version: 'resident-addressed-wake-v1';
+  readonly maxAddressees: number;
+};
+export const RESIDENT_ADDRESSED_WAKE_POLICY: OpenAgentAddressedWakePolicy = {
+  version: 'resident-addressed-wake-v1',
+  maxAddressees: 8,
 };
 /**
  * Opportunities start only at multiples of `quantumMs` of simulated time. A wake that falls
@@ -122,7 +139,13 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
       (policy.wakeGrid.version !== 'resident-wake-grid-v1' ||
         !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
         policy.wakeGrid.quantumMs < 1000 ||
-        86_400_000 % policy.wakeGrid.quantumMs !== 0))
+        86_400_000 % policy.wakeGrid.quantumMs !== 0)) ||
+    (policy.addressedWake !== undefined &&
+      (policy.addressedWake.version !== 'resident-addressed-wake-v1' ||
+        policy.messageWake === undefined ||
+        !Number.isSafeInteger(policy.addressedWake.maxAddressees) ||
+        policy.addressedWake.maxAddressees < 1 ||
+        policy.addressedWake.maxAddressees > 1000))
   )
     throw new Error('invalid-open-agent-policy');
 }

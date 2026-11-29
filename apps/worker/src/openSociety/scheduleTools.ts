@@ -2,6 +2,7 @@ import { validInformationId } from '@aivilization/information';
 import type { OpenSocietyState, ResidentActionPlan } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
+import { isAttentionWake } from './attention';
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
 export function executeScheduleTool(
@@ -10,6 +11,8 @@ export function executeScheduleTool(
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
+  /** resident-addressed-wake-v1: a wait keeps a wake still owed to something addressed to you. */
+  keepAttentionWake = false,
 ): ToolExecution {
   const resident = state.residents[actorId]!;
   const at = state.world.clock.now;
@@ -69,7 +72,17 @@ export function executeScheduleTool(
     return {
       data: { status: 'waiting', until },
       effects: {
-        residents: [{ ...resident, nextWakeAt: until, wakeReason: 'scheduled-wake' }],
+        residents: [
+          {
+            ...resident,
+            nextWakeAt: until,
+            // finishTurn then wakes them at the paced time if that comes before `until`.
+            wakeReason:
+              keepAttentionWake && isAttentionWake(resident.wakeReason)
+                ? resident.wakeReason
+                : 'scheduled-wake',
+          },
+        ],
         turns: [
           { ...turn, status: 'waiting', summary: stringArg(args, 'summary'), nextWakeAt: until },
         ],

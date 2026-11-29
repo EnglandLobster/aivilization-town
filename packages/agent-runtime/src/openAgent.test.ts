@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import {
   assertOpenAgentPolicy,
   DEFAULT_OPEN_AGENT_POLICY,
+  RESIDENT_ADDRESSED_WAKE_POLICY,
+  RESIDENT_MESSAGE_PACING_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
   validateOpenToolArguments,
   type OpenToolDefinition,
@@ -28,6 +30,20 @@ test('a wake grid must be versioned and divide a day', () => {
     expect(() => assertOpenAgentPolicy(grid(quantumMs))).toThrow('invalid-open-agent-policy');
   const other = { ...grid(300_000), wakeGrid: { version: 'resident-wake-grid-v0', quantumMs: 1 } };
   expect(() => assertOpenAgentPolicy(other as never)).toThrow('invalid-open-agent-policy');
+});
+
+test('addressed wakes are versioned, capped and need message pacing', () => {
+  const paced = { ...DEFAULT_OPEN_AGENT_POLICY, messageWake: RESIDENT_MESSAGE_PACING_POLICY };
+  const wake = (maxAddressees: number) => ({
+    ...paced,
+    addressedWake: { ...RESIDENT_ADDRESSED_WAKE_POLICY, maxAddressees },
+  });
+  expect(() => assertOpenAgentPolicy(wake(8))).not.toThrow();
+  for (const cap of [0, 1.5, 1001])
+    expect(() => assertOpenAgentPolicy(wake(cap))).toThrow('invalid-open-agent-policy');
+  const unpaced = { ...wake(8) };
+  Reflect.deleteProperty(unpaced, 'messageWake');
+  expect(() => assertOpenAgentPolicy(unpaced)).toThrow('invalid-open-agent-policy');
 });
 
 test('array cardinality is enforced at the authority boundary without changing unconstrained empty lists', () => {

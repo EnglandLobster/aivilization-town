@@ -1,5 +1,5 @@
 import { assertTownConsistency } from './townConsistency';
-import { messageWakeAt, residentBusyUntil } from './attention';
+import { isAttentionWake, messageWakeAt, residentBusyUntil, withAddressedWakes } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
@@ -313,16 +313,28 @@ export class OpenSocietyRuntime {
               ? residentBusyUntil(this.state, actorId)
               : 0,
           );
-    // A message that arrived during this opportunity wakes the resident again: immediately in
-    // historical manifests, or paced (never later than their own planned wake) when enabled.
-    const nextWakeAt = resident.wakeReason.startsWith('message:')
-      ? this.manifest.policy.messageWake
-        ? Math.min(
-            plannedWakeAt,
-            messageWakeAt(this.state, this.manifest.policy, resident, this.state.world.clock.now),
-          )
-        : this.state.world.clock.now
-      : plannedWakeAt;
+    // A message (or, with addressed wakes, a request) that arrived during this opportunity wakes
+    // the resident again: immediately in historical manifests, or paced (never later than their
+    // own planned wake) when enabled.
+    const pending = isAttentionWake(resident.wakeReason);
+    const attentionAt =
+      pending && this.manifest.policy.messageWake
+        ? messageWakeAt(this.state, this.manifest.policy, resident, this.state.world.clock.now)
+        : this.state.world.clock.now;
+    const nextWakeAt = !pending
+      ? plannedWakeAt
+      : this.manifest.policy.messageWake
+        ? Math.min(plannedWakeAt, attentionAt)
+        : attentionAt;
+    // With addressed wakes the recorded reason is the one that set the time: an own wait that
+    // comes first stays `scheduled-wake` (historical manifests record both as before).
+    const addressed = this.manifest.policy.addressedWake !== undefined;
+    const wakeReason =
+      pending && (!addressed || attentionAt <= plannedWakeAt)
+        ? resident.wakeReason
+        : addressed && status === 'waiting'
+          ? 'scheduled-wake'
+          : 'free-activity';
     const next: ResidentTurn = {
       ...turn,
       status,
@@ -349,9 +361,7 @@ export class OpenSocietyRuntime {
           {
             ...resident,
             nextWakeAt,
-            wakeReason: resident.wakeReason.startsWith('message:')
-              ? resident.wakeReason
-              : 'free-activity',
+            wakeReason,
             lastFinishedTurnId: turn.id,
             ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
           },
@@ -382,7 +392,7 @@ export class OpenSocietyRuntime {
       const live = resident.activeTurnId && this.state.turns[resident.activeTurnId];
       if (live && live.status === 'running') return;
       if (residentBusyUntil(this.state, actorId) > now) return;
-      if (resident.wakeReason.startsWith('message:') && resident.nextWakeAt <= now) return;
+      if (isAttentionWake(resident.wakeReason) && resident.nextWakeAt <= now) return;
       const index = plan.next;
       const step = plan.steps[index]!;
       const requestId = `plan-${digest([actorId, plan.id, plan.createdRevision, index]).slice(0, 32)}`;
@@ -427,12 +437,12 @@ export class OpenSocietyRuntime {
         stopped || done
           ? {
               nextWakeAt: Math.min(
-                after.wakeReason.startsWith('message:') ? after.nextWakeAt : Infinity,
+                isAttentionWake(after.wakeReason) ? after.nextWakeAt : Infinity,
                 Math.max(now, busyUntil),
               ),
               wakeReason: stopped ? `plan-stopped:${result.error ?? 'refused'}` : 'plan-completed',
             }
-          : after.wakeReason.startsWith('message:')
+          : isAttentionWake(after.wakeReason)
             ? {}
             : { nextWakeAt: Math.max(now, busyUntil), wakeReason: 'plan-step' };
       this.systemCommit(
@@ -710,7 +720,14 @@ export class OpenSocietyRuntime {
           request.requestId,
         );
       else if (request.name.startsWith('schedule.'))
-        execution = executeScheduleTool(this.state, this.history, actorId, request.name, args);
+        execution = executeScheduleTool(
+          this.state,
+          this.history,
+          actorId,
+          request.name,
+          args,
+          this.manifest.policy.addressedWake !== undefined,
+        );
       else
         execution = executeInformationTool({
           state: this.state,
@@ -741,28 +758,34 @@ export class OpenSocietyRuntime {
         ? undefined
         : (execution.effects.turns?.find((entry) => entry.id === turn.id) ?? turn);
     const automaticExperience = this.toolExperience(actorId, request, execution, error);
-    const effects = {
-      ...execution.effects,
-      experiences: [
-        ...(execution.effects.experiences ?? []),
-        ...(execution.effects.worldEvents && !request.name.startsWith('world.')
-          ? worldExperiences(this.state, execution.effects.worldEvents).filter(
-              (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
-            )
-          : []),
-        ...automaticExperience,
-      ],
-      ...(turn === undefined || changedTurn === undefined
-        ? execution.effects.turns
-          ? { turns: execution.effects.turns }
-          : {}
-        : {
-            turns: [
-              ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
-              { ...changedTurn, calls: turn.calls + 1 },
-            ],
-          }),
-    };
+    const effects = withAddressedWakes(
+      this.state,
+      this.manifest.policy,
+      {
+        ...execution.effects,
+        experiences: [
+          ...(execution.effects.experiences ?? []),
+          ...(execution.effects.worldEvents && !request.name.startsWith('world.')
+            ? worldExperiences(this.state, execution.effects.worldEvents).filter(
+                (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
+              )
+            : []),
+          ...automaticExperience,
+        ],
+        ...(turn === undefined || changedTurn === undefined
+          ? execution.effects.turns
+            ? { turns: execution.effects.turns }
+            : {}
+          : {
+              turns: [
+                ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
+                { ...changedTurn, calls: turn.calls + 1 },
+              ],
+            }),
+      },
+      actorId,
+      this.state.world.clock.now,
+    );
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
     const clock = (effects.worldEvents ?? [])
@@ -953,16 +976,23 @@ export class OpenSocietyRuntime {
       requestId,
       fingerprint,
       capability: 'system.advance-time',
-      effects: {
-        ...mergeProgramEffects(recorded, {
-          ...(next.collaboration
-            ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
-            : {}),
-        }),
-        experiences,
-        residents: [...residents.values()],
-        reminders,
-      },
+      // Scheduled programs and collective deadlines can address residents too.
+      effects: withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        {
+          ...mergeProgramEffects(recorded, {
+            ...(next.collaboration
+              ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
+              : {}),
+          }),
+          experiences,
+          residents: [...residents.values()],
+          reminders,
+        },
+        'system',
+        next.world.clock.now,
+      ),
       result: {
         ok: true,
         data: {

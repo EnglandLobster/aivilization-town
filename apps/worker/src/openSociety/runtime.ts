@@ -674,6 +674,7 @@ export class OpenSocietyRuntime {
           request.name,
           args,
           this.manifest.cognitionVersion,
+          this.manifest.policy.memory,
         );
       else if (request.name === 'housing.list')
         execution = executeLifeTool(this.state, actorId, request.name, args);

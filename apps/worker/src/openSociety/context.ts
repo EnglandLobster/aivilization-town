@@ -3,6 +3,7 @@ import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
 import { physicalProductionContext } from './physicalProductionContext';
 import { residentLifeInbox } from './lifeContext';
+import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
 import { RESIDENT_CONTEXT_DELIVERY as delivery, residentPresentSelf } from './contextDelivery';
@@ -82,15 +83,16 @@ export function buildOpenResidentContext(
   const reminders = Object.values(state.reminders)
     .filter((reminder) => reminder.ownerId === actorId && !reminder.done)
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
+  // Pending group, proposal, order and payment items; present whenever residents can talk.
+  const lifeInbox = state.communication
+    ? residentLifeInbox(state, actorId, policy.contextMessages)
+    : undefined;
   const lastTurn =
     resident.lastFinishedTurnId === undefined
       ? undefined
       : state.turns[resident.lastFinishedTurnId];
   return {
-    // Pending group, proposal, order and payment items; present whenever residents can talk.
-    ...(state.communication
-      ? { lifeInbox: residentLifeInbox(state, actorId, policy.contextMessages) }
-      : {}),
+    ...(lifeInbox ? { lifeInbox } : {}),
     ...(state.world.publicGovernance
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
       : {}),
@@ -148,15 +150,28 @@ export function buildOpenResidentContext(
         ? { labor: ownLaborContext(state.world, actorId) }
         : {}),
     },
-    cognition: {
-      items: cognition.slice(0, policy.contextCognition).map((entry) => ({
-        ...entry,
-        statement: entry.statement.slice(0, delivery.textPreviewChars),
-        truncated: entry.statement.length > delivery.textPreviewChars,
-        expandedBy: 'cognition.list',
-      })),
-      total: cognition.length,
-    },
+    // resident-memory-v1 replaces the previews with the notebook: self page, goals, index lines.
+    ...(policy.memory
+      ? {
+          notebook: residentNotebook(state, manifest, actorId, policy.memory, {
+            unreadSenders: unread.map((message) => message.senderId),
+            pendingCounterparties: lifeInbox
+              ? pendingCounterparties(state, actorId, lifeInbox.items)
+              : [],
+            here: people.map((person) => person.id),
+          }),
+        }
+      : {
+          cognition: {
+            items: cognition.slice(0, policy.contextCognition).map((entry) => ({
+              ...entry,
+              statement: entry.statement.slice(0, delivery.textPreviewChars),
+              truncated: entry.statement.length > delivery.textPreviewChars,
+              expandedBy: 'cognition.list',
+            })),
+            total: cognition.length,
+          },
+        }),
     memories: {
       items: memories.slice(0, policy.contextMemories).map((entry) => ({
         ...entry,

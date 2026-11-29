@@ -6,7 +6,7 @@
 
 - [city](commands/city.md)：看自己的状态、所在地点、身边的人、市场行情和规则。`town help city`
 - [memory](commands/memory.md)：搜索、阅读自己的经历。`town help memory`
-- [cognition](commands/cognition.md)：写下或修改自己的目标、想法和笔记。`town help cognition`
+- [cognition](commands/cognition.md)：你的本子：写下、修改、读回自己的自我认识、目标和笔记。`town help cognition`
 - [schedule](commands/schedule.md)：决定何时再醒来、给自己设提醒、把几步自己的动作排成计划。`town help schedule`
 - [rules](commands/rules.md)：查看世界规则，以及哪些能力在这里已经启用。`town help rules`
 
@@ -67,7 +67,8 @@
 
 - `town city observe`：看自己和周围的情况
 - `town memory search`：回想自己的经历
-- `town cognition update`：记下或修改目标和想法
+- `town cognition update`：在本子里写下或修改一页（自我、目标、笔记）
+- `town cognition list`：读回本子里的整页
 - `town schedule wait`：结束这次机会，等到某个时间或有事发生
 - `town schedule plan`：把几步自己的动作排成计划，依次执行
 - `town travel go`：去某个地方

@@ -4,7 +4,8 @@ import {
   type CognitiveState,
 } from '@aivilization/memory';
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
-import type { OpenSocietyState } from './types';
+import type { OpenAgentMemoryPolicy } from '@aivilization/agent-runtime';
+import type { OpenSocietyState, ResidentExperience } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
 export function executeCognitionTool(
@@ -14,9 +15,9 @@ export function executeCognitionTool(
   name: string,
   args: Readonly<Record<string, unknown>>,
   policyVersion = 'resident-cognition-v1',
+  memory?: OpenAgentMemoryPolicy,
 ): ToolExecution {
   if (name === 'memory.search') {
-    const experiences = history.records('experience', actorId);
     const query = stringArg(args, 'query').toLocaleLowerCase();
     const person = stringArg(args, 'personId');
     const after = numberArg(args, 'after', -1);
@@ -24,34 +25,48 @@ export function executeCognitionTool(
     const source = stringArg(args, 'sourceId'),
       location = stringArg(args, 'locationId');
     const words = query.split(/\s+/).filter(Boolean);
-    const items = [...experiences]
-      .reverse()
-      .filter(
-        (entry) =>
-          entry.at > after &&
-          entry.at < before &&
-          (!source || entry.sourceIds.includes(source)) &&
-          (!location || entry.locationIds?.includes(location)) &&
-          (!person || entry.people.includes(person)) &&
-          words.every((word) => entry.summary.toLocaleLowerCase().includes(word)),
-      );
+    const matches = (entry: ResidentExperience) =>
+      entry.at > after &&
+      entry.at < before &&
+      (!source || entry.sourceIds.includes(source)) &&
+      (!location || entry.locationIds?.includes(location)) &&
+      (!person || entry.people.includes(person)) &&
+      words.every((word) => entry.summary.toLocaleLowerCase().includes(word));
+    const item = (entry: ResidentExperience) => ({
+      id: entry.id,
+      ownerId: entry.ownerId,
+      at: entry.at,
+      kind: entry.kind,
+      sourceIds: entry.sourceIds,
+      people: entry.people,
+      provenance: entry.provenance,
+      ...(entry.occurredAt === undefined ? {} : { occurredAt: entry.occurredAt }),
+      ...(entry.locationIds === undefined ? {} : { locationIds: entry.locationIds }),
+      summary: entry.summary.slice(0, 700),
+      expandedBy: 'memory.read',
+    });
+    if (memory === undefined) {
+      if (args.cursor !== undefined) throw new ToolRefusal('memory-search-cursor-not-enabled');
+      const items = [...history.records('experience', actorId)].reverse().filter(matches);
+      return { data: pageItems(items.map(item), args), effects: {} };
+    }
+    // resident-memory-v1: one call reads a fixed window of the archive, newest first.
+    if (numberArg(args, 'offset') !== 0) throw new ToolRefusal('memory-search-uses-cursor');
+    const limit = Math.min(numberArg(args, 'limit', 10), 30);
+    const cursor = args.cursor === undefined ? undefined : numberArg(args, 'cursor');
+    const window = history.newest('experience', actorId, cursor, memory.searchScan);
+    const found = window.records.filter(({ record }) => matches(record));
+    const page = found.slice(0, limit);
+    const nextCursor = found.length > limit ? page.at(-1)!.position : window.next;
     return {
-      data: pageItems(
-        items.map((entry) => ({
-          id: entry.id,
-          ownerId: entry.ownerId,
-          at: entry.at,
-          kind: entry.kind,
-          sourceIds: entry.sourceIds,
-          people: entry.people,
-          provenance: entry.provenance,
-          ...(entry.occurredAt === undefined ? {} : { occurredAt: entry.occurredAt }),
-          ...(entry.locationIds === undefined ? {} : { locationIds: entry.locationIds }),
-          summary: entry.summary.slice(0, 700),
-          expandedBy: 'memory.read',
-        })),
-        args,
-      ),
+      data: {
+        items: page.map(({ record }) => item(record)),
+        scanned: window.records.length,
+        nextCursor,
+        complete: nextCursor === null,
+        archiveTotal: state.memories[actorId]?.total ?? 0,
+        note: `Newest first; one search reads at most ${memory.searchScan} archive lines. When nextCursor is not null, older experiences remain: repeat the search with --cursor nextCursor.`,
+      },
       effects: {},
     };
   }
@@ -64,13 +79,20 @@ export function executeCognitionTool(
   const active = state.cognition[actorId] ?? {};
   if (name === 'cognition.list') {
     const kind = stringArg(args, 'kind');
+    const key = stringArg(args, 'key');
+    const words = stringArg(args, 'query').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    // One page by key is an indexed read; otherwise every page as it is now.
+    const pages = key
+      ? [history.latest('cognition', actorId, key)].filter((entry) => entry !== undefined)
+      : latestVersions(history, 'cognition', actorId);
     return {
       data: pageItems(
-        latestVersions(history, 'cognition', actorId).filter(
+        pages.filter(
           (entry) =>
             (!kind || entry.kind === kind) &&
             (args.active === undefined || entry.active === args.active) &&
-            (!args.personId || entry.people?.includes(stringArg(args, 'personId'))),
+            (!args.personId || entry.people?.includes(stringArg(args, 'personId'))) &&
+            words.every((word) => entry.statement.toLocaleLowerCase().includes(word)),
         ),
         args,
       ),

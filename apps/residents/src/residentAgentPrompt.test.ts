@@ -16,6 +16,7 @@ import {
 // invalidates provider caches: bump RESIDENT_AGENT_PROMPT_VERSION and pin its new digest here.
 const PINNED: Record<string, string> = {
   'resident-agent-prompt-v1': '06775542be7fa698a4a4935b43cd1736eb1e65ee9b189bf693e1b9457e7c2992',
+  'resident-agent-prompt-v2': '704b8ad8272d388282fa04c4f5eedf401dd028decd204837bba4f0299189ea24',
 };
 
 test('the static system prompt is pinned to its version and snapshotted', async () => {

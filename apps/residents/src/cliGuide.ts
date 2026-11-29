@@ -15,7 +15,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     groups: [
       { group: 'city', plain: '看自己的状态、所在地点、身边的人、市场行情和规则' },
       { group: 'memory', plain: '搜索、阅读自己的经历' },
-      { group: 'cognition', plain: '写下或修改自己的目标、想法和笔记' },
+      { group: 'cognition', plain: '你的本子：写下、修改、读回自己的自我认识、目标和笔记' },
       { group: 'schedule', plain: '决定何时再醒来、给自己设提醒、把几步自己的动作排成计划' },
       { group: 'rules', plain: '查看世界规则，以及哪些能力在这里已经启用' },
     ],
@@ -94,7 +94,8 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
 export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plain: string }[] = [
   { route: 'city observe', plain: '看自己和周围的情况' },
   { route: 'memory search', plain: '回想自己的经历' },
-  { route: 'cognition update', plain: '记下或修改目标和想法' },
+  { route: 'cognition update', plain: '在本子里写下或修改一页（自我、目标、笔记）' },
+  { route: 'cognition list', plain: '读回本子里的整页' },
   { route: 'schedule wait', plain: '结束这次机会，等到某个时间或有事发生' },
   { route: 'schedule plan', plain: '把几步自己的动作排成计划，依次执行' },
   { route: 'travel go', plain: '去某个地方' },

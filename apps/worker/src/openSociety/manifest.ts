@@ -83,6 +83,7 @@ import {
   RESIDENT_ACTION_PLANS_POLICY_V2,
   RESIDENT_MESSAGE_PACING_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
+  RESIDENT_MEMORY_POLICY,
   type OpenAgentPolicy,
 } from '@aivilization/agent-runtime';
 import {
@@ -212,6 +213,8 @@ export function createOpenSocietyManifest(input: {
    * released profiles); later versions are named explicitly.
    */
   actionPlans?: boolean | 'resident-action-plans-v2';
+  /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
+  residentMemory?: boolean;
   /** Economy shape for interdependence experiments; omitted keeps the historical defaults. */
   economy?: OpenSocietyEconomyShape;
   initialization?: 'settled' | 'newcomers';
@@ -496,6 +499,7 @@ export function createOpenSocietyManifest(input: {
           : DEFAULT_OPEN_AGENT_POLICY)),
       ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
       ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),
+      ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
       ...(input.actionPlans === 'resident-action-plans-v2'
         ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY_V2 }
         : input.actionPlans

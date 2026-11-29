@@ -560,7 +560,8 @@ test('archived cognition leaves the state; list, update and the limits read it f
     expect(update('second', true, 1, 'stale')).toMatchObject({ error: 'revision-conflict' });
     expect(update('second', true, 2, 'revive').ok).toBe(true);
     expect(Object.keys(r.state.cognition[a]!).sort()).toEqual(['first', 'second', 'third']);
-    expect((r.context(a).cognition as { total: number }).total).toBe(3);
+    const context = r.context(a);
+    expect('cognition' in context && context.cognition.total).toBe(3);
     if (!continuity) {
       // resident-cognition-v1 still counts every entry, archived ones included, toward 256.
       for (let n = 3; n < 256; n++) expect(update(`k${n}`, false, 0, `fill-${n}`).ok).toBe(true);

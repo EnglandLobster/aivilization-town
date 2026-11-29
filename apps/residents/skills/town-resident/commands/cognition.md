@@ -4,7 +4,9 @@
 
 ```text
 town cognition list [flags]
-Read your personal beliefs, goals, notes and self-understanding. These are your interpretations, not world facts.
+Read your notebook: the pages you wrote about yourself (self), your goals, notes and beliefs, in full. key reads one page; query matches words in the text. These are your interpretations, not world facts.
+--key <string> (optional) maxLength=96 Exact page key, as in your notebook index
+--query <string> (optional) maxLength=300 Words that must all appear in the page
 --kind <belief|goal|note|self> (optional)
 --active <boolean> (optional)
 --person-id <string> (optional) maxLength=96 Related resident
@@ -18,7 +20,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town cognition update [flags]
-Create or revise your own belief, goal, note or self-description. expectedRevision=0 creates. Evidence may be empty for new ideas; cited memories must be yours.
+Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. expectedRevision=0 creates; active=false archives and keeps the text. Evidence may be empty for new ideas; cited memories must be yours.
 --key <string> (required) maxLength=96 Stable entry key
 --kind <belief|goal|note|self> (required)
 --statement <string> (required) maxLength=8000 Your interpretation or intention

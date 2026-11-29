@@ -15,15 +15,20 @@ export function residentCliContext(value: unknown) {
   const cognition = object(context.cognition);
   return {
     ...rest,
-    cognition: {
-      ...cognition,
-      items: Array.isArray(cognition.items)
-        ? cognition.items.map((item: unknown) => ({
-            ...object(item),
-            expandedBy: 'town cognition list',
-          }))
-        : [],
-    },
+    // resident-memory-v1 contexts carry a notebook (already in CLI terms) instead of previews.
+    ...(context.notebook !== undefined && context.cognition === undefined
+      ? {}
+      : {
+          cognition: {
+            ...cognition,
+            items: Array.isArray(cognition.items)
+              ? cognition.items.map((item: unknown) => ({
+                  ...object(item),
+                  expandedBy: 'town cognition list',
+                }))
+              : [],
+          },
+        }),
     memories: { ...object(context.memories), expandedBy: 'town memory search / town memory read' },
     ...(context.publicServices === undefined
       ? {}

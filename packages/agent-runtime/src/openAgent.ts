@@ -64,7 +64,7 @@ export const RESIDENT_MEMORY_POLICY: OpenAgentMemoryPolicy = {
 };
 /**
  * A committed event addressed to specific residents that asks for their response (an invitation,
- * a proposal awaiting consent, the next step of an order, a payment request, a handover offer...)
+ * a proposal awaiting consent, the next step of an order, a payment request...)
  * wakes them like a direct message, under the same `messageWake` pacing, which it requires. An
  * event whose audience is a group, collective or the public wakes nobody, and neither does one
  * that personally addresses more than `maxAddressees` residents: they see it at their next wake.

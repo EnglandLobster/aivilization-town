@@ -73,48 +73,11 @@ const residentTarget = (value: unknown): string | undefined => {
 };
 
 /**
- * Control handovers offered to a resident in this commit (between the clock before it and `at`).
- * Offers have one shape on every kind of resource (groups, spaces, registers, enterprises,
- * stocks, premises, principals), so the committed events are searched for it rather than
- * enumerating each payload; the search is bounded by the size of the commit, not the town.
- */
-function controlOffers(
-  value: unknown,
-  since: number,
-  at: number,
-  id: string,
-  out: AddressedRequest[],
-): void {
-  if (value === null || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const item of value) controlOffers(item, since, at, id, out);
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  const own =
-    typeof record.id === 'string'
-      ? record.id
-      : typeof record.resourceId === 'string'
-        ? record.resourceId
-        : id;
-  const target = residentTarget(record.target);
-  const offeredAt = record.offeredAt;
-  if (
-    target !== undefined &&
-    typeof offeredAt === 'number' &&
-    offeredAt >= since &&
-    offeredAt <= at &&
-    typeof record.expiresAt === 'number'
-  )
-    out.push({ kind: 'control-offer', id, to: [target] });
-  for (const child of Object.values(record)) controlOffers(child, since, at, own, out);
-}
-
-/**
  * Everything in a commit that asks specific residents for their own response, with whom it asks.
  * `state` is the state before the commit, to tell a new request from a later step of an old one;
  * `at` is the clock the commit ends at. Group messages, collective proposals and votes, public
  * governance, files and transfers address a group or nobody in particular and are not listed.
+ * Control handover offers (`resources.offer`) are not listed yet.
  */
 function addressedRequests(
   state: OpenSocietyState,
@@ -210,13 +173,6 @@ function addressedRequests(
           });
       }
   }
-  for (const events of [
-    effects.worldEvents,
-    effects.communicationEvents,
-    effects.informationEvents,
-    effects.sharedRecordsEvents,
-  ])
-    controlOffers(events ?? [], state.world.clock.now, at, '', out);
   return out;
 }
 

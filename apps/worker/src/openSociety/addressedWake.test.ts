@@ -211,21 +211,6 @@ const cases: {
         },
       }),
   },
-  {
-    kind: 'addressed-control-offer',
-    to: (t) => t.b,
-    prepare: (t) => t.turn(t.a, 'groups.create', { id: 'g', title: '交接' }),
-    act: (t) =>
-      t.turn(t.a, 'resources.offer', {
-        kind: 'group',
-        id: 'g',
-        expectedRevision: 1,
-        expectedControlVersion: 1,
-        target: { kind: 'resident', id: t.b },
-        expiresAt: later(t),
-        terms: '请接管',
-      }),
-  },
 ];
 
 test.each(cases.map((x, i) => [`${i}:${x.kind}`, x] as const))(

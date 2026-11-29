@@ -146,7 +146,8 @@ try {
         stateMB: round(JSON.stringify(runtime.state).length / 1e6),
         snapshotMB: round(newestSnapshotBytes(root) / 1e6),
         heapMB: Math.round(process.memoryUsage().heapUsed / 1e6),
-        population: Object.keys(runtime.state.residents).length,
+        // The living (resident-vitality-v1: the dead no longer count).
+        population: Object.keys(runtime.state.world.agents).length,
       };
     }
     return byDay[index];
@@ -183,7 +184,7 @@ try {
   const advance = (deltaMs) => {
     calls.advance++;
     const from = runtime.state.world.clock.now;
-    const people = Object.keys(runtime.state.residents).length;
+    const people = Object.keys(runtime.state.world.agents).length;
     const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
     residentDays += (people * (runtime.state.world.clock.now - from)) / 86_400_000;
     if (!advanced.ok) throw new Error(advanced.error);
@@ -329,7 +330,8 @@ try {
               growTo,
               arrivalsPerDay: Number(values['arrivals-per-day'] ?? growTo),
               districts,
-              finalPopulation: ids.length,
+              finalPopulation: Object.keys(runtime.state.world.agents).length,
+              everLived: ids.length,
               populationByDay: byDay.map((day) => day.population),
             }),
         profile: values.profile,

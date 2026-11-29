@@ -9,6 +9,7 @@ import {
   applyWorldEvent,
   nextResidentImmigrationBoundary,
   prepareResidentDeath,
+  prepareResidentEstateSettlement,
   residentsDueToDie,
   registerConstructionSiteEvent,
   residentArrivalsEvaluatedEvent,
@@ -23,7 +24,24 @@ import { nextMaterialBoundary } from '@aivilization/materials';
 import { executeMaterialTool, advanceOpenMaterials } from './materialTools';
 import { executeResourceControlTool } from './resourceControlTools';
 import { executeCommonAccountTool } from './commonAccountTools';
-import { nextCollectiveBoundary, advanceCollectives } from '@aivilization/collaboration';
+import {
+  nextCollectiveBoundary,
+  advanceCollectives,
+  collectivesWithoutDeceased,
+  coordinationWithoutDeceased,
+  proposalsWithoutDeceased,
+  applyCollectiveEvent,
+  applyCoordinationEvent,
+  applyCollaborationEvent,
+  type CollectiveEvent,
+  type CoordinationEvent,
+  type CollaborationEvent,
+} from '@aivilization/collaboration';
+import {
+  applyCommunicationEvent,
+  groupsWithoutDeceased,
+  type CommunicationEvent,
+} from '@aivilization/information';
 import { executeCollectiveTool } from './collectiveTools';
 import { nextProgramBoundary, programRunsDueAt } from '@aivilization/collaboration';
 import { executeCoordinationTool } from './coordinationTools';
@@ -1050,10 +1068,14 @@ export class OpenSocietyRuntime {
   /**
    * resident-vitality-v1: everyone whose health has reached 0 dies at this instant, in one system
    * commit. Their departure (world events from `prepareResidentDeath`) ends their activities and
-   * places their cash and goods in estate custody; their runtime record keeps the time and cause,
-   * their running opportunity and plan end and their reminders are done. Nobody is woken or told:
-   * the death is a public fact others find through their own reads. Nothing happens when nobody
-   * is due, which is always the case without the policy.
+   * places their cash and goods in estate custody, and the estate is settled at once by the public
+   * rule (`prepareResidentEstateSettlement`): what was open with them is closed, debts are paid,
+   * the rest passes to the public. From the same instant they stop counting in collectives,
+   * groups, proposals and mandates. Their runtime record keeps the time and cause, their running
+   * opportunity and plan end and their reminders are done. Nobody is woken: the death is a public
+   * fact others find through their own reads, and a resident whose dealings with them were closed
+   * finds it in their own record. Nothing happens when nobody is due, which is always the case
+   * without the policy.
    */
   private settleDeaths(): void {
     const due = residentsDueToDie(this.state.world);
@@ -1063,6 +1085,7 @@ export class OpenSocietyRuntime {
     const threshold = this.policies().sleepDeprivation?.energyThreshold ?? 0;
     let world = this.state.world;
     const events: WorldEvent[] = [];
+    const estateEvents: WorldEvent[] = [];
     const deaths: { residentId: string; cause: string }[] = [];
     const residents: ResidentRuntimeState[] = [];
     const turns: ResidentTurn[] = [];
@@ -1079,6 +1102,17 @@ export class OpenSocietyRuntime {
         world = applyWorldEvent(world, event);
         events.push(event);
       }
+      for (const event of prepareResidentEstateSettlement({
+        projection: world,
+        residentId: actorId,
+        simulationId: this.manifest.simulationId,
+        requestId: `${requestId}:${actorId}`,
+        nextSequence: this.state.worldSequence + events.length + 1,
+      })) {
+        world = applyWorldEvent(world, event);
+        events.push(event);
+        estateEvents.push(event);
+      }
       deaths.push({ residentId: actorId, cause: d.cause });
       const resident = this.state.residents[actorId];
       if (resident === undefined) continue;
@@ -1094,6 +1128,38 @@ export class OpenSocietyRuntime {
       });
     }
     const dead = new Set(due);
+    // From this instant the dead stop counting: they leave collectives (their open ballots with
+    // them), groups and open proposals; mandates they gave or were to run are void.
+    let collectives = this.state.collectives,
+      coordination = this.state.coordination,
+      collaboration = this.state.collaboration,
+      communication = this.state.communication;
+    const collectiveEvents: CollectiveEvent[] = [],
+      coordinationEvents: CoordinationEvent[] = [],
+      collaborationEvents: CollaborationEvent[] = [],
+      communicationEvents: CommunicationEvent[] = [];
+    for (const actorId of due) {
+      if (collectives) {
+        const changed = collectivesWithoutDeceased(collectives, actorId);
+        for (const e of changed) collectives = applyCollectiveEvent(collectives, e);
+        collectiveEvents.push(...changed);
+      }
+      if (coordination) {
+        const changed = coordinationWithoutDeceased(coordination, actorId, at);
+        for (const e of changed) coordination = applyCoordinationEvent(coordination, e);
+        coordinationEvents.push(...changed);
+      }
+      if (collaboration) {
+        const changed = proposalsWithoutDeceased(collaboration, actorId, at);
+        for (const e of changed) collaboration = applyCollaborationEvent(collaboration, e);
+        collaborationEvents.push(...changed);
+      }
+      if (communication) {
+        const changed = groupsWithoutDeceased(communication, actorId, at);
+        for (const e of changed) communication = applyCommunicationEvent(communication, e);
+        communicationEvents.push(...changed);
+      }
+    }
     this.systemCommit(
       'system',
       requestId,
@@ -1102,9 +1168,14 @@ export class OpenSocietyRuntime {
         worldEvents: events,
         residents,
         turns,
+        experiences: worldExperiences(this.state, estateEvents).filter((x) => !dead.has(x.ownerId)),
         reminders: Object.values(this.state.reminders)
           .filter((reminder) => dead.has(reminder.ownerId))
           .map((reminder) => ({ ...reminder, done: true })),
+        ...(collectiveEvents.length ? { collectiveEvents } : {}),
+        ...(coordinationEvents.length ? { coordinationEvents } : {}),
+        ...(collaborationEvents.length ? { collaborationEvents } : {}),
+        ...(communicationEvents.length ? { communicationEvents } : {}),
       },
       { at, deaths },
     );

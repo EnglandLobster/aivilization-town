@@ -450,3 +450,31 @@ test('legacy clearing consumers keep their exact original transfer semantics und
   if (!d.accepted) throw Error(d.reason);
   expect(d.events.reduce(applyEstateCashEvent, s).accounts['bank-estate']?.balance).toBe(90);
 });
+
+test('resident-vitality-v1: a settlement must leave the estate empty, and then it is closed', () => {
+  const s0 = applyEstateCashEvent(undefined, { type: 'EstateCashEnabled', policy: POLICY });
+  const captured = captureEstateCash(s0, 'estate-1', {
+    populationEventId: 'death',
+    ownerId: 'a',
+    cause: 'death',
+    populationPolicyVersion: 'resident-vitality-v1',
+    at: 5,
+    personalBalance: 10,
+  });
+  if (!captured.accepted) throw Error(captured.reason);
+  const held = captured.events.reduce(applyEstateCashEvent, s0);
+  const distribute = (received: number, paid: number) =>
+    applyEstateCashEvent(held, {
+      type: 'EstateCashDistributed',
+      id: 'estate-1',
+      previousRevision: 1,
+      at: 5,
+      policyVersion: 'resident-vitality-v1',
+      received,
+      paid,
+    });
+  expect(() => distribute(2, 11)).toThrow('estate-cash-distribution-must-empty-the-estate');
+  const done = distribute(2, 12);
+  expect(done.accounts['estate-1']).toMatchObject({ status: 'closed', balance: 0, revision: 2 });
+  expect(estateCashBalance(done)).toBe(0);
+});

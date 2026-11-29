@@ -41,6 +41,8 @@ export function residentVitalityContext(
     illnessHealthLoss: illness?.healthDamage ?? 0,
     paidWorkProductionConstructionNeedHealthAtLeast: policy.workMinimumHealth,
     deathAtHealth: 0,
+    atDeath:
+      'open dealings close by rule, debts are paid from what you leave, the rest passes to the public (cash to the treasury, goods to a public stock, your stocks and buildings to public control)',
   };
   const projection = projectResidentVitality(agent.physiology, w.clock.now, {
     satietyPerHour,

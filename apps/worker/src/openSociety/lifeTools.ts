@@ -51,7 +51,9 @@ export function executeLifeTool(
         ? {
             population: {
               living: Object.keys(state.world.agents).length,
-              died: Object.keys(state.world.residentExits?.records ?? {}).length,
+              died: Object.values(state.world.residentExits?.records ?? {}).filter(
+                (r) => r.cause === 'death',
+              ).length,
               note: 'A home whose resident died is vacant.',
             },
           }

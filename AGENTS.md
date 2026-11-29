@@ -568,7 +568,7 @@ materials 的内部 interruptMaterialProduction 在精确已结算边界记录 p
 
 ### 雇佣退出候选编排
 
-world.prepareResidentEmploymentDeparture接受当前边界真实人口来源，先释放目标成员、按原领域停止已结算劳动，再用最终余额生成capture和人口事件；只返回完整候选批次，调用者必须单次journal事务提交，不能分条发布。stopUnavailable*的onlyActorId不改变旧无过滤调用语义。未结算睡眠/学习/劳动/建设与残留移动/其他在场拒绝，不静默抹去；已结算睡眠和学习按活动来源端口终止。尚未接入worker自然人口和完整责任域，不是全部活动退出或canonical人口启用的证明。
+world.prepareResidentEmploymentDeparture接受当前边界真实人口来源，先释放目标成员、按原领域停止已结算劳动，再用最终余额生成capture和人口事件；只返回完整候选批次，调用者必须单次journal事务提交，不能分条发布。stopUnavailable\*的onlyActorId不改变旧无过滤调用语义。未结算睡眠/学习/劳动/建设与残留移动/其他在场拒绝，不静默抹去；已结算睡眠和学习按活动来源端口终止。尚未接入worker自然人口和完整责任域，不是全部活动退出或canonical人口启用的证明。
 
 ### 退出时睡眠与学习
 
@@ -577,3 +577,7 @@ world residentDepartureActivity把实际人口来源以resident-departure-activi
 ### 退出时施工终止
 
 premises.interruptConstruction只在已结算边界停止真实会话，保留open工程/计划/进度/控制/土地及材料义务；不取消、退料或制造建筑。world用residentDepartureActivitySource人口来源校验，ResidentPremisesCommitted可选departure约束单一工程、零努力/材料流和精确释放。来源契约独立于活动编排，具体适配器不得反向引用编排器。建设候选已接入，移动/货物/其他活动及完整人口journal仍须继续验收。
+
+### 死亡与遗产结算
+
+`resident-vitality-v1`下，死亡提交内同时结算遗产（world `residentEstate.ts`，一个`ResidentEstateSettled`），无遗嘱、无等待期，规则对所有人一样：先按事实关闭有对方的事项（commerce `closeCommerceOfDeceased`：已交付或交付后争议的订单付卖方，未交付的退回，托管押金退付款人，只等死者的付款请求关闭）；死者已赚工资由雇主现有现金经既有离世债权路径付入遗产，余额以`EnterpriseEarnedWageWrittenOff`记为死者的损失；银行存款付入遗产，贷款先息后本从遗产偿还，余额`LoanWrittenOff`为银行损失；死者独资、无雇员无欠薪无未结义务的企业关闭并入遗产；其余全部归公：现金入国库，物品进一个由死者名义建立再交由公共主体控制的库存，死者控制的库存与建筑经authority `inherit`（`estate`来源，仅system）交给公共治理的公共主体。不能公共持有的（显式控制的企业、有雇员或欠薪的企业、在建工程、旧式控制交接中的资源）原样保留并记入`kept`。死者同时退出集体与未决表决（人数不足时法定人数/门槛降至在世人数）、群组（其控制的群组关闭）、未决提议，其授予或执行的mandate作废；公共治理结票只计在世选民。钱与物在每次结算前后守恒并有断言。

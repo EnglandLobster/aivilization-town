@@ -21,8 +21,16 @@ export type EarnedWageClaim = {
   readonly elapsedMs: number;
   readonly earnedMicros: number;
   readonly paidMicros: number;
+  /**
+   * resident-vitality-v1: what the employer could not pay when the creditor's estate was settled,
+   * written off as the creditor's recorded loss. Absent: nothing written off.
+   */
+  readonly writtenOffMicros?: number;
   readonly status: 'active' | 'ended';
 };
+/** What the employer still owes on a claim. */
+export const unpaidEarnedMicros = (c: EarnedWageClaim) =>
+  c.earnedMicros - c.paidMicros - (c.writtenOffMicros ?? 0);
 export type EarnedPayrollState = {
   readonly policyVersion: typeof EARNED_PAYROLL_POLICY.version;
   readonly revision: number;
@@ -39,6 +47,14 @@ export type EarnedPayrollEvent =
     }
   | {
       readonly type: 'EnterpriseEarnedWagePaid';
+      readonly previousRevision: number;
+      readonly claimId: string;
+      readonly actorId: AgentId;
+      readonly amountMicros: number;
+    }
+  | {
+      /** resident-vitality-v1: the unpaid rest of a dead creditor's ended claim, at settlement. */
+      readonly type: 'EnterpriseEarnedWageWrittenOff';
       readonly previousRevision: number;
       readonly claimId: string;
       readonly actorId: AgentId;
@@ -61,7 +77,7 @@ const earnedAt = (c: EarnedWageClaim, elapsedMs: number) =>
 export function earnedPayrollArrears(s: EarnedPayrollState): number {
   let unpaid = 0;
   for (const claim of Object.values(s.claims)) {
-    unpaid += claim.earnedMicros - claim.paidMicros;
+    unpaid += unpaidEarnedMicros(claim);
     if (!integer(unpaid)) throw Error('earned-payroll-obligation-overflow');
   }
   const total = s.legacyUnattributedAmount + unpaid / EARNED_PAYROLL_POLICY.moneyScale;
@@ -102,6 +118,11 @@ export function assertEarnedPayrollState(s: EarnedPayrollState): void {
       !integer(c.earnedMicros) ||
       !integer(c.paidMicros) ||
       c.paidMicros > c.earnedMicros ||
+      (c.writtenOffMicros !== undefined &&
+        (!integer(c.writtenOffMicros) ||
+          c.writtenOffMicros < 1 ||
+          c.status !== 'ended' ||
+          c.paidMicros + c.writtenOffMicros > c.earnedMicros)) ||
       c.earnedMicros !== earnedAt(c, c.elapsedMs) ||
       !['active', 'ended'].includes(c.status) ||
       (c.status === 'active' && c.elapsedMs === c.plannedMs) ||
@@ -209,7 +230,7 @@ export function decidePayEarnedWage(input: {
   if (c.revision !== input.expectedRevision) return reject('earned-wage-revision-conflict');
   // Flooring cash never promises sub-micro currency or overdraws the real account.
   const available = Math.floor(input.enterprise.balance * EARNED_PAYROLL_POLICY.moneyScale);
-  const amountMicros = Math.min(c.earnedMicros - c.paidMicros, available);
+  const amountMicros = Math.min(unpaidEarnedMicros(c), available);
   if (!integer(amountMicros) || amountMicros <= 0) return reject('no-payable-earned-wage');
   return validateDecision(input.enterprise, {
     type: 'EnterpriseEarnedWagePaid',
@@ -276,6 +297,22 @@ export function applyEarnedPayrollEvent(
       (c.elapsedMs === old.elapsedMs && c.status === old.status)
     )
       throw Error('invalid-earned-labor-transition');
+  } else if (event.type === 'EnterpriseEarnedWageWrittenOff') {
+    const old = claimAt(s, event.claimId);
+    if (
+      !old ||
+      old.actorId !== event.actorId ||
+      old.status !== 'ended' ||
+      !integer(event.amountMicros) ||
+      event.amountMicros <= 0 ||
+      event.amountMicros !== unpaidEarnedMicros(old)
+    )
+      throw Error('invalid-earned-wage-write-off');
+    c = {
+      ...old,
+      revision: old.revision + 1,
+      writtenOffMicros: (old.writtenOffMicros ?? 0) + event.amountMicros,
+    };
   } else {
     const old = claimAt(s, event.claimId);
     amount = event.amountMicros / EARNED_PAYROLL_POLICY.moneyScale;
@@ -284,7 +321,7 @@ export function applyEarnedPayrollEvent(
       old.actorId !== event.actorId ||
       !integer(event.amountMicros) ||
       event.amountMicros <= 0 ||
-      event.amountMicros > old.earnedMicros - old.paidMicros ||
+      event.amountMicros > unpaidEarnedMicros(old) ||
       amount > e.balance
     )
       throw Error('invalid-earned-wage-payment');

@@ -7,3 +7,4 @@ export * from './distributionRead';
 export * from './communication';
 export * from './sharedRecords';
 export * from './resourceControl';
+export * from './deceased';

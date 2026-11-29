@@ -155,7 +155,9 @@ export function worldExperiences(
                 .filter((id) => Object.hasOwn(state.residents, id))
             : event.type === 'ResidentCommerceCommitted'
               ? experiencePeople(state, event.payload.events)
-              : [],
+              : event.type === 'ResidentEstateSettled'
+                ? estatePeople(state, event.payload)
+                : [],
     );
     if (actorId !== undefined && state.residents[actorId] !== undefined) participants.add(actorId);
     if (payload !== null && typeof payload === 'object') {
@@ -196,7 +198,41 @@ export function worldExperiences(
   return experiences;
 }
 
+/**
+ * resident-vitality-v1: the living whose dealings with a dead resident were closed by the
+ * settlement of the estate (an order completed or undone, a deposit returned). Not the dead.
+ */
+function estatePeople(
+  state: OpenSocietyState,
+  p: Extract<WorldEvent, { type: 'ResidentEstateSettled' }>['payload'],
+): string[] {
+  const people = new Set<string>();
+  for (const m of [...p.cash, ...p.goods]) if (m.to.kind === 'resident') people.add(m.to.id);
+  for (const id of experiencePeople(state, p.commerce)) people.add(id);
+  return [...people].filter((id) => id !== p.residentId && Object.hasOwn(state.world.agents, id));
+}
 function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
+  if (event.type === 'ResidentEstateSettled') {
+    const p = event.payload;
+    const mine = (h: { kind: string; id?: string }) => h.kind === 'resident' && h.id === ownerId;
+    return {
+      estateOf: p.residentId,
+      cashReceived: p.cash.filter((m) => mine(m.to)).reduce((n, m) => n + m.amount, 0),
+      goodsReceived: p.goods
+        .filter((m) => mine(m.to))
+        .map((m) => ({ commodity: m.commodity, quantity: m.quantity })),
+      closed: p.commerce.flatMap((e): Record<string, unknown>[] =>
+        e.type === 'OrderChanged'
+          ? [{ order: e.order.id, status: e.order.status }]
+          : e.type === 'DepositChanged'
+            ? [{ deposit: e.deposit.id, status: e.deposit.status }]
+            : e.type === 'PaymentRequestChanged'
+              ? [{ request: e.request.id, closed: e.request.closed }]
+              : [],
+      ),
+      rule: 'resident-vitality-v1: what was open with the dead closes by a public rule; the rest of the estate passes to the public',
+    };
+  }
   if (event.type === 'PublicLaborCommitted') {
     const session = event.payload.events.at(-1)?.session;
     return session?.actorId === ownerId

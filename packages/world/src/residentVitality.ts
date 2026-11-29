@@ -68,12 +68,14 @@ export function residentsDueToDie(w: WorldProjection): string[] {
  * withdrawn, their payment requests closed, orders not yet delivered cancelled (escrow back to the
  * buyer, held goods back to the seller) and deposits held for them returned to the payer. All of it
  * settles while the body still holds an account, so their share then passes into the estate with
- * the rest of their cash and goods. Delivered or disputed orders and deposits they made for someone
- * else stay held: no rule lets one side end them.
+ * the rest of their cash and goods. What would pay or return to another party who died before (not
+ * yet settled), delivered or disputed orders and deposits they made for someone else stay held
+ * until the settlement of the estate (`residentEstate.ts`).
  */
 function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[] {
   const s = w.residentCommerce;
   if (!s) return [];
+  const living = (other: string) => Object.hasOwn(w.agents, other);
   const byId = <T extends { id: string }>(table: Readonly<Record<string, T>>) =>
     Object.values(table).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [
@@ -87,11 +89,13 @@ function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[]
       .filter(
         (o) =>
           (o.buyerId === id || o.sellerId === id) &&
+          living(o.buyerId) &&
+          living(o.sellerId) &&
           ['pending', 'accepted', 'paid'].includes(o.status),
       )
       .map((o) => ({ type: 'orders.cancel' as const, id: o.id, expectedRevision: o.revision })),
     ...byId(s.deposits)
-      .filter((d) => d.status === 'held' && d.beneficiaryId === id)
+      .filter((d) => d.status === 'held' && d.beneficiaryId === id && living(d.payerId))
       .map((d) => ({ type: 'deposits.release' as const, id: d.id, expectedRevision: d.revision })),
   ];
 }
@@ -101,8 +105,8 @@ function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[]
  * the commerce they could end alone, then the existing departure orchestration
  * (`prepareResidentEmploymentDeparture`: employment left, work, rest, study and construction
  * stopped at their settled boundary, cash and backpack captured into estate custody) ending with
- * AgentDied, which removes the body. Everything else they owned or controlled keeps them as its
- * owner: the estate is preserved, never deleted or reassigned by code.
+ * AgentDied, which removes the body. The application settles the estate in the same commit right
+ * after it (`prepareResidentEstateSettlement`, residentEstate.ts): nothing is deleted.
  */
 export function prepareResidentDeath(
   input: Context & {

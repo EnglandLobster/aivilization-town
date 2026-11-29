@@ -306,8 +306,8 @@ test('after a death: no opportunity, messages refused, the home vacant and fille
   expect(deceased(t, 0)).toEqual({ at, cause: 'starvation' });
   const w = t.r.state.world;
   expect(w.agents[a]).toBeUndefined();
-  // Not paid out, not destroyed: the death commit keeps the totals; a's cash and goods are in
-  // estate custody.
+  // Not destroyed: the death commit keeps the totals; a's estate is settled in it and passes to
+  // the public (estates.test.ts has the rules in detail).
   let replayed = initialOpenSocietyState(t.r.manifest);
   let before: ReturnType<typeof totals> | undefined;
   for (const commit of t.r.journal.commits) {
@@ -321,26 +321,30 @@ test('after a death: no opportunity, messages refused, the home vacant and fille
   expect(after.money).toBeCloseTo(before.money, 6);
   for (const [k, v] of Object.entries(before.goods)) expect(after.goods[k] ?? 0).toBeCloseTo(v, 9);
   const exit = w.residentExits!.records[a]!;
-  expect(w.residentExits!.cash.accounts[exit.cashAccountId]!.balance).toBeCloseTo(aCash, 6);
-  // The paid order was cancelled: a's Apple returned to a (then into custody), b refunded.
+  expect(w.residentExits!.cash.accounts[exit.cashAccountId]).toMatchObject({
+    status: 'closed',
+    balance: 0,
+  });
+  // The paid order was cancelled: a's Apple returned to a (then to the public stock), b refunded.
   expect(w.residentCommerce!.orders.paid!.status).toBe('cancelled');
   expect(w.agents[b]!.balance).toBeCloseTo(balances[b]! + 3, 6);
-  expect(w.residentExits!.materials.records[exit.backpackCustodyId]!.held.Apple).toBeCloseTo(
-    aApples + 1,
-    9,
-  );
+  const estateStock = Object.values(w.materials!.stocks).find((s) => s.ownerId === a)!;
+  expect(estateStock.control.controller).toEqual({ kind: 'public', id: 'town' });
+  expect(estateStock.inventory.Apple).toBeCloseTo(aApples + 1, 9);
   // The deposit held for a went back to c; a's request is closed; the offer withdrawn.
   expect(w.residentCommerce!.deposits.dep!.status).toBe('returned');
   expect(w.agents[c]!.balance).toBeCloseTo(balances[c]! + 5, 6);
   expect(w.residentCommerce!.requests.ask!.closed).toBe(true);
   expect(w.residentCommerce!.offers.apples!.active).toBe(false);
-  // The delivered order stays as it was: confirming would pay someone who has no account.
-  expect(w.residentCommerce!.orders.done!.status).toBe('delivered');
+  // The delivered order completed: a delivered, so the payment went to a's estate.
+  expect(w.residentCommerce!.orders.done!.status).toBe('completed');
   expect(t.call(d, 'orders.confirm', { id: 'done', expectedRevision: 4 }).error).toBe(
-    'commerce-party-not-in-town',
+    'revision-conflict',
   );
-  // a's enterprise keeps a as its owner, with its cash.
-  expect(w.enterprises.firm).toMatchObject({ ownerAgentId: a, balance: 100 });
+  // a's enterprise, with nobody employed, closed into the estate (its cash to the treasury).
+  expect(w.enterprises.firm).toMatchObject({ ownerAgentId: a, balance: 0, status: 'closed' });
+  expect(w.residentExits!.cash.accounts[exit.cashAccountId]!.balance).toBe(0);
+  void aCash;
   // Nobody schedules a, nobody can write to a, a cannot act.
   expect(dueResidents(t.r.state, t.r.manifest.policy)).not.toContain(a);
   expect(t.call(b, 'messages.send', { recipientId: a, content: 'hello?' }).error).toBe(
@@ -353,9 +357,7 @@ test('after a death: no opportunity, messages refused, the home vacant and fille
   expect(newcomer).toHaveLength(1);
   expect(t.r.state.world.agents[newcomer[0]!]!.residenceLocationId).toBe(home);
   expect(planResidentRound(t.r.state, t.r.manifest.policy, 10).kind).toBe('round');
-  // The enterprise lived on through a day boundary (where dividends are decided).
   t.advanceTo(2 * DAY + HOUR, 6 * HOUR);
-  expect(t.r.state.world.enterprises.firm).toMatchObject({ ownerAgentId: a });
   // Metrics report the death with its time and cause, and money still reconciles.
   const metrics = createSocietyMetrics(t.r.manifest);
   for (const commit of t.r.journal.commits) metrics.add(commit);
@@ -436,7 +438,7 @@ test('without the policy nothing changes: no vitality state, the safety net and 
   });
 });
 
-test('construction needs a capable body; a building whose controller died stays theirs, in custody', () => {
+test('construction needs a capable body; a building whose controller died passes to the public', () => {
   const weak = openPremisesFixture(
     true,
     true,
@@ -460,14 +462,16 @@ test('construction needs a capable body; a building whose controller died stays 
   // b commissions and controls the building, c builds it; b, starving, dies afterwards.
   const t = builtPremisesFixture({
     elapsedRest: true,
-    manifest: { vitality: true },
+    principals: true,
+    manifest: { vitality: true, premisesPrincipals: true },
     bodies: { 1: { energy: 100, satiety: 0, health: 40 } },
   });
-  const control = structuredClone(t.building().control);
+  expect(t.building().control.controller).toEqual({ kind: 'resident', id: t.b });
   while (t.r.state.world.agents[t.b]) t.time(4 * HOUR);
   expect(t.r.state.residents[t.b]!.deceased?.cause).toBe('starvation');
-  // Nobody inherits or takes it: the control record still names b, and nobody else may change it.
-  expect(t.building().control).toEqual(control);
+  // At the death control passed to the public controller; nobody else may change it by themselves.
+  expect(t.building().control.controller).toEqual({ kind: 'public', id: 'town' });
+  const control = structuredClone(t.building().control);
   const configure = t.call(t.c, 'premises.configure', {
     id: 'home',
     expectedRevision: t.building().revision,

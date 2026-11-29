@@ -46,6 +46,8 @@ export function decidePublicCommand(
   actorId: string,
   at: number,
   c: PublicCommand,
+  /** Whether a listed resident is alive; absent: everyone listed is. */
+  alive: (id: string) => boolean = () => true,
 ): PublicDecision {
   if (!publicTime(at) || !publicId(actorId) || !s.grant.residents.includes(actorId))
     return no('public-resident-required');
@@ -138,8 +140,17 @@ export function decidePublicCommand(
     });
   }
   if (at < p.closesAt) return no('public-voting-still-open');
-  const counts = { yes: 0, no: 0, abstain: 0 };
-  for (const v of Object.values(p.votes)) counts[v.choice]++;
+  const counts = { yes: 0, no: 0, abstain: 0 },
+    living = { yes: 0, no: 0, abstain: 0 };
+  for (const v of Object.values(p.votes)) {
+    counts[v.choice]++;
+    if (alive(v.actorId)) living[v.choice]++;
+  }
+  // The dead stop counting: their ballots on an open question, and their place in the electorate.
+  // A threshold the living can no longer reach is lowered to their number (at least 1).
+  const electorate = p.procedure.electorate.filter(alive).length;
+  const anyDead = electorate !== p.procedure.electorate.length;
+  const cap = (n: number) => (anyDead ? Math.max(1, Math.min(n, electorate)) : n);
   return yes({
     type: 'PublicBallotClosed',
     proposalId: p.id,
@@ -147,9 +158,10 @@ export function decidePublicCommand(
     actorId,
     at,
     approved:
-      counts.yes + counts.no + counts.abstain >= p.procedure.minimumTurnout &&
-      counts.yes >= p.procedure.minimumYes,
+      living.yes + living.no + living.abstain >= cap(p.procedure.minimumTurnout) &&
+      living.yes >= cap(p.procedure.minimumYes),
     counts,
+    ...(anyDead ? { living: { electorate, counts: living } } : {}),
   });
 }
 

@@ -215,7 +215,17 @@ export function applyEstateCashEvent(
       'estate-cash-revision-or-status-conflict',
     );
     a = { ...structuredClone(old), revision: old.revision + 1, at: e.at };
-    if (e.type === 'EstateCashClosed') {
+    if (e.type === 'EstateCashDistributed') {
+      check(
+        e.policyVersion === 'resident-vitality-v1' &&
+          money(e.received) &&
+          money(e.paid) &&
+          Math.abs(old.balance + e.received - e.paid) <=
+            1e-9 * Math.max(1, old.balance + e.received),
+        'estate-cash-distribution-must-empty-the-estate',
+      );
+      a = { ...a, balance: 0, status: 'closed' };
+    } else if (e.type === 'EstateCashClosed') {
       check(old.balance === 0, 'estate-cash-must-be-disposed-before-close');
       assertEstateResponsibilitiesClear(e.responsibilityReads);
       a = { ...a, status: 'closed' };

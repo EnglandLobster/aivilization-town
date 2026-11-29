@@ -180,6 +180,14 @@ export type PublicGovernanceEvent =
       readonly at: number;
       readonly approved: boolean;
       readonly counts: NonNullable<PublicProposal['result']>;
+      /**
+       * resident-vitality-v1: present when a listed voter has died. The ballots of the living, and
+       * the electorate still alive, that `approved` was decided on; the dead stop counting.
+       */
+      readonly living?: {
+        readonly electorate: number;
+        readonly counts: NonNullable<PublicProposal['result']>;
+      };
     }
   | {
       readonly type: 'PublicProposalWithdrawn';

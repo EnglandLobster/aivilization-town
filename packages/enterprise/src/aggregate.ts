@@ -405,6 +405,7 @@ export function applyEnterpriseDomainEvent(
     case 'EnterpriseEarnedPayrollEnabled':
     case 'EnterpriseEarnedWageRecorded':
     case 'EnterpriseEarnedWagePaid':
+    case 'EnterpriseEarnedWageWrittenOff':
       return normalizeEnterpriseState(applyEarnedPayrollEvent(current, event));
     case 'EnterpriseMemberJoined':
       return normalizeEnterpriseState({

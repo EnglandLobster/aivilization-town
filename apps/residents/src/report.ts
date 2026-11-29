@@ -1,4 +1,9 @@
-import { latestVersions, type OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  latestVersions,
+  residentIdentity,
+  residentIds,
+  type OpenSocietyRuntime,
+} from '@aivilization/worker';
 
 /** Administrator projection; never served through a resident credential. */
 export function residentReport(runtime: OpenSocietyRuntime) {
@@ -18,18 +23,21 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     coordination: state.coordination ?? null,
     provenance: runtime.manifest.provenance,
     moneySupply: state.world.moneySupply,
-    residents: runtime.manifest.residents.map((identity) => ({
-      ...identity,
-      world: state.world.agents[identity.id],
-      runtime: state.residents[identity.id],
-      activity: state.world.activityTimeByAgent[identity.id],
-      transit: state.world.transitByAgent?.[identity.id],
-      // Every entry as it is now, archived ones included (the state keeps active ones).
-      cognition: Object.fromEntries(
-        latestVersions(runtime.history, 'cognition', identity.id).map((e) => [e.key, e]),
-      ),
-      experiences: runtime.experiences(identity.id),
-    })),
+    // Everyone in town now: the initial residents and any who arrived later.
+    residents: residentIds(state)
+      .map((id) => residentIdentity(state, runtime.manifest, id)!)
+      .map((identity) => ({
+        ...identity,
+        world: state.world.agents[identity.id],
+        runtime: state.residents[identity.id],
+        activity: state.world.activityTimeByAgent[identity.id],
+        transit: state.world.transitByAgent?.[identity.id],
+        // Every entry as it is now, archived ones included (the state keeps active ones).
+        cognition: Object.fromEntries(
+          latestVersions(runtime.history, 'cognition', identity.id).map((e) => [e.key, e]),
+        ),
+        experiences: runtime.experiences(identity.id),
+      })),
     spaces: Object.values(state.information.spaces),
     documents: Object.values(state.information.documents),
     messages: Object.values(state.information.messages),

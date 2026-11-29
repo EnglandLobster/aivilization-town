@@ -93,9 +93,7 @@ export async function startResidentServer(
       const bearer = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
       const admin = equal(bearer, credentials.admin);
       const partition = partitions?.partition(bearer);
-      const actor = partitions
-        ? partitions.actor(bearer)
-        : Object.entries(credentials.residents).find(([, token]) => equal(bearer, token))?.[0];
+      const actor = partitions ? partitions.actor(bearer) : credentials.actor(bearer);
       if (!admin && actor === undefined && partition === undefined) {
         respond(response, 401, { error: 'unauthorized' });
         return;

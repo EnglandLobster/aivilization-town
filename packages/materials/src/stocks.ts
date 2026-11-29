@@ -72,16 +72,13 @@ export function decideMaterialStock(
     ],
   });
   if (c.type === 'create-stock') {
-    if (
-      !materialId(c.id) ||
-      s.stocks[c.id] ||
-      !c.title.trim() ||
-      c.title.length > 120 ||
-      !ports.present(actorId, c.locationId) ||
-      !ports.idle(actorId) ||
-      !ports.mayStoreAt(actorId, c.locationId)
-    )
-      return no('invalid-stock-or-location');
+    if (!materialId(c.id) || !c.title.trim() || c.title.length > 120)
+      return no('invalid-stock-id-or-title');
+    if (s.stocks[c.id]) return no('stock-id-taken');
+    if (!ports.present(actorId, c.locationId))
+      return no('stock-requires-being-at-its-location: go there first');
+    if (!ports.idle(actorId)) return no('stock-requires-being-idle');
+    if (!ports.mayStoreAt(actorId, c.locationId)) return no('storage-not-permitted-at-location');
     const live = Object.values(s.stocks).filter((v) => v.status !== 'closed');
     if (
       live.length >= s.policy.maxStocks ||

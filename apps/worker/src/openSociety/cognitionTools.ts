@@ -108,6 +108,8 @@ export function executeCognitionTool(
   const cognition: CognitiveState = v2
     ? { ...active, ...(archived ? { [key]: archived } : {}) }
     : Object.fromEntries(latestVersions(history, 'cognition', actorId).map((e) => [e.key, e]));
+  // The notebook has one writer, its owner: a write needs only key, kind and statement.
+  const current = cognition[key];
   const evidenceIds = stringArrayArg(args, 'evidenceIds');
   // Evidence is any of the resident's experience IDs or their source IDs. Only membership of the
   // cited IDs matters, so look those up, reading every experience only for cited source IDs.
@@ -125,10 +127,10 @@ export function executeCognitionTool(
       key,
       kind: stringArg(args, 'kind') as CognitiveEntry['kind'],
       statement: stringArg(args, 'statement'),
-      confidence: numberArg(args, 'confidence'),
+      confidence: numberArg(args, 'confidence', current?.confidence ?? 0.5),
       evidenceIds,
-      expectedRevision: numberArg(args, 'expectedRevision'),
-      active: args.active === true,
+      expectedRevision: numberArg(args, 'expectedRevision', current?.revision ?? 0),
+      active: args.active !== false,
       ...(args.pinned === undefined ? {} : { pinned: args.pinned === true }),
       ...(args.people === undefined ? {} : { people: stringArrayArg(args, 'people') }),
     },

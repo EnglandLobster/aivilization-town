@@ -1,5 +1,5 @@
 import { OPEN_SOCIETY_TOOLS, residentCapabilityRoute } from '@aivilization/worker';
-import type { OpenToolDefinition } from '@aivilization/agent-runtime';
+import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 
 export { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from '@aivilization/worker';
 
@@ -38,4 +38,33 @@ export function commandHelp(command: ResidentCliCommand): string {
       : ['--content-stdin Read original content from stdin instead of --content (terminal use).']),
     'Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.',
   ].join('\n');
+}
+function placeholder(property: OpenToolProperty | { readonly type: 'string' }): string {
+  if ('enum' in property && property.enum !== undefined) return property.enum.join('|');
+  if (property.type === 'boolean') return 'true|false';
+  if (property.type === 'object') return "'<json>'";
+  if (property.type === 'integer') return '<int>';
+  if (property.type === 'number') return '<number>';
+  return '<text>';
+}
+/** One usage line from the catalog schema: required flags first, then [optional]; `...` repeats. */
+export function commandUsage(route: string): string {
+  const command = RESIDENT_COMMANDS.find((item) => item.route === route);
+  if (command === undefined) throw new Error(`unknown-command:${route}`);
+  const { properties, required } = command.definition.inputSchema;
+  const flags = Object.entries(properties).map(([name, property]) => {
+    const value =
+      property.type === 'array'
+        ? `${placeholder(property.items ?? { type: 'string' })}...`
+        : placeholder(property);
+    // A required array without minItems may be omitted (it means []), as `--help` says.
+    const optional =
+      !required.includes(name) || (property.type === 'array' && (property.minItems ?? 0) === 0);
+    return { text: `--${flagName(name)} ${value}`, optional };
+  });
+  return [
+    `town ${route}`,
+    ...flags.filter((flag) => !flag.optional).map((flag) => flag.text),
+    ...flags.filter((flag) => flag.optional).map((flag) => `[${flag.text}]`),
+  ].join(' ');
 }

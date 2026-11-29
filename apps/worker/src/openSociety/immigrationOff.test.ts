@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { digest } from './journal';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { journalRecordsDigest } from './testFixtures/journalRecords';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -16,16 +16,15 @@ afterEach(() => {
  * With immigration off a town is the town of the code before resident-immigration-v1: these
  * digests were captured by running this same script at 0f0361ec, the commit this work started
  * from. The script crosses two day boundaries, where arrivals would be evaluated.
- * The manifest records the capability catalog and Skill versions, so its digest and the journal's
- * (whose first record is the manifest) were re-captured whenever those versions changed (now v72 and v83); the
- * manifest differed in those two lines only and the state digest was the original. State and
- * journal were re-captured once more when compacted advances began to keep the world sequence
- * number they reached (`worldSequenceThrough`), which changes `worldSequence` in every town.
+ * The manifest is compared without the capability catalog and Skill versions it names, and the
+ * journal without its hash chain (which starts from the manifest digest), so a version bump does
+ * not move these pins. State and journal were re-captured once, when compacted advances began to
+ * keep the world sequence number they reached (`worldSequenceThrough`).
  */
 const PINNED = {
   state: '9c20d6730078fa08c55a40872dccab500dcfa3926860110a610279818c5f9336',
-  journal: 'cb4b9dab502efa45f91193e75e05c03d4a2274163dc2c283e9ce8ae050b3089b',
-  manifest: 'f6f1a8919f685610e01d3fd20dc4d7902e1ce3622e65e39cd1743b0bd14235bf',
+  journalRecords: '40aae764180f16ab6f94e1528653f5c35322d4871ee0f328bfee6e3afea6c9a2',
+  manifest: '43f2613a0bf980772f75a546c250866abae1207a1e10982f2151458e97dc3d92',
 };
 test('immigration off: manifest, state and journal bytes are those of the code before it', () => {
   const root = mkdtempSync(join(tmpdir(), 'immigration-off-'));
@@ -55,8 +54,15 @@ test('immigration off: manifest, state and journal bytes are those of the code b
       expect(r.advanceTime(6 * 3_600_000, `a-${++n}`).ok).toBe(true);
   }
   const state = digest(r.state);
-  const journal = createHash('sha256')
-    .update(readFileSync(join(root, 'journal.jsonl')))
-    .digest('hex');
-  expect({ state, journal, manifest: digest(manifest) }).toEqual(PINNED);
+  const { capabilityCatalog, residentSkill, ...provenance } = manifest.provenance as Record<
+    string,
+    unknown
+  >;
+  void capabilityCatalog;
+  void residentSkill;
+  expect({
+    state,
+    journalRecords: journalRecordsDigest(root),
+    manifest: digest({ ...manifest, provenance }),
+  }).toEqual(PINNED);
 });

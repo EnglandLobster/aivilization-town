@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { OpenToolProperty } from '@aivilization/agent-runtime';
 import type { ChatTool } from '@aivilization/llm';
-import { RESIDENT_COMMANDS, flagName } from './cliCatalog';
+import { commandUsage } from './cliCatalog';
+
+export { commandUsage };
 import { CLI_GUIDE_AREAS, EVERYDAY_COMMANDS } from './cliGuide';
 
 /**
@@ -11,7 +12,7 @@ import { CLI_GUIDE_AREAS, EVERYDAY_COMMANDS } from './cliGuide';
  * why they are awake. It describes how the world and the tool work, never what to want or do.
  * Changing any byte of (a) or of the tool definition requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v2';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v3';
 
 export const RESIDENT_AGENT_TOOL: ChatTool = {
   name: 'town',
@@ -35,35 +36,6 @@ export const RESIDENT_AGENT_TOOL: ChatTool = {
 export const FREE_ACTIVITY_TASK =
   '这是一次自由活动机会。你可以依据自己的状态与想法决定做什么，也可以改变目标、查询、与他人交往或等待。没有必须完成的剧情。';
 
-function placeholder(property: OpenToolProperty | { readonly type: 'string' }): string {
-  if ('enum' in property && property.enum !== undefined) return property.enum.join('|');
-  if (property.type === 'boolean') return 'true|false';
-  if (property.type === 'object') return "'<json>'";
-  if (property.type === 'integer') return '<int>';
-  if (property.type === 'number') return '<number>';
-  return '<text>';
-}
-/** One usage line from the catalog schema: required flags first, then [optional]; `...` repeats. */
-export function commandUsage(route: string): string {
-  const command = RESIDENT_COMMANDS.find((item) => item.route === route);
-  if (command === undefined) throw new Error(`unknown-command:${route}`);
-  const { properties, required } = command.definition.inputSchema;
-  const flags = Object.entries(properties).map(([name, property]) => {
-    const value =
-      property.type === 'array'
-        ? `${placeholder(property.items ?? { type: 'string' })}...`
-        : placeholder(property);
-    // A required array without minItems may be omitted (it means []), as `--help` says.
-    const optional =
-      !required.includes(name) || (property.type === 'array' && (property.minItems ?? 0) === 0);
-    return { text: `--${flagName(name)} ${value}`, optional };
-  });
-  return [
-    `town ${route}`,
-    ...flags.filter((flag) => !flag.optional).map((flag) => flag.text),
-    ...flags.filter((flag) => flag.optional).map((flag) => `[${flag.text}]`),
-  ].join(' ');
-}
 /** Areas, groups and everyday commands with their real flags, generated from the guide and catalog. */
 export function commandSheet(): string {
   const areas = CLI_GUIDE_AREAS.map(

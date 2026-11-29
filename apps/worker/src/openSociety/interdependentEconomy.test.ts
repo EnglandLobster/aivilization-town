@@ -158,3 +158,22 @@ test('residents can offer each other processed goods the outside market does not
   expect(publish('bread', 'Bread')).toMatchObject({ ok: true });
   expect(publish('nothing', 'Unobtainium')).toMatchObject({ ok: false });
 });
+
+test('creating a stock somewhere else says to go there first', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stock-elsewhere-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const m = createTownManifest({ profile: TOWN_INTERDEPENDENT_PROFILE, count: 2 });
+  const r = new OpenSocietyRuntime(root, m);
+  clean.push(() => r.close());
+  const [a] = m.residents.map((x) => x.id) as [string];
+  expect(r.state.world.agents[a]!.locationId).not.toBe('workshop');
+  r.beginTurn(a);
+  const v = r.invoke(a, {
+    name: 'stocks.create',
+    arguments: { id: 'shed', locationId: 'workshop', title: '棚子' },
+    requestId: 'elsewhere',
+  });
+  r.finishTurn(a, { summary: 'Engineering test only' });
+  expect(v).toMatchObject({ ok: false });
+  expect(v.error).toContain('stock-requires-being-at-its-location');
+});

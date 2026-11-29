@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asLocationId } from '@aivilization/sim-core';
@@ -8,6 +7,7 @@ import { digest } from './journal';
 import { serializableWorldPolicy } from './manifest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { journalRecordsDigest } from './testFixtures/journalRecords';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -103,20 +103,8 @@ test('resident products off: state and journal are those of the code before it',
   for (let step = 0; step < 2; step++)
     expect(r.advanceTime(6 * 3_600_000, `a-${++n}`).ok).toBe(true);
   expect(r.state.world.materials?.products).toBeUndefined();
-  const lines = readFileSync(join(root, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean);
   expect({
     state: digest(r.state),
-    journalRecords: createHash('sha256')
-      .update(
-        lines
-          .map((line) => {
-            const { hash, previousHash, ...record } = JSON.parse(line) as Record<string, unknown>;
-            void hash;
-            void previousHash;
-            return JSON.stringify(record);
-          })
-          .join('\n'),
-      )
-      .digest('hex'),
+    journalRecords: journalRecordsDigest(root),
   }).toEqual(PINNED);
 });

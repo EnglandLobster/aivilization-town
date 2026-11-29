@@ -240,3 +240,33 @@ test('policy off keeps the complete search and refuses a cursor', () => {
   expect(ok(a, 'memory.search', { query: 'about-b' })).toMatchObject({ total: 1 });
   expect(refused(a, 'memory.search', { cursor: 3 })).toBe('memory-search-cursor-not-enabled');
 });
+
+test('a notebook write needs only key, kind and statement; later writes replace the page', () => {
+  const t = setup(withMemory());
+  const write = (statement: string, more = {}) =>
+    // The CLI sends an omitted array flag as []; nothing else is needed.
+    t.ok(t.a, 'cognition.update', {
+      key: 'plan',
+      kind: 'note',
+      statement,
+      evidenceIds: [],
+      ...more,
+    });
+  t.turn(t.a, () => {
+    expect(write('第一版')).toMatchObject({ revision: 1, active: true, confidence: 0.5 });
+    // No revision named: the page is written over as it now stands and keeps its confidence.
+    expect(write('第二版', { confidence: 0.9 })).toMatchObject({ revision: 2, confidence: 0.9 });
+    expect(write('第三版')).toMatchObject({ revision: 3, active: true, confidence: 0.9 });
+    // A named revision is still a guard.
+    expect(
+      t.refused(t.a, 'cognition.update', {
+        key: 'plan',
+        kind: 'note',
+        statement: '过期的修改',
+        evidenceIds: [],
+        expectedRevision: 1,
+      }),
+    ).toBe('revision-conflict');
+    expect(write('收起来', { active: false })).toMatchObject({ revision: 4, active: false });
+  });
+});

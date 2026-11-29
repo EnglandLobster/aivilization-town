@@ -14,7 +14,7 @@ import { COLLABORATION_TOOLS } from './collaborationCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v72';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v73';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -119,23 +119,25 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'cognition.update',
-    'Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. expectedRevision=0 creates; active=false archives and keeps the text. Evidence may be empty for new ideas; cited memories must be yours.',
+    'Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. Only key, kind and statement are needed: without expectedRevision the page is created or written over as it now stands, without active it stays active (active=false archives and keeps the text), without confidence it keeps its confidence. Evidence may be empty for new ideas; cited memories must be yours.',
     true,
     {
       key: text('Stable entry key', 96),
       kind: choice(['belief', 'goal', 'note', 'self']),
       statement: text('Your interpretation or intention'),
-      confidence: { ...number('Your confidence'), maximum: 1 },
+      confidence: { ...number('Your confidence; optional'), maximum: 1 },
       evidenceIds: strings,
-      expectedRevision: integer('Current revision, 0 for creation'),
-      active: { type: 'boolean' },
+      expectedRevision: integer(
+        'Optional guard: the revision you last read (0 = must not exist yet); a mismatch is refused',
+      ),
+      active: { type: 'boolean', description: 'Optional, default true; false archives the page' },
       pinned: {
         type: 'boolean',
         description: 'Keep in your own context; optional, preserved on update',
       },
       people: { ...strings, description: 'People this personal interpretation concerns' },
     },
-    ['key', 'kind', 'statement', 'confidence', 'evidenceIds', 'expectedRevision', 'active'],
+    ['key', 'kind', 'statement', 'evidenceIds'],
   ),
   tool(
     'spaces.list',

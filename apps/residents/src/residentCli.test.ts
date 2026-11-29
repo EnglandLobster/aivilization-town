@@ -6,7 +6,7 @@ import {
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
 } from '@aivilization/worker';
-import { RESIDENT_COMMANDS, flagName, commandHelp } from './cliCatalog';
+import { RESIDENT_COMMANDS, flagName, commandHelp, commandUsage } from './cliCatalog';
 import { parseResidentCommand } from './commandLine';
 import { parseCliFlags, runResidentCli } from './residentCli';
 import { residentSkillPages } from './residentSkill';
@@ -318,8 +318,10 @@ test('every known command gives an executable local repair entry without sending
       connection,
     );
     expect(result.exitCode).toBe(2);
-    const error = JSON.parse(result.output) as { error: string; help: string };
+    const error = JSON.parse(result.output) as { error: string; help: string; usage: string };
     expect(error.error).toBe('unknown-flag:--not-a-real-option');
+    // The refusal itself shows the command's flags.
+    expect(error.usage).toBe(commandUsage(command.route));
     expect(error.help).toBe(`town ${command.route} --help`);
     const expanded = await runResidentCli(parseResidentCommand(error.help));
     expect(expanded.exitCode).toBe(0);

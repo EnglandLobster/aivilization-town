@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asLocationId } from '@aivilization/sim-core';
@@ -7,6 +6,7 @@ import { applyWorldEvent, applyWorldEvents } from '@aivilization/world';
 import { afterEach, expect, test } from 'vitest';
 import { digest } from './journal';
 import { OpenSocietyRuntime } from './runtime';
+import { journalRecordsDigest } from './testFixtures/journalRecords';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { dispatchOpenWorldCommand } from './worldTools';
 import { createTownManifest } from './runProfile';
@@ -25,9 +25,8 @@ const MINUTE = 60_000;
  * The cost of advancing time may change; its outcome may not. These digests were captured from the
  * code before the time-advance computation was reworked (re-captured at aca9d180, the merge of the
  * history and limit work that changed the state shape) and pin the complete town state
- * and the journal bytes of fixed scripted towns. The journal begins with the manifest, so a
- * catalog or Skill version bump changes its digest and nothing else (re-pinned for
- * open-capabilities-v72 / town-resident-skill-v83; the state digests are unchanged).
+ * and the journal records of fixed scripted towns (without their hash chain, which starts from the
+ * manifest digest and so moves with every catalog or Skill version).
  *
  * Re-pinned once for a deliberate outcome change: a compacted advance now keeps the world sequence
  * number its computation reached (`worldSequenceThrough`, see worldSequenceThrough.test.ts). The
@@ -38,20 +37,17 @@ const MINUTE = 60_000;
 const PINNED = {
   town: {
     state: 'b8c3299c9d88df62924e54cad100929377eabe417a7a31e50b9880c30a6d718f',
-    journal: '371619d689852765105ed8a37f3c43f151b1798b1e98d1f3f06b5cedc4ac561d',
+    journal: 'b897ca2612e809b27562a1fd3f80ef8adae338ed29e842897ab16c1cdd8a0a8e',
   },
   construction: {
     state: '01bf141f73c5821ec727d4f66034dcdeafeb76e7b541142234341aef90e4999c',
-    journal: '7d8e78c9569bef806b8bf28b95e1b02817e17c643b06704ff11065fd95e39408',
+    journal: 'd92b852ab63b1e8df9847cec5534a56089c88c8eeb3dfbc63f65628bfdeb2d7c',
   },
 };
 
-function sha256(bytes: Buffer) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
 function outcome(r: OpenSocietyRuntime, root: string) {
   const state = digest(r.state),
-    journal = sha256(readFileSync(join(root, 'journal.jsonl')));
+    journal = journalRecordsDigest(root);
   // Replay from the journal reaches the same town.
   r.close();
   const reopened = new OpenSocietyRuntime(root);

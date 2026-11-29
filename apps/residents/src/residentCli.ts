@@ -2,7 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { cliOverview, groupPlain } from './cliGuide';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { parseCapabilityFlags } from '@aivilization/worker';
-import { CLI_GROUPS, RESIDENT_COMMANDS, RESIDENT_CLI_VERSION, commandHelp } from './cliCatalog';
+import {
+  CLI_GROUPS,
+  RESIDENT_COMMANDS,
+  RESIDENT_CLI_VERSION,
+  commandHelp,
+  commandUsage,
+} from './cliCatalog';
 import { residentCliContext } from './cliContext';
 import { residentSkillPages } from './residentSkill';
 import { residentCliResult } from './cliResult';
@@ -161,6 +167,8 @@ export async function runResidentCli(
 ): Promise<CliOutput> {
   const connected = () => connection ?? townConnectionFromEnvironment();
   let errorHelp = 'town help';
+  // Once the command is known, a refused call shows its flags, so no second call is needed to retry.
+  let usage: string | undefined;
   try {
     if (argv.length === 1 && argv[0] === '--version') return output(RESIDENT_CLI_VERSION);
     if (argv[0] === 'find')
@@ -207,13 +215,19 @@ export async function runResidentCli(
     const command = RESIDENT_COMMANDS.find((item) => item.route === `${parts[0]} ${parts[1]}`);
     if (command === undefined) throw new Error('unknown-command-use-town-help');
     errorHelp = `town ${command.route} --help`;
+    usage = commandUsage(command.route);
     if ((parts.length === 3 && parts[2] === '--help') || (argv[0] === 'help' && parts.length === 2))
       return output(commandHelp(command));
     if (argv[0] === 'help') throw new Error('invalid-help-arguments');
     return await invoke(connected(), command.definition, parts.slice(2), stdin);
   } catch (error) {
     return output(
-      { ok: false, error: error instanceof Error ? error.message : 'cli-error', help: errorHelp },
+      {
+        ok: false,
+        error: error instanceof Error ? error.message : 'cli-error',
+        ...(usage === undefined ? {} : { usage }),
+        help: errorHelp,
+      },
       2,
     );
   }

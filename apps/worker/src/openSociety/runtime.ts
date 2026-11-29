@@ -56,6 +56,7 @@ import { CITY_APPS_VERSION } from '@aivilization/content';
 import { prepareCityAppInstallation } from './cityApps';
 import { OPEN_SOCIETY_TOOLS, OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
+import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
@@ -203,6 +204,17 @@ export class OpenSocietyRuntime {
   }
   context(actorId: string) {
     return buildOpenResidentContext(this.state, this.manifest, actorId, this.policies());
+  }
+  private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
+  /** The town's stable facts, rebuilt only when something it reads has changed. */
+  townReference(): TownReference {
+    const inputs = townReferenceInputs(this.state.world);
+    const last = this.reference;
+    if (last && inputs.every((input, index) => input === last.inputs[index])) return last.value;
+    const built = buildTownReference(this.state.world, this.policies());
+    const value = last?.value.digest === built.digest ? last.value : built;
+    this.reference = { inputs, value };
+    return value;
   }
   discover(query = '') {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);

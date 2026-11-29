@@ -98,6 +98,7 @@ try {
   let notes = 0;
   let messages = 0;
   let traces = 0;
+  const references = new Set();
   const turns = report.turns;
   assert.equal(turns.length, 12);
   for (const resident of report.residents)
@@ -138,9 +139,18 @@ try {
     assert.ok(
       trace.messages.some((message) => message.command === 'town city observe --view self'),
     );
+    // Every resident read the same town reference, stored once beside the system prompt.
+    assert.match(trace.townReference?.digest ?? '', /^[0-9a-f]{64}$/);
+    references.add(trace.townReference.digest);
     traces++;
   }
   assert.ok(readdirSync(join(town, 'agent')).some((name) => name.startsWith('system-prompt-')));
+  assert.equal(references.size, 1, 'one town reference for every resident');
+  assert.ok(
+    readdirSync(join(town, 'agent')).includes(
+      `town-reference-${[...references][0].slice(0, 16)}.txt`,
+    ),
+  );
 
   // 2. A short outage: the first three completions fail (no retries), then the provider recovers.
   const flaky = await provider('--fail-first', '3');

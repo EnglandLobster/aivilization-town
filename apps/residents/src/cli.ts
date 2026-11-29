@@ -69,6 +69,7 @@ const { values, positionals } = parseArgs({
     model: { type: 'string' },
     driver: { type: 'string', default: 'agent' },
     endpoint: { type: 'string' },
+    'town-reference': { type: 'string' },
     turns: { type: 'string', default: '4' },
     'target-opportunities': { type: 'string' },
     'max-outage-minutes': { type: 'string', default: '180' },
@@ -130,6 +131,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
           needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY
           (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS); every opportunity is a fresh conversation
+          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's
+          stable facts (town-reference-v1); off only to compare runs without it
           --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]
           free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): residents due at the same simulated time act
           in parallel, N at a time
@@ -362,6 +365,7 @@ async function main() {
         model: values.model,
         endpoint: values.endpoint,
         opencode: values.opencode,
+        townReference: values['town-reference'],
       })
     : undefined;
   if (command === 'partition-run' || command === 'partition-daemon') {

@@ -34,7 +34,8 @@ test('the agent driver is the default and fails up front, naming what is missing
     driver: 'agent',
     model: 'flag-model',
     endpointHost: '127.0.0.1:9',
-    promptVersion: 'resident-agent-prompt-v3',
+    promptVersion: 'resident-agent-prompt-v4',
+    townReference: 'on',
   });
   expect(JSON.stringify(flagged)).not.toContain('provider-secret');
   expect(createResidentDriver(flagged, { connection, directory: '/tmp/unused' }).id).toBe(
@@ -43,6 +44,22 @@ test('the agent driver is the default and fails up front, naming what is missing
   expect(() =>
     resolveResidentDriver({}, { ...env, AIVILIZATION_LLM_MAX_ATTEMPTS: 'zero' }),
   ).toThrow('AIVILIZATION_LLM_MAX_ATTEMPTS must be a positive integer');
+});
+
+test('the town reference is on by default and can be switched off by flag or environment', () => {
+  const off = resolveResidentDriver({ townReference: 'off' }, env);
+  expect(off).toMatchObject({ kind: 'agent', townReference: false });
+  expect(describeResidentDriver(off)).toMatchObject({ townReference: 'off' });
+  expect(resolveResidentDriver({}, { ...env, AIVILIZATION_TOWN_REFERENCE: 'off' })).toMatchObject({
+    townReference: false,
+  });
+  expect(resolveResidentDriver({}, env)).not.toHaveProperty('townReference');
+  expect(() => resolveResidentDriver({ townReference: 'maybe' }, env)).toThrow(
+    '--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off',
+  );
+  expect(() => resolveResidentDriver({ driver: 'opencode', townReference: 'off' }, {})).toThrow(
+    '--town-reference is only for --driver agent',
+  );
 });
 
 test('opencode stays selectable with its pinned default model; options cannot be mixed up', () => {

@@ -12,8 +12,13 @@ import {
 } from '@aivilization/llm';
 import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
-import { createResidentAgentDriver } from './residentAgent';
-import { RESIDENT_AGENT_PROMPT_VERSION, RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
+import { residentCliContext } from './cliContext';
+import { createResidentAgentDriver, type ResidentAgentDriverOptions } from './residentAgent';
+import {
+  RESIDENT_AGENT_PROMPT_VERSION,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
+  residentAgentUserMessage,
+} from './residentAgentPrompt';
 import type { CliOutput } from './residentCli';
 import { startResidentServer } from './server';
 import type { TownConnection } from './townConnection';
@@ -107,7 +112,7 @@ const refused = (error: string): CliOutput => ({
 function driverWith(
   steps: Step[],
   answer?: (argv: readonly string[]) => CliOutput,
-  extra: { maxConversationChars?: number } = {},
+  extra: Pick<ResidentAgentDriverOptions, 'maxConversationChars' | 'loadTownReference'> = {},
 ) {
   const directory = join(tempDir(), 'agent', 'r1');
   const provider = scripted(steps);
@@ -448,4 +453,88 @@ test('against the real authority: commits carry the token identity; failure befo
   expect(message).toMatchObject({ senderId: a, recipientId: b });
   const handedBack = await runAs(b, [new ChatCompletionError('HTTP 503', true, 503)]);
   expect(handedBack).toMatchObject({ status: 'provider-error', requeued: true, calls: 0 });
+});
+
+test('the town reference leads the first user message, byte-identical for two residents at two times', async () => {
+  const root = tempDir();
+  const manifest = createOpenSocietyManifest({ count: 2 });
+  const runtime = new OpenSocietyRuntime(root, manifest);
+  cleanup.push(() => runtime.close());
+  const ids = manifest.residents.map((r) => r.id);
+  const credentials = loadResidentCredentials(root, ids);
+  const server = await startResidentServer(runtime, credentials);
+  cleanup.push(() => server.close());
+  const firstUserMessage = async (actorId: string, townReference?: boolean) => {
+    const provider = scripted([say('醒了一下，没有做什么。')]);
+    const turn = runtime.beginTurn(actorId);
+    const context = runtime.context(actorId);
+    const directory = join(root, 'agent', actorId);
+    const result = await createResidentAgentDriver({
+      connection: { endpoint: server.url, token: credentials.residents[actorId]! },
+      client: provider.client,
+      model: 'fixture-model',
+      directory,
+      ...(townReference === undefined ? {} : { townReference }),
+    }).run({
+      actorId,
+      turnId: turn.id,
+      context,
+      signal: AbortSignal.timeout(20_000),
+      invoke: () => Promise.reject(new Error('unused')),
+    });
+    runtime.finishTurn(actorId, result);
+    const trace = JSON.parse(readFileSync(join(directory, `${turn.id}.json`), 'utf8')) as {
+      townReference: unknown;
+      messages: Record<string, unknown>[];
+    };
+    return {
+      sent: provider.requests[0]!.messages,
+      user: residentAgentUserMessage(residentCliContext(context)),
+      trace,
+    };
+  };
+  const [a, b] = ids as [string, string];
+  const reference = runtime.townReference();
+  const early = await firstUserMessage(a);
+  expect(runtime.advanceTime(3_600_000, 'reference-hour').ok).toBe(true);
+  const later = await firstUserMessage(b);
+  // The prefix up to the end of the reference is the same bytes for both, then each one's own.
+  for (const run of [early, later]) {
+    expect(run.sent).toHaveLength(2);
+    expect(run.sent[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+    expect(run.sent[1]!.content).toBe(`${reference.text}\n\n${run.user}`);
+    // The trace keeps the digest; the text is stored once beside the system prompt.
+    expect(run.trace.townReference).toMatchObject({ digest: reference.digest });
+    expect(run.trace.messages[1]).toEqual({
+      role: 'user',
+      townReference: reference.digest,
+      content: run.user,
+    });
+  }
+  expect(early.user).not.toBe(later.user);
+  expect(
+    readFileSync(
+      join(root, 'agent', `town-reference-${reference.digest.slice(0, 16)}.txt`),
+      'utf8',
+    ),
+  ).toBe(reference.text);
+  // Off: exactly the messages without it, and no read of the reference.
+  const off = await firstUserMessage(a, false);
+  expect(off.sent).toEqual([
+    { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT },
+    { role: 'user', content: off.user },
+  ]);
+  expect(off.trace.townReference).toBe('off');
+  // No token reaches the reference.
+  for (const token of Object.values(credentials.residents))
+    expect(reference.text).not.toContain(token);
+});
+
+test('an unreadable reference is left out and recorded; the opportunity still runs', async () => {
+  const t = driverWith([say('今天先休息。')], undefined, {
+    loadTownReference: () => Promise.reject(new Error('town-http-404')),
+  });
+  expect(await t.run()).toMatchObject({ status: 'completed', summary: '今天先休息。' });
+  expect(t.provider.requests[0]!.messages[1]!.content).toMatch(/^YOUR IDENTITY/);
+  expect(t.trace().townReference).toEqual({ error: 'town-http-404' });
 });

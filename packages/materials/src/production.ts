@@ -231,35 +231,27 @@ export function decideMaterialProduction(
     const b = ports.body(actorId);
     if (!bodyValid(b) || b!.residentialTier < job.recipe.minResidentialTier)
       return no('production-worker-not-capable');
-    if (
-      !Number.isSafeInteger(c.until) ||
-      c.until <= at ||
-      c.until - at > materialProductionWorkWindow(s, job)!.maximumDurationMs
-    )
-      return no('invalid-production-duration');
+    if (!Number.isSafeInteger(c.until) || c.until <= at) return no('invalid-production-duration');
+    // Asking for more time than the work left (or the longest shift) is not an error: the session
+    // ends when the work does.
+    const until = Math.min(c.until, at + materialProductionWorkWindow(s, job)!.maximumDurationMs);
     const energy =
-        materialEffortCost(
-          job.progressMs + c.until - at,
-          job.recipe.workMs,
-          job.recipe.energyCost,
-        ) - materialEffortCost(job.progressMs, job.recipe.workMs, job.recipe.energyCost),
+        materialEffortCost(job.progressMs + until - at, job.recipe.workMs, job.recipe.energyCost) -
+        materialEffortCost(job.progressMs, job.recipe.workMs, job.recipe.energyCost),
       satiety =
-        materialEffortCost(
-          job.progressMs + c.until - at,
-          job.recipe.workMs,
-          job.recipe.satietyCost,
-        ) - materialEffortCost(job.progressMs, job.recipe.workMs, job.recipe.satietyCost);
+        materialEffortCost(job.progressMs + until - at, job.recipe.workMs, job.recipe.satietyCost) -
+        materialEffortCost(job.progressMs, job.recipe.workMs, job.recipe.satietyCost);
     if (b!.energy < energy || b!.satiety < satiety)
       return no('insufficient-production-effort-budget');
     return {
       accepted: true,
-      reservation: { actorId, locationId: stock.locationId, until: c.until },
+      reservation: { actorId, locationId: stock.locationId, until },
       events: [
         {
           type: 'MaterialProductionChanged',
           production: {
             ...job,
-            session: { actorId, startedAt: at, settledAt: at, until: c.until, workedMs: 0 },
+            session: { actorId, startedAt: at, settledAt: at, until, workedMs: 0 },
             revision: job.revision + 1,
             at,
           },

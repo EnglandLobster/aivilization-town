@@ -76,9 +76,15 @@ export function parseCapabilityFlags(
     if (!flag.startsWith('--')) throw new Error(`expected-flag:${flag}`);
     const value = flags[++index];
     if (value === undefined) throw new Error(`missing-value:${flag}`);
-    const entry = Object.entries(definition.inputSchema.properties).find(
-      ([name]) => `--${capabilityFlagName(name)}` === flag,
-    );
+    const properties = definition.inputSchema.properties;
+    // `town stocks read --stock-id X`: other commands name this thing `--stock-id`, so the group's
+    // own commands accept that spelling for their `--id` too.
+    const ownId = `--${definition.name.split('.')[0]!.replace(/s$/, '')}-id`;
+    const entry =
+      Object.entries(properties).find(([name]) => `--${capabilityFlagName(name)}` === flag) ??
+      (flag === ownId && properties.id !== undefined
+        ? (['id', properties.id] as const)
+        : undefined);
     if (entry === undefined) throw new Error(`unknown-flag:${flag}`);
     const [name, property] = entry;
     if (name === 'content' && options.preset?.content !== undefined)

@@ -98,6 +98,20 @@ test('plans are off unless enabled, and only own actions in town syntax can be q
   ).toThrow('plan-step-invalid');
 });
 
+test("a group's own commands accept the id flag spelled the way other commands name it", () => {
+  const read = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === 'stocks.read')!;
+  expect(parseCapabilityFlags(read, ['--stock-id', 'shed'], { validate: true })).toEqual({
+    id: 'shed',
+  });
+  expect(parseCapabilityFlags(read, ['--id', 'shed'], { validate: true })).toEqual({ id: 'shed' });
+  expect(() => parseCapabilityFlags(read, ['--order-id', 'shed'])).toThrow('unknown-flag');
+  // A command that already has its own `--stock-id` keeps it.
+  const gather = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === 'production.gather')!;
+  expect(parseCapabilityFlags(gather, ['--stock-id', 'shed'], { validate: false }).stockId).toBe(
+    'shed',
+  );
+});
+
 test('the context hint is valid schedule.plan syntax whose example steps are plannable', () => {
   const t = town();
   expect(t.r.context(t.a)).toMatchObject({ plan: null, planWith: ACTION_PLAN_HINT });

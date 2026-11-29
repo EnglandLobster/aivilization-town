@@ -213,8 +213,7 @@ test('actual elapsed production, partial leave and independent successor produce
   });
   expect(t.call(t.c, 'production.read', { id: 'j' }).ok).toBe(false);
   expect(
-    t.call(t.a, 'production.start', { id: 'j', expectedRevision: 1, until: start + 2 * unit + 1 })
-      .error,
+    t.call(t.a, 'production.start', { id: 'j', expectedRevision: 1, until: start }).error,
   ).toBe('invalid-production-duration');
   // A finite partial shift, followed by an even earlier personal departure.
   t.ok(t.a, 'production.start', { id: 'j', expectedRevision: 1, until: start + unit });
@@ -227,11 +226,13 @@ test('actual elapsed production, partial leave and independent successor produce
   expect(t.ok(t.b, 'production.read', { id: 'j' }).data).toMatchObject({
     workWindow: { minimumDurationMs: 1, maximumDurationMs: 1.5 * unit },
   });
+  // Asking for more time than the work left ends the session when the work does.
   t.ok(t.b, 'production.start', {
     id: 'j',
     expectedRevision: t.job().revision,
-    until: start + 2 * unit,
+    until: start + 5 * unit,
   });
+  expect(t.job().session!.until).toBe(start + 2 * unit);
   t.time(unit * 1.5);
   expect(t.job().status).toBe('completed');
   expect(t.job().held).toEqual({});

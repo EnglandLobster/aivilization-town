@@ -1,0 +1,398 @@
+import {
+  decideStationUse,
+  mayEnterPremises,
+  mayOperatePremises,
+  premisesServiceFacilityCapacity,
+  premisesWorkstationCapacity,
+  TOWN_FACILITIES_POLICY,
+  type FacilityStation,
+  type PremisesBuilding,
+} from '@aivilization/premises';
+import { effectiveController, type ResourcePrincipal } from '@aivilization/authority';
+import {
+  decideEnterpriseServiceSale,
+  enterpriseController,
+  type EnterpriseDomainEvent,
+} from '@aivilization/enterprise';
+import {
+  createMoneyTransfer,
+  economicAccount,
+  type AccountingTransaction,
+} from '@aivilization/economy';
+import { asLocationId, type CommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
+import type { WorldProjection } from './projection';
+import type { WorldEvent } from './events';
+import { makeEvent } from './handlers/shared';
+import { premisesAtLocation, mayEnterWorldPremises, worldPremisesUseUntil } from './premisesAccess';
+import { residentCommonAccountEvent } from './residentCommonAccounts';
+import { travelSecondsFrom } from './spatial';
+
+/**
+ * town-facilities-v1 in the world: where each service can happen, how many of its stations are
+ * held right now, the posted price and its payment. Capacity, price and eligibility are decided by
+ * `@aivilization/premises`; this module counts the stations the world holds and moves the money.
+ */
+export const townFacilitiesOn = (w: WorldProjection) => !!w.premises?.townFacilities;
+
+const STATION_NAMES: Readonly<Record<FacilityStation, string>> = {
+  careStations: 'care station',
+  teachingStations: 'teaching station',
+  workstations: 'workstation',
+};
+
+/** Stations of a kind held at each place now: one pass over the people or sessions that hold them. */
+export function stationOccupancy(w: WorldProjection, kind: FacilityStation): Map<string, number> {
+  const held = new Map<string, number>();
+  const add = (locationId: string | null | undefined) => {
+    if (locationId) held.set(locationId, (held.get(locationId) ?? 0) + 1);
+  };
+  const now = w.clock.now;
+  if (kind === 'careStations') {
+    // Treatment holds its station for the activity time it reserved.
+    for (const [id, a] of Object.entries(w.activityTimeByAgent))
+      if (a.commandType === 'AgentSeeDoctor' && a.availableAt > now) add(w.agents[id]?.locationId);
+  } else if (kind === 'teachingStations') {
+    const study = w.residentStudy?.process;
+    for (const id of Object.values(study?.activeByActor ?? {})) {
+      const s = study!.sessions[id];
+      if (s?.status === 'active' && s.until > now) add(s.locationId);
+    }
+  } else {
+    for (const p of Object.values(w.materials?.productions ?? {}))
+      if (!p.sourceId && p.session && p.session.until > now)
+        add(w.materials?.stocks[p.stockId]?.locationId);
+    const labor = w.residentLabor?.process;
+    for (const id of Object.values(labor?.activeByActor ?? {})) {
+      const s = labor!.sessions[id];
+      if (s?.status === 'active' && s.until > now && premisesAtLocation(w, s.locationId))
+        add(s.locationId);
+    }
+  }
+  return held;
+}
+export function stationsInUse(w: WorldProjection, locationId: string, kind: FacilityStation) {
+  return stationOccupancy(w, kind).get(locationId) ?? 0;
+}
+/** Under the policy enterprise time-work in a building holds one of its workstations. */
+export function laborWorkstationsInUse(w: WorldProjection, locationId: string) {
+  if (!townFacilitiesOn(w) || !premisesAtLocation(w, locationId)) return 0;
+  const labor = w.residentLabor?.process;
+  let n = 0;
+  for (const id of Object.values(labor?.activeByActor ?? {})) {
+    const s = labor!.sessions[id];
+    if (s?.status === 'active' && s.until > w.clock.now && s.locationId === locationId) n++;
+  }
+  return n;
+}
+const stationCapacity = (w: WorldProjection, locationId: string, kind: FacilityStation) =>
+  !w.premises
+    ? 0
+    : kind === 'workstations'
+      ? (premisesWorkstationCapacity(w.premises, locationId) ?? 0)
+      : premisesServiceFacilityCapacity(w.premises, locationId, kind);
+
+/** Places with stations of a kind that this person may use (seeded endowments and buildings). */
+function stationPlaces(w: WorldProjection, actorId: string, kind: FacilityStation): string[] {
+  const s = w.premises;
+  if (!s) return [];
+  const places = Object.values(s.serviceFacilityEndowments ?? {})
+    .filter((f) => (f[kind] ?? 0) > 0)
+    .map((f) => f.locationId);
+  for (const b of Object.values(s.buildings))
+    if (
+      b.blueprint.fixtures[kind] > 0 &&
+      (kind === 'workstations' ? mayOperatePremises(b, actorId) : mayEnterPremises(b, actorId))
+    )
+      places.push(b.locationId);
+  return places;
+}
+/** The nearest of `places` by uncongested travel from the person, preferring ones `free` accepts. */
+function nearest(
+  w: WorldProjection,
+  actorId: string,
+  places: readonly string[],
+  free: (locationId: string) => boolean = () => true,
+): string | undefined {
+  const here = w.agents[actorId]?.locationId;
+  const seconds = here ? travelSecondsFrom(w.locations, here) : new Map<string, number>();
+  const by = (list: readonly string[]) =>
+    [...list]
+      .filter((id) => seconds.has(asLocationId(id)))
+      .sort(
+        (a, b) =>
+          seconds.get(asLocationId(a))! - seconds.get(asLocationId(b))! || a.localeCompare(b),
+      )[0];
+  return by(places.filter(free)) ?? by(places);
+}
+/** Where the nearest station of a kind is, for a refusal: "nearest free workstation at workshop". */
+export function nearestStationHint(w: WorldProjection, actorId: string, kind: FacilityStation) {
+  const places = stationPlaces(w, actorId, kind),
+    held = stationOccupancy(w, kind),
+    free = (id: string) => (held.get(id) ?? 0) < stationCapacity(w, id, kind),
+    found = nearest(w, actorId, places, free);
+  return found === undefined
+    ? `no ${STATION_NAMES[kind]} in town you may use`
+    : `nearest ${free(found) ? 'free ' : ''}${STATION_NAMES[kind]} at ${found}`;
+}
+
+export type FacilityCharge = {
+  readonly building: PremisesBuilding;
+  readonly userId: string;
+  readonly kind: FacilityStation;
+  readonly durationSeconds: number;
+  readonly amount: number;
+};
+export type StationUse =
+  | { readonly accepted: false; readonly reason: string }
+  | { readonly accepted: true; readonly charge?: FacilityCharge };
+const REFUSAL: Readonly<Record<'careStations' | 'teachingStations', string>> = {
+  careStations: 'treatment-requires-care-station',
+  teachingStations: 'study-requires-teaching-station',
+};
+/**
+ * Whether the person, where they stand, may use a free care or teaching station for this long, and
+ * the posted price they accept by doing so. Only called with the policy on.
+ */
+export function serviceStationUse(
+  w: WorldProjection,
+  actorId: string,
+  kind: 'careStations' | 'teachingStations',
+  durationSeconds: number,
+): StationUse {
+  const a = w.agents[actorId],
+    here = a?.locationId;
+  const no = (what: string) => ({
+    accepted: false as const,
+    reason: `${REFUSAL[kind]}: ${what}; ${nearestStationHint(w, actorId, kind)}`,
+  });
+  if (!a || !here || w.transitByAgent?.[actorId]) return no('not at a place');
+  if (!mayEnterWorldPremises(w, actorId, here)) return no(`no entry to ${here}`);
+  if (worldPremisesUseUntil(w, actorId, here, 'entry') < w.clock.now + durationSeconds * 1000)
+    return no(`entry to ${here} ends before this use would`);
+  const d = decideStationUse({
+    state: w.premises!,
+    locationId: here,
+    kind,
+    inUse: stationsInUse(w, here, kind),
+    userId: actorId,
+    durationSeconds,
+  });
+  if (!d.accepted)
+    return no(
+      d.reason === 'no-station'
+        ? `no ${STATION_NAMES[kind]} at ${here}`
+        : `all ${STATION_NAMES[kind]}s at ${here} are in use`,
+    );
+  return d.charge > 0 && d.building
+    ? {
+        accepted: true,
+        charge: { building: d.building, userId: actorId, kind, durationSeconds, amount: d.charge },
+      }
+    : { accepted: true };
+}
+
+/** The account the posted price goes to: whatever controls the building, by its own account. */
+function payeeAccount(
+  w: WorldProjection,
+  b: PremisesBuilding,
+): { readonly payee: ResourcePrincipal; readonly accountId: string } | undefined {
+  const payee = effectiveController(b);
+  switch (payee.kind) {
+    case 'resident':
+      return w.agents[payee.id] ? { payee, accountId: payee.id } : undefined;
+    case 'enterprise':
+      return w.enterprises[payee.id]?.status === 'active'
+        ? { payee, accountId: payee.id }
+        : undefined;
+    case 'collective': {
+      const account = w.commonAccounts?.accounts[b.access.usePriceAccountId ?? ''];
+      return account?.collectiveId === payee.id && account.status === 'open'
+        ? { payee, accountId: account.id }
+        : undefined;
+    }
+    case 'public':
+      return w.treasury === undefined ? undefined : { payee, accountId: 'public-treasury' };
+  }
+}
+export type PremisesFacilityUsePaidPayload = {
+  readonly policyVersion: typeof TOWN_FACILITIES_POLICY.version;
+  readonly buildingId: string;
+  readonly locationId: string;
+  readonly userId: string;
+  readonly station: FacilityStation;
+  readonly durationSeconds: number;
+  readonly pricePerHour: number;
+  readonly amount: number;
+  readonly payee: ResourcePrincipal;
+  readonly transaction: AccountingTransaction;
+  readonly enterprise?: EnterpriseDomainEvent;
+};
+/** The one event that pays the posted price, at `offset` in the command's events. */
+export function facilityChargeEvent(
+  input: {
+    readonly command: CommandEnvelope<CoreCommandType, unknown>;
+    readonly projection: WorldProjection;
+    readonly nextSequence: number;
+  },
+  offset: number,
+  charge: FacilityCharge,
+): { readonly accepted: true; readonly event: WorldEvent } | { accepted: false; reason: string } {
+  const w = input.projection,
+    b = charge.building,
+    to = payeeAccount(w, b);
+  if (!to) return { accepted: false, reason: `facility-price-payee-unavailable:${b.id}` };
+  if ((w.agents[charge.userId]?.balance ?? 0) < charge.amount)
+    return { accepted: false, reason: `facility-price-unaffordable:${charge.amount}` };
+  if (to.payee.kind === 'collective') {
+    const account = w.commonAccounts!.accounts[to.accountId]!;
+    const d = residentCommonAccountEvent({
+      projection: w,
+      actorId: charge.userId,
+      command: {
+        type: 'contribute',
+        id: account.id,
+        expectedRevision: account.revision,
+        amount: charge.amount,
+        note: `${TOWN_FACILITIES_POLICY.version}: ${STATION_NAMES[charge.kind]} use at ${b.id} for ${charge.durationSeconds} s`,
+      },
+      authorization: {
+        isActiveMember: () => false,
+        authorize: () => ({ accepted: false, reason: 'not-used' }),
+        unresolvedObligations: () => false,
+      },
+      requestId: `${input.command.id}:facility`,
+      receiptId: `${input.command.id}-facility`,
+      simulationId: input.command.simulationId,
+      nextSequence: input.nextSequence + offset,
+    });
+    return d.accepted ? { accepted: true, event: d.events[0]! } : d;
+  }
+  let enterprise: EnterpriseDomainEvent | undefined;
+  if (to.payee.kind === 'enterprise') {
+    const d = decideEnterpriseServiceSale({
+      enterprise: w.enterprises[to.accountId]!,
+      amount: charge.amount,
+    });
+    if (d.status === 'rejected') return { accepted: false, reason: d.reason };
+    enterprise = d.events[0];
+  }
+  return {
+    accepted: true,
+    event: makeEvent(input, offset, 'PremisesFacilityUsePaid', {
+      policyVersion: TOWN_FACILITIES_POLICY.version,
+      buildingId: b.id,
+      locationId: b.locationId,
+      userId: charge.userId,
+      station: charge.kind,
+      durationSeconds: charge.durationSeconds,
+      pricePerHour: b.access.usePricePerHour ?? 0,
+      amount: charge.amount,
+      payee: to.payee,
+      transaction: createMoneyTransfer({
+        transactionId: `${input.command.id}:facility-use`,
+        reason: 'premises-facility-use',
+        from: economicAccount('agent', charge.userId),
+        to: economicAccount(
+          to.payee.kind === 'resident'
+            ? 'agent'
+            : to.payee.kind === 'public'
+              ? 'treasury'
+              : 'enterprise',
+          to.accountId,
+        ),
+        amount: charge.amount,
+      }),
+      ...(enterprise ? { enterprise } : {}),
+    }),
+  };
+}
+
+/** Under the policy the outside trader comes only to seeded market places. */
+export function outsideMarketRefusal(w: WorldProjection, actorId: string): string | undefined {
+  if (!townFacilitiesOn(w)) return undefined;
+  const here = w.agents[actorId]?.locationId;
+  const isMarket = (id: string) => w.locations[id]?.kind === 'market' && !premisesAtLocation(w, id);
+  if (here && !w.transitByAgent?.[actorId] && isMarket(here)) return undefined;
+  const found = nearest(
+    w,
+    actorId,
+    Object.keys(w.locations).filter((id) => isMarket(id)),
+  );
+  return `outside-market-requires-market-place: ${found ? `nearest market at ${found}` : 'no market place'}`;
+}
+
+/** Enterprise time-work happens at a seeded work place or in a building of the enterprise's. */
+export function enterpriseWorkplace(
+  w: WorldProjection,
+  enterpriseId: string,
+  locationId: string,
+): 'seeded' | 'building' | undefined {
+  if (w.residentLabor?.configuration.locationIds.includes(locationId)) return 'seeded';
+  if (!townFacilitiesOn(w)) return undefined;
+  const b = premisesAtLocation(w, locationId),
+    e = w.enterprises[enterpriseId];
+  if (!b || !e || b.status !== 'operational' || b.condition <= 0) return undefined;
+  if (b.blueprint.fixtures.workstations <= 0) return undefined;
+  const controller = effectiveController(b),
+    owner = enterpriseController(e);
+  return (controller.kind === 'enterprise' && controller.id === enterpriseId) ||
+    (controller.kind === owner.kind && controller.id === owner.id)
+    ? 'building'
+    : undefined;
+}
+/** Where an employee could work for this enterprise, for a refusal. */
+export function nearestWorkplaceHint(w: WorldProjection, actorId: string, enterpriseId: string) {
+  const held = stationOccupancy(w, 'workstations');
+  const places = [
+    ...(w.residentLabor?.configuration.locationIds ?? []),
+    ...Object.values(w.premises?.buildings ?? {})
+      .filter((b) => enterpriseWorkplace(w, enterpriseId, b.locationId) === 'building')
+      .map((b) => b.locationId),
+  ];
+  const found = nearest(
+    w,
+    actorId,
+    places,
+    (id) =>
+      enterpriseWorkplace(w, enterpriseId, id) === 'seeded' ||
+      (held.get(id) ?? 0) < stationCapacity(w, id, 'workstations'),
+  );
+  return found ? `nearest workplace at ${found}` : 'no workplace';
+}
+
+/** What a place offers under the policy, for reads before walking there. */
+export function placeFacilities(
+  w: WorldProjection,
+  actorId: string,
+  occupancy: Readonly<Record<FacilityStation, ReadonlyMap<string, number>>>,
+  locationId: string,
+) {
+  const b = premisesAtLocation(w, locationId);
+  const stations = Object.fromEntries(
+    (['careStations', 'teachingStations', 'workstations'] as const).flatMap((kind) => {
+      const capacity = stationCapacity(w, locationId, kind);
+      return capacity > 0
+        ? [[kind, { capacity, inUse: occupancy[kind].get(locationId) ?? 0 }]]
+        : [];
+    }),
+  );
+  const outsideMarket = w.locations[locationId]?.kind === 'market' && !b;
+  if (!Object.keys(stations).length && !outsideMarket) return undefined;
+  return {
+    ...stations,
+    ...(outsideMarket ? { outsideMarket: true } : {}),
+    ...(b?.access.usePricePerHour !== undefined
+      ? {
+          usePricePerHour: b.access.usePricePerHour,
+          youPay: !mayOperatePremises(b, actorId),
+        }
+      : {}),
+  };
+}
+export function allStationOccupancy(w: WorldProjection) {
+  return {
+    careStations: stationOccupancy(w, 'careStations'),
+    teachingStations: stationOccupancy(w, 'teachingStations'),
+    workstations: stationOccupancy(w, 'workstations'),
+  };
+}

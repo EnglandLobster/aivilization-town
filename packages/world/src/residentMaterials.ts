@@ -43,6 +43,7 @@ import {
   mayStoreWorldPremises,
   worldPremisesUseUntil,
 } from './premisesAccess';
+import { laborWorkstationsInUse, nearestStationHint } from './townFacilities';
 import type { ProductiveBodyFact, ProductiveMaterialEmployment } from './productiveEmploymentModel';
 import { prepareProductiveCompensation, productionEmployer } from './productiveCompensation';
 import type { WorldCommandPolicies } from './agentActions';
@@ -66,9 +67,11 @@ export function materialWorkstationAvailable(
           Math.min(w.clock.now, held.until)
         : mayOperateWorldPremises(w, actorId, locationId))
     );
-  const active = activeMaterialWorkstations(w, locationId, id);
+  const active =
+    activeMaterialWorkstations(w, locationId, id) + laborWorkstationsInUse(w, locationId);
   return mayOperateWorldPremises(w, actorId, locationId) && active < capacity;
 }
+
 export function activeMaterialWorkstations(
   w: WorldProjection,
   locationId: string,
@@ -302,6 +305,15 @@ export function residentMaterialEvent(
     c.type === 'cancel-production'
       ? decideMaterialProduction(s, input.actorId, at, input.requestId, c, p)
       : decideMaterialStock(s, input.actorId, at, input.requestId, c, p);
+  if (
+    !d.accepted &&
+    d.reason === 'production-workstation-unavailable' &&
+    input.projection.premises?.townFacilities
+  )
+    return {
+      accepted: false as const,
+      reason: `${d.reason}: ${nearestStationHint(input.projection, input.actorId, 'workstations')}`,
+    };
   return wrap(input, d);
 }
 /** A resident defines a product (resident-products-v1): a public fact; nothing is made or moved. */

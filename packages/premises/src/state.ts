@@ -15,7 +15,11 @@ import {
   sameBlueprint,
 } from './policy';
 import { inventoryEqual } from './projects';
-import { assertPremisesFacilityUsePolicy } from './facilities';
+import {
+  assertPremisesFacilityUsePolicy,
+  assertTownFacilitiesPolicy,
+  validUsePrice,
+} from './facilities';
 import { PREMISES_OPEN_RESIDENCE_POLICY } from './model';
 import type {
   PremisesPolicy,
@@ -89,10 +93,10 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
       f.locationId.length > 200 ||
       s.serviceFacilityEndowments?.[f.locationId] ||
       Object.values(s.buildings).some((b) => b.locationId === f.locationId) ||
-      ![f.careStations, f.teachingStations].every(
+      ![f.careStations, f.teachingStations, f.workstations ?? 0].every(
         (n) => Number.isSafeInteger(n) && n >= 0 && n <= 100,
       ) ||
-      f.careStations + f.teachingStations < 1 ||
+      f.careStations + f.teachingStations + (f.workstations ?? 0) < 1 ||
       !['scenario-seed', 'authorized-extension'].includes(f.source) ||
       !f.sourceId.trim() ||
       f.sourceId.length > 200 ||
@@ -108,6 +112,11 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
     if (s.facilityUsePolicy) throw Error('premises-facility-use-already-enabled');
     assertPremisesFacilityUsePolicy(e.policy);
     return { ...s, facilityUsePolicy: e.policy };
+  }
+  if (e.type === 'PremisesTownFacilitiesEnabled') {
+    if (s.townFacilities || !s.facilityUsePolicy) throw Error('invalid-town-facilities-activation');
+    assertTownFacilitiesPolicy(e.policy);
+    return { ...s, townFacilities: { ...e.policy } };
   }
   if (e.type === 'PremisesOpenResidenceEnabled') {
     if (
@@ -153,6 +162,7 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
       !validBlueprint(e.building.blueprint, s.policy) ||
       (e.building.access.residence !== undefined &&
         (e.building.access.residence !== 'open' || !s.openResidence)) ||
+      !validUsePrice(s, e.building.access) ||
       !(e.building.control.policyVersion === 'resource-principals-v2'
         ? s.resourcePrincipals && validResourcePrincipal(e.building.control.controller)
         : validController(e.building.control.controller)) ||

@@ -27,7 +27,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town premises configure [flags]
-Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may.
+Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may. usePricePerHour (where the town enables town-facilities) is what anyone who may enter but does not operate the building pays you per hour of care or teaching station time; omitted or 0, it is free. A collective controller names the common account that receives it.
 --id <string> (required) maxLength=96 Exact resource ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
 --title <string> (required) maxLength=120 Original title
@@ -36,6 +36,8 @@ Set future entry, operation and residence grants independently. Existing tenancy
 --operators <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --residents <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --residence <open|listed> (optional)
+--use-price-per-hour <number> (optional) min=0 max=10000 Price per hour of station time
+--use-price-account-id <string> (optional) maxLength=96 Common account that receives the price (collective controller)
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

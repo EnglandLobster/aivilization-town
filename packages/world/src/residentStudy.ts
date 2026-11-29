@@ -32,6 +32,15 @@ import {
   type ResidentStudyPayload,
 } from './residentStudyModel';
 import { studyAccountingTransactions } from './residentStudyAccounting';
+import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from './townFacilities';
+import { premisesServiceFacilityCapacity } from '@aivilization/premises';
+
+/** Where a course can be followed: the seeded school, or under town-facilities-v1 any teaching station. */
+export function residentStudyPlace(w: WorldProjection, locationId: string) {
+  return w.premises?.townFacilities
+    ? premisesServiceFacilityCapacity(w.premises, locationId, 'teachingStations') > 0
+    : !!w.residentStudy?.configuration.locationIds.includes(locationId);
+}
 
 export function assertResidentStudyConfiguration(
   w: WorldProjection,
@@ -188,11 +197,21 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
   const reject = (reason: string) => rejectCommand(input, input.command.type, reason);
   if (!state) return reject('resident-study-not-enabled');
   let decision: ReturnType<typeof startElapsedStudy>;
+  // town-facilities-v1: the posted price of a teaching station is paid before the course starts.
+  let paid: WorldEvent | undefined;
   if (input.command.type === 'AgentStudy') {
     const parsed = parsePayload(() => assertAgentStudyPayload(input.command.payload));
     if (parsed.status === 'invalid') return reject(parsed.reason);
     const duration = parsed.payload.durationSeconds;
-    if (
+    if (townFacilitiesOn(w)) {
+      const station = serviceStationUse(w, a.agentId, 'teachingStations', duration);
+      if (!station.accepted) return reject(station.reason);
+      if (station.charge) {
+        const charge = facilityChargeEvent(input, 0, station.charge);
+        if (!charge.accepted) return reject(charge.reason);
+        paid = charge.event;
+      }
+    } else if (
       !a.locationId ||
       !state.configuration.locationIds.includes(a.locationId) ||
       w.transitByAgent?.[a.agentId] ||
@@ -200,15 +219,15 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
     )
       return reject('actual-scenario-course-location-required');
     if (a.physiology.health <= 0) return reject('study-physical-unavailable');
-    if (worldPremisesUseUntil(w, a.agentId, a.locationId, 'entry') < w.clock.now + duration * 1000)
+    if (worldPremisesUseUntil(w, a.agentId, a.locationId!, 'entry') < w.clock.now + duration * 1000)
       return reject('study-entry-window-exceeded');
-    const quote = quoteResidentStudy(w, a.agentId, duration);
+    const quote = quoteResidentStudy(paid ? applyWorldEvent(w, paid) : w, a.agentId, duration);
     if (!quote.accepted) return reject(quote.reason);
     decision = startElapsedStudy({
       state: state.process,
       actorId: a.agentId,
       id: `${input.command.id}:study`,
-      locationId: a.locationId,
+      locationId: a.locationId!,
       at: w.clock.now,
       durationMs: duration * 1000,
       terms: quote.terms,
@@ -235,18 +254,22 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
     });
   }
   if (!decision.accepted) return reject(decision.reason);
-  const event = decision.events[0]!;
+  const event = decision.events[0]!,
+    offset = paid ? 1 : 0;
   return [
+    ...(paid ? [paid] : []),
     residentStudyCommit(
       {
         ...input,
+        projection: paid ? applyWorldEvent(w, paid) : w,
+        nextSequence: input.nextSequence + offset,
         actorId: a.agentId,
         simulationId: input.command.simulationId,
         requestId: input.command.id,
       },
       event,
     ),
-    makeMemoryEvent(input, 1, {
+    makeMemoryEvent(input, 1 + offset, {
       summary:
         event.session.status === 'active'
           ? `Started actual study until ${event.session.until}; course source is scenario/external, not a resident teacher. Knowledge and tuition accrue only with elapsed time.`

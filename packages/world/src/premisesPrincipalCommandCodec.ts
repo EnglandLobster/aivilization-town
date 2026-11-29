@@ -134,7 +134,11 @@ export function decodePrincipalPremisesOperation(
       v.type === 'configure' &&
       exact(v, ['type', 'title', 'access']) &&
       obj(v.access) &&
-      exact(v.access, ['entry', 'visitors', 'operators', 'residents'], ['residence']) &&
+      exact(
+        v.access,
+        ['entry', 'visitors', 'operators', 'residents'],
+        ['residence', 'usePricePerHour', 'usePriceAccountId'],
+      ) &&
       (v.access.residence === undefined || v.access.residence === 'open') &&
       (v.access.entry === 'public' || v.access.entry === 'listed')
     )
@@ -151,6 +155,12 @@ export function decodePrincipalPremisesOperation(
             operators: strings(v.access.operators),
             residents: strings(v.access.residents),
             ...(v.access.residence === 'open' ? { residence: 'open' as const } : {}),
+            ...(v.access.usePricePerHour === undefined
+              ? {}
+              : { usePricePerHour: num(v.access.usePricePerHour) }),
+            ...(v.access.usePriceAccountId === undefined
+              ? {}
+              : { usePriceAccountId: str(v.access.usePriceAccountId) }),
           },
         },
       };

@@ -78,6 +78,8 @@ export function createTownManifest(
     readonly addressedWake?: boolean;
     /** Off unless given (resident-products-v1); no profile enables it. */
     readonly residentProducts?: boolean;
+    /** Off unless given (town-facilities-v1); no profile enables it. */
+    readonly townFacilities?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

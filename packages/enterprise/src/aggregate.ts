@@ -53,6 +53,8 @@ export type EnterpriseDomainEvent =
       readonly commodityName: string;
       readonly quantity: number;
     }
+  /** Payment for the use of something the enterprise controls, such as a building's stations. */
+  | { readonly type: 'EnterpriseServiceSaleRecorded'; readonly amount: number }
   | {
       readonly type: 'EnterprisePurchaseRecorded';
       readonly amount: number;
@@ -289,6 +291,17 @@ export function decideFundEnterprise(input: {
   return accepted({ type: 'EnterpriseFunded', amount: input.amount });
 }
 
+export function decideEnterpriseServiceSale(input: {
+  readonly enterprise: EnterpriseState;
+  readonly amount: number;
+}): EnterpriseDecision {
+  const enterprise = normalizeAndValidate(input.enterprise);
+  if (enterprise.status !== 'active') return rejected('enterprise is not active');
+  if (!Number.isFinite(input.amount) || input.amount <= 0)
+    return rejected('sale amount must be positive finite');
+  return accepted({ type: 'EnterpriseServiceSaleRecorded', amount: input.amount });
+}
+
 export function decideCloseEnterprise(input: {
   readonly enterprise: EnterpriseState;
   readonly actorAgentId: AgentId;
@@ -408,6 +421,13 @@ export function applyEnterpriseDomainEvent(
       });
     case 'EnterpriseFunded':
       return normalizeEnterpriseState({ ...current, balance: current.balance + event.amount });
+    case 'EnterpriseServiceSaleRecorded':
+      return normalizeEnterpriseState({
+        ...current,
+        balance: current.balance + event.amount,
+        cumulativeSales: current.cumulativeSales + event.amount,
+        retainedEarnings: (current.retainedEarnings ?? 0) + event.amount,
+      });
     case 'EnterpriseSaleRecorded':
       return normalizeEnterpriseState({
         ...current,

@@ -32,6 +32,7 @@ import type {
 } from './productiveEmploymentModel';
 import type { ResidentRestEvent, ResidentRestPolicy } from '@aivilization/society';
 import type { ResidentPremisesPayload } from './residentPremises';
+import type { PremisesFacilityUsePaidPayload } from './townFacilities';
 import type { ResidentMaterialsPayload } from './residentMaterials';
 import type { ResidentCommonAccountsPayload } from './residentCommonAccounts';
 import type { LaborPayPolicy } from '@aivilization/society';
@@ -1739,6 +1740,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentExtractionEnabled: ResidentExtractionPayload;
   readonly ResidentMaterialsCommitted: ResidentMaterialsPayload;
   readonly ResidentPremisesCommitted: ResidentPremisesPayload;
+  readonly PremisesFacilityUsePaid: PremisesFacilityUsePaidPayload;
   readonly ResidentEstateCreditCommitted: ResidentEstateCreditPayload;
   readonly ResidentSuccessionCommitted: ResidentSuccessionPayload;
   readonly ResidentAdmissionEnabled: ResidentAdmissionEnabledPayload;

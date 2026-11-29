@@ -5,6 +5,8 @@ import {
   PUBLIC_LAND_USE_POLICY,
   PREMISES_FACILITY_USE_POLICY,
   PREMISES_OPEN_RESIDENCE_POLICY,
+  TOWN_FACILITIES_POLICY,
+  type ServiceFacilityEndowment,
 } from '@aivilization/premises';
 import { applyMaterialCommit, MATERIAL_RESERVATIONS_POLICY } from '@aivilization/materials';
 import { townDistrictLocationId, townLocations } from '@aivilization/content';
@@ -20,6 +22,7 @@ export function seedOpenPremises(
   facilityUse = true,
   districts = 1,
   openResidence = false,
+  townFacilities = false,
 ) {
   if (!w.materials) throw Error('materials-required-for-premises');
   let premises = emptyPremisesState(PREMISES_POLICY, PUBLIC_LAND_USE_POLICY);
@@ -33,9 +36,20 @@ export function seedOpenPremises(
       type: 'PremisesOpenResidenceEnabled',
       policy: PREMISES_OPEN_RESIDENCE_POLICY,
     });
-  for (let district = 1; district <= districts; district += 1)
+  if (townFacilities) {
+    if (!facilityUse) throw Error('town-facilities-require-facility-use');
+    premises = applyPremisesEvent(premises, {
+      type: 'PremisesTownFacilitiesEnabled',
+      policy: TOWN_FACILITIES_POLICY,
+    });
+  }
+  for (let district = 1; district <= districts; district += 1) {
     for (const site of districtConstructionSites(w, district))
       premises = applyPremisesEvent(premises, { type: 'ConstructionSiteRegistered', site });
+    if (townFacilities)
+      for (const endowment of districtFacilityEndowments(w, district))
+        premises = applyPremisesEvent(premises, { type: 'ServiceFacilityEndowed', endowment });
+  }
   const materials = w.materials.reservations
     ? w.materials
     : applyMaterialCommit(w.materials, [
@@ -61,6 +75,36 @@ export function districtConstructionSites(w: WorldProjection, district: number) 
       revision: 1,
       source: 'scenario-seed' as const,
       sourceId: CONSTRUCTION_SITE_SEED_VERSION,
+    };
+  });
+}
+
+/**
+ * The stations each district's seeded places start with under town-facilities-v1, sized against
+ * the district's 40 residents (town-districts-v1) and each place's room capacity: the clinic (room
+ * for 20) has 5 care stations, one per 8 residents; the school (40) has 20 teaching stations, one
+ * per 2; the workshop (45) has 15 processing workstations, one per 2.7, beside its 16 gathering
+ * slots. Enough for a 40-resident district to work in shifts from day one; a district grown toward
+ * 100 has one care station per 20, one teaching station per 5 and one workstation per 6.7, and more
+ * capacity has to be built.
+ */
+export const TOWN_FACILITY_ENDOWMENT = {
+  clinic: { careStations: 5, teachingStations: 0, workstations: 0 },
+  school: { careStations: 0, teachingStations: 20, workstations: 0 },
+  workshop: { careStations: 0, teachingStations: 0, workstations: 15 },
+} as const;
+export function districtFacilityEndowments(
+  w: WorldProjection,
+  district: number,
+): ServiceFacilityEndowment[] {
+  return Object.entries(TOWN_FACILITY_ENDOWMENT).map(([place, stations]) => {
+    const locationId = townDistrictLocationId(place, district);
+    if (!w.locations[locationId]) throw Error('town-facility-place-missing');
+    return {
+      locationId,
+      ...stations,
+      source: 'scenario-seed' as const,
+      sourceId: TOWN_FACILITIES_POLICY.version,
     };
   });
 }

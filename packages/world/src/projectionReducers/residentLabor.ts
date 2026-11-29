@@ -13,6 +13,7 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import { applyEarnedCompensationProof } from '../earnedCompensation';
 import { assertResidentLaborConfiguration } from '../residentLabor';
 import { applyEarnedWageEstatePayment } from '../earnedWageEstate';
+import { enterpriseWorkplace } from '../townFacilities';
 
 export function applyResidentLaborProjection(
   w: WorldProjection,
@@ -115,7 +116,7 @@ export function applyResidentLaborProjection(
       a.locationId !== s.locationId ||
       w.transitByAgent?.[s.actorId] ||
       a.job !== s.occupation ||
-      !state.configuration.locationIds.includes(s.locationId) ||
+      !enterpriseWorkplace(w, s.enterpriseId, s.locationId) ||
       (reservation?.availableAt ?? 0) > w.clock.now ||
       s.energyCostPerHour !== state.configuration.effort.energyCostPerHour ||
       s.satietyCostPerHour !== state.configuration.effort.satietyCostPerHour

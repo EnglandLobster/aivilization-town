@@ -43,10 +43,8 @@ export type SocietyModuleStatus = {
 
 export * from './residentLearning';
 export * from './residentRhythm';
-export * from './serviceEffects';
 export * from './productivePhysiology';
 export * from './educationAuthority';
-export * from './servicePhysiology';
 
 export * from './publicLabor';
 export * from './publicLaborBody';

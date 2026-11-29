@@ -28,6 +28,13 @@ import { prepareEarnedWageEstatePayment } from './earnedWageEstate';
 import { claimProductiveWageEvent } from './productiveWages';
 import { stopUnavailableProductiveWork } from './productiveEmploymentLifecycle';
 import type { ResidentLaborConfiguration, ResidentLaborTerms } from './residentLaborModel';
+import { decideStationUse } from '@aivilization/premises';
+import {
+  enterpriseWorkplace,
+  nearestWorkplaceHint,
+  stationsInUse,
+  townFacilitiesOn,
+} from './townFacilities';
 
 type Context = {
   readonly projection: WorldProjection;
@@ -240,13 +247,35 @@ export function handleResidentLabor(input: {
         actor.job !== p.occupationName
       )
         throw Error('current-operational-employment-required');
+      const workplace = actor.locationId
+        ? enterpriseWorkplace(w, enterprise.enterpriseId, actor.locationId)
+        : undefined;
       if (
         !actor.locationId ||
-        !state.configuration.locationIds.includes(actor.locationId) ||
+        !workplace ||
         w.transitByAgent?.[actor.agentId] ||
         !mayEnterWorldPremises(w, actor.agentId, actor.locationId)
       )
-        throw Error('actual-initial-workplace-required');
+        throw Error(
+          townFacilitiesOn(w)
+            ? `actual-initial-workplace-required: ${nearestWorkplaceHint(w, actor.agentId, enterprise.enterpriseId)}`
+            : 'actual-initial-workplace-required',
+        );
+      // town-facilities-v1: work in the enterprise's own building holds one of its workstations.
+      if (
+        workplace === 'building' &&
+        !decideStationUse({
+          state: w.premises!,
+          locationId: actor.locationId,
+          kind: 'workstations',
+          inUse: stationsInUse(w, actor.locationId, 'workstations'),
+          userId: actor.agentId,
+          durationSeconds: p.laborSeconds,
+        }).accepted
+      )
+        throw Error(
+          `enterprise-work-requires-workstation: all workstations at ${actor.locationId} are in use; ${nearestWorkplaceHint(w, actor.agentId, enterprise.enterpriseId)}`,
+        );
       if (
         worldPremisesUseUntil(w, actor.agentId, actor.locationId, 'entry') <
         w.clock.now + p.laborSeconds * 1000

@@ -14,6 +14,7 @@ import {
 import type { Inventory } from '@aivilization/economy';
 import type { PremisesAccess, PremisesPorts, PremisesState, PremisesEvent } from './model';
 import type { ConstructionDecision } from './projects';
+import { validUsePrice } from './facilities';
 export type PremisesCommand =
   | { readonly type: 'configure'; readonly title: string; readonly access: PremisesAccess }
   | { readonly type: 'close' | 'reopen' }
@@ -152,6 +153,14 @@ export function managePremises(
     )
       return no('invalid-premises-configuration');
     if (c.access.residence && !s.openResidence) return no('premises-open-residence-not-enabled');
+    if (c.access.usePricePerHour !== undefined && !s.townFacilities)
+      return no('premises-town-facilities-not-enabled');
+    if (
+      !validUsePrice(s, c.access) ||
+      (c.access.usePricePerHour !== undefined &&
+        (b.control.controller.kind === 'collective') !== (c.access.usePriceAccountId !== undefined))
+    )
+      return no('invalid-premises-use-price');
     return {
       accepted: true,
       materials: [],

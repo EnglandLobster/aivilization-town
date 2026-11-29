@@ -43,6 +43,7 @@ export * from './residentMaterials';
 export * from './residentPremises';
 export * from './premisesAccess';
 export * from './residentFacilityUse';
+export * from './townFacilities';
 
 export * from './residentPublicGovernance';
 

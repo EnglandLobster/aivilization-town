@@ -11,6 +11,7 @@ import {
   type RenewableResourcePolicy,
 } from '@aivilization/economy';
 import { createSeededRandom, type CommandEnvelope } from '@aivilization/sim-core';
+import { residentProduct } from '@aivilization/materials';
 import { decidePayWage, isEnterpriseOperational } from '@aivilization/enterprise';
 import {
   accumulateEducation,
@@ -78,7 +79,12 @@ export function handleAgentEatCommand(input: {
     );
   }
 
-  const satietyRecovery = input.satietyRecoveryByCommodity[payload.commodityName];
+  // A resident-defined product (resident-products-v1) carries the satiety its inputs supplied.
+  const productSatiety = residentProduct(input.projection.materials, payload.commodityName)?.effects
+    .satiety;
+  const satietyRecovery =
+    input.satietyRecoveryByCommodity[payload.commodityName] ??
+    (productSatiety ? productSatiety : undefined);
   if (satietyRecovery === undefined) {
     return rejectCommand(
       input,

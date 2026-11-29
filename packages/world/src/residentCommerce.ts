@@ -6,6 +6,7 @@ import {
   type StockTransfer,
 } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
+import { residentProduct } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
@@ -40,7 +41,8 @@ export function residentCommerceEvent(input: {
       balance: (id) => w.agents[id]?.balance ?? 0,
       stock: (id, item) => w.agents[id]?.inventory[item] ?? 0,
       commodityExists: (name) =>
-        Object.values(w.marketPools).some((pool) => pool.commodity === name),
+        Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
+        !!residentProduct(w.materials, name),
       coLocated: (a, b) =>
         idle(a) &&
         idle(b) &&

@@ -5,6 +5,7 @@ import {
 } from '@aivilization/authority';
 import {
   residentMaterialEvent,
+  residentProductEvent,
   productionEmployer,
   mayStoreWorldPremises,
   premisesFacilityAvailability,
@@ -26,6 +27,7 @@ import {
   materialSourceLaborCapacity,
   materialSourceRecipe,
   residentMaterialExperience,
+  residentProduct,
   type MaterialRecipe,
 } from '@aivilization/materials';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
@@ -34,7 +36,7 @@ import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { controllerAvailable, principalVisibleTo } from './resourceControlAccess';
 import { parseMaterialCommand } from './materialCommands';
-import { ToolRefusal, stringArg, pageItems } from './arguments';
+import { ToolRefusal, stringArg, pageItems, numberArg } from './arguments';
 import { nearestFirst } from './nearby';
 import { digest } from './journal';
 import { worldExperiences } from './worldTools';
@@ -184,6 +186,75 @@ export function executeMaterialTool(
         'Raw-source labor slots are separate from indoor workstations. Buildings do not increase these slots; counts are current facts, not reservations or a promise of future availability.',
     });
   }
+  if (name === 'production.define') {
+    const inputs = args.inputs;
+    if (
+      !inputs ||
+      typeof inputs !== 'object' ||
+      Array.isArray(inputs) ||
+      !Object.values(inputs).every((q) => typeof q === 'number')
+    )
+      throw new ToolRefusal('invalid-product-inputs: JSON object of good names to whole units');
+    const d = residentProductEvent({
+      projection: s.world,
+      actorId: a,
+      command: {
+        id,
+        name: stringArg(args, 'name'),
+        description: typeof args.description === 'string' ? args.description : '',
+        inputs: inputs as Record<string, number>,
+        outputQuantity: Object.hasOwn(args, 'outputQuantity')
+          ? numberArg(args, 'outputQuantity')
+          : 1,
+        ...(Object.hasOwn(args, 'workMs') ? { workMs: numberArg(args, 'workMs') } : {}),
+      },
+      authorization: materialAuthorization(s, personalControlAuthorization(a)),
+      requestId: `materials-${digest([a, requestId]).slice(0, 32)}`,
+      simulationId: m.simulationId,
+      nextSequence: s.worldSequence + 1,
+    });
+    if (!d.accepted) throw new ToolRefusal(d.reason);
+    return {
+      data: {
+        product: residentProduct(d.events.reduce(applyWorldEvent, s.world).materials, id),
+        makeWith: `town production create --recipe-id ${id}`,
+      },
+      effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, a) },
+    };
+  }
+  if (name === 'production.products') {
+    const products = state.products;
+    if (!products) throw new ToolRefusal('resident-products-not-enabled');
+    if (id) {
+      const product = residentProduct(state, id);
+      if (!product) throw new ToolRefusal('product-not-found');
+      return result({
+        product: state.expertise ? { ...product, yourPace: ownPace(product.recipe) } : product,
+        makeWith: `town production create --recipe-id ${id}`,
+      });
+    }
+    return result({
+      policy: products.policy.version,
+      rule: "Per unit, a product carries the sum of its inputs' satiety and utility divided by the units made, rounded down; units out never exceed units in; work is at least one minute per input unit, with the body effort of seeded processing. Its name and description change nothing. Anyone may make any defined product. The outside market does not trade resident products.",
+      limits: {
+        products: products.policy.maxProducts,
+        perResident: products.policy.maxProductsPerAuthor,
+        inputKinds: products.policy.maxInputKinds,
+        inputQuantity: products.policy.maxInputQuantity,
+        outputQuantity: products.policy.maxOutputQuantity,
+        depth: products.policy.maxDepth,
+      },
+      seededGoods: products.policy.seededGoods,
+      defineWith: 'town production define',
+      // In the order they were defined; one product by ID with --id.
+      ...pageItems(
+        Object.values(products.products).sort(
+          (l, r) => l.definedAt - r.definedAt || l.id.localeCompare(r.id, 'en'),
+        ),
+        args,
+      ),
+    });
+  }
   if (name === 'production.recipes')
     return result({
       policyVersion: state.policy.version,
@@ -200,6 +271,15 @@ export function executeMaterialTool(
               ...state.expertise.policy,
               meaning:
                 'Your own committed working time on the same outputs shortens the time and body effort of your later batches; a shared batch uses its least practiced worker. Nobody is assigned a skill.',
+            },
+          }
+        : {}),
+      ...(state.products
+        ? {
+            residentProducts: {
+              policy: state.products.policy.version,
+              listWith: 'town production products',
+              defineWith: 'town production define',
             },
           }
         : {}),

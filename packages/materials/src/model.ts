@@ -10,6 +10,7 @@ import type {
   MaterialReservationEvent,
   MaterialAllocation,
 } from './reservationModel';
+import type { ResidentProductEvent, ResidentProductsState } from './products';
 import type { Inventory } from '@aivilization/economy';
 import {
   assertResourceControlPolicy,
@@ -150,6 +151,8 @@ export type MaterialReceipt = {
   readonly efforts: readonly MaterialEffort[];
 };
 export type MaterialsState = {
+  /** Resident-defined products (resident-products-v1); absent when the policy is off. */
+  readonly products?: ResidentProductsState;
   readonly expertise?: MaterialExpertiseState;
   readonly regrowth?: MaterialRegrowthState;
   readonly resourcePrincipals?: ResourcePrincipalPolicy;
@@ -165,6 +168,7 @@ export type MaterialEvent =
   | { readonly type: 'MaterialPrincipalControlChanged'; readonly change: PrincipalControlChanged }
   | MaterialExtractionEvent
   | MaterialGrowthEvent
+  | ResidentProductEvent
   | MaterialReservationEvent
   | { readonly type: 'MaterialsEnabled'; readonly policy: MaterialsPolicy }
   | { readonly type: 'MaterialStockChanged'; readonly stock: MaterialStock }

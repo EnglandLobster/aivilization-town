@@ -17,15 +17,15 @@ afterEach(() => {
  * digests were captured by running this same script at 0f0361ec, the commit this work started
  * from. The script crosses two day boundaries, where arrivals would be evaluated.
  * The manifest records the capability catalog and Skill versions, so its digest and the journal's
- * (whose first record is the manifest) were re-captured whenever those versions changed (now v71 and v82); the
+ * (whose first record is the manifest) were re-captured whenever those versions changed (now v72 and v83); the
  * manifest differed in those two lines only and the state digest was the original. State and
  * journal were re-captured once more when compacted advances began to keep the world sequence
  * number they reached (`worldSequenceThrough`), which changes `worldSequence` in every town.
  */
 const PINNED = {
   state: '9c20d6730078fa08c55a40872dccab500dcfa3926860110a610279818c5f9336',
-  journal: 'bfb88f579954e85d55752384fd7cb1fc53c6a417def977a6cfc765b6566387c8',
-  manifest: 'c83fcb5abb9bccf3caf36d9a0dce3b76957b030cda1168bc888a68711a6becb1',
+  journal: 'cb4b9dab502efa45f91193e75e05c03d4a2274163dc2c283e9ce8ae050b3089b',
+  manifest: 'f6f1a8919f685610e01d3fd20dc4d7902e1ce3622e65e39cd1743b0bd14235bf',
 };
 test('immigration off: manifest, state and journal bytes are those of the code before it', () => {
   const root = mkdtempSync(join(tmpdir(), 'immigration-off-'));

@@ -30,6 +30,33 @@ Read the versioned supported conversions, materials, work and effort costs. Prod
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## production products
+
+```text
+town production products [flags]
+Read resident-defined products (resident-products-v1): the public rule, limits, seeded goods with their effects, then products in the order they were defined, or one by ID.
+--id <string> (optional) maxLength=48 One product ID
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## production define
+
+```text
+town production define [flags]
+Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with production create --recipe-id ID. A name grants no effect or value.
+--id <string> (required) maxLength=48 New product ID: 2-48 lowercase letters, digits or -
+--name <string> (required) maxLength=60 Your product name
+--description <string> (optional) maxLength=300 Your description
+--inputs <object> (required) JSON object of existing goods (seeded or earlier products) to whole units per batch unit, e.g. {"Wheat":2,"Apple":1}
+--output-quantity <integer> (optional) min=1 max=20 Units made per batch unit, at most the input units
+--work-ms <integer> (optional) min=0 max=9007199254740991 Work per batch unit in ms; default and minimum: 60000 per input unit
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## production list
 
 ```text

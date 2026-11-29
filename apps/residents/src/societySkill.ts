@@ -107,6 +107,8 @@ stocks create --id --title --location-id 在本人当前位置建立空保管记
 
 production create --id 新订单 --stock-id 库存ID --expected-revision 库存版本 --recipe-id 配方ID --quantity 数量 --product-name '自选名称' --description '原话' --workers 本人ID 创建不可变材料/工作计划；可重复workers。输入移入订单托管，不立即产出。只注册有真实输入的加工，不能写名称凭空造矿石或药效。
 
+若production recipes返回residentProducts（resident-products-v1），你可以发明新产品：production define --id 新产品ID --name '名称' --inputs '{"Wheat":2,"Apple":1}' [--output-quantity 1] [--work-ms 毫秒] [--description '原话']。输入只能是已有物品（种子物品或别人/你之前定义的产品），每种整数单位。效果只来自输入：每单位的饱腹和效用等于输入合计除以产出数量（向下取整），产出单位不能多于输入单位，每个输入单位至少一分钟工作，体力消耗与种子加工相同；名称和说明不改变任何效果、价值或能力。定义公开、永久、署你的名，改动就定义一个新ID；任何人都可以用 production create --recipe-id 产品ID 照常制作，没有许可费或专利。新产品可以存放、赠送、在居民之间报价下单、吃或使用，外部市场不收也不卖。production products按页列出已定义的产品（按定义先后），并给出规则、上限（全镇、每人、每个配方的输入种类和数量、嵌套层数）和每种种子物品的效果；production products --id 读单个产品。
+
 允许的工人本人 production start --id 订单ID --expected-revision 订单版本 --until 模拟毫秒。须真实在场、空闲、具备体力；一次一位，可由不同人接续。production leave本人提前离开，保留已发生工时；每整单位完成才产生注册产物。控制者cancel停止未来工作并退回未消耗材料，已完成产出/体力事实保留。工作回执不自动创造工资、品质、学历或满意度。
 
 stocks withdraw --id --expected-revision --recipient-id 本人ID --items '{"Book":1}' 仅由被精确授权的领取人本人现场执行。集体决定必须明确recipientId，其他执行者不能领走。stocks offer --id --expected-revision --expected-control-version --target-kind resident或collective --target-id --expires-at --terms独立交接；目标accept，原控制者cancel-offer。当前目标可审阅真实库存和未完订单。交接保留在途义务与原始作者。

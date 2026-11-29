@@ -13,6 +13,7 @@ import {
   validProductionExpertise,
 } from './growth';
 import { assertMaterialReservationsPolicy } from './reservationModel';
+import { applyResidentProductEvent } from './products';
 import {
   emptyMaterialsState,
   validInventory,
@@ -41,6 +42,8 @@ export function applyMaterialEvent(
     e.type === 'MaterialSourcesRegrown'
   )
     return applyMaterialGrowthEvent(s, e);
+  if (e.type === 'MaterialProductsEnabled' || e.type === 'MaterialProductDefined')
+    return applyResidentProductEvent(s, e);
   if (e.type === 'MaterialReservationsEnabled') {
     if (s.reservations) throw new Error('material-reservations-already-enabled');
     assertMaterialReservationsPolicy(e.policy);

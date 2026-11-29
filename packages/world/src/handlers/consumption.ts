@@ -1,5 +1,6 @@
 import { getInventoryQuantity, resolveInventoryRequest } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
+import { residentProduct } from '@aivilization/materials';
 import { resolveCommodityConsumptionRule, type ConsumptionPolicy } from '@aivilization/society';
 import { assertAgentConsumePayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -30,7 +31,13 @@ export function handleAgentConsumeCommand(input: {
   if (ruleResult.status === 'invalid') {
     return rejectCommand(input, 'AgentConsume', ruleResult.reason);
   }
-  const rule = ruleResult.payload;
+  // A resident-defined product (resident-products-v1) is consumable with its inputs' utility.
+  const product = residentProduct(input.projection.materials, payload.commodityName);
+  const rule =
+    ruleResult.payload ??
+    (product?.effects.utility
+      ? { kind: 'consumable' as const, utilityPoints: product.effects.utility }
+      : undefined);
   if (rule === undefined) {
     return rejectCommand(input, 'AgentConsume', `${payload.commodityName} is not a final good`);
   }
@@ -52,7 +59,10 @@ export function handleAgentConsumeCommand(input: {
       ...(resolved.quantityResolution ? { quantityResolution: resolved.quantityResolution } : {}),
       utilityPoints: rule.utilityPoints * resolved.quantity,
       kind: rule.kind,
-      policyVersion: input.policy.policyVersion,
+      policyVersion:
+        ruleResult.payload === undefined && product
+          ? product.recipe.version
+          : input.policy.policyVersion,
       ...(rule.kind === 'durable'
         ? {
             durableLotId,

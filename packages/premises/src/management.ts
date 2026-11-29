@@ -144,12 +144,14 @@ export function managePremises(
       !c.title.trim() ||
       c.title.length > 120 ||
       !['public', 'listed'].includes(c.access.entry) ||
+      (c.access.residence !== undefined && c.access.residence !== 'open') ||
       // Permission lists name existing residents once each; the population bounds their length.
       [c.access.visitors, c.access.operators, c.access.residents].some(
         (ids) => new Set(ids).size !== ids.length || ids.some((a) => !ports.exists(a)),
       )
     )
       return no('invalid-premises-configuration');
+    if (c.access.residence && !s.openResidence) return no('premises-open-residence-not-enabled');
     return {
       accepted: true,
       materials: [],

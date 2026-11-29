@@ -5,8 +5,8 @@
  *   min(maxArrivalsPerInterval, vacant dwellings a newcomer can occupy, maxPopulation - population)
  *
  * newcomers. Nothing about the town is scored or weighed. A dwelling a newcomer can occupy is a
- * registered-residence slot in a residential place that needs nobody's permission (no building
- * with an access list) and also has physical room for one more body; the world computes those
+ * registered-residence slot in a residential place that needs nobody's permission (no building, or
+ * a building its controller opened to anyone) and also has physical room for one more body; the world computes those
  * facts. Each newcomer takes a slot in the place with the most vacant slots (ties by place ID), so
  * arrivals fill districts evenly. The parameters live in world state, in this one record, so a
  * public enactment could change them later.

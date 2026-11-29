@@ -65,6 +65,10 @@ export function createTownManifest(
     readonly initialization?: 'settled' | 'newcomers';
     /** Room to grow into: districts beyond what the initial population needs. */
     readonly districts?: number;
+    /** Registered places in each district's residential block; absent keeps the map's. */
+    readonly residenceCapacity?: number;
+    /** Off unless given (premises-open-residence-v1); no profile enables it. */
+    readonly openResidence?: boolean;
     /** Off unless given (resident-immigration-v1); no profile enables it. */
     readonly immigration?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['immigration']

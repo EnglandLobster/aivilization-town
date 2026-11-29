@@ -89,7 +89,15 @@ export type PremisesAccess = {
   readonly visitors: readonly string[];
   readonly operators: readonly string[];
   readonly residents: readonly string[];
+  /**
+   * The controller's standing declaration that anyone may register residence here while it has
+   * room (premises-open-residence-v1). Absent: only the controller and named residents may.
+   */
+  readonly residence?: 'open';
 };
+/** Lets controllers open a residence building to anyone; see `PremisesAccess.residence`. */
+export const PREMISES_OPEN_RESIDENCE_POLICY = { version: 'premises-open-residence-v1' } as const;
+export type PremisesOpenResidencePolicy = typeof PREMISES_OPEN_RESIDENCE_POLICY;
 export type PremisesBuilding = {
   readonly id: string;
   readonly siteId: string;
@@ -161,6 +169,7 @@ export type PremisesState = {
   readonly principalReceipts?: Readonly<Record<string, PremisesPrincipalReceipt>>;
   readonly serviceFacilityEndowments?: Readonly<Record<string, ServiceFacilityEndowment>>;
   readonly facilityUsePolicy?: PremisesFacilityUsePolicy;
+  readonly openResidence?: PremisesOpenResidencePolicy;
   readonly policy: PremisesPolicy;
   readonly landUsePolicy: PublicLandUsePolicy;
   readonly sites: Readonly<Record<string, ConstructionSite>>;
@@ -183,6 +192,7 @@ export type PremisesEvent =
     }
   | { readonly type: 'ServiceFacilityEndowed'; readonly endowment: ServiceFacilityEndowment }
   | { readonly type: 'PremisesFacilityUseEnabled'; readonly policy: PremisesFacilityUsePolicy }
+  | { readonly type: 'PremisesOpenResidenceEnabled'; readonly policy: PremisesOpenResidencePolicy }
   | {
       readonly type: 'PremisesEnabled';
       readonly policy: PremisesPolicy;

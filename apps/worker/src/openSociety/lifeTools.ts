@@ -41,13 +41,19 @@ export function executeLifeTool(
                 premisesStatus: premises.status,
                 condition: premises.condition,
                 mayChooseResidence: mayResideWorldPremises(state.world, actorId, l.locationId),
+                ...(premises.access.residence ? { residence: premises.access.residence } : {}),
                 details: `town premises read --id ${premises.id}`,
               }
             : {}),
         };
       }),
       ...(state.world.residentImmigration
-        ? { newcomers: newcomerRule(state.world.residentImmigration) }
+        ? {
+            newcomers: newcomerRule(
+              state.world.residentImmigration,
+              !!state.world.premises?.openResidence,
+            ),
+          }
         : {}),
     },
     effects: {},
@@ -55,10 +61,10 @@ export function executeLifeTool(
 }
 
 /** The public arrival rule and the facts of its latest evaluation (no new count is made here). */
-function newcomerRule(s: ResidentImmigrationState) {
+function newcomerRule(s: ResidentImmigrationState, openResidence: boolean) {
   return {
     policy: s.policy,
-    rule: 'Once per interval: arrivals = min(maxArrivalsPerInterval, vacant homes a newcomer can occupy, maxPopulation - population). A vacant home is a free slot in a residential place without a building access list that also has room for one more person present. Each newcomer moves into the place with the most free slots and arrives there.',
+    rule: `Once per interval: arrivals = min(maxArrivalsPerInterval, vacant homes a newcomer can occupy, maxPopulation - population). A vacant home is a free slot in a residential place without a building access list${openResidence ? ', or in a usable residence building whose controller set residence=open,' : ''} that also has room for one more person present. Each newcomer moves into the place with the most free slots and arrives there.`,
     nextEvaluationAt: s.evaluatedAt + s.policy.intervalMs,
     latestEvaluation: s.last ?? null,
   };

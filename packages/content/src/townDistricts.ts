@@ -52,20 +52,34 @@ export function townDistrictLocationId(templateId: string, district: number): Lo
   );
 }
 
-export function townDistrict(district: number): TownDistrict {
+/**
+ * District k of the grid. `residenceCapacity`, when given, replaces the template's capacity of the
+ * district's residential place: a world-generation choice of how much pre-built housing there is.
+ */
+export function townDistrict(district: number, residenceCapacity?: number): TownDistrict {
   assertPositiveInteger(district, 'district');
+  if (residenceCapacity !== undefined)
+    assertPositiveInteger(residenceCapacity, 'residenceCapacity');
   const { gridWidth, gatewayLocationId, linkTravelDurationSeconds, version } =
     TOWN_DISTRICTS_POLICY;
+  const capacity = (template: TownLocationConfig) =>
+    template.kind === 'residence' && residenceCapacity !== undefined
+      ? residenceCapacity
+      : template.capacity;
   const locations = townLocations.map(
     (template): TownLocationConfig =>
       district === 1
-        ? { ...template, connections: template.connections.map((c) => ({ ...c })) }
+        ? {
+            ...template,
+            capacity: capacity(template),
+            connections: template.connections.map((c) => ({ ...c })),
+          }
         : {
             locationId: townDistrictLocationId(template.locationId, district),
             name: `${template.name} (District ${district})`,
             kind: template.kind,
             activityAffinities: template.activityAffinities,
-            capacity: template.capacity,
+            capacity: capacity(template),
             connections: template.connections.map((c) => ({
               targetLocationId: townDistrictLocationId(c.targetLocationId, district),
               travelDurationSeconds: c.travelDurationSeconds,
@@ -89,10 +103,18 @@ export function townDistrict(district: number): TownDistrict {
   };
 }
 
-/** Districts 1..count with their links applied in both directions. One district is `townLocations`. */
-export function createTownDistrictLocations(districts: number): TownLocationConfig[] {
+/**
+ * Districts 1..count with their links applied in both directions. One district is `townLocations`
+ * (with the given residential capacity, if any).
+ */
+export function createTownDistrictLocations(
+  districts: number,
+  residenceCapacity?: number,
+): TownLocationConfig[] {
   assertPositiveInteger(districts, 'districts');
-  const built = Array.from({ length: districts }, (_, index) => townDistrict(index + 1));
+  const built = Array.from({ length: districts }, (_, index) =>
+    townDistrict(index + 1, residenceCapacity),
+  );
   const connections = new Map(
     built.flatMap((d) => d.locations.map((l) => [l.locationId, [...(l.connections ?? [])]])),
   );

@@ -27,7 +27,7 @@ const MINUTE = 60_000;
  * history and limit work that changed the state shape) and pin the complete town state
  * and the journal bytes of fixed scripted towns. The journal begins with the manifest, so a
  * catalog or Skill version bump changes its digest and nothing else (re-pinned for
- * open-capabilities-v70 / town-resident-skill-v81; the state digests are unchanged).
+ * open-capabilities-v71 / town-resident-skill-v82; the state digests are unchanged).
  *
  * Re-pinned once for a deliberate outcome change: a compacted advance now keeps the world sequence
  * number its computation reached (`worldSequenceThrough`, see worldSequenceThrough.test.ts). The
@@ -38,11 +38,11 @@ const MINUTE = 60_000;
 const PINNED = {
   town: {
     state: 'b8c3299c9d88df62924e54cad100929377eabe417a7a31e50b9880c30a6d718f',
-    journal: '272880e0dc9df52e9f09aefd596cb26a03c7b38cb58e0aec527f6971f54020a0',
+    journal: 'cf6c759da3507873e91bd8df1891bcfc30fd507c1e497ddafc6b6779e109d7ac',
   },
   construction: {
     state: '01bf141f73c5821ec727d4f66034dcdeafeb76e7b541142234341aef90e4999c',
-    journal: '1e7346c13457a3916eaa6ba854c2d373a52cde741145be22e97c36ddd97c60f2',
+    journal: '34f84ef6e69929ef0f677051ae9af7ec289f05b5f56e7ca1df2fa3b0ad912acf',
   },
 };
 

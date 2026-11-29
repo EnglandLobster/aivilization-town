@@ -16,6 +16,7 @@ import {
 } from './policy';
 import { inventoryEqual } from './projects';
 import { assertPremisesFacilityUsePolicy } from './facilities';
+import { PREMISES_OPEN_RESIDENCE_POLICY } from './model';
 import type {
   PremisesPolicy,
   PublicLandUsePolicy,
@@ -108,6 +109,15 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
     assertPremisesFacilityUsePolicy(e.policy);
     return { ...s, facilityUsePolicy: e.policy };
   }
+  if (e.type === 'PremisesOpenResidenceEnabled') {
+    if (
+      s.openResidence ||
+      e.policy.version !== PREMISES_OPEN_RESIDENCE_POLICY.version ||
+      Object.keys(e.policy).length !== 1
+    )
+      throw Error('invalid-premises-open-residence-activation');
+    return { ...s, openResidence: { ...e.policy } };
+  }
   if (e.type === 'ConstructionSiteRegistered') {
     if (
       s.sites[e.site.id] ||
@@ -141,6 +151,8 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
       !materialId(e.building.id) ||
       !s.sites[e.building.siteId] ||
       !validBlueprint(e.building.blueprint, s.policy) ||
+      (e.building.access.residence !== undefined &&
+        (e.building.access.residence !== 'open' || !s.openResidence)) ||
       !(e.building.control.policyVersion === 'resource-principals-v2'
         ? s.resourcePrincipals && validResourcePrincipal(e.building.control.controller)
         : validController(e.building.control.controller)) ||

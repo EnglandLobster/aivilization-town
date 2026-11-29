@@ -17,6 +17,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { tradeFactsEqual } from '@aivilization/commerce';
+import { admitsAnyResident } from '@aivilization/premises';
 import type { WorldEvent } from './events';
 import { resolveAgentResidenceLocationId, type WorldProjection } from './projection';
 
@@ -83,10 +84,12 @@ export function nextResidentImmigrationBoundary(w: WorldProjection): number | un
 }
 
 /**
- * Dwellings a newcomer can occupy now: for each residential place with a capacity and no building
- * (a resident-built home needs its controller's grant, which nobody can give a person who is not
- * yet in town), capacity minus the larger of its registered residents and the bodies present or
- * travelling there. One pass over residents, transits and buildings.
+ * Dwellings a newcomer can occupy now: residential places a person may take without anyone's
+ * consent or payment. Those are places with no building and, under premises-open-residence-v1,
+ * usable residence buildings whose controller has opened residence to anyone; a building that
+ * names its residents is not one (nobody can name a person who is not yet in town). Each counts
+ * capacity minus the larger of its registered residents and the bodies present or travelling
+ * there. One pass over residents, transits, buildings and places.
  */
 export function residentDwellingVacancies(w: WorldProjection): DwellingVacancy[] {
   const registered = new Map<string, number>();
@@ -99,9 +102,14 @@ export function residentDwellingVacancies(w: WorldProjection): DwellingVacancy[]
     bump(present, agent.locationId);
   }
   for (const transit of Object.values(w.transitByAgent ?? {})) bump(present, transit.toLocationId);
-  const built = new Set(Object.values(w.premises?.buildings ?? {}).map((b) => b.locationId));
+  const buildings = new Map(
+    Object.values(w.premises?.buildings ?? {}).map((b) => [b.locationId, b] as const),
+  );
   return Object.values(w.locations)
-    .filter((l) => l.kind === 'residence' && l.capacity !== null && !built.has(l.locationId))
+    .filter((l) => {
+      const b = buildings.get(l.locationId);
+      return l.kind === 'residence' && l.capacity !== null && (!b || admitsAnyResident(b));
+    })
     .map((l) => ({
       locationId: l.locationId,
       vacant: Math.max(

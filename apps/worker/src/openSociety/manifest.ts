@@ -39,6 +39,7 @@ import {
   PREMISES_POLICY,
   PUBLIC_LAND_USE_POLICY,
   PREMISES_FACILITY_USE_POLICY,
+  PREMISES_OPEN_RESIDENCE_POLICY,
 } from '@aivilization/premises';
 import {
   emptyMaterialsState,
@@ -246,6 +247,16 @@ export function createOpenSocietyManifest(input: {
    * from the start.
    */
   districts?: number;
+  /**
+   * Registered-residence capacity of each district's residential block; absent keeps the map's
+   * (100). Down to the residents a district starts with, so that all further housing is built.
+   */
+  residenceCapacity?: number;
+  /**
+   * Controllers may open a residence building to anyone (premises-open-residence-v1); its free
+   * slots then count as homes newcomers can take. Requires premises.
+   */
+  openResidence?: boolean;
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
 }): OpenSocietyManifest {
@@ -266,6 +277,14 @@ export function createOpenSocietyManifest(input: {
     districts > townDistrictCount(OPEN_SOCIETY_MAX_RESIDENTS)
   )
     throw new Error('invalid-town-district-count');
+  const residenceCapacity = input.residenceCapacity;
+  if (
+    residenceCapacity !== undefined &&
+    (!Number.isSafeInteger(residenceCapacity) ||
+      residenceCapacity < Math.min(count, TOWN_DISTRICTS_POLICY.residentsPerDistrict) ||
+      residenceCapacity > 9_999)
+  )
+    throw new Error('invalid-town-residence-capacity');
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
@@ -277,7 +296,7 @@ export function createOpenSocietyManifest(input: {
     description: 'Open agent experiment; initial backgrounds are not lived events.',
     agentCount: count,
     ...RESIDENT_SERIES,
-    locations: createTownDistrictLocations(districts),
+    locations: createTownDistrictLocations(districts, residenceCapacity),
     ...allocateTownDistrictResidents(count, initialization),
   });
   const initialized = continuity
@@ -317,6 +336,7 @@ export function createOpenSocietyManifest(input: {
     input.societyKernel !== false && input.collectives !== false && input.commonAccounts !== false;
   const materialsEnabled = input.societyKernel !== false && input.materials !== false;
   const premisesEnabled = materialsEnabled && input.premises !== false;
+  if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
   const materialsWorld = {
     ...(materialsEnabled ? { materials: emptyMaterialsState(MATERIALS_POLICY) } : {}),
     ...lifeWorld,
@@ -327,7 +347,12 @@ export function createOpenSocietyManifest(input: {
   const premisesWorld = {
     ...materialsWorld,
     ...(premisesEnabled
-      ? seedOpenPremises(materialsWorld, input.facilityUse !== false, districts)
+      ? seedOpenPremises(
+          materialsWorld,
+          input.facilityUse !== false,
+          districts,
+          input.openResidence === true,
+        )
       : {}),
   };
   let world: WorldProjection = {
@@ -673,8 +698,12 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
+      ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
+      ...(residenceCapacity === undefined
+        ? {}
+        : { townResidenceCapacity: String(residenceCapacity) }),
       mode: 'experimental-open-agent',
       worldPolicyAdapter: rhythm ? 'resident-natural-day-adapter-v1' : 'canonical-world-adapter-v1',
       ...(rhythm

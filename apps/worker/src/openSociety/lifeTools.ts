@@ -2,6 +2,7 @@ import {
   premisesAtLocation,
   mayResideWorldPremises,
   resolveResidentialOccupancy,
+  type ResidentImmigrationState,
 } from '@aivilization/world';
 import { pageItems, ToolRefusal } from './arguments';
 import { nearestFirst } from './nearby';
@@ -45,7 +46,20 @@ export function executeLifeTool(
             : {}),
         };
       }),
+      ...(state.world.residentImmigration
+        ? { newcomers: newcomerRule(state.world.residentImmigration) }
+        : {}),
     },
     effects: {},
+  };
+}
+
+/** The public arrival rule and the facts of its latest evaluation (no new count is made here). */
+function newcomerRule(s: ResidentImmigrationState) {
+  return {
+    policy: s.policy,
+    rule: 'Once per interval: arrivals = min(maxArrivalsPerInterval, vacant homes a newcomer can occupy, maxPopulation - population). A vacant home is a free slot in a residential place without a building access list that also has room for one more person present. Each newcomer moves into the place with the most free slots and arrives there.',
+    nextEvaluationAt: s.evaluatedAt + s.policy.intervalMs,
+    latestEvaluation: s.last ?? null,
   };
 }

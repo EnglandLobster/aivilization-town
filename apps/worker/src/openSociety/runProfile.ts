@@ -63,6 +63,12 @@ export function createTownManifest(
     readonly seed?: string;
     readonly simulationId?: string;
     readonly initialization?: 'settled' | 'newcomers';
+    /** Room to grow into: districts beyond what the initial population needs. */
+    readonly districts?: number;
+    /** Off unless given (resident-immigration-v1); no profile enables it. */
+    readonly immigration?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['immigration']
+    >;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

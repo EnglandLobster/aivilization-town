@@ -1,5 +1,6 @@
 export * from './physicalHousingRest';
 export * from './housingOccupancy';
+export * from './residentImmigration';
 export * from './publicHousing';
 export * from './housingChoice';
 export * from './agentActions';

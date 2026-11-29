@@ -125,3 +125,4 @@ export * from './canonicalCognitiveDocuments';
 export * from './canonicalSocietyCandidate';
 
 export * from './canonicalRequestHistory';
+export * from './openSociety/residentIdentity';

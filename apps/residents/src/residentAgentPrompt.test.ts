@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { RESIDENT_COMMANDS, flagName } from './cliCatalog';
-import { EVERYDAY_COMMANDS } from './cliGuide';
+import { AGENT_SHEET_COMMANDS } from './cliGuide';
 import { parseCliFlags } from './residentCli';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
@@ -18,6 +18,7 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v1': '06775542be7fa698a4a4935b43cd1736eb1e65ee9b189bf693e1b9457e7c2992',
   'resident-agent-prompt-v2': '704b8ad8272d388282fa04c4f5eedf401dd028decd204837bba4f0299189ea24',
   'resident-agent-prompt-v3': '1a2773be67303325508b7710feeeecc2178b7f054228cead603ed2b51d6c86f9',
+  'resident-agent-prompt-v4': '559031b65d6148c32d681011ea48348a51b6386d37359fe0eed5dc691d5df0fe',
 };
 
 test('the static system prompt is pinned to its version and snapshotted', async () => {
@@ -43,15 +44,20 @@ test('the everyday command sheet is generated from the catalog: every command an
   const sheet = commandSheet();
   expect(RESIDENT_AGENT_SYSTEM_PROMPT).toContain(sheet);
   const lines = sheet.split('\n').filter((line) => line.startsWith('town '));
-  expect(lines).toHaveLength(EVERYDAY_COMMANDS.length);
+  expect(lines).toHaveLength(AGENT_SHEET_COMMANDS.length);
   for (const [index, line] of lines.entries()) {
-    const [usage, plain] = line.split(' — ') as [string, string];
-    const everyday = EVERYDAY_COMMANDS[index]!;
-    expect(plain).toBe(everyday.plain);
+    const [usage, meaning] = line.split(' — ') as [string, string];
+    const everyday = AGENT_SHEET_COMMANDS[index]!;
+    expect(meaning).toBe(
+      everyday.flags === undefined ? everyday.plain : `${everyday.plain} | ${everyday.flags}`,
+    );
     const [, group, operation, ...rest] = usage.split(' ');
     expect(`${group} ${operation}`).toBe(everyday.route);
     const command = RESIDENT_COMMANDS.find((item) => item.route === everyday.route)!;
     const { properties, required } = command.definition.inputSchema;
+    // A flag meaning only names flags the command really has.
+    for (const flag of everyday.flags?.match(/--[a-z-]+/g) ?? [])
+      expect(Object.keys(properties).map((p) => `--${flagName(p)}`)).toContain(flag);
     const flags = rest.filter((token) => token.replace(/^\[/, '').startsWith('--'));
     const listed = flags.map((token) => token.replace(/^\[/, ''));
     // Exactly the schema's flags, each once.

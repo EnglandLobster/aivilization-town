@@ -1,0 +1,302 @@
+import { createHash } from 'node:crypto';
+import { publicEmploymentAtCycle, publicHousingAt } from '@aivilization/society';
+import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+
+/**
+ * town-reference-v1: one compact text of the town's stable facts, the same for every resident and
+ * unchanged between opportunities until a rule changes. It is built only from town-wide state
+ * (places and links, raw sources' fixed terms, seeded recipes, public jobs, education, housing,
+ * tax, body and day rules) and never from anything about a resident, a price, a remaining amount
+ * or who is where, so a provider can cache it as a shared prefix. Districts generated from one
+ * template are written once with the districts that share them. It presents facts the town's
+ * commands already show; it decides nothing and changes no state.
+ */
+export const TOWN_REFERENCE_VERSION = 'town-reference-v1';
+export type TownReference = {
+  readonly version: typeof TOWN_REFERENCE_VERSION;
+  /** sha256 of `text`, hex. */
+  readonly digest: string;
+  readonly revisions: Readonly<Record<string, number | string>>;
+  readonly text: string;
+};
+
+const n = (value: number) => String(Number(value.toPrecision(6)));
+const perHour = (perSecond: number) => n(perSecond * 3600);
+const byName = <T>([a]: readonly [string, T], [b]: readonly [string, T]) =>
+  a.localeCompare(b, 'en');
+const goods = (items: Readonly<Record<string, number>>) =>
+  Object.entries(items)
+    .sort(byName)
+    .map(([name, quantity]) => (quantity === 1 ? name : `${n(quantity)} ${name}`))
+    .join(' + ');
+
+/** District k >= 2 of a generated town suffixes every ID with -dKK; district 1 keeps the template's. */
+const DISTRICT = /^(.*)-d(\d{2,})$/;
+function district(id: string): { readonly base: string; readonly index: number } {
+  const match = DISTRICT.exec(id);
+  return match ? { base: match[1]!, index: Number(match[2]) } : { base: id, index: 1 };
+}
+/** "1-3, 5" for a sorted list of district numbers. */
+function ranges(indexes: readonly number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < indexes.length; i++) {
+    const start = indexes[i]!;
+    while (i + 1 < indexes.length && indexes[i + 1] === indexes[i]! + 1) i++;
+    parts.push(start === indexes[i] ? String(start) : `${start}-${indexes[i]}`);
+  }
+  return parts.join(', ');
+}
+/**
+ * Lines per district, written with template (district-1) IDs; districts whose lines are identical
+ * share one block. With one district this is just the lines.
+ */
+function byDistrict(lines: ReadonlyMap<number, readonly string[]>, what: string): string[] {
+  const blocks = new Map<string, number[]>();
+  for (const [index, list] of [...lines].sort(([a], [b]) => a - b)) {
+    const key = list.join('\n');
+    blocks.set(key, [...(blocks.get(key) ?? []), index]);
+  }
+  if (lines.size <= 1) return [...blocks.keys()];
+  return [...blocks].flatMap(([block, indexes]) => [
+    `${what} of district${indexes.length > 1 ? 's' : ''} ${ranges(indexes)}${indexes.some((i) => i > 1) ? ' (in district k >= 2 every ID ends in -dKK, e.g. -d02)' : ''}:`,
+    block,
+  ]);
+}
+/** Place IDs written once per template place with the districts that have it. */
+function placeList(ids: readonly string[]): string {
+  const byBase = new Map<string, number[]>();
+  for (const id of ids) {
+    const { base, index } = district(id);
+    byBase.set(base, [...(byBase.get(base) ?? []), index]);
+  }
+  return [...byBase]
+    .map(([base, indexes]) =>
+      indexes.length === 1 && indexes[0] === 1
+        ? base
+        : `${base} (districts ${ranges([...indexes].sort((a, b) => a - b))})`,
+    )
+    .join(', ');
+}
+
+function places(world: WorldProjection): string[] {
+  const all = Object.values(world.locations).sort((a, b) =>
+    a.locationId.localeCompare(b.locationId, 'en'),
+  );
+  const lines = new Map<number, string[]>();
+  // Links between districts, grouped by their two template places and seconds.
+  const between = new Map<string, string[]>();
+  for (const place of all) {
+    const here = district(place.locationId);
+    const links: string[] = [];
+    for (const link of place.connections ?? []) {
+      const there = district(link.targetLocationId);
+      const seconds = n(link.travelDurationSeconds);
+      if (there.index === here.index) links.push(`${there.base} ${seconds}`);
+      else if (there.index < here.index) {
+        const key = `${here.base} to ${there.base}, ${seconds} s`;
+        between.set(key, [...(between.get(key) ?? []), `${here.index}-${there.index}`]);
+      }
+    }
+    const line = `${here.base} ${place.kind} ${place.capacity ?? '-'} [${place.activityAffinities.join(' ')}]: ${links.join(', ') || '-'}`;
+    lines.set(here.index, [...(lines.get(here.index) ?? []), line]);
+  }
+  return [
+    'PLACES [city observe --view locations]: id kind capacity [activities]: neighbour seconds (uncongested; busy links and crowded places are slower; a journey takes the quickest chain).',
+    ...byDistrict(lines, 'Places'),
+    ...[...between].map(
+      ([key, pairs]) => `Links between districts (${key}; district-district): ${pairs.join(' ')}`,
+    ),
+  ];
+}
+
+function sources(world: WorldProjection): string[] {
+  const extraction = world.materials?.extraction;
+  if (!extraction) return [];
+  const lines = new Map<number, string[]>();
+  for (const s of Object.values(extraction.sources).sort((a, b) =>
+    a.id.localeCompare(b.id, 'en'),
+  )) {
+    const where = district(s.locationId);
+    const line = `${s.commodity} ${district(s.id).base} at ${where.base}: ${n(s.energyCost)}/${n(s.satietyCost)}/${n(s.workMs / 1000)}, ${n(s.capacity)}, ${n(s.initialQuantity)}`;
+    lines.set(where.index, [...(lines.get(where.index) ?? []), line]);
+  }
+  const regrowth = world.materials?.regrowth?.policy;
+  return [
+    `RAW SOURCES [sources list] (${extraction.policy.version}): commodity source-id at place: energy/satiety/seconds per unit at base pace, labor slots, starting amount.${regrowth ? ` Below its starting amount a source regrows ${n(regrowth.fractionPerDay * 100)}% of it per ${n(regrowth.dayMs)} ms, whole units, never above it.` : ' Sources do not regrow.'}`,
+    ...byDistrict(lines, 'Sources'),
+  ];
+}
+
+function recipes(world: WorldProjection): string[] {
+  const materials = world.materials;
+  if (!materials) return [];
+  const expertise = materials.expertise?.policy;
+  const list = materials.policy.recipes;
+  const oneTier =
+    new Set(list.map((r) => r.minResidentialTier)).size === 1
+      ? list[0]?.minResidentialTier
+      : undefined;
+  return [
+    `RECIPES [production recipes] (${materials.policy.version}, seeded): id: inputs -> outputs; energy/satiety/seconds per unit at base pace${oneTier === undefined ? '; minimum housing tier' : `; all need housing tier ${oneTier}+`}.${expertise ? ` Your own work on the same outputs shortens later time and effort (${expertise.version}: ratio ${n(expertise.progressRatio)} per ${n(expertise.referenceWorkMs)} ms practised, floor ${n(expertise.floorMultiplier)}x).` : ''}${materials.products ? ' Not listed: resident-defined products (production products).' : ''}`,
+    ...list.map(
+      (r) =>
+        `${r.id}: ${goods(r.inputs)} -> ${goods(r.outputs)}; ${n(r.energyCost)}/${n(r.satietyCost)}/${n(r.workMs / 1000)}${oneTier === undefined ? `; tier ${r.minResidentialTier}` : ''}`,
+    ),
+  ];
+}
+
+function activeEmployment(world: WorldProjection) {
+  const employment = world.publicEmployment;
+  return employment
+    ? publicEmploymentAtCycle(employment, Math.floor(world.clock.now / employment.cycleDurationMs))
+    : undefined;
+}
+function activeHousing(world: WorldProjection) {
+  return world.publicHousing ? publicHousingAt(world.publicHousing, world.clock.now) : undefined;
+}
+
+function publicJobs(world: WorldProjection): string[] {
+  const active = activeEmployment(world);
+  if (!active) return [];
+  const labor = world.publicLabor?.configuration;
+  const t = active.terms;
+  const overrides = Object.entries(t.occupationCapacityOverrides)
+    .sort(byName)
+    .map(([name, capacity]) => `${name} ${n(capacity)}`);
+  const wage = (name: string) =>
+    labor && Object.hasOwn(labor.occupationWages, name) ? n(labor.occupationWages[name]!) : '-';
+  return [
+    `PUBLIC JOBS [governance employment; city observe --view rules --section labor] (employment rules revision ${active.revision}): a recruitment cycle is ${n(world.publicEmployment!.cycleDurationMs)} ms; applications per cycle by housing tier 1-${t.quotaByResidentialTier.length}: ${t.quotaByResidentialTier.join('/')}; new admissions per occupation per cycle ${n(t.defaultOccupationCapacity)}${overrides.length ? ` (except ${overrides.join(', ')})` : ''}; ranked by ${t.ranking.join(', ')}.${labor ? ` Work at ${placeList(labor.locationIds)}; wage quoted per ${n(labor.pay.referenceSeconds)} s, paid in proportion to time worked; effort ${n(labor.effort.energyCostPerHour)} energy + ${n(labor.effort.satietyCostPerHour)} satiety per hour.` : ''}`,
+    'Required score = the higher of the floor and the score of the top eligibility share of residents, so it moves with their scores (city observe --view rules --section occupations). Applying uses up 1 prerequisite good.',
+    `occupation public-wage/education-floor/eligibility-share/minimum-housing-tier/prerequisite-good: ${t.occupations
+      .map(
+        (o) =>
+          `${o.occupationName} ${wage(o.occupationName)}/${n(o.educationFloor)}/${n(o.eligibilityShare)}/${o.minimumResidentialTier}/${o.prerequisiteCommodity ?? '-'}`,
+      )
+      .join('; ')}`,
+  ];
+}
+
+function education(world: WorldProjection, policies: WorldCommandPolicies): string[] {
+  const e = policies.educationSystem;
+  if (!e) return [];
+  const study = world.residentStudy?.configuration;
+  const levels = Object.keys(e.levelTuitionPerHour).sort((a, b) => Number(a) - Number(b));
+  const quotas = Object.entries(e.admissionQuotaByLevel ?? {}).sort(
+    ([a], [b]) => Number(a) - Number(b),
+  );
+  return [
+    `EDUCATION [city observe --view rules --section education, study] (${e.policyVersion}): score for levels 1-${e.levelScoreThresholds.length}: ${e.levelScoreThresholds.join('/')}; compulsory levels ${(e.compulsoryLevels ?? []).join(', ') || '-'}; tuition per hour at current level ${levels.join('/')}: ${levels.map((l) => n(e.levelTuitionPerHour[Number(l)]!)).join('/')}.${study ? ` Study at ${placeList(study.locationIds)}: ${perHour(study.source.educationRatePerSecond)} score per hour${e.employedStudyEfficiencyRatio === undefined ? '' : `, x${n(e.employedStudyEfficiencyRatio)} while employed`}.` : ''}${e.examCycleDurationMs === undefined ? '' : ` Exams decided each ${n(e.examCycleDurationMs)} ms cycle`}${quotas.length ? `; admitted share by target level ${quotas.map(([l, q]) => `${l}: ${n(q)}`).join(', ')}` : ''}${e.vocationalTrackShare === undefined ? '' : `; vocational track share ${n(e.vocationalTrackShare)}`}.`,
+  ];
+}
+
+function housing(world: WorldProjection): string[] {
+  const active = activeHousing(world);
+  if (!active) return [];
+  return [
+    `HOUSING [governance housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. tier: rate; upgrade cost, minimum education score: ${active.terms.standards
+      .map(
+        (s) =>
+          `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts)}` : ''}, ${n(s.upgrade.minEducationScore)}` : ''}`,
+      )
+      .join(' | ')}`,
+  ];
+}
+
+function money(world: WorldProjection, policies: WorldCommandPolicies): string[] {
+  const tax = policies.tax;
+  const outside = Object.keys(world.marketPools).sort((a, b) => a.localeCompare(b, 'en'));
+  return [
+    ...(outside.length
+      ? [
+          `OUTSIDE MARKET: trades only ${outside.join(', ')}; prices move with each trade${policies.tradeActivity ? `; a trade takes ${n(policies.tradeActivity.durationSeconds)} s` : ''}.`,
+        ]
+      : []),
+    ...(tax
+      ? [
+          `TAX [governance status] (${tax.policyVersion}, public policy revision ${world.governance?.revision ?? 0}): trade ${n(tax.tradeTaxRate)} of sale proceeds; income ${tax.incomeTaxBrackets.map((b) => `${n(b.rate)} ${b.upToAmount === null ? 'above' : `up to ${n(b.upToAmount)}`}`).join(', ')}${tax.dividendTaxRate === undefined ? '' : `; dividends ${n(tax.dividendTaxRate)}`}.`,
+        ]
+      : []),
+  ];
+}
+
+function body(policies: WorldCommandPolicies): string[] {
+  const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
+  const decay = calendar?.physiologicalDecay;
+  const treatment = seeDoctor?.treatmentCost;
+  const consumption = Object.entries(policies.consumption?.rules ?? {}).sort(byName);
+  return [
+    `BODY [city observe --view rules --section living, criticalThresholds]: incapacitated below energy ${n(policies.criticalThresholds.energy)} or health ${n(policies.criticalThresholds.health)}; satiety at most ${n(policies.maxSatiety)}.${deprivation ? ` Below energy ${n(deprivation.energyThreshold)} health falls ${perHour(deprivation.healthDecayPerSecond)} per hour, not below ${n(deprivation.minHealth)}.` : ''}${calendar ? ` A day is ${n(calendar.dayLengthMs)} ms.` : ''}${decay ? ` Passive loss ${n(decay.energyPerHour)} energy + ${n(decay.satietyPerHour)} satiety per hour.` : ''}${sleep ? ` Sleep restores ${perHour(sleep.energyRecoveryPerSecond)} energy per hour up to ${n(sleep.maxEnergy)}.` : ''}${seeDoctor ? ` Treatment restores ${perHour(seeDoctor.healthRecoveryPerSecond)} health per hour up to ${n(seeDoctor.maxHealth)}${treatment ? ` for ${perHour(treatment.currencyCostPerSecond)} money per hour` : ''}.` : ''}`,
+    ...(consumption.length
+      ? [
+          `USE GOODS [city observe --view rules --section consumption]: ${consumption.map(([name, rule]) => `${name} ${rule.kind} ${n(rule.utilityPoints)} utility${rule.kind === 'durable' && rule.lifetimeSeconds !== undefined ? ` for ${n(rule.lifetimeSeconds)} s` : ''}`).join('; ')}.`,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * Everything `buildTownReference` reads, by identity (projections are replaced, not mutated) plus
+ * the active rule revisions, so a caller can reuse the last reference while these are unchanged.
+ * The remaining policies come from the manifest seed.
+ */
+export function townReferenceInputs(world: WorldProjection): readonly unknown[] {
+  const m = world.materials;
+  return [
+    world.locations,
+    m?.extraction?.sources,
+    m?.policy,
+    m?.regrowth?.policy,
+    m?.expertise?.policy,
+    m?.products !== undefined,
+    world.publicEmployment,
+    activeEmployment(world)?.revision,
+    world.publicLabor?.configuration,
+    world.residentStudy?.configuration,
+    world.publicHousing,
+    activeHousing(world)?.revision,
+    Object.keys(world.marketPools).join('\n'),
+    world.governance,
+    world.educationAuthority?.institution,
+    world.residentVitality?.policy,
+  ];
+}
+
+/** The reference for the town as it is now. Pure: equal town-wide facts give equal bytes. */
+export function buildTownReference(
+  world: WorldProjection,
+  policies: WorldCommandPolicies,
+): TownReference {
+  const employment = activeEmployment(world)?.revision;
+  const housingRevision = activeHousing(world)?.revision;
+  const revisions = {
+    ...(employment === undefined ? {} : { employmentRules: employment }),
+    ...(housingRevision === undefined ? {} : { housingRules: housingRevision }),
+    publicPolicy: world.governance?.revision ?? 0,
+    catalog: OPEN_CAPABILITY_CATALOG_VERSION,
+  };
+  const sections = [
+    places(world),
+    sources(world),
+    recipes(world),
+    publicJobs(world),
+    education(world, policies),
+    housing(world),
+    money(world, policies),
+    body(policies),
+  ].filter((section) => section.length > 0);
+  const text = [
+    `TOWN REFERENCE (${TOWN_REFERENCE_VERSION}; ${Object.entries(revisions)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(', ')})`,
+    'Same for every resident; built from the rules in force when this opportunity began; complete for each topic as of these revisions; [..] = commands that show it. Not here: prices, amounts left, slots in use, people, applications, anything about you.',
+    ...sections.map((section) => section.join('\n')),
+  ].join('\n\n');
+  return {
+    version: TOWN_REFERENCE_VERSION,
+    digest: createHash('sha256').update(text).digest('hex'),
+    revisions,
+    text,
+  };
+}

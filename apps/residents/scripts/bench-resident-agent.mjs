@@ -106,6 +106,10 @@ try {
         residents: count,
         concurrency: Number(values.concurrency),
         completionLatencyMs: Number(values['latency-ms']),
+        // AIVILIZATION_TOWN_REFERENCE=off in the environment compares a run without it.
+        townReference: traces.some((trace) => trace.townReference?.digest)
+          ? 'on'
+          : (traces[0]?.townReference ?? null),
         opportunities: traces.length,
         simulatedMinutes: Math.round((Math.max(...times) - Math.min(...times)) / 60_000),
         wallSeconds: Math.round(wallMs / 100) / 10,

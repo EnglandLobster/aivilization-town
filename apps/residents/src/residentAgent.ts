@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
@@ -19,7 +19,7 @@ import {
   RESIDENT_AGENT_TOOL,
   residentAgentUserMessage,
 } from './residentAgentPrompt';
-import type { TownConnection } from './townConnection';
+import { townRequest, type TownConnection } from './townConnection';
 
 /**
  * The native resident driver: an in-process tool loop with exactly one tool, `town`, executed
@@ -47,7 +47,31 @@ export type ResidentAgentDriverOptions = {
   readonly maxConversationChars?: number;
   /** Executes one parsed command; the real CLI unless a test replaces it. */
   readonly runCommand?: (argv: readonly string[], connection: TownConnection) => Promise<CliOutput>;
+  /**
+   * Lead the first user message with the town reference (town-reference-v1). Default on; off
+   * gives exactly the messages without it, for runs that compare the two.
+   */
+  readonly townReference?: boolean;
+  /** Reads the town reference; GET /reference on the town unless a test replaces it. */
+  readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
 };
+export type TownReferenceText = {
+  readonly version: string;
+  readonly digest: string;
+  readonly text: string;
+};
+/** The town's reference as served; refused unless its digest matches its text. */
+export async function fetchTownReference(connection: TownConnection): Promise<TownReferenceText> {
+  const value = (await townRequest(connection, '/reference')) as Partial<TownReferenceText> | null;
+  if (
+    typeof value?.version !== 'string' ||
+    typeof value.text !== 'string' ||
+    typeof value.digest !== 'string' ||
+    createHash('sha256').update(value.text).digest('hex') !== value.digest
+  )
+    throw new Error('invalid-town-reference');
+  return { version: value.version, digest: value.digest, text: value.text };
+}
 type End = 'reply' | 'waiting' | 'budget-exhausted' | 'step-limit' | 'aborted' | 'provider-error';
 type ToolTrace = {
   readonly callId: string;
@@ -89,9 +113,24 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number' ? budget.maxCallsPerTurn : DEFAULT_MAX_STEPS;
+      // The reference leads the first user message so the cached prefix (system prompt, then
+      // reference) is the same for every resident of the town; a failed read only omits it.
+      let reference: TownReferenceText | undefined;
+      let referenceError: string | undefined;
+      if (options.townReference !== false) {
+        try {
+          reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
+        } catch (caught) {
+          referenceError = caught instanceof Error ? caught.message : String(caught);
+        }
+      }
+      const userMessage = residentAgentUserMessage(context, options.task);
       const messages: ChatMessage[] = [
         { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT },
-        { role: 'user', content: residentAgentUserMessage(context, options.task) },
+        {
+          role: 'user',
+          content: reference === undefined ? userMessage : `${reference.text}\n\n${userMessage}`,
+        },
       ];
       // Original command output by message index (providers may reuse call IDs across replies),
       // kept for the trace even after the conversation elides it.
@@ -196,6 +235,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const status = end === 'aborted' || end === 'provider-error' ? 'provider-error' : 'completed';
       if (status === 'provider-error')
         summary = lastText || `(no handoff: ${end} after ${commands} town commands)`;
+      if (reference !== undefined) storeTownReference(options.directory, reference);
+      const townReference =
+        options.townReference === false
+          ? 'off'
+          : reference === undefined
+            ? { error: referenceError }
+            : {
+                version: reference.version,
+                digest: reference.digest,
+                chars: reference.text.length,
+              };
       writeTrace(options, input.turnId, {
         driver: 'agent',
         driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
@@ -203,6 +253,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
         transport: RESIDENT_CLI_VERSION,
         skillVersion: RESIDENT_SKILL_VERSION,
+        townReference,
         model: options.model,
         endpointHost: new URL(options.client.url).host,
         actorId: input.actorId,
@@ -218,6 +269,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         // The conversation with original command output; reasoning text is deliberately omitted.
         messages: messages.map((message, index) => {
           if (index === 0) return { role: 'system', promptVersion: RESIDENT_AGENT_PROMPT_VERSION };
+          // The reference is stored once per digest next to the system prompt, like it.
+          if (index === 1 && reference !== undefined)
+            return { role: 'user', townReference: reference.digest, content: userMessage };
           if (message.role === 'tool') {
             const trace = tools.get(index);
             return trace === undefined ? message : { role: 'tool', ...trace };
@@ -328,6 +382,13 @@ async function executeCall(
   };
 }
 
+/** The town reference text, once per digest beside the residents' directories. */
+function storeTownReference(directory: string, reference: TownReferenceText) {
+  const file = join(dirname(directory), `town-reference-${reference.digest.slice(0, 16)}.txt`);
+  if (existsSync(file)) return;
+  mkdirSync(dirname(directory), { recursive: true, mode: 0o700 });
+  writeFileSync(file, reference.text, { mode: 0o600 });
+}
 function writeTrace(
   options: ResidentAgentDriverOptions,
   turnId: string,

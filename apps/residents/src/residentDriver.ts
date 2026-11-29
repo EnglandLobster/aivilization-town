@@ -15,7 +15,13 @@ export const RESIDENT_DRIVERS = ['agent', 'opencode'] as const;
 export type ResidentDriverKind = (typeof RESIDENT_DRIVERS)[number];
 export const DEFAULT_OPENCODE_MODEL = 'opencode-go/deepseek-v4.1-flash';
 export type ResidentDriverConfig =
-  | { readonly kind: 'agent'; readonly model: string; readonly client: ChatCompletionClient }
+  | {
+      readonly kind: 'agent';
+      readonly model: string;
+      readonly client: ChatCompletionClient;
+      /** Deliver the town reference (default on); off only to compare runs without it. */
+      readonly townReference?: boolean;
+    }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
 const positive = (value: string | undefined, name: string) => {
@@ -32,12 +38,16 @@ export function resolveResidentDriver(
     readonly endpoint?: string | undefined;
     /** OpenCode executable; only with the opencode driver. */
     readonly opencode?: string | undefined;
+    /** on (default) or off; only with the agent driver. Else AIVILIZATION_TOWN_REFERENCE. */
+    readonly townReference?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
   const kind = input.driver ?? 'agent';
   if (kind === 'opencode') {
     if (input.endpoint !== undefined) throw new Error('--endpoint is only for --driver agent');
+    if (input.townReference !== undefined)
+      throw new Error('--town-reference is only for --driver agent');
     return {
       kind,
       model: input.model ?? DEFAULT_OPENCODE_MODEL,
@@ -56,11 +66,15 @@ export function resolveResidentDriver(
   ].filter((item) => item !== undefined);
   if (missing.length > 0)
     throw new Error(`the agent driver needs ${missing.join(', ')}; or choose --driver opencode`);
+  const reference = input.townReference ?? env.AIVILIZATION_TOWN_REFERENCE ?? 'on';
+  if (reference !== 'on' && reference !== 'off')
+    throw new Error('--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off');
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
   return {
     kind,
     model: model!,
+    ...(reference === 'off' ? { townReference: false } : {}),
     client: createChatCompletionClient({
       endpoint: endpoint!,
       apiKey: apiKey!,
@@ -81,6 +95,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         model: config.model,
         endpointHost: new URL(config.client.url).host,
         promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
+        townReference: config.townReference === false ? 'off' : 'on',
       }
     : { driver: config.kind, model: config.model };
 }
@@ -102,6 +117,7 @@ export function createResidentDriver(
       client: config.client,
       model: config.model,
       directory: input.directory,
+      ...(config.townReference === false ? { townReference: false } : {}),
       ...task,
     });
   return createOpenCodeResidentDriver({

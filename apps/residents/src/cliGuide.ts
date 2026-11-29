@@ -125,6 +125,53 @@ export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plai
   { route: 'construction plan', plain: '算一算盖一座建筑需要什么' },
 ];
 
+/**
+ * The native agent's sheet: the everyday commands plus the stock and production reads residents
+ * used most, and one line of flag meanings for the commands whose `--help` they read most (the
+ * real-model runs of 2026-11-29, 158 opportunities: stocks withdraw 40, production gather 27,
+ * market trade 23, production start 17, life eat 15, business work 14, business apply-job 13,
+ * education apply-exam 11; and `stocks read --stock-id` guessed 29 times). Each line states what a
+ * flag is, not what to do. Only the native agent's prompt uses it; the Skill is unchanged.
+ */
+export type AgentSheetCommand = {
+  readonly route: string;
+  readonly plain: string;
+  readonly flags?: string;
+};
+const AGENT_SHEET_FLAGS: Readonly<Record<string, string>> = {
+  'business work':
+    '--occupation-name must be your current job; --labor-seconds is how long you work',
+  'business apply-job':
+    'hiring is decided at recruitment cycle boundaries; applications per cycle are limited',
+  'education apply-exam':
+    '--target-level is the level applied for; admission is decided each exam cycle',
+  'life eat': '--commodity-name is food you carry (your inventory, not a stock)',
+  'production gather':
+    "--expected-revision is the stock's revision (stocks read); --source-revision is the source's (sources list); --workers repeats per person allowed to work, e.g. your own ID",
+  'production start':
+    "--expected-revision is the order's revision and --until an absolute simulation time within its workWindow (production read)",
+  'stocks withdraw':
+    '--recipient-id is your own ID (you take the goods, present and idle); --items is one JSON object, e.g. \'{"Wood":4}\'',
+  'market trade': 'sells from or buys into what you carry (your inventory), not a stock',
+};
+const AGENT_SHEET_EXTRA: Readonly<Record<string, readonly AgentSheetCommand[]>> = {
+  'education study': [{ route: 'education apply-exam', plain: '报名考试' }],
+  'production start': [
+    { route: 'production read', plain: '看一批生产的进度、修订号和可工作的时间窗' },
+  ],
+  'stocks create': [
+    { route: 'stocks read', plain: '看一个库存里有什么和它的修订号' },
+    { route: 'stocks withdraw', plain: '把库存里的东西取到自己身上' },
+  ],
+};
+export const AGENT_SHEET_COMMANDS: readonly AgentSheetCommand[] = EVERYDAY_COMMANDS.flatMap(
+  (command) => [command, ...(AGENT_SHEET_EXTRA[command.route] ?? [])],
+).map((command) =>
+  AGENT_SHEET_FLAGS[command.route] === undefined
+    ? command
+    : { ...command, flags: AGENT_SHEET_FLAGS[command.route]! },
+);
+
 /** The plain line for one group, if it has one. */
 export function groupPlain(group: string): string | undefined {
   for (const area of CLI_GUIDE_AREAS)

@@ -16,11 +16,14 @@ afterEach(() => {
  * With immigration off a town is the town of the code before resident-immigration-v1: these
  * digests were captured by running this same script at 0f0361ec, the commit this work started
  * from. The script crosses two day boundaries, where arrivals would be evaluated.
+ * The manifest records the capability catalog and Skill versions, so its digest and the journal's
+ * (whose first record is the manifest) were re-captured when those became v70 and v81; the
+ * manifest differed in those two lines only and the state digest is the original.
  */
 const PINNED = {
   state: '4643e6d42f6a00e9ae0545a912b010e9b6dd75eee5ebb9c1b92b0bede17d3c0f',
-  journal: '2bc078c0600f651be8c67ec66089139868e018ecef00f86acc02c8b76986d631',
-  manifest: 'c463a21b3fd8db6afbca589bbbfcf18a7701e842a103e4ce490732a1dea6de3b',
+  journal: '5ec5a57be72e642993ab1ad5bcb9cf86c36cc70f75fb531d410cb7d373b70065',
+  manifest: 'a93a97d566b0a0ca76b231fdd6272ff1964d2a4a8ba1b4cd94c0e11265406c81',
 };
 test('immigration off: manifest, state and journal bytes are those of the code before it', () => {
   const root = mkdtempSync(join(tmpdir(), 'immigration-off-'));

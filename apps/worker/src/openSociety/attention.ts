@@ -74,15 +74,14 @@ const residentTarget = (value: unknown): string | undefined => {
 
 /**
  * Everything in a commit that asks specific residents for their own response, with whom it asks.
- * `state` is the state before the commit, to tell a new request from a later step of an old one;
- * `at` is the clock the commit ends at. Group messages, collective proposals and votes, public
+ * `state` is the state before the commit, to tell a new request from a later step of an old one.
+ * Group messages, collective proposals and votes, public
  * governance, files and transfers address a group or nobody in particular and are not listed.
  * Control handover offers (`resources.offer`) are not listed yet.
  */
 function addressedRequests(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
-  at: number,
 ): AddressedRequest[] {
   const out: AddressedRequest[] = [];
   for (const e of effects.informationEvents ?? [])
@@ -195,7 +194,7 @@ export function withAddressedWakes(
   const updated = new Map<string, ResidentRuntimeState>();
   const own = new Map((effects.residents ?? []).map((r) => [r.actorId, r]));
   const current = (id: string) => updated.get(id) ?? own.get(id) ?? state.residents[id]!;
-  for (const request of addressedRequests(state, effects, at)) {
+  for (const request of addressedRequests(state, effects)) {
     const to = [...new Set(request.to)].filter(
       (id) =>
         id !== actorId && state.residents[id] !== undefined && state.world.agents[id] !== undefined,

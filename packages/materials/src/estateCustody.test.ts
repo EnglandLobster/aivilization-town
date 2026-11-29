@@ -103,3 +103,35 @@ test('unobserved physical location is retained as null custody and never replace
   expect(state.records.unlocated!.held).toEqual({ Bread: 2.25 });
   assertEstateMaterialsState(state);
 });
+
+test('resident-vitality-v1: a settlement releases everything held and received, once', () => {
+  const t = fixture();
+  const captured = captureEstateBackpack(t.state, 'bag', t.source);
+  if (!captured.accepted) throw Error(captured.reason);
+  const held = captured.events.reduce(applyEstateMaterialEvent, t.state);
+  const distribute = (released: Record<string, number>) =>
+    applyEstateMaterialEvent(held, {
+      type: 'EstateBackpackDistributed',
+      id: 'bag',
+      at: 100,
+      policyVersion: 'resident-vitality-v1',
+      received: { Apple: 1 },
+      released,
+    });
+  expect(() => distribute({ Bread: 2.25 })).toThrow(
+    'estate-backpack-distribution-must-release-everything',
+  );
+  const done = distribute({ Bread: 2.25, Apple: 1 });
+  expect(done.records.bag).toMatchObject({ status: 'distributed', revision: 2, held: {} });
+  assertEstateMaterialsState(done);
+  expect(() =>
+    applyEstateMaterialEvent(done, {
+      type: 'EstateBackpackDistributed',
+      id: 'bag',
+      at: 100,
+      policyVersion: 'resident-vitality-v1',
+      received: {},
+      released: {},
+    }),
+  ).toThrow('invalid-estate-backpack-distribution');
+});

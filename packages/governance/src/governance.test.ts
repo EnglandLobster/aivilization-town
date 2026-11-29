@@ -357,3 +357,65 @@ test('closed proposals no longer count toward the proposal cap; objections are c
   expect(Object.values(s.proposals).map((p) => p.status)).toEqual(Array(3).fill('withdrawn'));
   expect(Object.keys(s.objections)).toHaveLength(3);
 });
+
+test('resident-vitality-v1: the dead stop counting at the close, their ballots and their place in the electorate', () => {
+  // Turnout and yes 2 of a, b, c. b voted yes, then b and c died: a's yes is all the living have.
+  const t = fixture();
+  t.propose();
+  t.vote('a');
+  t.vote('b');
+  t.time(100);
+  const alive = (id: string) => id === 'a';
+  const closed = decidePublicCommand(
+    t.s,
+    'a',
+    100,
+    {
+      type: 'close',
+      id: 'p',
+      expectedRevision: t.s.proposals.p!.revision,
+    },
+    alive,
+  );
+  expect(closed).toMatchObject({
+    accepted: true,
+    events: [
+      {
+        approved: true,
+        counts: { yes: 2, no: 0, abstain: 0 },
+        living: { electorate: 1, counts: { yes: 1, no: 0, abstain: 0 } },
+      },
+    ],
+  });
+  // With only c dead, a and b's yes still meets the unchanged threshold; c's absence alone would not.
+  const one = decidePublicCommand(
+    t.s,
+    'a',
+    100,
+    {
+      type: 'close',
+      id: 'p',
+      expectedRevision: t.s.proposals.p!.revision,
+    },
+    (id) => id !== 'c',
+  );
+  expect(one).toMatchObject({
+    accepted: true,
+    events: [{ approved: true, living: { electorate: 2 } }],
+  });
+  const none = decidePublicCommand(
+    t.s,
+    'a',
+    100,
+    {
+      type: 'close',
+      id: 'p',
+      expectedRevision: t.s.proposals.p!.revision,
+    },
+    (id) => id === 'c',
+  );
+  expect(none).toMatchObject({ accepted: true, events: [{ approved: false }] });
+  // Nobody died: the record is the one before resident-vitality-v1.
+  t.close();
+  expect(t.events.at(-1)).not.toHaveProperty('living');
+});

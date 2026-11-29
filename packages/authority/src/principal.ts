@@ -21,7 +21,9 @@ export type PrincipalControlCommand =
       readonly expiresAt: number;
       readonly terms: string;
     }
-  | { readonly type: 'accept' | 'cancel' };
+  | { readonly type: 'accept' | 'cancel' }
+  /** Only by settlement of an estate: control passes to the heir without an offer. */
+  | { readonly type: 'inherit'; readonly target: ResourcePrincipal };
 /** The application's grant must describe this whole operation, not a reusable "is manager" boolean. */
 export type PrincipalControlRequest = {
   readonly resourceKind: string;
@@ -39,7 +41,20 @@ export type PrincipalAuthoritySource =
       readonly managementVersion: number;
       readonly managementDecisionId: string | null;
     }
-  | { readonly kind: 'public'; readonly proposalId: string; readonly procedureRevision: number };
+  | { readonly kind: 'public'; readonly proposalId: string; readonly procedureRevision: number }
+  | EstateSettlementSource;
+/**
+ * resident-vitality-v1: what a dead resident controlled (or an enterprise they wholly owned that
+ * closes with their estate) passes at the settlement of their estate, executed by the system.
+ */
+export const ESTATE_SETTLEMENT_SOURCE_VERSION = 'resident-vitality-v1' as const;
+export type EstateSettlementSource = {
+  readonly kind: 'estate';
+  readonly policyVersion: typeof ESTATE_SETTLEMENT_SOURCE_VERSION;
+  readonly residentId: string;
+  readonly populationEventId: string;
+  readonly settledAt: number;
+};
 /** Closed, explicitly versioned offer scope; the application corroborates actual succession facts atomically. */
 export const SUCCESSION_CONTROL_OFFER_SOURCE_VERSION =
   'resident-succession-control-offer-v1' as const;
@@ -155,6 +170,9 @@ export function assertPrincipalControlRequest(r: PrincipalControlRequest) {
       c.terms.length > RESOURCE_PRINCIPAL_POLICY.maxTermsChars
     )
       throw Error('invalid-principal-control-offer');
+  } else if (c.type === 'inherit') {
+    if (!exact(c, ['type', 'target']) || !validResourcePrincipal(c.target))
+      throw Error('invalid-principal-control-inheritance');
   } else if (!['accept', 'cancel'].includes(c.type) || !exact(c, ['type']))
     throw Error('invalid-principal-control-command');
 }
@@ -167,6 +185,8 @@ function sameRequest(a: PrincipalControlRequest, b: PrincipalControlRequest) {
     a.command.type !== b.command.type
   )
     return false;
+  if (a.command.type === 'inherit')
+    return b.command.type === 'inherit' && samePrincipal(a.command.target, b.command.target);
   return (
     a.command.type !== 'offer' ||
     (b.command.type === 'offer' &&
@@ -194,6 +214,23 @@ export function assertPrincipalAuthorization<R extends PrincipalRequest>(
   )
     throw Error('principal-authority-scope-mismatch');
   const s = a.source;
+  const inherits = 'command' in request && request.command.type === 'inherit';
+  if (inherits || s.kind === 'estate') {
+    if (
+      !inherits ||
+      s.kind !== 'estate' ||
+      !exact(s, ['kind', 'policyVersion', 'residentId', 'populationEventId', 'settledAt']) ||
+      s.policyVersion !== ESTATE_SETTLEMENT_SOURCE_VERSION ||
+      !principalId(s.residentId) ||
+      !principalId(s.populationEventId) ||
+      !time(s.settledAt) ||
+      actorId !== 'system' ||
+      (principal.kind !== 'resident' && principal.kind !== 'enterprise') ||
+      (principal.kind === 'resident' && principal.id !== s.residentId)
+    )
+      throw Error('principal-estate-settlement-source-required');
+    return;
+  }
   if (principal.kind === 'resident') {
     if (s.kind === 'succession') {
       if (
@@ -336,6 +373,49 @@ export function decidePrincipalControl(input: {
   };
   return { accepted: true as const, event };
 }
+/**
+ * Settlement of an estate: control of a resource whose controller died (or whose controlling
+ * enterprise closes with the estate) passes to the heir. No offer and no acceptance: an inheritance
+ * is not a request. A pending offer the dead controller made lapses with it.
+ */
+export function inheritPrincipalControl(input: {
+  readonly snapshot: PrincipalControlSnapshot;
+  readonly resourceKind: string;
+  readonly resourceId: string;
+  readonly resourceRevision: number;
+  readonly target: ResourcePrincipal;
+  readonly source: EstateSettlementSource;
+}): PrincipalControlChanged {
+  const s = input.snapshot;
+  const request: PrincipalControlRequest = {
+    resourceKind: input.resourceKind,
+    resourceId: input.resourceId,
+    resourceRevision: input.resourceRevision,
+    controlVersion: s.version,
+    command: { type: 'inherit', target: structuredClone(input.target) },
+  };
+  const authorization: PrincipalAuthorization = {
+    actorId: 'system',
+    principal: structuredClone(s.controller),
+    request: structuredClone(request),
+    source: structuredClone(input.source),
+  };
+  const event: PrincipalControlChanged = {
+    type: 'ResourcePrincipalControlChanged',
+    policyVersion: RESOURCE_PRINCIPAL_POLICY.version,
+    previousControlVersion: s.version,
+    request,
+    control: {
+      policyVersion: RESOURCE_PRINCIPAL_POLICY.version,
+      controller: structuredClone(input.target),
+      version: s.version + 1,
+      at: input.source.settledAt,
+      authorization,
+    },
+  };
+  applyPrincipalControl(s, event);
+  return event;
+}
 /** Replay checks the facts and the frozen operation; it never consults current governance or management rules. */
 export function applyPrincipalControl(
   s: PrincipalControlSnapshot,
@@ -365,7 +445,16 @@ export function applyPrincipalControl(
     (c.authorization.source.executedAt !== c.at || s.offer)
   )
     throw Error('principal-succession-current-time-and-empty-offer-required');
-  if (r.command.type === 'offer') {
+  if (r.command.type === 'inherit') {
+    if (
+      c.offer !== undefined ||
+      !samePrincipal(c.controller, r.command.target) ||
+      samePrincipal(c.controller, s.controller) ||
+      c.authorization.source.kind !== 'estate' ||
+      c.authorization.source.settledAt !== c.at
+    )
+      throw Error('invalid-principal-control-inheritance-event');
+  } else if (r.command.type === 'offer') {
     const o = c.offer;
     if (
       !o ||
@@ -430,6 +519,13 @@ function samePrincipalAuthoritySource(
         b.kind === 'public' &&
         a.proposalId === b.proposalId &&
         a.procedureRevision === b.procedureRevision
+      );
+    case 'estate':
+      return (
+        b.kind === 'estate' &&
+        a.residentId === b.residentId &&
+        a.populationEventId === b.populationEventId &&
+        a.settledAt === b.settledAt
       );
   }
 }

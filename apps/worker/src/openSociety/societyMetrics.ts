@@ -293,6 +293,16 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           cause: str(p.cause) ?? 'unknown',
         });
         return;
+      case 'ResidentEstateSettled':
+        // resident-vitality-v1: what the living received from a settled estate (inheritance or a
+        // closed order or deposit paid to them); the estate's own movements are not a resident's.
+        for (const move of Array.isArray(p.cash) ? p.cash : []) {
+          const m = record(move) ?? {};
+          const to = record(m.to) ?? {};
+          if (to.kind === 'resident')
+            money(inflow, str(to.id), `estate:${str(m.reason) ?? 'settlement'}`, num(m.amount));
+        }
+        return;
       case 'ResidentialTierUpgraded':
         money(outflow, str(p.agentId), 'housingUpgrade', num(p.currencyCost));
         return;
@@ -478,7 +488,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       return {
         version: SOCIETY_METRICS_VERSION,
         simulationId: manifest.simulationId,
-        population: residents.size,
+        // The living (resident-vitality-v1: the dead no longer count); everLived is cumulative.
+        population: residents.size - deaths.length,
+        everLived: residents.size,
         // resident-immigration-v1: newcomers' starting cash is inflow external:resident-immigration.
         immigration: { initialPopulation, arrivals, evaluations },
         deaths: {

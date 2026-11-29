@@ -86,6 +86,21 @@ export type EstateCashEvent =
       readonly transaction: AccountingTransaction;
     }
   | {
+      /**
+       * resident-vitality-v1: the settlement of a dead resident's estate. What it received (closed
+       * orders and deposits, the bank deposit, wages, a closed enterprise) and what it paid (debts,
+       * then the treasury) leave it empty and it closes. The settling world event carries every
+       * counterpart movement.
+       */
+      readonly type: 'EstateCashDistributed';
+      readonly id: string;
+      readonly previousRevision: number;
+      readonly at: number;
+      readonly policyVersion: 'resident-vitality-v1';
+      readonly received: number;
+      readonly paid: number;
+    }
+  | {
       readonly type: 'EstateCashClosed';
       readonly id: string;
       readonly previousRevision: number;

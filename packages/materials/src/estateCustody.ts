@@ -17,9 +17,10 @@ export type EstateMaterialSource = {
 };
 export type EstateMaterialCustody = {
   readonly id: string;
-  readonly revision: 1;
+  /** 1 while held; 2 once distributed with the settlement of the estate (resident-vitality-v1). */
+  readonly revision: 1 | 2;
   readonly source: EstateMaterialSource;
-  readonly status: 'held';
+  readonly status: 'held' | 'distributed';
   readonly locationId: string | null;
   readonly held: Inventory;
 };
@@ -42,6 +43,20 @@ export type EstateMaterialEvent =
       readonly type: 'EstateBackpackCaptured';
       readonly custody: EstateMaterialCustody;
       readonly flows: readonly EstateMaterialFlow[];
+    }
+  | {
+      /**
+       * resident-vitality-v1: the settlement of a dead resident's estate. What was held, with what
+       * the estate received at settlement (an order undone, a closed enterprise), is all released
+       * into a public stock and the custody ends. The settling world event carries every
+       * counterpart movement.
+       */
+      readonly type: 'EstateBackpackDistributed';
+      readonly id: string;
+      readonly at: number;
+      readonly policyVersion: 'resident-vitality-v1';
+      readonly received: Inventory;
+      readonly released: Inventory;
     };
 const validId = (v: unknown) =>
   typeof v === 'string' &&
@@ -131,10 +146,11 @@ export function assertEstateMaterialsState(s: EstateMaterialsState) {
       exact(c, ['id', 'revision', 'source', 'status', 'locationId', 'held']) &&
         validId(id) &&
         c.id === id &&
-        c.revision === 1 &&
-        c.status === 'held' &&
         c.locationId === c.source.locationId &&
-        equal(c.held, positiveItems(c.source.items)),
+        ((c.revision === 1 &&
+          c.status === 'held' &&
+          equal(c.held, positiveItems(c.source.items))) ||
+          (c.revision === 2 && c.status === 'distributed' && Object.keys(c.held).length === 0)),
       'estate-material-capture-source-mismatch',
     );
     check(
@@ -157,6 +173,41 @@ export function applyEstateMaterialEvent(
     return { policy: structuredClone(ESTATE_MATERIAL_CUSTODY_POLICY), records: {} };
   }
   if (!s) throw Error('estate-material-custody-not-enabled');
+  if (e.type === 'EstateBackpackDistributed') {
+    const old = s.records[e.id];
+    const items = (v: Inventory) =>
+      !!v && typeof v === 'object' && Object.values(v).every((n) => Number.isFinite(n) && n > 0);
+    if (
+      !old ||
+      old.status !== 'held' ||
+      e.policyVersion !== 'resident-vitality-v1' ||
+      !time(e.at) ||
+      e.at < old.source.at ||
+      !items(e.received) ||
+      !items(e.released)
+    )
+      throw Error('invalid-estate-backpack-distribution');
+    for (const k of new Set([
+      ...Object.keys(old.held),
+      ...Object.keys(e.received),
+      ...Object.keys(e.released),
+    ])) {
+      const held = (old.held[k] ?? 0) + (e.received[k] ?? 0);
+      check(
+        Math.abs(held - (e.released[k] ?? 0)) <= 1e-9 * Math.max(1, held),
+        'estate-backpack-distribution-must-release-everything',
+      );
+    }
+    const next = {
+      ...s,
+      records: {
+        ...s.records,
+        [e.id]: { ...old, revision: 2 as const, status: 'distributed' as const, held: {} },
+      },
+    };
+    assertEstateMaterialsState(next);
+    return next;
+  }
   check(!s.records[e.custody.id], 'estate-material-custody-already-exists');
   const next = { ...s, records: { ...s.records, [e.custody.id]: structuredClone(e.custody) } };
   assertEstateMaterialsState(next);

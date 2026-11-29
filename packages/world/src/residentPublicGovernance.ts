@@ -88,7 +88,9 @@ export function residentPublicGovernanceCommand(
   let housingChange: PublicHousingChanged | undefined;
   let employmentChange: PublicEmploymentChanged | undefined;
   if (c.type !== 'execute') {
-    const d = decidePublicCommand(state.authority, input.actorId, at, c);
+    const d = decidePublicCommand(state.authority, input.actorId, at, c, (id) =>
+      Object.hasOwn(input.projection.agents, id),
+    );
     if (!d.accepted) return d;
     return {
       accepted: true as const,

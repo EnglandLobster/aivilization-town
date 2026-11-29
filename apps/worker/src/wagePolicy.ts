@@ -31,7 +31,8 @@ export function createProjectionBackedWageCalculator(
     input.projection,
     input.missingMarketPriceIndexStrategy ?? 'error',
   );
-  const populationEducationScores = extractPopulationEducationScores(input.projection);
+  // Read when a dynamic wage is asked for, so a town nobody lives in (yet) still has policies.
+  let populationEducationScores: readonly number[] | undefined;
 
   const shortTermAdjustment = input.shortTermAdjustment ?? 0;
   const maxShortTermAdjustment = input.maxShortTermAdjustment ?? Math.abs(shortTermAdjustment);
@@ -45,6 +46,7 @@ export function createProjectionBackedWageCalculator(
       });
     }
 
+    populationEducationScores ??= extractPopulationEducationScores(input.projection);
     return calculateDynamicWage({
       occupationName,
       populationEducationScores,
@@ -106,7 +108,10 @@ export function createProjectionBackedWorldCommandPolicies(
       : {
           jobApplication: {
             ...input.basePolicies.jobApplication,
-            populationEducationScores: extractPopulationEducationScores(input.projection),
+            // Nobody to compare with in an empty town: no application can be made there either.
+            populationEducationScores: Object.keys(input.projection.agents).length
+              ? extractPopulationEducationScores(input.projection)
+              : [],
           },
         }),
   };

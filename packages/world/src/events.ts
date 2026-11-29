@@ -9,6 +9,7 @@ import type { HousingOccupancyState, HousingVacated } from '@aivilization/societ
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
 import type { HousingChoiceState, HousingStandardChoice } from '@aivilization/society';
 import type { ResidentImmigrationPolicy, ResidentVitalityPolicy } from '@aivilization/society';
+import type { ResidentEstateSettledPayload } from './residentEstate';
 import type {
   ResidentArrivalsEvaluatedPayload,
   ResidentArrivedPayload,
@@ -1696,6 +1697,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentArrivalsEvaluated: ResidentArrivalsEvaluatedPayload;
   readonly ResidentArrived: ResidentArrivedPayload;
   readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
+  readonly ResidentEstateSettled: ResidentEstateSettledPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
   readonly ResidentPublicEmploymentEnabled: { readonly state: PublicEmploymentState };
   readonly ResidentPublicGovernanceEnabled: {

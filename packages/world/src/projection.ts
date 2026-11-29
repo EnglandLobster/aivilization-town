@@ -1,5 +1,6 @@
 import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
+import { applyResidentEstateProjection } from './residentEstate';
 import {
   applyResidentImmigrationProjection,
   type ResidentImmigrationState,
@@ -1103,6 +1104,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (immigration) return immigration;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
   if (vitality) return vitality;
+  const estate = applyResidentEstateProjection(sourceProjection, event);
+  if (estate) return estate;
   const housingChoice = applyHousingChoiceProjection(sourceProjection, event);
   if (housingChoice) return housingChoice;
   assertPublicEmploymentEventSource(sourceProjection, event);

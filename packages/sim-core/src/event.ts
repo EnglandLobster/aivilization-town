@@ -47,6 +47,7 @@ export type CoreEventType =
   | 'ResidentArrivalsEvaluated'
   | 'ResidentArrived'
   | 'ResidentVitalityEnabled'
+  | 'ResidentEstateSettled'
   | 'ResidentCommonAccountsCommitted'
   | 'ResidentCommerceCommitted'
   | 'AgentRegistered'

@@ -300,3 +300,30 @@ test('invalid units, duplicate labor and safe-integer overflow are rejected with
   expect(t.claim('b').earnedMicros).toBe(0);
   t.replay();
 });
+
+test('resident-vitality-v1: the unpaid rest of an ended claim is written off once, exactly, without moving cash', () => {
+  const t = fixture({ balance: 10 });
+  t.start('a');
+  const writeOff = (amountMicros: number) => ({
+    type: 'EnterpriseEarnedWageWrittenOff' as const,
+    previousRevision: t.e.earnedPayroll!.revision,
+    claimId: 'a',
+    actorId: alice,
+    amountMicros,
+  });
+  // An active claim cannot be written off.
+  expect(() => t.commit(writeOff(1))).toThrow('invalid-earned-wage-write-off');
+  t.accrue('a', 40, true);
+  t.pay('a');
+  expect(t.e.wageArrears).toBe(30);
+  // Only exactly what is still owed.
+  expect(() => t.commit(writeOff(29_000_000))).toThrow('invalid-earned-wage-write-off');
+  t.commit(writeOff(30_000_000));
+  expect(t.claim('a')).toMatchObject({ paidMicros: 10_000_000, writtenOffMicros: 30_000_000 });
+  expect(t.e).toMatchObject({ wageArrears: 0, balance: 0 });
+  expect(() => t.commit(writeOff(1))).toThrow('invalid-earned-wage-write-off');
+  expect(
+    decideCloseEnterprise({ enterprise: t.e, actorAgentId: owner, closedAt: 1000 }).status,
+  ).toBe('accepted');
+  t.replay();
+});

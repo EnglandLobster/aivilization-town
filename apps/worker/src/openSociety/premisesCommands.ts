@@ -143,17 +143,15 @@ export function parsePremisesCommand(
   a: Readonly<Record<string, unknown>>,
 ): PremisesCommand {
   if (name === 'premises.configure') {
-    exactPremisesArgs(a, [
-      'id',
-      'expectedRevision',
-      'title',
-      'entry',
-      'visitors',
-      'operators',
-      'residents',
-    ]);
+    exactPremisesArgs(
+      a,
+      ['id', 'expectedRevision', 'title', 'entry', 'visitors', 'operators', 'residents'],
+      ['residence'],
+    );
     if (a.entry !== 'public' && a.entry !== 'listed')
       throw new ToolRefusal('invalid-premises-entry');
+    if (a.residence !== undefined && a.residence !== 'open' && a.residence !== 'listed')
+      throw new ToolRefusal('invalid-premises-residence');
     return {
       type: 'configure',
       title: stringArg(a, 'title'),
@@ -162,6 +160,7 @@ export function parsePremisesCommand(
         visitors: stringArrayArg(a, 'visitors'),
         operators: stringArrayArg(a, 'operators'),
         residents: stringArrayArg(a, 'residents'),
+        ...(a.residence === 'open' ? { residence: 'open' as const } : {}),
       },
     };
   }

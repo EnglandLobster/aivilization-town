@@ -27,16 +27,16 @@ const MINUTE = 60_000;
  * history and limit work that changed the state shape) and pin the complete town state
  * and the journal bytes of fixed scripted towns. The journal begins with the manifest, so a
  * catalog or Skill version bump changes its digest and nothing else (re-pinned for
- * open-capabilities-v70 / town-resident-skill-v81; the state digests are unchanged).
+ * open-capabilities-v71 / town-resident-skill-v82; the state digests are unchanged).
  */
 const PINNED = {
   town: {
     state: '76b102678f27ee80383c2e857b2a28986585d2fa47fc034fdf6fff9a014393bb',
-    journal: 'aa1afc718df5bdd4334d2e8ec1ab75758fb5dc3e0e9408071eb24537a2ba7c59',
+    journal: '6772b4187bafd7176e2c10e5fbd545433817ee7555d85dcfea855b2e60bac488',
   },
   construction: {
     state: '114ce0c03168b31015a1099987b28343ca453986b71ccd1f9978c5993c74d102',
-    journal: '1a46b9980a28d96f8fad4addfeac3a86315550742fce8f1bfb668324fb1aab94',
+    journal: '74c9de9b27d4b59e5ec0e69c3017847586c10e9042ebedb48aaa8095cb1b4c4e',
   },
 };
 

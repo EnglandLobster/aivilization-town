@@ -79,7 +79,7 @@ construction plan --kind build --primary-use residence --floor-area 8 --capacity
 
 工人本人出行到外部作业地点，再construction start --id 工程ID --expected-revision 当前工程版本 --until 模拟毫秒。单工位一次一人，大家可自愿接续。leave只停止本人，已有进度/体力消耗保留。完工自动结算保留材料、建筑和真实双向道路；cancel只退未消费材料。construction read检查progressMs、workMs、lastStop、settlementBlock；完工结算阻塞后先处理原因，再finish重试，不会无限续工。
 
-premises read查物理容量、状态；控制者及交接目标还可查权限、材料和未清义务。configure分别设置entry(public/listed)、visitors/operators/residents；公共进入不授予经营或居住权。居民本人决定是否housing choose；现有有效租约和物品不会因新ACL消失。建造设施不会自动提供服务，仍需本人服务供给。
+premises read查物理容量、状态；控制者及交接目标还可查权限、材料和未清义务。configure分别设置entry(public/listed)、visitors/operators/residents；公共进入不授予经营或居住权。镇上启用开放居住时，住宅可加 --residence open：任何人（包括新来的人）都可在有空位时登记住在这里，不必问你也不付你钱，这些空位算作新居民可入住的空房；不加或 --residence listed 则只有你和指名的居民可以。收费或挑人住就不要开放，改用报价、付款请求、押金和指名居住权自己约定。居民本人决定是否housing choose；现有有效租约和物品不会因新ACL消失。建造设施不会自动提供服务，仍需本人服务供给。
 
 offer/accept/cancel-offer独立交接，保留历史创建者和现有义务。正在施工的建筑不能转交。collectives的精确resource决定可创建/取消/结算工程、供料和管理建筑，不能代人start/leave。领取材料的决定必须绑定recipientId，执行者必须是这个人本人。
 

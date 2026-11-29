@@ -88,14 +88,21 @@ export function settleProductiveMaterialInterval(input: {
       elapsedMs: 1,
       workLimitMs: 1,
     }).workedMs === 0;
+  // Receipt IDs have a stricter domain alphabet than command IDs and no resident can choose this
+  // one. The sequence alone is not unique: an open-society advance may record its per-cadence
+  // events as fewer events, so a later advance reuses sequences and the settlement was refused.
+  // Only then the interval end is added: sequences differ within one advance and an interval end
+  // is later than any earlier advance's, so the pair is unique. Receipts that never collided keep
+  // the ID they always had.
+  const bySequence = `productive-body-${input.nextSequence}`;
   const d = settleResidentMaterialEvent({
     projection: at,
     actorId: 'system',
     productionId: job.id,
     simulationId: input.simulationId,
-    // Receipt IDs have a stricter domain alphabet than command IDs. The durable world
-    // sequence is unique within this simulation and cannot be chosen by a resident.
-    requestId: `productive-body-${input.nextSequence}`,
+    requestId: s.receipts[bySequence]
+      ? `productive-body-${input.until}-${input.nextSequence}`
+      : bySequence,
     nextSequence: input.nextSequence,
     authorization: {
       authorize: () => undefined,

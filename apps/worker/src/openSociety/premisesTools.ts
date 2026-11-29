@@ -192,6 +192,7 @@ export function executePremisesTool(
       ...metadata(b),
       facilityUse: premisesFacilityAvailability(s.world, b.locationId) ?? { enforced: false },
       entry: b.access.entry,
+      ...(b.access.residence ? { residence: b.access.residence } : {}),
       ...(controls || offered
         ? {
             ownerId: b.ownerId,

@@ -4,6 +4,7 @@ import {
   PREMISES_POLICY,
   PUBLIC_LAND_USE_POLICY,
   PREMISES_FACILITY_USE_POLICY,
+  PREMISES_OPEN_RESIDENCE_POLICY,
 } from '@aivilization/premises';
 import { applyMaterialCommit, MATERIAL_RESERVATIONS_POLICY } from '@aivilization/materials';
 import { townDistrictLocationId, townLocations } from '@aivilization/content';
@@ -14,13 +15,23 @@ const SITE_PARENTS = townLocations
   .map((l) => l.locationId)
   .sort();
 /** New manifest geometry only; no old world is silently given land, goods or buildings. */
-export function seedOpenPremises(w: WorldProjection, facilityUse = true, districts = 1) {
+export function seedOpenPremises(
+  w: WorldProjection,
+  facilityUse = true,
+  districts = 1,
+  openResidence = false,
+) {
   if (!w.materials) throw Error('materials-required-for-premises');
   let premises = emptyPremisesState(PREMISES_POLICY, PUBLIC_LAND_USE_POLICY);
   if (facilityUse)
     premises = applyPremisesEvent(premises, {
       type: 'PremisesFacilityUseEnabled',
       policy: PREMISES_FACILITY_USE_POLICY,
+    });
+  if (openResidence)
+    premises = applyPremisesEvent(premises, {
+      type: 'PremisesOpenResidenceEnabled',
+      policy: PREMISES_OPEN_RESIDENCE_POLICY,
     });
   for (let district = 1; district <= districts; district += 1)
     for (const site of districtConstructionSites(w, district))

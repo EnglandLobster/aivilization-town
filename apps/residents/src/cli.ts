@@ -41,6 +41,8 @@ const { values, positionals } = parseArgs({
     root: { type: 'string', default: '.local/open-residents' },
     count: { type: 'string', default: '3' },
     districts: { type: 'string' },
+    'residence-capacity': { type: 'string' },
+    'open-residence': { type: 'boolean' },
     'immigration-max-per-day': { type: 'string' },
     'immigration-max-population': { type: 'string' },
     'resident-memory': { type: 'boolean' },
@@ -107,6 +109,10 @@ function print(value: unknown) {
 const HELP = `Open Agent Society — one authoritative experimental town
   init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
           [--districts N (more districts than the count needs: room to grow)]
+          [--residence-capacity N (registered places in each district's residential block, default 100; as low as the
+          residents a district starts with, so that further housing must be built)]
+          [--open-residence (premises-open-residence-v1: a building's controller may let anyone register residence
+          there while it has room; such free places count as homes for newcomers)]
           [--immigration-max-per-day N --immigration-max-population N (resident-immigration-v1: newcomers arrive once a
           simulated day, at most min(N per day, vacant homes, max population - population); off unless both are given)]
           [--resident-memory (resident-memory-v1: context carries the resident's own notebook index, pages are read on demand)]
@@ -308,6 +314,8 @@ async function main() {
     command !== 'init' &&
     [
       'districts',
+      'residence-capacity',
+      'open-residence',
       'immigration-max-per-day',
       'immigration-max-population',
       'resident-memory',
@@ -442,6 +450,10 @@ async function main() {
           ...(values.districts === undefined
             ? {}
             : { districts: integer(values.districts, 1, 50) }),
+          ...(values['residence-capacity'] === undefined
+            ? {}
+            : { residenceCapacity: integer(values['residence-capacity'], 1, 9999) }),
+          ...(values['open-residence'] ? { openResidence: true } : {}),
           ...immigrationOption(),
           ...(values['resident-memory'] ? { residentMemory: true } : {}),
           ...(values['addressed-wake'] ? { addressedWake: true } : {}),

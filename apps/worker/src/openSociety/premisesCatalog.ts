@@ -125,7 +125,7 @@ export const PREMISES_TOOLS = [
   ),
   tool(
     'premises.configure',
-    'Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased.',
+    'Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may.',
     true,
     {
       id,
@@ -135,7 +135,9 @@ export const PREMISES_TOOLS = [
       visitors: strings,
       operators: strings,
       residents: strings,
+      residence: choice(['open', 'listed']),
     },
+    ['id', 'expectedRevision', 'title', 'entry', 'visitors', 'operators', 'residents'],
   ),
   ...['close', 'reopen'].map((op) =>
     tool(

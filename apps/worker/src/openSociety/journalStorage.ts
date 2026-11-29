@@ -246,9 +246,9 @@ export function readSnapshotFile(file: SnapshotFile): unknown {
 }
 /**
  * Plain JSON in the state's own key order, so keyed tables iterate in the same insertion order after
- * a restore as after a replay. (Field order inside records already differs between a live state and
- * a replayed one, whose events come from sorted-key JSON; equality is judged by `digest`.) Refuses
- * values JSON would silently change: undefined, non-finite numbers, class instances.
+ * a restore as after a replay. The live state is built from the journaled form of every commit
+ * (`appendRecord`), so field order inside records is the replayed one too. Refuses values JSON
+ * would silently change: undefined, non-finite numbers, class instances.
  */
 export function snapshotJson(value: unknown): string {
   return JSON.stringify(value, (_key, entry: unknown) => {

@@ -681,9 +681,14 @@ export class OpenSocietyJournal {
     return undefined;
   }
   private appendRecord(record: OpenSocietyCommit, key: Buffer): OpenToolResult {
-    const next = applyOpenSocietyCommit(this.current, record);
+    // The state advances by the journaled form of the commit, exactly what a replay reads back, so
+    // the live state is the replayed state, field order included. Reducers compare some records by
+    // their JSON text; a state holding records in the order the code built them, restored from a
+    // snapshot and then given journaled events, failed those comparisons and could not be opened.
+    const text = stableJson(record);
+    const next = applyOpenSocietyCommit(this.current, JSON.parse(text) as OpenSocietyCommit);
     this.history.assertNewExperiences(record.experiences ?? []);
-    const bytes = Buffer.from(`${stableJson(record)}\n`);
+    const bytes = Buffer.from(`${text}\n`);
     try {
       if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first)
         this.rotate();

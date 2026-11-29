@@ -152,57 +152,57 @@
  "cognition": {
   "items": [
    {
-    "ownerId": "resident-0001",
-    "key": "about-b",
-    "kind": "note",
-    "statement": "B 守信用\n上次按时还了 5 元",
+    "active": true,
     "confidence": 0.8,
     "evidenceIds": [],
-    "revision": 1,
-    "updatedAt": 0,
-    "active": true,
+    "key": "about-b",
+    "kind": "note",
+    "ownerId": "resident-0001",
     "people": [
      "resident-0002"
     ],
+    "revision": 1,
+    "statement": "B 守信用\n上次按时还了 5 元",
+    "updatedAt": 0,
     "truncated": false,
     "expandedBy": "cognition.list"
    },
    {
-    "ownerId": "resident-0001",
+    "active": true,
+    "confidence": 0.8,
+    "evidenceIds": [],
     "key": "open-shop",
     "kind": "goal",
-    "statement": "攒够 200 元开店\n先打工三天",
-    "confidence": 0.8,
-    "evidenceIds": [],
+    "ownerId": "resident-0001",
     "revision": 1,
+    "statement": "攒够 200 元开店\n先打工三天",
     "updatedAt": 0,
-    "active": true,
     "truncated": false,
     "expandedBy": "cognition.list"
    },
    {
-    "ownerId": "resident-0001",
+    "active": true,
+    "confidence": 0.8,
+    "evidenceIds": [],
     "key": "weather",
     "kind": "belief",
-    "statement": "早上常下雨",
-    "confidence": 0.8,
-    "evidenceIds": [],
+    "ownerId": "resident-0001",
     "revision": 1,
+    "statement": "早上常下雨",
     "updatedAt": 0,
-    "active": true,
     "truncated": false,
     "expandedBy": "cognition.list"
    },
    {
-    "ownerId": "resident-0001",
-    "key": "who-i-am",
-    "kind": "self",
-    "statement": "我是面包师的女儿，想在这里开一家自己的小店。\n我怕欠债。",
+    "active": true,
     "confidence": 0.8,
     "evidenceIds": [],
+    "key": "who-i-am",
+    "kind": "self",
+    "ownerId": "resident-0001",
     "revision": 1,
+    "statement": "我是面包师的女儿，想在这里开一家自己的小店。\n我怕欠债。",
     "updatedAt": 0,
-    "active": true,
     "truncated": false,
     "expandedBy": "cognition.list"
    }
@@ -212,83 +212,83 @@
  "memories": {
   "items": [
    {
-    "id": "experience-msg-32bc312175c98add92626c71-resident-0001",
-    "ownerId": "resident-0001",
     "at": 60000,
+    "id": "experience-msg-32bc312175c98add92626c71-resident-0001",
     "kind": "message",
-    "summary": "resident-0002 said to resident-0001: 明天一起去市场吗？",
-    "sourceIds": [
-     "msg-32bc312175c98add92626c71"
-    ],
+    "ownerId": "resident-0001",
     "people": [
      "resident-0002",
      "resident-0001"
     ],
     "provenance": "message-claim",
+    "sourceIds": [
+     "msg-32bc312175c98add92626c71"
+    ],
+    "summary": "resident-0002 said to resident-0001: 明天一起去市场吗？",
     "truncated": false,
     "readWith": "town memory read"
    },
    {
-    "id": "experience-tool-abeaa1747cdb29d2f6005cc4b7e3e5450a106d7dc8286da8f5d39df10a28297d-resident-0001",
-    "ownerId": "resident-0001",
     "at": 0,
+    "id": "experience-tool-abeaa1747cdb29d2f6005cc4b7e3e5450a106d7dc8286da8f5d39df10a28297d-resident-0001",
     "kind": "cognition",
-    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"weather\",\"kind\":\"belief\",\"statement\":\"早上常下雨\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
+    "ownerId": "resident-0001",
+    "people": [
+     "resident-0001"
+    ],
+    "provenance": "self-belief",
     "sourceIds": [
      "tool-abeaa1747cdb29d2f6005cc4b7e3e5450a106d7dc8286da8f5d39df10a28297d"
     ],
-    "people": [
-     "resident-0001"
-    ],
-    "provenance": "self-belief",
+    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"weather\",\"kind\":\"belief\",\"statement\":\"早上常下雨\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
     "truncated": false,
     "readWith": "town memory read"
    },
    {
-    "id": "experience-tool-c02fffda1ea75cecba83c39990a9b575cf89c67c367dc2257fde6831cbf529b4-resident-0001",
-    "ownerId": "resident-0001",
     "at": 0,
+    "id": "experience-tool-c02fffda1ea75cecba83c39990a9b575cf89c67c367dc2257fde6831cbf529b4-resident-0001",
     "kind": "cognition",
-    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"about-b\",\"kind\":\"note\",\"statement\":\"B 守信用\\n上次按时还了 5 元\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true,\"people\":[\"resident-0002\"]}",
+    "ownerId": "resident-0001",
+    "people": [
+     "resident-0001"
+    ],
+    "provenance": "self-belief",
     "sourceIds": [
      "tool-c02fffda1ea75cecba83c39990a9b575cf89c67c367dc2257fde6831cbf529b4"
     ],
-    "people": [
-     "resident-0001"
-    ],
-    "provenance": "self-belief",
+    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"about-b\",\"kind\":\"note\",\"statement\":\"B 守信用\\n上次按时还了 5 元\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true,\"people\":[\"resident-0002\"]}",
     "truncated": false,
     "readWith": "town memory read"
    },
    {
-    "id": "experience-tool-f59fc3a365b1f5a67c50d6a594dddfd0606db4e92a61d889ea8470f5ee8e73d6-resident-0001",
-    "ownerId": "resident-0001",
     "at": 0,
+    "id": "experience-tool-f59fc3a365b1f5a67c50d6a594dddfd0606db4e92a61d889ea8470f5ee8e73d6-resident-0001",
     "kind": "cognition",
-    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"open-shop\",\"kind\":\"goal\",\"statement\":\"攒够 200 元开店\\n先打工三天\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
+    "ownerId": "resident-0001",
+    "people": [
+     "resident-0001"
+    ],
+    "provenance": "self-belief",
     "sourceIds": [
      "tool-f59fc3a365b1f5a67c50d6a594dddfd0606db4e92a61d889ea8470f5ee8e73d6"
     ],
-    "people": [
-     "resident-0001"
-    ],
-    "provenance": "self-belief",
+    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"open-shop\",\"kind\":\"goal\",\"statement\":\"攒够 200 元开店\\n先打工三天\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
     "truncated": false,
     "readWith": "town memory read"
    },
    {
-    "id": "experience-tool-ead2d9e1dd625ace2c2efadfe7aba8ca8b1757c9511e0d22e3f23f0661bdbee4-resident-0001",
-    "ownerId": "resident-0001",
     "at": 0,
+    "id": "experience-tool-ead2d9e1dd625ace2c2efadfe7aba8ca8b1757c9511e0d22e3f23f0661bdbee4-resident-0001",
     "kind": "cognition",
-    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"who-i-am\",\"kind\":\"self\",\"statement\":\"我是面包师的女儿，想在这里开一家自己的小店。\\n我怕欠债。\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
-    "sourceIds": [
-     "tool-ead2d9e1dd625ace2c2efadfe7aba8ca8b1757c9511e0d22e3f23f0661bdbee4"
-    ],
+    "ownerId": "resident-0001",
     "people": [
      "resident-0001"
     ],
     "provenance": "self-belief",
+    "sourceIds": [
+     "tool-ead2d9e1dd625ace2c2efadfe7aba8ca8b1757c9511e0d22e3f23f0661bdbee4"
+    ],
+    "summary": "cognition.update succeeded: {\"ownerId\":\"resident-0001\",\"key\":\"who-i-am\",\"kind\":\"self\",\"statement\":\"我是面包师的女儿，想在这里开一家自己的小店。\\n我怕欠债。\",\"confidence\":0.8,\"evidenceIds\":[],\"revision\":1,\"updatedAt\":0,\"active\":true}",
     "truncated": false,
     "readWith": "town memory read"
    }
@@ -356,86 +356,86 @@
  "publicServices": {
   "version": "city-apps-v1",
   "index": {
-   "spaceId": "city-directory",
-   "path": "index.md"
+   "path": "index.md",
+   "spaceId": "city-directory"
   },
   "apps": [
    {
-    "id": "local-guide",
-    "title": "生活指南",
-    "description": "商家介绍与居民原始评价",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-shops",
-      "title": "商店发布",
-      "guidePath": "README.md"
+      "title": "商店发布"
      },
      {
+      "guidePath": "README.md",
       "spaceId": "app-reviews",
-      "title": "居民评价",
-      "guidePath": "README.md"
+      "title": "居民评价"
      }
-    ]
+    ],
+    "description": "商家介绍与居民原始评价",
+    "id": "local-guide",
+    "title": "生活指南"
    },
    {
-    "id": "group-buy",
-    "title": "团购拼单",
-    "description": "优惠信息、拼单意向与召集",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-group-buy",
-      "title": "团购拼单",
-      "guidePath": "README.md"
+      "title": "团购拼单"
      }
-    ]
+    ],
+    "description": "优惠信息、拼单意向与召集",
+    "id": "group-buy",
+    "title": "团购拼单"
    },
    {
-    "id": "exchange",
-    "title": "二手交换",
-    "description": "闲置、求购与交换信息",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-exchange",
-      "title": "二手交换",
-      "guidePath": "README.md"
+      "title": "二手交换"
      }
-    ]
+    ],
+    "description": "闲置、求购与交换信息",
+    "id": "exchange",
+    "title": "二手交换"
    },
    {
-    "id": "jobs",
-    "title": "招聘合作",
-    "description": "招聘、求职与合伙邀请",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-jobs",
-      "title": "招聘合作",
-      "guidePath": "README.md"
+      "title": "招聘合作"
      }
-    ]
+    ],
+    "description": "招聘、求职与合伙邀请",
+    "id": "jobs",
+    "title": "招聘合作"
    },
    {
-    "id": "life",
-    "title": "生活分享",
-    "description": "经历、兴趣、经验和创作原文",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-life",
-      "title": "生活分享",
-      "guidePath": "README.md"
+      "title": "生活分享"
      }
-    ]
+    ],
+    "description": "经历、兴趣、经验和创作原文",
+    "id": "life",
+    "title": "生活分享"
    },
    {
-    "id": "community",
-    "title": "社区论坛",
-    "description": "讨论、求助、活动与回应",
     "channels": [
      {
+      "guidePath": "README.md",
       "spaceId": "app-community",
-      "title": "社区论坛",
-      "guidePath": "README.md"
+      "title": "社区论坛"
      }
-    ]
+    ],
+    "description": "讨论、求助、活动与回应",
+    "id": "community",
+    "title": "社区论坛"
    }
   ],
   "total": 6,

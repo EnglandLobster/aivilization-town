@@ -18,13 +18,16 @@ afterEach(() => {
  * With resident-products-v1 off, a town that produces, eats, consumes and trades goods between
  * residents is the town of the code before it. Both digests were captured by running this same
  * script at 4f1e2f94, the commit this work was merged onto (the branch started at 5a98dd43; the
- * sequence fix in between changed both digests, see worldSequenceThrough.test.ts). Journal records are compared without
+ * sequence fix in between changed both digests, see worldSequenceThrough.test.ts).
+ * Re-captured once more when the live state began to advance by the journaled form of each commit
+ * (liveStateIsReplayState.test.ts): the only difference was the field order inside the event text
+ * that experience summaries quote, which used to depend on whether the process had been restarted. Journal records are compared without
  * their hash chain, which starts from the manifest digest, and the manifest names the capability
  * catalog and Skill versions that this work bumped.
  */
 const PINNED = {
-  state: 'e8005bcf6d4594adbf9160b8fa0591a89b228262ad8c384ccfdf5e13ca0f141f',
-  journalRecords: 'e98f27db3188c0dfb49bf6049e1489ecbc0cae72464353e2e20ef1ce247b5f57',
+  state: 'e1172d6e71c70b364b5941aa811a21f96ba46b70e82287fa597ed4d1a6eb53ad',
+  journalRecords: '4bbf6673e6283aedbb9b86205f7452533123abc081e77af4c7e6a837ab5296af',
 };
 test('resident products off: state and journal are those of the code before it', () => {
   const root = mkdtempSync(join(tmpdir(), 'resident-products-off-'));

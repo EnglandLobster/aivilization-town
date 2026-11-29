@@ -24,6 +24,8 @@ export type OpenAgentPolicy = {
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
   /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
   readonly memory?: OpenAgentMemoryPolicy;
+  /** Absent: of everything addressed to a resident, only direct messages wake them. */
+  readonly addressedWake?: OpenAgentAddressedWakePolicy;
 };
 /**
  * How a resident's own notebook (their cognition entries) reaches a fresh opportunity. Context
@@ -59,6 +61,21 @@ export const RESIDENT_MEMORY_POLICY: OpenAgentMemoryPolicy = {
   people: 6,
   notesPerPerson: 3,
   searchScan: 1_000,
+};
+/**
+ * A committed event addressed to specific residents that asks for their response (an invitation,
+ * a proposal awaiting consent, the next step of an order, a payment request, a handover offer...)
+ * wakes them like a direct message, under the same `messageWake` pacing, which it requires. An
+ * event whose audience is a group, collective or the public wakes nobody, and neither does one
+ * that personally addresses more than `maxAddressees` residents: they see it at their next wake.
+ */
+export type OpenAgentAddressedWakePolicy = {
+  readonly version: 'resident-addressed-wake-v1';
+  readonly maxAddressees: number;
+};
+export const RESIDENT_ADDRESSED_WAKE_POLICY: OpenAgentAddressedWakePolicy = {
+  version: 'resident-addressed-wake-v1',
+  maxAddressees: 8,
 };
 /**
  * Opportunities start only at multiples of `quantumMs` of simulated time. A wake that falls
@@ -171,7 +188,13 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.memory.people,
           policy.memory.notesPerPerson,
           policy.memory.searchScan,
-        ].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 100_000)))
+        ].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 100_000))) ||
+    (policy.addressedWake !== undefined &&
+      (policy.addressedWake.version !== 'resident-addressed-wake-v1' ||
+        policy.messageWake === undefined ||
+        !Number.isSafeInteger(policy.addressedWake.maxAddressees) ||
+        policy.addressedWake.maxAddressees < 1 ||
+        policy.addressedWake.maxAddressees > 1000))
   )
     throw new Error('invalid-open-agent-policy');
 }

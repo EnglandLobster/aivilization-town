@@ -228,6 +228,14 @@ export function buildOpenResidentContext(
           },
         }
       : {}),
+    ...(policy.addressedWake
+      ? {
+          addressedWake: {
+            ...policy.addressedWake,
+            note: 'Requests addressed to you personally (an invitation, a proposal awaiting your consent, the next step of an order, a payment request, a handover or nomination, a mandate a procedure needs) wake you like a direct message. Group, collective and public items, and requests to more than maxAddressees people, do not; you see them at your next wake. Deadlines are not watched for you.',
+          },
+        }
+      : {}),
     ...(policy.wakeGrid
       ? {
           wakeGrid: {

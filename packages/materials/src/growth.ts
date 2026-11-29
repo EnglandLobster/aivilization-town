@@ -138,10 +138,13 @@ export function regrowMaterialSources(s: MaterialsState, at: number): readonly M
       regrowth.carry[source.id] !== undefined
         ? regrowth.lastAt
         : Math.max(regrowth.lastAt, Math.min(source.at, at));
-    const amount =
+    // Rounded before the whole units are taken: the carry is kept to ten decimals, and an amount
+    // a rounding error short of a whole unit would otherwise leave a carry that rounds to 1.
+    const amount = round10(
       (regrowth.carry[source.id] ?? 0) +
-      (source.initialQuantity * regrowth.policy.fractionPerDay * (at - since)) /
-        regrowth.policy.dayMs;
+        (source.initialQuantity * regrowth.policy.fractionPerDay * (at - since)) /
+          regrowth.policy.dayMs,
+    );
     const whole = Math.min(Math.floor(amount), source.initialQuantity - source.remaining);
     const remaining = source.remaining + whole;
     if (remaining < source.initialQuantity) carry[source.id] = round10(amount - whole);

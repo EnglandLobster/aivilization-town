@@ -217,6 +217,22 @@ test('sources regrow in whole units up to their original endowment, carrying fra
   f.replay();
 });
 
+test('a carry a rounding error short of a whole unit becomes that unit, never a carry of 1', () => {
+  // Found by a real-model run: carry 0.7222222222 plus twenty minutes of growth on 100 units is
+  // 0.99999999998, which left no whole unit and a carry that rounded to 1 and failed validation.
+  const f = fixture();
+  f.extract('a', 'job', 10);
+  f.work('a', 'job');
+  const s = { ...f.s, regrowth: { ...f.s.regrowth!, carry: { wood: 0.7222222222 } } };
+  // 10 units at 20% a day grow 0.2777777778 in 12,000,000 ms.
+  const events = regrowMaterialSources(s, s.regrowth.lastAt + 12_000_000);
+  expect(events.map((e) => e.type)).toEqual(['MaterialSourceChanged', 'MaterialSourcesRegrown']);
+  const regrown = events.find((e) => e.type === 'MaterialSourcesRegrown')!;
+  expect(regrown.carry).toEqual({ wood: 0 });
+  const changed = events.find((e) => e.type === 'MaterialSourceChanged')!;
+  expect(changed.source.remaining).toBe(1);
+});
+
 test('regrowth cannot be inflated beyond what the policy computes', () => {
   const f = fixture();
   f.extract('a', 'job', 10);

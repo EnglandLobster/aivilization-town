@@ -124,3 +124,37 @@ test('practice makes the same resident faster and depleted sources regrow over s
   expect(next.state).toEqual(before);
   expect(readFileSync(join(root, 'journal.jsonl'))).toEqual(bytes);
 });
+
+test('residents can offer each other processed goods the outside market does not trade', () => {
+  const root = mkdtempSync(join(tmpdir(), 'interdependent-offer-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const m = createTownManifest({ profile: TOWN_INTERDEPENDENT_PROFILE, count: 2 });
+  const [a] = m.residents.map((x) => x.id) as [string];
+  const agents = {
+    ...m.initialWorld.agents,
+    [a]: { ...m.initialWorld.agents[a]!, inventory: { Bread: 2 } },
+  };
+  const r = new OpenSocietyRuntime(root, { ...m, initialWorld: { ...m.initialWorld, agents } });
+  clean.push(() => r.close());
+  const publish = (id: string, commodity: string) => {
+    r.beginTurn(a);
+    const v = r.invoke(a, {
+      name: 'offers.publish',
+      arguments: {
+        id,
+        kind: 'goods',
+        commodity,
+        description: '自己做的',
+        unitPrice: 6,
+        maxQuantity: 2,
+      },
+      requestId: id,
+    });
+    r.finishTurn(a, { summary: 'Engineering test only' });
+    return v;
+  };
+  // Bread has no outside-market pool in this profile, but a seeded recipe makes it.
+  expect(Object.keys(m.initialWorld.marketPools)).not.toContain('Bread');
+  expect(publish('bread', 'Bread')).toMatchObject({ ok: true });
+  expect(publish('nothing', 'Unobtainium')).toMatchObject({ ok: false });
+});

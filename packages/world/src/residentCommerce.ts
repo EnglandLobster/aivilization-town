@@ -42,7 +42,12 @@ export function residentCommerceEvent(input: {
       stock: (id, item) => w.agents[id]?.inventory[item] ?? 0,
       commodityExists: (name) =>
         Object.values(w.marketPools).some((pool) => pool.commodity === name) ||
-        !!residentProduct(w.materials, name),
+        !!residentProduct(w.materials, name) ||
+        // A good a seeded recipe makes or uses exists even where the outside market has no pool
+        // for it (town-interdependent-v1 buys and sells raw materials only).
+        !!w.materials?.policy.recipes.some(
+          (r) => Object.hasOwn(r.inputs, name) || Object.hasOwn(r.outputs, name),
+        ),
       coLocated: (a, b) =>
         idle(a) &&
         idle(b) &&

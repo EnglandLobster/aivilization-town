@@ -320,6 +320,41 @@ export class ResidentHistory {
       );
     });
   }
+  /**
+   * The owner's records of one stream among at most `max` of their lines (any stream) before
+   * position `before` (default: after the newest), newest first, with the position to continue
+   * from (`null` once their first line was visited). Reads only those lines, so a call costs the
+   * same however long the owner has lived.
+   */
+  newest<S extends HistoryStream>(
+    stream: S,
+    ownerId: string,
+    before: number | undefined,
+    max: number,
+  ): { records: { position: number; record: StreamRecord[S] }[]; next: number | null } {
+    return this.repaired(() => {
+      const owner = this.ownerOrdinals.get(ownerId);
+      if (owner === undefined) return { records: [], next: null };
+      const list = this.ownerLines[owner]!;
+      const code = STREAMS.indexOf(stream);
+      const from = Math.min(before ?? list.length, list.length);
+      const to = Math.max(0, from - max);
+      const positions: number[] = [];
+      for (let at = from - 1; at >= to; at--)
+        if (this.streams[list.items[at]!] === code) positions.push(at);
+      positions.reverse();
+      const lines = this.readLines(positions.map((at) => list.items[at]!));
+      return {
+        records: positions
+          .map((position, i) => ({
+            position,
+            record: JSON.parse(lines[i]!.toString('utf8')) as StreamRecord[S],
+          }))
+          .reverse(),
+        next: to > 0 ? to : null,
+      };
+    });
+  }
   /** Refuses experiences whose IDs their owner already has, or that repeat within the batch. */
   assertNewExperiences(experiences: readonly ResidentExperience[]): void {
     const batch = new Set<string>();
@@ -493,7 +528,7 @@ export class ResidentHistory {
 }
 
 /** What tools read from the store: always in step with the committed state they are given. */
-export type HistoryReader = Pick<ResidentHistory, 'has' | 'latest' | 'records'>;
+export type HistoryReader = Pick<ResidentHistory, 'has' | 'latest' | 'records' | 'newest'>;
 
 /** The history lines one commit adds, in store order. */
 export function commitHistory(effects: {

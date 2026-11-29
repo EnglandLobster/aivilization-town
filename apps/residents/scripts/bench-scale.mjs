@@ -7,6 +7,7 @@
 //   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1]
 //     [--breakdown] [--concurrency N (default: everyone due at once)]
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
+//     [--resident-memory (resident-memory-v1 context; residents also write notes)]
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
 // (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection.
@@ -16,6 +17,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
+import { RESIDENT_MEMORY_POLICY } from '@aivilization/agent-runtime';
 import {
   createTownManifest,
   OpenSocietyRuntime,
@@ -33,6 +35,7 @@ const { values } = parseArgs({
     concurrency: { type: 'string' },
     'wake-grid': { type: 'string' },
     verify: { type: 'boolean', default: false },
+    'resident-memory': { type: 'boolean', default: false },
   },
 });
 const count = Number(values.count);
@@ -69,6 +72,8 @@ try {
   if (grid !== undefined) delete policy.wakeGrid;
   if (grid !== undefined && grid !== 'off')
     policy.wakeGrid = { version: 'resident-wake-grid-v1', quantumMs: Number(grid) };
+  // resident-memory-v1 (off in the profiles): notebook context; residents also keep notes below.
+  if (values['resident-memory']) policy.memory = RESIDENT_MEMORY_POLICY;
   const manifest = { ...created, policy };
   let runtime = new OpenSocietyRuntime(root, manifest);
   const ids = manifest.residents.map((resident) => resident.id);
@@ -125,6 +130,22 @@ try {
     if (!result.ok)
       refusals[`${name}:${result.error}`] = (refusals[`${name}:${result.error}`] ?? 0) + 1;
   };
+  const revisions = new Map();
+  const note = (actorId, key, kind, statement, people) => {
+    const id = `${actorId}/${key}`;
+    const expectedRevision = revisions.get(id) ?? 0;
+    call(actorId, 'cognition.update', {
+      key,
+      kind,
+      statement,
+      confidence: 0.7,
+      evidenceIds: [],
+      expectedRevision,
+      active: true,
+      ...(people ? { people } : {}),
+    });
+    revisions.set(id, expectedRevision + 1);
+  };
   const advance = (deltaMs) => {
     calls.advance++;
     const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
@@ -161,11 +182,29 @@ try {
       day.turns++;
       call(actorId, 'world.observe', { view: 'self' });
       call(actorId, 'world.observe', { view: 'location' });
+      const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
       if (turn % 5 === 0)
         call(actorId, 'messages.send', {
-          recipientId: ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length],
+          recipientId,
           content: 'How is the harvest going today? '.repeat(4),
         });
+      // With resident memory, a note about whoever they wrote to, and now and then the self page.
+      if (values['resident-memory'] && turn % 5 === 0) {
+        note(
+          actorId,
+          `about-${recipientId}`,
+          'note',
+          `${recipientId} and the harvest\n${'Asked how the harvest goes. '.repeat(8)}`,
+          [recipientId],
+        );
+        if (turn % 20 === 0)
+          note(
+            actorId,
+            'self',
+            'self',
+            `Who I am\n${'I farm, I study, I ask my neighbours. '.repeat(10)}`,
+          );
+      }
       const here = runtime.state.world.agents[actorId].locationId;
       const local = localPlaces(actorId).filter((id) => id !== here);
       if (hour >= 22 || hour < 6) call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
@@ -233,6 +272,7 @@ try {
         count,
         profile: values.profile,
         wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
+        residentMemory: runtime.manifest.policy.memory?.version ?? null,
         concurrency,
         simulatedDays: round(simulated),
         turns,

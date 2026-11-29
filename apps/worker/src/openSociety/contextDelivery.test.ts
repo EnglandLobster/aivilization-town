@@ -107,7 +107,7 @@ test('self-authored notes and reminders preview literally, retain full originals
   call(a, 'schedule.remind', { id: 'later', at: 20000, text });
   call(a, 'schedule.remind', { id: 'sooner', at: 10000, text: '可以不做' });
   const context = runtime.context(a);
-  expect(context.cognition.items[0]).toMatchObject({
+  expect('cognition' in context && context.cognition.items[0]).toMatchObject({
     statement: text.slice(0, 700),
     truncated: true,
     pinned: true,

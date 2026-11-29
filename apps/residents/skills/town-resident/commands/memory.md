@@ -4,13 +4,14 @@
 
 ```text
 town memory search [flags]
-Search your complete experience archive. Narrow by text, person or simulation time; results link to original records.
+Search your experience archive, newest first. Narrow by text, person or simulation time; results link to original records. Where the context has a notebook (resident-memory-v1), one search reads a fixed window: continue older with cursor=nextCursor instead of offset.
 --query <string> (optional) maxLength=300 Words to search
 --person-id <string> (optional) maxLength=96 Related person
 --after <integer> (optional) min=0 max=9007199254740991 Exclusive earliest observation time
 --before <integer> (optional) min=0 max=9007199254740991 Exclusive latest observation time
 --source-id <string> (optional) maxLength=240 Exact document, message or event source ID
 --location-id <string> (optional) maxLength=96 Observed location ID
+--cursor <integer> (optional) min=0 max=9007199254740991 nextCursor of the previous search, to continue with older experiences
 --offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
 --limit <integer> (optional) min=1 max=30 Page size
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

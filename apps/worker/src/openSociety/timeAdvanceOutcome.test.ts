@@ -25,16 +25,18 @@ const MINUTE = 60_000;
  * The cost of advancing time may change; its outcome may not. These digests were captured from the
  * code before the time-advance computation was reworked (re-captured at aca9d180, the merge of the
  * history and limit work that changed the state shape) and pin the complete town state
- * and the journal bytes of fixed scripted towns.
+ * and the journal bytes of fixed scripted towns. The journal begins with the manifest, so a
+ * catalog or Skill version bump changes its digest and nothing else (re-pinned for
+ * open-capabilities-v70 / town-resident-skill-v81; the state digests are unchanged).
  */
 const PINNED = {
   town: {
     state: '76b102678f27ee80383c2e857b2a28986585d2fa47fc034fdf6fff9a014393bb',
-    journal: '39fa7a1cc001c7e0c338b73ae40722be4db3ea75bda9f54303edd4ca32b0a717',
+    journal: 'aa1afc718df5bdd4334d2e8ec1ab75758fb5dc3e0e9408071eb24537a2ba7c59',
   },
   construction: {
     state: '114ce0c03168b31015a1099987b28343ca453986b71ccd1f9978c5993c74d102',
-    journal: '6165c2c97c16607b9e0613928dce65645119c1867e4fb378d1ae7a0d457f59f0',
+    journal: '1a46b9980a28d96f8fad4addfeac3a86315550742fce8f1bfb668324fb1aab94',
   },
 };
 

@@ -14,7 +14,7 @@ import { COLLABORATION_TOOLS } from './collaborationCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v69';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v70';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -83,7 +83,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'memory.search',
-    'Search your complete experience archive. Narrow by text, person or simulation time; results link to original records.',
+    'Search your experience archive, newest first. Narrow by text, person or simulation time; results link to original records. Where the context has a notebook (resident-memory-v1), one search reads a fixed window: continue older with cursor=nextCursor instead of offset.',
     false,
     {
       query: text('Words to search', 300),
@@ -92,6 +92,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
       before: integer('Exclusive latest observation time'),
       sourceId: text('Exact document, message or event source ID', 240),
       locationId: text('Observed location ID', 96),
+      cursor: integer('nextCursor of the previous search, to continue with older experiences'),
       ...page,
     },
     [],
@@ -104,9 +105,11 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'cognition.list',
-    'Read your personal beliefs, goals, notes and self-understanding. These are your interpretations, not world facts.',
+    'Read your notebook: the pages you wrote about yourself (self), your goals, notes and beliefs, in full. key reads one page; query matches words in the text. These are your interpretations, not world facts.',
     false,
     {
+      key: text('Exact page key, as in your notebook index', 96),
+      query: text('Words that must all appear in the page', 300),
       kind: choice(['belief', 'goal', 'note', 'self']),
       active: { type: 'boolean' },
       personId: text('Related resident', 96),
@@ -116,7 +119,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'cognition.update',
-    'Create or revise your own belief, goal, note or self-description. expectedRevision=0 creates. Evidence may be empty for new ideas; cited memories must be yours.',
+    'Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. expectedRevision=0 creates; active=false archives and keeps the text. Evidence may be empty for new ideas; cited memories must be yours.',
     true,
     {
       key: text('Stable entry key', 96),

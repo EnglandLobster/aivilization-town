@@ -34,7 +34,7 @@ test('the agent driver is the default and fails up front, naming what is missing
     driver: 'agent',
     model: 'flag-model',
     endpointHost: '127.0.0.1:9',
-    promptVersion: 'resident-agent-prompt-v1',
+    promptVersion: 'resident-agent-prompt-v2',
   });
   expect(JSON.stringify(flagged)).not.toContain('provider-secret');
   expect(createResidentDriver(flagged, { connection, directory: '/tmp/unused' }).id).toBe(

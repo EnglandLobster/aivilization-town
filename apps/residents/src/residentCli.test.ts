@@ -204,13 +204,23 @@ test('context replaces interface hints without rewriting resident original text'
     publicServices: { readWith: 'files.read' },
   });
   expect(context).not.toHaveProperty('capabilities');
-  expect(context.cognition.items[0]).toEqual({
+  expect(context.cognition?.items[0]).toEqual({
     statement: original,
     expandedBy: 'town cognition list',
   });
   expect(context.memories).toMatchObject({ items: [{ summary: original }] });
   expect(context.publicServices).toMatchObject({ browsePostsWith: 'town files index' });
   expect(RESIDENT_COMMANDS.some((command) => command.route === 'files index')).toBe(true);
+});
+
+test('a notebook context (resident-memory-v1) gets no empty cognition previews added', () => {
+  const notebook = {
+    selfPage: null,
+    index: { items: [], readWith: 'town cognition list --key KEY' },
+  };
+  const context = residentCliContext({ capabilities: [], contract: [], notebook, memories: {} });
+  expect(context).not.toHaveProperty('cognition');
+  expect(context).toMatchObject({ notebook });
 });
 
 test('result navigation becomes executable CLI arguments without interpreting originals', () => {

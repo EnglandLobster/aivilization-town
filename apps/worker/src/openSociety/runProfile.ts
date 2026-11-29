@@ -69,6 +69,9 @@ export function createTownManifest(
     readonly immigration?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['immigration']
     >;
+    /** Off unless given (resident-memory-v1, resident-addressed-wake-v1); no profile enables them. */
+    readonly residentMemory?: boolean;
+    readonly addressedWake?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

@@ -43,6 +43,8 @@ const { values, positionals } = parseArgs({
     districts: { type: 'string' },
     'immigration-max-per-day': { type: 'string' },
     'immigration-max-population': { type: 'string' },
+    'resident-memory': { type: 'boolean' },
+    'addressed-wake': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -107,6 +109,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--districts N (more districts than the count needs: room to grow)]
           [--immigration-max-per-day N --immigration-max-population N (resident-immigration-v1: newcomers arrive once a
           simulated day, at most min(N per day, vacant homes, max population - population); off unless both are given)]
+          [--resident-memory (resident-memory-v1: context carries the resident's own notebook index, pages are read on demand)]
+          [--addressed-wake (resident-addressed-wake-v1: a request addressed to a resident personally wakes them, paced like a direct message)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -302,9 +306,13 @@ async function main() {
     throw new Error('invalid-or-conflicting-initialization-profile');
   if (
     command !== 'init' &&
-    ['districts', 'immigration-max-per-day', 'immigration-max-population'].some(
-      (key) => values[key as keyof typeof values] !== undefined,
-    )
+    [
+      'districts',
+      'immigration-max-per-day',
+      'immigration-max-population',
+      'resident-memory',
+      'addressed-wake',
+    ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
   if (
@@ -435,6 +443,8 @@ async function main() {
             ? {}
             : { districts: integer(values.districts, 1, 50) }),
           ...immigrationOption(),
+          ...(values['resident-memory'] ? { residentMemory: true } : {}),
+          ...(values['addressed-wake'] ? { addressedWake: true } : {}),
         })
       : undefined,
   );

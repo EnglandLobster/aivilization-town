@@ -203,6 +203,12 @@ export type OpenSocietyState = {
 };
 export type OpenSocietyEffects = {
   readonly effectOrder?: SocietyEffectOrder;
+  /**
+   * The highest world sequence number used while this commit was computed, when it is recorded as
+   * fewer world events than were computed (time settlement). IDs were minted from those numbers,
+   * so the town's sequence continues after it and never issues one of them again.
+   */
+  readonly worldSequenceThrough?: number;
   readonly collectiveEvents?: readonly CollectiveEvent[];
   readonly sharedRecordsEvents?: readonly SharedRecordsEvent[];
   readonly coordinationEvents?: readonly CoordinationEvent[];

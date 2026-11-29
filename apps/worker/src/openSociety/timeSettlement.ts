@@ -63,7 +63,8 @@ type Input = {
  * them all; a remaining event that can only be replayed on the state of its own moment (a formal
  * promotion checks the score earned so far) gets the settlement up to that moment just before it.
  * The record is used only when replaying it reproduces exactly the state the per-cadence events
- * produced (`settled`); otherwise the advance keeps them. World event sequences stay contiguous.
+ * produced (`settled`); otherwise the advance keeps them. Recorded events are numbered contiguously
+ * and the record states the sequence number the computation reached (`worldSequenceThrough`).
  */
 export function compactPassiveTime(input: Input): OpenSocietyEffects {
   const events = input.effects.worldEvents ?? [];
@@ -73,11 +74,13 @@ export function compactPassiveTime(input: Input): OpenSocietyEffects {
     try {
       const recorded = record(input, events);
       if (recorded === undefined) continue;
-      const compacted = withWorldEvents(input.effects, recorded);
-      // Fewer recorded events: only the world event count may differ.
-      const replayed = applyOpenSocietyEffects(input.state, compacted);
-      if (same({ ...replayed, worldSequence: 0 }, { ...input.settled, worldSequence: 0 }))
-        return compacted;
+      // Fewer recorded events than computed ones. The computed events minted IDs from their
+      // sequence numbers (receipts, wage records), so the record keeps the sequence they reached.
+      const compacted = {
+        ...withWorldEvents(input.effects, recorded),
+        worldSequenceThrough: input.settled.worldSequence,
+      };
+      if (same(applyOpenSocietyEffects(input.state, compacted), input.settled)) return compacted;
     } catch {
       // Not replayable without per-cadence state; try the next form or keep the events.
     }

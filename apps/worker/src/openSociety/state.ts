@@ -120,6 +120,13 @@ export function applyOpenSocietyEffects(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
 ): OpenSocietyState {
+  if (effects.worldSequenceThrough !== undefined) {
+    const { worldSequenceThrough, ...recorded } = effects;
+    const next = applyOpenSocietyEffects(state, recorded);
+    if (!Number.isSafeInteger(worldSequenceThrough) || worldSequenceThrough < next.worldSequence)
+      throw new Error('invalid-world-sequence-through');
+    return { ...next, worldSequence: worldSequenceThrough };
+  }
   if (effects.effectOrder !== undefined) {
     const working = applyOrderedProgramEffects(state, effects, applyUnorderedSocietyEffects);
     // UI and cognitive delivery metadata follows the complete atomic domain transition.

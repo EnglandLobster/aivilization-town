@@ -999,6 +999,9 @@ export class OpenSocietyRuntime {
           experiences,
           residents: [...residents.values()],
           reminders,
+          ...(recorded.worldSequenceThrough === undefined
+            ? {}
+            : { worldSequenceThrough: recorded.worldSequenceThrough }),
         },
         'system',
         next.world.clock.now,

@@ -20,14 +20,14 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town cognition update [flags]
-Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. expectedRevision=0 creates; active=false archives and keeps the text. Evidence may be empty for new ideas; cited memories must be yours.
+Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. Only key, kind and statement are needed: without expectedRevision the page is created or written over as it now stands, without active it stays active (active=false archives and keeps the text), without confidence it keeps its confidence. Evidence may be empty for new ideas; cited memories must be yours.
 --key <string> (required) maxLength=96 Stable entry key
 --kind <belief|goal|note|self> (required)
 --statement <string> (required) maxLength=8000 Your interpretation or intention
---confidence <number> (required) min=0 max=1 Your confidence
+--confidence <number> (optional) min=0 max=1 Your confidence; optional
 --evidence-ids <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
---expected-revision <integer> (required) min=0 max=9007199254740991 Current revision, 0 for creation
---active <boolean> (required)
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Optional guard: the revision you last read (0 = must not exist yet); a mismatch is refused
+--active <boolean> (optional) Optional, default true; false archives the page
 --pinned <boolean> (optional) Keep in your own context; optional, preserved on update
 --people <array> (optional) repeat flag per item; an empty quoted string is one item, not an empty list People this personal interpretation concerns
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

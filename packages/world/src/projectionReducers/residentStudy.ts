@@ -8,7 +8,7 @@ import { calculateCirculatingMoneyDelta } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
-import { assertResidentStudyConfiguration } from '../residentStudy';
+import { assertResidentStudyConfiguration, residentStudyPlace } from '../residentStudy';
 import { studyAccountingTransactions } from '../residentStudyAccounting';
 
 /** All final monetary/education effects are in the event; verify their process proof before applying. */
@@ -71,7 +71,7 @@ export function applyResidentStudyProjection(
       s.startedAt !== w.clock.now ||
       a.locationId !== s.locationId ||
       w.transitByAgent?.[s.actorId] ||
-      !state.configuration.locationIds.includes(s.locationId) ||
+      !residentStudyPlace(w, s.locationId) ||
       a.physiology.health <= 0 ||
       (r?.availableAt ?? 0) > w.clock.now
     )

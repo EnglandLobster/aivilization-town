@@ -44,6 +44,7 @@ import {
 import type { WorldEvent } from '../events';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
+import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -469,11 +470,24 @@ export function handleAgentSeeDoctorCommand(input: {
   if (maxHealth.status === 'rejected') {
     return rejectCommand(input, 'AgentSeeDoctor', maxHealth.reason);
   }
+  // town-facilities-v1: treatment happens at a free care station, at its posted price.
+  const station = townFacilitiesOn(input.projection)
+    ? serviceStationUse(
+        input.projection,
+        agent.agentId,
+        'careStations',
+        payloadResult.payload.durationSeconds,
+      )
+    : { accepted: true as const };
+  if (!station.accepted) return rejectCommand(input, 'AgentSeeDoctor', station.reason);
+  const stationCharge = station.charge && facilityChargeEvent(input, 0, station.charge);
+  if (stationCharge && !stationCharge.accepted)
+    return rejectCommand(input, 'AgentSeeDoctor', stationCharge.reason);
   const treatmentCost =
     input.treatmentCost === undefined
       ? { status: 'uncharged' as const, reason: 'zero-cost' as const }
       : evaluateMedicalTreatmentCost({
-          balance: agent.balance,
+          balance: agent.balance - (station.charge?.amount ?? 0),
           durationSeconds: payloadResult.payload.durationSeconds,
           policy: input.treatmentCost,
         });
@@ -496,7 +510,7 @@ export function handleAgentSeeDoctorCommand(input: {
     return rejectCommand(input, 'AgentSeeDoctor', physiologyResult.reason);
   }
 
-  const events: WorldEvent[] = [];
+  const events: WorldEvent[] = stationCharge ? [stationCharge.event] : [];
   if (treatmentCost.status === 'charged') {
     events.push(
       makeEvent(input, events.length, 'MedicalTreatmentCharged', {

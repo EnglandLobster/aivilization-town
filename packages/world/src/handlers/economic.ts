@@ -1,3 +1,4 @@
+import { outsideMarketRefusal } from '../townFacilities';
 import { publicHousingSource } from '../publicHousing';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -187,6 +188,8 @@ export function handleAgentTradeCommand(input: {
     return rejectCommand(input, 'AgentTrade', payloadResult.reason);
   }
 
+  const awayFromMarket = outsideMarketRefusal(input.projection, agent.agentId);
+  if (awayFromMarket) return rejectCommand(input, 'AgentTrade', awayFromMarket);
   const payload = payloadResult.payload;
   const enterprise =
     payload.enterpriseId === undefined

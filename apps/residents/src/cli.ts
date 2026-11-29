@@ -49,6 +49,7 @@ const { values, positionals } = parseArgs({
     'addressed-wake': { type: 'boolean' },
     'resident-products': { type: 'boolean' },
     vitality: { type: 'boolean' },
+    'town-facilities': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -122,6 +123,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--resident-products (resident-products-v1: residents define new products over existing goods; effects come only from the inputs)]
           [--vitality (resident-vitality-v1: hunger costs health, exhaustion and illness can reach 0, no free food, work needs health 20,
           a resident dies at health 0 and their cash and goods pass into estate custody)]
+          [--town-facilities (town-facilities-v1: treatment, study and processing need a free station where you are, trade
+          with the outside market needs a market place; resident buildings add stations and may post a use price)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -327,6 +330,7 @@ async function main() {
       'addressed-wake',
       'resident-products',
       'vitality',
+      'town-facilities',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -466,6 +470,7 @@ async function main() {
           ...(values['addressed-wake'] ? { addressedWake: true } : {}),
           ...(values['resident-products'] ? { residentProducts: true } : {}),
           ...(values.vitality ? { vitality: true } : {}),
+          ...(values['town-facilities'] ? { townFacilities: true } : {}),
         })
       : undefined,
   );

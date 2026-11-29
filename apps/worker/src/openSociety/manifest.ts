@@ -41,6 +41,7 @@ import {
   PUBLIC_LAND_USE_POLICY,
   PREMISES_FACILITY_USE_POLICY,
   PREMISES_OPEN_RESIDENCE_POLICY,
+  TOWN_FACILITIES_POLICY,
 } from '@aivilization/premises';
 import {
   createResidentProductsPolicy,
@@ -266,6 +267,11 @@ export function createOpenSocietyManifest(input: {
    * slots then count as homes newcomers can take. Requires premises.
    */
   openResidence?: boolean;
+  /**
+   * Services happen only at their physical stations, which are finite; resident buildings serve
+   * as seeded places do (town-facilities-v1). Requires premises with facility use.
+   */
+  townFacilities?: boolean;
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
   /**
@@ -351,6 +357,8 @@ export function createOpenSocietyManifest(input: {
   const materialsEnabled = input.societyKernel !== false && input.materials !== false;
   const premisesEnabled = materialsEnabled && input.premises !== false;
   if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
+  if (input.townFacilities && (!premisesEnabled || input.facilityUse === false))
+    throw Error('town-facilities-require-premises-and-facility-use');
   const materialsWorld = {
     ...(materialsEnabled ? { materials: emptyMaterialsState(MATERIALS_POLICY) } : {}),
     ...lifeWorld,
@@ -366,6 +374,7 @@ export function createOpenSocietyManifest(input: {
           input.facilityUse !== false,
           districts,
           input.openResidence === true,
+          input.townFacilities === true,
         )
       : {}),
   };
@@ -748,6 +757,7 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
+      ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),

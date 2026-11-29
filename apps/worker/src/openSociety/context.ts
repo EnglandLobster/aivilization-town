@@ -11,6 +11,7 @@ import { asAgentId } from '@aivilization/sim-core';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
 import { controllerVisibleTo } from './resourceControlAccess';
 import type { WorldCommandPolicies } from '@aivilization/world';
+import { allStationOccupancy, placeFacilities, townFacilitiesOn } from '@aivilization/world';
 import { createWorldDecisionContextFromProjection } from '../worldDecisionContext';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
@@ -306,6 +307,16 @@ export function buildOpenResidentContext(
   };
 }
 
+/** town-facilities-v1: stations, how many are in use and the posted price, per place. */
+function facilitiesAt(state: OpenSocietyState, actorId: string) {
+  const w = state.world;
+  if (!townFacilitiesOn(w)) return () => ({});
+  const occupancy = allStationOccupancy(w);
+  return (locationId: string) => {
+    const facilities = placeFacilities(w, actorId, occupancy, locationId);
+    return facilities ? { facilities } : {};
+  };
+}
 export function observeResidentWorld(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -374,17 +385,28 @@ export function observeResidentWorld(
       };
     case 'locations': {
       const travel = travelFromResident(state.world, actorId);
+      const facilities = facilitiesAt(state, actorId);
       return pageItems(
         nearestFirst(state.world, actorId, Object.values(state.world.locations), (l) =>
           String(l.locationId),
-        ).map((l) => ({ ...l, travelSeconds: travel(l.locationId) })),
+        ).map((l) => ({
+          ...l,
+          travelSeconds: travel(l.locationId),
+          ...facilities(l.locationId),
+        })),
         args,
       );
     }
     case 'location': {
       const agent = state.world.agents[actorId]!;
       return {
-        location: agent.locationId === null ? null : state.world.locations[agent.locationId],
+        location:
+          agent.locationId === null
+            ? null
+            : {
+                ...state.world.locations[agent.locationId]!,
+                ...facilitiesAt(state, actorId)(agent.locationId),
+              },
         people: pageItems(visiblePeople(state, manifest, actorId), args),
       };
     }

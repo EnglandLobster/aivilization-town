@@ -1,4 +1,4 @@
-import { tool, text, integer, strings, page, choice } from './capabilitySchema';
+import { tool, text, integer, number, strings, page, choice } from './capabilitySchema';
 const id = text('Exact resource ID', 96),
   expectedRevision = integer('Exact current revision');
 export const PREMISES_USES = [
@@ -125,7 +125,7 @@ export const PREMISES_TOOLS = [
   ),
   tool(
     'premises.configure',
-    'Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may.',
+    'Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may. usePricePerHour (where the town enables town-facilities) is what anyone who may enter but does not operate the building pays you per hour of care or teaching station time; omitted or 0, it is free. A collective controller names the common account that receives it.',
     true,
     {
       id,
@@ -136,6 +136,8 @@ export const PREMISES_TOOLS = [
       operators: strings,
       residents: strings,
       residence: choice(['open', 'listed']),
+      usePricePerHour: { ...number('Price per hour of station time', 0), maximum: 10_000 },
+      usePriceAccountId: text('Common account that receives the price (collective controller)', 96),
     },
     ['id', 'expectedRevision', 'title', 'entry', 'visitors', 'operators', 'residents'],
   ),

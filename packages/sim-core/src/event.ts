@@ -39,6 +39,7 @@ export type CoreEventType =
   | 'ResidentExtractionEnabled'
   | 'ResidentMaterialsCommitted'
   | 'ResidentPremisesCommitted'
+  | 'PremisesFacilityUsePaid'
   | 'ResidentEstateCreditCommitted'
   | 'ResidentSuccessionCommitted'
   | 'ResidentAdmissionEnabled'

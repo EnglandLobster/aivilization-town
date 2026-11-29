@@ -59,6 +59,7 @@ const metadata = (b: PremisesBuilding) => ({
   controller: b.control.controller,
   controlVersion: b.control.version,
   footprintReleased: b.footprintReleased,
+  ...(b.access.usePricePerHour === undefined ? {} : { usePricePerHour: b.access.usePricePerHour }),
 });
 function execute(
   s: OpenSocietyState,

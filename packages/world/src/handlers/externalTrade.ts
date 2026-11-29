@@ -16,6 +16,7 @@ import { assertAgentExportCommodityPayload, assertAgentImportCommodityPayload } 
 import type { ExternalTradeActor, WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
+import { outsideMarketRefusal } from '../townFacilities';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -83,6 +84,8 @@ function settleExternalTrade(
 ): WorldEvent[] {
   const commandType = direction === 'export' ? 'AgentExportCommodity' : 'AgentImportCommodity';
   const agent = resolveCommandAgent(input.projection, input.command);
+  const awayFromMarket = outsideMarketRefusal(input.projection, agent.agentId);
+  if (awayFromMarket) return rejectCommand(input, commandType, awayFromMarket);
 
   const enterprise =
     payload.asEnterpriseId === undefined

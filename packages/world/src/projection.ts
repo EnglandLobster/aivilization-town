@@ -63,6 +63,7 @@ import { applyResidentLaborProjection } from './projectionReducers/residentLabor
 import { applyResidentStudyProjection } from './projectionReducers/residentStudy';
 import type { PremisesState } from '@aivilization/premises';
 import { applyPremisesProjection } from './projectionReducers/premises';
+import { applyTownFacilitiesProjection } from './projectionReducers/townFacilities';
 import type { MaterialsState } from '@aivilization/materials';
 import { applyMaterialsProjection } from './projectionReducers/materials';
 import type { CommonAccountsState } from '@aivilization/economy';
@@ -1142,6 +1143,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (restProjection) return restProjection;
   const premisesProjection = applyPremisesProjection(projection, event, undefined, collective);
   if (premisesProjection) return premisesProjection;
+  const facilityProjection = applyTownFacilitiesProjection(projection, event);
+  if (facilityProjection) return facilityProjection;
   const materialsProjection = applyMaterialsProjection(projection, event, undefined, collective);
   if (materialsProjection !== undefined) return materialsProjection;
   const commonAccountsProjection = applyCommonAccountsProjection(projection, event);

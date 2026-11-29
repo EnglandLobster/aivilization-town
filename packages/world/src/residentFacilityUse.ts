@@ -3,12 +3,14 @@ import {
   applyPremisesEvent,
   premisesStorageCapacity,
   premisesWorkstationCapacity,
+  premisesServiceFacilityCapacity,
   type PremisesFacilityUsePolicy,
 } from '@aivilization/premises';
 import { materialLocationStorageUsage } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
-import { mayOperateWorldPremises } from './premisesAccess';
+import { mayOperateWorldPremises, premisesAtLocation } from './premisesAccess';
+import { laborWorkstationsInUse, stationsInUse } from './townFacilities';
 import type { ResidentPremisesPayload } from './residentPremises';
 /** Upgrade preflight preserves all prior real possessions and unfinished sessions. No destructive normalization. */
 export function enableResidentFacilityUseEvent(input: {
@@ -67,6 +69,21 @@ export function premisesFacilityAvailability(w: WorldProjection, locationId: str
     storageCapacity,
     storageUsage: materialLocationStorageUsage(w.materials, locationId),
     workstationCapacity: premisesWorkstationCapacity(w.premises, locationId),
-    workstationsInUse: activeMaterialWorkstations(w, locationId),
+    workstationsInUse:
+      activeMaterialWorkstations(w, locationId) + laborWorkstationsInUse(w, locationId),
+    ...(w.premises.townFacilities
+      ? {
+          townFacilities: w.premises.townFacilities.version,
+          careStations: premisesServiceFacilityCapacity(w.premises, locationId, 'careStations'),
+          careStationsInUse: stationsInUse(w, locationId, 'careStations'),
+          teachingStations: premisesServiceFacilityCapacity(
+            w.premises,
+            locationId,
+            'teachingStations',
+          ),
+          teachingStationsInUse: stationsInUse(w, locationId, 'teachingStations'),
+          usePricePerHour: premisesAtLocation(w, locationId)?.access.usePricePerHour ?? 0,
+        }
+      : {}),
   };
 }

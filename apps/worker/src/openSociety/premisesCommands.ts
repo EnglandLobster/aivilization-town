@@ -146,7 +146,7 @@ export function parsePremisesCommand(
     exactPremisesArgs(
       a,
       ['id', 'expectedRevision', 'title', 'entry', 'visitors', 'operators', 'residents'],
-      ['residence'],
+      ['residence', 'usePricePerHour', 'usePriceAccountId'],
     );
     if (a.entry !== 'public' && a.entry !== 'listed')
       throw new ToolRefusal('invalid-premises-entry');
@@ -161,6 +161,13 @@ export function parsePremisesCommand(
         operators: stringArrayArg(a, 'operators'),
         residents: stringArrayArg(a, 'residents'),
         ...(a.residence === 'open' ? { residence: 'open' as const } : {}),
+        // A price of 0 is no price: using the stations is then free, as when it is omitted.
+        ...(a.usePricePerHour !== undefined && numberArg(a, 'usePricePerHour') !== 0
+          ? { usePricePerHour: numberArg(a, 'usePricePerHour') }
+          : {}),
+        ...(a.usePriceAccountId !== undefined
+          ? { usePriceAccountId: stringArg(a, 'usePriceAccountId') }
+          : {}),
       },
     };
   }

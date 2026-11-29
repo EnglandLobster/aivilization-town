@@ -11,7 +11,11 @@ import type {
   ControlAuthorizationPort,
 } from '@aivilization/authority';
 import type { Inventory } from '@aivilization/economy';
-import type { PremisesFacilityUsePolicy, ServiceFacilityEndowment } from './facilities';
+import type {
+  PremisesFacilityUsePolicy,
+  ServiceFacilityEndowment,
+  TownFacilitiesPolicy,
+} from './facilities';
 import type {
   MaterialReservation,
   ProductionSession,
@@ -94,6 +98,13 @@ export type PremisesAccess = {
    * room (premises-open-residence-v1). Absent: only the controller and named residents may.
    */
   readonly residence?: 'open';
+  /**
+   * The controller's posted price per hour of care or teaching station time for people who do not
+   * operate the building (town-facilities-v1). Absent: free.
+   */
+  readonly usePricePerHour?: number;
+  /** The controlling collective's common account that receives the price. */
+  readonly usePriceAccountId?: string;
 };
 /** Lets controllers open a residence building to anyone; see `PremisesAccess.residence`. */
 export const PREMISES_OPEN_RESIDENCE_POLICY = { version: 'premises-open-residence-v1' } as const;
@@ -170,6 +181,7 @@ export type PremisesState = {
   readonly serviceFacilityEndowments?: Readonly<Record<string, ServiceFacilityEndowment>>;
   readonly facilityUsePolicy?: PremisesFacilityUsePolicy;
   readonly openResidence?: PremisesOpenResidencePolicy;
+  readonly townFacilities?: TownFacilitiesPolicy;
   readonly policy: PremisesPolicy;
   readonly landUsePolicy: PublicLandUsePolicy;
   readonly sites: Readonly<Record<string, ConstructionSite>>;
@@ -193,6 +205,7 @@ export type PremisesEvent =
   | { readonly type: 'ServiceFacilityEndowed'; readonly endowment: ServiceFacilityEndowment }
   | { readonly type: 'PremisesFacilityUseEnabled'; readonly policy: PremisesFacilityUsePolicy }
   | { readonly type: 'PremisesOpenResidenceEnabled'; readonly policy: PremisesOpenResidencePolicy }
+  | { readonly type: 'PremisesTownFacilitiesEnabled'; readonly policy: TownFacilitiesPolicy }
   | {
       readonly type: 'PremisesEnabled';
       readonly policy: PremisesPolicy;

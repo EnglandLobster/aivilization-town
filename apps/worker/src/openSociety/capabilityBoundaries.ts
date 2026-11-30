@@ -354,7 +354,7 @@ const declarations: readonly Declaration[] = [
   declare('schedule.plan schedule.plan-cancel', {
     ...authority('scheduling', 'action-plans', ['residents']),
     changes:
-      'Only your own queued actions; each step later runs as your ordinary authorized command and can be refused.',
+      'Only your own queued actions, written as town command lines or typed {tool, arguments} calls; each step later runs as your ordinary authorized command and can be refused.',
   }),
   declare(
     'notifications.settings groups.list groups.invitations groups.members blocks.list',

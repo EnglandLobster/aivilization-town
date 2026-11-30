@@ -3,7 +3,7 @@ import type { OpenSocietyState, ResidentActionPlan } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
 import { isAttentionWake } from './attention';
-import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
+import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
 export function executeScheduleTool(
   state: OpenSocietyState,
@@ -30,7 +30,10 @@ export function executeScheduleTool(
     if (!policy) throw new ToolRefusal('action-plans-not-enabled');
     const id = stringArg(args, 'id');
     if (!validInformationId(id)) throw new ToolRefusal('invalid-plan-id');
-    const commands = stringArrayArg(args, 'steps');
+    // Validated against the schema already: each a command line or a typed {tool, arguments}.
+    const steps: unknown = args.steps;
+    if (!Array.isArray(steps)) throw new ToolRefusal('invalid-array:steps');
+    const commands = steps as readonly Parameters<typeof parseActionPlanStep>[0][];
     if (!commands.length || commands.length > policy.maxSteps)
       throw new ToolRefusal('invalid-plan-length');
     const plan: ResidentActionPlan = {

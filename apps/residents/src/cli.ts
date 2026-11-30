@@ -163,7 +163,10 @@ const HELP = `Open Agent Society — one authoritative experimental town
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
           needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY
-          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS); every opportunity is a fresh conversation
+          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS); each resident keeps one continuing
+          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed; past
+          AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 64000) prompt tokens the resident writes a handoff and the next
+          wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 112000) is closed
           [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's
           stable facts (town-reference-v1); off only to compare runs without it
           --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]

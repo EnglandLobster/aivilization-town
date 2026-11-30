@@ -34,8 +34,11 @@ test('the agent driver is the default and fails up front, naming what is missing
     driver: 'agent',
     model: 'flag-model',
     endpointHost: '127.0.0.1:9',
-    promptVersion: 'resident-agent-prompt-v6',
+    driverVersion: 'resident-agent-v2',
+    promptVersion: 'resident-agent-prompt-v7',
     townReference: 'on',
+    compactTokens: 64_000,
+    hardLimitTokens: 112_000,
   });
   expect(JSON.stringify(flagged)).not.toContain('provider-secret');
   expect(createResidentDriver(flagged, { connection, directory: '/tmp/unused' }).id).toBe(
@@ -44,6 +47,22 @@ test('the agent driver is the default and fails up front, naming what is missing
   expect(() =>
     resolveResidentDriver({}, { ...env, AIVILIZATION_LLM_MAX_ATTEMPTS: 'zero' }),
   ).toThrow('AIVILIZATION_LLM_MAX_ATTEMPTS must be a positive integer');
+  // The conversation thresholds are configurable; compaction comes before the hard limit.
+  const sized = resolveResidentDriver(
+    {},
+    {
+      ...env,
+      AIVILIZATION_RESIDENT_COMPACT_TOKENS: '32000',
+      AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS: '60000',
+    },
+  );
+  expect(describeResidentDriver(sized)).toMatchObject({
+    compactTokens: 32_000,
+    hardLimitTokens: 60_000,
+  });
+  expect(() =>
+    resolveResidentDriver({}, { ...env, AIVILIZATION_RESIDENT_COMPACT_TOKENS: '200000' }),
+  ).toThrow('AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below');
 });
 
 test('the town reference is on by default and can be switched off by flag or environment', () => {

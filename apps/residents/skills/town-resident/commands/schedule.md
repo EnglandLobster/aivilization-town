@@ -61,7 +61,7 @@ town schedule plan [flags]
 Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.
 --id <string> (required) maxLength=96 Your plan ID
 --note <string> (required) maxLength=1000 Why you are doing this, in your own words
---steps <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=8 One town command per step, exactly as you would type it, e.g. 'town travel go --target-location-id workshop'. Only your own actions; plannable in your context lists which commands this town allows. Use --expected-revision current / --source-revision current for revisions you cannot know yet, and production start --until complete to work until the batch is done.
+--steps <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=8 One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. 'town travel go --target-location-id workshop'. Only your own actions; plannable in your context lists which commands this town allows. Use "current" for expectedRevision / sourceRevision you cannot know yet, and production start with until "complete" to work until the batch is done.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

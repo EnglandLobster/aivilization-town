@@ -1,6 +1,6 @@
 /** Version of the resident CLI contract and generated on-demand Skill, shared with manifest provenance. */
 export const RESIDENT_CLI_VERSION = 'resident-cli-v4';
-export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v93';
+export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v94';
 const worldRoutes: Readonly<Record<string, string>> = {
   observe: 'city observe',
   move: 'travel go',
@@ -44,4 +44,13 @@ export function residentCapabilityRoute(name: string): string {
   const route = category === 'world' ? worldRoutes[operation] : `${category} ${operation}`;
   if (!route) throw new Error(`missing-cli-route:${name}`);
   return route;
+}
+
+/**
+ * The capability as a typed function name: its CLI route with the space as `_`, so
+ * `town production start --id X` is the function `production_start` with `{"id": "X"}`. Function
+ * names must match `^[a-zA-Z0-9_-]{1,64}$`; every route does (a test checks).
+ */
+export function capabilityFunctionName(name: string): string {
+  return residentCapabilityRoute(name).replace(' ', '_');
 }

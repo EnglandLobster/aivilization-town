@@ -11,10 +11,11 @@ import { KERNEL_TOOLS } from './kernelCatalog';
 import { LIFE_TOOLS } from './lifeCatalog';
 import { COMMERCE_TOOLS } from './commerceCatalog';
 import { COLLABORATION_TOOLS } from './collaborationCatalog';
+import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v80';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v81';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -266,11 +267,12 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
       id: text('Your plan ID', 96),
       note: text('Why you are doing this, in your own words', 1000),
       steps: {
-        ...strings,
+        type: 'array',
+        items: OPEN_TOOL_CALL_ITEMS,
         minItems: 1,
         maxItems: 8,
         description:
-          "One town command per step, exactly as you would type it, e.g. 'town travel go --target-location-id workshop'. Only your own actions; plannable in your context lists which commands this town allows. Use --expected-revision current / --source-revision current for revisions you cannot know yet, and production start --until complete to work until the batch is done.",
+          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. \'town travel go --target-location-id workshop\'. Only your own actions; plannable in your context lists which commands this town allows. Use "current" for expectedRevision / sourceRevision you cannot know yet, and production start with until "complete" to work until the batch is done.',
       },
     },
   ),

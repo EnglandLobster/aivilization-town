@@ -226,14 +226,14 @@ test('a partition opportunity runs the native agent with its short-lived actor t
   const p = t.config.partitions[0]!;
   const until = t.runtime.state.world.clock.now + 600_000;
   const replies = [
-    { content: null, toolCalls: [{ id: 'c1', name: 'town', arguments: '{"command":"context"}' }] },
+    { content: null, toolCalls: [{ id: 'c1', name: 'read_guide', arguments: '{}' }] },
     {
       content: null,
       toolCalls: [
         {
           id: 'c2',
-          name: 'town',
-          arguments: JSON.stringify({ command: `schedule wait --until ${until} --summary '等'` }),
+          name: 'schedule_wait',
+          arguments: JSON.stringify({ until, summary: '等' }),
         },
       ],
     },

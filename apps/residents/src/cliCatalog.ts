@@ -55,7 +55,7 @@ export function commandUsage(route: string): string {
   const flags = Object.entries(properties).map(([name, property]) => {
     const value =
       property.type === 'array'
-        ? `${placeholder(property.items ?? { type: 'string' })}...`
+        ? `${placeholder(property.items !== undefined && 'anyOf' in property.items ? { type: 'string' } : (property.items ?? { type: 'string' }))}...`
         : placeholder(property);
     // A required array without minItems may be omitted (it means []), as `--help` says.
     const optional =

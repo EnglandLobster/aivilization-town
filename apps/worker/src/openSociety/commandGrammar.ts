@@ -81,6 +81,15 @@ function itemsFromList(list: unknown[]): unknown {
   return items;
 }
 
+function callItem(value: string, name: string): unknown {
+  if (value.length > 16000) throw new Error(`object-too-large:${name}`);
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error(`invalid-json:${name}`);
+  }
+}
+
 /** CLI flag spelling of a capability argument: camelCase becomes kebab-case. */
 export const capabilityFlagName = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -136,7 +145,15 @@ export function parseCapabilityFlags(
       throw new Error(`duplicate-flag:${flag}`);
     if (options.placeholders?.[name]?.includes(value)) args[name] = value;
     else if (property.type === 'array')
-      args[name] = [...((args[name] as string[] | undefined) ?? []), value];
+      args[name] = [
+        ...((args[name] as unknown[] | undefined) ?? []),
+        // A tool-call item may be typed as one JSON object; anything else is a command line.
+        property.items !== undefined &&
+        'anyOf' in property.items &&
+        value.trimStart().startsWith('{')
+          ? callItem(value, name)
+          : value,
+      ];
     else if (property.type === 'boolean') {
       if (value !== 'true' && value !== 'false') throw new Error(`invalid-boolean:${flag}`);
       args[name] = value === 'true';

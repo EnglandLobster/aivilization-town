@@ -6,6 +6,8 @@
 买方认可后 `orders confirm` 释放托管款项。未交付可 `orders cancel` 退钱并释放库存；`orders dispute` 保留原文并暂停确认；卖方 `orders refund --amount 金额` 可授权部分或全部退款，不能超过实付未退部分。争议可通过 orders propose-settlement 指定剩余托管退还买方的 amount 和原始条款，对方 orders respond-settlement --accept true 才结算；false 可拒绝。余款付卖方，未交付预留货物退回卖方，已交付货物不自动退回。
 报价撤下不悄悄取消已经接受的订单。
 
+镇上启用outside-market-trader-v1时（city observe --view market里有outside），外面是真实但有代价的买卖方：它按bid收、按ask卖，market trade和market export/import都一样，差价留在外面。外面的价格每个外部日自己向参考价回去一部分；外部事件会让一种商品的参考价在几天里变动，view market写明是哪种、从何时到何时。居民之间完成（orders confirm）的订单会记入公开价格记录：商品、实付单价、数量、时间，不含姓名；city observe --view market --section 商品名 读这种商品最近的记录。
+
 - `payments transfer`：从你自己的账户向另一人真实转账。
 - `payments request --payers 居民ID --payers 另一ID --amount-each 金额`：等额分摊请求，每个人独立 `payments pay`，不能替别人扣款。
 - `deposits lock`：自愿锁入押金。受益人 `deposits release` 退回付款人；付款人 `deposits settle` 付给受益人。

@@ -177,6 +177,16 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     Object.keys(STRUCTURE_CAPABILITIES).map((group) => [group, {}]),
   );
   const unclassifiedWorldEvents: Bag = {};
+  // outside-market-trader-v1: what the outside kept and what it moved on its own.
+  const outside = {
+    spreadKept: 0,
+    days: 0,
+    currencyIn: 0,
+    currencyOut: 0,
+    goodsIn: 0,
+    goodsOut: 0,
+    shocks: [] as { commodity: string; factor: number; since: number; until: number }[],
+  };
   // Action plans: steps the world ran for a resident between opportunities, kept apart from the
   // calls residents made themselves.
   let plansCreated = 0;
@@ -256,6 +266,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         money(inflow, str(p.agentId), `subsidy:${str(p.reason) ?? 'unspecified'}`, num(p.amount));
         return;
       case 'TradeExecuted':
+        // The outside's spread is an accounting transaction (traced above as an outflow).
+        outside.spreadKept += num(record(p.outsideSpread)?.amount);
         if (p.side === 'sell')
           money(inflow, str(p.agentId), 'marketSales', num(p.currencyQuantity));
         else money(outflow, str(p.agentId), 'marketPurchases', num(p.currencyQuantity));
@@ -285,6 +297,28 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'ResidentArrivalsEvaluated':
         evaluations++;
         return;
+      case 'OutsideMarketSettled': {
+        // Outside supply and demand moves market reserves only; no resident's money moves.
+        outside.days++;
+        for (const move of Array.isArray(p.moves) ? p.moves : []) {
+          const m = record(move) ?? {};
+          const currency = num(m.currencyDelta),
+            goods = num(m.commodityDelta);
+          if (currency > 0) outside.currencyIn += currency;
+          else outside.currencyOut -= currency;
+          if (goods > 0) outside.goodsIn += goods;
+          else outside.goodsOut -= goods;
+        }
+        const started = record(p.shockStarted);
+        if (started)
+          outside.shocks.push({
+            commodity: str(started.commodity) ?? 'unknown',
+            factor: num(started.factor),
+            since: num(started.since),
+            until: num(started.until),
+          });
+        return;
+      }
       case 'PublicOfficesSettled':
         // public-offices-v1: its only money is the salary transfers traced above.
         return;
@@ -557,6 +591,22 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           ),
         },
         commerce: { ordersCreated: ordersSeen.size, ordersCompleted: ordersCompleted.size },
+        ...(manifest.provenance.outsideTrader
+          ? {
+              outsideMarket: {
+                policyVersion: manifest.provenance.outsideTrader,
+                // Paid by traders to the outside account; each resident's share is their outflow
+                // external:outside-market-spread.
+                spreadKept: round(outside.spreadKept),
+                days: outside.days,
+                currencyIn: round(outside.currencyIn),
+                currencyOut: round(outside.currencyOut),
+                goodsIn: round(outside.goodsIn),
+                goodsOut: round(outside.goodsOut),
+                shocks: outside.shocks.map((x) => ({ ...x })),
+              },
+            }
+          : {}),
         production: {
           completedBatches: completedBatches.size,
           jointBatches,

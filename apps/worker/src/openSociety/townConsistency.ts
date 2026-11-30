@@ -30,6 +30,7 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
+import { assertOutsideTraderPolicy } from '@aivilization/economy';
 
 /**
  * Checks a town's world before any resident acts: every enabled mechanism carries a policy this
@@ -79,6 +80,7 @@ export function assertTownConsistency(
     assertValidTownGovernancePolicy(publicGov.institutionPolicy);
   }
   if (world.residentImmigration) assertResidentImmigrationPolicy(world.residentImmigration.policy);
+  if (world.outsideTrader) assertOutsideTraderPolicy(world.outsideTrader.policy);
   if (world.residentVitality) {
     assertResidentVitalityPolicy(world.residentVitality.policy);
     if (!world.residentExits || !world.residentRest)

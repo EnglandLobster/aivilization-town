@@ -88,6 +88,8 @@ export function createTownManifest(
     readonly publicOffices?: boolean;
     /** Off unless given (open-labor-v1); no profile enables it. */
     readonly openLabor?: boolean;
+    /** Off unless given (outside-market-trader-v1); no profile enables it. */
+    readonly outsideTrader?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

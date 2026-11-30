@@ -5,6 +5,7 @@ import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
   buyFromPool,
+  economicAccount,
   getInventoryQuantity,
   resolveInventoryRequest,
   type InventoryQuantityResolution,
@@ -39,6 +40,7 @@ import type { WorldProjection } from '../projection';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
 import { appendMatterFulfillmentEvents } from './matters';
+import { outsideSpreadCharge, type OutsideSpreadCharge } from '../outsideTrader';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -252,18 +254,30 @@ export function handleAgentTradeCommand(input: {
     );
   }
 
+  // outside-market-trader-v1: the outside keeps a spread on top of a buy or out of a sale.
+  const spread = (poolAmount: number) =>
+    outsideSpreadCharge(input.projection, {
+      eventId: `${input.command.id}:event:0`,
+      payer:
+        enterprise === undefined
+          ? economicAccount('agent', agent.agentId)
+          : economicAccount('enterprise', enterprise.enterpriseId),
+      poolAmount,
+    });
   if (payload.side === 'buy') {
     const tradeResult = parsePayload(() => buyFromPool(pool, payload.quantity));
     if (tradeResult.status === 'invalid') {
       return rejectCommand(input, 'AgentTrade', tradeResult.reason);
     }
     const currencyRequired = tradeResult.payload.currencyDelta;
+    const outsideSpread = spread(currencyRequired);
+    const required = outsideSpread ? currencyRequired + outsideSpread.amount : currencyRequired;
     const availableBalance = enterprise?.balance ?? agent.balance;
-    if (availableBalance < currencyRequired) {
+    if (availableBalance < required) {
       return rejectCommand(
         input,
         'AgentTrade',
-        `insufficient balance: required ${currencyRequired}, available ${availableBalance}`,
+        `insufficient balance: required ${required}, available ${availableBalance}`,
       );
     }
 
@@ -278,6 +292,8 @@ export function handleAgentTradeCommand(input: {
       requestedRegionId,
       input.tax,
       payload.enterpriseId,
+      undefined,
+      outsideSpread,
     );
   }
 
@@ -311,6 +327,7 @@ export function handleAgentTradeCommand(input: {
     input.tax,
     payload.enterpriseId,
     resolved.quantityResolution,
+    spread(-tradeResult.payload.currencyDelta),
   );
 }
 
@@ -331,14 +348,15 @@ function createTradeEvents(
   tax: TaxPolicy | undefined,
   enterpriseId: string | undefined,
   quantityResolution?: InventoryQuantityResolution,
+  outsideSpread?: OutsideSpreadCharge,
 ): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
   const enterprise =
     enterpriseId === undefined ? undefined : input.projection.enterprises[enterpriseId];
+  // What the seller actually received: the market value less what the outside kept.
+  const saleProceeds = outsideSpread ? currencyQuantity - outsideSpread.amount : currencyQuantity;
   const tradeTax =
-    side === 'sell' && tax !== undefined
-      ? evaluateTradeTax({ saleProceeds: currencyQuantity, policy: tax })
-      : 0;
+    side === 'sell' && tax !== undefined ? evaluateTradeTax({ saleProceeds, policy: tax }) : 0;
 
   const events: WorldEvent[] = [
     makeEvent(input, 0, 'TradeExecuted', {
@@ -368,6 +386,7 @@ function createTradeEvents(
       invariantAfter: tradeResult.invariantAfter,
       ...(regionId === undefined ? {} : { regionId }),
       ...(enterpriseId === undefined ? {} : { enterpriseId }),
+      ...(outsideSpread ? { outsideSpread } : {}),
     }),
   ];
   if (activityDurationSeconds !== undefined) {
@@ -385,10 +404,10 @@ function createTradeEvents(
       makeEvent(input, events.length, 'TradeTaxCharged', {
         agentId: agent.agentId,
         commodityName,
-        saleProceeds: currencyQuantity,
+        saleProceeds,
         amount: tradeTax,
-        previousBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity,
-        nextBalance: (enterprise?.balance ?? agent.balance) + currencyQuantity - tradeTax,
+        previousBalance: (enterprise?.balance ?? agent.balance) + saleProceeds,
+        nextBalance: (enterprise?.balance ?? agent.balance) + saleProceeds - tradeTax,
         ...(enterpriseId === undefined ? {} : { enterpriseId }),
       }),
     );

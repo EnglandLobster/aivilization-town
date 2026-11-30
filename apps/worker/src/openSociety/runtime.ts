@@ -881,6 +881,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleImmigration();
+    this.settleOutsideMarket();
     const events: WorldEvent[] = [];
     let working = this.state;
     const requested = working.world.clock.now + deltaMs;
@@ -891,6 +892,8 @@ export class OpenSocietyRuntime {
       requested,
       nextResidentImmigrationBoundary(working.world) ?? requested,
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
+      // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
+      nextOutsideMarketBoundary(working.world) ?? requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -1083,6 +1086,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleImmigration();
+    this.settleOutsideMarket();
     this.runDuePlans();
     return advanced;
   }
@@ -1314,6 +1318,41 @@ export class OpenSocietyRuntime {
       },
     );
   }
+  /**
+   * outside-market-trader-v1: at an outside day boundary, commits what the outside did in one
+   * system commit: shocks that end or start and each pool's move back toward its reference, with
+   * the outside money that crossed. Nobody is woken: the market view shows it to anyone who reads
+   * it. Nothing happens without the policy.
+   */
+  private settleOutsideMarket(): void {
+    const world = this.state.world;
+    const boundary = nextOutsideMarketBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    if (world.clock.now > boundary) throw new Error('outside-market-boundary-passed');
+    const requestId = `outside-market-${boundary}`;
+    const event = outsideMarketSettledEvent({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (event.type !== 'OutsideMarketSettled') throw new Error('unexpected-event');
+    const p = event.payload;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.outside-market',
+      { worldEvents: [event] },
+      {
+        policyVersion: p.policyVersion,
+        at: p.at,
+        day: p.day,
+        poolsMoved: p.moves.length,
+        shockStarted: p.shockStarted ?? null,
+        shockEnded: p.shockEnded ?? null,
+      },
+    );
+  }
   private requireResident(actorId: string) {
     if (this.state.residents[actorId]?.deceased) throw new ToolRefusal('resident-deceased');
     if (
@@ -1416,3 +1455,4 @@ export class OpenSocietyRuntime {
 import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
 import { publicOfficesSettledEvent } from '@aivilization/world';
+import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';

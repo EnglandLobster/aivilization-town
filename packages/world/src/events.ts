@@ -22,6 +22,11 @@ import type {
   ResidentArrivedPayload,
 } from './residentImmigration';
 import type {
+  OutsideMarketSettledPayload,
+  OutsideSpreadCharge,
+  OutsideTraderEnabledPayload,
+} from './outsideTrader';
+import type {
   EnterpriseControlEvent,
   EnterpriseManagementAuthority,
   EnterpriseCapitalDistribution,
@@ -829,6 +834,11 @@ export type TradeExecutedPayload = {
    */
   readonly regionId?: string;
   readonly enterpriseId?: string;
+  /**
+   * outside-market-trader-v1: what the outside kept, paid by the trader on top of a buy or out of
+   * a sale. `currencyQuantity` stays the plain market value the pool moved by.
+   */
+  readonly outsideSpread?: OutsideSpreadCharge;
 };
 
 export type ResourceTransferredPayload = {
@@ -963,6 +973,12 @@ export type ExternalTradeExecutedPayload = {
   readonly balanceAfter: number;
   readonly spotPrice: number;
   readonly policyVersion: string;
+  /** outside-market-trader-v1: the price was quoted off the outside's bid (export) or ask (import). */
+  readonly outsideQuote?: {
+    readonly policyVersion: string;
+    readonly halfSpread: number;
+    readonly quotedPrice: number;
+  };
 };
 
 /**
@@ -1703,6 +1719,8 @@ export type WorldEventPayloadByType = {
   readonly ResidentImmigrationEnabled: { readonly policy: ResidentImmigrationPolicy };
   readonly ResidentArrivalsEvaluated: ResidentArrivalsEvaluatedPayload;
   readonly ResidentArrived: ResidentArrivedPayload;
+  readonly OutsideTraderEnabled: OutsideTraderEnabledPayload;
+  readonly OutsideMarketSettled: OutsideMarketSettledPayload;
   readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
   readonly ResidentEstateSettled: ResidentEstateSettledPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };

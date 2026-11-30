@@ -23,6 +23,7 @@ import {
   nextResidentEstateCreditDueAt,
 } from './residentEstateCredit';
 import type { EstateCreditState, PublicBankState } from '@aivilization/credit';
+import type { PublicReliefState } from '@aivilization/society';
 import type { SuccessionControlExecutionsState } from '@aivilization/society';
 import {
   applyResidentSuccessionProjection,
@@ -135,6 +136,7 @@ import type { WorldConflictRecord } from './conflict';
 import { applyEnterpriseProjectionEvent } from './projectionReducers/enterprise';
 import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
+import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
@@ -509,6 +511,11 @@ export type WorldProjection = {
   readonly outsideTrader?: OutsideTraderState;
   /** public-bank-rates-v1 (with public-offices-v1): publicly set bank rates; absent: as founded. */
   readonly publicBank?: PublicBankState;
+  /**
+   * resident-driven-provision-v1: public relief residents set (`set-relief`), paid from the treasury
+   * at daily boundaries; absent: off, and the free-food safety net is whatever the policies say.
+   */
+  readonly publicRelief?: PublicReliefState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
@@ -1121,6 +1128,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (outside) return outside;
   const offices = applyPublicOfficesSettledProjection(sourceProjection, event);
   if (offices) return offices;
+  const relief = applyPublicReliefSettledProjection(sourceProjection, event);
+  if (relief) return relief;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
   if (vitality) return vitality;
   const estate = applyResidentEstateProjection(sourceProjection, event);

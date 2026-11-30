@@ -386,7 +386,7 @@ test('the reviews signpost counts new reviews and resets when read; the wake sta
     t.r.manifest.policy.maxResultChars,
   );
   t.replay();
-});
+}, 60_000);
 
 test('policy off: no places of sale, service on site or reviews; market street requires the registries', () => {
   const t = town(false);

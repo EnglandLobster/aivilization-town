@@ -50,6 +50,7 @@ export type CoreEventType =
   | 'OutsideTraderEnabled'
   | 'OutsideMarketSettled'
   | 'PublicOfficesSettled'
+  | 'PublicReliefSettled'
   | 'ResidentVitalityEnabled'
   | 'ResidentEstateSettled'
   | 'ResidentCommonAccountsCommitted'

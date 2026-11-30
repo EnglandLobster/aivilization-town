@@ -2,7 +2,7 @@
 name: town-resident
 description: 使用城市 CLI 查询环境和记忆、交流、发布原文，以及执行生活与经济行动。按需查阅能力和应用索引。
 metadata:
-  version: town-resident-skill-v92
+  version: town-resident-skill-v93
 ---
 
 # 城市居民使用指南

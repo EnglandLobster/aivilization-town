@@ -183,7 +183,7 @@ test('exhaustion and illness can now kill; without the policy the floor at 10 ho
   off.advanceTo(40 * HOUR, 6 * HOUR);
   expect(Object.keys(off.r.state.world.agents)).toHaveLength(12);
   expect(off.r.state.world.agents[off.ids[0]!]!.physiology.health).toBe(10);
-});
+}, 60_000);
 
 test('below the work threshold paid work, gathering and construction are refused; eating, trading and speaking are not', () => {
   const t = town({

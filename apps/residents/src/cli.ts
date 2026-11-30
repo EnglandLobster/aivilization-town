@@ -57,6 +57,7 @@ const { values, positionals } = parseArgs({
     'public-registries': { type: 'boolean' },
     'skilled-work': { type: 'boolean' },
     'market-street': { type: 'boolean' },
+    'resident-provision': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -151,6 +152,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--market-street (market-street-v1, turns on --public-registries too: an offer may name its place of sale and be
           served there, a meal eaten on site; the buyer of a completed order may review it once with their own words and
           1-5 stars, the seller may reply once; storefronts and reviews are listed by time, never scored or ranked)]
+          [--resident-provision (resident-driven-provision-v1: no free food for a body in distress; public relief starts off
+          and is a setting residents enact (set-relief: body measure, threshold, amount up to 50; the mayor's too with
+          --public-offices), paid whole from the treasury at each daily boundary, lapsing when the treasury cannot pay)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -366,6 +370,7 @@ async function main() {
       'public-registries',
       'skilled-work',
       'market-street',
+      'resident-provision',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -514,6 +519,7 @@ async function main() {
           ...(values['public-registries'] ? { publicRegistries: true } : {}),
           ...(values['skilled-work'] ? { skilledWork: true } : {}),
           ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
+          ...(values['resident-provision'] ? { residentProvision: true } : {}),
         })
       : undefined,
   );

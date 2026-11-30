@@ -177,7 +177,7 @@ const declarations: readonly Declaration[] = [
       ...authority('governance/world/society', 'public-governance', ['worldEvents']),
       records: ['attributed-claim', 'consent', 'authority', 'world-fact'],
       changes:
-        'Explicit public jurisdiction, exact original proposal, independently attributed ballots, and atomically enacted approved policy, procedure or, where granted, one whole balanced payment of existing public money.',
+        'Explicit public jurisdiction, exact original proposal, independently attributed ballots, and atomically enacted approved policy (where granted, public relief terms the code then pays from existing treasury money at each daily boundary), procedure or, where granted, one whole balanced payment of existing public money.',
       neverImplies:
         'No private group becomes a government; approval is not truth, arbitrary policy permission, new physical rules, retroactive history changes or invented public money.',
     },

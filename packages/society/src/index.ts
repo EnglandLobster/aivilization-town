@@ -61,3 +61,5 @@ export * from './residentImmigration';
 export * from './residentVitality';
 
 export * from './openLabor';
+
+export * from './publicRelief';

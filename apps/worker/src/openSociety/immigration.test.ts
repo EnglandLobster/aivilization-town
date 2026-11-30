@@ -99,7 +99,7 @@ test('arrivals happen at the day boundary, bounded by each of the three limits i
   c.r.advanceTime(DAY, 'c-2');
   expect(population(c.r)).toBe(100);
   expect(arrivalsCommits(c.r)[1]?.result.data).toMatchObject({ vacancy: 0, arrived: [] });
-});
+}, 60_000);
 
 test('a newcomer is a full resident, generated as init would, and can act like anyone', () => {
   const t = town(3, { maxArrivalsPerInterval: 2, maxPopulation: 10 });

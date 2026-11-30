@@ -7,6 +7,7 @@ import type {
   SafetyNetSubsidyPolicy,
   PublicEmploymentTerms,
   PublicHousingTerms,
+  PublicReliefTerms,
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -55,6 +56,15 @@ export type PublicAction =
       readonly kind: 'set-immigration';
       readonly expectedRevision: number;
       readonly terms: ResidentImmigrationLimits;
+    }
+  | {
+      /**
+       * resident-driven-provision-v1: the public relief terms (off with amount 0). Paid by the code
+       * at each daily boundary from the treasury to living residents who qualify; it creates nothing.
+       */
+      readonly kind: 'set-relief';
+      readonly expectedRevision: number;
+      readonly terms: PublicReliefTerms;
     }
   | {
       /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
@@ -132,7 +142,18 @@ export type PublicJurisdictionGrant = {
   readonly resourceCustody?: typeof PUBLIC_RESOURCE_CUSTODY_GRANT;
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: typeof PUBLIC_OFFICES_GRANT;
+  readonly relief?: typeof PUBLIC_RELIEF_GRANT;
 };
+/**
+ * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays
+ * what the enacted terms say, from existing treasury money, at each daily boundary.
+ */
+export const PUBLIC_RELIEF_GRANT = {
+  version: 'resident-driven-provision-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'public-relief-terms-paid-from-treasury',
+  effect: 'from-the-next-daily-boundary',
+} as const;
 /**
  * Preset public offices filled by election (public-offices-v1): a holder issues the actions their
  * office holds alone and at once, through the same validation and execution as a voted decision.

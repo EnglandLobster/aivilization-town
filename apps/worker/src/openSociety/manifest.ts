@@ -180,17 +180,20 @@ export function openWorldPolicies(
         ),
         world.residentVitality?.policy,
       );
-  const composed = publicBankWorldPolicies(
+  const composed = publicReliefWorldPolicies(
     world,
-    publicHousingWorldPolicies(
+    publicBankWorldPolicies(
       world,
-      publicEmploymentWorldPolicies(
+      publicHousingWorldPolicies(
         world,
-        openLaborWorldPolicies(
+        publicEmploymentWorldPolicies(
           world,
-          world.educationAuthority
-            ? { ...policies, educationSystem: world.educationAuthority.institution }
-            : policies,
+          openLaborWorldPolicies(
+            world,
+            world.educationAuthority
+              ? { ...policies, educationSystem: world.educationAuthority.institution }
+              : policies,
+          ),
         ),
       ),
     ),
@@ -338,7 +341,15 @@ export function createOpenSocietyManifest(input: {
    * Requires physicalProduction; absent: education has no effect on production.
    */
   skilledWork?: boolean;
+  /**
+   * The code stops acting for residents (resident-driven-provision-v1): no free food for a body in
+   * distress; relief is a public setting residents enact (`set-relief`, the mayor's too when offices
+   * are on), paid from the treasury at daily boundaries. Requires publicGovernance; absent: as before.
+   */
+  residentProvision?: boolean;
 }): OpenSocietyManifest {
+  if (input.residentProvision && !input.publicGovernance)
+    throw Error('resident-provision-requires-public-governance');
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
@@ -459,8 +470,12 @@ export function createOpenSocietyManifest(input: {
             payments: input.publicPayments === true,
             offices: input.publicOffices === true,
             immigration: input.immigration !== undefined,
+            relief: input.residentProvision === true,
           }),
         }
+      : {}),
+    ...(input.residentProvision
+      ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
       : {}),
     ...(input.publicOffices
       ? {
@@ -898,6 +913,9 @@ export function createOpenSocietyManifest(input: {
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
+      ...(input.residentProvision
+        ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
+        : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -1081,6 +1099,8 @@ import {
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
 import { seedPublicGovernance } from './publicGovernancePolicy';
+import { createPublicReliefState, RESIDENT_DRIVEN_PROVISION_POLICY } from '@aivilization/society';
+import { publicReliefWorldPolicies } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { deriveValueAddedReferencePrices, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';

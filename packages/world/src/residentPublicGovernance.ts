@@ -48,6 +48,8 @@ import {
   type ResidentImmigrationLimitsChanged,
   type StandingPolicies,
 } from './publicOffices';
+import { decideReliefAction } from './publicRelief';
+import type { PublicReliefChanged } from '@aivilization/society';
 
 type Context = {
   readonly collective?: PrincipalCollectivePort;
@@ -99,6 +101,7 @@ type PublicEffects = {
   publicPayment?: PublicPaymentCommit;
   bankChange?: PublicBankChanged;
   immigrationChange?: ResidentImmigrationLimitsChanged;
+  reliefChange?: PublicReliefChanged;
 };
 function decidePublicEffects(
   input: Context,
@@ -188,6 +191,11 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.immigrationChange = d.change;
   }
+  if (action.kind === 'set-relief') {
+    const d = decideReliefAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.reliefChange = d.change;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -229,6 +237,7 @@ function committed(
           ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
           ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
           ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
+          ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
         },
       }),
     ],

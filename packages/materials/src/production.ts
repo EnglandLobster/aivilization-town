@@ -1,5 +1,5 @@
 import { materialSourceRecipe } from './extractionModel';
-import { applyMaterialExpertise, materialBatchExpertise } from './growth';
+import { applyMaterialExpertise, materialBatchExpertise, materialBatchSkilledWork } from './growth';
 import { materialEffortCost, affordableWorkMs } from './work';
 import { materialAdministration } from './administration';
 import { residentProduct } from './products';
@@ -72,10 +72,13 @@ export function decideMaterialProduction(
           : source && materialSourceRecipe(source),
       // The batch snapshot carries the pace its listed workers have actually learned.
       expertise = baseRecipe && materialBatchExpertise(s, baseRecipe, c.workers),
+      // skilled-work-v1: their schooling too; this multiplier already includes the practice.
+      skilledWork =
+        baseRecipe &&
+        materialBatchSkilledWork(s, baseRecipe, c.workers, (id) => ports.educationScore?.(id) ?? 0),
+      pace = skilledWork?.multiplier ?? expertise?.multiplier,
       recipe =
-        baseRecipe && expertise
-          ? applyMaterialExpertise(baseRecipe, expertise.multiplier)
-          : baseRecipe;
+        baseRecipe && pace !== undefined ? applyMaterialExpertise(baseRecipe, pace) : baseRecipe;
     if (
       c.type === 'create-extraction' &&
       (!source ||
@@ -122,6 +125,7 @@ export function decideMaterialProduction(
     const inventory = source ? stock.inventory : moveInventory(stock.inventory, held, 'remove');
     const production: MaterialProduction = {
       ...(expertise ? { expertise } : {}),
+      ...(skilledWork ? { skilledWork } : {}),
       id: c.id,
       stockId: stock.id,
       createdBy: actorId,

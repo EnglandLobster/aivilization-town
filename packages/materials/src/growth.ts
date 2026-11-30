@@ -1,4 +1,4 @@
-import type { MaterialEvent, MaterialRecipe, MaterialsState } from './model';
+import type { MaterialEvent, MaterialProduction, MaterialRecipe, MaterialsState } from './model';
 
 /**
  * Learning by doing: a person who has spent more real working time making the same outputs
@@ -34,6 +34,24 @@ export const MATERIAL_REGROWTH_POLICY = {
   dayMs: 86_400_000,
 } as const;
 export type MaterialRegrowthPolicy = typeof MATERIAL_REGROWTH_POLICY;
+/**
+ * What people know shows in their work (skilled-work-v1): the education efficiency curve of
+ * production-efficiency (0.5 at score 0, rising linearly to 1 at score 500) sets a worker's output
+ * rate, normalised so an unschooled worker keeps the recipe's base time. The time and body-effort
+ * multiplier is minEfficiency / efficiency: 1 at score 0, 0.8333 at 100, 0.5 at 500 and above.
+ * Nobody is refused work; only the time a unit takes differs.
+ */
+export const SKILLED_WORK_POLICY = {
+  version: 'skilled-work-v1',
+  minEfficiency: 0.5,
+  educationScoreForFullEfficiency: 500,
+  /**
+   * With learning by doing on too, the two multipliers multiply, never below this share of the
+   * base time (a schooled expert is at most four times as fast as an unschooled novice).
+   */
+  combinedFloorMultiplier: 0.25,
+} as const;
+export type SkilledWorkPolicy = typeof SKILLED_WORK_POLICY;
 export type MaterialRegrowthState = {
   readonly policy: MaterialRegrowthPolicy;
   readonly lastAt: number;
@@ -41,6 +59,7 @@ export type MaterialRegrowthState = {
   readonly carry: Readonly<Record<string, number>>;
 };
 export type MaterialGrowthEvent =
+  | { readonly type: 'MaterialSkilledWorkEnabled'; readonly policy: SkilledWorkPolicy }
   | { readonly type: 'MaterialExpertiseEnabled'; readonly policy: MaterialExpertisePolicy }
   | {
       readonly type: 'MaterialRegrowthEnabled';
@@ -54,6 +73,12 @@ export type MaterialGrowthEvent =
     };
 export type MaterialProductionExpertise = {
   readonly version: MaterialExpertisePolicy['version'];
+  readonly multiplier: number;
+};
+
+/** The batch's whole time multiplier under skilled-work-v1, learning by doing included. */
+export type MaterialProductionSkilledWork = {
+  readonly version: SkilledWorkPolicy['version'];
   readonly multiplier: number;
 };
 
@@ -77,6 +102,38 @@ export function materialExpertiseMultiplier(
   );
   return round10(Math.max(policy.floorMultiplier, Math.min(1, curve)));
 }
+export function skilledWorkEducationMultiplier(
+  policy: SkilledWorkPolicy,
+  educationScore: number,
+): number {
+  const score = Number.isFinite(educationScore) && educationScore > 0 ? educationScore : 0;
+  const efficiency =
+    policy.minEfficiency +
+    (1 - policy.minEfficiency) * Math.min(1, score / policy.educationScoreForFullEfficiency);
+  return round10(policy.minEfficiency / efficiency);
+}
+/** One worker's time multiplier: education times practice, floored when both apply. */
+export function residentMaterialPace(
+  s: MaterialsState,
+  actorId: string,
+  recipe: Pick<MaterialRecipe, 'outputs'>,
+  educationScore: number,
+): number {
+  const practice = s.expertise
+    ? materialExpertiseMultiplier(
+        s.expertise.policy,
+        residentMaterialExperience(s, actorId, recipe),
+      )
+    : 1;
+  if (!s.skilledWork) return practice;
+  const policy = s.skilledWork;
+  return round10(
+    Math.max(
+      policy.combinedFloorMultiplier,
+      skilledWorkEducationMultiplier(policy, educationScore) * practice,
+    ),
+  );
+}
 export function residentMaterialExperience(
   s: MaterialsState,
   actorId: string,
@@ -98,6 +155,42 @@ export function materialBatchExpertise(
     ),
   );
   return multiplier < 1 ? { version: expertise.policy.version, multiplier } : undefined;
+}
+/** skilled-work-v1: the slowest listed worker's education-and-practice multiplier. */
+export function materialBatchSkilledWork(
+  s: MaterialsState,
+  recipe: MaterialRecipe,
+  workers: readonly string[],
+  educationScore: (actorId: string) => number,
+): MaterialProductionSkilledWork | undefined {
+  if (!s.skilledWork || !workers.length) return undefined;
+  const multiplier = Math.max(
+    ...workers.map((w) => residentMaterialPace(s, w, recipe, educationScore(w))),
+  );
+  return multiplier < 1 ? { version: s.skilledWork.version, multiplier } : undefined;
+}
+/** The multiplier a batch's recipe snapshot was shortened by; 1 when it was not. */
+export function materialProductionMultiplier(
+  p: Pick<MaterialProduction, 'expertise' | 'skilledWork'>,
+): number {
+  return p.skilledWork?.multiplier ?? p.expertise?.multiplier ?? 1;
+}
+export function validProductionSkilledWork(
+  s: MaterialsState,
+  p: Pick<MaterialProduction, 'expertise' | 'skilledWork'>,
+): boolean {
+  const e = p.skilledWork,
+    policy = s.skilledWork;
+  return (
+    !e ||
+    (!!policy &&
+      e.version === policy.version &&
+      Number.isFinite(e.multiplier) &&
+      e.multiplier >= policy.combinedFloorMultiplier &&
+      e.multiplier < 1 &&
+      e.multiplier <= (p.expertise?.multiplier ?? 1) &&
+      Object.keys(e).length === 2)
+  );
 }
 export function applyMaterialExpertise(recipe: MaterialRecipe, multiplier: number): MaterialRecipe {
   return {
@@ -170,6 +263,11 @@ export function applyMaterialGrowthEvent(
     if (s.expertise || !samePolicy(e.policy, MATERIAL_EXPERTISE_POLICY))
       throw Error('invalid-material-expertise-activation');
     return { ...s, expertise: { policy: { ...e.policy }, experienceMs: {} } };
+  }
+  if (e.type === 'MaterialSkilledWorkEnabled') {
+    if (s.skilledWork || !samePolicy(e.policy, SKILLED_WORK_POLICY))
+      throw Error('invalid-skilled-work-activation');
+    return { ...s, skilledWork: { ...e.policy } };
   }
   if (e.type === 'MaterialRegrowthEnabled') {
     if (

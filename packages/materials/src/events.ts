@@ -9,8 +9,10 @@ import {
 import {
   applyMaterialExpertise,
   applyMaterialGrowthEvent,
+  materialProductionMultiplier,
   recordMaterialExperience,
   validProductionExpertise,
+  validProductionSkilledWork,
 } from './growth';
 import { assertMaterialReservationsPolicy } from './reservationModel';
 import { applyResidentProductEvent } from './products';
@@ -38,6 +40,7 @@ export function applyMaterialEvent(
     return applyMaterialExtractionEvent(s, e);
   if (
     e.type === 'MaterialExpertiseEnabled' ||
+    e.type === 'MaterialSkilledWorkEnabled' ||
     e.type === 'MaterialRegrowthEnabled' ||
     e.type === 'MaterialSourcesRegrown'
   )
@@ -114,7 +117,9 @@ export function applyMaterialEvent(
       (p.expertise !== undefined &&
         (!validProductionExpertise(s, p.expertise) ||
           (old !== undefined && JSON.stringify(old.expertise) !== JSON.stringify(p.expertise)))) ||
-      (old !== undefined && old.expertise === undefined && p.expertise !== undefined)
+      (old !== undefined && old.expertise === undefined && p.expertise !== undefined) ||
+      !validProductionSkilledWork(s, p) ||
+      (old !== undefined && JSON.stringify(old.skilledWork) !== JSON.stringify(p.skilledWork))
     )
       throw new Error('invalid-material-production-event');
     if (!old && p.sourceId !== undefined) {
@@ -127,8 +132,8 @@ export function applyMaterialEvent(
         !matchesMaterialSourceRecipe(
           p.recipe,
           source,
-          p.expertise &&
-            applyMaterialExpertise(materialSourceRecipe(source), p.expertise.multiplier),
+          (p.expertise || p.skilledWork) &&
+            applyMaterialExpertise(materialSourceRecipe(source), materialProductionMultiplier(p)),
         )
       )
         throw Error('invalid-extraction-production-source');

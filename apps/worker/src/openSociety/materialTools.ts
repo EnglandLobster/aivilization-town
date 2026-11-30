@@ -22,11 +22,11 @@ import type {
   MaterialSource,
 } from '@aivilization/materials';
 import {
-  materialExpertiseMultiplier,
   materialProductionWorkWindow,
   materialSourceLaborCapacity,
   materialSourceRecipe,
   residentMaterialExperience,
+  residentMaterialPace,
   residentProduct,
   type MaterialRecipe,
 } from '@aivilization/materials';
@@ -137,11 +137,14 @@ export function executeMaterialTool(
   const id = stringArg(args, 'id'),
     result = (data: unknown) => ({ data, effects: {} });
   // Only the caller's own committed practice; other residents' experience stays private.
+  // Under skilled-work-v1 also the caller's own education; nobody else's is shown.
+  const paced = !!(state.expertise || state.skilledWork);
   const ownPace = (recipe: MaterialRecipe) => {
-    const experienceMs = residentMaterialExperience(state, a, recipe);
-    const multiplier = materialExpertiseMultiplier(state.expertise!.policy, experienceMs);
+    const educationScore = s.world.agents[a]?.educationScore ?? 0;
+    const multiplier = residentMaterialPace(state, a, recipe, educationScore);
     return {
-      experienceMs,
+      ...(state.expertise ? { experienceMs: residentMaterialExperience(state, a, recipe) } : {}),
+      ...(state.skilledWork ? { educationScore } : {}),
       multiplier,
       workMsPerUnit: Math.max(1, Math.round(recipe.workMs * multiplier)),
     };
@@ -153,7 +156,7 @@ export function executeMaterialTool(
     const sourceMetadata = (v: MaterialSource) => ({
       ...v,
       laborSlots: materialSourceLaborCapacity(state, v.id, s.world.clock.now),
-      ...(state.expertise ? { yourPace: ownPace(materialSourceRecipe(v)) } : {}),
+      ...(paced ? { yourPace: ownPace(materialSourceRecipe(v)) } : {}),
     });
     return result({
       policy: state.extraction.policy,
@@ -229,7 +232,7 @@ export function executeMaterialTool(
       const product = residentProduct(state, id);
       if (!product) throw new ToolRefusal('product-not-found');
       return result({
-        product: state.expertise ? { ...product, yourPace: ownPace(product.recipe) } : product,
+        product: paced ? { ...product, yourPace: ownPace(product.recipe) } : product,
         makeWith: `town production create --recipe-id ${id}`,
       });
     }
@@ -274,6 +277,15 @@ export function executeMaterialTool(
             },
           }
         : {}),
+      ...(state.skilledWork
+        ? {
+            skilledWork: {
+              ...state.skilledWork,
+              meaning:
+                'Your education shortens the time and body effort of your new batches and gatherings: time x minEfficiency / (minEfficiency + (1 - minEfficiency) x min(score, educationScoreForFullEfficiency) / educationScoreForFullEfficiency), times your practice when learning by doing is on, never below combinedFloorMultiplier. A shared batch uses its slowest listed worker. Nobody is refused work; only time differs.',
+            },
+          }
+        : {}),
       ...(state.products
         ? {
             residentProducts: {
@@ -284,7 +296,7 @@ export function executeMaterialTool(
           }
         : {}),
       ...pageItems(
-        state.expertise
+        paced
           ? state.policy.recipes.map((recipe) => ({ ...recipe, yourPace: ownPace(recipe) }))
           : state.policy.recipes,
         args,

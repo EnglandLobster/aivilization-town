@@ -133,13 +133,14 @@ function recipes(world: WorldProjection): string[] {
   const materials = world.materials;
   if (!materials) return [];
   const expertise = materials.expertise?.policy;
+  const skilled = materials.skilledWork;
   const list = materials.policy.recipes;
   const oneTier =
     new Set(list.map((r) => r.minResidentialTier)).size === 1
       ? list[0]?.minResidentialTier
       : undefined;
   return [
-    `RECIPES [production recipes] (${materials.policy.version}, seeded): id: inputs -> outputs; energy/satiety/seconds per unit at base pace${oneTier === undefined ? '; minimum housing tier' : `; all need housing tier ${oneTier}+`}.${expertise ? ` Your own work on the same outputs shortens later time and effort (${expertise.version}: ratio ${n(expertise.progressRatio)} per ${n(expertise.referenceWorkMs)} ms practised, floor ${n(expertise.floorMultiplier)}x).` : ''}${materials.products ? ' Not listed: resident-defined products (production products).' : ''}`,
+    `RECIPES [production recipes] (${materials.policy.version}, seeded): id: inputs -> outputs; energy/satiety/seconds per unit at base pace${oneTier === undefined ? '; minimum housing tier' : `; all need housing tier ${oneTier}+`}.${expertise ? ` Your own work on the same outputs shortens later time and effort (${expertise.version}: ratio ${n(expertise.progressRatio)} per ${n(expertise.referenceWorkMs)} ms practised, floor ${n(expertise.floorMultiplier)}x).` : ''}${skilled ? ` Your education shortens the time and effort of your new batches and gatherings (${skilled.version}): x ${n(skilled.minEfficiency)}/(${n(skilled.minEfficiency)}+${n(1 - skilled.minEfficiency)}*min(score,${n(skilled.educationScoreForFullEfficiency)})/${n(skilled.educationScoreForFullEfficiency)}), so 1x at score 0, ${n(skilled.minEfficiency)}x at ${n(skilled.educationScoreForFullEfficiency)}+${expertise ? `, times practice, floor ${n(skilled.combinedFloorMultiplier)}x` : ''}; a shared batch goes at its slowest worker's pace.` : ''}${materials.products ? ' Not listed: resident-defined products (production products).' : ''}`,
     ...list.map(
       (r) =>
         `${r.id}: ${goods(r.inputs)} -> ${goods(r.outputs)}; ${n(r.energyCost)}/${n(r.satietyCost)}/${n(r.workMs / 1000)}${oneTier === undefined ? `; tier ${r.minResidentialTier}` : ''}`,
@@ -320,6 +321,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     m?.policy,
     m?.regrowth?.policy,
     m?.expertise?.policy,
+    m?.skilledWork,
     m?.products !== undefined,
     world.publicEmployment,
     activeEmployment(world)?.revision,

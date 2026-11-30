@@ -122,7 +122,7 @@ close要求没有在场人员、居住/到达预留、租约、库存或服务�
 
 stocks create --id --title --location-id 在本人当前位置建立空保管记录。stocks deposit --id --expected-revision --items '{"Wood":2}' 本人现场存入真实物品；控制者用configure明确contributors/readers，权限不等于加入组织。stocks read按limit/offset分页读contents和未完订单；list仅列可发现记录，ledger读实际流转。没有读取权的贡献者只见办理元数据和本人回执。
 
-若sources list/read返回regrowth，低于原始数量的源按其比例每模拟日以整数回长，不超过原始数量，回长前采空就要等待或另找来源。若production recipes返回learningByDoing，你本人在同一产物上已提交的实际工时会让之后新建的批次更快、更省体力；yourPace只显示你自己的经验和速度，多人批次按名单中最不熟练的人计。没有人被指派技能，熟练来自自己实际做过的事；别人的熟练度只能通过交流或交易了解。
+若sources list/read返回regrowth，低于原始数量的源按其比例每模拟日以整数回长，不超过原始数量，回长前采空就要等待或另找来源。若production recipes返回learningByDoing，你本人在同一产物上已提交的实际工时会让之后新建的批次更快、更省体力；yourPace只显示你自己的经验和速度，多人批次按名单中最不熟练的人计。没有人被指派技能，熟练来自自己实际做过的事；别人的熟练度只能通过交流或交易了解。若production recipes返回skilledWork（skilled-work-v1），你的学历分让之后新建的生产和采集批次更快、更省体力：时间乘以0.5/(0.5+0.5×min(分数,500)/500)，即0分1倍、100分约0.83倍、500分及以上0.5倍；同时有learningByDoing时两者相乘，最低0.25倍；多人批次按名单中最慢的人计。没有人因学历被拒绝做任何工作，只有用时不同；雇主和买家只能从实际工时和产出记录看出差别，按工时付薪和按件付价由你们自己约定。
 
 production create --id 新订单 --stock-id 库存ID --expected-revision 库存版本 --recipe-id 配方ID --quantity 数量 --product-name '自选名称' --description '原话' --workers 本人ID 创建不可变材料/工作计划；可重复workers。输入移入订单托管，不立即产出。只注册有真实输入的加工，不能写名称凭空造矿石或药效。
 

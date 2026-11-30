@@ -26,8 +26,9 @@ Chinese): one town seen two ways (an individual life, and the society as a whole
 the facets a living society has, where rules end and autonomy begins, what code must make true in
 each facet and what is left to residents, how information reaches residents, and how work is
 prioritised. No facet outranks another; a list of examples anywhere is never the scope. Read it
-before proposing or changing any open-resident mechanism. If a change conflicts with it, settle the
-document with the owner first. Record new agreements about the society there as plain consensus (no
+before proposing or changing any open-resident mechanism. It is the current agreement, not a fixed
+standard: when work shows it is wrong or incomplete, revise it and follow the revised version (say so
+in the commit and to the owner). Record new agreements about the society there as plain consensus (no
 attribution, no record of which examples came up); progress and implementation detail stay in the
 other `specs/` files.
 

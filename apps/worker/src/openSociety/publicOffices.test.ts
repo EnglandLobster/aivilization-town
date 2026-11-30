@@ -234,18 +234,15 @@ test('residents stand, vote, change their vote and withdraw; the first close sea
   // Each ballot and candidacy moved only its own author's wake (their turn ended).
   expect(Object.keys(before)).toHaveLength(8);
 
-  // The context says, as facts, who stands and whether I voted.
+  // The context carries only what concerns me and a signpost; who stands is read on demand.
   const offices = r.context(h).publicGovernance!.offices!;
-  expect(offices.seats[0]).toMatchObject({
-    office: 'mayor',
-    holder: null,
-    electionClosesAt: DAY,
-    candidates: 3,
-    firstCandidates: [a, b, c],
-    youStand: false,
-    yourBallot: a,
+  expect(offices).toMatchObject({
+    youHold: null,
+    yours: [{ office: 'mayor', youStand: false, yourBallot: a }],
+    nextElectionClosesAt: DAY,
+    actsTotal: 0,
   });
-  expect(offices.seats[2]).toMatchObject({ office: 'bank-governor', candidates: 0 });
+  expect(JSON.stringify(offices)).not.toContain(b);
 
   // The count: one system commit at the end of day one, waking nobody.
   const wakeBefore = wakes(r);
@@ -795,7 +792,7 @@ test('set-immigration changes the next daily evaluation and cannot exceed the fo
   expectReplayExact(t);
 });
 
-test('the context and the town reference state the offices as facts, within their size budgets', () => {
+test('the context carries my part and a signpost, the reference the seats, within their size budgets', () => {
   const t = town();
   const { r, ids, ok } = t;
   // Every resident stands for mayor: the context names three and counts the rest.
@@ -803,15 +800,11 @@ test('the context and the town reference state the offices as facts, within thei
     ok(id, 'governance.stand', { office: 'mayor', statement: '我愿意为大家做事，'.repeat(20) });
   ok(ids[1], 'governance.elect', { office: 'mayor', candidate: ids[7] });
   const offices = r.context(ids[1]).publicGovernance!.offices!;
-  expect(offices.seats[0]).toMatchObject({
-    candidates: 8,
-    firstCandidates: ids.slice(0, 3),
-    youStand: true,
-    yourBallot: ids[7],
-  });
+  expect(offices.yours).toEqual([{ office: 'mayor', youStand: true, yourBallot: ids[7] }]);
   expect(JSON.stringify(offices)).not.toContain('我愿意');
+  expect(JSON.stringify(offices)).not.toContain(ids[2]);
   const size = Buffer.byteLength(JSON.stringify(offices));
-  expect(size).toBeLessThan(2_000);
+  expect(size).toBeLessThan(600);
   const page = ok(ids[1], 'governance.offices', {
     section: 'candidates',
     office: 'mayor',
@@ -822,8 +815,8 @@ test('the context and the town reference state the offices as facts, within thei
   expect(page.items).toHaveLength(8);
   seatedAfterContext(t);
   const later = r.context(ids[1]).publicGovernance!.offices!;
-  expect(later.latestActs).toHaveLength(1);
-  expect(Buffer.byteLength(JSON.stringify(later))).toBeLessThan(2_000);
+  expect(later.actsTotal).toBe(1);
+  expect(Buffer.byteLength(JSON.stringify(later))).toBeLessThan(600);
   // The reference: seats, powers, salaries and bank rates; no resident; stable across activity.
   const reference = r.townReference();
   expect(reference.text).toContain('OFFICES [governance offices] (public-offices-v1)');

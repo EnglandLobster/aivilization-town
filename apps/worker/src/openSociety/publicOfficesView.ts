@@ -1,14 +1,7 @@
-import type {
-  PublicOfficeAct,
-  PublicOfficeCandidate,
-  PublicOfficesState,
-} from '@aivilization/governance';
+import type { PublicOfficeAct, PublicOfficesState } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
 import { ToolRefusal, pageItems } from './arguments';
 
-/** Candidates named per seat in the context; the rest are counted and listed on demand. */
-const CONTEXT_CANDIDATES = 3;
-const CONTEXT_ACTS = 3;
 const READ_ACTS = 5;
 const TALLY_PREVIEW = 10;
 
@@ -22,60 +15,38 @@ function latestActs(o: PublicOfficesState, n: number, from = 0): PublicOfficeAct
   }
   return acts;
 }
-const actLine = (a: PublicOfficeAct) => ({
-  id: a.id,
-  office: a.officeId,
-  holder: a.holderId,
-  at: a.at,
-  kind: a.action.kind,
-  status: a.status,
-  ...(a.invalidatedByProposal ? { invalidatedBy: a.invalidatedByProposal } : {}),
-});
-/** The `n` earliest candidacies, one pass over the seat's candidates. */
-function earliest(candidates: Readonly<Record<string, PublicOfficeCandidate>>, n: number) {
-  const best: PublicOfficeCandidate[] = [];
-  for (const c of Object.values(candidates)) {
-    best.push(c);
-    best.sort((a, b) => a.order - b.order);
-    if (best.length > n) best.pop();
-  }
-  return best;
-}
-
 /**
- * The offices as facts for one resident's context: every seat (holder, term end, election close,
- * how many stand and the first few, your ballot), the office you hold and the latest acts. Size is
- * bounded by the number of offices, whatever the population.
+ * The offices in one resident's context: only what concerns me (the seat I hold, where I stand,
+ * whom I voted for) and signposts (the next close, how many acts exist, where to read). Who holds
+ * the other seats, who stands and what officers did are public and pulled with `governance offices`;
+ * the seats and their powers are in the town reference. Size is bounded by the number of offices.
  */
 export function publicOfficesContext(w: WorldProjection, actorId: string) {
   const o = offices(w);
   if (!o) return undefined;
+  let nextElectionClosesAt: number | null = null;
+  let youHold: { office: string; until: number } | null = null;
+  const yours: { office: string; youStand: boolean; yourBallot: string | null }[] = [];
+  for (const office of o.offices) {
+    const seat = o.seats[office.id]!;
+    if (nextElectionClosesAt === null || seat.electionClosesAt < nextElectionClosesAt)
+      nextElectionClosesAt = seat.electionClosesAt;
+    if (seat.holder?.residentId === actorId)
+      youHold = { office: office.id, until: seat.holder.until };
+    const youStand = Object.hasOwn(seat.candidates, actorId);
+    const mine = seat.ballots[actorId];
+    const yourBallot =
+      mine && Object.hasOwn(seat.candidates, mine.candidateId) ? mine.candidateId : null;
+    if (youStand || yourBallot) yours.push({ office: office.id, youStand, yourBallot });
+  }
   return {
     version: o.policy.version,
-    seats: o.offices.map((office) => {
-      const seat = o.seats[office.id]!;
-      const mine = seat.ballots[actorId];
-      return {
-        office: office.id,
-        title: office.title,
-        powers: office.actions,
-        salaryPerDay: office.salaryPerDay,
-        holder: seat.holder ? seat.holder.residentId : null,
-        termEndsAt: seat.holder ? seat.holder.until : null,
-        electionClosesAt: seat.electionClosesAt,
-        candidates: seat.candidateCount,
-        firstCandidates: earliest(seat.candidates, CONTEXT_CANDIDATES).map((c) => c.residentId),
-        youStand: Object.hasOwn(seat.candidates, actorId),
-        yourBallot:
-          mine && Object.hasOwn(seat.candidates, mine.candidateId) ? mine.candidateId : null,
-      };
-    }),
-    youHold: o.offices.find((x) => o.seats[x.id]!.holder?.residentId === actorId)?.id ?? null,
-    latestActs: latestActs(o, CONTEXT_ACTS).map(actLine),
+    youHold,
+    yours,
+    nextElectionClosesAt,
     actsTotal: o.actCount,
-    candidatesWith: 'town governance offices --section candidates --office OFFICE',
-    actsWith: 'town governance offices --section acts',
-    note: 'Facts only. Standing, voting and acting are optional; elections and acts wake nobody.',
+    readWith: 'town governance offices [--section seats|candidates|acts]',
+    note: 'Seats, holders, candidates and acts are public: read them when you want to. Elections and acts wake nobody.',
   };
 }
 

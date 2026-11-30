@@ -14,6 +14,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   successionControlExecutions: 'agreement',
   publicHousing: 'agreement',
   physicalHousingRest: 'agreement',
+  openLabor: 'agreement',
   housingOccupancy: 'agreement',
   residentImmigration: 'agreement',
   publicBank: 'agreement',

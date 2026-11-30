@@ -123,13 +123,16 @@ export function handleAgentJoinEnterpriseCommand(input: {
   if (agent.job !== null) {
     return rejectCommand(input, 'AgentJoinEnterprise', `agent already has job ${agent.job}`);
   }
-  const isCatalogOccupation =
+  // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and
+  // layoff), not a code-set housing tier, education threshold or prerequisite good.
+  const gatedByOccupation =
+    !input.projection.openLabor &&
     parsePayload(() => {
       resolveOccupation({ occupationName: enterprise.occupationName });
       return true;
     }).status === 'valid';
   let consumedInventory: Readonly<Record<string, number>> = {};
-  if (isCatalogOccupation) {
+  if (gatedByOccupation) {
     const effectiveScoreResult = parsePayload(() =>
       resolveEffectiveApplicationEducationScore({
         agent,

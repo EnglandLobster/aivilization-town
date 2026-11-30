@@ -9,6 +9,7 @@ import {
   publicRecruitmentPolicy,
   initialPublicEmployment,
   inheritedPublicEmploymentTerms,
+  openPublicEmploymentTerms,
   assertPublicEmploymentState,
   applyPublicEmploymentEvent,
   type PublicEmploymentChanged,
@@ -32,8 +33,10 @@ export function enablePublicEmploymentEvent(input: {
   const state = initialPublicEmployment({
     at: w.clock.now,
     cycleDurationMs: p.recruitmentCycle.cycleDurationMs,
-    terms: inheritedPublicEmploymentTerms(p.quotaByResidentialTier, p.recruitmentCycle),
-    sourceVersion: p.recruitmentCycle.policyVersion,
+    terms: w.openLabor
+      ? openPublicEmploymentTerms(w.openLabor, p.recruitmentCycle)
+      : inheritedPublicEmploymentTerms(p.quotaByResidentialTier, p.recruitmentCycle),
+    sourceVersion: w.openLabor?.version ?? p.recruitmentCycle.policyVersion,
   });
   return createEventEnvelope({
     id: `${input.requestId}:employment`,

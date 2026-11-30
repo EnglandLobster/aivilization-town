@@ -29,6 +29,7 @@ export type CoreEventType =
   | 'ResidentHousingStandardChosen'
   | 'ResidentPublicHousingEnabled'
   | 'ResidentPublicEmploymentEnabled'
+  | 'ResidentOpenLaborEnabled'
   | 'ResidentPublicGovernanceEnabled'
   | 'ResidentPremisesResourcePrincipalsEnabled'
   | 'ResidentResourcePrincipalsEnabled'

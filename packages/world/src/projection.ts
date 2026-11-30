@@ -29,7 +29,8 @@ import {
   applyPhysicalHousingRestProjection,
   assertPhysicalHousingRestEvidence,
 } from './physicalHousingRest';
-import type { PhysicalHousingRestPolicy } from '@aivilization/society';
+import { applyOpenLaborProjection } from './openLabor';
+import type { OpenLaborPolicy, PhysicalHousingRestPolicy } from '@aivilization/society';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
 import {
   applyHousingOccupancyProjection,
@@ -494,6 +495,8 @@ export type WorldProjection = {
   readonly successionControlExecutions?: SuccessionControlExecutionsState;
   readonly publicHousing?: PublicHousingState;
   readonly physicalHousingRest?: PhysicalHousingRestPolicy;
+  /** open-labor-v1: no job or home is gated by housing tier, education or rank; absent: the old gates. */
+  readonly openLabor?: OpenLaborPolicy;
   readonly housingOccupancy?: HousingOccupancyState;
   /** Arrival of new residents (resident-immigration-v1); absent: the population is fixed. */
   readonly residentImmigration?: ResidentImmigrationState;
@@ -1100,6 +1103,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (succession) return succession;
   const physicalHousing = applyPhysicalHousingRestProjection(sourceProjection, event);
   if (physicalHousing) return physicalHousing;
+  const openLabor = applyOpenLaborProjection(sourceProjection, event);
+  if (openLabor) return openLabor;
   assertPhysicalHousingRestEvidence(sourceProjection, event);
   const occupancy = applyHousingOccupancyProjection(sourceProjection, event);
   if (occupancy) return occupancy;

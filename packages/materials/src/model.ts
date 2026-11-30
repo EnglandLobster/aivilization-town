@@ -3,7 +3,9 @@ import type {
   MaterialExpertiseState,
   MaterialGrowthEvent,
   MaterialProductionExpertise,
+  MaterialProductionSkilledWork,
   MaterialRegrowthState,
+  SkilledWorkPolicy,
 } from './growth';
 import type {
   MaterialReservationsState,
@@ -85,6 +87,11 @@ export type ProductionEndReason =
 export type MaterialProduction = {
   /** Present only when learning by doing shortened this batch's recipe snapshot. */
   readonly expertise?: MaterialProductionExpertise;
+  /**
+   * Present only when skilled-work-v1 shortened this batch's recipe snapshot; its multiplier then
+   * replaces the expertise one (it already includes practice).
+   */
+  readonly skilledWork?: MaterialProductionSkilledWork;
   readonly sourceId?: string;
   readonly sourceExpiresAt?: number;
   readonly lastStop?: {
@@ -155,6 +162,8 @@ export type MaterialsState = {
   readonly products?: ResidentProductsState;
   readonly expertise?: MaterialExpertiseState;
   readonly regrowth?: MaterialRegrowthState;
+  /** Education shortens production time (skilled-work-v1); absent when the policy is off. */
+  readonly skilledWork?: SkilledWorkPolicy;
   readonly resourcePrincipals?: ResourcePrincipalPolicy;
   readonly extraction?: MaterialExtractionState;
   readonly reservations?: MaterialReservationsState;
@@ -281,6 +290,8 @@ export type MaterialPorts = {
   readonly body: (
     actorId: string,
   ) => { energy: number; satiety: number; residentialTier: number; capable: boolean } | undefined;
+  /** The worker's education score, read only under skilled-work-v1. */
+  readonly educationScore?: (actorId: string) => number;
   readonly controlAvailable: (controller: Controller) => boolean;
   readonly authorize: ControlAuthorizationPort;
   readonly hasExternalObligation: (stockId: string) => boolean;

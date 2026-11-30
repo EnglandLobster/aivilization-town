@@ -55,6 +55,7 @@ const { values, positionals } = parseArgs({
     'open-labor': { type: 'boolean' },
     'outside-trader': { type: 'boolean' },
     'public-registries': { type: 'boolean' },
+    'skilled-work': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -143,6 +144,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--public-registries (public-registries-v1: official registers of listed associations and of completed, cancelled or
           refunded orders and loan defaults; every wake carries the same signposts with counts of what is new since your
           last look; group messages are counted, not pushed, except those that @-mention you)]
+          [--skilled-work (skilled-work-v1: a worker's education shortens production and gathering time and body effort:
+          time x 0.5/(0.5+0.5*min(score,500)/500), so 1x at score 0, 0.83x at 100, 0.5x at 500; times learning by doing
+          when that is on, never below 0.25x; nobody is refused work)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -356,6 +360,7 @@ async function main() {
       'open-labor',
       'outside-trader',
       'public-registries',
+      'skilled-work',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -502,6 +507,7 @@ async function main() {
           ...(values['open-labor'] ? { openLabor: true } : {}),
           ...(values['outside-trader'] ? { outsideTrader: true } : {}),
           ...(values['public-registries'] ? { publicRegistries: true } : {}),
+          ...(values['skilled-work'] ? { skilledWork: true } : {}),
         })
       : undefined,
   );

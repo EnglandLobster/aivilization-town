@@ -23,6 +23,7 @@ import { enablePublicLaborEvent } from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
+  enableResidentSkilledWorkEvent,
   enableResidentProductsEvent,
   enableResidentStudyEvent,
   enableResidentLaborEvent,
@@ -54,6 +55,7 @@ import {
   emptyMaterialsState,
   MATERIAL_EXPERTISE_POLICY,
   MATERIAL_REGROWTH_POLICY,
+  SKILLED_WORK_POLICY,
 } from '@aivilization/materials';
 import { MATERIALS_POLICY } from './materialPolicy';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './capabilityRoutes';
@@ -324,6 +326,12 @@ export function createOpenSocietyManifest(input: {
    * cost only their price. Requires publicEmployment; absent: the old gates.
    */
   openLabor?: boolean;
+  /**
+   * What people know shows in their work (skilled-work-v1): a worker's education shortens the time
+   * and body effort of physical production and gathering by the production-efficiency curve.
+   * Requires physicalProduction; absent: education has no effect on production.
+   */
+  skilledWork?: boolean;
 }): OpenSocietyManifest {
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
@@ -505,6 +513,18 @@ export function createOpenSocietyManifest(input: {
         at: world.clock.now,
         expertise: true,
         regrowth: true,
+      }),
+    );
+  }
+  if (input.skilledWork) {
+    if (!input.physicalProduction) throw Error('skilled-work-requires-physical-production');
+    world = applyWorldEvent(
+      world,
+      enableResidentSkilledWorkEvent({
+        simulationId: 'manifest-seed',
+        requestId: 'seed-skilled-work-v1',
+        nextSequence: 1,
+        at: world.clock.now,
       }),
     );
   }
@@ -864,6 +884,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       ...(input.openLabor ? { openLabor: OPEN_LABOR_POLICY.version } : {}),
+      ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),

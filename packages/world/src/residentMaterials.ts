@@ -10,6 +10,7 @@ import {
   decideMaterialStock,
   interruptMaterialProduction,
   MATERIAL_EXPERTISE_POLICY,
+  SKILLED_WORK_POLICY,
   MATERIAL_REGROWTH_POLICY,
   regrowMaterialSources,
   MATERIAL_INTERRUPTION_VERSION,
@@ -153,6 +154,7 @@ function ports(w: WorldProjection, auth: MaterialAuthorization): MaterialPorts {
           }
         : undefined;
     },
+    educationScore: (id) => w.agents[id]?.educationScore ?? 0,
     sessionReserved: (j) => materialSessionReserved(w, j),
   };
 }
@@ -472,6 +474,25 @@ export function enableResidentMaterialGrowthEvent(input: {
     sequence: input.nextSequence,
     occurredAt: input.at,
     payload: { policyVersion: 'resident-materials-v2' as const, events },
+  });
+}
+/** Explicit, versioned opt-in for skilled-work-v1: education shortens production time. */
+export function enableResidentSkilledWorkEvent(input: {
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly at: number;
+}): WorldEvent {
+  return createEventEnvelope({
+    id: `${input.requestId}:skilled-work-enabled`,
+    simulationId: input.simulationId,
+    type: 'ResidentMaterialsCommitted',
+    sequence: input.nextSequence,
+    occurredAt: input.at,
+    payload: {
+      policyVersion: 'resident-materials-v2' as const,
+      events: [{ type: 'MaterialSkilledWorkEnabled' as const, policy: SKILLED_WORK_POLICY }],
+    },
   });
 }
 /** Time-boundary regrowth of finite sources; empty when regrowth is not enabled. */

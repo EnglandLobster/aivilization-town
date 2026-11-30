@@ -12,6 +12,14 @@ import {
   decidePublicCommand,
   preparePublicExecution,
   completePublicExecution,
+  completePublicOfficeAct,
+  decidePublicOfficeCommand,
+  preparePublicOfficeAct,
+  type PublicAction,
+  type PublicGovernanceEvent,
+  type PublicGovernanceState,
+  type PublicOfficeCommand,
+  type PublicProposal,
   type PublicJurisdictionGrant,
   type PublicProcedure,
   type PublicCommand,
@@ -31,6 +39,15 @@ import type { WorldEvent, GovernancePolicyChangedPayload } from './events';
 import { publicPolicyCommand } from './publicPolicyAction';
 import { decidePublicPayment, type PublicPaymentCommit } from './publicPayment';
 import type { Controller } from '@aivilization/authority';
+import type { PublicBankChanged } from '@aivilization/credit';
+import {
+  decideImmigrationAction,
+  decidePublicBankAction,
+  officeActRestoration,
+  standingSetting,
+  type ResidentImmigrationLimitsChanged,
+  type StandingPolicies,
+} from './publicOffices';
 
 type Context = {
   readonly collective?: PrincipalCollectivePort;
@@ -41,6 +58,8 @@ type Context = {
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
+  /** The tax, budget and subsidy in force, so an office act can record what it replaced. */
+  readonly standingPolicies?: StandingPolicies;
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
 export function enableResidentPublicGovernanceEvent(
@@ -69,127 +88,107 @@ export function enableResidentPublicGovernanceEvent(
     },
   });
 }
-export function residentPublicGovernanceCommand(
-  input: Context & {
-    command: PublicCommand | { type: 'execute'; id: string; expectedRevision: number };
-  },
-):
-  | { readonly accepted: true; readonly events: readonly WorldEvent[] }
-  | { readonly accepted: false; readonly reason: string } {
-  const state = input.projection.publicGovernance;
-  if (!state) return no('public-governance-not-enabled');
-  if (!input.projection.agents[input.actorId]) return no('known-public-resident-required');
+/** World effects of one public action, decided on current facts; shared by decisions and office acts. */
+type PublicEffects = {
+  principalChange?: PrincipalControlChanged;
+  materialCommit?: ResidentMaterialsPayload;
+  premisesCommit?: ResidentPremisesPayload;
+  policyChange?: GovernancePolicyChangedPayload;
+  housingChange?: PublicHousingChanged;
+  employmentChange?: PublicEmploymentChanged;
+  publicPayment?: PublicPaymentCommit;
+  bankChange?: PublicBankChanged;
+  immigrationChange?: ResidentImmigrationLimitsChanged;
+};
+function decidePublicEffects(
+  input: Context,
+  proposal: PublicProposal,
+  eventId: string,
+): { accepted: true; effects: PublicEffects } | { accepted: false; reason: string } {
+  const state = input.projection.publicGovernance!;
   const at = input.projection.clock.now,
-    c = input.command,
-    eventId = `${input.requestId}:public`;
-  let principalChange: PrincipalControlChanged | undefined;
-  let materialCommit: ResidentMaterialsPayload | undefined;
-  let premisesCommit: ResidentPremisesPayload | undefined;
-  let change: GovernancePolicyChangedPayload | undefined;
-  let housingChange: PublicHousingChanged | undefined;
-  let employmentChange: PublicEmploymentChanged | undefined;
-  let publicPayment: PublicPaymentCommit | undefined;
-  if (c.type !== 'execute') {
-    const d = decidePublicCommand(state.authority, input.actorId, at, c, (id) =>
-      Object.hasOwn(input.projection.agents, id),
-    );
-    if (!d.accepted) return d;
-    return {
-      accepted: true as const,
-      events: [
-        createEventEnvelope({
-          id: eventId,
-          simulationId: input.simulationId,
-          type: 'ResidentPublicGovernanceCommitted' as const,
-          sequence: input.nextSequence,
-          occurredAt: at,
-          payload: { policyVersion: PUBLIC_GOVERNANCE_POLICY.version, events: d.events },
-        }),
-      ],
-    };
-  }
-  const ready = preparePublicExecution(
-    state.authority,
-    input.actorId,
-    at,
-    c.id,
-    c.expectedRevision,
-  );
-  if (!ready.accepted) return ready;
-  if (ready.action.kind === 'manage-resource') {
-    if (ready.action.request.resourceKind === 'stock') {
-      const d = publicMaterialOperation({ ...input, proposal: ready.proposal });
+    action = proposal.action,
+    effects: PublicEffects = {};
+  if (action.kind === 'manage-resource') {
+    if (action.request.resourceKind === 'stock') {
+      const d = publicMaterialOperation({ ...input, proposal });
       if (!d.accepted) return d;
-      materialCommit = d.commit;
+      effects.materialCommit = d.commit;
     } else {
-      const d = publicPremisesOperation({ ...input, proposal: ready.proposal });
+      const d = publicPremisesOperation({ ...input, proposal });
       if (!d.accepted) return d;
-      premisesCommit = d.commit;
+      effects.premisesCommit = d.commit;
     }
   }
-  if (ready.action.kind === 'control-resource') {
+  if (action.kind === 'control-resource') {
     const d = decideWorldPrincipalControl({
       ...input,
-      request: ready.action.request,
-      publicExecution: { proposalId: c.id, proposalRevision: c.expectedRevision },
+      request: action.request,
+      publicExecution: { proposalId: proposal.id, proposalRevision: proposal.revision },
     });
     if (!d.accepted) return d;
     if (
       d.change.control.authorization.source.kind !== 'public' ||
-      d.change.control.authorization.source.proposalId !== c.id
+      d.change.control.authorization.source.proposalId !== proposal.id
     )
       return no('public-principal-source-required');
-    principalChange = d.change;
+    effects.principalChange = d.change;
   }
-  if (ready.action.kind === 'set-housing') {
+  const source = {
+    kind: 'public-decision' as const,
+    proposalId: proposal.id,
+    actorId: input.actorId,
+    procedureRevision: proposal.procedureRevision,
+  };
+  if (action.kind === 'set-housing') {
     if (!input.projection.publicHousing) return no('public-housing-not-enabled');
     try {
-      housingChange = enactPublicHousing({
+      effects.housingChange = enactPublicHousing({
         state: input.projection.publicHousing,
         at,
-        expectedRevision: ready.action.expectedRevision,
-        terms: ready.action.terms,
-        source: {
-          kind: 'public-decision',
-          proposalId: ready.proposal.id,
-          actorId: input.actorId,
-          procedureRevision: ready.proposal.procedureRevision,
-        },
+        expectedRevision: action.expectedRevision,
+        terms: action.terms,
+        source,
       });
     } catch (error) {
       return no(error instanceof Error ? error.message : 'invalid-public-housing-change');
     }
   }
-  if (ready.action.kind === 'set-employment') {
+  if (action.kind === 'set-employment') {
     if (!input.projection.publicEmployment) return no('public-employment-not-enabled');
     try {
-      employmentChange = schedulePublicEmployment({
+      effects.employmentChange = schedulePublicEmployment({
         state: input.projection.publicEmployment,
         at,
-        expectedRevision: ready.action.expectedRevision,
-        terms: ready.action.terms,
-        source: {
-          kind: 'public-decision',
-          proposalId: ready.proposal.id,
-          actorId: input.actorId,
-          procedureRevision: ready.proposal.procedureRevision,
-        },
+        expectedRevision: action.expectedRevision,
+        terms: action.terms,
+        source,
       });
     } catch (error) {
       return no(error instanceof Error ? error.message : 'invalid-public-employment-change');
     }
   }
-  if (ready.action.kind === 'pay') {
+  if (action.kind === 'pay') {
     const d = decidePublicPayment({
       projection: input.projection,
-      proposal: ready.proposal,
+      proposal,
       actorId: input.actorId,
       transactionId: eventId,
     });
     if (!d.accepted) return d;
-    publicPayment = d.commit;
+    effects.publicPayment = d.commit;
   }
-  const command = publicPolicyCommand(state.authority.grant.id, ready.proposal, input.actorId);
+  if (action.kind === 'set-bank') {
+    const d = decidePublicBankAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.bankChange = d.change;
+  }
+  if (action.kind === 'set-immigration') {
+    const d = decideImmigrationAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.immigrationChange = d.change;
+  }
+  const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
       state: input.projection.governance ?? createInitialTownGovernanceState(),
@@ -199,8 +198,110 @@ export function residentPublicGovernanceCommand(
     if (d.status === 'rejected') return no(d.reason);
     const { type, ...fact } = d.event;
     void type;
-    change = { ...fact, changedAt: at };
+    effects.policyChange = { ...fact, changedAt: at };
   }
+  return { accepted: true, effects };
+}
+function committed(
+  input: Context,
+  eventId: string,
+  events: readonly PublicGovernanceEvent[],
+  effects: PublicEffects = {},
+) {
+  return {
+    accepted: true as const,
+    events: [
+      createEventEnvelope({
+        id: eventId,
+        simulationId: input.simulationId,
+        type: 'ResidentPublicGovernanceCommitted' as const,
+        sequence: input.nextSequence,
+        occurredAt: input.projection.clock.now,
+        payload: {
+          policyVersion: PUBLIC_GOVERNANCE_POLICY.version,
+          events,
+          ...(effects.principalChange ? { principalChange: effects.principalChange } : {}),
+          ...(effects.materialCommit ? { materialCommit: effects.materialCommit } : {}),
+          ...(effects.premisesCommit ? { premisesCommit: effects.premisesCommit } : {}),
+          ...(effects.policyChange ? { policyChange: effects.policyChange } : {}),
+          ...(effects.housingChange ? { housingChange: effects.housingChange } : {}),
+          ...(effects.employmentChange ? { employmentChange: effects.employmentChange } : {}),
+          ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
+          ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
+          ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
+        },
+      }),
+    ],
+  };
+}
+export type ResidentPublicGovernanceCommand =
+  | PublicCommand
+  | { type: 'execute'; id: string; expectedRevision: number }
+  | PublicOfficeCommand
+  | {
+      /** public-offices-v1: the holder issues an action their office holds, alone and at once. */
+      type: 'act';
+      officeId: string;
+      action: PublicAction;
+      text?: string;
+    };
+export function residentPublicGovernanceCommand(
+  input: Context & { command: ResidentPublicGovernanceCommand },
+):
+  | { readonly accepted: true; readonly events: readonly WorldEvent[] }
+  | { readonly accepted: false; readonly reason: string } {
+  const state = input.projection.publicGovernance;
+  if (!state) return no('public-governance-not-enabled');
+  if (!input.projection.agents[input.actorId]) return no('known-public-resident-required');
+  const at = input.projection.clock.now,
+    c = input.command,
+    eventId = `${input.requestId}:public`,
+    alive = (id: string) => Object.hasOwn(input.projection.agents, id);
+  if (c.type === 'stand' || c.type === 'withdraw-candidacy' || c.type === 'elect') {
+    const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, alive);
+    return d.accepted ? committed(input, eventId, d.events) : d;
+  }
+  if (c.type === 'act') {
+    const ready = preparePublicOfficeAct(state.authority, input.actorId, at, c.officeId, c.action);
+    if (!ready.accepted) return ready;
+    const replaced = standingSetting(input.projection, c.action.kind, input.standingPolicies);
+    const d = decidePublicEffects(input, ready.authorization, eventId);
+    if (!d.accepted) return d;
+    const complete = completePublicOfficeAct(state.authority, {
+      actorId: input.actorId,
+      at,
+      officeId: c.officeId,
+      action: c.action,
+      ...(c.text === undefined ? {} : { text: c.text }),
+      effectIds: [eventId],
+      ...(replaced ? { replaced: replaced.action } : {}),
+    });
+    return complete.accepted ? committed(input, eventId, complete.events, d.effects) : complete;
+  }
+  if (c.type !== 'execute') {
+    const d = decidePublicCommand(state.authority, input.actorId, at, c, alive);
+    return d.accepted ? committed(input, eventId, d.events) : d;
+  }
+  const ready = preparePublicExecution(
+    state.authority,
+    input.actorId,
+    at,
+    c.id,
+    c.expectedRevision,
+  );
+  if (!ready.accepted) return ready;
+  let effective = ready.proposal;
+  // Invalidating an office act restores the standing setting it replaced, if still in force.
+  if (ready.action.kind === 'invalidate-decision') {
+    const act = invalidatedOfficeAct(state.authority, ready.action.proposalId);
+    if (act) {
+      const r = officeActRestoration(input.projection, act, input.standingPolicies);
+      if (!r.accepted) return r;
+      if (r.action) effective = { ...ready.proposal, action: r.action };
+    }
+  }
+  const d = decidePublicEffects(input, effective, eventId);
+  if (!d.accepted) return d;
   const complete = completePublicExecution(
     state.authority,
     input.actorId,
@@ -210,27 +311,11 @@ export function residentPublicGovernanceCommand(
     [eventId],
   );
   if (!complete.accepted) return complete;
-  return {
-    accepted: true as const,
-    events: [
-      createEventEnvelope({
-        id: eventId,
-        simulationId: input.simulationId,
-        type: 'ResidentPublicGovernanceCommitted' as const,
-        sequence: input.nextSequence,
-        occurredAt: at,
-        payload: {
-          policyVersion: PUBLIC_GOVERNANCE_POLICY.version,
-          events: complete.events,
-          ...(principalChange ? { principalChange } : {}),
-          ...(materialCommit ? { materialCommit } : {}),
-          ...(premisesCommit ? { premisesCommit } : {}),
-          ...(change ? { policyChange: change } : {}),
-          ...(housingChange ? { housingChange } : {}),
-          ...(employmentChange ? { employmentChange } : {}),
-          ...(publicPayment ? { publicPayment } : {}),
-        },
-      }),
-    ],
-  };
+  return committed(input, eventId, complete.events, d.effects);
+}
+/** The office act an invalidation names, when it names one rather than a voted decision. */
+export function invalidatedOfficeAct(s: PublicGovernanceState, id: string) {
+  if (Object.hasOwn(s.proposals, id) || !s.offices || !Object.hasOwn(s.offices.acts, id))
+    return undefined;
+  return s.offices.acts[id];
 }

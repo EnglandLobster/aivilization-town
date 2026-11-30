@@ -50,6 +50,48 @@ export function assertResidentImmigrationPolicy(p: ResidentImmigrationPolicy): v
     throw Error('invalid-resident-immigration-policy');
 }
 
+/**
+ * The two limits a public decision may change (public-offices-v1 `set-immigration`); the interval
+ * and the founding hard cap (`maxPopulation` of the founding policy) never change.
+ */
+export type ResidentImmigrationLimits = Pick<
+  ResidentImmigrationPolicy,
+  'maxArrivalsPerInterval' | 'maxPopulation'
+>;
+/** Integers; the ceiling at least 1, and neither above the hard cap fixed at founding. */
+export function assertResidentImmigrationLimits(
+  limits: ResidentImmigrationLimits,
+  founding: ResidentImmigrationPolicy,
+): void {
+  assertResidentImmigrationPolicy(founding);
+  const cap = founding.maxPopulation;
+  if (
+    limits === null ||
+    typeof limits !== 'object' ||
+    Object.keys(limits).length !== 2 ||
+    !Number.isSafeInteger(limits.maxArrivalsPerInterval) ||
+    limits.maxArrivalsPerInterval < 0 ||
+    limits.maxArrivalsPerInterval > cap ||
+    !Number.isSafeInteger(limits.maxPopulation) ||
+    limits.maxPopulation < 1 ||
+    limits.maxPopulation > cap
+  )
+    throw Error('invalid-resident-immigration-limits');
+}
+/** The policy the next evaluation uses: the founding policy with any publicly set limits. */
+export function residentImmigrationPolicyWithLimits(
+  founding: ResidentImmigrationPolicy,
+  limits: ResidentImmigrationLimits | undefined,
+): ResidentImmigrationPolicy {
+  if (!limits) return founding;
+  assertResidentImmigrationLimits(limits, founding);
+  return {
+    ...founding,
+    maxArrivalsPerInterval: limits.maxArrivalsPerInterval,
+    maxPopulation: limits.maxPopulation,
+  };
+}
+
 export function decideResidentArrivals(
   policy: ResidentImmigrationPolicy,
   facts: { readonly population: number; readonly dwellings: readonly DwellingVacancy[] },

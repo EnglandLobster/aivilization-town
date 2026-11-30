@@ -88,3 +88,4 @@ export * from './laborCompensationSource';
 
 export * from './residentEmploymentDeparture';
 export * from './publicPayment';
+export * from './publicOffices';

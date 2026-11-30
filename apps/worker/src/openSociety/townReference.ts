@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { publicEmploymentAtCycle, publicHousingAt } from '@aivilization/society';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 
 /**
  * town-reference-v1: one compact text of the town's stable facts, the same for every resident and
@@ -221,6 +222,24 @@ function money(world: WorldProjection, policies: WorldCommandPolicies): string[]
   ];
 }
 
+/** public-offices-v1: the seats and their powers (seed content) and the bank rates in force. */
+function publicOffices(world: WorldProjection): string[] {
+  const o = world.publicGovernance?.authority.offices;
+  if (!o) return [];
+  const day = o.policy.dayMs;
+  const bank = world.publicBank;
+  const bounds = PUBLIC_BANK_RATES_POLICY.bounds;
+  return [
+    `OFFICES [governance offices] (${o.policy.version}): elected seats; the holder issues the listed actions alone and at once with governance act, each a public act checked like a voted decision. ${o.offices.map((x) => `${x.id} ${x.title}: ${x.actions.join(', ')}; term ${n(x.termMs / day)} days; salary ${n(x.salaryPerDay)} per day from the treasury (unpaid part lapses)`).join(' | ')}.`,
+    `ELECTIONS [governance offices, stand, elect]: each seat's first election closes at simulation time ${o.foundedAt + o.policy.firstCloseAfterMs}, then at each term end; a seat without a holder (nobody stood, removal, death) elects ${n(o.policy.vacancyCloseAfterMs / day)} day later. Any living resident may stand and has one changeable ballot per seat; no quorum, most valid ballots wins, earlier candidacy breaks a tie; one seat per resident. A holder cannot pay themself. Residents reverse an act by a direct invalidate-decision naming the act (a standing setting returns; money paid is not returned) or vacate a seat by remove-officer.`,
+    ...(bank
+      ? [
+          `BANK [governance offices] (${bank.policyVersion} revision ${bank.revision}): deposits earn ${n(bank.terms.depositDailyInterestRate)} per day; new loans pay ${n(bank.terms.loanDailyInterestRate)} per day (issued loans keep their rate); reserve ratio ${n(bank.terms.reserveRatio)}. set-bank bounds: deposit ${n(bounds.depositDailyInterestRate.min)}-${n(bounds.depositDailyInterestRate.max)}, loan ${n(bounds.loanDailyInterestRate.min)}-${n(bounds.loanDailyInterestRate.max)}, deposit at most loan, reserve ${n(bounds.reserveRatio.min)}-${n(bounds.reserveRatio.max)}.`,
+        ]
+      : []),
+  ];
+}
+
 function body(policies: WorldCommandPolicies): string[] {
   const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
   const decay = calendar?.physiologicalDecay;
@@ -260,6 +279,8 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.governance,
     world.educationAuthority?.institution,
     world.residentVitality?.policy,
+    world.publicGovernance?.authority.offices?.offices,
+    world.publicBank,
   ];
 }
 
@@ -274,6 +295,7 @@ export function buildTownReference(
     ...(employment === undefined ? {} : { employmentRules: employment }),
     ...(housingRevision === undefined ? {} : { housingRules: housingRevision }),
     publicPolicy: world.governance?.revision ?? 0,
+    ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -284,6 +306,7 @@ export function buildTownReference(
     education(world, policies),
     housing(world),
     money(world, policies),
+    publicOffices(world),
     body(policies),
   ].filter((section) => section.length > 0);
   const text = [

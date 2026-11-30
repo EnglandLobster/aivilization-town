@@ -9,6 +9,7 @@ import {
   type PublicDecision,
   type PublicProposal,
   type PublicGovernanceEvent,
+  type PublicAction,
 } from './model';
 import {
   assertPublicAction,
@@ -73,11 +74,11 @@ export function decidePublicCommand(
       return no('invalid-public-voting-window');
     if (c.action.kind === 'set-procedure' && c.action.expectedRevision !== s.procedureRevision)
       return no('public-procedure-revision-conflict');
-    if (c.action.kind === 'invalidate-decision') {
-      const target = s.proposals[c.action.proposalId];
-      if (!target || target.status !== 'approved' || target.revision !== c.action.expectedRevision)
-        return no('public-invalidation-target-not-current');
-    }
+    if (c.action.kind === 'invalidate-decision' && !invalidationTargetCurrent(s, c.action))
+      return no('public-invalidation-target-not-current');
+    if (c.action.kind === 'remove-officer' && !officerCurrent(s, c.action))
+      return no('public-officer-not-current');
+    if (s.offices && c.id.startsWith('office-act-')) return no('public-proposal-id-reserved');
     const proposal: PublicProposal = {
       id: c.id,
       revision: 1,
@@ -229,15 +230,59 @@ export function completePublicExecution(
     });
   }
   if (a.kind === 'invalidate-decision') {
-    const target = s.proposals[a.proposalId];
-    if (!target || target.status !== 'approved' || target.revision !== a.expectedRevision)
-      return no('public-invalidation-target-not-current');
+    if (!invalidationTargetCurrent(s, a)) return no('public-invalidation-target-not-current');
+    const act = s.offices?.acts[a.proposalId];
+    effects.push(
+      act && !Object.hasOwn(s.proposals, a.proposalId)
+        ? {
+            type: 'PublicOfficeActInvalidated',
+            actId: act.id,
+            previousRevision: act.revision,
+            byProposalId: id,
+          }
+        : {
+            type: 'PublicDecisionInvalidated',
+            proposalId: a.proposalId,
+            previousRevision: a.expectedRevision,
+            byProposalId: id,
+          },
+    );
+  }
+  if (a.kind === 'remove-officer') {
+    if (!officerCurrent(s, a)) return no('public-officer-not-current');
+    const seat = s.offices!.seats[a.officeId]!;
     effects.push({
-      type: 'PublicDecisionInvalidated',
-      proposalId: target.id,
-      previousRevision: target.revision,
+      type: 'PublicOfficerRemoved',
+      officeId: a.officeId,
+      holderId: a.holderId,
       byProposalId: id,
+      at,
+      previousSeatRevision: seat.revision,
+      electionClosesAt: Math.min(seat.electionClosesAt, at + s.offices!.policy.vacancyCloseAfterMs),
     });
   }
   return yes(...effects);
+}
+/** An approved, unused voted decision, or an office act still in force (public-offices-v1). */
+function invalidationTargetCurrent(
+  s: PublicGovernanceState,
+  a: Extract<PublicAction, { kind: 'invalidate-decision' }>,
+): boolean {
+  const target = Object.hasOwn(s.proposals, a.proposalId) ? s.proposals[a.proposalId] : undefined;
+  if (target) return target.status === 'approved' && target.revision === a.expectedRevision;
+  const act =
+    s.offices && Object.hasOwn(s.offices.acts, a.proposalId)
+      ? s.offices.acts[a.proposalId]
+      : undefined;
+  return !!act && act.status === 'in-force' && act.revision === a.expectedRevision;
+}
+function officerCurrent(
+  s: PublicGovernanceState,
+  a: Extract<PublicAction, { kind: 'remove-officer' }>,
+): boolean {
+  const seat =
+    s.offices && Object.hasOwn(s.offices.seats, a.officeId)
+      ? s.offices.seats[a.officeId]
+      : undefined;
+  return seat?.holder?.residentId === a.holderId;
 }

@@ -173,13 +173,16 @@ export function openWorldPolicies(
         ),
         world.residentVitality?.policy,
       );
-  return publicHousingWorldPolicies(
+  return publicBankWorldPolicies(
     world,
-    publicEmploymentWorldPolicies(
+    publicHousingWorldPolicies(
       world,
-      world.educationAuthority
-        ? { ...policies, educationSystem: world.educationAuthority.institution }
-        : policies,
+      publicEmploymentWorldPolicies(
+        world,
+        world.educationAuthority
+          ? { ...policies, educationSystem: world.educationAuthority.institution }
+          : policies,
+      ),
     ),
   );
 }
@@ -221,6 +224,11 @@ export function createOpenSocietyManifest(input: {
    * recipient (resident-public-payments-v1). Requires publicGovernance; absent: no public payments.
    */
   publicPayments?: boolean;
+  /**
+   * Preset elected public offices whose holders issue their office's actions alone and at once
+   * (public-offices-v1). Requires publicGovernance and publicPayments; absent: no offices.
+   */
+  publicOffices?: boolean;
   publicEmployment?: boolean;
   housingChoice?: boolean;
   housingOccupancy?: boolean;
@@ -287,6 +295,8 @@ export function createOpenSocietyManifest(input: {
 }): OpenSocietyManifest {
   if (input.publicPayments && !input.publicGovernance)
     throw Error('public-payments-require-public-governance');
+  if (input.publicOffices && !input.publicPayments)
+    throw Error('public-offices-require-public-payments');
   if (
     input.enterprisePrograms &&
     (input.societyKernel === false ||
@@ -393,7 +403,20 @@ export function createOpenSocietyManifest(input: {
       ? {
           publicGovernance: seedPublicGovernance(premisesWorld, {
             payments: input.publicPayments === true,
+            offices: input.publicOffices === true,
+            immigration: input.immigration !== undefined,
           }),
+        }
+      : {}),
+    ...(input.publicOffices
+      ? {
+          publicBank: initialPublicBank(
+            openWorldPolicies(seed, premisesWorld, rhythm).credit ??
+              (() => {
+                throw Error('public-offices-require-a-town-bank');
+              })(),
+            premisesWorld.clock.now,
+          ),
         }
       : {}),
     ...(input.elapsedRest ? { residentRest: emptyResidentRestState() } : {}),
@@ -711,6 +734,12 @@ export function createOpenSocietyManifest(input: {
             publicGovernance: PUBLIC_GOVERNANCE_POLICY.version,
             publicGrant: 'open-town-public-grant-v1',
             ...(input.publicPayments ? { publicPayments: PUBLIC_PAYMENTS_GRANT.version } : {}),
+            ...(input.publicOffices
+              ? {
+                  publicOffices: PUBLIC_OFFICES_POLICY.version,
+                  publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
+                }
+              : {}),
           }
         : {}),
       ...(input.physicalProduction
@@ -927,7 +956,13 @@ function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: numb
     },
   };
 }
-import { PUBLIC_GOVERNANCE_POLICY, PUBLIC_PAYMENTS_GRANT } from '@aivilization/governance';
+import {
+  PUBLIC_GOVERNANCE_POLICY,
+  PUBLIC_OFFICES_POLICY,
+  PUBLIC_PAYMENTS_GRANT,
+} from '@aivilization/governance';
+import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
+import { publicBankWorldPolicies } from '@aivilization/world';
 import { seedPublicGovernance } from './publicGovernancePolicy';
 import {
   emptyResidentExitState,

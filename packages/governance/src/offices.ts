@@ -1,0 +1,803 @@
+import {
+  PUBLIC_OFFICES_GRANT,
+  type PublicAction,
+  type PublicDecision,
+  type PublicGovernanceState,
+  type PublicProposal,
+} from './model';
+import {
+  assertPublicAction,
+  assertPublicGrant,
+  publicId,
+  publicText,
+  publicTime,
+} from './validation';
+
+/**
+ * public-offices-v1: a few preset public offices, each filled by election. Who stands, who votes
+ * and what a holder does with the office are the residents' choice; the code only counts, pays the
+ * salary it can and lets a holder issue the actions the office lists, alone and at once.
+ */
+export const PUBLIC_OFFICES_POLICY = {
+  version: PUBLIC_OFFICES_GRANT.version,
+  dayMs: 86_400_000,
+  /** The first election of every seat closes this long after founding (the end of day one). */
+  firstCloseAfterMs: 86_400_000,
+  /** A seat left without a holder (no candidate, removal, death) elects again this much later. */
+  vacancyCloseAfterMs: 86_400_000,
+  maxOffices: 16,
+  minTermMs: 86_400_000,
+  maxTermMs: 30 * 86_400_000,
+  maxSalaryPerDay: 1_000,
+  maxCandidatesPerSeat: 10_000,
+  maxStatementLength: 500,
+  maxActTextLength: 2_000,
+} as const;
+/** What an office may list: never the procedure itself, invalidation or removal (direct procedure only). */
+export const OFFICE_ACTION_KINDS = [
+  'set-tax',
+  'set-budget',
+  'set-subsidy',
+  'set-housing',
+  'set-employment',
+  'control-resource',
+  'pay',
+  'set-bank',
+  'set-immigration',
+] as const satisfies readonly PublicAction['kind'][];
+export type PublicOffice = {
+  readonly id: string;
+  readonly title: string;
+  readonly actions: readonly PublicAction['kind'][];
+  readonly termMs: number;
+  /** Paid from the treasury to the holder, pro rata, at each settlement; what it cannot pay lapses. */
+  readonly salaryPerDay: number;
+};
+export type PublicOfficeCandidate = {
+  readonly residentId: string;
+  /** Attributed text with no effect. */
+  readonly statement: string;
+  readonly at: number;
+  /** Town-wide candidacy order: the earlier candidacy wins a tie. */
+  readonly order: number;
+};
+export type PublicOfficeBallot = {
+  readonly voterId: string;
+  readonly candidateId: string;
+  readonly at: number;
+};
+export type PublicOfficeHolder = {
+  readonly residentId: string;
+  readonly since: number;
+  readonly until: number;
+};
+export type PublicOfficeSeat = {
+  readonly officeId: string;
+  readonly revision: number;
+  readonly holder?: PublicOfficeHolder;
+  /** The open election for the next holder closes here. */
+  readonly electionClosesAt: number;
+  readonly candidates: Readonly<Record<string, PublicOfficeCandidate>>;
+  readonly candidateCount: number;
+  /** One ballot per voter, changeable until the close; a ballot for a withdrawn candidate is void. */
+  readonly ballots: Readonly<Record<string, PublicOfficeBallot>>;
+  readonly salaryAccruedThrough: number;
+  readonly salaryPaid: number;
+  readonly salaryLapsed: number;
+  /** The latest close, for anyone who wants the count. */
+  readonly lastElection?: PublicOfficeElection;
+};
+/** An office act as recorded: public, attributed and in force until residents invalidate it. */
+export type PublicOfficeAct = {
+  readonly id: string;
+  readonly officeId: string;
+  readonly holderId: string;
+  readonly at: number;
+  readonly action: PublicAction;
+  readonly text?: string;
+  readonly effectIds: readonly string[];
+  /**
+   * For a standing setting: the setting the act replaced, as the action that restores it
+   * (expectedRevision is the revision the act produced). Absent for one-off acts (pay, control).
+   */
+  readonly replaced?: PublicAction;
+  readonly revision: number;
+  readonly status: 'in-force' | 'invalidated';
+  readonly invalidatedByProposal?: string;
+};
+export type PublicOfficesState = {
+  readonly policy: typeof PUBLIC_OFFICES_POLICY;
+  readonly offices: readonly PublicOffice[];
+  readonly seats: Readonly<Record<string, PublicOfficeSeat>>;
+  readonly acts: Readonly<Record<string, PublicOfficeAct>>;
+  readonly actCount: number;
+  readonly candidacyCount: number;
+  readonly foundedAt: number;
+  /** The next daily salary settlement. */
+  readonly nextSalaryAt: number;
+};
+export type PublicOfficeEvent =
+  | {
+      readonly type: 'PublicOfficeCandidacyChanged';
+      readonly officeId: string;
+      readonly actorId: string;
+      readonly at: number;
+      readonly previousSeatRevision: number;
+      /** null: withdrawn. */
+      readonly candidacy: PublicOfficeCandidate | null;
+    }
+  | {
+      readonly type: 'PublicOfficeBallotCast';
+      readonly officeId: string;
+      readonly actorId: string;
+      readonly at: number;
+      readonly previousSeatRevision: number;
+      readonly candidateId: string;
+    }
+  | {
+      readonly type: 'PublicOfficeActed';
+      readonly actorId: string;
+      readonly at: number;
+      readonly act: PublicOfficeAct;
+    }
+  | {
+      readonly type: 'PublicOfficeActInvalidated';
+      readonly actId: string;
+      readonly previousRevision: number;
+      readonly byProposalId: string;
+    }
+  | {
+      readonly type: 'PublicOfficerRemoved';
+      readonly officeId: string;
+      readonly holderId: string;
+      readonly byProposalId: string;
+      readonly at: number;
+      readonly previousSeatRevision: number;
+      readonly electionClosesAt: number;
+    };
+export type PublicOfficeElection = {
+  readonly officeId: string;
+  readonly at: number;
+  /** Valid ballots per standing candidate, in rank order (votes, then earlier candidacy). */
+  readonly tally: readonly { readonly candidateId: string; readonly votes: number }[];
+  readonly validBallots: number;
+  readonly winnerId: string | null;
+  /** Ranked first here but seated elsewhere, or holding another seat, and so passed over. */
+  readonly passedOver: readonly string[];
+  readonly electionClosesAt: number;
+};
+/** One settlement at a time boundary: salaries, seats a death emptied, then the elections due. */
+export type PublicOfficesSettlement = {
+  readonly policyVersion: typeof PUBLIC_OFFICES_POLICY.version;
+  readonly at: number;
+  readonly salaries: readonly {
+    readonly officeId: string;
+    readonly residentId: string;
+    readonly from: number;
+    readonly due: number;
+    readonly paid: number;
+    readonly lapsed: number;
+  }[];
+  readonly vacated: readonly {
+    readonly officeId: string;
+    readonly holderId: string;
+    readonly cause: 'died';
+    readonly electionClosesAt: number;
+  }[];
+  readonly elections: readonly PublicOfficeElection[];
+  readonly nextSalaryAt: number;
+};
+export type PublicOfficeCommand =
+  | { readonly type: 'stand'; readonly officeId: string; readonly statement: string }
+  | { readonly type: 'withdraw-candidacy'; readonly officeId: string }
+  | { readonly type: 'elect'; readonly officeId: string; readonly candidateId: string };
+
+const fail = (reason: string): never => {
+  throw Error(reason);
+};
+const no = (reason: string) => ({ accepted: false as const, reason });
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** A plain boolean, so a readonly array keeps its element type. */
+const isList = (v: unknown): boolean => Array.isArray(v);
+export function assertPublicOffices(offices: readonly PublicOffice[]): void {
+  const ok =
+    isList(offices) &&
+    offices.length >= 1 &&
+    offices.length <= PUBLIC_OFFICES_POLICY.maxOffices &&
+    new Set(offices.map((o) => o.id)).size === offices.length &&
+    offices.every(
+      (o) =>
+        !!o &&
+        Object.keys(o).length === 5 &&
+        publicId(o.id) &&
+        publicText(o.title, 80) &&
+        isList(o.actions) &&
+        o.actions.length > 0 &&
+        new Set(o.actions).size === o.actions.length &&
+        o.actions.every((k: string) => (OFFICE_ACTION_KINDS as readonly string[]).includes(k)) &&
+        Number.isSafeInteger(o.termMs) &&
+        o.termMs >= PUBLIC_OFFICES_POLICY.minTermMs &&
+        o.termMs <= PUBLIC_OFFICES_POLICY.maxTermMs &&
+        typeof o.salaryPerDay === 'number' &&
+        Number.isFinite(o.salaryPerDay) &&
+        o.salaryPerDay >= 0 &&
+        o.salaryPerDay <= PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
+    );
+  if (!ok) throw Error('invalid-public-offices');
+}
+
+/**
+ * Trusted extension at town creation. The offices are seed content; residents cannot add, remove
+ * or redefine them. Every seat starts vacant with its first election closing a day after `at`.
+ */
+export function enablePublicOfficesAuthority(
+  s: PublicGovernanceState,
+  input: {
+    readonly offices: readonly PublicOffice[];
+    readonly at: number;
+    readonly immigration: boolean;
+  },
+): PublicGovernanceState {
+  if (s.grant.offices || s.offices) throw Error('public-offices-already-enabled');
+  assertPublicOffices(input.offices);
+  if (!publicTime(input.at)) throw Error('invalid-public-offices');
+  const held = new Set(input.offices.flatMap((o) => o.actions));
+  if (held.has('pay') && !s.grant.payments) throw Error('public-offices-require-public-payments');
+  if (held.has('set-immigration') && !input.immigration)
+    throw Error('public-offices-immigration-lever-requires-immigration');
+  const added: PublicAction['kind'][] = [
+    'remove-officer',
+    'set-bank',
+    ...(input.immigration ? (['set-immigration'] as const) : []),
+  ];
+  const grant = {
+    ...s.grant,
+    actions: [...s.grant.actions, ...added],
+    offices: PUBLIC_OFFICES_GRANT,
+  };
+  assertPublicGrant(grant);
+  const closes = input.at + PUBLIC_OFFICES_POLICY.firstCloseAfterMs;
+  return {
+    ...s,
+    grant,
+    offices: {
+      policy: { ...PUBLIC_OFFICES_POLICY },
+      offices: structuredClone(input.offices),
+      seats: Object.fromEntries(
+        input.offices.map((o) => [
+          o.id,
+          {
+            officeId: o.id,
+            revision: 1,
+            electionClosesAt: closes,
+            candidates: {},
+            candidateCount: 0,
+            ballots: {},
+            salaryAccruedThrough: input.at,
+            salaryPaid: 0,
+            salaryLapsed: 0,
+          } satisfies PublicOfficeSeat,
+        ]),
+      ),
+      acts: {},
+      actCount: 0,
+      candidacyCount: 0,
+      foundedAt: input.at,
+      nextSalaryAt: input.at + PUBLIC_OFFICES_POLICY.dayMs,
+    },
+  };
+}
+
+export function publicOffice(s: PublicOfficesState, id: string): PublicOffice | undefined {
+  return s.offices.find((o) => o.id === id);
+}
+/** The office a resident holds now, if any. O(offices). */
+export function officeHeldBy(s: PublicOfficesState, residentId: string): string | undefined {
+  return s.offices.find((o) => s.seats[o.id]?.holder?.residentId === residentId)?.id;
+}
+
+/** Stand, withdraw or cast a ballot. Any living resident may; `alive` is the world's fact. */
+export function decidePublicOfficeCommand(
+  s: PublicGovernanceState,
+  actorId: string,
+  at: number,
+  c: PublicOfficeCommand,
+  alive: (id: string) => boolean,
+): PublicDecision {
+  const o = s.offices;
+  if (!o) return no('public-offices-not-enabled');
+  if (!publicTime(at) || !publicId(actorId) || !alive(actorId))
+    return no('public-office-living-resident-required');
+  const seat = Object.hasOwn(o.seats, c.officeId) ? o.seats[c.officeId] : undefined;
+  if (!seat || !publicOffice(o, c.officeId)) return no('public-office-not-found');
+  if (at >= seat.electionClosesAt) return no('public-office-election-closing');
+  const base = { officeId: c.officeId, actorId, at, previousSeatRevision: seat.revision };
+  if (c.type === 'stand') {
+    if (seat.candidates[actorId]) return no('public-office-already-standing');
+    if (!publicText(c.statement, o.policy.maxStatementLength))
+      return no('public-office-statement-required');
+    if (seat.candidateCount >= o.policy.maxCandidatesPerSeat)
+      return no('public-office-candidate-limit');
+    return {
+      accepted: true,
+      events: [
+        {
+          type: 'PublicOfficeCandidacyChanged',
+          ...base,
+          candidacy: {
+            residentId: actorId,
+            statement: c.statement,
+            at,
+            order: o.candidacyCount + 1,
+          },
+        },
+      ],
+    };
+  }
+  if (c.type === 'withdraw-candidacy') {
+    if (!seat.candidates[actorId]) return no('public-office-not-standing');
+    return {
+      accepted: true,
+      events: [{ type: 'PublicOfficeCandidacyChanged', ...base, candidacy: null }],
+    };
+  }
+  if (!publicId(c.candidateId) || !Object.hasOwn(seat.candidates, c.candidateId))
+    return no('public-office-candidate-not-standing');
+  if (seat.ballots[actorId]?.candidateId === c.candidateId)
+    return no('public-office-ballot-unchanged');
+  return {
+    accepted: true,
+    events: [{ type: 'PublicOfficeBallotCast', ...base, candidateId: c.candidateId }],
+  };
+}
+
+/** Who may issue this action now under this office; no effects yet. */
+export function preparePublicOfficeAct(
+  s: PublicGovernanceState,
+  actorId: string,
+  at: number,
+  officeId: string,
+  action: PublicAction,
+):
+  | { readonly accepted: true; readonly id: string; readonly authorization: PublicProposal }
+  | { readonly accepted: false; readonly reason: string } {
+  const o = s.offices;
+  if (!o) return no('public-offices-not-enabled');
+  const office = publicOffice(o, officeId);
+  const seat = office ? o.seats[officeId] : undefined;
+  if (!office || !seat) return no('public-office-not-found');
+  if (seat.holder?.residentId !== actorId) return no('public-office-holder-required');
+  if (!publicTime(at) || at < seat.holder.since || at >= seat.holder.until)
+    return no('public-office-term-ended');
+  if (!action || typeof action !== 'object' || !office.actions.includes(action.kind))
+    return no('public-office-action-not-held');
+  try {
+    assertPublicAction(action, s.grant);
+  } catch {
+    return no('public-action-outside-grant-or-invalid');
+  }
+  if (
+    action.kind === 'pay' &&
+    action.recipient.kind === 'resident' &&
+    action.recipient.id === actorId
+  )
+    return no('public-office-self-payment');
+  // As for a voted decision, the act names the exact resource revision it controls.
+  if (
+    action.kind === 'control-resource' &&
+    action.expectedRevision !== action.request.resourceRevision
+  )
+    return no('public-resource-operation-mismatch');
+  const id = `office-act-${o.actCount + 1}`;
+  if (Object.hasOwn(s.proposals, id)) return no('public-office-act-id-taken');
+  return {
+    accepted: true,
+    id,
+    authorization: officeActAuthorization(s, { id, holderId: actorId, at, action }),
+  };
+}
+/**
+ * The authorization an act's effects are recorded under, shaped like an approved decision so the
+ * one execution path serves both: id, author, action and the current procedure revision.
+ */
+export function officeActAuthorization(
+  s: PublicGovernanceState,
+  act: Pick<PublicOfficeAct, 'id' | 'holderId' | 'at' | 'action'>,
+): PublicProposal {
+  return {
+    id: act.id,
+    revision: 1,
+    authorId: act.holderId,
+    text: 'office act',
+    action: act.action,
+    procedureRevision: s.procedureRevision,
+    procedure: s.procedure,
+    createdAt: act.at,
+    closesAt: act.at,
+    expiresAt: act.at + 1,
+    votes: {},
+    voteChanges: {},
+    status: 'approved',
+  };
+}
+export function completePublicOfficeAct(
+  s: PublicGovernanceState,
+  input: {
+    readonly actorId: string;
+    readonly at: number;
+    readonly officeId: string;
+    readonly action: PublicAction;
+    readonly text?: string;
+    readonly effectIds: readonly string[];
+    readonly replaced?: PublicAction;
+  },
+): PublicDecision {
+  const ready = preparePublicOfficeAct(s, input.actorId, input.at, input.officeId, input.action);
+  if (!ready.accepted) return ready;
+  if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))
+    return no('invalid-public-office-act-text');
+  if (input.effectIds.length !== 1 || !input.effectIds.every(publicId))
+    return no('public-execution-effects-required');
+  return {
+    accepted: true,
+    events: [
+      {
+        type: 'PublicOfficeActed',
+        actorId: input.actorId,
+        at: input.at,
+        act: {
+          id: ready.id,
+          officeId: input.officeId,
+          holderId: input.actorId,
+          at: input.at,
+          action: structuredClone(input.action),
+          ...(input.text === undefined ? {} : { text: input.text }),
+          effectIds: [...input.effectIds],
+          ...(input.replaced ? { replaced: structuredClone(input.replaced) } : {}),
+          revision: 1,
+          status: 'in-force',
+        },
+      },
+    ],
+  };
+}
+
+/** The next instant something is due: a daily salary settlement or an election close. */
+export function nextPublicOfficesBoundary(s: PublicOfficesState | undefined): number | undefined {
+  if (!s) return undefined;
+  let next = s.nextSalaryAt;
+  for (const o of s.offices) next = Math.min(next, s.seats[o.id]!.electionClosesAt);
+  return next;
+}
+
+/**
+ * Everything due at `at`, decided in one pass: O(seats + candidates + ballots of the seats that
+ * close). Undefined when nothing is due. Order: salaries to the living holders through `at`
+ * (sequentially from the treasury; what it cannot pay lapses), seats whose holder has died, then
+ * the elections that close. A seat goes to the candidate with the most valid ballots, the earlier
+ * candidacy winning a tie; no candidate leaves it vacant for another day. One resident holds one
+ * seat: closing seats are filled in order of the winner's share of that seat's valid ballots
+ * (then ballots, candidacy order, office order), a resident seated once is passed over for the
+ * rest, and a resident holding a seat that is not closing is passed over too.
+ */
+export function decidePublicOfficesSettlement(
+  s: PublicOfficesState,
+  at: number,
+  facts: { readonly alive: (id: string) => boolean; readonly treasury: number },
+): PublicOfficesSettlement | undefined {
+  const boundary = nextPublicOfficesBoundary(s)!;
+  if (at > boundary) fail('public-offices-boundary-passed');
+  const dead = new Set(
+    s.offices
+      .filter((o) => {
+        const h = s.seats[o.id]!.holder;
+        return h !== undefined && !facts.alive(h.residentId);
+      })
+      .map((o) => o.id),
+  );
+  if (at < boundary && dead.size === 0) return undefined;
+  const day = s.policy.dayMs;
+  const closing = s.offices.filter((o) => s.seats[o.id]!.electionClosesAt <= at);
+  const closingIds = new Set(closing.map((o) => o.id));
+  // A seat whose holder died and whose election is not closing now elects again a day later.
+  const vacated = s.offices
+    .filter((o) => dead.has(o.id) && !closingIds.has(o.id))
+    .map((o) => {
+      const seat = s.seats[o.id]!;
+      return {
+        officeId: o.id,
+        holderId: seat.holder!.residentId,
+        cause: 'died' as const,
+        electionClosesAt: Math.min(seat.electionClosesAt, at + s.policy.vacancyCloseAfterMs),
+      };
+    });
+  let treasury = Math.max(0, facts.treasury);
+  const salaries: PublicOfficesSettlement['salaries'][number][] = [];
+  for (const o of s.offices) {
+    const seat = s.seats[o.id]!,
+      h = seat.holder;
+    if (!h || dead.has(o.id)) continue;
+    const from = Math.max(seat.salaryAccruedThrough, h.since);
+    if (at <= from) continue;
+    const due = cents((o.salaryPerDay * (Math.min(at, h.until) - from)) / day);
+    const paid = Math.min(due, treasury);
+    treasury -= paid;
+    salaries.push({
+      officeId: o.id,
+      residentId: h.residentId,
+      from,
+      due,
+      paid,
+      lapsed: due - paid,
+    });
+  }
+  // Holders whose seats continue past this instant cannot take a second seat.
+  const seatedElsewhere = new Set(
+    s.offices
+      .filter((o) => !closingIds.has(o.id) && !dead.has(o.id))
+      .flatMap((o) => {
+        const h = s.seats[o.id]!.holder;
+        return h ? [h.residentId] : [];
+      }),
+  );
+  type Ranked = {
+    officeIndex: number;
+    candidateId: string;
+    votes: number;
+    share: number;
+    order: number;
+  };
+  const tallies = new Map<string, { tally: Ranked[]; valid: number }>();
+  const pairs: Ranked[] = [];
+  for (const [officeIndex, o] of s.offices.entries()) {
+    if (!closingIds.has(o.id)) continue;
+    const seat = s.seats[o.id]!;
+    const standing = Object.values(seat.candidates).filter((c) => facts.alive(c.residentId));
+    const votes = new Map<string, number>(standing.map((c) => [c.residentId, 0]));
+    let valid = 0;
+    for (const b of Object.values(seat.ballots)) {
+      if (!facts.alive(b.voterId) || !votes.has(b.candidateId)) continue;
+      votes.set(b.candidateId, votes.get(b.candidateId)! + 1);
+      valid++;
+    }
+    const tally = standing
+      .map((c) => ({
+        officeIndex,
+        candidateId: c.residentId,
+        votes: votes.get(c.residentId)!,
+        share: valid === 0 ? 0 : votes.get(c.residentId)! / valid,
+        order: c.order,
+      }))
+      .sort((a, b) => b.votes - a.votes || a.order - b.order);
+    tallies.set(o.id, { tally, valid });
+    pairs.push(...tally.filter((r) => !seatedElsewhere.has(r.candidateId)));
+  }
+  pairs.sort(
+    (a, b) =>
+      b.share - a.share || b.votes - a.votes || a.order - b.order || a.officeIndex - b.officeIndex,
+  );
+  const winners = new Map<string, string>();
+  const seated = new Set<string>();
+  for (const r of pairs) {
+    const id = s.offices[r.officeIndex]!.id;
+    if (winners.has(id) || seated.has(r.candidateId)) continue;
+    winners.set(id, r.candidateId);
+    seated.add(r.candidateId);
+  }
+  const elections = closing.map((o): PublicOfficeElection => {
+    const { tally, valid } = tallies.get(o.id)!;
+    const winnerId = winners.get(o.id) ?? null;
+    const winnerAt = winnerId === null ? -1 : tally.findIndex((r) => r.candidateId === winnerId);
+    return {
+      officeId: o.id,
+      at,
+      tally: tally.map((r) => ({ candidateId: r.candidateId, votes: r.votes })),
+      validBallots: valid,
+      winnerId,
+      passedOver: tally
+        .slice(0, winnerAt === -1 ? tally.length : winnerAt)
+        .map((r) => r.candidateId),
+      electionClosesAt: winnerId === null ? at + s.policy.vacancyCloseAfterMs : at + o.termMs,
+    };
+  });
+  let nextSalaryAt = s.nextSalaryAt;
+  while (nextSalaryAt <= at) nextSalaryAt += day;
+  return {
+    policyVersion: s.policy.version,
+    at,
+    salaries,
+    vacated,
+    elections,
+    nextSalaryAt,
+  };
+}
+
+export function applyPublicOfficesSettlement(
+  s: PublicOfficesState,
+  r: PublicOfficesSettlement,
+): PublicOfficesState {
+  if (r.policyVersion !== s.policy.version || !publicTime(r.at) || r.nextSalaryAt <= r.at)
+    fail('invalid-public-offices-settlement');
+  const seats: Record<string, PublicOfficeSeat> = { ...s.seats };
+  for (const p of r.salaries) {
+    const seat = seats[p.officeId];
+    if (!seat?.holder || seat.holder.residentId !== p.residentId || !(p.paid >= 0 && p.lapsed >= 0))
+      fail('invalid-public-offices-settlement');
+    seats[p.officeId] = {
+      ...seat!,
+      salaryAccruedThrough: r.at,
+      salaryPaid: seat!.salaryPaid + p.paid,
+      salaryLapsed: seat!.salaryLapsed + p.lapsed,
+    };
+  }
+  for (const v of r.vacated) {
+    const seat = seats[v.officeId];
+    if (seat?.holder?.residentId !== v.holderId) fail('invalid-public-offices-settlement');
+    const { holder, ...rest } = seat!;
+    void holder;
+    seats[v.officeId] = {
+      ...rest,
+      revision: rest.revision + 1,
+      electionClosesAt: v.electionClosesAt,
+    };
+  }
+  for (const e of r.elections) {
+    const seat = seats[e.officeId],
+      office = publicOffice(s, e.officeId);
+    if (!seat || !office || seat.electionClosesAt > r.at) fail('invalid-public-offices-settlement');
+    const { holder, ...rest } = seat!;
+    void holder;
+    seats[e.officeId] = {
+      ...rest,
+      revision: rest.revision + 1,
+      ...(e.winnerId === null
+        ? {}
+        : { holder: { residentId: e.winnerId, since: r.at, until: e.electionClosesAt } }),
+      electionClosesAt: e.electionClosesAt,
+      candidates: {},
+      candidateCount: 0,
+      ballots: {},
+      salaryAccruedThrough: r.at,
+      lastElection: structuredClone(e),
+    };
+  }
+  return { ...s, seats, nextSalaryAt: r.nextSalaryAt };
+}
+
+/** Apply a recorded office event from a resident commit; validation only, no decision rerun. */
+export function applyPublicOfficeEvent(
+  s: PublicGovernanceState,
+  e: PublicOfficeEvent,
+): PublicGovernanceState {
+  const o = s.offices ?? fail('invalid-public-governance-event');
+  if (e.type === 'PublicOfficeActed') {
+    const a = e.act;
+    const seat = o.seats[a.officeId];
+    const office = publicOffice(o, a.officeId);
+    if (
+      !seat?.holder ||
+      !office ||
+      a.id !== `office-act-${o.actCount + 1}` ||
+      Object.hasOwn(o.acts, a.id) ||
+      a.holderId !== e.actorId ||
+      seat.holder.residentId !== a.holderId ||
+      a.at !== e.at ||
+      a.at < seat.holder.since ||
+      a.at >= seat.holder.until ||
+      !office.actions.includes(a.action.kind) ||
+      a.revision !== 1 ||
+      a.status !== 'in-force' ||
+      a.invalidatedByProposal !== undefined ||
+      a.effectIds.length !== 1
+    )
+      fail('invalid-public-governance-event');
+    assertPublicAction(a.action, s.grant);
+    if (a.replaced) {
+      if (a.replaced.kind !== a.action.kind) fail('invalid-public-governance-event');
+      assertPublicAction(a.replaced, s.grant);
+    }
+    return {
+      ...s,
+      offices: { ...o, acts: { ...o.acts, [a.id]: structuredClone(a) }, actCount: o.actCount + 1 },
+    };
+  }
+  if (e.type === 'PublicOfficeActInvalidated') {
+    const act = o.acts[e.actId];
+    const source = s.proposals[e.byProposalId];
+    if (
+      !act ||
+      act.status !== 'in-force' ||
+      act.revision !== e.previousRevision ||
+      source?.status !== 'executed' ||
+      source.action.kind !== 'invalidate-decision' ||
+      source.action.proposalId !== act.id ||
+      source.action.expectedRevision !== act.revision
+    )
+      fail('invalid-public-governance-event');
+    return {
+      ...s,
+      offices: {
+        ...o,
+        acts: {
+          ...o.acts,
+          [act!.id]: {
+            ...act!,
+            revision: act!.revision + 1,
+            status: 'invalidated',
+            invalidatedByProposal: e.byProposalId,
+          },
+        },
+      },
+    };
+  }
+  const seat = o.seats[e.officeId] ?? fail('invalid-public-governance-event');
+  if (seat.revision !== e.previousSeatRevision || !publicTime(e.at))
+    fail('invalid-public-governance-event');
+  if (e.type === 'PublicOfficerRemoved') {
+    const source = s.proposals[e.byProposalId];
+    if (
+      seat.holder?.residentId !== e.holderId ||
+      source?.status !== 'executed' ||
+      source.action.kind !== 'remove-officer' ||
+      source.action.officeId !== e.officeId ||
+      source.action.holderId !== e.holderId ||
+      e.electionClosesAt !== Math.min(seat.electionClosesAt, e.at + o.policy.vacancyCloseAfterMs)
+    )
+      fail('invalid-public-governance-event');
+    const { holder, ...rest } = seat;
+    void holder;
+    return seatUpdate(s, o, {
+      ...rest,
+      revision: rest.revision + 1,
+      electionClosesAt: e.electionClosesAt,
+    });
+  }
+  if (e.at >= seat.electionClosesAt) fail('invalid-public-governance-event');
+  if (e.type === 'PublicOfficeBallotCast') {
+    if (!Object.hasOwn(seat.candidates, e.candidateId)) fail('invalid-public-governance-event');
+    return seatUpdate(s, o, {
+      ...seat,
+      revision: seat.revision + 1,
+      ballots: {
+        ...seat.ballots,
+        [e.actorId]: { voterId: e.actorId, candidateId: e.candidateId, at: e.at },
+      },
+    });
+  }
+  const c = e.candidacy;
+  if (c === null) {
+    if (!seat.candidates[e.actorId]) fail('invalid-public-governance-event');
+    const { [e.actorId]: gone, ...candidates } = seat.candidates;
+    void gone;
+    return seatUpdate(s, o, {
+      ...seat,
+      revision: seat.revision + 1,
+      candidates,
+      candidateCount: seat.candidateCount - 1,
+    });
+  }
+  if (
+    seat.candidates[e.actorId] ||
+    c.residentId !== e.actorId ||
+    c.at !== e.at ||
+    c.order !== o.candidacyCount + 1 ||
+    !publicText(c.statement, o.policy.maxStatementLength) ||
+    seat.candidateCount >= o.policy.maxCandidatesPerSeat
+  )
+    fail('invalid-public-governance-event');
+  const next = seatUpdate(s, o, {
+    ...seat,
+    revision: seat.revision + 1,
+    candidates: { ...seat.candidates, [e.actorId]: structuredClone(c) },
+    candidateCount: seat.candidateCount + 1,
+  });
+  return { ...next, offices: { ...next.offices!, candidacyCount: o.candidacyCount + 1 } };
+}
+function seatUpdate(
+  s: PublicGovernanceState,
+  o: PublicOfficesState,
+  seat: PublicOfficeSeat,
+): PublicGovernanceState {
+  return { ...s, offices: { ...o, seats: { ...o.seats, [seat.officeId]: seat } } };
+}

@@ -2,6 +2,7 @@ import {
   assertPrincipalControlRequest,
   assertPrincipalOperationRequest,
 } from '@aivilization/authority';
+import { assertPublicBankTerms } from '@aivilization/credit';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -15,6 +16,7 @@ import {
   PUBLIC_RESOURCE_CUSTODY_GRANT,
   PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT,
   PUBLIC_PAYMENTS_GRANT,
+  PUBLIC_OFFICES_GRANT,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -51,8 +53,12 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    ['employment', 'housing', 'resourceCustody', 'construction', 'payments'],
+    ['employment', 'housing', 'resourceCustody', 'construction', 'payments', 'offices'],
   );
+  if (grant.offices) require(publicEqual(grant.offices, PUBLIC_OFFICES_GRANT));
+  require(grant.actions.includes('remove-officer') === !!grant.offices);
+  require(grant.actions.includes('set-bank') === !!grant.offices);
+  if (grant.actions.includes('set-immigration')) require(!!grant.offices);
   if (grant.payments) require(publicEqual(grant.payments, PUBLIC_PAYMENTS_GRANT));
   require(grant.actions.includes('pay') === !!grant.payments);
   if (grant.construction)
@@ -92,6 +98,9 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-procedure',
           'invalidate-decision',
           'pay',
+          'set-bank',
+          'set-immigration',
+          'remove-officer',
           'fund-service',
           'fund-goods',
         ].includes(a),
@@ -163,7 +172,35 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(publicText(a.purpose, 500));
     return;
   }
+  if (a.kind === 'remove-officer') {
+    keys(a, ['kind', 'officeId', 'holderId', 'reason']);
+    require(
+      !!grant.offices && publicId(a.officeId) && publicId(a.holderId) && publicText(a.reason),
+    );
+    return;
+  }
   require(publicTime(a.expectedRevision));
+  if (a.kind === 'set-bank' || a.kind === 'set-immigration') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(!!grant.offices && a.expectedRevision >= 1);
+    if (a.kind === 'set-bank') {
+      try {
+        assertPublicBankTerms(a.terms);
+      } catch {
+        require(false);
+      }
+      return;
+    }
+    // The founding cap is a world fact, checked when the action takes effect.
+    keys(a.terms, ['maxArrivalsPerInterval', 'maxPopulation']);
+    require(
+      Number.isSafeInteger(a.terms.maxArrivalsPerInterval) &&
+        a.terms.maxArrivalsPerInterval >= 0 &&
+        Number.isSafeInteger(a.terms.maxPopulation) &&
+        a.terms.maxPopulation >= 1,
+    );
+    return;
+  }
   if (a.kind === 'control-resource' || a.kind === 'manage-resource') {
     keys(a, ['kind', 'expectedRevision', 'request']);
     require(!!grant.resourceCustody && a.expectedRevision >= 1);

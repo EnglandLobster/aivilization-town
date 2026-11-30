@@ -33,6 +33,7 @@
     "@aivilization/authority": "workspace:*",
     "@aivilization/materials": "workspace:*",
     "@aivilization/premises": "workspace:*",
-    "@aivilization/governance": "workspace:*"
+    "@aivilization/governance": "workspace:*",
+    "@aivilization/credit": "workspace:*"
   }
 }

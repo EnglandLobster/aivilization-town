@@ -1,5 +1,7 @@
 import type { PrincipalControlRequest, PrincipalOperationRequest } from '@aivilization/authority';
+import type { PublicBankTerms } from '@aivilization/credit';
 import type {
+  ResidentImmigrationLimits,
   TaxPolicy,
   PublicBudgetPolicy,
   SafetyNetSubsidyPolicy,
@@ -42,6 +44,25 @@ export type PublicPaymentRecipient =
   | { readonly kind: 'enterprise'; readonly id: string }
   | { readonly kind: 'common-account'; readonly id: string };
 export type PublicAction =
+  | {
+      /** public-offices-v1: the bank governor's lever (deposit and loan rates, reserve ratio). */
+      readonly kind: 'set-bank';
+      readonly expectedRevision: number;
+      readonly terms: PublicBankTerms;
+    }
+  | {
+      /** public-offices-v1 with resident-immigration-v1: daily arrivals and the population ceiling. */
+      readonly kind: 'set-immigration';
+      readonly expectedRevision: number;
+      readonly terms: ResidentImmigrationLimits;
+    }
+  | {
+      /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
+      readonly kind: 'remove-officer';
+      readonly officeId: string;
+      readonly holderId: string;
+      readonly reason: string;
+    }
   | {
       /** One whole transfer of existing public money at execution; purpose is attributed text with no effect. */
       readonly kind: 'pay';
@@ -110,7 +131,18 @@ export type PublicJurisdictionGrant = {
   readonly construction?: typeof PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT;
   readonly resourceCustody?: typeof PUBLIC_RESOURCE_CUSTODY_GRANT;
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
+  readonly offices?: typeof PUBLIC_OFFICES_GRANT;
 };
+/**
+ * Preset public offices filled by election (public-offices-v1): a holder issues the actions their
+ * office holds alone and at once, through the same validation and execution as a voted decision.
+ */
+export const PUBLIC_OFFICES_GRANT = {
+  version: 'public-offices-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'elected-holders-issue-listed-public-actions',
+  effect: 'at-once-public-and-reversible-by-direct-procedure',
+} as const;
 /**
  * Residents may vote to pay existing public money (treasury or a budget account) to a named
  * recipient. Whole or refused at execution: never partial, never debt; nothing recurring.
@@ -192,8 +224,11 @@ export type PublicGovernanceState = {
   readonly procedureRevision: number;
   readonly proposals: Readonly<Record<string, PublicProposal>>;
   readonly objections: Readonly<Record<string, PublicObjection>>;
+  /** public-offices-v1; absent: no offices. */
+  readonly offices?: PublicOfficesState;
 };
 export type PublicGovernanceEvent =
+  | PublicOfficeEvent
   | { readonly type: 'PublicProposalOpened'; readonly proposal: PublicProposal }
   | {
       readonly type: 'PublicVoteRecorded';
@@ -278,3 +313,4 @@ export const PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT = {
   resourceKinds: ['construction-site', 'construction-project'],
   scope: 'exact-project-authority-not-personal-labor',
 } as const;
+import type { PublicOfficeEvent, PublicOfficesState } from './offices';

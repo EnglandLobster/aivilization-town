@@ -1,13 +1,57 @@
 import {
   PUBLIC_GOVERNANCE_POLICY,
   createPublicGovernanceState,
+  enablePublicOfficesAuthority,
   enablePublicPaymentsAuthority,
+  type PublicOffice,
 } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
 import { createAivilizationTownGovernancePolicy } from '../experimentalFeatures';
 
+const DAY = 86_400_000;
+/**
+ * Seed content of public-offices-v1: three seats, so a small town is not all officials. Terms of
+ * three simulated days; salaries per simulated day, modest beside a 3,000 treasury (70 a day for
+ * all three, about what one public job pays). Which offices exist is content: the code only
+ * reads this list.
+ */
+export function presetPublicOffices(options: { immigration: boolean }): PublicOffice[] {
+  return [
+    {
+      id: 'mayor',
+      title: '镇长 (mayor)',
+      actions: [
+        'set-budget',
+        'pay',
+        'set-employment',
+        'control-resource',
+        ...(options.immigration ? (['set-immigration'] as const) : []),
+      ],
+      termMs: 3 * DAY,
+      salaryPerDay: 30,
+    },
+    {
+      id: 'treasurer',
+      title: '财政官 (treasurer)',
+      actions: ['set-tax', 'set-subsidy', 'set-housing'],
+      termMs: 3 * DAY,
+      salaryPerDay: 20,
+    },
+    {
+      id: 'bank-governor',
+      title: '银行行长 (bank governor)',
+      actions: ['set-bank'],
+      termMs: 3 * DAY,
+      salaryPerDay: 20,
+    },
+  ];
+}
+
 /** Explicit initial institution. Residents may change this procedure through its own approved amendment. */
-export function seedPublicGovernance(world: WorldProjection, options: { payments?: boolean } = {}) {
+export function seedPublicGovernance(
+  world: WorldProjection,
+  options: { payments?: boolean; offices?: boolean; immigration?: boolean } = {},
+) {
   const residents = Object.keys(world.agents).sort();
   const authority = createPublicGovernanceState(
     {
@@ -32,8 +76,16 @@ export function seedPublicGovernance(world: WorldProjection, options: { payments
       executors: 'electorate',
     },
   );
+  const paying = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
+  const immigration = options.immigration === true;
   return {
-    authority: options.payments ? enablePublicPaymentsAuthority(authority) : authority,
+    authority: options.offices
+      ? enablePublicOfficesAuthority(paying, {
+          offices: presetPublicOffices({ immigration }),
+          at: world.clock.now,
+          immigration,
+        })
+      : paying,
     institutionPolicy: createAivilizationTownGovernancePolicy(),
   };
 }

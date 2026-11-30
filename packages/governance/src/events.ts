@@ -1,5 +1,6 @@
 import type { PublicGovernanceState, PublicGovernanceEvent, PublicProposal } from './model';
 import { livePublicProposals, publicObjectionsOn } from './model';
+import { applyPublicOfficeEvent } from './offices';
 import {
   assertPublicAction,
   assertPublicProcedure,
@@ -17,6 +18,14 @@ export function applyPublicGovernanceEvent(
   event: PublicGovernanceEvent,
 ): PublicGovernanceState {
   const e = structuredClone(event);
+  if (
+    e.type === 'PublicOfficeCandidacyChanged' ||
+    e.type === 'PublicOfficeBallotCast' ||
+    e.type === 'PublicOfficeActed' ||
+    e.type === 'PublicOfficeActInvalidated' ||
+    e.type === 'PublicOfficerRemoved'
+  )
+    return applyPublicOfficeEvent(s, e);
   if (e.type === 'PublicProposalOpened') {
     const p = e.proposal;
     assertPublicAction(p.action, s.grant);

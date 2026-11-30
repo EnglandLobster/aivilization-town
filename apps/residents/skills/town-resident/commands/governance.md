@@ -83,7 +83,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance propose [flags]
-Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, or enabled pay: one whole payment of existing public money. Read governance status for scope and public account balances; residents cannot create public jurisdiction.
+Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, enabled pay: one whole payment of existing public money, or, where offices are enabled, set-bank, set-immigration, remove-officer (officeId, holderId, reason) and invalidate-decision naming an office act. Read governance status for scope and public account balances; residents cannot create public jurisdiction.
 --id <string> (required) maxLength=160 Public proposal or objection ID
 --text <string> (required) maxLength=4000 Your original reason
 --action <object> (required) Exact action JSON: kind, expectedRevision, terms; invalidation uses proposalId/reason; pay uses source ({"kind":"treasury"} or {"kind":"budget","service":S}), recipient ({"kind":"resident"|"enterprise"|"common-account","id":ID} or a public account), amount and purpose, without expectedRevision. No actor, authority or formula fields.
@@ -134,6 +134,63 @@ town governance execute [flags]
 Execute the exact approved action once under its current scope, revision and time window. Real effects and authorization consumption commit atomically.
 --id <string> (required) maxLength=160 Public proposal or objection ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Exact observed proposal revision
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## governance offices
+
+```text
+town governance offices [flags]
+Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates with office pages that seat's candidates and statements; section=acts pages every office act.
+--section <seats|candidates|acts> (optional)
+--office <string> (optional) maxLength=160 Office ID (with section=candidates)
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## governance stand
+
+```text
+town governance stand [flags]
+Stand for an office in its open election, with a short statement (text only, no effect). Any living resident may; withdraw with governance withdraw-candidacy.
+--office <string> (required) maxLength=160 Office ID
+--statement <string> (required) maxLength=500 Your statement
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## governance withdraw-candidacy
+
+```text
+town governance withdraw-candidacy [flags]
+Withdraw your candidacy for an office before its election closes; ballots cast for you no longer count.
+--office <string> (required) maxLength=160 Office ID
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## governance elect
+
+```text
+town governance elect [flags]
+Cast or change your one ballot for an office: name a standing candidate. Changeable until the election closes; at the close the candidate with the most ballots holds the seat for the term.
+--office <string> (required) maxLength=160 Office ID
+--candidate <string> (required) maxLength=160 Resident ID of a standing candidate
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## governance act
+
+```text
+town governance act [flags]
+As the current holder of an office, issue one action that office holds, alone and at once: same action JSON and checks as governance propose, executed immediately and recorded as a public act. Residents can reverse it by a direct invalidate-decision naming the act, and remove a holder with remove-officer.
+--office <string> (required) maxLength=160 Office ID you hold
+--action <object> (required) Exact action JSON as for governance propose (kind, expectedRevision, terms; pay as documented). Only kinds your office lists.
+--text <string> (optional) maxLength=2000 Optional public reason
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

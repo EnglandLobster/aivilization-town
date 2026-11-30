@@ -7,7 +7,9 @@ import {
   PUBLIC_GOVERNANCE_POLICY,
   createPublicGovernanceState,
   applyPublicGovernanceEvent,
+  officeActAuthorization,
   publicEqual,
+  type PublicOfficeAct,
 } from '@aivilization/governance';
 import { assertValidTownGovernancePolicy } from '@aivilization/society';
 import type { WorldProjection } from '../projection';
@@ -16,6 +18,13 @@ import { publicPolicyCommand } from '../publicPolicyAction';
 import { applyEnactedGovernancePolicy } from './governance';
 import { applyPublicEmploymentActivation, applyApprovedEmployment } from '../publicEmployment';
 import { applyPublicPayment } from '../publicPayment';
+import {
+  applyImmigrationAction,
+  applyPublicBankAction,
+  officeActRestoration,
+  standingSetting,
+} from '../publicOffices';
+import { invalidatedOfficeAct } from '../residentPublicGovernance';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -51,8 +60,9 @@ export function applyResidentPublicGovernanceProjection(
     throw Error('invalid-public-governance-commit');
   const [first, second] = e.payload.events;
   if (!first) throw Error('empty-public-governance-commit');
+  const executes = first.type === 'PublicDecisionExecuted' || first.type === 'PublicOfficeActed';
   if (
-    first.type !== 'PublicDecisionExecuted' &&
+    !executes &&
     (second ||
       e.payload.materialCommit ||
       e.payload.premisesCommit ||
@@ -60,12 +70,43 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.policyChange ||
       e.payload.employmentChange ||
       e.payload.housingChange ||
-      e.payload.publicPayment)
+      e.payload.publicPayment ||
+      e.payload.bankChange ||
+      e.payload.immigrationChange)
   )
     throw Error('unapproved-public-effects');
+  if (first.type === 'PublicOfficeActed' && second) throw Error('unapproved-public-effects');
   let next = w;
-  if (first.type === 'PublicDecisionExecuted') {
-    const p = current.authority.proposals[first.proposalId];
+  if (first.type === 'PublicDecisionExecuted' || first.type === 'PublicOfficeActed') {
+    const decided =
+      first.type === 'PublicDecisionExecuted'
+        ? current.authority.proposals[first.proposalId]
+        : officeActAuthorization(current.authority, first.act);
+    // Invalidating an office act carries the restoring effect of the setting it replaced.
+    const act =
+      first.type === 'PublicDecisionExecuted' && decided?.action.kind === 'invalidate-decision'
+        ? invalidatedOfficeAct(current.authority, decided.action.proposalId)
+        : undefined;
+    const restoration = act && officeActRestoration(w, act);
+    if (restoration && !restoration.accepted) throw Error('public-office-restoration-mismatch');
+    if (
+      act &&
+      (second?.type !== 'PublicOfficeActInvalidated' || second.byProposalId !== decided!.id)
+    )
+      throw Error('public-procedure-effect-kind-mismatch');
+    const p =
+      decided && restoration?.accepted && restoration.action
+        ? { ...decided, action: restoration.action }
+        : decided;
+    // A recorded act must be the act its effects were decided for.
+    if (
+      first.type === 'PublicOfficeActed' &&
+      (first.act.at !== first.at ||
+        (!publicEqual(first.act.replaced, standingSetting(w, first.act.action.kind)?.action) &&
+          !standingSettingFromSeed(w, first.act)))
+    )
+      throw Error('public-office-act-replaced-mismatch');
+    const effectSecond = act ? undefined : second;
     if (e.payload.premisesCommit && p?.action.kind !== 'manage-resource')
       throw Error('unapproved-public-premises-effect');
     if (e.payload.materialCommit && p?.action.kind !== 'manage-resource')
@@ -78,12 +119,17 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-employment-effect');
     if (!!e.payload.publicPayment !== (p?.action.kind === 'pay'))
       throw Error('unapproved-public-payment-effect');
-    if (!p || first.at !== w.clock.now || !publicEqual(first.effectIds, [e.id]))
+    if (!!e.payload.bankChange !== (p?.action.kind === 'set-bank'))
+      throw Error('unapproved-public-bank-effect');
+    if (!!e.payload.immigrationChange !== (p?.action.kind === 'set-immigration'))
+      throw Error('unapproved-public-immigration-effect');
+    const effectIds = first.type === 'PublicOfficeActed' ? first.act.effectIds : first.effectIds;
+    if (!p || first.at !== w.clock.now || !publicEqual(effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
     const command = publicPolicyCommand(current.authority.grant.id, p, first.actorId);
     if (p.action.kind === 'manage-resource') {
       if (
-        second ||
+        effectSecond ||
         e.payload.policyChange ||
         e.payload.housingChange ||
         e.payload.employmentChange ||
@@ -145,7 +191,7 @@ export function applyResidentPublicGovernanceProjection(
       }
     } else if (p.action.kind === 'control-resource') {
       if (
-        second ||
+        effectSecond ||
         e.payload.policyChange ||
         e.payload.housingChange ||
         e.payload.employmentChange ||
@@ -165,7 +211,7 @@ export function applyResidentPublicGovernanceProjection(
       );
     } else if (p.action.kind === 'set-housing') {
       if (
-        second ||
+        effectSecond ||
         e.payload.policyChange ||
         e.payload.employmentChange ||
         !e.payload.housingChange
@@ -174,7 +220,7 @@ export function applyResidentPublicGovernanceProjection(
       next = applyApprovedHousing(w, p, first.actorId, e.payload.housingChange);
     } else if (p.action.kind === 'pay') {
       if (
-        second ||
+        effectSecond ||
         e.payload.policyChange ||
         e.payload.housingChange ||
         e.payload.employmentChange ||
@@ -186,11 +232,19 @@ export function applyResidentPublicGovernanceProjection(
       )
         throw Error('public-payment-effect-mismatch');
       next = applyPublicPayment(w, p, first.actorId, e.payload.publicPayment);
+    } else if (p.action.kind === 'set-bank') {
+      if (effectSecond || e.payload.policyChange || !e.payload.bankChange)
+        throw Error('public-bank-effect-mismatch');
+      next = applyPublicBankAction(w, p, first.actorId, e.payload.bankChange);
+    } else if (p.action.kind === 'set-immigration') {
+      if (effectSecond || e.payload.policyChange || !e.payload.immigrationChange)
+        throw Error('public-immigration-effect-mismatch');
+      next = applyImmigrationAction(w, p, first.actorId, e.payload.immigrationChange);
     } else if (p.action.kind === 'set-employment') {
-      if (second || e.payload.policyChange || !e.payload.employmentChange)
+      if (effectSecond || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');
       next = applyApprovedEmployment(w, p, first.actorId, e.payload.employmentChange);
-    } else if (command) {
+    } else if (command && 'expectedRevision' in p.action) {
       const common = {
         governancePolicyVersion: current.institutionPolicy.policyVersion,
         governanceRevision: p.action.expectedRevision + 1,
@@ -204,23 +258,34 @@ export function applyResidentPublicGovernanceProjection(
           : command.type === 'SetPublicBudget'
             ? { ...common, policyKind: 'public-budget', publicBudgetPolicy: command.policy }
             : { ...common, policyKind: 'subsidy', subsidyPolicy: command.policy };
-      if (second || !publicEqual(e.payload.policyChange, expected))
+      if (effectSecond || !publicEqual(e.payload.policyChange, expected))
         throw Error('public-policy-terms-do-not-match-approved-proposal');
       next = applyEnactedGovernancePolicy(w, expected);
+    } else if (act) {
+      // An act with nothing to restore (a payment, a control handover) is only marked invalidated.
+      if (e.payload.policyChange) throw Error('public-office-restoration-mismatch');
     } else {
       if (e.payload.policyChange || !second) throw Error('missing-public-procedure-effect');
       if (
         (second.type === 'PublicProcedureChanged' && second.proposalId !== p.id) ||
-        (second.type === 'PublicDecisionInvalidated' && second.byProposalId !== p.id)
+        (second.type === 'PublicDecisionInvalidated' && second.byProposalId !== p.id) ||
+        (second.type === 'PublicOfficerRemoved' && second.byProposalId !== p.id)
       )
         throw Error('public-procedure-effect-source-mismatch');
       if (
         (p.action.kind === 'set-procedure' && second.type !== 'PublicProcedureChanged') ||
-        (p.action.kind === 'invalidate-decision' && second.type !== 'PublicDecisionInvalidated')
+        (p.action.kind === 'invalidate-decision' && second.type !== 'PublicDecisionInvalidated') ||
+        (p.action.kind === 'remove-officer' && second.type !== 'PublicOfficerRemoved') ||
+        !['set-procedure', 'invalidate-decision', 'remove-officer'].includes(p.action.kind)
       )
         throw Error('public-procedure-effect-kind-mismatch');
     }
-  } else if (first.type === 'PublicProcedureChanged' || first.type === 'PublicDecisionInvalidated')
+  } else if (
+    first.type === 'PublicProcedureChanged' ||
+    first.type === 'PublicDecisionInvalidated' ||
+    first.type === 'PublicOfficeActInvalidated' ||
+    first.type === 'PublicOfficerRemoved'
+  )
     throw Error('public-procedure-effect-needs-execution');
   // Attribution must refer to a real resident, and direct commits cannot invent other clock instants.
   for (const event of e.payload.events) {
@@ -249,4 +314,23 @@ export function applyResidentPublicGovernanceProjection(
   }
   const authority = e.payload.events.reduce(applyPublicGovernanceEvent, current.authority);
   return { ...next, publicGovernance: { ...current, authority } };
+}
+
+/**
+ * The first public change of a tax, budget or subsidy replaces the town seed's policy, which the
+ * projection does not hold; the act then records it and replay cannot recompute it. It must still
+ * be a valid action of the same kind (checked when the act is applied).
+ */
+function standingSettingFromSeed(w: WorldProjection, act: PublicOfficeAct): boolean {
+  const k = act.action.kind;
+  const seeded =
+    (k === 'set-tax' && !w.governance?.tax) ||
+    (k === 'set-budget' && !w.governance?.publicBudget) ||
+    (k === 'set-subsidy' && !w.governance?.subsidy);
+  return (
+    seeded &&
+    act.replaced?.kind === k &&
+    'expectedRevision' in act.replaced &&
+    act.replaced.expectedRevision === (w.governance?.revision ?? 0)
+  );
 }

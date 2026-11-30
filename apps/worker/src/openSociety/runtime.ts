@@ -879,13 +879,19 @@ export class OpenSocietyRuntime {
     // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
     // first: a home a death vacated is vacant for the arrivals.
     this.settleDeaths();
+    this.settleOffices();
     this.settleImmigration();
     const events: WorldEvent[] = [];
     let working = this.state;
     const requested = working.world.clock.now + deltaMs;
     if (!Number.isSafeInteger(requested)) return this.failure('invalid-time-target');
     // An advance ends at the next arrival boundary, so arrivals are decided on the world at it.
-    let target = Math.min(requested, nextResidentImmigrationBoundary(working.world) ?? requested);
+    // Likewise at the next public-office boundary (public-offices-v1): salaries and elections.
+    let target = Math.min(
+      requested,
+      nextResidentImmigrationBoundary(working.world) ?? requested,
+      nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
+    );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
     // there; admission keeps every single instant within the budget, so time always progresses.
@@ -1075,6 +1081,7 @@ export class OpenSocietyRuntime {
       },
     });
     this.settleDeaths();
+    this.settleOffices();
     this.settleImmigration();
     this.runDuePlans();
     return advanced;
@@ -1192,6 +1199,39 @@ export class OpenSocietyRuntime {
         ...(communicationEvents.length ? { communicationEvents } : {}),
       },
       { at, deaths },
+    );
+  }
+  /**
+   * public-offices-v1: at an office boundary (a daily salary settlement or an election close), or
+   * when a holder has died, commits the settlement in one system commit: salaries paid from the
+   * treasury (what it cannot pay lapses), seats a death emptied, and the elections that close.
+   * Re-decided on replay from the same state. Nobody is woken: seats and results are public facts
+   * residents find in their context. Nothing happens without the policy.
+   */
+  private settleOffices(): void {
+    const at = this.state.world.clock.now;
+    const requestId = `offices-${at}-${this.state.revision}`;
+    const event = publicOfficesSettledEvent({
+      projection: this.state.world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (event?.type !== 'PublicOfficesSettled') return;
+    const s = event.payload.settlement;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.offices',
+      { worldEvents: [event] },
+      {
+        at,
+        policyVersion: s.policyVersion,
+        elections: s.elections.map((e) => ({ officeId: e.officeId, winnerId: e.winnerId })),
+        vacated: s.vacated.map((v) => v.officeId),
+        salariesPaid: s.salaries.reduce((sum, p) => sum + p.paid, 0),
+        salariesLapsed: s.salaries.reduce((sum, p) => sum + p.lapsed, 0),
+      },
     );
   }
   /**
@@ -1374,3 +1414,5 @@ export class OpenSocietyRuntime {
   }
 }
 import { executePublicGovernanceTool } from './publicGovernanceTools';
+import { nextPublicOfficesBoundary } from '@aivilization/governance';
+import { publicOfficesSettledEvent } from '@aivilization/world';

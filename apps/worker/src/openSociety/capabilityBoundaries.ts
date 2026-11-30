@@ -15,6 +15,7 @@ type Feature =
   | 'housing-choice'
   | 'public-employment'
   | 'public-governance'
+  | 'public-offices'
   | 'communication'
   | 'collaboration'
   | 'commerce'
@@ -162,6 +163,26 @@ const declarations: readonly Declaration[] = [
         'No private group becomes a government; approval is not truth, arbitrary policy permission, new physical rules, retroactive history changes or invented public money.',
     },
   ),
+  declare(
+    'governance.offices',
+    query('governance/world', 'public-offices', ['world-fact', 'attributed-claim', 'authority']),
+  ),
+  declare('governance.stand governance.withdraw-candidacy governance.elect', {
+    ...authority('governance/world', 'public-offices', ['worldEvents']),
+    records: ['attributed-claim', 'consent'],
+    changes:
+      'Your own candidacy (with a statement that has no effect) or your one ballot for a seat; the count at the close seats the winner for the term.',
+    neverImplies:
+      'A candidacy or ballot is not a promise, a delegation of your other powers or a claim about anyone; it pays nothing and wakes nobody.',
+  }),
+  declare('governance.act', {
+    ...authority('governance/world/society', 'public-offices', ['worldEvents']),
+    records: ['authority', 'world-fact'],
+    changes:
+      'The current holder of an elected office issues one action the office lists, through the same checks and atomic execution as an approved public decision; recorded as a public act.',
+    neverImplies:
+      'Holding an office grants no other power, no payment to oneself, no debt for the treasury and no change to physical rules; residents can invalidate the act or remove the holder.',
+  }),
 
   declare(
     'sites.list sites.read construction.plan construction.list construction.read premises.list premises.read materials.list materials.read',
@@ -464,6 +485,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'housing-choice': !!state.world.housingChoice,
     'public-employment': !!state.world.publicEmployment,
     'public-governance': !!state.world.publicGovernance,
+    'public-offices': !!state.world.publicGovernance?.authority.offices,
     communication: !!state.communication,
     collaboration: !!state.collaboration,
     commerce: !!state.world.residentCommerce,

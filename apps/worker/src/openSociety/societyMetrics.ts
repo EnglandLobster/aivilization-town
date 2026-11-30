@@ -285,6 +285,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'ResidentArrivalsEvaluated':
         evaluations++;
         return;
+      case 'PublicOfficesSettled':
+        // public-offices-v1: its only money is the salary transfers traced above.
+        return;
       case 'AgentDied':
         // Its cash and goods move into estate custody (traced above as accounting transactions).
         deaths.push({

@@ -6,21 +6,31 @@ import type { OpenSocietyCommit } from './types';
  *
  * - resident: in a commit a resident made (a call, or a step of their own action plan).
  * - authorised: the system carrying out something residents set up or agreed: elections and office
- *   salaries, enacted relief, a resident's own scheduled program, an employer's wage under a job
- *   the worker took, interest and defaults on deposits and loans they made.
+ *   salaries, enacted relief, a public budget residents enacted (each allocation it pays, every
+ *   cadence until they change it, attributed in `attributedTo` to the decision or office act whose
+ *   budget is in force), recruitment cycles resolving residents' own applications under public
+ *   employment rules residents amend (set-employment), a resident's own scheduled program, an
+ *   employer's wage under a job the worker took, interest and defaults on deposits and loans they
+ *   made.
  * - physics: time, bodies, rest and study running their course, production and construction
- *   finishing, wear, regrowth, death and its estate.
+ *   finishing, wear, regrowth, death and its estate; the upkeep of a home held, paid to the
+ *   outside (its rate is the housing rules in force); the land value index, a fact derived from
+ *   where people are and the market's reserves that moves no money.
  * - outside: the outside market moving and its shocks, the reserve floors, immigration.
  * - code: anything else the system starts on its own. Listed by type, so what still runs without
- *   a resident's decision is visible: the free-food safety net, the preset public employer and its
- *   wages, recruitment and exam cycles, seeded taxes, upkeep, budgets and subsidies, and records
- *   the system keeps for itself (price index, land value, composition).
+ *   a resident's decision is visible: the free-food safety net, a seeded public budget (one no
+ *   resident decision set), the preset public employer's wages, exam cycles under the seeded
+ *   education rules, recruitment without public employment rules, seeded taxes and subsidies, and
+ *   records the system keeps for itself (price index, composition).
  *
  * A compacted passive-time record (ResidentTimeSettled) counts once for each kind of passive event
  * it replaced (not once per cadence step), each classified by its own kind; so `changes` can exceed
  * `committedWorldEvents`, the raw count.
+ *
+ * v2: enacted budgets, recruitment under public employment rules, upkeep and land value
+ * reclassified as above; `attributedTo` added.
  */
-export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v1';
+export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v2';
 export type Driver = 'resident' | 'authorised' | 'physics' | 'outside' | 'code';
 const DRIVERS: readonly Driver[] = ['resident', 'authorised', 'physics', 'outside', 'code'];
 
@@ -52,6 +62,9 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   RenewableResourceRegenerated: 'physics',
   DurableGoodExpired: 'physics',
   ShortTermMemoryRecorded: 'physics',
+  ResidentialUpkeepCharged: 'physics',
+  ResidentialUpkeepArrearsUpdated: 'physics',
+  RegionalLandValueUpdated: 'physics',
   ResidentLaborCommitted: 'authorised',
   ResidentProductiveWagePaid: 'authorised',
   WagePaid: 'authorised',
@@ -73,6 +86,32 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
 };
 /** Steps of a resident's scheduled program carry its request ID (programExecution). */
 const PROGRAM_EVENT = /^program-[0-9a-f]{32}/;
+/** A recruitment cycle's events; authorised when it ran under public employment rules. */
+const RECRUITMENT = new Set(['JobApplicationResolved', 'JobAssigned', 'RecruitmentCycleCompleted']);
+
+/**
+ * Who set the public budget a recorded change put in force: the decision or office act (its ID),
+ * or a residents' petition; undefined for a seeded or operator setting. Undefined when the event
+ * changes no budget.
+ */
+function budgetChange(
+  type: string,
+  payload: Record<string, unknown> | undefined,
+): { source: string | undefined } | undefined {
+  const change =
+    type === 'GovernancePolicyChanged'
+      ? payload
+      : type === 'ResidentPublicGovernanceCommitted'
+        ? record(payload?.policyChange)
+        : undefined;
+  if (change?.policyKind !== 'public-budget') return undefined;
+  const authority = record(change.authority);
+  if (authority?.kind === 'public-procedure' && typeof authority.proposalId === 'string')
+    return { source: authority.proposalId };
+  if (authority?.kind === 'threshold-petition' && typeof authority.petitionId === 'string')
+    return { source: `petition:${authority.petitionId}` };
+  return { source: undefined };
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -95,20 +134,33 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
     outside: {},
     code: {},
   };
+  // Spending under an enacted budget, by the decision or act whose budget was in force.
+  const attributedTo: Record<string, Record<string, number>> = {};
+  // The public budget in force was set by this decision or act; undefined: seeded (no decision).
+  let budgetSource: string | undefined;
   const bump = (driver: Driver, type: string, n = 1) => {
     counts[driver] += n;
     byType[driver][type] = (byType[driver][type] ?? 0) + n;
   };
-  const classify = (commit: OpenSocietyCommit, raw: unknown) => {
+  const classify = (commit: OpenSocietyCommit, raw: unknown, employmentRules: boolean) => {
     const event = record(raw) ?? {};
     const type = typeof event.type === 'string' ? event.type : 'unknown';
     committed++;
+    const budget = budgetChange(type, record(event.payload));
+    if (budget) budgetSource = budget.source;
     if (isResident(commit.actorId)) return bump('resident', type);
     const fixed = BY_CAPABILITY[commit.capability];
     if (fixed) return bump(fixed, type);
     if (commit.capability !== 'system.advance-time') return bump('code', type);
     if (typeof event.id === 'string' && PROGRAM_EVENT.test(event.id))
       return bump('authorised', type);
+    if (type === 'PublicBudgetSpent') {
+      if (budgetSource === undefined) return bump('code', type);
+      const by = (attributedTo[type] ??= {});
+      by[budgetSource] = (by[budgetSource] ?? 0) + 1;
+      return bump('authorised', type);
+    }
+    if (RECRUITMENT.has(type)) return bump(employmentRules ? 'authorised' : 'code', type);
     const replaced = record(record(event.payload)?.replaced);
     if (type === 'ResidentTimeSettled' && replaced && Object.keys(replaced).length) {
       for (const [inner, n] of Object.entries(replaced))
@@ -119,7 +171,14 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
   };
   return {
     add(commit: OpenSocietyCommit) {
-      for (const event of commit.worldEvents ?? []) classify(commit, event);
+      const events = commit.worldEvents ?? [];
+      // Cycles of one advance share the town's employment institution; each carries its revision.
+      const employmentRules = events.some(
+        (e) =>
+          e.type === 'RecruitmentCycleCompleted' &&
+          e.payload.publicEmploymentRevision !== undefined,
+      );
+      for (const event of events) classify(commit, event, employmentRules);
     },
     result() {
       const total = DRIVERS.reduce((a, d) => a + counts[d], 0);
@@ -137,7 +196,12 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
           Driver,
           Record<string, number>
         >,
-        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own.',
+        attributedTo: Object.fromEntries(
+          Object.entries(attributedTo)
+            .sort(([a], [b]) => a.localeCompare(b, 'en'))
+            .map(([type, by]) => [type, sorted(by)]),
+        ),
+        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget each authorised budget payment ran under.',
       };
     },
   };

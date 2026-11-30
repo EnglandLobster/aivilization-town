@@ -58,6 +58,7 @@ const { values, positionals } = parseArgs({
     'skilled-work': { type: 'boolean' },
     'market-street': { type: 'boolean' },
     'resident-provision': { type: 'boolean' },
+    'resident-spending': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -155,6 +156,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--resident-provision (resident-driven-provision-v1: no free food for a body in distress; public relief starts off
           and is a setting residents enact (set-relief: body measure, threshold, amount up to 50; the mayor's too with
           --public-offices), paid whole from the treasury at each daily boundary, lapsing when the treasury cannot pay)]
+          [--resident-spending (resident-public-spending-v1: founded with a public budget that allocates nothing, so no
+          seeded hourly spending; public money moves only by a budget residents enact (set-budget by vote, or the
+          mayor's act with --public-offices), which runs every cadence until changed, or by a payment decision)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -371,6 +375,7 @@ async function main() {
       'skilled-work',
       'market-street',
       'resident-provision',
+      'resident-spending',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -520,6 +525,7 @@ async function main() {
           ...(values['skilled-work'] ? { skilledWork: true } : {}),
           ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
           ...(values['resident-provision'] ? { residentProvision: true } : {}),
+          ...(values['resident-spending'] ? { residentSpending: true } : {}),
         })
       : undefined,
   );

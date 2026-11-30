@@ -245,6 +245,111 @@ test('cancelling stops before the next step; the other resident is unaffected', 
   expect(t.r.state.residents[t.b]!.plan).toBeUndefined();
 });
 
+test('typed {tool, arguments} steps run like command lines, mixed with them; live state is replay state', () => {
+  const t = town();
+  const typedChain = [
+    {
+      tool: 'production_gather',
+      arguments: {
+        id: 'g1',
+        stockId: 'shed',
+        expectedRevision: 'current',
+        sourceId: 'source-wheat',
+        sourceRevision: 'current',
+        quantity: 1,
+        productName: '麦',
+        description: '采',
+        workers: [t.a],
+      },
+    },
+    // The capability name works as well as the function name.
+    {
+      tool: 'production.start',
+      arguments: { id: 'g1', expectedRevision: 'current', until: 'complete' },
+    },
+    // A command line in the same plan.
+    `town production create --id f1 --stock-id shed --expected-revision current --recipe-id flour --quantity 1 --product-name 面 --description 磨 --workers ${t.a}`,
+    {
+      tool: 'production_start',
+      arguments: { id: 'f1', expectedRevision: 'current', until: 'complete' },
+    },
+  ];
+  const [, queued] = t.turn(t.a, [
+    ['stocks.create', { id: 'shed', locationId: 'workshop', title: '我的棚子' }],
+    ['schedule.plan', { id: 'typed', note: '先把小麦变成面粉', steps: typedChain }],
+  ]);
+  expect(queued?.ok, queued?.error).toBe(true);
+  const plan = t.r.state.residents[t.a]!.plan!;
+  expect(plan.steps.map((s) => s.capability)).toEqual([
+    'production.gather',
+    'production.start',
+    'production.create',
+    'production.start',
+  ]);
+  // The resident's own words are kept: the typed call as written, the line as typed.
+  expect(JSON.parse(plan.steps[0]!.command)).toEqual(typedChain[0]);
+  expect(plan.steps[2]!.command).toBe(typedChain[2]);
+  for (let i = 0; i < 8 && t.r.state.residents[t.a]!.plan!.status === 'active'; i++)
+    t.advanceToNext();
+  expect(t.r.state.residents[t.a]!.plan).toMatchObject({ status: 'completed', next: 4 });
+  const wakeAt = t.r.state.residents[t.a]!.nextWakeAt;
+  while (t.r.state.world.clock.now < wakeAt) t.advanceToNext();
+  expect(t.r.state.world.materials!.stocks.shed!.inventory).toEqual({ Flour: 1 });
+
+  // Refusals name the problem; nothing is queued.
+  const refusals = t.turn(t.a, [
+    ['schedule.plan', { id: 'x', note: 'x', steps: [{ tool: 'no_such', arguments: {} }] }],
+    ['schedule.plan', { id: 'x', note: 'x', steps: [{ tool: 'offers_publish', arguments: {} }] }],
+    [
+      'schedule.plan',
+      { id: 'x', note: 'x', steps: [{ tool: 'travel_go', arguments: { target: 'school' } }] },
+    ],
+    // A placeholder only where the step can resolve it.
+    [
+      'schedule.plan',
+      {
+        id: 'x',
+        note: 'x',
+        steps: [{ tool: 'life_eat', arguments: { commodityName: 'Bread', quantity: 'current' } }],
+      },
+    ],
+    ['schedule.plan', { id: 'x', note: 'x', steps: [{ tool: 'travel_go' }] }],
+  ]);
+  expect(refusals.map((r) => r?.error)).toEqual([
+    'plan-step-unknown-tool:no_such',
+    'plan-step-not-plannable:offers_publish',
+    'plan-step-invalid:missing-argument:targetLocationId',
+    'plan-step-invalid:invalid-number:quantity',
+    'invalid-array:steps',
+  ]);
+  expect(t.r.state.residents[t.a]!.plan!.id).toBe('typed');
+
+  // The CLI accepts one typed step as a JSON object per --steps.
+  const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === 'schedule.plan')!;
+  const args = parseCapabilityFlags(definition, [
+    '--id',
+    'p',
+    '--note',
+    'n',
+    '--steps',
+    '{"tool":"travel_go","arguments":{"targetLocationId":"school"}}',
+    '--steps',
+    'town travel go --target-location-id workshop',
+  ]);
+  expect(args.steps).toEqual([
+    { tool: 'travel_go', arguments: { targetLocationId: 'school' } },
+    'town travel go --target-location-id workshop',
+  ]);
+
+  const before = JSON.stringify(t.r.state),
+    bytes = readFileSync(join(t.root, 'journal.jsonl'));
+  t.r.close();
+  const next = new OpenSocietyRuntime(t.root);
+  clean.push(() => next.close());
+  expect(JSON.stringify(next.state)).toBe(before);
+  expect(readFileSync(join(t.root, 'journal.jsonl'))).toEqual(bytes);
+});
+
 test('a plan re-queued under the same id at the same time runs its own steps', () => {
   const t = town();
   // The first plan fails at once (no such job), so the resident is woken at the same time and

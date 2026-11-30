@@ -18,4 +18,6 @@ export * from './residentListener';
 export * from './providerWorkspace';
 export * from './residentAgent';
 export * from './residentAgentPrompt';
+export * from './residentAgentTools';
+export * from './contextDiff';
 export * from './residentDriver';

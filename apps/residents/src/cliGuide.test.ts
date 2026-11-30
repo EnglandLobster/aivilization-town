@@ -29,5 +29,5 @@ test('town help shows groups by area with their purpose and stays compact', asyn
     token: 't',
   });
   expect(business.output.split('\n')[0]).toBe(`business: ${groupPlain('business')}`);
-  expect(capabilityIndexPage()).toContain('## 组织与公共事务');
+  expect(capabilityIndexPage()).toContain('## 组织与共同账户');
 });

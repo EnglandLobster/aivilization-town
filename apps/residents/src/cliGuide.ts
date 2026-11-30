@@ -6,30 +6,29 @@
  * not a recommendation of what to do.
  */
 export type CliGuideArea = {
+  /** Stable name of the area; the native agent opens an area's tools by it. */
+  readonly key: string;
   readonly title: string;
   readonly groups: readonly { readonly group: string; readonly plain: string }[];
 };
+/**
+ * Areas follow the facets of town life (specs/SOCIETY_ARCHITECTURE.md); every group is in exactly
+ * one, so every command is (a test checks).
+ */
 export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
   {
-    title: '看看自己和周围',
-    groups: [
-      { group: 'city', plain: '看自己的状态、所在地点、身边的人、市场行情和规则' },
-      { group: 'memory', plain: '搜索、阅读自己的经历' },
-      { group: 'cognition', plain: '你的本子：写下、修改、读回自己的自我认识、目标和笔记' },
-      { group: 'schedule', plain: '决定何时再醒来、给自己设提醒、把几步自己的动作排成计划' },
-      { group: 'rules', plain: '查看世界规则，以及哪些能力在这里已经启用' },
-    ],
-  },
-  {
+    key: 'body',
     title: '身体与日常生活',
     groups: [
+      { group: 'city', plain: '看自己的状态、所在地点、身边的人、市场行情和规则' },
+      { group: 'rules', plain: '查看世界规则，以及哪些能力在这里已经启用' },
       { group: 'travel', plain: '去别的地方' },
       { group: 'life', plain: '吃东西、使用自己的物品、睡觉、看医生、提前醒来或停工' },
-      { group: 'housing', plain: '查看、选择、升级住处，或自己盖住房' },
       { group: 'education', plain: '学习、停止学习、报名考试' },
     ],
   },
   {
+    key: 'production',
     title: '工作与生产',
     groups: [
       {
@@ -43,23 +42,39 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     ],
   },
   {
-    title: '钱与交易',
+    key: 'trade',
+    title: '买卖与订单',
     groups: [
       { group: 'market', plain: '和外部市场买卖，把东西送给别人，进出口' },
-      { group: 'bank', plain: '存钱、取钱、借钱' },
       { group: 'offers', plain: '公开发布你要卖的东西或服务' },
       { group: 'orders', plain: '按别人的报价下单、付款、交付、确认、退款，钱先放在托管里' },
+    ],
+  },
+  {
+    key: 'money',
+    title: '钱与银行',
+    groups: [
+      { group: 'bank', plain: '存钱、取钱、借钱' },
       { group: 'payments', plain: '直接给某人转账，或向几个人收分摊的钱' },
       { group: 'deposits', plain: '锁定一笔押金，之后退还或付给对方' },
     ],
   },
   {
-    title: '交流与信息',
+    key: 'housing',
+    title: '住房与土地',
+    groups: [
+      { group: 'housing', plain: '查看、选择、升级住处，或自己盖住房' },
+      { group: 'sites', plain: '查看可以盖房子的空地' },
+      { group: 'construction', plain: '规划、建造新建筑，参与施工' },
+      { group: 'premises', plain: '管理建好的房产：开放、关闭、转让、拆除回收' },
+    ],
+  },
+  {
+    key: 'social',
+    title: '交往与消息',
     groups: [
       { group: 'messages', plain: '给某位居民发私信、读消息' },
       { group: 'groups', plain: '建群、邀请、加入、在群里说话' },
-      { group: 'spaces', plain: '建立公开或私密的信息空间' },
-      { group: 'files', plain: '写文档、读文档、搜索文档' },
       { group: 'notifications', plain: '设置私信是否叫醒你、在上下文里显示哪些提醒' },
       { group: 'blocks', plain: '屏蔽某位居民' },
       { group: 'proposals', plain: '向几个人提出具体条款，等他们各自同意' },
@@ -67,28 +82,57 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     ],
   },
   {
-    title: '组织与公共事务',
+    key: 'information',
+    title: '帖子与信息',
+    groups: [
+      { group: 'files', plain: '写文档、读文档、搜索文档；城市应用里的帖子也是文档' },
+      { group: 'spaces', plain: '建立公开或私密的信息空间' },
+    ],
+  },
+  {
+    key: 'public',
+    title: '公共事务与公职',
+    groups: [
+      {
+        group: 'governance',
+        plain: '公共事务：查看住房和就业规则，提案、投票、异议、执行；公职的竞选、选举和行使',
+      },
+    ],
+  },
+  {
+    key: 'organizations',
+    title: '组织与共同账户',
     groups: [
       { group: 'collectives', plain: '和别人组成集体：起草章程、加入、提案、投票、执行决定' },
       { group: 'funds', plain: '集体控制的共同账户：开户、出资、查账' },
-      { group: 'registers', plain: '建立大家共用的登记表，约定谁能写' },
-      { group: 'records', plain: '在登记表里写入、修改、查看记录' },
-      { group: 'programs', plain: '把几步操作写成可以重复执行的流程' },
-      { group: 'mandates', plain: '授权别人按流程替你执行其中几步' },
-      { group: 'governance', plain: '公共事务：查看住房和就业规则，提案、投票、异议、执行' },
       { group: 'principals', plain: '查看、操作公司或集体等名下资源的管理事项' },
       { group: 'resources', plain: '管理你控制的资源，把控制权交给别人' },
     ],
   },
   {
-    title: '空间与建设',
+    key: 'procedures',
+    title: '共同登记与流程',
     groups: [
-      { group: 'sites', plain: '查看可以盖房子的空地' },
-      { group: 'construction', plain: '规划、建造新建筑，参与施工' },
-      { group: 'premises', plain: '管理建好的房产：开放、关闭、转让、拆除回收' },
+      { group: 'registers', plain: '建立大家共用的登记表，约定谁能写' },
+      { group: 'records', plain: '在登记表里写入、修改、查看记录' },
+      { group: 'programs', plain: '把几步操作写成可以重复执行的流程' },
+      { group: 'mandates', plain: '授权别人按流程替你执行其中几步' },
+    ],
+  },
+  {
+    key: 'self',
+    title: '笔记、记忆与计划',
+    groups: [
+      { group: 'cognition', plain: '你的本子：写下、修改、读回自己的自我认识、目标和笔记' },
+      { group: 'memory', plain: '搜索、阅读自己的经历' },
+      { group: 'schedule', plain: '决定何时再醒来、给自己设提醒、把几步自己的动作排成计划' },
     ],
   },
 ];
+/** The area a CLI group belongs to. */
+export function groupArea(group: string): CliGuideArea | undefined {
+  return CLI_GUIDE_AREAS.find((area) => area.groups.some((entry) => entry.group === group));
+}
 
 /** Commands most lives touch, by area. Details and flags: `town <group> <operation> --help`. */
 export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plain: string }[] = [
@@ -124,53 +168,6 @@ export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plai
   { route: 'governance propose', plain: '提出公共事务提案' },
   { route: 'construction plan', plain: '算一算盖一座建筑需要什么' },
 ];
-
-/**
- * The native agent's sheet: the everyday commands plus the stock and production reads residents
- * used most, and one line of flag meanings for the commands whose `--help` they read most (the
- * real-model runs of 2026-11-29, 158 opportunities: stocks withdraw 40, production gather 27,
- * market trade 23, production start 17, life eat 15, business work 14, business apply-job 13,
- * education apply-exam 11; and `stocks read --stock-id` guessed 29 times). Each line states what a
- * flag is, not what to do. Only the native agent's prompt uses it; the Skill is unchanged.
- */
-export type AgentSheetCommand = {
-  readonly route: string;
-  readonly plain: string;
-  readonly flags?: string;
-};
-const AGENT_SHEET_FLAGS: Readonly<Record<string, string>> = {
-  'business work':
-    '--occupation-name must be your current job; --labor-seconds is how long you work',
-  'business apply-job':
-    'hiring is decided at recruitment cycle boundaries; applications per cycle are limited',
-  'education apply-exam':
-    '--target-level is the level applied for; admission is decided each exam cycle',
-  'life eat': '--commodity-name is food you carry (your inventory, not a stock)',
-  'production gather':
-    "--expected-revision is the stock's revision (stocks read); --source-revision is the source's (sources list); --workers repeats per person allowed to work, e.g. your own ID",
-  'production start':
-    "--expected-revision is the order's revision; --for-seconds is how long you work from now (or --until, an absolute simulation time); asking for more than is left ends with the work",
-  'stocks withdraw':
-    'you take the goods yourself (present and idle) unless --recipient-id names someone; --items is one JSON object, e.g. \'{"Wood":4}\'',
-  'market trade': 'sells from or buys into what you carry (your inventory), not a stock',
-};
-const AGENT_SHEET_EXTRA: Readonly<Record<string, readonly AgentSheetCommand[]>> = {
-  'education study': [{ route: 'education apply-exam', plain: '报名考试' }],
-  'production start': [
-    { route: 'production read', plain: '看一批生产的进度、修订号和可工作的时间窗' },
-  ],
-  'stocks create': [
-    { route: 'stocks read', plain: '看一个库存里有什么和它的修订号' },
-    { route: 'stocks withdraw', plain: '把库存里的东西取到自己身上' },
-  ],
-};
-export const AGENT_SHEET_COMMANDS: readonly AgentSheetCommand[] = EVERYDAY_COMMANDS.flatMap(
-  (command) => [command, ...(AGENT_SHEET_EXTRA[command.route] ?? [])],
-).map((command) =>
-  AGENT_SHEET_FLAGS[command.route] === undefined
-    ? command
-    : { ...command, flags: AGENT_SHEET_FLAGS[command.route]! },
-);
 
 /** The plain line for one group, if it has one. */
 export function groupPlain(group: string): string | undefined {

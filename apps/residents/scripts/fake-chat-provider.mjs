@@ -1,10 +1,12 @@
 // A scripted OpenAI-compatible /chat/completions server for the native resident agent's
 // acceptance and load scripts. No model and no claim about behavior: it reads the resident's
-// identity and context from the prompt and answers with a fixed sequence of `town` tool calls.
+// identity and context from the conversation's opening and answers each wake (the opening, or a
+// later "WAKE:" message) with a fixed sequence of typed tool calls.
 //
 //   node scripts/fake-chat-provider.mjs [--latency-ms 50] [--fail-first N] [--port 0] [--key KEY]
 //
-// Prints one JSON line {"url": ...} when listening. GET /stats returns request counters.
+// Prints one JSON line {"url": ...} when listening. GET /stats returns request counters and the
+// size of each wake's first request: a conversation's opening, or a continuing wake.
 // The first N completions answer HTTP 503 (a provider outage); requests without `Bearer KEY` 401.
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
@@ -27,6 +29,11 @@ const stats = {
   unauthorized: 0,
   active: 0,
   maxActive: 0,
+  /** Request body characters of each conversation's opening request. */
+  openingRequestChars: [],
+  /** Request body characters of each continuing wake's first request, and of its new message. */
+  laterWakeRequestChars: [],
+  laterWakeMessageChars: [],
 };
 
 const section = (text, header) => {
@@ -36,21 +43,28 @@ const section = (text, header) => {
   return JSON.parse(line);
 };
 let callIds = 0;
-const call = (command) => ({
+const call = (name, args) => ({
   id: `fake-${++callIds}`,
   type: 'function',
-  function: { name: 'town', arguments: JSON.stringify({ command }) },
+  function: { name, arguments: JSON.stringify(args) },
 });
-/** The next reply for a conversation: decided only by how far it has got. */
+const isWake = (message) =>
+  message?.role === 'user' &&
+  (message.content.startsWith('WAKE:') || message.content.includes('YOUR IDENTITY'));
+/** The next reply for a conversation: decided only by how far this wake has got. */
 function reply(messages) {
-  const user = messages[1]?.content ?? '';
-  const identity = section(user, 'YOUR IDENTITY');
-  const context = section(user, 'CURRENT AUTHENTICATED CONTEXT');
+  const opening = messages[1]?.content ?? '';
+  const identity = section(opening, 'YOUR IDENTITY');
+  const context = section(opening, 'CURRENT AUTHENTICATED CONTEXT');
   const me = identity.id;
-  const now = context.simulationTime;
-  const step = messages.filter((m) => m.role === 'assistant').length;
-  const closing = messages.at(-1)?.role === 'user' && step > 0;
-  if (closing) return { content: `fake handoff of ${me} (closing)` };
+  const wakeAt = messages.findLastIndex(isWake);
+  const wake = messages[wakeAt].content;
+  const now = wake.startsWith('WAKE:')
+    ? Number(/simulationTime (\d+)/.exec(wake)[1])
+    : context.simulationTime;
+  const step = messages.slice(wakeAt).filter((m) => m.role === 'assistant').length;
+  const last = messages.at(-1);
+  if (last?.role === 'user' && !isWake(last)) return { content: `fake handoff of ${me} (closing)` };
   // Someone nearby, else one of the first two residents (towns from `init` number them from 0001).
   const peer =
     context.nearbyPeople?.items?.[0]?.id ??
@@ -59,21 +73,27 @@ function reply(messages) {
     case 0: // Two calls in one reply: run in order.
       return {
         content: null,
-        tool_calls: [call('city observe --view self'), call('memory search --limit 3')],
+        tool_calls: [call('city_observe', { view: 'self' }), call('memory_search', { limit: 3 })],
       };
     case 1:
       return {
         content: null,
         tool_calls: [
-          call(
-            `cognition update --key fake-${now} --kind note --statement 'I am ${me}' --confidence 0.5 --expected-revision 0 --active true`,
-          ),
+          call('cognition_update', {
+            key: `fake-${now}`,
+            kind: 'note',
+            statement: `I am ${me}`,
+            confidence: 0.5,
+            expectedRevision: 0,
+            active: true,
+            evidenceIds: [],
+          }),
         ],
       };
     case 2:
       return {
         content: null,
-        tool_calls: [call(`messages send --recipient-id ${peer} --content 'hello from ${me}'`)],
+        tool_calls: [call('messages_send', { recipientId: peer, content: `hello from ${me}` })],
       };
     default:
       // About half of the opportunities end with a chosen wait, the rest with a text handoff.
@@ -81,10 +101,20 @@ function reply(messages) {
         ? {
             content: null,
             tool_calls: [
-              call(`schedule wait --until ${now + 1_800_000} --summary 'fake wait of ${me}'`),
+              call('schedule_wait', { until: now + 1_800_000, summary: `fake wait of ${me}` }),
             ],
           }
         : { content: `fake handoff of ${me}` };
+  }
+}
+/** The size of a wake's first request. */
+function measure(raw, messages) {
+  const last = messages.at(-1);
+  if (!isWake(last)) return;
+  if (messages.length === 2) stats.openingRequestChars.push(raw.length);
+  else {
+    stats.laterWakeRequestChars.push(raw.length);
+    stats.laterWakeMessageChars.push(last.content.length);
   }
 }
 
@@ -115,8 +145,12 @@ const server = createServer((request, response) => {
     setTimeout(() => {
       stats.active--;
       try {
-        if (body.messages?.[0]?.role !== 'system' || body.tools?.[0]?.function?.name !== 'town')
+        if (
+          body.messages?.[0]?.role !== 'system' ||
+          !body.tools?.some((tool) => tool.function?.name === 'open_category')
+        )
           return send(400, { error: { message: 'unexpected request shape' } });
+        measure(raw, body.messages);
         const message = reply(body.messages);
         stats.completions++;
         const system = body.messages[0].content.length;

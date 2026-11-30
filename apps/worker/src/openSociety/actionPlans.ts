@@ -2,7 +2,7 @@ import { validateOpenToolArguments } from '@aivilization/agent-runtime';
 import type { OpenAgentActionPlansPolicy } from '@aivilization/agent-runtime';
 import { materialProductionWorkWindow } from '@aivilization/materials';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
-import { residentCapabilityRoute } from './capabilityRoutes';
+import { capabilityFunctionName, residentCapabilityRoute } from './capabilityRoutes';
 import { parseCapabilityFlags, parseResidentCommand } from './commandGrammar';
 import { ToolRefusal } from './arguments';
 import type { OpenSocietyState, ResidentActionPlanStep } from './types';
@@ -88,22 +88,32 @@ function revision(v: number | undefined): number {
   return v;
 }
 
-/** Parse one `town <group> <op> --flag value` step written by the resident. */
+/**
+ * Parse one step written by the resident: a `town <group> <op> --flag value` line, or a typed
+ * `{tool, arguments}` call whose tool is the function name (`travel_go`) or capability name.
+ */
 export function parseActionPlanStep(
-  command: string,
+  step: string | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> },
   version: OpenAgentActionPlansPolicy['version'],
 ): ResidentActionPlanStep {
-  let argv: string[];
-  try {
-    argv = parseResidentCommand(command.trim());
-  } catch (error) {
-    throw new ToolRefusal(`plan-step-unparseable:${error instanceof Error ? error.message : ''}`);
-  }
-  const route = argv.slice(0, 2).join(' ');
-  const definition = OPEN_SOCIETY_TOOLS.find(
-    (tool) => residentCapabilityRoute(tool.name) === route,
+  const typed = typeof step !== 'string';
+  let argv: string[] = [];
+  if (!typed)
+    try {
+      argv = parseResidentCommand(step.trim());
+    } catch (error) {
+      throw new ToolRefusal(`plan-step-unparseable:${error instanceof Error ? error.message : ''}`);
+    }
+  const route = typed ? step.tool : argv.slice(0, 2).join(' ');
+  const definition = OPEN_SOCIETY_TOOLS.find((tool) =>
+    typed
+      ? tool.name === step.tool || capabilityFunctionName(tool.name) === step.tool
+      : residentCapabilityRoute(tool.name) === route,
   );
-  if (!definition) throw new ToolRefusal(`plan-step-unknown-command:${route}`);
+  if (!definition)
+    throw new ToolRefusal(
+      typed ? `plan-step-unknown-tool:${route}` : `plan-step-unknown-command:${route}`,
+    );
   if (!PLANNABLE[version].has(definition.name))
     throw new ToolRefusal(`plan-step-not-plannable:${route}`);
   const supported = PLACEHOLDERS[definition.name] ?? {};
@@ -112,17 +122,27 @@ export function parseActionPlanStep(
   );
   let args: Record<string, unknown>;
   try {
-    args = parseCapabilityFlags(definition, argv.slice(2), { placeholders, validate: false });
+    args = typed
+      ? { ...step.arguments }
+      : parseCapabilityFlags(definition, argv.slice(2), { placeholders, validate: false });
   } catch (error) {
     throw new ToolRefusal(`plan-step-invalid:${error instanceof Error ? error.message : ''}`);
   }
   // Validate the shape now, with placeholders standing in as plausible numbers.
   const probe = Object.fromEntries(
-    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && v === TOKENS[k] ? 1 : v]),
+    Object.entries(args).map(([k, v]) => [
+      k,
+      supported[k] !== undefined && typeof v === 'string' && v === TOKENS[k] ? 1 : v,
+    ]),
   );
   const invalid = validateOpenToolArguments(definition, probe);
   if (invalid !== undefined) throw new ToolRefusal(`plan-step-invalid:${invalid}`);
-  return { command: command.trim(), capability: definition.name, arguments: args };
+  return {
+    // The resident's own words for their context: the line, or the typed call as written.
+    command: typed ? JSON.stringify({ tool: step.tool, arguments: step.arguments }) : step.trim(),
+    capability: definition.name,
+    arguments: args,
+  };
 }
 
 /** Replace placeholders with the current facts at the moment the step runs. */

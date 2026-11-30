@@ -2,7 +2,12 @@ import { join } from 'node:path';
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
 import { createChatCompletionClient, type ChatCompletionClient } from '@aivilization/llm';
 import { createOpenCodeResidentDriver } from './openCode';
-import { createResidentAgentDriver } from './residentAgent';
+import {
+  createResidentAgentDriver,
+  DEFAULT_COMPACT_TOKENS,
+  DEFAULT_HARD_LIMIT_TOKENS,
+  RESIDENT_AGENT_DRIVER_VERSION,
+} from './residentAgent';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import type { TownConnection } from './townConnection';
 
@@ -21,6 +26,10 @@ export type ResidentDriverConfig =
       readonly client: ChatCompletionClient;
       /** Deliver the town reference (default on); off only to compare runs without it. */
       readonly townReference?: boolean;
+      /** Conversation compaction threshold in prompt tokens; the driver's default otherwise. */
+      readonly compactTokens?: number;
+      /** A single wake reaching this many prompt tokens is closed; the driver's default otherwise. */
+      readonly hardLimitTokens?: number;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
@@ -71,10 +80,24 @@ export function resolveResidentDriver(
     throw new Error('--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off');
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
+  const compactTokens = positive(
+    env.AIVILIZATION_RESIDENT_COMPACT_TOKENS,
+    'AIVILIZATION_RESIDENT_COMPACT_TOKENS',
+  );
+  const hardLimitTokens = positive(
+    env.AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS,
+    'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
+  );
+  if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
+    throw new Error(
+      'AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
+    );
   return {
     kind,
     model: model!,
     ...(reference === 'off' ? { townReference: false } : {}),
+    ...(compactTokens === undefined ? {} : { compactTokens }),
+    ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     client: createChatCompletionClient({
       endpoint: endpoint!,
       apiKey: apiKey!,
@@ -94,8 +117,11 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         driver: config.kind,
         model: config.model,
         endpointHost: new URL(config.client.url).host,
+        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
         promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
         townReference: config.townReference === false ? 'off' : 'on',
+        compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
+        hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
       }
     : { driver: config.kind, model: config.model };
 }
@@ -111,13 +137,16 @@ export function createResidentDriver(
 ): OpenAgentDriver {
   const task = input.task === undefined ? {} : { task: input.task };
   if (config.kind === 'agent')
-    // A fresh conversation every opportunity: provider sessions are not resumed.
+    // The resident's conversation continues from its file in `directory`; provider sessions are
+    // not used.
     return createResidentAgentDriver({
       connection: input.connection,
       client: config.client,
       model: config.model,
       directory: input.directory,
       ...(config.townReference === false ? { townReference: false } : {}),
+      ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
+      ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
       ...task,
     });
   return createOpenCodeResidentDriver({

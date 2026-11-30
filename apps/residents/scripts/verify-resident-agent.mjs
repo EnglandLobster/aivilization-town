@@ -2,7 +2,8 @@
 // fake OpenAI-compatible server; no upstream model and no claim of autonomous behavior. Checks
 // that opportunities complete in parallel, commits carry the resident's own identity, traces are
 // written without credentials, a provider outage hands opportunities back instead of consuming
-// them, --target-opportunities resumes exactly, and a missing key fails before any turn.
+// them, --target-opportunities resumes exactly, each resident's conversation continues across a
+// new run process with a byte-identical prefix, and a missing key fails before any turn.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -137,7 +138,9 @@ try {
     assert.equal(trace.usage.completions, 4);
     assert.ok(trace.usage.cachedPromptTokens > 0);
     assert.ok(
-      trace.messages.some((message) => message.command === 'town city observe --view self'),
+      trace.messages.some(
+        (message) => message.tool === 'city_observe' && message.capability === 'world.observe',
+      ),
     );
     // Every resident read the same town reference, stored once beside the system prompt.
     assert.match(trace.townReference?.digest ?? '', /^[0-9a-f]{64}$/);
@@ -151,6 +154,44 @@ try {
       `town-reference-${[...references][0].slice(0, 16)}.txt`,
     ),
   );
+
+  // Each resident keeps one conversation, owner-only and without credentials. A new run process
+  // continues it: the wakes after the restart extend the saved conversation instead of opening one.
+  const conversations = {};
+  for (const resident of report.residents) {
+    const file = join(town, 'agent', resident.id, 'conversation.json');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    const text = readFileSync(file, 'utf8');
+    for (const token of [...Object.values(credentials.residents), credentials.admin, KEY])
+      assert.ok(!text.includes(token), 'conversation contains a credential');
+    conversations[resident.id] = JSON.parse(text).messages;
+  }
+  const more = await run(town, ok.env, ['--target-opportunities', '18', '--concurrency', '3']);
+  assert.equal(more.status, 0, more.stdout + more.stderr);
+  const after = JSON.parse((await exec(['report', '--root', town])).stdout).turns.slice(12);
+  assert.equal(after.length, 6);
+  let continued = 0;
+  for (const turn of after) {
+    const trace = JSON.parse(readFileSync(join(town, 'agent', turn.actorId, `${turn.id}.json`)));
+    const saved = conversations[turn.actorId];
+    if (trace.conversation.opened !== null) continue;
+    assert.equal(trace.conversation.startIndex, saved.length);
+    const now = JSON.parse(
+      readFileSync(join(town, 'agent', turn.actorId, 'conversation.json')),
+    ).messages;
+    // Byte-identical prefix: what was saved before the restart begins the conversation now.
+    assert.equal(
+      JSON.stringify(now.slice(0, saved.length)),
+      JSON.stringify(saved),
+      'the conversation was rewritten across a restart',
+    );
+    conversations[turn.actorId] = now;
+    continued++;
+  }
+  assert.ok(continued >= 1, 'a wake after the restart continued its conversation');
+  const sizes = await ok.stats();
+  assert.ok(sizes.laterWakeMessageChars.length >= 1);
+  const mean = (list) => Math.round(list.reduce((a, b) => a + b, 0) / Math.max(1, list.length));
 
   // 2. A short outage: the first three completions fail (no retries), then the provider recovers.
   const flaky = await provider('--fail-first', '3');
@@ -203,6 +244,13 @@ try {
           messages,
           providerRequests: providerStats.requests,
           maxConcurrentCompletions: providerStats.maxActive,
+        },
+        conversations: {
+          wakesAfterRestart: after.length,
+          continuedAfterRestart: continued,
+          openingRequestChars: mean(sizes.openingRequestChars),
+          laterWakeRequestChars: mean(sizes.laterWakeRequestChars),
+          laterWakeMessageChars: mean(sizes.laterWakeMessageChars),
         },
         recovering: {
           opportunities: r.attention.opportunities,

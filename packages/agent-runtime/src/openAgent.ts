@@ -207,8 +207,41 @@ export type OpenToolProperty = {
   readonly maxLength?: number;
   readonly minItems?: number;
   readonly maxItems?: number;
-  readonly items?: { readonly type: 'string' };
+  readonly items?: { readonly type: 'string' } | OpenToolCallItems;
 };
+/**
+ * Array items that are each one tool call: `{tool, arguments}` with typed arguments, or a town
+ * command line (the form a terminal resident types). Used by queued plan steps.
+ */
+export const OPEN_TOOL_CALL_ITEMS = {
+  anyOf: [
+    {
+      type: 'object',
+      properties: {
+        tool: { type: 'string', description: 'Tool name, e.g. travel_go' },
+        arguments: { type: 'object', description: "That tool's arguments" },
+      },
+      required: ['tool', 'arguments'],
+      additionalProperties: false,
+    },
+    { type: 'string', description: 'One town command line' },
+  ],
+} as const;
+export type OpenToolCallItems = typeof OPEN_TOOL_CALL_ITEMS;
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+/** One item of an `OPEN_TOOL_CALL_ITEMS` array: a string, or exactly {tool: string, arguments: {}}. */
+export function isOpenToolCallItem(value: unknown): boolean {
+  if (typeof value === 'string') return true;
+  if (!isPlainObject(value)) return false;
+  const keys = Object.keys(value);
+  return (
+    keys.length === 2 &&
+    typeof value.tool === 'string' &&
+    value.tool.length <= 200 &&
+    isPlainObject(value.arguments)
+  );
+}
 export type OpenToolDefinition = {
   readonly name: string;
   readonly description: string;
@@ -248,10 +281,13 @@ export function validateOpenToolArguments(
     if (property === undefined) return `unknown-argument:${key}`;
     const type = property.type;
     if (type === 'array') {
+      const callItems = property.items !== undefined && 'anyOf' in property.items;
       if (
         !Array.isArray(item) ||
         item.length > 100 ||
-        item.some((entry: unknown) => typeof entry !== 'string')
+        item.some((entry: unknown) =>
+          callItems ? !isOpenToolCallItem(entry) : typeof entry !== 'string',
+        )
       )
         return `invalid-array:${key}`;
       if (item.length < (property.minItems ?? 0)) return `array-too-short:${key}`;

@@ -11,6 +11,7 @@ export * from './aivilizationWorldPolicies';
 export * from './openSociety/types';
 export * from './openSociety/catalog';
 export {
+  capabilityFunctionName,
   residentCapabilityRoute,
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,

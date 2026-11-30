@@ -23,6 +23,11 @@ export type CollectiveConfiguration = {
   readonly quorum: number;
   readonly timing: 'deadline' | 'early';
   readonly revote: boolean;
+  /**
+   * public-registries-v1: the members list this collective in the town's association directory
+   * (name, purpose as written, member count, founding time, how to apply). Absent: unlisted.
+   */
+  readonly listed?: true;
 };
 export type CollectiveCharter = CollectiveConfiguration & {
   readonly id: string;
@@ -73,17 +78,32 @@ export type CollectiveDecision = {
   readonly executedAt?: number;
   readonly executedBy?: string;
 };
+/**
+ * public-registries-v1: a non-member's request, in their own words, to be admitted to a listed
+ * collective. It grants nothing: admission is still an amendment the voters pass and the applicant
+ * joins. One per applicant and collective; applying again replaces the text (next revision).
+ */
+export type CollectiveApplication = {
+  readonly collectiveId: string;
+  readonly applicantId: string;
+  readonly content: string;
+  readonly revision: number;
+  readonly at: number;
+};
 export type CollectivesState = {
   readonly policy: CollectivesPolicy;
   readonly charters: Readonly<Record<string, CollectiveCharter>>;
   readonly charterHistory: Readonly<Record<string, readonly CollectiveCharter[]>>;
   readonly decisions: Readonly<Record<string, CollectiveDecision>>;
   readonly decisionHistory: Readonly<Record<string, readonly CollectiveDecision[]>>;
+  /** By collective, then applicant; absent until the first application. */
+  readonly applications?: Readonly<Record<string, Readonly<Record<string, CollectiveApplication>>>>;
 };
 export type CollectiveEvent =
   | { readonly type: 'CollectivesEnabled'; readonly policy: CollectivesPolicy }
   | { readonly type: 'CollectiveCharterChanged'; readonly charter: CollectiveCharter }
-  | { readonly type: 'CollectiveDecisionChanged'; readonly decision: CollectiveDecision };
+  | { readonly type: 'CollectiveDecisionChanged'; readonly decision: CollectiveDecision }
+  | { readonly type: 'CollectiveApplicationChanged'; readonly application: CollectiveApplication };
 export type CollectiveCommand =
   | { type: 'create'; id: string; configuration: unknown; expiresAt: number }
   | { type: 'respond'; id: string; expectedRevision: number; accept: boolean }
@@ -101,7 +121,8 @@ export type CollectiveCommand =
     }
   | { type: 'vote'; id: string; expectedRevision: number; vote: 'yes' | 'no' | 'abstain' }
   | { type: 'decide' | 'execute'; id: string; expectedRevision: number }
-  | { type: 'join'; id: string; expectedRevision: number; accept: boolean };
+  | { type: 'join'; id: string; expectedRevision: number; accept: boolean }
+  | { type: 'apply'; id: string; content: string };
 export type CollectiveResult =
   | { accepted: true; events: readonly CollectiveEvent[] }
   | { accepted: false; reason: string };
@@ -147,14 +168,30 @@ const object = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, expected: readonly string[]) =>
   Object.keys(v).length === expected.length && expected.every((k) => Object.hasOwn(v, k));
+const CONFIGURATION_KEYS = [
+  'title',
+  'terms',
+  'members',
+  'voters',
+  'threshold',
+  'quorum',
+  'timing',
+  'revote',
+] as const;
+/** `listing` (public-registries-v1) admits the optional boolean `listed`; otherwise it is refused. */
 export function parseCollectiveConfiguration(
   v: unknown,
   p: CollectivesPolicy,
   exists: (id: string) => boolean,
+  listing = false,
 ): CollectiveConfiguration | undefined {
   if (
     !object(v) ||
-    !keys(v, ['title', 'terms', 'members', 'voters', 'threshold', 'quorum', 'timing', 'revote']) ||
+    !keys(v, [
+      ...CONFIGURATION_KEYS,
+      ...(listing && Object.hasOwn(v, 'listed') ? ['listed'] : []),
+    ]) ||
+    (Object.hasOwn(v, 'listed') && typeof v.listed !== 'boolean') ||
     !collectiveText(v.title, 120) ||
     !collectiveText(v.terms, p.maxText) ||
     !Array.isArray(v.members) ||
@@ -183,17 +220,19 @@ export function parseCollectiveConfiguration(
     quorum: Number(v.quorum),
     timing: v.timing,
     revote: v.revote,
+    ...(v.listed === true ? { listed: true as const } : {}),
   };
 }
 export function parseCollectiveAction(
   v: unknown,
   p: CollectivesPolicy,
   exists: (id: string) => boolean,
+  listing = false,
 ): CollectiveAction | undefined {
   if (!object(v)) return undefined;
   if (keys(v, ['kind']) && v.kind === 'statement') return { kind: 'statement' };
   if (keys(v, ['kind', 'configuration']) && v.kind === 'amend') {
-    const configuration = parseCollectiveConfiguration(v.configuration, p, exists);
+    const configuration = parseCollectiveConfiguration(v.configuration, p, exists, listing);
     return configuration && JSON.stringify(configuration).length <= p.maxActionChars
       ? { kind: 'amend', configuration }
       : undefined;

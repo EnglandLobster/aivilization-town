@@ -5,6 +5,7 @@ import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
+import { executeRegistryTool } from './publicRegistries';
 export function executeCommerceTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -18,6 +19,7 @@ export function executeCommerceTool(
   const id = stringArg(args, 'id'),
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
+  if (name === 'orders.registry') return executeRegistryTool(state, actorId, name, args);
   const [group, operation] = name.split('.');
   if (operation === 'list' || operation === 'read') {
     const records =

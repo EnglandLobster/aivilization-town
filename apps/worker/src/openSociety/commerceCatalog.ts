@@ -23,6 +23,13 @@ export const COMMERCE_TOOLS = [
     expectedRevision,
   }),
   tool('offers.list', 'Browse active original offers.', false, { ...page }, []),
+  tool(
+    'orders.registry',
+    'Official town register of commerce facts as committed: completed orders, orders cancelled or refunded after payment (and who did it), settlements, loan defaults. Parties, kind, amount, time; newest first. Optionally only lines naming one resident.',
+    false,
+    { residentId: text('Only lines with this resident as a party', 96), ...page },
+    [],
+  ),
   tool('offers.read', 'Read a public offer.', false, { id }),
   tool(
     'orders.create',

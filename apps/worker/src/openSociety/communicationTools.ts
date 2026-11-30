@@ -10,6 +10,7 @@ import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import type { OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
+import { placeReadEffects } from './publicRegistries';
 export function executeCommunicationTool(
   state: OpenSocietyState,
   actorId: string,
@@ -65,7 +66,13 @@ export function executeCommunicationTool(
       exists: (id) => Object.hasOwn(state.residents, id),
     });
     if (!decision.accepted) throw new ToolRefusal(decision.reason);
-    return { data, effects: { communicationEvents: decision.events } };
+    return {
+      data,
+      effects: {
+        communicationEvents: decision.events,
+        ...placeReadEffects(state, actorId, `group:${groupId}`),
+      },
+    };
   }
 
   const operation = name.split('.')[1];

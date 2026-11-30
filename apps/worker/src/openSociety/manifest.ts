@@ -229,6 +229,12 @@ export function createOpenSocietyManifest(input: {
    * (public-offices-v1). Requires publicGovernance and publicPayments; absent: no offices.
    */
   publicOffices?: boolean;
+  /**
+   * Official registers of committed facts (listed associations, settled and broken commerce), wake
+   * signposts with counts of what is new since the resident's last look, and group messages counted
+   * instead of pushed (public-registries-v1). Absent: none of it.
+   */
+  publicRegistries?: boolean;
   publicEmployment?: boolean;
   housingChoice?: boolean;
   housingOccupancy?: boolean;
@@ -638,6 +644,7 @@ export function createOpenSocietyManifest(input: {
             : { programConditionsPolicy: PROGRAM_CONDITIONS_POLICY }),
           ...(input.collectives === false ? {} : { collectivesPolicy: COLLECTIVES_POLICY }),
         }),
+    ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,
@@ -802,6 +809,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
+      ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -964,6 +972,7 @@ import {
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
 import { seedPublicGovernance } from './publicGovernancePolicy';
+import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
 import {
   emptyResidentExitState,
   enableResidentVitalityEvent,

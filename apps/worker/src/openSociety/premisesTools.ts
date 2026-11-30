@@ -35,6 +35,7 @@ import {
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import { nearestFirst } from './nearby';
 import { digest } from './journal';
+import { withRelativeUntil } from './materialTools';
 import { worldExperiences } from './worldTools';
 export function premisesAuthorization(
   s: OpenSocietyState,
@@ -79,7 +80,13 @@ function execute(
     authorization: premisesAuthorization(s, authorize),
   };
   const d = name.startsWith('construction.')
-    ? residentConstructionEvent({ ...context, command: parseConstructionCommand(name, args) })
+    ? residentConstructionEvent({
+        ...context,
+        command: parseConstructionCommand(
+          name,
+          name === 'construction.start' ? withRelativeUntil(s.world.clock.now, args) : args,
+        ),
+      })
     : name.startsWith('materials.')
       ? residentMaterialReservationEvent({
           ...context,

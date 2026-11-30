@@ -1,6 +1,7 @@
 import { canReadGroup, communicationBlocked } from '@aivilization/information';
 import { canReadGroupInvitation } from './groupInvitationAccess';
 import type { OpenSocietyState } from './types';
+import { unreadMentions } from './publicRegistries';
 export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: number) {
   const items: {
     kind: string;
@@ -18,20 +19,31 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         at: i.at,
         readWith: 'town groups invitations',
       });
-  for (const m of Object.values(s.communication?.messages ?? {}))
-    if (
-      s.communication &&
-      m.authorId !== actorId &&
-      !s.communication.readMessageIds?.[actorId]?.includes(m.id) &&
-      canReadGroup(s.communication, actorId, m.groupId) &&
-      !communicationBlocked(s.communication, actorId, m.authorId)
-    )
+  // public-registries-v1: only a group message that names me is pushed; the rest are a count in
+  // the signposts. Without it, every unread message of my groups is listed (historical behavior).
+  if (s.publicRegistries)
+    for (const m of unreadMentions(s, actorId))
       items.push({
-        kind: 'group-message',
+        kind: 'group-mention',
         id: m.id,
         at: m.at,
         readWith: `town groups messages --group-id ${m.groupId}`,
       });
+  else
+    for (const m of Object.values(s.communication?.messages ?? {}))
+      if (
+        s.communication &&
+        m.authorId !== actorId &&
+        !s.communication.readMessageIds?.[actorId]?.includes(m.id) &&
+        canReadGroup(s.communication, actorId, m.groupId) &&
+        !communicationBlocked(s.communication, actorId, m.authorId)
+      )
+        items.push({
+          kind: 'group-message',
+          id: m.id,
+          at: m.at,
+          readWith: `town groups messages --group-id ${m.groupId}`,
+        });
   for (const p of Object.values(s.collaboration?.proposals ?? {}))
     if (p.status === 'open' && p.participants.includes(actorId) && p.consents[actorId] !== true)
       items.push({
@@ -62,7 +74,9 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         ...item,
         section:
           item.section ??
-          (item.kind === 'group-message' ? ('messages' as const) : ('decisions' as const)),
+          (item.kind === 'group-message' || item.kind === 'group-mention'
+            ? ('messages' as const)
+            : ('decisions' as const)),
       }))
       .filter((item) => item.section === section)
       .sort(
@@ -90,6 +104,8 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
       total: queues[i]!.length,
       shown: selected.filter((item) => item.section === section).length,
     })),
-    note: 'Separate bounded channels for pending decisions, accepted appointments and unread group messages. Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.',
+    note: s.publicRegistries
+      ? 'Separate bounded channels for pending decisions, accepted appointments and unread group messages that @-mention you (other group messages are a count in signposts). Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.'
+      : 'Separate bounded channels for pending decisions, accepted appointments and unread group messages. Deadlines are factual, not obligations. You may ignore or defer; query the relevant CLI for omitted items.',
   };
 }

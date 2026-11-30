@@ -451,3 +451,88 @@ test('membership is bounded by the town and one readable charter, not a fixed co
   );
   expect(create('second', town.slice(0, 2)).accepted).toBe(true);
 });
+
+test('public-registries-v1: members list a charter, a non-member applies in their own words, and an amendment without the listing ends it', () => {
+  let s = emptyCollectivesState();
+  const decide = (actorId: string, command: CollectiveCommand, listing = true, at = 1) =>
+    decideCollective({ state: s, actorId, at, command, exists, listing });
+  const ok = (actorId: string, command: CollectiveCommand, at = 1) => {
+    const r = decide(actorId, command, true, at);
+    expect(r.accepted, JSON.stringify(r)).toBe(true);
+    if (r.accepted) for (const e of r.events) s = applyCollectiveEvent(s, e);
+    return r;
+  };
+  const plain = config({ members: ['a'], voters: ['a'], threshold: 1, quorum: 1 });
+  const listed = { ...plain, listed: true };
+  // Without the policy the key is refused, as before, and nobody can apply.
+  expect(
+    decide('a', { type: 'create', id: 'club', configuration: listed, expiresAt: 500 }, false),
+  ).toEqual({ accepted: false, reason: 'invalid-collective-configuration' });
+  expect(decide('c', { type: 'apply', id: 'club', content: 'x' }, false)).toEqual({
+    accepted: false,
+    reason: 'collective-applications-not-enabled',
+  });
+  expect(
+    decide('a', {
+      type: 'create',
+      id: 'club',
+      configuration: { ...plain, listed: 'yes' },
+      expiresAt: 500,
+    }),
+  ).toEqual({ accepted: false, reason: 'invalid-collective-configuration' });
+  ok('a', { type: 'create', id: 'club', configuration: listed, expiresAt: 500 });
+  expect(s.charters.club).toMatchObject({ status: 'active', listed: true });
+  ok('a', {
+    type: 'create',
+    id: 'quiet',
+    configuration: { ...plain, listed: false },
+    expiresAt: 500,
+  });
+  expect(s.charters.quiet!.listed).toBeUndefined();
+  for (const [actor, id, content, reason] of [
+    ['c', 'quiet', 'x', 'listed-collective-not-found'],
+    ['c', 'nowhere', 'x', 'listed-collective-not-found'],
+    ['a', 'club', 'x', 'already-a-member'],
+    ['c', 'club', ' ', 'invalid-application-text'],
+  ] as const)
+    expect(decide(actor, { type: 'apply', id, content })).toEqual({ accepted: false, reason });
+  ok('c', { type: 'apply', id: 'club', content: '我想加入' });
+  expect(decide('c', { type: 'apply', id: 'club', content: '我想加入' })).toEqual({
+    accepted: true,
+    events: [],
+  });
+  ok('c', { type: 'apply', id: 'club', content: '我会修车' }, 2);
+  expect(s.applications?.club?.c).toEqual({
+    collectiveId: 'club',
+    applicantId: 'c',
+    content: '我会修车',
+    revision: 2,
+    at: 2,
+  });
+  // Replay checks the revision chain.
+  expect(() =>
+    applyCollectiveEvent(s, {
+      type: 'CollectiveApplicationChanged',
+      application: { ...s.applications!.club!.c!, revision: 2 },
+    }),
+  ).toThrow('collective-application-revision-gap');
+  // The amended configuration is the whole configuration: leaving `listed` out unlists.
+  ok('a', {
+    type: 'propose',
+    id: 'quiet-now',
+    collectiveId: 'club',
+    expectedVersion: 1,
+    terms: '不再公开',
+    action: { kind: 'amend', configuration: plain },
+    closesAt: 100,
+    executeBefore: 200,
+  });
+  ok('a', { type: 'vote', id: 'quiet-now', expectedRevision: 1, vote: 'yes' });
+  ok('a', { type: 'decide', id: 'quiet-now', expectedRevision: 2 });
+  ok('a', { type: 'execute', id: 'quiet-now', expectedRevision: 3 });
+  expect(s.charters.club!.listed).toBeUndefined();
+  expect(decide('d', { type: 'apply', id: 'club', content: 'x' })).toEqual({
+    accepted: false,
+    reason: 'listed-collective-not-found',
+  });
+});

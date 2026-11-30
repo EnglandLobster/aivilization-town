@@ -4,7 +4,7 @@ const id = text('Exact charter or decision ID', 96),
   configuration = {
     type: 'object' as const,
     description:
-      'Closed JSON: title/terms/members/voters/threshold/quorum/timing/revote. Read town wiki society/collectives.md.',
+      'Closed JSON: title/terms/members/voters/threshold/quorum/timing/revote (and listed, where the town keeps an association register). Read town wiki society/collectives.md.',
   };
 export const COLLECTIVE_TOOLS = [
   tool(
@@ -98,6 +98,26 @@ export const COLLECTIVE_TOOLS = [
     'An invited new member independently accepts or rejects joining a passed amendment.',
     true,
     { id, expectedRevision, accept: { type: 'boolean' } },
+  ),
+  tool(
+    'collectives.directory',
+    'Official town register of associations whose members chose to list them: name, purpose as written, member count, founding time and how to apply. Newest listing first; --id reads one with its full purpose.',
+    false,
+    { id, ...page },
+    [],
+  ),
+  tool(
+    'collectives.apply',
+    'Ask, in your own words, to be admitted to a listed association (town collectives directory). Asks its voters; admission is still their amendment and your join. Applying again replaces your text.',
+    true,
+    { id: text('Listed collective ID', 96), content: text('Your own words', 8000) },
+  ),
+  tool(
+    'collectives.applications',
+    'Members read applications to their collective, newest first.',
+    false,
+    { collectiveId: text('Collective ID', 96), ...page },
+    ['collectiveId'],
   ),
   tool(
     'collectives.execute',

@@ -11,6 +11,7 @@ import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { ToolRefusal, stringArg, numberArg, booleanArg, pageItems } from './arguments';
 import { objectArg } from './sharedRecordTools';
+import { executeRegistryTool } from './publicRegistries';
 export function executeCollectiveTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -90,6 +91,27 @@ export function executeCollectiveTool(
       provenance: 'resident-proposal-and-individual-votes',
     });
   }
+  if (name === 'collectives.directory') return executeRegistryTool(state, actorId, name, args);
+  if (name === 'collectives.applications') {
+    if (!state.publicRegistries) throw new ToolRefusal('public-registries-not-enabled');
+    const cid = stringArg(args, 'collectiveId'),
+      c = Object.hasOwn(s.charters, cid) ? s.charters[cid] : undefined;
+    if (!c || !c.members.includes(actorId)) throw new ToolRefusal('collective-not-found');
+    return result(
+      pageItems(
+        Object.values(s.applications?.[cid] ?? {})
+          .sort((a, b) => b.at - a.at || (a.applicantId < b.applicantId ? -1 : 1))
+          .map((a) => ({
+            ...a,
+            applicantIsMember: c.members.includes(a.applicantId),
+            provenance: 'applicant-own-words',
+            admitWith:
+              'town collectives propose with an amend action whose configuration adds the applicant to members (and voters if you want); the applicant then joins it',
+          })),
+        args,
+      ),
+    );
+  }
   if (name === 'collectives.execute' && s.decisions[id]?.action.kind === 'resource')
     return executeCollectiveResource(
       state,
@@ -125,6 +147,8 @@ export function executeCollectiveTool(
       expectedRevision: numberArg(args, 'expectedRevision'),
       accept: booleanArg(args, 'accept'),
     };
+  else if (name === 'collectives.apply')
+    command = { type: 'apply', id, content: stringArg(args, 'content') };
   else if (name === 'collectives.vote')
     command = {
       type: 'vote',
@@ -152,6 +176,7 @@ export function executeCollectiveTool(
     exists: (id) => Object.hasOwn(state.world.agents, id),
     validateResource: (collectiveId, action) =>
       validateCollectiveResourceAction(state, manifest, collectiveId, action),
+    ...(state.publicRegistries ? { listing: true } : {}),
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);
   return {
@@ -160,7 +185,9 @@ export function executeCollectiveTool(
         ? e.charter
         : e.type === 'CollectiveDecisionChanged'
           ? e.decision
-          : null,
+          : e.type === 'CollectiveApplicationChanged'
+            ? e.application
+            : null,
     ),
     effects: { collectiveEvents: d.events },
   };

@@ -29,7 +29,8 @@ type Feature =
   | 'finite-material-sources'
   | 'resident-products'
   | 'premises'
-  | 'coordination';
+  | 'coordination'
+  | 'public-registries';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -53,6 +54,12 @@ const query = (domain: string, feature: Feature, records: readonly Meaning[]): B
   participation: 'none',
   changes: 'Authorized observation only; the runtime may record the actual reading separately.',
   neverImplies: 'Visibility is not agreement, authority, truth of a claim, or permission to act.',
+});
+/** A query that also records how far the reader has looked (public-registries-v1 signposts). */
+const looked = (b: Boundary): Boundary => ({
+  ...b,
+  effects: [...b.effects, 'placeReads'],
+  receiptOnly: true,
 });
 const claim = (domain: string, feature: Feature, effects: readonly EffectFamily[]): Boundary => ({
   domain,
@@ -144,7 +151,18 @@ const declarations: readonly Declaration[] = [
     query('governance/society/world', 'public-employment', ['world-fact', 'authority']),
   ),
   declare(
-    'governance.status governance.list governance.read governance.votes governance.objections',
+    'governance.list',
+    looked(
+      query('governance/world', 'public-governance', [
+        'world-fact',
+        'attributed-claim',
+        'consent',
+        'authority',
+      ]),
+    ),
+  ),
+  declare(
+    'governance.status governance.read governance.votes governance.objections',
     query('governance/world', 'public-governance', [
       'world-fact',
       'attributed-claim',
@@ -165,7 +183,9 @@ const declarations: readonly Declaration[] = [
   ),
   declare(
     'governance.offices',
-    query('governance/world', 'public-offices', ['world-fact', 'attributed-claim', 'authority']),
+    looked(
+      query('governance/world', 'public-offices', ['world-fact', 'attributed-claim', 'authority']),
+    ),
   ),
   declare('governance.stand governance.withdraw-candidacy governance.elect', {
     ...authority('governance/world', 'public-offices', ['worldEvents']),
@@ -275,6 +295,26 @@ const declarations: readonly Declaration[] = [
     'collectives.create collectives.respond collectives.withdraw collectives.leave collectives.propose collectives.vote collectives.decide collectives.join',
     authority('collaboration/collectives', 'collectives', ['collectiveEvents']),
   ),
+  declare('collectives.apply', {
+    ...claim('collaboration/collectives', 'public-registries', ['collectiveEvents']),
+    changes:
+      'Your own application text to one listed association, addressed to its voters; a new text replaces yours.',
+    neverImplies:
+      'No membership, vote, obligation or claim on its resources: admission is still the members’ amendment and your own join.',
+  }),
+  declare(
+    'collectives.applications',
+    query('collaboration/collectives', 'public-registries', ['attributed-claim']),
+  ),
+  declare(
+    'collectives.directory orders.registry',
+    looked(
+      query('collaboration/commerce/credit', 'public-registries', [
+        'world-fact',
+        'attributed-claim',
+      ]),
+    ),
+  ),
   declare(
     'rules.list rules.read rules.capabilities rules.capability',
     query('integration', 'base', ['world-fact']),
@@ -288,8 +328,9 @@ const declarations: readonly Declaration[] = [
     changes:
       'Only this resident personal interpretations and goals; cited experiences remain separate.',
   }),
+  declare('files.index', looked(query('information', 'base', ['attributed-claim', 'authority']))),
   declare(
-    'files.index files.read files.list files.search files.history spaces.list messages.list',
+    'files.read files.list files.search files.history spaces.list messages.list',
     query('information', 'base', ['attributed-claim', 'authority']),
   ),
   declare('spaces.create', authority('information', 'base', ['informationEvents'])),
@@ -320,7 +361,7 @@ const declarations: readonly Declaration[] = [
   ),
   declare('groups.messages', {
     ...query('information', 'communication', ['attributed-claim']),
-    effects: ['communicationEvents'],
+    effects: ['communicationEvents', 'placeReads'],
     receiptOnly: true,
   }),
   declare(
@@ -500,6 +541,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'group-control': !!state.communication?.groupControlPolicy,
     'program-conditions': !!state.coordination?.conditionsPolicy,
     coordination: !!state.coordination,
+    'public-registries': !!state.publicRegistries,
   };
   return {
     feature,

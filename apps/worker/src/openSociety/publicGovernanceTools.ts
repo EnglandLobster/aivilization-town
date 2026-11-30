@@ -19,6 +19,7 @@ import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { controllerAvailable } from './resourceControlAccess';
 import { publicMoneyView } from './publicMoney';
+import { placeReadEffects } from './publicRegistries';
 
 /** Resident lists longer than this are previewed in reads; the recorded state keeps every member. */
 const MEMBER_PREVIEW = 100;
@@ -54,7 +55,11 @@ export function executePublicGovernanceTool(
     at = s.world.clock.now,
     result = (data: unknown): ToolExecution => ({ data, effects: {} });
   if (name === 'governance.housing') return result(publicHousingQuery(s.world, args));
-  if (name === 'governance.offices') return result(publicOfficesQuery(s.world, actorId, args));
+  if (name === 'governance.offices')
+    return {
+      data: publicOfficesQuery(s.world, actorId, args),
+      effects: args.section === 'acts' ? placeReadEffects(s, actorId, 'office-acts') : {},
+    };
   if (name === 'governance.employment')
     return result(publicEmploymentQuery(s.world, actorId, args));
   if (name === 'governance.status') {
@@ -89,8 +94,8 @@ export function executePublicGovernanceTool(
     });
   }
   if (name === 'governance.list')
-    return result(
-      pageItems(
+    return {
+      data: pageItems(
         Object.values(a.proposals)
           .sort((l, r) => r.createdAt - l.createdAt || l.id.localeCompare(r.id, 'en'))
           .map((p) => ({
@@ -107,7 +112,8 @@ export function executePublicGovernanceTool(
           })),
         args,
       ),
-    );
+      effects: placeReadEffects(s, actorId, 'decisions'),
+    };
   const id = stringArg(args, 'id');
   if (['governance.read', 'governance.votes', 'governance.objections'].includes(name)) {
     const p = a.proposals[id];

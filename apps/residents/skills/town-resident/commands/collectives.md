@@ -6,7 +6,7 @@
 town collectives create [flags]
 Propose your own charter; only your own consent is recorded. Others must independently accept.
 --id <string> (required) maxLength=96 Exact charter or decision ID
---configuration <object> (required) Closed JSON: title/terms/members/voters/threshold/quorum/timing/revote. Read town wiki society/collectives.md.
+--configuration <object> (required) Closed JSON: title/terms/members/voters/threshold/quorum/timing/revote (and listed, where the town keeps an association register). Read town wiki society/collectives.md.
 --expires-at <integer> (required) min=0 max=9007199254740991 Founding invitation simulation deadline
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
@@ -148,6 +148,42 @@ An invited new member independently accepts or rejects joining a passed amendmen
 --id <string> (required) maxLength=96 Exact charter or decision ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Exact object revision
 --accept <boolean> (required)
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## collectives directory
+
+```text
+town collectives directory [flags]
+Official town register of associations whose members chose to list them: name, purpose as written, member count, founding time and how to apply. Newest listing first; --id reads one with its full purpose.
+--id <string> (optional) maxLength=96 Exact charter or decision ID
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## collectives apply
+
+```text
+town collectives apply [flags]
+Ask, in your own words, to be admitted to a listed association (town collectives directory). Asks its voters; admission is still their amendment and your join. Applying again replaces your text.
+--id <string> (required) maxLength=96 Listed collective ID
+--content <string> (required) maxLength=8000 Your own words
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+--content-stdin Read original content from stdin instead of --content (terminal use).
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## collectives applications
+
+```text
+town collectives applications [flags]
+Members read applications to their collective, newest first.
+--collective-id <string> (required) maxLength=96 Collective ID
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

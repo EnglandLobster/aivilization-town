@@ -86,6 +86,8 @@ export function createTownManifest(
     readonly publicPayments?: boolean;
     /** Off unless given (public-offices-v1, needs publicPayments); no profile enables it. */
     readonly publicOffices?: boolean;
+    /** Off unless given (public-registries-v1); no profile enables it. */
+    readonly publicRegistries?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

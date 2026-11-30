@@ -16,6 +16,7 @@ import type {
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { messageWakeAt } from './attention';
+import { placeReadEffects } from './publicRegistries';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
 /**
@@ -45,10 +46,13 @@ export function executeInformationTool(input: {
       if (args[key] !== undefined) filter[key] = stringArg(args, key);
     if (filter.spaceId !== undefined && !visible(filter.spaceId))
       throw new ToolRefusal('not-found');
-    return result({
-      indexVersion: DOCUMENT_INDEX_VERSION,
-      ...pageItems(indexInformationDocuments(info, actorId, filter), args),
-    });
+    return {
+      data: {
+        indexVersion: DOCUMENT_INDEX_VERSION,
+        ...pageItems(indexInformationDocuments(info, actorId, filter), args),
+      },
+      effects: placeReadEffects(state, actorId, 'posts'),
+    };
   }
   if (name === 'spaces.list') {
     const query = stringArg(args, 'query').toLocaleLowerCase();

@@ -1,5 +1,17 @@
 # orders
 
+## orders registry
+
+```text
+town orders registry [flags]
+Official town register of commerce facts as committed: completed orders, orders cancelled or refunded after payment (and who did it), settlements, loan defaults. Parties, kind, amount, time; newest first. Optionally only lines naming one resident.
+--resident-id <string> (optional) maxLength=96 Only lines with this resident as a party
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## orders create
 
 ```text

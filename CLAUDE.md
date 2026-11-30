@@ -30,7 +30,8 @@ before proposing or changing any open-resident mechanism. It is the current agre
 standard: when work shows it is wrong or incomplete, revise it and follow the revised version (say so
 in the commit and to the owner). Record new agreements about the society there as plain consensus (no
 attribution, no record of which examples came up); progress and implementation detail stay in the
-other `specs/` files.
+other `specs/` files. **`specs/SOCIETY_STATUS.md` is the per-facet status overview** (what each
+facet has, behind which flag, with which evidence class); update its rows whenever a package merges.
 
 **`AGENTS.md` is the authoritative engineering/DDD constraint document** (bounded-context ownership,
 dependency direction, accounting invariants, event/time semantics). Read it before adding a domain

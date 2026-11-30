@@ -51,6 +51,36 @@ export function parseResidentCommand(command: string): string[] {
   return argv.slice(1);
 }
 
+/** Spellings residents use for the one good of `--item NAME --quantity N`. */
+const ITEM_NAME_FLAGS = new Set([
+  '--item',
+  '--item-name',
+  '--commodity',
+  '--commodity-name',
+  '--product-name',
+]);
+const ITEM_NAME_KEYS = ['item', 'itemName', 'commodity', 'commodityName', 'productName', 'name'];
+/** `[{"item":"Rice","quantity":3}]` as `{"Rice":3}`; anything else is left as it was given. */
+function itemsFromList(list: unknown[]): unknown {
+  const items: Record<string, unknown> = {};
+  for (const entry of list) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return list;
+    const keys = Object.keys(entry);
+    const nameKey = keys.find((k) => ITEM_NAME_KEYS.includes(k));
+    const e = entry as Record<string, unknown>;
+    const itemName = nameKey === undefined ? undefined : e[nameKey];
+    if (
+      keys.length !== 2 ||
+      !keys.includes('quantity') ||
+      typeof itemName !== 'string' ||
+      Object.hasOwn(items, itemName)
+    )
+      return list;
+    items[itemName] = e.quantity;
+  }
+  return items;
+}
+
 /** CLI flag spelling of a capability argument: camelCase becomes kebab-case. */
 export const capabilityFlagName = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -71,12 +101,25 @@ export function parseCapabilityFlags(
   } = {},
 ): Record<string, unknown> {
   const args: Record<string, unknown> = { ...options.preset };
-  for (let index = 0; index < flags.length; index++) {
+  const properties = definition.inputSchema.properties;
+  // `town stocks read stock-7`: a first word that is not a flag is the command's own `--id`.
+  const positionalId =
+    flags[0] !== undefined && !flags[0].startsWith('--') && properties.id?.type === 'string';
+  // `--item NAME --quantity N` for a command that takes `--items '{"NAME":N}'`.
+  const singleItem = properties.items?.type === 'object' && properties.quantity === undefined;
+  let item: { name?: string; quantity?: string } | undefined;
+  for (let index = positionalId ? 1 : 0; index < flags.length; index++) {
     const flag = flags[index]!;
     if (!flag.startsWith('--')) throw new Error(`expected-flag:${flag}`);
     const value = flags[++index];
     if (value === undefined) throw new Error(`missing-value:${flag}`);
-    const properties = definition.inputSchema.properties;
+    if (singleItem && (ITEM_NAME_FLAGS.has(flag) || flag === '--quantity')) {
+      item ??= {};
+      const key = flag === '--quantity' ? 'quantity' : 'name';
+      if (item[key] !== undefined) throw new Error(`duplicate-flag:${flag}`);
+      item[key] = value;
+      continue;
+    }
     // `town stocks read --stock-id X`: other commands name this thing `--stock-id`, so the group's
     // own commands accept that spelling for their `--id` too.
     const ownId = `--${definition.name.split('.')[0]!.replace(/s$/, '')}-id`;
@@ -110,10 +153,23 @@ export function parseCapabilityFlags(
       } catch {
         throw new Error(`invalid-json:${name}`);
       }
+      if (name === 'items' && Array.isArray(parsed)) parsed = itemsFromList(parsed);
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
         throw new Error(`invalid-object:${name}`);
       args[name] = parsed;
     } else throw new Error('unsupported-cli-type');
+  }
+  if (positionalId) {
+    if (args.id !== undefined) throw new Error('duplicate-flag:--id');
+    args.id = flags[0];
+  }
+  if (item !== undefined) {
+    if (args.items !== undefined) throw new Error('duplicate-flag:--items');
+    if (item.name === undefined || item.quantity === undefined)
+      throw new Error('item-needs-name-and-quantity');
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(item.quantity))
+      throw new Error('invalid-number:--quantity');
+    args.items = { [item.name]: Number(item.quantity) };
   }
   for (const name of definition.inputSchema.required)
     if (

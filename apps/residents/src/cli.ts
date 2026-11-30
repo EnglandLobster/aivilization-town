@@ -54,6 +54,7 @@ const { values, positionals } = parseArgs({
     'public-offices': { type: 'boolean' },
     'open-labor': { type: 'boolean' },
     'outside-trader': { type: 'boolean' },
+    'public-registries': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -139,6 +140,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--outside-trader (outside-market-trader-v1: the outside buys 25% below and sells 25% above spot, its prices drift back
           toward reference prices each day and seeded outside events shift one good for a few days; completed resident orders
           enter a public price record in city observe --view market)]
+          [--public-registries (public-registries-v1: official registers of listed associations and of completed, cancelled or
+          refunded orders and loan defaults; every wake carries the same signposts with counts of what is new since your
+          last look; group messages are counted, not pushed, except those that @-mention you)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -351,6 +355,7 @@ async function main() {
       'public-offices',
       'open-labor',
       'outside-trader',
+      'public-registries',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -496,6 +501,7 @@ async function main() {
           ...(values['public-offices'] ? { publicPayments: true, publicOffices: true } : {}),
           ...(values['open-labor'] ? { openLabor: true } : {}),
           ...(values['outside-trader'] ? { outsideTrader: true } : {}),
+          ...(values['public-registries'] ? { publicRegistries: true } : {}),
         })
       : undefined,
   );

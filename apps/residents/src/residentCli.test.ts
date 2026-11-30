@@ -17,7 +17,7 @@ const connection = { endpoint: 'http://127.0.0.1:12345', token: 'test-resident-t
 afterEach(() => vi.unstubAllGlobals());
 
 test('all registered capabilities have unique executable CLI routes with typed HTTP arguments', async () => {
-  expect(RESIDENT_COMMANDS).toHaveLength(244);
+  expect(RESIDENT_COMMANDS).toHaveLength(248);
   expect(new Set(RESIDENT_COMMANDS.map((command) => command.route)).size).toBe(
     OPEN_SOCIETY_TOOLS.length,
   );
@@ -336,7 +336,7 @@ test('unknown operations use only a registered group repair entry and never inve
   for (const [args, help] of [
     [['files', 'invented'], 'town help files'],
     [['invented', 'operation'], 'town help'],
-    [['messages', 'read', 'positional-id'], 'town messages read --help'],
+    [['messages', 'read', 'positional-id', 'extra'], 'town messages read --help'],
   ] as const) {
     const rejected = await runResidentCli(args, connection);
     expect(rejected.exitCode).toBe(2);

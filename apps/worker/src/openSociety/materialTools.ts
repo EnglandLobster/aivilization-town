@@ -405,12 +405,49 @@ export function executeMaterialTool(
     a,
     parseMaterialCommand(
       name,
-      Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'enterpriseId')),
+      Object.fromEntries(
+        Object.entries(personalDefaults(s, a, name, args)).filter(([k]) => k !== 'enterpriseId'),
+      ),
     ),
     requestId,
     personalControlAuthorization(a),
     typeof args.enterpriseId === 'string' ? args.enterpriseId : undefined,
   );
+}
+/**
+ * The forms residents write for their own actions, where they mean one thing: `stocks withdraw`
+ * without `--recipient-id` takes the goods yourself and without `--expected-revision` takes them
+ * from the stock as it is now; `production start --for-seconds N` works N simulated seconds from
+ * now (as `--until now + N s`).
+ */
+function personalDefaults(
+  s: OpenSocietyState,
+  actorId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (name === 'stocks.withdraw') {
+    const stock = s.world.materials?.stocks[stringArg(args, 'id')];
+    return {
+      ...args,
+      recipientId: args.recipientId ?? actorId,
+      expectedRevision: args.expectedRevision ?? stock?.revision ?? 0,
+    };
+  }
+  if (name === 'production.start') return withRelativeUntil(s.world.clock.now, args);
+  return args;
+}
+/** `--for-seconds N` instead of `--until`: the deadline N simulated seconds from now. */
+export function withRelativeUntil(now: number, args: Record<string, unknown>) {
+  const { forSeconds, ...rest } = args;
+  if (forSeconds === undefined) {
+    if (rest.until === undefined) throw new ToolRefusal('until-or-for-seconds-required');
+    return rest;
+  }
+  if (rest.until !== undefined) throw new ToolRefusal('give-until-or-for-seconds-not-both');
+  if (typeof forSeconds !== 'number' || !Number.isSafeInteger(forSeconds) || forSeconds < 1)
+    throw new ToolRefusal('invalid-for-seconds');
+  return { ...rest, until: now + forSeconds * 1000 };
 }
 const allowed = new Set([
   'stocks.configure',

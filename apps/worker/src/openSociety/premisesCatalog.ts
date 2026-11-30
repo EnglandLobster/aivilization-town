@@ -93,9 +93,15 @@ export const PREMISES_TOOLS = [
   ),
   tool(
     'construction.start',
-    'Personally begin finite real work at the external site while capable and idle; naming workers never starts them.',
+    'Personally begin finite real work at the external site while capable and idle; naming workers never starts them. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now.',
     true,
-    { id, expectedRevision, until: integer('Simulation deadline in milliseconds') },
+    {
+      id,
+      expectedRevision,
+      until: integer('Simulation deadline in milliseconds'),
+      forSeconds: { ...integer('Simulated seconds from now', 86_400), minimum: 1 },
+    },
+    ['id', 'expectedRevision'],
   ),
   ...['leave', 'cancel', 'finish'].map((op) =>
     tool(

@@ -8,6 +8,7 @@ import {
   emptyCollectivesState,
   parseCollectiveAction,
   parseCollectiveConfiguration,
+  type CollectiveApplication,
   type CollectiveCharter,
   type CollectiveConfiguration,
   type CollectiveCommand,
@@ -123,7 +124,13 @@ export function decideCollective(input: {
   command: CollectiveCommand;
   exists: (id: string) => boolean;
   validateResource?: (collectiveId: string, action: CollectiveResourceAction) => string | undefined;
+  /**
+   * public-registries-v1: charters may carry `listed`, and a non-member may apply to a listed
+   * active collective. Absent: neither is accepted.
+   */
+  listing?: boolean;
 }): CollectiveResult {
+  const listing = input.listing === true;
   const { state: s, actorId: a, at, command: cmd } = input;
   assertCollectivesPolicy(s.policy);
   if (!collectiveId(a) || !input.exists(a) || !Number.isSafeInteger(at) || at < 0)
@@ -160,7 +167,7 @@ export function decideCollective(input: {
       ).length >= s.policy.maxCollectivesPerFounder
     )
       return no('collective-quota-exceeded');
-    const config = parseCollectiveConfiguration(cmd.configuration, s.policy, input.exists);
+    const config = parseCollectiveConfiguration(cmd.configuration, s.policy, input.exists, listing);
     if (!config || !config.members.includes(a) || !future(cmd.expiresAt))
       return no('invalid-collective-configuration');
     // Members are bounded by the population; a charter must still fit one read.
@@ -235,7 +242,7 @@ export function decideCollective(input: {
       cmd.executeBefore <= cmd.closesAt
     )
       return no('invalid-decision-terms-or-time');
-    const action = parseCollectiveAction(cmd.action, s.policy, input.exists);
+    const action = parseCollectiveAction(cmd.action, s.policy, input.exists, listing);
     if (!action) return no('invalid-collective-action');
     if (action.kind === 'amend' && !readableConfiguration(action.configuration))
       return no('collective-charter-too-large-to-read');
@@ -282,6 +289,23 @@ export function decideCollective(input: {
       }),
     );
   }
+  if (cmd.type === 'apply') {
+    if (!listing) return no('collective-applications-not-enabled');
+    const c = s.charters[cmd.id];
+    if (!c || c.status !== 'active' || c.listed !== true) return no('listed-collective-not-found');
+    if (c.members.includes(a)) return no('already-a-member');
+    if (!collectiveText(cmd.content, s.policy.maxText)) return no('invalid-application-text');
+    const previous = s.applications?.[c.id]?.[a];
+    if (previous?.content === cmd.content) return yes();
+    const application: CollectiveApplication = {
+      collectiveId: c.id,
+      applicantId: a,
+      content: cmd.content,
+      revision: (previous?.revision ?? 0) + 1,
+      at,
+    };
+    return yes({ type: 'CollectiveApplicationChanged', application });
+  }
   const d = s.decisions[cmd.id];
   if (!d || !canReadCollectiveDecision(s, d, a)) return no('decision-not-found');
   if (d.revision !== cmd.expectedRevision) return no('revision-conflict');
@@ -321,7 +345,9 @@ export function decideCollective(input: {
   if (d.action.kind === 'resource') return no('resource-execution-requires-application');
   if (!d.invitedMembers.every((id) => d.joinConsents[id] === true))
     return no('new-member-consent-required');
-  const c = s.charters[d.collectiveId]!;
+  // The amended configuration is the whole configuration: a listing it omits ends.
+  const { listed, ...c } = s.charters[d.collectiveId]!;
+  void listed;
   return yes(
     charterEvent({
       ...c,
@@ -363,6 +389,16 @@ export function applyCollectiveEvent(
       ...s,
       charters: { ...s.charters, [c.id]: c },
       charterHistory: { ...s.charterHistory, [c.id]: [...(s.charterHistory[c.id] ?? []), c] },
+    };
+  }
+  if (e.type === 'CollectiveApplicationChanged') {
+    const p = e.application;
+    const own = s.applications?.[p.collectiveId];
+    if (p.revision !== (own?.[p.applicantId]?.revision ?? 0) + 1)
+      throw new Error('collective-application-revision-gap');
+    return {
+      ...s,
+      applications: { ...s.applications, [p.collectiveId]: { ...own, [p.applicantId]: p } },
     };
   }
   const d = e.decision;

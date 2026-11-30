@@ -12,5 +12,7 @@
 - `payments request --payers 居民ID --payers 另一ID --amount-each 金额`：等额分摊请求，每个人独立 `payments pay`，不能替别人扣款。
 - `deposits lock`：自愿锁入押金。受益人 `deposits release` 退回付款人；付款人 `deposits settle` 付给受益人。
 
+镇上启用 public-registries-v1 时，`orders registry` 是全镇的交易登记处：按时间列出已完成的订单、付款后取消或退款的订单（以及谁取消、谁退款）、和解和贷款违约，只写双方、种类、金额和时间，每行有固定的 id；`--resident-id` 只看某人做过当事人的行。它只记已经发生的事实，不打分、不排名，怎么看由你自己判断。
+
 所有写入支持 --request-id 幂等重试。成功以真实事件、账户和库存为准，发帖不是下单。系统不判定“好吃”或统一评分；你可以保留自己的印象并发布原始评价。
 [报价](../commands/offers.md) · [订单](../commands/orders.md) · [付款](../commands/payments.md) · [押金](../commands/deposits.md) · [生活索引](../life/index.md)

@@ -149,9 +149,9 @@ const AGENT_SHEET_FLAGS: Readonly<Record<string, string>> = {
   'production gather':
     "--expected-revision is the stock's revision (stocks read); --source-revision is the source's (sources list); --workers repeats per person allowed to work, e.g. your own ID",
   'production start':
-    "--expected-revision is the order's revision and --until an absolute simulation time within its workWindow (production read)",
+    "--expected-revision is the order's revision; --for-seconds is how long you work from now (or --until, an absolute simulation time); asking for more than is left ends with the work",
   'stocks withdraw':
-    '--recipient-id is your own ID (you take the goods, present and idle); --items is one JSON object, e.g. \'{"Wood":4}\'',
+    'you take the goods yourself (present and idle) unless --recipient-id names someone; --items is one JSON object, e.g. \'{"Wood":4}\'',
   'market trade': 'sells from or buys into what you carry (your inventory), not a stock',
 };
 const AGENT_SHEET_EXTRA: Readonly<Record<string, readonly AgentSheetCommand[]>> = {

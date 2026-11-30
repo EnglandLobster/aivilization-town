@@ -19,6 +19,7 @@ import { nearestFirst, travelFromResident } from './nearby';
 import { residentIdentity } from './residentIdentity';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
+import { publicSignposts } from './publicRegistries';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -254,7 +255,9 @@ export function buildOpenResidentContext(
       : {}),
     previousHandoff: lastTurn?.summary.slice(0, delivery.handoffChars) ?? null,
     previousHandoffTruncated: (lastTurn?.summary.length ?? 0) > delivery.handoffChars,
-    ...(state.cityApps === undefined
+    // public-registries-v1: the signposts replace the static directory of city apps.
+    ...(state.publicRegistries ? { signposts: publicSignposts(state, actorId) } : {}),
+    ...(state.cityApps === undefined || state.publicRegistries
       ? {}
       : {
           publicServices: {

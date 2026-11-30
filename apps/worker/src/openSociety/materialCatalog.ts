@@ -97,9 +97,10 @@ export const MATERIAL_TOOLS = [
   ),
   tool(
     'stocks.withdraw',
-    'Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient.',
+    'Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given as --item NAME --quantity N.',
     true,
     { id, expectedRevision, recipientId: id, items },
+    ['id', 'items'],
   ),
   tool(
     'stocks.offer',
@@ -215,9 +216,15 @@ export const MATERIAL_TOOLS = [
   ),
   tool(
     'production.start',
-    'Personally work while present, capable and idle with an available workstation where required. Until is an absolute simulation deadline. Partial work is allowed: choose any positive duration within production read workWindow, not necessarily a whole recipe. Leave early with production leave; output requires actual labor.',
+    'Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (production read workWindow) ends with the work. Leave early with production leave; output requires actual labor.',
     true,
-    { id, expectedRevision, until: integer('Simulation milliseconds') },
+    {
+      id,
+      expectedRevision,
+      until: integer('Simulation milliseconds'),
+      forSeconds: { ...integer('Simulated seconds from now', 86_400), minimum: 1 },
+    },
+    ['id', 'expectedRevision'],
   ),
   tool(
     'production.leave',

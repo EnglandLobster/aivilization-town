@@ -40,6 +40,7 @@ import type {
   InformationState,
 } from '@aivilization/information';
 import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
+import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { WorldEvent, WorldProjection } from '@aivilization/world';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
@@ -59,6 +60,8 @@ export type OpenSocietyManifest = {
   readonly programConditionsPolicy?: ProgramConditionsPolicy;
   readonly programActionsPolicy?: ProgramActionsPolicy;
   readonly collectivesPolicy?: CollectivesPolicy;
+  /** public-registries-v1: official registers, wake signposts, only addressed group messages pushed. */
+  readonly publicRegistriesPolicy?: PublicRegistriesPolicy;
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
@@ -178,6 +181,8 @@ export type OpenSocietyState = {
   readonly collaboration?: CollaborationState;
   readonly communication?: CommunicationState;
   readonly cityApps?: CityAppDirectory;
+  /** public-registries-v1; derived from committed facts at each commit (see recordPublicFacts). */
+  readonly publicRegistries?: PublicRegistriesState;
   readonly revision: number;
   readonly worldSequence: number;
   readonly world: WorldProjection;
@@ -226,6 +231,8 @@ export type OpenSocietyEffects = {
   readonly arrivals?: readonly ResidentIdentity[];
   readonly reminders?: readonly ResidentReminder[];
   readonly turns?: readonly ResidentTurn[];
+  /** public-registries-v1: the actor read these public places up to these counts. */
+  readonly placeReads?: readonly PlaceRead[];
 };
 export type CityAppDirectory = {
   readonly version: string;

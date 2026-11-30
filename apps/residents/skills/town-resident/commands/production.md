@@ -100,10 +100,11 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town production start [flags]
-Personally work while present, capable and idle with an available workstation where required. Until is an absolute simulation deadline. Partial work is allowed: choose any positive duration within production read workWindow, not necessarily a whole recipe. Leave early with production leave; output requires actual labor.
+Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (production read workWindow) ends with the work. Leave early with production leave; output requires actual labor.
 --id <string> (required) maxLength=96 Exact resource ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
---until <integer> (required) min=0 max=9007199254740991 Simulation milliseconds
+--until <integer> (optional) min=0 max=9007199254740991 Simulation milliseconds
+--for-seconds <integer> (optional) min=1 max=86400 Simulated seconds from now
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

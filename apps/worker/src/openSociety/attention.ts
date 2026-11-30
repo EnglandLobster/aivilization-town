@@ -1,6 +1,7 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { effectiveController } from '@aivilization/authority';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
+import { MENTION } from './publicRegistries';
 
 /**
  * When a direct message should wake its recipient. Without a pacing policy this is the arrival
@@ -76,7 +77,9 @@ const residentTarget = (value: unknown): string | undefined => {
  * Everything in a commit that asks specific residents for their own response, with whom it asks.
  * `state` is the state before the commit, to tell a new request from a later step of an old one.
  * Group messages, collective proposals and votes, public
- * governance, files and transfers address a group or nobody in particular and are not listed.
+ * governance, files and transfers address a group or nobody in particular and are not listed;
+ * with public-registries-v1 an application to a listed collective (to its voters) and a group
+ * message naming `@resident-id` (to that member) are.
  * Control handover offers (`resources.offer`) are not listed yet.
  */
 function addressedRequests(
@@ -88,6 +91,22 @@ function addressedRequests(
     if (e.type === 'MessageSent')
       out.push({ kind: 'message', id: e.message.id, to: [e.message.recipientId] });
   for (const e of effects.communicationEvents ?? []) {
+    // public-registries-v1: a group message that names `@resident-id` is addressed to them.
+    if (e.type === 'GroupMessageSent' && state.publicRegistries && state.communication) {
+      const members = state.communication.groups[e.message.groupId]?.members ?? [];
+      const named = [...e.message.content.matchAll(MENTION)]
+        .map((m) => m[1]!)
+        .filter(
+          (id) =>
+            members.includes(id) && !state.communication?.blocked[id]?.includes(e.message.authorId),
+        );
+      if (named.length)
+        out.push({
+          kind: 'group-mention',
+          id: e.message.id,
+          to: [...new Set(named)].slice(0, state.publicRegistries.policy.mentionsPerMessage),
+        });
+    }
     if (e.type !== 'GroupInvitationChanged') continue;
     const i = e.invitation;
     if (i.status !== 'pending' || state.communication?.invitations[i.id] !== undefined) continue;
@@ -122,6 +141,10 @@ function addressedRequests(
           id: c.id,
           to: c.members.filter((id) => c.consents[id]?.accepted !== true),
         });
+    } else if (e.type === 'CollectiveApplicationChanged') {
+      // public-registries-v1: an application asks the voters, who can propose the admission.
+      const c = state.collectives?.charters[e.application.collectiveId];
+      if (c) out.push({ kind: 'collective-application', id: c.id, to: c.voters });
     } else if (e.type === 'CollectiveDecisionChanged') {
       // A passed amendment that admits new members waits for each of them to join.
       const d = e.decision;

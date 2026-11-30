@@ -200,10 +200,16 @@ migration, and the fail-closed contracts that must not regress.
 What this society is meant to become, and the test every mechanism must pass (does it change the
 cost of a choice, or make the choice for someone?), is in `specs/SOCIETY_ARCHITECTURE.md`.
 
-A second agent mode alongside the canonical planner. There is **no candidate-action menu**: each
-resident's only tool is a restricted command executor (native agent: one `town` tool; OpenCode: a restricted shell) that runs the
-identity-bound `town` CLI (no pipes/redirection/host commands; identity comes from the token, never
-from a model-supplied actor ID). Residents set their own goals.
+A second agent mode alongside the canonical planner. There is **no candidate-action menu** and no
+invented command syntax for the model. The native agent (`resident-agent-v2`) gives each resident
+typed function tools generated from the catalog: about 25 everyday ones inline, the rest reached
+through an area index (`open_category`, then `call_tool`; `residentAgentTools.ts`). The tools array
+is static so it stays in the provider's prompt cache. Each resident keeps **one continuing
+conversation** (`agent/<id>/conversation.json`). A wake appends only why it woke and a diff of its
+context (`contextDiff.ts`), history is never rewritten, and past a token threshold the resident
+writes a handoff and a new conversation opens. OpenCode keeps the identity-bound `town` CLI in a
+restricted shell (no pipes/redirection/host commands). Either way identity comes from the token,
+never from a model-supplied actor ID. Residents set their own goals.
 
 - **Capability catalog**: `openSociety/catalog.ts` aggregates per-area `*Catalog.ts` files into
   `OPEN_SOCIETY_TOOLS` (versioned `OPEN_CAPABILITY_CATALOG_VERSION`); `*Tools.ts` implement them by

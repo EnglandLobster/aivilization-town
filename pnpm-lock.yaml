@@ -157,6 +157,9 @@ importers:
       '@aivilization/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@aivilization/credit':
+        specifier: workspace:*
+        version: link:../../packages/credit
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../../packages/economy
@@ -254,6 +257,9 @@ importers:
       '@aivilization/authority':
         specifier: workspace:*
         version: link:../authority
+      '@aivilization/credit':
+        specifier: workspace:*
+        version: link:../credit
       '@aivilization/society':
         specifier: workspace:*
         version: link:../society

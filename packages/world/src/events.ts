@@ -1,3 +1,8 @@
+import type { PublicBankChanged } from '@aivilization/credit';
+import type {
+  PublicOfficesSettledPayload,
+  ResidentImmigrationLimitsChanged,
+} from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
@@ -1725,7 +1730,12 @@ export type WorldEventPayloadByType = {
     readonly housingChange?: PublicHousingChanged;
     readonly employmentChange?: PublicEmploymentChanged;
     readonly publicPayment?: PublicPaymentCommit;
+    /** public-offices-v1: `set-bank`, or invalidating an act that set it. */
+    readonly bankChange?: PublicBankChanged;
+    /** public-offices-v1: `set-immigration`, or invalidating an act that set it. */
+    readonly immigrationChange?: ResidentImmigrationLimitsChanged;
   };
+  readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

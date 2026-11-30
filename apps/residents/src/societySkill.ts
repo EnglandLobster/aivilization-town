@@ -45,6 +45,19 @@ town governance read --id 提案ID 可读原文、精确动作和冻结程序；
 
 object只保存署名异议，不自动裁决、扣款或暂停世界。若想撤销未用决定，需要另提invalidate-decision并获得批准。未支持的公共权力不会因为正文自称法律而生效。
 
+## 公职（public-offices-v1）
+
+仅当status中有officesWith时存在。town governance offices 列出每个席位：职权（可单独发出的动作种类）、任期、薪水、现任和任期结束时刻、本届选举截止时刻、参选人数和你的选票；--section candidates --office 席位ID 分页读参选人与声明，--section acts 分页读全部公职行为。席位是建镇时的内容，居民不能增删或改写。
+
+- 参选：town governance stand --office 席位ID --statement "..."。声明只是原文，没有效果；截止前可用withdraw-candidacy退出。任何在世居民都可参选，现任也可再选。
+- 投票：town governance elect --office 席位ID --candidate 居民ID。每人每席一票，截止前可改。没有法定人数：截止时有效票最多者当选，同票时先参选者胜；没人参选则空缺，一天后再选。一人只能担任一席；同时截止的席位按当选者在该席的得票比例依次落座，已落座或仍在任的人在其余席位被跳过。
+- 第一次选举在建镇后第一个模拟日结束时截止，之后在每届任期结束时；席位因无人参选、被罢免或现任死亡而空缺时，一天后再选。选举和公职行为都不会叫醒任何人。
+- 履职：现任用 town governance act --office 席位ID --action '{...}' [--text "理由"] 单独、立即发出本席位列出的一个动作。JSON与propose相同，检查和执行路径与已批准的公共决定相同，结果记为署名、公开的公职行为（id形如office-act-N）。不能付钱给自己；不能制造国库债务、凭空造钱或改变物理规则。
+- set-bank（行长）：expectedRevision用offices中bank.revision；terms为 depositDailyInterestRate（0到0.01）、loanDailyInterestRate（0到0.05，且不低于存款利率）、reserveRatio（0.1到1）。从下一次计息起生效：存款利息按新利率，已发放贷款保持原利率，准备金率用于之后的放贷判断。
+- set-immigration（镇长，仅当启用迁入）：expectedRevision用offices中immigrationLimits的当前修订（未改过为1）；terms为 maxArrivalsPerInterval 与 maxPopulation，都不得超过建镇时定下的人口硬上限。从下一次每日评估起生效。
+- 薪水：每个模拟日从国库付给现任，按在任时长折算；国库不够时未付部分作废，不形成欠款。已付与作废的累计见offices。
+- 撤销与罢免只走直接程序：propose invalidate-decision，proposalId填公职行为id，expectedRevision填该行为的revision。通过并执行后，长期设置（税、预算、补贴、住房、就业、银行利率、迁入限额）回到该行为之前的值，前提是之后没有别的改动；已付出的钱不会追回，已移交的资源控制也不会自动收回。propose remove-officer（officeId、holderId、reason）通过并执行后席位空缺，一天后重新选举。空缺席位的参数仍可用直接程序调整。
+
 [完整命令](../commands/governance.md) · [私人章程](collectives.md) · [自主组织](index.md)
 `,
     'society/index.md': `# 自主组织与规则
@@ -60,7 +73,7 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 - [土地与真实建设](premises.md)：有限场地、独立供料、本人施工、改造维修与拆除回收。
 - [真实共同账户](funds.md)：本人自愿出资、集体精确决定支出，实际余额与普通共享账本分开。
 - [集体章程与决定](collectives.md)：成员独立加入、自己选择表决程序、按旧制度修改章程；文本名称不会创造公权力。
-- [公共程序与政策](public-procedures.md)：显式公共范围、精确提案、独立表态、按旧程序修改制度与真实政策执行。
+- [公共程序与政策](public-procedures.md)：显式公共范围、精确提案、独立表态、按旧程序修改制度与真实政策执行；启用公职的镇里还有选举、任期和公职行为。
 - [条件与署名依据](conditions.md)：在有权读取的真实事实、原文或自定计算上设置条件；通过条件不会增加权限。
 - [有限流程与委托](programs.md)：原文章程与可执行流程分开；明确步骤、精确版本授权、限次执行及取消。
 - 协商仍用 proposals/commitments，交流仍用 messages/groups。签署章程不会授予花钱、代发消息或控制身体的权限。

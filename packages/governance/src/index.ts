@@ -7,3 +7,4 @@ export * from './events';
 
 export * from './employment';
 export * from './payment';
+export * from './offices';

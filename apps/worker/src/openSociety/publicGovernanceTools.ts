@@ -5,10 +5,14 @@ import { publicEmploymentQuery } from './publicEmploymentQuery';
 import {
   assertPublicAction,
   type PublicAction,
-  type PublicCommand,
   type PublicProcedure,
 } from '@aivilization/governance';
-import { residentPublicGovernanceCommand, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  residentPublicGovernanceCommand,
+  type ResidentPublicGovernanceCommand,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
+import { publicOfficesQuery } from './publicOfficesView';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
@@ -50,6 +54,7 @@ export function executePublicGovernanceTool(
     at = s.world.clock.now,
     result = (data: unknown): ToolExecution => ({ data, effects: {} });
   if (name === 'governance.housing') return result(publicHousingQuery(s.world, args));
+  if (name === 'governance.offices') return result(publicOfficesQuery(s.world, actorId, args));
   if (name === 'governance.employment')
     return result(publicEmploymentQuery(s.world, actorId, args));
   if (name === 'governance.status') {
@@ -73,7 +78,9 @@ export function executePublicGovernanceTool(
         tax: policies.tax ?? null,
         publicBudget: policies.publicBudget ?? null,
         subsidy: policies.safetyNetSubsidy ?? null,
+        ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
       },
+      ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [
         'Only an explicitly granted initial institution; not resident-created authority.',
         'Procedure changes use the current rules and invalidate unused authority under superseded procedures.',
@@ -139,8 +146,26 @@ export function executePublicGovernanceTool(
       objectionsWith: 'town governance objections',
     });
   }
-  let command: PublicCommand | { type: 'execute'; id: string; expectedRevision: number };
-  if (name === 'governance.propose') {
+  let command: ResidentPublicGovernanceCommand;
+  const office = () => stringArg(args, 'office');
+  if (name === 'governance.stand')
+    command = { type: 'stand', officeId: office(), statement: stringArg(args, 'statement') };
+  else if (name === 'governance.withdraw-candidacy')
+    command = { type: 'withdraw-candidacy', officeId: office() };
+  else if (name === 'governance.elect')
+    command = { type: 'elect', officeId: office(), candidateId: stringArg(args, 'candidate') };
+  else if (name === 'governance.act') {
+    const action = args.action;
+    if (!action || typeof action !== 'object' || Array.isArray(action))
+      throw new ToolRefusal('public-action-outside-grant-or-invalid');
+    // Validated in preparePublicOfficeAct: assertPublicAction checks every nested field and the grant.
+    command = {
+      type: 'act',
+      officeId: office(),
+      action: action as PublicAction,
+      ...(args.text === undefined ? {} : { text: stringArg(args, 'text') }),
+    };
+  } else if (name === 'governance.propose') {
     // Validated envelope boundary: assertPublicAction checks every nested field, shape and grant.
     const action = args.action as PublicAction;
     try {
@@ -180,6 +205,7 @@ export function executePublicGovernanceTool(
     collective: principalCollectiveAuthority(s),
     premisesAuthorization: premisesAuthorization(s, () => undefined),
     controllerAvailable: (c) => controllerAvailable(s, c),
+    standingPolicies: policies,
     actorId,
     command,
     requestId: `public-${digest([actorId, requestId]).slice(0, 32)}`,
@@ -187,11 +213,21 @@ export function executePublicGovernanceTool(
     nextSequence: s.worldSequence + 1,
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);
+  const acted =
+    d.events[0]?.type === 'ResidentPublicGovernanceCommitted'
+      ? d.events[0].payload.events[0]
+      : undefined;
   return {
     data: {
-      id,
+      id: acted?.type === 'PublicOfficeActed' ? acted.act.id : id || office(),
       events: d.events.map((e) => ({ id: e.id, type: e.type })),
-      readWith: 'town governance read',
+      readWith:
+        command.type === 'stand' ||
+        command.type === 'withdraw-candidacy' ||
+        command.type === 'elect' ||
+        command.type === 'act'
+          ? 'town governance offices'
+          : 'town governance read',
       policyWith: 'town governance status',
     },
     effects: { worldEvents: d.events },

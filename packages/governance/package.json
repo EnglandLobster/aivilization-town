@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@aivilization/society": "workspace:*",
-    "@aivilization/authority": "workspace:*"
+    "@aivilization/authority": "workspace:*",
+    "@aivilization/credit": "workspace:*"
   }
 }

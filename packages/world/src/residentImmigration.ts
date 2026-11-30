@@ -2,6 +2,7 @@ import { asAgentId, asLocationId, createEventEnvelope } from '@aivilization/sim-
 import {
   assertResidentImmigrationPolicy,
   decideResidentArrivals,
+  residentImmigrationPolicyWithLimits,
   recognizeInitialQualification,
   type DwellingVacancy,
   type EducationLevel,
@@ -19,6 +20,7 @@ import {
 import { tradeFactsEqual } from '@aivilization/commerce';
 import { admitsAnyResident } from '@aivilization/premises';
 import type { WorldEvent } from './events';
+import type { ResidentImmigrationLimitsRevision } from './publicOffices';
 import { resolveAgentResidenceLocationId, type WorldProjection } from './projection';
 
 /** World side of resident-immigration-v1 (rule and limits: `decideResidentArrivals`). */
@@ -30,6 +32,8 @@ export type ResidentImmigrationState = {
   readonly pending: readonly string[];
   /** The latest evaluation, for anyone who wants to read the public rule's facts. */
   readonly last?: Omit<ResidentArrivalDecision, 'placements'> & { readonly at: number };
+  /** public-offices-v1 `set-immigration`: limits set by a public decision; absent: the founding ones. */
+  readonly limits?: ResidentImmigrationLimitsRevision;
 };
 export type ResidentArrivalsEvaluatedPayload = {
   readonly policyVersion: ResidentImmigrationPolicy['version'];
@@ -121,7 +125,8 @@ export function residentDwellingVacancies(w: WorldProjection): DwellingVacancy[]
 }
 
 function evaluate(w: WorldProjection): ResidentArrivalDecision {
-  return decideResidentArrivals(w.residentImmigration!.policy, {
+  const s = w.residentImmigration!;
+  return decideResidentArrivals(residentImmigrationPolicyWithLimits(s.policy, s.limits?.terms), {
     population: Object.keys(w.agents).length,
     dwellings: residentDwellingVacancies(w),
   });

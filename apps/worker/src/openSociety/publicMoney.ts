@@ -11,9 +11,15 @@ const RECENT_PAYMENTS = 5;
 export function publicMoneyView(world: WorldProjection) {
   const authority = world.publicGovernance?.authority;
   if (!authority?.grant.payments) return undefined;
-  const payments = Object.values(authority.proposals)
-    .filter((p) => p.status === 'executed' && p.action.kind === 'pay')
-    .sort((a, b) => (b.executedAt ?? 0) - (a.executedAt ?? 0) || a.id.localeCompare(b.id, 'en'));
+  // Payments by voted decision and, under public-offices-v1, by an office holder's act.
+  const payments = [
+    ...Object.values(authority.proposals).filter(
+      (p) => p.status === 'executed' && p.action.kind === 'pay',
+    ),
+    ...Object.values(authority.offices?.acts ?? {})
+      .filter((a) => a.action.kind === 'pay')
+      .map((a) => ({ id: a.id, executedAt: a.at, executedBy: a.holderId, action: a.action })),
+  ].sort((a, b) => (b.executedAt ?? 0) - (a.executedAt ?? 0) || a.id.localeCompare(b.id, 'en'));
   return {
     version: PUBLIC_PAYMENTS_GRANT.version,
     accounts: [

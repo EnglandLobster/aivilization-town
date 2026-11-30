@@ -1,3 +1,4 @@
+import { publicOfficesContext } from './publicOfficesView';
 import type { WorldProjection } from '@aivilization/world';
 /** At most three identifiers/deadlines; public original text, full ballots and old history remain explicit queries. */
 export function publicGovernanceContext(world: WorldProjection, actorId: string, limit: number) {
@@ -39,5 +40,6 @@ export function publicGovernanceContext(world: WorldProjection, actorId: string,
     ...(world.publicHousing ? { housingRulesWith: 'town governance housing' } : {}),
     ...(world.publicEmployment ? { employmentRulesWith: 'town governance employment' } : {}),
     note: 'Procedure facts only. Participation is optional; read exact terms before choosing.',
+    ...(s.offices ? { offices: publicOfficesContext(world, actorId) } : {}),
   };
 }

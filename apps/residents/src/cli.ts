@@ -51,6 +51,7 @@ const { values, positionals } = parseArgs({
     vitality: { type: 'boolean' },
     'town-facilities': { type: 'boolean' },
     'public-payments': { type: 'boolean' },
+    'public-offices': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -129,6 +130,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           with the outside market needs a market place; resident buildings add stations and may post a use price)]
           [--public-payments (resident-public-payments-v1: an approved public decision may pay existing public money, from the
           treasury or one budget account, to a named resident, enterprise, common account or public account; whole or refused)]
+          [--public-offices (public-offices-v1, turns on --public-payments too: elected mayor, treasurer and bank governor;
+          the holder issues the actions their office lists alone and at once; residents can invalidate an act or remove a holder)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -338,6 +341,7 @@ async function main() {
       'vitality',
       'town-facilities',
       'public-payments',
+      'public-offices',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -480,6 +484,7 @@ async function main() {
           ...(values.vitality ? { vitality: true } : {}),
           ...(values['town-facilities'] ? { townFacilities: true } : {}),
           ...(values['public-payments'] ? { publicPayments: true } : {}),
+          ...(values['public-offices'] ? { publicPayments: true, publicOffices: true } : {}),
         })
       : undefined,
   );

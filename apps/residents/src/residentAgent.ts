@@ -144,11 +144,19 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let error: string | undefined;
       // After the budget or step limit, one completion without tools asks for the handoff.
       let closing: 'budget-exhausted' | 'step-limit' | undefined;
-      /** Replace the oldest command results (before `keepFrom`) with a stub until within budget. */
+      /**
+       * Over the budget, replace the oldest command results (before `keepFrom`) with a stub until
+       * half the room after the opening messages is free. Every rewrite of history invalidates the
+       * provider's prompt cache from that point on, so it frees a lot at once and happens rarely,
+       * instead of trimming a little on every step once the conversation is long.
+       */
       const elide = (keepFrom: number): string[] => {
         const elided: string[] = [];
         let total = messages.reduce((sum, message) => sum + messageChars(message), 0);
-        for (let index = 2; index < keepFrom && total > budgetChars; index++) {
+        if (total <= budgetChars) return elided;
+        const opening = messageChars(messages[0]!) + messageChars(messages[1]!);
+        const target = opening + Math.max(0, budgetChars - opening) / 2;
+        for (let index = 2; index < keepFrom && total > target; index++) {
           const message = messages[index]!;
           if (message.role !== 'tool') continue;
           const replacement = stub(tools.get(index)?.command ?? '');

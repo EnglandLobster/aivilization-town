@@ -360,6 +360,30 @@ test('under the character budget the oldest results are replaced by a stub; the 
   expect(traced[0]!.output).toContain('memory search --query a:xxx');
 });
 
+test('a long conversation rewrites its history rarely, so the prompt cache survives', async () => {
+  const big = (argv: readonly string[]) => ok({ text: `${argv.join(' ')}:${'x'.repeat(3000)}` });
+  const queries = 'abcdefghij'.split('');
+  const t = driverWith(
+    [...queries.map((q) => say(null, [call(`memory search --query ${q}`)])), say('读完了')],
+    big,
+    { maxConversationChars: RESIDENT_AGENT_SYSTEM_PROMPT.length + 2000 + 13000 },
+  );
+  await t.run();
+  // A request whose earlier messages differ from what the previous request sent breaks the
+  // provider's cached prefix. Trimming on every step past the budget broke it six times here.
+  const requests = t.provider.requests;
+  let rewrites = 0;
+  for (let i = 1; i < requests.length; i++) {
+    const before = requests[i - 1]!.messages;
+    const now = requests[i]!.messages.slice(0, before.length);
+    if (JSON.stringify(now) !== JSON.stringify(before)) rewrites++;
+  }
+  expect(rewrites).toBeGreaterThan(0);
+  expect(rewrites).toBeLessThanOrEqual(2);
+  // The newest results are always whole.
+  expect(toolMessages(requests.at(-1)!.messages).at(-1)!.content).toContain('query j:');
+});
+
 test('provider failure before any command vs after commands: both are provider errors, counted apart', async () => {
   const before = driverWith([
     new ChatCompletionError('chat completion failed with HTTP 503', true, 503, 3),

@@ -30,7 +30,8 @@ type Feature =
   | 'resident-products'
   | 'premises'
   | 'coordination'
-  | 'public-registries';
+  | 'public-registries'
+  | 'market-street';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -390,6 +391,17 @@ const declarations: readonly Declaration[] = [
     'offers.publish offers.withdraw orders.create orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
     resource('commerce', 'commerce'),
   ),
+  declare(
+    'offers.storefront orders.reviews',
+    looked(query('commerce', 'market-street', ['world-fact', 'attributed-claim'])),
+  ),
+  declare('orders.review orders.reply', {
+    ...claim('commerce', 'market-street', ['worldEvents']),
+    changes:
+      'Your own public words about one completed order you bought (with your own stars), or your one reply to a review of your sale; it names the order and its register line.',
+    neverImplies:
+      'No money, goods, refund, obligation or verdict moves; no score, average or ranking is made from it.',
+  }),
   declare('orders.dispute', {
     ...resource('commerce', 'commerce'),
     records: ['attributed-claim'],
@@ -542,6 +554,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'program-conditions': !!state.coordination?.conditionsPolicy,
     coordination: !!state.coordination,
     'public-registries': !!state.publicRegistries,
+    'market-street': !!state.world.residentCommerce?.market,
   };
   return {
     feature,

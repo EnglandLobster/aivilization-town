@@ -15,6 +15,15 @@ export const COMMERCE_TOOLS = [
       description: text('Exact original terms'),
       unitPrice: amount,
       maxQuantity: { ...integer('Maximum units per order', 1000000), minimum: 1 },
+      placeId: text(
+        'market-street-v1: the place where you sell it (a place without a building, a building you control or operate, or your home)',
+        96,
+      ),
+      servedOnSite: {
+        type: 'boolean',
+        description:
+          'market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.',
+      },
     },
     ['id', 'kind', 'commodity', 'description', 'unitPrice', 'maxQuantity'],
   ),
@@ -22,7 +31,51 @@ export const COMMERCE_TOOLS = [
     id,
     expectedRevision,
   }),
-  tool('offers.list', 'Browse active original offers.', false, { ...page }, []),
+  tool(
+    'offers.list',
+    'Browse active original offers. With market-street-v1: newest first, with term excerpts.',
+    false,
+    {
+      sellerId: text('Only this seller', 96),
+      kind: choice(['goods', 'service']),
+      commodity: text('Only this exact good (or service)', 96),
+      placeId: text('Only offers sold at this place', 96),
+      query: text('Plain substring of the good or the terms, any case', 100),
+      ...page,
+    },
+    [],
+  ),
+  tool(
+    'offers.storefront',
+    'One seller: their active offers and where they sell, their lines in the commerce register, and reviews of their sales with their replies, newest first, with how many reviews gave each star level. Nothing is scored or ranked.',
+    false,
+    { sellerId: text('Seller (resident) ID', 96), ...page },
+    ['sellerId'],
+  ),
+  tool(
+    'orders.reviews',
+    'Reviews by buyers of completed orders and sellers’ replies, newest first: the whole town’s, or one seller’s with --seller-id.',
+    false,
+    { sellerId: text('Only reviews of this seller', 96), ...page },
+    [],
+  ),
+  tool(
+    'orders.review',
+    'Review an order you bought and completed: your own words, and 1-5 stars if you wish. One review per order; it cites the register line. It cannot be edited.',
+    true,
+    {
+      orderId: text('Your completed order', 96),
+      stars: { ...integer('Your own stars, 1 to 5', 5), minimum: 1 },
+      content: text('Your review, in your words', 1000),
+    },
+    ['orderId', 'content'],
+  ),
+  tool(
+    'orders.reply',
+    'As the seller, answer one review of your sale, once, in public. It cannot be edited.',
+    true,
+    { reviewId: text('Review ID (review-N)', 96), content: text('Your reply', 500) },
+  ),
   tool(
     'orders.registry',
     'Official town register of commerce facts as committed: completed orders, orders cancelled or refunded after payment (and who did it), settlements, loan defaults. Parties, kind, amount, time; newest first. Optionally only lines naming one resident.',

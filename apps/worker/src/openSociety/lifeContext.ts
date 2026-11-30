@@ -2,6 +2,7 @@ import { canReadGroup, communicationBlocked } from '@aivilization/information';
 import { canReadGroupInvitation } from './groupInvitationAccess';
 import type { OpenSocietyState } from './types';
 import { unreadMentions } from './publicRegistries';
+import { newReviewsOfMe } from './marketStreet';
 export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: number) {
   const items: {
     kind: string;
@@ -44,6 +45,15 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
           at: m.at,
           readWith: `town groups messages --group-id ${m.groupId}`,
         });
+  // market-street-v1: a new review of something I sold is addressed to me (it does not wake me).
+  for (const r of newReviewsOfMe(s, actorId, 6))
+    items.push({
+      kind: 'review-of-your-sale',
+      id: r.id,
+      at: r.at,
+      section: 'messages',
+      readWith: `town orders reviews --seller-id ${actorId}`,
+    });
   for (const p of Object.values(s.collaboration?.proposals ?? {}))
     if (p.status === 'open' && p.participants.includes(actorId) && p.consents[actorId] !== true)
       items.push({

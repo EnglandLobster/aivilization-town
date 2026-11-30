@@ -1,5 +1,42 @@
 # orders
 
+## orders reviews
+
+```text
+town orders reviews [flags]
+Reviews by buyers of completed orders and sellers’ replies, newest first: the whole town’s, or one seller’s with --seller-id.
+--seller-id <string> (optional) maxLength=96 Only reviews of this seller
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## orders review
+
+```text
+town orders review [flags]
+Review an order you bought and completed: your own words, and 1-5 stars if you wish. One review per order; it cites the register line. It cannot be edited.
+--order-id <string> (required) maxLength=96 Your completed order
+--stars <integer> (optional) min=1 max=5 Your own stars, 1 to 5
+--content <string> (required) maxLength=1000 Your review, in your words
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+--content-stdin Read original content from stdin instead of --content (terminal use).
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## orders reply
+
+```text
+town orders reply [flags]
+As the seller, answer one review of your sale, once, in public. It cannot be edited.
+--review-id <string> (required) maxLength=96 Review ID (review-N)
+--content <string> (required) maxLength=500 Your reply
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+--content-stdin Read original content from stdin instead of --content (terminal use).
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## orders registry
 
 ```text

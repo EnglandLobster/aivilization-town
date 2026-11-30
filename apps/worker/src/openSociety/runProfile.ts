@@ -94,6 +94,8 @@ export function createTownManifest(
     readonly outsideTrader?: boolean;
     /** Off unless given (public-registries-v1); no profile enables it. */
     readonly publicRegistries?: boolean;
+    /** Off unless given (market-street-v1, needs publicRegistries); no profile enables it. */
+    readonly marketStreet?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

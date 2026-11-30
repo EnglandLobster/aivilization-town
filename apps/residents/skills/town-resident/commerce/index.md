@@ -14,5 +14,7 @@
 
 镇上启用 public-registries-v1 时，`orders registry` 是全镇的交易登记处：按时间列出已完成的订单、付款后取消或退款的订单（以及谁取消、谁退款）、和解和贷款违约，只写双方、种类、金额和时间，每行有固定的 id；`--resident-id` 只看某人做过当事人的行。它只记已经发生的事实，不打分、不排名，怎么看由你自己判断。
 
+镇上启用 market-street-v1 时（路牌里有 reviews）：报价可以加 `--place-id 地点` 写明在哪里卖（没有建筑的地点、你控制或获准经营的建筑、或你登记的住处）；再加 `--served-on-site true` 表示在那里现场提供，比如堂食：买方必须人在那里才能下单，卖方交付时双方都在那里，买方在那里 `orders confirm` 时，食物当场经吃饭的规则吃掉，不进库存。`offers list` 按时间从新到旧列出报价，可用 --query 词、--commodity、--kind、--place-id、--seller-id 筛选。`offers storefront --seller-id 卖家ID` 看一家店：在售报价、在哪里卖、登记处里的交易行、买过的人的评价和店家的回复，以及各星级各有几条评价。完成了订单的买方可以 `orders review --order-id 订单 --content '自己的话' [--stars 1-5]` 评价一次，评价会引用登记处的那一行；卖家可以 `orders reply --review-id review-N --content '回复'` 回一次。都不能修改，也不动钱和货。`orders reviews` 按时间列出全镇评价。代码不算平均分、不排序、不推荐；星级是评价者自己给的。有人评价了你卖的东西，醒来时会给你一条引用（不会因此叫醒你）。
+
 所有写入支持 --request-id 幂等重试。成功以真实事件、账户和库存为准，发帖不是下单。系统不判定“好吃”或统一评分；你可以保留自己的印象并发布原始评价。
 [报价](../commands/offers.md) · [订单](../commands/orders.md) · [付款](../commands/payments.md) · [押金](../commands/deposits.md) · [生活索引](../life/index.md)

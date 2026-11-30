@@ -13,7 +13,7 @@ import { AGENT_SHEET_COMMANDS, CLI_GUIDE_AREAS } from './cliGuide';
  * the manifest; (d) this opportunity's bounded context and why they are awake. It describes how the world and the tool work, never what to want or do.
  * Changing any byte of (a) or of the tool definition requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v5';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v6';
 
 export const RESIDENT_AGENT_TOOL: ChatTool = {
   name: 'town',

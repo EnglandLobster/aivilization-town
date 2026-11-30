@@ -740,6 +740,7 @@ export class OpenSocietyRuntime {
           request.name,
           args,
           request.requestId,
+          this.policies(),
         );
       else if (request.name.startsWith('proposals.') || request.name.startsWith('commitments.'))
         execution = executeCollaborationTool(

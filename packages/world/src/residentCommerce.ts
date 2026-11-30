@@ -3,6 +3,7 @@ import {
   type CommerceCommand,
   type CommerceEvent,
   type CommercePolicy,
+  type CommercePorts,
   type StockTransfer,
 } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
@@ -10,6 +11,8 @@ import { residentProduct } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
+import { commoditySatietyRecovery } from './handlers/physiology';
+import { mayOperateWorldPremises } from './premisesAccess';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
   events: readonly CommerceEvent[];
@@ -23,6 +26,10 @@ export function residentCommerceEvent(input: {
   requestId: string;
   simulationId: string;
   nextSequence: number;
+  /** market-street-v1: which goods are food (the world's eat table). */
+  satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
+  /** market-street-v1: the public commerce register, read by line id. */
+  registerLine?: CommercePorts['registerLine'];
 }): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
   const w = input.projection,
     s = w.residentCommerce;
@@ -53,6 +60,25 @@ export function residentCommerceEvent(input: {
         idle(b) &&
         w.agents[a]?.locationId !== null &&
         w.agents[a]?.locationId === w.agents[b]?.locationId,
+      ...(s.market
+        ? {
+            // A place of sale is one the seller may operate (a building they control or hold an
+            // operator grant in, or a place without a building), or their registered home.
+            placeOfSale: (actorId: string, placeId: string) =>
+              !Object.hasOwn(w.locations, placeId)
+                ? ('unknown-place' as const)
+                : mayOperateWorldPremises(w, actorId, placeId) ||
+                    w.agents[actorId]?.residenceLocationId === placeId
+                  ? undefined
+                  : ('may-not-sell-here' as const),
+            isAt: (id: string, placeId: string) =>
+              w.agents[id]?.locationId === placeId && w.transitByAgent?.[id] === undefined,
+            edible: (commodity: string) =>
+              (commoditySatietyRecovery(w, input.satietyRecoveryByCommodity ?? {}, commodity) ??
+                0) > 0,
+            ...(input.registerLine ? { registerLine: input.registerLine } : {}),
+          }
+        : {}),
     },
     input.requestId,
   );

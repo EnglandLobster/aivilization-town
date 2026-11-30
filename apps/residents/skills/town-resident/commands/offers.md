@@ -12,6 +12,8 @@ Publish a goods or subjective-service offer. No inventory or currency is created
 --description <string> (required) maxLength=8000 Exact original terms
 --unit-price <number> (required) min=0.000001 max=1000000 Positive currency amount
 --max-quantity <integer> (required) min=1 max=1000000 Maximum units per order
+--place-id <string> (optional) maxLength=96 market-street-v1: the place where you sell it (a place without a building, a building you control or operate, or your home)
+--served-on-site <boolean> (optional) market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -31,7 +33,24 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town offers list [flags]
-Browse active original offers.
+Browse active original offers. With market-street-v1: newest first, with term excerpts.
+--seller-id <string> (optional) maxLength=96 Only this seller
+--kind <goods|service> (optional)
+--commodity <string> (optional) maxLength=96 Only this exact good (or service)
+--place-id <string> (optional) maxLength=96 Only offers sold at this place
+--query <string> (optional) maxLength=100 Plain substring of the good or the terms, any case
+--offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
+--limit <integer> (optional) min=1 max=30 Page size
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## offers storefront
+
+```text
+town offers storefront [flags]
+One seller: their active offers and where they sell, their lines in the commerce register, and reviews of their sales with their replies, newest first, with how many reviews gave each star level. Nothing is scored or ranked.
+--seller-id <string> (required) maxLength=96 Seller (resident) ID
 --offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
 --limit <integer> (optional) min=1 max=30 Page size
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

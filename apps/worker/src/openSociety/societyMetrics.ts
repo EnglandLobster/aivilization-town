@@ -1,5 +1,6 @@
 import { accountingTransactions, createMoneyTracer, RETURNED } from './moneyTrace';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from './state';
+import { createSocietyDrivers } from './societyDrivers';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from './types';
 
 /**
@@ -177,6 +178,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     Object.keys(STRUCTURE_CAPABILITIES).map((group) => [group, {}]),
   );
   const unclassifiedWorldEvents: Bag = {};
+  // Who or what started each committed world event (SOCIETY_ARCHITECTURE §1.1).
+  const drivers = createSocietyDrivers((id) => residents.has(id));
   // outside-market-trader-v1: what the outside kept and what it moved on its own.
   const outside = {
     spreadKept: 0,
@@ -322,6 +325,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'PublicOfficesSettled':
         // public-offices-v1: its only money is the salary transfers traced above.
         return;
+      case 'PublicReliefSettled':
+        // resident-driven-provision-v1: its only money is the relief transfers traced above.
+        return;
       case 'AgentDied':
         // Its cash and goods move into estate custody (traced above as accounting transactions).
         deaths.push({
@@ -465,6 +471,7 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         for (const member of groupMembers.get(event.message.groupId) ?? [])
           interact(event.message.authorId, member, 'groupMessage', commit.at);
       }
+      drivers.add(commit);
       for (const event of commit.worldEvents ?? []) worldEvent(event, commit.at);
       // Whatever moved a resident's balance and was not attributed above is booked as unclassified,
       // so inflow minus outflow always equals the actual balance change.
@@ -618,6 +625,7 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           byResident: specialization,
         },
         structures,
+        drivers: drivers.result(),
         // Copies, so a later add() cannot change a result already returned.
         funnels: Object.fromEntries(
           Object.entries(funnels).map(([flow, steps]) => [

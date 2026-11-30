@@ -84,6 +84,8 @@ export function executePublicGovernanceTool(
         publicBudget: policies.publicBudget ?? null,
         subsidy: policies.safetyNetSubsidy ?? null,
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
+        // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
+        ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
       },
       ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [

@@ -880,6 +880,7 @@ export class OpenSocietyRuntime {
     // first: a home a death vacated is vacant for the arrivals.
     this.settleDeaths();
     this.settleOffices();
+    this.settleRelief();
     this.settleImmigration();
     this.settleOutsideMarket();
     const events: WorldEvent[] = [];
@@ -892,6 +893,8 @@ export class OpenSocietyRuntime {
       requested,
       nextResidentImmigrationBoundary(working.world) ?? requested,
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
+      // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
+      nextPublicReliefBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
     );
@@ -1085,6 +1088,7 @@ export class OpenSocietyRuntime {
     });
     this.settleDeaths();
     this.settleOffices();
+    this.settleRelief();
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();
@@ -1235,6 +1239,41 @@ export class OpenSocietyRuntime {
         vacated: s.vacated.map((v) => v.officeId),
         salariesPaid: s.salaries.reduce((sum, p) => sum + p.paid, 0),
         salariesLapsed: s.salaries.reduce((sum, p) => sum + p.lapsed, 0),
+      },
+    );
+  }
+  /**
+   * At a relief boundary (resident-driven-provision-v1), pays the relief residents enacted: one
+   * system commit attributed to the decision or office act that set the terms in force. Nothing
+   * happens while relief is off or between boundaries.
+   */
+  private settleRelief(): void {
+    const world = this.state.world;
+    const boundary = nextPublicReliefBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    if (world.clock.now > boundary) throw new Error('public-relief-boundary-passed');
+    const requestId = `relief-${boundary}`;
+    const event = publicReliefSettledEvent({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (event?.type !== 'PublicReliefSettled') throw new Error('unexpected-event');
+    const s = event.payload.settlement;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.relief',
+      { worldEvents: [event] },
+      {
+        at: s.at,
+        policyVersion: s.policyVersion,
+        revision: s.revision,
+        source: s.source,
+        qualified: s.payments.length,
+        paid: s.payments.reduce((sum, p) => sum + p.paid, 0),
+        lapsed: s.payments.reduce((sum, p) => sum + p.lapsed, 0),
       },
     );
   }
@@ -1455,4 +1494,5 @@ export class OpenSocietyRuntime {
 import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
 import { publicOfficesSettledEvent } from '@aivilization/world';
+import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';

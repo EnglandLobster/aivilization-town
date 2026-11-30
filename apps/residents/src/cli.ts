@@ -56,6 +56,7 @@ const { values, positionals } = parseArgs({
     'outside-trader': { type: 'boolean' },
     'public-registries': { type: 'boolean' },
     'skilled-work': { type: 'boolean' },
+    'resident-provision': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -147,6 +148,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--skilled-work (skilled-work-v1: a worker's education shortens production and gathering time and body effort:
           time x 0.5/(0.5+0.5*min(score,500)/500), so 1x at score 0, 0.83x at 100, 0.5x at 500; times learning by doing
           when that is on, never below 0.25x; nobody is refused work)]
+          [--resident-provision (resident-driven-provision-v1: no free food for a body in distress; public relief starts off
+          and is a setting residents enact (set-relief: body measure, threshold, amount up to 50; the mayor's too with
+          --public-offices), paid whole from the treasury at each daily boundary, lapsing when the treasury cannot pay)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -361,6 +365,7 @@ async function main() {
       'outside-trader',
       'public-registries',
       'skilled-work',
+      'resident-provision',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -508,6 +513,7 @@ async function main() {
           ...(values['outside-trader'] ? { outsideTrader: true } : {}),
           ...(values['public-registries'] ? { publicRegistries: true } : {}),
           ...(values['skilled-work'] ? { skilledWork: true } : {}),
+          ...(values['resident-provision'] ? { residentProvision: true } : {}),
         })
       : undefined,
   );

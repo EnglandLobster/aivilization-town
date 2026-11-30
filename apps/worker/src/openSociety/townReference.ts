@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { publicEmploymentAtCycle, publicHousingAt } from '@aivilization/society';
+import { publicEmploymentAtCycle, publicHousingAt, publicReliefOn } from '@aivilization/society';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
@@ -293,6 +293,16 @@ function publicOffices(world: WorldProjection): string[] {
   ];
 }
 
+/** resident-driven-provision-v1: no free food; relief is only what residents enacted. */
+function relief(world: WorldProjection): string[] {
+  const r = world.publicRelief;
+  if (!r) return [];
+  const t = r.current.terms;
+  return [
+    `RELIEF [governance status] (${r.policy.version} revision ${r.current.revision}): nothing feeds a body for free. Relief is a public setting residents enact (set-relief by direct procedure${world.publicGovernance?.authority.offices?.offices.some((o) => o.actions.includes('set-relief')) ? ' or the office that lists it' : ''}): at each daily boundary every living resident whose axis is below the threshold is paid the amount from the treasury, whole, in resident-ID order; what the treasury cannot pay lapses. Bounds: threshold 0-${n(r.policy.maxBelow)}, amount 0-${n(r.policy.maxAmount)} (0 is off). In force: ${publicReliefOn(t) ? `${t.axis} below ${n(t.below)} -> ${n(t.amount)} per day` : 'off'}.`,
+  ];
+}
+
 function body(policies: WorldCommandPolicies): string[] {
   const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
   const decay = calendar?.physiologicalDecay;
@@ -336,6 +346,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.publicGovernance?.authority.offices?.offices,
     world.publicBank,
     world.outsideTrader?.policy,
+    world.publicRelief?.current,
   ];
 }
 
@@ -351,6 +362,7 @@ export function buildTownReference(
     ...(housingRevision === undefined ? {} : { housingRules: housingRevision }),
     publicPolicy: world.governance?.revision ?? 0,
     ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
+    ...(world.publicRelief ? { relief: world.publicRelief.current.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -362,6 +374,7 @@ export function buildTownReference(
     housing(world),
     money(world, policies),
     publicOffices(world),
+    relief(world),
     body(policies),
   ].filter((section) => section.length > 0);
   const text = [

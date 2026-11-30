@@ -25,6 +25,7 @@ import {
   standingSetting,
 } from '../publicOffices';
 import { invalidatedOfficeAct } from '../residentPublicGovernance';
+import { applyReliefAction } from '../publicRelief';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -72,7 +73,8 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.housingChange ||
       e.payload.publicPayment ||
       e.payload.bankChange ||
-      e.payload.immigrationChange)
+      e.payload.immigrationChange ||
+      e.payload.reliefChange)
   )
     throw Error('unapproved-public-effects');
   if (first.type === 'PublicOfficeActed' && second) throw Error('unapproved-public-effects');
@@ -123,6 +125,8 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-bank-effect');
     if (!!e.payload.immigrationChange !== (p?.action.kind === 'set-immigration'))
       throw Error('unapproved-public-immigration-effect');
+    if (!!e.payload.reliefChange !== (p?.action.kind === 'set-relief'))
+      throw Error('unapproved-public-relief-effect');
     const effectIds = first.type === 'PublicOfficeActed' ? first.act.effectIds : first.effectIds;
     if (!p || first.at !== w.clock.now || !publicEqual(effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
@@ -240,6 +244,10 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.immigrationChange)
         throw Error('public-immigration-effect-mismatch');
       next = applyImmigrationAction(w, p, first.actorId, e.payload.immigrationChange);
+    } else if (p.action.kind === 'set-relief') {
+      if (effectSecond || e.payload.policyChange || !e.payload.reliefChange)
+        throw Error('public-relief-effect-mismatch');
+      next = applyReliefAction(w, p, first.actorId, e.payload.reliefChange);
     } else if (p.action.kind === 'set-employment') {
       if (effectSecond || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');

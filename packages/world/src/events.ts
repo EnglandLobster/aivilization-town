@@ -4,6 +4,8 @@ import type {
   ResidentImmigrationLimitsChanged,
 } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
+import type { PublicReliefSettledPayload } from './publicRelief';
+import type { PublicReliefChanged } from '@aivilization/society';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -1754,8 +1756,11 @@ export type WorldEventPayloadByType = {
     readonly bankChange?: PublicBankChanged;
     /** public-offices-v1: `set-immigration`, or invalidating an act that set it. */
     readonly immigrationChange?: ResidentImmigrationLimitsChanged;
+    /** resident-driven-provision-v1: `set-relief`, or invalidating an act that set it. */
+    readonly reliefChange?: PublicReliefChanged;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
+  readonly PublicReliefSettled: PublicReliefSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

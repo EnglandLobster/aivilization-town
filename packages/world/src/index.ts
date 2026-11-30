@@ -1,6 +1,7 @@
 export * from './physicalHousingRest';
 export * from './housingOccupancy';
 export * from './residentImmigration';
+export * from './outsideTrader';
 export * from './residentVitality';
 export * from './residentEstate';
 export * from './publicHousing';

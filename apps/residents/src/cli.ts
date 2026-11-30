@@ -52,6 +52,7 @@ const { values, positionals } = parseArgs({
     'town-facilities': { type: 'boolean' },
     'public-payments': { type: 'boolean' },
     'public-offices': { type: 'boolean' },
+    'outside-trader': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -132,6 +133,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           treasury or one budget account, to a named resident, enterprise, common account or public account; whole or refused)]
           [--public-offices (public-offices-v1, turns on --public-payments too: elected mayor, treasurer and bank governor;
           the holder issues the actions their office lists alone and at once; residents can invalidate an act or remove a holder)]
+          [--outside-trader (outside-market-trader-v1: the outside buys 25% below and sells 25% above spot, its prices drift back
+          toward reference prices each day and seeded outside events shift one good for a few days; completed resident orders
+          enter a public price record in city observe --view market)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -342,6 +346,7 @@ async function main() {
       'town-facilities',
       'public-payments',
       'public-offices',
+      'outside-trader',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -485,6 +490,7 @@ async function main() {
           ...(values['town-facilities'] ? { townFacilities: true } : {}),
           ...(values['public-payments'] ? { publicPayments: true } : {}),
           ...(values['public-offices'] ? { publicPayments: true, publicOffices: true } : {}),
+          ...(values['outside-trader'] ? { outsideTrader: true } : {}),
         })
       : undefined,
   );

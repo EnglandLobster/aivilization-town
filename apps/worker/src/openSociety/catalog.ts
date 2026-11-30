@@ -14,7 +14,7 @@ import { COLLABORATION_TOOLS } from './collaborationCatalog';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v76';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v77';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -70,7 +70,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
         'fiscal',
       ]),
       section: text(
-        'Rule group (index lists names), or your exact own session ID when view=study/labor',
+        'Rule group (index lists names), your exact own session ID when view=study/labor, or a good (or service) when view=market to read its recent town prices',
         200,
       ),
       cursor: text(

@@ -126,6 +126,11 @@ function settleExternalTrade(
     );
   }
   const spotPrice = getSpotPrice(pool);
+  // outside-market-trader-v1: the outside quotes its bid to an exporter and its ask to an importer.
+  const outside = input.projection.outsideTrader?.policy;
+  const quotedPrice = outside
+    ? spotPrice * (direction === 'export' ? 1 - outside.halfSpread : 1 + outside.halfSpread)
+    : spotPrice;
 
   const available = getInventoryQuantity(
     enterprise?.inventory ?? agent.inventory,
@@ -148,13 +153,13 @@ function settleExternalTrade(
   const quoteResult = parsePayload(() =>
     direction === 'export'
       ? evaluateExternalExportPrice({
-          spotPrice,
+          spotPrice: quotedPrice,
           quantity,
           netExportBalance: balanceBefore,
           policy: input.policy,
         })
       : evaluateExternalImportPrice({
-          spotPrice,
+          spotPrice: quotedPrice,
           quantity,
           netExportBalance: balanceBefore,
           policy: input.policy,
@@ -213,6 +218,15 @@ function settleExternalTrade(
       balanceAfter,
       spotPrice,
       policyVersion: input.policy.policyVersion,
+      ...(outside
+        ? {
+            outsideQuote: {
+              policyVersion: outside.version,
+              halfSpread: outside.halfSpread,
+              quotedPrice,
+            },
+          }
+        : {}),
     }),
     makeMemoryEvent(input, 1, {
       summary:

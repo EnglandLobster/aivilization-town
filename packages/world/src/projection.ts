@@ -6,6 +6,11 @@ import {
   type ResidentImmigrationState,
 } from './residentImmigration';
 import {
+  applyOutsideTraderProjection,
+  assertOutsideSpreadCharge,
+  type OutsideTraderState,
+} from './outsideTrader';
+import {
   applyResidentAdmissionProjection,
   assertResidentAdmissionSnapshot,
   residentIdentityAdmissionRejection,
@@ -497,6 +502,8 @@ export type WorldProjection = {
   readonly housingOccupancy?: HousingOccupancyState;
   /** Arrival of new residents (resident-immigration-v1); absent: the population is fixed. */
   readonly residentImmigration?: ResidentImmigrationState;
+  /** The outside as a costly trader that moves on its own (outside-market-trader-v1); absent: off. */
+  readonly outsideTrader?: OutsideTraderState;
   /** public-bank-rates-v1 (with public-offices-v1): publicly set bank rates; absent: as founded. */
   readonly publicBank?: PublicBankState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
@@ -1105,6 +1112,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (occupancy) return occupancy;
   const immigration = applyResidentImmigrationProjection(sourceProjection, event);
   if (immigration) return immigration;
+  const outside = applyOutsideTraderProjection(sourceProjection, event);
+  if (outside) return outside;
   const offices = applyPublicOfficesSettledProjection(sourceProjection, event);
   if (offices) return offices;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
@@ -1371,6 +1380,16 @@ export function applyWorldEventWithPrincipalAuthority(
           moneySupplyDelta: event.payload.moneySupplyDelta,
         });
       }
+      // outside-market-trader-v1: what the outside kept, out of a sale or on top of a buy.
+      const outsideSpread = event.payload.outsideSpread;
+      const spreadSupplyDelta = outsideSpread
+        ? assertOutsideSpreadCharge(projection, outsideSpread, {
+            eventId: event.id,
+            payer: economicAccount(actorSector, actorId),
+            poolAmount: event.payload.currencyQuantity,
+          })
+        : 0;
+      const spread = outsideSpread?.amount ?? 0;
       const marketProjection = {
         ...projection,
         marketPools: {
@@ -1380,7 +1399,7 @@ export function applyWorldEventWithPrincipalAuthority(
             commodity: event.payload.commodityName,
           })]: event.payload.poolAfter,
         },
-        moneySupply: projection.moneySupply + event.payload.moneySupplyDelta,
+        moneySupply: projection.moneySupply + event.payload.moneySupplyDelta + spreadSupplyDelta,
       };
       if (event.payload.enterpriseId !== undefined) {
         return updateEnterprise(marketProjection, event.payload.enterpriseId, (enterprise) =>
@@ -1389,13 +1408,13 @@ export function applyWorldEventWithPrincipalAuthority(
             event.payload.side === 'sell'
               ? {
                   type: 'EnterpriseSaleRecorded',
-                  amount: event.payload.currencyQuantity,
+                  amount: event.payload.currencyQuantity - spread,
                   commodityName: event.payload.commodityName,
                   quantity: event.payload.commodityQuantity,
                 }
               : {
                   type: 'EnterprisePurchaseRecorded',
-                  amount: event.payload.currencyQuantity,
+                  amount: event.payload.currencyQuantity + spread,
                   commodityName: event.payload.commodityName,
                   quantity: event.payload.commodityQuantity,
                 },
@@ -1406,8 +1425,8 @@ export function applyWorldEventWithPrincipalAuthority(
         ...agent,
         balance:
           event.payload.side === 'buy'
-            ? agent.balance - event.payload.currencyQuantity
-            : agent.balance + event.payload.currencyQuantity,
+            ? agent.balance - event.payload.currencyQuantity - spread
+            : agent.balance + event.payload.currencyQuantity - spread,
         inventory:
           event.payload.side === 'buy'
             ? addInventory(

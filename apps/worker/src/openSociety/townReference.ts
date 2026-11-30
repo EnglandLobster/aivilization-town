@@ -214,11 +214,22 @@ function money(world: WorldProjection, policies: WorldCommandPolicies): string[]
           `OUTSIDE MARKET: trades only ${outside.join(', ')}; prices move with each trade${policies.tradeActivity ? `; a trade takes ${n(policies.tradeActivity.durationSeconds)} s` : ''}.`,
         ]
       : []),
+    ...outsideTrader(world),
     ...(tax
       ? [
           `TAX [governance status] (${tax.policyVersion}, public policy revision ${world.governance?.revision ?? 0}): trade ${n(tax.tradeTaxRate)} of sale proceeds; income ${tax.incomeTaxBrackets.map((b) => `${n(b.rate)} ${b.upToAmount === null ? 'above' : `up to ${n(b.upToAmount)}`}`).join(', ')}${tax.dividendTaxRate === undefined ? '' : `; dividends ${n(tax.dividendTaxRate)}`}.`,
         ]
       : []),
+  ];
+}
+
+/** outside-market-trader-v1: what the outside charges and how it moves (the rule, not prices). */
+function outsideTrader(world: WorldProjection): string[] {
+  const p = world.outsideTrader?.policy;
+  if (!p) return [];
+  const s = p.shock;
+  return [
+    `OUTSIDE TRADER [city observe --view market] (${p.version}): the outside buys at spot x ${n(1 - p.halfSpread)} and sells at spot x ${n(1 + p.halfSpread)} (also for export and import); the difference stays outside. Every ${n(p.intervalMs / 3_600_000)} h each outside price moves ${n(p.dailyReversion)} of the way back toward its reference price, whatever residents do. On a seeded ${n(s.dailyProbability)} of days without one, an outside event shifts one good's reference price by ${n(s.minMagnitude)}-${n(s.maxMagnitude)} for ${n(s.minDays)}-${n(s.maxDays)} days. Reference prices of processed goods are at least their inputs' x ${n(1 + p.valueAddedPremium)}. The market view also lists completed orders between residents (good, unit price, quantity, time; no names).`,
   ];
 }
 
@@ -281,6 +292,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.residentVitality?.policy,
     world.publicGovernance?.authority.offices?.offices,
     world.publicBank,
+    world.outsideTrader?.policy,
   ];
 }
 

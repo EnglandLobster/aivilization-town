@@ -347,6 +347,15 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           'laborSeconds',
         ]
       : [];
+  // outside-market-trader-v1: the trader sees what the outside kept on their trade.
+  if (event.type === 'TradeExecuted' && event.payload.outsideSpread && record.agentId === ownerId)
+    return {
+      ...visibleFields(record, personalKeys),
+      outsideKept: event.payload.outsideSpread.amount,
+    };
+  return visibleFields(record, personalKeys);
+}
+function visibleFields(record: Record<string, unknown>, personalKeys: readonly string[]) {
   // Shared outcome labels are observable, counterpart balances and global accounting entries are not.
   return Object.fromEntries(
     Object.entries(record).filter(([key]) =>

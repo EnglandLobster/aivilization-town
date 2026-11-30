@@ -18,6 +18,7 @@ import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
 import { residentIdentity } from './residentIdentity';
 import { residentVitalityContext } from './vitalityContext';
+import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -269,6 +270,8 @@ export function buildOpenResidentContext(
     ...(state.world.materials?.extraction
       ? { physicalProduction: physicalProductionContext(state.world) }
       : {}),
+    // outside-market-trader-v1: a signpost only; prices and records are read on demand.
+    ...(state.world.outsideTrader ? { outsideMarket: OUTSIDE_MARKET_SIGNPOST } : {}),
     capabilities: [
       ...(state.world.materials?.extraction ? ['sources'] : []),
       ...(state.world.publicGovernance ? ['governance'] : []),
@@ -410,8 +413,12 @@ export function observeResidentWorld(
         people: pageItems(visiblePeople(state, manifest, actorId), args),
       };
     }
-    case 'market':
-      return residentWorldContext(state, actorId, policies).market;
+    case 'market': {
+      const market = residentWorldContext(state, actorId, policies).market;
+      return state.world.outsideTrader
+        ? { ...market, ...outsideMarketView(state.world, stringArg(args, 'section')) }
+        : market;
+    }
     case 'enterprises':
       return pageItems(
         Object.values(state.world.enterprises).map((enterprise) => ({

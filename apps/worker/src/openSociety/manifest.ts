@@ -173,7 +173,7 @@ export function openWorldPolicies(
         ),
         world.residentVitality?.policy,
       );
-  return publicBankWorldPolicies(
+  const composed = publicBankWorldPolicies(
     world,
     publicHousingWorldPolicies(
       world,
@@ -185,6 +185,11 @@ export function openWorldPolicies(
       ),
     ),
   );
+  // outside-market-trader-v1: the outside's own daily movement replaces the hourly reserve floors.
+  if (!world.outsideTrader) return composed;
+  const { externalMarket: _floors, ...withoutFloors } = composed;
+  void _floors;
+  return withoutFloors;
 }
 export function serializableWorldPolicy(
   seed: string,
@@ -288,6 +293,13 @@ export function createOpenSocietyManifest(input: {
   /** New residents arrive under resident-immigration-v1; absent: the population is fixed. */
   immigration?: Pick<ResidentImmigrationPolicy, 'maxArrivalsPerInterval' | 'maxPopulation'>;
   /**
+   * The outside is a costly trader that moves on its own (outside-market-trader-v1): it buys below
+   * and sells above spot, its pools revert daily toward reference reserves that price processed
+   * goods above their inputs, seeded shocks shift one good's price for a few days, and completed
+   * resident orders enter a public price record. Absent: the historical outside market.
+   */
+  outsideTrader?: boolean;
+  /**
    * Bodies have consequences under resident-vitality-v1 (hunger harms, no floor, no free food, a
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
    */
@@ -342,10 +354,11 @@ export function createOpenSocietyManifest(input: {
   const preset = initialized?.preset ?? rawPreset;
   const treasury = (input.economy?.treasury ?? TOWN_DISTRICT_ENDOWMENT.treasury) * districts;
   const bankReserves = TOWN_DISTRICT_ENDOWMENT.bankReserves * districts;
-  const pools = createCommodityMarketPoolSeeds({
+  const seededPools = createCommodityMarketPoolSeeds({
     commodityReserve: TOWN_DISTRICT_ENDOWMENT.marketCommodityReserve * districts,
     currencyReserve: TOWN_DISTRICT_ENDOWMENT.marketCurrencyReserve * districts,
   });
+  const pools = input.outsideTrader ? valueAddedPools(seededPools) : seededPools;
   const baseWorld = createWorldProjectionFromScenario({
     preset,
     treasury,
@@ -606,6 +619,18 @@ export function createOpenSocietyManifest(input: {
     );
   if (input.elapsedRest)
     assertResidentRestTimeCompatibility(openWorldPolicies(seed, world, rhythm));
+  if (input.outsideTrader)
+    world = applyWorldEvent(
+      world,
+      enableOutsideTraderEvent({
+        projection: world,
+        policy: OUTSIDE_TRADER_POLICY,
+        seed,
+        requestId: 'seed-outside-trader-v1',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
   if (input.immigration)
     world = applyWorldEvent(
       world,
@@ -793,6 +818,7 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
+      ...(input.outsideTrader ? { outsideTrader: OUTSIDE_TRADER_POLICY.version } : {}),
       ...(input.vitality
         ? {
             vitality: RESIDENT_VITALITY_VERSION,
@@ -877,6 +903,27 @@ function seededGoodEffects(policies: WorldCommandPolicies) {
       ];
     }),
   );
+}
+/**
+ * outside-market-trader-v1 founding prices: every seeded good keeps its seeded reserve of goods,
+ * and its currency reserve is set so its spot price is its value-added reference price, derived
+ * from the seeded recipes (`deriveValueAddedReferencePrices`): a recipe output is worth at least
+ * its inputs plus the policy premium. Goods no recipe makes keep their seeded price.
+ */
+export function valueAddedPools<
+  T extends { commodity: string; commodityReserve: number; currencyReserve: number },
+>(pools: readonly T[]): T[] {
+  const prices = deriveValueAddedReferencePrices({
+    basePrices: Object.fromEntries(
+      pools.map((pool) => [pool.commodity, pool.currencyReserve / pool.commodityReserve]),
+    ),
+    recipes: MATERIALS_POLICY.recipes,
+    premium: OUTSIDE_TRADER_POLICY.valueAddedPremium,
+  });
+  return pools.map((pool) => ({
+    ...pool,
+    currencyReserve: prices[pool.commodity]! * pool.commodityReserve,
+  }));
 }
 /** One parameter record for resident-immigration-v1: evaluated once per simulated day. */
 export function residentImmigrationPolicy(
@@ -964,6 +1011,8 @@ import {
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
 import { seedPublicGovernance } from './publicGovernancePolicy';
+import { enableOutsideTraderEvent } from '@aivilization/world';
+import { deriveValueAddedReferencePrices, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';
 import {
   emptyResidentExitState,
   enableResidentVitalityEvent,

@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'vitest';
+import {
+  assertOutsideTraderPolicy,
+  createAmmPool,
+  decideOutsideMarketDay,
+  deriveValueAddedReferencePrices,
+  drawOutsideShock,
+  getSpotPrice,
+  outsideQuote,
+  OUTSIDE_TRADER_POLICY,
+  type OutsideTraderPolicy,
+} from './index';
+
+const policy = OUTSIDE_TRADER_POLICY;
+const day = policy.intervalMs;
+
+describe('outside-market-trader-v1', () => {
+  test('the policy validates and refuses out-of-range parameters', () => {
+    expect(() => assertOutsideTraderPolicy(policy)).not.toThrow();
+    for (const bad of [
+      { ...policy, halfSpread: 1 },
+      { ...policy, halfSpread: -0.1 },
+      { ...policy, dailyReversion: 1.5 },
+      { ...policy, intervalMs: 0 },
+      { ...policy, priceRecordLimit: 0 },
+      { ...policy, shock: { ...policy.shock, minDays: 3, maxDays: 2 } },
+      { ...policy, shock: { ...policy.shock, minMagnitude: 0.6, maxMagnitude: 0.5 } },
+    ] as OutsideTraderPolicy[])
+      expect(() => assertOutsideTraderPolicy(bad)).toThrow('invalid-outside-trader-policy');
+  });
+
+  test('bid and ask sit the half-spread below and above spot', () => {
+    const q = outsideQuote(
+      createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+      policy,
+    );
+    expect(q).toEqual({ spot: 10, bid: 7.5, ask: 12.5 });
+  });
+
+  test('a recipe output is worth at least its inputs plus the premium, through the chain', () => {
+    const prices = deriveValueAddedReferencePrices({
+      basePrices: { Wheat: 10, Flour: 10, Bread: 10, Apple: 10, 'Apple Pie': 10 },
+      recipes: [
+        // Listed out of order: the derivation does not depend on the order of recipes.
+        { inputs: { Apple: 1, Flour: 1 }, outputs: { 'Apple Pie': 1 } },
+        { inputs: { Flour: 1 }, outputs: { Bread: 1 } },
+        { inputs: { Wheat: 1 }, outputs: { Flour: 1 } },
+      ],
+      premium: 0.25,
+    });
+    expect(prices.Wheat).toBe(10);
+    expect(prices.Flour).toBe(12.5);
+    expect(prices.Bread).toBe(15.625);
+    expect(prices['Apple Pie']).toBe(28.125);
+    // A seeded price above the floor is kept.
+    expect(
+      deriveValueAddedReferencePrices({
+        basePrices: { Wood: 10, Book: 40 },
+        recipes: [{ inputs: { Wood: 1 }, outputs: { Book: 1 } }],
+        premium: 0.25,
+      }).Book,
+    ).toBe(40);
+    expect(() =>
+      deriveValueAddedReferencePrices({
+        basePrices: { A: 1, B: 1 },
+        recipes: [
+          { inputs: { A: 1 }, outputs: { B: 1 } },
+          { inputs: { B: 1 }, outputs: { A: 1 } },
+        ],
+        premium: 0.25,
+      }),
+    ).toThrow('value-added-recipe-cycle');
+  });
+
+  test('a drained pool closes the reversion share of its gap at the boundary', () => {
+    const reference = { commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 };
+    const pool = createAmmPool({ commodity: 'Apple', commodityReserve: 200, currencyReserve: 500 });
+    const quiet = { ...policy, shock: { ...policy.shock, dailyProbability: 0 } };
+    const result = decideOutsideMarketDay({
+      policy: quiet,
+      seed: 's',
+      foundedAt: 0,
+      at: day,
+      pools: { Apple: pool },
+      references: { Apple: reference },
+      shock: undefined,
+    });
+    expect(result.day).toBe(1);
+    const move = result.moves[0]!;
+    expect(move.poolAfter.commodityReserve).toBe(175);
+    expect(move.poolAfter.currencyReserve).toBe(625);
+    expect(move.commodityDelta).toBe(-25);
+    expect(move.currencyDelta).toBe(125);
+    expect(getSpotPrice(move.poolAfter)).toBeGreaterThan(getSpotPrice(pool));
+    expect(() =>
+      decideOutsideMarketDay({
+        policy: quiet,
+        seed: 's',
+        foundedAt: 0,
+        at: day + 1,
+        pools: { Apple: pool },
+        references: { Apple: reference },
+        shock: undefined,
+      }),
+    ).toThrow('outside-day-not-at-boundary');
+    // A pool at its reference does not move.
+    expect(
+      decideOutsideMarketDay({
+        policy: quiet,
+        seed: 's',
+        foundedAt: 0,
+        at: day,
+        pools: { Apple: createAmmPool(reference) },
+        references: { Apple: reference },
+        shock: undefined,
+      }).moves,
+    ).toEqual([]);
+  });
+
+  test('a shock is drawn from the seed and the day, shifts its good while it lasts, then ends', () => {
+    const commodities = ['Apple', 'Wheat'];
+    const draw = (d: number) =>
+      drawOutsideShock({ seed: 'town', day: d, at: d * day, commodities, policy });
+    const first = Array.from({ length: 200 }, (_, i) => i + 1).find((d) => draw(d) !== undefined)!;
+    expect(first).toBeDefined();
+    const shock = draw(first)!;
+    expect(draw(first)).toEqual(shock); // replays exactly
+    expect(shock.since).toBe(first * day);
+    expect((shock.until - shock.since) / day).toBeGreaterThanOrEqual(policy.shock.minDays);
+    expect((shock.until - shock.since) / day).toBeLessThanOrEqual(policy.shock.maxDays);
+    expect(Math.abs(shock.factor - 1)).toBeGreaterThanOrEqual(policy.shock.minMagnitude);
+    expect(Math.abs(shock.factor - 1)).toBeLessThanOrEqual(policy.shock.maxMagnitude);
+
+    const references = Object.fromEntries(
+      commodities.map((c) => [c, { commodity: c, commodityReserve: 100, currencyReserve: 1000 }]),
+    );
+    const pools = Object.fromEntries(commodities.map((c) => [c, createAmmPool(references[c]!)]));
+    const started = decideOutsideMarketDay({
+      policy,
+      seed: 'town',
+      foundedAt: 0,
+      at: first * day,
+      pools,
+      references,
+      shock: undefined,
+    });
+    expect(started.shockStarted).toEqual(shock);
+    const shocked = started.moves.find((m) => m.commodity === shock.commodity)!;
+    expect(getSpotPrice(shocked.poolAfter)).toBeCloseTo(10 * shock.factor, 9);
+    // While it lasts no other shock starts and the good stays at its shifted reference.
+    const during = decideOutsideMarketDay({
+      policy,
+      seed: 'town',
+      foundedAt: 0,
+      at: shock.until - day,
+      pools: { ...pools, [shock.commodity]: shocked.poolAfter },
+      references,
+      shock,
+    });
+    expect(during.shockStarted).toBeUndefined();
+    expect(during.shockEnded).toBeUndefined();
+    expect(during.moves).toEqual([]);
+    const ended = decideOutsideMarketDay({
+      policy,
+      seed: 'town',
+      foundedAt: 0,
+      at: shock.until,
+      pools: { ...pools, [shock.commodity]: shocked.poolAfter },
+      references,
+      shock,
+    });
+    expect(ended.shockEnded).toEqual(shock);
+    const back = ended.moves.find((m) => m.commodity === shock.commodity);
+    const after = back?.poolAfter ?? pools[shock.commodity]!;
+    expect(getSpotPrice(after)).toBeCloseTo(10, 9);
+  });
+});

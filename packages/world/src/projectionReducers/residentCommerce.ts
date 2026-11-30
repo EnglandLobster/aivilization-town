@@ -6,6 +6,7 @@ import {
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
+import { recordTownPrices } from '../outsideTrader';
 export function applyResidentCommerceProjection(
   w: WorldProjection,
   e: WorldEvent,
@@ -73,5 +74,20 @@ export function applyResidentCommerceProjection(
   ]))
     if (Math.abs((next[item] ?? 0) - (previous[item] ?? 0) - (stockDelta[item] ?? 0)) > 1e-8)
       throw new Error('commerce-stock-mismatch');
-  return { ...w, agents, residentCommerce: state };
+  return {
+    ...w,
+    agents,
+    residentCommerce: state,
+    // outside-market-trader-v1: completed orders enter the public price record.
+    ...(w.outsideTrader
+      ? {
+          outsideTrader: recordTownPrices(
+            w.outsideTrader,
+            w.residentCommerce,
+            e.payload.events,
+            e.occurredAt,
+          ),
+        }
+      : {}),
+  };
 }

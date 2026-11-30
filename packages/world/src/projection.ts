@@ -120,6 +120,7 @@ import {
   type WorldEnterpriseState,
 } from './enterprise';
 import { assertValidBankState, normalizeBankState, type WorldBankState } from './credit';
+import { activityDurationMatches } from './events';
 import type {
   AgentRegisteredPayload,
   AgentActivityKind,
@@ -3147,7 +3148,11 @@ function applyAgentActivityTimeCommitment(
     );
   }
   const expectedAvailableAt = payload.startedAt + payload.durationSeconds * 1000;
-  if (!Number.isFinite(expectedAvailableAt) || payload.availableAt !== expectedAvailableAt) {
+  if (
+    !Number.isFinite(expectedAvailableAt) ||
+    (payload.availableAt !== expectedAvailableAt &&
+      !activityDurationMatches(payload.durationSeconds, payload.availableAt - payload.startedAt))
+  ) {
     throw new Error(
       `agent activity availableAt ${payload.availableAt} must equal ${expectedAvailableAt}`,
     );

@@ -215,6 +215,32 @@ test('with learning by doing too, schooling and practice multiply, floored at 0.
   t.replay();
 });
 
+test('a work session of any whole number of milliseconds starts and replays', () => {
+  // 1001 ms is 1.001 s, and 1.001 * 1000 is 1000.9999999999999: the reservation is still exact.
+  const t = town({ skilledWork: true });
+  const id = t.ids[1];
+  t.ok(id, 'production.create', {
+    id: 'odd',
+    stockId: `shed-${id}`,
+    expectedRevision: t.materials().stocks[`shed-${id}`]!.revision,
+    recipeId: 'bread',
+    quantity: 1,
+    workers: [id],
+    productName: '面包',
+    description: '自己做',
+  });
+  const p = t.materials().productions.odd!;
+  const startedAt = t.r.state.world.clock.now;
+  t.ok(id, 'production.start', { id: p.id, expectedRevision: p.revision, until: startedAt + 1001 });
+  expect(t.r.state.world.activityTimeByAgent[id]).toMatchObject({
+    startedAt,
+    availableAt: startedAt + 1001,
+    durationSeconds: 1.001,
+  });
+  t.time(2_000);
+  t.replay();
+});
+
 test('with the policy off, education does not change production time', () => {
   const t = town({ skilledWork: false });
   expect(t.materials().skilledWork).toBeUndefined();

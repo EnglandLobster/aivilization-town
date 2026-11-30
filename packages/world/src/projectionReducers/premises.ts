@@ -11,7 +11,7 @@ import { applyPremisesCommit } from '@aivilization/premises';
 import { applyMaterialCommit } from '@aivilization/materials';
 import { asLocationId } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
-import type { WorldEvent } from '../events';
+import { activityDurationMatches, type WorldEvent } from '../events';
 import { constructionSessionReserved } from '../residentPremises';
 export function applyPremisesProjection(
   w: WorldProjection,
@@ -198,7 +198,7 @@ export function applyPremisesProjection(
       r.settlementTiming !== 'effects-at-completion' ||
       !Number.isSafeInteger(r.availableAt) ||
       r.availableAt <= r.startedAt ||
-      r.durationSeconds * 1000 !== r.availableAt - r.startedAt
+      !activityDurationMatches(r.durationSeconds, r.availableAt - r.startedAt)
     )
       throw Error('invalid-construction-work-reservation');
     activityTimeByAgent[r.agentId] = { ...r, committedAt: w.clock.now };

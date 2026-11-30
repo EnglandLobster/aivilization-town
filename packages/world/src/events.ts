@@ -402,6 +402,14 @@ export type EducationExamCycleCompletedPayload = {
 export const LEGACY_EXCLUSIVE_AGENT_ACTIVITY_TIME_POLICY_VERSION =
   'exclusive-agent-activity-time-v1';
 export const EXCLUSIVE_AGENT_ACTIVITY_TIME_POLICY_VERSION = 'exclusive-agent-activity-time-v2';
+/**
+ * Whether a recorded duration in seconds names exactly `ms` milliseconds. Seconds are written as
+ * `ms / 1000`, which does not always multiply back (1001 ms is 1.001 s, and 1.001 * 1000 is
+ * 1000.9999999999999), so the comparison is in whole milliseconds.
+ */
+export function activityDurationMatches(seconds: number, ms: number): boolean {
+  return Number.isFinite(seconds) && Math.round(seconds * 1000) === ms;
+}
 export const RESIDENT_ACTIVITY_PROGRESS_VERSION = 'resident-activity-progress-v1';
 
 export type AgentActivityKind =

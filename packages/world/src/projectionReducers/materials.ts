@@ -12,7 +12,7 @@ import { applyProductiveMaterialCompensation } from '../productiveCompensation';
 import { materialSourceWorkAvailable } from '@aivilization/materials';
 import { applyMaterialCommit } from '@aivilization/materials';
 import type { WorldProjection } from '../projection';
-import type { WorldEvent } from '../events';
+import { activityDurationMatches, type WorldEvent } from '../events';
 import { mayStoreWorldPremises, worldPremisesUseUntil } from '../premisesAccess';
 export function applyMaterialsProjection(
   w: WorldProjection,
@@ -174,7 +174,7 @@ export function applyMaterialsProjection(
       r.settlementTiming !== 'effects-at-completion' ||
       r.availableAt <= r.startedAt ||
       !Number.isSafeInteger(r.availableAt) ||
-      r.durationSeconds * 1000 !== r.availableAt - r.startedAt ||
+      !activityDurationMatches(r.durationSeconds, r.availableAt - r.startedAt) ||
       changed?.type !== 'MaterialProductionChanged' ||
       changed.production.session?.until !== r.availableAt ||
       changed.production.session?.startedAt !== r.startedAt

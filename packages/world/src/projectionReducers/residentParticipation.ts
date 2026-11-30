@@ -1,5 +1,5 @@
 import type { WorldProjection } from '../projection';
-import type { WorldEvent } from '../events';
+import { activityDurationMatches, type WorldEvent } from '../events';
 export function applyResidentParticipationEnded(
   w: WorldProjection,
   event: Extract<WorldEvent, { type: 'ResidentParticipationEnded' }>,
@@ -15,8 +15,7 @@ export function applyResidentParticipationEnded(
     p.endedAt !== w.clock.now ||
     p.endedAt < p.startedAt ||
     p.endedAt >= p.previousAvailableAt ||
-    !Number.isFinite(p.durationSeconds) ||
-    p.durationSeconds * 1000 !== p.endedAt - p.startedAt
+    !activityDurationMatches(p.durationSeconds, p.endedAt - p.startedAt)
   )
     throw new Error('invalid-participation-ended-event');
   return {

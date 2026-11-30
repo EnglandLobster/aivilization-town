@@ -8,6 +8,7 @@ import {
   type CommerceEvent,
 } from './model';
 import { decideOrder } from './orders';
+import { decideMarketReview } from './reviews';
 export function decideCommerce(
   s: CommerceState,
   a: string,
@@ -43,6 +44,8 @@ export function decideCommerce(
   if (!p.exists(a) || !Number.isSafeInteger(at) || at < 0) return no('invalid-actor-or-time');
   if ('id' in c && (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(c.id) || c.id === 'constructor'))
     return no('invalid-id');
+  if (c.type === 'reviews.post' || c.type === 'reviews.reply')
+    return decideMarketReview(s, a, at, c, p);
   if (c.type.startsWith('orders.'))
     return decideOrder(
       s,
@@ -70,6 +73,21 @@ export function decideCommerce(
         (c.kind === 'goods' && c.deliveryMode === 'remote'))
     )
       return no('invalid-delivery-mode');
+    // market-street-v1: the place of sale, and service there.
+    if ((c.placeId !== undefined || c.servedOnSite !== undefined) && !s.market)
+      return no('market-street-not-enabled');
+    if (c.servedOnSite !== undefined && typeof c.servedOnSite !== 'boolean')
+      return no('invalid-served-on-site');
+    if (c.servedOnSite === true) {
+      if (c.placeId === undefined) return no('served-on-site-needs-place-id');
+      if (c.deliveryMode === 'remote') return no('served-on-site-is-in-person');
+      if (c.kind === 'goods' && p.edible?.(c.commodity) !== true)
+        return no('served-on-site-goods-must-be-food');
+    }
+    if (c.placeId !== undefined) {
+      const refused = p.placeOfSale ? p.placeOfSale(a, c.placeId) : 'unknown-place';
+      if (refused) return no(`${refused}:${c.placeId}`);
+    }
     return yes({
       type: 'OfferChanged',
       offer: {
@@ -84,6 +102,8 @@ export function decideCommerce(
         revision: 1,
         active: true,
         at,
+        ...(c.placeId === undefined ? {} : { placeId: c.placeId }),
+        ...(c.servedOnSite === true ? { servedOnSite: true as const } : {}),
       },
     });
   }

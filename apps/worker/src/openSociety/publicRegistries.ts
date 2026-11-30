@@ -61,7 +61,16 @@ export type CommerceFact = {
   readonly borrowerId?: string;
   readonly lender?: 'town-bank';
 };
-export type PublicPlace = 'posts' | 'associations' | 'commerce' | 'decisions' | 'office-acts';
+export type PublicPlace =
+  | 'posts'
+  | 'associations'
+  | 'commerce'
+  | 'decisions'
+  | 'office-acts'
+  /** market-street-v1: every review in town. */
+  | 'reviews'
+  /** market-street-v1: reviews of my own sales; a cursor for what is pushed to me, not a signpost. */
+  | 'reviews-of-me';
 export type PublicRegistriesState = {
   readonly policy: PublicRegistriesPolicy;
   readonly commerce: {
@@ -274,8 +283,17 @@ export function recordPublicFacts(
   };
 }
 
-function placeTotal(r: PublicRegistriesState, place: PublicPlace) {
+function placeTotal(
+  state: OpenSocietyState,
+  r: PublicRegistriesState,
+  place: PublicPlace,
+  actorId: string,
+) {
   switch (place) {
+    case 'reviews':
+      return state.world.residentCommerce?.market?.totalReviews ?? 0;
+    case 'reviews-of-me':
+      return state.world.residentCommerce?.market?.bySeller[actorId]?.reviews.length ?? 0;
     case 'posts':
       return r.posts;
     case 'associations':
@@ -301,7 +319,7 @@ export function placeReadEffects(
   if (!r) return {};
   const through = place.startsWith('group:')
     ? (r.groupMessages[actorId]?.[place.slice('group:'.length)] ?? 0)
-    : placeTotal(r, place as PublicPlace);
+    : placeTotal(state, r, place as PublicPlace, actorId);
   return (r.cursors[actorId]?.[place] ?? 0) === through
     ? {}
     : { placeReads: [{ ownerId: actorId, place, through }] };
@@ -317,7 +335,7 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
   if (!r) return undefined;
   const seen = r.cursors[actorId] ?? {};
   const line = (place: PublicPlace, what: string, readWith: string) => {
-    const total = placeTotal(r, place);
+    const total = placeTotal(state, r, place, actorId);
     return { place, what, total, newSinceYourLastLook: total - (seen[place] ?? 0), readWith };
   };
   let groupNew = 0,
@@ -358,6 +376,15 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
             ),
           ]
         : []),
+      ...(state.world.residentCommerce?.market
+        ? [
+            line(
+              'reviews',
+              'Residents’ reviews of orders they completed, with sellers’ replies: their own words and stars, by time',
+              'town orders reviews (a seller’s shop: town offers storefront --seller-id ID; offers: town offers list --query WORD)',
+            ),
+          ]
+        : []),
       ...(governance
         ? [line('decisions', 'Public proposals and their votes', 'town governance list')]
         : []),
@@ -382,7 +409,11 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
           ]
         : []),
     ],
-    note: 'The same places for everyone. A count is the entries newer than your last read of that place; reading it sets the count to 0. Official registers record committed facts; posts and messages are claims. Nothing is ranked, scored or summarised; read what you want, when you want. A group message naming @your-id and an application to an association you vote in are addressed to you.',
+    note:
+      'The same places for everyone. A count is the entries newer than your last read of that place; reading it sets the count to 0. Official registers record committed facts; posts and messages are claims. Nothing is ranked, scored or summarised; read what you want, when you want. A group message naming @your-id and an application to an association you vote in are addressed to you.' +
+      (state.world.residentCommerce?.market
+        ? ' So is a new review of something you sold (shown when you wake; it does not wake you).'
+        : ''),
   };
 }
 
@@ -402,6 +433,34 @@ export function unreadMentions(state: OpenSocietyState, actorId: string) {
         !c.blocked[actorId]?.includes(m.authorId),
     )
     .reverse();
+}
+
+/** One commerce register line by its public id (`commerce-N`). O(1). */
+export function commerceLineById(r: PublicRegistriesState, id: string): CommerceFact | undefined {
+  const match = /^commerce-([1-9][0-9]{0,15})$/.exec(id);
+  const n = match ? Number(match[1]) : 0;
+  if (!Number.isSafeInteger(n) || n < 1 || n > r.commerce.total) return undefined;
+  return r.commerce.pages[String(Math.floor((n - 1) / r.policy.linesPerPage))]?.[
+    (n - 1) % r.policy.linesPerPage
+  ];
+}
+/** The line recording that `buyerId` completed `orderId`; O(that resident's own lines). */
+export function completedOrderLine(r: PublicRegistriesState, buyerId: string, orderId: string) {
+  const own = r.commerce.byResident[buyerId] ?? [];
+  for (let i = own.length - 1; i >= 0; i--) {
+    const line = commerceLineById(r, `commerce-${own[i]!}`);
+    if (line?.kind === 'order-completed' && line.orderId === orderId && line.buyerId === buyerId)
+      return line;
+  }
+  return undefined;
+}
+/** A resident's own lines (as buyer, seller or borrower), newest first. O(limit). */
+export function residentCommerceLines(r: PublicRegistriesState, residentId: string, limit: number) {
+  const own = r.commerce.byResident[residentId] ?? [];
+  const items: CommerceFact[] = [];
+  for (let i = own.length - 1; i >= 0 && items.length < limit; i--)
+    items.push(commerceLineById(r, `commerce-${own[i]!}`)!);
+  return { items, total: own.length };
 }
 
 function commerceLines(r: PublicRegistriesState, numbers: readonly number[] | undefined) {

@@ -20,6 +20,7 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v3': '1a2773be67303325508b7710feeeecc2178b7f054228cead603ed2b51d6c86f9',
   'resident-agent-prompt-v4': '559031b65d6148c32d681011ea48348a51b6386d37359fe0eed5dc691d5df0fe',
   'resident-agent-prompt-v5': '48d3e98d9944de9051d8688ecb6ca3bd8cebcfb00b285a8ce4dd9b7edc582828',
+  'resident-agent-prompt-v6': 'a11c2d1f46ed8982efae2d881cc6e3e661f457d93c60f3a3fb4bff7e4f39d802',
 };
 
 test('the static system prompt is pinned to its version and snapshotted', async () => {

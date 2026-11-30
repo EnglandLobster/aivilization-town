@@ -154,7 +154,14 @@ export function worldExperiences(
                 )
                 .filter((id) => Object.hasOwn(state.residents, id))
             : event.type === 'ResidentCommerceCommitted'
-              ? experiencePeople(state, event.payload.events)
+              ? // market-street-v1: a review is another person's words, not an experience of the
+                // seller's; it is pointed to when they wake and read on demand.
+                experiencePeople(
+                  state,
+                  event.payload.events.filter(
+                    (e) => e.type !== 'MarketReviewPosted' && e.type !== 'MarketReviewReplied',
+                  ),
+                )
               : event.type === 'ResidentEstateSettled'
                 ? estatePeople(state, event.payload)
                 : [],

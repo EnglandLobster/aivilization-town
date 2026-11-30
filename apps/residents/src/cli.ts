@@ -55,6 +55,7 @@ const { values, positionals } = parseArgs({
     'open-labor': { type: 'boolean' },
     'outside-trader': { type: 'boolean' },
     'public-registries': { type: 'boolean' },
+    'market-street': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -143,6 +144,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--public-registries (public-registries-v1: official registers of listed associations and of completed, cancelled or
           refunded orders and loan defaults; every wake carries the same signposts with counts of what is new since your
           last look; group messages are counted, not pushed, except those that @-mention you)]
+          [--market-street (market-street-v1, turns on --public-registries too: an offer may name its place of sale and be
+          served there, a meal eaten on site; the buyer of a completed order may review it once with their own words and
+          1-5 stars, the seller may reply once; storefronts and reviews are listed by time, never scored or ranked)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -356,6 +360,7 @@ async function main() {
       'open-labor',
       'outside-trader',
       'public-registries',
+      'market-street',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -502,6 +507,7 @@ async function main() {
           ...(values['open-labor'] ? { openLabor: true } : {}),
           ...(values['outside-trader'] ? { outsideTrader: true } : {}),
           ...(values['public-registries'] ? { publicRegistries: true } : {}),
+          ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
         })
       : undefined,
   );

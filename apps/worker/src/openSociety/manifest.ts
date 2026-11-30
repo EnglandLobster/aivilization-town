@@ -77,7 +77,7 @@ import {
   type ResidentRhythmPolicy,
 } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
-import { COMMERCE_POLICY, emptyCommerceState } from '@aivilization/commerce';
+import { COMMERCE_POLICY, MARKET_STREET_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import {
@@ -248,6 +248,12 @@ export function createOpenSocietyManifest(input: {
    * instead of pushed (public-registries-v1). Absent: none of it.
    */
   publicRegistries?: boolean;
+  /**
+   * Places of sale, service on site (a meal eaten there) and reviews of completed orders by their
+   * buyers with the sellers' replies, listed by time and never scored (market-street-v1). Requires
+   * publicRegistries; absent: none of it.
+   */
+  marketStreet?: boolean;
   publicEmployment?: boolean;
   housingChoice?: boolean;
   housingOccupancy?: boolean;
@@ -331,6 +337,8 @@ export function createOpenSocietyManifest(input: {
     throw Error('public-payments-require-public-governance');
   if (input.publicOffices && !input.publicPayments)
     throw Error('public-offices-require-public-payments');
+  if (input.marketStreet && (!input.publicRegistries || input.life === false))
+    throw Error('market-street-requires-public-registries-and-commerce');
   if (
     input.enterprisePrograms &&
     (input.societyKernel === false ||
@@ -397,7 +405,10 @@ export function createOpenSocietyManifest(input: {
       ? baseWorld
       : {
           ...baseWorld,
-          residentCommerce: emptyCommerceState(COMMERCE_POLICY),
+          residentCommerce: emptyCommerceState(
+            COMMERCE_POLICY,
+            input.marketStreet ? MARKET_STREET_POLICY : undefined,
+          ),
         };
   const groupControlEnabled =
     input.societyKernel !== false &&
@@ -865,6 +876,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
       ...(input.openLabor ? { openLabor: OPEN_LABOR_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
+      ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined

@@ -37,6 +37,9 @@ export function decideOrder(
       c.quantity > offer.maxQuantity
     )
       return no('invalid-order-quantity-or-id');
+    // market-street-v1: a meal (or any service) served on site is ordered by someone who is there.
+    if (offer.servedOnSite && !ports.isAt?.(a, offer.placeId!))
+      return no(`served-on-site:buyer-must-be-at:${offer.placeId}`);
     const total = offer.unitPrice * c.quantity;
     if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
     const order: Order = {
@@ -47,6 +50,8 @@ export function decideOrder(
       buyerId: a,
       kind: offer.kind,
       ...(offer.deliveryMode === undefined ? {} : { deliveryMode: offer.deliveryMode }),
+      ...(offer.placeId === undefined ? {} : { placeId: offer.placeId }),
+      ...(offer.servedOnSite ? { servedOnSite: true as const } : {}),
       commodity: offer.commodity,
       terms: offer.description,
       quantity: c.quantity,
@@ -164,9 +169,12 @@ export function decideOrder(
     if (!seller || o.status !== 'paid') return no('seller-paid-required');
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, o.sellerId))
       return no('participants-must-be-idle-and-colocated');
+    if (o.servedOnSite && !ports.isAt?.(o.buyerId, o.placeId!))
+      return no(`served-on-site:buyer-must-be-at:${o.placeId}`);
     if (!c.content?.trim() || c.content.length > s.policy.maxText)
       return no('delivery-statement-required');
-    if (o.kind === 'goods') {
+    // Served on site, the goods stay held until the buyer, there, confirms and takes them.
+    if (o.kind === 'goods' && !o.servedOnSite) {
       stockTransfers.push({
         from: 'escrow',
         to: o.buyerId,
@@ -180,6 +188,17 @@ export function decideOrder(
     o.status = 'delivered';
   } else if (c.type === 'orders.confirm') {
     if (!buyer || o.status !== 'delivered') return no('buyer-delivered-required');
+    if (o.servedOnSite) {
+      if (!ports.isAt?.(a, o.placeId!)) return no(`served-on-site:confirm-at:${o.placeId}`);
+      if (o.stockHeld > 0)
+        stockTransfers.push({
+          from: 'escrow',
+          to: o.buyerId,
+          commodity: o.commodity,
+          quantity: o.stockHeld,
+        });
+      o.stockHeld = 0;
+    }
     if (o.escrow > 0) transactions.push(cash('escrow', o.sellerId, o.escrow));
     o.escrow = 0;
     o.status = 'completed';

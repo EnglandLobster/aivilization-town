@@ -55,6 +55,17 @@ import {
   resolveRecoveryMaximum,
 } from './shared';
 
+/** Satiety one eaten unit restores, or undefined when the good is not food. */
+export function commoditySatietyRecovery(
+  projection: WorldProjection,
+  satietyRecoveryByCommodity: Readonly<Record<string, number>>,
+  commodityName: string,
+): number | undefined {
+  // A resident-defined product (resident-products-v1) carries the satiety its inputs supplied.
+  const productSatiety = residentProduct(projection.materials, commodityName)?.effects.satiety;
+  return satietyRecoveryByCommodity[commodityName] ?? (productSatiety ? productSatiety : undefined);
+}
+
 export function handleAgentEatCommand(input: {
   readonly command: CommandEnvelope<'AgentEat', unknown>;
   readonly projection: WorldProjection;
@@ -80,12 +91,11 @@ export function handleAgentEatCommand(input: {
     );
   }
 
-  // A resident-defined product (resident-products-v1) carries the satiety its inputs supplied.
-  const productSatiety = residentProduct(input.projection.materials, payload.commodityName)?.effects
-    .satiety;
-  const satietyRecovery =
-    input.satietyRecoveryByCommodity[payload.commodityName] ??
-    (productSatiety ? productSatiety : undefined);
+  const satietyRecovery = commoditySatietyRecovery(
+    input.projection,
+    input.satietyRecoveryByCommodity,
+    payload.commodityName,
+  );
   if (satietyRecovery === undefined) {
     return rejectCommand(
       input,

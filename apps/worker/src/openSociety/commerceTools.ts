@@ -1,11 +1,20 @@
 import type { CommerceCommand } from '@aivilization/commerce';
-import { residentCommerceEvent } from '@aivilization/world';
-import { stringArg, stringArrayArg, numberArg, pageItems, ToolRefusal } from './arguments';
+import { residentCommerceEvent, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  booleanArg,
+  stringArg,
+  stringArrayArg,
+  numberArg,
+  pageItems,
+  ToolRefusal,
+} from './arguments';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
-import { executeRegistryTool } from './publicRegistries';
+import { commerceLineById, completedOrderLine, executeRegistryTool } from './publicRegistries';
+import { executeMarketRead, marketOfferCatalog, offerFilter } from './marketStreet';
+import { dispatchOpenWorldCommand } from './worldTools';
 export function executeCommerceTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -13,6 +22,8 @@ export function executeCommerceTool(
   name: string,
   args: Readonly<Record<string, unknown>>,
   requestId: string,
+  /** The world's rules, for what is eaten on site (market-street-v1); programs pay without it. */
+  policies?: WorldCommandPolicies,
 ): ToolExecution {
   const s = state.world.residentCommerce;
   if (!s) throw new ToolRefusal('commerce-not-enabled');
@@ -20,6 +31,9 @@ export function executeCommerceTool(
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });
   if (name === 'orders.registry') return executeRegistryTool(state, actorId, name, args);
+  if (name === 'offers.storefront' || name === 'orders.reviews')
+    return executeMarketRead(state, actorId, name, args);
+  if (name === 'offers.list' && s.market) return result(marketOfferCatalog(state, args));
   const [group, operation] = name.split('.');
   if (operation === 'list' || operation === 'read') {
     const records =
@@ -34,13 +48,17 @@ export function executeCommerceTool(
             : Object.values(s.deposits).filter(
                 (d) => d.payerId === actorId || d.beneficiaryId === actorId,
               );
-    if (operation === 'list')
+    if (operation === 'list') {
+      const keep = group === 'offers' ? offerFilter(args) : () => true;
       return result(
         pageItems(
-          records.filter((r) => !('active' in r) || r.active),
+          records.filter(
+            (r) => (!('active' in r) || r.active) && (!('sellerId' in r) || keep(r as never)),
+          ),
           args,
         ),
       );
+    }
     const data = records.find((r) => r.id === id);
     if (!data) throw new ToolRefusal('record-not-found');
     return result(data);
@@ -59,6 +77,10 @@ export function executeCommerceTool(
         description: stringArg(args, 'description'),
         unitPrice: numberArg(args, 'unitPrice'),
         maxQuantity: numberArg(args, 'maxQuantity'),
+        ...(args.placeId === undefined ? {} : { placeId: stringArg(args, 'placeId') }),
+        ...(args.servedOnSite === undefined
+          ? {}
+          : { servedOnSite: booleanArg(args, 'servedOnSite') }),
       };
       break;
     case 'offers.withdraw':
@@ -123,6 +145,31 @@ export function executeCommerceTool(
         purpose: stringArg(args, 'purpose'),
       };
       break;
+    case 'orders.review': {
+      const registries = state.publicRegistries;
+      if (!s.market || !registries) throw new ToolRefusal('market-street-not-enabled');
+      const orderId = stringArg(args, 'orderId');
+      const order = s.orders[orderId];
+      if (!order || order.buyerId !== actorId)
+        throw new ToolRefusal('only-the-buyer-of-this-order-may-review-it');
+      const line = completedOrderLine(registries, actorId, orderId);
+      if (!line) throw new ToolRefusal('order-not-completed-in-the-register');
+      c = {
+        type: 'reviews.post',
+        orderId,
+        registerLineId: line.id,
+        ...(args.stars === undefined ? {} : { stars: numberArg(args, 'stars') }),
+        content: stringArg(args, 'content'),
+      };
+      break;
+    }
+    case 'orders.reply':
+      c = {
+        type: 'reviews.reply',
+        reviewId: stringArg(args, 'reviewId'),
+        content: stringArg(args, 'content'),
+      };
+      break;
     default:
       throw new ToolRefusal('unknown-commerce-command');
   }
@@ -133,18 +180,57 @@ export function executeCommerceTool(
     requestId: `commerce-${digest([actorId, requestId]).slice(0, 32)}`,
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
+    ...(policies ? { satietyRecoveryByCommodity: policies.satietyRecoveryByCommodity } : {}),
+    ...(state.publicRegistries
+      ? {
+          registerLine: (lineId: string) => commerceLineById(state.publicRegistries!, lineId),
+        }
+      : {}),
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);
-  const after = applyOpenSocietyEffects(state, { worldEvents: d.events }).world.residentCommerce!;
+  let next = applyOpenSocietyEffects(state, { worldEvents: d.events });
+  let worldEvents = d.events;
+  // market-street-v1: a meal served on site is eaten there, at once, by the buyer who confirms it,
+  // through the world's own eat rule; the goods never sit in their inventory.
+  const confirmed = name === 'orders.confirm' ? next.world.residentCommerce!.orders[id] : undefined;
+  if (confirmed?.servedOnSite && confirmed.kind === 'goods') {
+    if (!policies) throw new ToolRefusal('served-meal-needs-the-world-rules');
+    const meal = dispatchOpenWorldCommand({
+      state: next,
+      manifest,
+      policies,
+      actorId,
+      requestId: `${requestId}:served-meal`,
+      commandType: 'AgentEat',
+      payload: { commodityName: confirmed.commodity, quantity: confirmed.quantity },
+    });
+    const refused = meal.find((e) => e.type === 'ActionRejected');
+    if (refused) throw new ToolRefusal(`served-meal-not-eaten:${refused.payload.reason}`);
+    worldEvents = [...worldEvents, ...meal];
+    next = applyOpenSocietyEffects(next, { worldEvents: meal });
+  }
+  const after = next.world.residentCommerce!;
   const data =
-    group === 'offers'
-      ? after.offers[id]
-      : group === 'orders'
-        ? after.orders[id]
-        : group === 'deposits'
-          ? after.deposits[id]
-          : name === 'payments.transfer'
-            ? { transferred: true, amount: args.amount, to: args.targetId }
-            : after.requests[id];
-  return { data, effects: { worldEvents: d.events } };
+    name === 'orders.review' || name === 'orders.reply'
+      ? after.market!.reviews[
+          name === 'orders.reply'
+            ? stringArg(args, 'reviewId')
+            : after.market!.reviewByOrder[stringArg(args, 'orderId')]!
+        ]
+      : group === 'offers'
+        ? after.offers[id]
+        : group === 'orders'
+          ? after.orders[id]
+          : group === 'deposits'
+            ? after.deposits[id]
+            : name === 'payments.transfer'
+              ? { transferred: true, amount: args.amount, to: args.targetId }
+              : after.requests[id];
+  return {
+    data:
+      confirmed?.servedOnSite && confirmed.kind === 'goods'
+        ? { order: data, ate: { commodity: confirmed.commodity, quantity: confirmed.quantity } }
+        : data,
+    effects: { worldEvents },
+  };
 }

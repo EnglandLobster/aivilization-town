@@ -10,6 +10,7 @@ import type { ResidentEstateCreditPayload } from './residentEstateCredit';
 import type { ResidentSuccessionPayload } from './residentSuccession';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
+import type { OpenLaborPolicy } from '@aivilization/society';
 import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aivilization/authority';
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
 import type { PublicHousingState, PublicHousingChanged } from '@aivilization/society';
@@ -1706,6 +1707,7 @@ export type WorldEventPayloadByType = {
   readonly ResidentEstateSettled: ResidentEstateSettledPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
   readonly ResidentPublicEmploymentEnabled: { readonly state: PublicEmploymentState };
+  readonly ResidentOpenLaborEnabled: { readonly policy: OpenLaborPolicy };
   readonly ResidentPublicGovernanceEnabled: {
     readonly policy: typeof PUBLIC_GOVERNANCE_POLICY;
     readonly grant: PublicJurisdictionGrant;

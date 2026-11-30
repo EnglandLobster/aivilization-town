@@ -167,6 +167,7 @@ function publicJobs(world: WorldProjection): string[] {
     .map(([name, capacity]) => `${name} ${n(capacity)}`);
   const wage = (name: string) =>
     labor && Object.hasOwn(labor.occupationWages, name) ? n(labor.occupationWages[name]!) : '-';
+  if (world.openLabor) return openPublicJobs(world, active, overrides, wage);
   return [
     `PUBLIC JOBS [governance employment; city observe --view rules --section labor] (employment rules revision ${active.revision}): a recruitment cycle is ${n(world.publicEmployment!.cycleDurationMs)} ms; applications per cycle by housing tier 1-${t.quotaByResidentialTier.length}: ${t.quotaByResidentialTier.join('/')}; new admissions per occupation per cycle ${n(t.defaultOccupationCapacity)}${overrides.length ? ` (except ${overrides.join(', ')})` : ''}; ranked by ${t.ranking.join(', ')}.${labor ? ` Work at ${placeList(labor.locationIds)}; wage quoted per ${n(labor.pay.referenceSeconds)} s, paid in proportion to time worked; effort ${n(labor.effort.energyCostPerHour)} energy + ${n(labor.effort.satietyCostPerHour)} satiety per hour.` : ''}`,
     'Required score = the higher of the floor and the score of the top eligibility share of residents, so it moves with their scores (city observe --view rules --section occupations). Applying uses up 1 prerequisite good.',
@@ -176,6 +177,33 @@ function publicJobs(world: WorldProjection): string[] {
           `${o.occupationName} ${wage(o.occupationName)}/${n(o.educationFloor)}/${n(o.eligibilityShare)}/${o.minimumResidentialTier}/${o.prerequisiteCommodity ?? '-'}`,
       )
       .join('; ')}`,
+  ];
+}
+
+/**
+ * open-labor-v1: the same facts without tier or score columns while the terms in force have none
+ * (every occupation tier 1, no floor, share 1); terms residents vote back are shown in full.
+ */
+function openPublicJobs(
+  world: WorldProjection,
+  active: NonNullable<ReturnType<typeof activeEmployment>>,
+  overrides: readonly string[],
+  wage: (name: string) => string,
+): string[] {
+  const labor = world.publicLabor?.configuration;
+  const t = active.terms;
+  const open = t.occupations.every(
+    (o) => o.minimumResidentialTier === 1 && o.educationFloor === 0 && o.eligibilityShare === 1,
+  );
+  const flat = new Set(t.quotaByResidentialTier).size === 1;
+  return [
+    `PUBLIC JOBS [governance employment; city observe --view rules --section labor] (employment rules revision ${active.revision}, ${world.openLabor!.version}): a recruitment cycle is ${n(world.publicEmployment!.cycleDurationMs)} ms; ${flat ? `applications per cycle: ${t.quotaByResidentialTier[0]} for everyone` : `applications per cycle by housing tier 1-${t.quotaByResidentialTier.length}: ${t.quotaByResidentialTier.join('/')}`}; new admissions per occupation per cycle ${n(t.defaultOccupationCapacity)}${overrides.length ? ` (except ${overrides.join(', ')})` : ''}; ${t.ranking.length === 1 && t.ranking[0] === 'submitted' ? 'openings go in order of application' : `ranked by ${t.ranking.join(', ')}`}.${labor ? ` Work at ${placeList(labor.locationIds)}; wage quoted per ${n(labor.pay.referenceSeconds)} s, paid in proportion to time worked; effort ${n(labor.effort.energyCostPerHour)} energy + ${n(labor.effort.satietyCostPerHour)} satiety per hour.` : ''}`,
+    open
+      ? 'Applying uses up 1 prerequisite good where one is listed. Private firms: whoever joins an open posting works there until they leave or the employer lets them go (business layoff).'
+      : 'Required score = the higher of the floor and the score of the top eligibility share of residents, so it moves with their scores (city observe --view rules --section occupations). Applying uses up 1 prerequisite good. Private firms: whoever joins an open posting works there until they leave or the employer lets them go (business layoff).',
+    open
+      ? `occupation public-wage/prerequisite-good: ${t.occupations.map((o) => `${o.occupationName} ${wage(o.occupationName)}/${o.prerequisiteCommodity ?? '-'}`).join('; ')}`
+      : `occupation public-wage/education-floor/eligibility-share/minimum-housing-tier/prerequisite-good: ${t.occupations.map((o) => `${o.occupationName} ${wage(o.occupationName)}/${n(o.educationFloor)}/${n(o.eligibilityShare)}/${o.minimumResidentialTier}/${o.prerequisiteCommodity ?? '-'}`).join('; ')}`,
   ];
 }
 
@@ -195,6 +223,19 @@ function education(world: WorldProjection, policies: WorldCommandPolicies): stri
 function housing(world: WorldProjection): string[] {
   const active = activeHousing(world);
   if (!active) return [];
+  // open-labor-v1: no education column while no upgrade asks for a score.
+  if (
+    world.openLabor &&
+    active.terms.standards.every((s) => !s.upgrade || s.upgrade.minEducationScore === 0)
+  )
+    return [
+      `HOUSING [governance housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. Upgrading one tier costs only its price. tier: rate; upgrade cost: ${active.terms.standards
+        .map(
+          (s) =>
+            `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts)}` : ''}` : ''}`,
+        )
+        .join(' | ')}`,
+    ];
   return [
     `HOUSING [governance housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. tier: rate; upgrade cost, minimum education score: ${active.terms.standards
       .map(

@@ -12,6 +12,7 @@ import {
   assertHousingChoiceState,
   assertHousingOccupancyState,
   assertPhysicalHousingRestPolicy,
+  assertOpenLaborPolicy,
   assertPublicEmploymentState,
   assertPublicHousingState,
   assertResidentImmigrationPolicy,
@@ -66,6 +67,7 @@ export function assertTownConsistency(
   if (world.materials?.resourcePrincipals)
     assertResourcePrincipalPolicy(world.materials.resourcePrincipals);
   if (world.physicalHousingRest) assertPhysicalHousingRestPolicy(world.physicalHousingRest);
+  if (world.openLabor) assertOpenLaborPolicy(world.openLabor);
   if (world.housingOccupancy) assertHousingOccupancyState(world.housingOccupancy);
   if (world.housingChoice) assertHousingChoiceState(world.housingChoice);
   const publicGov = world.publicGovernance;

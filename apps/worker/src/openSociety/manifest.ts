@@ -6,13 +6,18 @@ import {
   enablePhysicalHousingRestEvent,
   WORLD_REJECTED_ACTION_RING_VERSION,
 } from '@aivilization/world';
-import { PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
+import { OPEN_LABOR_POLICY, PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
 import { publicHousingWorldPolicies, enablePublicHousingEvent } from '@aivilization/world';
 import { enableHousingChoiceEvent, enableResidentImmigrationEvent } from '@aivilization/world';
-import { enablePublicEmploymentEvent, publicEmploymentWorldPolicies } from '@aivilization/world';
+import {
+  enableOpenLaborEvent,
+  enablePublicEmploymentEvent,
+  openLaborWorldPolicies,
+  publicEmploymentWorldPolicies,
+} from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
 import { enablePublicLaborEvent } from '@aivilization/world';
 import {
@@ -179,9 +184,12 @@ export function openWorldPolicies(
       world,
       publicEmploymentWorldPolicies(
         world,
-        world.educationAuthority
-          ? { ...policies, educationSystem: world.educationAuthority.institution }
-          : policies,
+        openLaborWorldPolicies(
+          world,
+          world.educationAuthority
+            ? { ...policies, educationSystem: world.educationAuthority.institution }
+            : policies,
+        ),
       ),
     ),
   );
@@ -292,7 +300,15 @@ export function createOpenSocietyManifest(input: {
    * work threshold, death into estate custody); absent: no body can die. Requires continuity.
    */
   vitality?: boolean;
+  /**
+   * No job or home is gated by housing tier, education or rank (open-labor-v1): firms decide who
+   * stays, public openings fill in order of application under one flat limit, housing upgrades
+   * cost only their price. Requires publicEmployment; absent: the old gates.
+   */
+  openLabor?: boolean;
 }): OpenSocietyManifest {
+  if (input.openLabor && !input.publicEmployment)
+    throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
     throw Error('public-payments-require-public-governance');
   if (input.publicOffices && !input.publicPayments)
@@ -435,6 +451,18 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   }
+  // Before housing and public employment, so the terms they record are the open ones.
+  if (input.openLabor)
+    world = applyWorldEvent(
+      world,
+      enableOpenLaborEvent({
+        projection: world,
+        policy: OPEN_LABOR_POLICY,
+        requestId: 'seed-open-labor-v1',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
   if (input.physicalProduction)
     world = applyWorldEvent(
       world,
@@ -802,6 +830,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
+      ...(input.openLabor ? { openLabor: OPEN_LABOR_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined

@@ -1,4 +1,5 @@
 export * from './physicalHousingRest';
+export * from './openLabor';
 export * from './housingOccupancy';
 export * from './residentImmigration';
 export * from './residentVitality';

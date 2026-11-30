@@ -10,6 +10,28 @@ export type PublicBudgetPolicy = {
   readonly allocations: readonly PublicBudgetAllocation[];
 };
 
+/**
+ * resident-public-spending-v1: a town is founded with no public budget. Public money is spent only
+ * by what residents decide: a budget they enact (`set-budget`, by vote or by an office that lists
+ * it), which then runs every cadence until changed, or a one-off payment. The founding budget
+ * allocates nothing; it exists so a first office act has a setting to return to when invalidated.
+ */
+export const RESIDENT_PUBLIC_SPENDING_POLICY = {
+  version: 'resident-public-spending-v1',
+  /** The founding budget's cadence and reserve; with no allocations they move nothing. */
+  cadenceMs: 3_600_000,
+  minimumTreasuryReserve: 0,
+} as const;
+/** The budget a town is founded with under resident-public-spending-v1: nothing is allocated. */
+export function foundingPublicBudget(): PublicBudgetPolicy {
+  return {
+    policyVersion: RESIDENT_PUBLIC_SPENDING_POLICY.version,
+    cadenceMs: RESIDENT_PUBLIC_SPENDING_POLICY.cadenceMs,
+    minimumTreasuryReserve: RESIDENT_PUBLIC_SPENDING_POLICY.minimumTreasuryReserve,
+    allocations: [],
+  };
+}
+
 export type PublicBudgetDecision = {
   readonly service: string;
   readonly amount: number;

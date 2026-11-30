@@ -347,9 +347,18 @@ export function createOpenSocietyManifest(input: {
    * are on), paid from the treasury at daily boundaries. Requires publicGovernance; absent: as before.
    */
   residentProvision?: boolean;
+  /**
+   * Public spending is what residents decided (resident-public-spending-v1): the town is founded
+   * with a budget that allocates nothing, so no seeded spending runs; public money moves only by an
+   * enacted `set-budget` (vote or office act) or a payment. Requires publicGovernance; absent: the
+   * seeded hourly budget runs as before.
+   */
+  residentSpending?: boolean;
 }): OpenSocietyManifest {
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
+  if (input.residentSpending && !input.publicGovernance)
+    throw Error('resident-spending-requires-public-governance');
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
@@ -476,6 +485,18 @@ export function createOpenSocietyManifest(input: {
       : {}),
     ...(input.residentProvision
       ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
+      : {}),
+    // resident-public-spending-v1: founded with a budget that allocates nothing.
+    ...(input.residentSpending
+      ? {
+          governance: {
+            ...createInitialTownGovernanceState(),
+            publicBudget: foundingPublicBudget(),
+            lastChangedAt: premisesWorld.clock.now,
+            lastChangedBy: { kind: 'operator', subjectId: RESIDENT_PUBLIC_SPENDING_POLICY.version },
+            lastChangeReason: 'Founded with no public budget; residents set one.',
+          },
+        }
       : {}),
     ...(input.publicOffices
       ? {
@@ -916,6 +937,9 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentProvision
         ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
         : {}),
+      ...(input.residentSpending
+        ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
+        : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -1100,6 +1124,11 @@ import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credi
 import { publicBankWorldPolicies } from '@aivilization/world';
 import { seedPublicGovernance } from './publicGovernancePolicy';
 import { createPublicReliefState, RESIDENT_DRIVEN_PROVISION_POLICY } from '@aivilization/society';
+import {
+  createInitialTownGovernanceState,
+  foundingPublicBudget,
+  RESIDENT_PUBLIC_SPENDING_POLICY,
+} from '@aivilization/society';
 import { publicReliefWorldPolicies } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { deriveValueAddedReferencePrices, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';

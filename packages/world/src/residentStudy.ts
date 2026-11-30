@@ -126,24 +126,25 @@ export function quoteResidentStudy(
     policy,
   });
   const fixed = (n: number, scale: number) => Math.round(n * scale);
-  if (
-    fixed(cost.selfPayCost, 1e6) / 1e6 > a.balance ||
-    fixed(cost.treasuryCoveredCost, 1e6) / 1e6 > (w.treasury ?? 0)
-  )
+  const residentMicros = fixed(cost.selfPayCost, 1e6),
+    treasuryMicros = fixed(cost.treasuryCoveredCost, 1e6);
+  if (residentMicros / 1e6 > a.balance || treasuryMicros / 1e6 > (w.treasury ?? 0))
     return { accepted: false, reason: 'study-fixed-unit-funding-unavailable' };
+  // The source follows the recorded allocation, which replay checks: a treasury share that
+  // rounds to zero micros (a treasury holding only rounding dust) is a personal course.
+  const publicFunding = treasuryMicros > 0;
   return {
     accepted: true,
     terms: {
       modelVersion: policy.policyVersion,
-      sourceKind: cost.treasuryCoveredCost > 0 ? 'scenario-public-course' : 'external-course',
+      sourceKind: publicFunding ? 'scenario-public-course' : 'external-course',
       sourceId: state.configuration.source.sourceId,
-      fundingAuthorityId:
-        cost.treasuryCoveredCost > 0
-          ? `initial-study-grant:${policy.policyVersion}`
-          : `personal-study:${actorId}`,
+      fundingAuthorityId: publicFunding
+        ? `initial-study-grant:${policy.policyVersion}`
+        : `personal-study:${actorId}`,
       allocation: {
-        residentMicros: fixed(cost.selfPayCost, 1e6),
-        treasuryMicros: fixed(cost.treasuryCoveredCost, 1e6),
+        residentMicros,
+        treasuryMicros,
         inventoryNanoUnits: {},
         educationNanoPoints: fixed(rate * durationSeconds, 1e9),
       },

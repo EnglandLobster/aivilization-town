@@ -10,7 +10,7 @@ afterEach(() => {
   for (const f of cleanup.reverse()) f();
   cleanup.length = 0;
 });
-function fixture(enabled = true) {
+function fixture(enabled = true, treasury?: number, educationLevel: 0 | 1 = 0) {
   const root = mkdtempSync(join(tmpdir(), 'actual-study-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createOpenSocietyManifest({
@@ -22,14 +22,15 @@ function fixture(enabled = true) {
   });
   const world = {
     ...m.initialWorld,
+    ...(treasury === undefined ? {} : { treasury }),
     agents: Object.fromEntries(
       Object.entries(m.initialWorld.agents).map(([id, a]) => [
         id,
         {
           ...a,
           locationId: asLocationId('school'),
-          educationScore: 0,
-          educationLevel: 0 as const,
+          educationScore: educationLevel ? 20 : 0,
+          educationLevel,
           job: null,
           physiology: { energy: 100, satiety: 100, health: 100 },
         },
@@ -94,5 +95,20 @@ test('real study context/CLI shows own actual progress and source, stop refunds 
     total: 1,
     items: [{ id: active.id }],
   });
+  t.replay();
+});
+
+test('a treasury holding only rounding dust funds no share: the course is personal and replays', () => {
+  // Found in a real-model run: the treasury had drained to about 2e-7, the quote called the
+  // course public because the treasury share was above zero, but that share rounds to 0 micros,
+  // and the reducer, which reads the source from the recorded allocation, refused the commit.
+  // Level 1 is compulsory, so the treasury would cover the tuition if it could.
+  const t = fixture(true, 2e-7, 1);
+  const start = t.call(t.a, 'world.study', { durationSeconds: 3600 });
+  expect(start.ok, start.error).toBe(true);
+  const session = Object.values(t.r.state.world.residentStudy!.process.sessions)[0]!;
+  expect(session.terms.allocation.treasuryMicros).toBe(0);
+  expect(session.terms.sourceKind).toBe('external-course');
+  expect(t.r.advanceTime(3_600_000, 'time').ok).toBe(true);
   t.replay();
 });

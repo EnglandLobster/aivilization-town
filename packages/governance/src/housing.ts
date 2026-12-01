@@ -1,5 +1,6 @@
 import {
   PUBLIC_HOUSING_GRANT,
+  PUBLIC_LOGISTICS_GRANT,
   PUBLIC_RELIEF_GRANT,
   PUBLIC_SERVICES_GRANT,
   PUBLIC_TRANSIT_GRANT,
@@ -46,6 +47,19 @@ export function enablePublicServicesAuthority(state: PublicGovernanceState): Pub
     ...state.grant,
     actions: [...state.grant.actions, 'set-services' as const],
     services: PUBLIC_SERVICES_GRANT,
+  };
+  assertPublicGrant(grant);
+  return { ...state, grant };
+}
+/** town-logistics-v1: the electorate may set the parcel network's terms (`set-logistics`). */
+export function enablePublicLogisticsAuthority(
+  state: PublicGovernanceState,
+): PublicGovernanceState {
+  if (state.grant.logistics) throw Error('public-logistics-already-enabled');
+  const grant = {
+    ...state.grant,
+    actions: [...state.grant.actions, 'set-logistics' as const],
+    logistics: PUBLIC_LOGISTICS_GRANT,
   };
   assertPublicGrant(grant);
   return { ...state, grant };

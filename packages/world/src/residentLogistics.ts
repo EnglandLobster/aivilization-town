@@ -1,0 +1,360 @@
+import {
+  applyCommerceEvent,
+  decideOrderShipment,
+  shippedOrderCollected,
+  type CommerceEvent,
+} from '@aivilization/commerce';
+import {
+  addInventory,
+  createMoneyTransfer,
+  economicAccount,
+  removeInventory,
+  type AccountingTransaction,
+} from '@aivilization/economy';
+import { publicEqual, type PublicProposal } from '@aivilization/governance';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  applyLogisticsEvent,
+  applyLogisticsTermsChange,
+  decideParcelCollection,
+  decideParcelSend,
+  enactLogisticsTerms,
+  TOWN_LOGISTICS_POLICY,
+  type LogisticsEvent,
+  type LogisticsTermsChanged,
+  type LogisticsTier,
+  type ParcelSendInput,
+} from '@aivilization/society';
+import type { WorldEvent } from './events';
+import type { WorldProjection } from './projection';
+import { travelSecondsFrom } from './spatial';
+
+/**
+ * town-logistics-v1 in the world: a resident's parcel commands, decided on the world's facts (who
+ * is where and idle, inventories, balances, the order an order-parcel fulfils), recorded as one
+ * event that moves the fee to the treasury and the goods into or out of custody, atomically. The
+ * reducer re-decides the command on the state before it as proof, so replay cannot diverge.
+ */
+export type ResidentLogisticsCommand =
+  | {
+      /** Goods the sender carries, to a named recipient at a pickup point (a gift needs no order). */
+      readonly type: 'send';
+      readonly recipientId: string;
+      readonly destinationId: string;
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly tier: LogisticsTier;
+      readonly note?: string;
+    }
+  | {
+      /** The seller ships the goods a paid shipped order holds to the pickup point the buyer named. */
+      readonly type: 'ship-order';
+      readonly orderId: string;
+      readonly expectedRevision: number;
+      readonly tier: LogisticsTier;
+      readonly note?: string;
+    }
+  | { readonly type: 'collect'; readonly parcelId: string };
+export type ResidentLogisticsPayload = {
+  readonly policyVersion: typeof TOWN_LOGISTICS_POLICY.version;
+  readonly actorId: string;
+  readonly command: ResidentLogisticsCommand;
+  readonly events: readonly LogisticsEvent[];
+  /** The order a shipment or collection moves on (town-logistics-v1 shipped delivery). */
+  readonly commerce: readonly CommerceEvent[];
+  /** The sender's fee to the treasury. */
+  readonly transactions: readonly AccountingTransaction[];
+};
+type Decided = Pick<ResidentLogisticsPayload, 'events' | 'commerce' | 'transactions'>;
+type Refusal = { readonly accepted: false; readonly reason: string };
+const no = (reason: string): Refusal => ({ accepted: false, reason });
+
+/** Every place in the town is a public place, and so a pickup point. */
+export function isPickupPoint(w: WorldProjection, placeId: string): boolean {
+  return Object.hasOwn(w.locations, placeId);
+}
+/** Uncongested travel seconds between two pickup points; undefined when unreachable. */
+export function pickupTravelSeconds(
+  w: WorldProjection,
+  fromId: string,
+  toId: string,
+): number | undefined {
+  if (fromId === toId) return 0;
+  return travelSecondsFrom(w.locations, fromId as never).get(toId as never);
+}
+/** Where the resident is, when they are there, idle and not travelling; null otherwise. */
+export function idleAt(w: WorldProjection, id: string): string | null {
+  const agent = w.agents[id];
+  if (
+    !agent ||
+    agent.locationId === null ||
+    w.transitByAgent?.[id] !== undefined ||
+    (w.activityTimeByAgent[id]?.availableAt ?? 0) > w.clock.now
+  )
+    return null;
+  return agent.locationId;
+}
+/** A parcel of a shipped order can no longer reach the buyer once its holding period ended. */
+export function shipmentReturned(w: WorldProjection, parcelId: string | undefined): boolean {
+  const p = parcelId === undefined ? undefined : w.residentLogistics?.parcels[parcelId];
+  return !!p && p.status === 'sent' && w.clock.now >= p.holdUntil;
+}
+
+function sendParcel(
+  w: WorldProjection,
+  input: Omit<ParcelSendInput, 'travelSeconds' | 'at' | 'originId'>,
+  transactionId: string,
+):
+  | {
+      readonly accepted: true;
+      readonly events: LogisticsEvent[];
+      readonly fee: AccountingTransaction[];
+    }
+  | Refusal {
+  const s = w.residentLogistics!;
+  const origin = idleAt(w, input.senderId);
+  if (origin === null) return no('logistics-sender-must-be-idle-at-a-pickup-point');
+  if (!w.agents[input.recipientId]) return no('logistics-unknown-recipient');
+  if (!isPickupPoint(w, input.destinationId))
+    return no(`not-a-pickup-point:${input.destinationId}`);
+  const travelSeconds = pickupTravelSeconds(w, origin, input.destinationId);
+  if (travelSeconds === undefined) return no('logistics-destination-unreachable');
+  const d = decideParcelSend(s, { ...input, originId: origin, travelSeconds, at: w.clock.now });
+  if (!d.accepted) return d;
+  const fee = d.event.parcel.fee;
+  if (fee > 0 && w.treasury === undefined) return no('logistics-needs-a-treasury');
+  if ((w.agents[input.senderId]?.balance ?? 0) < fee)
+    return no(`insufficient-balance-for-parcel-fee:${fee}`);
+  return {
+    accepted: true,
+    events: [d.event],
+    fee:
+      fee > 0
+        ? [
+            createMoneyTransfer({
+              transactionId: `${transactionId}:parcel-fee`,
+              reason: 'parcel-fee',
+              from: economicAccount('agent', input.senderId),
+              to: economicAccount('treasury', 'public-treasury'),
+              amount: fee,
+            }),
+          ]
+        : [],
+  };
+}
+
+export function decideResidentLogistics(
+  w: WorldProjection,
+  actorId: string,
+  c: ResidentLogisticsCommand,
+  transactionId: string,
+): ({ readonly accepted: true } & Decided) | Refusal {
+  const s = w.residentLogistics;
+  if (!s) return no('logistics-not-enabled');
+  if (!w.agents[actorId]) return no('known-resident-required');
+  if (c.type === 'collect') {
+    const here = idleAt(w, actorId);
+    const d = decideParcelCollection(s, {
+      parcelId: c.parcelId,
+      actorId,
+      at: w.clock.now,
+      locationId: here,
+    });
+    if (!d.accepted)
+      return here === null && d.reason.startsWith('parcel-waits-at:')
+        ? no(`logistics-collector-must-be-idle-at:${d.reason.slice('parcel-waits-at:'.length)}`)
+        : d;
+    const p = s.parcels[c.parcelId]!;
+    const order =
+      p.orderId === undefined || d.event.role !== 'recipient'
+        ? undefined
+        : w.residentCommerce?.orders[p.orderId];
+    const delivered =
+      order && shippedOrderCollected(order, { parcelId: p.id, by: actorId, at: w.clock.now });
+    return {
+      accepted: true,
+      events: [d.event],
+      commerce: delivered ? [{ type: 'OrderChanged', order: delivered }] : [],
+      transactions: [],
+    };
+  }
+  if (c.type === 'send') {
+    if ((w.agents[actorId].inventory[c.commodity] ?? 0) < c.quantity - 1e-9)
+      return no('insufficient-inventory');
+    const d = sendParcel(
+      w,
+      {
+        senderId: actorId,
+        recipientId: c.recipientId,
+        tier: c.tier,
+        commodity: c.commodity,
+        quantity: c.quantity,
+        destinationId: c.destinationId,
+        ...(c.note === undefined ? {} : { note: c.note }),
+      },
+      transactionId,
+    );
+    return d.accepted ? { accepted: true, events: d.events, commerce: [], transactions: d.fee } : d;
+  }
+  const commerce = w.residentCommerce;
+  if (!commerce) return no('commerce-not-enabled');
+  const parcelId = `parcel-${s.parcelCount + 1}`;
+  const shipped = decideOrderShipment(commerce, actorId, w.clock.now, {
+    id: c.orderId,
+    expectedRevision: c.expectedRevision,
+    parcelId,
+  });
+  if (!shipped.accepted) return shipped;
+  const d = sendParcel(
+    w,
+    {
+      senderId: actorId,
+      recipientId: shipped.order.buyerId,
+      tier: c.tier,
+      commodity: shipped.commodity,
+      quantity: shipped.quantity,
+      destinationId: shipped.destinationId,
+      orderId: c.orderId,
+      ...(c.note === undefined ? {} : { note: c.note }),
+    },
+    transactionId,
+  );
+  if (!d.accepted) return d;
+  return {
+    accepted: true,
+    events: d.events,
+    commerce: [{ type: 'OrderChanged', order: shipped.order }],
+    transactions: d.fee,
+  };
+}
+
+export function residentLogisticsEvent(input: {
+  readonly projection: WorldProjection;
+  readonly actorId: string;
+  readonly command: ResidentLogisticsCommand;
+  readonly requestId: string;
+  readonly simulationId: string;
+  readonly nextSequence: number;
+}): { readonly accepted: true; readonly events: readonly WorldEvent[] } | Refusal {
+  const id = `${input.requestId}:logistics`;
+  const d = decideResidentLogistics(input.projection, input.actorId, input.command, id);
+  if (!d.accepted) return d;
+  return {
+    accepted: true,
+    events: [
+      createEventEnvelope({
+        id,
+        simulationId: input.simulationId,
+        type: 'ResidentLogisticsCommitted' as const,
+        sequence: input.nextSequence,
+        occurredAt: input.projection.clock.now,
+        payload: {
+          policyVersion: TOWN_LOGISTICS_POLICY.version,
+          actorId: input.actorId,
+          command: structuredClone(input.command),
+          events: d.events,
+          commerce: d.commerce,
+          transactions: d.transactions,
+        } satisfies ResidentLogisticsPayload,
+      }),
+    ],
+  };
+}
+
+/** Re-decides the command on the state before it as proof; then moves exactly what it recorded. */
+export function applyResidentLogisticsProjection(
+  w: WorldProjection,
+  e: WorldEvent,
+): WorldProjection | undefined {
+  if (e.type !== 'ResidentLogisticsCommitted') return undefined;
+  const p = e.payload;
+  if (
+    !w.residentLogistics ||
+    p.policyVersion !== TOWN_LOGISTICS_POLICY.version ||
+    e.occurredAt !== w.clock.now
+  )
+    throw Error('invalid-logistics-commit');
+  const expected = decideResidentLogistics(w, p.actorId, p.command, e.id);
+  if (
+    !expected.accepted ||
+    !publicEqual(expected.events, p.events) ||
+    !publicEqual(expected.commerce, p.commerce) ||
+    !publicEqual(expected.transactions, p.transactions)
+  )
+    throw Error('logistics-proof-mismatch');
+  let logistics = w.residentLogistics;
+  for (const ev of p.events) logistics = applyLogisticsEvent(logistics, ev);
+  let commerce = w.residentCommerce;
+  for (const ev of p.commerce) commerce = applyCommerceEvent(commerce, ev);
+  const agents = { ...w.agents };
+  let treasury = w.treasury;
+  for (const ev of p.events) {
+    if (ev.type === 'ParcelSent') {
+      const parcel = ev.parcel;
+      const sender = agents[parcel.senderId]!;
+      agents[parcel.senderId] = {
+        ...sender,
+        balance: sender.balance - parcel.fee,
+        // An order's goods leave the order's custody (its OrderChanged), not the sender's hands.
+        ...(parcel.orderId === undefined
+          ? { inventory: removeInventory(sender.inventory, parcel.commodity, parcel.quantity) }
+          : {}),
+      };
+      if (parcel.fee > 0) treasury = (treasury ?? 0) + parcel.fee;
+    } else {
+      const parcel = w.residentLogistics.parcels[ev.parcelId]!;
+      const collector = agents[ev.by]!;
+      agents[ev.by] = {
+        ...collector,
+        inventory: addInventory(collector.inventory, parcel.commodity, parcel.quantity),
+      };
+    }
+  }
+  return {
+    ...w,
+    agents,
+    ...(treasury === undefined ? {} : { treasury }),
+    residentLogistics: logistics,
+    ...(commerce ? { residentCommerce: commerce } : {}),
+  };
+}
+
+/** `set-logistics`, decided on current facts; shared by decisions and office acts. */
+export function decideLogisticsAction(
+  w: WorldProjection,
+  p: PublicProposal,
+  actorId: string,
+): { accepted: true; change: LogisticsTermsChanged } | Refusal {
+  const a = p.action;
+  if (a.kind !== 'set-logistics' || !w.residentLogistics) return no('logistics-not-enabled');
+  try {
+    return {
+      accepted: true,
+      change: enactLogisticsTerms({
+        state: w.residentLogistics,
+        at: w.clock.now,
+        expectedRevision: a.expectedRevision,
+        terms: a.terms,
+        source: {
+          kind: 'public-decision',
+          proposalId: p.id,
+          actorId,
+          procedureRevision: p.procedureRevision,
+        },
+      }),
+    };
+  } catch (error) {
+    return no(error instanceof Error ? error.message : 'invalid-logistics-change');
+  }
+}
+export function applyLogisticsAction(
+  w: WorldProjection,
+  p: PublicProposal,
+  actorId: string,
+  recorded: LogisticsTermsChanged,
+): WorldProjection {
+  const expected = decideLogisticsAction(w, p, actorId);
+  if (!expected.accepted || !publicEqual(expected.change, recorded))
+    throw Error('logistics-effect-mismatch');
+  return { ...w, residentLogistics: applyLogisticsTermsChange(w.residentLogistics!, recorded) };
+}

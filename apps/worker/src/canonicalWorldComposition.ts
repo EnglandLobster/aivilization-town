@@ -22,6 +22,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   publicRelief: 'agreement',
   publicTransit: 'agreement',
   publicServices: 'agreement',
+  residentLogistics: 'agreement',
   residentVitality: 'agreement',
   housingChoice: 'agreement',
   residentRest: 'agreement',

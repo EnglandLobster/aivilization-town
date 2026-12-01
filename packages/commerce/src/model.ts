@@ -27,11 +27,13 @@ export function assertCommercePolicy(p: CommercePolicy) {
   )
     throw new Error('invalid-commerce-policy');
 }
+/** town-logistics-v1 adds `shipped`: goods the seller sends by parcel to the buyer's pickup point. */
+export type DeliveryMode = 'in-person' | 'remote' | 'shipped';
 export type Offer = {
   id: string;
   sellerId: string;
   kind: 'goods' | 'service';
-  deliveryMode?: 'in-person' | 'remote';
+  deliveryMode?: DeliveryMode;
   commodity: string;
   description: string;
   unitPrice: number;
@@ -51,7 +53,11 @@ export type Order = {
   sellerId: string;
   buyerId: string;
   kind: Offer['kind'];
-  deliveryMode?: 'in-person' | 'remote';
+  deliveryMode?: DeliveryMode;
+  /** town-logistics-v1, a shipped order: the pickup point the buyer named. */
+  pickupPointId?: string;
+  /** town-logistics-v1: the parcel the seller shipped the goods in. */
+  parcelId?: string;
   /** Copied from the offer version ordered (market-street-v1). */
   placeId?: string;
   servedOnSite?: true;
@@ -73,6 +79,8 @@ export type Order = {
     | 'pending'
     | 'accepted'
     | 'paid'
+    /** town-logistics-v1: the goods are in a parcel on their way to the buyer's pickup point. */
+    | 'shipped'
     | 'delivered'
     | 'completed'
     | 'cancelled'
@@ -140,7 +148,7 @@ export type CommerceCommand =
       type: 'offers.publish';
       id: string;
       kind: Offer['kind'];
-      deliveryMode?: 'in-person' | 'remote';
+      deliveryMode?: DeliveryMode;
       commodity: string;
       description: string;
       unitPrice: number;
@@ -149,7 +157,15 @@ export type CommerceCommand =
       servedOnSite?: boolean;
     }
   | { type: 'offers.withdraw'; id: string; expectedRevision: number }
-  | { type: 'orders.create'; id: string; offerId: string; offerRevision: number; quantity: number }
+  | {
+      type: 'orders.create';
+      id: string;
+      offerId: string;
+      offerRevision: number;
+      quantity: number;
+      /** town-logistics-v1: where a shipped order is to be sent. */
+      pickupPointId?: string;
+    }
   | {
       type:
         | 'orders.accept'
@@ -211,6 +227,10 @@ export type CommercePorts = {
   /** Eating one unit restores satiety. */
   edible?: (commodity: string) => boolean;
   registerLine?: (id: string) => CommerceRegisterLine | undefined;
+  /** town-logistics-v1 ports; absent, shipped delivery is refused. Is this a pickup point? */
+  pickupPoint?: (placeId: string) => boolean;
+  /** The shipped order's parcel can no longer reach the buyer (its holding period ended). */
+  shipmentReturned?: (order: Order) => boolean;
 };
 export function emptyCommerceState(
   policy: CommercePolicy = COMMERCE_POLICY,

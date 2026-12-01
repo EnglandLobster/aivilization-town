@@ -61,6 +61,7 @@ const { values, positionals } = parseArgs({
     'resident-spending': { type: 'boolean' },
     transit: { type: 'boolean' },
     'public-services': { type: 'boolean' },
+    logistics: { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -172,6 +173,10 @@ const HELP = `Open Agent Society — one authoritative experimental town
           a session ends when public money runs out, the unpaid rest lapsing; a course falls back to self-pay for what public
           money cannot cover; public wages and the hospital's fee, public share and admissions per hour are bounded settings
           residents enact (set-services; the mayor's too with --public-offices))]
+          [--logistics (town-logistics-v1: a pickup point at every place; send goods you carry, or from a stock you may
+          withdraw from there, to a named resident's pickup point, standard or express, fee by distance and units to the
+          treasury, daily capacity per tier; the parcel waits 3 days for collection, then goes back; an offer may be
+          --delivery-mode shipped; terms are set by set-logistics (the mayor's too with --public-offices))]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -394,6 +399,7 @@ async function main() {
       'resident-spending',
       'transit',
       'public-services',
+      'logistics',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -546,6 +552,7 @@ async function main() {
           ...(values['resident-spending'] ? { residentSpending: true } : {}),
           ...(values.transit ? { transit: true } : {}),
           ...(values['public-services'] ? { publicServices: true } : {}),
+          ...(values.logistics ? { logistics: true } : {}),
         })
       : undefined,
   );

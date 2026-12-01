@@ -10,6 +10,7 @@ import type {
   PublicReliefTerms,
   PublicTransitTerms,
   PublicServicesTerms,
+  LogisticsTerms,
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -86,6 +87,15 @@ export type PublicAction =
       readonly kind: 'set-services';
       readonly expectedRevision: number;
       readonly terms: PublicServicesTerms;
+    }
+  | {
+      /**
+       * town-logistics-v1: the parcel network's fees, speed factors, daily capacity per tier and
+       * holding period, each within code bounds; from execution onward for new parcels.
+       */
+      readonly kind: 'set-logistics';
+      readonly expectedRevision: number;
+      readonly terms: LogisticsTerms;
     }
   | {
       /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
@@ -166,6 +176,7 @@ export type PublicJurisdictionGrant = {
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
   readonly transit?: typeof PUBLIC_TRANSIT_GRANT;
   readonly services?: typeof PUBLIC_SERVICES_GRANT;
+  readonly logistics?: typeof PUBLIC_LOGISTICS_GRANT;
 };
 /**
  * town-transit-v1: the transit network is provided and kept running by the code; its terms are a
@@ -187,6 +198,16 @@ export const PUBLIC_SERVICES_GRANT = {
   source: 'explicit-scenario-extension',
   scope: 'public-wages-and-care-terms',
   effect: 'from-execution-time',
+} as const;
+/**
+ * town-logistics-v1: the parcel network is infrastructure the code runs; its terms are a public
+ * setting residents enact (`set-logistics`), applying to parcels sent from then on.
+ */
+export const PUBLIC_LOGISTICS_GRANT = {
+  version: 'town-logistics-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'parcel-network-fees-speed-capacity-holding',
+  effect: 'for-parcels-sent-from-execution',
 } as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays

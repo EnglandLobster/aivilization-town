@@ -174,7 +174,9 @@ export function worldExperiences(
                   ? [event.payload.events.at(-1)!.session.actorId].filter((id) =>
                       Object.hasOwn(state.residents, id),
                     )
-                  : [],
+                  : event.type === 'ResidentLogisticsCommitted'
+                    ? logisticsPeople(state, event.payload)
+                    : [],
     );
     if (actorId !== undefined && state.residents[actorId] !== undefined) participants.add(actorId);
     if (payload !== null && typeof payload === 'object') {
@@ -228,7 +230,45 @@ function estatePeople(
   for (const id of experiencePeople(state, p.commerce)) people.add(id);
   return [...people].filter((id) => id !== p.residentId && Object.hasOwn(state.world.agents, id));
 }
+/** town-logistics-v1: both parties of each parcel sent or collected. */
+function logisticsPeople(
+  state: OpenSocietyState,
+  p: Extract<WorldEvent, { type: 'ResidentLogisticsCommitted' }>['payload'],
+): string[] {
+  const people = new Set<string>();
+  for (const e of p.events) {
+    const parcel =
+      e.type === 'ParcelSent' ? e.parcel : state.world.residentLogistics?.parcels[e.parcelId];
+    if (!parcel) continue;
+    people.add(parcel.senderId);
+    people.add(parcel.recipientId);
+  }
+  return [...people].filter((id) => Object.hasOwn(state.residents, id));
+}
 function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
+  if (event.type === 'ResidentLogisticsCommitted')
+    return {
+      parcels: event.payload.events.map((e) =>
+        e.type === 'ParcelSent'
+          ? {
+              sent: e.parcel.id,
+              from: e.parcel.senderId,
+              to: e.parcel.recipientId,
+              commodity: e.parcel.commodity,
+              quantity: e.parcel.quantity,
+              destinationId: e.parcel.destinationId,
+              arrivesAt: e.parcel.arrivesAt,
+              holdUntil: e.parcel.holdUntil,
+              ...(e.parcel.senderId === ownerId ? { fee: e.parcel.fee } : {}),
+              ...(e.parcel.orderId === undefined ? {} : { orderId: e.parcel.orderId }),
+            }
+          : { collected: e.parcelId, by: e.by, role: e.role },
+      ),
+      orders: event.payload.commerce.flatMap((e) =>
+        e.type === 'OrderChanged' ? [{ order: e.order.id, status: e.order.status }] : [],
+      ),
+      lookup: 'town parcels list',
+    };
   if (event.type === 'ResidentEstateSettled') {
     const p = event.payload;
     const mine = (h: { kind: string; id?: string }) => h.kind === 'resident' && h.id === ownerId;

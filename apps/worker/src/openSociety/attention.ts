@@ -49,9 +49,15 @@ function attentionWake(
   resident: ResidentRuntimeState,
   at: number,
   reason: string,
+  notBefore?: number,
 ): ResidentRuntimeState | undefined {
-  if (resident.wakeReason === 'turn-active') return { ...resident, wakeReason: reason };
-  const wakeAt = messageWakeAt(state, policy, resident, at);
+  // Something that becomes theirs later (a parcel arriving) cannot be marked for the end of an
+  // opportunity that happens before it; they see it under way in their context.
+  if (resident.wakeReason === 'turn-active')
+    return notBefore !== undefined && notBefore > at
+      ? undefined
+      : { ...resident, wakeReason: reason };
+  const wakeAt = messageWakeAt(state, policy, resident, Math.max(at, notBefore ?? at));
   return wakeAt < resident.nextWakeAt
     ? { ...resident, nextWakeAt: wakeAt, wakeReason: reason }
     : undefined;
@@ -61,6 +67,8 @@ type AddressedRequest = {
   readonly kind: string;
   readonly id: string;
   readonly to: readonly string[];
+  /** Not before this instant (town-logistics-v1: a parcel's arrival). */
+  readonly notBefore?: number;
 };
 const SETTLED_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
 const residentTarget = (value: unknown): string | undefined => {
@@ -194,6 +202,16 @@ function addressedRequests(
             to: c.request.payers.filter((id) => !c.request.paidBy.includes(id)),
           });
       }
+    // town-logistics-v1: a parcel sent to someone else is theirs to collect once it arrives.
+    else if (e.type === 'ResidentLogisticsCommitted')
+      for (const l of e.payload.events)
+        if (l.type === 'ParcelSent' && l.parcel.recipientId !== l.parcel.senderId)
+          out.push({
+            kind: 'parcel',
+            id: l.parcel.id,
+            to: [l.parcel.recipientId],
+            notBefore: l.parcel.arrivesAt,
+          });
   }
   return out;
 }
@@ -234,7 +252,7 @@ export function withAddressedWakes(
         ? `message:${request.id}`
         : `addressed-${request.kind}:${request.id}`;
     for (const id of to) {
-      const next = attentionWake(state, policy, current(id), at, reason);
+      const next = attentionWake(state, policy, current(id), at, reason, request.notBefore);
       if (next) updated.set(id, next);
     }
   }

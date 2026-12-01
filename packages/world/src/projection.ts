@@ -27,6 +27,7 @@ import type {
   PublicReliefState,
   PublicServicesState,
   PublicTransitState,
+  TownLogisticsState,
 } from '@aivilization/society';
 import type { SuccessionControlExecutionsState } from '@aivilization/society';
 import {
@@ -144,6 +145,7 @@ import { applyPublicOfficesSettledProjection } from './publicOffices';
 import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyPublicTransitProjection } from './publicTransit';
 import { applyPublicCareChargedProjection } from './publicServices';
+import { applyResidentLogisticsProjection } from './residentLogistics';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
@@ -533,6 +535,11 @@ export type WorldProjection = {
    * what each budget account spent on the service it is named for; absent: as before.
    */
   readonly publicServices?: PublicServicesState;
+  /**
+   * town-logistics-v1: the parcel network (pickup points at every place, parcels in custody, the
+   * terms residents set with `set-logistics`); absent: no shipping.
+   */
+  readonly residentLogistics?: TownLogisticsState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
@@ -1203,6 +1210,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (commonAccountsProjection !== undefined) return commonAccountsProjection;
   const commerceProjection = applyResidentCommerceProjection(projection, event);
   if (commerceProjection !== undefined) return commerceProjection;
+  const logisticsProjection = applyResidentLogisticsProjection(projection, event);
+  if (logisticsProjection !== undefined) return logisticsProjection;
   const enterpriseProjection = applyEnterpriseProjectionEvent(projection, event);
   if (enterpriseProjection !== undefined) {
     return enterpriseProjection;

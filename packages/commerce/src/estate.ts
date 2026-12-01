@@ -9,6 +9,8 @@ import type { CommerceEvent, CommerceState, Order } from './model';
  *   escrow goes to the seller; the buyer already has the goods or the service;
  * - an order disputed before delivery, or still open (pending, accepted, paid): undone, the payment
  *   back to the buyer and the goods held back to the seller;
+ * - an order shipped by parcel (town-logistics-v1): performed when the seller died, undone when the
+ *   buyer died; the parcel itself stays in custody and follows its own course;
  * - a deposit still held: back to its payer (the condition can no longer be confirmed by both);
  * - a payment request is not a debt and holds nothing: one that waits only on dead payers closes.
  *
@@ -45,9 +47,15 @@ export function closeCommerceOfDeceased(
   };
   for (const o of byId(s.orders)) {
     if (o.buyerId !== residentId && o.sellerId !== residentId) continue;
-    const open = ['pending', 'accepted', 'paid'].includes(o.status);
-    if (!open && o.status !== 'delivered' && o.status !== 'disputed') continue;
-    const performed = o.status === 'delivered' || (o.status === 'disputed' && o.delivered);
+    // town-logistics-v1, an order whose goods are in a parcel: a dead seller has performed (the
+    // buyer can still collect them), a dead buyer has not (nobody will; the parcel goes back to the
+    // seller), so the payment goes to the seller or back to the buyer.
+    const shipped = o.status === 'shipped';
+    const open =
+      ['pending', 'accepted', 'paid'].includes(o.status) || (shipped && o.buyerId === residentId);
+    if (!open && !shipped && o.status !== 'delivered' && o.status !== 'disputed') continue;
+    const performed =
+      o.status === 'delivered' || (o.status === 'disputed' && o.delivered) || (shipped && !open);
     const next: Order = {
       ...o,
       revision: o.revision + 1,

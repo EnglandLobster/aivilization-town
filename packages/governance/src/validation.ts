@@ -11,6 +11,7 @@ import {
   assertPublicReliefTerms,
   assertPublicTransitTerms,
   assertPublicServicesTerms,
+  assertLogisticsTerms,
 } from '@aivilization/society';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -23,6 +24,7 @@ import {
   PUBLIC_RELIEF_GRANT,
   PUBLIC_TRANSIT_GRANT,
   PUBLIC_SERVICES_GRANT,
+  PUBLIC_LOGISTICS_GRANT,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -69,10 +71,13 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
       'relief',
       'transit',
       'services',
+      'logistics',
     ],
   );
   if (grant.transit) require(publicEqual(grant.transit, PUBLIC_TRANSIT_GRANT));
   require(grant.actions.includes('set-transit') === !!grant.transit);
+  if (grant.logistics) require(publicEqual(grant.logistics, PUBLIC_LOGISTICS_GRANT));
+  require(grant.actions.includes('set-logistics') === !!grant.logistics);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
   if (grant.services) require(publicEqual(grant.services, PUBLIC_SERVICES_GRANT));
@@ -125,6 +130,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-relief',
           'set-transit',
           'set-services',
+          'set-logistics',
           'remove-officer',
           'fund-service',
           'fund-goods',
@@ -274,6 +280,15 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(!!grant.services && a.expectedRevision >= 1);
     try {
       assertPublicServicesTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-logistics') {
+    require(!!grant.logistics && a.expectedRevision >= 1);
+    try {
+      assertLogisticsTerms(a.terms);
     } catch {
       require(false);
     }

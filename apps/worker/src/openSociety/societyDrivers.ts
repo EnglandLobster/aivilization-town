@@ -23,6 +23,11 @@ import type { OpenSocietyCommit } from './types';
  *   education rules, recruitment without public employment rules, seeded taxes and subsidies, and
  *   records the system keeps for itself (price index, composition).
  *
+ * town-logistics-v1 adds no system event: a parcel's arrival, the end of its holding period and its
+ * return are instants recorded when it is sent, and nothing moves until someone collects it. Sending
+ * and collecting (ResidentLogisticsCommitted) are a resident's commands, and a change of terms by vote
+ * or office act is a resident's public commit, so all of it counts as `resident`.
+ *
  * A compacted passive-time record (ResidentTimeSettled) counts once for each kind of passive event
  * it replaced (not once per cadence step), each classified by its own kind; so `changes` can exceed
  * `committedWorldEvents`, the raw count.

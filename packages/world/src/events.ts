@@ -6,12 +6,14 @@ import type {
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
 import type {
+  LogisticsTermsChanged,
   PublicReliefChanged,
   PublicServicesChanged,
   PublicTransitChanged,
 } from '@aivilization/society';
 import type { PublicTransitRideBookedPayload, PublicTransitSettledPayload } from './publicTransit';
 import type { PublicCareChargedPayload } from './publicServices';
+import type { ResidentLogisticsPayload } from './residentLogistics';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -1776,6 +1778,8 @@ export type WorldEventPayloadByType = {
     readonly transitChange?: PublicTransitChanged;
     /** public-services-v1: `set-services`, or invalidating an act that set it. */
     readonly servicesChange?: PublicServicesChanged;
+    /** town-logistics-v1: `set-logistics`, or invalidating an act that set it. */
+    readonly logisticsChange?: LogisticsTermsChanged;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
@@ -1808,6 +1812,8 @@ export type WorldEventPayloadByType = {
   readonly ResidentAdmissionEnabled: ResidentAdmissionEnabledPayload;
   readonly ResidentCommonAccountsCommitted: ResidentCommonAccountsPayload;
   readonly ResidentCommerceCommitted: ResidentCommercePayload;
+  /** town-logistics-v1: a parcel sent or collected. */
+  readonly ResidentLogisticsCommitted: ResidentLogisticsPayload;
   readonly AgentRegistered: AgentRegisteredPayload;
   readonly AgentRegistrationRejected: AgentRegistrationRejectedPayload;
   readonly RenewableResourceRegenerated: RenewableResourceRegeneratedPayload;

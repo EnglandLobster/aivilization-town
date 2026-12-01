@@ -1,4 +1,4 @@
-import type { CommerceCommand } from '@aivilization/commerce';
+import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
 import { residentCommerceEvent, type WorldCommandPolicies } from '@aivilization/world';
 import {
   booleanArg,
@@ -72,7 +72,7 @@ export function executeCommerceTool(
         kind: stringArg(args, 'kind') as 'goods' | 'service',
         ...(args.deliveryMode === undefined
           ? {}
-          : { deliveryMode: stringArg(args, 'deliveryMode') as 'in-person' | 'remote' }),
+          : { deliveryMode: stringArg(args, 'deliveryMode') as DeliveryMode }),
         commodity: stringArg(args, 'commodity'),
         description: stringArg(args, 'description'),
         unitPrice: numberArg(args, 'unitPrice'),
@@ -93,6 +93,9 @@ export function executeCommerceTool(
         offerId: stringArg(args, 'offerId'),
         offerRevision: numberArg(args, 'offerRevision'),
         quantity: numberArg(args, 'quantity'),
+        ...(args.pickupPointId === undefined
+          ? {}
+          : { pickupPointId: stringArg(args, 'pickupPointId') }),
       };
       break;
     case 'orders.accept':

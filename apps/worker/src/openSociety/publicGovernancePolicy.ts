@@ -6,6 +6,7 @@ import {
   enablePublicReliefAuthority,
   enablePublicTransitAuthority,
   enablePublicServicesAuthority,
+  enablePublicLogisticsAuthority,
   type PublicOffice,
 } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
@@ -26,6 +27,8 @@ export function presetPublicOffices(options: {
   transit?: boolean;
   /** public-services-v1: the mayor also sets public wages and the hospital's terms. */
   services?: boolean;
+  /** town-logistics-v1: the mayor also sets the parcel network's terms. */
+  logistics?: boolean;
 }): PublicOffice[] {
   return [
     {
@@ -40,6 +43,7 @@ export function presetPublicOffices(options: {
         ...(options.relief ? (['set-relief'] as const) : []),
         ...(options.transit ? (['set-transit'] as const) : []),
         ...(options.services ? (['set-services'] as const) : []),
+        ...(options.logistics ? (['set-logistics'] as const) : []),
       ],
       termMs: 3 * DAY,
       salaryPerDay: 30,
@@ -71,6 +75,7 @@ export function seedPublicGovernance(
     relief?: boolean;
     transit?: boolean;
     services?: boolean;
+    logistics?: boolean;
   } = {},
 ) {
   const residents = Object.keys(world.agents).sort();
@@ -100,7 +105,8 @@ export function seedPublicGovernance(
   const paid = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
   const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
   const riding = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
-  const paying = options.services ? enablePublicServicesAuthority(riding) : riding;
+  const serving = options.services ? enablePublicServicesAuthority(riding) : riding;
+  const paying = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
@@ -110,6 +116,7 @@ export function seedPublicGovernance(
             relief: options.relief === true,
             transit: options.transit === true,
             services: options.services === true,
+            logistics: options.logistics === true,
           }),
           at: world.clock.now,
           immigration,

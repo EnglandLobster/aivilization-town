@@ -377,6 +377,14 @@ export function createOpenSocietyManifest(input: {
    * (`set-services`, the mayor's too with offices). Requires publicGovernance; absent: as before.
    */
   publicServices?: boolean;
+  /**
+   * The parcel network (town-logistics-v1): a pickup point at every place; residents send goods to
+   * a named recipient's pickup point for a fee to the treasury, standard or express, within a daily
+   * capacity; parcels wait for collection, then go back; a shipped order is fulfilled by parcel.
+   * Its terms are a public setting (`set-logistics`, the mayor's too when offices are on). Requires
+   * publicGovernance and commerce; absent: no shipping.
+   */
+  logistics?: boolean;
 }): OpenSocietyManifest {
   if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
   if (input.residentProvision && !input.publicGovernance)
@@ -385,6 +393,8 @@ export function createOpenSocietyManifest(input: {
     throw Error('resident-spending-requires-public-governance');
   if (input.publicServices && !input.publicGovernance)
     throw Error('public-services-require-public-governance');
+  if (input.logistics && (!input.publicGovernance || input.life === false))
+    throw Error('logistics-requires-public-governance-and-commerce');
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
@@ -509,6 +519,7 @@ export function createOpenSocietyManifest(input: {
             relief: input.residentProvision === true,
             transit: input.transit === true,
             services: input.publicServices === true,
+            logistics: input.logistics === true,
           }),
         }
       : {}),
@@ -529,6 +540,9 @@ export function createOpenSocietyManifest(input: {
             districts,
           ),
         }
+      : {}),
+    ...(input.logistics
+      ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, districts) }
       : {}),
     ...(input.residentProvision
       ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
@@ -993,6 +1007,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.transit ? { transit: PUBLIC_TRANSIT_POLICY.version } : {}),
       ...(input.publicServices ? { publicServices: PUBLIC_SERVICES_POLICY.version } : {}),
+      ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -1227,3 +1242,4 @@ import {
   PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
   PUBLIC_SERVICES_POLICY,
 } from '@aivilization/society';
+import { createTownLogisticsState, TOWN_LOGISTICS_POLICY } from '@aivilization/society';

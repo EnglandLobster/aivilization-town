@@ -86,6 +86,15 @@ export function executePublicGovernanceTool(
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
         // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
         ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
+        // town-logistics-v1: the parcel network's terms in force and their source.
+        ...(s.world.residentLogistics
+          ? {
+              logistics: {
+                policy: s.world.residentLogistics.policy,
+                current: s.world.residentLogistics.current,
+              },
+            }
+          : {}),
       },
       ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [

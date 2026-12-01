@@ -4,6 +4,7 @@ import {
   type CommerceEvent,
   type CommercePolicy,
   type CommercePorts,
+  type Order,
   type StockTransfer,
 } from '@aivilization/commerce';
 import type { AccountingTransaction } from '@aivilization/economy';
@@ -13,6 +14,7 @@ import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { commoditySatietyRecovery } from './handlers/physiology';
 import { mayOperateWorldPremises } from './premisesAccess';
+import { isPickupPoint, shipmentReturned } from './residentLogistics';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
   events: readonly CommerceEvent[];
@@ -77,6 +79,13 @@ export function residentCommerceEvent(input: {
               (commoditySatietyRecovery(w, input.satietyRecoveryByCommodity ?? {}, commodity) ??
                 0) > 0,
             ...(input.registerLine ? { registerLine: input.registerLine } : {}),
+          }
+        : {}),
+      // town-logistics-v1: shipped delivery goes by parcel to a pickup point.
+      ...(w.residentLogistics
+        ? {
+            pickupPoint: (placeId: string) => isPickupPoint(w, placeId),
+            shipmentReturned: (order: Order) => shipmentReturned(w, order.parcelId),
           }
         : {}),
     },

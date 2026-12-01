@@ -10,7 +10,11 @@ export const COMMERCE_TOOLS = [
     {
       id,
       kind: choice(['goods', 'service']),
-      deliveryMode: choice(['in-person', 'remote']),
+      deliveryMode: {
+        ...choice(['in-person', 'remote', 'shipped']),
+        description:
+          'in-person (default): handed over where both are; remote: services only; shipped (town-logistics-v1, goods): you send it by parcel, at your cost, to the pickup point the buyer names',
+      },
       commodity: text('Existing tradable commodity; use service for services', 96),
       description: text('Exact original terms'),
       unitPrice: amount,
@@ -86,14 +90,16 @@ export const COMMERCE_TOOLS = [
   tool('offers.read', 'Read a public offer.', false, { id }),
   tool(
     'orders.create',
-    'Request an order against a fixed offer version; seller must accept.',
+    'Request an order against a fixed offer version; seller must accept. A shipped offer (town-logistics-v1) needs --pickup-point-id: where the seller sends the parcel for you to collect.',
     true,
     {
       id,
       offerId: text('Offer ID', 96),
       offerRevision: integer('Offer revision'),
       quantity: { ...integer('Units', 1000000), minimum: 1 },
+      pickupPointId: text('Shipped offers: the pickup point (any place ID) to send it to', 96),
     },
+    ['id', 'offerId', 'offerRevision', 'quantity'],
   ),
   ...['accept', 'pay', 'confirm', 'cancel'].map((op) =>
     tool(

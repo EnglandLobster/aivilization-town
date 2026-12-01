@@ -20,6 +20,7 @@ import { residentIdentity } from './residentIdentity';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
+import { residentParcels } from './logisticsTools';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -97,8 +98,11 @@ export function buildOpenResidentContext(
     resident.lastFinishedTurnId === undefined
       ? undefined
       : state.turns[resident.lastFinishedTurnId];
+  // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
+  const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
   return {
     ...(lifeInbox ? { lifeInbox } : {}),
+    ...(parcels ? { parcels } : {}),
     ...(state.world.publicGovernance
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
       : {}),
@@ -296,6 +300,7 @@ export function buildOpenResidentContext(
       ...(state.communication ? ['groups', 'blocks', 'notifications'] : []),
       ...(state.collaboration ? ['proposals', 'commitments'] : []),
       ...(state.world.residentCommerce ? ['offers', 'orders', 'payments', 'deposits'] : []),
+      ...(state.world.residentLogistics ? ['parcels'] : []),
       'housing',
     ],
     contract: [

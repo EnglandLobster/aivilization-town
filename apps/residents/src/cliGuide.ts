@@ -48,6 +48,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
       { group: 'market', plain: '和外部市场买卖，把东西送给别人，进出口' },
       { group: 'offers', plain: '公开发布你要卖的东西或服务' },
       { group: 'orders', plain: '按别人的报价下单、付款、交付、确认、退款，钱先放在托管里' },
+      { group: 'parcels', plain: '寄件和取件：把东西寄到某个驿站，收件人方便时去取；算运费' },
     ],
   },
   {

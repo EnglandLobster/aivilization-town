@@ -303,6 +303,25 @@ function relief(world: WorldProjection): string[] {
   ];
 }
 
+/** town-logistics-v1: the parcel network's rules and the terms in force (no parcels, no usage). */
+function logistics(world: WorldProjection): string[] {
+  const s = world.residentLogistics;
+  if (!s) return [];
+  const t = s.current.terms;
+  const b = s.policy.bounds;
+  const tier = (name: 'standard' | 'express') => {
+    const x = t[name];
+    return `${name}: ${n(x.baseFee)} + ${n(x.feePerMinute)}/min + ${n(x.feePerUnit)}/unit, transit x${n(x.speedFactor)}, ${x.dailyCapacityUnits ? `${n(x.dailyCapacityUnits)} units/day` : 'closed'}`;
+  };
+  const mayor = world.publicGovernance?.authority.offices?.offices.some((o) =>
+    o.actions.includes('set-logistics'),
+  );
+  return [
+    `LOGISTICS [parcels quote, list; governance status] (${s.policy.version} revision ${s.current.revision}): every place is a pickup point. Present and idle at one, you send goods you carry (or from a stock there you may withdraw from) to a named recipient at any pickup point; you pay fee = base + per-minute x uncongested travel minutes + per-unit x units to the treasury; transit = travel time x the tier factor (same place: at once). The goods are in custody until collected: the recipient collects there, idle, until the holding period ends; then the parcel goes back free, taking as long as it took, and waits at its origin for the sender. Each tier's daily capacity in units resets on the day grid from ${s.foundedAt}; a full tier refuses until then. An offer may be --delivery-mode shipped (goods): the buyer names a pickup point in orders create, the seller ships the paid order by parcel at the seller's cost, and collection is delivery (then confirm as usual); if the parcel goes back, either side may cancel and the payment returns.`,
+    `In force: ${tier('standard')}; ${tier('express')}; holding ${n(t.holdingMs / 3_600_000)} h. Set by set-logistics (direct procedure${mayor ? ' or the mayor' : ''}) for parcels sent afterwards. Bounds: base ${n(b.baseFee.min)}-${n(b.baseFee.max)}, per-minute ${n(b.feePerMinute.min)}-${n(b.feePerMinute.max)}, per-unit ${n(b.feePerUnit.min)}-${n(b.feePerUnit.max)}, factor ${n(b.speedFactor.min)}-${n(b.speedFactor.max)}, capacity ${n(b.dailyCapacityUnits.min)}-${n(b.dailyCapacityUnits.max)} units/day (0 closes a tier), holding ${n(b.holdingMs.min / 3_600_000)}-${n(b.holdingMs.max / 3_600_000)} h.`,
+  ];
+}
+
 function body(policies: WorldCommandPolicies): string[] {
   const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
   const decay = calendar?.physiologicalDecay;
@@ -347,6 +366,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.publicBank,
     world.outsideTrader?.policy,
     world.publicRelief?.current,
+    world.residentLogistics?.current,
   ];
 }
 
@@ -363,6 +383,7 @@ export function buildTownReference(
     publicPolicy: world.governance?.revision ?? 0,
     ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
     ...(world.publicRelief ? { relief: world.publicRelief.current.revision } : {}),
+    ...(world.residentLogistics ? { logistics: world.residentLogistics.current.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -375,6 +396,7 @@ export function buildTownReference(
     money(world, policies),
     publicOffices(world),
     relief(world),
+    logistics(world),
     body(policies),
   ].filter((section) => section.length > 0);
   const text = [

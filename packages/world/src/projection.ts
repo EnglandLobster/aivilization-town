@@ -23,7 +23,7 @@ import {
   nextResidentEstateCreditDueAt,
 } from './residentEstateCredit';
 import type { EstateCreditState, PublicBankState } from '@aivilization/credit';
-import type { PublicReliefState } from '@aivilization/society';
+import type { PublicReliefState, TownLogisticsState } from '@aivilization/society';
 import type { SuccessionControlExecutionsState } from '@aivilization/society';
 import {
   applyResidentSuccessionProjection,
@@ -138,6 +138,7 @@ import { applyEnterpriseProjectionEvent } from './projectionReducers/enterprise'
 import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
 import { applyPublicReliefSettledProjection } from './publicRelief';
+import { applyResidentLogisticsProjection } from './residentLogistics';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
@@ -517,6 +518,11 @@ export type WorldProjection = {
    * at daily boundaries; absent: off, and the free-food safety net is whatever the policies say.
    */
   readonly publicRelief?: PublicReliefState;
+  /**
+   * town-logistics-v1: the parcel network (pickup points at every place, parcels in custody, the
+   * terms residents set with `set-logistics`); absent: no shipping.
+   */
+  readonly residentLogistics?: TownLogisticsState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
@@ -1183,6 +1189,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (commonAccountsProjection !== undefined) return commonAccountsProjection;
   const commerceProjection = applyResidentCommerceProjection(projection, event);
   if (commerceProjection !== undefined) return commerceProjection;
+  const logisticsProjection = applyResidentLogisticsProjection(projection, event);
+  if (logisticsProjection !== undefined) return logisticsProjection;
   const enterpriseProjection = applyEnterpriseProjectionEvent(projection, event);
   if (enterpriseProjection !== undefined) {
     return enterpriseProjection;

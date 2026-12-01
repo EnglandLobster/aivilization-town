@@ -31,7 +31,8 @@ type Feature =
   | 'premises'
   | 'coordination'
   | 'public-registries'
-  | 'market-street';
+  | 'market-street'
+  | 'logistics';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -414,6 +415,17 @@ const declarations: readonly Declaration[] = [
     changes:
       'Real co-located goods delivery, or an attributed service delivery statement under its order protocol.',
   }),
+  declare(
+    'parcels.quote parcels.list',
+    query('society/commerce/world', 'logistics', ['world-fact', 'attributed-claim']),
+  ),
+  declare('parcels.send parcels.collect', {
+    ...physical('society/commerce/materials/world', 'logistics', ['worldEvents']),
+    changes:
+      'Present and idle at a pickup point: your goods (or a shipped order’s, or a stock’s you may withdraw from) into custody in a parcel for a named recipient, with the fee you pay to the treasury under the terms in force; or a parcel that waits for you, there, into your hands (a shipped order is then delivered).',
+    neverImplies:
+      'Sending is not the recipient accepting anything or an order being confirmed; a note has no effect; nobody carries goods anywhere else; uncollected goods go back to their sender, never to the treasury or the code.',
+  }),
   declare('housing.list', query('society', 'base', ['world-fact', 'attributed-claim'])),
   declare(
     'registers.list registers.read',
@@ -555,6 +567,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     coordination: !!state.coordination,
     'public-registries': !!state.publicRegistries,
     'market-street': !!state.world.residentCommerce?.market,
+    logistics: !!state.world.residentLogistics,
   };
   return {
     feature,

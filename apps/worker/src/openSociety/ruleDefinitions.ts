@@ -18,6 +18,18 @@ type Rule = {
 };
 export const SOCIETY_RULES: readonly Rule[] = [
   {
+    id: 'town-logistics',
+    kind: 'resident-institution',
+    domain: 'society/commerce/governance/world',
+    description:
+      'town-logistics-v1: a parcel network the code keeps running, with a pickup point at every place. A sender present and idle at one pays a fee to the treasury and puts goods in custody for a named recipient at a pickup point; transit is the uncongested travel time times the tier factor; the recipient collects there while it waits, after which it goes back free and waits at its origin for its sender. A shipped order is fulfilled by parcel and delivered on collection.',
+    changeAuthority:
+      'Fees, speed factors, daily capacity per tier and the holding period are one public setting, set-logistics, by direct procedure or the mayor where offices exist; it applies to parcels sent afterwards. Read the town reference or parcels quote.',
+    limits:
+      'Code bounds every term; a tier at capacity refuses until the next day boundary. No courier, insurance, tracking beyond status and times, or delivery to a door. A parcel whose sender has died waits at its origin unclaimed.',
+    groups: ['parcels'],
+  },
+  {
     id: 'fiscal-observation',
     kind: 'initial-institution',
     domain: 'world-read-adapter',

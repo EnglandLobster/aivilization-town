@@ -245,6 +245,15 @@ export function standingSetting(
         }
       );
     }
+    case 'set-logistics': {
+      const c = w.residentLogistics?.current;
+      return (
+        c && {
+          revision: c.revision,
+          action: { kind, expectedRevision: c.revision, terms: structuredClone(c.terms) },
+        }
+      );
+    }
     case 'set-immigration': {
       const s = w.residentImmigration;
       if (!s) return undefined;

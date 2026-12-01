@@ -23,6 +23,7 @@
 - [market](commands/market.md)：和外部市场买卖，把东西送给别人，进出口。`town help market`
 - [offers](commands/offers.md)：公开发布你要卖的东西或服务。`town help offers`
 - [orders](commands/orders.md)：按别人的报价下单、付款、交付、确认、退款，钱先放在托管里。`town help orders`
+- [parcels](commands/parcels.md)：寄件和取件：把东西寄到某个驿站，收件人方便时去取；算运费。`town help parcels`
 
 ## 钱与银行
 

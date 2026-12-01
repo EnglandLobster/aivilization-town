@@ -8,6 +8,7 @@ import {
   publicEqual,
 } from '@aivilization/governance';
 import { MATERIAL_EXTRACTION_POLICY } from '@aivilization/materials';
+import { TOWN_LOGISTICS_POLICY } from '@aivilization/society';
 import {
   assertHousingChoiceState,
   assertHousingOccupancyState,
@@ -20,6 +21,7 @@ import {
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
   assertPublicReliefTerms,
+  assertLogisticsTerms,
 } from '@aivilization/society';
 import {
   assertEducationAuthorityState,
@@ -61,6 +63,13 @@ export function assertTownConsistency(
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
   if (!!world.publicRelief !== !!grant?.relief) throw Error('inconsistent-public-relief-state');
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
+  if (!!world.residentLogistics !== !!grant?.logistics)
+    throw Error('inconsistent-town-logistics-state');
+  if (world.residentLogistics) {
+    if (!publicEqual(world.residentLogistics.policy, TOWN_LOGISTICS_POLICY))
+      throw Error('unsupported-town-logistics-policy');
+    assertLogisticsTerms(world.residentLogistics.current.terms);
+  }
   if (world.publicBank) assertPublicBankTerms(world.publicBank.terms);
   if (world.publicGovernance?.authority.offices)
     assertPublicOffices(world.publicGovernance.authority.offices.offices);

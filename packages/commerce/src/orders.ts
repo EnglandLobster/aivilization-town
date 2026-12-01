@@ -40,6 +40,11 @@ export function decideOrder(
     // market-street-v1: a meal (or any service) served on site is ordered by someone who is there.
     if (offer.servedOnSite && !ports.isAt?.(a, offer.placeId!))
       return no(`served-on-site:buyer-must-be-at:${offer.placeId}`);
+    // town-logistics-v1: a shipped order names the pickup point it is to be sent to.
+    if (offer.deliveryMode === 'shipped') {
+      if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
+      if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
+    } else if (c.pickupPointId !== undefined) return no('pickup-point-only-for-shipped-offers');
     const total = offer.unitPrice * c.quantity;
     if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
     const order: Order = {
@@ -50,6 +55,7 @@ export function decideOrder(
       buyerId: a,
       kind: offer.kind,
       ...(offer.deliveryMode === undefined ? {} : { deliveryMode: offer.deliveryMode }),
+      ...(c.pickupPointId === undefined ? {} : { pickupPointId: c.pickupPointId }),
       ...(offer.placeId === undefined ? {} : { placeId: offer.placeId }),
       ...(offer.servedOnSite ? { servedOnSite: true as const } : {}),
       commodity: offer.commodity,
@@ -167,6 +173,8 @@ export function decideOrder(
     o.status = 'paid';
   } else if (c.type === 'orders.deliver') {
     if (!seller || o.status !== 'paid') return no('seller-paid-required');
+    if (o.deliveryMode === 'shipped')
+      return no(`shipped-order-goes-by-parcel:town parcels send --order-id ${o.id}`);
     if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, o.sellerId))
       return no('participants-must-be-idle-and-colocated');
     if (o.servedOnSite && !ports.isAt?.(o.buyerId, o.placeId!))
@@ -203,7 +211,13 @@ export function decideOrder(
     o.escrow = 0;
     o.status = 'completed';
   } else if (c.type === 'orders.cancel') {
-    if (!['pending', 'accepted', 'paid'].includes(o.status)) return no('order-cannot-cancel');
+    // town-logistics-v1: a shipped order is undone only once its parcel can no longer reach the
+    // buyer; the goods go back to the seller in the parcel, the payment back to the buyer here.
+    const returned = o.status === 'shipped' && ports.shipmentReturned?.(old) === true;
+    if (!['pending', 'accepted', 'paid'].includes(o.status) && !returned)
+      return no(
+        o.status === 'shipped' ? 'shipped-order-parcel-still-on-its-way' : 'order-cannot-cancel',
+      );
     if (o.escrow > 0) {
       transactions.push(cash('escrow', o.buyerId, o.escrow));
       o.refunded += o.escrow;

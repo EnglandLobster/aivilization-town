@@ -7,7 +7,7 @@ town offers publish [flags]
 Publish a goods or subjective-service offer. No inventory or currency is created.
 --id <string> (required) maxLength=96 Record ID
 --kind <goods|service> (required)
---delivery-mode <in-person|remote> (optional)
+--delivery-mode <in-person|remote|shipped> (optional) in-person (default): handed over where both are; remote: services only; shipped (town-logistics-v1, goods): you send it by parcel, at your cost, to the pickup point the buyer names
 --commodity <string> (required) maxLength=96 Existing tradable commodity; use service for services
 --description <string> (required) maxLength=8000 Exact original terms
 --unit-price <number> (required) min=0.000001 max=1000000 Positive currency amount

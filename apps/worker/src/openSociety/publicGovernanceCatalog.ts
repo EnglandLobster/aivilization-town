@@ -56,7 +56,7 @@ export const PUBLIC_GOVERNANCE_TOOLS = [
   ),
   tool(
     'governance.propose',
-    'Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, enabled set-relief (axis, below, amount; amount 0 is off) paid from the treasury at each daily boundary, enabled pay: one whole payment of existing public money, or, where offices are enabled, set-bank, set-immigration, remove-officer (officeId, holderId, reason) and invalidate-decision naming an office act. Read governance status for scope and public account balances; residents cannot create public jurisdiction.',
+    'Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, enabled set-relief (axis, below, amount; amount 0 is off) paid from the treasury at each daily boundary, enabled set-logistics (complete parcel terms: standard and express each baseFee, feePerMinute, feePerUnit, speedFactor, dailyCapacityUnits, plus holdingMs; expectedRevision from governance status enacted.logistics), enabled pay: one whole payment of existing public money, or, where offices are enabled, set-bank, set-immigration, remove-officer (officeId, holderId, reason) and invalidate-decision naming an office act. Read governance status for scope and public account balances; residents cannot create public jurisdiction.',
     true,
     {
       id,

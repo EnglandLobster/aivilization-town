@@ -26,6 +26,7 @@ import {
 } from '../publicOffices';
 import { invalidatedOfficeAct } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
+import { applyLogisticsAction } from '../residentLogistics';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -74,7 +75,8 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.publicPayment ||
       e.payload.bankChange ||
       e.payload.immigrationChange ||
-      e.payload.reliefChange)
+      e.payload.reliefChange ||
+      e.payload.logisticsChange)
   )
     throw Error('unapproved-public-effects');
   if (first.type === 'PublicOfficeActed' && second) throw Error('unapproved-public-effects');
@@ -127,6 +129,8 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-immigration-effect');
     if (!!e.payload.reliefChange !== (p?.action.kind === 'set-relief'))
       throw Error('unapproved-public-relief-effect');
+    if (!!e.payload.logisticsChange !== (p?.action.kind === 'set-logistics'))
+      throw Error('unapproved-public-logistics-effect');
     const effectIds = first.type === 'PublicOfficeActed' ? first.act.effectIds : first.effectIds;
     if (!p || first.at !== w.clock.now || !publicEqual(effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
@@ -248,6 +252,10 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.reliefChange)
         throw Error('public-relief-effect-mismatch');
       next = applyReliefAction(w, p, first.actorId, e.payload.reliefChange);
+    } else if (p.action.kind === 'set-logistics') {
+      if (effectSecond || e.payload.policyChange || !e.payload.logisticsChange)
+        throw Error('public-logistics-effect-mismatch');
+      next = applyLogisticsAction(w, p, first.actorId, e.payload.logisticsChange);
     } else if (p.action.kind === 'set-employment') {
       if (effectSecond || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');

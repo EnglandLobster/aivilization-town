@@ -103,7 +103,14 @@ const FUNNELS: Readonly<Record<string, readonly string[]>> = {
 type FunnelStep = { attempts: number; succeeded: number; refusals: Bag };
 
 /** Channels that move money, goods or labor between residents, as opposed to talk. */
-const MATERIAL_CHANNELS = ['gift', 'payment', 'order', 'goodsHandover', 'jointProduction'];
+const MATERIAL_CHANNELS = [
+  'gift',
+  'payment',
+  'order',
+  'goodsHandover',
+  'jointProduction',
+  'parcel',
+];
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -189,6 +196,17 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     goodsIn: 0,
     goodsOut: 0,
     shocks: [] as { commodity: string; factor: number; since: number; until: number }[],
+  };
+  // town-logistics-v1: parcels sent and collected; what is still in custody comes from the state.
+  const parcelSender = new Map<string, string>();
+  const parcels = {
+    sent: 0,
+    byTier: {} as Bag,
+    unitsSent: 0,
+    fees: 0,
+    collectedByRecipient: 0,
+    collectedBySender: 0,
+    shippedOrders: 0,
   };
   // Action plans: steps the world ran for a resident between opportunities, kept apart from the
   // calls residents made themselves.
@@ -361,6 +379,33 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
             interact(str(order?.buyerId), str(order?.sellerId), 'order', at);
           }
           if (order?.status === 'completed') ordersCompleted.add(id);
+        }
+        return;
+      case 'ResidentLogisticsCommitted':
+        // town-logistics-v1: the fee is traced above; collection hands goods from sender to
+        // recipient (a parcel to oneself is no tie).
+        for (const inner of Array.isArray(p.events) ? p.events : []) {
+          const e = record(inner) ?? {};
+          if (e.type === 'ParcelSent') {
+            const parcel = record(e.parcel) ?? {};
+            parcels.sent++;
+            add(parcels.byTier, str(parcel.tier) ?? 'unknown');
+            parcels.unitsSent += num(parcel.quantity);
+            parcels.fees += num(parcel.fee);
+            if (str(parcel.orderId) !== undefined) parcels.shippedOrders++;
+          } else if (e.type === 'ParcelCollected') {
+            if (e.role === 'sender') parcels.collectedBySender++;
+            else {
+              parcels.collectedByRecipient++;
+              interact(parcelSender.get(str(e.parcelId) ?? ''), str(e.by), 'parcel', at);
+            }
+          }
+        }
+        for (const inner of Array.isArray(p.events) ? p.events : []) {
+          const e = record(inner) ?? {};
+          const parcel = record(e.parcel);
+          if (e.type === 'ParcelSent' && parcel)
+            parcelSender.set(str(parcel.id) ?? '', str(parcel.senderId) ?? '');
         }
         return;
       case 'ResidentMaterialsCommitted':
@@ -598,6 +643,28 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           ),
         },
         commerce: { ordersCreated: ordersSeen.size, ordersCompleted: ordersCompleted.size },
+        ...(manifest.provenance.logistics
+          ? {
+              logistics: {
+                policyVersion: manifest.provenance.logistics,
+                parcelsSent: parcels.sent,
+                byTier: { ...parcels.byTier },
+                unitsSent: round(parcels.unitsSent),
+                // Paid by senders to the treasury; each sender's share is their outflow
+                // treasury:parcel-fee.
+                feesPaid: round(parcels.fees),
+                shippedOrders: parcels.shippedOrders,
+                collectedByRecipient: parcels.collectedByRecipient,
+                collectedBySender: parcels.collectedBySender,
+                // Goods held in parcels now, per good (from the replayed state; null without it).
+                unitsInCustody: state?.world.residentLogistics
+                  ? roundBag({ ...state.world.residentLogistics.custody })
+                  : null,
+                parcelsInCustody:
+                  parcels.sent - parcels.collectedByRecipient - parcels.collectedBySender,
+              },
+            }
+          : {}),
         ...(manifest.provenance.outsideTrader
           ? {
               outsideMarket: {

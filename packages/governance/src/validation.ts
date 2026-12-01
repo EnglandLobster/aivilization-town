@@ -9,6 +9,7 @@ import {
   assertPublicEmploymentTerms,
   assertPublicHousingTerms,
   assertPublicReliefTerms,
+  assertLogisticsTerms,
 } from '@aivilization/society';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -19,6 +20,7 @@ import {
   PUBLIC_PAYMENTS_GRANT,
   PUBLIC_OFFICES_GRANT,
   PUBLIC_RELIEF_GRANT,
+  PUBLIC_LOGISTICS_GRANT,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -55,8 +57,19 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    ['employment', 'housing', 'resourceCustody', 'construction', 'payments', 'offices', 'relief'],
+    [
+      'employment',
+      'housing',
+      'resourceCustody',
+      'construction',
+      'payments',
+      'offices',
+      'relief',
+      'logistics',
+    ],
   );
+  if (grant.logistics) require(publicEqual(grant.logistics, PUBLIC_LOGISTICS_GRANT));
+  require(grant.actions.includes('set-logistics') === !!grant.logistics);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
   if (grant.offices) require(publicEqual(grant.offices, PUBLIC_OFFICES_GRANT));
@@ -105,6 +118,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-bank',
           'set-immigration',
           'set-relief',
+          'set-logistics',
           'remove-officer',
           'fund-service',
           'fund-goods',
@@ -235,6 +249,15 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     keys(a.terms, ['axis', 'below', 'amount']);
     try {
       assertPublicReliefTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-logistics') {
+    require(!!grant.logistics && a.expectedRevision >= 1);
+    try {
+      assertLogisticsTerms(a.terms);
     } catch {
       require(false);
     }

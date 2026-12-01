@@ -354,11 +354,21 @@ export function createOpenSocietyManifest(input: {
    * seeded hourly budget runs as before.
    */
   residentSpending?: boolean;
+  /**
+   * The parcel network (town-logistics-v1): a pickup point at every place; residents send goods to
+   * a named recipient's pickup point for a fee to the treasury, standard or express, within a daily
+   * capacity; parcels wait for collection, then go back; a shipped order is fulfilled by parcel.
+   * Its terms are a public setting (`set-logistics`, the mayor's too when offices are on). Requires
+   * publicGovernance and commerce; absent: no shipping.
+   */
+  logistics?: boolean;
 }): OpenSocietyManifest {
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
     throw Error('resident-spending-requires-public-governance');
+  if (input.logistics && (!input.publicGovernance || input.life === false))
+    throw Error('logistics-requires-public-governance-and-commerce');
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
@@ -480,8 +490,12 @@ export function createOpenSocietyManifest(input: {
             offices: input.publicOffices === true,
             immigration: input.immigration !== undefined,
             relief: input.residentProvision === true,
+            logistics: input.logistics === true,
           }),
         }
+      : {}),
+    ...(input.logistics
+      ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, districts) }
       : {}),
     ...(input.residentProvision
       ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
@@ -940,6 +954,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentSpending
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
         : {}),
+      ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -1139,3 +1154,4 @@ import {
   RESIDENT_EXIT_PRESERVATION_POLICY,
 } from '@aivilization/world';
 import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
+import { createTownLogisticsState, TOWN_LOGISTICS_POLICY } from '@aivilization/society';

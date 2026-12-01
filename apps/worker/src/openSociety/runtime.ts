@@ -61,6 +61,7 @@ import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingE
 import type { WorldEvent } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
+import { executeLogisticsTool } from './logisticsTools';
 import { expireProposals } from '@aivilization/collaboration';
 import { executeCollaborationTool } from './collaborationTools';
 import {
@@ -730,6 +731,15 @@ export class OpenSocietyRuntime {
         );
       else if (request.name === 'housing.list')
         execution = executeLifeTool(this.state, actorId, request.name, args);
+      else if (request.name.startsWith('parcels.'))
+        execution = executeLogisticsTool(
+          this.state,
+          this.manifest,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+        );
       else if (
         ['offers.', 'orders.', 'payments.', 'deposits.'].some((p) => request.name.startsWith(p))
       )

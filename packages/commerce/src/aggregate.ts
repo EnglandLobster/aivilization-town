@@ -69,10 +69,13 @@ export function decideCommerce(
     if (c.kind !== 'goods' && c.kind !== 'service') return no('invalid-offer-kind');
     if (
       c.deliveryMode !== undefined &&
-      (!['in-person', 'remote'].includes(c.deliveryMode) ||
-        (c.kind === 'goods' && c.deliveryMode === 'remote'))
+      (!['in-person', 'remote', 'shipped'].includes(c.deliveryMode) ||
+        (c.kind === 'goods' && c.deliveryMode === 'remote') ||
+        (c.kind !== 'goods' && c.deliveryMode === 'shipped'))
     )
       return no('invalid-delivery-mode');
+    // town-logistics-v1: shipped goods go by parcel, so only where the parcel network runs.
+    if (c.deliveryMode === 'shipped' && !p.pickupPoint) return no('logistics-not-enabled');
     // market-street-v1: the place of sale, and service there.
     if ((c.placeId !== undefined || c.servedOnSite !== undefined) && !s.market)
       return no('market-street-not-enabled');
@@ -80,7 +83,8 @@ export function decideCommerce(
       return no('invalid-served-on-site');
     if (c.servedOnSite === true) {
       if (c.placeId === undefined) return no('served-on-site-needs-place-id');
-      if (c.deliveryMode === 'remote') return no('served-on-site-is-in-person');
+      if (c.deliveryMode === 'remote' || c.deliveryMode === 'shipped')
+        return no('served-on-site-is-in-person');
       if (c.kind === 'goods' && p.edible?.(c.commodity) !== true)
         return no('served-on-site-goods-must-be-food');
     }

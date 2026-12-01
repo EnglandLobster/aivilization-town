@@ -59,6 +59,8 @@ const { values, positionals } = parseArgs({
     'market-street': { type: 'boolean' },
     'resident-provision': { type: 'boolean' },
     'resident-spending': { type: 'boolean' },
+    courts: { type: 'boolean' },
+    'town-archive': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -159,6 +161,13 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--resident-spending (resident-public-spending-v1: founded with a public budget that allocates nothing, so no
           seeded hourly spending; public money moves only by a budget residents enact (set-budget by vote, or the
           mayor's act with --public-offices), which runs every cadence until changed, or by a payment decision)]
+          [--courts (town-courts-v1, turns on --public-offices too: a party to an order, deposit or payment request files a
+          case for a fee to the treasury; an elected judge rules (divide the escrow, order a capped payment paid from what
+          the payer has, or dismiss), executed at once and reversible like an office act; unruled cases lapse; the mayor
+          or a direct proposal sets fee, payment cap, pending limit and docket capacity)]
+          [--town-archive (town-archive-v1, turns on --public-registries too: town history list, the public history
+          newest first (elections, office acts, decisions and reversals, rulings, arrivals and deaths, enterprises,
+          associations, shops), one line per committed fact, with a signpost count)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -379,6 +388,8 @@ async function main() {
       'market-street',
       'resident-provision',
       'resident-spending',
+      'courts',
+      'town-archive',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -529,6 +540,8 @@ async function main() {
           ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
           ...(values['resident-provision'] ? { residentProvision: true } : {}),
           ...(values['resident-spending'] ? { residentSpending: true } : {}),
+          ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
+          ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
         })
       : undefined,
   );

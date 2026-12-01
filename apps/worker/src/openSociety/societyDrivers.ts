@@ -6,7 +6,8 @@ import type { OpenSocietyCommit } from './types';
  *
  * - resident: in a commit a resident made (a call, or a step of their own action plan).
  * - authorised: the system carrying out something residents set up or agreed: elections and office
- *   salaries, enacted relief, a public budget residents enacted (each allocation it pays, every
+ *   salaries, enacted relief, court cases lapsing at the pending limit residents set (town-courts-v1;
+ *   filing, answering and a judge's ruling are resident commits), a public budget residents enacted (each allocation it pays, every
  *   cadence until they change it, attributed in `attributedTo` to the decision or office act whose
  *   budget is in force), recruitment cycles resolving residents' own applications under public
  *   employment rules residents amend (set-employment), a resident's own scheduled program, an
@@ -38,6 +39,7 @@ const DRIVERS: readonly Driver[] = ['resident', 'authorised', 'physics', 'outsid
 const BY_CAPABILITY: Readonly<Record<string, Driver>> = {
   'system.offices': 'authorised',
   'system.relief': 'authorised',
+  'system.courts': 'authorised',
   'system.immigration': 'outside',
   'system.outside-market': 'outside',
   'system.death': 'physics',
@@ -78,6 +80,7 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   LoanDefaulted: 'authorised',
   PublicOfficesSettled: 'authorised',
   PublicReliefSettled: 'authorised',
+  PublicCourtsSettled: 'authorised',
   ExternalMarketRebalanced: 'outside',
   ExternalTradeBalancesDecayed: 'outside',
   OutsideMarketSettled: 'outside',

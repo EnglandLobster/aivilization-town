@@ -1,0 +1,539 @@
+import { PUBLIC_COURTS_GRANT, type PublicAction, type PublicGovernanceState } from './model';
+import { assertPublicGrant, publicId, publicText, publicTime } from './validation';
+
+/**
+ * town-courts-v1: adjudication is public infrastructure (SOCIETY_ARCHITECTURE §4.1). A party to a
+ * commerce record that holds money or goods (an order, a deposit) or claims money (a payment
+ * request) files a case against the other party, paying a filing fee to the treasury; the other
+ * party may answer. An elected judge rules within the remedies code can enforce, and the ruling is
+ * executed in the same commit: divide what the record holds in escrow, or order a bounded payment
+ * from one party to the other, paid from what the payer has (a shortfall is recorded, never owed),
+ * or dismiss. A case nobody rules on lapses after the pending limit; its escrow follows its normal
+ * rules. Text never creates facts: a claim, an answer and a ruling's reasons are attributed words;
+ * only the linked record and the executed remedy are facts. Fees, the payment cap, the pending
+ * limit and the docket's capacity are town parameters residents set (`set-courts`).
+ */
+const DAY = 86_400_000;
+export const TOWN_COURTS_POLICY = {
+  version: 'town-courts-v1',
+  bounds: {
+    /** Money paid to the treasury to file a case. */
+    filingFee: { min: 0, max: 500 },
+    /** The largest payment one ruling may order. */
+    maxOrderedPayment: { min: 0, max: 5_000 },
+    /** A case not ruled on within this long after filing lapses. */
+    pendingLimitMs: { min: DAY, max: 30 * DAY },
+    /** Cases pending at once; a filing beyond it is refused. */
+    docketCapacity: { min: 1, max: 1_000 },
+  },
+  maxClaimChars: 2_000,
+  maxRemedySoughtChars: 500,
+  maxAnswerChars: 2_000,
+} as const;
+export type CourtTerms = {
+  readonly filingFee: number;
+  readonly maxOrderedPayment: number;
+  readonly pendingLimitMs: number;
+  readonly docketCapacity: number;
+};
+/**
+ * The founding terms: the town starts with a working court. A fee of 10 is half a day of a judge's
+ * salary, enough that filing is a choice and small enough not to bar anyone; 200 is the scale of a
+ * sizeable order between residents; three days is one judge's term, so a case filed while the seat
+ * is vacant is still open when the next judge sits; 20 open cases is ample for a small town and
+ * residents raise it as the town grows.
+ */
+export const FOUNDING_COURT_TERMS: CourtTerms = {
+  filingFee: 10,
+  maxOrderedPayment: 200,
+  pendingLimitMs: 3 * DAY,
+  docketCapacity: 20,
+};
+export type CourtTermsSource =
+  | { readonly kind: 'founding' }
+  | {
+      /** A voted decision, or an office act (its ID in `proposalId`). */
+      readonly kind: 'public-decision';
+      readonly proposalId: string;
+      readonly actorId: string;
+      readonly procedureRevision: number;
+    };
+export type CourtTermsRevision = {
+  readonly revision: number;
+  readonly terms: CourtTerms;
+  readonly changedAt: number;
+  readonly source: CourtTermsSource;
+};
+export type CourtTermsChanged = {
+  readonly previousRevision: number;
+  readonly next: CourtTermsRevision;
+};
+/** The commerce record a case is about. */
+export type CourtRecordRef = {
+  readonly kind: 'order' | 'deposit' | 'payment-request';
+  readonly id: string;
+};
+/** What a judge can order: all of it executed by code in the ruling's commit. */
+export type CourtRemedy =
+  | { readonly kind: 'dismiss' }
+  /** Of what the order or deposit holds in escrow now, `toClaimant` to the filer, the rest to the other party. */
+  | { readonly kind: 'escrow'; readonly toClaimant: number }
+  /** One party pays the other up to `amount`, from what they have; the rest is recorded as shortfall. */
+  | {
+      readonly kind: 'payment';
+      readonly payer: 'claimant' | 'respondent';
+      readonly amount: number;
+    };
+export type CourtRuling = {
+  /** The judge's office act that issued it (reversible by a direct invalidate-decision naming it). */
+  readonly actId: string;
+  readonly judgeId: string;
+  readonly at: number;
+  readonly remedy: CourtRemedy;
+  readonly escrow?: {
+    readonly held: number;
+    readonly toClaimant: number;
+    readonly toRespondent: number;
+  };
+  readonly payment?: {
+    readonly payerId: string;
+    readonly payeeId: string;
+    readonly ordered: number;
+    readonly paid: number;
+    /** Recorded, not owed: no debt is created. */
+    readonly shortfall: number;
+  };
+};
+export type CourtCase = {
+  /** `case-N`, in filing order; it never changes. */
+  readonly id: string;
+  readonly n: number;
+  readonly filerId: string;
+  readonly respondentId: string;
+  readonly record: CourtRecordRef;
+  /** The filer's own words. */
+  readonly claim: string;
+  readonly remedySought: string;
+  readonly fee: number;
+  readonly filedAt: number;
+  /** Filing time plus the pending limit in force at filing. */
+  readonly lapsesAt: number;
+  readonly revision: number;
+  readonly status: 'pending' | 'ruled' | 'lapsed';
+  readonly answer?: { readonly text: string; readonly at: number };
+  readonly ruling?: CourtRuling;
+  readonly closedAt?: number;
+};
+export type PublicCourtsState = {
+  readonly policy: typeof TOWN_COURTS_POLICY;
+  readonly terms: CourtTermsRevision;
+  readonly cases: Readonly<Record<string, CourtCase>>;
+  readonly caseCount: number;
+  /** Pending cases by lapse time (then filing order): the next boundary is the first. */
+  readonly pending: readonly { readonly id: string; readonly lapsesAt: number }[];
+  /** `kind:id` of a record to its pending case: one open case per record. */
+  readonly openByRecord: Readonly<Record<string, string>>;
+  /** Case numbers per party, oldest first. */
+  readonly byResident: Readonly<Record<string, readonly number[]>>;
+  readonly feesCollected: number;
+  readonly paymentsPaid: number;
+  readonly shortfalls: number;
+};
+export type CourtEvent =
+  | { readonly type: 'CourtCaseFiled'; readonly case: CourtCase }
+  | {
+      readonly type: 'CourtCaseAnswered';
+      readonly caseId: string;
+      readonly previousRevision: number;
+      readonly actorId: string;
+      readonly text: string;
+      readonly at: number;
+    }
+  | {
+      readonly type: 'CourtCaseRuled';
+      readonly caseId: string;
+      readonly previousRevision: number;
+      readonly ruling: CourtRuling;
+    };
+/** Cases that lapsed at one boundary. */
+export type CourtsSettlement = {
+  readonly policyVersion: typeof TOWN_COURTS_POLICY.version;
+  readonly at: number;
+  readonly lapsed: readonly string[];
+};
+type Rejection = { readonly accepted: false; readonly reason: string };
+const no = (reason: string): Rejection => ({ accepted: false, reason });
+const fail = (reason = 'invalid-court-event'): never => {
+  throw Error(reason);
+};
+export const courtCaseId = (n: number) => `case-${n}`;
+export const courtRecordKey = (r: CourtRecordRef) => `${r.kind}:${r.id}`;
+const money = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+export function assertCourtTerms(t: CourtTerms): void {
+  const b = TOWN_COURTS_POLICY.bounds;
+  const within = (v: unknown, r: { min: number; max: number }, whole: boolean) =>
+    money(v) && v >= r.min && v <= r.max && (!whole || Number.isSafeInteger(v));
+  if (
+    !t ||
+    typeof t !== 'object' ||
+    Array.isArray(t) ||
+    Object.keys(t).length !== 4 ||
+    !within(t.filingFee, b.filingFee, false) ||
+    !within(t.maxOrderedPayment, b.maxOrderedPayment, false) ||
+    !within(t.pendingLimitMs, b.pendingLimitMs, true) ||
+    !within(t.docketCapacity, b.docketCapacity, true)
+  )
+    throw Error('court-terms-outside-bounds');
+}
+export function assertCourtRemedy(r: CourtRemedy): void {
+  const ok =
+    !!r &&
+    typeof r === 'object' &&
+    !Array.isArray(r) &&
+    (r.kind === 'dismiss'
+      ? Object.keys(r).length === 1
+      : r.kind === 'escrow'
+        ? Object.keys(r).length === 2 && money(r.toClaimant) && r.toClaimant >= 0
+        : r.kind === 'payment' &&
+          Object.keys(r).length === 3 &&
+          (r.payer === 'claimant' || r.payer === 'respondent') &&
+          money(r.amount) &&
+          r.amount > 0);
+  if (!ok) throw Error('invalid-court-remedy');
+}
+
+/** Trusted extension at town creation: the court's actions join the public grant. */
+export function enablePublicCourtsAuthority(s: PublicGovernanceState): PublicGovernanceState {
+  if (s.grant.courts) throw Error('public-courts-already-enabled');
+  const grant = {
+    ...s.grant,
+    actions: [...s.grant.actions, 'set-courts' as const, 'rule-case' as const],
+    courts: PUBLIC_COURTS_GRANT,
+  };
+  assertPublicGrant(grant);
+  return { ...s, grant };
+}
+export function createPublicCourtsState(at: number): PublicCourtsState {
+  if (!publicTime(at)) throw Error('invalid-public-courts-founding');
+  return {
+    policy: TOWN_COURTS_POLICY,
+    terms: {
+      revision: 1,
+      terms: { ...FOUNDING_COURT_TERMS },
+      changedAt: at,
+      source: { kind: 'founding' },
+    },
+    cases: {},
+    caseCount: 0,
+    pending: [],
+    openByRecord: {},
+    byResident: {},
+    feesCollected: 0,
+    paymentsPaid: 0,
+    shortfalls: 0,
+  };
+}
+
+export function decideCourtTermsChange(input: {
+  readonly state: PublicCourtsState;
+  readonly at: number;
+  readonly expectedRevision: number;
+  readonly terms: CourtTerms;
+  readonly source: Extract<CourtTermsSource, { kind: 'public-decision' }>;
+}): CourtTermsChanged {
+  const s = input.state;
+  if (input.expectedRevision !== s.terms.revision) throw Error('court-terms-revision-conflict');
+  assertCourtTerms(input.terms);
+  const t = input.terms;
+  return {
+    previousRevision: s.terms.revision,
+    next: {
+      revision: s.terms.revision + 1,
+      terms: {
+        filingFee: t.filingFee,
+        maxOrderedPayment: t.maxOrderedPayment,
+        pendingLimitMs: t.pendingLimitMs,
+        docketCapacity: t.docketCapacity,
+      },
+      changedAt: input.at,
+      source: { ...input.source },
+    },
+  };
+}
+/** New terms apply to cases filed from now on; a filed case keeps its lapse time. */
+export function applyCourtTermsChange(
+  s: PublicCourtsState,
+  c: CourtTermsChanged,
+): PublicCourtsState {
+  if (c.previousRevision !== s.terms.revision || c.next.revision !== s.terms.revision + 1)
+    throw Error('court-terms-revision-conflict');
+  assertCourtTerms(c.next.terms);
+  return { ...s, terms: structuredClone(c.next) };
+}
+
+/**
+ * A party files a case. The application supplies the record's other parties as the world has them
+ * (`counterparties`: empty when the actor is not a party), the filer's balance and who is alive.
+ * O(log pending).
+ */
+export function decideCourtFiling(
+  s: PublicCourtsState,
+  input: {
+    readonly actorId: string;
+    readonly at: number;
+    readonly record: CourtRecordRef;
+    readonly counterparties: readonly string[];
+    readonly respondentId?: string;
+    readonly claim: string;
+    readonly remedySought: string;
+    readonly balance: number;
+    readonly alive: (id: string) => boolean;
+  },
+): { readonly accepted: true; readonly event: CourtEvent } | Rejection {
+  const p = s.policy;
+  if (!publicTime(input.at) || !publicId(input.actorId) || !input.alive(input.actorId))
+    return no('court-living-resident-required');
+  if (
+    !input.record ||
+    !['order', 'deposit', 'payment-request'].includes(input.record.kind) ||
+    !publicId(input.record.id)
+  )
+    return no('invalid-court-record');
+  if (!input.counterparties.length) return no('court-filer-not-a-party');
+  const respondentId =
+    input.respondentId ?? (input.counterparties.length === 1 ? input.counterparties[0] : undefined);
+  if (respondentId === undefined) return no('court-respondent-required');
+  if (!input.counterparties.includes(respondentId) || respondentId === input.actorId)
+    return no('court-respondent-not-a-party');
+  if (!input.alive(respondentId)) return no('court-respondent-not-in-town');
+  if (!publicText(input.claim, p.maxClaimChars)) return no('court-claim-required');
+  if (!publicText(input.remedySought, p.maxRemedySoughtChars))
+    return no('court-remedy-sought-required');
+  if (Object.hasOwn(s.openByRecord, courtRecordKey(input.record)))
+    return no('court-case-already-open-for-record');
+  const t = s.terms.terms;
+  if (s.pending.length >= t.docketCapacity) return no('court-docket-full');
+  if (!(input.balance >= t.filingFee)) return no('court-filing-fee-unaffordable');
+  const n = s.caseCount + 1;
+  return {
+    accepted: true,
+    event: {
+      type: 'CourtCaseFiled',
+      case: {
+        id: courtCaseId(n),
+        n,
+        filerId: input.actorId,
+        respondentId,
+        record: { kind: input.record.kind, id: input.record.id },
+        claim: input.claim,
+        remedySought: input.remedySought,
+        fee: t.filingFee,
+        filedAt: input.at,
+        lapsesAt: input.at + t.pendingLimitMs,
+        revision: 1,
+        status: 'pending',
+      },
+    },
+  };
+}
+/** The respondent answers once, in their own words, while the case is pending. */
+export function decideCourtAnswer(
+  s: PublicCourtsState,
+  input: {
+    readonly actorId: string;
+    readonly at: number;
+    readonly caseId: string;
+    readonly text: string;
+  },
+): { readonly accepted: true; readonly event: CourtEvent } | Rejection {
+  const c = Object.hasOwn(s.cases, input.caseId) ? s.cases[input.caseId] : undefined;
+  if (!c) return no('court-case-not-found');
+  if (c.respondentId !== input.actorId) return no('court-respondent-required');
+  if (c.status !== 'pending') return no('court-case-not-pending');
+  if (c.answer) return no('court-case-already-answered');
+  if (!publicText(input.text, s.policy.maxAnswerChars)) return no('court-answer-required');
+  return {
+    accepted: true,
+    event: {
+      type: 'CourtCaseAnswered',
+      caseId: c.id,
+      previousRevision: c.revision,
+      actorId: input.actorId,
+      text: input.text,
+      at: input.at,
+    },
+  };
+}
+/**
+ * A ruling on a pending case, decided on current facts: what the record holds in escrow now
+ * (`held`; undefined for a payment request or a closed record) and each party's balance. A judge
+ * who is a party cannot rule; a party who has left the town cannot be paid or charged.
+ */
+export function decideCourtRuling(
+  s: PublicCourtsState,
+  input: {
+    readonly judgeId: string;
+    readonly at: number;
+    readonly actId: string;
+    readonly action: Extract<PublicAction, { kind: 'rule-case' }>;
+    readonly held: number | undefined;
+    readonly balance: (id: string) => number;
+    readonly alive: (id: string) => boolean;
+  },
+): { readonly accepted: true; readonly event: CourtEvent } | Rejection {
+  const a = input.action;
+  const c = Object.hasOwn(s.cases, a.caseId) ? s.cases[a.caseId] : undefined;
+  if (!c) return no('court-case-not-found');
+  if (c.status !== 'pending') return no('court-case-not-pending');
+  if (c.revision !== a.expectedRevision) return no('court-case-revision-conflict');
+  if (input.judgeId === c.filerId || input.judgeId === c.respondentId)
+    return no('court-judge-is-party');
+  if (!input.alive(c.filerId) || !input.alive(c.respondentId)) return no('court-party-not-in-town');
+  try {
+    assertCourtRemedy(a.remedy);
+  } catch {
+    return no('invalid-court-remedy');
+  }
+  const r = a.remedy;
+  const base = { actId: input.actId, judgeId: input.judgeId, at: input.at, remedy: { ...r } };
+  let ruling: CourtRuling = base;
+  if (r.kind === 'escrow') {
+    if (c.record.kind === 'payment-request')
+      return no('court-escrow-remedy-needs-order-or-deposit');
+    const held = input.held ?? 0;
+    if (!(held > 0)) return no('court-no-escrow-held');
+    if (r.toClaimant > held) return no('court-escrow-split-above-held');
+    ruling = {
+      ...base,
+      escrow: { held, toClaimant: r.toClaimant, toRespondent: held - r.toClaimant },
+    };
+  } else if (r.kind === 'payment') {
+    if (r.amount > s.terms.terms.maxOrderedPayment) return no('court-payment-above-maximum');
+    const payerId = r.payer === 'claimant' ? c.filerId : c.respondentId;
+    const payeeId = r.payer === 'claimant' ? c.respondentId : c.filerId;
+    const paid = Math.min(r.amount, Math.max(0, input.balance(payerId)));
+    ruling = {
+      ...base,
+      payment: { payerId, payeeId, ordered: r.amount, paid, shortfall: r.amount - paid },
+    };
+  }
+  return {
+    accepted: true,
+    event: { type: 'CourtCaseRuled', caseId: c.id, previousRevision: c.revision, ruling },
+  };
+}
+
+/** The next instant a pending case lapses. */
+export function nextCourtsBoundary(s: PublicCourtsState | undefined): number | undefined {
+  return s?.pending[0]?.lapsesAt;
+}
+/** Cases whose pending limit has passed at `at`, in lapse order. O(lapsing cases). */
+export function decideCourtsSettlement(
+  s: PublicCourtsState,
+  at: number,
+): CourtsSettlement | undefined {
+  const lapsed: string[] = [];
+  for (const p of s.pending) {
+    if (p.lapsesAt > at) break;
+    lapsed.push(p.id);
+  }
+  return lapsed.length ? { policyVersion: s.policy.version, at, lapsed } : undefined;
+}
+export function applyCourtsSettlement(
+  s: PublicCourtsState,
+  x: CourtsSettlement,
+): PublicCourtsState {
+  if (x.policyVersion !== s.policy.version || !publicTime(x.at)) fail();
+  let next = s;
+  for (const id of x.lapsed) {
+    const c = next.cases[id];
+    if (!c || c.status !== 'pending' || c.lapsesAt > x.at) fail();
+    next = closeCase(next, { ...c!, revision: c!.revision + 1, status: 'lapsed', closedAt: x.at });
+  }
+  return next;
+}
+
+function closeCase(s: PublicCourtsState, c: CourtCase): PublicCourtsState {
+  const openByRecord = { ...s.openByRecord };
+  delete openByRecord[courtRecordKey(c.record)];
+  return {
+    ...s,
+    cases: { ...s.cases, [c.id]: c },
+    pending: s.pending.filter((p) => p.id !== c.id),
+    openByRecord,
+  };
+}
+/** Where a case lapsing at `lapsesAt` goes in the pending list (after equal times: filing order). */
+function insertAt(pending: PublicCourtsState['pending'], lapsesAt: number): number {
+  let lo = 0,
+    hi = pending.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pending[mid]!.lapsesAt <= lapsesAt) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Applies a recorded court fact; validation only, no decision rerun. */
+export function applyCourtEvent(s: PublicCourtsState, e: CourtEvent): PublicCourtsState {
+  if (e.type === 'CourtCaseFiled') {
+    const c = e.case;
+    if (
+      c.n !== s.caseCount + 1 ||
+      c.id !== courtCaseId(c.n) ||
+      Object.hasOwn(s.cases, c.id) ||
+      c.status !== 'pending' ||
+      c.revision !== 1 ||
+      c.filerId === c.respondentId ||
+      Object.hasOwn(s.openByRecord, courtRecordKey(c.record)) ||
+      !money(c.fee) ||
+      c.fee < 0 ||
+      c.lapsesAt <= c.filedAt
+    )
+      fail();
+    const i = insertAt(s.pending, c.lapsesAt);
+    const byResident = { ...s.byResident };
+    for (const id of [c.filerId, c.respondentId]) byResident[id] = [...(byResident[id] ?? []), c.n];
+    return {
+      ...s,
+      cases: { ...s.cases, [c.id]: structuredClone(c) },
+      caseCount: c.n,
+      pending: [
+        ...s.pending.slice(0, i),
+        { id: c.id, lapsesAt: c.lapsesAt },
+        ...s.pending.slice(i),
+      ],
+      openByRecord: { ...s.openByRecord, [courtRecordKey(c.record)]: c.id },
+      byResident,
+      feesCollected: s.feesCollected + c.fee,
+    };
+  }
+  const c = s.cases[e.caseId] ?? fail();
+  if (c.revision !== e.previousRevision || c.status !== 'pending') fail();
+  if (e.type === 'CourtCaseAnswered') {
+    if (c.answer || c.respondentId !== e.actorId || !publicText(e.text, s.policy.maxAnswerChars))
+      fail();
+    return {
+      ...s,
+      cases: {
+        ...s.cases,
+        [c.id]: { ...c, revision: c.revision + 1, answer: { text: e.text, at: e.at } },
+      },
+    };
+  }
+  const r = e.ruling;
+  if (r.judgeId === c.filerId || r.judgeId === c.respondentId) fail();
+  return {
+    ...closeCase(s, {
+      ...c,
+      revision: c.revision + 1,
+      status: 'ruled',
+      ruling: structuredClone(r),
+      closedAt: r.at,
+    }),
+    paymentsPaid: s.paymentsPaid + (r.payment?.paid ?? 0),
+    shortfalls: s.shortfalls + (r.payment?.shortfall ?? 0),
+  };
+}

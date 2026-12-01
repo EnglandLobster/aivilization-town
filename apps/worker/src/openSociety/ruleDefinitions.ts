@@ -380,8 +380,16 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
     housing: ['upgrade_home', 'choose_residence', 'build_housing'],
     exchange: ['give'],
   };
-  const matches =
-    tool.category === 'world'
+  // town-courts-v1 and town-archive-v1 add no rule of their own, so the rulebook (and every town
+  // founded without them) stays as it was: the court runs on public procedures (its judge's acts,
+  // its terms) over commerce escrow; the archive is a public read of committed public facts.
+  const added: Readonly<Record<string, readonly string[]>> = {
+    courts: ['public-procedures', 'exchange'],
+    history: ['public-procedures'],
+  };
+  const matches = added[tool.category]
+    ? [...added[tool.category]!]
+    : tool.category === 'world'
       ? Object.entries(worldGroups)
           .filter(([, operations]) => operations.includes(tool.name.slice('world.'.length)))
           .map(([id]) => id)

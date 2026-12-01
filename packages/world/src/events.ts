@@ -5,6 +5,12 @@ import type {
 } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
+import type {
+  CourtRulingCommit,
+  PublicCourtsSettledPayload,
+  ResidentCourtPayload,
+} from './publicCourts';
+import type { CourtTermsChanged } from '@aivilization/governance';
 import type { PublicReliefChanged } from '@aivilization/society';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
@@ -1766,9 +1772,15 @@ export type WorldEventPayloadByType = {
     readonly immigrationChange?: ResidentImmigrationLimitsChanged;
     /** resident-driven-provision-v1: `set-relief`, or invalidating an act that set it. */
     readonly reliefChange?: PublicReliefChanged;
+    /** town-courts-v1: `set-courts`, or invalidating an act that set it. */
+    readonly courtsChange?: CourtTermsChanged;
+    /** town-courts-v1: a judge's `rule-case` act and the money and goods it moved. */
+    readonly courtRuling?: CourtRulingCommit;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
+  readonly ResidentCourtCommitted: ResidentCourtPayload;
+  readonly PublicCourtsSettled: PublicCourtsSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

@@ -45,6 +45,8 @@ export const OFFICE_ACTION_KINDS = [
   'set-bank',
   'set-immigration',
   'set-relief',
+  'set-courts',
+  'rule-case',
 ] as const satisfies readonly PublicAction['kind'][];
 export type PublicOffice = {
   readonly id: string;
@@ -247,6 +249,8 @@ export function enablePublicOfficesAuthority(
   if (held.has('pay') && !s.grant.payments) throw Error('public-offices-require-public-payments');
   if (held.has('set-relief') && !s.grant.relief)
     throw Error('public-offices-relief-lever-requires-public-relief');
+  if ((held.has('set-courts') || held.has('rule-case')) && !s.grant.courts)
+    throw Error('public-offices-court-levers-require-courts');
   if (held.has('set-immigration') && !input.immigration)
     throw Error('public-offices-immigration-lever-requires-immigration');
   const added: PublicAction['kind'][] = [

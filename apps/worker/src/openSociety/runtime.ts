@@ -600,6 +600,18 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
+      else if (request.name.startsWith('courts.'))
+        execution = executeCourtsTool(
+          this.state,
+          this.manifest,
+          this.policies(),
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+        );
+      else if (request.name === 'history.list')
+        execution = executeHistoryTool(this.state, actorId, args);
       else if (request.name.startsWith('governance.'))
         execution = executePublicGovernanceTool(
           this.state,
@@ -882,6 +894,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleRelief();
+    this.settleCourts();
     this.settleImmigration();
     this.settleOutsideMarket();
     const events: WorldEvent[] = [];
@@ -896,6 +909,8 @@ export class OpenSocietyRuntime {
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
+      // town-courts-v1: a case lapses on the world at its pending limit.
+      nextPublicCourtsBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
     );
@@ -1090,6 +1105,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleRelief();
+    this.settleCourts();
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();
@@ -1276,6 +1292,32 @@ export class OpenSocietyRuntime {
         paid: s.payments.reduce((sum, p) => sum + p.paid, 0),
         lapsed: s.payments.reduce((sum, p) => sum + p.lapsed, 0),
       },
+    );
+  }
+  /**
+   * town-courts-v1: at a pending limit, the cases nobody ruled on lapse in one system commit; their
+   * escrow follows its normal rules. Moves no money and wakes nobody (each party sees it in their
+   * context). Nothing happens without a court or between boundaries.
+   */
+  private settleCourts(): void {
+    const world = this.state.world;
+    const boundary = nextPublicCourtsBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    const requestId = `courts-${world.clock.now}-${this.state.revision}`;
+    const event = publicCourtsSettledEvent({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (event?.type !== 'PublicCourtsSettled') return;
+    const s = event.payload.settlement;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.courts',
+      { worldEvents: [event] },
+      { at: s.at, policyVersion: s.policyVersion, lapsed: s.lapsed },
     );
   }
   /**
@@ -1496,4 +1538,7 @@ import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
 import { publicOfficesSettledEvent } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
+import { nextPublicCourtsBoundary, publicCourtsSettledEvent } from '@aivilization/world';
+import { executeCourtsTool } from './courtsTools';
+import { executeHistoryTool } from './townArchive';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';

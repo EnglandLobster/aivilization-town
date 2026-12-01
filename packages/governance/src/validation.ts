@@ -3,6 +3,7 @@ import {
   assertPrincipalOperationRequest,
 } from '@aivilization/authority';
 import { assertPublicBankTerms } from '@aivilization/credit';
+import { assertCourtRemedy, assertCourtTerms } from './courts';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -19,6 +20,7 @@ import {
   PUBLIC_PAYMENTS_GRANT,
   PUBLIC_OFFICES_GRANT,
   PUBLIC_RELIEF_GRANT,
+  PUBLIC_COURTS_GRANT,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -55,8 +57,20 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    ['employment', 'housing', 'resourceCustody', 'construction', 'payments', 'offices', 'relief'],
+    [
+      'employment',
+      'housing',
+      'resourceCustody',
+      'construction',
+      'payments',
+      'offices',
+      'relief',
+      'courts',
+    ],
   );
+  if (grant.courts) require(publicEqual(grant.courts, PUBLIC_COURTS_GRANT));
+  require(grant.actions.includes('set-courts') === !!grant.courts);
+  require(grant.actions.includes('rule-case') === !!grant.courts);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
   if (grant.offices) require(publicEqual(grant.offices, PUBLIC_OFFICES_GRANT));
@@ -108,6 +122,8 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'remove-officer',
           'fund-service',
           'fund-goods',
+          'set-courts',
+          'rule-case',
         ].includes(a),
       ),
   );
@@ -185,6 +201,26 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     return;
   }
   require(publicTime(a.expectedRevision));
+  if (a.kind === 'set-courts') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(!!grant.courts && a.expectedRevision >= 1);
+    try {
+      assertCourtTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'rule-case') {
+    keys(a, ['kind', 'caseId', 'expectedRevision', 'remedy']);
+    require(!!grant.courts && publicId(a.caseId) && a.expectedRevision >= 1);
+    try {
+      assertCourtRemedy(a.remedy);
+    } catch {
+      require(false);
+    }
+    return;
+  }
   if (a.kind === 'set-bank' || a.kind === 'set-immigration') {
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(!!grant.offices && a.expectedRevision >= 1);

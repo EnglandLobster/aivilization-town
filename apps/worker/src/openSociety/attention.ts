@@ -178,6 +178,17 @@ function addressedRequests(
       });
     }
   for (const e of effects.worldEvents ?? []) {
+    // town-courts-v1: a case filed against me, and a ruling on a case I am a party to.
+    if (e.type === 'ResidentCourtCommitted' && e.payload.event.type === 'CourtCaseFiled')
+      out.push({
+        kind: 'court-case',
+        id: e.payload.event.case.id,
+        to: [e.payload.event.case.respondentId],
+      });
+    if (e.type === 'ResidentPublicGovernanceCommitted' && e.payload.courtRuling) {
+      const c = state.world.publicCourts?.cases[e.payload.courtRuling.event.caseId];
+      if (c) out.push({ kind: 'court-ruling', id: c.id, to: [c.filerId, c.respondentId] });
+    }
     if (e.type === 'ResidentCommerceCommitted')
       for (const c of e.payload.events) {
         // Every unsettled order step leaves the next move to the other side.

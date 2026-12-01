@@ -293,6 +293,25 @@ function publicOffices(world: WorldProjection): string[] {
   ];
 }
 
+/** town-courts-v1: the court's terms in force, their bounds and what a ruling can do. */
+function courts(world: WorldProjection): string[] {
+  const c = world.publicCourts;
+  if (!c) return [];
+  const t = c.terms.terms,
+    b = c.policy.bounds,
+    day = 86_400_000;
+  const judge = world.publicGovernance?.authority.offices?.offices.find((o) =>
+    o.actions.includes('rule-case'),
+  );
+  const setters = world.publicGovernance?.authority.offices?.offices
+    .filter((o) => o.actions.includes('set-courts'))
+    .map((o) => o.id);
+  return [
+    `COURTS [courts cases, read, file, answer, rule] (${c.policy.version} terms revision ${c.terms.revision}): a party to an order, deposit or payment request files a case against the other party, paying a filing fee of ${n(t.filingFee)} to the treasury; one open case per record; at most ${t.docketCapacity} cases pending at once (a filing beyond is refused). The other party is told and may answer once. ${judge ? `The elected ${judge.id}` : 'The judge'} rules on a pending case they are not a party to: dismiss; divide what the order or deposit holds in escrow at that moment between the parties (held goods return to the seller); or order one party to pay the other at most ${n(t.maxOrderedPayment)}, paid from what the payer has, the rest recorded as shortfall and not owed. The ruling is executed at once and is a public office act; residents reverse it by a direct invalidate-decision naming the act (money moved is not returned) and can remove the judge. With no judge, cases wait; a case not ruled within ${n(t.pendingLimitMs / day)} days of filing lapses and its escrow follows its normal rules.`,
+    `COURT TERMS [governance propose set-courts${setters?.length ? `; governance act by ${setters.join(', ')}` : ''}]: filingFee ${n(b.filingFee.min)}-${n(b.filingFee.max)}, maxOrderedPayment ${n(b.maxOrderedPayment.min)}-${n(b.maxOrderedPayment.max)}, pendingLimitMs ${b.pendingLimitMs.min}-${b.pendingLimitMs.max}, docketCapacity ${b.docketCapacity.min}-${b.docketCapacity.max} (whole numbers for the last two); new terms apply to cases filed after them.`,
+  ];
+}
+
 /** resident-driven-provision-v1: no free food; relief is only what residents enacted. */
 function relief(world: WorldProjection): string[] {
   const r = world.publicRelief;
@@ -347,6 +366,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.publicBank,
     world.outsideTrader?.policy,
     world.publicRelief?.current,
+    world.publicCourts?.terms,
   ];
 }
 
@@ -363,6 +383,7 @@ export function buildTownReference(
     publicPolicy: world.governance?.revision ?? 0,
     ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
     ...(world.publicRelief ? { relief: world.publicRelief.current.revision } : {}),
+    ...(world.publicCourts ? { courtTerms: world.publicCourts.terms.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -374,6 +395,7 @@ export function buildTownReference(
     housing(world),
     money(world, policies),
     publicOffices(world),
+    courts(world),
     relief(world),
     body(policies),
   ].filter((section) => section.length > 0);

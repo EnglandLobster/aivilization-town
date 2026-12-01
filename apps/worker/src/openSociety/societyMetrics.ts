@@ -328,6 +328,12 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'PublicReliefSettled':
         // resident-driven-provision-v1: its only money is the relief transfers traced above.
         return;
+      case 'ResidentCourtCommitted':
+        // town-courts-v1: a filing's only money is its fee, traced above (filer to treasury).
+        return;
+      case 'PublicCourtsSettled':
+        // town-courts-v1: lapses move no money; escrow stays in commerce custody.
+        return;
       case 'AgentDied':
         // Its cash and goods move into estate custody (traced above as accounting transactions).
         deaths.push({

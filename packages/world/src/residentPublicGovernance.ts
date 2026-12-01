@@ -49,6 +49,8 @@ import {
   type StandingPolicies,
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
+import { decideCourtRulingEffect, decideCourtsAction, type CourtRulingCommit } from './publicCourts';
+import type { CourtTermsChanged } from '@aivilization/governance';
 import type { PublicReliefChanged } from '@aivilization/society';
 
 type Context = {
@@ -102,6 +104,8 @@ type PublicEffects = {
   bankChange?: PublicBankChanged;
   immigrationChange?: ResidentImmigrationLimitsChanged;
   reliefChange?: PublicReliefChanged;
+  courtsChange?: CourtTermsChanged;
+  courtRuling?: CourtRulingCommit;
 };
 function decidePublicEffects(
   input: Context,
@@ -196,6 +200,16 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.reliefChange = d.change;
   }
+  if (action.kind === 'set-courts') {
+    const d = decideCourtsAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.courtsChange = d.change;
+  }
+  if (action.kind === 'rule-case') {
+    const d = decideCourtRulingEffect(input.projection, proposal, input.actorId, eventId);
+    if (!d.accepted) return d;
+    effects.courtRuling = d.commit;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -238,6 +252,8 @@ function committed(
           ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
           ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
           ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
+          ...(effects.courtsChange ? { courtsChange: effects.courtsChange } : {}),
+          ...(effects.courtRuling ? { courtRuling: effects.courtRuling } : {}),
         },
       }),
     ],

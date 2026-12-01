@@ -11,11 +11,12 @@ import { KERNEL_TOOLS } from './kernelCatalog';
 import { LIFE_TOOLS } from './lifeCatalog';
 import { COMMERCE_TOOLS } from './commerceCatalog';
 import { COLLABORATION_TOOLS } from './collaborationCatalog';
+import { COURTS_TOOLS, HISTORY_TOOLS } from './courtsCatalog';
 import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v81';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v82';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -517,6 +518,8 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = [
 ];
 export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = [
   ...PUBLIC_GOVERNANCE_TOOLS,
+  ...COURTS_TOOLS,
+  ...HISTORY_TOOLS,
   ...HOUSING_CHOICE_TOOLS,
   ...HOUSING_OCCUPANCY_TOOLS,
   ...RESOURCE_PRINCIPAL_TOOLS,

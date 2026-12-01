@@ -100,6 +100,10 @@ export function createTownManifest(
     readonly publicRegistries?: boolean;
     /** Off unless given (market-street-v1, needs publicRegistries); no profile enables it. */
     readonly marketStreet?: boolean;
+    /** Off unless given (town-courts-v1, needs publicOffices); no profile enables it. */
+    readonly courts?: boolean;
+    /** Off unless given (town-archive-v1, needs publicRegistries); no profile enables it. */
+    readonly townArchive?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

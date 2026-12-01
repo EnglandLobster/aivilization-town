@@ -46,6 +46,22 @@ export type PublicPaymentRecipient =
   | { readonly kind: 'common-account'; readonly id: string };
 export type PublicAction =
   | {
+      /** town-courts-v1: the court's parameters (filing fee, payment cap, pending limit, docket). */
+      readonly kind: 'set-courts';
+      readonly expectedRevision: number;
+      readonly terms: CourtTerms;
+    }
+  | {
+      /**
+       * town-courts-v1, the judge's office only: rule on a pending case at its exact revision. The
+       * remedy is executed by code in the same commit.
+       */
+      readonly kind: 'rule-case';
+      readonly caseId: string;
+      readonly expectedRevision: number;
+      readonly remedy: CourtRemedy;
+    }
+  | {
       /** public-offices-v1: the bank governor's lever (deposit and loan rates, reserve ratio). */
       readonly kind: 'set-bank';
       readonly expectedRevision: number;
@@ -143,7 +159,19 @@ export type PublicJurisdictionGrant = {
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: typeof PUBLIC_OFFICES_GRANT;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
+  readonly courts?: typeof PUBLIC_COURTS_GRANT;
 };
+/**
+ * town-courts-v1: a public court. Its parameters are a public setting (`set-courts`); its rulings
+ * are acts of an elected judge (`rule-case`, office only), executed at once and reversible like any
+ * other office act (money already moved is not clawed back).
+ */
+export const PUBLIC_COURTS_GRANT = {
+  version: 'town-courts-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'court-terms-and-rulings-on-commerce-records',
+  effect: 'ruling-executed-at-once-public-and-reversible-by-direct-procedure',
+} as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays
  * what the enacted terms say, from existing treasury money, at each daily boundary.
@@ -335,3 +363,4 @@ export const PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT = {
   scope: 'exact-project-authority-not-personal-labor',
 } as const;
 import type { PublicOfficeEvent, PublicOfficesState } from './offices';
+import type { CourtRemedy, CourtTerms } from './courts';

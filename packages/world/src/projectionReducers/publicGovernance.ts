@@ -26,6 +26,7 @@ import {
 } from '../publicOffices';
 import { invalidatedOfficeAct } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
+import { applyCourtRulingEffect, applyCourtsAction } from '../publicCourts';
 
 export function applyResidentPublicGovernanceProjection(
   w: WorldProjection,
@@ -74,7 +75,9 @@ export function applyResidentPublicGovernanceProjection(
       e.payload.publicPayment ||
       e.payload.bankChange ||
       e.payload.immigrationChange ||
-      e.payload.reliefChange)
+      e.payload.reliefChange ||
+      e.payload.courtsChange ||
+      e.payload.courtRuling)
   )
     throw Error('unapproved-public-effects');
   if (first.type === 'PublicOfficeActed' && second) throw Error('unapproved-public-effects');
@@ -127,6 +130,10 @@ export function applyResidentPublicGovernanceProjection(
       throw Error('unapproved-public-immigration-effect');
     if (!!e.payload.reliefChange !== (p?.action.kind === 'set-relief'))
       throw Error('unapproved-public-relief-effect');
+    if (!!e.payload.courtsChange !== (p?.action.kind === 'set-courts'))
+      throw Error('unapproved-public-courts-effect');
+    if (!!e.payload.courtRuling !== (p?.action.kind === 'rule-case'))
+      throw Error('unapproved-court-ruling-effect');
     const effectIds = first.type === 'PublicOfficeActed' ? first.act.effectIds : first.effectIds;
     if (!p || first.at !== w.clock.now || !publicEqual(effectIds, [e.id]))
       throw Error('public-effect-proof-mismatch');
@@ -248,6 +255,14 @@ export function applyResidentPublicGovernanceProjection(
       if (effectSecond || e.payload.policyChange || !e.payload.reliefChange)
         throw Error('public-relief-effect-mismatch');
       next = applyReliefAction(w, p, first.actorId, e.payload.reliefChange);
+    } else if (p.action.kind === 'set-courts') {
+      if (effectSecond || e.payload.policyChange || !e.payload.courtsChange)
+        throw Error('public-courts-effect-mismatch');
+      next = applyCourtsAction(w, p, first.actorId, e.payload.courtsChange);
+    } else if (p.action.kind === 'rule-case') {
+      if (effectSecond || e.payload.policyChange || !e.payload.courtRuling)
+        throw Error('court-ruling-effect-mismatch');
+      next = applyCourtRulingEffect(w, p, first.actorId, e.payload.courtRuling, e);
     } else if (p.action.kind === 'set-employment') {
       if (effectSecond || e.payload.policyChange || !e.payload.employmentChange)
         throw Error('public-employment-effect-mismatch');

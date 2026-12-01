@@ -16,6 +16,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
+import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -76,6 +77,9 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       : {}),
     ...(manifest.publicRegistriesPolicy
       ? { publicRegistries: emptyPublicRegistries(manifest.publicRegistriesPolicy) }
+      : {}),
+    ...(manifest.townArchivePolicy
+      ? { townArchive: emptyTownArchive(manifest.townArchivePolicy) }
       : {}),
     revision: 0,
     worldSequence: 0,
@@ -352,5 +356,8 @@ export function applyOpenSocietyCommit(
 ): OpenSocietyState {
   if (commit.sequence !== state.revision + 1) throw new Error('journal-sequence-gap');
   const next = applyOpenSocietyEffects(state, commit);
-  return { ...recordPublicFacts(state, next, commit), revision: commit.sequence };
+  return {
+    ...recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit),
+    revision: commit.sequence,
+  };
 }

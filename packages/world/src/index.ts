@@ -93,3 +93,4 @@ export * from './publicPayment';
 export * from './publicOffices';
 export * from './publicRelief';
 export * from './publicTransit';
+export * from './publicServices';

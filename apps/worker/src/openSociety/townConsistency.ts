@@ -21,6 +21,7 @@ import {
   assertValidTownGovernancePolicy,
   assertPublicReliefTerms,
   assertPublicTransitTerms,
+  assertPublicServicesTerms,
 } from '@aivilization/society';
 import {
   assertEducationAuthorityState,
@@ -69,6 +70,9 @@ export function assertTownConsistency(
     if (Math.abs(held - world.publicTransit.escrow) > 1e-9)
       throw Error('inconsistent-public-transit-escrow');
   }
+  if (!!world.publicServices !== !!grant?.services)
+    throw Error('inconsistent-public-services-state');
+  if (world.publicServices) assertPublicServicesTerms(world.publicServices.current.terms);
   if (world.publicBank) assertPublicBankTerms(world.publicBank.terms);
   if (world.publicGovernance?.authority.offices)
     assertPublicOffices(world.publicGovernance.authority.offices.offices);

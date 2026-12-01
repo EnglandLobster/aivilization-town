@@ -1,6 +1,7 @@
 import {
   PUBLIC_HOUSING_GRANT,
   PUBLIC_RELIEF_GRANT,
+  PUBLIC_SERVICES_GRANT,
   PUBLIC_TRANSIT_GRANT,
   type PublicGovernanceState,
 } from './model';
@@ -34,6 +35,17 @@ export function enablePublicTransitAuthority(state: PublicGovernanceState): Publ
     ...state.grant,
     actions: [...state.grant.actions, 'set-transit' as const],
     transit: PUBLIC_TRANSIT_GRANT,
+  };
+  assertPublicGrant(grant);
+  return { ...state, grant };
+}
+/** public-services-v1: the electorate may set public wages and the hospital's terms (`set-services`). */
+export function enablePublicServicesAuthority(state: PublicGovernanceState): PublicGovernanceState {
+  if (state.grant.services) throw Error('public-services-already-enabled');
+  const grant = {
+    ...state.grant,
+    actions: [...state.grant.actions, 'set-services' as const],
+    services: PUBLIC_SERVICES_GRANT,
   };
   assertPublicGrant(grant);
   return { ...state, grant };

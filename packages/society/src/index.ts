@@ -65,3 +65,4 @@ export * from './openLabor';
 export * from './publicRelief';
 
 export * from './publicTransit';
+export * from './publicServices';

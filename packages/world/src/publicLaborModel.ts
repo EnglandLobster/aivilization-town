@@ -5,10 +5,11 @@ import type {
   PublicLaborEvent,
   PublicLaborBody,
   PublicLaborBodyPolicy,
-  PUBLIC_LABOR_POLICY,
+  PublicLaborPolicy,
 } from '@aivilization/society';
 export type PublicLaborConfiguration = {
-  readonly policy: typeof PUBLIC_LABOR_POLICY;
+  /** resident-public-labor-v2 (treasury-prefunded), or v3 (paid as earned) under public-services-v1. */
+  readonly policy: PublicLaborPolicy;
   readonly sourceId: 'initial-public-employment-v1';
   readonly pay: LaborPayPolicy;
   readonly body: PublicLaborBodyPolicy;
@@ -21,7 +22,7 @@ export type PublicLaborWorldState = {
   readonly process: PublicLaborState;
 };
 export type PublicLaborCommittedPayload = {
-  readonly policyVersion: (typeof PUBLIC_LABOR_POLICY)['version'];
+  readonly policyVersion: PublicLaborPolicy['version'];
   readonly actorId: string;
   readonly events: readonly PublicLaborEvent[];
   readonly body?: PublicLaborBody;

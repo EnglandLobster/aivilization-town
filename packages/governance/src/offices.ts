@@ -46,6 +46,7 @@ export const OFFICE_ACTION_KINDS = [
   'set-immigration',
   'set-relief',
   'set-transit',
+  'set-services',
 ] as const satisfies readonly PublicAction['kind'][];
 export type PublicOffice = {
   readonly id: string;
@@ -250,6 +251,8 @@ export function enablePublicOfficesAuthority(
     throw Error('public-offices-relief-lever-requires-public-relief');
   if (held.has('set-transit') && !s.grant.transit)
     throw Error('public-offices-transit-lever-requires-public-transit');
+  if (held.has('set-services') && !s.grant.services)
+    throw Error('public-offices-services-lever-requires-public-services');
   if (held.has('set-immigration') && !input.immigration)
     throw Error('public-offices-immigration-lever-requires-immigration');
   const added: PublicAction['kind'][] = [

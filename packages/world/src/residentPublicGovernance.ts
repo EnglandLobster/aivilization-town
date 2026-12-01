@@ -49,8 +49,13 @@ import {
   type StandingPolicies,
 } from './publicOffices';
 import { decideReliefAction } from './publicRelief';
-import type { PublicReliefChanged, PublicTransitChanged } from '@aivilization/society';
+import type {
+  PublicReliefChanged,
+  PublicServicesChanged,
+  PublicTransitChanged,
+} from '@aivilization/society';
 import { decideTransitAction } from './publicTransit';
+import { decideServicesAction } from './publicServices';
 
 type Context = {
   readonly collective?: PrincipalCollectivePort;
@@ -104,6 +109,7 @@ type PublicEffects = {
   immigrationChange?: ResidentImmigrationLimitsChanged;
   reliefChange?: PublicReliefChanged;
   transitChange?: PublicTransitChanged;
+  servicesChange?: PublicServicesChanged;
 };
 function decidePublicEffects(
   input: Context,
@@ -203,6 +209,11 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.transitChange = d.change;
   }
+  if (action.kind === 'set-services') {
+    const d = decideServicesAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.servicesChange = d.change;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -246,6 +257,7 @@ function committed(
           ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
           ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
           ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
+          ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
         },
       }),
     ],

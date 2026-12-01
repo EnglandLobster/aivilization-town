@@ -369,12 +369,22 @@ export function createOpenSocietyManifest(input: {
    * walking only.
    */
   transit?: boolean;
+  /**
+   * Public services wired to public money (public-services-v1): budget accounts pay the services
+   * named for them (education: tuition, healthcare: care) before the treasury; public wages are
+   * paid as work happens instead of prefunded; a course falls back to self-pay for what public
+   * money cannot cover; public wages and the hospital's terms are bounded settings residents enact
+   * (`set-services`, the mayor's too with offices). Requires publicGovernance; absent: as before.
+   */
+  publicServices?: boolean;
 }): OpenSocietyManifest {
   if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
     throw Error('resident-spending-requires-public-governance');
+  if (input.publicServices && !input.publicGovernance)
+    throw Error('public-services-require-public-governance');
   if (input.openLabor && !input.publicEmployment)
     throw Error('open-labor-requires-public-employment');
   if (input.publicPayments && !input.publicGovernance)
@@ -498,6 +508,7 @@ export function createOpenSocietyManifest(input: {
             immigration: input.immigration !== undefined,
             relief: input.residentProvision === true,
             transit: input.transit === true,
+            services: input.publicServices === true,
           }),
         }
       : {}),
@@ -507,6 +518,16 @@ export function createOpenSocietyManifest(input: {
             at: premisesWorld.clock.now,
             stops: townTransitStops(districts),
           }),
+        }
+      : {}),
+    // public-services-v1: before public labor is enabled, so it records the paid-as-earned policy.
+    ...(input.publicServices
+      ? {
+          publicServices: foundingPublicServices(
+            openWorldPolicies(seed, premisesWorld, rhythm),
+            premisesWorld.clock.now,
+            districts,
+          ),
         }
       : {}),
     ...(input.residentProvision
@@ -849,9 +870,13 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(input.publicLabor
         ? {
-            publicLabor: PUBLIC_LABOR_POLICY.version,
+            publicLabor: input.publicServices
+              ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY.version
+              : PUBLIC_LABOR_POLICY.version,
             publicLaborBody: 'resident-public-labor-body-v1',
-            publicLaborFunding: 'treasury-prefunded-gross-wage',
+            publicLaborFunding: input.publicServices
+              ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY.funding
+              : 'treasury-prefunded-gross-wage',
           }
         : {}),
       inventoryRequestPrecision: INVENTORY_REQUEST_PRECISION.version,
@@ -967,6 +992,7 @@ export function createOpenSocietyManifest(input: {
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
         : {}),
       ...(input.transit ? { transit: PUBLIC_TRANSIT_POLICY.version } : {}),
+      ...(input.publicServices ? { publicServices: PUBLIC_SERVICES_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined
@@ -1120,6 +1146,35 @@ export function generatedNewcomers(manifest: OpenSocietyManifest, first: number,
     },
   }));
 }
+/**
+ * public-services-v1 founding terms: the town's earlier fixed values. Each public occupation's
+ * hourly wage is its wage per labor reference period scaled to an hour; the care fee is the
+ * treatment cost per hour; no public share of care (there was none); 10 care admissions per hour
+ * per district (a quarter of a full district's 40 residents), a real limit that rarely binds.
+ */
+function foundingPublicServices(policies: WorldCommandPolicies, at: number, districts: number) {
+  const referenceSeconds =
+    policies.laborPay?.referenceSeconds ?? RESIDENT_RHYTHM_POLICY.wagePeriodSeconds;
+  return createPublicServicesState({
+    at,
+    terms: {
+      wagesPerHour: Object.fromEntries(
+        initialOccupationNames().map((name) => [
+          name,
+          (policies.wageCalculator(name) * 3600) / referenceSeconds,
+        ]),
+      ),
+      care: {
+        feePerHour:
+          Math.round((policies.seeDoctor?.treatmentCost?.currencyCostPerSecond ?? 0) * 3600 * 1e6) /
+          1e6,
+        publicShare: 0,
+        capacityPerHour: FOUNDING_CARE_ADMISSIONS_PER_DISTRICT_HOUR * districts,
+      },
+    },
+  });
+}
+const FOUNDING_CARE_ADMISSIONS_PER_DISTRICT_HOUR = 10;
 /** Public recruitment opens the inherited per-cycle places per occupation in every district. */
 function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: number) {
   const application = policies.jobApplication;
@@ -1166,3 +1221,9 @@ import {
   RESIDENT_EXIT_PRESERVATION_POLICY,
 } from '@aivilization/world';
 import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
+import {
+  createPublicServicesState,
+  initialOccupationNames,
+  PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
+  PUBLIC_SERVICES_POLICY,
+} from '@aivilization/society';

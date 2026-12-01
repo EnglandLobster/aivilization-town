@@ -40,9 +40,11 @@ export function residentStudyEscrowBalance(state: ResidentStudyState | undefined
       sum +
       (s.status === 'active'
         ? (s.terms.allocation.residentMicros +
-            s.terms.allocation.treasuryMicros -
+            s.terms.allocation.treasuryMicros +
+            (s.terms.allocation.budgetMicros ?? 0) -
             s.applied.residentMicros -
-            s.applied.treasuryMicros) /
+            s.applied.treasuryMicros -
+            (s.applied.budgetMicros ?? 0)) /
           1_000_000
         : 0),
     0,

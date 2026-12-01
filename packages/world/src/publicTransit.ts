@@ -15,6 +15,7 @@ import {
   enactPublicTransit,
   nextPublicTransitDue,
   PUBLIC_TRANSIT_POLICY,
+  recordPublicSpending,
   type PublicTransitChanged,
   type PublicTransitRide,
   type PublicTransitSettlement,
@@ -25,6 +26,7 @@ import {
   type WorldEvent,
 } from './events';
 import type { WorldProjection } from './projection';
+import { movePublicServiceBalance, publicServiceBalance } from './publicServices';
 import { travelSecondsFrom } from './spatial';
 
 /** town-transit-v1: fares wait here from booking until their departure leaves or is cancelled. */
@@ -198,11 +200,9 @@ export function bookPublicTransitRide(input: {
 export function nextPublicTransitBoundary(w: WorldProjection): number | undefined {
   return w.publicTransit ? nextPublicTransitDue(w.publicTransit) : undefined;
 }
-const budgetBalance = (w: WorldProjection) =>
-  w.publicBudget?.serviceBalances[PUBLIC_TRANSIT_POLICY.budgetService] ?? 0;
 function settlementFacts(w: WorldProjection) {
   return {
-    budget: budgetBalance(w),
+    budget: publicServiceBalance(w, PUBLIC_TRANSIT_POLICY.budgetService),
     treasury: w.treasury ?? 0,
     present: (id: string) => !!w.agents[id],
   };
@@ -328,7 +328,7 @@ function applyTransactions(
   let treasury = w.treasury ?? 0;
   let moneySupply = w.moneySupply;
   const agents = { ...w.agents };
-  const balances = { ...(w.publicBudget?.serviceBalances ?? {}) };
+  const serviceDeltas = new Map<string, number>();
   for (const t of transactions) {
     moneySupply += calculateCirculatingMoneyDelta(t);
     for (const e of t.entries) {
@@ -340,17 +340,37 @@ function applyTransactions(
         if (!agent) throw Error('public-transit-unknown-account');
         agents[owner] = { ...agent, balance: agent.balance + e.amount };
       } else if (sector === 'public-service' && owner !== PUBLIC_TRANSIT_FARE_ESCROW)
-        balances[owner] = (balances[owner] ?? 0) + e.amount;
+        serviceDeltas.set(owner, (serviceDeltas.get(owner) ?? 0) + e.amount);
     }
   }
-  if (treasury < -1e-9 || Object.values(balances).some((b) => b < -1e-9))
-    throw Error('public-transit-overdrawn');
-  return {
+  if (treasury < -1e-9) throw Error('public-transit-overdrawn');
+  let next: WorldProjection = {
     ...w,
     agents,
     moneySupply,
     ...(w.treasury === undefined && treasury === 0 ? {} : { treasury }),
-    ...(w.publicBudget ? { publicBudget: { ...w.publicBudget, serviceBalances: balances } } : {}),
+  };
+  // Budget accounts move through the one public-services path (never below zero).
+  for (const [service, delta] of serviceDeltas)
+    next = movePublicServiceBalance(next, service, delta);
+  return next;
+}
+
+/** public-services-v1 counters: what each payer spent on transit operating costs. */
+function recordTransitSpending(w: WorldProjection, x: PublicTransitSettlement): WorldProjection {
+  if (!w.publicServices) return w;
+  const sum = (pick: (d: PublicTransitSettlement['departures'][number]) => number) =>
+    x.departures.reduce((a, d) => a + pick(d), 0);
+  return {
+    ...w,
+    publicServices: recordPublicSpending(w.publicServices, [
+      {
+        payer: PUBLIC_TRANSIT_POLICY.budgetService,
+        use: 'transit',
+        amount: sum((d) => d.fromBudget),
+      },
+      { payer: 'treasury', use: 'transit', amount: sum((d) => d.fromTreasury) },
+    ]),
   };
 }
 
@@ -385,7 +405,7 @@ export function applyPublicTransitProjection(
     !publicEqual(settlementTransactions(e.id, expected), e.payload.transactions)
   )
     throw Error('public-transit-settlement-proof-mismatch');
-  const paid = applyTransactions(w, e.payload.transactions);
+  const paid = recordTransitSpending(applyTransactions(w, e.payload.transactions), expected);
   const activityTimeByAgent = { ...paid.activityTimeByAgent };
   for (const d of expected.departures)
     for (const r of d.riders) {

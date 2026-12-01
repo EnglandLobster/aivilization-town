@@ -9,7 +9,6 @@ import {
   decidePublicTransitSettlement,
   enactPublicTransit,
   nextPublicTransitDue,
-  payInfrastructureCost,
   publicTransitCostFloor,
   PUBLIC_TRANSIT_FOUNDING_TERMS,
   upcomingPublicTransitDepartures,
@@ -137,11 +136,6 @@ test('a ride takes the first departure with a free seat in the window, or is ref
 });
 
 test('each due departure is paid from the budget first, then the treasury; unpaid ones are cancelled and refunded', () => {
-  expect(payInfrastructureCost({ cost: 10, budget: 4, treasury: 10 })).toEqual({
-    fromBudget: 4,
-    fromTreasury: 6,
-  });
-  expect(payInfrastructureCost({ cost: 10, budget: 4, treasury: 5 })).toBeUndefined();
   let s = createPublicTransitState({ at: T0, stops: ['a', 'b'] });
   const r = ride(s, 'x', T0);
   if (!r.accepted) throw Error(r.reason);
@@ -168,6 +162,16 @@ test('each due departure is paid from the budget first, then the treasury; unpai
     { stopId: 'b', status: 'ran', fromBudget: 2, fromTreasury: 8, riders: [] },
   ]);
   expect(x.nextAt).toBe(at + HOUR);
+  // The shared public payment order (publicFundsSplit) counts whole micros a balance can pay now.
+  const fractional = decidePublicTransitSettlement(s, at, {
+    budget: 4.0000004,
+    treasury: 10.9999999,
+    present: () => true,
+  })!;
+  expect(fractional.departures).toMatchObject([
+    { stopId: 'a', status: 'ran', fromBudget: 4, fromTreasury: 6 },
+    { stopId: 'b', status: 'cancelled', cost: 0 },
+  ]);
   const s1 = applyPublicTransitSettlement(s, x);
   expect(s1).toMatchObject({ escrow: 0, rides: {}, departures: {}, nextAt: at + HOUR });
   expect(s1.stats).toMatchObject({

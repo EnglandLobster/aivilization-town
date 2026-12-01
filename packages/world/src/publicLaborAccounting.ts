@@ -25,12 +25,17 @@ export function publicLaborTransactions(
   for (const [i, e] of events.entries()) {
     const fx = publicLaborEffects(current, e),
       actor = economicAccount('agent', e.session.actorId);
-    const transfers: readonly (readonly [EconomicAccount, EconomicAccount, number, string])[] = [
-      [treasury, PUBLIC_LABOR_ESCROW_ACCOUNT, fx.reservedMicros, 'reserve'],
-      [PUBLIC_LABOR_ESCROW_ACCOUNT, actor, fx.paidMicros - fx.withheldMicros, 'earned-net'],
-      [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.withheldMicros, 'income-tax'],
-      [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.refundedMicros, 'unearned-refund'],
-    ];
+    // resident-public-labor-v3: the net wage moves straight from the treasury; the tax part of
+    // the gross never leaves it. Nothing is reserved or refunded.
+    const transfers: readonly (readonly [EconomicAccount, EconomicAccount, number, string])[] =
+      fx.fromTreasury
+        ? [[treasury, actor, fx.paidMicros - fx.withheldMicros, 'earned-net']]
+        : [
+            [treasury, PUBLIC_LABOR_ESCROW_ACCOUNT, fx.reservedMicros, 'reserve'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, actor, fx.paidMicros - fx.withheldMicros, 'earned-net'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.withheldMicros, 'income-tax'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.refundedMicros, 'unearned-refund'],
+          ];
     for (const [from, to, micros, reason] of transfers)
       if (micros > 0)
         result.push(

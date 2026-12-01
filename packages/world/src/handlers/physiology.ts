@@ -43,6 +43,8 @@ import {
 } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldAgentState, WorldProjection } from '../projection';
+import { applyWorldEvent } from '../projection';
+import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
 import {
@@ -493,8 +495,18 @@ export function handleAgentSeeDoctorCommand(input: {
   const stationCharge = station.charge && facilityChargeEvent(input, 0, station.charge);
   if (stationCharge && !stationCharge.accepted)
     return rejectCommand(input, 'AgentSeeDoctor', stationCharge.reason);
+  // public-services-v1: the hospital's terms are the residents' setting; the healthcare account,
+  // then the treasury, pay the public share; admissions per hour are finite.
+  const care = input.projection.publicServices
+    ? decideWorldPublicCare(
+        stationCharge ? applyWorldEvent(input.projection, stationCharge.event) : input.projection,
+        agent.agentId,
+        payloadResult.payload.durationSeconds,
+      )
+    : undefined;
+  if (care && !care.accepted) return rejectCommand(input, 'AgentSeeDoctor', care.reason);
   const treatmentCost =
-    input.treatmentCost === undefined
+    input.treatmentCost === undefined || care
       ? { status: 'uncharged' as const, reason: 'zero-cost' as const }
       : evaluateMedicalTreatmentCost({
           balance: agent.balance - (station.charge?.amount ?? 0),
@@ -521,6 +533,17 @@ export function handleAgentSeeDoctorCommand(input: {
   }
 
   const events: WorldEvent[] = stationCharge ? [stationCharge.event] : [];
+  if (care?.accepted) {
+    const id = `${input.command.id}:event:${events.length}`;
+    events.push(
+      makeEvent(
+        input,
+        events.length,
+        'PublicCareCharged',
+        publicCareChargedPayload(id, agent.agentId, care.quote),
+      ),
+    );
+  }
   if (treatmentCost.status === 'charged') {
     events.push(
       makeEvent(input, events.length, 'MedicalTreatmentCharged', {

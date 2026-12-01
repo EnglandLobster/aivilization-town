@@ -5,6 +5,7 @@ import {
   enablePublicPaymentsAuthority,
   enablePublicReliefAuthority,
   enablePublicTransitAuthority,
+  enablePublicServicesAuthority,
   type PublicOffice,
 } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
@@ -23,6 +24,8 @@ export function presetPublicOffices(options: {
   relief?: boolean;
   /** town-transit-v1: the mayor also sets the transit network's terms. */
   transit?: boolean;
+  /** public-services-v1: the mayor also sets public wages and the hospital's terms. */
+  services?: boolean;
 }): PublicOffice[] {
   return [
     {
@@ -36,6 +39,7 @@ export function presetPublicOffices(options: {
         ...(options.immigration ? (['set-immigration'] as const) : []),
         ...(options.relief ? (['set-relief'] as const) : []),
         ...(options.transit ? (['set-transit'] as const) : []),
+        ...(options.services ? (['set-services'] as const) : []),
       ],
       termMs: 3 * DAY,
       salaryPerDay: 30,
@@ -66,6 +70,7 @@ export function seedPublicGovernance(
     immigration?: boolean;
     relief?: boolean;
     transit?: boolean;
+    services?: boolean;
   } = {},
 ) {
   const residents = Object.keys(world.agents).sort();
@@ -94,7 +99,8 @@ export function seedPublicGovernance(
   );
   const paid = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
   const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
-  const paying = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
+  const riding = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
+  const paying = options.services ? enablePublicServicesAuthority(riding) : riding;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
@@ -103,6 +109,7 @@ export function seedPublicGovernance(
             immigration,
             relief: options.relief === true,
             transit: options.transit === true,
+            services: options.services === true,
           }),
           at: world.clock.now,
           immigration,

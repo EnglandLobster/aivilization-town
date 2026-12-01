@@ -23,7 +23,11 @@ import {
   nextResidentEstateCreditDueAt,
 } from './residentEstateCredit';
 import type { EstateCreditState, PublicBankState } from '@aivilization/credit';
-import type { PublicReliefState, PublicTransitState } from '@aivilization/society';
+import type {
+  PublicReliefState,
+  PublicServicesState,
+  PublicTransitState,
+} from '@aivilization/society';
 import type { SuccessionControlExecutionsState } from '@aivilization/society';
 import {
   applyResidentSuccessionProjection,
@@ -139,6 +143,7 @@ import { applyCreditProjectionEvent } from './projectionReducers/credit';
 import { applyPublicOfficesSettledProjection } from './publicOffices';
 import { applyPublicReliefSettledProjection } from './publicRelief';
 import { applyPublicTransitProjection } from './publicTransit';
+import { applyPublicCareChargedProjection } from './publicServices';
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
@@ -523,6 +528,11 @@ export type WorldProjection = {
    * service statistics); absent: walking only.
    */
   readonly publicTransit?: PublicTransitState;
+  /**
+   * public-services-v1: public wages and the hospital's terms residents set (`set-services`), and
+   * what each budget account spent on the service it is named for; absent: as before.
+   */
+  readonly publicServices?: PublicServicesState;
   /** resident-vitality-v1: bodies can die; set once by ResidentVitalityEnabled. */
   readonly residentVitality?: { readonly policy: ResidentVitalityPolicy };
   readonly housingChoice?: HousingChoiceState;
@@ -1139,6 +1149,8 @@ export function applyWorldEventWithPrincipalAuthority(
   if (relief) return relief;
   const transit = applyPublicTransitProjection(sourceProjection, event);
   if (transit) return transit;
+  const care = applyPublicCareChargedProjection(sourceProjection, event);
+  if (care) return care;
   const vitality = applyResidentVitalityProjection(sourceProjection, event);
   if (vitality) return vitality;
   const estate = applyResidentEstateProjection(sourceProjection, event);

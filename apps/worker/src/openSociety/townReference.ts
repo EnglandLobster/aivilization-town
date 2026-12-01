@@ -8,6 +8,7 @@ import {
 } from '@aivilization/society';
 import { publicTransitDailyCost } from './transitTools';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import { publicLaborQuotedWage } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 
@@ -173,8 +174,11 @@ function publicJobs(world: WorldProjection): string[] {
   const overrides = Object.entries(t.occupationCapacityOverrides)
     .sort(byName)
     .map(([name, capacity]) => `${name} ${n(capacity)}`);
-  const wage = (name: string) =>
-    labor && Object.hasOwn(labor.occupationWages, name) ? n(labor.occupationWages[name]!) : '-';
+  // public-services-v1: the wage residents set; otherwise the founding wage.
+  const wage = (name: string) => {
+    const w = labor ? publicLaborQuotedWage(world, name) : undefined;
+    return w === undefined ? '-' : n(w);
+  };
   if (world.openLabor) return openPublicJobs(world, active, overrides, wage);
   return [
     `PUBLIC JOBS [governance employment; city observe --view rules --section labor] (employment rules revision ${active.revision}): a recruitment cycle is ${n(world.publicEmployment!.cycleDurationMs)} ms; applications per cycle by housing tier 1-${t.quotaByResidentialTier.length}: ${t.quotaByResidentialTier.join('/')}; new admissions per occupation per cycle ${n(t.defaultOccupationCapacity)}${overrides.length ? ` (except ${overrides.join(', ')})` : ''}; ranked by ${t.ranking.join(', ')}.${labor ? ` Work at ${placeList(labor.locationIds)}; wage quoted per ${n(labor.pay.referenceSeconds)} s, paid in proportion to time worked; effort ${n(labor.effort.energyCostPerHour)} energy + ${n(labor.effort.satietyCostPerHour)} satiety per hour.` : ''}`,
@@ -325,10 +329,25 @@ function transit(world: WorldProjection): string[] {
   ];
 }
 
-function body(policies: WorldCommandPolicies): string[] {
+/** public-services-v1: who pays tuition and care, in what order, and how public wages settle. */
+function services(world: WorldProjection): string[] {
+  const s = world.publicServices;
+  if (!s) return [];
+  const p = s.policy,
+    c = s.current.terms.care;
+  const office = world.publicGovernance?.authority.offices?.offices.find((o) =>
+    o.actions.includes('set-services'),
+  );
+  return [
+    `PUBLIC SERVICES [governance status; city observe --view fiscal] (${p.version} revision ${s.current.revision}): each budget account pays the service it is named for, then the treasury pays. Tuition: the public share of a compulsory level is paid by the ${p.accounts.tuition} account, then the treasury, as far as they can now; the student pays the rest, and a course is refused only if the student cannot pay that. Care: ${n(c.feePerHour)} per hour of treatment; ${n(c.publicShare)} of it paid by the ${p.accounts.care} account, then the treasury; the patient pays the rest; at most ${n(c.capacityPerHour)} admissions per clock hour, then refused until the next hour. Infrastructure costs: the ${p.accounts.infrastructure} account, then the treasury. Public wages (PUBLIC JOBS public-wage column) are paid from the treasury as the work happens, at each settlement; nothing is reserved; when the treasury cannot pay, the work ends there and the unpaid part lapses (never owed). Wages and care terms are set by set-services (direct procedure${office ? ` or ${office.id}` : ''}); bounds: wage 0-${n(p.maxWagePerHour)} per hour each, fee 0-${n(p.maxCareFeePerHour)} per hour, share 0-1, admissions 0-${n(p.maxCareCapacityPerHour)} per hour.`,
+  ];
+}
+
+function body(policies: WorldCommandPolicies, world?: WorldProjection): string[] {
   const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
   const decay = calendar?.physiologicalDecay;
-  const treatment = seeDoctor?.treatmentCost;
+  // public-services-v1: the care fee is the residents' setting (PUBLIC SERVICES).
+  const treatment = world?.publicServices ? undefined : seeDoctor?.treatmentCost;
   const consumption = Object.entries(policies.consumption?.rules ?? {}).sort(byName);
   return [
     `BODY [city observe --view rules --section living, criticalThresholds]: incapacitated below energy ${n(policies.criticalThresholds.energy)} or health ${n(policies.criticalThresholds.health)}; satiety at most ${n(policies.maxSatiety)}.${deprivation ? ` Below energy ${n(deprivation.energyThreshold)} health falls ${perHour(deprivation.healthDecayPerSecond)} per hour, not below ${n(deprivation.minHealth)}.` : ''}${calendar ? ` A day is ${n(calendar.dayLengthMs)} ms.` : ''}${decay ? ` Passive loss ${n(decay.energyPerHour)} energy + ${n(decay.satietyPerHour)} satiety per hour.` : ''}${sleep ? ` Sleep restores ${perHour(sleep.energyRecoveryPerSecond)} energy per hour up to ${n(sleep.maxEnergy)}.` : ''}${seeDoctor ? ` Treatment restores ${perHour(seeDoctor.healthRecoveryPerSecond)} health per hour up to ${n(seeDoctor.maxHealth)}${treatment ? ` for ${perHour(treatment.currencyCostPerSecond)} money per hour` : ''}.` : ''}`,
@@ -370,6 +389,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.outsideTrader?.policy,
     world.publicRelief?.current,
     world.publicTransit?.current,
+    world.publicServices?.current,
   ];
 }
 
@@ -387,6 +407,7 @@ export function buildTownReference(
     ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
     ...(world.publicRelief ? { relief: world.publicRelief.current.revision } : {}),
     ...(world.publicTransit ? { transit: world.publicTransit.current.revision } : {}),
+    ...(world.publicServices ? { services: world.publicServices.current.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -400,7 +421,8 @@ export function buildTownReference(
     publicOffices(world),
     relief(world),
     transit(world),
-    body(policies),
+    services(world),
+    body(policies, world),
   ].filter((section) => section.length > 0);
   const text = [
     `TOWN REFERENCE (${TOWN_REFERENCE_VERSION}; ${Object.entries(revisions)

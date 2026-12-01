@@ -96,6 +96,16 @@ export function executePublicGovernanceTool(
               },
             }
           : {}),
+        // public-services-v1: public wages and the hospital's terms in force, and their source.
+        ...(s.world.publicServices
+          ? {
+              services: {
+                policy: s.world.publicServices.policy,
+                current: s.world.publicServices.current,
+                spentWith: 'town city observe --view fiscal',
+              },
+            }
+          : {}),
       },
       ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [

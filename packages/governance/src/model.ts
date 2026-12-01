@@ -9,6 +9,7 @@ import type {
   PublicHousingTerms,
   PublicReliefTerms,
   PublicTransitTerms,
+  PublicServicesTerms,
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -76,6 +77,15 @@ export type PublicAction =
       readonly kind: 'set-transit';
       readonly expectedRevision: number;
       readonly terms: PublicTransitTerms;
+    }
+  | {
+      /**
+       * public-services-v1: every public occupation's hourly wage and the hospital's terms (care
+       * fee, public share, admissions per hour), complete and within code-enforced bounds.
+       */
+      readonly kind: 'set-services';
+      readonly expectedRevision: number;
+      readonly terms: PublicServicesTerms;
     }
   | {
       /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
@@ -155,6 +165,7 @@ export type PublicJurisdictionGrant = {
   readonly offices?: typeof PUBLIC_OFFICES_GRANT;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
   readonly transit?: typeof PUBLIC_TRANSIT_GRANT;
+  readonly services?: typeof PUBLIC_SERVICES_GRANT;
 };
 /**
  * town-transit-v1: the transit network is provided and kept running by the code; its terms are a
@@ -166,6 +177,16 @@ export const PUBLIC_TRANSIT_GRANT = {
   source: 'explicit-scenario-extension',
   scope: 'public-transit-terms',
   effect: 'from-the-next-departure',
+} as const;
+/**
+ * public-services-v1: the electorate (and the office that lists it) may set public wages and the
+ * hospital's terms (`set-services`); budget accounts pay the services they are named for.
+ */
+export const PUBLIC_SERVICES_GRANT = {
+  version: 'public-services-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'public-wages-and-care-terms',
+  effect: 'from-execution-time',
 } as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays

@@ -4,6 +4,8 @@ import {
   publicLaborEffects,
   publicLaborBody,
   calculateLaborPay,
+  applyPublicWages,
+  spendableMicros,
 } from '@aivilization/society';
 import { asAgentId } from '@aivilization/sim-core';
 import { assertMoneySupplyDelta } from '@aivilization/economy';
@@ -16,6 +18,7 @@ import {
 } from '../publicLabor';
 import { mayEnterWorldPremises, worldPremisesUseUntil } from '../premisesAccess';
 import { publicLaborTransactions } from '../publicLaborAccounting';
+import { publicLaborQuotedWage } from '../publicServices';
 
 export function applyPublicLaborProjection(
   w: WorldProjection,
@@ -35,7 +38,7 @@ export function applyPublicLaborProjection(
       ...w,
       publicLabor: {
         configuration: structuredClone(event.payload),
-        process: emptyPublicLaborState(),
+        process: emptyPublicLaborState(event.payload.policy),
       },
     };
   }
@@ -91,7 +94,7 @@ export function applyPublicLaborProjection(
       a.physiology.energy <= c.body.critical.energy ||
       a.physiology.health <= c.body.critical.health ||
       first.terms.sourceId !== c.sourceId ||
-      first.terms.quotedWage !== c.occupationWages[first.terms.occupation] ||
+      first.terms.quotedWage !== publicLaborQuotedWage(w, first.terms.occupation) ||
       first.terms.referenceSeconds !== c.pay.referenceSeconds ||
       first.terms.energyCostPerHour !== c.effort.energyCostPerHour ||
       first.terms.satietyCostPerHour !== c.effort.satietyCostPerHour ||
@@ -141,10 +144,12 @@ export function applyPublicLaborProjection(
         last.settledAt !== expected.from + expected.workedMs ||
         (last.settledAt === old.until
           ? last.status !== 'completed'
-          : unavailable || expected.physicallyEnded
-            ? last.status !== 'interrupted' ||
-              last.endReason !== (unavailable ?? 'physical-unavailable')
-            : last.status !== 'active')
+          : last.endReason === 'public-funds-exhausted'
+            ? last.status !== 'interrupted' || p.events.length !== 1
+            : unavailable || expected.physicallyEnded
+              ? last.status !== 'interrupted' ||
+                last.endReason !== (unavailable ?? 'physical-unavailable')
+              : last.status !== 'active')
       )
         throw Error('public-labor-body-proof-mismatch');
     } else if (
@@ -181,12 +186,21 @@ export function applyPublicLaborProjection(
   for (const t of p.transactions) assertMoneySupplyDelta({ transaction: t, moneySupplyDelta: 0 });
   let process = state.process,
     balance = a?.balance ?? 0,
-    treasury = w.treasury;
+    treasury = w.treasury,
+    services = w.publicServices;
   for (const e of p.events) {
     const fx = publicLaborEffects(process, e);
     if (fx.reservedMicros > Math.floor(treasury * 1e6))
       throw Error('public-labor-original-funding-required');
-    treasury += (fx.withheldMicros + fx.refundedMicros - fx.reservedMicros) / 1e6;
+    if (fx.fromTreasury) {
+      // resident-public-labor-v3: paid what the treasury could pay at this settlement, no less.
+      const due = fx.paidMicros + fx.lapsedMicros;
+      if (fx.paidMicros !== Math.min(due, spendableMicros(treasury)))
+        throw Error('public-labor-paid-as-earned-proof-mismatch');
+      treasury -= (fx.paidMicros - fx.withheldMicros) / 1e6;
+      if (!services) throw Error('public-labor-paid-as-earned-requires-public-services');
+      services = applyPublicWages(services, fx.paidMicros, fx.lapsedMicros);
+    } else treasury += (fx.withheldMicros + fx.refundedMicros - fx.reservedMicros) / 1e6;
     balance += (fx.paidMicros - fx.withheldMicros) / 1e6;
     process = applyPublicLaborEvent(process, e);
   }
@@ -222,5 +236,6 @@ export function applyPublicLaborProjection(
       : w.agents,
     activityTimeByAgent,
     publicLabor: { ...state, process },
+    ...(services ? { publicServices: services } : {}),
   };
 }

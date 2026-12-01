@@ -14,6 +14,11 @@ export type ElapsedStudyPolicy = typeof ELAPSED_STUDY_POLICY;
 export type StudyAllocation = {
   readonly residentMicros: number;
   readonly treasuryMicros: number;
+  /**
+   * public-services-v1 only: the part of the public share the education budget account pays (the
+   * treasury pays `treasuryMicros` after it). Its presence marks a course funded under that policy.
+   */
+  readonly budgetMicros?: number;
   readonly inventoryNanoUnits: Readonly<Record<string, number>>;
   readonly educationNanoPoints: number;
 };
@@ -59,12 +64,14 @@ const id = (s: string) =>
   typeof s === 'string' &&
   /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/.test(s) &&
   !['__proto__', 'prototype', 'constructor'].includes(s);
-const zero = (): StudyAllocation => ({
+const zero = (withBudget = false): StudyAllocation => ({
   residentMicros: 0,
   treasuryMicros: 0,
+  ...(withBudget ? { budgetMicros: 0 } : {}),
   inventoryNanoUnits: {},
   educationNanoPoints: 0,
 });
+const funded = (a: StudyAllocation) => a.budgetMicros !== undefined;
 const no = (reason: string) => ({ accepted: false as const, reason });
 const yes = (...events: ElapsedStudyEvent[]) => ({ accepted: true as const, events });
 export function assertElapsedStudyPolicy(policy: ElapsedStudyPolicy) {
@@ -84,8 +91,8 @@ export function emptyElapsedStudyState(
 }
 function validAllocation(a: StudyAllocation) {
   return (
-    [a.residentMicros, a.treasuryMicros, a.educationNanoPoints].every(unit) &&
-    unit(a.residentMicros + a.treasuryMicros) &&
+    [a.residentMicros, a.treasuryMicros, a.budgetMicros ?? 0, a.educationNanoPoints].every(unit) &&
+    unit(a.residentMicros + a.treasuryMicros + (a.budgetMicros ?? 0)) &&
     Object.keys(a.inventoryNanoUnits).length <= 64 &&
     Object.entries(a.inventoryNanoUnits).every(
       ([k, n]) =>
@@ -101,6 +108,7 @@ function sameAllocation(a: StudyAllocation, b: StudyAllocation) {
   return (
     a.residentMicros === b.residentMicros &&
     a.treasuryMicros === b.treasuryMicros &&
+    a.budgetMicros === b.budgetMicros &&
     a.educationNanoPoints === b.educationNanoPoints &&
     Object.keys(a.inventoryNanoUnits).length === Object.keys(b.inventoryNanoUnits).length &&
     Object.entries(a.inventoryNanoUnits).every(([k, n]) => b.inventoryNanoUnits[k] === n)
@@ -131,6 +139,7 @@ export function studyAllocationAt(
   return {
     residentMicros: share(total.residentMicros),
     treasuryMicros: share(total.treasuryMicros),
+    ...(funded(total) ? { budgetMicros: share(total.budgetMicros!) } : {}),
     educationNanoPoints: share(total.educationNanoPoints),
     inventoryNanoUnits: Object.fromEntries(
       Object.entries(total.inventoryNanoUnits)
@@ -151,6 +160,9 @@ export function studyAllocationDifference(
   return {
     residentMicros: subtract(after.residentMicros, before.residentMicros),
     treasuryMicros: subtract(after.treasuryMicros, before.treasuryMicros),
+    ...(funded(after) || funded(before)
+      ? { budgetMicros: subtract(after.budgetMicros ?? 0, before.budgetMicros ?? 0) }
+      : {}),
     educationNanoPoints: subtract(after.educationNanoPoints, before.educationNanoPoints),
     inventoryNanoUnits: Object.fromEntries(
       [
@@ -206,7 +218,7 @@ export function startElapsedStudy(input: {
       settledAt: at,
       elapsedMs: 0,
       terms: structuredClone(terms),
-      applied: zero(),
+      applied: zero(funded(terms.allocation)),
       status: 'active',
     },
   });
@@ -337,12 +349,15 @@ export function elapsedStudyEffects(state: ElapsedStudyState, event: ElapsedStud
   applyElapsedStudyEvent(state, event);
   const previous = state.sessions[event.session.id],
     s = event.session;
+  const withBudget = funded(s.terms.allocation);
   const remainder =
-    s.status === 'active' ? zero() : studyAllocationDifference(s.terms.allocation, s.applied);
+    s.status === 'active'
+      ? zero(withBudget)
+      : studyAllocationDifference(s.terms.allocation, s.applied);
   // Unperformed education is cancelled, never refunded into a person's knowledge.
   return {
-    reserve: previous ? zero() : { ...s.terms.allocation, educationNanoPoints: 0 },
-    applied: studyAllocationDifference(s.applied, previous?.applied ?? zero()),
+    reserve: previous ? zero(withBudget) : { ...s.terms.allocation, educationNanoPoints: 0 },
+    applied: studyAllocationDifference(s.applied, previous?.applied ?? zero(withBudget)),
     refund: { ...remainder, educationNanoPoints: 0 },
     reserveTime: !previous,
     releaseTime: s.status !== 'active',

@@ -126,9 +126,15 @@ export function worldExperiences(
     // Body/session progress is an own bounded action query, not a per-minute memory broadcast.
     if (event.type === 'ResidentRestSessionChanged') continue;
     if (event.type === 'ResidentStudyCommitted' && event.payload.actorId === 'system') continue;
+    // resident-public-labor-v3: work that public money could no longer pay is addressed to the
+    // worker (it ended, part of it lapsed); other system progress stays an own query.
+    const fundsRanOut =
+      event.type === 'PublicLaborCommitted' &&
+      event.payload.events.at(-1)?.session.endReason === 'public-funds-exhausted';
     if (
       (event.type === 'ResidentLaborCommitted' || event.type === 'PublicLaborCommitted') &&
-      event.payload.actorId === 'system'
+      event.payload.actorId === 'system' &&
+      !fundsRanOut
     )
       continue;
     const payload: unknown = event.payload;
@@ -164,7 +170,11 @@ export function worldExperiences(
                 )
               : event.type === 'ResidentEstateSettled'
                 ? estatePeople(state, event.payload)
-                : [],
+                : fundsRanOut && event.type === 'PublicLaborCommitted'
+                  ? [event.payload.events.at(-1)!.session.actorId].filter((id) =>
+                      Object.hasOwn(state.residents, id),
+                    )
+                  : [],
     );
     if (actorId !== undefined && state.residents[actorId] !== undefined) participants.add(actorId);
     if (payload !== null && typeof payload === 'object') {
@@ -249,6 +259,13 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           source: session.terms.sourceKind,
           earned: session.earnedMicros / 1e6,
           paidGross: session.paidMicros / 1e6,
+          ...(session.endReason === 'public-funds-exhausted'
+            ? {
+                endReason: session.endReason,
+                lapsed: (session.lapsedMicros ?? 0) / 1e6,
+                rule: 'public money could not pay the elapsed wage: the work ended here; the unpaid part lapsed and is not owed',
+              }
+            : {}),
           lookup: `town city observe --view labor --section ${session.id}`,
         }
       : {};

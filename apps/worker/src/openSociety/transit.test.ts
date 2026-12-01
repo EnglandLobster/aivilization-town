@@ -56,6 +56,8 @@ function town(
     offices?: boolean;
     /** Founded with no public budget, so nothing reaches the infrastructure account. */
     spending?: boolean;
+    /** public-services-v1 on too: the same payment order, recorded in its spending counters. */
+    publicServices?: boolean;
     treasury?: number;
   } = {},
 ) {
@@ -67,6 +69,7 @@ function town(
     ...(input.transit === false ? {} : { transit: true }),
     ...(input.offices ? { publicPayments: true, publicOffices: true } : {}),
     ...(input.spending ? { residentSpending: true } : {}),
+    ...(input.publicServices ? { publicServices: true } : {}),
   });
   // Everyone starts fed and rested at the district-1 square, a transit stop.
   const agents = { ...m.initialWorld.agents };
@@ -290,6 +293,8 @@ test('main path: a vote sets the terms; seats run out; riders wait, pay, board a
     [0, 10],
   ]);
   expect(t.r.state.world.treasury!).toBeCloseTo(treasuryBefore - 30 + 5 - 10, 6);
+  // Without public services there are no spending counters; transit pays the same way.
+  expect(t.r.state.world.publicServices).toBeUndefined();
   expect(t.r.state.world.transitByAgent?.[r0]).toMatchObject({
     toLocationId: B,
     arrivesAt: ride0.arrivesAt,
@@ -439,6 +444,48 @@ test('with offices, the mayor suspends service by act; invalidating the act rest
   expect(t.transit().nextAt! - now).toBeLessThanOrEqual(HOUR);
   expect(t.ok(r0, 'transit.ride', { toStopId: B }).ride).toMatchObject({
     departureAt: t.transit().nextAt,
+  });
+  metricsOf(t.r);
+  expectMoneyConserved(t.r.state);
+  expectReplayExact(t);
+});
+
+test('with public services on too, transit operating cost is paid infrastructure account first, then the treasury, and counted in the public spending', () => {
+  const t = town({ publicServices: true });
+  const [r0] = t.ids as [string];
+  expect(t.r.manifest.provenance).toMatchObject({
+    transit: 'town-transit-v1',
+    publicServices: 'public-services-v1',
+  });
+  const founded = t.transit().foundedAt;
+  t.ok(r0, 'transit.ride', { toStopId: B });
+  t.advanceTo(founded + HOUR);
+  const [first] = t.settlements();
+  // The seeded hourly budget put 10 in the infrastructure account: it pays stop A, the treasury B.
+  expect(first!.settlement.departures.map((d) => [d.fromBudget, d.fromTreasury])).toEqual([
+    [10, 0],
+    [0, 10],
+  ]);
+  expect(
+    first!.transactions
+      .filter((x) => x.reason === 'public-transit-operating-cost')
+      .map((x) => x.entries.find((e) => e.amount < 0)!.account.accountId),
+  ).toEqual(['public-service:infrastructure', 'treasury:public-treasury']);
+  expect(t.r.state.world.publicServices!.spending).toMatchObject({
+    infrastructure: { transit: 10 },
+    treasury: { transit: 10 },
+  });
+  t.advanceTo(founded + 4 * HOUR);
+  const departures = t.settlements().flatMap((x) => x.settlement.departures);
+  const fromBudget = departures.reduce((a, d) => a + d.fromBudget, 0);
+  const fromTreasury = departures.reduce((a, d) => a + d.fromTreasury, 0);
+  const spending = t.r.state.world.publicServices!.spending;
+  expect(spending.infrastructure?.transit ?? 0).toBeCloseTo(fromBudget, 9);
+  expect(spending.treasury?.transit ?? 0).toBeCloseTo(fromTreasury, 9);
+  expect(fromBudget + fromTreasury).toBe(t.transit().stats.operatingCostPaid);
+  expect(t.transit().stats).toMatchObject({
+    paidFromBudget: fromBudget,
+    paidFromTreasury: fromTreasury,
   });
   metricsOf(t.r);
   expectMoneyConserved(t.r.state);

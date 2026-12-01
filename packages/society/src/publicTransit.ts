@@ -1,3 +1,5 @@
+import { PUBLIC_SERVICES_POLICY, publicFundsSplit, spendableMicros } from './publicServices';
+
 /**
  * town-transit-v1: a public transit network is infrastructure the code provides and keeps running
  * (SOCIETY_ARCHITECTURE §4.1); whether to ride, and the terms it runs on, are the residents'.
@@ -34,8 +36,11 @@ export const PUBLIC_TRANSIT_POLICY = {
   maxCostPerDeparture: 1_000,
   /** Floor of the operating cost of one departure: this much per seat per unit of speed. */
   costPerSeatSpeed: 0.5,
-  /** Operating costs are paid from this public budget account first, then from the treasury. */
-  budgetService: 'infrastructure',
+  /**
+   * Operating costs are paid from this public budget account first, then from the treasury: the
+   * one infrastructure payment order (public-services-v1 `publicFundsSplit`), whole or not at all.
+   */
+  budgetService: PUBLIC_SERVICES_POLICY.accounts.infrastructure,
 } as const;
 
 export type PublicTransitTerms = {
@@ -390,23 +395,6 @@ export function nextPublicTransitDue(s: PublicTransitState): number | undefined 
 }
 
 /**
- * Infrastructure operating cost paid from the infrastructure budget account first, then from the
- * treasury, whole or not at all: undefined when the two together cannot pay it. (Minimal local
- * form; a shared public-services rule may replace it.)
- */
-export function payInfrastructureCost(input: {
-  readonly cost: number;
-  readonly budget: number;
-  readonly treasury: number;
-}): { readonly fromBudget: number; readonly fromTreasury: number } | undefined {
-  const budget = Math.max(0, input.budget),
-    treasury = Math.max(0, input.treasury);
-  if (!(input.cost >= 0) || budget + treasury < input.cost) return undefined;
-  const fromBudget = Math.min(input.cost, budget);
-  return { fromBudget, fromTreasury: input.cost - fromBudget };
-}
-
-/**
  * Due exactly at `nextPublicTransitDue`. Every stop's scheduled departure (when on the grid) and
  * every booked departure at this instant, in stop order: its fares go to the treasury and its
  * operating cost is paid (budget, then treasury); when that cannot be paid it is cancelled and its
@@ -424,18 +412,21 @@ export function decidePublicTransitSettlement(
   if (at !== nextPublicTransitDue(s)) return undefined;
   const t = s.current.terms;
   const scheduled = s.nextAt === at;
-  let budget = facts.budget,
-    treasury = facts.treasury;
+  // Whole micros, as every public payment (publicFundsSplit): what each can pay now, never rounded up.
+  let budget = spendableMicros(facts.budget),
+    treasury = spendableMicros(facts.treasury);
+  const costMicros = Math.round(t.costPerDeparture * 1_000_000);
   const departures: PublicTransitDepartureOutcome[] = [];
   for (const stopId of s.stops) {
     const booked = s.departures[departureKey(at, stopId)];
     if (!scheduled && !booked) continue;
     const rides = (booked?.riderIds ?? []).map((id) => s.rides[id]!);
     const fares = rides.reduce((sum, r) => sum + r.fare, 0);
-    const paid = payInfrastructureCost({
-      cost: t.costPerDeparture,
-      budget,
-      treasury: treasury + fares,
+    const faresMicros = Math.round(fares * 1_000_000);
+    const split = publicFundsSplit({
+      amountMicros: costMicros,
+      accountMicros: budget,
+      treasuryMicros: treasury + faresMicros,
     });
     const outcome = (r: PublicTransitRide, o: PublicTransitRiderOutcome['outcome']) => ({
       rideId: r.id,
@@ -447,22 +438,23 @@ export function decidePublicTransitSettlement(
       bookedAt: r.bookedAt,
       outcome: o,
     });
-    if (paid) {
-      budget -= paid.fromBudget;
-      treasury += fares - paid.fromTreasury;
+    if (split.unpaidMicros === 0) {
+      budget -= split.accountMicros;
+      treasury += faresMicros - split.treasuryMicros;
       departures.push({
         stopId,
         status: 'ran',
         riders: rides.map((r) => outcome(r, facts.present(r.riderId) ? 'boarded' : 'absent')),
         faresToTreasury: fares,
         cost: t.costPerDeparture,
-        ...paid,
+        fromBudget: split.accountMicros / 1_000_000,
+        fromTreasury: split.treasuryMicros / 1_000_000,
       });
       continue;
     }
     const riders = rides.map((r) => outcome(r, facts.present(r.riderId) ? 'refunded' : 'absent'));
     const kept = riders.filter((r) => r.outcome === 'absent').reduce((a, r) => a + r.fare, 0);
-    treasury += kept;
+    treasury += Math.round(kept * 1_000_000);
     departures.push({
       stopId,
       status: 'cancelled',

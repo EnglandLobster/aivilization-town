@@ -31,7 +31,8 @@ type Feature =
   | 'premises'
   | 'coordination'
   | 'public-registries'
-  | 'market-street';
+  | 'market-street'
+  | 'public-transit';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -475,6 +476,12 @@ const declarations: readonly Declaration[] = [
     changes:
       'Only the fixed approved steps under independently valid mandates, atomically; failed execution has an attributed record.',
   }),
+  declare('transit.departures', query('society/world', 'public-transit', ['world-fact'])),
+  declare('transit.ride', {
+    ...physical('society/world/economy', 'public-transit', ['worldEvents']),
+    changes:
+      'At a stop: the fare into escrow and the rider time reserved through the wait and the ride on the first departure with a free seat; boarding, arrival, or cancellation with refund happen at the departure under the terms then in force.',
+  }),
   declare(
     'world.move world.eat world.consume world.sleep world.stop_rest world.stop_study world.stop_work world.doctor world.study world.work world.produce world.give world.build_housing world.choose_residence',
     physical('world/society/economy', 'base', ['worldEvents', 'residents']),
@@ -555,6 +562,7 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     coordination: !!state.coordination,
     'public-registries': !!state.publicRegistries,
     'market-street': !!state.world.residentCommerce?.market,
+    'public-transit': !!state.world.publicTransit,
   };
   return {
     feature,

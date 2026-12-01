@@ -20,6 +20,7 @@ import {
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
   assertPublicReliefTerms,
+  assertPublicTransitTerms,
 } from '@aivilization/society';
 import {
   assertEducationAuthorityState,
@@ -61,6 +62,13 @@ export function assertTownConsistency(
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
   if (!!world.publicRelief !== !!grant?.relief) throw Error('inconsistent-public-relief-state');
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
+  if (!!world.publicTransit !== !!grant?.transit) throw Error('inconsistent-public-transit-state');
+  if (world.publicTransit) {
+    assertPublicTransitTerms(world.publicTransit.current.terms);
+    const held = Object.values(world.publicTransit.rides).reduce((a, r) => a + r.fare, 0);
+    if (Math.abs(held - world.publicTransit.escrow) > 1e-9)
+      throw Error('inconsistent-public-transit-escrow');
+  }
   if (world.publicBank) assertPublicBankTerms(world.publicBank.terms);
   if (world.publicGovernance?.authority.offices)
     assertPublicOffices(world.publicGovernance.authority.offices.offices);

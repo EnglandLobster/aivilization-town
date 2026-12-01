@@ -1,3 +1,4 @@
+import { ownPublicTransitRide } from './transitTools';
 import { ACTION_PLAN_HINT, plannableRoutes } from './actionPlans';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
@@ -153,6 +154,8 @@ export function buildOpenResidentContext(
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,
       travel: state.world.transitByAgent?.[actorId] ?? null,
+      // town-transit-v1: my ride while I wait for it or ride it.
+      ...(state.world.publicTransit ? { ride: ownPublicTransitRide(state.world, actorId) } : {}),
       ...(state.world.residentRest ? { rest: ownRestContext(state.world, actorId) } : {}),
       ...(state.world.residentStudy ? { study: ownStudyContext(state.world, actorId) } : {}),
       ...(state.world.residentLabor || state.world.publicLabor
@@ -383,6 +386,7 @@ export function observeResidentWorld(
       return {
         activity: state.world.activityTimeByAgent[actorId] ?? null,
         travel: state.world.transitByAgent?.[actorId] ?? null,
+        ...(state.world.publicTransit ? { ride: ownPublicTransitRide(state.world, actorId) } : {}),
         ...(state.world.residentRest ? { rest: ownRestContext(state.world, actorId) } : {}),
         ...(state.world.residentStudy ? { study: ownStudyContext(state.world, actorId) } : {}),
         ...(state.world.residentLabor || state.world.publicLabor

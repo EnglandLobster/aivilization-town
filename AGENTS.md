@@ -581,3 +581,7 @@ premises.interruptConstruction只在已结算边界停止真实会话，保留op
 ### 死亡与遗产结算
 
 `resident-vitality-v1`下，死亡提交内同时结算遗产（world `residentEstate.ts`，一个`ResidentEstateSettled`），无遗嘱、无等待期，规则对所有人一样：先按事实关闭有对方的事项（commerce `closeCommerceOfDeceased`：已交付或交付后争议的订单付卖方，未交付的退回，托管押金退付款人，只等死者的付款请求关闭）；死者已赚工资由雇主现有现金经既有离世债权路径付入遗产，余额以`EnterpriseEarnedWageWrittenOff`记为死者的损失；银行存款付入遗产，贷款先息后本从遗产偿还，余额`LoanWrittenOff`为银行损失；死者独资、无雇员无欠薪无未结义务的企业关闭并入遗产；其余全部归公：现金入国库，物品进一个由死者名义建立再交由公共主体控制的库存，死者控制的库存与建筑经authority `inherit`（`estate`来源，仅system）交给公共治理的公共主体。不能公共持有的（显式控制的企业、有雇员或欠薪的企业、在建工程、旧式控制交接中的资源）原样保留并记入`kept`。死者同时退出集体与未决表决（人数不足时法定人数/门槛降至在世人数）、群组（其控制的群组关闭）、未决提议，其授予或执行的mandate作废；公共治理结票只计在世选民。钱与物在每次结算前后守恒并有断言。
+
+### 公共交通
+
+显式 `town-transit-v1`（`--transit`，需公共治理且至少两个街区）下，society/publicTransit 拥有站点（各街区镇广场）、条款版本、已订座位、车费托管与统计的纯决策；world/publicTransit 原子编排订座（车费入 `public-service:public-transit-fares` 托管、本人时间预留至到站）、到点结算（车费入国库，运营成本先 infrastructure 预算账户后国库付给外部，付不起则取消、退票并结束预留）和上车（既有 AgentTravelStarted，按既有路径到站）。条款经 `set-transit` 由直接程序或镇长公职修改，`invalidate-decision` 可撤销公职行为。回放在前态重新决策作为证明。运营成本支付顺序目前在本包内最小实现，待与公共服务包的统一函数合并。

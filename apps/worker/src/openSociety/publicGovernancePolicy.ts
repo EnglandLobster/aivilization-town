@@ -4,6 +4,7 @@ import {
   enablePublicOfficesAuthority,
   enablePublicPaymentsAuthority,
   enablePublicReliefAuthority,
+  enablePublicTransitAuthority,
   type PublicOffice,
 } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
@@ -20,6 +21,8 @@ export function presetPublicOffices(options: {
   immigration: boolean;
   /** resident-driven-provision-v1: the mayor also sets public relief. */
   relief?: boolean;
+  /** town-transit-v1: the mayor also sets the transit network's terms. */
+  transit?: boolean;
 }): PublicOffice[] {
   return [
     {
@@ -32,6 +35,7 @@ export function presetPublicOffices(options: {
         'control-resource',
         ...(options.immigration ? (['set-immigration'] as const) : []),
         ...(options.relief ? (['set-relief'] as const) : []),
+        ...(options.transit ? (['set-transit'] as const) : []),
       ],
       termMs: 3 * DAY,
       salaryPerDay: 30,
@@ -56,7 +60,13 @@ export function presetPublicOffices(options: {
 /** Explicit initial institution. Residents may change this procedure through its own approved amendment. */
 export function seedPublicGovernance(
   world: WorldProjection,
-  options: { payments?: boolean; offices?: boolean; immigration?: boolean; relief?: boolean } = {},
+  options: {
+    payments?: boolean;
+    offices?: boolean;
+    immigration?: boolean;
+    relief?: boolean;
+    transit?: boolean;
+  } = {},
 ) {
   const residents = Object.keys(world.agents).sort();
   const authority = createPublicGovernanceState(
@@ -83,12 +93,17 @@ export function seedPublicGovernance(
     },
   );
   const paid = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
-  const paying = options.relief ? enablePublicReliefAuthority(paid) : paid;
+  const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
+  const paying = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
       ? enablePublicOfficesAuthority(paying, {
-          offices: presetPublicOffices({ immigration, relief: options.relief === true }),
+          offices: presetPublicOffices({
+            immigration,
+            relief: options.relief === true,
+            transit: options.transit === true,
+          }),
           at: world.clock.now,
           immigration,
         })

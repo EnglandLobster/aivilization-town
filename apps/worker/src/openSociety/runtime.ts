@@ -590,6 +590,15 @@ export class OpenSocietyRuntime {
           args,
           request.requestId,
         );
+      else if (request.name.startsWith('transit.'))
+        execution = executeTransitTool(
+          this.state,
+          this.manifest,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+        );
       else if (['housing.standard', 'housing.lower'].includes(request.name))
         execution = executeHousingChoiceTool(
           this.state,
@@ -882,6 +891,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleRelief();
+    this.settleTransit();
     this.settleImmigration();
     this.settleOutsideMarket();
     const events: WorldEvent[] = [];
@@ -896,6 +906,8 @@ export class OpenSocietyRuntime {
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
+      // town-transit-v1: departures are decided on the world at the instant they are due.
+      nextPublicTransitBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
     );
@@ -1090,6 +1102,7 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleRelief();
+    this.settleTransit();
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();
@@ -1275,6 +1288,80 @@ export class OpenSocietyRuntime {
         qualified: s.payments.length,
         paid: s.payments.reduce((sum, p) => sum + p.paid, 0),
         lapsed: s.payments.reduce((sum, p) => sum + p.lapsed, 0),
+      },
+    );
+  }
+  /**
+   * At a departure instant (town-transit-v1), the departures due run or are cancelled in one system
+   * commit attributed to the terms in force: fares to the treasury, operating costs paid (budget,
+   * then treasury), riders boarding as journeys. The riders of a cancelled departure get their
+   * fares back, are free at their stop and are told: it is addressed to them, so it wakes them.
+   */
+  private settleTransit(): void {
+    const world = this.state.world;
+    const boundary = nextPublicTransitBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    if (world.clock.now > boundary) throw new Error('public-transit-boundary-passed');
+    const requestId = `transit-${boundary}`;
+    const events = publicTransitSettledEvents({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    const settled = events?.[0];
+    if (settled?.type !== 'PublicTransitDeparturesSettled') throw new Error('unexpected-event');
+    const x = settled.payload.settlement;
+    const at = world.clock.now;
+    const refunded = x.departures.flatMap((d) =>
+      d.riders.filter((r) => r.outcome === 'refunded').map((r) => ({ ...r, stopId: d.stopId })),
+    );
+    const name = (id: string) => world.locations[id]?.name ?? id;
+    const residents = refunded.flatMap((r) => {
+      const resident = this.state.residents[r.riderId];
+      return !resident || resident.wakeReason === 'turn-active'
+        ? []
+        : [
+            {
+              ...resident,
+              nextWakeAt: Math.min(resident.nextWakeAt, at),
+              wakeReason: `transit-cancelled:${r.rideId}`,
+            },
+          ];
+    });
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.transit',
+      {
+        worldEvents: [...events!],
+        ...(refunded.length
+          ? {
+              experiences: refunded.map((r) => ({
+                id: `experience-${requestId}-${r.riderId}`,
+                ownerId: r.riderId,
+                at,
+                kind: 'observation' as const,
+                summary: `Your transit departure from ${name(r.stopId)} (${r.stopId}) to ${name(r.toStopId)} (${r.toStopId}) due at ${at} was cancelled: the town could not pay its operating cost. Your fare of ${r.fare} was refunded and you are free at ${r.stopId}.`,
+                sourceIds: [requestId],
+                people: [],
+                locationIds: [r.stopId],
+                provenance: 'firsthand' as const,
+              })),
+              residents,
+            }
+          : {}),
+      },
+      {
+        at,
+        policyVersion: x.policyVersion,
+        revision: x.revision,
+        source: x.source,
+        ran: x.departures.filter((d) => d.status === 'ran').length,
+        cancelled: x.departures.filter((d) => d.status === 'cancelled').length,
+        boarded: events!.length - 1,
+        refunded: refunded.length,
+        operatingCost: x.departures.reduce((a, d) => a + d.cost, 0),
       },
     );
   }
@@ -1496,4 +1583,6 @@ import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
 import { publicOfficesSettledEvent } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
+import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
+import { executeTransitTool } from './transitTools';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';

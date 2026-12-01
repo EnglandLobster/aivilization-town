@@ -170,3 +170,16 @@ function assertPositiveInteger(value: number, name: string): void {
   if (!Number.isSafeInteger(value) || value <= 0)
     throw new Error(`${name} must be a positive integer`);
 }
+
+/**
+ * town-transit-v1: the transit network's stops, one at each district's gateway (its town square).
+ * The squares are public, every district has one, and they are where districts already link, so
+ * the network connects the districts without adding places or links; inside a district everything
+ * is a few minutes' walk. A town of one district has one stop and so no transit.
+ */
+export function townTransitStops(districts: number): LocationId[] {
+  assertPositiveInteger(districts, 'districts');
+  return Array.from({ length: districts }, (_, index) =>
+    townDistrictLocationId(TOWN_DISTRICTS_POLICY.gatewayLocationId, index + 1),
+  );
+}

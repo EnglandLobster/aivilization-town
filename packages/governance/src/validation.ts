@@ -9,6 +9,7 @@ import {
   assertPublicEmploymentTerms,
   assertPublicHousingTerms,
   assertPublicReliefTerms,
+  assertPublicTransitTerms,
 } from '@aivilization/society';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -19,6 +20,7 @@ import {
   PUBLIC_PAYMENTS_GRANT,
   PUBLIC_OFFICES_GRANT,
   PUBLIC_RELIEF_GRANT,
+  PUBLIC_TRANSIT_GRANT,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -55,8 +57,19 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
     ['id', 'source', 'residents', 'actions'],
-    ['employment', 'housing', 'resourceCustody', 'construction', 'payments', 'offices', 'relief'],
+    [
+      'employment',
+      'housing',
+      'resourceCustody',
+      'construction',
+      'payments',
+      'offices',
+      'relief',
+      'transit',
+    ],
   );
+  if (grant.transit) require(publicEqual(grant.transit, PUBLIC_TRANSIT_GRANT));
+  require(grant.actions.includes('set-transit') === !!grant.transit);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
   if (grant.offices) require(publicEqual(grant.offices, PUBLIC_OFFICES_GRANT));
@@ -105,6 +118,7 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'set-bank',
           'set-immigration',
           'set-relief',
+          'set-transit',
           'remove-officer',
           'fund-service',
           'fund-goods',
@@ -235,6 +249,16 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     keys(a.terms, ['axis', 'below', 'amount']);
     try {
       assertPublicReliefTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-transit') {
+    require(!!grant.transit && a.expectedRevision >= 1);
+    keys(a.terms, ['fare', 'headwayMinutes', 'seats', 'speedFactor', 'costPerDeparture']);
+    try {
+      assertPublicTransitTerms(a.terms);
     } catch {
       require(false);
     }

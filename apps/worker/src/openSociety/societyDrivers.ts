@@ -29,6 +29,15 @@ import type { OpenSocietyCommit } from './types';
  *
  * v2: enacted budgets, recruitment under public employment rules, upkeep and land value
  * reclassified as above; `attributedTo` added.
+ *
+ * town-transit-v1 (no version change: new event types only): a booked ride is the rider's own
+ * commit (resident); a parameter change by vote or act is a resident commit too. The departures
+ * due at an instant (system.transit: fares to the treasury, operating costs paid, riders boarding
+ * as journeys, cancellations and refunds) are authorised: the system carrying out the service on
+ * the terms residents set, attributed in `attributedTo` to the decision or act whose terms were in
+ * force, like an enacted budget. Under the founding terms no resident has set, they are physics:
+ * infrastructure the code keeps running (SOCIETY_ARCHITECTURE §4.1), its cost paid to the outside
+ * like the upkeep of a home. A rider's arrival is a journey ending, physics, as for walking.
  */
 export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v2';
 export type Driver = 'resident' | 'authorised' | 'physics' | 'outside' | 'code';
@@ -142,13 +151,24 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
     counts[driver] += n;
     byType[driver][type] = (byType[driver][type] ?? 0) + n;
   };
-  const classify = (commit: OpenSocietyCommit, raw: unknown, employmentRules: boolean) => {
+  const classify = (
+    commit: OpenSocietyCommit,
+    raw: unknown,
+    employmentRules: boolean,
+    transitSource: string | null | undefined,
+  ) => {
     const event = record(raw) ?? {};
     const type = typeof event.type === 'string' ? event.type : 'unknown';
     committed++;
     const budget = budgetChange(type, record(event.payload));
     if (budget) budgetSource = budget.source;
     if (isResident(commit.actorId)) return bump('resident', type);
+    if (commit.capability === 'system.transit') {
+      if (!transitSource) return bump('physics', type);
+      const by = (attributedTo[type] ??= {});
+      by[transitSource] = (by[transitSource] ?? 0) + 1;
+      return bump('authorised', type);
+    }
     const fixed = BY_CAPABILITY[commit.capability];
     if (fixed) return bump(fixed, type);
     if (commit.capability !== 'system.advance-time') return bump('code', type);
@@ -178,7 +198,14 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
           e.type === 'RecruitmentCycleCompleted' &&
           e.payload.publicEmploymentRevision !== undefined,
       );
-      for (const event of events) classify(commit, event, employmentRules);
+      // town-transit-v1: the decision or act whose terms the departures ran under; null: founding.
+      const settled = events.find((e) => e.type === 'PublicTransitDeparturesSettled');
+      const source =
+        settled?.type === 'PublicTransitDeparturesSettled'
+          ? settled.payload.settlement.source
+          : undefined;
+      const transitSource = source && (source.kind === 'founding' ? null : source.proposalId);
+      for (const event of events) classify(commit, event, employmentRules, transitSource);
     },
     result() {
       const total = DRIVERS.reduce((a, d) => a + counts[d], 0);
@@ -201,7 +228,7 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
             .sort(([a], [b]) => a.localeCompare(b, 'en'))
             .map(([type, by]) => [type, sorted(by)]),
         ),
-        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget each authorised budget payment ran under.',
+        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget each authorised budget payment (or transit departure settlement and boarding) ran under.',
       };
     },
   };

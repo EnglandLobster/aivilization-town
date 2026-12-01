@@ -245,6 +245,15 @@ export function standingSetting(
         }
       );
     }
+    case 'set-transit': {
+      const c = w.publicTransit?.current;
+      return (
+        c && {
+          revision: c.revision,
+          action: { kind, expectedRevision: c.revision, terms: { ...c.terms } },
+        }
+      );
+    }
     case 'set-immigration': {
       const s = w.residentImmigration;
       if (!s) return undefined;

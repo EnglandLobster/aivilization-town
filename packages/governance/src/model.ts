@@ -8,6 +8,7 @@ import type {
   PublicEmploymentTerms,
   PublicHousingTerms,
   PublicReliefTerms,
+  PublicTransitTerms,
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -65,6 +66,16 @@ export type PublicAction =
       readonly kind: 'set-relief';
       readonly expectedRevision: number;
       readonly terms: PublicReliefTerms;
+    }
+  | {
+      /**
+       * town-transit-v1: the transit network's fare, headway (0 suspends), seats, speed and
+       * operating cost per departure, within bounds in code. From the next departure; booked rides
+       * keep theirs.
+       */
+      readonly kind: 'set-transit';
+      readonly expectedRevision: number;
+      readonly terms: PublicTransitTerms;
     }
   | {
       /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
@@ -143,7 +154,19 @@ export type PublicJurisdictionGrant = {
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: typeof PUBLIC_OFFICES_GRANT;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
+  readonly transit?: typeof PUBLIC_TRANSIT_GRANT;
 };
+/**
+ * town-transit-v1: the transit network is provided and kept running by the code; its terms are a
+ * public setting residents change. Fares go to the treasury; operating costs are paid from the
+ * infrastructure budget account, then the treasury, or the departure is cancelled.
+ */
+export const PUBLIC_TRANSIT_GRANT = {
+  version: 'town-transit-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'public-transit-terms',
+  effect: 'from-the-next-departure',
+} as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays
  * what the enacted terms say, from existing treasury money, at each daily boundary.

@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import { publicEmploymentAtCycle, publicHousingAt, publicReliefOn } from '@aivilization/society';
+import {
+  publicEmploymentAtCycle,
+  publicHousingAt,
+  publicReliefOn,
+  publicTransitCostFloor,
+  PUBLIC_TRANSIT_POLICY,
+} from '@aivilization/society';
+import { publicTransitDailyCost } from './transitTools';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
@@ -303,6 +310,21 @@ function relief(world: WorldProjection): string[] {
   ];
 }
 
+/** town-transit-v1: the network, its terms in force and what a day of service costs. */
+function transit(world: WorldProjection): string[] {
+  const s = world.publicTransit;
+  if (!s) return [];
+  const t = s.current.terms;
+  const p = PUBLIC_TRANSIT_POLICY;
+  const { departuresPerDay, operatingCostPerDay } = publicTransitDailyCost(s);
+  const mayor = world.publicGovernance?.authority.offices?.offices.some((o) =>
+    o.actions.includes('set-transit'),
+  );
+  return [
+    `TRANSIT [transit departures, transit ride] (${s.policy.version} revision ${s.current.revision}): stops ${placeList(s.stops)}. ${t.headwayMinutes ? `Every ${n(t.headwayMinutes)} minutes from simulation time ${s.foundedAt} one departure leaves each stop with ${n(t.seats)} seats (first come, first served) and takes its riders straight to the stop each named in walking time / ${n(t.speedFactor)}.` : 'Service is suspended (headway 0): no departures.'} At a stop you pay the fare (${n(t.fare)}; held until departure, then the treasury's), wait for the first departure with a free seat among the next ${p.lookAheadDepartures} (refused if all are full) and ride; you can do nothing else until you arrive. Stop to stop, then walk. Each departure costs ${n(t.costPerDeparture)} to run (${n(departuresPerDay)} departures, ${n(operatingCostPerDay)} a day), paid when due from the ${p.budgetService} budget account, then the treasury; a departure they cannot pay is cancelled, its riders refunded. Terms are set by set-transit (direct procedure${mayor ? ' or the office that lists it' : ''}); booked rides keep their departure. Bounds: fare 0-${p.maxFare} whole; headway 0 or a multiple of ${n(p.gridMs / 60_000)} up to ${p.maxHeadwayMinutes} minutes; seats 1-${p.maxSeats}; speed ${n(p.minSpeedFactor)}-${n(p.maxSpeedFactor)} in steps of ${n(p.speedFactorStep)}; operating cost whole, at least ceil(seats x speed x ${n(p.costPerSeatSpeed)}) (now ${publicTransitCostFloor(t)}), at most ${p.maxCostPerDeparture}.`,
+  ];
+}
+
 function body(policies: WorldCommandPolicies): string[] {
   const { sleepDeprivation: deprivation, calendar, sleep, seeDoctor } = policies;
   const decay = calendar?.physiologicalDecay;
@@ -347,6 +369,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.publicBank,
     world.outsideTrader?.policy,
     world.publicRelief?.current,
+    world.publicTransit?.current,
   ];
 }
 
@@ -363,6 +386,7 @@ export function buildTownReference(
     publicPolicy: world.governance?.revision ?? 0,
     ...(world.publicBank ? { bankRates: world.publicBank.revision } : {}),
     ...(world.publicRelief ? { relief: world.publicRelief.current.revision } : {}),
+    ...(world.publicTransit ? { transit: world.publicTransit.current.revision } : {}),
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
@@ -375,6 +399,7 @@ export function buildTownReference(
     money(world, policies),
     publicOffices(world),
     relief(world),
+    transit(world),
     body(policies),
   ].filter((section) => section.length > 0);
   const text = [

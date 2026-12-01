@@ -28,6 +28,7 @@ export type AgentActionCommandType = Exclude<
   | 'ResidentServiceWork'
   | 'ResidentMaterialWork' // Internal personally authorized materials application port.
   | 'ResidentParticipate' // Internal booking application port; not a canonical LLM action.
+  | 'ResidentTransitRide' // town-transit-v1 application port; open residents only.
   | 'SetLongHorizonObjective'
   | 'IssueReactiveCommand'
   | 'RegisterAgent'

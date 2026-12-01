@@ -77,6 +77,18 @@ export const SOCIETY_RULES: readonly Rule[] = [
     groups: ['governance', 'business'],
   },
   {
+    id: 'public-transit',
+    kind: 'world-model',
+    domain: 'society/governance/world',
+    description:
+      'town-transit-v1: stops at the district squares; on every headway a departure with finite seats leaves each stop for any other, faster than walking by the speed factor. Riders pay the fare (held until departure), wait and ride in real time; seats go first come, first served.',
+    changeAuthority:
+      'Fare, headway (0 suspends), seats, speed and operating cost per departure are a public setting: set-transit by direct procedure or the office that lists it, within bounds in code. Read town transit departures.',
+    limits:
+      'Operating costs leave the town, paid from the infrastructure budget account then the treasury; a departure they cannot pay is cancelled and its riders refunded, never debt. Booked rides keep their departure when terms change. Stop to stop only; walking stays available.',
+    groups: ['transit', 'governance'],
+  },
+  {
     id: 'public-procedures',
     kind: 'initial-institution',
     domain: 'governance/society/world',

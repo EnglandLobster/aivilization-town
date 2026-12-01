@@ -93,6 +93,8 @@ export type Order = {
   refunded: number;
   delivered: boolean;
   at: number;
+  /** town-courts-v1: the case whose ruling divided this order's escrow. */
+  ruledBy?: string;
   statements: readonly { authorId: string; kind: string; content: string; at: number }[];
 };
 export type PaymentRequest = {
@@ -116,6 +118,8 @@ export type Deposit = {
   status: 'held' | 'returned' | 'settled';
   revision: number;
   at: number;
+  /** town-courts-v1: the case whose ruling divided this deposit. */
+  ruledBy?: string;
 };
 export type CommerceState = {
   policy: CommercePolicy;

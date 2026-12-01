@@ -89,6 +89,10 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     groups: [
       { group: 'files', plain: '写文档、读文档、搜索文档；城市应用里的帖子也是文档' },
       { group: 'spaces', plain: '建立公开或私密的信息空间' },
+      {
+        group: 'history',
+        plain: '查镇上发生过的公共大事：选举、公职行为、公共决定、裁决、迁入去世、企业社团',
+      },
     ],
   },
   {
@@ -99,6 +103,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
         group: 'governance',
         plain: '公共事务：查看住房和就业规则，提案、投票、异议、执行；公职的竞选、选举和行使',
       },
+      { group: 'courts', plain: '就订单、押金或付款请求起诉和应诉，法官裁决，查案件' },
     ],
   },
   {

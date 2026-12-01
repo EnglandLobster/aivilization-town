@@ -54,6 +54,8 @@ export type CoreEventType =
   | 'PublicTransitRideBooked'
   | 'PublicTransitDeparturesSettled'
   | 'PublicCareCharged'
+  | 'ResidentCourtCommitted'
+  | 'PublicCourtsSettled'
   | 'ResidentVitalityEnabled'
   | 'ResidentEstateSettled'
   | 'ResidentCommonAccountsCommitted'

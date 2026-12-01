@@ -8,6 +8,7 @@ import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   createTownManifest,
+  TOWN_INFRASTRUCTURE,
   forEachCommittedRecord,
   isTownProfile,
   OPEN_SOCIETY_MAX_RESIDENTS,
@@ -62,6 +63,9 @@ const { values, positionals } = parseArgs({
     transit: { type: 'boolean' },
     'public-services': { type: 'boolean' },
     logistics: { type: 'boolean' },
+    courts: { type: 'boolean' },
+    'town-archive': { type: 'boolean' },
+    infrastructure: { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -177,6 +181,16 @@ const HELP = `Open Agent Society — one authoritative experimental town
           withdraw from there, to a named resident's pickup point, standard or express, fee by distance and units to the
           treasury, daily capacity per tier; the parcel waits 3 days for collection, then goes back; an offer may be
           --delivery-mode shipped; terms are set by set-logistics (the mayor's too with --public-offices))]
+          [--courts (town-courts-v1, turns on --public-offices too: a party to an order, deposit or payment request files a
+          case for a fee to the treasury; an elected judge rules (divide the escrow, order a capped payment paid from what
+          the payer has, or dismiss), executed at once and reversible like an office act; unruled cases lapse; the mayor
+          or a direct proposal sets fee, payment cap, pending limit and docket capacity)]
+          [--town-archive (town-archive-v1, turns on --public-registries too: town history list, the public history
+          newest first (elections, office acts, decisions and reversals, rulings, arrivals and deaths, enterprises,
+          associations, shops), one line per committed fact, with a signpost count)]
+          [--infrastructure (all of the town's infrastructure at once: --transit, --logistics, --public-services,
+          --courts and --town-archive, with what they turn on (--public-offices, --public-registries); transit needs two
+          or more districts)]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -400,6 +414,9 @@ async function main() {
       'transit',
       'public-services',
       'logistics',
+      'courts',
+      'town-archive',
+      'infrastructure',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -553,6 +570,10 @@ async function main() {
           ...(values.transit ? { transit: true } : {}),
           ...(values['public-services'] ? { publicServices: true } : {}),
           ...(values.logistics ? { logistics: true } : {}),
+          ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
+          ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
+          // The umbrella: every infrastructure policy and the flags they imply, nothing else.
+          ...(values.infrastructure ? TOWN_INFRASTRUCTURE : {}),
         })
       : undefined,
   );

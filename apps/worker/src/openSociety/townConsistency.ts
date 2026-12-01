@@ -1,5 +1,5 @@
 import { assertPublicBankTerms } from '@aivilization/credit';
-import { assertPublicOffices } from '@aivilization/governance';
+import { assertCourtTerms, assertPublicOffices } from '@aivilization/governance';
 import { assertResourcePrincipalPolicy } from '@aivilization/authority';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -63,6 +63,8 @@ export function assertTownConsistency(
   if (!!world.materials?.resourcePrincipals !== !!grant?.resourceCustody)
     throw Error('inconsistent-resource-principals-state');
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
+  if (!!world.publicCourts !== !!grant?.courts) throw Error('inconsistent-public-courts-state');
+  if (world.publicCourts) assertCourtTerms(world.publicCourts.terms.terms);
   if (!!world.publicRelief !== !!grant?.relief) throw Error('inconsistent-public-relief-state');
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
   if (!!world.publicTransit !== !!grant?.transit) throw Error('inconsistent-public-transit-state');

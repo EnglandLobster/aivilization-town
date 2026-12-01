@@ -64,6 +64,8 @@ export function decidePublicCommand(
     } catch {
       return no('public-action-outside-grant-or-invalid');
     }
+    // town-courts-v1: a ruling is the judge's act; residents reverse it, they do not vote one.
+    if (c.action.kind === 'rule-case') return no('public-action-office-only');
     if (
       !publicText(c.text) ||
       !publicTime(c.closesAt) ||

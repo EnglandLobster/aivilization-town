@@ -7,6 +7,7 @@ import {
   enablePublicTransitAuthority,
   enablePublicServicesAuthority,
   enablePublicLogisticsAuthority,
+  enablePublicCourtsAuthority,
   type PublicOffice,
 } from '@aivilization/governance';
 import type { WorldProjection } from '@aivilization/world';
@@ -29,6 +30,8 @@ export function presetPublicOffices(options: {
   services?: boolean;
   /** town-logistics-v1: the mayor also sets the parcel network's terms. */
   logistics?: boolean;
+  /** town-courts-v1: an elected judge rules on cases; the mayor sets the court's terms. */
+  courts?: boolean;
 }): PublicOffice[] {
   return [
     {
@@ -44,6 +47,7 @@ export function presetPublicOffices(options: {
         ...(options.transit ? (['set-transit'] as const) : []),
         ...(options.services ? (['set-services'] as const) : []),
         ...(options.logistics ? (['set-logistics'] as const) : []),
+        ...(options.courts ? (['set-courts'] as const) : []),
       ],
       termMs: 3 * DAY,
       salaryPerDay: 30,
@@ -62,6 +66,18 @@ export function presetPublicOffices(options: {
       termMs: 3 * DAY,
       salaryPerDay: 20,
     },
+    // town-courts-v1: the same term and salary as the treasurer and the bank governor.
+    ...(options.courts
+      ? [
+          {
+            id: 'judge',
+            title: '法官 (judge)',
+            actions: ['rule-case' as const],
+            termMs: 3 * DAY,
+            salaryPerDay: 20,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -76,6 +92,7 @@ export function seedPublicGovernance(
     transit?: boolean;
     services?: boolean;
     logistics?: boolean;
+    courts?: boolean;
   } = {},
 ) {
   const residents = Object.keys(world.agents).sort();
@@ -106,7 +123,8 @@ export function seedPublicGovernance(
   const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
   const riding = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
   const serving = options.services ? enablePublicServicesAuthority(riding) : riding;
-  const paying = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
+  const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
+  const paying = options.courts ? enablePublicCourtsAuthority(shipping) : shipping;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
@@ -117,6 +135,7 @@ export function seedPublicGovernance(
             transit: options.transit === true,
             services: options.services === true,
             logistics: options.logistics === true,
+            courts: options.courts === true,
           }),
           at: world.clock.now,
           immigration,

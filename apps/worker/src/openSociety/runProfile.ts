@@ -56,6 +56,22 @@ export const TOWN_FEATURES = {
   actionPlans: 'resident-action-plans-v2',
   wakeGrid: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * Every infrastructure policy (SOCIETY_ARCHITECTURE §4.1) with the flags each implies: transit,
+ * logistics, public services, the court (needs offices, which need payments) and the archive
+ * (needs registries). The `init --infrastructure` umbrella; still off unless given. Transit needs
+ * two or more districts.
+ */
+export const TOWN_INFRASTRUCTURE = {
+  transit: true,
+  logistics: true,
+  publicServices: true,
+  publicPayments: true,
+  publicOffices: true,
+  courts: true,
+  publicRegistries: true,
+  townArchive: true,
+} as const;
 export function createTownManifest(
   input: {
     readonly profile?: TownProfile;
@@ -106,6 +122,10 @@ export function createTownManifest(
     readonly marketStreet?: boolean;
     /** Off unless given (town-logistics-v1); no profile enables it. */
     readonly logistics?: boolean;
+    /** Off unless given (town-courts-v1, needs publicOffices); no profile enables it. */
+    readonly courts?: boolean;
+    /** Off unless given (town-archive-v1, needs publicRegistries); no profile enables it. */
+    readonly townArchive?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

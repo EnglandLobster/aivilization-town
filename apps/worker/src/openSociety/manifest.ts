@@ -385,8 +385,25 @@ export function createOpenSocietyManifest(input: {
    * publicGovernance and commerce; absent: no shipping.
    */
   logistics?: boolean;
+  /**
+   * A public court (town-courts-v1): a party to an order, deposit or payment request files a case
+   * for a fee to the treasury; an elected judge rules within the remedies code enforces (divide the
+   * escrow, order a bounded payment, dismiss), executed at once; unruled cases lapse. The mayor or a
+   * direct proposal sets its terms. Requires publicOffices and commerce; absent: no court.
+   */
+  courts?: boolean;
+  /**
+   * The town's public history as an official register (town-archive-v1): elections, office acts,
+   * decisions and reversals, rulings, arrivals and deaths, enterprises, associations and shops, one
+   * line each, newest first, with a signpost count. Requires publicRegistries; absent: none.
+   */
+  townArchive?: boolean;
 }): OpenSocietyManifest {
   if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
+  if (input.courts && (!input.publicOffices || input.life === false))
+    throw Error('courts-require-public-offices-and-commerce');
+  if (input.townArchive && !input.publicRegistries)
+    throw Error('town-archive-requires-public-registries');
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
@@ -520,6 +537,7 @@ export function createOpenSocietyManifest(input: {
             transit: input.transit === true,
             services: input.publicServices === true,
             logistics: input.logistics === true,
+            courts: input.courts === true,
           }),
         }
       : {}),
@@ -544,6 +562,7 @@ export function createOpenSocietyManifest(input: {
     ...(input.logistics
       ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, districts) }
       : {}),
+    ...(input.courts ? { publicCourts: createPublicCourtsState(premisesWorld.clock.now) } : {}),
     ...(input.residentProvision
       ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
       : {}),
@@ -826,6 +845,7 @@ export function createOpenSocietyManifest(input: {
           ...(input.collectives === false ? {} : { collectivesPolicy: COLLECTIVES_POLICY }),
         }),
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
+    ...(input.townArchive ? { townArchivePolicy: TOWN_ARCHIVE_POLICY } : {}),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,
@@ -999,6 +1019,8 @@ export function createOpenSocietyManifest(input: {
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
+      ...(input.courts ? { courts: TOWN_COURTS_POLICY.version } : {}),
+      ...(input.townArchive ? { townArchive: TOWN_ARCHIVE_POLICY.version } : {}),
       ...(input.residentProvision
         ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
         : {}),
@@ -1216,6 +1238,8 @@ import {
   PUBLIC_GOVERNANCE_POLICY,
   PUBLIC_OFFICES_POLICY,
   PUBLIC_PAYMENTS_GRANT,
+  TOWN_COURTS_POLICY,
+  createPublicCourtsState,
 } from '@aivilization/governance';
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
@@ -1230,6 +1254,7 @@ import { publicReliefWorldPolicies } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
 import { deriveValueAddedReferencePrices, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
+import { TOWN_ARCHIVE_POLICY } from './townArchive';
 import {
   emptyResidentExitState,
   enableResidentVitalityEvent,

@@ -58,6 +58,12 @@ import type {
 import { decideTransitAction } from './publicTransit';
 import { decideServicesAction } from './publicServices';
 import { decideLogisticsAction } from './residentLogistics';
+import {
+  decideCourtRulingEffect,
+  decideCourtsAction,
+  type CourtRulingCommit,
+} from './publicCourts';
+import type { CourtTermsChanged } from '@aivilization/governance';
 
 type Context = {
   readonly collective?: PrincipalCollectivePort;
@@ -113,6 +119,8 @@ type PublicEffects = {
   transitChange?: PublicTransitChanged;
   servicesChange?: PublicServicesChanged;
   logisticsChange?: LogisticsTermsChanged;
+  courtsChange?: CourtTermsChanged;
+  courtRuling?: CourtRulingCommit;
 };
 function decidePublicEffects(
   input: Context,
@@ -222,6 +230,16 @@ function decidePublicEffects(
     if (!d.accepted) return d;
     effects.logisticsChange = d.change;
   }
+  if (action.kind === 'set-courts') {
+    const d = decideCourtsAction(input.projection, proposal, input.actorId);
+    if (!d.accepted) return d;
+    effects.courtsChange = d.change;
+  }
+  if (action.kind === 'rule-case') {
+    const d = decideCourtRulingEffect(input.projection, proposal, input.actorId, eventId);
+    if (!d.accepted) return d;
+    effects.courtRuling = d.commit;
+  }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {
     const d = decideGovernanceChange({
@@ -267,6 +285,8 @@ function committed(
           ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
           ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
           ...(effects.logisticsChange ? { logisticsChange: effects.logisticsChange } : {}),
+          ...(effects.courtsChange ? { courtsChange: effects.courtsChange } : {}),
+          ...(effects.courtRuling ? { courtRuling: effects.courtRuling } : {}),
         },
       }),
     ],

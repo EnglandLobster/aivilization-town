@@ -33,7 +33,9 @@ type Feature =
   | 'public-registries'
   | 'market-street'
   | 'public-transit'
-  | 'logistics';
+  | 'logistics'
+  | 'courts'
+  | 'town-archive';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -206,6 +208,30 @@ const declarations: readonly Declaration[] = [
     neverImplies:
       'Holding an office grants no other power, no payment to oneself, no debt for the treasury and no change to physical rules; residents can invalidate the act or remove the holder.',
   }),
+  declare(
+    'courts.cases courts.read',
+    query('governance/commerce', 'courts', ['world-fact', 'attributed-claim', 'authority']),
+  ),
+  declare('courts.file courts.answer', {
+    ...claim('governance/commerce', 'courts', ['worldEvents']),
+    records: ['attributed-claim', 'world-fact'],
+    changes:
+      'A case linking a real commerce record you are a party to, with your claim in your own words and the filing fee moved to the treasury; or your one answer to a case against you.',
+    neverImplies:
+      'A claim or answer is not a finding: it moves no escrow, creates no debt and decides nothing; only a ruling does.',
+  }),
+  declare('courts.rule', {
+    ...authority('governance/commerce/world', 'courts', ['worldEvents']),
+    records: ['authority', 'world-fact'],
+    changes:
+      'The elected judge rules on a pending case they are not a party to, within enforceable remedies (divide escrow held now, a payment capped by the court maximum and by what the payer has, or dismiss), executed at once as a public office act.',
+    neverImplies:
+      'A ruling creates no debt (a shortfall is recorded, not owed), no money and no other power; residents can reverse the act, which returns nothing already moved.',
+  }),
+  declare(
+    'history.list',
+    looked(query('governance/world/society', 'town-archive', ['world-fact'])),
+  ),
 
   declare(
     'sites.list sites.read construction.plan construction.list construction.read premises.list premises.read materials.list materials.read',
@@ -576,6 +602,8 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'market-street': !!state.world.residentCommerce?.market,
     'public-transit': !!state.world.publicTransit,
     logistics: !!state.world.residentLogistics,
+    courts: !!state.world.publicCourts,
+    'town-archive': !!state.townArchive,
   };
   return {
     feature,

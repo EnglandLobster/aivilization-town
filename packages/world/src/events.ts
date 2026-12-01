@@ -14,6 +14,12 @@ import type {
 import type { PublicTransitRideBookedPayload, PublicTransitSettledPayload } from './publicTransit';
 import type { PublicCareChargedPayload } from './publicServices';
 import type { ResidentLogisticsPayload } from './residentLogistics';
+import type {
+  CourtRulingCommit,
+  PublicCourtsSettledPayload,
+  ResidentCourtPayload,
+} from './publicCourts';
+import type { CourtTermsChanged } from '@aivilization/governance';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -1780,12 +1786,18 @@ export type WorldEventPayloadByType = {
     readonly servicesChange?: PublicServicesChanged;
     /** town-logistics-v1: `set-logistics`, or invalidating an act that set it. */
     readonly logisticsChange?: LogisticsTermsChanged;
+    /** town-courts-v1: `set-courts`, or invalidating an act that set it. */
+    readonly courtsChange?: CourtTermsChanged;
+    /** town-courts-v1: a judge's `rule-case` act and the money and goods it moved. */
+    readonly courtRuling?: CourtRulingCommit;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
   readonly PublicTransitRideBooked: PublicTransitRideBookedPayload;
   readonly PublicTransitDeparturesSettled: PublicTransitSettledPayload;
   readonly PublicCareCharged: PublicCareChargedPayload;
+  readonly ResidentCourtCommitted: ResidentCourtPayload;
+  readonly PublicCourtsSettled: PublicCourtsSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

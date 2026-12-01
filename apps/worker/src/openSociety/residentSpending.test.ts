@@ -297,7 +297,7 @@ function scriptedDrivers(spending: boolean) {
 test('drivers: every committed world event is classified, policy off and on', () => {
   const off = scriptedDrivers(false);
   const on = scriptedDrivers(true);
-  expect(off.version).toBe('society-drivers-v2');
+  expect(off.version).toBe('society-drivers-v3');
   expect(off.byType.code).toHaveProperty('PublicBudgetSpent');
   expect(on.byType.code).not.toHaveProperty('PublicBudgetSpent');
   expect(on.byType.authorised).not.toHaveProperty('PublicBudgetSpent');

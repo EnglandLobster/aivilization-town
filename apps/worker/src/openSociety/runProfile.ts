@@ -94,6 +94,8 @@ export function createTownManifest(
     readonly residentProvision?: boolean;
     /** Off unless given (resident-public-spending-v1); no profile enables it. */
     readonly residentSpending?: boolean;
+    /** Off unless given (public-services-v1); no profile enables it. */
+    readonly publicServices?: boolean;
     /** Off unless given (outside-market-trader-v1); no profile enables it. */
     readonly outsideTrader?: boolean;
     /** Off unless given (public-registries-v1); no profile enables it. */

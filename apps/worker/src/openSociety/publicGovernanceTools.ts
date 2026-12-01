@@ -86,6 +86,16 @@ export function executePublicGovernanceTool(
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
         // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
         ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
+        // public-services-v1: public wages and the hospital's terms in force, and their source.
+        ...(s.world.publicServices
+          ? {
+              services: {
+                policy: s.world.publicServices.policy,
+                current: s.world.publicServices.current,
+                spentWith: 'town city observe --view fiscal',
+              },
+            }
+          : {}),
       },
       ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [

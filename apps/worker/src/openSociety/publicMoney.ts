@@ -50,3 +50,34 @@ export function publicMoneyView(world: WorldProjection) {
     ],
   };
 }
+
+/**
+ * public-services-v1: what each budget account (and the treasury) has spent on the services it
+ * pays, by use, and public wages paid and lapsed, copied from state. Absent without the policy.
+ */
+export function publicServicesView(world: WorldProjection) {
+  const s = world.publicServices;
+  if (!s) return undefined;
+  return {
+    version: s.policy.version,
+    payOrder: Object.fromEntries(
+      Object.entries(s.policy.accounts).map(([use, account]) => [use, [account, 'treasury']]),
+    ),
+    balances: {
+      ...Object.fromEntries(
+        Object.values(s.policy.accounts).map((a) => [
+          a,
+          world.publicBudget?.serviceBalances[a] ?? 0,
+        ]),
+      ),
+      treasury: world.treasury ?? null,
+    },
+    spentByAccount: Object.fromEntries(
+      Object.entries(s.spending)
+        .sort(([a], [b]) => a.localeCompare(b, 'en'))
+        .map(([payer, byUse]) => [payer, { ...byUse }]),
+    ),
+    publicWages: { paid: s.wages.paid, lapsed: s.wages.lapsed },
+    termsWith: 'town governance status (enacted.services)',
+  };
+}

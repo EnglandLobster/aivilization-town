@@ -1,5 +1,8 @@
 import {
   PUBLIC_LABOR_POLICY,
+  PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
+  paidAsEarned,
+  spendableMicros,
   assertPublicLaborPolicy,
   initialOccupationNames,
   quoteEarnedLaborCompensation,
@@ -18,6 +21,7 @@ import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
 import type { PublicLaborConfiguration } from './publicLaborModel';
 import { publicLaborTransactions } from './publicLaborAccounting';
+import { publicLaborQuotedWage } from './publicServices';
 import { assertResidentRestTimeCompatibility } from './residentRestTime';
 import { mayEnterWorldPremises, premisesAtLocation, worldPremisesUseUntil } from './premisesAccess';
 import { assertAgentWorkPayload } from './commands';
@@ -35,6 +39,9 @@ type Context = {
 };
 export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLaborConfiguration) {
   assertPublicLaborPolicy(c.policy);
+  // public-services-v1 pays public wages as earned; every other town keeps the prefunded policy.
+  if (paidAsEarned(c.policy) !== !!w.publicServices)
+    throw Error('invalid-public-labor-configuration');
   calculateLaborPay(1, 1, c.pay);
   const names = initialOccupationNames();
   if (
@@ -81,7 +88,7 @@ export function enablePublicLaborEvent(
   )
     throw Error('public-labor-requires-period-pay-and-no-prepaid-activity');
   const configuration: PublicLaborConfiguration = {
-    policy: PUBLIC_LABOR_POLICY,
+    policy: w.publicServices ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY : PUBLIC_LABOR_POLICY,
     sourceId: 'initial-public-employment-v1',
     pay: { ...p.laborPay },
     effort: { ...p.laborCost },
@@ -163,7 +170,7 @@ export function publicLaborCommit(
     occurredAt: input.at,
     type: 'PublicLaborCommitted',
     payload: {
-      policyVersion: PUBLIC_LABOR_POLICY.version,
+      policyVersion: input.projection.publicLabor.process.policy.version,
       actorId: input.actorId,
       events: input.events,
       ...(input.body ? { body: input.body } : {}),
@@ -213,7 +220,7 @@ export function handlePublicLabor(input: {
         w.clock.now + p.laborSeconds * 1000
       )
         throw Error('public-labor-entry-window-exceeded');
-      const quotedWage = c.occupationWages[p.occupationName]!;
+      const quotedWage = publicLaborQuotedWage(w, p.occupationName)!;
       const d = startPublicLabor({
         state: state.process,
         id: `public-work-${input.nextSequence}`,
@@ -221,7 +228,9 @@ export function handlePublicLabor(input: {
         locationId: a.locationId,
         at: w.clock.now,
         durationMs: p.laborSeconds * 1000,
-        availableTreasuryMicros: Math.floor((w.treasury ?? 0) * 1e6),
+        availableTreasuryMicros: paidAsEarned(state.process.policy)
+          ? spendableMicros(w.treasury)
+          : Math.floor((w.treasury ?? 0) * 1e6),
         terms: {
           ...quoteEarnedLaborCompensation({
             quotedWage,
@@ -272,8 +281,11 @@ export function handlePublicLabor(input: {
   return [
     parsed.payload,
     makeMemoryEvent(input, 1, {
-      summary:
-        input.command.type === 'AgentWork'
+      summary: paidAsEarned(state.process.policy)
+        ? input.command.type === 'AgentWork'
+          ? 'Started public work. The treasury pays the wage as the work happens; if public money runs out the work ends there and the unpaid part lapses.'
+          : 'Stopped public work; what was paid is mine.'
+        : input.command.type === 'AgentWork'
           ? 'Started actual initial public labor. The treasury reserved the promised wage; payment follows actual time, without manufactured products or service.'
           : 'Stopped future public labor; earned pay remains mine and unearned funding returned to the treasury.',
       status: 'succeeded',
@@ -302,7 +314,13 @@ export function settlePublicLaborInterval(
     });
   let process = state.process;
   const events: PublicLaborEvent[] = [];
-  const d = progressPublicLabor(process, s.id, input.from + body.workedMs);
+  // v3: what the treasury can pay at this settlement; v2 paid from the reserve.
+  const d = progressPublicLabor(
+    process,
+    s.id,
+    input.from + body.workedMs,
+    paidAsEarned(process.policy) ? spendableMicros(w.treasury) : undefined,
+  );
   if (!d.accepted) throw Error(d.reason);
   for (const event of d.events) {
     process = applyPublicLaborEvent(process, event);

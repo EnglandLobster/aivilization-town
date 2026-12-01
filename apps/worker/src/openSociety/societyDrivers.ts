@@ -29,8 +29,14 @@ import type { OpenSocietyCommit } from './types';
  *
  * v2: enacted budgets, recruitment under public employment rules, upkeep and land value
  * reclassified as above; `attributedTo` added.
+ *
+ * v3 (public-services-v1): public wages settling as time passes (PublicLaborCommitted at a time
+ * advance) are authorised while the wages in force were set by a resident decision or office act
+ * (`set-services`; attributed in `attributedTo`), code while they are the founding ones, as the
+ * preset public employer's wages always were. Care admissions and their payment split are in the
+ * patient's own commit (resident); a `set-services` act or vote is in the resident's commit too.
  */
-export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v2';
+export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v3';
 export type Driver = 'resident' | 'authorised' | 'physics' | 'outside' | 'code';
 const DRIVERS: readonly Driver[] = ['resident', 'authorised', 'physics', 'outside', 'code'];
 
@@ -138,6 +144,8 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
   const attributedTo: Record<string, Record<string, number>> = {};
   // The public budget in force was set by this decision or act; undefined: seeded (no decision).
   let budgetSource: string | undefined;
+  // public-services-v1: the public wages in force were set by this decision or act; undefined: founding.
+  let servicesSource: string | undefined;
   const bump = (driver: Driver, type: string, n = 1) => {
     counts[driver] += n;
     byType[driver][type] = (byType[driver][type] ?? 0) + n;
@@ -148,6 +156,14 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
     committed++;
     const budget = budgetChange(type, record(event.payload));
     if (budget) budgetSource = budget.source;
+    const services = record(record(record(event.payload)?.servicesChange)?.next)?.source;
+    if (type === 'ResidentPublicGovernanceCommitted' && services !== undefined) {
+      const s = record(services);
+      servicesSource =
+        s?.kind === 'public-decision' && typeof s.proposalId === 'string'
+          ? s.proposalId
+          : undefined;
+    }
     if (isResident(commit.actorId)) return bump('resident', type);
     const fixed = BY_CAPABILITY[commit.capability];
     if (fixed) return bump(fixed, type);
@@ -161,6 +177,11 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
       return bump('authorised', type);
     }
     if (RECRUITMENT.has(type)) return bump(employmentRules ? 'authorised' : 'code', type);
+    if (type === 'PublicLaborCommitted' && servicesSource !== undefined) {
+      const by = (attributedTo[type] ??= {});
+      by[servicesSource] = (by[servicesSource] ?? 0) + 1;
+      return bump('authorised', type);
+    }
     const replaced = record(record(event.payload)?.replaced);
     if (type === 'ResidentTimeSettled' && replaced && Object.keys(replaced).length) {
       for (const [inner, n] of Object.entries(replaced))
@@ -201,7 +222,7 @@ export function createSocietyDrivers(isResident: (actorId: string) => boolean) {
             .sort(([a], [b]) => a.localeCompare(b, 'en'))
             .map(([type, by]) => [type, sorted(by)]),
         ),
-        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget each authorised budget payment ran under.',
+        note: 'Every committed world event is classified; a ResidentTimeSettled record counts once per kind of passive event it replaced. code lists what the system still starts on its own; attributedTo names the decision or act whose budget (or public wages) each authorised payment ran under.',
       };
     },
   };

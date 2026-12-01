@@ -3,6 +3,8 @@ import {
   applyElapsedStudyEvent,
   emptyElapsedStudyState,
   elapsedStudyEffects,
+  recordPublicSpending,
+  PUBLIC_SERVICES_POLICY,
 } from '@aivilization/society';
 import { calculateCirculatingMoneyDelta } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
@@ -10,6 +12,7 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { assertResidentStudyConfiguration, residentStudyPlace } from '../residentStudy';
 import { studyAccountingTransactions } from '../residentStudyAccounting';
+import { movePublicServiceBalance, publicServiceBalance } from '../publicServices';
 
 /** All final monetary/education effects are in the event; verify their process proof before applying. */
 export function applyResidentStudyProjection(
@@ -78,15 +81,20 @@ export function applyResidentStudyProjection(
       throw Error('study-start-world-facts-mismatch');
     // The write decision already fixed the quote. Replay verifies its source and escrow proof,
     // never reprices historical study from a current level, balance, employment or policy callback.
-    const publicFunding = s.terms.allocation.treasuryMicros > 0;
+    const funded = s.terms.allocation.budgetMicros !== undefined;
+    const publicFunding =
+      s.terms.allocation.treasuryMicros + (s.terms.allocation.budgetMicros ?? 0) > 0;
     if (
+      funded !== !!w.publicServices ||
       s.terms.modelVersion !== state.configuration.education.policyVersion ||
       s.terms.sourceId !== state.configuration.source.sourceId ||
       s.terms.sourceKind !== (publicFunding ? 'scenario-public-course' : 'external-course') ||
       s.terms.fundingAuthorityId !==
-        (publicFunding
-          ? `initial-study-grant:${state.configuration.education.policyVersion}`
-          : `personal-study:${s.actorId}`)
+        (!publicFunding
+          ? `personal-study:${s.actorId}`
+          : funded
+            ? `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`
+            : `initial-study-grant:${state.configuration.education.policyVersion}`)
     )
       throw Error('study-initial-funding-quote-mismatch');
   } else {
@@ -149,7 +157,12 @@ export function applyResidentStudyProjection(
     (w.treasury === undefined && (fx.reserve.treasuryMicros || fx.refund.treasuryMicros))
   )
     throw Error('study-insufficient-original-funding');
-  const paidPublic = fx.applied.treasuryMicros / 1e6;
+  const funded = s.terms.allocation.budgetMicros !== undefined;
+  // Before public-services-v1 the treasury's earned share landed in the education account.
+  const paidPublic = funded ? 0 : fx.applied.treasuryMicros / 1e6;
+  const budgetDelta = ((fx.refund.budgetMicros ?? 0) - (fx.reserve.budgetMicros ?? 0)) / 1e6;
+  if (budgetDelta < 0 && publicServiceBalance(w, 'education') + budgetDelta < -1e-9)
+    throw Error('study-insufficient-original-funding');
   const activityTimeByAgent = { ...w.activityTimeByAgent };
   if (fx.reserveTime)
     activityTimeByAgent[s.actorId] = {
@@ -169,8 +182,17 @@ export function applyResidentStudyProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
+  const funds = funded ? movePublicServiceBalance(w, 'education', budgetDelta) : w;
   return {
-    ...w,
+    ...funds,
+    ...(funded && w.publicServices
+      ? {
+          publicServices: recordPublicSpending(w.publicServices, [
+            { payer: 'education', use: 'tuition', amount: (fx.applied.budgetMicros ?? 0) / 1e6 },
+            { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryMicros / 1e6 },
+          ]),
+        }
+      : {}),
     residentStudy: { ...state, process },
     activityTimeByAgent,
     agents: { ...w.agents, [s.actorId]: { ...a, balance, educationScore: p.educationAfter } },

@@ -1,7 +1,23 @@
+import { paidAsEarned } from '@aivilization/society';
 import type { WorldProjection } from '@aivilization/world';
 export function publicLaborDetails(w: WorldProjection, id: string) {
   const s = w.publicLabor?.process.sessions[id];
   if (!s) return undefined;
+  // resident-public-labor-v3 (public-services-v1): paid as earned; what lapsed is not owed.
+  if (paidAsEarned(w.publicLabor.process.policy))
+    return {
+      session: s,
+      source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
+      earned: s.earnedMicros / 1e6,
+      paidGross: s.paidMicros / 1e6,
+      paidNet: (s.paidMicros - s.withheldMicros) / 1e6,
+      tax: s.withheldMicros / 1e6,
+      lapsed: (s.lapsedMicros ?? 0) / 1e6,
+      ...(s.status === 'active'
+        ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
+        : {}),
+      note: 'Public work is paid from the treasury as it happens, at each settlement; nothing is reserved. If the treasury cannot pay, the work ends there and the unpaid part lapses: it is not owed.',
+    };
   return {
     session: s,
     source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
@@ -30,7 +46,9 @@ export function activePublicLaborContext(w: WorldProjection, actorId: string) {
     elapsedMs: s.elapsedMs,
     earned: s.earnedMicros / 1e6,
     paidGross: s.paidMicros / 1e6,
-    protectedGrossRemaining: (s.terms.grossMicros - s.paidMicros) / 1e6,
+    ...(paidAsEarned(state!.process.policy)
+      ? { paidFrom: 'treasury-as-earned', lapsed: (s.lapsedMicros ?? 0) / 1e6 }
+      : { protectedGrossRemaining: (s.terms.grossMicros - s.paidMicros) / 1e6 }),
     readWith: `town city observe --view labor --section ${s.id}`,
     stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}`,
   };

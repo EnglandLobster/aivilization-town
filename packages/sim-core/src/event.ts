@@ -51,6 +51,7 @@ export type CoreEventType =
   | 'OutsideMarketSettled'
   | 'PublicOfficesSettled'
   | 'PublicReliefSettled'
+  | 'PublicCareCharged'
   | 'ResidentVitalityEnabled'
   | 'ResidentEstateSettled'
   | 'ResidentCommonAccountsCommitted'

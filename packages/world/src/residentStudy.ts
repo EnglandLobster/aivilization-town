@@ -10,6 +10,11 @@ import {
   evaluateStudyCost,
   applyStudyEfficiency,
   evaluateAutomaticPromotion,
+  isCompulsoryLevel,
+  quoteStudyTuition,
+  publicFundsSplit,
+  spendableMicros,
+  PUBLIC_SERVICES_POLICY,
   type ElapsedStudyEvent,
   type StudyTerms,
 } from '@aivilization/society';
@@ -34,6 +39,7 @@ import {
 import { studyAccountingTransactions } from './residentStudyAccounting';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from './townFacilities';
 import { premisesServiceFacilityCapacity } from '@aivilization/premises';
+import { publicServiceBalance } from './publicServices';
 
 /** Where a course can be followed: the seeded school, or under town-facilities-v1 any teaching station. */
 export function residentStudyPlace(w: WorldProjection, locationId: string) {
@@ -110,15 +116,16 @@ export function quoteResidentStudy(
     a = w.agents[actorId];
   if (!state || !a) return { accepted: false, reason: 'resident-study-not-enabled' };
   const policy = state.configuration.education,
-    level = a.educationLevel ?? deriveEducationLevel(a.educationScore, policy),
-    cost = evaluateStudyCost({
-      level,
-      durationSeconds,
-      balance: a.balance,
-      inventory: a.inventory,
-      treasuryBalance: w.treasury ?? null,
-      policy,
-    });
+    level = a.educationLevel ?? deriveEducationLevel(a.educationScore, policy);
+  if (w.publicServices) return quoteFundedStudy(w, actorId, durationSeconds, level);
+  const cost = evaluateStudyCost({
+    level,
+    durationSeconds,
+    balance: a.balance,
+    inventory: a.inventory,
+    treasuryBalance: w.treasury ?? null,
+    policy,
+  });
   if (cost.status === 'rejected') return { accepted: false, reason: cost.detail };
   const rate = applyStudyEfficiency({
     educationRatePerSecond: state.configuration.source.educationRatePerSecond,
@@ -149,6 +156,74 @@ export function quoteResidentStudy(
         educationNanoPoints: fixed(rate * durationSeconds, 1e9),
       },
     },
+  };
+}
+/** The public course and the source a quote records, from its rounded allocation. */
+function courseTerms(
+  w: WorldProjection,
+  actorId: string,
+  durationSeconds: number,
+  allocation: StudyTerms['allocation'],
+  funder: string,
+): StudyTerms {
+  const state = w.residentStudy!,
+    a = w.agents[actorId]!,
+    policy = state.configuration.education;
+  const rate = applyStudyEfficiency({
+    educationRatePerSecond: state.configuration.source.educationRatePerSecond,
+    employed: a.job !== null,
+    policy,
+  });
+  const publicFunding = allocation.treasuryMicros + (allocation.budgetMicros ?? 0) > 0;
+  return {
+    modelVersion: policy.policyVersion,
+    sourceKind: publicFunding ? 'scenario-public-course' : 'external-course',
+    sourceId: state.configuration.source.sourceId,
+    fundingAuthorityId: publicFunding ? funder : `personal-study:${actorId}`,
+    allocation: { ...allocation, educationNanoPoints: Math.round(rate * durationSeconds * 1e9) },
+  };
+}
+/**
+ * public-services-v1: the public share of a compulsory course is what public money can pay now,
+ * the education budget account first, then the treasury; the resident pays the rest. Refused only
+ * when the resident cannot pay their share.
+ */
+function quoteFundedStudy(
+  w: WorldProjection,
+  actorId: string,
+  durationSeconds: number,
+  level: ReturnType<typeof deriveEducationLevel>,
+): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
+  const policy = w.residentStudy!.configuration.education,
+    a = w.agents[actorId]!;
+  const quote = quoteStudyTuition({ level, durationSeconds, treasuryBalance: null, policy });
+  if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
+  const tuitionMicros = Math.round(quote.tuition * 1e6);
+  const split = publicFundsSplit({
+    amountMicros: isCompulsoryLevel(level, policy) ? tuitionMicros : 0,
+    accountMicros: spendableMicros(
+      publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.tuition),
+    ),
+    treasuryMicros: spendableMicros(w.treasury),
+  });
+  const residentMicros = tuitionMicros - split.accountMicros - split.treasuryMicros;
+  if (residentMicros > spendableMicros(a.balance))
+    return { accepted: false, reason: 'study-resident-share-unaffordable' };
+  return {
+    accepted: true,
+    terms: courseTerms(
+      w,
+      actorId,
+      durationSeconds,
+      {
+        residentMicros,
+        treasuryMicros: split.treasuryMicros,
+        budgetMicros: split.accountMicros,
+        inventoryNanoUnits: {},
+        educationNanoPoints: 0,
+      },
+      `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`,
+    ),
   };
 }
 type Context = {

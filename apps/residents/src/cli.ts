@@ -59,6 +59,7 @@ const { values, positionals } = parseArgs({
     'market-street': { type: 'boolean' },
     'resident-provision': { type: 'boolean' },
     'resident-spending': { type: 'boolean' },
+    'public-services': { type: 'boolean' },
     initialization: { type: 'string', default: 'settled' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -159,6 +160,11 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--resident-spending (resident-public-spending-v1: founded with a public budget that allocates nothing, so no
           seeded hourly spending; public money moves only by a budget residents enact (set-budget by vote, or the
           mayor's act with --public-offices), which runs every cadence until changed, or by a payment decision)]
+          [--public-services (public-services-v1: the education account pays the public share of tuition and the healthcare
+          account the public share of care, before the treasury; public wages are paid from the treasury as work happens and
+          a session ends when public money runs out, the unpaid rest lapsing; a course falls back to self-pay for what public
+          money cannot cover; public wages and the hospital's fee, public share and admissions per hour are bounded settings
+          residents enact (set-services; the mayor's too with --public-offices))]
   serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
@@ -379,6 +385,7 @@ async function main() {
       'market-street',
       'resident-provision',
       'resident-spending',
+      'public-services',
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -529,6 +536,7 @@ async function main() {
           ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
           ...(values['resident-provision'] ? { residentProvision: true } : {}),
           ...(values['resident-spending'] ? { residentSpending: true } : {}),
+          ...(values['public-services'] ? { publicServices: true } : {}),
         })
       : undefined,
   );

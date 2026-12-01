@@ -54,6 +54,8 @@ export function readFiscalObservation(input: {
   cursor?: string;
   /** Present only in towns with public payments (resident-public-payments-v1). */
   publicMoney?: unknown;
+  /** Present only in towns with public services (public-services-v1): spending by account and use. */
+  publicServices?: unknown;
 }) {
   const history = input.commits;
   // Out-of-range indexes read as absent (Array.prototype.at would wrap negative ones).
@@ -119,6 +121,7 @@ export function readFiscalObservation(input: {
     supportedEventTypes: SUPPORTED,
     currentTreasury: { amount: input.treasury ?? null, observedAtRevision: input.revision },
     ...(input.publicMoney === undefined ? {} : { publicMoney: input.publicMoney }),
+    ...(input.publicServices === undefined ? {} : { publicServices: input.publicServices }),
     historyThroughRevision: anchor,
     groups: [...groups.values()].sort(
       (a, b) =>

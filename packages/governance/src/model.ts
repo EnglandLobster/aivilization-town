@@ -8,6 +8,7 @@ import type {
   PublicEmploymentTerms,
   PublicHousingTerms,
   PublicReliefTerms,
+  PublicServicesTerms,
 } from '@aivilization/society';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -65,6 +66,15 @@ export type PublicAction =
       readonly kind: 'set-relief';
       readonly expectedRevision: number;
       readonly terms: PublicReliefTerms;
+    }
+  | {
+      /**
+       * public-services-v1: every public occupation's hourly wage and the hospital's terms (care
+       * fee, public share, admissions per hour), complete and within code-enforced bounds.
+       */
+      readonly kind: 'set-services';
+      readonly expectedRevision: number;
+      readonly terms: PublicServicesTerms;
     }
   | {
       /** public-offices-v1, direct procedure only: vacate a seat; its election closes a day later. */
@@ -143,7 +153,18 @@ export type PublicJurisdictionGrant = {
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
   readonly offices?: typeof PUBLIC_OFFICES_GRANT;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
+  readonly services?: typeof PUBLIC_SERVICES_GRANT;
 };
+/**
+ * public-services-v1: the electorate (and the office that lists it) may set public wages and the
+ * hospital's terms (`set-services`); budget accounts pay the services they are named for.
+ */
+export const PUBLIC_SERVICES_GRANT = {
+  version: 'public-services-v1',
+  source: 'explicit-scenario-extension',
+  scope: 'public-wages-and-care-terms',
+  effect: 'from-execution-time',
+} as const;
 /**
  * resident-driven-provision-v1: relief is a public setting residents enact; the code only pays
  * what the enacted terms say, from existing treasury money, at each daily boundary.

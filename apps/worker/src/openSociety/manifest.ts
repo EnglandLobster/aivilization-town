@@ -6,7 +6,12 @@ import {
   enablePhysicalHousingRestEvent,
   WORLD_REJECTED_ACTION_RING_VERSION,
 } from '@aivilization/world';
-import { OPEN_LABOR_POLICY, PHYSICAL_HOUSING_REST_POLICY } from '@aivilization/society';
+import {
+  createPublicTransitState,
+  OPEN_LABOR_POLICY,
+  PHYSICAL_HOUSING_REST_POLICY,
+  PUBLIC_TRANSIT_POLICY,
+} from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
 import { enableHousingOccupancyEvent } from '@aivilization/world';
@@ -93,6 +98,7 @@ import {
   allocateTownDistrictResidents,
   createTownDistrictLocations,
   townDistrictCount,
+  townTransitStops,
   TOWN_DISTRICTS_POLICY,
 } from '@aivilization/content';
 import {
@@ -354,7 +360,17 @@ export function createOpenSocietyManifest(input: {
    * seeded hourly budget runs as before.
    */
   residentSpending?: boolean;
+  /**
+   * A transit network (town-transit-v1): one stop at each district's town square; on every
+   * headway a departure with a number of seats leaves each stop for any other, faster than
+   * walking; fares to the treasury, operating costs from the infrastructure budget account then
+   * the treasury, unpaid departures cancelled. Its terms are a public setting (`set-transit`, the
+   * mayor's too when offices are on). Requires publicGovernance and two or more districts; absent:
+   * walking only.
+   */
+  transit?: boolean;
 }): OpenSocietyManifest {
+  if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
   if (input.residentProvision && !input.publicGovernance)
     throw Error('resident-provision-requires-public-governance');
   if (input.residentSpending && !input.publicGovernance)
@@ -384,6 +400,7 @@ export function createOpenSocietyManifest(input: {
     districts > townDistrictCount(OPEN_SOCIETY_MAX_RESIDENTS)
   )
     throw new Error('invalid-town-district-count');
+  if (input.transit && districts < 2) throw Error('transit-requires-two-districts');
   const residenceCapacity = input.residenceCapacity;
   if (
     residenceCapacity !== undefined &&
@@ -480,6 +497,15 @@ export function createOpenSocietyManifest(input: {
             offices: input.publicOffices === true,
             immigration: input.immigration !== undefined,
             relief: input.residentProvision === true,
+            transit: input.transit === true,
+          }),
+        }
+      : {}),
+    ...(input.transit
+      ? {
+          publicTransit: createPublicTransitState({
+            at: premisesWorld.clock.now,
+            stops: townTransitStops(districts),
           }),
         }
       : {}),
@@ -940,6 +966,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentSpending
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
         : {}),
+      ...(input.transit ? { transit: PUBLIC_TRANSIT_POLICY.version } : {}),
       townWorld: TOWN_DISTRICTS_POLICY.version,
       townDistricts: String(districts),
       ...(residenceCapacity === undefined

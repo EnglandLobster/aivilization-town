@@ -442,6 +442,8 @@ export function dispatchWorldCommand(input: {
         'ResidentParticipate',
         'participation requires an accepted booking or care agreement',
       );
+    case 'ResidentTransitRide':
+      return rejectCommand(input, 'ResidentTransitRide', 'use-public-transit-application-port');
     case 'RegisterAgent':
       return handleRegisterAgentCommand({
         command: input.command as CommandEnvelope<'RegisterAgent', unknown>,

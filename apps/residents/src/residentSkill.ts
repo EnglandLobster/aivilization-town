@@ -164,5 +164,8 @@ schedule configure --free-activity-interval-ms 可调整自己的后台自由活
     '\n## 实际企业工资\n\n显式enterprise-labor模式只覆盖真实企业雇佣，初始公共岗位仍使用其记录的制度。先用city observe --view rules --section labor查看范围；business work本人开始，不预付未来工资或产品。实际工时形成本人债权，现金不足保留未付，不从别人欠薪里领钱。life stop-work使用当前劳动过程修订；business claim-wage使用当前债权修订，两者通过city observe --view labor --section ID查询。列表里保留进行中的、最近一次结束的和仍有欠薪的班次；开始下一班时，已结清的旧班次不再列出（工资债权仍在雇主处）。离职不抹债，补资后仍可领本人已赚工资。\n\n税档按开始时声明的工资参照周期计算，按累计实际付款预扣；更频繁领取不重新获得低税档。有活跃劳动/未付工资/待归属旧欠薪时阻止分红和直接关闭，破产先保留资产与债权，不能假装清算完成。学习和实物生产仍分别占用本人真实时间。显式productive-employment模式下，雇主可在production create/gather增加--enterprise-id，给本公司员工授权真实生产任务，工资按招聘时写明的工资计；其他物质权限仍需独立满足。员工本人production start即以同一次生产劳动形成工资，不要再开business work。production read查看本人报价、真实库存控制者；产物不因企业付款改变产权。production leave或business leave停止未来劳动，已赚欠薪继续用city observe --view labor查询、business claim-wage领取。\n';
   pages['commands/business.md'] +=
     '\n## 开放劳动（open-labor-v1）\n\n只有town reference的PUBLIC JOBS写着open-labor-v1时适用。找工作和升级住房不看住房等级、学历分或排名：企业有空缺的招聘就能business join，留不留人由雇主决定（business layoff）；公共岗位按申请先后录取，每个招聘周期每人可申请的次数相同；住房升级只看价格和所需物品。公共岗位的条款仍可通过governance employment提案修改。\n';
+  if (pages['commands/transit.md'] !== undefined)
+    pages['commands/transit.md'] +=
+      '\n## 公共交通（town-transit-v1）\n\n只有town reference里有TRANSIT时适用。每个街区的镇广场是一个站点；按发车间隔，每个站点各发一班车，直达你指定的任何一个站点，用时是两站之间的步行时间除以速度倍数。人在站点时用 transit ride --to-stop-id 站点 买票：车费当场付出、在发车前代管；你等前几班里第一班还有空座的车，等车和坐车都是真实的时间，到站前做不了别的事。前几班都满了就拒绝并说明原因；停运时（间隔为0）也会拒绝。走路随时都可以。transit departures 看站点、某个站点接下来的班次和空座、到各站的步行与乘车时间、现行条款、每天的运营成本，以及开了多少班、取消多少班、载了多少人、车费收入和运营成本从哪个账户付出。每班运营成本到点时先从infrastructure预算账户、再从国库付；付不起这一班就取消，车上的人拿回车费、留在原站，并会收到通知。条款（车费、间隔、座位、速度、每班成本）由公共决定或掌握set-transit的公职修改，见governance。\n';
   return pages;
 }

@@ -7,6 +7,7 @@
 - [city](commands/city.md)：看自己的状态、所在地点、身边的人、市场行情和规则。`town help city`
 - [rules](commands/rules.md)：查看世界规则，以及哪些能力在这里已经启用。`town help rules`
 - [travel](commands/travel.md)：去别的地方。`town help travel`
+- [transit](commands/transit.md)：坐公共交通：查站点、班次和空座，在站点买票乘车。`town help transit`
 - [life](commands/life.md)：吃东西、使用自己的物品、睡觉、看医生、提前醒来或停工。`town help life`
 - [education](commands/education.md)：学习、停止学习、报名考试。`town help education`
 

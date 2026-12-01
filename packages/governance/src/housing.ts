@@ -1,4 +1,9 @@
-import { PUBLIC_HOUSING_GRANT, PUBLIC_RELIEF_GRANT, type PublicGovernanceState } from './model';
+import {
+  PUBLIC_HOUSING_GRANT,
+  PUBLIC_RELIEF_GRANT,
+  PUBLIC_TRANSIT_GRANT,
+  type PublicGovernanceState,
+} from './model';
 import { assertPublicGrant } from './validation';
 /** A resident vote cannot expand the jurisdiction granted by the simulation. */
 export function enablePublicHousingAuthority(state: PublicGovernanceState): PublicGovernanceState {
@@ -18,6 +23,17 @@ export function enablePublicReliefAuthority(state: PublicGovernanceState): Publi
     ...state.grant,
     actions: [...state.grant.actions, 'set-relief' as const],
     relief: PUBLIC_RELIEF_GRANT,
+  };
+  assertPublicGrant(grant);
+  return { ...state, grant };
+}
+/** town-transit-v1: the electorate may set the transit network's terms (`set-transit`). */
+export function enablePublicTransitAuthority(state: PublicGovernanceState): PublicGovernanceState {
+  if (state.grant.transit) throw Error('public-transit-already-enabled');
+  const grant = {
+    ...state.grant,
+    actions: [...state.grant.actions, 'set-transit' as const],
+    transit: PUBLIC_TRANSIT_GRANT,
   };
   assertPublicGrant(grant);
   return { ...state, grant };

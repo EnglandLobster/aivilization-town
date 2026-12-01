@@ -1,0 +1,522 @@
+/**
+ * town-transit-v1: a public transit network is infrastructure the code provides and keeps running
+ * (SOCIETY_ARCHITECTURE §4.1); whether to ride, and the terms it runs on, are the residents'.
+ *
+ * The network is a fixed set of stops (chosen at founding from public places). On every headway
+ * of the founding instant's grid one departure leaves every stop; it has a number of seats, taken
+ * first come, first served, and carries its riders directly to the stop each named, faster than
+ * walking by the speed factor. A rider at a stop takes the first departure with a free seat among
+ * the next few; the wait and the ride are real time. The fare is held in escrow from booking and
+ * goes to the treasury when the departure leaves. Every departure costs its operating cost, paid
+ * when it is due from the infrastructure budget account first and then from the treasury (its own
+ * fares count, having just arrived there). A departure the two cannot pay is cancelled: its riders
+ * get their fares back and are free at their stop. Nothing is owed and no money is made.
+ *
+ * Fare, headway (0 suspends service), seats, speed and operating cost are public settings with
+ * bounds in code, changed by residents (`set-transit`); the operating cost cannot fall below a
+ * floor that grows with seats and speed, so a level of service always has a price.
+ */
+export const PUBLIC_TRANSIT_POLICY = {
+  version: 'town-transit-v1',
+  /** Departures leave on multiples of this from the founding instant; a headway is whole steps. */
+  gridMs: 900_000,
+  /** A ride takes the first departure with a free seat among this many next departures. */
+  lookAheadDepartures: 4,
+  /** Whole money per ride. */
+  maxFare: 100,
+  /** Minutes; 0 suspends service, otherwise a multiple of the grid up to this. */
+  maxHeadwayMinutes: 240,
+  maxSeats: 40,
+  minSpeedFactor: 1.5,
+  maxSpeedFactor: 4,
+  /** The speed factor is a whole number of these steps. */
+  speedFactorStep: 0.5,
+  maxCostPerDeparture: 1_000,
+  /** Floor of the operating cost of one departure: this much per seat per unit of speed. */
+  costPerSeatSpeed: 0.5,
+  /** Operating costs are paid from this public budget account first, then from the treasury. */
+  budgetService: 'infrastructure',
+} as const;
+
+export type PublicTransitTerms = {
+  /** Whole money per ride, to the treasury. */
+  readonly fare: number;
+  /** Minutes between departures from each stop; 0 suspends service. */
+  readonly headwayMinutes: number;
+  readonly seats: number;
+  /** A ride takes the walking time between the stops divided by this. */
+  readonly speedFactor: number;
+  /** Whole money each departure costs to run, paid when it is due. */
+  readonly costPerDeparture: number;
+};
+/**
+ * The town is founded with service running: a departure an hour from every stop, 8 seats, two and
+ * a half times walking speed, a fare of 5 and an operating cost of 10 a departure (the floor for 8
+ * seats at 2.5x; about an hour of a public job's pay).
+ */
+export const PUBLIC_TRANSIT_FOUNDING_TERMS: PublicTransitTerms = {
+  fare: 5,
+  headwayMinutes: 60,
+  seats: 8,
+  speedFactor: 2.5,
+  costPerDeparture: 10,
+};
+export type PublicTransitSource =
+  | { readonly kind: 'founding' }
+  | {
+      /** A voted decision, or an office act (its ID in `proposalId`). */
+      readonly kind: 'public-decision';
+      readonly proposalId: string;
+      readonly actorId: string;
+      readonly procedureRevision: number;
+    };
+export type PublicTransitRevision = {
+  readonly revision: number;
+  readonly terms: PublicTransitTerms;
+  readonly changedAt: number;
+  readonly source: PublicTransitSource;
+};
+/** One booked ride, waiting for its departure. */
+export type PublicTransitRide = {
+  readonly id: string;
+  readonly riderId: string;
+  readonly fromStopId: string;
+  readonly toStopId: string;
+  readonly bookedAt: number;
+  readonly departureAt: number;
+  /** Uncongested walking time between the stops; the ride takes it divided by the speed factor. */
+  readonly walkSeconds: number;
+  readonly rideSeconds: number;
+  readonly arrivesAt: number;
+  readonly fare: number;
+  /** The terms revision the ride was booked under. */
+  readonly revision: number;
+};
+/** A departure someone has booked: its riders in booking order. */
+export type PublicTransitBookedDeparture = {
+  readonly at: number;
+  readonly stopId: string;
+  readonly riderIds: readonly string[];
+};
+export type PublicTransitStats = {
+  readonly departuresRun: number;
+  readonly departuresCancelled: number;
+  readonly ridesBooked: number;
+  readonly ridersCarried: number;
+  readonly ridersRefunded: number;
+  readonly fareRevenue: number;
+  readonly faresRefunded: number;
+  readonly operatingCostPaid: number;
+  readonly paidFromBudget: number;
+  readonly paidFromTreasury: number;
+};
+export type PublicTransitState = {
+  readonly policy: typeof PUBLIC_TRANSIT_POLICY;
+  readonly foundedAt: number;
+  readonly stops: readonly string[];
+  readonly current: PublicTransitRevision;
+  /** The next scheduled departure instant while service runs; absent while suspended. */
+  readonly nextAt?: number;
+  /** Booked departures by `departureKey`. */
+  readonly departures: Readonly<Record<string, PublicTransitBookedDeparture>>;
+  /** Booked rides by rider: one at a time. */
+  readonly rides: Readonly<Record<string, PublicTransitRide>>;
+  /** Fares held for booked rides (`rides`' fares). */
+  readonly escrow: number;
+  readonly stats: PublicTransitStats;
+};
+export type PublicTransitChanged = {
+  readonly previousRevision: number;
+  readonly next: PublicTransitRevision;
+  readonly nextAt?: number;
+};
+export type PublicTransitRiderOutcome = {
+  readonly rideId: string;
+  readonly riderId: string;
+  readonly toStopId: string;
+  readonly fare: number;
+  readonly rideSeconds: number;
+  readonly arrivesAt: number;
+  readonly bookedAt: number;
+  /** boarded: rides on; refunded: departure cancelled; absent: no longer in town (fare kept). */
+  readonly outcome: 'boarded' | 'refunded' | 'absent';
+};
+export type PublicTransitDepartureOutcome = {
+  readonly stopId: string;
+  readonly status: 'ran' | 'cancelled';
+  readonly riders: readonly PublicTransitRiderOutcome[];
+  /** Fares that went to the treasury (all of a departure that ran; absentees' otherwise). */
+  readonly faresToTreasury: number;
+  readonly cost: number;
+  readonly fromBudget: number;
+  readonly fromTreasury: number;
+};
+/** The departures due at one instant, in stop order, with the terms in force and their source. */
+export type PublicTransitSettlement = {
+  readonly policyVersion: typeof PUBLIC_TRANSIT_POLICY.version;
+  readonly at: number;
+  readonly revision: number;
+  readonly source: PublicTransitSource;
+  readonly departures: readonly PublicTransitDepartureOutcome[];
+  readonly nextAt?: number;
+};
+
+const MINUTE = 60_000;
+const EMPTY_STATS: PublicTransitStats = {
+  departuresRun: 0,
+  departuresCancelled: 0,
+  ridesBooked: 0,
+  ridersCarried: 0,
+  ridersRefunded: 0,
+  fareRevenue: 0,
+  faresRefunded: 0,
+  operatingCostPaid: 0,
+  paidFromBudget: 0,
+  paidFromTreasury: 0,
+};
+export const departureKey = (at: number, stopId: string) => `${at}|${stopId}`;
+/** The lowest operating cost a departure may have at these seats and speed. */
+export function publicTransitCostFloor(t: Pick<PublicTransitTerms, 'seats' | 'speedFactor'>) {
+  return Math.ceil(t.seats * t.speedFactor * PUBLIC_TRANSIT_POLICY.costPerSeatSpeed);
+}
+const whole = (n: unknown, min: number, max: number): n is number =>
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= min && n <= max;
+
+export function assertPublicTransitTerms(t: PublicTransitTerms): void {
+  const p = PUBLIC_TRANSIT_POLICY;
+  const gridMinutes = p.gridMs / MINUTE;
+  const speedSteps =
+    typeof t?.speedFactor === 'number' ? t.speedFactor / p.speedFactorStep : Number.NaN;
+  if (
+    !t ||
+    typeof t !== 'object' ||
+    Array.isArray(t) ||
+    Object.keys(t).length !== 5 ||
+    !whole(t.fare, 0, p.maxFare) ||
+    !whole(t.headwayMinutes, 0, p.maxHeadwayMinutes) ||
+    t.headwayMinutes % gridMinutes !== 0 ||
+    !whole(t.seats, 1, p.maxSeats) ||
+    !Number.isSafeInteger(speedSteps) ||
+    t.speedFactor < p.minSpeedFactor ||
+    t.speedFactor > p.maxSpeedFactor ||
+    !whole(t.costPerDeparture, 1, p.maxCostPerDeparture) ||
+    t.costPerDeparture < publicTransitCostFloor(t)
+  )
+    throw Error('public-transit-terms-outside-bounds');
+}
+const headwayMs = (t: PublicTransitTerms) => t.headwayMinutes * MINUTE;
+/** The first scheduled departure strictly after `at` at this headway; undefined when suspended. */
+function departureAfter(
+  s: Pick<PublicTransitState, 'foundedAt'>,
+  t: PublicTransitTerms,
+  at: number,
+) {
+  const h = headwayMs(t);
+  if (h === 0) return undefined;
+  return s.foundedAt + (Math.floor((at - s.foundedAt) / h) + 1) * h;
+}
+
+export function createPublicTransitState(input: {
+  readonly at: number;
+  readonly stops: readonly string[];
+  readonly terms?: PublicTransitTerms;
+}): PublicTransitState {
+  if (!Number.isSafeInteger(input.at) || input.at < 0)
+    throw Error('invalid-public-transit-founding');
+  if (
+    input.stops.length < 2 ||
+    new Set(input.stops).size !== input.stops.length ||
+    input.stops.some((id) => typeof id !== 'string' || id.length === 0)
+  )
+    throw Error('public-transit-needs-two-stops');
+  const terms = { ...(input.terms ?? PUBLIC_TRANSIT_FOUNDING_TERMS) };
+  assertPublicTransitTerms(terms);
+  const base = { foundedAt: input.at };
+  const nextAt = departureAfter(base, terms, input.at);
+  return {
+    policy: { ...PUBLIC_TRANSIT_POLICY },
+    foundedAt: input.at,
+    stops: [...input.stops],
+    current: { revision: 1, terms, changedAt: input.at, source: { kind: 'founding' } },
+    ...(nextAt === undefined ? {} : { nextAt }),
+    departures: {},
+    rides: {},
+    escrow: 0,
+    stats: { ...EMPTY_STATS },
+  };
+}
+
+/** A change of terms. A new headway reschedules the next departure; booked rides keep theirs. */
+export function enactPublicTransit(input: {
+  readonly state: PublicTransitState;
+  readonly at: number;
+  readonly expectedRevision: number;
+  readonly terms: PublicTransitTerms;
+  readonly source: Extract<PublicTransitSource, { kind: 'public-decision' }>;
+}): PublicTransitChanged {
+  const s = input.state;
+  if (input.expectedRevision !== s.current.revision)
+    throw Error('public-transit-revision-conflict');
+  assertPublicTransitTerms(input.terms);
+  const t = input.terms;
+  const terms: PublicTransitTerms = {
+    fare: t.fare,
+    headwayMinutes: t.headwayMinutes,
+    seats: t.seats,
+    speedFactor: t.speedFactor,
+    costPerDeparture: t.costPerDeparture,
+  };
+  const nextAt =
+    terms.headwayMinutes === s.current.terms.headwayMinutes
+      ? s.nextAt
+      : departureAfter(s, terms, input.at);
+  return {
+    previousRevision: s.current.revision,
+    next: {
+      revision: s.current.revision + 1,
+      terms,
+      changedAt: input.at,
+      source: { ...input.source },
+    },
+    ...(nextAt === undefined ? {} : { nextAt }),
+  };
+}
+export function applyPublicTransitChange(
+  s: PublicTransitState,
+  c: PublicTransitChanged,
+): PublicTransitState {
+  if (c.previousRevision !== s.current.revision || c.next.revision !== s.current.revision + 1)
+    throw Error('public-transit-revision-conflict');
+  const { nextAt: _old, ...rest } = s;
+  void _old;
+  return {
+    ...rest,
+    current: structuredClone(c.next),
+    ...(c.nextAt === undefined ? {} : { nextAt: c.nextAt }),
+  };
+}
+
+/** The next departures from a stop that a booking now could take, with seats taken and free. */
+export function upcomingPublicTransitDepartures(
+  s: PublicTransitState,
+  stopId: string,
+  at: number,
+): readonly { readonly at: number; readonly seatsTaken: number; readonly seatsFree: number }[] {
+  const t = s.current.terms;
+  const first = departureAfter(s, t, at);
+  if (first === undefined) return [];
+  return Array.from({ length: s.policy.lookAheadDepartures }, (_, k) => {
+    const when = first + k * headwayMs(t);
+    const taken = s.departures[departureKey(when, stopId)]?.riderIds.length ?? 0;
+    return { at: when, seatsTaken: taken, seatsFree: Math.max(0, t.seats - taken) };
+  });
+}
+
+/**
+ * A ride from the stop the rider is at to another stop: the first departure with a free seat in
+ * the look-ahead window, the fare paid into escrow now. Refused with the reason otherwise.
+ */
+export function decidePublicTransitRide(input: {
+  readonly state: PublicTransitState;
+  readonly at: number;
+  readonly rideId: string;
+  readonly riderId: string;
+  readonly fromStopId: string;
+  readonly toStopId: string;
+  /** Uncongested walking seconds between the stops; undefined when there is no route. */
+  readonly walkSeconds: number | undefined;
+  readonly balance: number;
+}): { accepted: true; ride: PublicTransitRide } | { accepted: false; reason: string } {
+  const s = input.state,
+    t = s.current.terms;
+  const no = (reason: string) => ({ accepted: false as const, reason });
+  if (!s.stops.includes(input.fromStopId)) return no('transit-not-at-a-stop');
+  if (!s.stops.includes(input.toStopId)) return no('transit-unknown-stop');
+  if (input.toStopId === input.fromStopId) return no('transit-already-at-this-stop');
+  if (Object.hasOwn(s.rides, input.riderId)) return no('transit-ride-already-booked');
+  if (t.headwayMinutes === 0) return no('transit-service-suspended');
+  if (input.walkSeconds === undefined || !(input.walkSeconds > 0)) return no('transit-no-route');
+  const departure = upcomingPublicTransitDepartures(s, input.fromStopId, input.at).find(
+    (d) => d.seatsFree > 0,
+  );
+  if (!departure) return no('transit-departures-full');
+  if (!(input.balance >= t.fare)) return no('transit-fare-unaffordable');
+  const rideSeconds = Math.ceil(input.walkSeconds / t.speedFactor);
+  return {
+    accepted: true,
+    ride: {
+      id: input.rideId,
+      riderId: input.riderId,
+      fromStopId: input.fromStopId,
+      toStopId: input.toStopId,
+      bookedAt: input.at,
+      departureAt: departure.at,
+      walkSeconds: input.walkSeconds,
+      rideSeconds,
+      arrivesAt: departure.at + rideSeconds * 1000,
+      fare: t.fare,
+      revision: s.current.revision,
+    },
+  };
+}
+export function applyPublicTransitRide(
+  s: PublicTransitState,
+  ride: PublicTransitRide,
+): PublicTransitState {
+  if (Object.hasOwn(s.rides, ride.riderId)) throw Error('transit-ride-already-booked');
+  const key = departureKey(ride.departureAt, ride.fromStopId);
+  const booked = s.departures[key];
+  return {
+    ...s,
+    departures: {
+      ...s.departures,
+      [key]: {
+        at: ride.departureAt,
+        stopId: ride.fromStopId,
+        riderIds: [...(booked?.riderIds ?? []), ride.riderId],
+      },
+    },
+    rides: { ...s.rides, [ride.riderId]: structuredClone(ride) },
+    escrow: s.escrow + ride.fare,
+    stats: { ...s.stats, ridesBooked: s.stats.ridesBooked + 1 },
+  };
+}
+
+/** The next instant something is due: a scheduled departure or a booked one; undefined: none. */
+export function nextPublicTransitDue(s: PublicTransitState): number | undefined {
+  let next = s.nextAt;
+  for (const d of Object.values(s.departures)) if (next === undefined || d.at < next) next = d.at;
+  return next;
+}
+
+/**
+ * Infrastructure operating cost paid from the infrastructure budget account first, then from the
+ * treasury, whole or not at all: undefined when the two together cannot pay it. (Minimal local
+ * form; a shared public-services rule may replace it.)
+ */
+export function payInfrastructureCost(input: {
+  readonly cost: number;
+  readonly budget: number;
+  readonly treasury: number;
+}): { readonly fromBudget: number; readonly fromTreasury: number } | undefined {
+  const budget = Math.max(0, input.budget),
+    treasury = Math.max(0, input.treasury);
+  if (!(input.cost >= 0) || budget + treasury < input.cost) return undefined;
+  const fromBudget = Math.min(input.cost, budget);
+  return { fromBudget, fromTreasury: input.cost - fromBudget };
+}
+
+/**
+ * Due exactly at `nextPublicTransitDue`. Every stop's scheduled departure (when on the grid) and
+ * every booked departure at this instant, in stop order: its fares go to the treasury and its
+ * operating cost is paid (budget, then treasury); when that cannot be paid it is cancelled and its
+ * riders' fares come back. A rider no longer in town does not board; their fare stays paid.
+ */
+export function decidePublicTransitSettlement(
+  s: PublicTransitState,
+  at: number,
+  facts: {
+    readonly budget: number;
+    readonly treasury: number;
+    readonly present: (riderId: string) => boolean;
+  },
+): PublicTransitSettlement | undefined {
+  if (at !== nextPublicTransitDue(s)) return undefined;
+  const t = s.current.terms;
+  const scheduled = s.nextAt === at;
+  let budget = facts.budget,
+    treasury = facts.treasury;
+  const departures: PublicTransitDepartureOutcome[] = [];
+  for (const stopId of s.stops) {
+    const booked = s.departures[departureKey(at, stopId)];
+    if (!scheduled && !booked) continue;
+    const rides = (booked?.riderIds ?? []).map((id) => s.rides[id]!);
+    const fares = rides.reduce((sum, r) => sum + r.fare, 0);
+    const paid = payInfrastructureCost({
+      cost: t.costPerDeparture,
+      budget,
+      treasury: treasury + fares,
+    });
+    const outcome = (r: PublicTransitRide, o: PublicTransitRiderOutcome['outcome']) => ({
+      rideId: r.id,
+      riderId: r.riderId,
+      toStopId: r.toStopId,
+      fare: r.fare,
+      rideSeconds: r.rideSeconds,
+      arrivesAt: r.arrivesAt,
+      bookedAt: r.bookedAt,
+      outcome: o,
+    });
+    if (paid) {
+      budget -= paid.fromBudget;
+      treasury += fares - paid.fromTreasury;
+      departures.push({
+        stopId,
+        status: 'ran',
+        riders: rides.map((r) => outcome(r, facts.present(r.riderId) ? 'boarded' : 'absent')),
+        faresToTreasury: fares,
+        cost: t.costPerDeparture,
+        ...paid,
+      });
+      continue;
+    }
+    const riders = rides.map((r) => outcome(r, facts.present(r.riderId) ? 'refunded' : 'absent'));
+    const kept = riders.filter((r) => r.outcome === 'absent').reduce((a, r) => a + r.fare, 0);
+    treasury += kept;
+    departures.push({
+      stopId,
+      status: 'cancelled',
+      riders,
+      faresToTreasury: kept,
+      cost: 0,
+      fromBudget: 0,
+      fromTreasury: 0,
+    });
+  }
+  const nextAt = scheduled ? departureAfter(s, t, at) : s.nextAt;
+  return {
+    policyVersion: s.policy.version,
+    at,
+    revision: s.current.revision,
+    source: structuredClone(s.current.source),
+    departures,
+    ...(nextAt === undefined ? {} : { nextAt }),
+  };
+}
+export function applyPublicTransitSettlement(
+  s: PublicTransitState,
+  x: PublicTransitSettlement,
+): PublicTransitState {
+  const departures = { ...s.departures };
+  const rides = { ...s.rides };
+  let escrow = s.escrow;
+  const stats = { ...s.stats };
+  for (const d of x.departures) {
+    delete departures[departureKey(x.at, d.stopId)];
+    for (const r of d.riders) {
+      delete rides[r.riderId];
+      escrow -= r.fare;
+      if (r.outcome === 'boarded') stats.ridersCarried++;
+      if (r.outcome === 'refunded') {
+        stats.ridersRefunded++;
+        stats.faresRefunded += r.fare;
+      }
+    }
+    stats.fareRevenue += d.faresToTreasury;
+    if (d.status === 'ran') stats.departuresRun++;
+    else stats.departuresCancelled++;
+    stats.operatingCostPaid += d.cost;
+    stats.paidFromBudget += d.fromBudget;
+    stats.paidFromTreasury += d.fromTreasury;
+  }
+  const { nextAt: _old, ...rest } = s;
+  void _old;
+  return {
+    ...rest,
+    ...(x.nextAt === undefined ? {} : { nextAt: x.nextAt }),
+    departures,
+    rides,
+    escrow,
+    stats,
+  };
+}

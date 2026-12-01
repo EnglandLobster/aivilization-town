@@ -181,6 +181,18 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   // Who or what started each committed world event (SOCIETY_ARCHITECTURE §1.1).
   const drivers = createSocietyDrivers((id) => residents.has(id));
   // outside-market-trader-v1: what the outside kept and what it moved on its own.
+  // town-transit-v1: rides and departures; faresHeld is the fare escrow still in custody.
+  const transit = {
+    ridesBooked: 0,
+    departuresRun: 0,
+    departuresCancelled: 0,
+    ridersCarried: 0,
+    ridersRefunded: 0,
+    faresToTreasury: 0,
+    operatingCostPaid: 0,
+    faresHeld: 0,
+  };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   const outside = {
     spreadKept: 0,
     days: 0,
@@ -327,6 +339,27 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         return;
       case 'PublicReliefSettled':
         // resident-driven-provision-v1: its only money is the relief transfers traced above.
+        return;
+      case 'PublicTransitRideBooked':
+        // town-transit-v1: the fare into escrow (traced above); it is held until the departure.
+        transit.ridesBooked++;
+        transit.faresHeld += num(record(p.ride)?.fare);
+        return;
+      case 'PublicTransitDeparturesSettled':
+        // Fares to the treasury or back to riders, operating costs to the outside (all traced).
+        for (const raw of list(record(p.settlement)?.departures)) {
+          const d = record(raw) ?? {};
+          if (d.status === 'ran') transit.departuresRun++;
+          else transit.departuresCancelled++;
+          transit.faresToTreasury += num(d.faresToTreasury);
+          transit.operatingCostPaid += num(d.cost);
+          for (const rider of list(d.riders)) {
+            const r = record(rider) ?? {};
+            transit.faresHeld -= num(r.fare);
+            if (r.outcome === 'boarded') transit.ridersCarried++;
+            if (r.outcome === 'refunded') transit.ridersRefunded++;
+          }
+        }
         return;
       case 'AgentDied':
         // Its cash and goods move into estate custody (traced above as accounting transactions).
@@ -611,6 +644,17 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
                 goodsIn: round(outside.goodsIn),
                 goodsOut: round(outside.goodsOut),
                 shocks: outside.shocks.map((x) => ({ ...x })),
+              },
+            }
+          : {}),
+        ...(manifest.provenance.transit
+          ? {
+              transit: {
+                policyVersion: manifest.provenance.transit,
+                ...transit,
+                faresToTreasury: round(transit.faresToTreasury),
+                operatingCostPaid: round(transit.operatingCostPaid),
+                faresHeld: round(transit.faresHeld),
               },
             }
           : {}),

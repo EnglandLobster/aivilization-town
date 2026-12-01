@@ -32,6 +32,7 @@ town governance propose 的 --action 接受一个单引号包裹的 JSON 对象�
 - set-budget：expectedRevision用currentPolicyRevision；terms为 cadenceMs、minimumTreasuryReserve、allocations。每条allocation为 service 与 amountPerCadence；服务种类和资金边界见status。cadenceMs至少60000，这是结算工作量边界。
 - set-subsidy：expectedRevision用currentPolicyRevision；terms为 minimumBalance 与 maxSubsidy，仍受公开财政边界约束。
 - set-relief：仅当status中grant.actions含set-relief。镇上没有白给的食物：身体再差也不会自动领到东西，救济只按居民定下的条款发。expectedRevision用status中enacted.relief.current.revision；terms为 axis（satiety、energy或health）、below（0到100）、amount（0到50的整数，0即关闭）。生效后在每个模拟日的结算时刻，对当时这项身体数值低于below的每位在世居民从国库整笔付amount，按居民ID顺序；国库不够时其余付款作废，不欠债、不造钱或造物。每次发放都记为系统执行，署名到定下现行条款的决定或公职行为；已付与作废累计见enacted.relief。
+- set-transit：仅当status中grant.actions含set-transit。公共交通的条款：expectedRevision用status中enacted.transit.current.revision；terms为 fare（每次车费，0到100的整数）、headwayMinutes（每个站点两班之间的分钟数，0即停运，否则是15的倍数且不超过240）、seats（每班座位，1到40）、speedFactor（比步行快几倍，1.5到4，以0.5为一档）、costPerDeparture（每班运营成本，整数，不低于 座位×速度×0.5 向上取整，不超过1000）。五项都要写全。从下一班起生效，已订的车保持原来的班次。每班到点时先从infrastructure预算账户、再从国库付运营成本，付不起就取消这一班并退车费；车费进国库。每班结算记为系统执行，署名到定下现行条款的决定或公职行为；站点、班次、空座和累计统计见 town transit departures。
 - set-procedure：expectedRevision用procedureRevision；terms完整保留或修改status中的procedure。electorate不得超出grant.residents；minimumTurnout与minimumYes是人数；allowVoteChanges是布尔值；minimumVotingMs、maximumVotingMs、executionWindowMs以毫秒计；executors可以是字符串electorate或名册内的居民ID数组。修改必须经旧程序通过，未执行的旧程序权限随后失效。
 - invalidate-decision：此项不用terms；顶层为kind、proposalId、expectedRevision、reason，指向尚未执行的已批准提案。已经发生的事实不能这样删除。
 - pay：仅当status中grant.actions含pay。不用expectedRevision和terms；顶层为kind、source、recipient、amount、purpose。source是 {"kind":"treasury"} 或 {"kind":"budget","service":"服务名"}（预算账户）；recipient是 {"kind":"resident","id":居民ID}、{"kind":"enterprise","id":企业ID}、{"kind":"common-account","id":共同账户ID}，或国库/另一个预算账户。purpose是你写的用途原文，不产生任何效果。执行时一次付清：来源余额不足或收款方不可收款就拒绝，什么都不动，决定不被消费；不会部分支付或欠债。没有条件、分期或撤回；需要条件可用合同或流程。各公共账户余额与最近付款见status的publicMoney或 town city observe --view fiscal。
@@ -56,6 +57,7 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 - 履职：现任用 town governance act --office 席位ID --action '{...}' [--text "理由"] 单独、立即发出本席位列出的一个动作。JSON与propose相同，检查和执行路径与已批准的公共决定相同，结果记为署名、公开的公职行为（id形如office-act-N）。不能付钱给自己；不能制造国库债务、凭空造钱或改变物理规则。
 - set-bank（行长）：expectedRevision用offices中bank.revision；terms为 depositDailyInterestRate（0到0.01）、loanDailyInterestRate（0到0.05，且不低于存款利率）、reserveRatio（0.1到1）。从下一次计息起生效：存款利息按新利率，已发放贷款保持原利率，准备金率用于之后的放贷判断。
 - set-relief（镇长，仅当启用救济）：与直接程序中的set-relief相同。
+- set-transit（镇长，仅当启用公共交通）：与直接程序中的set-transit相同。
 - set-immigration（镇长，仅当启用迁入）：expectedRevision用offices中immigrationLimits的当前修订（未改过为1）；terms为 maxArrivalsPerInterval 与 maxPopulation，都不得超过建镇时定下的人口硬上限。从下一次每日评估起生效。
 - 薪水：每个模拟日从国库付给现任，按在任时长折算；国库不够时未付部分作废，不形成欠款。已付与作废的累计见offices。
 - 撤销与罢免只走直接程序：propose invalidate-decision，proposalId填公职行为id，expectedRevision填该行为的revision。通过并执行后，长期设置（税、预算、补贴、救济、住房、就业、银行利率、迁入限额）回到该行为之前的值，前提是之后没有别的改动；已付出的钱不会追回，已移交的资源控制也不会自动收回。propose remove-officer（officeId、holderId、reason）通过并执行后席位空缺，一天后重新选举。空缺席位的参数仍可用直接程序调整。

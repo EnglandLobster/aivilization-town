@@ -15,6 +15,7 @@ export type CoreCommandType =
   | 'ResidentServiceWork'
   | 'ResidentMaterialWork'
   | 'ResidentParticipate'
+  | 'ResidentTransitRide'
   | 'AgentProduce'
   | 'AgentTrade'
   | 'AgentGiveResource'

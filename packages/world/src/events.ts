@@ -5,7 +5,8 @@ import type {
 } from './publicOffices';
 import type { PublicPaymentCommit } from './publicPayment';
 import type { PublicReliefSettledPayload } from './publicRelief';
-import type { PublicReliefChanged } from '@aivilization/society';
+import type { PublicReliefChanged, PublicTransitChanged } from '@aivilization/society';
+import type { PublicTransitRideBookedPayload, PublicTransitSettledPayload } from './publicTransit';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import type { ResidentAdmissionEnabledPayload } from './residentAdmission';
 import type { ResidentEstateCreditPayload } from './residentEstateCredit';
@@ -1766,9 +1767,13 @@ export type WorldEventPayloadByType = {
     readonly immigrationChange?: ResidentImmigrationLimitsChanged;
     /** resident-driven-provision-v1: `set-relief`, or invalidating an act that set it. */
     readonly reliefChange?: PublicReliefChanged;
+    /** town-transit-v1: `set-transit`, or invalidating an act that set it. */
+    readonly transitChange?: PublicTransitChanged;
   };
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
+  readonly PublicTransitRideBooked: PublicTransitRideBookedPayload;
+  readonly PublicTransitDeparturesSettled: PublicTransitSettledPayload;
   readonly ResidentRestSessionChanged: Omit<ResidentRestEvent, 'type'> & {
     readonly departure?: ResidentDepartureActivitySource;
   };

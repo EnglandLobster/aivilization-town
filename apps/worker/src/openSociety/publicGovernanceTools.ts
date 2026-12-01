@@ -86,6 +86,16 @@ export function executePublicGovernanceTool(
         ...(s.world.publicBank ? { bank: s.world.publicBank } : {}),
         // resident-driven-provision-v1: the relief in force (off with amount 0) and its source.
         ...(s.world.publicRelief ? { relief: s.world.publicRelief } : {}),
+        // town-transit-v1: the transit terms in force and their source (rides are not listed).
+        ...(s.world.publicTransit
+          ? {
+              transit: {
+                current: s.world.publicTransit.current,
+                statistics: s.world.publicTransit.stats,
+                readWith: 'town transit departures',
+              },
+            }
+          : {}),
       },
       ...(a.offices ? { officesWith: 'town governance offices' } : {}),
       notes: [

@@ -1,5 +1,5 @@
 import { publicLaborEscrowBalance } from '@aivilization/society';
-import { residentStudyEscrowBalance } from '@aivilization/world';
+import { publicTransitEscrowBalance, residentStudyEscrowBalance } from '@aivilization/world';
 import { commonAccountsBalance, estateCashBalance } from '@aivilization/economy';
 import { commerceEscrowBalance } from '@aivilization/commerce';
 import {
@@ -147,7 +147,8 @@ export function createEconomicCompositionPayload(input: {
         (total, balance) => total + balance,
         (projection.residentCommerce ? commerceEscrowBalance(projection.residentCommerce) : 0) +
           residentStudyEscrowBalance(projection.residentStudy) +
-          publicLaborEscrowBalance(projection.publicLabor?.process),
+          publicLaborEscrowBalance(projection.publicLabor?.process) +
+          publicTransitEscrowBalance(projection),
       ),
       ammPoolCurrency: pools.reduce((total, pool) => total + pool.currencyReserve, 0),
       ammPoolCommodityValue: pools.reduce(

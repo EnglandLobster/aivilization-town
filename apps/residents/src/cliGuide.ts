@@ -23,6 +23,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
       { group: 'city', plain: '看自己的状态、所在地点、身边的人、市场行情和规则' },
       { group: 'rules', plain: '查看世界规则，以及哪些能力在这里已经启用' },
       { group: 'travel', plain: '去别的地方' },
+      { group: 'transit', plain: '坐公共交通：查站点、班次和空座，在站点买票乘车' },
       { group: 'life', plain: '吃东西、使用自己的物品、睡觉、看医生、提前醒来或停工' },
       { group: 'education', plain: '学习、停止学习、报名考试' },
     ],

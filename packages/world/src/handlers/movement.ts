@@ -3,6 +3,7 @@ import type { CommandEnvelope } from '@aivilization/sim-core';
 import { assertAgentMoveToPayload, assertAgentObserveLocationPayload } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
+import { countTransitReservations, listAgentsAtLocation } from '../locationOccupancy';
 import { resolveSpatialRoute, TOWN_SPATIAL_GRAPH_POLICY_VERSION } from '../spatial';
 import type { handleAdvanceSimulationTimeCommand } from './timeAdvance';
 import {
@@ -41,12 +42,14 @@ export function handleAgentMoveToCommand(input: {
     return rejectCommand(input, 'AgentMoveTo', `agent already at ${payload.targetLocationId}`);
   }
 
-  const destinationOccupancy = Object.values(input.projection.agents).filter(
-    (candidate) => candidate.locationId === payload.targetLocationId,
+  const destinationOccupancy = listAgentsAtLocation(
+    input.projection.agents,
+    payload.targetLocationId,
   ).length;
-  const destinationReservations = Object.values(input.projection.transitByAgent ?? {}).filter(
-    (transit) => transit.toLocationId === payload.targetLocationId,
-  ).length;
+  const destinationReservations = countTransitReservations(
+    input.projection.transitByAgent,
+    payload.targetLocationId,
+  );
   const destinationCapacityUsage = destinationOccupancy + destinationReservations;
   if (targetLocation.capacity !== null && destinationCapacityUsage >= targetLocation.capacity) {
     return rejectCommand(
@@ -177,9 +180,8 @@ export function handleAgentObserveLocationCommand(input: {
     );
   }
 
-  const observedAgentIds = Object.values(input.projection.agents)
+  const observedAgentIds = listAgentsAtLocation(input.projection.agents, agent.locationId)
     .filter((candidate) => candidate.agentId !== agent.agentId)
-    .filter((candidate) => candidate.locationId === agent.locationId)
     .map((candidate) => candidate.agentId)
     .sort((left, right) => left.localeCompare(right));
   const focus = payloadResult.payload.focus;

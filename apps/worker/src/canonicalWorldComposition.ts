@@ -42,6 +42,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   agents: 'authority',
   enterprises: 'agreement',
   locations: 'authority',
+  areas: 'agreement',
   marketPools: 'authority',
   renewableResources: 'agreement',
   survivalOutcomes: 'agreement',

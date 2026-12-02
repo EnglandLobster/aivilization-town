@@ -133,6 +133,7 @@ import type {
   EconomicCompositionRecordedPayload,
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
+import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } from './areas';
 import type { WorldWeatherState } from './weather';
 import { cloneTownBulletin, type WorldBulletinState } from './bulletin';
 import type { WorldPetitionState } from './petition';
@@ -289,6 +290,12 @@ export type WorldLocationState = {
    * unchanged.
    */
   readonly regionId?: string;
+  /**
+   * Optional area of the world's spatial hierarchy this location belongs to
+   * (see `./areas`). Omitted means the root area, or the implicit root when the
+   * world declares no areas.
+   */
+  readonly areaId?: AreaId;
 };
 
 export type WorldLocationStateInput = WorldLocationState;
@@ -565,6 +572,12 @@ export type WorldProjection = {
   readonly agents: Readonly<Record<string, WorldAgentState>>;
   readonly enterprises: Readonly<Record<string, WorldEnterpriseState>>;
   readonly locations: Readonly<Record<string, WorldLocationState>>;
+  /**
+   * Optional spatial hierarchy (one rooted tree of areas, see `./areas`).
+   * Absent means one implicit root holding every location; absent is never
+   * written as `{}`.
+   */
+  readonly areas?: WorldAreas;
   readonly marketPools: Readonly<Record<string, AmmPool>>;
   /**
    * Optional renewable-resource stocks, keyed by region then commodity.
@@ -784,6 +797,7 @@ export function normalizeLegacyWorldProjectionSnapshot(
   projection: WorldProjection,
 ): WorldProjection {
   validateSpatialLocations(projection.locations);
+  assertWorldAreas(projection.areas, projection.locations);
   assertResidentExitSnapshot(projection);
   assertResidentAdmissionSnapshot(projection);
   assertResidentEstateCreditSnapshot(projection);
@@ -819,6 +833,8 @@ export function createWorldProjection(input: {
   readonly enterprises?: readonly WorldEnterpriseState[];
   readonly clock?: SimulationClock;
   readonly locations?: readonly WorldLocationStateInput[];
+  /** Optional spatial hierarchy; omitted keeps the implicit single root and no `areas` key. */
+  readonly areas?: readonly WorldAreaState[];
   readonly marketPools?: readonly AmmPool[];
   readonly moneySupply?: number;
   readonly marketPriceIndices?: readonly WorldMarketPriceIndexState[];
@@ -878,6 +894,8 @@ export function createWorldProjection(input: {
     };
   }
   validateSpatialLocations(locations);
+  const areas = input.areas === undefined ? undefined : createWorldAreas(input.areas);
+  assertWorldAreas(areas, locations);
 
   const agents: Record<string, WorldAgentState> = {};
   for (const agent of input.agents) {
@@ -951,6 +969,7 @@ export function createWorldProjection(input: {
     agents,
     enterprises,
     locations,
+    ...(areas === undefined ? {} : { areas }),
     marketPools,
     moneySupply: input.moneySupply ?? 0,
     marketPriceIndices: (input.marketPriceIndices ?? []).map(cloneMarketPriceIndex),
@@ -1059,6 +1078,17 @@ export function createWorldProjection(input: {
     memoryRecords: [],
     rejectedActions: [],
   };
+}
+
+function createWorldAreas(input: readonly WorldAreaState[]): WorldAreas {
+  const areas: Record<string, WorldAreaState> = {};
+  for (const area of input) {
+    if (areas[area.areaId] !== undefined) {
+      throw new Error(`duplicate area id ${area.areaId}`);
+    }
+    areas[area.areaId] = { ...area };
+  }
+  return areas;
 }
 
 function validateSpatialLocations(locations: Readonly<Record<string, WorldLocationState>>): void {

@@ -95,34 +95,49 @@ export function resolveSpatialRoute(input: {
   const distanceByLocation = new Map<LocationId, number>([[input.fromLocationId, 0]]);
   const baseDistanceByLocation = new Map<LocationId, number>([[input.fromLocationId, 0]]);
   const previousByLocation = new Map<LocationId, LocationId>();
-  const unvisited = new Set<LocationId>(
-    Object.values(input.locations).map((location) => location.locationId),
-  );
-
-  while (unvisited.size > 0) {
-    let currentLocationId: LocationId | undefined;
-    let currentDistance = Number.POSITIVE_INFINITY;
-    for (const locationId of unvisited) {
-      const candidateDistance = distanceByLocation.get(locationId) ?? Number.POSITIVE_INFINITY;
-      if (
-        candidateDistance < currentDistance ||
-        (candidateDistance === currentDistance &&
-          (currentLocationId === undefined || locationId.localeCompare(currentLocationId) < 0))
-      ) {
-        currentLocationId = locationId;
-        currentDistance = candidateDistance;
-      }
+  // Binary-heap Dijkstra, O(V + E log V). Settlement order is (distance, id
+  // localeCompare, projection order), the order the former linear minimum scan
+  // used: projection order breaks only ties localeCompare reports as equal.
+  const positionByLocation = new Map<LocationId, number>();
+  for (const location of Object.values(input.locations)) {
+    if (!positionByLocation.has(location.locationId)) {
+      positionByLocation.set(location.locationId, positionByLocation.size);
     }
-    if (currentLocationId === undefined || !Number.isFinite(currentDistance)) {
+  }
+  const visited = new Set<LocationId>();
+  const frontier = new BinaryMinHeap<RouteFrontierEntry>((left, right) => {
+    if (left.distance !== right.distance) return left.distance < right.distance;
+    const order = left.locationId.localeCompare(right.locationId);
+    return order !== 0 ? order < 0 : left.position < right.position;
+  });
+  const enqueue = (locationId: LocationId, distance: number): void => {
+    const position = positionByLocation.get(locationId);
+    if (position !== undefined) frontier.push({ locationId, distance, position });
+  };
+  enqueue(input.fromLocationId, 0);
+
+  // Lazy deletion: a location is re-pushed whenever its distance strictly drops,
+  // so the first entry popped for it carries its final distance and later ones
+  // are stale.
+  for (let entry = frontier.pop(); entry !== undefined; entry = frontier.pop()) {
+    const currentLocationId = entry.locationId;
+    const currentDistance = entry.distance;
+    if (visited.has(currentLocationId)) {
+      continue;
+    }
+    if (!Number.isFinite(currentDistance)) {
       break;
     }
     if (currentLocationId === input.toLocationId) {
       break;
     }
-    unvisited.delete(currentLocationId);
+    visited.add(currentLocationId);
 
     for (const connection of input.locations[currentLocationId]?.connections ?? []) {
-      if (!unvisited.has(connection.targetLocationId)) {
+      if (
+        visited.has(connection.targetLocationId) ||
+        !positionByLocation.has(connection.targetLocationId)
+      ) {
         continue;
       }
       const edgeFlow =
@@ -141,6 +156,7 @@ export function resolveSpatialRoute(input: {
           (baseDistanceByLocation.get(currentLocationId) ?? 0) + connection.travelDurationSeconds,
         );
         previousByLocation.set(connection.targetLocationId, currentLocationId);
+        enqueue(connection.targetLocationId, candidateDistance);
       }
     }
   }
@@ -180,20 +196,42 @@ export function travelSecondsFrom(
   locations: Readonly<Record<string, WorldLocationState>>,
   fromLocationId: LocationId,
 ): ReadonlyMap<LocationId, number> {
+  // Binary-heap Dijkstra, O(E log V). Equal distances settle in the order the
+  // locations first entered the frontier, as the former linear scan over the
+  // frontier map did, so the settled map's values and iteration order are unchanged.
   const settled = new Map<LocationId, number>();
-  const frontier = new Map<LocationId, number>([[fromLocationId, 0]]);
-  while (frontier.size > 0) {
-    let current: LocationId | undefined;
-    for (const [id, seconds] of frontier)
-      if (current === undefined || seconds < frontier.get(current)!) current = id;
-    const seconds = frontier.get(current!)!;
-    frontier.delete(current!);
-    settled.set(current!, seconds);
-    for (const connection of locations[current!]?.connections ?? []) {
+  const frontierSeconds = new Map<LocationId, number>();
+  const frontierOrder = new Map<LocationId, number>();
+  const frontier = new BinaryMinHeap<{
+    readonly locationId: LocationId;
+    readonly seconds: number;
+    readonly order: number;
+  }>((left, right) =>
+    left.seconds !== right.seconds ? left.seconds < right.seconds : left.order < right.order,
+  );
+  const enqueue = (locationId: LocationId, seconds: number): void => {
+    let order = frontierOrder.get(locationId);
+    if (order === undefined) {
+      order = frontierOrder.size;
+      frontierOrder.set(locationId, order);
+    }
+    frontierSeconds.set(locationId, seconds);
+    frontier.push({ locationId, seconds, order });
+  };
+  enqueue(fromLocationId, 0);
+  for (let entry = frontier.pop(); entry !== undefined; entry = frontier.pop()) {
+    const current = entry.locationId;
+    // Lazy deletion: settled locations and superseded distances are stale entries.
+    if (settled.has(current) || frontierSeconds.get(current) !== entry.seconds) continue;
+    const seconds = entry.seconds;
+    settled.set(current, seconds);
+    for (const connection of locations[current]?.connections ?? []) {
       if (settled.has(connection.targetLocationId)) continue;
       const candidate = seconds + connection.travelDurationSeconds;
-      if (candidate < (frontier.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY))
-        frontier.set(connection.targetLocationId, candidate);
+      if (
+        candidate < (frontierSeconds.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY)
+      )
+        enqueue(connection.targetLocationId, candidate);
     }
   }
   return settled;
@@ -268,4 +306,49 @@ function resolveEdgeCongestionMultiplier(activeTraversalCount: number): number {
       (activeTraversalCount / TOWN_SPATIAL_EDGE_REFERENCE_FLOW) ** TOWN_SPATIAL_EDGE_DELAY_EXPONENT,
   );
   return 1 + delayRatio;
+}
+
+type RouteFrontierEntry = {
+  readonly locationId: LocationId;
+  readonly distance: number;
+  readonly position: number;
+};
+
+/** Array-backed binary min-heap ordered by a strict "comes before" predicate. */
+class BinaryMinHeap<T> {
+  private readonly items: T[] = [];
+
+  constructor(private readonly before: (left: T, right: T) => boolean) {}
+
+  push(item: T): void {
+    const items = this.items;
+    let index = items.length;
+    items.push(item);
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(item, items[parent]!)) break;
+      items[index] = items[parent]!;
+      index = parent;
+    }
+    items[index] = item;
+  }
+
+  pop(): T | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (top === undefined || last === undefined || items.length === 0) return top;
+    let index = 0;
+    for (;;) {
+      const left = index * 2 + 1;
+      if (left >= items.length) break;
+      const right = left + 1;
+      const child = right < items.length && this.before(items[right]!, items[left]!) ? right : left;
+      if (!this.before(items[child]!, last)) break;
+      items[index] = items[child]!;
+      index = child;
+    }
+    items[index] = last;
+    return top;
+  }
 }

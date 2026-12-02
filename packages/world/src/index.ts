@@ -16,6 +16,7 @@ export * from './events';
 export * from './enterprise';
 export * from './economicPolicies';
 export * from './matters';
+export * from './areas';
 export * from './projection';
 export * from './regionalMarkets';
 export * from './renewableResources';

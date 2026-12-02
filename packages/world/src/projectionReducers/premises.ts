@@ -255,6 +255,7 @@ export function applyPremisesProjection(
             },
           ],
           ...(parent.regionId ? { regionId: parent.regionId } : {}),
+          ...(parent.areaId === undefined ? {} : { areaId: parent.areaId }),
         };
         locations[parent.locationId] = {
           ...parent,

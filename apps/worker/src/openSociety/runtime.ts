@@ -99,6 +99,16 @@ import type {
 } from './types';
 import { lastFinishedTurn } from './residentTurns';
 
+/**
+ * The first source of the record a resident's own call leaves in their memories, when the call is
+ * neither a world command, a message, nor a read of originals (those records are sourced from what
+ * they produced or read). A driver that generated the request ID derives the same source to
+ * recognise the record of a call whose result it already holds.
+ */
+export function toolCallRecordSource(actorId: string, requestId: string): string {
+  return `tool-${digest([actorId, requestId])}`;
+}
+
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
   /** What this town is, resolved and verified once on open. */
@@ -1595,7 +1605,7 @@ export class OpenSocietyRuntime {
     const source =
       request.name === 'files.read' && document !== undefined
         ? `document-${digest([document.id, document.revision])}`
-        : `tool-${digest([actorId, request.requestId])}`;
+        : toolCallRecordSource(actorId, request.requestId);
     const id = `experience-${source}-${actorId}`;
     if (this.history.has('experience', actorId, id)) return [];
     return [

@@ -11,7 +11,11 @@ import {
   type ChatCompletionRequest,
   type ChatMessage,
 } from '@aivilization/llm';
-import { createOpenSocietyManifest, OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  createOpenSocietyManifest,
+  OpenSocietyRuntime,
+  toolCallRecordSource,
+} from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { residentCliContext } from './cliContext';
 import {
@@ -138,12 +142,14 @@ function driverWith(
     signal = new AbortController().signal,
     maxCalls = 40,
     contextExtra: Record<string, unknown> = {},
+    softDeadlineAt?: number,
   ) =>
     driver().run({
       actorId: 'r1',
       turnId: `turn-${++turns}`,
       context: context(maxCalls, contextExtra),
       signal,
+      ...(softDeadlineAt === undefined ? {} : { softDeadlineAt }),
       invoke: () => Promise.reject(new Error('the agent driver uses the town API, not invoke')),
     });
   const trace = (turn = 1) =>
@@ -1096,4 +1102,173 @@ test('a wake’s diff leaves out records of calls whose results the conversation
   // The resident is last given the whole context, own records included.
   expect(loadResidentConversation(join(town.root, 'agent', a))!.lastContext).toEqual(given);
   expect(prefixBreaks(provider.requests)).toEqual([]);
+});
+
+test('records of other own calls leave the next diff by the request IDs the driver made; unknown, cut and plan-step records stay', async () => {
+  const note = call('cognition_update', {
+    key: 'self',
+    kind: 'self',
+    statement: '我是面包师',
+    evidenceIds: [],
+  });
+  const stock = call('stocks_create', {});
+  const search = call('memory_search', {});
+  const t = driverWith(
+    [say(null, [note, stock, search]), say('记下了。'), say('知道了。')],
+    (request) => {
+      // The town may or may not have committed it: its record is not held.
+      if (request.name === 'stocks.create') throw new Error('fetch failed');
+      // Cut at the conversation's size cap: not held either.
+      if (request.name === 'memory.search') return okResult({ items: 'x'.repeat(30_000) });
+      return okResult({ key: 'self', revision: 1 });
+    },
+  );
+  await t.run();
+  const source = (name: string) =>
+    toolCallRecordSource(
+      'r1',
+      t.calls.runs.find((r) => r.request.name === name)!.request.requestId,
+    );
+  const saved = loadResidentConversation(t.directory)!;
+  expect(saved.heldCalls).toEqual([
+    { message: 3, toolCallId: note.id, source: source('cognition.update') },
+  ]);
+  const record = (id: string, sourceId: string) => ({
+    id,
+    at: 1_000,
+    kind: 'action',
+    sourceIds: [sourceId],
+    summary: id,
+  });
+  const items = [
+    record('e-note', source('cognition.update')),
+    record('e-stock', source('stocks.create')),
+    record('e-search', source('memory.search')),
+    // A plan step runs after the wake under a request the runtime makes.
+    record('e-plan', toolCallRecordSource('r1', 'plan-step-request')),
+  ];
+  await t.run(undefined, 40, { memories: { items, total: 4 } });
+  const wake = last(t.provider.requests[2]!);
+  expect(wake).not.toContain('e-note');
+  for (const id of ['e-stock', 'e-search', 'e-plan'])
+    expect(wake).toContain(`+ memories.items[id=${id}]`);
+  expect(wake).toContain('NOT REPEATED: 1 new memories records');
+  const after = loadResidentConversation(t.directory)!;
+  // The full context is kept; the held calls carry over to the next wake.
+  expect(after.lastContext).toMatchObject({ memories: { items, total: 4 } });
+  expect(after.heldCalls).toEqual(saved.heldCalls);
+});
+
+test('held calls survive a kept cut-off and are dropped when a new conversation opens', async () => {
+  const note = call('cognition_update', {
+    key: 'g',
+    kind: 'goal',
+    statement: '开店',
+    evidenceIds: [],
+  });
+  const t = driverWith(
+    [
+      say(null, [note]),
+      new Error('socket hang up'),
+      // Wake 2: continues the kept steps; past the threshold, a handoff.
+      say('继续。'),
+      say('交接：开店。'),
+      // Wake 3: a new conversation.
+      say('新的一段。'),
+    ],
+    () => okResult({ key: 'g', revision: 1 }),
+    { compactTokens: 100 },
+  );
+  expect(await t.run()).toMatchObject({ status: 'provider-error' });
+  const cut = loadResidentConversation(t.directory)!;
+  expect(cut.interrupted).toMatchObject({ keptSteps: 1 });
+  expect(cut.heldCalls).toEqual([
+    {
+      message: 3,
+      toolCallId: note.id,
+      source: toolCallRecordSource('r1', t.calls.runs[0]!.request.requestId),
+    },
+  ]);
+  await t.run();
+  const compacting = loadResidentConversation(t.directory)!;
+  expect(compacting).toMatchObject({ compactNext: true, heldCalls: cut.heldCalls });
+  await t.run();
+  expect(t.trace(3)).toMatchObject({ conversation: { opened: 'compaction' } });
+  expect(loadResidentConversation(t.directory)!.heldCalls).toEqual([]);
+});
+
+test('against the real authority: the record of an own call is sourced as the driver derives it', async () => {
+  const town = await realTown();
+  const [a] = town.ids;
+  const provider = scripted([
+    say(null, [
+      call('cognition_update', {
+        key: 'self',
+        kind: 'self',
+        statement: '我想开面包店',
+        evidenceIds: [],
+      }),
+    ]),
+    say('记下了。'),
+    say('知道了。'),
+  ]);
+  await town.wake(a, provider.client);
+  const held = loadResidentConversation(join(town.root, 'agent', a))!.heldCalls!;
+  expect(held).toHaveLength(1);
+  expect(town.runtime.advanceTime(3_600_000, 'hour').ok).toBe(true);
+  const { context } = await town.wake(a, provider.client);
+  type Item = { id: string; sourceIds: string[] };
+  const given = residentCliContext(context) as unknown as { memories: { items: Item[] } };
+  const own = given.memories.items.find((item) => item.sourceIds[0] === held[0]!.source);
+  expect(own).toBeDefined();
+  const wake = last(provider.requests[2]!);
+  expect(wake).not.toContain(own!.id);
+  expect(wake).toContain('NOT REPEATED: 1 new memories records');
+});
+
+test('a step that ends past the soft deadline closes the wake with a handoff; the wake is completed', async () => {
+  let clock = 1_000_000;
+  const observe = call('city_observe', { view: 'self' });
+  const search = call('memory_search');
+  const t = driverWith(
+    [
+      say(null, [observe]),
+      say(null, [search]),
+      say(null, [call('memory_search')]), // closing: answered as not run
+      say('接着来。'),
+    ],
+    () => {
+      // Each call takes a simulated minute of wall clock.
+      clock += 60_000;
+      return okResult({});
+    },
+    { now: () => clock },
+  );
+  const result = await t.run(undefined, 40, {}, 1_100_000);
+  expect(result.status).toBe('completed');
+  // The first step ends before the deadline, the second after it: one closing completion.
+  expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, 'none']);
+  expect(t.calls.runs).toHaveLength(2);
+  expect(last(t.provider.requests[2]!)).toMatch(
+    /^WAKE ENDED \(time-limit\): this wake has used most of its time/,
+  );
+  expect(t.trace()).toMatchObject({
+    status: 'completed',
+    end: 'time-limit',
+    elapsedMs: 120_000,
+    softDeadlineAt: new Date(1_100_000).toISOString(),
+    conversation: { kept: true },
+  });
+  const saved = loadResidentConversation(t.directory)!;
+  expect(saved.interrupted).toBeUndefined();
+  expect(toolErrors(saved.messages).at(-1)![1]).toBe('not-run-wake-ended');
+  // The next wake continues the conversation with no cut-off note.
+  await t.run(undefined, 40, { simulationTime: 2_000 });
+  const next = t.provider.requests[3]!;
+  expect(next.messages.slice(0, saved.messages.length)).toEqual(saved.messages);
+  expect(last(next)).not.toContain('NOTE:');
+  // Without a deadline, or before it, nothing closes early.
+  const free = driverWith([say(null, [observe]), say('好。')], undefined, { now: () => 5 });
+  await free.run(undefined, 40, {}, 10);
+  expect(free.trace()).toMatchObject({ end: 'reply' });
 });

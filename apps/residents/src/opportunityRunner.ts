@@ -29,8 +29,18 @@ export function residentDriverFactory(config: ResidentDriverConfig): ResidentDri
 }
 
 /**
- * One wake: the driver runs until it hands off, its timeout passes or `signal` aborts. A driver
- * that throws is a provider failure; `recover` may add what the caller observed of the session.
+ * Share of a wake's timeout after which the driver is asked to close the wake with a handoff
+ * (`softDeadlineAt`). At 80% of the default 180 s, 36 s remain for the step in progress and the
+ * closing completion: in the 2026-12-01 run a completion took 3.7 s at the median and 24 s at
+ * p99 (38 s at most), and a closing completion without tools at most 12 s. The timeout stays the
+ * hard abort.
+ */
+export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
+
+/**
+ * One wake: the driver runs until it hands off, its timeout passes or `signal` aborts. The driver
+ * is given a soft deadline at `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of the timeout. A driver that
+ * throws is a provider failure; `recover` may add what the caller observed of the session.
  */
 export async function runResidentWake(input: {
   readonly driver: OpenAgentDriver;
@@ -47,6 +57,7 @@ export async function runResidentWake(input: {
       actorId: input.actorId,
       turnId: input.turnId,
       context: input.context,
+      softDeadlineAt: Date.now() + Math.floor(input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE),
       signal:
         input.signal === undefined
           ? AbortSignal.timeout(input.timeoutMs)

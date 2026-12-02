@@ -340,6 +340,11 @@ export type OpenAgentDriver = {
     readonly turnId: string;
     readonly context: unknown;
     readonly signal: AbortSignal;
+    /**
+     * Wall-clock time (ms since the epoch) after which the driver should start nothing new and
+     * close the wake with a handoff, before `signal` aborts it. Optional; a driver may ignore it.
+     */
+    readonly softDeadlineAt?: number;
     readonly invoke: (request: OpenToolRequest) => Promise<OpenToolResult>;
   }): Promise<{
     readonly status: 'completed' | 'provider-error';

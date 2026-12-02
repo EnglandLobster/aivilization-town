@@ -216,6 +216,9 @@ const HELP = `Open Agent Society — one authoritative experimental town
           conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed; past
           AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 64000) prompt tokens the resident writes a handoff and the next
           wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 112000) is closed
+          AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished
+          wakes out of the saved conversation
+          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff
           [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's
           stable facts (town-reference-v1); off only to compare runs without it
           --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]

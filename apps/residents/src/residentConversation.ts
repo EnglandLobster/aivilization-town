@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage } from '@aivilization/llm';
+import type { HeldCall } from './conversationRecords';
 
 /**
  * The store of a native resident's continuing conversation (`agent/<id>/conversation.json`): load,
@@ -34,6 +35,11 @@ export type ResidentConversation = {
   readonly sizeTokens: number;
   /** The next wake opens a new conversation. */
   readonly compactNext: boolean;
+  /**
+   * Calls in `messages` whose answer it holds, with the source of the town's record of each, so a
+   * later diff leaves those records out. Absent in files written before it: nothing matches.
+   */
+  readonly heldCalls?: readonly HeldCall[];
   /**
    * A wake is running (written before it starts, and again with each completed tool step it
    * saves): found at the next wake, it was cut off.

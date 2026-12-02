@@ -148,6 +148,42 @@ tool failure rate, prompt tokens per wake.
   the round loop, with and without the grid).
 - Not changed: the 180 s wake timeout stays a hard abort, with no notice to the resident.
 
+**E. Driver follow-ups** (`residentAgent*.ts`, `conversationRecords.ts`, `opportunityRunner.ts`):
+
+- Records of other own calls. The worker exports `toolCallRecordSource(actorId, requestId)`, the
+  `tool-<digest>` source it already gave the record of a call that is not a world command, a
+  message or a read of originals; its records, replay and pins are unchanged. The driver wraps the
+  `invoke` it hands to `executeResidentAgentTool`, so it learns the request ID of each call the
+  town answered, and notes `{ message, toolCallId, source }` for each such call whose result the
+  conversation keeps whole: not cut at the size cap, outcome known (not a transport error), data
+  not replaced by the town for size. The notes are saved in the conversation file (`heldCalls`,
+  optional; files without it match nothing, so no file or driver version change). A note counts
+  only while its index still points at that call's result, so a dropped step or a new
+  conversation drops it. The noted sources join A's held sources on both sides of the diff;
+  plan steps run under requests the runtime makes and stay.
+- Measured on the 2026-12-01 run: contexts reconstructed from the 240 traces (190 later wakes,
+  additions placed in front, as the old diffs carried no index). Diff characters: 1,392,129 as
+  sent, 978,857 with A's rules (−29.7%), 814,100 with this (a further −16.8%; −41.5% in all).
+  The traces hold no request IDs, so a `tool-` record counted as held when an answered, uncut
+  call of the same capability was made in an earlier wake of the same conversation at the
+  record's simulation time, at most one record per call: 190 of 205 new such records matched;
+  the other 15 were production and stock acts (plan steps or cut results).
+- Not covered: records sourced from a request-derived ID with a domain prefix
+  (`materials-<digest>:materials` and the like), made by the same call. They are a further 2.2%
+  of A's diff characters; telling them apart exactly needs the worker to state those derivations.
+- Soft deadline. `OpenAgentDriver.run` takes an optional `softDeadlineAt` (wall clock, ms since
+  the epoch). `runResidentWake` sets it at 80% of the wake timeout (144 s of 180 s;
+  `RESIDENT_WAKE_SOFT_DEADLINE_SHARE`), so `run`, the daemon and partition mode all pass it. In
+  that run a completion took 3.7 s at the median and 24 s at p99, a closing completion at most
+  12 s. When a completed step ends past the deadline, the native driver adds one message
+  (`WAKE ENDED (time-limit)`: the wake has used most of its time, so no more tools can run now;
+  reply with the handoff) and asks once without tools. The wake is completed
+  (`end: 'time-limit'`, trace field `softDeadlineAt`); the conversation keeps it whole, so the
+  next wake continues with no cut-off note. A step in progress runs on; the timeout stays the hard
+  abort. The OpenCode driver ignores the field. The driver takes an injectable clock (`now`).
+- `pnpm residents --help` lists `AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES` and `--timeout`
+  with the soft deadline. `runtime.env.example` still holds no resident driver settings.
+
 ### C. Capabilities
 
 The three known failures:

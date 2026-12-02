@@ -4,7 +4,13 @@ import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
 import { residentCliContext } from './cliContext';
 import { diffContext, renderContextDiff } from './contextDiff';
-import { heldRecordSources, newHeldRecords, withoutHeldRecords } from './conversationRecords';
+import {
+  heldCallsIn,
+  heldRecordSources,
+  newHeldRecords,
+  withoutHeldRecords,
+  type HeldCall,
+} from './conversationRecords';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
@@ -52,9 +58,10 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * and the next wake opens a new conversation from the full context and that handoff
  * (`previousHandoff`). The conversation is a private file per resident (`residentConversation.ts`),
  * saved after each completed tool step; a cut-off wake keeps its opening and completed steps, drops
- * only an unfinished step, and the next wake says so. The wake loop is
- * `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written as research
- * evidence; model text in it establishes nothing, only committed events do.
+ * only an unfinished step, and the next wake says so. A step that ends past the runner's soft
+ * deadline closes the wake with a handoff, as the step limit does, before the hard abort. The
+ * wake loop is `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written
+ * as research evidence; model text in it establishes nothing, only committed events do.
  */
 export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 /**
@@ -110,6 +117,8 @@ export type ResidentAgentDriverOptions = {
    * holds as before.
    */
   readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
+  /** Wall clock (ms since the epoch) for the trace and the soft deadline; default `Date.now`. */
+  readonly now?: () => number;
 };
 export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
 export type ReasoningAcrossWakes = (typeof REASONING_ACROSS_WAKES)[number];
@@ -167,7 +176,7 @@ function wakeStart(input: {
       ],
     };
   }
-  const held = heldRecordSources(continued.messages);
+  const held = heldRecordSources(continued.messages, continued.heldCalls);
   // A reference not read when the conversation opened arrives here whole, as new lines.
   const changed =
     reference !== undefined && reference.digest !== continued.lastReference?.digest
@@ -204,6 +213,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
   const reasoningAcrossWakes = options.reasoningAcrossWakes ?? 'keep';
+  const now = options.now ?? Date.now;
   const key: ConversationKey = {
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
     promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
@@ -213,7 +223,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
-      const started = Date.now();
+      const started = now();
       const context: Readonly<Record<string, unknown>> = residentCliContext(input.context);
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
@@ -258,6 +268,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         kept: readonly ChatMessage[],
         sizeTokens: number,
         compactNext: boolean,
+        calls: readonly HeldCall[],
       ): ResidentConversation => ({
         version: RESIDENT_CONVERSATION_VERSION,
         id: conversationId,
@@ -269,17 +280,19 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         wakes: (continued?.wakes ?? 0) + 1,
         sizeTokens,
         compactNext,
+        // Calls whose result `kept` holds: earlier wakes' and this one's, none of a dropped step.
+        heldCalls: heldCallsIn(kept, [...(continued?.heldCalls ?? []), ...calls]),
       });
       // Completed tool steps of this wake within the first `end` messages.
       const stepsUpTo = (end: number) =>
         messages.slice(startIndex, end).filter((m) => m.role === 'assistant').length;
       // A kept wake whose size reached the hard limit cannot take another wake: the next one
       // opens a new conversation.
-      const keptConversation = (end: number, sizeTokens: number) => {
+      const keptConversation = (end: number, sizeTokens: number, calls: readonly HeldCall[]) => {
         const kept = completedPrefix(messages, end);
         return kept === undefined
           ? undefined
-          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens);
+          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens, calls);
       };
 
       const wake = await runResidentAgentWake(
@@ -288,14 +301,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           model: options.model,
           connection: options.connection,
           invoke: options.invoke,
+          actorId: input.actorId,
           signal: input.signal,
+          softDeadlineAt: input.softDeadlineAt,
+          now,
           maxSteps,
           compactTokens,
           hardLimitTokens,
           // Each completed step is saved, so a runner killed mid-wake leaves it in the
           // conversation too.
           onStep: (step) => {
-            const kept = keptConversation(step.completeAt, step.sizeTokens);
+            const kept = keptConversation(step.completeAt, step.sizeTokens, step.heldCalls);
             if (kept !== undefined)
               saveResidentConversation(options.directory, {
                 ...kept,
@@ -311,7 +327,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // What the conversation keeps of a cut-off wake: its opening and completed steps.
       const cutOffKept =
         status === 'provider-error' && wake.completeAt !== undefined
-          ? keptConversation(wake.completeAt, wake.sizeAtComplete)
+          ? keptConversation(wake.completeAt, wake.sizeAtComplete, wake.heldCalls)
           : undefined;
       const keptLength =
         status === 'completed' ? messages.length : (cutOffKept?.messages.length ?? startIndex);
@@ -333,7 +349,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ),
         );
       } else
-        saveResidentConversation(options.directory, holding(messages, sizeTokens, compactNext));
+        saveResidentConversation(
+          options.directory,
+          holding(messages, sizeTokens, compactNext, wake.heldCalls),
+        );
       if (reference !== undefined) storeTownReference(options.directory, reference);
       const townReference =
         referenceSetting === 'off'
@@ -359,7 +378,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         turnId: input.turnId,
         mode: options.task === undefined ? 'free' : 'verification',
         startedAt: new Date(started).toISOString(),
-        elapsedMs: Date.now() - started,
+        elapsedMs: now() - started,
+        ...(input.softDeadlineAt === undefined
+          ? {}
+          : { softDeadlineAt: new Date(input.softDeadlineAt).toISOString() }),
         status,
         end,
         ...(error === undefined ? {} : { error }),

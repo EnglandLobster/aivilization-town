@@ -4,8 +4,15 @@ import {
   resolveOccupation,
   type KnowledgePremiumFunction,
   type OccupationCatalog,
+  type SortedEducationScores,
 } from '@aivilization/society';
-import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import {
+  latestMarketPriceIndex,
+  populationEducationScores as projectionEducationScores,
+  sortedPopulationEducationScores,
+  type WorldCommandPolicies,
+  type WorldProjection,
+} from '@aivilization/world';
 import type { WorldCommandPolicyResolver } from './worldCommandPolicySource';
 
 export type ProjectionBackedWagePolicyInput = {
@@ -39,7 +46,8 @@ export function createProjectionBackedWageCalculator(
     input.missingMarketPriceIndexStrategy ?? 'error',
   );
   // Read when a dynamic wage is asked for, so a town nobody lives in (yet) still has policies.
-  let populationEducationScores: readonly number[] | undefined;
+  // Sorted once per world revision and shared by every wage read against it.
+  let populationEducationScores: SortedEducationScores | undefined;
 
   const shortTermAdjustment = input.shortTermAdjustment ?? 0;
   const maxShortTermAdjustment = input.maxShortTermAdjustment ?? Math.abs(shortTermAdjustment);
@@ -56,7 +64,9 @@ export function createProjectionBackedWageCalculator(
       });
     }
 
-    populationEducationScores ??= extractPopulationEducationScores(input.projection);
+    populationEducationScores ??= sortedPopulationEducationScores(
+      extractPopulationEducationScores(input.projection),
+    );
     return calculateDynamicWage({
       occupationName,
       populationEducationScores,
@@ -121,9 +131,7 @@ export function createProjectionBackedWorldCommandPolicies(
           jobApplication: {
             ...input.basePolicies.jobApplication,
             // Nobody to compare with in an empty town: no application can be made there either.
-            populationEducationScores: Object.keys(input.projection.agents).length
-              ? extractPopulationEducationScores(input.projection)
-              : [],
+            populationEducationScores: projectionEducationScores(input.projection.agents),
           },
         }),
   };
@@ -150,7 +158,7 @@ export function createProjectionBackedWorldCommandPolicySource(
 }
 
 function extractPopulationEducationScores(projection: WorldProjection): readonly number[] {
-  const scores = Object.values(projection.agents).map((agent) => agent.educationScore);
+  const scores = projectionEducationScores(projection.agents);
   if (scores.length === 0) {
     throw new Error('projection-backed wage policy requires at least one agent education score');
   }
@@ -170,9 +178,8 @@ function resolveLatestOverallPriceChangeRatio(
     throw new Error('projection-backed wage policy requires at least one market price index');
   }
 
-  const latestIndex = projection.marketPriceIndices.reduce((latest, candidate) =>
-    candidate.recordedAt > latest.recordedAt ? candidate : latest,
-  );
+  // The first index with the greatest recordedAt, read once per recorded list.
+  const latestIndex = latestMarketPriceIndex(projection.marketPriceIndices) ?? firstIndex;
   if (!Number.isFinite(latestIndex.overall) || latestIndex.overall <= 0) {
     throw new Error('latest market price index overall must be positive');
   }

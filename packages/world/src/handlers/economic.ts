@@ -38,6 +38,7 @@ import {
 } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
+import { sortedPopulationEducationScores } from '../policyReadViews';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
 import { appendMatterFulfillmentEvents } from './matters';
@@ -517,7 +518,7 @@ export function handleAgentApplyJobCommand(input: {
         educationScore: effectiveEducationScore,
         inventory: agent.inventory,
       },
-      populationEducationScores: input.populationEducationScores,
+      populationEducationScores: sortedPopulationEducationScores(input.populationEducationScores),
       catalog: input.occupations,
     }),
   );

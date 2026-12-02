@@ -7,6 +7,7 @@ import {
 import {
   calculateEffectiveKnowledgeThreshold,
   evaluateOccupationRequirements,
+  type EducationScores,
   type OccupationApplicationDecision,
   type OccupationApplicationAgentState,
 } from './occupation';
@@ -311,7 +312,7 @@ export function evaluatePublicOccupation(input: {
   terms: PublicEmploymentTerms;
   occupationName: string;
   agent: OccupationApplicationAgentState;
-  populationEducationScores: readonly number[];
+  populationEducationScores: EducationScores;
   catalog: OccupationCatalog;
 }): OccupationApplicationDecision {
   const rule = input.terms.occupations.find((o) => o.occupationName === input.occupationName);

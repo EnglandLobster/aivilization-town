@@ -25,6 +25,7 @@ import {
   createRuntimeAgentRegistrationPolicyManifest,
   createTownSpatialGraphPolicyManifest,
   createWorldProjectionMemoryRetentionPolicyManifest,
+  populationEducationScores,
   EXCLUSIVE_AGENT_ACTIVITY_TIME_POLICY_VERSION,
   RUNTIME_AGENT_REGISTRATION_POLICY_VERSION,
   TOWN_SPATIAL_GRAPH_POLICY_VERSION,
@@ -149,7 +150,8 @@ export function createAivilizationWorldCommandPolicies(
   const wage = definition.society.wage;
   return (projection) => {
     const basePolicies = createAivilizationWorldCommandPoliciesSnapshot(
-      Object.values(projection.agents).map((agent) => agent.educationScore),
+      // One array per agents record, shared by every resolve against the same world revision.
+      populationEducationScores(projection.agents),
       randomSeed,
       agentRegistration,
       experimental,

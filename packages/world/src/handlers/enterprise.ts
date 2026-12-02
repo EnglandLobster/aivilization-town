@@ -33,6 +33,7 @@ import {
 } from '../enterprise';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
+import { sortedPopulationEducationScores } from '../policyReadViews';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -157,7 +158,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
           educationScore: effectiveScoreResult.payload,
           inventory: agent.inventory,
         },
-        populationEducationScores: input.populationEducationScores,
+        populationEducationScores: sortedPopulationEducationScores(input.populationEducationScores),
         catalog: occupations,
       }),
     );

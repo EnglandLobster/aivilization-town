@@ -125,7 +125,7 @@ credit 领域为纯决策函数与领域事件，不得依赖 `world`、worker�
 - `apps/worker/src/openSociety` 编排信息、认知及现有 world 事件，使用独立单写入 journal。
 - `apps/residents` 是 HTTP/CLI/驱动 adapter；居民认证必须绑定身份，不能由模型传 actor ID。
 - 居民操作统一经 `town` CLI；OpenCode 仅开放受限命令执行器，不暴露业务 MCP。Skill 为按需查阅的索引；原始公共文本不得被改写成指令。
-- 默认的原生驱动（`resident-agent-v2`，`residentAgent.ts`）把能力目录生成为带类型的函数工具：约 28 个日常工具直接给出，其余经索引调用（`list_tools` 按领域或检索词逐行列出工具，`describe_tools` 给出参数表，`call_tool` 运行）；原生驱动读到的一切都用函数形式称呼工具；工具数组静态不变以命中供应商提示缓存。每位居民保留一段持续的对话（`agent/<id>/conversation.json`），每次醒来只追加醒来原因和上下文差异（`contextDiff.ts`），历史不改写，超过阈值时写交接并开新对话。身份只来自本人 token。通用的 chat-with-tools 客户端在 `packages/llm`，居民提示词与循环在 `apps/residents`；静态提示词改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`。
+- 默认的原生驱动（`resident-agent-v2`，`residentAgent.ts`）把能力目录生成为带类型的函数工具：约 30 个日常工具作为直接函数给出，全部能力都可经一个 `town` 工具调用：它是一棵命令树（领域 → 分组 → 操作），像命令行程序一样每层都有帮助（`town {"command": "orders"}` 列出分组的操作，`town {"command": "orders review"}` 给出用法，加 `"args"` 运行，`"search"` 检索；`townCommandTree.ts`），领域和分组写在系统提示词里；原生驱动读到的一切都用函数形式称呼工具；工具数组静态不变以命中供应商提示缓存。每位居民保留一段持续的对话（`agent/<id>/conversation.json`），每次醒来只追加醒来原因和上下文差异（`contextDiff.ts`），历史不改写，超过阈值时写交接并开新对话。身份只来自本人 token。通用的 chat-with-tools 客户端在 `packages/llm`，居民提示词与循环在 `apps/residents`；静态提示词改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`。
 - 开放居民模式不依赖候选动作生成器；默认上下文必须有界，更多信息由授权查询获取。
 - 城市应用的 Wiki 仅索引原始文本与作者填写的元数据；禁止自动摘要、合并观点、生成共识、评分或推荐排名。预置指南属于 `content`，不预造居民投稿。
 - 实验目录与 canonical daemon 分开；真实模型链路验收与无剧情自由运行分别报告，不能以模型文字代替事件证据。

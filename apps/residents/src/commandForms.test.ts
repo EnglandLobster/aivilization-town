@@ -13,8 +13,9 @@ import { residentCliContext } from './cliContext';
 import { residentCliResult } from './cliResult';
 import { functionCommand, functionFormText, renderGuide } from './commandForms';
 import { RESIDENT_AGENT_SYSTEM_PROMPT } from './residentAgentPrompt';
-import { residentAgentGuidePages, RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { residentAgentGuidePages, RESIDENT_AGENT_TOOLS, townTreeHelp } from './residentAgentTools';
 import { residentSkillPages } from './residentSkill';
+import { TOWN_TREE } from './townCommandTree';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -45,10 +46,9 @@ test('a command line becomes the call it parses to, by the CLI grammar', () => {
     'schedule_plan {"note":"n","steps":[{"tool":"travel_go","arguments":{"targetLocationId":"w"}}]}',
   );
   expect(functionCommand('town wiki apps/index.md')).toBe('read_guide {"page":"apps/index.md"}');
-  expect(functionCommand('town help business')).toBe('list_tools {"area":"business"}');
-  expect(functionCommand('town orders read --help')).toBe(
-    'describe_tools {"names":["orders_read"]}',
-  );
+  // Navigation is the native agent's tree tool.
+  expect(functionCommand('town help business')).toBe('town {"command":"business"}');
+  expect(functionCommand('town orders read --help')).toBe('town {"command":"orders read"}');
   expect(() => functionCommand('town city observe --view nowhere')).toThrow('not-in-enum');
   expect(() => functionCommand('town sites estimate')).toThrow('unknown-command');
 });
@@ -106,14 +106,38 @@ test('results: navigation in function form, resident text untouched', () => {
   });
 });
 
-test('nothing the native agent reads names a command line or a flag', () => {
-  expect(commandLines(RESIDENT_AGENT_SYSTEM_PROMPT)).toEqual([]);
-  expect(commandLines(JSON.stringify(RESIDENT_AGENT_TOOLS))).toEqual([]);
-  for (const [page, text] of Object.entries(residentAgentGuidePages()))
-    expect(commandLines(text), page).toEqual([]);
+/**
+ * The native agent names every call in function form (`orders_pay {"id": ...}`, or
+ * `town {"command": "orders pay", ...}` for the tree). The `town` tool tolerates command-line
+ * words and flags in `command`, but nothing it reads teaches them: no `town <group> <operation>`
+ * line and no `--flag` in the system prompt, the tools, the tree's own help, guide pages,
+ * catalog descriptions, the reference or a context, and no name of an index tool that is gone.
+ */
+const OLD_INDEX = /\b(?:list_tools|describe_tools|call_tool|open_category)\b/u;
+test('nothing the native agent reads names a command line, a flag or a former index tool', () => {
+  const texts: [string, string][] = [
+    ['system prompt', RESIDENT_AGENT_SYSTEM_PROMPT],
+    ['tools', JSON.stringify(RESIDENT_AGENT_TOOLS)],
+    ['town {}', townTreeHelp.root()],
+    ...TOWN_TREE.flatMap((area): [string, string][] => [
+      [area.key, townTreeHelp.area(area)],
+      ...area.groups.flatMap((group): [string, string][] => [
+        [group.name, townTreeHelp.group(group)],
+        ...group.operations.map((operation): [string, string] => [
+          operation.path,
+          townTreeHelp.usage(operation),
+        ]),
+      ]),
+    ]),
+    ...Object.entries(residentAgentGuidePages()),
+  ];
+  for (const [where, text] of texts) {
+    expect(commandLines(text), where).toEqual([]);
+    expect(text, where).not.toMatch(OLD_INDEX);
+  }
   // The OpenCode driver's pages keep the command-line form.
   expect(residentSkillPages()['commerce/index.md']).toContain('town offers publish --help');
-  // Every catalog description reads in function form (what describe_tools and refusals return).
+  // Every catalog description reads in function form (what usage and refusals return).
   for (const tool of OPEN_SOCIETY_TOOLS)
     for (const text of [
       tool.description,

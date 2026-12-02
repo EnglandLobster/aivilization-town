@@ -15,10 +15,13 @@ import { groupArea } from './cliGuide';
  */
 export type CommandForm = 'command-line' | 'function';
 
-/** The native agent's index tools, named here so guide text can point at them. */
-export const LIST_TOOLS = 'list_tools';
-export const DESCRIBE_TOOLS = 'describe_tools';
+/** The native agent's tree and guide tools, named here so guide text can point at them. */
+export const TOWN_TOOL = 'town';
 export const READ_GUIDE_TOOL = 'read_guide';
+
+/** `town {"command":"orders"}`: a call of the native agent's tree tool. */
+export const townCall = (input: { readonly command?: string; readonly search?: string }) =>
+  `${TOWN_TOOL} ${JSON.stringify(input)}`;
 
 const byRoute = new Map(RESIDENT_COMMANDS.map((command) => [command.route, command.definition]));
 const argumentNames = new Set(
@@ -166,17 +169,19 @@ export function functionCommand(line: string): string {
   }
   if (first === 'find') {
     if (argv.length !== 2) throw new Error('find-takes-one-query');
-    return `${LIST_TOOLS} ${JSON.stringify({ search: second })}`;
+    return townCall({ search: second! });
   }
   if (first === 'help') {
-    if (argv.length === 1) return LIST_TOOLS;
+    if (argv.length === 1) return `${TOWN_TOOL} {}`;
     if (argv.length !== 2 || groupArea(second!) === undefined) throw new Error('unknown-help');
-    return `${LIST_TOOLS} ${JSON.stringify({ area: second })}`;
+    return townCall({ command: second! });
   }
   if (argv.length === 3 && argv[2] === '--help') {
-    const definition = byRoute.get(`${first} ${second}`);
-    if (definition === undefined) throw new Error(`unknown-command:${first} ${second}`);
-    return `${DESCRIBE_TOOLS} ${JSON.stringify({ names: [capabilityFunctionName(definition.name)] })}`;
+    const route = `${first} ${second}`;
+    const definition = byRoute.get(route);
+    if (definition === undefined) throw new Error(`unknown-command:${route}`);
+    // Named without args, an operation shows its usage only if it needs arguments; else ask.
+    return townCall({ command: requiresArguments(definition) ? route : `help ${route}` });
   }
   return renderCall(capabilityCall(argv));
 }
@@ -303,9 +308,18 @@ export function functionFormText(text: string): string | undefined {
 }
 
 /** A required array that may be empty can be left out (it means []), as the `town` CLI allows. */
-const isOptional = (definition: OpenToolDefinition, name: string, property: OpenToolProperty) =>
+export const isOptional = (
+  definition: OpenToolDefinition,
+  name: string,
+  property: OpenToolProperty,
+) =>
   !definition.inputSchema.required.includes(name) ||
   (property.type === 'array' && (property.minItems ?? 0) === 0);
+/** Whether a call must state some argument. */
+export const requiresArguments = (definition: OpenToolDefinition) =>
+  Object.entries(definition.inputSchema.properties).some(
+    ([name, property]) => !isOptional(definition, name, property),
+  );
 const TYPE_MARKS: Readonly<Record<string, string>> = {
   integer: 'int',
   number: 'num',
@@ -320,10 +334,10 @@ function argumentMark(name: string, property: OpenToolProperty, optional: boolea
   return `${name}${optional ? '?' : ''}${type === undefined ? '' : `: ${type}`}`;
 }
 /**
- * `orders_create(offerRevision: int, quantity: num, id?, pickupPointId?)`: required arguments,
- * then optional ones marked `?`; a type is shown unless it is free text.
+ * `(offerRevision: int, quantity: num, id?, pickupPointId?)`: required arguments, then optional
+ * ones marked `?`; a type is shown unless it is free text.
  */
-export function toolSignature(definition: OpenToolDefinition): string {
+export function argumentList(definition: OpenToolDefinition): string {
   const entries = Object.entries(definition.inputSchema.properties).map(([name, property]) => ({
     name,
     property,
@@ -333,7 +347,11 @@ export function toolSignature(definition: OpenToolDefinition): string {
     ...entries.filter((entry) => !entry.optional),
     ...entries.filter((entry) => entry.optional),
   ];
-  return `${capabilityFunctionName(definition.name)}(${ordered.map((entry) => argumentMark(entry.name, entry.property, entry.optional)).join(', ')})`;
+  return `(${ordered.map((entry) => argumentMark(entry.name, entry.property, entry.optional)).join(', ')})`;
+}
+/** `orders_create(offerRevision: int, quantity: num, id?, pickupPointId?)`. */
+export function toolSignature(definition: OpenToolDefinition): string {
+  return `${capabilityFunctionName(definition.name)}${argumentList(definition)}`;
 }
 
 /** A tool's reference in function form: signature, description, then each argument. */

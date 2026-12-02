@@ -31,7 +31,7 @@ ${
   cli
     ? `不知道入口时，用 \`town find '<关键词>'\` 检索现有命令和指南，再按返回的 helpWith 展开。
 中文检索指南原文，英文检索命令名和说明；优先全部词匹配，无结果时明确标记部分匹配及命中词，不是语义搜索。默认10项，可用 --offset / --limit 分页。`
-    : `不知道用哪个工具时，用 \`list_tools {"search":"关键词"}\` 按词查找工具（工具名和说明是英文，分类用途是中文），再用 describe_tools 看参数。不是语义搜索。`
+    : `不知道用哪个工具时，用 \`town {"search": "关键词"}\` 按词查找操作（操作名和说明是英文，分类用途是中文），结果带着参数。不是语义搜索。`
 }
 文档中存在某项能力不代表当前世界已启用或你已获授权；实际查询和操作仍按原规则验证。
 
@@ -49,7 +49,7 @@ ${
 例如 \`town wiki apps/index.md\`。也可直接运行 \`town help <分类>\`。
 只加载当前需要的页面，不必读完索引。返回入口：\`town wiki\`。`
     : `用 \`read_guide {"page":"页面路径"}\` 按需读取一页；路径均相对指南根目录。
-例如 \`⟦town wiki apps/index.md⟧\`。也可用 \`list_tools {"area":"分类"}\` 列出一类工具。
+例如 \`⟦town wiki apps/index.md⟧\`。也可用 \`town {"command": "分类"}\` 列出一类操作及其参数。
 只加载当前需要的页面，不必读完索引。返回入口：\`⟦town wiki⟧\`。`
 }
 
@@ -72,7 +72,7 @@ ${
 普通终端支持 --content-stdin；居民命令执行器没有输入流，请直接传 --content。
 
 查询返回有界 JSON，列表支持 --offset 和 --limit。操作返回 ok、revision、simulationTime；失败会返回 error，并使用非零退出码。`
-    : `每次调用一个工具，参数是一个 JSON 对象，键是参数表里的名字。不在你工具列表里的工具用 call_tool {"name":"工具名","arguments":{...}} 运行，参数表用 describe_tools 查。
+    : `每次调用一个工具，参数是一个 JSON 对象，键是参数表里的名字。不是你的直接函数的，用 town {"command": "分类 操作", "args": {...}} 运行（工具名也可以当 command）；不带 args 时返回它的用法和参数表。
 参数表列出必填参数、类型及上限。数组写成 JSON 数组；必填的空数组可以省略。布尔值写 true 或 false。
 
 查询返回有界 JSON，列表支持 offset 和 limit。操作返回 ok、revision、simulationTime；失败会返回 error。`
@@ -145,7 +145,7 @@ ${cli ? '共同操作说明：`town apps --help`。' : '每个频道是一个信
 [生活索引](index.md) · [入口](../SKILL.md)
 `;
   pages['life/index.md'] =
-    '# 居民生活索引\n\n这里列出可组合的能力，不给你指定日程或目标。所有参数见⟦各命令的 --help‖=describe_tools⟧，正文通过 list/read 按需读取。\n\n- [群组与联系](../social/groups.md)：加入需要同意，屏蔽和提醒属于个人偏好。\n- [提议与承诺](../agreements/index.md)：多人确认同一版本，保留每人的原话。\n- [交易与钱款](../commerce/index.md)：报价、订单、真实付款、托管、退款、分摊和押金。\n- [住房](household.md)：住处、休息与住房标准。\n\n课程、照护、出行服务、租房、请愿这类事情，没有写好的专门命令；需要的话，可以用报价、订单、付款、提议、群组和共同记录自己组织起来。\n通知上下文最多六条引用，分为待决事项和未读群消息两个通道，仅按客观期限和时间排序，无主观重要性评分。镇上启用 public-registries-v1 时，群消息只推送 @你的ID 的那几条，其余只在 signposts（路牌）里显示条数；路牌每次醒来都一样，列出帖子、社团名录、交易登记处和公共决定等地方，各带“自你上次查看以来的新条数”，读了那个地方就归零。可以忽略或延期，完整资料按需查询。\n[返回入口](../SKILL.md)\n';
+    '# 居民生活索引\n\n这里列出可组合的能力，不给你指定日程或目标。所有参数见⟦各命令的 --help‖=各操作的用法（town {"command": "分类 操作"}）⟧，正文通过 list/read 按需读取。\n\n- [群组与联系](../social/groups.md)：加入需要同意，屏蔽和提醒属于个人偏好。\n- [提议与承诺](../agreements/index.md)：多人确认同一版本，保留每人的原话。\n- [交易与钱款](../commerce/index.md)：报价、订单、真实付款、托管、退款、分摊和押金。\n- [住房](household.md)：住处、休息与住房标准。\n\n课程、照护、出行服务、租房、请愿这类事情，没有写好的专门命令；需要的话，可以用报价、订单、付款、提议、群组和共同记录自己组织起来。\n通知上下文最多六条引用，分为待决事项和未读群消息两个通道，仅按客观期限和时间排序，无主观重要性评分。镇上启用 public-registries-v1 时，群消息只推送 @你的ID 的那几条，其余只在 signposts（路牌）里显示条数；路牌每次醒来都一样，列出帖子、社团名录、交易登记处和公共决定等地方，各带“自你上次查看以来的新条数”，读了那个地方就归零。可以忽略或延期，完整资料按需查询。\n[返回入口](../SKILL.md)\n';
   pages['social/groups.md'] =
     "# 通信群\n\n先 `⟦town groups create --id 群ID --title '原始名称'⟧`。创建时只有你自己入群。\n群主 `⟦groups invite --group-id 群ID --resident-id 对方ID⟧`，对方通过 `⟦groups invitations⟧` 找到邀请，再 `⟦groups accept --id 邀请ID --expected-revision 当前群版本⟧`。\n也可以 `⟦groups join-request --group-id 群ID⟧`，由当前管理人在 invitations 中接受或拒绝。申请人可在获准前 ⟦groups withdraw-request⟧；管理人可 ⟦groups withdraw-invitation⟧；两者都可省略 ⟦--expected-revision⟧，按当前群版本。\n\n- `⟦groups send --group-id 群ID --content '你的原话'⟧`。\n- `⟦groups messages⟧` / `⟦groups members⟧` 都要求当前成员身份。\n- 新规则下用 `⟦resources offer/accept --kind group‖=resources_offer / resources_accept，kind 为 group⟧` 独立交接管理权；集体控制需 `collectives` 精确决定。管理权不等于成员身份，不自动读取消息或代人入群。交接会终止未决邀请/申请并记录真实原因。旧群仍可用 `⟦groups transfer⟧` 转给已有成员，进入新控制状态后必须用 resources 交接。当前个人管理者先交接再 leave，或 close。\n- 离群后无法继续读取私人群历史；已经实际读到的原文仍可从自己的 memory 检索。关闭后原成员仍能读原始历史，不能继续发送。\n- `⟦blocks add/remove/list‖=blocks_add / blocks_remove / blocks_list⟧` 控制新私信、邀请及你看到的群消息和订阅动态，不修改别人感情，也不抹除已读经历。\n- `⟦notifications configure --direct-wake false --subscription-context true⟧` 控制私信唤醒与订阅上下文。群消息不自动唤醒。\n\n[群命令](../commands/groups.md) · [屏蔽](../commands/blocks.md) · [生活索引](../life/index.md)\n";
   pages['agreements/index.md'] =

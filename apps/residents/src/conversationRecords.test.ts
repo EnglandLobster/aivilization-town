@@ -26,7 +26,7 @@ test('held sources are what a world command or a sent message reports it produce
     { role: 'user', content: 'u' },
     assistant([
       { id: 'move', name: 'travel_go', arguments: { targetLocationId: 'x' } },
-      { id: 'send', name: 'call_tool', arguments: { name: 'messages_send', arguments: {} } },
+      { id: 'send', name: 'town', arguments: { command: 'messages send', args: {} } },
       { id: 'refused', name: 'messages_send', arguments: {} },
       { id: 'look', name: 'city_observe', arguments: { view: 'self' } },
       { id: 'cut', name: 'travel_go', arguments: {} },
@@ -81,7 +81,7 @@ test('a noted call is held while its result stays at its place in the conversati
     { role: 'user', content: 'u' },
     assistant([
       { id: 'note', name: 'cognition_update', arguments: {} },
-      { id: 'stock', name: 'call_tool', arguments: { name: 'stocks_create', arguments: {} } },
+      { id: 'stock', name: 'town', arguments: { command: 'stocks_create', args: {} } },
     ]),
     result('note', { ok: true, data: { key: 'self' } }),
     result('stock', { ok: false, error: 'x' }),

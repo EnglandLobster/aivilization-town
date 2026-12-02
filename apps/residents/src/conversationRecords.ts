@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@aivilization/llm';
-import { CALL_TOOL, residentAgentCapability } from './residentAgentTools';
+import { toolCallCapability } from './residentAgentTools';
 
 /**
  * Which records under the context's `memories` a conversation already holds, so a wake's diff
@@ -43,12 +43,7 @@ function capabilitiesByCall(messages: readonly ChatMessage[]) {
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
     for (const call of message.toolCalls ?? []) {
-      let name: unknown = call.name;
-      if (name === CALL_TOOL.name) {
-        const args = parsed(call.arguments);
-        name = isObject(args) ? args.name : undefined;
-      }
-      const definition = typeof name === 'string' ? residentAgentCapability(name) : undefined;
+      const definition = toolCallCapability(call.name, call.arguments);
       if (definition !== undefined)
         byCall.set(call.id, { name: definition.name, worldCommand: 'commandType' in definition });
     }

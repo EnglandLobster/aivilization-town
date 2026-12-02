@@ -90,10 +90,15 @@ function reply(messages) {
           }),
         ],
       };
-    case 2:
+    case 2: // Through the town tree, as a capability outside the direct functions would run.
       return {
         content: null,
-        tool_calls: [call('messages_send', { recipientId: peer, content: `hello from ${me}` })],
+        tool_calls: [
+          call('town', {
+            command: 'messages send',
+            args: { recipientId: peer, content: `hello from ${me}` },
+          }),
+        ],
       };
     default:
       // About half of the opportunities end with a chosen wait, the rest with a text handoff.
@@ -147,7 +152,7 @@ const server = createServer((request, response) => {
       try {
         if (
           body.messages?.[0]?.role !== 'system' ||
-          !body.tools?.some((tool) => tool.function?.name === 'list_tools')
+          !body.tools?.some((tool) => tool.function?.name === 'town')
         )
           return send(400, { error: { message: 'unexpected request shape' } });
         measure(raw, body.messages);

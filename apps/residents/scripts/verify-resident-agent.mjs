@@ -142,6 +142,13 @@ try {
         (message) => message.tool === 'city_observe' && message.capability === 'world.observe',
       ),
     );
+    // A run through the town tree reaches the town as the capability it names.
+    assert.ok(
+      trace.messages.some(
+        (message) =>
+          message.tool === 'town' && message.capability === 'messages.send' && message.ok,
+      ),
+    );
     // Every resident read the same town reference, stored once beside the system prompt.
     assert.match(trace.townReference?.digest ?? '', /^[0-9a-f]{64}$/);
     references.add(trace.townReference.digest);

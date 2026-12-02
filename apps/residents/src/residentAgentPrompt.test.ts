@@ -11,84 +11,13 @@ import {
   toolAreas,
 } from './residentAgentPrompt';
 import {
-  CALL_TOOL,
-  DESCRIBE_TOOLS_TOOL,
-  executeResidentAgentTool,
-  LIST_TOOLS_TOOL,
   READ_GUIDE,
   RESIDENT_AGENT_EVERYDAY_CAPABILITIES,
   RESIDENT_AGENT_TOOLS,
+  TOWN_TREE_TOOL,
 } from './residentAgentTools';
 import { functionFormText } from './commandForms';
-import { CLI_GUIDE_AREAS, groupArea } from './cliGuide';
-
-const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
-const documentationOnly = () => Promise.reject(new Error('documentation only'));
-const run = async (name: string, args: unknown) => {
-  const outcome = await executeResidentAgentTool(
-    { name, arguments: JSON.stringify(args) },
-    connection,
-    documentationOnly,
-  );
-  return { ...outcome, result: JSON.parse(outcome.content) as Record<string, unknown> };
-};
-
-test('the area index lists every capability exactly once, in catalog order, one line each', async () => {
-  // About ten areas, one line each in the system prompt.
-  expect(CLI_GUIDE_AREAS.length).toBeGreaterThanOrEqual(9);
-  expect(CLI_GUIDE_AREAS.length).toBeLessThanOrEqual(12);
-  expect(toolAreas().split('\n')).toHaveLength(CLI_GUIDE_AREAS.length);
-  expect((await run('list_tools', {})).result).toEqual({ ok: true, areas: toolAreas() });
-  const listed = new Map<string, string>();
-  for (const area of CLI_GUIDE_AREAS) {
-    const { ok, content, result } = await run('list_tools', { area: area.key });
-    expect(ok).toBe(true);
-    // A listing is a few thousand characters: reopening an area is cheap.
-    expect(content.length, area.key).toBeLessThanOrEqual(8_000);
-    expect(result.more).toBeUndefined();
-    for (const line of result.tools as string[]) {
-      const name = /^[a-z_-]+/u.exec(line)![0];
-      expect(listed.has(name), `${name} in ${area.key} and ${listed.get(name)}`).toBe(false);
-      listed.set(name, area.key);
-      // Everyday tools are in the tools array already; the rest carry a signature and purpose.
-      const inline = RESIDENT_AGENT_TOOLS.some((tool) => tool.name === name);
-      expect(line.endsWith(' — in your tool list'), line).toBe(inline);
-      if (!inline) expect(line, line).toMatch(/^[a-z_-]+\([^)]*\) — \S/u);
-    }
-  }
-  // Every catalog capability is in exactly one area, in catalog order.
-  const all = OPEN_SOCIETY_TOOLS.map((tool) => capabilityFunctionName(tool.name));
-  expect([...listed.keys()].sort()).toEqual([...all].sort());
-  for (const tool of OPEN_SOCIETY_TOOLS)
-    expect(listed.get(capabilityFunctionName(tool.name))).toBe(
-      groupArea(capabilityFunctionName(tool.name).split('_')[0]!)!.key,
-    );
-  // A group names its own tools; search finds tools across areas.
-  const orders = (await run('list_tools', { area: 'orders' })).result.tools as string[];
-  expect(orders.every((line) => line.startsWith('orders_'))).toBe(true);
-  const exam = (await run('list_tools', { search: 'exam' })).result.tools as string[];
-  expect(exam.some((line) => line.startsWith('education_apply-exam'))).toBe(true);
-  expect((await run('list_tools', { area: 'nowhere' })).result).toMatchObject({
-    ok: false,
-    error: 'unknown-area',
-  });
-});
-
-test('describe_tools gives full schemas of named tools; a loose name still finds its tool', async () => {
-  const { ok, result } = await run('describe_tools', {
-    names: ['orders_pay', 'education_apply_exam', 'no_such_tool'],
-  });
-  expect(ok).toBe(true);
-  expect(result.unknown).toEqual(['no_such_tool']);
-  const tools = result.tools as { name: string; parameters: { required: string[] } }[];
-  expect(tools.map((tool) => tool.name)).toEqual(['orders_pay', 'education_apply-exam']);
-  expect(tools[0]!.parameters.required).toContain('expectedRevision');
-  expect((await run('describe_tools', { names: [] })).ok).toBe(false);
-  // A refused call returns its schema, as before.
-  const refused = await run('call_tool', { name: 'orders_pay', arguments: {} });
-  expect(refused.result).toMatchObject({ ok: false, tool: 'orders_pay' });
-  expect(refused.result.parameters).toBeDefined();
-});
+import { CLI_GUIDE_AREAS } from './cliGuide';
 
 // Any change to the static prompt or the tools changes what every resident reads and invalidates
 // provider caches: bump RESIDENT_AGENT_PROMPT_VERSION and pin its new digest here.
@@ -105,6 +34,7 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v10': '76b92236313a07fa132a8d154ac922b728d8794cfdbf0c2af9a235ec18831806',
   'resident-agent-prompt-v11': '4c7c86de8ee74cf45713be6cd978ae4cd579fad954473ca3de937556afdfa0fc',
   'resident-agent-prompt-v12': 'd5326ffc8c8b06db03afef19919bb7724eae93b29c6ebcf786ec942443e0a9f2',
+  'resident-agent-prompt-v13': '72330b9689bc152122b709f53cf874f687a55759c9b8b17363cb3ebd99768658',
 };
 
 test('the static system prompt and tools are pinned to their version and snapshotted', async () => {
@@ -127,7 +57,11 @@ test('the static system prompt and tools are pinned to their version and snapsho
   expect(RESIDENT_AGENT_SYSTEM_PROMPT).not.toMatch(
     /\b(token|bearer|planner|persona|objectives?)\b/i,
   );
+  // The two top levels of the tree are always in the prompt: one line per area, with its groups.
   expect(RESIDENT_AGENT_SYSTEM_PROMPT).toContain(toolAreas());
+  expect(toolAreas().split('\n')).toHaveLength(CLI_GUIDE_AREAS.length);
+  for (const area of CLI_GUIDE_AREAS)
+    for (const group of area.groups) expect(toolAreas()).toContain(`${group.group}（`);
 });
 
 test('every capability has a valid, unique function name; everyday tools carry the catalog schema', () => {
@@ -141,12 +75,7 @@ test('every capability has a valid, unique function name; everyday tools carry t
   const toolNames = RESIDENT_AGENT_TOOLS.map((tool) => tool.name);
   expect(new Set(toolNames).size).toBe(toolNames.length);
   for (const name of toolNames) expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
-  expect(toolNames.slice(-4)).toEqual([
-    LIST_TOOLS_TOOL.name,
-    DESCRIBE_TOOLS_TOOL.name,
-    CALL_TOOL.name,
-    READ_GUIDE.name,
-  ]);
+  expect(toolNames.slice(-2)).toEqual([TOWN_TREE_TOOL.name, READ_GUIDE.name]);
   // The everyday set stays about the size it was chosen at.
   expect(JSON.stringify(RESIDENT_AGENT_TOOLS).length).toBeLessThan(25_000);
   const functionText = (text: string) => functionFormText(text) ?? text;

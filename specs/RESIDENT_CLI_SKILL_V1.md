@@ -45,7 +45,11 @@ content. Historical city-app guides and journals remain verbatim; Skill explains
 legacy capability notation and routes users to current CLI help.
 The Skill sources mark each command once; the committed pages and `town wiki` show the
 command-line form, and the native resident agent's `read_guide` shows the same pages with
-every command as a function call (`commandForms.ts`, 2026-12-02).
+every command as a function call (`commandForms.ts`, 2026-12-02). For that agent, `town help`
+and `town find` become its `town` tree tool (`town {"command": "orders"}`,
+`town {"search": "words"}`), and `--help` an operation's usage
+(`town {"command": "orders review"}`); the tree is the CLI's own groups and operations under
+the capability index's areas (`townCommandTree.ts`).
 
 ## Compatibility and provenance
 

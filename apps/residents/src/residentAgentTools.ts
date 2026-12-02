@@ -8,17 +8,23 @@ import {
 import type { ChatTool } from '@aivilization/llm';
 import { capabilityFunctionName } from '@aivilization/worker';
 import { RESIDENT_COMMANDS } from './cliCatalog';
-import { CLI_GUIDE_AREAS, groupArea } from './cliGuide';
+import { CLI_GUIDE_AREAS } from './cliGuide';
 import { residentCliResult } from './cliResult';
-import {
-  DESCRIBE_TOOLS,
-  functionFormText,
-  LIST_TOOLS,
-  READ_GUIDE_TOOL,
-  toolSignature,
-} from './commandForms';
+import { functionFormText, READ_GUIDE_TOOL, requiresArguments, TOWN_TOOL } from './commandForms';
 import { residentSkillPages } from './residentSkill';
 import { townRequest, type TownConnection } from './townConnection';
+import {
+  flagArguments,
+  operationAtPath,
+  operationNamed,
+  parseTownCommand,
+  townHelp,
+  TOWN_TREE,
+  type TreeNode,
+  type TreeOperation,
+} from './townCommandTree';
+
+export { toolPurpose } from './townCommandTree';
 
 /**
  * The native resident agent's tools: typed functions generated from the capability catalog,
@@ -28,14 +34,14 @@ import { townRequest, type TownConnection } from './townConnection';
  * so it stays in the provider's cached prefix.
  *
  * The everyday set, chosen from the 12-resident real run of 2026-12-01 (240 wakes, 1,789 calls):
- * every capability called at least 12 times, counting direct calls and call_tool targets under
- * any spelling, leaving out calls that capability changes since made unnecessary (stocks_create:
- * gather and deposit make the stock); plus cognition_list and memory_search, which the system
- * prompt names for reading the notebook and the archive; plus three acts of an ordinary day that
- * a 12-resident run of under two simulated days saw little of (study, trading with the outside
- * market, reading a message). The threshold keeps the array under 25k characters (10 would add
- * orders_create and orders_pay, about 1.2k). Every other capability is one list_tools and
- * describe_tools away; nothing is hidden or ranked.
+ * every capability called at least 12 times, counting direct calls and calls through the index
+ * under any spelling, leaving out calls that capability changes since made unnecessary
+ * (stocks_create: gather and deposit make the stock); plus cognition_list and memory_search,
+ * which the system prompt names for reading the notebook and the archive; plus three acts of an
+ * ordinary day that a 12-resident run of under two simulated days saw little of (study, trading
+ * with the outside market, reading a message). The threshold kept the array under 25k characters
+ * (10 would add orders_create and orders_pay, about 1.2k). Every capability is also an operation
+ * in the `town` tree, one group listing away; nothing is hidden or ranked.
  */
 export const RESIDENT_AGENT_EVERYDAY_CAPABILITIES = [
   'world.observe',
@@ -91,25 +97,12 @@ const ARGUMENT_NOTES: Readonly<Record<string, string>> = {
 const definitions = new Map(
   RESIDENT_COMMANDS.map((command) => [command.definition.name, command.definition]),
 );
-/** `education_apply_exam` for `education_apply-exam`: the spelling models write for a hyphen. */
-const loose = (name: string) => name.replace(/-/gu, '_');
-const byLooseName = new Map(
-  RESIDENT_COMMANDS.map((command) => [
-    loose(capabilityFunctionName(command.definition.name)),
-    command.definition,
-  ]),
-);
-/** A capability by function name (`production_start`), capability name or CLI route. */
+/**
+ * A capability by function name (`production_start`, also with `_` for `-`), capability name,
+ * CLI route or tree path (`town` or the area in front allowed).
+ */
 export function residentAgentCapability(name: string): OpenToolDefinition | undefined {
-  const exact = definitions.get(name);
-  if (exact !== undefined) return exact;
-  const spaced = name.trim().replace(/^town\s+/u, '');
-  return (
-    RESIDENT_COMMANDS.find(
-      (command) =>
-        capabilityFunctionName(command.definition.name) === name || command.route === spaced,
-    )?.definition ?? byLooseName.get(loose(name))
-  );
+  return (operationNamed(name.trim()) ?? operationAtPath(name))?.definition;
 }
 
 /** Text the catalog writes in command-line form, as the native agent reads it. */
@@ -142,26 +135,9 @@ export function capabilityTool(definition: OpenToolDefinition): ChatTool {
   };
 }
 
-/** A tool's purpose in one line: its description's opening sentences, up to about 160 characters. */
-export function toolPurpose(description: string): string {
-  const [first = '', ...rest] = description.split(/(?<=[.!?。])\s+/u);
-  let text = first;
-  for (const sentence of rest) {
-    if (text.length + 1 + sentence.length > 160) break;
-    text += ` ${sentence}`;
-  }
-  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
-}
-
 const EVERYDAY = new Set<string>(RESIDENT_AGENT_EVERYDAY_CAPABILITIES);
-/** One listing line; a tool in the tools array is named, its schema already at hand. */
-function listingLine(definition: OpenToolDefinition): string {
-  if (EVERYDAY.has(definition.name))
-    return `${capabilityFunctionName(definition.name)} — in your tool list`;
-  return `${toolSignature(definition)} — ${toolPurpose(functionText(definition.description))}`;
-}
 
-/** Level 0 of the tool index: one line per area, with the groups (tool-name prefixes) it covers. */
+/** The top two levels of the tree, one line per area with its groups and their purposes. */
 export function toolAreas(): string {
   return CLI_GUIDE_AREAS.map(
     (area) =>
@@ -169,63 +145,75 @@ export function toolAreas(): string {
   ).join('\n');
 }
 
+let guidePages: Readonly<Record<string, string>> | undefined;
+/** The guide as the native agent reads it: every command in function form. */
+export function residentAgentGuidePages(): Readonly<Record<string, string>> {
+  guidePages ??= residentSkillPages('function');
+  return guidePages;
+}
+let groupPages: ReadonlyMap<string, readonly string[]> | undefined;
 /**
- * Level 1: an area's (or a group's) tools, or the tools whose name, description or group purpose
- * contain all the given words, as one line each in catalog order. Level 2 is describe_tools for
- * schemas, level 3 call_tool. Results are tool results, so the tools array never changes.
+ * Guide pages tied to a group by the guide itself: pages that link the group's command page.
+ * The command pages and the capability index, which link every group, are left out.
  */
-export const LIST_TOOLS_TOOL: ChatTool = {
-  name: LIST_TOOLS,
+function guidePagesOf(group: string): readonly string[] {
+  if (groupPages === undefined) {
+    const map = new Map<string, string[]>();
+    for (const [page, text] of Object.entries(residentAgentGuidePages())) {
+      if (page.startsWith('commands/') || page === 'capabilities.md') continue;
+      for (const match of text.matchAll(/\]\((?:\.\.\/)*commands\/([a-z-]+)\.md\)/gu)) {
+        const pages = map.get(match[1]!) ?? [];
+        if (!pages.includes(page)) map.set(match[1]!, [...pages, page]);
+      }
+    }
+    groupPages = map;
+  }
+  return groupPages.get(group) ?? [];
+}
+
+/** A capability's description as the native agent reads it: function form, argument notes. */
+const descriptions = new Map<string, string>();
+const describe = (definition: OpenToolDefinition) => {
+  let text = descriptions.get(definition.name);
+  if (text === undefined) {
+    text = capabilityTool(definition).description;
+    descriptions.set(definition.name, text);
+  }
+  return text;
+};
+/** Help text of the tree, as the `town` tool returns it. */
+export const townTreeHelp = townHelp({
+  direct: EVERYDAY,
+  describe,
+  argumentText: functionText,
+  guidePages: guidePagesOf,
+});
+
+/**
+ * The capability tree as one tool, used like a command-line program with help at every level.
+ * Results of listings and usage are plain text; results of running an operation are the town's
+ * JSON, exactly as a direct function returns it.
+ */
+export const TOWN_TREE_TOOL: ChatTool = {
+  name: TOWN_TOOL,
   description:
-    'List tools in catalog order, one line each: name(arguments) — purpose. "?" marks an optional argument; a type is shown unless it is text. With area: every tool of that area (or of one group, a tool-name prefix). With search: tools whose name or purpose contain all the words, across all areas or within area. Without either: the areas. Documentation only: it does not check what your world enables or permits.',
+    'Every town capability, as a tree used like a command-line program: area, group, operation. command is a path ("orders", "orders review"). A path that stops at an area or group lists what is under it; an operation with args runs; without args it shows its usage, or runs if it takes no arguments. No command: the areas. search finds operations by words, anywhere or under command. Listings are documentation only: they do not check what your world enables or permits.',
   parameters: {
     type: 'object',
     properties: {
-      area: {
+      command: {
         type: 'string',
-        maxLength: 40,
-        description: `An area (${CLI_GUIDE_AREAS.map((area) => area.key).join(', ')}) or a group`,
+        maxLength: 4000,
+        description: 'A path in the tree, e.g. orders review; a tool name works too',
       },
+      args: { type: 'object', description: "The operation's arguments" },
       search: {
         type: 'string',
         maxLength: 100,
-        description: 'Words that must all appear in a tool name, description or group purpose',
+        description: 'Words that must all appear in an operation name, purpose or group purpose',
       },
     },
     required: [],
-    additionalProperties: false,
-  },
-};
-export const DESCRIBE_TOOLS_TOOL: ChatTool = {
-  name: DESCRIBE_TOOLS,
-  description:
-    'The full description and parameter schema of each named tool, for calling it with call_tool.',
-  parameters: {
-    type: 'object',
-    properties: {
-      names: {
-        type: 'array',
-        items: { type: 'string', maxLength: 64 },
-        minItems: 1,
-        maxItems: 8,
-        description: 'Tool names, e.g. governance_offices',
-      },
-    },
-    required: ['names'],
-    additionalProperties: false,
-  },
-};
-export const CALL_TOOL: ChatTool = {
-  name: 'call_tool',
-  description:
-    'Run any town capability by its tool name (e.g. governance_offices) with its arguments, as yourself.',
-  parameters: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', maxLength: 64, description: 'Tool name' },
-      arguments: { type: 'object', description: "That tool's arguments" },
-    },
-    required: ['name', 'arguments'],
     additionalProperties: false,
   },
 };
@@ -243,9 +231,7 @@ export const READ_GUIDE: ChatTool = {
 
 export const RESIDENT_AGENT_TOOLS: readonly ChatTool[] = [
   ...RESIDENT_AGENT_EVERYDAY_CAPABILITIES.map((name) => capabilityTool(definitions.get(name)!)),
-  LIST_TOOLS_TOOL,
-  DESCRIBE_TOOLS_TOOL,
-  CALL_TOOL,
+  TOWN_TREE_TOOL,
   READ_GUIDE,
 ];
 
@@ -261,9 +247,9 @@ export type ResidentAgentToolOutcome = {
   /** The capability that reached the town, if any (a refused name or argument never does). */
   readonly capability?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
-  /** The town answered ok. */
+  /** The town answered ok, or help was given. */
   readonly ok: boolean;
-  /** Compact JSON the model sees (before the driver's size cap). */
+  /** What the model sees (before the driver's size cap): compact JSON, or the tree's help text. */
   readonly content: string;
 };
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -274,33 +260,57 @@ const answer = (value: Record<string, unknown>): ResidentAgentToolOutcome => ({
 });
 const refusal = (error: string, extra: Record<string, unknown> = {}): ResidentAgentToolOutcome =>
   answer({ ok: false, error, ...extra });
+const text = (ok: boolean, content: string): ResidentAgentToolOutcome => ({ ok, content });
 
-let guidePages: Readonly<Record<string, string>> | undefined;
-/** The guide as the native agent reads it: every command in function form. */
-export function residentAgentGuidePages(): Readonly<Record<string, string>> {
-  guidePages ??= residentSkillPages('function');
-  return guidePages;
+const parseArguments = (raw: string): unknown => {
+  try {
+    return raw.trim() === '' ? {} : JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+};
+/** The command of a `town` call, written as a string or as a list of words. */
+const commandOf = (value: unknown): string | undefined =>
+  value === undefined
+    ? ''
+    : typeof value === 'string'
+      ? value
+      : Array.isArray(value) && value.every((word) => typeof word === 'string')
+        ? value.join(' ')
+        : undefined;
+
+/**
+ * The capability a tool call of the conversation ran or would run: a direct function, or the
+ * operation a `town` command names. Undefined for listings, the guide and unknown names.
+ */
+export function toolCallCapability(
+  name: string,
+  rawArguments: string,
+): OpenToolDefinition | undefined {
+  if (name === READ_GUIDE_TOOL) return undefined;
+  if (name !== TOWN_TOOL) return residentAgentCapability(name);
+  const args = parseArguments(rawArguments);
+  const command = isObject(args) ? commandOf(args.command) : undefined;
+  if (command === undefined) return undefined;
+  const parsed = parseTownCommand(command);
+  return parsed.kind === 'operation' ? parsed.operation.definition : undefined;
 }
 
 /**
  * One tool call. Malformed JSON, unknown names and invalid arguments come back as model-readable
- * errors (an argument error carries the tool's schema, so no second lookup is needed); the town's
- * own validation and capability boundaries still decide everything that reaches it.
+ * errors: a direct function's carries its schema, a `town` operation's its usage, so no second
+ * lookup is needed. The town's own validation and capability boundaries still decide everything
+ * that reaches it.
  */
 export async function executeResidentAgentTool(
   call: { readonly name: string; readonly arguments: string },
   connection: TownConnection,
   invoke: ResidentAgentInvoke = invokeTown,
 ): Promise<ResidentAgentToolOutcome> {
-  let args: unknown;
-  try {
-    args = call.arguments.trim() === '' ? {} : JSON.parse(call.arguments);
-  } catch {
-    return refusal('invalid-tool-arguments-json');
-  }
+  const args = parseArguments(call.arguments);
+  if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
-  if (call.name === LIST_TOOLS) return listTools(args);
-  if (call.name === DESCRIBE_TOOLS) return describeTools(args);
+  if (call.name === TOWN_TOOL) return runTown(args, connection, invoke);
   if (call.name === READ_GUIDE_TOOL) {
     const page = args.page ?? 'SKILL.md';
     const pages = residentAgentGuidePages();
@@ -308,29 +318,107 @@ export async function executeResidentAgentTool(
       return refusal('unknown-guide-page', { index: 'read_guide without page' });
     return answer({ ok: true, page, text: pages[page] });
   }
-  if (call.name === CALL_TOOL.name) {
-    if (typeof args.name !== 'string') return refusal('call_tool-needs-name');
-    if (args.arguments !== undefined && !isObject(args.arguments))
-      return refusal('call_tool-arguments-must-be-an-object');
-    return runCapability(args.name, args.arguments ?? {}, connection, invoke);
-  }
-  return runCapability(call.name, args, connection, invoke);
+  // A capability's function name runs it, in the tools array or not.
+  const definition = residentAgentCapability(call.name);
+  if (definition === undefined)
+    return refusal(`unknown-tool:${call.name}`, {
+      help: 'town {} lists the areas; town {"search": "words"} finds an operation',
+    });
+  return runCapability(definition, args, connection, invoke, (error) =>
+    refusal(error, {
+      tool: capabilityFunctionName(definition.name),
+      parameters: parameters(definition),
+    }),
+  );
 }
 
-async function runCapability(
-  name: string,
-  given: Record<string, unknown>,
+const nodeName = (node: Exclude<TreeNode, { kind: 'operation' }>) =>
+  node.kind === 'root'
+    ? 'no command was given'
+    : node.kind === 'area'
+      ? `${node.area.key} is an area`
+      : `${node.group.name} is a group`;
+
+/**
+ * `town {command?, args?, search?}`: list a level, show an operation's usage, run it, or search.
+ * `arguments` is read as `args` (the name other tools use). Flags written in the command
+ * (`orders review --order-id order-7`) are parsed by the CLI grammar and merged with `args`; the
+ * same argument given differently in both is refused.
+ */
+async function runTown(
+  input: Record<string, unknown>,
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
 ): Promise<ResidentAgentToolOutcome> {
-  const definition = residentAgentCapability(name);
-  if (definition === undefined)
-    return refusal(`unknown-tool:${name}`, { help: 'list_tools with search or an area' });
-  const tool = capabilityFunctionName(definition.name);
+  if (input.args !== undefined && input.arguments !== undefined)
+    return text(false, 'town: give the arguments once, as "args".');
+  const given = input.args ?? input.arguments;
+  if (given !== undefined && !isObject(given))
+    return text(false, 'town: "args" must be an object of argument names and values.');
+  const command = commandOf(input.command);
+  if (command === undefined)
+    return text(false, 'town: "command" must be a string, e.g. "orders review".');
+  if (input.search !== undefined && typeof input.search !== 'string')
+    return text(false, 'town: "search" must be a string of words.');
+  const parsed = parseTownCommand(command);
+  if (parsed.kind === 'unreadable')
+    return text(
+      false,
+      `town: cannot read the command (${parsed.error}). Write the path as words, e.g. "orders review", and the arguments as "args".`,
+    );
+  if (parsed.kind === 'not-found')
+    return text(false, townTreeHelp.notFound(parsed.at, parsed.word));
+  const search = input.search?.trim() ?? '';
+  if (search !== '') {
+    const under: Exclude<TreeNode, { kind: 'operation' }> =
+      parsed.kind === 'operation' ? { kind: 'group', group: groupOf(parsed.operation) } : parsed;
+    return text(true, townTreeHelp.search(search, under));
+  }
+  if (parsed.kind !== 'operation') {
+    // Empty args with a listing is a listing; arguments for something that is not an operation
+    // are refused with the listing, so the next call can name one.
+    if (given === undefined || Object.keys(given).length === 0)
+      return text(true, townTreeHelp.listing(parsed));
+    return text(
+      false,
+      `town: ${nodeName(parsed)}; name an operation to run with "args".\n\n${townTreeHelp.listing(parsed)}`,
+    );
+  }
+  const { operation } = parsed;
+  if (
+    parsed.help ||
+    (given === undefined && parsed.rest.length === 0 && requiresArguments(operation.definition))
+  )
+    return text(true, townTreeHelp.usage(operation));
+  const refused = (error: string) =>
+    text(false, `error: ${error}\n\n${townTreeHelp.usage(operation)}`);
+  let flags: Record<string, unknown>;
+  try {
+    flags = flagArguments(operation, parsed.rest);
+  } catch (error) {
+    return refused(error instanceof Error ? error.message : String(error));
+  }
+  const stated = given ?? {};
+  for (const [name, value] of Object.entries(flags))
+    if (Object.hasOwn(stated, name) && JSON.stringify(stated[name]) !== JSON.stringify(value))
+      return refused(`conflicting-argument:${name} (given in the command and in args)`);
+  return runCapability(operation.definition, { ...flags, ...stated }, connection, invoke, refused);
+}
+
+const groupOf = (operation: TreeOperation) =>
+  TOWN_TREE.flatMap((area) => area.groups).find((group) => group.operations.includes(operation))!;
+
+async function runCapability(
+  definition: OpenToolDefinition,
+  given: Record<string, unknown>,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+  refused: (error: string) => ResidentAgentToolOutcome,
+): Promise<ResidentAgentToolOutcome> {
   // As the `town` CLI does: a required list that may be empty can be left out.
   const args = withOmittedArrays(definition, given);
   const invalid = validateOpenToolArguments(definition, args);
-  if (invalid !== undefined) return refusal(invalid, { tool, parameters: parameters(definition) });
+  if (invalid !== undefined) return refused(invalid);
   const reached = { capability: definition.name, arguments: args };
   // A fresh request ID per call, as the CLI does by default; a retry is a new request.
   const requestId = randomUUID();
@@ -353,66 +441,4 @@ async function runCapability(
   }
 }
 
-/** Lines in one listing, within a tool result's cap (24,000 characters) at any catalog size. */
-const LISTING_LINES = 80;
-function listTools(args: Record<string, unknown>): ResidentAgentToolOutcome {
-  if (args.area !== undefined && typeof args.area !== 'string') return refusal('invalid-area');
-  if (args.search !== undefined && typeof args.search !== 'string')
-    return refusal('invalid-search');
-  const areaName = args.area?.trim();
-  const area =
-    areaName === undefined || areaName === ''
-      ? undefined
-      : (CLI_GUIDE_AREAS.find((entry) => entry.key === areaName) ?? groupArea(areaName));
-  if (areaName !== undefined && areaName !== '' && area === undefined)
-    return refusal('unknown-area', { areas: CLI_GUIDE_AREAS.map((entry) => entry.key) });
-  const terms = (args.search ?? '').toLowerCase().split(/\s+/u).filter(Boolean);
-  if (area === undefined && terms.length === 0) return answer({ ok: true, areas: toolAreas() });
-  // A group name lists that group alone; an area name lists all its groups.
-  const groups = new Set(
-    area === undefined
-      ? CLI_GUIDE_AREAS.flatMap((entry) => entry.groups.map((group) => group.group))
-      : area.key === areaName
-        ? area.groups.map((group) => group.group)
-        : [areaName!],
-  );
-  const plain = new Map(
-    CLI_GUIDE_AREAS.flatMap((entry) => entry.groups.map((group) => [group.group, group.plain])),
-  );
-  const matching = RESIDENT_COMMANDS.filter((command) => {
-    const group = command.route.split(' ')[0]!;
-    if (!groups.has(group)) return false;
-    const text =
-      `${capabilityFunctionName(command.definition.name)} ${functionText(command.definition.description)} ${plain.get(group) ?? ''}`.toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-  const lines = matching.slice(0, LISTING_LINES).map((command) => listingLine(command.definition));
-  return answer({
-    ok: true,
-    ...(area === undefined ? {} : { area: areaName, title: area.title }),
-    ...(terms.length === 0 ? {} : { search: args.search }),
-    tools: lines,
-    ...(matching.length > lines.length
-      ? { more: `${matching.length - lines.length} more match; add words or name an area` }
-      : {}),
-    ...(matching.length === 0
-      ? { hint: 'No tool matches all the words; try fewer or English words, or an area.' }
-      : {}),
-  });
-}
-
-function describeTools(args: Record<string, unknown>): ResidentAgentToolOutcome {
-  const names = args.names;
-  if (!Array.isArray(names) || names.length === 0 || names.length > 8)
-    return refusal('names-must-list-1-to-8-tools');
-  const tools: ChatTool[] = [];
-  const unknown: unknown[] = [];
-  for (const name of names) {
-    const definition = typeof name === 'string' ? residentAgentCapability(name) : undefined;
-    if (definition === undefined) unknown.push(name);
-    else tools.push(capabilityTool(definition));
-  }
-  if (tools.length === 0)
-    return refusal('unknown-tools', { unknown, help: 'list_tools with search or an area' });
-  return answer({ ok: true, tools, ...(unknown.length === 0 ? {} : { unknown }) });
-}
+export { operationAtPath, operationNamed };

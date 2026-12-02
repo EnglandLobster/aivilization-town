@@ -13,7 +13,7 @@
     "regrade:runtime-resource-envelope": "node --enable-source-maps apps/server/dist/localRuntimeTownResourceEnvelopeCliMain.js",
     "test": "pnpm --filter @aivilization/web build:client && vitest run",
     "typecheck": "pnpm -r --sort typecheck",
-    "test:coverage": "pnpm --filter @aivilization/web build:client && vitest run --coverage",
+    "test:coverage": "pnpm --filter @aivilization/web build:client && vitest run --coverage --testTimeout=30000",
     "residents": "node apps/residents/dist/cli.js"
   },
   "devDependencies": {

@@ -5,7 +5,7 @@ import {
   type SimulationClock,
 } from '@aivilization/sim-core';
 import { TOWN_SERVICE_QUALITY_POLICY_VERSION } from '@aivilization/society';
-import { commodities } from './commodities';
+import { V0_GOODS } from './commodities';
 import { townLocations, type TownLocationConfig } from './locations';
 
 export type MbtiType =
@@ -1537,8 +1537,8 @@ export function createCommodityMarketPoolSeeds(
   const source = input.source ?? activityTradeSource;
   assertNonEmptyString(source, 'source');
 
-  return commodities
-    .filter((commodity) => commodity.name !== 'Gold Apple')
+  return V0_GOODS.goods
+    .filter((commodity) => commodity.marketed !== false)
     .map((commodity) => ({
       commodity: commodity.name,
       commodityReserve: input.commodityReserve,

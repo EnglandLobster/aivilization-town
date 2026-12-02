@@ -24,7 +24,11 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
-import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
+import {
+  enablePublicLaborEvent,
+  requireGoodsCatalog,
+  requireOccupationCatalog,
+} from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
@@ -93,7 +97,6 @@ import {
   RESIDENT_INITIALIZATION_VERSION,
   createAivilizationPopulationScenarioPreset,
   createCommodityMarketPoolSeeds,
-  commodities,
   productionRecipes,
   allocateTownDistrictResidents,
   createTownDistrictLocations,
@@ -1100,7 +1103,7 @@ export function createOpenSocietyManifest(input: {
  */
 function seededGoodEffects(policies: WorldCommandPolicies) {
   return Object.fromEntries(
-    commodities.map((c) => {
+    requireGoodsCatalog(policies).goods.map((c) => {
       const rule = policies.consumption?.rules[c.name];
       return [
         c.name,

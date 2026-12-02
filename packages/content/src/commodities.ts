@@ -401,12 +401,50 @@ export const productionRecipes = [
   },
 ] as const satisfies readonly ProductionRecipe[];
 
+type V0GoodName = (typeof commodities)[number]['name'];
+type GoodEffects = Pick<CommodityConfig, 'priceCategory' | 'satiety' | 'consumption' | 'marketed'>;
+const food = (satiety: number): GoodEffects => ({ priceCategory: 'food', satiety });
+
 /**
- * The v0 town's goods catalog, frozen: `commodities` and `productionRecipes` unchanged, with
- * Gold Apple as the good granted by a recipe's reward roll.
+ * What each v0 good does, written out per good (the paper's tables do not state it): the food goods
+ * and the satiety a unit restores (raw food 25, processed food 50), the final consumption goods
+ * (Book, Chip), and the one good the outside market never trades (Gold Apple, the reward good).
+ */
+const v0GoodEffects: Readonly<Record<V0GoodName, GoodEffects>> = {
+  Apple: food(25),
+  Wheat: food(25),
+  Rice: food(25),
+  Wood: {},
+  Book: { consumption: { kind: 'consumable', utilityPoints: 5 } },
+  'Copper Ore': {},
+  'Iron Ore': {},
+  'Silicon Ore': {},
+  Beef: food(50),
+  Chicken: food(50),
+  Fish: food(50),
+  Flour: food(50),
+  Bread: food(50),
+  Sushi: food(50),
+  'Apple Pie': food(50),
+  'Chicken Salad': food(50),
+  'Beef Rice': food(50),
+  Coal: {},
+  'Copper Ingot': {},
+  'Iron Ingot': {},
+  'Pure Silicon': {},
+  Transistor: {},
+  'Circuit Board': {},
+  Chip: { consumption: { kind: 'durable', utilityPoints: 25, lifetimeSeconds: 86_400 } },
+  'Gold Apple': { marketed: false },
+};
+
+/**
+ * The v0 town's goods catalog, frozen: `commodities` with each good's effects added, and
+ * `productionRecipes` unchanged, with Gold Apple as the good granted by a recipe's reward roll. The
+ * raw tables stay byte-identical because the canonical policy manifest records them.
  */
 export const V0_GOODS: GoodsCatalog = deepFreeze({
-  goods: commodities,
+  goods: commodities.map((good) => ({ ...good, ...v0GoodEffects[good.name] })),
   recipes: productionRecipes,
   rewardGood: 'Gold Apple',
 });

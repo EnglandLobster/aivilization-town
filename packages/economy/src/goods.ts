@@ -12,6 +12,24 @@ export const COMMODITY_TIERS = [
 ] as const;
 export type CommodityTier = (typeof COMMODITY_TIERS)[number];
 
+/** The price-index basket a good counts in. */
+export type CommodityPriceCategory = 'food' | 'non-food';
+
+/**
+ * What final consumption of one unit yields: a consumable's utility is had once, a durable's lasts
+ * `lifetimeSeconds`.
+ */
+export type GoodConsumption =
+  | {
+      readonly kind: 'consumable';
+      readonly utilityPoints: number;
+    }
+  | {
+      readonly kind: 'durable';
+      readonly utilityPoints: number;
+      readonly lifetimeSeconds: number;
+    };
+
 export type CommodityConfig = {
   readonly name: string;
   readonly tier: CommodityTier;
@@ -21,6 +39,14 @@ export type CommodityConfig = {
   readonly source: string;
   /** Descriptive unit of measure (for example `kg`); quantities stay unit-free numbers. */
   readonly unit?: string;
+  /** The price-index basket it counts in; omitted counts as non-food. */
+  readonly priceCategory?: CommodityPriceCategory;
+  /** Satiety one unit restores when eaten; omitted means it cannot be eaten. */
+  readonly satiety?: number;
+  /** What final consumption of one unit yields; omitted means it is not a final consumption good. */
+  readonly consumption?: GoodConsumption;
+  /** `false`: the outside market neither stocks nor trades it. Omitted means it does. */
+  readonly marketed?: boolean;
 };
 
 export type ProductionRecipe = {
@@ -66,6 +92,14 @@ export function assertGoodsCatalog(catalog: GoodsCatalog): void {
       fail(`good-text:${good.name}`);
     if (good.unit !== undefined && (typeof good.unit !== 'string' || good.unit.trim() === ''))
       fail(`good-unit:${good.name}`);
+    if (good.priceCategory !== undefined && !['food', 'non-food'].includes(good.priceCategory))
+      fail(`good-price-category:${good.name}`);
+    if (good.satiety !== undefined && !(Number.isFinite(good.satiety) && good.satiety > 0))
+      fail(`good-satiety:${good.name}`);
+    if (good.consumption !== undefined && !validConsumption(good.consumption))
+      fail(`good-consumption:${good.name}`);
+    if (good.marketed !== undefined && typeof good.marketed !== 'boolean')
+      fail(`good-marketed:${good.name}`);
   }
   const outputs = new Set<string>();
   let rewarding = false;
@@ -89,4 +123,11 @@ export function assertGoodsCatalog(catalog: GoodsCatalog): void {
   if (catalog.rewardGood !== undefined && !names.has(catalog.rewardGood))
     fail(`reward-good-unknown:${catalog.rewardGood}`);
   if (rewarding && catalog.rewardGood === undefined) fail('reward-good-missing');
+}
+
+function validConsumption(consumption: GoodConsumption): boolean {
+  const positive = (value: number) => Number.isFinite(value) && value > 0;
+  if (!positive(consumption.utilityPoints)) return false;
+  if (consumption.kind === 'consumable') return true;
+  return consumption.kind === 'durable' && positive(consumption.lifetimeSeconds);
 }

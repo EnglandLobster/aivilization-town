@@ -13,7 +13,6 @@ import {
   aivilizationSurvivalTimePolicyDefaults,
   aivilizationTaxPolicyDefaults,
   aivilizationWagePolicyDefaults,
-  commodities,
   jobTiers,
   occupations,
   V0_GOODS,
@@ -34,8 +33,10 @@ import {
   SOCIAL_OUTCOME_POLICY_VERSION,
   SOCIAL_RELATION_DECAY_POLICY_VERSION,
   validateEducationSystemPolicy,
+  type ConsumptionPolicy,
   type EducationSystemPolicy,
 } from '@aivilization/society';
+import type { GoodsCatalog } from '@aivilization/economy';
 import {
   createRuntimeAgentRegistrationPolicyManifest,
   createTownSpatialGraphPolicyManifest,
@@ -165,13 +166,7 @@ const canonicalEnterprisePolicy = {
   },
 } as const;
 
-const canonicalConsumptionPolicy = {
-  policyVersion: 'final-consumption-v1',
-  rules: {
-    Book: { kind: 'consumable', utilityPoints: 5 },
-    Chip: { kind: 'durable', utilityPoints: 25, lifetimeSeconds: 86_400 },
-  },
-} as const;
+const FINAL_CONSUMPTION_POLICY_VERSION = 'final-consumption-v1';
 
 const canonicalExternalMarketPolicy = {
   policyVersion: 'external-market-liquidity-v1',
@@ -307,7 +302,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
           },
         }),
     goods: V0_GOODS,
-    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(),
+    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(V0_GOODS),
     maxSatiety: aivilizationScenarioDefaults.maxPhysiology.satiety,
     educationInvestment: {
       currencyCostPerHour: aivilizationEducationPolicyDefaults.studyInvestment.currencyCostPerHour,
@@ -392,7 +387,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
           }),
       source: aivilizationLifestylePolicyDefaults.source,
     },
-    consumption: { ...canonicalConsumptionPolicy, rules: { ...canonicalConsumptionPolicy.rules } },
+    consumption: createConsumptionPolicy(V0_GOODS),
     ...(experimental?.townCarryingCapacity === true
       ? {}
       : { externalMarket: { ...canonicalExternalMarketPolicy } }),
@@ -641,7 +636,7 @@ export function createAivilizationWorldPolicyManifest(
       wageRegime: aivilizationWagePolicyDefaults.policyVersion,
       tax: aivilizationTaxPolicyDefaults.policyVersion,
       lifestyle: aivilizationLifestylePolicyDefaults.policyVersion,
-      consumption: canonicalConsumptionPolicy.policyVersion,
+      consumption: FINAL_CONSUMPTION_POLICY_VERSION,
       ...(input.townCarryingCapacity === true
         ? {}
         : { externalMarket: canonicalExternalMarketPolicy.policyVersion }),
@@ -679,7 +674,7 @@ export function createAivilizationWorldPolicyManifest(
     parameters: {
       townSpatialGraph: createTownSpatialGraphPolicyManifest(),
       maxPhysiology: { ...aivilizationScenarioDefaults.maxPhysiology },
-      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(),
+      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(V0_GOODS),
       laborCost: { ...canonicalLaborCost },
       criticalThresholds: { ...canonicalCriticalThresholds },
       educationInvestment: {
@@ -736,10 +731,7 @@ export function createAivilizationWorldPolicyManifest(
         ...aivilizationLifestylePolicyDefaults,
         netWorthBoundaries: [...aivilizationLifestylePolicyDefaults.netWorthBoundaries],
       },
-      consumption: {
-        ...canonicalConsumptionPolicy,
-        rules: { ...canonicalConsumptionPolicy.rules },
-      },
+      consumption: createConsumptionPolicy(V0_GOODS),
       ...(input.townCarryingCapacity === true
         ? {
             externalMarket: {
@@ -983,7 +975,7 @@ function createCanonicalPolicyRegistry(manifest: {
     ),
     registryEntry(
       'consumption',
-      canonicalConsumptionPolicy.policyVersion,
+      FINAL_CONSUMPTION_POLICY_VERSION,
       ['consumption'],
       'repository-defined',
       'Final consumption, utility, and durable-good lifetimes are repository-defined extensions that close the household demand loop.',
@@ -1135,17 +1127,23 @@ function registryEntry(
   };
 }
 
-function createSatietyRecoveryByCommodity(): Record<string, number> {
-  const recoveries: Record<string, number> = {};
-  for (const commodity of commodities) {
-    if (commodity.tier === 'Primary' && commodity.role.toLowerCase().includes('food')) {
-      recoveries[commodity.name] = 25;
-    }
-    if (commodity.tier === 'SecondaryProcessedFood') {
-      recoveries[commodity.name] = 50;
-    }
-  }
-  return recoveries;
+/** The eat policy: what a unit of each edible good restores, as the goods catalog states it. */
+function createSatietyRecoveryByCommodity(goods: GoodsCatalog): Record<string, number> {
+  return Object.fromEntries(
+    goods.goods.flatMap((good) => (good.satiety === undefined ? [] : [[good.name, good.satiety]])),
+  );
+}
+
+/** final-consumption-v1: the rules are the goods' own final-consumption effects. */
+function createConsumptionPolicy(goods: GoodsCatalog): ConsumptionPolicy {
+  return {
+    policyVersion: FINAL_CONSUMPTION_POLICY_VERSION,
+    rules: Object.fromEntries(
+      goods.goods.flatMap((good) =>
+        good.consumption === undefined ? [] : [[good.name, { ...good.consumption }]],
+      ),
+    ),
+  };
 }
 
 function calculateOccupationWage(occupationName: string): number {

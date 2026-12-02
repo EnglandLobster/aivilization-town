@@ -1,12 +1,10 @@
-import type { CommodityConfig } from './goods';
+import type { CommodityConfig, CommodityPriceCategory } from './goods';
 
 export type CommodityPriceSnapshot = {
   readonly commodity: string;
   readonly baselinePrice: number;
   readonly currentPrice: number;
 };
-
-export type CommodityPriceCategory = 'food' | 'non-food';
 
 export type PriceIndex = {
   readonly food: number;
@@ -63,10 +61,7 @@ export function calculatePriceIndices(
 }
 
 export function classifyCommodity(commodity: CommodityConfig): CommodityPriceCategory {
-  if (commodity.tier === 'SecondaryProcessedFood') {
-    return 'food';
-  }
-  return commodity.role.toLowerCase().includes('food') ? 'food' : 'non-food';
+  return commodity.priceCategory ?? 'non-food';
 }
 
 function geometricMeanOrOne(values: readonly number[]): number {

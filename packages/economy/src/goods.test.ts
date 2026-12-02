@@ -19,6 +19,8 @@ const TOY_GOODS: GoodsCatalog = {
       role: 'Food gathered on the moor',
       source: 'toy',
       unit: 'basket',
+      priceCategory: 'food',
+      satiety: 10,
     },
     {
       name: 'Mossjam',
@@ -26,6 +28,8 @@ const TOY_GOODS: GoodsCatalog = {
       minResidentialTier: 2,
       role: 'Preserve',
       source: 'toy',
+      priceCategory: 'food',
+      consumption: { kind: 'consumable', utilityPoints: 2 },
     },
     {
       name: 'Glowshell',
@@ -33,6 +37,7 @@ const TOY_GOODS: GoodsCatalog = {
       minResidentialTier: null,
       role: 'Keepsake',
       source: 'toy',
+      marketed: false,
     },
   ],
   recipes: [
@@ -58,9 +63,9 @@ const agent = {
 };
 
 describe('assertGoodsCatalog', () => {
-  test('accepts the v0 catalog, which is the unchanged v0 tables, frozen', () => {
+  test('accepts the v0 catalog, which is the v0 tables with each good’s effects, frozen', () => {
     expect(() => assertGoodsCatalog(V0_GOODS)).not.toThrow();
-    expect(V0_GOODS.goods).toBe(commodities);
+    expect(V0_GOODS.goods.map((good) => good.name)).toEqual(commodities.map((good) => good.name));
     expect(V0_GOODS.recipes).toBe(productionRecipes);
     expect(V0_GOODS.rewardGood).toBe('Gold Apple');
     expect(Object.isFrozen(V0_GOODS)).toBe(true);
@@ -106,6 +111,26 @@ describe('assertGoodsCatalog', () => {
         ),
       },
     ],
+    ...(
+      [
+        ['good-price-category:Mossjam', { priceCategory: 'drink' }],
+        ['good-satiety:Mossjam', { satiety: 0 }],
+        ['good-consumption:Mossjam', { consumption: { kind: 'consumable', utilityPoints: -1 } }],
+        [
+          'good-consumption:Mossjam',
+          { consumption: { kind: 'durable', utilityPoints: 1, lifetimeSeconds: 0 } },
+        ],
+        ['good-marketed:Mossjam', { marketed: 'no' }],
+      ] as const
+    ).map(([detail, effect]): [string, GoodsCatalog] => [
+      detail,
+      {
+        ...TOY_GOODS,
+        goods: TOY_GOODS.goods.map((good) =>
+          good.name === 'Mossjam' ? ({ ...good, ...effect } as unknown as typeof good) : good,
+        ),
+      },
+    ]),
   ])('rejects a broken catalog (%s)', (detail, catalog) => {
     expect(() => assertGoodsCatalog(catalog)).toThrow(`invalid-goods-catalog:${detail}`);
   });

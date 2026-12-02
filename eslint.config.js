@@ -31,6 +31,43 @@ export default tseslint.config(
     },
   },
   {
+    // Town-definition refactor (specs/TOWN_DEFINITION_REFACTOR.md): "what this town is" reaches
+    // domain code as arguments, never as a module-global import of the content tables. Domain
+    // packages and world must not import `@aivilization/content`; their tests may.
+    files: [
+      'packages/{economy,enterprise,credit,society,commerce,collaboration,information,governance,materials,premises,memory,authority,sim-core,world}/src/**/*.ts',
+    ],
+    ignores: [
+      '**/*.test.ts',
+      // Today's offenders. This list only shrinks: a step that removes a file's content import
+      // deletes its line here, and nothing is ever added (step 9 deletes the list).
+      'packages/economy/src/priceIndex.ts',
+      'packages/economy/src/production.ts',
+      'packages/economy/src/productionChain.ts',
+      'packages/society/src/housingInstitution.ts',
+      'packages/society/src/occupation-catalog.ts',
+      'packages/society/src/occupation.ts',
+      'packages/society/src/openLabor.ts',
+      'packages/society/src/publicEmployment.ts',
+      'packages/society/src/serviceQuality.ts',
+      'packages/society/src/wage.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@aivilization/content',
+              message:
+                'Domain and world code take the town definition as arguments (specs/TOWN_DEFINITION_REFACTOR.md); only tests may import content.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: [
       'scripts/**/*.mjs',
       'apps/web/tools/**/*.mjs',

@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { occupations, V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
-import {
-  OPEN_LABOR_POLICY,
-  assertOpenLaborPolicy,
-  openHousingUpgrade,
-  openPublicEmploymentTerms,
-} from './openLabor';
+import { occupations, TOWN_DEFINITION_V0, V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
+import { assertOpenLaborPolicy, openHousingUpgrade, openPublicEmploymentTerms } from './openLabor';
 import { evaluatePublicOccupation, publicEmploymentQuota } from './publicEmployment';
+
+/** v0's open-labor calibration (the town definition's `society.openLabor`). */
+const OPEN_LABOR_POLICY = TOWN_DEFINITION_V0.society.openLabor!;
 
 const catalogs = { occupations: V0_OCCUPATIONS, goods: V0_GOODS };
 const cycle = {

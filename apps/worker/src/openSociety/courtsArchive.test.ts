@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { FOUNDING_COURT_TERMS } from '@aivilization/governance';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import type { WorldCommandPolicies } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { digest, OpenSocietyJournal } from './journal';
@@ -11,6 +11,9 @@ import { OpenSocietyRuntime } from './runtime';
 import { createSocietyMetrics } from './societyMetrics';
 import { buildTownReference } from './townReference';
 import type { OpenSocietyState } from './types';
+
+/** v0's founding court terms (the town definition's `institutions.courts`). */
+const FOUNDING_COURT_TERMS = TOWN_DEFINITION_V0.institutions.courts!;
 
 /**
  * town-courts-v1 and town-archive-v1 through the resident command surface. Scripted mechanism

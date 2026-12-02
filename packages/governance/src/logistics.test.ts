@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { foundingLogisticsTerms } from '@aivilization/society';
+import { logisticsTermsForSettlements } from '@aivilization/society';
 import {
   assertPublicAction,
   assertPublicGrant,
@@ -31,7 +31,27 @@ const procedure = {
   executionWindowMs: 1000,
   executors: 'electorate' as const,
 };
-const terms = foundingLogisticsTerms(1);
+// A town's founding parcel terms (v0's values; the town definition's `institutions.logistics`).
+const terms = logisticsTermsForSettlements(
+  {
+    standard: {
+      baseFee: 2,
+      feePerMinute: 0.05,
+      feePerUnit: 0.2,
+      speedFactor: 3,
+      dailyCapacityUnitsPerSettlement: 200,
+    },
+    express: {
+      baseFee: 5,
+      feePerMinute: 0.15,
+      feePerUnit: 0.5,
+      speedFactor: 1,
+      dailyCapacityUnitsPerSettlement: 50,
+    },
+    holdingMs: 3 * 86_400_000,
+  },
+  1,
+);
 const action: PublicAction = { kind: 'set-logistics', expectedRevision: 1, terms };
 
 test('set-logistics is an explicit grant extension with code-bounded terms', () => {

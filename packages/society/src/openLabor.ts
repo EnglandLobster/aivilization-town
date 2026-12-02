@@ -9,14 +9,13 @@ import type { ResidentialTierUpgradePolicy } from './residential';
  * where is decided by the people involved (a firm takes whoever joins its posting and may let them
  * go; public openings go to whoever applied first); differences between people stay in costs and
  * results. The public terms seeded here remain an ordinary public institution residents can amend.
+ * How many public applications everyone has is the town's calibration (its definition's
+ * `society.openLabor`).
  */
-export const OPEN_LABOR_POLICY = {
-  version: 'open-labor-v1',
-  /** The same number of public job applications for everyone in each recruitment cycle (a day). */
-  publicApplicationsPerCycle: 3,
-} as const;
+export const OPEN_LABOR_VERSION = 'open-labor-v1';
 export type OpenLaborPolicy = {
-  readonly version: typeof OPEN_LABOR_POLICY.version;
+  readonly version: typeof OPEN_LABOR_VERSION;
+  /** The same number of public job applications for everyone in each recruitment cycle (a day). */
   readonly publicApplicationsPerCycle: number;
 };
 
@@ -25,7 +24,7 @@ export function assertOpenLaborPolicy(p: OpenLaborPolicy): void {
     !p ||
     typeof p !== 'object' ||
     Object.keys(p).length !== 2 ||
-    p.version !== OPEN_LABOR_POLICY.version ||
+    p.version !== OPEN_LABOR_VERSION ||
     !Number.isSafeInteger(p.publicApplicationsPerCycle) ||
     p.publicApplicationsPerCycle < 1 ||
     p.publicApplicationsPerCycle > PUBLIC_EMPLOYMENT_POLICY.maxQuota

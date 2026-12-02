@@ -8,7 +8,7 @@ import {
 } from '@aivilization/world';
 import {
   createPublicTransitState,
-  OPEN_LABOR_POLICY,
+  OPEN_LABOR_VERSION,
   PHYSICAL_HOUSING_REST_POLICY,
   PUBLIC_TRANSIT_POLICY,
 } from '@aivilization/society';
@@ -176,7 +176,7 @@ export function openWorldPolicies(
             seed,
             undefined,
             world.residentCommerce
-              ? { socialMatters: true, townCollectiveAction: true, townBulletin: true }
+              ? Object.fromEntries(OPEN_TOWN_COMMERCE_FEATURES.map((key) => [key, true]))
               : undefined,
             undefined,
             definition,
@@ -443,6 +443,7 @@ export function createOpenSocietyManifest(input: {
   const definition = input.definition ?? TOWN_DEFINITION_V0;
   const recordsDefinition = !isTownDefinitionV0(definition);
   if (recordsDefinition) assertTownDefinition(definition);
+  assertDefinitionCovers(definition, input);
   const population = definition.founding.population;
   if (
     population.kind === 'explicit' &&
@@ -483,7 +484,7 @@ export function createOpenSocietyManifest(input: {
       : { residenceCapacity: input.residenceCapacity }),
   });
   // Founding units: a replicated layout's districts, or an explicit layout's settled areas. The
-  // per-district founding terms not yet in the definition scale with them.
+  // definition's per-settlement institution terms (parcel and care capacity, hiring) scale with them.
   const settlements = layout.settlements.length;
   if (input.transit && settlements < 2) throw Error('transit-requires-two-districts');
   const seed = input.seed ?? 'open-residents-v1';
@@ -573,16 +574,20 @@ export function createOpenSocietyManifest(input: {
     rejectedActionRing: { policyVersion: WORLD_REJECTED_ACTION_RING_VERSION, limit: 256 },
     ...(input.publicGovernance
       ? {
-          publicGovernance: seedPublicGovernance(premisesWorld, {
-            payments: input.publicPayments === true,
-            offices: input.publicOffices === true,
-            immigration: input.immigration !== undefined,
-            relief: input.residentProvision === true,
-            transit: input.transit === true,
-            services: input.publicServices === true,
-            logistics: input.logistics === true,
-            courts: input.courts === true,
-          }),
+          publicGovernance: seedPublicGovernance(
+            premisesWorld,
+            {
+              payments: input.publicPayments === true,
+              offices: input.publicOffices === true,
+              immigration: input.immigration !== undefined,
+              relief: input.residentProvision === true,
+              transit: input.transit === true,
+              services: input.publicServices === true,
+              logistics: input.logistics === true,
+              courts: input.courts === true,
+            },
+            definition,
+          ),
         }
       : {}),
     ...(input.transit
@@ -590,6 +595,7 @@ export function createOpenSocietyManifest(input: {
           publicTransit: createPublicTransitState({
             at: premisesWorld.clock.now,
             stops: layout.settlements.map((settlement) => settlement.gatewayLocationId),
+            terms: requireInstitutionTerms(definition, 'transit'),
           }),
         }
       : {}),
@@ -600,13 +606,29 @@ export function createOpenSocietyManifest(input: {
             policiesOf(premisesWorld),
             premisesWorld.clock.now,
             settlements,
+            requireInstitutionTerms(definition, 'publicServices'),
           ),
         }
       : {}),
     ...(input.logistics
-      ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, settlements) }
+      ? {
+          residentLogistics: createTownLogisticsState(
+            premisesWorld.clock.now,
+            logisticsTermsForSettlements(
+              requireInstitutionTerms(definition, 'logistics'),
+              settlements,
+            ),
+          ),
+        }
       : {}),
-    ...(input.courts ? { publicCourts: createPublicCourtsState(premisesWorld.clock.now) } : {}),
+    ...(input.courts
+      ? {
+          publicCourts: createPublicCourtsState(
+            premisesWorld.clock.now,
+            requireInstitutionTerms(definition, 'courts'),
+          ),
+        }
+      : {}),
     ...(input.residentProvision
       ? { publicRelief: createPublicReliefState(premisesWorld.clock.now) }
       : {}),
@@ -655,7 +677,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableOpenLaborEvent({
         projection: world,
-        policy: OPEN_LABOR_POLICY,
+        policy: requireOpenLaborTerms(definition),
         requestId: 'seed-open-labor-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -813,7 +835,11 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicEmploymentEvent({
         projection: world,
-        policies: perDistrictPublicHiring(policiesOf(world), settlements),
+        policies: foundingPublicHiring(
+          policiesOf(world),
+          requireInstitutionTerms(definition, 'publicEmployment'),
+          settlements,
+        ),
         requestId: 'seed-public-employment-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -846,7 +872,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableOutsideTraderEvent({
         projection: world,
-        policy: OUTSIDE_TRADER_POLICY,
+        policy: requireOutsideTraderTerms(definition),
         seed,
         requestId: 'seed-outside-trader-v1',
         simulationId: 'manifest-seed',
@@ -1055,7 +1081,7 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
-      ...(input.outsideTrader ? { outsideTrader: OUTSIDE_TRADER_POLICY.version } : {}),
+      ...(input.outsideTrader ? { outsideTrader: OUTSIDE_MARKET_TRADER_VERSION } : {}),
       ...(input.vitality
         ? {
             vitality: RESIDENT_VITALITY_VERSION,
@@ -1065,7 +1091,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.openResidence ? { openResidence: PREMISES_OPEN_RESIDENCE_POLICY.version } : {}),
       ...(input.townFacilities ? { townFacilities: TOWN_FACILITIES_POLICY.version } : {}),
       ...(input.residentProducts ? { residentProducts: RESIDENT_PRODUCTS_VERSION } : {}),
-      ...(input.openLabor ? { openLabor: OPEN_LABOR_POLICY.version } : {}),
+      ...(input.openLabor ? { openLabor: OPEN_LABOR_VERSION } : {}),
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
@@ -1172,7 +1198,7 @@ export function valueAddedPools<
       pools.map((pool) => [pool.commodity, pool.currencyReserve / pool.commodityReserve]),
     ),
     recipes: materialsPolicyOf(definition).recipes,
-    premium: OUTSIDE_TRADER_POLICY.valueAddedPremium,
+    premium: requireOutsideTraderTerms(definition).valueAddedPremium,
   });
   return pools.map((pool) => ({
     ...pool,
@@ -1223,57 +1249,73 @@ export function generatedNewcomers(
   }));
 }
 /**
- * public-services-v1 founding terms: the town's earlier fixed values. Each public occupation's
- * hourly wage is its wage per labor reference period scaled to an hour; the care fee is the
- * treatment cost per hour; no public share of care (there was none); 10 care admissions per hour
- * per district (a quarter of a full district's 40 residents), a real limit that rarely binds.
+ * public-services-v1 founding terms (`foundingPublicServicesTerms`): public wages from the town's
+ * occupations per labor reference period, the care fee from its treatment cost, and the public
+ * share and per-settlement admissions from its definition's institutions.
  */
-function foundingPublicServices(policies: WorldCommandPolicies, at: number, districts: number) {
-  const referenceSeconds =
-    policies.laborPay?.referenceSeconds ?? RESIDENT_RHYTHM_POLICY.wagePeriodSeconds;
+function foundingPublicServices(
+  policies: WorldCommandPolicies,
+  at: number,
+  settlements: number,
+  founding: PublicServicesFoundingTerms,
+) {
   const occupations = requireOccupationCatalog(policies);
   return createPublicServicesState({
     at,
     occupations,
-    terms: {
-      wagesPerHour: Object.fromEntries(
-        initialOccupationNames(occupations).map((name) => [
-          name,
-          (policies.wageCalculator(name) * 3600) / referenceSeconds,
-        ]),
-      ),
-      care: {
-        feePerHour:
-          Math.round((policies.seeDoctor?.treatmentCost?.currencyCostPerSecond ?? 0) * 3600 * 1e6) /
-          1e6,
-        publicShare: 0,
-        capacityPerHour: FOUNDING_CARE_ADMISSIONS_PER_DISTRICT_HOUR * districts,
-      },
-    },
+    terms: foundingPublicServicesTerms({
+      founding,
+      occupations,
+      wagePerReferencePeriod: (name) => policies.wageCalculator(name),
+      referenceSeconds:
+        policies.laborPay?.referenceSeconds ?? RESIDENT_RHYTHM_POLICY.wagePeriodSeconds,
+      treatmentCostPerSecond: policies.seeDoctor?.treatmentCost?.currencyCostPerSecond ?? 0,
+      settlements,
+    }),
   });
 }
-const FOUNDING_CARE_ADMISSIONS_PER_DISTRICT_HOUR = 10;
-/** Public recruitment opens the inherited per-cycle places per occupation in every district. */
-function perDistrictPublicHiring(policies: WorldCommandPolicies, districts: number) {
+/** Public recruitment opens the recruitment cycle's places as the town's definition says. */
+function foundingPublicHiring(
+  policies: WorldCommandPolicies,
+  founding: PublicEmploymentFoundingTerms,
+  settlements: number,
+): WorldCommandPolicies {
   const application = policies.jobApplication;
   if (!application?.recruitmentCycle) return policies;
-  const cycle = application.recruitmentCycle;
   return {
     ...policies,
     jobApplication: {
       ...application,
-      recruitmentCycle: {
-        ...cycle,
-        defaultOccupationCapacity: cycle.defaultOccupationCapacity * districts,
-        occupationCapacityOverrides: Object.fromEntries(
-          Object.entries(cycle.occupationCapacityOverrides).map(([name, n]) => [
-            name,
-            n * districts,
-          ]),
-        ),
-      },
+      recruitmentCycle: foundingRecruitmentCycle(
+        application.recruitmentCycle,
+        founding,
+        settlements,
+      ),
     },
   };
+}
+/**
+ * The definition holds the terms of everything this founding enables: an institution, market
+ * regime or feature without terms in the town's definition refuses here, before anything is
+ * founded (`town-definition-lacks-terms:<part>.<entry>`, or an unsupported feature version).
+ */
+function assertDefinitionCovers(
+  definition: TownDefinition,
+  input: Parameters<typeof createOpenSocietyManifest>[0],
+) {
+  if (input.publicOffices) requireInstitutionTerms(definition, 'offices');
+  if (input.courts) requireInstitutionTerms(definition, 'courts');
+  if (input.transit) requireInstitutionTerms(definition, 'transit');
+  if (input.logistics) requireInstitutionTerms(definition, 'logistics');
+  if (input.publicServices) requireInstitutionTerms(definition, 'publicServices');
+  if (input.publicEmployment) requireInstitutionTerms(definition, 'publicEmployment');
+  if (input.openLabor) requireOpenLaborTerms(definition);
+  if (input.outsideTrader) requireOutsideTraderTerms(definition);
+  for (const key of openTownFeatures({
+    publicGovernance: input.publicGovernance === true,
+    residentCommerce: input.life !== false,
+  }))
+    requireFeatureTerms(definition, key);
 }
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -1293,7 +1335,10 @@ import {
 } from '@aivilization/society';
 import { publicReliefWorldPolicies } from '@aivilization/world';
 import { enableOutsideTraderEvent } from '@aivilization/world';
-import { deriveValueAddedReferencePrices, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';
+import {
+  deriveValueAddedReferencePrices,
+  OUTSIDE_MARKET_TRADER_VERSION,
+} from '@aivilization/economy';
 import { PUBLIC_REGISTRIES_POLICY } from './publicRegistries';
 import { TOWN_ARCHIVE_POLICY } from './townArchive';
 import {
@@ -1304,8 +1349,22 @@ import {
 import { RESIDENT_VITALITY_POLICY, RESIDENT_VITALITY_VERSION } from '@aivilization/society';
 import {
   createPublicServicesState,
-  initialOccupationNames,
+  foundingPublicServicesTerms,
+  foundingRecruitmentCycle,
   PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
   PUBLIC_SERVICES_POLICY,
+  type PublicEmploymentFoundingTerms,
+  type PublicServicesFoundingTerms,
 } from '@aivilization/society';
-import { createTownLogisticsState, TOWN_LOGISTICS_POLICY } from '@aivilization/society';
+import {
+  createTownLogisticsState,
+  logisticsTermsForSettlements,
+  TOWN_LOGISTICS_POLICY,
+} from '@aivilization/society';
+import {
+  requireInstitutionTerms,
+  requireOpenLaborTerms,
+  requireOutsideTraderTerms,
+} from '../townDefinitionTerms';
+import { requireFeatureTerms } from '../experimentalFeatures';
+import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';

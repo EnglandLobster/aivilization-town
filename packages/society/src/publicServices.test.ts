@@ -18,15 +18,52 @@ import {
   assertPublicServicesTermsForTown,
   createPublicServicesState,
   decidePublicCare,
+  foundingPublicServicesTerms,
   publicFundsSplit,
   type PublicServicesTerms,
 } from './publicServices';
+import { foundingRecruitmentCycle } from './publicEmployment';
 import { quoteEarnedLaborCompensation } from './wage';
 
 const terms: PublicServicesTerms = {
   wagesPerHour: Object.fromEntries(initialOccupationNames(V0_OCCUPATIONS).map((n) => [n, 30])),
   care: { feePerHour: 20, publicShare: 0.5, capacityPerHour: 2 },
 };
+
+test('founding terms: wages per hour from the reference period, care from the definition per settlement', () => {
+  const founded = foundingPublicServicesTerms({
+    founding: { care: { publicShare: 0.25, capacityPerSettlementHour: 10 } },
+    occupations: V0_OCCUPATIONS,
+    wagePerReferencePeriod: () => 240,
+    referenceSeconds: 28_800,
+    treatmentCostPerSecond: 0.02,
+    settlements: 3,
+  });
+  expect(Object.values(founded.wagesPerHour).every((w) => w === 30)).toBe(true);
+  expect(founded.care).toEqual({ feePerHour: 72, publicShare: 0.25, capacityPerHour: 30 });
+  expect(() => assertPublicServicesTermsForTown(founded, V0_OCCUPATIONS)).not.toThrow();
+  const city = foundingPublicServicesTerms({
+    founding: { care: { publicShare: 0, capacityPerSettlementHour: 10 } },
+    occupations: V0_OCCUPATIONS,
+    wagePerReferencePeriod: () => 240,
+    referenceSeconds: 28_800,
+    treatmentCostPerSecond: 0.02,
+    settlements: 5_000,
+  });
+  expect(city.care.capacityPerHour).toBe(10_000);
+  const cycle = {
+    policyVersion: 'cycle',
+    cycleDurationMs: 1,
+    defaultOccupationCapacity: 2,
+    occupationCapacityOverrides: { Cook: 1 },
+  };
+  expect(foundingRecruitmentCycle(cycle, { recruitmentCapacity: 'per-settlement' }, 3)).toEqual({
+    ...cycle,
+    defaultOccupationCapacity: 6,
+    occupationCapacityOverrides: { Cook: 3 },
+  });
+  expect(foundingRecruitmentCycle(cycle, { recruitmentCapacity: 'town-wide' }, 3)).toBe(cycle);
+});
 
 test('public funds split: the named account first, then the treasury; never more than either holds', () => {
   expect(publicFundsSplit({ amountMicros: 10, accountMicros: 3, treasuryMicros: 4 })).toEqual({

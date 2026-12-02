@@ -1,19 +1,25 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { describe, expect, test } from 'vitest';
 import {
   applyLogisticsEvent,
   applyLogisticsTermsChange,
+  assertLogisticsFoundingTerms,
   assertLogisticsTerms,
   createTownLogisticsState,
   decideParcelCollection,
   decideParcelSend,
   enactLogisticsTerms,
-  foundingLogisticsTerms,
+  logisticsTermsForSettlements,
   logisticsCapacity,
   parcelPhase,
   quoteParcel,
   type ParcelSendInput,
   type TownLogisticsState,
 } from './townLogistics';
+
+/** v0's founding terms (the town definition's `institutions.logistics`) for `n` districts. */
+const foundingLogisticsTerms = (n: number) =>
+  logisticsTermsForSettlements(TOWN_DEFINITION_V0.institutions.logistics!, n);
 
 const DAY = 86_400_000;
 const send = (over: Partial<ParcelSendInput> = {}): ParcelSendInput => ({
@@ -39,6 +45,22 @@ describe('town-logistics-v1 terms', () => {
     assertLogisticsTerms(foundingLogisticsTerms(1));
     expect(foundingLogisticsTerms(3).standard.dailyCapacityUnits).toBe(600);
     expect(foundingLogisticsTerms(3).express.dailyCapacityUnits).toBe(150);
+    // Up to the policy's bound however many settlements a town has.
+    expect(foundingLogisticsTerms(2_000).standard.dailyCapacityUnits).toBe(100_000);
+    const founding = TOWN_DEFINITION_V0.institutions.logistics!;
+    expect(() => assertLogisticsFoundingTerms(founding)).not.toThrow();
+    expect(() =>
+      assertLogisticsFoundingTerms({
+        ...founding,
+        standard: { ...founding.standard, dailyCapacityUnitsPerSettlement: -1 },
+      }),
+    ).toThrow('logistics-terms-outside-bounds');
+    expect(() =>
+      assertLogisticsFoundingTerms({
+        ...founding,
+        express: { ...founding.express, dailyCapacityUnits: 50 } as never,
+      }),
+    ).toThrow('invalid-logistics-founding-terms');
   });
   test('terms outside the bounds, or with missing or extra fields, are refused', () => {
     const t = foundingLogisticsTerms(1);
@@ -65,7 +87,7 @@ describe('town-logistics-v1 terms', () => {
     });
   });
   test('a change needs the current revision and is attributed', () => {
-    const s = createTownLogisticsState(0, 1);
+    const s = createTownLogisticsState(0, foundingLogisticsTerms(1));
     const terms = { ...s.current.terms, holdingMs: DAY };
     const source = {
       kind: 'public-decision',
@@ -95,7 +117,7 @@ describe('parcels', () => {
     expect(quoteParcel(t, 'standard', 0, 2)).toEqual({ fee: 2.4, transitMs: 0 });
   });
   test('a parcel moves through its phases by recorded times only', () => {
-    const { state, parcel } = sent(createTownLogisticsState(0, 1));
+    const { state, parcel } = sent(createTownLogisticsState(0, foundingLogisticsTerms(1)));
     expect(parcel).toMatchObject({
       id: 'parcel-1',
       arrivesAt: 1_000 + 2_340_000,
@@ -112,7 +134,7 @@ describe('parcels', () => {
     expect(state.open).toEqual({ a: ['parcel-1'], b: ['parcel-1'] });
   });
   test('the recipient collects while it waits, there; the sender once it is back, at the origin', () => {
-    const { state, parcel } = sent(createTownLogisticsState(0, 1));
+    const { state, parcel } = sent(createTownLogisticsState(0, foundingLogisticsTerms(1)));
     const collect = (actorId: string, at: number, locationId: string | null) =>
       decideParcelCollection(state, { parcelId: 'parcel-1', actorId, at, locationId });
     expect(collect('b', parcel.arrivesAt - 1, 'residential-block')).toEqual({
@@ -146,7 +168,7 @@ describe('parcels', () => {
     );
   });
   test('daily capacity is counted per tier, refused with when it returns, and reset by the day grid', () => {
-    let s = createTownLogisticsState(0, 1);
+    let s = createTownLogisticsState(0, foundingLogisticsTerms(1));
     s = applyLogisticsTermsChange(
       s,
       enactLogisticsTerms({
@@ -176,7 +198,7 @@ describe('parcels', () => {
     expect(decideParcelSend(s, send({ quantity: 6, at: DAY })).accepted).toBe(true);
   });
   test('invalid sends are refused', () => {
-    const s = createTownLogisticsState(0, 1);
+    const s = createTownLogisticsState(0, foundingLogisticsTerms(1));
     expect(decideParcelSend(s, send({ quantity: 0 }))).toMatchObject({
       reason: 'logistics-invalid-quantity',
     });

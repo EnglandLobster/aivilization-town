@@ -53,9 +53,11 @@ export function resolveCanonicalPolicyContinuation(
   // The migrated journal is the whole-world authority. These must never run once per compute partition.
   return {
     ...policies,
-    ...(configuration.townWeather ? { weather: createAivilizationTownWeatherPolicy() } : {}),
+    ...(configuration.townWeather
+      ? { weather: createAivilizationTownWeatherPolicy(TOWN_DEFINITION_V0) }
+      : {}),
     ...(configuration.townServiceQuality
-      ? { serviceQuality: createAivilizationTownServiceQualityPolicy() }
+      ? { serviceQuality: createAivilizationTownServiceQualityPolicy(TOWN_DEFINITION_V0) }
       : {}),
   };
 }

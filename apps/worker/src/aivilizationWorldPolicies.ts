@@ -184,7 +184,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
   const experimentalPolicies = AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS.reduce(
     (policies, spec) =>
       spec.withCommandPolicy !== undefined && experimental?.[spec.key] === true
-        ? spec.withCommandPolicy(policies)
+        ? spec.withCommandPolicy(policies, definition)
         : policies,
     {} as WorldCommandPolicies,
   );
@@ -486,7 +486,7 @@ export function createAivilizationWorldPolicyManifest(
   for (const spec of AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS) {
     if (input[spec.key] === true) {
       experimentalPolicyVersions[spec.key] = spec.policyVersion;
-      experimentalParameters[spec.key] = spec.createManifestParameters();
+      experimentalParameters[spec.key] = spec.createManifestParameters(definition);
     }
   }
   const manifest = {

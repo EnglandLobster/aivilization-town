@@ -1,21 +1,19 @@
 import {
-  aivilizationSocialMattersPolicyDefaults,
-  aivilizationTownBulletinPolicyDefaults,
-  aivilizationTownCalendarPolicyDefaults,
-  aivilizationTownConditionsPolicyDefaults,
-  aivilizationCollectiveActionPolicyDefaults,
-  aivilizationOutMigrationPolicyDefaults,
-  aivilizationRenewableResourcePolicyDefaults,
-  aivilizationTownConflictPolicyDefaults,
-  aivilizationTownDiscoursePolicyDefaults,
-  aivilizationTownLifecyclePolicyDefaults,
-  aivilizationTownWeatherPolicyDefaults,
-  aivilizationTownServiceQualityPolicyDefaults,
-  aivilizationTownGovernancePolicyDefaults,
-  aivilizationSurvivalTimePolicyDefaults,
-  aivilizationTownWellbeingPolicyDefaults,
-  aivilizationHousingConstructionPolicyDefaults,
-  aivilizationResidentialAssignmentPolicyDefaults,
+  COLLECTIVE_ACTION_POLICY_VERSION,
+  SOCIAL_MATTERS_POLICY_VERSION,
+  TOWN_BULLETIN_POLICY_VERSION,
+  TOWN_CALENDAR_POLICY_VERSION,
+  TOWN_CONDITIONS_POLICY_VERSION,
+  TOWN_CONFLICT_POLICY_VERSION,
+  TOWN_CONSTRUCTION_POLICY_VERSION,
+  TOWN_DEFINITION_V0,
+  TOWN_DISCOURSE_POLICY_VERSION,
+  TOWN_GOVERNANCE_POLICY_VERSION,
+  TOWN_LIFECYCLE_POLICY_VERSION,
+  TOWN_MIGRATION_POLICY_VERSION,
+  TOWN_SERVICE_QUALITY_POLICY_VERSION,
+  TOWN_WEATHER_POLICY_VERSION,
+  TOWN_WELLBEING_POLICY_VERSION,
 } from '@aivilization/content';
 import {
   assertValidRenewableResourcePolicy,
@@ -49,40 +47,79 @@ import {
 } from '@aivilization/society';
 import {
   assertTownWeatherPolicy,
+  type FeatureKey,
+  type FeatureTerms,
   type SocialMattersPolicy,
   type TownBulletinPolicy,
   type TownConflictPolicy,
+  type TownDefinition,
   type TownWeatherPolicy,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import { lacksTerms } from './townDefinitionTerms';
 
-export type AivilizationExperimentalFeatureKey =
-  | 'townWeather'
-  | 'townConditions'
-  | 'townBulletin'
-  | 'socialMatters'
-  | 'townConflict'
-  | 'townWellbeing'
-  | 'townCalendar'
-  | 'townLifecycle'
-  | 'townDiscourse'
-  | 'townCollectiveAction'
-  | 'townMigration'
-  | 'townServiceQuality'
-  | 'townGovernance'
-  | 'townSurvivalPressure'
-  | 'townCarryingCapacity'
-  | 'townConstruction';
+/** The registry's keys are the town definition's feature keys (`TownDefinition['features']`). */
+export type AivilizationExperimentalFeatureKey = FeatureKey;
+
+/**
+ * The policy version each feature's mechanism implements: code, never definition data. A town's
+ * terms for a feature must name this version.
+ */
+export const FEATURE_POLICY_VERSIONS = {
+  townSurvivalPressure: 'starvation-health-decay-v2',
+  townCarryingCapacity: 'renewable-resources-v1',
+  townWeather: TOWN_WEATHER_POLICY_VERSION,
+  townServiceQuality: TOWN_SERVICE_QUALITY_POLICY_VERSION,
+  townGovernance: TOWN_GOVERNANCE_POLICY_VERSION,
+  townConditions: TOWN_CONDITIONS_POLICY_VERSION,
+  townBulletin: TOWN_BULLETIN_POLICY_VERSION,
+  socialMatters: SOCIAL_MATTERS_POLICY_VERSION,
+  townConflict: TOWN_CONFLICT_POLICY_VERSION,
+  townWellbeing: TOWN_WELLBEING_POLICY_VERSION,
+  townCalendar: TOWN_CALENDAR_POLICY_VERSION,
+  townLifecycle: TOWN_LIFECYCLE_POLICY_VERSION,
+  townDiscourse: TOWN_DISCOURSE_POLICY_VERSION,
+  townCollectiveAction: COLLECTIVE_ACTION_POLICY_VERSION,
+  townConstruction: TOWN_CONSTRUCTION_POLICY_VERSION,
+  townMigration: TOWN_MIGRATION_POLICY_VERSION,
+} as const satisfies Record<FeatureKey, string>;
+
+/**
+ * A feature's terms in the town's definition. Absent terms mean a town of this definition cannot
+ * enable the feature (`town-definition-lacks-terms:features.<key>`); terms naming another version
+ * than the code runs are refused (`town-definition-feature-version-unsupported:<key>:<version>`).
+ */
+export function requireFeatureTerms<K extends FeatureKey>(
+  definition: Pick<TownDefinition, 'features'>,
+  key: K,
+): NonNullable<FeatureTerms[K]> {
+  const terms: FeatureTerms[K] = definition.features[key];
+  if (terms === undefined) return lacksTerms(`features.${key}`);
+  if (terms.policyVersion !== FEATURE_POLICY_VERSIONS[key])
+    throw new Error(`town-definition-feature-version-unsupported:${key}:${terms.policyVersion}`);
+  return terms;
+}
+
+/** A spec's manifest parameters: a copy of the town's terms for the feature, plus what it adds. */
+function parameters<K extends FeatureKey>(
+  key: K,
+  copy: (terms: NonNullable<FeatureTerms[K]>, definition: TownDefinition) => object,
+): (definition: TownDefinition) => Record<string, unknown> {
+  return (definition) =>
+    copy(requireFeatureTerms(definition, key), definition) as Record<string, unknown>;
+}
 
 /**
  * One registration row per opt-in experimental feature. CLI flag/env parsing,
  * the resolved-run-manifest policy declaration, the provenance registry, and
  * the command-policies factory are all driven from this table — adding a
- * feature means adding one row here (plus its policy defaults in content, its
- * settlement wiring, and a runtime.env.example comment).
+ * feature means adding one row here (plus its terms in the town definition's
+ * `features` part, typed and validated by the owning context; its settlement
+ * wiring; and a runtime.env.example comment). The policy version and the
+ * mechanism are code; the feature's calibration is the town's definition.
  */
 export type AivilizationExperimentalFeatureSpec = {
-  /** camelCase key shared by the CLI option, manifest input, and switches. */
+  /** camelCase key shared by the CLI option, manifest input, switches and definition terms. */
   readonly key: AivilizationExperimentalFeatureKey;
   readonly policyVersion: string;
   readonly cliFlag: string;
@@ -93,247 +130,294 @@ export type AivilizationExperimentalFeatureSpec = {
   readonly helpLines: readonly string[];
   /** Provenance registry source blurb. */
   readonly registrySource: string;
-  /** Deep-copied manifest parameters chunk for this feature. */
-  readonly createManifestParameters: () => Record<string, unknown>;
+  /** Deep-copied manifest parameters chunk for this feature, from the town's definition. */
+  readonly createManifestParameters: (definition: TownDefinition) => Record<string, unknown>;
   /**
-   * Adds the feature's policy to the world command policies. Undefined for
-   * authority-scoped features (town weather settles only on the
+   * Adds the feature's policy, from the town's definition, to the world command policies.
+   * Undefined for authority-scoped features (town weather settles only on the
    * simulation-wide authority so partition-local advances never run divergent
    * weather chains) — those are injected by the authority instead.
    */
-  readonly withCommandPolicy?: (policies: WorldCommandPolicies) => WorldCommandPolicies;
+  readonly withCommandPolicy?: (
+    policies: WorldCommandPolicies,
+    definition: TownDefinition,
+  ) => WorldCommandPolicies;
 };
 
-export function createAivilizationTownWeatherPolicy(): TownWeatherPolicy {
+export function createAivilizationTownWeatherPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownWeatherPolicy {
+  const d = requireFeatureTerms(definition, 'townWeather');
   const policy: TownWeatherPolicy = {
-    policyVersion: aivilizationTownWeatherPolicyDefaults.policyVersion,
-    initialWeather: aivilizationTownWeatherPolicyDefaults.initialWeather,
-    transitionCadenceMs: aivilizationTownWeatherPolicyDefaults.transitionCadenceMs,
-    transitions: aivilizationTownWeatherPolicyDefaults.transitions,
+    policyVersion: d.policyVersion,
+    initialWeather: d.initialWeather,
+    transitionCadenceMs: d.transitionCadenceMs,
+    transitions: d.transitions,
   };
   assertTownWeatherPolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownServiceQualityPolicy(): ServiceQualityPolicy {
+export function createAivilizationTownServiceQualityPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): ServiceQualityPolicy {
+  const d = requireFeatureTerms(definition, 'townServiceQuality');
   const policy: ServiceQualityPolicy = {
-    policyVersion: aivilizationTownServiceQualityPolicyDefaults.policyVersion,
-    cadenceMs: aivilizationTownServiceQualityPolicyDefaults.cadenceMs,
+    policyVersion: d.policyVersion,
+    cadenceMs: d.cadenceMs,
     services: {
-      education: { ...aivilizationTownServiceQualityPolicyDefaults.services.education },
-      healthcare: { ...aivilizationTownServiceQualityPolicyDefaults.services.healthcare },
+      education: { ...d.services.education },
+      healthcare: { ...d.services.healthcare },
     },
-    landValueWeight: aivilizationTownServiceQualityPolicyDefaults.landValueWeight,
-    wellbeingPenaltyAtZeroQuality:
-      aivilizationTownServiceQualityPolicyDefaults.wellbeingPenaltyAtZeroQuality,
+    landValueWeight: d.landValueWeight,
+    wellbeingPenaltyAtZeroQuality: d.wellbeingPenaltyAtZeroQuality,
   };
   assertValidServiceQualityPolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownGovernancePolicy(): TownGovernancePolicy {
+export function createAivilizationTownGovernancePolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownGovernancePolicy {
+  const d = requireFeatureTerms(definition, 'townGovernance');
   const policy: TownGovernancePolicy = {
-    policyVersion: aivilizationTownGovernancePolicyDefaults.policyVersion,
-    allowedBudgetServices: [...aivilizationTownGovernancePolicyDefaults.allowedBudgetServices],
-    maximumAllocationPerCadence:
-      aivilizationTownGovernancePolicyDefaults.maximumAllocationPerCadence,
-    maximumTreasuryReserve: aivilizationTownGovernancePolicyDefaults.maximumTreasuryReserve,
-    maximumSubsidyBalanceFloor: aivilizationTownGovernancePolicyDefaults.maximumSubsidyBalanceFloor,
-    maximumSubsidyPerCadence: aivilizationTownGovernancePolicyDefaults.maximumSubsidyPerCadence,
-    source: aivilizationTownGovernancePolicyDefaults.source,
+    policyVersion: d.policyVersion,
+    allowedBudgetServices: [...d.allowedBudgetServices],
+    maximumAllocationPerCadence: d.maximumAllocationPerCadence,
+    maximumTreasuryReserve: d.maximumTreasuryReserve,
+    maximumSubsidyBalanceFloor: d.maximumSubsidyBalanceFloor,
+    maximumSubsidyPerCadence: d.maximumSubsidyPerCadence,
+    source: d.source,
   };
   assertValidTownGovernancePolicy(policy);
   return policy;
 }
 
-export function createAivilizationStarvationHealthDecayPolicy(): StarvationHealthDecayPolicy {
+export function createAivilizationStarvationHealthDecayPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): StarvationHealthDecayPolicy {
+  const d = requireFeatureTerms(definition, 'townSurvivalPressure');
   const policy: StarvationHealthDecayPolicy = {
-    ...aivilizationSurvivalTimePolicyDefaults.starvation,
+    ...d,
   };
   assertValidStarvationHealthDecayPolicy(policy);
   return policy;
 }
 
-export function createAivilizationRenewableResourcePolicy(): RenewableResourcePolicy {
+export function createAivilizationRenewableResourcePolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): RenewableResourcePolicy {
+  const d = requireFeatureTerms(definition, 'townCarryingCapacity');
   const policy: RenewableResourcePolicy = {
-    policyVersion: aivilizationRenewableResourcePolicyDefaults.policyVersion,
-    regenerationCadenceMs: aivilizationRenewableResourcePolicyDefaults.regenerationCadenceMs,
-    resources: aivilizationRenewableResourcePolicyDefaults.resources.map((resource) => ({
+    policyVersion: d.policyVersion,
+    regenerationCadenceMs: d.regenerationCadenceMs,
+    resources: d.resources.map((resource) => ({
       ...resource,
     })),
-    source: aivilizationRenewableResourcePolicyDefaults.source,
+    source: d.source,
   };
   assertValidRenewableResourcePolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownConditionsPolicy(): TownConditionsPolicy {
+export function createAivilizationTownConditionsPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownConditionsPolicy {
+  const d = requireFeatureTerms(definition, 'townConditions');
   const policy: TownConditionsPolicy = {
-    policyVersion: aivilizationTownConditionsPolicyDefaults.policyVersion,
+    policyVersion: d.policyVersion,
     soaked: {
       outdoorSeverityByWeather: {
-        ...aivilizationTownConditionsPolicyDefaults.soaked.outdoorSeverityByWeather,
+        ...d.soaked.outdoorSeverityByWeather,
       },
-      need: aivilizationTownConditionsPolicyDefaults.soaked.need,
+      need: d.soaked.need,
     },
     cold: {
       outdoorSeverityByWeather: {
-        ...aivilizationTownConditionsPolicyDefaults.cold.outdoorSeverityByWeather,
+        ...d.cold.outdoorSeverityByWeather,
       },
-      shelteredSeverity: aivilizationTownConditionsPolicyDefaults.cold.shelteredSeverity,
-      shelteredMaxResidentialTier:
-        aivilizationTownConditionsPolicyDefaults.cold.shelteredMaxResidentialTier,
-      need: aivilizationTownConditionsPolicyDefaults.cold.need,
+      ...(d.cold.shelteredSeverity === undefined
+        ? {}
+        : { shelteredSeverity: d.cold.shelteredSeverity }),
+      ...(d.cold.shelteredMaxResidentialTier === undefined
+        ? {}
+        : { shelteredMaxResidentialTier: d.cold.shelteredMaxResidentialTier }),
+      need: d.cold.need,
     },
-    overtired: { ...aivilizationTownConditionsPolicyDefaults.overtired },
-    hungry: { ...aivilizationTownConditionsPolicyDefaults.hungry },
-    stressed: { ...aivilizationTownConditionsPolicyDefaults.stressed },
+    overtired: { ...d.overtired },
+    hungry: { ...d.hungry },
+    stressed: { ...d.stressed },
   };
   assertTownConditionsPolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownBulletinPolicy(): TownBulletinPolicy {
+export function createAivilizationTownBulletinPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownBulletinPolicy {
+  const d = requireFeatureTerms(definition, 'townBulletin');
   return {
-    policyVersion: aivilizationTownBulletinPolicyDefaults.policyVersion,
-    highPriorityIntentionPriority:
-      aivilizationTownBulletinPolicyDefaults.highPriorityIntentionPriority,
-    highPriorityReactionWindowMs:
-      aivilizationTownBulletinPolicyDefaults.highPriorityReactionWindowMs,
+    policyVersion: d.policyVersion,
+    highPriorityIntentionPriority: d.highPriorityIntentionPriority,
+    highPriorityReactionWindowMs: d.highPriorityReactionWindowMs,
   };
 }
 
-export function createAivilizationSocialMattersPolicy(): SocialMattersPolicy {
+export function createAivilizationSocialMattersPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): SocialMattersPolicy {
+  const d = requireFeatureTerms(definition, 'socialMatters');
   return {
-    policyVersion: aivilizationSocialMattersPolicyDefaults.policyVersion,
-    defaultExpiryMs: aivilizationSocialMattersPolicyDefaults.defaultExpiryMs,
+    policyVersion: d.policyVersion,
+    defaultExpiryMs: d.defaultExpiryMs,
   };
 }
 
-export function createAivilizationTownConflictPolicy(): TownConflictPolicy {
+export function createAivilizationTownConflictPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownConflictPolicy {
+  const d = requireFeatureTerms(definition, 'townConflict');
   return {
-    policyVersion: aivilizationTownConflictPolicyDefaults.policyVersion,
-    grievanceRelationThreshold: aivilizationTownConflictPolicyDefaults.grievanceRelationThreshold,
-    baseDamage: aivilizationTownConflictPolicyDefaults.baseDamage,
-    attackerEnergyDamageFactor: aivilizationTownConflictPolicyDefaults.attackerEnergyDamageFactor,
-    targetEnergyDefenseFactor: aivilizationTownConflictPolicyDefaults.targetEnergyDefenseFactor,
-    minDamage: aivilizationTownConflictPolicyDefaults.minDamage,
-    maxDamage: aivilizationTownConflictPolicyDefaults.maxDamage,
-    attackerEnergyCost: aivilizationTownConflictPolicyDefaults.attackerEnergyCost,
-    minHealthAfterAttack: aivilizationTownConflictPolicyDefaults.minHealthAfterAttack,
-    witnessAttitudePenaltyScale: aivilizationTownConflictPolicyDefaults.witnessAttitudePenaltyScale,
-    ...(aivilizationTownConflictPolicyDefaults.wellbeingGrievanceShift === undefined
+    policyVersion: d.policyVersion,
+    grievanceRelationThreshold: d.grievanceRelationThreshold,
+    baseDamage: d.baseDamage,
+    attackerEnergyDamageFactor: d.attackerEnergyDamageFactor,
+    targetEnergyDefenseFactor: d.targetEnergyDefenseFactor,
+    minDamage: d.minDamage,
+    maxDamage: d.maxDamage,
+    attackerEnergyCost: d.attackerEnergyCost,
+    minHealthAfterAttack: d.minHealthAfterAttack,
+    witnessAttitudePenaltyScale: d.witnessAttitudePenaltyScale,
+    ...(d.wellbeingGrievanceShift === undefined
       ? {}
       : {
           wellbeingGrievanceShift: {
-            ...aivilizationTownConflictPolicyDefaults.wellbeingGrievanceShift,
+            ...d.wellbeingGrievanceShift,
           },
         }),
   };
 }
 
-export function createAivilizationTownWellbeingPolicy(): WellbeingPolicy {
+export function createAivilizationTownWellbeingPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): WellbeingPolicy {
+  const d = requireFeatureTerms(definition, 'townWellbeing');
   const policy: WellbeingPolicy = {
-    policyVersion: aivilizationTownWellbeingPolicyDefaults.policyVersion,
-    initialValue: aivilizationTownWellbeingPolicyDefaults.initialValue,
-    minValue: aivilizationTownWellbeingPolicyDefaults.minValue,
-    maxValue: aivilizationTownWellbeingPolicyDefaults.maxValue,
-    baseline: aivilizationTownWellbeingPolicyDefaults.baseline,
-    convergencePerHour: aivilizationTownWellbeingPolicyDefaults.convergencePerHour,
+    policyVersion: d.policyVersion,
+    initialValue: d.initialValue,
+    minValue: d.minValue,
+    maxValue: d.maxValue,
+    baseline: d.baseline,
+    convergencePerHour: d.convergencePerHour,
     coefficients: {
-      ...aivilizationTownWellbeingPolicyDefaults.coefficients,
-      residentialTier: [...aivilizationTownWellbeingPolicyDefaults.coefficients.residentialTier],
-      lifestyleTier: [...aivilizationTownWellbeingPolicyDefaults.coefficients.lifestyleTier],
+      ...d.coefficients,
+      residentialTier: [...d.coefficients.residentialTier],
+      lifestyleTier: [...d.coefficients.lifestyleTier],
     },
   };
   assertValidWellbeingPolicy(policy);
   return policy;
 }
 
-export function createAivilizationHousingConstructionPolicy(): HousingConstructionPolicy {
+export function createAivilizationHousingConstructionPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): HousingConstructionPolicy {
+  const d = requireFeatureTerms(definition, 'townConstruction');
   const policy: HousingConstructionPolicy = {
-    policyVersion: aivilizationHousingConstructionPolicyDefaults.policyVersion,
-    minimumOccupancyRatio: aivilizationHousingConstructionPolicyDefaults.minimumOccupancyRatio,
-    capacityPerProject: aivilizationHousingConstructionPolicyDefaults.capacityPerProject,
-    maximumLocationCapacity: aivilizationHousingConstructionPolicyDefaults.maximumLocationCapacity,
-    inventoryCosts: { ...aivilizationHousingConstructionPolicyDefaults.inventoryCosts },
-    builderSelection: aivilizationHousingConstructionPolicyDefaults.builderSelection,
-    locationSelection: aivilizationHousingConstructionPolicyDefaults.locationSelection,
+    policyVersion: d.policyVersion,
+    minimumOccupancyRatio: d.minimumOccupancyRatio,
+    capacityPerProject: d.capacityPerProject,
+    maximumLocationCapacity: d.maximumLocationCapacity,
+    inventoryCosts: { ...d.inventoryCosts },
+    builderSelection: d.builderSelection,
+    locationSelection: d.locationSelection,
   };
   assertValidHousingConstructionPolicy(policy);
   return policy;
 }
 
-export function createAivilizationResidentialAssignmentPolicy(): ResidentialAssignmentPolicy {
+export function createAivilizationResidentialAssignmentPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): ResidentialAssignmentPolicy {
+  const d = definition.society.housing.assignment;
   const policy: ResidentialAssignmentPolicy = {
-    policyVersion: aivilizationResidentialAssignmentPolicyDefaults.policyVersion,
-    arrivalSelection: aivilizationResidentialAssignmentPolicyDefaults.arrivalSelection,
+    policyVersion: d.policyVersion,
+    arrivalSelection: d.arrivalSelection,
   };
   assertValidResidentialAssignmentPolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownCalendarPolicy(): TownCalendarPolicy {
+export function createAivilizationTownCalendarPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownCalendarPolicy {
+  const d = requireFeatureTerms(definition, 'townCalendar');
   const policy: TownCalendarPolicy = {
-    policyVersion: aivilizationTownCalendarPolicyDefaults.policyVersion,
-    dayLengthMs: aivilizationTownCalendarPolicyDefaults.dayLengthMs,
-    phases: aivilizationTownCalendarPolicyDefaults.phases.map((phase) => ({ ...phase })),
-    physiologicalDecay: { ...aivilizationTownCalendarPolicyDefaults.physiologicalDecay },
+    policyVersion: d.policyVersion,
+    dayLengthMs: d.dayLengthMs,
+    phases: d.phases.map((phase) => ({ ...phase })),
+    physiologicalDecay: { ...d.physiologicalDecay },
   };
   assertValidTownCalendarPolicy(policy);
   return policy;
 }
 
-export function createAivilizationOutMigrationPolicy(): OutMigrationPolicy {
+export function createAivilizationOutMigrationPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): OutMigrationPolicy {
+  const d = requireFeatureTerms(definition, 'townMigration');
   const policy: OutMigrationPolicy = {
-    policyVersion: aivilizationOutMigrationPolicyDefaults.policyVersion,
-    maxProbabilityPerHour: aivilizationOutMigrationPolicyDefaults.maxProbabilityPerHour,
-    fallbackWellbeing: aivilizationOutMigrationPolicyDefaults.fallbackWellbeing,
-    settlementCadenceMs: aivilizationOutMigrationPolicyDefaults.settlementCadenceMs,
-    inMigration: { ...aivilizationOutMigrationPolicyDefaults.inMigration },
+    policyVersion: d.policyVersion,
+    maxProbabilityPerHour: d.maxProbabilityPerHour,
+    fallbackWellbeing: d.fallbackWellbeing,
+    settlementCadenceMs: d.settlementCadenceMs,
+    ...(d.inMigration === undefined ? {} : { inMigration: { ...d.inMigration } }),
   };
   assertValidOutMigrationPolicy(policy);
   return policy;
 }
 
-export function createAivilizationCollectiveActionPolicy(): CollectiveActionPolicy {
+export function createAivilizationCollectiveActionPolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): CollectiveActionPolicy {
+  const d = requireFeatureTerms(definition, 'townCollectiveAction');
   const policy: CollectiveActionPolicy = {
-    policyVersion: aivilizationCollectiveActionPolicyDefaults.policyVersion,
-    petitionSignatureThreshold:
-      aivilizationCollectiveActionPolicyDefaults.petitionSignatureThreshold,
-    petitionExpiryMs: aivilizationCollectiveActionPolicyDefaults.petitionExpiryMs,
+    policyVersion: d.policyVersion,
+    petitionSignatureThreshold: d.petitionSignatureThreshold,
+    petitionExpiryMs: d.petitionExpiryMs,
   };
   assertValidCollectiveActionPolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownDiscoursePolicy(): TownDiscoursePolicy {
+export function createAivilizationTownDiscoursePolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): TownDiscoursePolicy {
+  const d = requireFeatureTerms(definition, 'townDiscourse');
   const policy: TownDiscoursePolicy = {
-    policyVersion: aivilizationTownDiscoursePolicyDefaults.policyVersion,
-    propagationProbabilityPercent:
-      aivilizationTownDiscoursePolicyDefaults.propagationProbabilityPercent,
-    importanceMultiplierRange: [
-      ...aivilizationTownDiscoursePolicyDefaults.importanceMultiplierRange,
-    ] as [number, number],
-    maxChainDepth: aivilizationTownDiscoursePolicyDefaults.maxChainDepth,
+    policyVersion: d.policyVersion,
+    propagationProbabilityPercent: d.propagationProbabilityPercent,
+    importanceMultiplierRange: [...d.importanceMultiplierRange] as [number, number],
+    maxChainDepth: d.maxChainDepth,
   };
   assertValidTownDiscoursePolicy(policy);
   return policy;
 }
 
-export function createAivilizationTownLifecyclePolicy(): LifecyclePolicy {
+export function createAivilizationTownLifecyclePolicy(
+  definition: TownDefinition = TOWN_DEFINITION_V0,
+): LifecyclePolicy {
+  const d = requireFeatureTerms(definition, 'townLifecycle');
   const policy: LifecyclePolicy = {
-    policyVersion: aivilizationTownLifecyclePolicyDefaults.policyVersion,
-    dayLengthMs: aivilizationTownLifecyclePolicyDefaults.dayLengthMs,
-    stageThresholdsDays: { ...aivilizationTownLifecyclePolicyDefaults.stageThresholdsDays },
-    minLifespanDays: aivilizationTownLifecyclePolicyDefaults.minLifespanDays,
-    maxLifespanDays: aivilizationTownLifecyclePolicyDefaults.maxLifespanDays,
-    illnessDeathHealthThreshold:
-      aivilizationTownLifecyclePolicyDefaults.illnessDeathHealthThreshold,
-    illnessDeathProbabilityPerSettlementScale:
-      aivilizationTownLifecyclePolicyDefaults.illnessDeathProbabilityPerSettlementScale,
-    pensionPerHour: aivilizationTownLifecyclePolicyDefaults.pensionPerHour,
-    settlementCadenceMs: aivilizationTownLifecyclePolicyDefaults.settlementCadenceMs,
+    policyVersion: d.policyVersion,
+    dayLengthMs: d.dayLengthMs,
+    stageThresholdsDays: { ...d.stageThresholdsDays },
+    minLifespanDays: d.minLifespanDays,
+    maxLifespanDays: d.maxLifespanDays,
+    illnessDeathHealthThreshold: d.illnessDeathHealthThreshold,
+    illnessDeathProbabilityPerSettlementScale: d.illnessDeathProbabilityPerSettlementScale,
+    pensionPerHour: d.pensionPerHour,
+    settlementCadenceMs: d.settlementCadenceMs,
   };
   assertValidLifecyclePolicy(policy);
   return policy;
@@ -343,7 +427,7 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
   [
     {
       key: 'townSurvivalPressure',
-      policyVersion: aivilizationSurvivalTimePolicyDefaults.starvation.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townSurvivalPressure,
       cliFlag: '--town-survival-pressure',
       envVar: 'AIVILIZATION_TOWN_SURVIVAL_PRESSURE',
       helpTitle: 'Satiety-driven starvation health pressure and death',
@@ -355,17 +439,17 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Starvation health pressure is repository-defined to close the food-access → physiology → mortality survival loop; cadence, threshold, and damage rate are versioned.',
-      createManifestParameters: () => ({
-        ...aivilizationSurvivalTimePolicyDefaults.starvation,
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townSurvivalPressure', (d) => ({
+        ...d,
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        starvation: createAivilizationStarvationHealthDecayPolicy(),
+        starvation: createAivilizationStarvationHealthDecayPolicy(definition),
       }),
     },
     {
       key: 'townCarryingCapacity',
-      policyVersion: aivilizationRenewableResourcePolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townCarryingCapacity,
       cliFlag: '--town-carrying-capacity',
       envVar: 'AIVILIZATION_TOWN_CARRYING_CAPACITY',
       helpTitle: 'Finite renewable stocks for zero-input primary production',
@@ -378,22 +462,22 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Renewable stocks close the natural resource → production → food access loop; direct inventory grants are removed so every food unit has a replayable source.',
-      createManifestParameters: () => ({
-        ...aivilizationRenewableResourcePolicyDefaults,
-        resources: aivilizationRenewableResourcePolicyDefaults.resources.map((resource) => ({
+      createManifestParameters: parameters('townCarryingCapacity', (d) => ({
+        ...d,
+        resources: d.resources.map((resource) => ({
           ...resource,
         })),
         welfareInventoryRule: 'no-unfunded-inventory-grants',
         partitionScope: 'single-partition-v1',
-      }),
-      withCommandPolicy: (policies) => ({
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        renewableResources: createAivilizationRenewableResourcePolicy(),
+        renewableResources: createAivilizationRenewableResourcePolicy(definition),
       }),
     },
     {
       key: 'townWeather',
-      policyVersion: aivilizationTownWeatherPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townWeather,
       cliFlag: '--town-weather',
       envVar: 'AIVILIZATION_TOWN_WEATHER',
       helpTitle: 'Authoritative town weather Markov chain',
@@ -404,22 +488,19 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Authoritative town weather is not a paper mechanism; states, matrix, and cadence are repository-defined.',
-      createManifestParameters: () => ({
-        ...aivilizationTownWeatherPolicyDefaults,
+      createManifestParameters: parameters('townWeather', (d) => ({
+        ...d,
         transitions: Object.fromEntries(
-          Object.entries(aivilizationTownWeatherPolicyDefaults.transitions).map(([from, row]) => [
-            from,
-            { ...row },
-          ]),
+          Object.entries(d.transitions).map(([from, row]) => [from, { ...row }]),
         ),
-      }),
+      })),
       // Authority-scoped (no withCommandPolicy): injected by the
       // simulation-wide authority, never by the shared policies factory
       // (per-partition weather chains would diverge).
     },
     {
       key: 'townServiceQuality',
-      policyVersion: aivilizationTownServiceQualityPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townServiceQuality,
       cliFlag: '--town-service-quality',
       envVar: 'AIVILIZATION_TOWN_SERVICE_QUALITY',
       helpTitle: 'Budget- and occupancy-driven public service quality',
@@ -431,18 +512,18 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Service quality is repository-defined from the CS2 budget-to-efficiency benchmark; cadence, pressure threshold, quality floor, and feedback weights are versioned.',
-      createManifestParameters: () => ({
-        ...aivilizationTownServiceQualityPolicyDefaults,
+      createManifestParameters: parameters('townServiceQuality', (d) => ({
+        ...d,
         services: {
-          education: { ...aivilizationTownServiceQualityPolicyDefaults.services.education },
-          healthcare: { ...aivilizationTownServiceQualityPolicyDefaults.services.healthcare },
+          education: { ...d.services.education },
+          healthcare: { ...d.services.healthcare },
         },
-      }),
+      })),
       // Authority-scoped: partition-local occupancy is incomplete.
     },
     {
       key: 'townGovernance',
-      policyVersion: aivilizationTownGovernancePolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townGovernance,
       cliFlag: '--town-governance',
       envVar: 'AIVILIZATION_TOWN_GOVERNANCE',
       helpTitle: 'Town tax, public-budget, and subsidy governance commands',
@@ -454,18 +535,18 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Town governance authorization, petition consumption, revisioning, and policy bounds are repository-defined (CS2 fiscal-control benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationTownGovernancePolicyDefaults,
-        allowedBudgetServices: [...aivilizationTownGovernancePolicyDefaults.allowedBudgetServices],
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townGovernance', (d) => ({
+        ...d,
+        allowedBudgetServices: [...d.allowedBudgetServices],
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        governance: createAivilizationTownGovernancePolicy(),
+        governance: createAivilizationTownGovernancePolicy(definition),
       }),
     },
     {
       key: 'townConditions',
-      policyVersion: aivilizationTownConditionsPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townConditions,
       cliFlag: '--town-conditions',
       envVar: 'AIVILIZATION_TOWN_CONDITIONS',
       helpTitle: 'Derived agent condition catalog',
@@ -476,32 +557,32 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The town condition catalog is not a paper mechanism; conditions, thresholds, and implied needs are repository-defined.',
-      createManifestParameters: () => ({
-        ...aivilizationTownConditionsPolicyDefaults,
+      createManifestParameters: parameters('townConditions', (d) => ({
+        ...d,
         soaked: {
-          ...aivilizationTownConditionsPolicyDefaults.soaked,
+          ...d.soaked,
           outdoorSeverityByWeather: {
-            ...aivilizationTownConditionsPolicyDefaults.soaked.outdoorSeverityByWeather,
+            ...d.soaked.outdoorSeverityByWeather,
           },
         },
         cold: {
-          ...aivilizationTownConditionsPolicyDefaults.cold,
+          ...d.cold,
           outdoorSeverityByWeather: {
-            ...aivilizationTownConditionsPolicyDefaults.cold.outdoorSeverityByWeather,
+            ...d.cold.outdoorSeverityByWeather,
           },
         },
-        overtired: { ...aivilizationTownConditionsPolicyDefaults.overtired },
-        hungry: { ...aivilizationTownConditionsPolicyDefaults.hungry },
-        stressed: { ...aivilizationTownConditionsPolicyDefaults.stressed },
-      }),
-      withCommandPolicy: (policies) => ({
+        overtired: { ...d.overtired },
+        hungry: { ...d.hungry },
+        stressed: { ...d.stressed },
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        conditions: createAivilizationTownConditionsPolicy(),
+        conditions: createAivilizationTownConditionsPolicy(definition),
       }),
     },
     {
       key: 'townBulletin',
-      policyVersion: aivilizationTownBulletinPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townBulletin,
       cliFlag: '--town-bulletin',
       envVar: 'AIVILIZATION_TOWN_BULLETIN',
       helpTitle: 'Authoritative town bulletin board',
@@ -512,15 +593,15 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The town bulletin board is not a paper mechanism; priority and preemption parameters are repository-defined.',
-      createManifestParameters: () => ({ ...aivilizationTownBulletinPolicyDefaults }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townBulletin', (d) => ({ ...d })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        bulletin: createAivilizationTownBulletinPolicy(),
+        bulletin: createAivilizationTownBulletinPolicy(definition),
       }),
     },
     {
       key: 'socialMatters',
-      policyVersion: aivilizationSocialMattersPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.socialMatters,
       cliFlag: '--social-matters',
       envVar: 'AIVILIZATION_SOCIAL_MATTERS',
       helpTitle: 'Social matters state machine',
@@ -531,15 +612,15 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The social matters state machine is not a paper mechanism; lifecycle and expiry parameters are repository-defined.',
-      createManifestParameters: () => ({ ...aivilizationSocialMattersPolicyDefaults }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('socialMatters', (d) => ({ ...d })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        socialMatters: createAivilizationSocialMattersPolicy(),
+        socialMatters: createAivilizationSocialMattersPolicy(definition),
       }),
     },
     {
       key: 'townConflict',
-      policyVersion: aivilizationTownConflictPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townConflict,
       cliFlag: '--town-conflict',
       envVar: 'AIVILIZATION_TOWN_CONFLICT',
       helpTitle: 'Conflict system (confront/attack/intervene)',
@@ -550,15 +631,15 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The conflict system is not a paper mechanism; grievance and damage parameters are repository-defined.',
-      createManifestParameters: () => ({ ...aivilizationTownConflictPolicyDefaults }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townConflict', (d) => ({ ...d })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        conflict: createAivilizationTownConflictPolicy(),
+        conflict: createAivilizationTownConflictPolicy(definition),
       }),
     },
     {
       key: 'townWellbeing',
-      policyVersion: aivilizationTownWellbeingPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townWellbeing,
       cliFlag: '--town-wellbeing',
       envVar: 'AIVILIZATION_TOWN_WELLBEING',
       helpTitle: 'Authoritative agent wellbeing state variable',
@@ -570,24 +651,22 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The agent wellbeing state variable is not a paper mechanism; baseline, convergence, and factor coefficients are repository-defined (CS2 Happiness benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationTownWellbeingPolicyDefaults,
+      createManifestParameters: parameters('townWellbeing', (d) => ({
+        ...d,
         coefficients: {
-          ...aivilizationTownWellbeingPolicyDefaults.coefficients,
-          residentialTier: [
-            ...aivilizationTownWellbeingPolicyDefaults.coefficients.residentialTier,
-          ],
-          lifestyleTier: [...aivilizationTownWellbeingPolicyDefaults.coefficients.lifestyleTier],
+          ...d.coefficients,
+          residentialTier: [...d.coefficients.residentialTier],
+          lifestyleTier: [...d.coefficients.lifestyleTier],
         },
-      }),
-      withCommandPolicy: (policies) => ({
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        wellbeing: createAivilizationTownWellbeingPolicy(),
+        wellbeing: createAivilizationTownWellbeingPolicy(definition),
       }),
     },
     {
       key: 'townCalendar',
-      policyVersion: aivilizationTownCalendarPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townCalendar,
       cliFlag: '--town-calendar',
       envVar: 'AIVILIZATION_TOWN_CALENDAR',
       helpTitle: 'Town day/night calendar and passive physiological decay',
@@ -600,19 +679,19 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The town calendar is not a paper mechanism; day length, phase boundaries, and decay rates are repository-defined (CS2 daily-cycle benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationTownCalendarPolicyDefaults,
-        phases: aivilizationTownCalendarPolicyDefaults.phases.map((phase) => ({ ...phase })),
-        physiologicalDecay: { ...aivilizationTownCalendarPolicyDefaults.physiologicalDecay },
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townCalendar', (d) => ({
+        ...d,
+        phases: d.phases.map((phase) => ({ ...phase })),
+        physiologicalDecay: { ...d.physiologicalDecay },
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        calendar: createAivilizationTownCalendarPolicy(),
+        calendar: createAivilizationTownCalendarPolicy(definition),
       }),
     },
     {
       key: 'townLifecycle',
-      policyVersion: aivilizationTownLifecyclePolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townLifecycle,
       cliFlag: '--town-lifecycle',
       envVar: 'AIVILIZATION_TOWN_LIFECYCLE',
       helpTitle: 'Population lifecycle: aging, retirement, death, and pension',
@@ -626,18 +705,18 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The town lifecycle is not a paper mechanism; stage thresholds, lifespan window, illness-death risk, and pension rate are repository-defined (CS2 citizen-lifecycle benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationTownLifecyclePolicyDefaults,
-        stageThresholdsDays: { ...aivilizationTownLifecyclePolicyDefaults.stageThresholdsDays },
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townLifecycle', (d) => ({
+        ...d,
+        stageThresholdsDays: { ...d.stageThresholdsDays },
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        lifecycle: createAivilizationTownLifecyclePolicy(),
+        lifecycle: createAivilizationTownLifecyclePolicy(definition),
       }),
     },
     {
       key: 'townDiscourse',
-      policyVersion: aivilizationTownDiscoursePolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townDiscourse,
       cliFlag: '--town-discourse',
       envVar: 'AIVILIZATION_TOWN_DISCOURSE',
       helpTitle: 'Hearsay memory propagation over conversations',
@@ -651,20 +730,18 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The town discourse propagation is not a paper mechanism; propagation probability, distortion range, and chain depth are repository-defined (AI-native mechanism with no CS2 counterpart).',
-      createManifestParameters: () => ({
-        ...aivilizationTownDiscoursePolicyDefaults,
-        importanceMultiplierRange: [
-          ...aivilizationTownDiscoursePolicyDefaults.importanceMultiplierRange,
-        ] as [number, number],
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townDiscourse', (d) => ({
+        ...d,
+        importanceMultiplierRange: [...d.importanceMultiplierRange] as [number, number],
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        discourse: createAivilizationTownDiscoursePolicy(),
+        discourse: createAivilizationTownDiscoursePolicy(definition),
       }),
     },
     {
       key: 'townCollectiveAction',
-      policyVersion: aivilizationCollectiveActionPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townCollectiveAction,
       cliFlag: '--town-collective-action',
       envVar: 'AIVILIZATION_TOWN_COLLECTIVE_ACTION',
       helpTitle: 'Petition collective action: raise, sign, threshold',
@@ -679,17 +756,17 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'The petition collective action is not a paper mechanism; threshold and expiry are repository-defined (AI-native mechanism with no CS2 counterpart).',
-      createManifestParameters: () => ({
-        ...aivilizationCollectiveActionPolicyDefaults,
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townCollectiveAction', (d) => ({
+        ...d,
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        collectiveAction: createAivilizationCollectiveActionPolicy(),
+        collectiveAction: createAivilizationCollectiveActionPolicy(definition),
       }),
     },
     {
       key: 'townConstruction',
-      policyVersion: aivilizationHousingConstructionPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townConstruction,
       cliFlag: '--town-construction',
       envVar: 'AIVILIZATION_TOWN_CONSTRUCTION',
       helpTitle: 'Material-backed residential construction',
@@ -702,20 +779,20 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Housing construction is not a paper mechanism; material cost, demand threshold, project size, and capacity ceiling are repository-defined (CS2 zone/building supply-loop benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationHousingConstructionPolicyDefaults,
-        inventoryCosts: { ...aivilizationHousingConstructionPolicyDefaults.inventoryCosts },
-        residentialAssignment: { ...aivilizationResidentialAssignmentPolicyDefaults },
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townConstruction', (d, definition) => ({
+        ...d,
+        inventoryCosts: { ...d.inventoryCosts },
+        residentialAssignment: { ...definition.society.housing.assignment },
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        housingConstruction: createAivilizationHousingConstructionPolicy(),
-        residentialAssignment: createAivilizationResidentialAssignmentPolicy(),
+        housingConstruction: createAivilizationHousingConstructionPolicy(definition),
+        residentialAssignment: createAivilizationResidentialAssignmentPolicy(definition),
       }),
     },
     {
       key: 'townMigration',
-      policyVersion: aivilizationOutMigrationPolicyDefaults.policyVersion,
+      policyVersion: FEATURE_POLICY_VERSIONS.townMigration,
       cliFlag: '--town-migration',
       envVar: 'AIVILIZATION_TOWN_MIGRATION',
       helpTitle: 'Two-way migration: wellbeing departures and demand-driven arrivals',
@@ -733,15 +810,15 @@ export const AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS: readonly AivilizationExper
       ],
       registrySource:
         'Migration is not a paper mechanism; departure shape, demand weights, housing cap, and cadence are repository-defined (CS2 population-flow benchmark).',
-      createManifestParameters: () => ({
-        ...aivilizationOutMigrationPolicyDefaults,
-        inMigration: { ...aivilizationOutMigrationPolicyDefaults.inMigration },
-        residentialAssignment: { ...aivilizationResidentialAssignmentPolicyDefaults },
-      }),
-      withCommandPolicy: (policies) => ({
+      createManifestParameters: parameters('townMigration', (d, definition) => ({
+        ...d,
+        ...(d.inMigration === undefined ? {} : { inMigration: { ...d.inMigration } }),
+        residentialAssignment: { ...definition.society.housing.assignment },
+      })),
+      withCommandPolicy: (policies, definition) => ({
         ...policies,
-        migration: createAivilizationOutMigrationPolicy(),
-        residentialAssignment: createAivilizationResidentialAssignmentPolicy(),
+        migration: createAivilizationOutMigrationPolicy(definition),
+        residentialAssignment: createAivilizationResidentialAssignmentPolicy(definition),
       }),
     },
   ];

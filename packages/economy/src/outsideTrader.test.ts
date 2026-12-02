@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertOutsideTraderPolicy,
   createAmmPool,
@@ -7,11 +8,11 @@ import {
   drawOutsideShock,
   getSpotPrice,
   outsideQuote,
-  OUTSIDE_TRADER_POLICY,
   type OutsideTraderPolicy,
 } from './index';
 
-const policy = OUTSIDE_TRADER_POLICY;
+// v0's calibration (the town definition's `economy.outsideTrader`).
+const policy: OutsideTraderPolicy = TOWN_DEFINITION_V0.economy.outsideTrader!;
 const day = policy.intervalMs;
 
 describe('outside-market-trader-v1', () => {

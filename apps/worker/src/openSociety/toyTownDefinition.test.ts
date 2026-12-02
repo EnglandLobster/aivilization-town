@@ -6,6 +6,11 @@
  * (walk across areas, work, gather, eat, a day boundary), reopened and replayed from genesis; a
  * tampered copy of its recorded definition is refused.
  *
+ * Step 6b: the toy town also has its own institutions (one village head, a 2-yuan bus, an 8-yuan
+ * parcel, its own care and hiring terms) and only the features it runs. Founded with transit,
+ * parcels, public services and offices, they carry the toy values, run (a bus ride across areas, a
+ * parcel quote, an election), reopen and replay; what the definition has no terms for is refused.
+ *
  * Mechanism evidence only: scripted residents, no model. Not run evidence.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -32,14 +37,18 @@ afterEach(() => {
 });
 
 const source = 'toy town definition (test data)';
+const DAY = 86_400_000;
 const v0 = TOWN_DEFINITION_V0;
+// The toy town has no outside trader: it keeps v0's outside market and trade terms only.
+const { outsideTrader: _v0OutsideTrader, ...v0Economy } = v0.economy;
+void _v0OutsideTrader;
 
 /** The toy town: every name, number and place below is data; no line of mechanism code changes. */
 const TOY_TOWN: TownDefinition = {
   version: 'town-definition-v1',
   id: 'toy-noodle-town-v1',
   economy: {
-    ...v0.economy,
+    ...v0Economy,
     goods: {
       goods: [
         {
@@ -304,6 +313,66 @@ const TOY_TOWN: TownDefinition = {
       { placeKind: 'healthcare', careStations: 1, teachingStations: 0, workstations: 0 },
     ],
   },
+  // Its own institutions: one village head instead of v0's mayor, treasurer and bank governor (and
+  // no court); a 2-yuan bus every two hours; an 8-yuan parcel with 30 units a day per area and no
+  // express tier; a clinic with half of care publicly paid; one town-wide public recruitment.
+  institutions: {
+    offices: [
+      {
+        id: 'village-head',
+        title: '村主任 (village head)',
+        // Immigration's lever too, which a town without immigration founds without.
+        actions: [
+          'set-budget',
+          'set-tax',
+          'pay',
+          'set-bank',
+          'set-transit',
+          'set-logistics',
+          'set-immigration',
+        ],
+        termMs: 7 * DAY,
+        salaryPerDay: 12,
+      },
+    ],
+    transit: { fare: 2, headwayMinutes: 120, seats: 12, speedFactor: 2, costPerDeparture: 12 },
+    logistics: {
+      standard: {
+        baseFee: 8,
+        feePerMinute: 0,
+        feePerUnit: 0,
+        speedFactor: 2,
+        dailyCapacityUnitsPerSettlement: 30,
+      },
+      express: {
+        baseFee: 15,
+        feePerMinute: 0,
+        feePerUnit: 0,
+        speedFactor: 1,
+        dailyCapacityUnitsPerSettlement: 0,
+      },
+      holdingMs: 2 * DAY,
+    },
+    publicServices: { care: { publicShare: 0.5, capacityPerSettlementHour: 2 } },
+    publicEmployment: { recruitmentCapacity: 'town-wide' },
+  },
+  // Only the features this town runs: the three resident commerce brings and the public
+  // authority's fiscal bounds, at village scale; no weather, conflict, lifecycle or the rest.
+  features: {
+    townGovernance: {
+      ...v0.features.townGovernance!,
+      maximumAllocationPerCadence: 500,
+      maximumSubsidyPerCadence: 50,
+      source,
+    },
+    socialMatters: { ...v0.features.socialMatters!, defaultExpiryMs: 2 * DAY, source },
+    townCollectiveAction: {
+      ...v0.features.townCollectiveAction!,
+      petitionSignatureThreshold: 2,
+      source,
+    },
+    townBulletin: { ...v0.features.townBulletin!, source },
+  },
 };
 
 function found(definition: TownDefinition = TOY_TOWN) {
@@ -508,6 +577,153 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
         immigration: { maxArrivalsPerInterval: 1, maxPopulation: 9 },
       }),
     ).toThrow('immigration-requires-a-newcomer-generator');
+  });
+
+  test('the toy institutions found with the toy values, run, reopen and replay', () => {
+    const manifest = createTownManifest({
+      definition: TOY_TOWN,
+      seed: 'toy-town',
+      initialization: 'settled',
+      transit: true,
+      logistics: true,
+      publicServices: true,
+      publicPayments: true,
+      publicOffices: true,
+    });
+    const world = manifest.initialWorld;
+    // One village head; the immigration lever left out (no immigration); no judge, no court.
+    expect(world.publicGovernance!.authority.offices!.offices).toEqual([
+      {
+        id: 'village-head',
+        title: '村主任 (village head)',
+        actions: ['set-budget', 'set-tax', 'pay', 'set-bank', 'set-transit', 'set-logistics'],
+        termMs: 7 * DAY,
+        salaryPerDay: 12,
+      },
+    ]);
+    expect(world.publicCourts).toBeUndefined();
+    // The bus between the two areas' gateways, on the toy terms.
+    expect(world.publicTransit!.stops).toEqual(['east-square', 'west-market']);
+    expect(world.publicTransit!.current.terms).toEqual(TOY_TOWN.institutions.transit);
+    // Parcels: 8 a parcel, 30 units a day per area (two areas), no express.
+    expect(world.residentLogistics!.current.terms).toEqual({
+      standard: {
+        baseFee: 8,
+        feePerMinute: 0,
+        feePerUnit: 0,
+        speedFactor: 2,
+        dailyCapacityUnits: 60,
+      },
+      express: {
+        baseFee: 15,
+        feePerMinute: 0,
+        feePerUnit: 0,
+        speedFactor: 1,
+        dailyCapacityUnits: 0,
+      },
+      holdingMs: 2 * DAY,
+    });
+    // Public wages of the toy occupations; half of care public; 2 admissions an hour per area.
+    const services = world.publicServices!.current.terms;
+    expect(Object.keys(services.wagesPerHour)).toEqual(['Cook', 'Farmer']);
+    expect(services.care).toMatchObject({ publicShare: 0.5, capacityPerHour: 4 });
+    // One town-wide recruitment: the cycle's places, not multiplied by the areas.
+    expect(world.publicEmployment!.revisions[0]!.terms.defaultOccupationCapacity).toBe(
+      v0.society.jobApplication.recruitmentCycle.defaultOccupationCapacity,
+    );
+    // The features' terms are the toy's: fiscal bounds, matter expiry, petition threshold.
+    expect(world.publicGovernance!.institutionPolicy.maximumAllocationPerCadence).toBe(500);
+    expect(manifest.worldPolicies).toMatchObject({
+      socialMatters: { defaultExpiryMs: 2 * DAY },
+      collectiveAction: { petitionSignatureThreshold: 2 },
+    });
+
+    const { root, runtime } = open(manifest);
+    let r = runtime;
+    let n = 0;
+    const ok = (actor: string, name: string, args: Record<string, unknown> = {}) => {
+      r.beginTurn(actor);
+      const v = r.invoke(actor, { name, arguments: args, requestId: `toy-i-${++n}` });
+      r.finishTurn(actor, { summary: 'scripted toy-town step' });
+      expect(v.ok, `${name}: ${v.error}`).toBe(true);
+      return v.data as Record<string, unknown>;
+    };
+    // An advance stops at each boundary on its way (departures, the day), so step until `at`.
+    const advanceTo = (at: number) => {
+      while (r.state.world.clock.now < at) {
+        const v = r.advanceTime(at - r.state.world.clock.now, `toy-i-advance-${++n}`);
+        expect(v.ok, v.error).toBe(true);
+      }
+    };
+
+    // The helper takes the 2-yuan bus from the street to the village market (1,200 s on foot).
+    const ride = ok('zhao-helper', 'transit.ride', { toStopId: 'west-market' }).ride as {
+      fare: number;
+      rideSeconds: number;
+      departureAt: number;
+      arrivesAt: number;
+    };
+    // Departures every two hours from founding; the ride takes half the walk.
+    expect(ride).toMatchObject({ fare: 2, rideSeconds: 600, departureAt: 2 * 3_600_000 });
+    advanceTo(ride.arrivesAt);
+    expect(r.state.world.agents['zhao-helper']!.locationId).toBe('west-market');
+    // The fare was collected; each of the two stops' departures cost the toy's 12 to run.
+    expect(r.state.world.publicTransit!.stats).toMatchObject({
+      ridersCarried: 1,
+      fareRevenue: 2,
+      departuresRun: 2,
+      operatingCostPaid: 24,
+    });
+
+    // A parcel from the noodle shop to the village costs the toy's flat 8.
+    const quote = ok('wang-cook', 'parcels.quote', { pickupPointId: 'west-home', quantity: 1 });
+    expect(quote.tiers).toContainEqual(expect.objectContaining({ tier: 'standard', fee: 8 }));
+
+    // The town elects its village head at the end of day one.
+    ok('li-farmer', 'governance.stand', { office: 'village-head', statement: '我来当村主任。' });
+    for (const voter of ['wang-cook', 'zhao-helper', 'li-farmer', 'chen-elder'])
+      ok(voter, 'governance.elect', { office: 'village-head', candidate: 'li-farmer' });
+    advanceTo(DAY + 60_000);
+    const seat = r.state.world.publicGovernance!.authority.offices!.seats['village-head']!;
+    expect(seat.holder).toMatchObject({
+      residentId: 'li-farmer',
+      until: seat.holder!.since + 7 * DAY,
+    });
+    const state = digest(r.state);
+
+    r.close();
+    r = open(undefined, root).runtime;
+    expect(digest(r.state)).toBe(state);
+    r.close();
+    expect(verifyOpenSocietyJournal(root).stateDigest).toBe(state);
+  });
+
+  test('what the toy definition has no terms for cannot be founded', () => {
+    const base = { definition: TOY_TOWN, seed: 'toy-town' } as const;
+    const offices = { ...base, publicPayments: true, publicOffices: true } as const;
+    expect(() => createTownManifest({ ...offices, courts: true })).toThrow(
+      'town-definition-lacks-terms:institutions.courts',
+    );
+    expect(() => createTownManifest({ ...base, outsideTrader: true })).toThrow(
+      'town-definition-lacks-terms:economy.outsideTrader',
+    );
+    const { socialMatters: _matters, ...noMatters } = TOY_TOWN.features;
+    void _matters;
+    expect(() =>
+      createTownManifest({ ...base, definition: { ...TOY_TOWN, features: noMatters } }),
+    ).toThrow('town-definition-lacks-terms:features.socialMatters');
+    // Terms naming a version this code does not run are refused, not reinterpreted.
+    const future: TownDefinition = {
+      ...TOY_TOWN,
+      features: {
+        ...TOY_TOWN.features,
+        townBulletin: { ...TOY_TOWN.features.townBulletin!, policyVersion: 'town-bulletin-v9' },
+      },
+    };
+    expect(() => assertTownDefinition(future)).not.toThrow();
+    expect(() => createTownManifest({ ...base, definition: future })).toThrow(
+      'town-definition-feature-version-unsupported:townBulletin:town-bulletin-v9',
+    );
   });
 
   test('founding inputs that only fit a replicated layout are refused', () => {

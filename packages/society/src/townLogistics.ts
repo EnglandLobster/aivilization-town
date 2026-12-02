@@ -45,30 +45,56 @@ export type LogisticsTerms = {
   /** How long a parcel waits for its recipient before it goes back. */
   readonly holdingMs: number;
 };
+/** A tier's founding terms: its daily capacity is given per settlement (district or area). */
+export type LogisticsTierFoundingTerms = Omit<LogisticsTierTerms, 'dailyCapacityUnits'> & {
+  readonly dailyCapacityUnitsPerSettlement: number;
+};
+/** The town definition's founding terms of the parcel network. */
+export type LogisticsFoundingTerms = {
+  readonly standard: LogisticsTierFoundingTerms;
+  readonly express: LogisticsTierFoundingTerms;
+  readonly holdingMs: number;
+};
 /**
- * Founding terms. Against a public wage of about 30 an hour and goods of about 10 a unit, a parcel
- * of 5 units across a district (14 minutes) costs 3.7 standard or 9.6 express, well below the time
- * a round trip on foot costs and without both people having to meet; capacity is per district.
+ * The terms a town of `settlements` founds its network on: each tier's capacity is its
+ * per-settlement capacity times the settlements, up to the policy's bound; the rest as given.
  */
-export function foundingLogisticsTerms(districts: number): LogisticsTerms {
-  if (!Number.isSafeInteger(districts) || districts < 1) throw Error('invalid-logistics-districts');
+export function logisticsTermsForSettlements(
+  founding: LogisticsFoundingTerms,
+  settlements: number,
+): LogisticsTerms {
+  if (!Number.isSafeInteger(settlements) || settlements < 1)
+    throw Error('invalid-logistics-districts');
+  const max = TOWN_LOGISTICS_POLICY.bounds.dailyCapacityUnits.max;
+  const tier = (t: LogisticsTierFoundingTerms): LogisticsTierTerms => ({
+    baseFee: t.baseFee,
+    feePerMinute: t.feePerMinute,
+    feePerUnit: t.feePerUnit,
+    speedFactor: t.speedFactor,
+    dailyCapacityUnits: Math.min(t.dailyCapacityUnitsPerSettlement * settlements, max),
+  });
   return {
-    standard: {
-      baseFee: 2,
-      feePerMinute: 0.05,
-      feePerUnit: 0.2,
-      speedFactor: 3,
-      dailyCapacityUnits: Math.min(200 * districts, 100_000),
-    },
-    express: {
-      baseFee: 5,
-      feePerMinute: 0.15,
-      feePerUnit: 0.5,
-      speedFactor: 1,
-      dailyCapacityUnits: Math.min(50 * districts, 100_000),
-    },
-    holdingMs: 3 * 86_400_000,
+    standard: tier(founding.standard),
+    express: tier(founding.express),
+    holdingMs: founding.holdingMs,
   };
+}
+const FOUNDING_TIER_KEYS = [
+  'baseFee',
+  'feePerMinute',
+  'feePerUnit',
+  'speedFactor',
+  'dailyCapacityUnitsPerSettlement',
+];
+/** Exact keys, and the terms one settlement founds are within bounds. */
+export function assertLogisticsFoundingTerms(t: LogisticsFoundingTerms): void {
+  if (
+    !exactKeys(t, ['standard', 'express', 'holdingMs']) ||
+    !exactKeys(t.standard, FOUNDING_TIER_KEYS) ||
+    !exactKeys(t.express, FOUNDING_TIER_KEYS)
+  )
+    throw Error('invalid-logistics-founding-terms');
+  assertLogisticsTerms(logisticsTermsForSettlements(t, 1));
 }
 const TIER_KEYS = ['baseFee', 'feePerMinute', 'feePerUnit', 'speedFactor', 'dailyCapacityUnits'];
 function inBounds(value: unknown, b: { readonly min: number; readonly max: number }) {
@@ -217,10 +243,11 @@ export type LogisticsEvent =
       readonly at: number;
     };
 
-export function createTownLogisticsState(at: number, districts: number): TownLogisticsState {
+/** The network as founded on `founding` (`logisticsTermsForSettlements` of the town's terms). */
+export function createTownLogisticsState(at: number, founding: LogisticsTerms): TownLogisticsState {
   if (!Number.isSafeInteger(at) || at < 0) throw Error('invalid-logistics-founding');
-  const terms = foundingLogisticsTerms(districts);
-  assertLogisticsTerms(terms);
+  assertLogisticsTerms(founding);
+  const terms = copyTerms(founding);
   return {
     policy: structuredClone(TOWN_LOGISTICS_POLICY),
     foundedAt: at,

@@ -111,6 +111,64 @@ export function assertPublicServicesTermsForTown(
   if (!exact(t.wagesPerHour, initialOccupationNames(occupations)))
     throw Error('public-services-terms-outside-bounds');
 }
+/**
+ * The town definition's founding terms of public services, beyond what the town's catalogs give:
+ * the public share of care and the hospital's admissions each settlement (district or area) adds.
+ */
+export type PublicServicesFoundingTerms = {
+  readonly care: {
+    readonly publicShare: number;
+    readonly capacityPerSettlementHour: number;
+  };
+};
+export function assertPublicServicesFoundingTerms(t: PublicServicesFoundingTerms): void {
+  if (
+    !exact(t, ['care']) ||
+    !exact(t.care, ['publicShare', 'capacityPerSettlementHour']) ||
+    !finite(t.care.publicShare, 0, 1) ||
+    !Number.isSafeInteger(t.care.capacityPerSettlementHour) ||
+    t.care.capacityPerSettlementHour < 0 ||
+    t.care.capacityPerSettlementHour > PUBLIC_SERVICES_POLICY.maxCareCapacityPerHour
+  )
+    throw Error('invalid-public-services-founding-terms');
+}
+/**
+ * The terms a town founds public services on: each public occupation's hourly wage is its wage per
+ * labor reference period scaled to an hour; the care fee is the treatment cost per hour; the public
+ * share as founded; capacity is the per-settlement admissions times the settlements, up to the
+ * policy's bound.
+ */
+export function foundingPublicServicesTerms(input: {
+  readonly founding: PublicServicesFoundingTerms;
+  readonly occupations: OccupationCatalog;
+  /** The wage of an occupation per labor reference period. */
+  readonly wagePerReferencePeriod: (occupation: string) => number;
+  readonly referenceSeconds: number;
+  readonly treatmentCostPerSecond: number;
+  readonly settlements: number;
+}): PublicServicesTerms {
+  assertPublicServicesFoundingTerms(input.founding);
+  if (!Number.isSafeInteger(input.settlements) || input.settlements < 1)
+    throw Error('invalid-public-services-settlements');
+  if (!finite(input.referenceSeconds, Number.MIN_VALUE, Number.MAX_VALUE))
+    throw Error('invalid-public-services-reference-period');
+  return {
+    wagesPerHour: Object.fromEntries(
+      initialOccupationNames(input.occupations).map((name) => [
+        name,
+        (input.wagePerReferencePeriod(name) * 3600) / input.referenceSeconds,
+      ]),
+    ),
+    care: {
+      feePerHour: toMicros(input.treatmentCostPerSecond * 3600),
+      publicShare: input.founding.care.publicShare,
+      capacityPerHour: Math.min(
+        input.founding.care.capacityPerSettlementHour * input.settlements,
+        PUBLIC_SERVICES_POLICY.maxCareCapacityPerHour,
+      ),
+    },
+  };
+}
 /** Wages are recorded in the catalog's occupation order. */
 const copyTerms = (
   t: PublicServicesTerms,

@@ -150,6 +150,52 @@ test('the founding parts are checked against the goods, occupations and places t
   ).toThrow('invalid-town-definition:materials:invalid-materials-terms:good-id:木');
 });
 
+test('institutions and features: optional entries, each by its owner, nothing else', () => {
+  const v0 = copy();
+  // A town may have none of them.
+  expect(() => assertTownDefinition({ ...v0, institutions: {}, features: {} })).not.toThrow();
+  const institutions = (part: Record<string, unknown>) =>
+    assertTownDefinition({
+      ...v0,
+      institutions: { ...v0.institutions, ...part },
+    });
+  expect(() => institutions({ transit: { ...v0.institutions.transit!, fare: 1_000 } })).toThrow(
+    'invalid-town-definition:institutions:transit:',
+  );
+  expect(() => institutions({ courts: { ...v0.institutions.courts!, filingFee: -1 } })).toThrow(
+    'invalid-town-definition:institutions:courts:court-terms-outside-bounds',
+  );
+  expect(() => institutions({ offices: [] })).toThrow(
+    'invalid-town-definition:institutions:offices:invalid-public-offices',
+  );
+  expect(() => institutions({ publicEmployment: { recruitmentCapacity: 'per-street' } })).toThrow(
+    'invalid-town-definition:institutions:publicEmployment:',
+  );
+  expect(() => institutions({ mint: {} })).toThrow(
+    'invalid-town-definition:institutions:unknown:mint',
+  );
+  const features = (part: Record<string, unknown>) =>
+    assertTownDefinition({
+      ...v0,
+      features: { ...v0.features, ...part },
+    });
+  expect(() => features({ weather: v0.features.townWeather })).toThrow(
+    'invalid-town-definition:features:unknown:weather',
+  );
+  expect(() =>
+    features({ townConflict: { ...v0.features.townConflict!, minDamage: 50, maxDamage: 40 } }),
+  ).toThrow('invalid-town-definition:features:townConflict:');
+  expect(() =>
+    features({ townBulletin: { ...v0.features.townBulletin!, source: undefined } }),
+  ).toThrow('invalid-town-definition:features:townBulletin:source');
+  // Goods a feature names are the town's goods.
+  expect(() =>
+    features({
+      townConstruction: { ...v0.features.townConstruction!, inventoryCosts: { Mooncake: 2 } },
+    }),
+  ).toThrow('invalid-town-definition:unknown-good:construction-materials:Mooncake');
+});
+
 test('the world test fixtures restate the v0 premises calibration exactly', () => {
   expect(FIXTURE_PREMISES_POLICY).toEqual(createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy));
 });

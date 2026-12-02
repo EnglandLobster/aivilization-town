@@ -54,18 +54,6 @@ export type PublicTransitTerms = {
   /** Whole money each departure costs to run, paid when it is due. */
   readonly costPerDeparture: number;
 };
-/**
- * The town is founded with service running: a departure an hour from every stop, 8 seats, two and
- * a half times walking speed, a fare of 5 and an operating cost of 10 a departure (the floor for 8
- * seats at 2.5x; about an hour of a public job's pay).
- */
-export const PUBLIC_TRANSIT_FOUNDING_TERMS: PublicTransitTerms = {
-  fare: 5,
-  headwayMinutes: 60,
-  seats: 8,
-  speedFactor: 2.5,
-  costPerDeparture: 10,
-};
 export type PublicTransitSource =
   | { readonly kind: 'founding' }
   | {
@@ -221,10 +209,14 @@ function departureAfter(
   return s.foundedAt + (Math.floor((at - s.foundedAt) / h) + 1) * h;
 }
 
+/**
+ * The town is founded with service running on its founding terms (the town definition's: fare,
+ * headway, seats, speed and operating cost are the town's calibration, within the bounds above).
+ */
 export function createPublicTransitState(input: {
   readonly at: number;
   readonly stops: readonly string[];
-  readonly terms?: PublicTransitTerms;
+  readonly terms: PublicTransitTerms;
 }): PublicTransitState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-transit-founding');
@@ -234,7 +226,7 @@ export function createPublicTransitState(input: {
     input.stops.some((id) => typeof id !== 'string' || id.length === 0)
   )
     throw Error('public-transit-needs-two-stops');
-  const terms = { ...(input.terms ?? PUBLIC_TRANSIT_FOUNDING_TERMS) };
+  const terms = { ...input.terms };
   assertPublicTransitTerms(terms);
   const base = { foundedAt: input.at };
   const nextAt = departureAfter(base, terms, input.at);

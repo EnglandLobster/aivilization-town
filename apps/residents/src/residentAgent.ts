@@ -28,6 +28,7 @@ import {
   type ConversationKey,
   type ResidentConversation,
   type TownReferenceText,
+  withoutReasoning,
 } from './residentConversation';
 import { townRequest, type TownConnection } from './townConnection';
 
@@ -98,7 +99,20 @@ export type ResidentAgentDriverOptions = {
   readonly townReference?: boolean;
   /** Reads the town reference; GET /reference on the town unless a test replaces it. */
   readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
+  /**
+   * Reasoning text (`reasoningContent`) of a finished wake: `keep` (default) saves it in the
+   * conversation, so later wakes send it back; `drop` leaves it out of the saved conversation
+   * once the wake is over, while requests within a wake still carry that wake's reasoning (some
+   * providers require it inside a tool loop). Whether it is needed across wakes is to be
+   * measured. Cost of `drop` for the provider cache: the next wake's first request matches the
+   * previous one only up to the previous wake's opening message, so that wake's steps are sent
+   * once more, shortened and uncached; within a wake, and for every earlier wake, the prefix
+   * holds as before.
+   */
+  readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
 };
+export const REASONING_ACROSS_WAKES = ['keep', 'drop'] as const;
+export type ReasoningAcrossWakes = (typeof REASONING_ACROSS_WAKES)[number];
 /** The town's reference as served; refused unless its digest matches its text. */
 export async function fetchTownReference(connection: TownConnection): Promise<TownReferenceText> {
   const value = (await townRequest(connection, '/reference')) as Partial<TownReferenceText> | null;
@@ -189,6 +203,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   const compactTokens = options.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
+  const reasoningAcrossWakes = options.reasoningAcrossWakes ?? 'keep';
   const key: ConversationKey = {
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
     promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
@@ -234,8 +249,11 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         options.directory,
         inFlightConversation(saved, key, input.turnId, interrupted),
       );
-      // The conversation holding this wake's messages up to `end`: this wake's context is the one
-      // the next diff is taken against, since its opening message is kept.
+      // The conversation holding `kept`, this wake's messages or a prefix of them: this wake's
+      // context is the one the next diff is taken against, since its opening message is kept.
+      // Every save is of a finished wake as far as the next wake is concerned, so reasoning text
+      // is left out of all of them when the option says so; requests within this wake still
+      // carry it.
       const holding = (
         kept: readonly ChatMessage[],
         sizeTokens: number,
@@ -244,7 +262,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         version: RESIDENT_CONVERSATION_VERSION,
         id: conversationId,
         ...key,
-        messages: kept,
+        messages: reasoningAcrossWakes === 'drop' ? withoutReasoning(kept) : kept,
         lastContext: context,
         // What the resident now holds: this wake's reference, else the one they had.
         lastReference: reference ?? continued?.lastReference ?? null,
@@ -353,6 +371,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           // its opening and completed steps, dropping the rest, or nothing before its first.
           kept: keptLength > startIndex,
           ...(status === 'completed' ? {} : { droppedMessages: messages.length - keptLength }),
+          reasoningAcrossWakes,
           sizeTokens,
           compactNext,
           ...(handoff === undefined ? {} : { handoff }),

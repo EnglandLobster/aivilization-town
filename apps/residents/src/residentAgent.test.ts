@@ -988,6 +988,67 @@ test('an unreadable reference is left out and recorded; the wake still runs', as
   expect(t.trace().townReference).toEqual({ error: 'town-http-404' });
 });
 
+const think = (
+  content: string | null,
+  calls: ReturnType<typeof call>[],
+  reasoningContent: string,
+): ChatAssistantMessage => ({ ...say(content, calls), reasoningContent });
+const reasoned = (messages: readonly ChatMessage[]) =>
+  messages.flatMap((m) =>
+    m.role === 'assistant' && m.reasoningContent !== undefined ? [m.reasoningContent] : [],
+  );
+const twoWakes = () => [
+  think(null, [call('city_observe', { view: 'self' })], '想一想'),
+  think('看过了。', [], '总结'),
+  think(null, [call('memory_search')], '再想'),
+  think('好。', [], '结束'),
+];
+
+test('reasoning text of finished wakes is kept by default, byte for byte', async () => {
+  const t = driverWith(twoWakes());
+  await t.run();
+  const saved = loadResidentConversation(t.directory)!.messages;
+  expect(saved).toEqual([...t.provider.requests[1]!.messages, twoWakes()[1]!]);
+  expect(reasoned(saved)).toEqual(['想一想', '总结']);
+  await t.run();
+  expect(prefixBreaks(t.provider.requests)).toEqual([]);
+  expect(t.trace(2)).toMatchObject({ conversation: { reasoningAcrossWakes: 'keep' } });
+});
+
+test('with reasoning dropped across wakes, a wake still sends its own reasoning; the saved conversation has none', async () => {
+  const t = driverWith(twoWakes(), undefined, { reasoningAcrossWakes: 'drop' });
+  await t.run();
+  // Within the wake the provider gets the reasoning back.
+  expect(reasoned(t.provider.requests[1]!.messages)).toEqual(['想一想']);
+  const afterFirst = loadResidentConversation(t.directory)!.messages;
+  expect(reasoned(afterFirst)).toEqual([]);
+  expect(afterFirst.filter((m) => m.role === 'assistant')).toHaveLength(2);
+  await t.run();
+  const [, , nextWake, withinNext] = t.provider.requests;
+  expect(nextWake!.messages.slice(0, afterFirst.length)).toEqual(afterFirst);
+  expect(reasoned(withinNext!.messages)).toEqual(['再想']);
+  expect(reasoned(loadResidentConversation(t.directory)!.messages)).toEqual([]);
+  // The cost for the provider cache: the next wake's first request departs from the previous
+  // request at the previous wake's first reply, which is sent again without its reasoning.
+  expect(prefixBreaks(t.provider.requests)).toEqual([2]);
+  const firstReply = t.provider.requests[1]!.messages.findIndex((m) => m.role === 'assistant');
+  expect(nextWake!.messages.slice(0, firstReply)).toEqual(
+    t.provider.requests[1]!.messages.slice(0, firstReply),
+  );
+  expect(t.trace(2)).toMatchObject({ conversation: { reasoningAcrossWakes: 'drop' } });
+
+  // A cut-off wake's kept steps are saved without it too.
+  const cut = driverWith(
+    [think(null, [call('city_observe', { view: 'self' })], '想'), new Error('socket hang up')],
+    undefined,
+    { reasoningAcrossWakes: 'drop' },
+  );
+  await cut.run();
+  const kept = loadResidentConversation(cut.directory)!.messages;
+  expect(kept.filter((m) => m.role === 'assistant')).toHaveLength(1);
+  expect(reasoned(kept)).toEqual([]);
+});
+
 test('a wake’s diff leaves out records of calls whose results the conversation holds; what happened meanwhile still arrives', async () => {
   const town = await realTown();
   const [a, b] = town.ids;

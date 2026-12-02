@@ -168,6 +168,16 @@ export function conversationAfterCutOff(
   return { ...kept, interrupted: cutOff };
 }
 
+/** The messages with reasoning text left out of every assistant message. */
+export function withoutReasoning(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => {
+    if (message.role !== 'assistant' || message.reasoningContent === undefined) return message;
+    const rest = { ...message };
+    delete rest.reasoningContent;
+    return rest;
+  });
+}
+
 /**
  * The messages up to `end`, which follows a completed step, so every tool call in them has its
  * answer. Checked anyway, since a provider refuses a conversation with an unanswered call:

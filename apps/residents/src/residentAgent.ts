@@ -224,7 +224,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
     id: `agent:${options.model}`,
     run: async (input) => {
       const started = now();
-      const context: Readonly<Record<string, unknown>> = residentCliContext(input.context);
+      const context: Readonly<Record<string, unknown>> = residentCliContext(
+        input.context,
+        'function',
+      );
       const budget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
       const maxSteps =
         typeof budget?.maxCallsPerTurn === 'number' ? budget.maxCallsPerTurn : DEFAULT_MAX_STEPS;

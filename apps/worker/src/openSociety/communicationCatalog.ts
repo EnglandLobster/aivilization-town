@@ -46,7 +46,7 @@ export const COMMUNICATION_TOOLS = [
   ),
   tool(
     'groups.transfer',
-    'Legacy unconverted groups only: transfer to an existing member. Controlled groups use resources offer/accept for independent agreement.',
+    'Legacy unconverted groups only: transfer to an existing member. Controlled groups use town resources offer / accept for independent agreement.',
     true,
     {
       groupId,

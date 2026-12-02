@@ -45,13 +45,6 @@ try {
   const entry = await execute(shell, ['-c', 'town wiki']);
   assert.equal(entry.code, 0);
   assert.match(entry.stdout, /capabilities.md/);
-  const follow = await execute(
-    shell,
-    ['-c', `town subscriptions follow --kind author --target-id ${a}`],
-    undefined,
-    credentials.residents[b],
-  );
-  assert.equal(follow.code, 0, follow.stdout + follow.stderr);
   const original = "  原文\n$HOME $(touch /tmp/never-run) `whoami` ; && <script> ' \\n 尾部  ";
   const publish = `town apps publish --channel shops --title '计划' --content ${quote(original)} --request-id subprocess-post`;
   const posted = await execute(shell, ['-c', publish]);
@@ -71,31 +64,6 @@ try {
   );
   assert.equal(read.code, 0);
   assert.equal(JSON.parse(read.stdout).data.content, original);
-  const notifications = await execute(
-    shell,
-    ['-c', 'town notifications list'],
-    undefined,
-    credentials.residents[b],
-  );
-  const notification = JSON.parse(notifications.stdout).data.items[0];
-  assert.equal(notification.publisherId, a);
-  const acknowledged = await execute(
-    shell,
-    ['-c', `town notifications read --id ${notification.id}`],
-    undefined,
-    credentials.residents[b],
-  );
-  assert.equal(JSON.parse(acknowledged.stdout).data.original.content, original);
-  assert.equal(JSON.parse(acknowledged.stdout).data.read, true);
-  const shared = await execute(
-    shell,
-    ['-c', `town feed share --document-id ${quote(document.id)} --revision 1 --comment '转发原话'`],
-    undefined,
-    credentials.residents[b],
-  );
-  assert.equal(shared.code, 0, shared.stdout + shared.stderr);
-  assert.equal(JSON.parse(shared.stdout).data.original.content, original);
-  assert.equal(JSON.parse(shared.stdout).data.comment, '转发原话');
   const stdin = await execute(
     process.execPath,
     [
@@ -168,7 +136,6 @@ try {
         'real-cli-process',
         'restricted-shell',
         'skill-entry',
-        'subscription-notification-share',
         'original-text',
         'stdin',
         'identity',

@@ -31,7 +31,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town courts rule [flags]
 As the elected judge, rule on a pending case you are not a party to, at its exact revision: dismiss; escrow (of what the order or deposit holds now, toClaimant to the filer and the rest to the other party); or payment (payer pays the other party up to amount, at most the court maximum, from what they have; the rest is recorded as shortfall, not owed). Executed at once as a public office act; residents can reverse it by a direct invalidate-decision naming the act (money moved stays moved).
 --id <string> (required) maxLength=40 Case ID (case-N)
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact case revision (courts read)
+--expected-revision <integer> (required) min=0 max=9007199254740991 Exact case revision (town courts read)
 --remedy <dismiss|escrow|payment> (required)
 --to-claimant <number> (optional) min=0 max=1000000 remedy=escrow: the amount the filer receives
 --payer <claimant|respondent> (optional)

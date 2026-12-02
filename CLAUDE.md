@@ -223,9 +223,13 @@ cost of a choice, or make the choice for someone?), is in `specs/SOCIETY_ARCHITE
 
 A second agent mode alongside the canonical planner. There is **no candidate-action menu** and no
 invented command syntax for the model. The native agent (`resident-agent-v2`) gives each resident
-typed function tools generated from the catalog: about 25 everyday ones inline, the rest reached
-through an area index (`open_category`, then `call_tool`; `residentAgentTools.ts`). The tools array
-is static so it stays in the provider's prompt cache. Each resident keeps **one continuing
+typed function tools generated from the catalog: about 28 everyday ones inline, the rest reached
+through an index (`list_tools` lists an area or a search as one line per tool, `describe_tools`
+gives schemas, `call_tool` runs one; `residentAgentTools.ts`). The tools array is static so it
+stays in the provider's prompt cache. Everything the native agent reads names tools in function
+form (`city_observe {"view":"self"}`): guide sources mark each command once (`⟦…⟧`, rendered per
+driver by `commandForms.ts`), and context hints and results are converted at `residentCliContext`
+/ `residentCliResult`; the OpenCode driver and the committed Skill keep the command-line form. Each resident keeps **one continuing
 conversation** (`agent/<id>/conversation.json`). A wake appends only why it woke and a diff of its
 context (`contextDiff.ts`), history is never rewritten, and past a token threshold the resident
 writes a handoff and a new conversation opens. OpenCode keeps the identity-bound `town` CLI in a
@@ -239,7 +243,10 @@ never from a model-supplied actor ID. Residents set their own goals.
   (`capabilityBoundaries.ts`) + Skill page + version bump; keep it default-off behind a versioned policy.
 - **Skill**: `apps/residents/skills/town-resident/` is **generated** by `writeSkill.ts` (run on
   `build` / `skill:generate`) from `residentSkill.ts` / `societySkill.ts`; edit those sources, not the
-  generated Markdown (which is committed). Residents read it on demand via `town find` / `town wiki`.
+  generated Markdown (which is committed). Residents read it on demand via `town find` / `town wiki`
+  (OpenCode) or `read_guide` (native agent, the same pages in function form). Mark every command
+  in those sources (`⟦town …⟧`, `⟦--flag⟧`); a test fails if the native agent's pages show a
+  command line.
 - **Society kernel** (resident-authored institutions): `registers`/`records` (shared claims, never
   authoritative balances), `programs` + `mandates` (≤8-step atomic procedures, each principal
   personally authorizes an exact revision), `collectives` (charters + votes), `governance`

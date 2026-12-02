@@ -341,7 +341,7 @@ test('a required list that may be empty can be left out, as the tool description
   ]);
 });
 
-test('unknown tools and bad arguments return readable errors; open_category returns schemas; call_tool runs one', async () => {
+test('unknown tools and bad arguments return readable errors; list_tools lists, describe_tools gives schemas, call_tool runs one', async () => {
   const t = driverWith([
     say(null, [
       { id: 'bad-json', name: 'city_observe', arguments: '{"view": ' },
@@ -350,13 +350,14 @@ test('unknown tools and bad arguments return readable errors; open_category retu
       { id: 'missing', name: 'messages_send', arguments: '{"recipientId":"r2"}' },
       { id: 'extra', name: 'city_observe', arguments: '{"view":"self","actorId":"r2"}' },
       { id: 'call-unknown', name: 'call_tool', arguments: '{"name":"teleport","arguments":{}}' },
-      { id: 'open', name: 'open_category', arguments: '{"name":"public"}' },
+      { id: 'open', name: 'list_tools', arguments: '{"area":"public"}' },
       {
         id: 'search',
-        name: 'open_category',
-        arguments: '{"name":"self","search":"yourself reminder"}',
+        name: 'list_tools',
+        arguments: '{"area":"self","search":"yourself reminder"}',
       },
-      { id: 'no-area', name: 'open_category', arguments: '{"name":"magic"}' },
+      { id: 'no-area', name: 'list_tools', arguments: '{"area":"magic"}' },
+      { id: 'schema', name: 'describe_tools', arguments: '{"names":["governance_vote"]}' },
       { id: 'call', name: 'call_tool', arguments: '{"name":"governance_offices","arguments":{}}' },
       { id: 'guide', name: 'read_guide', arguments: '{}' },
       { id: 'no-page', name: 'read_guide', arguments: '{"page":"nope.md"}' },
@@ -384,7 +385,8 @@ test('unknown tools and bad arguments return readable errors; open_category retu
     'call-unknown': 'unknown-tool:teleport',
     open: 'ok',
     search: 'ok',
-    'no-area': 'unknown-category',
+    'no-area': 'unknown-area',
+    schema: 'ok',
     call: 'ok',
     guide: 'ok',
     'no-page': 'unknown-guide-page',
@@ -394,16 +396,20 @@ test('unknown tools and bad arguments return readable errors; open_category retu
     tool: 'messages_send',
     parameters: { required: ['recipientId', 'content'] },
   });
-  // open_category: the area's tools with full function schemas, callable with call_tool.
-  const tools = parsed.open!.tools as { name: string; parameters: { type: string } }[];
-  expect(parsed.open).toMatchObject({ category: 'public', title: '公共事务与公职' });
-  expect(tools.map((tool) => tool.name)).toContain('governance_offices');
-  expect(tools.every((tool) => tool.parameters.type === 'object')).toBe(true);
-  // search narrows an area; a tool already in the tool list is named without its schema.
-  const found = parsed.search!.tools as { name: string; parameters?: object }[];
-  expect(found.map((tool) => tool.name)).toEqual(['schedule_remind']);
-  expect(found[0]!.parameters).toBeDefined();
-  expect(parsed['no-area']!.categories).toContain('self');
+  // list_tools: one line per tool of the area, signature and purpose, no schema.
+  expect(parsed.open).toMatchObject({ area: 'public', title: '公共事务与公职' });
+  const lines = parsed.open!.tools as string[];
+  expect(lines.some((line) => line.startsWith('governance_vote(id, expectedRevision: int'))).toBe(
+    true,
+  );
+  // search narrows an area.
+  const found = parsed.search!.tools as string[];
+  expect(found.map((line) => line.split('(')[0])).toEqual(['schedule_remind']);
+  expect(parsed['no-area']!.areas).toContain('self');
+  // describe_tools: the full function schema, callable with call_tool.
+  expect(parsed.schema).toMatchObject({
+    tools: [{ name: 'governance_vote', parameters: { type: 'object' } }],
+  });
   expect(String((parsed.guide as { text: string }).text)).toContain('name: town-resident');
   expect(t.trace()).toMatchObject({ usage: { townCommands: 1 } });
 });
@@ -923,7 +929,7 @@ test('the town reference leads a conversation’s first message, byte-identical 
     ) as { townReference: unknown; messages: Record<string, unknown>[] };
     return {
       sent: provider.requests[0]!.messages,
-      user: residentAgentUserMessage(residentCliContext(context)),
+      user: residentAgentUserMessage(residentCliContext(context, 'function')),
       trace,
     };
   };
@@ -1086,7 +1092,7 @@ test('a wake’s diff leaves out records of calls whose results the conversation
   const { context } = await town.wake(a, provider.client);
 
   type Item = { id: string; sourceIds: string[] };
-  const given = residentCliContext(context) as unknown as { memories: { items: Item[] } };
+  const given = residentCliContext(context, 'function') as unknown as { memories: { items: Item[] } };
   const ownItems = given.memories.items.filter((item) => own.has(item.sourceIds[0]!));
   const otherItems = given.memories.items.filter((item) => !own.has(item.sourceIds[0]!));
   expect(ownItems.length).toBeGreaterThan(1);
@@ -1218,7 +1224,7 @@ test('against the real authority: the record of an own call is sourced as the dr
   expect(town.runtime.advanceTime(3_600_000, 'hour').ok).toBe(true);
   const { context } = await town.wake(a, provider.client);
   type Item = { id: string; sourceIds: string[] };
-  const given = residentCliContext(context) as unknown as { memories: { items: Item[] } };
+  const given = residentCliContext(context, 'function') as unknown as { memories: { items: Item[] } };
   const own = given.memories.items.find((item) => item.sourceIds[0] === held[0]!.source);
   expect(own).toBeDefined();
   const wake = last(provider.requests[2]!);

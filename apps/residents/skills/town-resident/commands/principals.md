@@ -27,7 +27,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town principals control [flags]
 Offer, independently accept or cancel exact stock, explicitly enabled service/vehicle or building custody. Current enterprise managers can act for the firm; collective/public subjects require independently approved decisions. Does not move materials or change permissions.
---request <object> (required) Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read principals read first.
+--request <object> (required) Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read town principals read first.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -37,7 +37,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town principals operate [flags]
 Apply one exact administrative stock or explicitly enabled finite payment obligation, paid resource/control exchange, service creation/reopening/independent consent/supply relationship, vehicle/construction/premises command or exact construction order under current principal authority. Does not compel another person to work. Collective/public operations use their exact decision execution.
---request <object> (required) Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read principals read first.
+--request <object> (required) Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read town principals read first.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -52,7 +52,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 供料与工程接受分别授权。库存v2的operation为 {capability:"materials.reserve-materials",arguments:{type:"reserve-materials",offer:{id,stockId,expectedStockRevision,beneficiary:{kind:"enterprise"|"public"|"collective"|"resident",id},consumer:{domain:"premises",id:"工程ID"},items,terms,expiresAt}}}。预留移出可用库存，不等于工程接受、劳动或房屋。未绑定的撤回是materials.reservation-withdrawn，arguments:{type:"reservation-withdrawn",id,expectedRevision}，退回原库存。
 
-创建工程使用场地requestBase，加operation:{capability:"premises.create-construction",arguments:{type:"create-construction",construction:{id,kind:"build",buildingId,siteId,expectedSiteRevision,controller:{kind,id},title,description,blueprint:{primaryUse,floorArea,capacity,fixtures:{workstations,careStations,teachingStations,storageUnits}},workers:[本人自愿施工者ID],reservations:[{id,revision}]}}}。估算先用 town sites estimate。改造/维护/拆除需现有建筑requestBase，kind为modify/maintain/demolish，另提供expectedBuildingRevision。
+创建工程使用场地requestBase，加operation:{capability:"premises.create-construction",arguments:{type:"create-construction",construction:{id,kind:"build",buildingId,siteId,expectedSiteRevision,controller:{kind,id},title,description,blueprint:{primaryUse,floorArea,capacity,fixtures:{workstations,careStations,teachingStations,storageUnits}},workers:[本人自愿施工者ID],reservations:[{id,revision}]}}}。估算先用 town construction plan。改造/维护/拆除需现有建筑requestBase，kind为modify/maintain/demolish，另提供expectedBuildingRevision。
 
 本人仍通过town construction start/leave决定劳动。工程取消使用工程requestBase，加premises.cancel-construction，arguments:{type:"cancel-construction",id,expectedRevision}。已发生劳动保留，未使用材料退回原库存；建筑只在真实投入和劳动完成后产生，归项目controller，不归最后施工者。
 

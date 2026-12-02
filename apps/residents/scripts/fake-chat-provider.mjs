@@ -147,7 +147,7 @@ const server = createServer((request, response) => {
       try {
         if (
           body.messages?.[0]?.role !== 'system' ||
-          !body.tools?.some((tool) => tool.function?.name === 'open_category')
+          !body.tools?.some((tool) => tool.function?.name === 'list_tools')
         )
           return send(400, { error: { message: 'unexpected request shape' } });
         measure(raw, body.messages);

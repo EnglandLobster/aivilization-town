@@ -4,7 +4,7 @@
 
 ```text
 town business work [flags]
-Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect city observe --view rules --section labor.
+Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect town city observe --view rules --section labor.
 --occupation-name <string> (required) maxLength=100 Occupation
 --labor-seconds <number> (required) min=1 max=28800 Labor seconds
 --enterprise-id <string> (optional) maxLength=96 Enterprise ID
@@ -16,7 +16,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town business produce [flags]
-Legacy production, disabled when physicalProduction is enabled. In that mode use production recipes/create/start or sources list and production gather/start; actual labor is required.
+Legacy production, disabled when physicalProduction is enabled. In that mode use town production recipes / create / start or town sources list and town production gather / start; actual labor is required.
 --commodity-name <string> (required) maxLength=100 Commodity name
 --quantity <number> (required) min=0.000001 max=1000000 Positive quantity
 --available-labor-seconds <number> (required) min=1 max=28800 Labor seconds
@@ -29,7 +29,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town business claim-wage [flags]
-Collect only your own earned unpaid wage, including after leaving a firm. Use claim revision from city observe --view labor --section ID. Payment is limited by real employer cash and records withholding.
+Collect only your own earned unpaid wage, including after leaving a firm. Use claim revision from town city observe --view labor --section ID. Payment is limited by real employer cash and records withholding.
 --id <string> (required) maxLength=200 Own labor session and claim ID
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own wage claim
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

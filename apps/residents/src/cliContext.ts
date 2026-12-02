@@ -1,7 +1,25 @@
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
+import { functionFormNavigation } from './cliResult';
+import { functionCommand, type CommandForm } from './commandForms';
 
-/** Only adapter-owned navigation fields change; resident original content remains untouched. */
-export function residentCliContext(value: unknown) {
+/**
+ * Keys of the context whose string values are the worker's pointers to commands: every `…With`
+ * and `expandedBy`, the society kernel's entries, and the notes the worker writes about using
+ * the notebook and direct messages. Messages, posts, notebook pages and handoffs are never among
+ * them.
+ */
+const CONTEXT_NAVIGATION =
+  /^(?:.*With|expandedBy|more|discover|rules|worldRules|ownQualifications|ownPrograms|commonResources|collectiveDecisions|ownDataApplications|pendingAuthority|outsideMarket|selfPageNote)$/u;
+/** Parts of the context whose `note` the worker writes. */
+const WORKER_NOTES = ['messageWake', 'notebook'] as const;
+
+/**
+ * Only adapter-owned navigation fields change; resident original content remains untouched.
+ * `command-line` is for the `town` CLI and the OpenCode driver. `function` is for
+ * the native agent: commands named in function form, and no CLI interface or contract, which its
+ * system prompt replaces.
+ */
+export function residentCliContext(value: unknown, form: CommandForm) {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('invalid-resident-context');
   const context = value as Record<string, unknown>;
@@ -12,8 +30,9 @@ export function residentCliContext(value: unknown) {
     input !== null && typeof input === 'object' && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
+  const command = (line: string) => (form === 'function' ? functionCommand(line) : line);
   const cognition = object(context.cognition);
-  return {
+  const adapted = {
     ...rest,
     // resident-memory-v1 contexts carry a notebook (already in CLI terms) instead of previews.
     ...(context.notebook !== undefined && context.cognition === undefined
@@ -24,21 +43,34 @@ export function residentCliContext(value: unknown) {
             items: Array.isArray(cognition.items)
               ? cognition.items.map((item: unknown) => ({
                   ...object(item),
-                  expandedBy: 'town cognition list',
+                  expandedBy: command('town cognition list'),
                 }))
               : [],
           },
         }),
-    memories: { ...object(context.memories), expandedBy: 'town memory search / town memory read' },
+    memories: {
+      ...object(context.memories),
+      expandedBy: `${command('town memory search')} / ${command('town memory read')}`,
+    },
     ...(context.publicServices === undefined
       ? {}
       : {
           publicServices: {
             ...object(context.publicServices),
-            readWith: 'town files read',
-            browsePostsWith: 'town files index',
+            readWith: command('town files read'),
+            browsePostsWith: command('town files index'),
           },
         }),
+  };
+  if (form === 'function') {
+    const converted = functionFormNavigation(adapted, CONTEXT_NAVIGATION);
+    const parts: Record<string, unknown> = converted;
+    for (const key of WORKER_NOTES)
+      if (parts[key] !== undefined) parts[key] = functionFormNavigation(parts[key], /^note$/u);
+    return converted;
+  }
+  return {
+    ...adapted,
     interface: {
       version: RESIDENT_CLI_VERSION,
       skillVersion: RESIDENT_SKILL_VERSION,

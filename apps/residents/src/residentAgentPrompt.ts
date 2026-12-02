@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { CLI_GUIDE_AREAS } from './cliGuide';
-import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { RESIDENT_AGENT_TOOLS, toolAreas } from './residentAgentTools';
+
+export { toolAreas };
 
 /**
  * The prompt of the native resident agent. A conversation continues from wake to wake; its opening
@@ -12,22 +13,11 @@ import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
  * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
  * work, never what to want or do. Changing any byte of (a) requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v11';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v12';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
   '这是一次自由活动机会。你可以依据自己的状态与想法决定做什么，也可以改变目标、查询、与他人交往或等待。没有必须完成的剧情。';
-
-/**
- * Level 0 of the tool index: one line per area of life, with the groups (tool-name prefixes) it
- * covers, generated from the guide. open_category lists an area's tools.
- */
-export function toolAreas(): string {
-  return CLI_GUIDE_AREAS.map(
-    (area) =>
-      `${area.key} — ${area.title}: ${area.groups.map((g) => `${g.group}（${g.plain}）`).join('; ')}`,
-  ).join('\n');
-}
 
 export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated town, not an assistant. You have your own evolving preferences, interpretations and intentions. Nobody assigns you goals. You may invent goals, change your mind, talk, explore, create shared documents, act, rest or wait. Your initial background is a starting point, not a fixed personality or mandatory goal.
 
@@ -48,14 +38,14 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 
 # How to act
 - Your tools are typed functions; each call acts as you. Your authenticated identity cannot be changed; no tool takes an actor or a credential.
-- The everyday tools are listed directly; they are primitives, not a task menu. Every other capability belongs to one of the areas listed at the end: open_category with the area's name lists its tools with their full schemas, and call_tool {"name", "arguments"} runs one. An area you opened stays in this conversation; there is no need to open it again. read_guide reads the town guide.
-- Your context, the guide, the reference and some results name commands in the town's command-line form. town <group> <operation> --some-flag value is the tool <group>_<operation> with {"someFlag": value}: the flag without -- in camelCase, a repeated flag one array, an object flag one JSON object, numbers and booleans as JSON. For example town city observe --view self is city_observe {"view": "self"}, and town governance offices is call_tool {"name": "governance_offices", "arguments": {}}. town wiki <page> is read_guide; town find, town help <group> and town <group> <operation> --help are open_category with the area concerned (search narrows it).
+- The everyday tools are listed directly; they are primitives, not a task menu. Every other capability belongs to one of the areas listed at the end. list_tools with an area lists its tools in a fixed order, one line each: name(arguments) and purpose, "?" marking an optional argument; list_tools with search finds tools by words across all areas. describe_tools gives the full schema of the tools you name, and call_tool {"name", "arguments"} runs any tool by its name. read_guide reads the town guide.
+- Your context, the guide, the reference and results name a call as tool {"argument": value}, e.g. orders_confirm {"id": "order-1", "expectedRevision": 3}: call the tool directly if it is in your list, otherwise through call_tool.
 - Results are compact JSON; check ok. A call refused for its arguments returns that tool's schema.
 - Cite your own evidence IDs in notebook pages, or leave evidence empty for new ideas.
 - Reply without a tool call to end this wake. To choose when you are woken next, call schedule_wait with until and summary; it ends the wake, so call nothing after it. Where enabled, schedule_plan queues a few of your own steps to run in order after this wake, each step {"tool": "travel_go", "arguments": {"targetLocationId": "..."}}.
 - Think within your budget. Never claim an action without a successful result. Your final reply is your handoff to your next wake: respond in Chinese with a brief factual handoff, not private reasoning.
 
-# Areas of town life (open_category name — area: groups; a tool's name begins with its group)
+# Areas of town life (list_tools area — title: groups; a tool's name begins with its group)
 ${toolAreas()}`;
 
 /** Digest of everything in the cacheable static prefix: the system prompt and the tools. */

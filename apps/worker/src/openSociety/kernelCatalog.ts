@@ -92,7 +92,7 @@ export const KERNEL_TOOLS = [
   ),
   tool(
     'records.list',
-    'List entry metadata only; open chosen entries with records read.',
+    'List entry metadata only; open chosen entries with town records read.',
     false,
     { registerId: id, ...page },
     ['registerId'],

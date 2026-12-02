@@ -115,7 +115,8 @@ function list(state: OpenSocietyState, actorId: string, args: Readonly<Record<st
     items: matching.slice(offset, offset + limit).map((p) => parcelView(p, state.world.clock.now)),
     total: matching.length,
     nextOffset: offset + limit < matching.length ? offset + limit : null,
-    note: 'Newest first. A parcel waits for its recipient at its pickup point until holdUntil, then goes back free and waits at its origin for its sender (returnsAt). Collect with town parcels collect --id ID, there and idle.',
+    note: 'Newest first. A parcel waits for its recipient at its pickup point until holdUntil, then goes back free and waits at its origin for its sender (returnsAt). Collect it there, while idle.',
+    collectWith: 'town parcels collect --id ID',
   };
 }
 

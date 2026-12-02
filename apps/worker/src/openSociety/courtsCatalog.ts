@@ -30,7 +30,7 @@ export const COURTS_TOOLS = [
     true,
     {
       id: caseId,
-      expectedRevision: integer('Exact case revision (courts read)'),
+      expectedRevision: integer('Exact case revision (town courts read)'),
       remedy: choice(['dismiss', 'escrow', 'payment']),
       toClaimant: number('remedy=escrow: the amount the filer receives'),
       payer: choice(['claimant', 'respondent']),

@@ -23,7 +23,14 @@
  *   finite raw sources.
  * - `premises` (`@aivilization/premises`): the construction calibration and the founding rules for
  *   open land and seeded service stations.
- * Later parts (institutions) are added as further keys beside these, never by reshaping them.
+ * - `institutions` (`./townInstitutions`, world, entries owned by governance and society): the
+ *   founding terms of the public institutions a town may found (offices, court, transit, parcel
+ *   network, public services, public employment). Each entry is optional; without it a town of
+ *   this definition cannot found that institution.
+ * - `features` (`./townFeatures`, world, entries owned by world, economy and society): the
+ *   calibration of each opt-in experimental feature, keyed by its registry key. Each entry is
+ *   optional; without it a town of this definition cannot enable that feature.
+ * Later parts are added as further keys beside these, never by reshaping them.
  *
  * Domain code never reads a definition: the application layer (policy assembly) turns its parts
  * into the policies and catalogs decisions take as arguments. Event appliers never need it.
@@ -47,6 +54,8 @@ import {
 } from './townFounding';
 import { populationReferences } from './townPopulation';
 import { assertSpatialTerms, type SpatialTerms } from './townSpatial';
+import { assertInstitutionTerms, type InstitutionTerms } from './townInstitutions';
+import { assertFeatureTerms, type FeatureTerms } from './townFeatures';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -62,6 +71,8 @@ export type TownDefinition = {
   readonly founding: FoundingTerms;
   readonly materials: MaterialsTerms;
   readonly premises: PremisesTerms;
+  readonly institutions: InstitutionTerms;
+  readonly features: FeatureTerms;
 };
 
 const PLACE_ROLES = new Set([
@@ -113,6 +124,8 @@ export function assertTownDefinition(definition: TownDefinition): void {
     assertMaterialsTerms(definition.materials, definition.economy.goods.recipes),
   );
   part('premises', () => assertPremisesTerms(definition.premises));
+  part('institutions', () => assertInstitutionTerms(definition.institutions));
+  part('features', () => assertFeatureTerms(definition.features));
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -134,6 +147,14 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['premises-materials', premisesMaterialGoods(definition.premises)],
     ['market-reserves', endowmentGoods(definition.founding)],
     ['population', populationReferences(definition.founding.population).goods],
+    [
+      'construction-materials',
+      Object.keys(definition.features.townConstruction?.inventoryCosts ?? {}),
+    ],
+    [
+      'renewable-resources',
+      (definition.features.townCarryingCapacity?.resources ?? []).map((r) => r.commodityName),
+    ],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);

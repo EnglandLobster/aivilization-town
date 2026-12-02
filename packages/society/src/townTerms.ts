@@ -3,6 +3,7 @@ import type { EducationInvestmentPolicy } from './education';
 import type { MedicalTreatmentCostPolicy } from './healthcare';
 import { assertValidLandValuePolicy, type LandValuePolicy } from './landValue';
 import { assertValidLifestylePolicy, type LifestylePolicy } from './lifestyle';
+import { assertOpenLaborPolicy, type OpenLaborPolicy } from './openLabor';
 import {
   assertOccupationCatalog,
   type JobTierConfig,
@@ -132,6 +133,11 @@ export type SocietyTerms = {
   readonly lifestyle: LifestylePolicy;
   readonly housing: HousingTerms;
   readonly publicBudget: PublicBudgetPolicy;
+  /**
+   * open-labor-v1's calibration: the one public application limit everyone has. Absent: a town of
+   * this definition cannot enable open labor.
+   */
+  readonly openLabor?: OpenLaborPolicy;
 };
 
 /** The residential upgrade costs `terms` give on `jobLadder` (none without a ladder). */
@@ -257,4 +263,12 @@ export function assertSocietyTerms(terms: SocietyTerms): void {
   atLeast(0, upgrade.currencyCostPerTargetTier, 'housing-upgrade-cost');
 
   assertValidPublicBudgetPolicy(terms.publicBudget);
+
+  if (terms.openLabor !== undefined) {
+    try {
+      assertOpenLaborPolicy(terms.openLabor);
+    } catch {
+      fail('open-labor');
+    }
+  }
 }

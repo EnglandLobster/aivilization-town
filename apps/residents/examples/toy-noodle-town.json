@@ -136,6 +136,21 @@
       "currencyReserveFloor": 250,
       "currencyReserveCeiling": 1000000,
       "maxAdjustmentRatioPerCadence": 0.1
+    },
+    "outsideTrader": {
+      "version": "outside-market-trader-v1",
+      "halfSpread": 0.25,
+      "intervalMs": 86400000,
+      "dailyReversion": 0.25,
+      "valueAddedPremium": 0.25,
+      "shock": {
+        "dailyProbability": 0.1,
+        "minMagnitude": 0.3,
+        "maxMagnitude": 0.5,
+        "minDays": 2,
+        "maxDays": 4
+      },
+      "priceRecordLimit": 20
     }
   },
   "enterprise": {
@@ -420,6 +435,10 @@
           "amountPerCadence": 10
         }
       ]
+    },
+    "openLabor": {
+      "version": "open-labor-v1",
+      "publicApplicationsPerCycle": 3
     }
   },
   "spatial": {
@@ -735,5 +754,127 @@
         "workstations": 0
       }
     ]
+  },
+  "institutions": {
+    "offices": [
+      {
+        "id": "mayor",
+        "title": "镇长 (mayor)",
+        "actions": [
+          "set-budget",
+          "pay",
+          "set-employment",
+          "control-resource",
+          "set-immigration",
+          "set-relief",
+          "set-transit",
+          "set-services",
+          "set-logistics",
+          "set-courts"
+        ],
+        "termMs": 259200000,
+        "salaryPerDay": 30
+      },
+      {
+        "id": "treasurer",
+        "title": "财政官 (treasurer)",
+        "actions": [
+          "set-tax",
+          "set-subsidy",
+          "set-housing"
+        ],
+        "termMs": 259200000,
+        "salaryPerDay": 20
+      },
+      {
+        "id": "bank-governor",
+        "title": "银行行长 (bank governor)",
+        "actions": [
+          "set-bank"
+        ],
+        "termMs": 259200000,
+        "salaryPerDay": 20
+      },
+      {
+        "id": "judge",
+        "title": "法官 (judge)",
+        "actions": [
+          "rule-case"
+        ],
+        "termMs": 259200000,
+        "salaryPerDay": 20
+      }
+    ],
+    "courts": {
+      "filingFee": 10,
+      "maxOrderedPayment": 200,
+      "pendingLimitMs": 259200000,
+      "docketCapacity": 20
+    },
+    "transit": {
+      "fare": 5,
+      "headwayMinutes": 60,
+      "seats": 8,
+      "speedFactor": 2.5,
+      "costPerDeparture": 10
+    },
+    "logistics": {
+      "standard": {
+        "baseFee": 2,
+        "feePerMinute": 0.05,
+        "feePerUnit": 0.2,
+        "speedFactor": 3,
+        "dailyCapacityUnitsPerSettlement": 200
+      },
+      "express": {
+        "baseFee": 5,
+        "feePerMinute": 0.15,
+        "feePerUnit": 0.5,
+        "speedFactor": 1,
+        "dailyCapacityUnitsPerSettlement": 50
+      },
+      "holdingMs": 259200000
+    },
+    "publicServices": {
+      "care": {
+        "publicShare": 0,
+        "capacityPerSettlementHour": 10
+      }
+    },
+    "publicEmployment": {
+      "recruitmentCapacity": "per-settlement"
+    }
+  },
+  "features": {
+    "townGovernance": {
+      "policyVersion": "town-governance-v1",
+      "allowedBudgetServices": [
+        "education",
+        "healthcare",
+        "infrastructure"
+      ],
+      "maximumAllocationPerCadence": 1000000,
+      "maximumTreasuryReserve": 1000000000,
+      "maximumSubsidyBalanceFloor": 1000000,
+      "maximumSubsidyPerCadence": 1000000,
+      "source": "toy noodle town (example data)"
+    },
+    "socialMatters": {
+      "policyVersion": "social-matters-v1",
+      "defaultExpiryMs": 14400000,
+      "source": "toy noodle town (example data)"
+    },
+    "townCollectiveAction": {
+      "policyVersion": "collective-action-v1",
+      "petitionSignatureThreshold": 3,
+      "petitionExpiryMs": 259200000,
+      "source": "toy noodle town (example data)"
+    },
+    "townBulletin": {
+      "policyVersion": "town-bulletin-v1",
+      "highPriorityIntentionPriority": 90,
+      "highPriorityReactionWindowMs": 3600000,
+      "source": "toy noodle town (example data)"
+    }
   }
 }

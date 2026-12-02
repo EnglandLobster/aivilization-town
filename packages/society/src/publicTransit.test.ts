@@ -1,3 +1,4 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { expect, test } from 'vitest';
 import {
   applyPublicTransitChange,
@@ -10,11 +11,13 @@ import {
   enactPublicTransit,
   nextPublicTransitDue,
   publicTransitCostFloor,
-  PUBLIC_TRANSIT_FOUNDING_TERMS,
   upcomingPublicTransitDepartures,
   type PublicTransitState,
   type PublicTransitTerms,
 } from './publicTransit';
+
+/** v0's founding terms (the town definition's `institutions.transit`). */
+const PUBLIC_TRANSIT_FOUNDING_TERMS = TOWN_DEFINITION_V0.institutions.transit!;
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -68,9 +71,9 @@ test('terms are bounded in code; the operating cost has a floor that grows with 
       terms({ headwayMinutes: 0, fare: 0, seats: 1, speedFactor: 1.5, costPerDeparture: 1 }),
     ),
   ).not.toThrow();
-  expect(() => createPublicTransitState({ at: T0, stops: ['a'] })).toThrow(
-    'public-transit-needs-two-stops',
-  );
+  expect(() =>
+    createPublicTransitState({ at: T0, stops: ['a'], terms: PUBLIC_TRANSIT_FOUNDING_TERMS }),
+  ).toThrow('public-transit-needs-two-stops');
 });
 
 test('a ride takes the first departure with a free seat in the window, or is refused with the reason', () => {
@@ -136,7 +139,11 @@ test('a ride takes the first departure with a free seat in the window, or is ref
 });
 
 test('each due departure is paid from the budget first, then the treasury; unpaid ones are cancelled and refunded', () => {
-  let s = createPublicTransitState({ at: T0, stops: ['a', 'b'] });
+  let s = createPublicTransitState({
+    at: T0,
+    stops: ['a', 'b'],
+    terms: PUBLIC_TRANSIT_FOUNDING_TERMS,
+  });
   const r = ride(s, 'x', T0);
   if (!r.accepted) throw Error(r.reason);
   s = applyPublicTransitRide(s, r.ride);

@@ -59,7 +59,10 @@ const TABLES: Record<string, string> = {
   // step 5: the frozen v0 town definition composed from the tables here (new export)
   // step 6a: moved from cd037ead… by ADDING the spatial, founding, materials and premises parts
   // (the district grid, endowment, generator, materials and premises terms); no value changed
-  TOWN_DEFINITION_V0: '96a6c54f8909b27b401bafaf02f0df46786372d89da21f9bd1e857ff0a87a253',
+  // step 6b: moved from 96a6c54f… by ADDING the institutions and features parts and the optional
+  // economy.outsideTrader and society.openLabor terms (the constants and content tables they
+  // replace, with today's values); no value changed
+  TOWN_DEFINITION_V0: '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019',
   // locations.ts and townDistricts.ts: the 7-place map and the district grid
   townLocations: '94a3adcb7fcbeca2994e283c7b267491884ab21107c00f6f5500b95a69777c0f',
   TOWN_DISTRICTS_POLICY: '37c9fa73ace17133fbd00a88258918f0d3cca21ac3dffe61c24d5b1b96e798ef',

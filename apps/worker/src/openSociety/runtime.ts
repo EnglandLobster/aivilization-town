@@ -128,7 +128,7 @@ export class OpenSocietyRuntime {
       ) {
         throw new Error('world-policy-version-mismatch');
       }
-      assertTownConsistency(this.state.world, this.manifest, this.policies());
+      assertTownConsistency(this.state.world, this.manifest, this.policies(), this.townDefinition);
       if (
         !['resident-cognition-v1', 'resident-cognition-v2'].includes(this.manifest.cognitionVersion)
       )

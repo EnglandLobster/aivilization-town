@@ -36,19 +36,6 @@ export type CourtTerms = {
   readonly pendingLimitMs: number;
   readonly docketCapacity: number;
 };
-/**
- * The founding terms: the town starts with a working court. A fee of 10 is half a day of a judge's
- * salary, enough that filing is a choice and small enough not to bar anyone; 200 is the scale of a
- * sizeable order between residents; three days is one judge's term, so a case filed while the seat
- * is vacant is still open when the next judge sits; 20 open cases is ample for a small town and
- * residents raise it as the town grows.
- */
-export const FOUNDING_COURT_TERMS: CourtTerms = {
-  filingFee: 10,
-  maxOrderedPayment: 200,
-  pendingLimitMs: 3 * DAY,
-  docketCapacity: 20,
-};
 export type CourtTermsSource =
   | { readonly kind: 'founding' }
   | {
@@ -214,13 +201,18 @@ export function enablePublicCourtsAuthority(s: PublicGovernanceState): PublicGov
   assertPublicGrant(grant);
   return { ...s, grant };
 }
-export function createPublicCourtsState(at: number): PublicCourtsState {
+/**
+ * The town starts with a working court on its founding terms: the fee, payment cap, pending limit
+ * and docket are the town's calibration (its definition's institutions), within the bounds above.
+ */
+export function createPublicCourtsState(at: number, founding: CourtTerms): PublicCourtsState {
   if (!publicTime(at)) throw Error('invalid-public-courts-founding');
+  assertCourtTerms(founding);
   return {
     policy: TOWN_COURTS_POLICY,
     terms: {
       revision: 1,
-      terms: { ...FOUNDING_COURT_TERMS },
+      terms: { ...founding },
       changedAt: at,
       source: { kind: 'founding' },
     },

@@ -37,15 +37,8 @@ export type OutsideTraderPolicy = {
   /** Completed resident orders kept in the public price record, per commodity. */
   readonly priceRecordLimit: number;
 };
-export const OUTSIDE_TRADER_POLICY: OutsideTraderPolicy = {
-  version: OUTSIDE_MARKET_TRADER_VERSION,
-  halfSpread: 0.25,
-  intervalMs: 86_400_000,
-  dailyReversion: 0.25,
-  valueAddedPremium: 0.25,
-  shock: { dailyProbability: 0.1, minMagnitude: 0.3, maxMagnitude: 0.5, minDays: 2, maxDays: 4 },
-  priceRecordLimit: 20,
-};
+// The values (spread, reversion, premium, shocks) are the town's calibration: its definition's
+// `economy.outsideTrader`, recorded into the world when the trader is enabled.
 
 export function assertOutsideTraderPolicy(p: OutsideTraderPolicy): void {
   const fraction = (v: number, max: number) => Number.isFinite(v) && v >= 0 && v < max;

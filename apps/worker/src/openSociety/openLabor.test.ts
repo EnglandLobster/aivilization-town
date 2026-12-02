@@ -7,7 +7,7 @@ import {
   standingSetting,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { OPEN_LABOR_POLICY } from '@aivilization/society';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { createOpenSocietyManifest, serializableWorldPolicy } from './manifest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
@@ -232,7 +232,7 @@ test('open labor is set before public employment and housing record their terms'
   expect(() =>
     enableOpenLaborEvent({
       projection: settled,
-      policy: OPEN_LABOR_POLICY,
+      policy: TOWN_DEFINITION_V0.society.openLabor!,
       simulationId: 'late',
       requestId: 'late-open-labor',
       nextSequence: 1,

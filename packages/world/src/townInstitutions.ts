@@ -1,0 +1,77 @@
+/**
+ * The institutions part of a town definition: the founding terms of the public institutions a town
+ * may found. Each entry's type and validator belong to the context that owns the institution
+ * (offices and the court to governance; transit, the parcel network, public services and public
+ * employment to society); this file composes them.
+ *
+ * Every entry is optional. A definition without an institution's terms cannot found it: founding
+ * that institution refuses with `town-definition-lacks-terms:institutions.<entry>`. What an
+ * institution's terms cannot say is how it works (its policy version and bounds), which stays code.
+ *
+ * Founding terms are snapshotted into the world when the institution is enabled; residents change
+ * them afterwards through public decisions, so a recorded town never reads these again.
+ */
+import {
+  assertCourtTerms,
+  assertPublicOffices,
+  type CourtTerms,
+  type PublicOffice,
+} from '@aivilization/governance';
+import {
+  assertLogisticsFoundingTerms,
+  assertPublicEmploymentFoundingTerms,
+  assertPublicServicesFoundingTerms,
+  assertPublicTransitTerms,
+  type LogisticsFoundingTerms,
+  type PublicEmploymentFoundingTerms,
+  type PublicServicesFoundingTerms,
+  type PublicTransitTerms,
+} from '@aivilization/society';
+
+export type InstitutionTerms = {
+  /**
+   * The elected offices (public-offices-v1): each lists every action it may hold; founding keeps
+   * those whose mechanism the town has and leaves out an office left with none.
+   */
+  readonly offices?: readonly PublicOffice[];
+  /** The court's founding fee, payment cap, pending limit and docket (town-courts-v1). */
+  readonly courts?: CourtTerms;
+  /** The transit network's founding fare, headway, seats, speed and cost (town-transit-v1). */
+  readonly transit?: PublicTransitTerms;
+  /** The parcel network's founding fees, speeds, per-settlement capacity and holding period. */
+  readonly logistics?: LogisticsFoundingTerms;
+  /** The public share of care and the admissions each settlement adds (public-services-v1). */
+  readonly publicServices?: PublicServicesFoundingTerms;
+  /** Whether public recruitment opens its places per settlement or once for the town. */
+  readonly publicEmployment?: PublicEmploymentFoundingTerms;
+};
+
+export const INSTITUTION_ENTRIES = [
+  'offices',
+  'courts',
+  'transit',
+  'logistics',
+  'publicServices',
+  'publicEmployment',
+] as const satisfies readonly (keyof InstitutionTerms)[];
+
+/** Each present entry by its owner's validator; no other keys. Throws `<entry>:<detail>`. */
+export function assertInstitutionTerms(terms: InstitutionTerms): void {
+  if (typeof terms !== 'object' || terms === null || Array.isArray(terms)) throw Error('shape');
+  for (const key of Object.keys(terms))
+    if (!(INSTITUTION_ENTRIES as readonly string[]).includes(key)) throw Error(`unknown:${key}`);
+  const entry = <T>(name: string, value: T | undefined, assert: (value: T) => void) => {
+    if (value === undefined) return;
+    try {
+      assert(value);
+    } catch (error) {
+      throw Error(`${name}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  entry('offices', terms.offices, assertPublicOffices);
+  entry('courts', terms.courts, assertCourtTerms);
+  entry('transit', terms.transit, assertPublicTransitTerms);
+  entry('logistics', terms.logistics, assertLogisticsFoundingTerms);
+  entry('publicServices', terms.publicServices, assertPublicServicesFoundingTerms);
+  entry('publicEmployment', terms.publicEmployment, assertPublicEmploymentFoundingTerms);
+}

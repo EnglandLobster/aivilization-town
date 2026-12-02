@@ -8,7 +8,7 @@ import {
   type OccupationCatalog,
 } from './occupation-catalog';
 import { isEligibleForOccupation } from './occupation';
-import { openPublicEmploymentTerms, OPEN_LABOR_POLICY } from './openLabor';
+import { openPublicEmploymentTerms, OPEN_LABOR_VERSION } from './openLabor';
 import {
   assertPublicEmploymentState,
   assertPublicEmploymentTermsForTown,
@@ -167,7 +167,11 @@ describe('occupation catalog', () => {
         prerequisiteCommodity: null,
       },
     ]);
-    const open = openPublicEmploymentTerms(OPEN_LABOR_POLICY, cycle, catalogs);
+    const open = openPublicEmploymentTerms(
+      { version: OPEN_LABOR_VERSION, publicApplicationsPerCycle: 3 },
+      cycle,
+      catalogs,
+    );
     expect(open.occupations.map((o) => o.occupationName)).toEqual(['Boatwright', 'Herbalist']);
     const agent = { residentialTier: 1, educationScore: 60, inventory: {} };
     expect(

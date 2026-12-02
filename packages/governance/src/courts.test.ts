@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import {
-  FOUNDING_COURT_TERMS,
   applyCourtEvent,
   applyCourtTermsChange,
   applyCourtsSettlement,
@@ -24,6 +23,13 @@ import {
 } from './index';
 
 const DAY = 86_400_000;
+/** A town's founding court terms (v0's values; the town definition's `institutions.courts`). */
+const FOUNDING_COURT_TERMS = {
+  filingFee: 10,
+  maxOrderedPayment: 200,
+  pendingLimitMs: 3 * DAY,
+  docketCapacity: 20,
+};
 const alive = (id: string) => ['a', 'b', 'c', 'j'].includes(id);
 const file = (s: PublicCourtsState, at: number, id = 'o1', actorId = 'a', balance = 100) =>
   decideCourtFiling(s, {
@@ -59,7 +65,7 @@ test('founding terms are within bounds; a change is bounded, revisioned and keep
     { ...FOUNDING_COURT_TERMS, extra: 1 },
   ])
     expect(() => assertCourtTerms(bad as never)).toThrow('court-terms-outside-bounds');
-  let s = createPublicCourtsState(0);
+  let s = createPublicCourtsState(0, FOUNDING_COURT_TERMS);
   s = applied(s, file(s, 10));
   const source = {
     kind: 'public-decision' as const,
@@ -95,7 +101,7 @@ test('founding terms are within bounds; a change is bounded, revisioned and keep
 });
 
 test('filing: only a party, against the other party, one open case per record, within the docket and fee', () => {
-  let s = createPublicCourtsState(0);
+  let s = createPublicCourtsState(0, FOUNDING_COURT_TERMS);
   s = applyCourtTermsChange(
     s,
     decideCourtTermsChange({
@@ -147,13 +153,16 @@ test('filing: only a party, against the other party, one open case per record, w
   s = applied(s, file(s, 6, 'o1'));
   expect(file(s, 7, 'o2')).toMatchObject({ reason: 'court-docket-full' });
   // A recorded filing is rejected on replay if it does not follow the state.
-  expect(() => applyCourtEvent(s, (file(createPublicCourtsState(0), 7) as never)['event'])).toThrow(
-    'invalid-court-event',
-  );
+  expect(() =>
+    applyCourtEvent(
+      s,
+      (file(createPublicCourtsState(0, FOUNDING_COURT_TERMS), 7) as never)['event'],
+    ),
+  ).toThrow('invalid-court-event');
 });
 
 test('answer once by the respondent; rulings within enforceable remedies; lapse at the pending limit', () => {
-  let s = createPublicCourtsState(0);
+  let s = createPublicCourtsState(0, FOUNDING_COURT_TERMS);
   s = applied(s, file(s, 10, 'o1'));
   s = applied(s, file(s, 20, 'o2', 'b'));
   expect(decideCourtAnswer(s, { actorId: 'a', at: 30, caseId: 'case-1', text: 'x' })).toMatchObject(

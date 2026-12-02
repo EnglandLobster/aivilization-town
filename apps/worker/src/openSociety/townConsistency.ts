@@ -41,16 +41,47 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
 import { assertOutsideTraderPolicy } from '@aivilization/economy';
+import type { TownDefinition } from '@aivilization/world';
+import {
+  requireInstitutionTerms,
+  requireOpenLaborTerms,
+  requireOutsideTraderTerms,
+} from '../townDefinitionTerms';
+import { requireFeatureTerms } from '../experimentalFeatures';
+import { openTownFeatures } from './openTownFeatures';
 
 /**
  * Checks a town's world before any resident acts: every enabled mechanism carries a policy this
- * code supports, and public authority grants match the mechanisms they govern. Fails closed.
+ * code supports, public authority grants match the mechanisms they govern, and the town's
+ * definition holds the terms of everything the world runs. Fails closed.
+ *
+ * Two kinds of check, by THE RULE of the town definition. What a town calibrates (founding terms,
+ * rates, rosters) comes from its definition, and is checked against it below: a world running an
+ * institution, regime or feature its definition has no terms for could not have been founded from
+ * that definition. What says how a mechanism works (a policy version with its structural bounds
+ * and caps: material extraction, the parcel network, the public procedure) is code, and the world's
+ * recorded copy must equal the version this code runs (`publicEqual` with the domain's constant).
+ * Definition-scaled caps (scale track S3) will arrive as new versions a definition names.
  */
 export function assertTownConsistency(
   world: WorldProjection,
   manifest: OpenSocietyManifest,
   policies: WorldCommandPolicies,
+  definition: TownDefinition,
 ): void {
+  if (world.publicGovernance?.authority.offices) requireInstitutionTerms(definition, 'offices');
+  if (world.publicCourts) requireInstitutionTerms(definition, 'courts');
+  if (world.publicTransit) requireInstitutionTerms(definition, 'transit');
+  if (world.residentLogistics) requireInstitutionTerms(definition, 'logistics');
+  if (world.publicServices) requireInstitutionTerms(definition, 'publicServices');
+  if (world.publicEmployment) requireInstitutionTerms(definition, 'publicEmployment');
+  if (world.openLabor) requireOpenLaborTerms(definition);
+  if (world.outsideTrader) requireOutsideTraderTerms(definition);
+  for (const key of openTownFeatures({
+    publicGovernance: !!world.publicGovernance,
+    residentCommerce: !!world.residentCommerce,
+  }))
+    requireFeatureTerms(definition, key);
   if (world.materials?.extraction) {
     assertResidentExtractionCompatibility(world, policies);
     if (!publicEqual(world.materials.extraction.policy, MATERIAL_EXTRACTION_POLICY))

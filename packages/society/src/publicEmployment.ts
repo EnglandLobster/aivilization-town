@@ -21,6 +21,40 @@ export const PUBLIC_EMPLOYMENT_POLICY = {
   maxCapacity: 10000,
   maxHousingBands: 32,
 } as const;
+/**
+ * The town definition's founding terms of public employment: whether each settlement (district or
+ * area) opens the recruitment cycle's places per occupation, or the town opens them once.
+ */
+export type PublicEmploymentFoundingTerms = {
+  readonly recruitmentCapacity: 'per-settlement' | 'town-wide';
+};
+export function assertPublicEmploymentFoundingTerms(t: PublicEmploymentFoundingTerms): void {
+  if (
+    !t ||
+    typeof t !== 'object' ||
+    Object.keys(t).length !== 1 ||
+    (t.recruitmentCapacity !== 'per-settlement' && t.recruitmentCapacity !== 'town-wide')
+  )
+    throw Error('invalid-public-employment-founding-terms');
+}
+/** The recruitment cycle public employment is founded on, for a town of `settlements`. */
+export function foundingRecruitmentCycle<T extends RecruitmentCyclePolicy>(
+  cycle: T,
+  founding: PublicEmploymentFoundingTerms,
+  settlements: number,
+): T {
+  assertPublicEmploymentFoundingTerms(founding);
+  if (!Number.isSafeInteger(settlements) || settlements < 1)
+    throw Error('invalid-public-employment-settlements');
+  if (founding.recruitmentCapacity === 'town-wide') return cycle;
+  return {
+    ...cycle,
+    defaultOccupationCapacity: cycle.defaultOccupationCapacity * settlements,
+    occupationCapacityOverrides: Object.fromEntries(
+      Object.entries(cycle.occupationCapacityOverrides).map(([name, n]) => [name, n * settlements]),
+    ),
+  };
+}
 export type EmploymentRankingField = 'knowledge' | 'housing' | 'submitted';
 export type PublicOccupationRule = {
   readonly occupationName: string;

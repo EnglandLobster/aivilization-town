@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asLocationId } from '@aivilization/sim-core';
-import { drawOutsideShock, getSpotPrice, OUTSIDE_TRADER_POLICY } from '@aivilization/economy';
+import { drawOutsideShock, getSpotPrice } from '@aivilization/economy';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { recordTownPrices, type OutsideTraderState } from '@aivilization/world';
 import { afterEach, expect, test } from 'vitest';
 import { serializableWorldPolicy } from './manifest';
@@ -11,6 +12,9 @@ import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createSocietyMetrics } from './societyMetrics';
 import type { OpenSocietyState } from './types';
+
+/** v0's outside-trader calibration (the town definition's `economy.outsideTrader`). */
+const OUTSIDE_TRADER_POLICY = TOWN_DEFINITION_V0.economy.outsideTrader!;
 
 const clean: (() => void)[] = [];
 afterEach(() => {

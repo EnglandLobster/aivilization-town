@@ -22,6 +22,11 @@ import {
   aivilizationSurvivalTimePolicyDefaults,
   aivilizationTaxPolicyDefaults,
   aivilizationWagePolicyDefaults,
+  aivilizationCollectiveActionPolicyDefaults,
+  aivilizationSocialMattersPolicyDefaults,
+  aivilizationTownBulletinPolicyDefaults,
+  aivilizationTownGovernancePolicyDefaults,
+  aivilizationTownWeatherPolicyDefaults,
 } from '../scenarios';
 import { townLocations } from '../locations';
 import { V0_RESIDENT_POPULATION } from '../residentInitialization';
@@ -32,9 +37,11 @@ import { TOWN_DEFINITION_V0 } from './aivilizationV0';
  * The v0 definition's digest. v0 is frozen, and every town without a recorded definition opens as
  * v0: a change to v0's content is a new definition with a new id. The digest moves only when a
  * refactoring step adds a part with today's values (step 6a added spatial, founding, materials and
- * premises: cd037ead… → 96a6c54f…); no town records v0's digest, so no town is affected.
+ * premises: cd037ead… → 96a6c54f…; step 6b added institutions and features, and the optional
+ * outside-trader and open-labor terms: 96a6c54f… → 8803aedc…); no town records v0's digest, so no
+ * town is affected.
  */
-const V0_DIGEST = '96a6c54f8909b27b401bafaf02f0df46786372d89da21f9bd1e857ff0a87a253';
+const V0_DIGEST = '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019';
 
 describe('TOWN_DEFINITION_V0', () => {
   test('is a valid town definition with a pinned digest', () => {
@@ -80,6 +87,46 @@ describe('TOWN_DEFINITION_V0', () => {
     });
     expect(founding.endowment).toBe(TOWN_DISTRICT_ENDOWMENT);
     expect(founding.population).toBe(V0_RESIDENT_POPULATION);
+    // Step 6b: every experimental feature's terms are the content table the registry read.
+    const { features } = TOWN_DEFINITION_V0;
+    expect(features.townWeather).toBe(aivilizationTownWeatherPolicyDefaults);
+    expect(features.townGovernance).toBe(aivilizationTownGovernancePolicyDefaults);
+    expect(features.townBulletin).toBe(aivilizationTownBulletinPolicyDefaults);
+    expect(features.socialMatters).toBe(aivilizationSocialMattersPolicyDefaults);
+    expect(features.townCollectiveAction).toBe(aivilizationCollectiveActionPolicyDefaults);
+    expect(features.townSurvivalPressure).toBe(survival.starvation);
+    expect(Object.keys(features)).toHaveLength(16);
+  });
+
+  test('holds the institutions and market regimes a v0 town can found, with the values code held', () => {
+    const { institutions, economy, society } = TOWN_DEFINITION_V0;
+    expect(institutions.offices!.map((o) => [o.id, o.salaryPerDay])).toEqual([
+      ['mayor', 30],
+      ['treasurer', 20],
+      ['bank-governor', 20],
+      ['judge', 20],
+    ]);
+    expect(institutions.courts).toEqual({
+      filingFee: 10,
+      maxOrderedPayment: 200,
+      pendingLimitMs: 3 * 86_400_000,
+      docketCapacity: 20,
+    });
+    expect(institutions.transit).toEqual({
+      fare: 5,
+      headwayMinutes: 60,
+      seats: 8,
+      speedFactor: 2.5,
+      costPerDeparture: 10,
+    });
+    expect(institutions.logistics!.standard.dailyCapacityUnitsPerSettlement).toBe(200);
+    expect(institutions.logistics!.express.dailyCapacityUnitsPerSettlement).toBe(50);
+    expect(institutions.publicServices).toEqual({
+      care: { publicShare: 0, capacityPerSettlementHour: 10 },
+    });
+    expect(institutions.publicEmployment).toEqual({ recruitmentCapacity: 'per-settlement' });
+    expect(economy.outsideTrader!.halfSpread).toBe(0.25);
+    expect(society.openLabor).toEqual({ version: 'open-labor-v1', publicApplicationsPerCycle: 3 });
   });
 
   test('is frozen all the way down', () => {

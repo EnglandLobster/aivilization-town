@@ -378,6 +378,45 @@ merges first and the others are checked against its pins at merge time.
   still scale with the settlement count), and the experimental features' terms. The `--definition`
   CLI and the `verify:town-definition` script stay with step 8.
 
+**Revision at execution (2026-12-02): step 6b, institutions and feature terms.**
+
+- _Parts._ Two world-composed parts, each entry typed and validated by its owner. `institutions`
+  (`townInstitutions.ts`): `offices` (governance's `PublicOffice` roster), `courts` (governance),
+  `transit`, `logistics` (capacity per settlement), `publicServices` (public share of care,
+  admissions per settlement) and `publicEmployment` (recruitment per settlement or town-wide), all
+  society's. `features` (`townFeatures.ts`): each experimental feature's calibration, keyed by its
+  registry key (world, economy and society types). The two market regimes that are not public
+  institutions get optional terms in their own context's part: `economy.outsideTrader` and
+  `society.openLabor`. One `institutions` part rather than per-context parts because an institution
+  is founded as a unit by one flag and the part reads as "what this town can found"; ownership
+  stays per entry.
+- _Optional terms, refused up front._ Every entry is optional. A definition without an entry cannot
+  enable what it calibrates: `createOpenSocietyManifest` checks before founding anything and throws
+  `town-definition-lacks-terms:<part>.<entry>`; feature terms naming a version the code does not run
+  throw `town-definition-feature-version-unsupported:<key>:<version>`. An open town needs the three
+  commerce features' terms when commerce is on and the town-governance terms with public governance
+  (`oS/openTownFeatures.ts`). Town consistency checks, on open, that the definition holds the terms
+  of everything the world runs.
+- _Rosters._ An office lists every action it may hold; founding keeps the levers whose mechanism
+  the town has (`foundingPublicOffices`) and leaves out an office left with none, so v0's judge
+  exists only with a court. Every one of the 64 rosters v0's switches give is unchanged (the pin).
+- _Calibration moved to its domain._ `logisticsTermsForSettlements`, `foundingPublicServicesTerms`
+  (the hourly public wage formula, the care fee, per-settlement capacity, clamped at the policy
+  bound), `foundingRecruitmentCycle`. The domain keeps types, validators and policy versions only.
+- _Mechanism stays code._ The feature registry keeps each feature's version and mechanism and reads
+  its terms from the definition. Town consistency still pins material extraction, the parcel network
+  and the public procedure to their code policies: those are versions with structural bounds and
+  caps, which THE RULE puts in code; definition-scaled caps remain scale track S3. The resident
+  public-spending founding budget (allocates nothing) and public relief (founded off) are their
+  policies' mechanism; the public bank's founding rates were already the definition's credit terms.
+- _v0 digest._ `96a6c54f…` → `8803aedc…` by adding the parts with today's values; no town records
+  v0's digest. Every step 0 pin, founding golden and historical replay is unchanged, and manifest
+  and world-policy bytes match `60fde19a` for 48 flag combinations.
+- _Not yet definition data._ The public procedure's founding terms (majority turnout, voting and
+  execution windows in `oS/publicGovernancePolicy.ts`), resident-vitality's thresholds, the rhythm
+  and the elapsed-activity policies, the interdependent profile's treasury, and the bounds and caps
+  of every policy (S3). The generated Skill names v0's mayor where it explains office levers.
+
 ---
 
 ## 5. Risks and open questions for the owner

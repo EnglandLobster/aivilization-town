@@ -7,6 +7,7 @@ import {
   decidePublicOfficesSettlement,
   enablePublicOfficesAuthority,
   enablePublicPaymentsAuthority,
+  foundingPublicOffices,
   preparePublicOfficeAct,
   type PublicGovernanceState,
   type PublicOffice,
@@ -14,6 +15,38 @@ import {
 } from './index';
 
 const DAY = 86_400_000;
+
+test('a town founds its roster with the levers it has; an office left with none is not founded', () => {
+  const roster: PublicOffice[] = [
+    {
+      id: 'head',
+      title: 'head',
+      actions: ['set-budget', 'pay', 'set-transit', 'set-immigration'],
+      termMs: DAY,
+      salaryPerDay: 5,
+    },
+    { id: 'judge', title: 'judge', actions: ['rule-case'], termMs: DAY, salaryPerDay: 5 },
+  ];
+  const levers = {
+    payments: true,
+    relief: false,
+    transit: false,
+    services: false,
+    logistics: false,
+    courts: false,
+    immigration: false,
+  };
+  expect(foundingPublicOffices(roster, levers)).toEqual([
+    { ...roster[0], actions: ['set-budget', 'pay'] },
+  ]);
+  expect(foundingPublicOffices(roster, { ...levers, transit: true, courts: true })).toEqual([
+    { ...roster[0], actions: ['set-budget', 'pay', 'set-transit'] },
+    roster[1],
+  ]);
+  expect(() => foundingPublicOffices([roster[1]!], levers)).toThrow(
+    'public-offices-none-for-this-town',
+  );
+});
 const residents = ['a', 'b', 'c', 'd', 'e'];
 const base = createPublicGovernanceState(
   {

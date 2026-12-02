@@ -270,6 +270,14 @@ function toyNoodleTown(): TownDefinition {
       sources: { rule: 'per-raw-recipe-per-settlement', initialQuantity: 40, capacity: 2 },
       goodIds: { 面粉: 'flour' },
     },
+    // Only the features an open town-v1 needs, at v0's values. v0's other feature terms (its
+    // construction costs, its renewable resources) name v0 goods this town does not have.
+    features: {
+      townGovernance: { ...v0.features.townGovernance!, source },
+      socialMatters: { ...v0.features.socialMatters!, source },
+      townCollectiveAction: { ...v0.features.townCollectiveAction!, source },
+      townBulletin: { ...v0.features.townBulletin!, source },
+    },
     premises: {
       policy: {
         ...v0.premises.policy,

@@ -233,6 +233,60 @@ export function assertPublicOffices(offices: readonly PublicOffice[]): void {
   if (!ok) throw Error('invalid-public-offices');
 }
 
+/** Which of the mechanisms an office lever governs a town has. */
+export type OfficeLevers = {
+  readonly payments: boolean;
+  readonly relief: boolean;
+  readonly transit: boolean;
+  readonly services: boolean;
+  readonly logistics: boolean;
+  readonly courts: boolean;
+  readonly immigration: boolean;
+};
+/** The mechanism a lever governs; levers not listed govern what every public authority has. */
+const LEVER_MECHANISM: Partial<Record<(typeof OFFICE_ACTION_KINDS)[number], keyof OfficeLevers>> = {
+  pay: 'payments',
+  'set-relief': 'relief',
+  'set-transit': 'transit',
+  'set-services': 'services',
+  'set-logistics': 'logistics',
+  'set-courts': 'courts',
+  'rule-case': 'courts',
+  'set-immigration': 'immigration',
+};
+/** The levers a public authority's grant (and the town's immigration) make available. */
+export function officeLeversOf(s: PublicGovernanceState, immigration: boolean): OfficeLevers {
+  return {
+    payments: !!s.grant.payments,
+    relief: !!s.grant.relief,
+    transit: !!s.grant.transit,
+    services: !!s.grant.services,
+    logistics: !!s.grant.logistics,
+    courts: !!s.grant.courts,
+    immigration,
+  };
+}
+/**
+ * The offices a town founds from its roster (the town definition's): each office lists every
+ * action it may hold; founding keeps those whose mechanism the town has, in the roster's order,
+ * and leaves out an office left with none (a judge in a town without a court).
+ */
+export function foundingPublicOffices(
+  roster: readonly PublicOffice[],
+  levers: OfficeLevers,
+): PublicOffice[] {
+  assertPublicOffices(roster);
+  const offices = roster.flatMap((office) => {
+    const actions = office.actions.filter((kind) => {
+      const mechanism = LEVER_MECHANISM[kind as (typeof OFFICE_ACTION_KINDS)[number]];
+      return mechanism === undefined || levers[mechanism];
+    });
+    return actions.length === 0 ? [] : [{ ...office, actions }];
+  });
+  if (offices.length === 0) throw Error('public-offices-none-for-this-town');
+  return offices;
+}
+
 /**
  * Trusted extension at town creation. The offices are seed content; residents cannot add, remove
  * or redefine them. Every seat starts vacant with its first election closing a day after `at`.

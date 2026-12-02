@@ -19,8 +19,19 @@ export type EducationAuthorityEnabledPayload = EducationAuthorityState & {
   readonly mode: 'scenario' | 'legacy';
   readonly origins: Readonly<Record<string, QualificationOrigin>>;
 };
+/**
+ * The authority each agents record last passed against. The check reads only those two immutable
+ * records (reducers replace them rather than mutate them), so a pair that passed once passes
+ * again: it is not re-scanned on every dispatch and policy resolve. A failing pair is never
+ * recorded and throws every time, as before. Nothing here enters persisted state.
+ */
+const validatedAuthorityByAgents = new WeakMap<
+  WorldProjection['agents'],
+  EducationAuthorityState
+>();
 export function assertEducationAuthorityState(w: WorldProjection): void {
   if (!w.educationAuthority) return;
+  if (validatedAuthorityByAgents.get(w.agents) === w.educationAuthority) return;
   if (w.educationAuthority.policyVersion !== EDUCATION_AUTHORITY_VERSION)
     throw Error('unsupported-education-authority');
   validateEducationSystemPolicy(w.educationAuthority.institution);
@@ -36,6 +47,7 @@ export function assertEducationAuthorityState(w: WorldProjection): void {
     )
       throw Error('missing-authoritative-qualification');
   }
+  validatedAuthorityByAgents.set(w.agents, w.educationAuthority);
 }
 export function enableEducationAuthorityEvent(input: {
   readonly projection: WorldProjection;

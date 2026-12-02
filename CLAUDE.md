@@ -97,6 +97,8 @@ as a comparison driver.
 ```sh
 pnpm --filter @aivilization/residents... build
 pnpm residents init --root .local/open-residents/my-town --count 2   # --profile society-integrated-v1, --initialization newcomers
+pnpm residents init --root .local/open-residents/my-town --definition apps/residents/examples/toy-noodle-town.json  # found from a town definition file
+pnpm residents definition show v0 > my-town.json   # start a definition from v0; `definition check FILE`, `definition show --root DIR [--digest]`
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6 [--driver agent|opencode] [--model <model>]
 pnpm residents serve --root .local/open-residents/my-town --port 4320  # observer + resident HTTP; admin token in credentials.json
 node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320 --model <m>  # daemon

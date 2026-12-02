@@ -67,13 +67,14 @@ import {
 } from '@aivilization/society';
 import {
   evaluateWorldRenewableResourceProduction,
+  latestMarketPriceIndex,
   resolveAgentAgeAnchorMs,
   resolveAgentResidenceLocationId,
+  sortedPopulationEducationScores,
 } from '@aivilization/world';
 import type {
   WorldAgentState,
   WorldCommandPolicies,
-  WorldMarketPriceIndexState,
   WorldProjection,
   WorldSocialMatterState,
 } from '@aivilization/world';
@@ -185,7 +186,7 @@ export function createWorldDecisionContextFromProjection(input: {
     agent,
     ...(input.marketOverride === undefined ? {} : { override: input.marketOverride.marketPools }),
   });
-  const latestPriceIndex = resolveLatestPriceIndex(input.projection.marketPriceIndices);
+  const latestPriceIndex = latestMarketPriceIndex(input.projection.marketPriceIndices);
   const townHousing =
     input.societyDirectory === undefined
       ? undefined
@@ -1659,16 +1660,6 @@ function attachRelationDisplayNames(
   });
 }
 
-function resolveLatestPriceIndex(
-  indices: readonly WorldMarketPriceIndexState[],
-): WorldMarketPriceIndexState | undefined {
-  return indices.reduce<WorldMarketPriceIndexState | undefined>(
-    (latest, candidate) =>
-      latest === undefined || candidate.recordedAt > latest.recordedAt ? candidate : latest,
-    undefined,
-  );
-}
-
 function copyPositiveSortedRecord(
   values: Readonly<Record<string, number>>,
 ): Readonly<Record<string, number>> {
@@ -1923,6 +1914,9 @@ function createOccupationRules(input: {
     agent: input.agent,
     policies: input.policies,
   });
+  const populationEducationScores = sortedPopulationEducationScores(
+    jobApplication.populationEducationScores,
+  );
 
   return catalog.occupations
     .map((occupation): WorldDecisionOccupationRule => {
@@ -1932,7 +1926,7 @@ function createOccupationRules(input: {
       );
       // max(floor, quantile) with the ladder minimum folded into the floor: the same threshold.
       const effectiveEducationThreshold = calculateEffectiveKnowledgeThreshold({
-        educationScores: jobApplication.populationEducationScores,
+        educationScores: populationEducationScores,
         educationFloor: publicRule?.educationFloor ?? required.educationFloor,
         eligibilityShare: publicRule?.eligibilityShare ?? occupation.eligibilityShare,
       });

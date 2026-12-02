@@ -216,10 +216,16 @@ export function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<vo
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /**
- * Rounds: up to `concurrency` due residents start together, longest-waiting first, and the next
- * round starts when all have finished; the clock moves only between rounds, and a town without
- * the wake grid is charged the policy's cadence after each round. Every capability call commits
- * through the runtime, in arrival order.
+ * A rolling pool: up to `concurrency` wakes run at once and when one finishes the next due
+ * resident starts at once, longest-waiting first. The planner is told who is running, so a
+ * running resident is never started twice, on the wake grid nobody gets a second opportunity at
+ * one instant, and the clock moves only when nobody is running and nobody is due. Every
+ * capability call commits through the runtime, in arrival order.
+ *
+ * A town without the wake grid (historical) is run in rounds as before: up to `concurrency`
+ * residents start together, the next round starts when all have finished, and the policy's
+ * cadence is charged after each round. Without the grid nothing else stops a resident from acting
+ * twice at one instant.
  *
  * Failures (`hand-back`): a handed-back wake pauses new starts; the next wake that ends without
  * a hand-back resumes them. If every wake in flight ends handed back, the run waits in wall-clock
@@ -234,6 +240,7 @@ export async function runResidentOpportunities(
     throw Error('invalid-runner-concurrency');
   if (options.advanceToPendingArrival && options.concurrency !== 1)
     throw Error('pending-arrival-orchestration-needs-concurrency-1');
+  const rolling = runtime.manifest.policy.wakeGrid !== undefined;
   const outage =
     failure.kind === 'hand-back' ? new ProviderOutage(failure.outage, options.now) : undefined;
   const sleep = options.sleep ?? sleepUnlessAborted;
@@ -379,13 +386,14 @@ export async function runResidentOpportunities(
         }
         if (slots() <= 0) return result('limit-reached');
       }
-      if (!stopped() && !providerError && !paused && inFlight.size === 0) {
+      if (!stopped() && !providerError && !paused && (rolling || inFlight.size === 0)) {
         const free = slots();
         if (free > 0) {
           const plan = planResidentRound(
             runtime.state,
             runtime.manifest.policy,
             free,
+            new Set(inFlight.keys()),
           );
           if (plan.kind === 'round') for (const actorId of plan.actorIds) start(actorId, plan.due);
           else if (plan.kind === 'advance') {

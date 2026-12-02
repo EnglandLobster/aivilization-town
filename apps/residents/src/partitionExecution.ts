@@ -143,13 +143,13 @@ export class ResidentPartitionExecution {
     const owned = this.owned(partition.id);
     let actor = [...owned].sort().find((a) => this.pending(a)) ?? this.runtime.nextResident(owned);
     if (!actor) {
-      const pending = Object.keys(this.runtime.state.residents).some((a) => this.pending(a));
-      // The clock moves only when no turn is out anywhere and nobody, in any partition, is due.
-      const plan =
-        pending || this.grants.size
-          ? undefined
-          : planResidentRound(this.runtime.state, this.runtime.manifest.policy, 1);
-      if (plan?.kind === 'advance') {
+      // The clock moves only when no turn is out anywhere and nobody, in any partition, is due
+      // (a grant is always for a pending turn, so the pending turns are everything in flight).
+      const pending = new Set(
+        Object.keys(this.runtime.state.residents).filter((a) => this.pending(a)),
+      );
+      const plan = planResidentRound(this.runtime.state, this.runtime.manifest.policy, 1, pending);
+      if (plan.kind === 'advance') {
         const result = this.runtime.advanceTime(
           plan.deltaMs,
           `partition-clock-${this.runtime.state.revision}`,

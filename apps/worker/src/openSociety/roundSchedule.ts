@@ -3,8 +3,11 @@ import type { OpenSocietyState, ResidentRuntimeState } from './types';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, partition execution): who
- * acts in the next round, or how far the clock moves first. Everyone in a round decides on the
- * world at the same simulated instant; the clock moves only between rounds.
+ * acts next, or how far the clock moves first. A runner may plan while some of its own turns are
+ * still running (a rolling pool) by naming them as `inFlight`: they are not due again, and the
+ * clock does not move until they have finished (`busy`). So everyone who acts at an instant
+ * decides on the world at that instant, and the clock moves only when nobody is running and
+ * nobody is due.
  *
  * With `resident-wake-grid-v1`, opportunities start only at multiples of the quantum. A resident
  * whose wake falls between grid instants is due at the next one, and when nobody is due the clock
@@ -20,15 +23,18 @@ export type ResidentRoundPlan =
   /** `actorIds`: at most `limit` of the `due` residents, longest-waiting first. */
   | { readonly kind: 'round'; readonly actorIds: readonly string[]; readonly due: number }
   | { readonly kind: 'advance'; readonly deltaMs: number }
+  /** Nobody else is due and turns named in flight are still running: wait for one to finish. */
+  | { readonly kind: 'busy' }
   /** Nothing will ever wake anyone: no resident in the world, reminder or activity ahead. */
   | { readonly kind: 'idle' };
 
 const MAX_ADVANCE_MS = 86_400_000;
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * Whether the resident already had their opportunity at the current instant. A turn still marked
- * running was interrupted (callers never plan while their own turns run) and stays due, because
- * beginTurn resumes it; a turn handed back after a provider failure does not count.
+ * running that the caller does not name in flight was interrupted and stays due, because beginTurn
+ * resumes it; a turn handed back after a provider failure does not count.
  */
 function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeState): boolean {
   // beginTurn names turns `turn-${ordinal}-${actorId}` with the ordinal it records here.
@@ -36,8 +42,15 @@ function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeSta
   return last?.startedAt === state.world.clock.now && last.status !== 'running' && !last.requeued;
 }
 
-/** Residents who may start an opportunity now, longest-waiting first. */
-export function dueResidents(state: OpenSocietyState, policy: OpenAgentPolicy): string[] {
+/**
+ * Residents who may start an opportunity now, longest-waiting first. `inFlight`: residents whose
+ * turns the caller is running right now; they are never due.
+ */
+export function dueResidents(
+  state: OpenSocietyState,
+  policy: OpenAgentPolicy,
+  inFlight: ReadonlySet<string> = NONE,
+): string[] {
   const now = state.world.clock.now;
   const grid = policy.wakeGrid;
   if (grid !== undefined && now % grid.quantumMs !== 0) return [];
@@ -45,6 +58,7 @@ export function dueResidents(state: OpenSocietyState, policy: OpenAgentPolicy): 
     .filter(
       (resident) =>
         resident.nextWakeAt <= now &&
+        !inFlight.has(resident.actorId) &&
         state.world.agents[resident.actorId] !== undefined &&
         (grid === undefined || !hadOpportunityNow(state, resident)),
     )
@@ -56,9 +70,12 @@ export function planResidentRound(
   state: OpenSocietyState,
   policy: OpenAgentPolicy,
   limit: number,
+  inFlight: ReadonlySet<string> = NONE,
 ): ResidentRoundPlan {
-  const due = dueResidents(state, policy);
+  const due = dueResidents(state, policy, inFlight);
   if (due.length > 0) return { kind: 'round', actorIds: due.slice(0, limit), due: due.length };
+  // The clock barrier: time never moves under a running turn.
+  if (inFlight.size > 0) return { kind: 'busy' };
   const now = state.world.clock.now;
   const quantum = policy.wakeGrid?.quantumMs;
   const align = (at: number) => (quantum === undefined ? at : Math.ceil(at / quantum) * quantum);

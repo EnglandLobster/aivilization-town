@@ -344,3 +344,134 @@ test('a stop before any call hands the opportunity back to the next start', asyn
     [a, 0, 'completed', false],
   ]);
 });
+
+test('a rolling pool starts the next due resident when one finishes, without waiting for the slowest', async () => {
+  const t = town({ count: 5, wakeGrid: true });
+  const [a, b, c, d, e] = t.ids as [string, string, string, string, string];
+  const driver = scripted(t.runtime, (id) => ({
+    calls: [['world.observe', { view: 'self' }]],
+    delayMs: id === a ? 300 : 20,
+  }));
+  const { done } = run(t.runtime, driver.factory, { concurrency: 2, limit: { turns: 5 } });
+  expect(await done).toMatchObject({ status: 'limit-reached', started: 5, acted: 5 });
+  expect(driver.maxRunning).toBe(2);
+  // Everyone else came and went while a was still running, all at the same instant.
+  expect(driver.log.map(([event, id]) => `${event} ${id}`)).toEqual([
+    `start ${a}`,
+    `start ${b}`,
+    `end ${b}`,
+    `start ${c}`,
+    `end ${c}`,
+    `start ${d}`,
+    `end ${d}`,
+    `start ${e}`,
+    `end ${e}`,
+    `end ${a}`,
+  ]);
+  expect(new Set(driver.log.map(([, , at]) => at))).toEqual(new Set([0]));
+});
+
+/** Residents who message each other on every wake, so recipients are due again at once. */
+function chatty(ids: readonly string[], delays: readonly number[]) {
+  return (actorId: string, nth: number): Wake => {
+    const i = ids.indexOf(actorId);
+    return {
+      calls: [
+        ['messages.send', { recipientId: ids[(i + 1) % ids.length]!, content: `hi ${nth}` }],
+        ...(nth % 3 === 2 ? ([['world.sleep', { durationSeconds: 600 + 60 * i }]] as const) : []),
+      ],
+      delayMs: delays[(i + nth) % delays.length]!,
+    };
+  };
+}
+
+test('the clock moves only when nobody is running and nobody is due', async () => {
+  const t = town({ count: 6, wakeGrid: true });
+  const driver = scripted(t.runtime, chatty(t.ids, [3, 25, 9, 40, 1, 15]));
+  const advances: { running: number; plan: string }[] = [];
+  const advanceTime = t.runtime.advanceTime.bind(t.runtime);
+  t.runtime.advanceTime = (deltaMs, requestId) => {
+    const plan = planResidentRound(t.runtime.state, t.runtime.manifest.policy, 10);
+    advances.push({ running: driver.running, plan: plan.kind });
+    return advanceTime(deltaMs, requestId);
+  };
+  const { done } = run(t.runtime, driver.factory, { concurrency: 3, limit: { turns: 40 } });
+  expect(await done).toMatchObject({ status: 'limit-reached', started: 40 });
+  expect(driver.maxRunning).toBe(3);
+  expect(advances.length).toBeGreaterThan(3);
+  expect(advances.every((a) => a.running === 0 && a.plan !== 'round')).toBe(true);
+  // Each wake ended at the simulated instant it started at.
+  const starts = new Map<string, number>();
+  for (const [event, id, at] of driver.log)
+    if (event === 'start') starts.set(id, at);
+    else expect(at).toBe(starts.get(id));
+});
+
+test('on the wake grid nobody gets a second opportunity at one instant, and the longest-waiting go first', async () => {
+  const t = town({ count: 4, wakeGrid: true });
+  const driver = scripted(t.runtime, chatty(t.ids, [30, 2, 11, 5]));
+  const { done } = run(t.runtime, driver.factory, { concurrency: 3, limit: { turns: 40 } });
+  expect(await done).toMatchObject({ status: 'limit-reached', started: 40 });
+  const history = t.runtime.turnHistory();
+  const seen = new Set<string>();
+  for (const turn of history) {
+    const key = `${turn.actorId}@${turn.startedAt}`;
+    expect(seen.has(key), key).toBe(false);
+    seen.add(key);
+  }
+  // Messages kept making residents due at the instant they were sent; the grid held them.
+  expect(history.some((turn) => turn.reason?.startsWith('message:'))).toBe(true);
+  // Within an instant, residents start in the order of their previous opportunity.
+  const revision = (id: string) => Number(id.split('-')[1]);
+  const previous = new Map<string, number>();
+  let instant = -1;
+  let last = -Infinity;
+  for (const turn of history) {
+    if (turn.startedAt !== instant) [instant, last] = [turn.startedAt, -Infinity];
+    const before = previous.get(turn.actorId) ?? 0;
+    expect(before).toBeGreaterThanOrEqual(last);
+    last = before;
+    previous.set(turn.actorId, revision(turn.id));
+  }
+});
+
+test('hand-back in a pool: a failure pauses new starts until a running wake succeeds; everyone failing backs off', async () => {
+  const t = town({ count: 5, wakeGrid: true });
+  const [a, b, c] = t.ids as [string, string, string];
+  const observe: Calls = [['world.observe', { view: 'self' }]];
+  // a fails at once; b is slow and succeeds.
+  const paused = scripted(t.runtime, (id, nth) =>
+    id === a && nth === 0
+      ? { fail: 'before-calls', delayMs: 5 }
+      : { calls: observe, delayMs: id === b ? 100 : 5 },
+  );
+  const waits: number[] = [];
+  const sleep = (ms: number) => (waits.push(ms), Promise.resolve());
+  const first = run(t.runtime, paused.factory, { concurrency: 2, limit: { turns: 3 }, sleep });
+  expect(await first.done).toMatchObject({ status: 'limit-reached', started: 3, acted: 2 });
+  expect(paused.log.map(([event, id]) => `${event} ${id}`)).toEqual([
+    `start ${a}`,
+    `start ${b}`,
+    `end ${a}`,
+    // Nothing starts while the only answer so far is a failure; b's success resumes.
+    `end ${b}`,
+    `start ${c}`,
+    `end ${c}`,
+  ]);
+  expect(waits).toEqual([]);
+
+  // Both wakes in flight fail: one wall-clock wait, then the same opportunities again.
+  const u = town({ count: 2, wakeGrid: true });
+  const failing = scripted(u.runtime, (_id, nth) =>
+    nth === 0 ? { fail: 'before-calls', delayMs: 5 } : { calls: observe },
+  );
+  const second = run(u.runtime, failing.factory, { concurrency: 2, limit: { acted: 2 }, sleep });
+  expect(await second.done).toMatchObject({ status: 'limit-reached', started: 4, acted: 2 });
+  expect(waits).toEqual([1]);
+  expect(turns(u.runtime).map((turn) => [turn[1], turn[3]])).toEqual([
+    [0, true],
+    [0, true],
+    [0, false],
+    [0, false],
+  ]);
+});

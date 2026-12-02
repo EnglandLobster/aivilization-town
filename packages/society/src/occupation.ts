@@ -32,23 +32,49 @@ export type OccupationApplicationDecision =
       readonly detail: string;
     };
 
+/**
+ * A population's education scores sorted ascending, made once by `sortEducationScores` so that
+ * repeated quantile reads (every wage and every admission against the same population) do not copy
+ * and sort the whole population again. Holding the sorted copy, and knowing when it is stale, is
+ * the caller's business: this module keeps no cache.
+ */
+export type SortedEducationScores = {
+  readonly kind: 'sorted-education-scores';
+  readonly ascending: readonly number[];
+};
+
+/** A population's education scores: as they come (sorted on every read), or sorted once. */
+export type EducationScores = readonly number[] | SortedEducationScores;
+
+/** The one ordering every knowledge-threshold quantile reads. */
+export function sortEducationScores(scores: readonly number[]): SortedEducationScores {
+  return {
+    kind: 'sorted-education-scores',
+    ascending: [...scores].sort((left, right) => left - right),
+  };
+}
+
+function ascendingEducationScores(scores: EducationScores): readonly number[] {
+  return 'ascending' in scores ? scores.ascending : sortEducationScores(scores).ascending;
+}
+
 export function calculateDynamicKnowledgeThreshold(input: {
-  readonly educationScores: readonly number[];
+  readonly educationScores: EducationScores;
   readonly eligibilityShare: number;
 }): number {
   assertEligibilityShare(input.eligibilityShare);
-  if (input.educationScores.length === 0) {
+  const sortedScores = ascendingEducationScores(input.educationScores);
+  if (sortedScores.length === 0) {
     throw new Error('educationScores must not be empty');
   }
 
-  const sortedScores = [...input.educationScores].sort((left, right) => left - right);
   const quantileProbability = 1 - input.eligibilityShare;
   const index = Math.ceil(quantileProbability * sortedScores.length) - 1;
   return sortedScores[Math.max(0, Math.min(sortedScores.length - 1, index))] ?? 0;
 }
 
 export function calculateEffectiveKnowledgeThreshold(input: {
-  readonly educationScores: readonly number[];
+  readonly educationScores: EducationScores;
   readonly educationFloor: number;
   readonly eligibilityShare: number;
 }): number {
@@ -65,7 +91,7 @@ export function calculateEffectiveKnowledgeThreshold(input: {
 export function isEligibleForOccupation(input: {
   readonly occupationName: string;
   readonly agent: OccupationAgentState;
-  readonly populationEducationScores: readonly number[];
+  readonly populationEducationScores: EducationScores;
   readonly catalog: OccupationCatalog;
 }): boolean {
   const occupation = resolveOccupation(input);
@@ -84,7 +110,7 @@ export function isEligibleForOccupation(input: {
 export function evaluateOccupationApplication(input: {
   readonly occupationName: string;
   readonly agent: OccupationApplicationAgentState;
-  readonly populationEducationScores: readonly number[];
+  readonly populationEducationScores: EducationScores;
   readonly catalog: OccupationCatalog;
 }): OccupationApplicationDecision {
   const occupation = resolveOccupation(input);

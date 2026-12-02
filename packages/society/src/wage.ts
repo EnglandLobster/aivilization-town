@@ -1,6 +1,6 @@
 import { cumulativeUnitAllocation } from '@aivilization/economy';
 import { resolveOccupation, type OccupationCatalog } from './occupation-catalog';
-import { calculateEffectiveKnowledgeThreshold } from './occupation';
+import { calculateEffectiveKnowledgeThreshold, type EducationScores } from './occupation';
 import { evaluateIncomeTax, type TaxPolicy } from './tax';
 
 export type KnowledgePremiumFunction = (effectiveKnowledgeThreshold: number) => number;
@@ -22,7 +22,7 @@ export function calculateStaticWage(input: {
 
 export function calculateDynamicWage(input: {
   readonly occupationName: string;
-  readonly populationEducationScores: readonly number[];
+  readonly populationEducationScores: EducationScores;
   readonly overallPriceChangeRatio: number;
   readonly shortTermAdjustment: number;
   readonly maxShortTermAdjustment: number;

@@ -105,14 +105,21 @@ export const COMMERCE_TOOLS = [
     },
     ['offerId', 'offerRevision', 'quantity'],
   ),
-  ...['accept', 'pay', 'confirm', 'cancel'].map((op) =>
-    tool(
-      `orders.${op}`,
-      'Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow.',
-      true,
-      { id, expectedRevision },
-    ),
-  ),
+  // The order goes pending, accepted, paid, delivered, completed; each step is one party's.
+  ...(
+    [
+      ['accept', 'As the seller, accept a pending order; goods you sell are reserved for it.'],
+      ['pay', 'As the buyer, pay an accepted order; the money is held in escrow.'],
+      [
+        'confirm',
+        'As the buyer, confirm a delivered order; the escrow is released to the seller and the order is completed.',
+      ],
+      [
+        'cancel',
+        'Cancel your order before it is delivered; reserved goods return to the seller and escrow to the buyer.',
+      ],
+    ] as const
+  ).map(([op, description]) => tool(`orders.${op}`, description, true, { id, expectedRevision })),
   tool(
     'orders.deliver',
     'Deliver at a shared real location while both participants are idle. Service completion is a claim until buyer confirms.',

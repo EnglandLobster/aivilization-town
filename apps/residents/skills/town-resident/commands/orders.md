@@ -67,7 +67,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town orders accept [flags]
-Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow.
+As the seller, accept a pending order; goods you sell are reserved for it.
 --id <string> (required) maxLength=96 Record ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -78,7 +78,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town orders pay [flags]
-Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow.
+As the buyer, pay an accepted order; the money is held in escrow.
 --id <string> (required) maxLength=96 Record ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -89,7 +89,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town orders confirm [flags]
-Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow.
+As the buyer, confirm a delivered order; the escrow is released to the seller and the order is completed.
 --id <string> (required) maxLength=96 Record ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -100,7 +100,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town orders cancel [flags]
-Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow.
+Cancel your order before it is delivered; reserved goods return to the seller and escrow to the buyer.
 --id <string> (required) maxLength=96 Record ID
 --expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

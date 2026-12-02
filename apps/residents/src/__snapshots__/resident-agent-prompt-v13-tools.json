@@ -914,7 +914,7 @@
   },
   {
     "name": "orders_accept",
-    "description": "Act on your order. Seller accepts and reserves goods; buyer pays into escrow and confirms release. Cancellation before delivery returns escrow. expectedRevision is the order's revision as you last read it (orders_read); it is required, because it is your consent to the order as it stands.",
+    "description": "As the seller, accept a pending order; goods you sell are reserved for it. expectedRevision is the order's revision as you last read it (orders_read); it is required, because it is your consent to the order as it stands.",
     "parameters": {
       "type": "object",
       "properties": {

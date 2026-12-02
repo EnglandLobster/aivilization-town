@@ -349,3 +349,45 @@ cannot help.
 - The chat client sends a request's `sessionId` in a configured header
   (`AIVILIZATION_LLM_SESSION_HEADER`, e.g. `x-opencode-session`); the driver gives each
   conversation one stable ID, distinct between towns.
+
+**G. Harness robustness** (`packages/llm/src/chatCompletions.ts`, `residentAgentWake.ts`,
+`residentAgent.ts`, `residentConversation.ts`). Four gaps an evaluation of the pi agent packages
+showed; pi's rules are re-expressed in this code with the source named (MIT), pi is not a
+dependency.
+
+- Context overflow. The client marks a failed answer as `contextOverflow` when it is HTTP 413 or
+  its body matches a provider's "too large" message (pi-ai `utils/overflow.js`: OpenAI and
+  OpenAI-compatible proxies, DeepSeek, Anthropic, Gemini, xAI, Groq, OpenRouter, Together,
+  Mistral, Bedrock, llama.cpp, LM Studio, Ollama, MiniMax, Kimi, z.ai, DashScope/Qwen and generic
+  `context_length_exceeded` / `too many tokens` / `token limit exceeded`), except HTTP 429 and
+  bodies that speak of a rate limit. It is never retried and the driver does not report it as
+  `rejected`, so it no longer ends the run.
+  - Before the wake's first completed step, while continuing a conversation: the request that
+    failed was the saved conversation plus the wake message, so the wake opens a new
+    conversation at once (trace `opened: 'context-overflow'`, `overflowed: {id, error}`) from the
+    full context, which carries the last handoff, with a note saying why. The resident loses the
+    earlier conversation's text, as at compaction, but writes no compaction handoff for it.
+  - After a completed step: the wake keeps its steps, as a cut-off wake does, ends `completed`
+    (`end: 'context-overflow'`), and the next wake opens a new conversation. No handoff can be
+    asked for (that request would be larger still), so the handoff is the one the wake began
+    with followed by the wake's last text; the next wake's note says so. The resident loses the
+    conversation's text and anything said after the last completed step.
+  - A new conversation's opening that is too large has nothing to shed and is still `rejected`.
+  - The cut-off note no longer says "above in this conversation" when the next wake opens a new
+    conversation (true before this as well, after a kept cut-off at the hard limit).
+- A reply that ends with finish reason `length` (or `max_tokens`) runs none of its tool calls:
+  each is answered `not-run-reply-cut-at-output-limit` with a sentence asking to send it again,
+  shorter. It counts as a step. The client passes `arguments` on unparsed (a cut string reached
+  the tool and ran when it happened to parse); `endedAtOutputLimit` names the reasons.
+- Retries. The exponential backoff is drawn from its upper half (`base × 2^n × [0.5, 1)`); a
+  delay the provider states (`retry-after-ms`, else `retry-after` in seconds) is the earliest
+  retry and is stretched by up to 25%; every wait is at most 60 s. `x-should-retry: true`
+  retries any status, `false` none; a 5xx with `false` is therefore not retryable and the driver
+  reports it as `rejected` (the provider says retrying cannot help). The random source and the
+  sleep are injectable; the tests assert exact delays.
+- Argument coercion: not implemented. Of the 100 failed calls of the 2026-12-01 run, none was a
+  value of the wrong JSON type that an unambiguous coercion would have fixed (numeric string for
+  a number 0, `"true"`/`"false"` for a boolean 0, a string for an array of strings 0, a
+  JSON-encoded string for an object or array 0). The five type or format refusals were a
+  non-numeric string as a revision (1), a number out of range (1) and a string refused by its
+  enum or length bound (3).

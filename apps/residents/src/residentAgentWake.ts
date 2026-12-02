@@ -1,5 +1,6 @@
 import {
   ChatCompletionError,
+  endedAtOutputLimit,
   type ChatAssistantMessage,
   type ChatCompletionClient,
   type ChatCompletionUsage,
@@ -20,8 +21,10 @@ import type { TownConnection } from './townConnection';
  * already ends with the wake's user message, until the resident replies, waits, or a limit (the
  * budget, the step limit, the hard size limit, or the soft deadline passed at the end of a step)
  * closes the wake with one completion without tools that asks for the handoff; then, past the
- * compaction threshold, the handoff the next conversation opens with. The caller owns the
- * conversation and the trace; this only grows `messages` and reports what happened.
+ * compaction threshold, the handoff the next conversation opens with. A provider answer that the
+ * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
+ * the caller's decision. The caller owns the conversation and the trace; this only grows
+ * `messages` and reports what happened.
  */
 
 /** Size estimate when the provider reports no usage: about three characters per token. */
@@ -30,6 +33,15 @@ const CHARS_PER_TOKEN = 3;
 export const MAX_TOOL_OUTPUT_CHARS = 24_000;
 export const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
+
+const NOT_RUN_WAKE_ENDED = JSON.stringify({ ok: false, error: 'not-run-wake-ended' });
+/** The answer to each call of a reply cut at the output limit. */
+export const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
+  ok: false,
+  error: 'not-run-reply-cut-at-output-limit',
+  message:
+    'Your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run. Send the calls again, shorter: fewer calls or shorter text in one reply.',
+});
 
 /** The message that closes a wake at a limit before its handoff. */
 export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
@@ -45,6 +57,8 @@ export type WakeEnd =
   | 'step-limit'
   | 'time-limit'
   | 'conversation-full'
+  /** The provider answered that the conversation is larger than the model's context. */
+  | 'context-overflow'
   | 'aborted'
   | 'provider-error';
 export type ToolTrace = {
@@ -181,14 +195,9 @@ export async function runResidentAgentWake(
   // After the budget, step limit, soft deadline or hard size limit, one completion without tools
   // asks for the handoff.
   let closing: 'budget-exhausted' | 'step-limit' | 'time-limit' | 'conversation-full' | undefined;
-  const answerUnrun = (calls: readonly { readonly id: string }[]) => {
-    // Every call needs an answer before the conversation can go on; nothing more runs.
-    for (const call of calls)
-      messages.push({
-        role: 'tool',
-        toolCallId: call.id,
-        content: JSON.stringify({ ok: false, error: 'not-run-wake-ended' }),
-      });
+  const answerUnrun = (calls: readonly { readonly id: string }[], content = NOT_RUN_WAKE_ENDED) => {
+    // Every call needs an answer before the conversation can go on.
+    for (const call of calls) messages.push({ role: 'tool', toolCallId: call.id, content });
   };
   const complete = async (toolChoice: 'none' | undefined) => {
     const from = input.now();
@@ -215,11 +224,11 @@ export async function runResidentAgentWake(
       usage: result.usage ?? null,
       toolCalls: message.toolCalls?.length ?? 0,
     });
-    return { message, text };
+    return { message, text, cut: endedAtOutputLimit(result.finishReason) };
   };
   try {
     for (let step = 1; ; step++) {
-      const { message, text } = await complete(closing ? 'none' : undefined);
+      const { message, text, cut } = await complete(closing ? 'none' : undefined);
       const calls = message.toolCalls ?? [];
       if (closing || calls.length === 0) {
         answerUnrun(calls);
@@ -228,7 +237,10 @@ export async function runResidentAgentWake(
         break;
       }
       let stop: 'waiting' | 'budget-exhausted' | undefined;
-      for (const [index, call] of calls.entries()) {
+      // A reply cut at the output limit may hold truncated arguments or lack its last calls:
+      // none of its calls runs, and the step counts against the step limit like any other.
+      if (cut) answerUnrun(calls, NOT_RUN_OUTPUT_LIMIT);
+      for (const [index, call] of (cut ? [] : calls).entries()) {
         if (stop !== undefined || input.signal.aborted) {
           answerUnrun(calls.slice(index));
           break;
@@ -302,10 +314,25 @@ export async function runResidentAgentWake(
       }
     }
   } catch (caught) {
-    end = input.signal.aborted ? 'aborted' : 'provider-error';
+    const provider = caught instanceof ChatCompletionError ? caught : undefined;
+    end = input.signal.aborted
+      ? 'aborted'
+      : provider?.contextOverflow
+        ? 'context-overflow'
+        : 'provider-error';
     error = caught instanceof Error ? caught.message : String(caught);
+    // Refused means the provider judged this request wrong (a 4xx it will answer the same way
+    // again). A server error that says not to retry is still the provider's trouble: the turn is
+    // handed back like any other failure.
     rejected =
-      end === 'provider-error' && caught instanceof ChatCompletionError && !caught.retryable;
+      end === 'provider-error' &&
+      provider !== undefined &&
+      !provider.retryable &&
+      provider.status !== undefined &&
+      provider.status >= 400 &&
+      provider.status < 500;
+    // The conversation cannot take another request: whatever is kept of it opens anew next.
+    if (end === 'context-overflow') compactNext = true;
   }
   return {
     end,

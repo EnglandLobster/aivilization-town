@@ -3,6 +3,7 @@ import {
   ChatCompletionError,
   chatCompletionsUrl,
   createChatCompletionClient,
+  endedAtOutputLimit,
   type ChatCompletionRequest,
 } from './chatCompletions';
 
@@ -141,7 +142,9 @@ describe('chat completions client', () => {
     expect(result.usage?.cachedPromptTokens).toBe(8);
   });
 
-  test('retries 429, 5xx, network errors and unreadable bodies with backoff, then succeeds', async () => {
+  test('retries 429, 5xx, network errors and unreadable bodies with jittered backoff, then succeeds', async () => {
+    const waits: number[] = [];
+    const draws = [0, 0.5, 0, 0.999];
     const { instance, calls } = client(
       [
         () => json({ error: 'slow down' }, 429, { 'retry-after': '0' }),
@@ -152,15 +155,70 @@ describe('chat completions client', () => {
         () => new Response('<html>gateway</html>', { status: 200 }),
         () => reply({ content: 'ok' }),
       ],
-      { maxAttempts: 5, retryBaseMs: 5 },
+      {
+        maxAttempts: 5,
+        retryBaseMs: 100,
+        random: () => draws.shift()!,
+        sleep: (ms: number) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
     );
-    const started = Date.now();
     const result = await instance.complete(request);
     expect(result.attempts).toBe(5);
     expect(result.message.content).toBe('ok');
     expect(calls).toHaveLength(5);
-    // Backoff after the 503 (5 ms), the network error (10 ms) and the bad body (20 ms).
-    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+    // The stated 0 s; then 200, 400 and 800 ms backoff, each drawn from its upper half.
+    expect(waits).toEqual([0, 150, 200, 799.6]);
+  });
+
+  test('retry-after-ms wins over retry-after; a stated delay is stretched, never shortened; 60 s at most', async () => {
+    const waits: number[] = [];
+    const { instance } = client(
+      [
+        () => json({}, 429, { 'retry-after-ms': '250', 'retry-after': '9' }),
+        () => json({}, 503, { 'retry-after': '2' }),
+        () => json({}, 503, { 'retry-after': '3600' }),
+        () => json({}, 503, { 'retry-after': 'soon', 'retry-after-ms': '-1' }),
+        () => reply({ content: 'ok' }),
+      ],
+      {
+        maxAttempts: 5,
+        retryBaseMs: 1000,
+        random: () => 0.4,
+        sleep: (ms: number) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
+    );
+    await instance.complete(request);
+    // Unreadable stated delays fall back to the backoff of the fourth attempt (8 s × 0.7).
+    expect(waits).toEqual([275, 2200, 60_000, 5600]);
+  });
+
+  test('x-should-retry overrides the status: false stops a 5xx, true retries a 4xx', async () => {
+    const stop = client([() => json({}, 503, { 'x-should-retry': 'false' }), () => json({}, 503)]);
+    await expect(stop.instance.complete(request)).rejects.toMatchObject({
+      retryable: false,
+      status: 503,
+      attempts: 1,
+    });
+    expect(stop.calls).toHaveLength(1);
+    const retry = client([
+      () => json({}, 409, { 'x-should-retry': 'true' }),
+      () => reply({ content: 'ok' }),
+    ]);
+    expect((await retry.instance.complete(request)).attempts).toBe(2);
+    // A request too large is not retried whatever the header says.
+    const overflow = client([
+      () => new Response('', { status: 413, headers: { 'x-should-retry': 'true' } }),
+    ]);
+    await expect(overflow.instance.complete(request)).rejects.toMatchObject({
+      contextOverflow: true,
+      retryable: false,
+    });
   });
 
   test('gives up after maxAttempts and does not retry client errors; never leaks the key', async () => {
@@ -176,6 +234,68 @@ describe('chat completions client', () => {
     expect(refused).toMatchObject({ retryable: false, status: 401, attempts: 1 });
     expect((refused as Error).message).not.toContain('secret-key');
     expect(unauthorized.calls).toHaveLength(1);
+  });
+
+  test('a reply cut at the output limit is passed on as received, its finish reason telling so', async () => {
+    const { instance } = client([
+      () =>
+        json({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: {
+                content: null,
+                tool_calls: [{ id: 'a', function: { name: 'town', arguments: '{"command":"he' } }],
+              },
+            },
+          ],
+        }),
+    ]);
+    const result = await instance.complete(request);
+    expect(result.finishReason).toBe('length');
+    expect(result.message.toolCalls).toEqual([
+      { id: 'a', name: 'town', arguments: '{"command":"he' },
+    ]);
+    expect(['length', 'max_tokens', 'MAX_TOKENS'].map(endedAtOutputLimit)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['stop', 'tool_calls', 'unknown'].some(endedAtOutputLimit)).toBe(false);
+  });
+
+  test('an answer that the request exceeds the context is marked and never retried', async () => {
+    const answers: [number, string, boolean][] = [
+      // DeepSeek / OpenAI
+      [
+        400,
+        '{"error":{"message":"This model\'s maximum context length is 131072 tokens. However, you requested 140000 tokens. Please reduce the length of the messages."}}',
+        true,
+      ],
+      [400, '{"error":{"code":"context_length_exceeded"}}', true],
+      [400, 'Range of input length should be [1, 98304]', true], // DashScope
+      [400, 'invalid params, context window exceeds limit', true], // MiniMax
+      [400, 'Your request exceeded model token limit: 262144', true], // Kimi
+      [400, '{"code":"1261","message":"Prompt exceeds max length"}', true], // z.ai
+      [413, '', true],
+      [500, "Input length (265330) exceeds model's maximum context length (262144).", true],
+      [429, 'too many tokens per minute', false],
+      [400, 'Rate limit reached: too many tokens', false],
+      [400, '{"error":"missing session header"}', false],
+      [401, '{"error":"no such key"}', false],
+    ];
+    for (const [status, body, overflow] of answers) {
+      const answer = () => new Response(body, { status });
+      const { instance, calls } = client([answer, answer], { maxAttempts: 2 });
+      const error = await instance.complete(request).catch((e: unknown) => e);
+      expect(error, `${status} ${body}`).toMatchObject({
+        contextOverflow: overflow,
+        status,
+        retryable: !overflow && status === 429,
+        attempts: !overflow && status === 429 ? 2 : 1,
+      });
+      expect(calls).toHaveLength(!overflow && status === 429 ? 2 : 1);
+    }
   });
 
   test('the caller abort stops the request and any backoff without further attempts', async () => {

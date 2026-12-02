@@ -4,8 +4,10 @@ import type { OpenAiCompatibleFetch } from './openAiCompatibleProvider';
  * A provider-agnostic client for OpenAI-compatible `/chat/completions` with function tools: one
  * request per call, no streaming, no conversation state. Callers own the tool loop. Transient
  * failures (network errors, timeouts, HTTP 408/429/5xx, unreadable bodies) are retried with
- * exponential backoff; anything else fails at once. The API key is sent only as a bearer header
- * and is never part of an error message.
+ * jittered exponential backoff, or after the delay the provider states; a provider's
+ * `x-should-retry` overrides the status. Anything else fails at once. An answer that the request
+ * is larger than the model's context is marked (`contextOverflow`) and not retried. The API key
+ * is sent only as a bearer header and is never part of an error message.
  */
 export type ChatTool = {
   readonly name: string;
@@ -67,23 +69,92 @@ export type ChatCompletionClientConfig = {
   readonly fetch?: OpenAiCompatibleFetch;
   /** Total requests per completion, including the first (default 3). */
   readonly maxAttempts?: number;
-  /** First retry delay; doubles per retry, at most 60 s (default 1000 ms). */
+  /**
+   * First retry delay; doubles per retry (default 1000 ms). Each delay is drawn between half and
+   * all of it, so many clients failing together do not retry together.
+   */
   readonly retryBaseMs?: number;
   /** Per-request timeout; the caller's signal still applies (default: none). */
   readonly timeoutMs?: number;
   /** Header that carries a request's `sessionId`, e.g. `x-opencode-session` (default: none). */
   readonly sessionHeader?: string;
+  /** Uniform in [0, 1) for retry jitter (default `Math.random`; tests inject it). */
+  readonly random?: () => number;
+  /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
+/** Longest wait between two attempts, whatever the provider asks. */
+const MAX_RETRY_DELAY_MS = 60_000;
 export class ChatCompletionError extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
     readonly attempts = 1,
+    /**
+     * The provider answered that the request is larger than the model's context window or its
+     * request-size limit. Never retryable: the same request cannot succeed, a shorter one can.
+     */
+    readonly contextOverflow = false,
   ) {
     super(message);
     this.name = 'ChatCompletionError';
   }
+}
+
+/**
+ * Provider answers meaning the request exceeds the model's context window or the provider's
+ * request-size limit. Re-expressed from pi-ai's `utils/overflow.js` (@earendil-works/pi-ai 1.7.0,
+ * MIT). OpenAI-compatible servers, DeepSeek among them, answer "This model's maximum context
+ * length is N tokens ... Please reduce the length of the messages."
+ */
+const CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
+  /prompt (?:is )?too long/i, // Anthropic; z.ai
+  /prompt exceeds max length/i, // z.ai (China endpoint)
+  /(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i, // Anthropic request-size code
+  /input is too long for requested model/i, // Amazon Bedrock
+  /exceeds the context window/i, // OpenAI
+  /exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))/i, // OpenAI-compatible proxies (LiteLLM)
+  /context window exceeded/i, // LiteLLM
+  /input token count.*exceeds the maximum/i, // Google Gemini
+  /maximum prompt length is \d+/i, // xAI
+  /reduce the length of the messages/i, // OpenAI, DeepSeek, Groq
+  /maximum context length is \d+ tokens/i, // OpenAI, DeepSeek, OpenRouter
+  /exceeds (?:the )?maximum allowed input length of [\d,]+ tokens?/i, // OpenRouter
+  /input \(\d+ tokens\) is longer than the model'?s context length \(\d+ tokens\)/i, // Together AI
+  /exceeds the limit of \d+/i, // GitHub Copilot
+  /exceeds the available context size/i, // llama.cpp
+  /greater than the context length/i, // LM Studio
+  /context window exceeds limit/i, // MiniMax
+  /exceeded model token limit/i, // Kimi (Moonshot)
+  /too large for model with \d+ maximum context length/i, // Mistral
+  /prompt has [\d,]+ tokens?, but the configured context size is [\d,]+ tokens?/i, // DS4
+  /model_context_window_exceeded/i, // z.ai
+  /prompt too long; exceeded (?:max )?context length/i, // Ollama
+  /range of input length should be/i, // Alibaba DashScope (Qwen)
+  /context[_ ]length[_ ]exceeded/i,
+  /too many tokens/i,
+  /token limit exceeded/i,
+];
+/** Answers that match a pattern above but are about the request rate, not its size. */
+const NOT_CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [/rate limit/i, /too many requests/i];
+
+/** Whether a failed HTTP answer says the request is too large: HTTP 413, or a known message. */
+export function isContextOverflowAnswer(status: number, body: string): boolean {
+  if (status === 413) return true;
+  if (status === 429 || NOT_CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body)))
+    return false;
+  return CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body));
+}
+
+/**
+ * Whether a completion stopped at the output-token limit (`length` on OpenAI-compatible servers,
+ * `max_tokens` on gateways that pass Anthropic's reason through). Its text and tool calls may be
+ * cut: a tool call's `arguments` is passed on as received, so it may be truncated JSON, and the
+ * list of calls may be missing its last ones.
+ */
+export function endedAtOutputLimit(finishReason: string): boolean {
+  return ['length', 'max_tokens', 'max_output_tokens'].includes(finishReason.toLowerCase());
 }
 
 export function chatCompletionsUrl(endpoint: string): string {
@@ -112,6 +183,8 @@ export function createChatCompletionClient(
     throw new Error('maxAttempts must be an integer in [1, 20]');
   if (config.apiKey !== undefined && !config.apiKey.trim()) throw new Error('apiKey is empty');
   const fetchImplementation = config.fetch ?? fetch;
+  const random = config.random ?? Math.random;
+  const sleep = config.sleep ?? delay;
   const redact = (text: string) =>
     config.apiKey ? text.replaceAll(config.apiKey, '[REDACTED]') : text;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -159,16 +232,18 @@ export function createChatCompletionClient(
               );
             }
           } else {
-            const text = redact((await response.text().catch(() => '')).slice(0, 500));
+            const answer = await response.text().catch(() => '');
+            const text = redact(answer.slice(0, 500));
             const status = response.status;
+            const overflow = isContextOverflowAnswer(status, answer.slice(0, 4000));
             failure = new ChatCompletionError(
               `chat completion failed with HTTP ${status}${text ? `: ${text}` : ''}`,
-              status === 408 || status === 429 || status >= 500,
+              !overflow && retryableAnswer(status, response.headers),
               status,
+              1,
+              overflow,
             );
-            const header = response.headers.get('retry-after');
-            const seconds = header === null || header.trim() === '' ? NaN : Number(header);
-            if (Number.isFinite(seconds) && seconds >= 0) retryAfterMs = seconds * 1000;
+            retryAfterMs = statedRetryDelayMs(response.headers);
           }
         } catch (error) {
           // The caller's own abort ends the request; it is not a provider failure to retry.
@@ -184,14 +259,42 @@ export function createChatCompletionClient(
             failure.retryable,
             failure.status,
             attempt,
+            failure.contextOverflow,
           );
-        await delay(
-          Math.min(retryAfterMs ?? retryBaseMs * 2 ** (attempt - 1), 60_000),
-          request.signal,
-        );
+        // Jitter spreads clients that failed together: the backoff is drawn from its upper half;
+        // a delay the provider stated is kept as the earliest time and stretched by up to 25%.
+        const wait =
+          retryAfterMs === undefined
+            ? retryBaseMs * 2 ** (attempt - 1) * (0.5 + 0.5 * random())
+            : retryAfterMs * (1 + 0.25 * random());
+        await sleep(Math.min(wait, MAX_RETRY_DELAY_MS), request.signal);
       }
     },
   };
+}
+
+/**
+ * Whether a failed HTTP answer is worth another attempt: 408, 429 and 5xx, unless the provider's
+ * `x-should-retry` says otherwise (`true` retries any status, `false` none), as the OpenAI and
+ * Anthropic SDKs do (rule taken from pi-ai's `utils/provider-retry.js`, MIT).
+ */
+function retryableAnswer(status: number, headers: Headers): boolean {
+  const shouldRetry = headers.get('x-should-retry')?.trim().toLowerCase();
+  if (shouldRetry === 'true') return true;
+  if (shouldRetry === 'false') return false;
+  return status === 408 || status === 429 || status >= 500;
+}
+/** The delay the provider asks for: `retry-after-ms` (milliseconds), else `retry-after` (seconds). */
+function statedRetryDelayMs(headers: Headers): number | undefined {
+  const parse = (name: string) => {
+    const value = headers.get(name)?.trim();
+    const number = value ? Number(value) : NaN;
+    return Number.isFinite(number) && number >= 0 ? number : undefined;
+  };
+  const ms = parse('retry-after-ms');
+  if (ms !== undefined) return ms;
+  const seconds = parse('retry-after');
+  return seconds === undefined ? undefined : seconds * 1000;
 }
 
 function requestBody(request: ChatCompletionRequest) {
@@ -262,7 +365,8 @@ function parseResponse(value: unknown, requestedModel: string) {
       return {
         id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
         name: fn.name,
-        // Some servers send parsed objects; the wire format is a JSON string.
+        // Some servers send parsed objects; the wire format is a JSON string. Not parsed here:
+        // the caller parses it, and after a `length` finish it may be cut (`endedAtOutputLimit`).
         arguments:
           typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
       };

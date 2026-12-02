@@ -66,6 +66,8 @@ export type ConversationKey = {
 export type ConversationOpenReason =
   | 'first'
   | 'compaction'
+  /** The provider found the saved conversation larger than the model's context. */
+  | 'context-overflow'
   | 'prompt-changed'
   | 'model-changed'
   | 'reference-setting-changed';
@@ -132,13 +134,22 @@ export function pendingCutOff(
     ...(keptSteps === undefined ? {} : { keptSteps }),
   };
 }
-/** The note the next wake carries about a cut-off wake. */
-export function cutOffNote(cutOff: ConversationCutOff): string {
-  const head = `your previous wake (${cutOff.turnId}) was cut off (${cutOff.end}${cutOff.error === undefined ? '' : `: ${cutOff.error}`}) after ${cutOff.townCommands ?? 'an unknown number of'} tool calls that reached the town.`;
-  return (cutOff.keptSteps ?? 0) > 0
+/**
+ * The note the next wake carries about a cut-off wake. `continued`: the wake continues the
+ * conversation that kept the cut-off wake's steps; a new conversation holds none of them.
+ */
+export function cutOffNote(cutOff: ConversationCutOff, continued: boolean): string {
+  const calls = `${cutOff.townCommands ?? 'an unknown number of'} tool calls that reached the town`;
+  if (cutOff.end === 'context-overflow' && (cutOff.keptSteps ?? 0) > 0)
+    return `your previous wake (${cutOff.turnId}) ended after ${calls}, when the conversation grew larger than the model can read, so it could not write a handoff. This new conversation opens with the full context; its previousHandoff is the handoff you began that wake with, followed by the last thing you wrote in it. Only the town's records show what that wake did.`;
+  const head = `your previous wake (${cutOff.turnId}) was cut off (${cutOff.end}${cutOff.error === undefined ? '' : `: ${cutOff.error}`}) after ${calls}.`;
+  return continued && (cutOff.keptSteps ?? 0) > 0
     ? `${head} What it did up to its last completed step is above in this conversation; anything after that is not, and only the town's records show whether it took effect.`
     : `${head} What it said and saw is not in this conversation; only the town's records show what took effect.`;
 }
+/** The note a conversation opened in place of one the provider found too large carries. */
+export const CONTEXT_OVERFLOW_REOPENED_NOTE =
+  "your conversation had grown larger than the model can read, so this wake opens a new one with the full context and your last handoff (previousHandoff). The earlier conversation is not here; your notebook and the town's records remain.";
 
 /**
  * The mark written before a wake runs, so a runner stopped mid-wake is noticed at the next wake.

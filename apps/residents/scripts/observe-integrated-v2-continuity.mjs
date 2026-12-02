@@ -103,6 +103,8 @@ try {
         driver: { kind: 'opencode', model },
         maxOpportunities: plan.opportunitiesPerSegment,
         timeoutMs: plan.timeoutMs,
+        // A provider failure stops the segment for inspection instead of being retried.
+        stopOnProviderError: true,
         onProgress: (e) =>
           console.log(JSON.stringify({ condition: initialization, segment, ...e })),
       });

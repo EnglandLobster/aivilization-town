@@ -36,13 +36,9 @@ export default tseslint.config(
     // domain code as arguments, never as a module-global import of the content tables. Domain
     // packages and world must not import `@aivilization/content`; their tests may.
     files: [
-      'packages/{economy,enterprise,credit,society,commerce,collaboration,information,governance,materials,premises,memory,authority,sim-core,world}/src/**/*.ts',
+      'packages/{economy,enterprise,credit,society,commerce,collaboration,information,governance,materials,premises,memory,authority,sim-core,world,agent-runtime,llm,observability}/src/**/*.ts',
     ],
-    ignores: [
-      '**/*.test.ts',
-      // Today's offenders. This list only shrinks: a step that removes a file's content import
-      // deletes its line here, and nothing is ever added (step 9 deletes the list).
-    ],
+    ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

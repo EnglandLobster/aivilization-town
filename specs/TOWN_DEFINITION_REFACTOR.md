@@ -13,6 +13,36 @@ I checked the prior economy map (`economy-content-map.md`) and it holds up. Corr
 - `society-integrated-v1` (which CLAUDE.md and AGENTS.md still mention) no longer exists. Only
   `town-v1` and `town-interdependent-v1` remain (`oS/runProfile.ts:8-14`).
 
+## Status (2026-12-02)
+
+Steps 0–9 and S1 are merged on `scale-foundation` (step 1 folded into 2 and 3; 7b folded into 6a;
+the interface half of 8 done separately). No domain package, `world`, `agent-runtime`, `llm` or
+`observability` imports `content`, and the lint rule has no exceptions. v0 manifests,
+`worldPolicies`, journals and the historical fixture town replay byte-identically (step 0 pins).
+A toy definition with its own goods, occupations, explicit areas, institutions and feature terms
+founds, runs, reopens and replays (`apps/worker/src/openSociety/toyTownDefinition.test.ts`,
+`pnpm --filter @aivilization/residents verify:town-definition`).
+
+Still code, not definition (each blocks some non-v0 town; listed so they are not forgotten):
+
+1. Policy bounds and caps (S3): transit `maxFare`, court and logistics bounds, `maxSalaryPerDay`,
+   `maxWagePerHour`, `maxOffices`, extraction `maxSources`, premises/materials caps,
+   `OPEN_SOCIETY_MAX_RESIDENTS`. Each needs a new policy version reading its value from the
+   definition; v0 keeps today's numbers.
+2. The public procedure's founding terms (`oS/publicGovernancePolicy.ts`: majority turnout and yes
+   votes, 60 s minimum voting, 7-day execution window).
+3. Calibration inside the rhythm, vitality, rest, study and labour policies (e.g. work needs
+   health 20).
+4. `INTERDEPENDENT_ECONOMY.treasury` (3,000 per settlement, `oS/runProfile.ts`).
+5. Text restating v0: `apps/residents/src/cli.ts` help ("one district per 40 residents",
+   residence capacity "default 100"); the generated Skill naming 镇长 as the holder of office
+   levers; canonical feature help lines (accurate for canonical runs, which always use v0).
+6. Scale: S2 (index-addressable newcomer generator), S4 (founding as events / split manifest),
+   jurisdictions (a public purse per area), labour-market scope.
+7. A definition must spell out every part; there is no "v0 except …" composition, so the example
+   file is about 20 KB. Deliberate for now: a full definition is self-contained and its digest
+   says exactly what the town is.
+
 Evidence class: an implemented-code audit. The scale statements are about code paths, not
 measurements. `specs/OPEN_SOCIETY_SCALE_V1_LIMIT_AUDIT.md` (S5) already covers lifetime caps and
 O(history) hot paths. They are referenced here, not repeated.
@@ -416,6 +446,20 @@ merges first and the others are checked against its pins at merge time.
   execution windows in `oS/publicGovernancePolicy.ts`), resident-vitality's thresholds, the rhythm
   and the elapsed-activity policies, the interdependent profile's treasury, and the bounds and caps
   of every policy (S3). The generated Skill names v0's mayor where it explains office levers.
+
+**Revision at execution (2026-12-02): step 8 interface.** `init --definition FILE.json`,
+`definition show v0|--root DIR [--digest]` and `definition check FILE`. With a definition, founding
+refuses inputs that contradict it rather than ignoring them: `--count` against an explicit
+population, `--districts`/`--residence-capacity` against an explicit layout, `--initialization
+newcomers` against an explicit population, immigration without a newcomer generator, transit with
+fewer than two settlements. In a town that already has a journal, a tampered recorded definition
+is refused first by the journal's genesis hash (`invalid-open-society-journal-hash`), before the
+definition's own digest check. The example file is regenerated with
+`WRITE_TOWN_DEFINITION_EXAMPLE=1 pnpm --filter @aivilization/residents exec vitest run src/exampleTownDefinition.test.ts`.
+
+**Step 9.** The lint rule has no allowlist and also covers `agent-runtime`, `llm` and
+`observability`. AGENTS.md §4 shows content above the domains; CLAUDE.md describes the town
+definition; the stale `society-integrated-v1` and single-`town`-tool descriptions are corrected.
 
 ---
 

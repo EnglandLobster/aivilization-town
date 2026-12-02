@@ -125,7 +125,7 @@ credit 领域为纯决策函数与领域事件，不得依赖 `world`、worker�
 - `apps/worker/src/openSociety` 编排信息、认知及现有 world 事件，使用独立单写入 journal。
 - `apps/residents` 是 HTTP/CLI/驱动 adapter；居民认证必须绑定身份，不能由模型传 actor ID。
 - 居民操作统一经 `town` CLI；OpenCode 仅开放受限命令执行器，不暴露业务 MCP。Skill 为按需查阅的索引；原始公共文本不得被改写成指令。
-- 默认的原生驱动（`residentAgent.ts`）只有一个 `town` 工具，经同一受限语法与本人 token 的 CLI 执行；每次机会是新对话，不续接供应商会话，连续性只来自镇里的记录。通用的 chat-with-tools 客户端在 `packages/llm`，居民提示词与循环在 `apps/residents`；静态提示词改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`。
+- 默认的原生驱动（`resident-agent-v2`，`residentAgent.ts`）把能力目录生成为带类型的函数工具：约 25 个日常工具直接给出，其余经领域索引（`open_category`，再 `call_tool`）调用；工具数组静态不变以命中供应商提示缓存。每位居民保留一段持续的对话（`agent/<id>/conversation.json`），每次醒来只追加醒来原因和上下文差异（`contextDiff.ts`），历史不改写，超过阈值时写交接并开新对话。身份只来自本人 token。通用的 chat-with-tools 客户端在 `packages/llm`，居民提示词与循环在 `apps/residents`；静态提示词改动必须升 `RESIDENT_AGENT_PROMPT_VERSION`。
 - 开放居民模式不依赖候选动作生成器；默认上下文必须有界，更多信息由授权查询获取。
 - 城市应用的 Wiki 仅索引原始文本与作者填写的元数据；禁止自动摘要、合并观点、生成共识、评分或推荐排名。预置指南属于 `content`，不预造居民投稿。
 - 实验目录与 canonical daemon 分开；真实模型链路验收与无剧情自由运行分别报告，不能以模型文字代替事件证据。
@@ -164,12 +164,11 @@ credit 领域为纯决策函数与领域事件，不得依赖 `world`、worker�
 
 ```text
 sim-core
-├── content
 ├── credit
 ├── economy
 ├── llm
 ├── observability
-└── society (also depends on content and economy integer-allocation primitives)
+└── society (also depends on economy integer-allocation primitives)
 
 economy + sim-core
 └── enterprise
@@ -177,12 +176,23 @@ economy + sim-core
 credit + economy + enterprise + commerce + memory + sim-core + society
 └── world
 
+domain packages + world (types only, plus re-exported policy-version constants)
+└── content   (data: the frozen v0 town definition and its tables)
+
 llm + memory + sim-core + society
 └── agent-runtime
 
-domain packages + world + agent-runtime
+domain packages + world + content + agent-runtime
 └── worker / server / API / web adapters
 ```
+
+"这个镇是什么"（商品、职业、地图、开局、机构、各功能的标定）是一份由镇子保存、带版本和摘要的数据
+`TownDefinition`（`packages/world/src/townDefinition.ts`），每一部分的类型和校验归它所属的领域包。
+`content` 只是这些类型的实例（`TOWN_DEFINITION_V0`），位于领域层之上：领域包和 `world` 一律不导入
+`content`（ESLint 强制），领域函数通过参数拿到本镇的目录和条款，逻辑和校验里不出现具体内容名称。
+一个村子和一座城市取值不同的是定义数据；说明机制怎么运作的是代码加策略版本。事件 applier 不读目录，
+只做结构或状态内部的校验，回放不依赖当前代码里的内容表。v0 冻结；任何对现有内容的修改都是新的定义 id。
+详见 `specs/TOWN_DEFINITION_REFACTOR.md`。
 
 强制要求：
 
@@ -534,7 +544,7 @@ server的显式resident-society子命令复用residents daemon与OpenSocietyRunt
 
 ### 显式社会组合运行配置
 
-`worker/openSociety/runProfile`拥有`society-integrated-v1`固定发布清单，仅由运行者在新目录初始化时显式选择。它复用各领域版本化启用端口和场景来源，不生成居民同意/制度；旧默认与旧manifest不自动升级。profile来源通过既有规则查询按需读取，不新增居民命令或强制社会目标。此配置与正式单机daemon的成功不等于全部25项或分区authority交付，见`specs/SOCIETY_INTEGRATED_PROFILE_V1.md`。
+`worker/openSociety/runProfile`拥有开镇用的运行配置（现为`town-v1`与`town-interdependent-v1`），仅由运行者在新目录初始化时显式选择。配置是叠加在城镇定义之上的开镇输入（功能开关与开局覆盖），不是另一套定义；它复用各领域版本化启用端口，不生成居民同意/制度；旧默认与旧manifest不自动升级。早期的`society-integrated-v1`已删除，`specs/SOCIETY_INTEGRATED_PROFILE_V1.md`只作历史记录。
 
 ### 完整社会事实投递
 

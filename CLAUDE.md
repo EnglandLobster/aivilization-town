@@ -96,7 +96,7 @@ as a comparison driver.
 
 ```sh
 pnpm --filter @aivilization/residents... build
-pnpm residents init --root .local/open-residents/my-town --count 2   # --profile society-integrated-v1, --initialization newcomers
+pnpm residents init --root .local/open-residents/my-town --count 2   # --profile town-v1|town-interdependent-v1, --initialization newcomers
 pnpm residents init --root .local/open-residents/my-town --definition apps/residents/examples/toy-noodle-town.json  # found from a town definition file
 pnpm residents definition show v0 > my-town.json   # start a definition from v0; `definition check FILE`, `definition show --root DIR [--digest]`
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6 [--driver agent|opencode] [--model <model>]
@@ -119,7 +119,9 @@ their manifests; new features are enabled on them only by explicit `pnpm residen
 - **`packages/authority`** — no internal deps. Principals and resource-control primitives (offer/accept
   control handover, bound control, principal snapshots/operations) shared by the domain packages below.
 - **Domain packages (pure decisions + event appliers, no I/O, never depend on `world` or apps):**
-  - `content` — scenarios, locations, seeded guides/defaults.
+  - `content` — data, not logic: the frozen v0 town definition (`TOWN_DEFINITION_V0`) and the tables
+    it is built from, plus seeded guides. It sits above the domains (type imports from them); no
+    domain package or `world` may import it (lint-enforced).
   - `economy` — accounts/double-entry, inventory math, AMM/pricing, recipes/production chains, external trade.
   - `enterprise` — firm aggregate: cash, ownership shares, membership, solvency, bankruptcy, dividends.
   - `credit` — the single town bank: deposits, loans, amortization, default, reserve ratio.
@@ -152,6 +154,23 @@ their manifests; new features are enabled on them only by explicit `pnpm residen
   frame loop does not trigger React renders); `client/map/logic/` holds framework-independent map logic
   covered by Node tests. `pnpm --filter @aivilization/web dev` runs Vite on :4318, proxying the API to
   :4317. Its product/design contract is `docs/FRONTEND_SYSTEM.md`.
+
+### The town definition: what this town is, as data
+
+Goods, units, recipes, occupations, physiology/tax/wage/credit terms, the map, the founding
+endowment and population, institutions, and every feature's calibration form one versioned,
+content-addressed `TownDefinition` (`packages/world/src/townDefinition.ts`). Each part's type and
+`assert*` validator live in the bounded context that owns it. Domain functions receive the town's
+catalogs and terms as **arguments** (they travel on `WorldCommandPolicies`); they never read module
+globals and never contain content names. Event appliers never consult catalogs, so replay does not
+depend on today's tables. A manifest records its definition (`townDefinition` +
+`provenance.townDefinition = id@digest`) only when it is not v0; old towns resolve to the frozen
+`TOWN_DEFINITION_V0`, and any change to today's content is a new definition id. The dividing rule:
+if a village and a city would want different values, it is definition; if it says how a mechanism
+works, it is code plus a policy version. `pnpm residents definition show v0` prints v0 as a
+starting point; `init --definition FILE.json` founds from a file. Plan, decisions and remaining
+items: `specs/TOWN_DEFINITION_REFACTOR.md`; the v0 pins and the historical fixture town in
+`apps/worker/src/openSociety/v0*.test.ts` prove v0 bytes never change.
 
 ### Event-sourced, replayable, deterministic
 
@@ -253,8 +272,8 @@ never from a model-supplied actor ID. Residents set their own goals.
 - **Experimental features register once** in `apps/worker/src/experimentalFeatures.ts`: one spec
   entry (`key`, `policyVersion`, `cliFlag`, `envVar`, `createManifestParameters`, optional
   `withCommandPolicy`) drives CLI parsing, manifest declaration, and the policies factory. A new
-  feature should touch: the registry, its content defaults, its settlement/exposure wiring, and
-  `runtime.env.example` — nothing else. Default-off is mandatory until evidence promotes it.
+  feature should touch: the registry, its terms in the town definition's `features` part (v0 values
+  in `content`), its settlement/exposure wiring, and `runtime.env.example` — nothing else. Default-off is mandatory until evidence promotes it.
 - TypeScript is strict with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and
   `verbatimModuleSyntax`. Use `import type` for type-only imports (enforced), and never leave floating
   promises (enforced).

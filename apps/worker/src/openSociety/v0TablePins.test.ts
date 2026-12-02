@@ -1,0 +1,58 @@
+/**
+ * Pins of the v0 town tables that live outside `@aivilization/content` (town-definition refactor,
+ * step 0 guard rails; the content tables are pinned in packages/content/src/v0TablePins.test.ts).
+ *
+ * HOW TO UPDATE THESE PINS. The refactor (specs/TOWN_DEFINITION_REFACTOR.md) must leave every v0
+ * value unchanged. A step may update a pin here only when it ADDS a field without changing any
+ * existing value, and its commit message must say which pin moved and why. Changing an existing
+ * value is a new town definition, never an edit of v0. Run this file to see the new digests.
+ */
+import { PREMISES_POLICY, PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
+import { expect, test } from 'vitest';
+import { digest } from './journal';
+import { PROCESSED_COMMODITIES, TOWN_DISTRICT_ENDOWMENT } from './manifest';
+import { presetPublicOffices } from './publicGovernancePolicy';
+import { INTERDEPENDENT_ECONOMY, TOWN_FEATURES, TOWN_INFRASTRUCTURE } from './runProfile';
+
+/** The office roster for every combination of the six switches that shape it (2^6 rosters). */
+function everyOfficeRoster() {
+  return Array.from({ length: 2 ** 6 }, (_, mask) => {
+    const on = (bit: number) => (mask & (1 << bit)) !== 0;
+    const options: Parameters<typeof presetPublicOffices>[0] = {
+      immigration: on(0),
+      relief: on(1),
+      transit: on(2),
+      services: on(3),
+      logistics: on(4),
+      courts: on(5),
+    };
+    return { options, offices: presetPublicOffices(options) };
+  });
+}
+
+test('v0 tables outside content are byte-stable', () => {
+  expect({
+    // premises: construction materials, caps and rates (resident-premises-v2) and public land use.
+    PREMISES_POLICY: digest(PREMISES_POLICY),
+    PUBLIC_LAND_USE_POLICY: digest(PUBLIC_LAND_USE_POLICY),
+    // oS/manifest.ts: what each district brings (treasury, bank, market pools), and the goods
+    // the raw-materials-only outside market leaves out.
+    TOWN_DISTRICT_ENDOWMENT: digest(TOWN_DISTRICT_ENDOWMENT),
+    PROCESSED_COMMODITIES: digest([...PROCESSED_COMMODITIES].sort()),
+    // oS/runProfile.ts: the profile feature bundle, the interdependent economy, the umbrella.
+    TOWN_FEATURES: digest(TOWN_FEATURES),
+    INTERDEPENDENT_ECONOMY: digest(INTERDEPENDENT_ECONOMY),
+    TOWN_INFRASTRUCTURE: digest(TOWN_INFRASTRUCTURE),
+    // oS/publicGovernancePolicy.ts: the public offices (seats, actions, terms, salaries).
+    officeRosters: digest(everyOfficeRoster()),
+  }).toEqual({
+    PREMISES_POLICY: 'f8741e959acc1f36b923623eee4114aa3e6aff8100c3fcadde40dd1dca5e618b',
+    PUBLIC_LAND_USE_POLICY: 'e19efb48ad7cb4e1486f4b16252e5d9b00cfc7fef7b717c3822053d2d553181f',
+    TOWN_DISTRICT_ENDOWMENT: '37a7d44ca884033b25c994bbcee429ae69cdf785cdc5161b575956aa5351d51a',
+    PROCESSED_COMMODITIES: '733249baa1bfbaefedb77bf883d9871f4017d4b2bb8561682f9fabaddd4f8e66',
+    TOWN_FEATURES: '554e5426e790d0019fcc4c108a11517e67461a5a3459c799fa595ff6184e88df',
+    INTERDEPENDENT_ECONOMY: 'cba09b0952e0e9244a58715528b1f99d2c776ad50aef5742df9fa0e0368a0f67',
+    TOWN_INFRASTRUCTURE: '524385e1ad5cd4b517a41c7730f0e3ab15cda60e6dd3c909672d2c08212fbeb9',
+    officeRosters: '4140e4ed31e211e5a1b4db00bd3c669c9da9935b7a931cdeda8bd00acdb18df5',
+  });
+});

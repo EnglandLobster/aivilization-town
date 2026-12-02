@@ -316,6 +316,13 @@ keep exercising v0.
 4 (rebase on 2) → 5 → 6 → {7b, 8} in parallel → 9. S1 can run any time after 2. S2 after 6. S3 and
 S4 after 5.
 
+**Revision at execution (2026-12-01): step 1 is folded into steps 2 and 3.** Moving the concept types
+into `society` and `economy` while those packages still import values from `content` would create a
+package cycle (content → society → content). So each domain moves its own types _and_ cuts its
+`content` imports in the same step: step 2 for society (occupation types, the service-quality
+version), step 3 for economy (goods and recipe types). Steps 0, 2, 3 and 7a start together; step 0
+merges first and the others are checked against its pins at merge time.
+
 ---
 
 ## 5. Risks and open questions for the owner

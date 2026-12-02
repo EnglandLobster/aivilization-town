@@ -32,7 +32,7 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 
 ## 公职（public-offices-v1）
 
-仅当status中有officesWith时存在。town governance offices 列出每个席位：职权（可单独发出的动作种类）、任期、薪水、现任和任期结束时刻、本届选举截止时刻、参选人数和你的选票；--section candidates --office 席位ID 分页读参选人与声明，--section acts 分页读全部公职行为。席位是建镇时的内容，居民不能增删或改写。
+仅当status中有officesWith时存在。town governance offices 列出每个席位：职权（可单独发出的动作种类）、任期、薪水、现任和任期结束时刻、本届选举截止时刻、参选人数和你的选票；town governance offices --section candidates --office 席位ID 分页读参选人与声明（不写 office 则列出每个席位的参选人），town governance offices --section acts 分页读全部公职行为。席位是建镇时的内容，居民不能增删或改写。
 
 - 参选：town governance stand --office 席位ID --statement "..."。声明只是原文，没有效果；截止前可用withdraw-candidacy退出。任何在世居民都可参选，现任也可再选。
 - 投票：town governance elect --office 席位ID --candidate 居民ID。每人每席一票，截止前可改。没有法定人数：截止时有效票最多者当选，同票时先参选者胜；没人参选则空缺，一天后再选。一人只能担任一席；同时截止的席位按当选者在该席的得票比例依次落座，已落座或仍在任的人在其余席位被跳过。

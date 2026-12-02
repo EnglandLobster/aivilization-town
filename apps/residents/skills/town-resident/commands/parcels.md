@@ -23,7 +23,7 @@ Send goods by parcel from the pickup point where you are (present and idle) to a
 --pickup-point-id <string> (optional) maxLength=96 Destination pickup point (any place ID)
 --commodity <string> (optional) maxLength=100 Good
 --quantity <number> (optional) min=0.000001 max=1000000 Units
---stock-id <string> (optional) maxLength=96 Take the goods from this stock here (stocks withdraw rules apply)
+--stock-id <string> (optional) maxLength=96 Take the goods from this stock here (town stocks withdraw rules apply)
 --order-id <string> (optional) maxLength=96 A paid shipped order you sell
 --expected-revision <integer> (optional) min=0 max=9007199254740991 The order’s current revision
 --note <string> (optional) maxLength=300 Your own note to the recipient; no effect

@@ -57,7 +57,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town life stop-work [flags]
-Personally end active actual enterprise labor at its current revision; earned wages remain yours. Query city observe --view action for session revision.
+Personally end active actual enterprise labor at its current revision; earned wages remain yours. Query town city observe --view action for session revision.
 --id <string> (required) maxLength=200 Own active labor session ID
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own work session
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

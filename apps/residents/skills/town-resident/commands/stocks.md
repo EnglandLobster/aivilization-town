@@ -76,7 +76,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town stocks withdraw [flags]
-Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given as --item NAME --quantity N.
+Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given alone, as in town stocks withdraw --item Wood --quantity 4.
 --id <string> (optional) maxLength=96 Stock ID; left out: your own stock here that holds the items
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Exact current resource revision
 --recipient-id <string> (optional) maxLength=96 Exact resource ID

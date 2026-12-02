@@ -198,7 +198,7 @@ test('main path: a vote sets the terms; seats run out; riders wait, pay, board a
   expect(t.transit().nextAt).toBe(founded + HOUR);
   const reference = t.r.townReference().text;
   expect(reference).toContain(
-    'TRANSIT [transit departures, transit ride] (town-transit-v1 revision 1)',
+    'TRANSIT [transit_departures, transit_ride] (town-transit-v1 revision 1)',
   );
   expect(reference).toContain('Each departure costs 10 to run (48 departures, 480 a day)');
   // Terms are bounded in code: a cost under the floor for its seats and speed is refused.

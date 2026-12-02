@@ -106,7 +106,7 @@ export const MATERIAL_TOOLS = [
   ),
   tool(
     'stocks.withdraw',
-    'Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given as --item NAME --quantity N.',
+    'Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given alone, as in town stocks withdraw --item Wood --quantity 4.',
     true,
     {
       id: text('Stock ID; left out: your own stock here that holds the items', 96),
@@ -162,7 +162,7 @@ export const MATERIAL_TOOLS = [
   ),
   tool(
     'production.define',
-    'Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with production create --recipe-id ID. A name grants no effect or value.',
+    'Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with town production create --recipe-id ID. A name grants no effect or value.',
     true,
     {
       id: text('New product ID: 2-48 lowercase letters, digits or -', 48),
@@ -222,7 +222,7 @@ export const MATERIAL_TOOLS = [
   ),
   tool(
     'production.start',
-    'Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (production read workWindow) ends with the work. Leave early with production leave; output requires actual labor.',
+    'Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (workWindow in town production read) ends with the work. Leave early with town production leave; output requires actual labor.',
     true,
     {
       id,

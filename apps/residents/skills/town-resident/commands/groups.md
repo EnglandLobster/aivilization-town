@@ -102,7 +102,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town groups transfer [flags]
-Legacy unconverted groups only: transfer to an existing member. Controlled groups use resources offer/accept for independent agreement.
+Legacy unconverted groups only: transfer to an existing member. Controlled groups use town resources offer / accept for independent agreement.
 --group-id <string> (required) maxLength=96 Group ID
 --target-id <string> (required) maxLength=96 Member ID
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own group

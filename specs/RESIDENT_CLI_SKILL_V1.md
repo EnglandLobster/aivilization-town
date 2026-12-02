@@ -43,6 +43,9 @@ the open resident opportunity loop only, not canonical planning stages.
 Runtime context transport hints are adapted without altering original resident
 content. Historical city-app guides and journals remain verbatim; Skill explains
 legacy capability notation and routes users to current CLI help.
+The Skill sources mark each command once; the committed pages and `town wiki` show the
+command-line form, and the native resident agent's `read_guide` shows the same pages with
+every command as a function call (`commandForms.ts`, 2026-12-02).
 
 ## Compatibility and provenance
 

@@ -25,7 +25,7 @@ export const LOGISTICS_TOOLS = [
       pickupPointId: text('Destination pickup point (any place ID)', 96),
       commodity: text('Good', 100),
       quantity: number('Units', 0.000001),
-      stockId: text('Take the goods from this stock here (stocks withdraw rules apply)', 96),
+      stockId: text('Take the goods from this stock here (town stocks withdraw rules apply)', 96),
       orderId: text('A paid shipped order you sell', 96),
       expectedRevision: integer('The order’s current revision'),
       note: text('Your own note to the recipient; no effect', 300),

@@ -83,7 +83,8 @@ export function marketOfferCatalog(
   return {
     ...page,
     items: page.items.map((id) => offerEntry(s.offers[id]!)),
-    note: 'Active offers, newest first. Terms are the seller’s own; read the whole offer with town offers read --id ID.',
+    note: 'Active offers, newest first. Terms are the seller’s own; readWith reads the whole offer.',
+    readWith: 'town offers read --id ID',
   };
 }
 

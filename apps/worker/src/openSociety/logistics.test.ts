@@ -221,7 +221,7 @@ test('a shipped order end to end: list, order with escrow, ship, wait at the pic
   const [a, b] = t.ids;
   expect(t.r.manifest.provenance).toMatchObject({ logistics: 'town-logistics-v1' });
   const reference = buildTownReference(t.r.state.world, policiesOf(t.r)).text;
-  expect(reference).toContain('LOGISTICS [parcels quote, list; governance status]');
+  expect(reference).toContain('LOGISTICS [parcels_quote, parcels_list; governance_status]');
   expect(reference).toContain('standard: 2 + 0.05/min + 0.2/unit, transit x3, 200 units/day');
   t.ok(a, 'offers.publish', {
     id: 'apples',

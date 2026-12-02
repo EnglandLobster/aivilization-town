@@ -2,7 +2,7 @@ import { tool, text, choice, page } from './capabilitySchema';
 const request = {
   type: 'object' as const,
   description:
-    'Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read principals read first.',
+    'Exact JSON request: resourceKind,resourceId,resourceRevision,controlVersion, plus command for custody or operation for an administrative action. Read town principals read first.',
 };
 export const RESOURCE_PRINCIPAL_TOOLS = [
   tool(

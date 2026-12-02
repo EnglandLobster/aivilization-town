@@ -190,12 +190,15 @@ export function cliOverview(): string {
   const everyday = EVERYDAY_COMMANDS.map((c) => `town ${c.route} — ${c.plain}`).join('\n');
   return `Groups by area (town help <group>; what each is for: town wiki capabilities.md):\n${areas}\nEveryday commands (flags: town <group> <operation> --help):\n${everyday}`;
 }
-/** The Skill capability index: every group with a plain line, by area. */
+/**
+ * The Skill capability index: every group with a plain line, by area. Commands are marked for
+ * rendering per driver (`renderGuide`).
+ */
 export function capabilityIndexPage(): string {
   const areas = CLI_GUIDE_AREAS.map(
     (area) =>
-      `## ${area.title}\n\n${area.groups.map((g) => `- [${g.group}](commands/${g.group}.md)：${g.plain}。\`town help ${g.group}\``).join('\n')}`,
+      `## ${area.title}\n\n${area.groups.map((g) => `- [${g.group}](commands/${g.group}.md)：${g.plain}。\`⟦town help ${g.group}⟧\``).join('\n')}`,
   ).join('\n\n');
-  const everyday = EVERYDAY_COMMANDS.map((c) => `- \`town ${c.route}\`：${c.plain}`).join('\n');
-  return `# 能力索引\n\n按生活领域排列，每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`town <分类> <操作> --help\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
+  const everyday = EVERYDAY_COMMANDS.map((c) => `- \`⟦town ${c.route}⟧\`：${c.plain}`).join('\n');
+  return `# 能力索引\n\n按生活领域排列，每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`⟦town <分类> <操作> --help‖=describe_tools {"names":["工具名"]}⟧\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
 }

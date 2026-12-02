@@ -188,7 +188,7 @@ export async function runResidentCli(
     }
     if (argv[0] === 'context') {
       if (argv.length !== 1) throw new Error('context-takes-no-arguments');
-      return output(residentCliContext(await townRequest(connected(), '/context')));
+      return output(residentCliContext(await townRequest(connected(), '/context'), 'command-line'));
     }
     if (argv[0] === 'apps' && (argv[1] === '--help' || (argv.length === 3 && argv[2] === '--help')))
       return output(APPS_HELP);

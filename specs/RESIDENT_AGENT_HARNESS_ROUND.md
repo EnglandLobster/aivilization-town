@@ -235,3 +235,67 @@ Kept where one might expect optional: `groups reject` and `orders cancel`, becau
 or ends something another person is party to; `records put/delete`, because a register entry can
 be written by other editors; `programs check`, because it rehearses the exact version a run
 needs; `governance close`, because anyone may close and the ballots belong to others.
+
+**B. Tool index and wording** (`apps/residents/src/residentAgentTools.ts`, `commandForms.ts`,
+guide sources; prompt `resident-agent-prompt-v12`, Skill `town-resident-skill-v100`):
+
+- The index is three tools instead of `open_category`: `list_tools {area?, search?}` returns one
+  line per tool in catalog order, `name(required, optional?: type) — purpose` (the purpose is the
+  description's opening sentences, about 160 characters; a tool in the tools array is named only);
+  `area` takes an area or a group, `search` matches name, description and group purpose across
+  all areas or within one. `describe_tools {names}` returns the full schema of up to 8 tools.
+  `call_tool` is unchanged, and a refused call still returns that tool's schema. An area listing is
+  0.9k–5.6k characters (the old one 4.1k–18.9k), so reopening is cheap.
+- Measured on the 2026-12-01 traces (46 conversations that used the index: 95 area openings and
+  their `call_tool` targets): the old index put 769,206 characters into them as recorded (780,839
+  on today's catalog). The new one would have put 299,773: the same 95 listings (222,130) plus one
+  `describe_tools` per conversation for each distinct tool then run through `call_tool` that is
+  not in the new tools array (127 fetches, 77,643). That is 39% of the recorded figure; reopenings
+  are counted at full price.
+- Everyday set, by rule (stated in the code): every capability called at least 12 times in that
+  run, direct or through `call_tool` under any spelling, not counting calls package C made
+  unnecessary (`stocks_create`), plus `cognition_list` and `memory_search`, which the system prompt
+  names. Entered: `governance_offices`, `orders_read`, `education_apply-exam`,
+  `governance_employment`, `governance_elect`, `history_list`, `orders_accept`,
+  `governance_status`. Left: `education_study`, `market_trade`, `messages_read`,
+  `production_create`, `stocks_create`. The threshold is 12 rather than 10 to keep the array near
+  its size (10 adds `orders_create` and `orders_pay`, 1.2k): 28 capabilities and four index tools,
+  22,330 characters (v11: 21,199).
+- Argument notes are only where that run shows an argument still given wrong: `section` of
+  `governance_offices` (an office ID put there), `expectedRevision` of `orders_accept`,
+  `orders_confirm` and `parcels_send` (left out; it stays required as consent), `evidenceIds` of
+  `cognition_update` (IDs the resident cannot see). The six older notes are gone (their arguments
+  became optional or showed no failures). A tool name written with `_` for `-`
+  (`education_apply_exam`, 3 failures) now finds its tool.
+- Wording. Guide sources mark each command once (`⟦town orders read --id ID⟧`, `⟦--flag⟧`, and
+  `⟦cli text‖call⟧` where the CLI has an alias of its own, such as `town apps`); `renderGuide`
+  keeps the text as written for the CLI and the committed pages, and gives the call the grammar
+  (`parseResidentCommand`, `parseCapabilityFlags`) parses it to for the native agent. A value that
+  is not a literal of its type (`--quantity 数量`) stays a bare slot. An unparseable marker throws,
+  so it cannot ship. Rewritten at source because they did not parse: `town sites estimate` (no such
+  command; now `construction plan`), `--beneficiary-kind resident或collective` (now
+  `resident/collective`), and a few CLI-only sentences (running a command, `--request-id`, stdin,
+  apps aliases), which now have a native-form sentence beside them. `execution.md`, the apps pages
+  and the SKILL entry say per driver how to run, look up and retry.
+- Context hints and results are converted for the native driver at `residentCliContext` /
+  `residentCliResult` (`functionFormText`): a `town` route and the flags of that capability that
+  follow, parsed by the grammar; `/ op` for another operation of the same group; a lone flag as its
+  argument name. Only worker navigation keys (`…With`, `expandedBy`, `error` and the like) are
+  touched; resident text never is. A string with anything that does not convert exactly is left
+  whole. `residentCliContext` defaults to function form because `residentAgent.ts` (not this
+  package's file) calls it without a form; the `town` CLI and OpenCode pass `command-line`, and the
+  native context drops the CLI `interface` and `contract` (the system prompt says the same).
+- Changed in the worker, because they could not be converted exactly at the boundary: catalog
+  descriptions that named a route without `town` (`governance housing`, `production leave`, …) now
+  write the `town` command line; two result notes that embedded a command (`offers list`,
+  `parcels list`) now carry it in `readWith` / `collectWith`; and the town reference, which only the
+  native agent reads, names its pointers in function form (`[city_observe {"view":"locations"}]`).
+  Its version stays `town-reference-v1` (derived text; the prompt bump already opens new
+  conversations). Four worker tests asserting reference headings were updated.
+- System prompt 6,673 → 6,364 characters: the translation paragraph is gone; the index paragraph
+  describes the new tools, and one line says how a call is written.
+- `verify-cli.mjs` called `subscriptions follow`, `notifications list/read` and `feed share`, none
+  of which any catalog defines; that part is removed, the rest passes unchanged.
+- A test fails if the system prompt, the tools, any guide page as `read_guide` returns it, a
+  context of a town with every optional feature, or its reference shows a `town` command line or a
+  `--flag`.

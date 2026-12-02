@@ -83,7 +83,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance propose [flags]
-Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from governance housing, enabled set-employment with complete terms from governance employment, enabled set-relief (axis, below, amount; amount 0 is off) paid from the treasury at each daily boundary, enabled set-transit (fare, headwayMinutes, seats, speedFactor, costPerDeparture within the bounds town transit departures shows), enabled set-services (complete wagesPerHour for every public occupation and care feePerHour, publicShare, capacityPerHour), enabled set-logistics (complete parcel terms: standard and express each baseFee, feePerMinute, feePerUnit, speedFactor, dailyCapacityUnits, plus holdingMs; expectedRevision from governance status enacted.logistics), enabled pay: one whole payment of existing public money, or, where offices are enabled, set-bank, set-immigration, remove-officer (officeId, holderId, reason) and invalidate-decision naming an office act (a judge ruling included); where a court is enabled, set-courts (terms: filingFee, maxOrderedPayment, pendingLimitMs, docketCapacity). Read governance status for scope and public account balances; residents cannot create public jurisdiction.
+Propose exact set-tax/set-budget/set-subsidy/set-procedure terms and expectedRevision, invalidate-decision with proposalId/expectedRevision/reason, enabled set-housing with complete terms from town governance housing, enabled set-employment with complete terms from town governance employment, enabled set-relief (axis, below, amount; amount 0 is off) paid from the treasury at each daily boundary, enabled set-transit (fare, headwayMinutes, seats, speedFactor, costPerDeparture within the bounds town transit departures shows), enabled set-services (complete wagesPerHour for every public occupation and care feePerHour, publicShare, capacityPerHour), enabled set-logistics (complete parcel terms: standard and express each baseFee, feePerMinute, feePerUnit, speedFactor, dailyCapacityUnits, plus holdingMs; expectedRevision from enacted.logistics in town governance status), enabled pay: one whole payment of existing public money, or, where offices are enabled, set-bank, set-immigration, remove-officer (officeId, holderId, reason) and invalidate-decision naming an office act (a judge ruling included); where a court is enabled, set-courts (terms: filingFee, maxOrderedPayment, pendingLimitMs, docketCapacity). Read town governance status for scope and public account balances; residents cannot create public jurisdiction.
 --id <string> (required) maxLength=160 Public proposal or objection ID
 --text <string> (required) maxLength=4000 Your original reason
 --action <object> (required) Exact action JSON: kind, expectedRevision, terms; invalidation uses proposalId/reason; pay uses source ({"kind":"treasury"} or {"kind":"budget","service":S}), recipient ({"kind":"resident"|"enterprise"|"common-account","id":ID} or a public account), amount and purpose, without expectedRevision. No actor, authority or formula fields.
@@ -155,7 +155,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance stand [flags]
-Stand for an office in its open election, with a short statement (text only, no effect). Any living resident may; withdraw with governance withdraw-candidacy.
+Stand for an office in its open election, with a short statement (text only, no effect). Any living resident may; withdraw with town governance withdraw-candidacy.
 --office <string> (required) maxLength=160 Office ID
 --statement <string> (required) maxLength=500 Your statement
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -187,9 +187,9 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance act [flags]
-As the current holder of an office, issue one action that office holds, alone and at once: same action JSON and checks as governance propose, executed immediately and recorded as a public act. Residents can reverse it by a direct invalidate-decision naming the act, and remove a holder with remove-officer.
+As the current holder of an office, issue one action that office holds, alone and at once: same action JSON and checks as town governance propose, executed immediately and recorded as a public act. Residents can reverse it by a direct invalidate-decision naming the act, and remove a holder with remove-officer.
 --office <string> (required) maxLength=160 Office ID you hold
---action <object> (required) Exact action JSON as for governance propose (kind, expectedRevision, terms; pay as documented). Only kinds your office lists.
+--action <object> (required) Exact action JSON as for town governance propose (kind, expectedRevision, terms; pay as documented). Only kinds your office lists.
 --text <string> (optional) maxLength=2000 Optional public reason
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.

@@ -282,7 +282,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
         minItems: 1,
         maxItems: 8,
         description:
-          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. \'town travel go --target-location-id workshop\'. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); production gather with forSeconds gathers and works in one step.',
+          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or the same as one command line: town travel go --target-location-id workshop. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); town production gather with forSeconds gathers and works in one step.',
       },
     },
     ['note', 'steps'],
@@ -380,7 +380,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'work',
     'AgentWork',
-    'Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect city observe --view rules --section labor.',
+    'Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect town city observe --view rules --section labor.',
     {
       occupationName: text('Occupation', 100),
       laborSeconds: { ...number('Labor seconds', 1), maximum: 28_800 },
@@ -391,7 +391,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'produce',
     'AgentProduce',
-    'Legacy production, disabled when physicalProduction is enabled. In that mode use production recipes/create/start or sources list and production gather/start; actual labor is required.',
+    'Legacy production, disabled when physicalProduction is enabled. In that mode use town production recipes / create / start or town sources list and town production gather / start; actual labor is required.',
     {
       ...commodity,
       availableLaborSeconds: { ...number('Labor seconds', 1), maximum: 28_800 },
@@ -402,7 +402,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'stop_work',
     'AgentStopWork',
-    'Personally end active actual enterprise labor at its current revision; earned wages remain yours. Query city observe --view action for session revision.',
+    'Personally end active actual enterprise labor at its current revision; earned wages remain yours. Query town city observe --view action for session revision.',
     {
       id: text('Own active labor session ID', 200),
       expectedRevision: integer('Current session revision'),
@@ -411,7 +411,7 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'claim_wage',
     'AgentClaimWage',
-    'Collect only your own earned unpaid wage, including after leaving a firm. Use claim revision from city observe --view labor --section ID. Payment is limited by real employer cash and records withholding.',
+    'Collect only your own earned unpaid wage, including after leaving a firm. Use claim revision from town city observe --view labor --section ID. Payment is limited by real employer cash and records withholding.',
     {
       id: text('Own labor session and claim ID', 200),
       expectedRevision: integer('Current claim revision'),

@@ -196,13 +196,16 @@ test('Skill links resolve, every capability has documentation, and pages are bou
 
 test('context replaces interface hints without rewriting resident original text', () => {
   const original = '我在旧记录里写过 files.create 和 town_invoke';
-  const context = residentCliContext({
-    capabilities: ['files'],
-    contract: ['old'],
-    cognition: { items: [{ statement: original, expandedBy: 'cognition.list' }] },
-    memories: { items: [{ summary: original }] },
-    publicServices: { readWith: 'files.read' },
-  });
+  const context = residentCliContext(
+    {
+      capabilities: ['files'],
+      contract: ['old'],
+      cognition: { items: [{ statement: original, expandedBy: 'cognition.list' }] },
+      memories: { items: [{ summary: original }] },
+      publicServices: { readWith: 'files.read' },
+    },
+    'command-line',
+  );
   expect(context).not.toHaveProperty('capabilities');
   expect(context.cognition?.items[0]).toEqual({
     statement: original,
@@ -218,7 +221,10 @@ test('a notebook context (resident-memory-v1) gets no empty cognition previews a
     selfPage: null,
     index: { items: [], readWith: 'town cognition list --key KEY' },
   };
-  const context = residentCliContext({ capabilities: [], contract: [], notebook, memories: {} });
+  const context = residentCliContext(
+    { capabilities: [], contract: [], notebook, memories: {} },
+    'command-line',
+  );
   expect(context).not.toHaveProperty('cognition');
   expect(context).toMatchObject({ notebook });
 });

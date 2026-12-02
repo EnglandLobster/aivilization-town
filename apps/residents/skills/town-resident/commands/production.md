@@ -47,7 +47,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town production define [flags]
-Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with production create --recipe-id ID. A name grants no effect or value.
+Define a new product as a recipe over existing goods (resident-products-v1). Its satiety and utility per unit are what its inputs supply, divided by the units made; work is at least one minute per input unit. A public, permanent definition under your name: anyone may then make it with town production create --recipe-id ID. A name grants no effect or value.
 --id <string> (required) maxLength=48 New product ID: 2-48 lowercase letters, digits or -
 --name <string> (required) maxLength=60 Your product name
 --description <string> (optional) maxLength=300 Your description
@@ -102,7 +102,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town production start [flags]
-Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (production read workWindow) ends with the work. Leave early with production leave; output requires actual labor.
+Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (workWindow in town production read) ends with the work. Leave early with town production leave; output requires actual labor.
 --id <string> (required) maxLength=96 Exact resource ID
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands (you are listed)
 --until <integer> (optional) min=0 max=9007199254740991 Simulation milliseconds

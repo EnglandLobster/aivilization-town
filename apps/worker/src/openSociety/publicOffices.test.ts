@@ -831,11 +831,11 @@ test('the context carries my part and a signpost, the reference the seats, withi
   expect(Buffer.byteLength(JSON.stringify(later))).toBeLessThan(600);
   // The reference: seats, powers, salaries and bank rates; no resident; stable across activity.
   const reference = r.townReference();
-  expect(reference.text).toContain('OFFICES [governance offices] (public-offices-v1)');
+  expect(reference.text).toContain('OFFICES [governance_offices] (public-offices-v1)');
   expect(reference.text).toContain(
     'mayor 镇长 (mayor): set-budget, pay, set-employment, control-resource',
   );
-  expect(reference.text).toContain('BANK [governance offices] (public-bank-rates-v1 revision 1)');
+  expect(reference.text).toContain('BANK [governance_offices] (public-bank-rates-v1 revision 1)');
   for (const id of ids) expect(reference.text).not.toContain(id);
   const officesText = reference.text
     .split('\n')

@@ -36,6 +36,15 @@ export {
   type HistoryStream,
 } from './openSociety/residentHistory';
 export type { JournalRecoveryReport } from './openSociety/journalRecovery';
+export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefinition';
+/** The town-definition seam interfaces found, verify and export towns through. */
+export { TOWN_DEFINITION_V0 } from '@aivilization/content';
+export {
+  assertTownDefinition,
+  townDefinitionDigest,
+  townDefinitionReference,
+  type TownDefinition,
+} from '@aivilization/world';
 export * from './experimentalFeatures';
 export * from './agentScheduling';
 export * from './agentCycleRunner';

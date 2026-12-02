@@ -450,6 +450,9 @@ export function createOpenSocietyManifest(input: {
     input.count !== population.residents.length
   )
     throw new Error('explicit-population-count-mismatch');
+  // Explicit residents are founded as written, where written: never as arriving newcomers.
+  if (population.kind === 'explicit' && input.initialization === 'newcomers')
+    throw new Error('explicit-population-cannot-found-as-newcomers');
   const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
   if (!Number.isSafeInteger(count) || count < 1 || count > OPEN_SOCIETY_MAX_RESIDENTS)
     throw new Error(`open-experiment-count-must-be-1-to-${OPEN_SOCIETY_MAX_RESIDENTS}`);

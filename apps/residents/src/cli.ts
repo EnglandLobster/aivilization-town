@@ -214,8 +214,8 @@ const HELP = `Open Agent Society — one authoritative experimental town
           needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY
           (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing
           conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed; past
-          AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 64000) prompt tokens the resident writes a handoff and the next
-          wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 112000) is closed
+          AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 160000) prompt tokens the resident writes a handoff and the next
+          wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 220000; set both lower for a model with a window under 256k) is closed
           AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished
           wakes out of the saved conversation
           [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff

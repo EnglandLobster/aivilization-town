@@ -37,8 +37,8 @@ test('the agent driver is the default and fails up front, naming what is missing
     driverVersion: 'resident-agent-v2',
     promptVersion: 'resident-agent-prompt-v13',
     townReference: 'on',
-    compactTokens: 64_000,
-    hardLimitTokens: 112_000,
+    compactTokens: 160_000,
+    hardLimitTokens: 220_000,
     reasoningAcrossWakes: 'keep',
   });
   expect(JSON.stringify(flagged)).not.toContain('provider-secret');
@@ -62,7 +62,7 @@ test('the agent driver is the default and fails up front, naming what is missing
     hardLimitTokens: 60_000,
   });
   expect(() =>
-    resolveResidentDriver({}, { ...env, AIVILIZATION_RESIDENT_COMPACT_TOKENS: '200000' }),
+    resolveResidentDriver({}, { ...env, AIVILIZATION_RESIDENT_COMPACT_TOKENS: '300000' }),
   ).toThrow('AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below');
 });
 

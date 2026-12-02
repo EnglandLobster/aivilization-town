@@ -70,15 +70,17 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
 export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 /**
  * Prompt tokens at which a conversation is closed after the wake: the resident writes a handoff
- * and the next wake starts a new conversation. About 2.5 times the opening of a real wake (system
- * prompt, tools, reference and context: about 24k tokens in the run of 2026-11-29), so a
- * conversation holds several wakes; well inside the 128k windows of current models, where long
- * contexts still read reliably; and a bound on the cost of every call, which grows with the
- * conversation even when most of it is served from the cache.
+ * and the next wake starts a new conversation. A conversation opens at about 15k tokens and a
+ * wake adds about 6k, so this holds twenty-odd wakes; at 64,000 it held five or six, and the
+ * resident lost their working memory that often. In the run of 2026-12-02 (a model with a
+ * 1M-token window) wakes in conversations of 64k to 140k tokens made no more mistakes than
+ * shorter ones, were no slower, and were served 96 to 98% from the cache. A model with a smaller
+ * window needs lower values (AIVILIZATION_RESIDENT_COMPACT_TOKENS and ..._HARD_LIMIT_TOKENS); a
+ * conversation that still outgrows its model is opened anew when the provider says so.
  */
-export const DEFAULT_COMPACT_TOKENS = 64_000;
-/** Prompt tokens at which a single wake is closed at once (a 128k window, less room to reply). */
-export const DEFAULT_HARD_LIMIT_TOKENS = 112_000;
+export const DEFAULT_COMPACT_TOKENS = 160_000;
+/** Prompt tokens at which a single wake is closed at once, leaving room to reply. */
+export const DEFAULT_HARD_LIMIT_TOKENS = 220_000;
 const DEFAULT_MAX_STEPS = 40;
 /** Top-level context fields a wake message states itself or the conversation already holds. */
 const NOT_DIFFED = new Set([
@@ -97,9 +99,9 @@ export type ResidentAgentDriverOptions = {
   readonly directory: string;
   /** Verification task text; absent in free mode. */
   readonly task?: string;
-  /** Compaction threshold in prompt tokens (default 64,000). */
+  /** Compaction threshold in prompt tokens (default 160,000). */
   readonly compactTokens?: number;
-  /** A wake reaching this many prompt tokens is closed at once (default 112,000). */
+  /** A wake reaching this many prompt tokens is closed at once (default 220,000). */
   readonly hardLimitTokens?: number;
   /** Posts one capability call to the town; the real `/invoke` unless a test replaces it. */
   readonly invoke?: ResidentAgentInvoke;

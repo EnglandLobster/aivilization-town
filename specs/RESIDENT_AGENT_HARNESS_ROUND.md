@@ -455,3 +455,35 @@ dependency.
   JSON-encoded string for an object or array 0). The five type or format refusals were a
   non-numeric string as a revision (1), a number out of range (1) and a string refused by its
   enum or length bound (3).
+
+## Real runs after the round (2026-12-02)
+
+Free runs, 12 residents founded exactly as the 2026-12-01 town, DeepSeek V4.1 Flash (the same
+build, through a different gateway), concurrency 2 per town. One run per column; the numbers
+describe these runs only. "Before" is the 2026-12-01 run (240 wakes, concurrency 8). The old index
+columns are packages A to E and B (`list_tools`); the tree columns add F and G.
+
+| Measure                                         | Before | Old index, reasoning kept | Tree, reasoning kept | Old index, reasoning dropped | Tree, reasoning dropped |
+| ----------------------------------------------- | ------ | ------------------------- | -------------------- | ---------------------------- | ----------------------- |
+| Wakes                                           | 240    | 109                       | 109                  | 143                          | 143                     |
+| Capability calls that failed                    | 5.9%   | 3.9%                      | 1.1%                 | 7.2%                         | 3.8%                    |
+| of which a wrong form or argument               | 2.2%   | 2.4%                      | 0.4%                 | 2.1%                         | 1.1%                    |
+| of which refused by the world                   | 3.7%   | 1.5%                      | 0.8%                 | 5.1%                         | 2.7%                    |
+| Calls through the index or tree that failed     | 11.9%  | 2.2% (1 of 45)            | 0% (0 of 62)         | 19.6% (11 of 56)             | 3.8% (2 of 53)          |
+| Index characters per wake                       | 3,205  | 1,260                     | 698                  | 715                          | 454                     |
+| Wakes per finished conversation (mean)          | 5.7    | 5.2                       | 5.8                  | 9.9                          | 8.1                     |
+| Tokens a wake adds to its conversation (median) | 6,742  | 5,933                     | 6,253                | 3,705                        | 3,805                   |
+| Prompt tokens served from the cache             | 91.5%  | 90.0%                     | 90.0%                | 90.1%                        | 91.1%                   |
+
+- The tree lowered failures in both pairs, mostly wrong forms and arguments. Of the commands
+  residents ran through `town`, 87% were written as a spaced path and 13% as an underscore name.
+- Dropping the reasoning text of finished wakes lengthened conversations and, in both pairs, came
+  with about three times as many calls refused by the world (acting on a state that no longer
+  held). The option stays off.
+- Conversation life is set by the compaction threshold more than by anything this round removed.
+  The tree town with reasoning kept was continued to 240 wakes with the threshold at 160,000 (hard
+  limit 220,000): conversations reached 14 wakes and 140k tokens; wrong forms stayed at 0.7% at
+  every size; refusals by the world rose in the later phase of the run for small and large
+  conversations alike (4.2% and 4.9% in the last 65 wakes; a source ran out); completions were no
+  slower (median 6 to 8 s) and 96 to 98% of the prompt came from the cache above 64k. The
+  defaults are now 160,000 and 220,000.

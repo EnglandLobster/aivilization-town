@@ -1,0 +1,85 @@
+# Resident agent harness and tools: audit and round of work (2026-12-02)
+
+What the native resident agent (`resident-agent-v2`, `apps/residents/src/residentAgent*.ts`) and
+the capability surface look like after two real runs, what is wrong, and the work that follows.
+The skeleton is kept: one continuing conversation per resident, append-only, a static tools array,
+identity from the token, a diff per wake, a handoff at compaction, a trace per wake.
+
+## Evidence
+
+Two real runs of the current driver, 12 residents, one model. Evidence class: free runs; the
+numbers describe these runs only.
+
+| Measure                                          | 2026-12-01 run (240 wakes)        | 2026-11-30 run (125 wakes) |
+| ------------------------------------------------ | --------------------------------- | -------------------------- |
+| Tool calls / failed                              | 1,789 / 100 (5.6%)                | 618 / 16 (2.6%)            |
+| Prompt tokens served from the provider cache     | 91.5%                             | 91.3%                      |
+| Steps per wake, median / p90                     | 5 / 10                            | 3 / 8                      |
+| Wall-clock seconds per wake, median / p90 / max  | 26 / 64 / 156                     | 17 / 50 / 180              |
+| Wakes that ended in a provider error or timeout  | 0                                 | 33 (32 `fetch failed`)     |
+| Wakes per conversation before compaction, median | 5                                 | —                          |
+| Opening of a conversation, prompt tokens         | 14.5k first, 18k after compaction | —                          |
+
+From the 2026-12-01 run:
+
+- `call_tool` is the second most used tool (320 calls, 18%) and fails 12% of the time; inline tools
+  fail about 4%. Most called through it: `governance_offices` 36, `orders_read` 36,
+  `governance_elect` 16, `education_apply-exam` 16, `governance_employment` 16, `history_list` 14,
+  `orders_accept` 13, `governance_status` 12, `orders_create` 11, `orders_pay` 10.
+- `open_category` is 27% of all tool output characters (95 calls, 8,096 characters each on
+  average); 11 of 45 conversations opened the same area twice.
+- `production_gather` failed 15 of 50 times. It takes nine required arguments (an order ID the
+  caller invents, stock ID, stock revision, source ID, source revision, quantity, product name,
+  description, workers), after `sources_list`, `stocks_create` and `stocks_read`, and before
+  `production_read`, `production_start` and `stocks_withdraw`.
+- The catalog has 264 capabilities in 38 groups; 90 require a revision argument.
+- 31 of the 100 failures are three known ones: `no-town-price-record-for-section` 13,
+  `public-office-not-found` 9, `plan-step-not-plannable:stocks_create` 9.
+- A later wake's message is 6,491 characters at the median; 54% of the diff characters are under
+  `memories`, mostly records of what the resident did in the previous wake, which the conversation
+  already holds.
+- Reasoning text is 26% of the characters in the saved conversations.
+- A capability has three names: `world.observe`, `town city observe`, `city_observe`. The guide,
+  the context and some results use the command-line form, and the system prompt spends a paragraph
+  on translating it.
+
+From the code:
+
+- A wake cut off by a timeout or a provider error drops all of its messages, including tool calls
+  that took effect; the next wake is told only how many calls reached the town.
+- Four loops decide who wakes and run them (`cli.ts` concurrent rounds, `cli.ts` verification,
+  `daemon.ts`, `partitionExecution.ts`), with different failure handling: the concurrent CLI loop
+  hands a failed turn back and backs off; the daemon runs one resident at a time and exits on the
+  first provider error.
+- Concurrency is by rounds: a round starts up to N residents and waits for the slowest.
+- The driver's `run` is one closure of about 300 lines holding the conversation lifecycle, the tool
+  loop, compaction, persistence and the trace.
+
+## Work
+
+Order by return. Packages A, C and D have disjoint files and run in parallel; B follows C.
+
+- **A. Driver** (`residentAgent*.ts`, `contextDiff.ts`). Split `run` into a conversation store, the
+  wake loop and the trace writer, with no behaviour change. Then: a cut-off wake keeps its completed
+  steps (every assistant message whose tool calls all have results) and drops only the unfinished
+  one; a wake's diff does not repeat what the conversation already holds; reasoning text of finished
+  wakes can be left out of the saved conversation, as an option that is off until a real run
+  compares the two.
+- **C. Capabilities** (`apps/worker/src/openSociety`). Everyday acts state an intent in one call:
+  arguments the system can fill mechanically (IDs, current revisions of the caller's own resources,
+  the caller as the only worker, a name taken from the source) become optional, on the existing
+  capabilities rather than as new ones where that works. A revision stays required where it is
+  consent to someone else's exact terms. Fix the three known failures.
+- **D. Runner** (`cli.ts`, `daemon.ts`, partition files). One opportunity runner for every entry
+  point: a rolling pool instead of rounds, one failure policy (hand back, back off, outage limit).
+- **B. Tool index and wording** (`residentAgentTools.ts`, prompt, guide sources). The index returns
+  names and one-line purposes; a schema is fetched per tool. The everyday set is chosen again from
+  the 2026-12-01 calls and C's changes. The guide, context hints and results are rendered in
+  function form for the native driver. One prompt version bump for the round.
+
+Then the same 12-resident real run is repeated and three numbers compared: wakes per conversation,
+tool failure rate, prompt tokens per wake.
+
+## Revisions at execution
+
+(Each package records here what it changed from this plan and why.)

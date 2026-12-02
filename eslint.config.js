@@ -11,6 +11,7 @@ export default tseslint.config(
       '.local/**',
       '.qoder/**',
       '.zcode/**',
+      '.claude/**',
     ],
   },
   js.configs.recommended,

@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { describe, expect, test } from 'vitest';
 import { planProductionChain, type ProductionAgentState } from './index';
 
@@ -26,6 +27,7 @@ const fullEfficiencyPolicy = {
 describe('planProductionChain', () => {
   test('plans missing upstream production before the target commodity', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: baseAgent,
@@ -65,6 +67,7 @@ describe('planProductionChain', () => {
 
   test('applies education-driven efficiency to each chain step and aggregate budget', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: {
@@ -110,6 +113,7 @@ describe('planProductionChain', () => {
 
   test('applies full production efficiency policy to chain totals', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: {
@@ -136,6 +140,7 @@ describe('planProductionChain', () => {
 
   test('reuses existing upstream inventory before planning new inputs', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: {
@@ -164,6 +169,7 @@ describe('planProductionChain', () => {
 
   test('aggregates shared intermediate requirements for high-tier recipes', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: baseAgent,
@@ -196,6 +202,7 @@ describe('planProductionChain', () => {
 
   test('rejects chains blocked by residential tier gates', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -214,6 +221,7 @@ describe('planProductionChain', () => {
 
   test('rejects chains that exceed cumulative energy budget', () => {
     const plan = planProductionChain({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {

@@ -5,7 +5,7 @@ import type {
   DomainMicroPlanner,
   PrioritizedSubtask,
 } from '@aivilization/agent-runtime';
-import { commodities, jobTiers, occupations } from '@aivilization/content';
+import { commodities, jobTiers, occupations, V0_GOODS } from '@aivilization/content';
 import {
   buyFromPool,
   planProduction,
@@ -2198,7 +2198,8 @@ const PRODUCIBLE_PRODUCTION_TARGETS: readonly TextTargetCandidate[] = commoditie
   }))
   .filter(
     (candidate) =>
-      candidate.tokens.length > 0 && resolveProductionDefinition(candidate.name) !== undefined,
+      candidate.tokens.length > 0 &&
+      resolveProductionDefinition(candidate.name, { goods: V0_GOODS }) !== undefined,
   )
   .sort(
     (left, right) =>
@@ -2466,6 +2467,7 @@ function resolveNextProductionStep(input: {
     commodityName: input.commodityName,
     quantity: input.quantity,
     agent: createProductionEstimateAgentState(input),
+    goods: V0_GOODS,
     ...(input.productionPolicy?.recipeOverrides === undefined
       ? {}
       : { recipeOverrides: input.productionPolicy.recipeOverrides }),
@@ -2537,6 +2539,7 @@ function createProductionResourceEstimate(input: {
     commodityName: input.commodityName,
     quantity: input.quantity,
     agent: createProductionEstimateAgentState(input),
+    goods: V0_GOODS,
     ...(input.productionPolicy?.recipeOverrides === undefined
       ? {}
       : { recipeOverrides: input.productionPolicy.recipeOverrides }),

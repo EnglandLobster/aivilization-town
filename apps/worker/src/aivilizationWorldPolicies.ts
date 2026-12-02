@@ -16,6 +16,7 @@ import {
   commodities,
   jobTiers,
   occupations,
+  V0_GOODS,
 } from '@aivilization/content';
 import {
   createDeterministicStrategicPlanningPolicyManifest,
@@ -304,6 +305,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
             maxAgentsPerCreator: agentRegistration.maxAgentsPerCreator,
           },
         }),
+    goods: V0_GOODS,
     satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(),
     maxSatiety: aivilizationScenarioDefaults.maxPhysiology.satiety,
     educationInvestment: {

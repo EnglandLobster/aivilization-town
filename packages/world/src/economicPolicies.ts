@@ -1,6 +1,7 @@
 import type {
   ExternalMarketLiquidityPolicy,
   ExternalTradePolicy,
+  GoodsCatalog,
   ProductionEfficiencyPolicy,
   ProductionRecipeOverride,
 } from '@aivilization/economy';
@@ -14,6 +15,11 @@ import type {
 
 /** Policy port owned by the economic application boundary in world. */
 export type WorldEconomicPolicies = {
+  /**
+   * The town's goods catalog (goods and recipes). Data of the town definition, not a mechanism
+   * parameter: it is not part of the recorded `worldPolicies`. Omitted makes nothing producible.
+   */
+  readonly goods?: GoodsCatalog;
   readonly production?: {
     readonly recipeOverrides?: readonly ProductionRecipeOverride[];
     readonly efficiency?: ProductionEfficiencyPolicy;

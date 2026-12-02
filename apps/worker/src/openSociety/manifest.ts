@@ -217,9 +217,9 @@ export function serializableWorldPolicy(
   canonicalSource?: CanonicalPolicyContinuation,
 ): Readonly<Record<string, unknown>> {
   // Callback implementations are pinned by worldPolicyAdapter below; data parameters are recorded in full.
-  return JSON.parse(
-    JSON.stringify(openWorldPolicies(seed, world, rhythm, canonicalSource)),
-  ) as Record<string, unknown>;
+  // The goods catalog is town definition data, not a mechanism parameter, so it is not recorded here.
+  const policies = { ...openWorldPolicies(seed, world, rhythm, canonicalSource), goods: undefined };
+  return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
 }
 export function createOpenSocietyManifest(input: {
   simulationId?: string;

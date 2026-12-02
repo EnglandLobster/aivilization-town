@@ -1,27 +1,4 @@
-export type CommodityTier =
-  | 'Primary'
-  | 'SecondaryProcessedFood'
-  | 'SecondaryRefiningMaterial'
-  | 'TertiaryHighTech'
-  | 'SpecialReward';
-
-export type CommodityConfig = {
-  readonly name: string;
-  readonly tier: CommodityTier;
-  readonly minResidentialTier: number | null;
-  readonly role: string;
-  readonly source: string;
-};
-
-export type ProductionRecipe = {
-  readonly output: string;
-  readonly inputs: Readonly<Record<string, number>>;
-  readonly energyCost: number;
-  readonly satietyCost: number;
-  readonly timeCostSeconds: number;
-  readonly rewardProbabilityPercent: number;
-  readonly source: string;
-};
+import type { CommodityConfig, GoodsCatalog, ProductionRecipe } from '@aivilization/economy';
 
 const commoditySource = 'AIvilization v0 Appendix B Table 7';
 const recipeSource = 'AIvilization v0 Appendix B Table 9';
@@ -422,3 +399,21 @@ export const productionRecipes = [
     source: recipeSource,
   },
 ] as const satisfies readonly ProductionRecipe[];
+
+/**
+ * The v0 town's goods catalog, frozen: `commodities` and `productionRecipes` unchanged, with
+ * Gold Apple as the good granted by a recipe's reward roll.
+ */
+export const V0_GOODS: GoodsCatalog = deepFreeze({
+  goods: commodities,
+  recipes: productionRecipes,
+  rewardGood: 'Gold Apple',
+});
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}

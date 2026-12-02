@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { createAmmPool } from '@aivilization/economy';
 import {
   asAgentId,
@@ -1476,6 +1477,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce',
         simulationId: 'sim-1',
@@ -1497,6 +1499,42 @@ describe('agent produce command handling', () => {
     const updated = events.reduce(applyWorldEvent, projection);
     expect(updated.agents['agent-1']?.inventory).toEqual({ Apple: 2 });
     expect(updated.agents['agent-1']?.physiology.energy).toBe(96);
+  });
+
+  test('AgentProduce produces nothing in a town without a goods catalog', () => {
+    const events = handleAgentProduceCommand({
+      command: createCommandEnvelope({
+        id: 'command-produce-no-catalog',
+        simulationId: 'sim-1',
+        actorId: 'agent-1',
+        type: 'AgentProduce',
+        payload: { commodityName: 'Apple', quantity: 1, availableLaborSeconds: 1 },
+        issuedAt: 50,
+      }),
+      projection: createWorldProjection({
+        agents: [
+          {
+            agentId: asAgentId('agent-1'),
+            physiology: { energy: 100, satiety: 80, health: 100 },
+            educationScore: 0,
+            balance: 0,
+            residentialTier: 1,
+            job: null,
+            inventory: {},
+          },
+        ],
+      }),
+      nextSequence: 1,
+    });
+
+    expect(events[0]).toMatchObject({
+      type: 'ActionRejected',
+      payload: {
+        commandType: 'AgentProduce',
+        reason: 'commodity-not-producible: town has no goods catalog',
+      },
+    });
+    expect(events.every((event) => event.type !== 'CommodityProduced')).toBe(true);
   });
 
   test('AgentProduce extracts finite regional stock and rejects production above the remainder', () => {
@@ -1527,6 +1565,7 @@ describe('agent produce command handling', () => {
       ],
     } as const;
     const firstEvents = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-finite-1',
         simulationId: 'sim-1',
@@ -1563,6 +1602,7 @@ describe('agent produce command handling', () => {
     expect(afterFirst.agents['agent-1']?.inventory).toEqual({ Apple: 4 });
 
     const rejected = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-finite-2',
         simulationId: 'sim-1',
@@ -1615,6 +1655,7 @@ describe('agent produce command handling', () => {
       ],
     } as const;
     const depletionEvents = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-deplete',
         simulationId: 'sim-1',
@@ -1643,6 +1684,7 @@ describe('agent produce command handling', () => {
     });
     const advanced = timeEvents.reduce(applyWorldEvent, depleted);
     const harvestEvents = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-after-regeneration',
         simulationId: 'sim-1',
@@ -1697,6 +1739,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-efficiently',
         simulationId: 'sim-1',
@@ -1750,6 +1793,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-full-efficiency',
         simulationId: 'sim-1',
@@ -1796,6 +1840,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-reward',
         simulationId: 'sim-1',
@@ -1837,6 +1882,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce',
         simulationId: 'sim-1',
@@ -1873,6 +1919,7 @@ describe('agent produce command handling', () => {
     });
 
     const events = handleAgentProduceCommand({
+      goods: V0_GOODS,
       command: createCommandEnvelope({
         id: 'command-produce-incapacitated',
         simulationId: 'sim-1',

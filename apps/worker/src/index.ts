@@ -1,5 +1,5 @@
 import type { AgentRuntimeModuleStatus } from '@aivilization/agent-runtime';
-import type { CommodityConfig } from '@aivilization/content';
+import type { CommodityConfig } from '@aivilization/economy';
 
 export * from './commandDispatch';
 export * from './actionSynthesisPolicy';

@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { createAmmPool } from '@aivilization/economy';
 import {
   asAgentId,
@@ -856,6 +857,7 @@ describe('worker world decision context', () => {
       ],
     });
     const policies: WorldCommandPolicies = {
+      goods: V0_GOODS,
       satietyRecoveryByCommodity: { Apple: 15 },
       maxSatiety: 100,
       wageCalculator: () => 250,
@@ -974,6 +976,7 @@ describe('worker world decision context', () => {
       }),
     );
     const policies: WorldCommandPolicies = {
+      goods: V0_GOODS,
       satietyRecoveryByCommodity: { Apple: 25 },
       maxSatiety: 100,
       wageCalculator: () => 250,
@@ -1948,6 +1951,7 @@ describe('worker world decision context', () => {
       ],
     });
     const policies: WorldCommandPolicies = {
+      goods: V0_GOODS,
       satietyRecoveryByCommodity: { Apple: 25 },
       maxSatiety: 100,
       wageCalculator: (occupationName) => (occupationName === 'Cleaner' ? 251 : 300),

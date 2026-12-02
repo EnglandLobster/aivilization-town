@@ -1,4 +1,4 @@
-import { commodities, type CommodityConfig } from '@aivilization/content';
+import type { CommodityConfig } from './goods';
 
 export type CommodityPriceSnapshot = {
   readonly commodity: string;
@@ -25,7 +25,7 @@ export function calculatePriceChangeRatio(snapshot: CommodityPriceSnapshot): num
 
 export function calculatePriceIndices(
   snapshots: readonly CommodityPriceSnapshot[],
-  commodityCatalog: readonly CommodityConfig[] = commodities,
+  goods: readonly CommodityConfig[],
 ): PriceIndex {
   const foodRatios: number[] = [];
   const nonFoodRatios: number[] = [];
@@ -35,7 +35,7 @@ export function calculatePriceIndices(
     const ratio = calculatePriceChangeRatio(snapshot);
     ratios[snapshot.commodity] = ratio;
 
-    const commodity = commodityCatalog.find((candidate) => candidate.name === snapshot.commodity);
+    const commodity = goods.find((candidate) => candidate.name === snapshot.commodity);
     const category = commodity === undefined ? 'non-food' : classifyCommodity(commodity);
     if (category === 'food') {
       foodRatios.push(ratio);

@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
@@ -10,6 +11,7 @@ import {
 } from './index';
 
 const policies: WorldCommandPolicies = {
+  goods: V0_GOODS,
   satietyRecoveryByCommodity: {},
   maxSatiety: 100,
   wageCalculator: () => 100,

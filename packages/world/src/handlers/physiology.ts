@@ -6,6 +6,7 @@ import {
   getInventoryQuantity,
   resolveInventoryRequest,
   planProduction,
+  type GoodsCatalog,
   type ProductionEfficiencyPolicy,
   type ProductionRecipeOverride,
   type RenewableResourcePolicy,
@@ -800,6 +801,8 @@ export function handleAgentProduceCommand(input: {
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly projection: WorldProjection;
   readonly randomSeed?: string;
+  /** The town's goods catalog; without one nothing is producible. */
+  readonly goods?: GoodsCatalog;
   readonly recipeOverrides?: readonly ProductionRecipeOverride[];
   readonly productionEfficiency?: ProductionEfficiencyPolicy;
   readonly renewableResources?: RenewableResourcePolicy;
@@ -856,6 +859,13 @@ export function handleAgentProduceCommand(input: {
     input.educationSystem !== undefined && input.educationSystem.enabled
       ? (agent.educationLevel ?? deriveEducationLevel(agent.educationScore, input.educationSystem))
       : undefined;
+  if (input.goods === undefined) {
+    return rejectCommand(
+      input,
+      'AgentProduce',
+      'commodity-not-producible: town has no goods catalog',
+    );
+  }
   const productionPlan = planProduction({
     commodityName: payload.commodityName,
     quantity: payload.quantity,
@@ -870,6 +880,7 @@ export function handleAgentProduceCommand(input: {
       ...(educationLevel === undefined ? {} : { educationLevel }),
     },
     rng: createSeededRandom(createProductionRewardSeed({ input, payload, agent })),
+    goods: input.goods,
     ...(input.recipeOverrides === undefined ? {} : { recipeOverrides: input.recipeOverrides }),
     ...(input.productionEfficiency === undefined
       ? {}

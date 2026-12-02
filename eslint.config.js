@@ -41,9 +41,6 @@ export default tseslint.config(
       '**/*.test.ts',
       // Today's offenders. This list only shrinks: a step that removes a file's content import
       // deletes its line here, and nothing is ever added (step 9 deletes the list).
-      'packages/economy/src/priceIndex.ts',
-      'packages/economy/src/production.ts',
-      'packages/economy/src/productionChain.ts',
       'packages/society/src/housingInstitution.ts',
       'packages/society/src/occupation-catalog.ts',
       'packages/society/src/occupation.ts',

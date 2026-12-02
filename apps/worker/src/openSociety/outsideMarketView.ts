@@ -1,6 +1,5 @@
 import { outsideQuote, type OutsideShock } from '@aivilization/economy';
 import type { WorldProjection } from '@aivilization/world';
-import { ToolRefusal } from './arguments';
 
 /** The one line a wake carries about the market (outside-market-trader-v1); the rest is pulled. */
 export const OUTSIDE_MARKET_SIGNPOST =
@@ -25,20 +24,45 @@ function shockFact(shock: OutsideShock | undefined) {
  * per good, its reference price (shifted while an outside event lasts), the active and the latest
  * ended outside event, and the public price record of completed resident orders. Facts only, in
  * fixed order (goods by name, records by time); no advice, no ranking. `section` names one good
- * (or `service`) to read its whole record. O(pools + record keys).
+ * (or `service`) to read its whole record, which may be empty. O(pools + record keys).
  */
 export function outsideMarketView(w: WorldProjection, section: string | undefined) {
   const s = w.outsideTrader!;
   const p = s.policy;
   const records = s.townPrices;
-  if (section !== undefined && section !== '') {
-    const entries = records[section];
-    if (entries === undefined) throw new ToolRefusal('no-town-price-record-for-section');
+  const quote = ([key, pool]: [string, (typeof w.marketPools)[string]]) => {
+    const q = outsideQuote(pool, p);
+    const ref = s.references[key];
+    const factor = s.shock?.commodity === pool.commodity ? s.shock.factor : 1;
     return {
+      commodity: pool.commodity,
+      bid: money(q.bid),
+      ask: money(q.ask),
+      referencePrice: ref ? money((ref.currencyReserve * factor) / ref.commodityReserve) : null,
+    };
+  };
+  if (section !== undefined && section !== '') {
+    const entries = Object.hasOwn(records, section) ? records[section] : undefined;
+    if (entries !== undefined)
+      return {
+        townPrices: {
+          commodity: section,
+          entries: [...entries].reverse(),
+          limit: p.priceRecordLimit,
+        },
+      };
+    // A good nobody has sold between residents yet: that is the fact, with the outside's quote.
+    const quotes = Object.entries(w.marketPools)
+      .filter(([, pool]) => pool.commodity === section)
+      .map(quote);
+    return {
+      ...(quotes.length ? { outside: { quotes } } : {}),
       townPrices: {
         commodity: section,
-        entries: [...entries].reverse(),
+        entries: [],
         limit: p.priceRecordLimit,
+        note: `No completed order between residents for ${section} yet.${quotes.length ? '' : ' The outside does not trade it.'}`,
+        recordedGoods: Object.keys(records).sort(),
       },
     };
   }
@@ -50,19 +74,7 @@ export function outsideMarketView(w: WorldProjection, section: string | undefine
       nextDayAt: s.settledAt + p.intervalMs,
       quotes: Object.entries(w.marketPools)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([key, pool]) => {
-          const q = outsideQuote(pool, p);
-          const ref = s.references[key];
-          const factor = s.shock?.commodity === pool.commodity ? s.shock.factor : 1;
-          return {
-            commodity: pool.commodity,
-            bid: money(q.bid),
-            ask: money(q.ask),
-            referencePrice: ref
-              ? money((ref.currencyReserve * factor) / ref.commodityReserve)
-              : null,
-          };
-        }),
+        .map(quote),
       event: shockFact(s.shock),
       lastEndedEvent: shockFact(s.lastShock),
       note: 'Bid is what the outside pays per unit, ask what it charges, before the price impact of the quantity. Each outside day its prices move part of the way back toward the reference price; an outside event shifts one good’s reference price between its since and until times.',

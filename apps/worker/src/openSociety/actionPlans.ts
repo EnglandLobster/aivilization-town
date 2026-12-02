@@ -115,7 +115,11 @@ export function parseActionPlanStep(
       typed ? `plan-step-unknown-tool:${route}` : `plan-step-unknown-command:${route}`,
     );
   if (!PLANNABLE[version].has(definition.name))
-    throw new ToolRefusal(`plan-step-not-plannable:${route}`);
+    throw new ToolRefusal(
+      `plan-step-not-plannable:${route}; plannable: ${[...PLANNABLE[version]]
+        .map(typed ? capabilityFunctionName : residentCapabilityRoute)
+        .join(', ')}`,
+    );
   const supported = PLACEHOLDERS[definition.name] ?? {};
   const placeholders = Object.fromEntries(
     Object.keys(supported).map((name) => [name, [TOKENS[name]!]]),

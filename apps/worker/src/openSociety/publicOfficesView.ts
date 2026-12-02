@@ -50,6 +50,11 @@ export function publicOfficesContext(w: WorldProjection, actorId: string) {
   };
 }
 
+/** The refusal for an office ID the town does not have: the ones it has. */
+export function officeNotFound(o: PublicOfficesState) {
+  return `public-office-not-found: the offices are ${o.offices.map((office) => office.id).join(', ')}`;
+}
+
 /** `governance offices`: seats in full, one seat's candidates, or the acts, newest first. */
 export function publicOfficesQuery(
   w: WorldProjection,
@@ -71,10 +76,7 @@ export function publicOfficesQuery(
     };
   }
   if (section === 'candidates') {
-    const id = typeof args.office === 'string' ? args.office : '';
-    const seat = Object.hasOwn(o.seats, id) ? o.seats[id] : undefined;
-    if (!seat) throw new ToolRefusal('public-office-not-found');
-    return {
+    const candidates = (id: string, seat: PublicOfficesState['seats'][string]) => ({
       office: id,
       electionClosesAt: seat.electionClosesAt,
       yourBallot: seat.ballots[actorId]?.candidateId ?? null,
@@ -82,8 +84,19 @@ export function publicOfficesQuery(
         Object.values(seat.candidates).sort((a, b) => a.order - b.order),
         args,
       ),
-      note: 'Ballot counts are published when the election closes (lastElection in governance offices).',
-    };
+    });
+    const note =
+      'Ballot counts are published when the election closes (lastElection in governance offices).';
+    // Without an office: every seat's candidates, in the order of the offices.
+    if (args.office === undefined)
+      return {
+        seats: o.offices.map((office) => candidates(office.id, o.seats[office.id]!)),
+        note,
+      };
+    const id = typeof args.office === 'string' ? args.office : '';
+    const seat = Object.hasOwn(o.seats, id) ? o.seats[id] : undefined;
+    if (!seat) throw new ToolRefusal(officeNotFound(o));
+    return { ...candidates(id, seat), note };
   }
   return {
     version: o.policy.version,

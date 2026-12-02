@@ -15,7 +15,7 @@ import {
   type ResidentPublicGovernanceCommand,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { publicOfficesQuery } from './publicOfficesView';
+import { officeNotFound, publicOfficesQuery } from './publicOfficesView';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
@@ -257,7 +257,10 @@ export function executePublicGovernanceTool(
     simulationId: m.simulationId,
     nextSequence: s.worldSequence + 1,
   });
-  if (!d.accepted) throw new ToolRefusal(d.reason);
+  if (!d.accepted)
+    throw new ToolRefusal(
+      d.reason === 'public-office-not-found' && a.offices ? officeNotFound(a.offices) : d.reason,
+    );
   const acted =
     d.events[0]?.type === 'ResidentPublicGovernanceCommitted'
       ? d.events[0].payload.events[0]

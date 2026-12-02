@@ -216,8 +216,8 @@ test('residents stand, vote, change their vote and withdraw; the first close sea
   expect(refused(a, 'governance.elect', { office: 'bank-governor', candidate: e })).toBe(
     'public-office-candidate-not-standing',
   );
-  expect(refused(a, 'governance.stand', { office: 'king', statement: 'x' })).toBe(
-    'public-office-not-found',
+  expect(refused(a, 'governance.stand', { office: 'king', statement: 'x' })).toMatch(
+    /^public-office-not-found: the offices are mayor, /,
   );
   // Mayor ballots: c 3 (d, e, f); a 2 (g, h after changing from b); b 2 (a, b).
   for (const v of [d, e, f]) elect(v, 'mayor', c);
@@ -813,6 +813,18 @@ test('the context carries my part and a signpost, the reference the seats, withi
     items: unknown[];
   };
   expect(page.items).toHaveLength(8);
+  // Without an office: every seat's candidates, in office order (nobody stands for the others).
+  const all = ok(ids[1], 'governance.offices', { section: 'candidates', limit: 30 }) as {
+    seats: { office: string; items: unknown[]; total: number }[];
+  };
+  expect(all.seats.map((s) => s.office)).toEqual(
+    r.state.world.publicGovernance!.authority.offices!.offices.map((o) => o.id),
+  );
+  expect(all.seats.find((s) => s.office === 'mayor')).toMatchObject({ total: 8 });
+  expect(all.seats.filter((s) => s.office !== 'mayor').every((s) => s.total === 0)).toBe(true);
+  expect(t.refused(ids[1], 'governance.offices', { section: 'candidates', office: 'king' })).toBe(
+    `public-office-not-found: the offices are ${all.seats.map((s) => s.office).join(', ')}`,
+  );
   seatedAfterContext(t);
   const later = r.context(ids[1]).publicGovernance!.offices!;
   expect(later.actsTotal).toBe(1);

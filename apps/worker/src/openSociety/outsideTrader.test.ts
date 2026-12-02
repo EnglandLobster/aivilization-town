@@ -268,6 +268,31 @@ test('a completed order between residents enters the public price record, withou
   expect(JSON.stringify(context)).not.toMatch(/"unitPrice":9/);
 });
 
+test('a good nobody has sold yet reads as an empty record with the outside quote, not a refusal', () => {
+  const t = town();
+  const view = t.ok(t.a, 'world.observe', { view: 'market', section: 'Apple' }) as {
+    outside: { quotes: unknown[] };
+    townPrices: { commodity: string; entries: unknown[]; note: string; recordedGoods: string[] };
+  };
+  expect(view.outside.quotes).toEqual([
+    { commodity: 'Apple', bid: 7.5, ask: 12.5, referencePrice: 10 },
+  ]);
+  expect(view.townPrices).toMatchObject({
+    commodity: 'Apple',
+    entries: [],
+    note: 'No completed order between residents for Apple yet.',
+    recordedGoods: [],
+  });
+  const unknown = t.ok(t.a, 'world.observe', { view: 'market', section: 'Unobtainium' }) as {
+    outside?: unknown;
+    townPrices: { note: string };
+  };
+  expect(unknown.outside).toBeUndefined();
+  expect(unknown.townPrices.note).toBe(
+    'No completed order between residents for Unobtainium yet. The outside does not trade it.',
+  );
+});
+
 test('the price record keeps only the latest orders per good', () => {
   const s: OutsideTraderState = {
     policy: OUTSIDE_TRADER_POLICY,

@@ -4,6 +4,7 @@ import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
 import { residentCliContext } from './cliContext';
 import { diffContext, renderContextDiff } from './contextDiff';
+import { heldRecordSources, newHeldRecords, withoutHeldRecords } from './conversationRecords';
 import {
   RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
@@ -152,6 +153,7 @@ function wakeStart(input: {
       ],
     };
   }
+  const held = heldRecordSources(continued.messages);
   // A reference not read when the conversation opened arrives here whole, as new lines.
   const changed =
     reference !== undefined && reference.digest !== continued.lastReference?.digest
@@ -161,7 +163,16 @@ function wakeStart(input: {
     simulationTime: context.simulationTime,
     revision: context.revision,
     wakeReason: context.wakeReason,
-    changes: renderContextDiff(diffContext(continued.lastContext, context, NOT_DIFFED)),
+    // Records of calls whose results the conversation holds are left out of both sides, so the
+    // diff (still checked exact on what it covers) neither adds nor removes them.
+    changes: renderContextDiff(
+      diffContext(
+        withoutHeldRecords(continued.lastContext, held),
+        withoutHeldRecords(context, held),
+        NOT_DIFFED,
+      ),
+    ),
+    heldRecords: newHeldRecords(continued.lastContext, context, held),
     ...(changed === undefined
       ? {}
       : { referenceChanges: referenceChanges(continued.lastReference?.text ?? '', changed.text) }),

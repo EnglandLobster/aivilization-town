@@ -97,3 +97,75 @@ test('exact on many generated changes', () => {
     expect(applyContextDiff(x, diffContext(x, y))).toEqual(y);
   }
 });
+
+test('key order is not a change: a key added mid-object is one line, not a whole replacement', () => {
+  const a = {
+    memories: { items: [{ id: 'e1', summary: 'x' }], total: 1, expandedBy: 'memory.search' },
+    self: { balance: 1 },
+  };
+  const b = {
+    memories: {
+      items: [{ id: 'e1', summary: 'x' }],
+      total: 1,
+      historicalRecords: 2,
+      expandedBy: 'memory.search',
+    },
+    self: { balance: 2 },
+  };
+  const changes = diffContext(a, b);
+  expect(renderContextDiff(changes).split('\n')).toEqual([
+    '= memories.historicalRecords 2',
+    '= self.balance 2',
+  ]);
+  expect(applyContextDiff(a, changes)).toEqual(b);
+  // The same values with their keys in another order: nothing changed.
+  expect(
+    diffContext({ o: { x: 1, y: [{ p: 1, q: 2 }] } }, { o: { y: [{ q: 2, p: 1 }], x: 1 } }),
+  ).toEqual([]);
+});
+
+test('items that all start with the same unique name diff by it, like a signpost’s place', () => {
+  const line = (place: string, total: number) => ({
+    place,
+    what: `${place}: a long unchanged description`,
+    total,
+    readWith: `town ${place} list`,
+  });
+  const a = { signposts: { places: [line('posts', 1), line('history', 4)] } };
+  const b = { signposts: { places: [line('posts', 3), line('history', 4), line('groups', 0)] } };
+  const changes = diffContext(a, b);
+  expect(renderContextDiff(changes).split('\n')).toEqual([
+    '= signposts.places[place=posts].total 3',
+    `+ signposts.places[place=groups] ${JSON.stringify(line('groups', 0))}`,
+  ]);
+  expect(applyContextDiff(a, changes)).toEqual(b);
+  // Not every item starts with it, or a value repeats: replaced whole.
+  const mixed = {
+    l: [
+      { place: 'a', n: 1 },
+      { n: 2, place: 'b' },
+    ],
+  };
+  const mixedAfter = {
+    l: [
+      { place: 'a', n: 2 },
+      { n: 2, place: 'b' },
+    ],
+  };
+  expect(diffContext(mixed, mixedAfter)).toEqual([{ op: 'set', path: ['l'], value: mixedAfter.l }]);
+  const repeated = {
+    l: [
+      { place: 'a', n: 1 },
+      { place: 'a', n: 2 },
+    ],
+  };
+  const repeatedAfter = {
+    l: [
+      { place: 'a', n: 1 },
+      { place: 'a', n: 3 },
+    ],
+  };
+  expect(diffContext(repeated, repeatedAfter)).toEqual([
+    { op: 'set', path: ['l'], value: repeatedAfter.l },
+  ]);
+});

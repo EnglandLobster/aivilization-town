@@ -987,3 +987,52 @@ test('an unreadable reference is left out and recorded; the wake still runs', as
   expect(t.provider.requests[0]!.messages[1]!.content).toMatch(/^YOUR IDENTITY/);
   expect(t.trace().townReference).toEqual({ error: 'town-http-404' });
 });
+
+test('a wake’s diff leaves out records of calls whose results the conversation holds; what happened meanwhile still arrives', async () => {
+  const town = await realTown();
+  const [a, b] = town.ids;
+  const provider = scripted([
+    say(null, [
+      call('travel_go', { targetLocationId: 'restaurant', reason: 'curiosity' }),
+      call('messages_send', { recipientId: b, content: '我去餐馆了' }),
+    ]),
+    say('出门了。'),
+    say('知道了。'),
+  ]);
+  await town.wake(a, provider.client);
+  const results = toolMessages(provider.requests[1]!.messages).map(
+    (m) =>
+      JSON.parse(m.content) as { ok: boolean; data: { events?: { id: string }[]; id?: string } },
+  );
+  expect(results.map((r) => r.ok)).toEqual([true, true]);
+  const own = new Set([...results[0]!.data.events!.map((e) => e.id), results[1]!.data.id!]);
+  // b replies while a is not acting.
+  town.runtime.beginTurn(b);
+  const reply = town.runtime.invoke(b, {
+    name: 'messages.send',
+    arguments: { recipientId: a, content: '好的，回头见' },
+    requestId: 'b-reply',
+  });
+  expect(reply.ok).toBe(true);
+  town.runtime.finishTurn(b, { summary: 'sent' });
+  expect(town.runtime.advanceTime(3_600_000, 'hour').ok).toBe(true);
+  const { context } = await town.wake(a, provider.client);
+
+  type Item = { id: string; sourceIds: string[] };
+  const given = residentCliContext(context) as unknown as { memories: { items: Item[] } };
+  const ownItems = given.memories.items.filter((item) => own.has(item.sourceIds[0]!));
+  const otherItems = given.memories.items.filter((item) => !own.has(item.sourceIds[0]!));
+  expect(ownItems.length).toBeGreaterThan(1);
+  const replyId = (reply.data as { id: string }).id;
+  const replyItem = otherItems.find((item) => item.sourceIds[0] === replyId);
+  expect(replyItem).toBeDefined();
+  const wake = last(provider.requests[2]!);
+  for (const item of ownItems) expect(wake).not.toContain(item.id);
+  expect(wake).toContain(`+ memories.items[id=${replyItem!.id}]`);
+  expect(wake).toContain(
+    `NOT REPEATED: ${ownItems.length} new memories records of your own tool calls whose results are above in this conversation.`,
+  );
+  // The resident is last given the whole context, own records included.
+  expect(loadResidentConversation(join(town.root, 'agent', a))!.lastContext).toEqual(given);
+  expect(prefixBreaks(provider.requests)).toEqual([]);
+});

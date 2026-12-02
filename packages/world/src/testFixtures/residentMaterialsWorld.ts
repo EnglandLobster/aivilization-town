@@ -2,11 +2,7 @@ import { commonAccountsBalance } from '@aivilization/economy';
 import { expect } from 'vitest';
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
 import { createMaterialsPolicy, type MaterialCommand } from '@aivilization/materials';
-import {
-  PREMISES_POLICY,
-  PUBLIC_LAND_USE_POLICY,
-  PREMISES_FACILITY_USE_POLICY,
-} from '@aivilization/premises';
+import { PUBLIC_LAND_USE_POLICY, PREMISES_FACILITY_USE_POLICY } from '@aivilization/premises';
 import { createWorldProjection, applyWorldEvent } from '../projection';
 import {
   enableResidentMaterialsEvent,
@@ -16,6 +12,7 @@ import {
 import { enableResidentPremisesEvent } from '../residentPremises';
 import { handleAdvanceSimulationTimeCommand } from '../agentActions';
 import type { WorldEvent } from '../events';
+import { FIXTURE_PREMISES_POLICY as PREMISES_POLICY } from './premisesPolicy';
 
 /** Two connected places, five residents and two stocks; money is checked after every commit. */
 export function materialsWorldFixture() {

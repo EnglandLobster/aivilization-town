@@ -174,7 +174,10 @@ describe('ambient observation memory', () => {
 
   test('canonical policy excludes public trade-tape fanout but keeps local experience', () => {
     const runtimePolicy = createCanonicalAmbientObservationMemoryRuntimeInput();
-    const projection = createProjection({ agentOneLocation: market, agentThreeLocation: townSquare });
+    const projection = createProjection({
+      agentOneLocation: market,
+      agentThreeLocation: townSquare,
+    });
     const events = [
       createEventEnvelope({
         id: 'event-trade-excluded',

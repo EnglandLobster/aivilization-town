@@ -131,3 +131,10 @@ function validConsumption(consumption: GoodConsumption): boolean {
   if (consumption.kind === 'consumable') return true;
   return consumption.kind === 'durable' && positive(consumption.lifetimeSeconds);
 }
+
+/** Goods some recipe makes from other goods (the rest are raw or not produced at all). */
+export function processedGoods(catalog: Pick<GoodsCatalog, 'recipes'>): ReadonlySet<string> {
+  return new Set(
+    catalog.recipes.filter((r) => Object.keys(r.inputs).length > 0).map((r) => r.output),
+  );
+}

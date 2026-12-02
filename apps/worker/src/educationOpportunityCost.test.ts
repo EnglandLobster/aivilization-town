@@ -28,9 +28,7 @@ const ruleEducationSystemPolicy: EducationSystemPolicy = {
   source: 'test-education-system',
 };
 
-function createRulePolicies(
-  overrides: Partial<WorldCommandPolicies> = {},
-): WorldCommandPolicies {
+function createRulePolicies(overrides: Partial<WorldCommandPolicies> = {}): WorldCommandPolicies {
   return {
     satietyRecoveryByCommodity: {},
     maxSatiety: 100,

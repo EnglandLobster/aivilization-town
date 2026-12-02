@@ -7,43 +7,23 @@ import {
   type PremisesBlueprint,
   type ConstructionPlan,
 } from './model';
-export const PREMISES_POLICY: PremisesPolicy = {
-  /** v2: project caps count open projects; land bounds buildings; access lists are not crews. */
-  version: 'resident-premises-v2',
-  control: RESOURCE_CONTROL_POLICY,
-  maxSites: 1000,
-  maxProjects: 5000,
-  maxProjectsPerController: 100,
-  maxFloorArea: 2000,
-  maxWorkers: 30,
-  maxReservations: 20,
-  maxShiftMs: 8 * 3600000,
-  settlementIntervalMs: 60000,
-  areaPerOccupant: 4,
-  maxStoragePerArea: 100,
-  baseMaterialsPerArea: { Wood: 1 },
-  fixtureMaterials: {
-    workstations: { 'Iron Ingot': 1 },
-    careStations: { 'Iron Ingot': 1, 'Copper Ingot': 1 },
-    teachingStations: { Book: 1 },
-    storageUnits: { Wood: 0.01 },
-  },
-  workMsPerArea: 60000,
-  fixtureWorkMs: {
-    workstations: 60000,
-    careStations: 120000,
-    teachingStations: 60000,
-    storageUnits: 100,
-  },
-  energyPerWorkHour: 10,
-  satietyPerWorkHour: 5,
-  maintenanceFraction: 0.25,
-  refitFraction: 0.1,
-  demolitionWorkFraction: 0.5,
-  salvageFraction: 0.5,
-  wearIntervalMs: 86400000,
-  wearPerInterval: 1,
-};
+export const PREMISES_POLICY_VERSION = 'resident-premises-v2';
+/**
+ * Everything of `resident-premises-v2` a town calibrates: caps, rates and the construction
+ * material requirements (which name the town's goods). The version and the control mechanism are
+ * code; the values are the town definition's `premises.policy`.
+ */
+export type PremisesCalibration = Omit<PremisesPolicy, 'version' | 'control'>;
+/** The premises policy a town's calibration gives (v2: project caps count open projects; land bounds buildings; access lists are not crews). */
+export function createPremisesPolicy(calibration: PremisesCalibration): PremisesPolicy {
+  const policy: PremisesPolicy = {
+    version: PREMISES_POLICY_VERSION,
+    control: RESOURCE_CONTROL_POLICY,
+    ...structuredClone(calibration),
+  };
+  assertPremisesPolicy(policy);
+  return policy;
+}
 export const PUBLIC_LAND_USE_POLICY: PublicLandUsePolicy = {
   version: 'public-construction-use-v1',
   revision: 1,
@@ -54,7 +34,7 @@ export const PUBLIC_LAND_USE_POLICY: PublicLandUsePolicy = {
 export function assertPremisesPolicy(p: PremisesPolicy) {
   assertResourceControlPolicy(p.control);
   if (
-    p.version !== 'resident-premises-v2' ||
+    p.version !== PREMISES_POLICY_VERSION ||
     ![
       p.maxSites,
       p.maxProjects,

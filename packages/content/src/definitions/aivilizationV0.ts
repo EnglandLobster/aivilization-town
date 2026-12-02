@@ -2,6 +2,9 @@ import type { TownDefinition } from '@aivilization/world';
 import { V0_GOODS } from '../commodities';
 import { deepFreeze } from '../deepFreeze';
 import { V0_OCCUPATIONS } from '../jobs';
+import { townLocations } from '../locations';
+import { V0_RESIDENT_POPULATION } from '../residentInitialization';
+import { TOWN_DISTRICT_ENDOWMENT, TOWN_DISTRICTS_POLICY } from '../townDistricts';
 import {
   aivilizationCreditPolicyDefaults,
   aivilizationEducationPolicyDefaults,
@@ -25,7 +28,9 @@ const survival = aivilizationSurvivalTimePolicyDefaults;
  * The v0 town (the AIvilization v0 paper's town), frozen: the existing content tables with no
  * value changed, plus the calibrations the worker used to hold as constants (labor and sleep
  * physiology, the incapacitation thresholds, treatment recovery, the residential upgrade price,
- * the enterprise terms, the outside market's reserve floors and the public budget). Every town
+ * the enterprise terms, the outside market's reserve floors and the public budget), and its
+ * founding: the district grid of the 7-place map, each district's endowment, the resident
+ * generator, the materials and premises founding terms the worker used to hold. Every town
  * without a recorded definition is this one. Fixing or recalibrating any of it makes a new
  * definition with a new id; this one never changes (its digest is pinned).
  */
@@ -107,5 +112,68 @@ export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
         { service: 'infrastructure', amountPerCadence: 10 },
       ],
     },
+  },
+  spatial: {
+    layout: 'replicated-districts',
+    districts: TOWN_DISTRICTS_POLICY,
+    template: townLocations,
+  },
+  founding: {
+    endowment: TOWN_DISTRICT_ENDOWMENT,
+    population: V0_RESIDENT_POPULATION,
+  },
+  materials: {
+    // Legacy material ratios and costs; one recipe second is one simulated minute.
+    recipeTiming: { workMsPerRecipeSecond: 60_000, minimumWorkMs: 60_000 },
+    processing: { minResidentialTier: 1 },
+    // Explicit coarse initial resource area in each district's production place.
+    sources: { rule: 'per-raw-recipe-per-settlement', initialQuantity: 100, capacity: 2 },
+  },
+  premises: {
+    policy: {
+      maxSites: 1000,
+      maxProjects: 5000,
+      maxProjectsPerController: 100,
+      maxFloorArea: 2000,
+      maxWorkers: 30,
+      maxReservations: 20,
+      maxShiftMs: 8 * 3600000,
+      settlementIntervalMs: 60000,
+      areaPerOccupant: 4,
+      maxStoragePerArea: 100,
+      baseMaterialsPerArea: { Wood: 1 },
+      fixtureMaterials: {
+        workstations: { 'Iron Ingot': 1 },
+        careStations: { 'Iron Ingot': 1, 'Copper Ingot': 1 },
+        teachingStations: { Book: 1 },
+        storageUnits: { Wood: 0.01 },
+      },
+      workMsPerArea: 60000,
+      fixtureWorkMs: {
+        workstations: 60000,
+        careStations: 120000,
+        teachingStations: 60000,
+        storageUnits: 100,
+      },
+      energyPerWorkHour: 10,
+      satietyPerWorkHour: 5,
+      maintenanceFraction: 0.25,
+      refitFraction: 0.1,
+      demolitionWorkFraction: 0.5,
+      salvageFraction: 0.5,
+      wearIntervalMs: 86400000,
+      wearPerInterval: 1,
+    },
+    // Each district's open land: one site at its square and one at its production place.
+    sites: { placeKinds: ['production', 'social'], usableFloorArea: 400, accessTravelMs: 60000 },
+    // town-facilities-v1, sized against a district's 40 residents and each place's room capacity:
+    // the clinic (room for 20) has 5 care stations, one per 8 residents; the school (40) has 20
+    // teaching stations, one per 2; the workshop (45) has 15 processing workstations, one per 2.7,
+    // beside its 16 gathering slots. A district grown toward 100 has to build more.
+    facilities: [
+      { placeKind: 'healthcare', careStations: 5, teachingStations: 0, workstations: 0 },
+      { placeKind: 'education', careStations: 0, teachingStations: 20, workstations: 0 },
+      { placeKind: 'production', careStations: 0, teachingStations: 0, workstations: 15 },
+    ],
   },
 });

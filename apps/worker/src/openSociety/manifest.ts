@@ -52,7 +52,7 @@ import {
 import { assertResidentRestTimeCompatibility, applyWorldEvent } from '@aivilization/world';
 import { seedOpenPremises, CONSTRUCTION_SITE_SEED_VERSION } from './premisesPolicy';
 import {
-  PREMISES_POLICY,
+  PREMISES_POLICY_VERSION,
   PUBLIC_LAND_USE_POLICY,
   PREMISES_FACILITY_USE_POLICY,
   PREMISES_OPEN_RESIDENCE_POLICY,
@@ -66,7 +66,7 @@ import {
   MATERIAL_REGROWTH_POLICY,
   SKILLED_WORK_POLICY,
 } from '@aivilization/materials';
-import { MATERIALS_POLICY } from './materialPolicy';
+import { materialsPolicyOf } from './materialPolicy';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './capabilityRoutes';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
 import { RESOURCE_CONTROL_POLICY } from '@aivilization/authority';
@@ -91,20 +91,25 @@ import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
 import { COMMERCE_POLICY, MARKET_STREET_POLICY, emptyCommerceState } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
+import { CITY_APPS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
-  CITY_APPS_VERSION,
-  TOWN_DEFINITION_V0,
-  initializeResidentPopulation,
+  assertTownDefinition,
+  foundingAccounts,
+  foundingMarketPools,
+  foundTownLayout,
+  minimumTownSettlements,
+  newcomerGenerator,
   RESIDENT_INITIALIZATION_VERSION,
-  createAivilizationPopulationScenarioPreset,
-  createCommodityMarketPoolSeeds,
-  productionRecipes,
-  allocateTownDistrictResidents,
-  createTownDistrictLocations,
-  townDistrictCount,
-  townTransitStops,
-  TOWN_DISTRICTS_POLICY,
-} from '@aivilization/content';
+  townDefinitionDigest,
+  townDefinitionReference,
+} from '@aivilization/world';
+import { processedGoods } from '@aivilization/economy';
+import {
+  EXPLICIT_RESIDENTS_VERSION,
+  foundingResidents,
+  foundingWorld,
+  generatedArrivals,
+} from './townFounding';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
   RESIDENT_ACTION_PLANS_POLICY,
@@ -124,48 +129,29 @@ import {
 import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
-import { createWorldProjectionFromScenario } from '../scenarioProjection';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import { stableJson } from './jsonCommitments';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
 /** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
 export const OPEN_SOCIETY_MAX_RESIDENTS = 2_000;
-/** Resident IDs and names: resident-0001, 市民 0001, ... in creation (and arrival) order. */
-const RESIDENT_SERIES = {
-  idPrefix: 'resident',
-  displayNamePrefix: '市民',
-  serialDigits: 4,
-} as const;
-const TEMPLATE_BACKGROUNDS = [
-  '初始化背景：你对新地方和生活方式感兴趣，也重视自己作决定。你尚未决定今天做什么；这不是要求你必须探索或旅游。',
-  '初始化背景：你喜欢倾听与记录，对人的不同看法感到好奇。你可以改变兴趣，也可以独处，不必承担固定任务。',
-  '初始化背景：你愿意尝试动手做事情，珍惜已有的生活经验。你可以重新考虑自己的目标，没有预设的赚钱指标。',
-] as const;
 /**
- * What one district brings to a town (town-districts-v1). A town of D districts has D times each, so
- * per-capita amounts stay those of a full small-town district at any size. Places, homes, sources and
- * construction sites come with each district's map; these are the town-wide accounts.
- */
-export const TOWN_DISTRICT_ENDOWMENT = {
-  treasury: 50_000,
-  bankReserves: 200_000,
-  marketCommodityReserve: 100,
-  marketCurrencyReserve: 1_000,
-} as const;
-/**
- * Explicit economy shape for experiments about interdependence. `raw-materials-only` keeps the
- * outside market for extractable raw goods but leaves every processed good to residents.
- * `treasury` is per district.
+ * Explicit economy shape for experiments about interdependence, a founding input on top of the
+ * town's definition. `raw-materials-only` keeps the outside market for extractable raw goods but
+ * leaves every processed good to residents. `treasury` replaces each settlement's (district's).
  */
 export type OpenSocietyEconomyShape = {
   readonly treasury: number;
   readonly outsideMarket: 'all-commodities' | 'raw-materials-only';
 };
-/** Goods some recipe makes from other goods; derived from content, not a hand-kept list. */
-export const PROCESSED_COMMODITIES: ReadonlySet<string> = new Set(
-  productionRecipes.filter((r) => Object.keys(r.inputs).length > 0).map((r) => r.output),
-);
+let v0Digest: string | undefined;
+/** Whether `definition` is v0 (by digest): only another definition is recorded in a manifest. */
+export function isTownDefinitionV0(definition: TownDefinition): boolean {
+  if (definition === TOWN_DEFINITION_V0) return true;
+  v0Digest ??= townDefinitionDigest(TOWN_DEFINITION_V0);
+  return townDefinitionDigest(definition) === v0Digest;
+}
 
 /**
  * The world policies of an open town: assembled from its definition (`definition`), then shaped by
@@ -243,7 +229,13 @@ export function serializableWorldPolicy(
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
 }
 export function createOpenSocietyManifest(input: {
+  /**
+   * What the town is (`TownDefinition`); absent is v0. Recorded in the manifest, with
+   * `provenance.townDefinition`, only when it is not v0 (by digest).
+   */
+  definition?: TownDefinition;
   simulationId?: string;
+  /** Residents to generate; an explicit population founds exactly its residents. */
   count?: number;
   seed?: string;
   policy?: OpenAgentPolicy;
@@ -322,9 +314,9 @@ export function createOpenSocietyManifest(input: {
   economy?: OpenSocietyEconomyShape;
   initialization?: 'settled' | 'newcomers';
   /**
-   * Districts to generate (town-districts-v1); at least the number the population needs, which is
-   * the default. More districts are room to grow into: their homes, places and endowments exist
-   * from the start.
+   * Districts to generate (a replicated-districts layout, such as v0's town-districts-v1); at
+   * least the number the population needs, which is the default. More districts are room to grow
+   * into: their homes, places and endowments exist from the start. An explicit layout refuses it.
    */
   districts?: number;
   /**
@@ -448,63 +440,87 @@ export function createOpenSocietyManifest(input: {
       input.programActions === false)
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
-  const count = input.count ?? 3;
+  const definition = input.definition ?? TOWN_DEFINITION_V0;
+  const recordsDefinition = !isTownDefinitionV0(definition);
+  if (recordsDefinition) assertTownDefinition(definition);
+  const population = definition.founding.population;
+  if (
+    population.kind === 'explicit' &&
+    input.count !== undefined &&
+    input.count !== population.residents.length
+  )
+    throw new Error('explicit-population-count-mismatch');
+  const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
   if (!Number.isSafeInteger(count) || count < 1 || count > OPEN_SOCIETY_MAX_RESIDENTS)
     throw new Error(`open-experiment-count-must-be-1-to-${OPEN_SOCIETY_MAX_RESIDENTS}`);
-  const districts = input.districts ?? townDistrictCount(count);
-  if (
-    !Number.isSafeInteger(districts) ||
-    districts < townDistrictCount(count) ||
-    districts > townDistrictCount(OPEN_SOCIETY_MAX_RESIDENTS)
-  )
-    throw new Error('invalid-town-district-count');
-  if (input.transit && districts < 2) throw Error('transit-requires-two-districts');
-  const residenceCapacity = input.residenceCapacity;
-  if (
-    residenceCapacity !== undefined &&
-    (!Number.isSafeInteger(residenceCapacity) ||
-      residenceCapacity < Math.min(count, TOWN_DISTRICTS_POLICY.residentsPerDistrict) ||
-      residenceCapacity > 9_999)
-  )
-    throw new Error('invalid-town-residence-capacity');
+  if (input.immigration && newcomerGenerator(population) === undefined)
+    throw Error('immigration-requires-a-newcomer-generator');
+  const spatial = definition.spatial;
+  if (spatial.layout === 'replicated-districts') {
+    const needed = minimumTownSettlements(spatial, count);
+    const districts = input.districts ?? needed;
+    if (
+      !Number.isSafeInteger(districts) ||
+      districts < needed ||
+      districts > minimumTownSettlements(spatial, OPEN_SOCIETY_MAX_RESIDENTS)
+    )
+      throw new Error('invalid-town-district-count');
+    if (input.transit && districts < 2) throw Error('transit-requires-two-districts');
+    const residenceCapacity = input.residenceCapacity;
+    if (
+      residenceCapacity !== undefined &&
+      (!Number.isSafeInteger(residenceCapacity) ||
+        residenceCapacity < Math.min(count, spatial.districts.residentsPerDistrict) ||
+        residenceCapacity > 9_999)
+    )
+      throw new Error('invalid-town-residence-capacity');
+  }
+  const layout = foundTownLayout(spatial, {
+    residents: count,
+    ...(input.districts === undefined ? {} : { districts: input.districts }),
+    ...(input.residenceCapacity === undefined
+      ? {}
+      : { residenceCapacity: input.residenceCapacity }),
+  });
+  // Founding units: a replicated layout's districts, or an explicit layout's settled areas. The
+  // per-district founding terms not yet in the definition scale with them.
+  const settlements = layout.settlements.length;
+  if (input.transit && settlements < 2) throw Error('transit-requires-two-districts');
   const seed = input.seed ?? 'open-residents-v1';
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
   const rhythm = continuity ? RESIDENT_RHYTHM_POLICY : undefined;
-  // Founding always makes a v0 town and records no definition (founding from another is step 6).
   const policiesOf = (founded: WorldProjection) =>
-    openWorldPolicies(seed, founded, rhythm, undefined, TOWN_DEFINITION_V0);
+    openWorldPolicies(seed, founded, rhythm, undefined, definition);
   const cognitionVersion = continuity ? CONTINUOUS_COGNITION_VERSION : COGNITION_POLICY_VERSION;
-  const rawPreset = createAivilizationPopulationScenarioPreset({
-    id: 'open-residents-v1',
-    name: 'Open residents',
-    description: 'Open agent experiment; initial backgrounds are not lived events.',
-    agentCount: count,
-    ...RESIDENT_SERIES,
-    locations: createTownDistrictLocations(districts, residenceCapacity),
-    ...allocateTownDistrictResidents(count, initialization),
+  const founders = foundingResidents(definition, layout, {
+    seed,
+    count,
+    placement: initialization,
+    initialization: continuity ? initialization : undefined,
+    physiologyMaximum: rhythm?.physiologyMaximum,
   });
-  const initialized = continuity
-    ? initializeResidentPopulation(rawPreset, seed, initialization, rhythm!.physiologyMaximum)
-    : undefined;
-  const preset = initialized?.preset ?? rawPreset;
-  const treasury = (input.economy?.treasury ?? TOWN_DISTRICT_ENDOWMENT.treasury) * districts;
-  const bankReserves = TOWN_DISTRICT_ENDOWMENT.bankReserves * districts;
-  const seededPools = createCommodityMarketPoolSeeds({
-    commodityReserve: TOWN_DISTRICT_ENDOWMENT.marketCommodityReserve * districts,
-    currencyReserve: TOWN_DISTRICT_ENDOWMENT.marketCurrencyReserve * districts,
-  });
-  const pools = input.outsideTrader ? valueAddedPools(seededPools) : seededPools;
-  const baseWorld = createWorldProjectionFromScenario({
-    preset,
+  const { treasury, bankReserves } = foundingAccounts(
+    definition.founding,
+    layout.settlements,
+    input.economy?.treasury,
+  );
+  const seededPools = foundingMarketPools(
+    definition.founding,
+    definition.economy.goods,
+    layout.settlements,
+  );
+  const pools = input.outsideTrader ? valueAddedPools(seededPools, definition) : seededPools;
+  const processed = processedGoods(definition.economy.goods);
+  const baseWorld = foundingWorld({
+    layout,
+    founders,
     treasury,
     bankReserves,
     marketPools:
       input.economy?.outsideMarket === 'raw-materials-only'
-        ? pools.filter((pool) => !PROCESSED_COMMODITIES.has(pool.commodity))
+        ? pools.filter((pool) => !processed.has(pool.commodity))
         : pools,
-    moneySupply:
-      treasury + bankReserves + preset.agentSeeds.reduce((sum, agent) => sum + agent.balance, 0),
   });
   const lifeWorld =
     input.life === false
@@ -528,8 +544,9 @@ export function createOpenSocietyManifest(input: {
   if (input.openResidence && !premisesEnabled) throw Error('open-residence-requires-premises');
   if (input.townFacilities && (!premisesEnabled || input.facilityUse === false))
     throw Error('town-facilities-require-premises-and-facility-use');
+  const materialsPolicy = materialsPolicyOf(definition);
   const materialsWorld = {
-    ...(materialsEnabled ? { materials: emptyMaterialsState(MATERIALS_POLICY) } : {}),
+    ...(materialsEnabled ? { materials: emptyMaterialsState(materialsPolicy) } : {}),
     ...lifeWorld,
     ...(commonAccountsEnabled
       ? { commonAccounts: emptyCommonAccountsState(COMMON_ACCOUNTS_POLICY) }
@@ -540,10 +557,13 @@ export function createOpenSocietyManifest(input: {
     ...(premisesEnabled
       ? seedOpenPremises(
           materialsWorld,
-          input.facilityUse !== false,
-          districts,
-          input.openResidence === true,
-          input.townFacilities === true,
+          {
+            facilityUse: input.facilityUse !== false,
+            openResidence: input.openResidence === true,
+            townFacilities: input.townFacilities === true,
+          },
+          layout.settlements,
+          definition.premises,
         )
       : {}),
   };
@@ -569,7 +589,7 @@ export function createOpenSocietyManifest(input: {
       ? {
           publicTransit: createPublicTransitState({
             at: premisesWorld.clock.now,
-            stops: townTransitStops(districts),
+            stops: layout.settlements.map((settlement) => settlement.gatewayLocationId),
           }),
         }
       : {}),
@@ -579,12 +599,12 @@ export function createOpenSocietyManifest(input: {
           publicServices: foundingPublicServices(
             policiesOf(premisesWorld),
             premisesWorld.clock.now,
-            districts,
+            settlements,
           ),
         }
       : {}),
     ...(input.logistics
-      ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, districts) }
+      ? { residentLogistics: createTownLogisticsState(premisesWorld.clock.now, settlements) }
       : {}),
     ...(input.courts ? { publicCourts: createPublicCourtsState(premisesWorld.clock.now) } : {}),
     ...(input.residentProvision
@@ -647,7 +667,7 @@ export function createOpenSocietyManifest(input: {
       enableResidentExtractionEvent({
         projection: world,
         policies: policiesOf(world),
-        sources: seedOpenMaterialSources(world, districts),
+        sources: seedOpenMaterialSources(world, layout, definition),
         requestId: 'seed-physical-production-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -793,7 +813,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicEmploymentEvent({
         projection: world,
-        policies: perDistrictPublicHiring(policiesOf(world), districts),
+        policies: perDistrictPublicHiring(policiesOf(world), settlements),
         requestId: 'seed-public-employment-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -898,17 +918,26 @@ export function createOpenSocietyManifest(input: {
           collaborationPolicy: COLLABORATION_POLICY,
         }),
     cognitionVersion,
-    worldPolicies: serializableWorldPolicy(seed, world, rhythm, undefined, TOWN_DEFINITION_V0),
+    // Computed from the world as the town reads it back (the journal persists stable JSON, which
+    // orders every record's keys): policy inputs that follow record order, such as the
+    // population's education scores, then agree on open whatever order founding wrote them in.
+    worldPolicies: serializableWorldPolicy(
+      seed,
+      JSON.parse(stableJson(world)) as WorldProjection,
+      rhythm,
+      undefined,
+      definition,
+    ),
     initialWorld: world,
-    residents: preset.agentSeeds.map((agent, index) => ({
-      id: agent.agentId,
-      displayName: agent.displayName,
-      background:
-        initialized?.backgrounds[agent.agentId] ??
-        TEMPLATE_BACKGROUNDS[index % TEMPLATE_BACKGROUNDS.length]!,
-      ...(initialized ? { acquaintances: initialized.acquaintances[agent.agentId] ?? [] } : {}),
+    residents: founders.map((founder) => ({
+      id: founder.id,
+      displayName: founder.displayName,
+      background: founder.background,
+      ...(founder.acquaintances === undefined ? {} : { acquaintances: founder.acquaintances }),
     })),
+    ...(recordsDefinition ? { townDefinition: definition } : {}),
     provenance: {
+      ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
       ...(input.materialGrowth
         ? {
@@ -940,13 +969,13 @@ export function createOpenSocietyManifest(input: {
         : {}),
       ...(premisesEnabled
         ? {
-            premises: PREMISES_POLICY.version,
+            premises: PREMISES_POLICY_VERSION,
             publicConstructionUse: PUBLIC_LAND_USE_POLICY.version,
             constructionSites: CONSTRUCTION_SITE_SEED_VERSION,
           }
         : {}),
       ...(materialsEnabled
-        ? { materials: MATERIALS_POLICY.version, processing: 'resident-processing-v1' }
+        ? { materials: materialsPolicy.version, processing: 'resident-processing-v1' }
         : {}),
       ...(groupControlEnabled ? { groupControl: GROUP_CONTROL_POLICY.version } : {}),
       ...(input.publicHousing ? { publicHousing: 'resident-public-housing-v1' } : {}),
@@ -1051,17 +1080,16 @@ export function createOpenSocietyManifest(input: {
       ...(input.transit ? { transit: PUBLIC_TRANSIT_POLICY.version } : {}),
       ...(input.publicServices ? { publicServices: PUBLIC_SERVICES_POLICY.version } : {}),
       ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
-      townWorld: TOWN_DISTRICTS_POLICY.version,
-      townDistricts: String(districts),
-      ...(residenceCapacity === undefined
-        ? {}
-        : { townResidenceCapacity: String(residenceCapacity) }),
+      ...layout.provenance,
       mode: 'experimental-open-agent',
       worldPolicyAdapter: rhythm ? 'resident-natural-day-adapter-v1' : 'canonical-world-adapter-v1',
       ...(rhythm
         ? {
             rhythm: rhythm.version,
-            initialization: RESIDENT_INITIALIZATION_VERSION,
+            initialization:
+              population.kind === 'explicit'
+                ? EXPLICIT_RESIDENTS_VERSION
+                : RESIDENT_INITIALIZATION_VERSION,
             laborPay: 'labor-proportional-pay-v1',
           }
         : {}),
@@ -1080,9 +1108,12 @@ export function createOpenSocietyManifest(input: {
             commerce: COMMERCE_POLICY.version,
           }),
       scheduler: 'open-simulation-round-robin-v1',
-      initialBackground: initialized
-        ? RESIDENT_INITIALIZATION_VERSION
-        : 'explicit-template-v1-not-lived-memory',
+      initialBackground:
+        population.kind === 'explicit'
+          ? EXPLICIT_RESIDENTS_VERSION
+          : continuity
+            ? RESIDENT_INITIALIZATION_VERSION
+            : 'explicit-template-v1-not-lived-memory',
       transport: RESIDENT_CLI_VERSION,
       residentSkill: RESIDENT_SKILL_VERSION,
       ...(input.societyKernel === false || input.programConditions === false
@@ -1135,12 +1166,12 @@ function seededGoodEffects(policies: WorldCommandPolicies) {
  */
 export function valueAddedPools<
   T extends { commodity: string; commodityReserve: number; currencyReserve: number },
->(pools: readonly T[]): T[] {
+>(pools: readonly T[], definition: Pick<TownDefinition, 'economy' | 'materials'>): T[] {
   const prices = deriveValueAddedReferencePrices({
     basePrices: Object.fromEntries(
       pools.map((pool) => [pool.commodity, pool.currencyReserve / pool.commodityReserve]),
     ),
-    recipes: MATERIALS_POLICY.recipes,
+    recipes: materialsPolicyOf(definition).recipes,
     premium: OUTSIDE_TRADER_POLICY.valueAddedPremium,
   });
   return pools.map((pool) => ({
@@ -1160,47 +1191,34 @@ export function residentImmigrationPolicy(
   };
 }
 /**
- * The residents at creation positions `first`..`first + count - 1` (0-based) as the same generator
- * `init --initialization newcomers` uses would make them: next IDs in the series, generated
- * backgrounds (template backgrounds in towns without continuity), no acquaintances, the generated
- * schooling and cash and a full body. O(first + count): the seeded draws are sequential.
+ * The residents at creation positions `first`..`first + count - 1` (0-based) as the town's own
+ * newcomer generator (its definition's population terms) makes them: next IDs in the series,
+ * generated backgrounds (template backgrounds in towns without continuity), no acquaintances, the
+ * generated schooling and cash and a full body. O(first + count): the seeded draws are sequential.
  */
-export function generatedNewcomers(manifest: OpenSocietyManifest, first: number, count: number) {
-  if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(count) || count < 0)
-    throw Error('invalid-newcomer-range');
-  if (count === 0) return [];
-  const total = first + count;
-  const raw = createAivilizationPopulationScenarioPreset({
-    id: 'open-residents-v1',
-    name: 'Open residents',
-    description: 'Open agent experiment; initial backgrounds are not lived events.',
-    agentCount: total,
-    ...RESIDENT_SERIES,
-    initialLocationIds: Array.from({ length: total }, () => null),
-    residenceLocationIds: Array.from({ length: total }, () => null),
-  });
-  const initialized = manifest.rhythm
-    ? initializeResidentPopulation(
-        raw,
-        manifest.seed,
-        'newcomers',
-        manifest.rhythm.physiologyMaximum,
-      )
-    : undefined;
-  return (initialized?.preset ?? raw).agentSeeds.slice(first).map((agent, offset) => ({
+export function generatedNewcomers(
+  manifest: Pick<OpenSocietyManifest, 'seed' | 'rhythm'>,
+  definition: TownDefinition,
+  first: number,
+  count: number,
+) {
+  return generatedArrivals(definition, {
+    seed: manifest.seed,
+    first,
+    count,
+    physiologyMaximum: manifest.rhythm?.physiologyMaximum,
+  }).map((founder) => ({
     identity: {
-      id: agent.agentId,
-      displayName: agent.displayName,
-      background:
-        initialized?.backgrounds[agent.agentId] ??
-        TEMPLATE_BACKGROUNDS[(first + offset) % TEMPLATE_BACKGROUNDS.length]!,
-      ...(initialized ? { acquaintances: [] } : {}),
+      id: founder.id,
+      displayName: founder.displayName,
+      background: founder.background,
+      ...(founder.acquaintances === undefined ? {} : { acquaintances: founder.acquaintances }),
     },
     seed: {
-      physiology: agent.physiology,
-      educationScore: agent.educationScore,
-      balance: agent.balance,
-      residentialTier: agent.residentialTier,
+      physiology: founder.physiology,
+      educationScore: founder.educationScore,
+      balance: founder.balance,
+      residentialTier: founder.residentialTier,
     },
   }));
 }

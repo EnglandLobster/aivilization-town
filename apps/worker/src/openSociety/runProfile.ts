@@ -17,7 +17,7 @@ export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
 }
 export const INTERDEPENDENT_ECONOMY = {
-  /** Per district (town-districts-v1). */
+  /** Per settlement (a district of town-districts-v1). */
   treasury: 3_000,
   outsideMarket: 'raw-materials-only',
 } as const;
@@ -75,6 +75,13 @@ export const TOWN_INFRASTRUCTURE = {
 export function createTownManifest(
   input: {
     readonly profile?: TownProfile;
+    /**
+     * What the town is; absent is v0. A profile is a founding input on top of it: the feature
+     * bundle and, for town-interdependent-v1, the economy shape.
+     */
+    readonly definition?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['definition']
+    >;
     readonly count?: number;
     readonly seed?: string;
     readonly simulationId?: string;

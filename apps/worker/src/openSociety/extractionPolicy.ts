@@ -1,47 +1,39 @@
-import { productionRecipes, townDistrictLocationId, townLocations } from '@aivilization/content';
 import {
   assertMaterialSourceOrigin,
+  foundingRawSources,
   type MaterialSourceOrigin,
   type MaterialSourceSeed,
 } from '@aivilization/materials';
-import type { WorldProjection } from '@aivilization/world';
+import type { FoundedTownLayout, TownDefinition, WorldProjection } from '@aivilization/world';
 export const EXTRACTION_SEED_VERSION = 'explicit-finite-material-sources-v1';
 /**
- * Explicit coarse initial resource area in each district's production place; no inferred history,
- * automatic regeneration or duplicate legacy pool.
+ * Explicit coarse initial resource area in each settlement (district) under the town's source rule
+ * (`materials.sources`): one finite source per raw recipe at the settlement's first production
+ * place; no inferred history, automatic regeneration or duplicate legacy pool. A settlement's
+ * sources depend only on that settlement, so one added later gets the same land.
  */
 export function seedOpenMaterialSources(
   world: WorldProjection,
-  districts = 1,
+  layout: Pick<FoundedTownLayout, 'settlements'>,
+  definition: Pick<TownDefinition, 'economy' | 'materials'>,
 ): readonly MaterialSourceSeed[] {
-  return Array.from({ length: districts }, (_, index) =>
-    districtMaterialSources(world, index + 1),
-  ).flat();
-}
-/** District k's raw sources depend only on k, so a district added later gets the same land. */
-export function districtMaterialSources(
-  world: WorldProjection,
-  district: number,
-): MaterialSourceSeed[] {
-  const template = townLocations.find((l) => l.kind === 'production')!.locationId;
-  const location = world.locations[townDistrictLocationId(template, district)];
-  if (location?.kind !== 'production')
-    throw Error('finite-material-sources-require-production-location');
-  return productionRecipes
-    .filter((r) => Object.keys(r.inputs).length === 0)
-    .map((r) => ({
-      id: townDistrictLocationId(
-        `source-${r.output.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-        district,
-      ),
-      locationId: location.locationId,
-      commodity: r.output,
-      initialQuantity: 100,
-      workMs: Math.max(60000, Math.ceil(r.timeCostSeconds * 60000)),
-      energyCost: r.energyCost,
-      satietyCost: r.satietyCost,
-      capacity: 2,
-    }));
+  let places = 0;
+  const sources = layout.settlements.flatMap((settlement) => {
+    const place = settlement.places.find(({ location }) => location.kind === 'production');
+    if (place === undefined) return [];
+    places += 1;
+    const location = world.locations[place.location.locationId];
+    if (location?.kind !== 'production')
+      throw Error('finite-material-sources-require-production-location');
+    return foundingRawSources(
+      definition.materials,
+      definition.economy.goods.recipes,
+      location.locationId,
+      settlement.localId,
+    );
+  });
+  if (places === 0) throw Error('finite-material-sources-require-production-location');
+  return sources;
 }
 
 /** The declaration is operator input, not resident text or inferred source history. */

@@ -14,12 +14,7 @@ const roots: string[] = [];
 const simulationId = 'sim-worker-paper-market-analysis';
 const intervalMs = 300_000;
 const selectedStartedAt = 3_000_000;
-const commodityIds = [
-  ...PAPER_TABLE_1_COMMODITIES,
-  'Pure Silicon',
-  'Transistor',
-  'Book',
-] as const;
+const commodityIds = [...PAPER_TABLE_1_COMMODITIES, 'Pure Silicon', 'Transistor', 'Book'] as const;
 
 afterEach(() => {
   for (const root of roots.splice(0)) {
@@ -91,10 +86,7 @@ function createDataset() {
       const basePrice = 50 + commodityIndex * 20;
       const price =
         basePrice *
-        Math.exp(
-          intervalIndex * 0.0002 +
-            Math.sin(intervalIndex * 0.37 + commodityIndex) * 0.008,
-        );
+        Math.exp(intervalIndex * 0.0002 + Math.sin(intervalIndex * 0.37 + commodityIndex) * 0.008);
       selectedTrades.push(
         createTrade(
           sequence,

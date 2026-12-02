@@ -7,10 +7,11 @@
  * existing value, and its commit message must say which pin moved and why. Changing an existing
  * value is a new town definition, never an edit of v0. Run this file to see the new digests.
  */
-import { PREMISES_POLICY, PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { processedGoods } from '@aivilization/economy';
+import { createPremisesPolicy, PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
 import { expect, test } from 'vitest';
 import { digest } from './journal';
-import { PROCESSED_COMMODITIES, TOWN_DISTRICT_ENDOWMENT } from './manifest';
 import { presetPublicOffices } from './publicGovernancePolicy';
 import { INTERDEPENDENT_ECONOMY, TOWN_FEATURES, TOWN_INFRASTRUCTURE } from './runProfile';
 
@@ -33,12 +34,14 @@ function everyOfficeRoster() {
 test('v0 tables outside content are byte-stable', () => {
   expect({
     // premises: construction materials, caps and rates (resident-premises-v2) and public land use.
-    PREMISES_POLICY: digest(PREMISES_POLICY),
+    // Step 6a: the calibration is v0 definition data (`premises.policy`); same policy, same pin.
+    PREMISES_POLICY: digest(createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy)),
     PUBLIC_LAND_USE_POLICY: digest(PUBLIC_LAND_USE_POLICY),
-    // oS/manifest.ts: what each district brings (treasury, bank, market pools), and the goods
-    // the raw-materials-only outside market leaves out.
-    TOWN_DISTRICT_ENDOWMENT: digest(TOWN_DISTRICT_ENDOWMENT),
-    PROCESSED_COMMODITIES: digest([...PROCESSED_COMMODITIES].sort()),
+    // What each district brings (treasury, bank, market pools), and the goods the
+    // raw-materials-only outside market leaves out. Step 6a: v0 definition data
+    // (`founding.endowment`) and derived from its goods; same values, same pins.
+    TOWN_DISTRICT_ENDOWMENT: digest(TOWN_DEFINITION_V0.founding.endowment),
+    PROCESSED_COMMODITIES: digest([...processedGoods(TOWN_DEFINITION_V0.economy.goods)].sort()),
     // oS/runProfile.ts: the profile feature bundle, the interdependent economy, the umbrella.
     TOWN_FEATURES: digest(TOWN_FEATURES),
     INTERDEPENDENT_ECONOMY: digest(INTERDEPENDENT_ECONOMY),

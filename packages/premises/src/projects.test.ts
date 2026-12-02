@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { RESOURCE_CONTROL_POLICY, initialResourceControl } from '@aivilization/authority';
 import { type MaterialReservation } from '@aivilization/materials';
 import {
-  PREMISES_POLICY,
+  createPremisesPolicy,
   PUBLIC_LAND_USE_POLICY,
   planConstruction,
   emptyPremisesState,
@@ -20,6 +20,9 @@ import {
   type CreateConstruction,
   type PremisesBuilding,
 } from './index';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+
+const PREMISES_POLICY = createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy);
 const blueprint: PremisesBlueprint = {
   primaryUse: 'production',
   floorArea: 8,

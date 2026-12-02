@@ -1,7 +1,5 @@
-import {
-  aivilizationAblationScenarioPreset,
-  createCommodityMarketPoolSeeds,
-} from '@aivilization/content';
+import { aivilizationAblationScenarioPreset } from '@aivilization/content';
+import { createCommodityMarketPoolSeeds } from './scenarioPopulation';
 import { createAgentCycleTrace } from '@aivilization/observability';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';

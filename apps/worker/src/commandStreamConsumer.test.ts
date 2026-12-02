@@ -71,10 +71,7 @@ describe('worker command stream consumer', () => {
     expect(result.lastConsumedSequence).toBe(2);
     expect(result.streamVersion).toBe(2);
     expect(result.handledRecords.map((record) => record.sequence)).toEqual([1, 2]);
-    expect(result.results).toEqual([
-      { handledCommandId: 'cmd-1' },
-      { handledCommandId: 'cmd-2' },
-    ]);
+    expect(result.results).toEqual([{ handledCommandId: 'cmd-1' }, { handledCommandId: 'cmd-2' }]);
     expect(emptyResult).toMatchObject({
       status: 'drained',
       lastConsumedSequence: 2,

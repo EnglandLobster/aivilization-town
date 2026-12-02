@@ -24,9 +24,7 @@ describe('worker paper mature market dataset extraction', () => {
     await east.recordTrades(
       createTrades('world-east', [10, 20, 110, 120, 210, 220, 310, 320, 330]),
     );
-    await main.recordTrades(
-      createTrades('world-main', [10, 20, 110, 120, 210, 220, 310, 320]),
-    );
+    await main.recordTrades(createTrades('world-main', [10, 20, 110, 120, 210, 220, 310, 320]));
     const rootDir = mkdtempSync(join(tmpdir(), 'worker-paper-market-dataset-'));
     tempDirs.push(rootDir);
     const artifacts = new FilePaperMatureMarketDatasetRepository({ rootDir });
@@ -42,10 +40,7 @@ describe('worker paper mature market dataset extraction', () => {
         collectionWindowStartedAt: 0,
         collectionWindowEndedAt: 500,
       },
-      sources: [
-        createSource('world-main', main, 'b'),
-        createSource('world-east', east, 'a'),
-      ],
+      sources: [createSource('world-main', main, 'b'), createSource('world-east', east, 'a')],
       artifactRepository: artifacts,
       policy: {
         minimumSourceTradeCountExclusive: 11,

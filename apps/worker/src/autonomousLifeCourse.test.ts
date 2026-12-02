@@ -1,4 +1,4 @@
-import { createCommodityMarketPoolSeeds } from '@aivilization/content';
+import { createCommodityMarketPoolSeeds } from './scenarioPopulation';
 import { asAgentId, asLocationId, asSimulationId } from '@aivilization/sim-core';
 import { createWorldProjection, type WorldAgentState } from '@aivilization/world';
 import { describe, expect, test } from 'vitest';

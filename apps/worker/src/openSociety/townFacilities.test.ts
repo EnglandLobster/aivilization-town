@@ -9,7 +9,7 @@ import { serializableWorldPolicy } from './manifest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createSocietyMetrics } from './societyMetrics';
-import { TOWN_FACILITY_ENDOWMENT } from './premisesPolicy';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 
 const DAY = 86_400_000;
 const cleanup: (() => void)[] = [];
@@ -214,11 +214,18 @@ test('seeded endowments, provenance, and reads residents see before walking', ()
   const t = facilitiesTown();
   expect(t.manifest.provenance).toMatchObject({ townFacilities: 'town-facilities-v1' });
   const endowments = t.r.manifest.initialWorld.premises!.serviceFacilityEndowments!;
+  const stations = (placeKind: string) => {
+    const { placeKind: _kind, ...counts } = TOWN_DEFINITION_V0.premises.facilities.find(
+      (f) => f.placeKind === placeKind,
+    )!;
+    void _kind;
+    return counts;
+  };
   expect(endowments.clinic).toMatchObject({
-    ...TOWN_FACILITY_ENDOWMENT.clinic,
+    ...stations('healthcare'),
     source: 'scenario-seed',
   });
-  expect(endowments.school).toMatchObject(TOWN_FACILITY_ENDOWMENT.school);
+  expect(endowments.school).toMatchObject(stations('education'));
   const locations = t.ok(t.a, 'world.observe', { view: 'locations', limit: 20 }) as {
     items: { locationId: string; facilities?: unknown }[];
   };

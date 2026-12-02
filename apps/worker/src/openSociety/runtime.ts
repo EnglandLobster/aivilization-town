@@ -1449,6 +1449,7 @@ export class OpenSocietyRuntime {
     let working = applyWorldEvent(world, evaluated);
     const newcomers = generatedNewcomers(
       this.manifest,
+      this.townDefinition,
       Object.keys(this.state.residents).length,
       decision.arrivals,
     );

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { type ResourcePrincipal, type PrincipalControlCommand } from '@aivilization/authority';
 import { type MaterialReservation } from '@aivilization/materials';
 import {
-  PREMISES_POLICY,
+  createPremisesPolicy,
   PUBLIC_LAND_USE_POLICY,
   emptyPremisesState,
   applyPremisesEvent,
@@ -21,6 +21,9 @@ import {
   type PremisesEvent,
   type ConstructionEffort,
 } from './index';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+
+const PREMISES_POLICY = createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy);
 function fixture(principal: ResourcePrincipal = { kind: 'enterprise', id: 'firm' }) {
   let state = applyPremisesEvent(emptyPremisesState(PREMISES_POLICY, PUBLIC_LAND_USE_POLICY), {
     type: 'ConstructionSiteRegistered',

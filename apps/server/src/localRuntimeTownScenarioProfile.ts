@@ -1,13 +1,15 @@
 import {
   aivilizationAblationScenarioPreset,
   aivilizationEducationSystemPolicyDefaults,
+  townLocations,
+  type ScenarioPreset,
+} from '@aivilization/content';
+import {
   allocateScenarioLocationIds,
   allocateScenarioResidenceLocationIds,
   createAivilizationPopulationScenarioPreset,
   createCommodityMarketPoolSeeds,
-  townLocations,
-  type ScenarioPreset,
-} from '@aivilization/content';
+} from '@aivilization/worker';
 import type { PartitionKey } from '@aivilization/sim-core';
 import type { LocalSimulationRuntimeManifest } from '@aivilization/worker';
 import { resolveRegionId, type WorldCommandPolicies } from '@aivilization/world';

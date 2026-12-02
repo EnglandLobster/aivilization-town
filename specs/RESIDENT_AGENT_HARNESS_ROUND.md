@@ -349,3 +349,66 @@ cannot help.
 - The chat client sends a request's `sessionId` in a configured header
   (`AIVILIZATION_LLM_SESSION_HEADER`, e.g. `x-opencode-session`); the driver gives each
   conversation one stable ID, distinct between towns.
+
+**F. One command tree instead of the tool index** (`apps/residents/src/townCommandTree.ts`,
+`residentAgentTools.ts`; prompt `resident-agent-prompt-v13`, Skill unchanged at
+`town-resident-skill-v100` because no committed page changed):
+
+- One tool, `town {command?, args?, search?}`, replaces `list_tools`, `describe_tools` and
+  `call_tool`; the 31 direct functions and `read_guide` stay. The tree is area → group →
+  operation: the areas and groups of the capability index (`CLI_GUIDE_AREAS`), the operations of
+  the catalog in catalog order, each capability at exactly one path (its CLI route). A path that
+  stops at an area or group lists it; an operation with `args` runs; without `args` it shows its
+  usage when it has required arguments and runs when it has none; explicit help always shows
+  usage. Listings and usage are plain text in command-help layout (a usage line, an indented
+  list, short notes); a run returns exactly what the direct function returns.
+- Two area keys were renamed because they were also group names (`production` → `work`,
+  `housing` → `land`), so a word names one node.
+- Accepted spellings: `orders review`, `orders_review`, `orders.review`, `trade orders review`,
+  `town orders review`, any case, `_` or `-` in an operation name, and a capability name that
+  differs from the path (`world.observe`, `world.apply_exam`). Help: no command, `help`,
+  `--help`, `-h`, before or after a path (`orders help`, `help orders`, `orders review --help`).
+  `command` may also be a list of words, and `arguments` is read as `args`. Words after the path
+  are parsed by the CLI grammar (`parseCapabilityFlags`), including a first positional ID
+  (`stocks read stock-7`); flags and `args` are merged, and an argument given differently in both
+  is refused (`conflicting-argument`). An unknown word answers with what was not found, up to
+  three nearest names at that level (edit distance or containment) and the listing of the level
+  that matched. A refused run answers `error: <code>`, a blank line and the usage. A direct
+  function's refusal still returns its schema, as before. Arguments given to an area or group
+  are refused with its listing; empty `args` there is a listing.
+- A large area lists its groups, each with its purpose and the names of its operations; an area
+  of at most 15 operations (money, information, self) lists every operation as the group
+  listings would. A group listing gives `name(arguments) — purpose` per operation and
+  `name — direct function group_name` for the 31 direct ones. `search` matches path, function
+  name, description and the group's Chinese purpose, across the tree or under a path, and prints
+  paths. Group and small-area listings end with `guide: read_guide {"page": …}` for each guide
+  page that links that group's command page (the command pages and the capability index, which
+  link every group, are left out); no other mapping was added.
+- Measured on the 2026-12-01 traces (46 conversations used the index: 95 `open_category`
+  calls, 320 `call_tool` calls, one of them to a name that resolves to nothing): the original
+  index put 769,206 characters into them as recorded; B's design would have put 299,773. The
+  tree, opening the group of each tool then run through the index that is not a direct function
+  once per conversation (98 group listings, 174,092) plus the usage of operations that need
+  explaining (5 fetches of 3 operations, 2,083): 176,175, 23% of the recorded figure and 59% of
+  B's. An operation needs its usage when the signature cannot say what to pass: an object
+  argument, a list of tool calls or an enum too long to show (27 of 264). The 10 openings of an
+  area from which nothing was then run would add 6,646 if each were an area listing. The largest
+  group listing is `governance`, 2,887 characters; the largest area listing is `information`,
+  1,825 (the largest that lists only groups is `social`, 726); `town {}` is 976.
+- The tools array is 33 tools, 22,847 characters (v12: 35 tools, 23,534 by the same measure,
+  JSON of the committed snapshot). The system prompt is 6,633 characters (v12: 6,364): its index
+  paragraph describes the tree, and one sentence says that a name that is not a direct function
+  runs through `town` with the name as the command. The prompt's last section is the top two
+  levels of the tree.
+- Guide sources: the native-form sentences that named the index (`SKILL.md`, `execution.md`,
+  `life/index.md`, the capability index) now name `town`; `town help`, `town find` and `--help`
+  convert to `town {}`, `town {"command": GROUP}`, `town {"search": …}` and
+  `town {"command": "GROUP OP"}` (`help GROUP OP` when the operation takes no required
+  argument). The wording test now covers the tree's own help as well, and also fails on any name
+  of a former index tool; the system prompt's description of `town` uses only the JSON form, so
+  it is held to the same rule.
+- `conversationRecords.ts` reads the capability a `town` call named (`toolCallCapability`).
+  `call_tool` is no longer read there: a new prompt digest opens a new conversation.
+  `residentDriver.test.ts` pinned the prompt version string and was updated.
+- The fake chat provider sends its message through `town`, and `verify-resident-agent.mjs`
+  checks that this reached the town as `messages.send`.

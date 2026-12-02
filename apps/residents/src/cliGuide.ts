@@ -6,7 +6,10 @@
  * not a recommendation of what to do.
  */
 export type CliGuideArea = {
-  /** Stable name of the area; the native agent opens an area's tools by it. */
+  /**
+   * Stable name of the area: the first level of the native agent's command tree, so it is never
+   * also a group's name.
+   */
   readonly key: string;
   readonly title: string;
   readonly groups: readonly { readonly group: string; readonly plain: string }[];
@@ -29,7 +32,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     ],
   },
   {
-    key: 'production',
+    key: 'work',
     title: '工作与生产',
     groups: [
       {
@@ -62,7 +65,7 @@ export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
     ],
   },
   {
-    key: 'housing',
+    key: 'land',
     title: '住房与土地',
     groups: [
       { group: 'housing', plain: '查看、选择、升级住处，或自己盖住房' },
@@ -200,5 +203,5 @@ export function capabilityIndexPage(): string {
       `## ${area.title}\n\n${area.groups.map((g) => `- [${g.group}](commands/${g.group}.md)：${g.plain}。\`⟦town help ${g.group}⟧\``).join('\n')}`,
   ).join('\n\n');
   const everyday = EVERYDAY_COMMANDS.map((c) => `- \`⟦town ${c.route}⟧\`：${c.plain}`).join('\n');
-  return `# 能力索引\n\n按生活领域排列，每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`⟦town <分类> <操作> --help‖=describe_tools {"names":["工具名"]}⟧\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
+  return `# 能力索引\n\n按生活领域排列，每个分类可以单独查询。这里只说明用途，不代表这些能力在你的世界里都已启用，也不是建议你做什么。\n\n${areas}\n\n## 常用命令\n\n${everyday}\n\n每条命令的参数：\`⟦town <分类> <操作> --help‖=town {"command": "分类 操作"}⟧\`。\n\n[应用](apps/index.md) · [入口](SKILL.md)\n`;
 }

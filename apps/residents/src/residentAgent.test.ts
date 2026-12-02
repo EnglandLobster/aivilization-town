@@ -341,7 +341,7 @@ test('a required list that may be empty can be left out, as the tool description
   ]);
 });
 
-test('unknown tools and bad arguments return readable errors; list_tools lists, describe_tools gives schemas, call_tool runs one', async () => {
+test('unknown tools and bad arguments return readable errors; town lists, shows usage and runs', async () => {
   const t = driverWith([
     say(null, [
       { id: 'bad-json', name: 'city_observe', arguments: '{"view": ' },
@@ -349,16 +349,12 @@ test('unknown tools and bad arguments return readable errors; list_tools lists, 
       { id: 'unknown', name: 'bash', arguments: '{"command":"ls"}' },
       { id: 'missing', name: 'messages_send', arguments: '{"recipientId":"r2"}' },
       { id: 'extra', name: 'city_observe', arguments: '{"view":"self","actorId":"r2"}' },
-      { id: 'call-unknown', name: 'call_tool', arguments: '{"name":"teleport","arguments":{}}' },
-      { id: 'open', name: 'list_tools', arguments: '{"area":"public"}' },
-      {
-        id: 'search',
-        name: 'list_tools',
-        arguments: '{"area":"self","search":"yourself reminder"}',
-      },
-      { id: 'no-area', name: 'list_tools', arguments: '{"area":"magic"}' },
-      { id: 'schema', name: 'describe_tools', arguments: '{"names":["governance_vote"]}' },
-      { id: 'call', name: 'call_tool', arguments: '{"name":"governance_offices","arguments":{}}' },
+      { id: 'town-unknown', name: 'town', arguments: '{"command":"teleport","args":{}}' },
+      { id: 'open', name: 'town', arguments: '{"command":"governance"}' },
+      { id: 'search', name: 'town', arguments: '{"command":"self","search":"yourself reminder"}' },
+      { id: 'usage', name: 'town', arguments: '{"command":"governance vote"}' },
+      { id: 'refused', name: 'town', arguments: '{"command":"governance vote","args":{"id":"p"}}' },
+      { id: 'call', name: 'town', arguments: '{"command":"governance_offices","args":{}}' },
       { id: 'guide', name: 'read_guide', arguments: '{}' },
       { id: 'no-page', name: 'read_guide', arguments: '{"page":"nope.md"}' },
     ]),
@@ -366,51 +362,44 @@ test('unknown tools and bad arguments return readable errors; list_tools lists, 
   ]);
   const result = await t.run();
   expect(result.status).toBe('completed');
-  // Only the valid call_tool reached the town, as the capability it names.
+  // Only the valid run reached the town, as the capability it names.
   expect(t.calls.runs.map((r) => r.request)).toMatchObject([
     { name: 'governance.offices', arguments: {} },
   ]);
-  const results = toolMessages(t.provider.requests[1]!.messages);
-  const parsed = Object.fromEntries(
-    results.map((m) => [m.toolCallId, JSON.parse(m.content) as Record<string, unknown>]),
+  const results = Object.fromEntries(
+    toolMessages(t.provider.requests[1]!.messages).map((m) => [m.toolCallId, m.content]),
   );
+  const json = (id: string) => JSON.parse(results[id]!) as Record<string, unknown>;
   expect(
-    Object.fromEntries(Object.entries(parsed).map(([id, value]) => [id, value.error ?? 'ok'])),
+    Object.fromEntries(
+      ['bad-json', 'not-object', 'unknown', 'missing', 'extra', 'call', 'guide', 'no-page'].map(
+        (id) => [id, json(id).error ?? 'ok'],
+      ),
+    ),
   ).toEqual({
     'bad-json': 'invalid-tool-arguments-json',
     'not-object': 'tool-arguments-must-be-an-object',
     unknown: 'unknown-tool:bash',
     missing: 'missing-argument:content',
     extra: 'unknown-argument:actorId',
-    'call-unknown': 'unknown-tool:teleport',
-    open: 'ok',
-    search: 'ok',
-    'no-area': 'unknown-area',
-    schema: 'ok',
     call: 'ok',
     guide: 'ok',
     'no-page': 'unknown-guide-page',
   });
-  // An argument error carries the tool's schema, so the model can retry at once.
-  expect(parsed.missing).toMatchObject({
+  // A direct function's argument error carries its schema, so the model can retry at once.
+  expect(json('missing')).toMatchObject({
     tool: 'messages_send',
     parameters: { required: ['recipientId', 'content'] },
   });
-  // list_tools: one line per tool of the area, signature and purpose, no schema.
-  expect(parsed.open).toMatchObject({ area: 'public', title: '公共事务与公职' });
-  const lines = parsed.open!.tools as string[];
-  expect(lines.some((line) => line.startsWith('governance_vote(id, expectedRevision: int'))).toBe(
-    true,
+  // town answers in plain text: what was not found, a group's operations, a search, a usage.
+  expect(results['town-unknown']).toMatch(/^town: no area or group named 'teleport'\./u);
+  expect(results.open).toContain('\n  vote(id, expectedRevision: int');
+  expect(results.search).toMatch(
+    /^search "yourself reminder" under self: 1 operation\n {2}schedule remind\(/u,
   );
-  // search narrows an area.
-  const found = parsed.search!.tools as string[];
-  expect(found.map((line) => line.split('(')[0])).toEqual(['schedule_remind']);
-  expect(parsed['no-area']!.areas).toContain('self');
-  // describe_tools: the full function schema, callable with call_tool.
-  expect(parsed.schema).toMatchObject({
-    tools: [{ name: 'governance_vote', parameters: { type: 'object' } }],
-  });
-  expect(String((parsed.guide as { text: string }).text)).toContain('name: town-resident');
+  expect(results.usage).toMatch(/^usage: town \{"command": "governance vote", "args": \{…\}\}/u);
+  expect(results.refused).toBe(`error: missing-argument:expectedRevision\n\n${results.usage}`);
+  expect(String((json('guide') as { text: string }).text)).toContain('name: town-resident');
   expect(t.trace()).toMatchObject({ usage: { townCommands: 1 } });
 });
 

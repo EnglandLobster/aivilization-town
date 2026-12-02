@@ -223,9 +223,12 @@ cost of a choice, or make the choice for someone?), is in `specs/SOCIETY_ARCHITE
 
 A second agent mode alongside the canonical planner. There is **no candidate-action menu** and no
 invented command syntax for the model. The native agent (`resident-agent-v2`) gives each resident
-typed function tools generated from the catalog: about 28 everyday ones inline, the rest reached
-through an index (`list_tools` lists an area or a search as one line per tool, `describe_tools`
-gives schemas, `call_tool` runs one; `residentAgentTools.ts`). The tools array is static so it
+typed function tools generated from the catalog: about 30 everyday ones as direct functions,
+and every capability through one `town` tool, a command tree (area → group → operation) used
+like a command-line program with help at every level: `town {"command": "orders"}` lists a
+group, `town {"command": "orders review"}` shows usage, adding `"args"` runs it, `"search"` finds
+operations (`townCommandTree.ts`, `residentAgentTools.ts`). The areas and groups are in the
+system prompt. The tools array is static so it
 stays in the provider's prompt cache. Everything the native agent reads names tools in function
 form (`city_observe {"view":"self"}`): guide sources mark each command once (`⟦…⟧`, rendered per
 driver by `commandForms.ts`), and context hints and results are converted at `residentCliContext`

@@ -1,0 +1,739 @@
+{
+  "version": "town-definition-v1",
+  "id": "example-toy-noodle-town-v1",
+  "economy": {
+    "goods": {
+      "goods": [
+        {
+          "name": "Wheat",
+          "unit": "斤",
+          "tier": "Primary",
+          "minResidentialTier": null,
+          "role": "grain",
+          "priceCategory": "food",
+          "source": "toy noodle town (example data)"
+        },
+        {
+          "name": "面粉",
+          "unit": "kg",
+          "tier": "SecondaryRefiningMaterial",
+          "minResidentialTier": null,
+          "role": "flour",
+          "source": "toy noodle town (example data)"
+        },
+        {
+          "name": "Noodles",
+          "unit": "碗",
+          "tier": "SecondaryProcessedFood",
+          "minResidentialTier": null,
+          "role": "meal",
+          "priceCategory": "food",
+          "satiety": 40,
+          "source": "toy noodle town (example data)"
+        }
+      ],
+      "recipes": [
+        {
+          "output": "Wheat",
+          "inputs": {},
+          "energyCost": 2,
+          "satietyCost": 2,
+          "timeCostSeconds": 2,
+          "rewardProbabilityPercent": 0,
+          "source": "toy noodle town (example data)"
+        },
+        {
+          "output": "面粉",
+          "inputs": {
+            "Wheat": 2
+          },
+          "energyCost": 3,
+          "satietyCost": 3,
+          "timeCostSeconds": 3,
+          "rewardProbabilityPercent": 0,
+          "source": "toy noodle town (example data)"
+        },
+        {
+          "output": "Noodles",
+          "inputs": {
+            "面粉": 1
+          },
+          "energyCost": 2,
+          "satietyCost": 1,
+          "timeCostSeconds": 5,
+          "rewardProbabilityPercent": 0,
+          "source": "toy noodle town (example data)"
+        }
+      ]
+    },
+    "productionEfficiency": {
+      "minEfficiency": 0.5,
+      "educationScoreForMaxEfficiency": 500,
+      "educationLevelMultipliers": [
+        1,
+        1.2,
+        1.5,
+        2,
+        2.5,
+        3
+      ],
+      "physiologyCaps": {
+        "caps": [
+          {
+            "residentialTier": 1,
+            "maxEnergy": 100,
+            "maxSatiety": 100,
+            "maxHealth": 100
+          },
+          {
+            "residentialTier": 2,
+            "maxEnergy": 200,
+            "maxSatiety": 200,
+            "maxHealth": 200
+          },
+          {
+            "residentialTier": 3,
+            "maxEnergy": 300,
+            "maxSatiety": 300,
+            "maxHealth": 300
+          },
+          {
+            "residentialTier": 4,
+            "maxEnergy": 400,
+            "maxSatiety": 400,
+            "maxHealth": 400
+          },
+          {
+            "residentialTier": 5,
+            "maxEnergy": 500,
+            "maxSatiety": 500,
+            "maxHealth": 500
+          },
+          {
+            "residentialTier": 6,
+            "maxEnergy": 500,
+            "maxSatiety": 500,
+            "maxHealth": 500
+          }
+        ]
+      },
+      "residentialTierForMaxEfficiency": 5,
+      "source": "AIvilization v0 Section 3.1.1 productive efficiency G(S,E,J,R,H) and Section 3.2.1 education score default runtime tuning"
+    },
+    "externalTrade": {
+      "policyVersion": "external-trade-v1",
+      "balanceDecayRatioPerCadence": 0.01,
+      "cadenceMs": 3600000,
+      "priceImpactRatio": 0.2,
+      "balanceScale": 50,
+      "source": "Town external trade; external-trade-v1 balance decay, saturating sqrt-balance price impact, and balance scale are repository policy decisions benchmarked against the CS2 TradeSystem rolling trade balance with 1% decay and sqrt|balance| trade cost (TradeSystem.cs:344-364), because the paper does not model external trade"
+    },
+    "externalMarket": {
+      "policyVersion": "external-market-liquidity-v1",
+      "cadenceMs": 3600000,
+      "commodityReserveFloor": 25,
+      "commodityReserveCeiling": 100000,
+      "currencyReserveFloor": 250,
+      "currencyReserveCeiling": 1000000,
+      "maxAdjustmentRatioPerCadence": 0.1
+    }
+  },
+  "enterprise": {
+    "firms": {
+      "policyVersion": "agent-enterprise-v3",
+      "minimumInitialCapital": 100,
+      "maximumInitialCapital": 1000000,
+      "maximumEmployees": 100,
+      "solvency": {
+        "evaluationCadenceMs": 3600000,
+        "minimumCashBalance": 1,
+        "gracePeriodMs": 21600000
+      },
+      "dividend": {
+        "paymentCadenceMs": 86400000,
+        "minimumCashReserve": 100,
+        "payoutRatio": 0.25
+      }
+    }
+  },
+  "credit": {
+    "bank": {
+      "policyVersion": "credit-v1",
+      "depositDailyInterestRate": 0.001,
+      "loanDailyInterestRate": 0.01,
+      "loanTermDays": 30,
+      "accrualCadenceMs": 86400000,
+      "reserveRatio": 0.2,
+      "maxLoansPerAgent": 1,
+      "graceMissedPayments": 3,
+      "baseLoanLimit": 5000,
+      "creditLimitRepaidBonusRatio": 0.2,
+      "creditLimitDefaultPenaltyRatio": 0.5,
+      "creditLimitMinMultiplier": 0.1,
+      "creditLimitMaxMultiplier": 3,
+      "source": "Town banking and credit; credit-v1 rates, reserve ratio, amortized loan term, missed-payment grace, and the history-scaled credit-limit schedule are repository policy decisions because the paper does not model banking"
+    }
+  },
+  "society": {
+    "occupations": {
+      "occupations": [
+        {
+          "name": "Cook",
+          "jobTier": 1,
+          "minResidentialTier": 1,
+          "educationFloor": 0,
+          "eligibilityShare": 1,
+          "baseWage": 14,
+          "wageRegime": "static",
+          "source": "toy noodle town (example data)"
+        },
+        {
+          "name": "Farmer",
+          "jobTier": 1,
+          "minResidentialTier": 1,
+          "educationFloor": 0,
+          "eligibilityShare": 1,
+          "baseWage": 11,
+          "wageRegime": "static",
+          "source": "toy noodle town (example data)"
+        }
+      ]
+    },
+    "physiology": {
+      "maximum": {
+        "energy": 100,
+        "satiety": 100,
+        "health": 100
+      },
+      "residentialCaps": [
+        {
+          "residentialTier": 1,
+          "maxEnergy": 100,
+          "maxSatiety": 100,
+          "maxHealth": 100,
+          "source": "toy noodle town (example data)"
+        }
+      ],
+      "laborCost": {
+        "energyCostPerHour": 10,
+        "satietyCostPerHour": 10
+      },
+      "criticalThresholds": {
+        "energy": 1,
+        "health": 1
+      },
+      "sleepEnergyRecoveryPerSecond": 1
+    },
+    "survival": {
+      "sleepDeprivation": {
+        "energyThreshold": 20,
+        "healthDecayPerSecond": 0.005,
+        "minHealth": 10,
+        "source": "AIvilization v0 Section 3.1.1 survival constraints and Section 3.2 labor-consumption feedback default runtime tuning"
+      },
+      "stochasticIllness": {
+        "policyVersion": "stochastic-illness-v2",
+        "settlementCadenceMs": 3600000,
+        "illnessProbabilityPercentPerHour": 1,
+        "healthDamage": 5,
+        "minHealth": 10,
+        "source": "AIvilization v0 Section 3.1.1 survival constraints and Section 3.2 labor-consumption feedback default runtime tuning"
+      },
+      "residentialUpkeep": {
+        "policyVersion": "residential-upkeep-v2",
+        "costs": [
+          {
+            "residentialTier": 1,
+            "currencyCostPerHour": 0,
+            "source": "toy noodle town (example data)"
+          }
+        ],
+        "arrearsDowngradeThresholdHours": 72,
+        "landValueCoefficientPerHour": 1
+      },
+      "landValue": {
+        "policyVersion": "land-value-v1",
+        "updateCadenceMs": 86400000,
+        "baseline": 0,
+        "populationWeight": 2,
+        "liquidityWeight": 1,
+        "smoothingFactor": 0.4,
+        "minIndex": 0,
+        "maxIndex": 100,
+        "source": "AIvilization v0 Section 3.1.1 survival constraints and Section 3.2 labor-consumption feedback default runtime tuning"
+      },
+      "physiologicalSafetyNet": {
+        "policyVersion": "physiological-safety-net-v1",
+        "criticalThresholds": {
+          "satiety": 20,
+          "energy": 20,
+          "health": 20
+        },
+        "persistenceDurationMs": 3600000,
+        "grantCooldownMs": 21600000,
+        "essentialInventoryTargets": {
+          "Noodles": 1
+        },
+        "source": "AIvilization v0 Section 3.1.1 requires essential subsidies after persistent low physiology; physiological-safety-net-v1 thresholds, persistence, cooldown, and inventory targets are repository policy decisions because the paper does not specify them"
+      }
+    },
+    "healthcare": {
+      "healthRecoveryPerSecond": 1,
+      "treatmentCost": {
+        "currencyCostPerSecond": 0.02,
+        "source": "AIvilization v0 Section 3.1.1 healthcare recovery action and resource-constrained survival default runtime tuning"
+      }
+    },
+    "education": {
+      "investment": {
+        "policyVersion": "education-investment-v1",
+        "currencyCostPerHour": 20,
+        "inventoryCostsPerHour": {},
+        "source": "AIvilization v0 Section 3.2.1 requires resource-consuming education; education-investment-v1 is a repository policy decision because the paper does not specify cost rates"
+      },
+      "system": {
+        "policyVersion": "education-system-v4",
+        "enabled": true,
+        "levelScoreThresholds": [
+          20,
+          70,
+          180,
+          320,
+          450
+        ],
+        "compulsoryLevels": [
+          1,
+          2
+        ],
+        "levelTuitionPerHour": {
+          "0": 20,
+          "1": 20,
+          "2": 20,
+          "3": 25,
+          "4": 30,
+          "5": 40
+        },
+        "employedStudyEfficiencyRatio": 0.3,
+        "examCycleDurationMs": 86400000,
+        "admissionQuotaByLevel": {
+          "3": 0.5,
+          "4": 0.25,
+          "5": 0.1
+        },
+        "vocationalTrackShare": 0.5,
+        "vocationalTrackJobTierBonus": {
+          "2": 20,
+          "3": 10
+        },
+        "wellbeingExamScoreBonus": {
+          "maxBonus": 10
+        },
+        "source": "Town education system; education-system-v4 discrete levels, the nine-year compulsory stage (levels 1-2), level thresholds and tuition rates, the employed-study efficiency penalty, the exam-release parameters (cycle cadence, per-level admission quotas, vocational track share), and the vocational-track job-tier education bonus are repository policy decisions because the paper models education as a continuous score"
+      }
+    },
+    "wage": {
+      "policyVersion": "wage-regime-v1",
+      "knowledgePremiumPerEducationPoint": 0.001,
+      "shortTermAdjustment": 0,
+      "maxShortTermAdjustment": 0.1,
+      "missingMarketPriceIndexStrategy": "neutral",
+      "source": "AIvilization v0 Section 3.2.4 defines static and dynamic wage regimes; wage-regime-v1 is a repository policy decision because the paper does not specify Phi or the short-term shock process"
+    },
+    "jobApplication": {
+      "applicationQuota": {
+        "policyVersion": "application-quota-v1",
+        "quotaByResidentialTier": [
+          1
+        ],
+        "source": "AIvilization v0 Section 3.2.3 Equation 13 requires a non-negative, bounded, non-decreasing Nmax(R); application-quota-v1 is a repository policy decision because the paper does not specify tier values"
+      },
+      "recruitmentCycle": {
+        "policyVersion": "recruitment-cycle-v1",
+        "cycleDurationMs": 86400000,
+        "defaultOccupationCapacity": 1,
+        "occupationCapacityOverrides": {},
+        "matchingStrategy": "applicant-proposing-stable",
+        "source": "AIvilization v0 Section 3.2.3 requires recruitment cycles and competitive scarcity; recruitment-cycle-v1 is a repository policy decision because the paper does not specify cadence, capacity, ranking tie-breaks, or matching strategy"
+      }
+    },
+    "tax": {
+      "policyVersion": "tax-regime-v2",
+      "neutralRate": 0.1,
+      "incomeTaxBrackets": [
+        {
+          "upToAmount": 300,
+          "rate": 0
+        },
+        {
+          "upToAmount": 800,
+          "rate": 0.08
+        },
+        {
+          "upToAmount": null,
+          "rate": 0.12
+        }
+      ],
+      "tradeTaxRate": 0.05,
+      "dividendTaxRate": 0.1,
+      "source": "Town public finance; tax-regime-v2 brackets, the CS2-convention 10% neutral rate, the trade tax rate, and the dividend tax rate are repository policy decisions because the paper does not model taxation"
+    },
+    "lifestyle": {
+      "policyVersion": "lifestyle-v1",
+      "netWorthBoundaries": [
+        500,
+        2000,
+        10000
+      ],
+      "strugglingNonSurvivalSpendCapRatio": 0.3,
+      "wellbeingSpendCapMultiplierRange": [
+        0.5,
+        1.5
+      ],
+      "source": "Town wealth-tiered consumption; lifestyle-v1 net-worth boundaries and the struggling-tier non-survival spend cap are repository policy decisions because the paper does not model wealth-tiered consumption (benchmarked against the CS2 consumption multiplier 0.3+10*smoothstep(wealth))"
+    },
+    "housing": {
+      "assignment": {
+        "policyVersion": "residential-assignment-v1",
+        "arrivalSelection": "most-vacancies-then-location-id",
+        "source": "Residential assignment; residential-assignment-v1 separates durable home occupancy from physical presence and serializes vacancy claims on the town authority"
+      },
+      "upgrade": {
+        "maxResidentialTier": 1,
+        "currencyCostPerTargetTier": 0
+      }
+    },
+    "publicBudget": {
+      "policyVersion": "public-budget-v1",
+      "cadenceMs": 3600000,
+      "minimumTreasuryReserve": 100,
+      "allocations": [
+        {
+          "service": "education",
+          "amountPerCadence": 10
+        },
+        {
+          "service": "healthcare",
+          "amountPerCadence": 10
+        },
+        {
+          "service": "infrastructure",
+          "amountPerCadence": 10
+        }
+      ]
+    }
+  },
+  "spatial": {
+    "layout": "explicit-areas",
+    "version": "town-explicit-areas-v1",
+    "areas": [
+      {
+        "areaId": "town",
+        "name": "面条镇",
+        "kind": "town",
+        "parentAreaId": null
+      },
+      {
+        "areaId": "east",
+        "name": "东街",
+        "kind": "street",
+        "parentAreaId": "town",
+        "gatewayLocationId": "east-square"
+      },
+      {
+        "areaId": "west",
+        "name": "西村",
+        "kind": "village",
+        "parentAreaId": "town",
+        "gatewayLocationId": "west-market"
+      }
+    ],
+    "placeTypes": {
+      "住宅": {
+        "role": "residence",
+        "activityAffinities": [
+          "sleep",
+          "socialize"
+        ]
+      },
+      "面馆": {
+        "role": "food",
+        "activityAffinities": [
+          "eat",
+          "socialize",
+          "trade"
+        ]
+      },
+      "小学": {
+        "role": "education",
+        "activityAffinities": [
+          "study",
+          "socialize"
+        ]
+      },
+      "街口": {
+        "role": "social",
+        "activityAffinities": [
+          "socialize",
+          "trade"
+        ]
+      },
+      "农田": {
+        "role": "production",
+        "activityAffinities": [
+          "work",
+          "produce",
+          "trade"
+        ]
+      },
+      "卫生室": {
+        "role": "healthcare",
+        "activityAffinities": [
+          "health",
+          "socialize"
+        ]
+      },
+      "菜市": {
+        "role": "market",
+        "activityAffinities": [
+          "trade",
+          "socialize"
+        ]
+      }
+    },
+    "places": [
+      {
+        "locationId": "east-home",
+        "name": "东街楼",
+        "type": "住宅",
+        "areaId": "east",
+        "capacity": 4
+      },
+      {
+        "locationId": "east-noodles",
+        "name": "老王面馆",
+        "type": "面馆",
+        "areaId": "east",
+        "capacity": 12
+      },
+      {
+        "locationId": "east-school",
+        "name": "东街小学",
+        "type": "小学",
+        "areaId": "east",
+        "capacity": 10
+      },
+      {
+        "locationId": "east-square",
+        "name": "东街口",
+        "type": "街口",
+        "areaId": "east",
+        "capacity": 20
+      },
+      {
+        "locationId": "west-home",
+        "name": "西村院子",
+        "type": "住宅",
+        "areaId": "west",
+        "capacity": 4
+      },
+      {
+        "locationId": "west-field",
+        "name": "西田",
+        "type": "农田",
+        "areaId": "west",
+        "capacity": 10
+      },
+      {
+        "locationId": "west-clinic",
+        "name": "卫生室",
+        "type": "卫生室",
+        "areaId": "west",
+        "capacity": 4
+      },
+      {
+        "locationId": "west-market",
+        "name": "菜市",
+        "type": "菜市",
+        "areaId": "west",
+        "capacity": 20
+      }
+    ],
+    "links": [
+      {
+        "from": "east-home",
+        "to": "east-square",
+        "travelDurationSeconds": 120
+      },
+      {
+        "from": "east-noodles",
+        "to": "east-square",
+        "travelDurationSeconds": 60
+      },
+      {
+        "from": "east-school",
+        "to": "east-square",
+        "travelDurationSeconds": 180
+      },
+      {
+        "from": "west-home",
+        "to": "west-market",
+        "travelDurationSeconds": 120
+      },
+      {
+        "from": "west-field",
+        "to": "west-market",
+        "travelDurationSeconds": 300
+      },
+      {
+        "from": "west-clinic",
+        "to": "west-market",
+        "travelDurationSeconds": 120
+      },
+      {
+        "from": "east-square",
+        "to": "west-market",
+        "travelDurationSeconds": 1200
+      }
+    ]
+  },
+  "founding": {
+    "endowment": {
+      "treasury": 2000,
+      "bankReserves": 10000,
+      "marketCommodityReserve": 50,
+      "marketCurrencyReserve": 300
+    },
+    "population": {
+      "kind": "explicit",
+      "residents": [
+        {
+          "id": "wang-cook",
+          "displayName": "王师傅",
+          "background": "在东街开面馆十年。",
+          "acquaintances": [
+            "li-farmer"
+          ],
+          "locationId": "east-noodles",
+          "residenceLocationId": "east-home",
+          "educationScore": 30,
+          "balance": 800,
+          "residentialTier": 1,
+          "job": "Cook",
+          "inventory": {
+            "面粉": 6,
+            "Noodles": 2
+          }
+        },
+        {
+          "id": "li-farmer",
+          "displayName": "李大哥",
+          "background": "种西田的小麦。",
+          "acquaintances": [
+            "wang-cook"
+          ],
+          "locationId": "west-field",
+          "residenceLocationId": "west-home",
+          "educationScore": 5,
+          "balance": 500,
+          "residentialTier": 1,
+          "job": "Farmer",
+          "inventory": {
+            "Wheat": 10
+          }
+        },
+        {
+          "id": "zhao-helper",
+          "displayName": "赵小妹",
+          "background": "在面馆帮工。",
+          "locationId": "east-square",
+          "residenceLocationId": "east-home",
+          "educationScore": 10,
+          "balance": 200,
+          "residentialTier": 1,
+          "job": null,
+          "inventory": {}
+        }
+      ],
+      "households": []
+    }
+  },
+  "materials": {
+    "recipeTiming": {
+      "workMsPerRecipeSecond": 60000,
+      "minimumWorkMs": 60000
+    },
+    "processing": {
+      "minResidentialTier": 1
+    },
+    "sources": {
+      "rule": "per-raw-recipe-per-settlement",
+      "initialQuantity": 40,
+      "capacity": 2
+    },
+    "goodIds": {
+      "面粉": "flour"
+    }
+  },
+  "premises": {
+    "policy": {
+      "maxSites": 1000,
+      "maxProjects": 5000,
+      "maxProjectsPerController": 100,
+      "maxFloorArea": 2000,
+      "maxWorkers": 30,
+      "maxReservations": 20,
+      "maxShiftMs": 28800000,
+      "settlementIntervalMs": 60000,
+      "areaPerOccupant": 4,
+      "maxStoragePerArea": 100,
+      "baseMaterialsPerArea": {
+        "Wheat": 1
+      },
+      "fixtureMaterials": {
+        "workstations": {
+          "面粉": 1
+        },
+        "careStations": {
+          "面粉": 2
+        },
+        "teachingStations": {
+          "Noodles": 1
+        },
+        "storageUnits": {
+          "Wheat": 0.01
+        }
+      },
+      "workMsPerArea": 60000,
+      "fixtureWorkMs": {
+        "workstations": 60000,
+        "careStations": 120000,
+        "teachingStations": 60000,
+        "storageUnits": 100
+      },
+      "energyPerWorkHour": 10,
+      "satietyPerWorkHour": 5,
+      "maintenanceFraction": 0.25,
+      "refitFraction": 0.1,
+      "demolitionWorkFraction": 0.5,
+      "salvageFraction": 0.5,
+      "wearIntervalMs": 86400000,
+      "wearPerInterval": 1
+    },
+    "sites": {
+      "placeKinds": [
+        "production",
+        "social"
+      ],
+      "usableFloorArea": 120,
+      "accessTravelMs": 60000
+    },
+    "facilities": [
+      {
+        "placeKind": "healthcare",
+        "careStations": 1,
+        "teachingStations": 0,
+        "workstations": 0
+      }
+    ]
+  }
+}

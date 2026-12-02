@@ -11,3 +11,6 @@ apps/residents/skills/town-resident/
 # Historical fixture towns: their bytes are pinned, and reformatting manifest.json would break the
 # journal hash chain that starts from its digest.
 apps/worker/src/openSociety/testFixtures/v0Town/
+# Example town definitions: written by apps/residents/src/exampleTownDefinition.test.ts in the
+# form `pnpm residents definition show` prints, and compared byte for byte.
+apps/residents/examples/

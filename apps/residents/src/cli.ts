@@ -14,6 +14,7 @@ import {
   OPEN_SOCIETY_MAX_RESIDENTS,
   OpenSocietyRuntime,
   recoverOpenSocietyJournal,
+  TOWN_DEFINITION_V0,
   createSocietyMetrics,
   planResidentRound,
   postRoundAdvanceMs,
@@ -35,12 +36,20 @@ import { startResidentServer, record } from './server';
 import { cityAppsVerificationTask, verifyCityAppsChain } from './cityAppsVerification';
 import { MAX_RUN_CONCURRENCY, parseExperiment, runExperiment } from './experiment';
 import { preflightOpenCode } from './openCodeExecutable';
+import {
+  formatTownDefinition,
+  readTownDefinitionFile,
+  readTownDirectoryDefinition,
+} from './townDefinitionFile';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     root: { type: 'string', default: '.local/open-residents' },
-    count: { type: 'string', default: '3' },
+    // Defaults applied by init: with --definition, absent means "what the definition says".
+    count: { type: 'string' },
+    definition: { type: 'string' },
+    digest: { type: 'boolean' },
     districts: { type: 'string' },
     'residence-capacity': { type: 'string' },
     'open-residence': { type: 'boolean' },
@@ -66,7 +75,7 @@ const { values, positionals } = parseArgs({
     courts: { type: 'boolean' },
     'town-archive': { type: 'boolean' },
     infrastructure: { type: 'boolean' },
-    initialization: { type: 'string', default: 'settled' },
+    initialization: { type: 'string' },
     profile: { type: 'string' },
     source: { type: 'string' },
     'material-endowment': { type: 'string' },
@@ -128,6 +137,12 @@ function print(value: unknown) {
 }
 const HELP = `Open Agent Society — one authoritative experimental town
   init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
+          [--definition FILE.json (found the town from a town definition, see definition below; absent is aivilization-v0.
+          The definition decides what the town is; flags may only choose what it leaves open, and a contradiction is
+          refused, never ignored: --count must equal an explicit population's residents (absent: their number, or 3 for a
+          generated population); --districts and --residence-capacity need a replicated-districts layout;
+          --initialization newcomers is refused for explicit residents; immigration needs a newcomer generator; transit
+          needs two settlements. --profile and the feature flags below apply on top of any definition)]
           [--districts N (more districts than the count needs: room to grow)]
           [--residence-capacity N (registered places in each district's residential block, default 100; as low as the
           residents a district starts with, so that further housing must be built)]
@@ -215,6 +230,11 @@ const HELP = `Open Agent Society — one authoritative experimental town
   recover-journal --root DIR          (offline explicit tail recovery, preserves original bytes)
   verify-journal --root DIR           (offline full replay from genesis: hash chain, index, snapshots, state)
   report  --root DIR
+  definition show v0 [--digest]       (print the built-in aivilization-v0 definition as JSON: the starting point for a new one)
+  definition show --root DIR [--digest] (the definition a town records, verified as on open; aivilization-v0 when it records
+                                      none; reads manifest.json only, safe while the town runs)
+  definition check FILE               (validate a definition file without founding a town)
+          --digest, and check, print id@digest (sha256 of the definition's canonical JSON) instead of the JSON
   metrics --root DIR                  (read-only emergence metrics from the journal; safe while a town runs)
   experiment --file FILE              (open-society-experiment-v1: init/check arms, pin settings, run all arms to the target)
   verify  --root DIR                  (reevaluate durable chain evidence without calling a model)
@@ -380,18 +400,27 @@ async function main() {
       'partition-daemon',
       'verify',
       'register-construction-site',
+      'definition',
     ].includes(command)
   )
     throw new Error('unknown-command');
   if (!['free', 'verification', 'apps-verification'].includes(values.mode))
     throw new Error('invalid-mode');
-  if (!['settled', 'newcomers'].includes(values.initialization))
+  if (
+    values.initialization !== undefined &&
+    !['settled', 'newcomers'].includes(values.initialization)
+  )
     throw new Error('invalid-initialization');
+  if (values.digest && command !== 'definition')
+    throw new Error('digest-option-requires-definition');
   if (values.profile !== undefined && (command !== 'init' || !isTownProfile(values.profile)))
     throw new Error('invalid-or-conflicting-initialization-profile');
   if (
     command !== 'init' &&
     [
+      'count',
+      'initialization',
+      'definition',
       'districts',
       'residence-capacity',
       'open-residence',
@@ -538,13 +567,45 @@ async function main() {
     print(metrics.result());
     return;
   }
+  if (command === 'definition') {
+    const [, action, argument, extra] = positionals;
+    if (action === 'show' && (argument === undefined || argument === 'v0') && extra === undefined) {
+      const definition = argument === 'v0' ? TOWN_DEFINITION_V0 : readTownDirectoryDefinition(root);
+      process.stdout.write(formatTownDefinition(definition, values.digest === true));
+      return;
+    }
+    if (action === 'check' && argument !== undefined && extra === undefined) {
+      process.stdout.write(formatTownDefinition(readTownDefinitionFile(resolve(argument)), true));
+      return;
+    }
+    throw new Error(
+      'definition-usage: definition show v0 [--digest] | definition show --root DIR [--digest] | definition check FILE',
+    );
+  }
+  // Parsed before founding; founding refuses flags that contradict it.
+  const definition =
+    command === 'init' && values.definition !== undefined
+      ? readTownDefinitionFile(resolve(values.definition))
+      : undefined;
   const runtime = new OpenSocietyRuntime(
     root,
     command === 'init'
       ? createTownManifest({
           ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
-          count: integer(values.count, 1, OPEN_SOCIETY_MAX_RESIDENTS),
-          initialization: values.initialization as 'settled' | 'newcomers',
+          ...(definition === undefined
+            ? {
+                count: integer(values.count ?? '3', 1, OPEN_SOCIETY_MAX_RESIDENTS),
+                initialization: (values.initialization ?? 'settled') as 'settled' | 'newcomers',
+              }
+            : {
+                definition,
+                ...(values.count === undefined
+                  ? {}
+                  : { count: integer(values.count, 1, OPEN_SOCIETY_MAX_RESIDENTS) }),
+                ...(values.initialization === undefined
+                  ? {}
+                  : { initialization: values.initialization as 'settled' | 'newcomers' }),
+              }),
           ...(values.districts === undefined
             ? {}
             : { districts: integer(values.districts, 1, 50) }),
@@ -585,6 +646,9 @@ async function main() {
         residents: runtime.manifest.residents.map((resident) => resident.id),
         schema: runtime.manifest.schemaVersion,
         profile: runtime.manifest.provenance.runProfile ?? null,
+        ...(runtime.manifest.provenance.townDefinition === undefined
+          ? {}
+          : { townDefinition: runtime.manifest.provenance.townDefinition }),
       });
       return;
     }

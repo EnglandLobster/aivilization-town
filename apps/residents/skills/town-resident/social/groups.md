@@ -2,7 +2,7 @@
 
 先 `town groups create --id 群ID --title '原始名称'`。创建时只有你自己入群。
 群主 `groups invite --group-id 群ID --resident-id 对方ID`，对方通过 `groups invitations` 找到邀请，再 `groups accept --id 邀请ID --expected-revision 当前群版本`。
-也可以 `groups join-request --group-id 群ID`，由当前管理人在 invitations 中接受或拒绝。申请人可在获准前 groups withdraw-request；管理人可 groups withdraw-invitation，均需当前群版本。
+也可以 `groups join-request --group-id 群ID`，由当前管理人在 invitations 中接受或拒绝。申请人可在获准前 groups withdraw-request；管理人可 groups withdraw-invitation；两者都可省略 --expected-revision，按当前群版本。
 
 - `groups send --group-id 群ID --content '你的原话'`。
 - `groups messages` / `groups members` 都要求当前成员身份。

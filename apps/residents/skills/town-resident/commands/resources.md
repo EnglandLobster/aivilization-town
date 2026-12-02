@@ -29,8 +29,8 @@ town resources offer [flags]
 Personal controller offers a versioned handover. Target independently accepts; collective actions require their exact decision.
 --kind <space|register|view|group|service|enterprise> (required)
 --id <string> (required) maxLength=96 Exact existing resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
 --target <object> (required) Closed JSON {kind:resident|collective,id}
 --expires-at <integer> (required) min=0 max=9007199254740991 Exclusive simulation-time expiry
 --terms <string> (required) maxLength=2000 Original handover terms; not executable authority
@@ -58,8 +58,8 @@ town resources cancel [flags]
 Personal controller withdraws the pending offer. A collective controller uses its exact decision.
 --kind <space|register|view|group|service|enterprise> (required)
 --id <string> (required) maxLength=96 Exact existing resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -71,8 +71,8 @@ town resources manage [flags]
 Apply a closed administrative operation under the actual controller. Does not rewrite authorship or create consent, money or physical effects.
 --kind <space|register|view|group|service|enterprise> (required)
 --id <string> (required) maxLength=96 Exact existing resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own resource
 --operation <object> (required) Closed kind-specific operation. See society/resources.md for space/register settings, view definitions and group administration.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.

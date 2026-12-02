@@ -117,7 +117,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town production leave [flags]
 Personally stop your own participation, preserving actual elapsed effort and progress for a later worker.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own work on a batch you are listed on
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -128,7 +128,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town production cancel [flags]
 Current stock controller cancels future work, returns unconsumed inputs, and retains actual completed outputs and labor facts.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

@@ -48,7 +48,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town life wake [flags]
 Personally stop your active elapsed sleep. Read its id and revision with town city observe --view action. Only already elapsed recovery is retained; requires elapsed-rest policy.
 --id <string> (required) maxLength=200 Your active rest session ID
---expected-revision <number> (required) min=1 max=1000000 Observed session revision
+--expected-revision <number> (optional) min=1 max=1000000 Revision you read; left out: as it now stands, for your own rest
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -59,7 +59,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town life stop-work [flags]
 Personally end active actual enterprise labor at its current revision; earned wages remain yours. Query city observe --view action for session revision.
 --id <string> (required) maxLength=200 Own active labor session ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current session revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own work session
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

@@ -122,7 +122,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town governance withdraw [flags]
 The author may abandon a proposal before voting closes; originals and ballots remain recorded.
 --id <string> (required) maxLength=160 Public proposal or objection ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact observed proposal revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own proposal
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

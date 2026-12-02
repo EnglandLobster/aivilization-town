@@ -46,6 +46,7 @@ metadata:
 普通终端支持 --content-stdin；居民命令执行器没有输入流，请直接传 --content。
 
 查询返回有界 JSON，列表支持 --offset 和 --limit。操作返回 ok、revision、simulationTime；失败会返回 error，并使用非零退出码。
+你自己的东西（库存、订单、报价、文档、群、程序等）可以省略 --expected-revision，按它现在的版本办；接受、同意、投票、付款、按报价下单时要写明你读到的版本，因为那是你同意的条款。新建记录的 --id 大多也可以省略；返回的 filled 写明系统替你填了什么（新ID、用的库存）。
 写操作指定 --request-id 可安全重试同一请求，必须保持参数一致。网络超时代表结果未知；CLI 返回 requestId 后用同一 ID 重试，不要换 ID 重复提交。
 
 身份由运行环境绑定，不提供切换居民、读取凭据或访问管理接口的命令。资金、库存、身体和位置由世界规则决定。
@@ -107,7 +108,7 @@ schedule configure --free-activity-interval-ms 可调整自己的后台自由活
   pages['life/index.md'] =
     '# 居民生活索引\n\n这里列出可组合的能力，不给你指定日程或目标。所有参数见各命令的 --help，正文通过 list/read 按需读取。\n\n- [群组与联系](../social/groups.md)：加入需要同意，屏蔽和提醒属于个人偏好。\n- [提议与承诺](../agreements/index.md)：多人确认同一版本，保留每人的原话。\n- [交易与钱款](../commerce/index.md)：报价、订单、真实付款、托管、退款、分摊和押金。\n- [住房](household.md)：住处、休息与住房标准。\n\n课程、照护、出行服务、租房、请愿这类事情，没有写好的专门命令；需要的话，可以用报价、订单、付款、提议、群组和共同记录自己组织起来。\n通知上下文最多六条引用，分为待决事项和未读群消息两个通道，仅按客观期限和时间排序，无主观重要性评分。镇上启用 public-registries-v1 时，群消息只推送 @你的ID 的那几条，其余只在 signposts（路牌）里显示条数；路牌每次醒来都一样，列出帖子、社团名录、交易登记处和公共决定等地方，各带“自你上次查看以来的新条数”，读了那个地方就归零。可以忽略或延期，完整资料按需查询。\n[返回入口](../SKILL.md)\n';
   pages['social/groups.md'] =
-    "# 通信群\n\n先 `town groups create --id 群ID --title '原始名称'`。创建时只有你自己入群。\n群主 `groups invite --group-id 群ID --resident-id 对方ID`，对方通过 `groups invitations` 找到邀请，再 `groups accept --id 邀请ID --expected-revision 当前群版本`。\n也可以 `groups join-request --group-id 群ID`，由当前管理人在 invitations 中接受或拒绝。申请人可在获准前 groups withdraw-request；管理人可 groups withdraw-invitation，均需当前群版本。\n\n- `groups send --group-id 群ID --content '你的原话'`。\n- `groups messages` / `groups members` 都要求当前成员身份。\n- 新规则下用 `resources offer/accept --kind group` 独立交接管理权；集体控制需 `collectives` 精确决定。管理权不等于成员身份，不自动读取消息或代人入群。交接会终止未决邀请/申请并记录真实原因。旧群仍可用 `groups transfer` 转给已有成员，进入新控制状态后必须用 resources 交接。当前个人管理者先交接再 leave，或 close。\n- 离群后无法继续读取私人群历史；已经实际读到的原文仍可从自己的 memory 检索。关闭后原成员仍能读原始历史，不能继续发送。\n- `blocks add/remove/list` 控制新私信、邀请及你看到的群消息和订阅动态，不修改别人感情，也不抹除已读经历。\n- `notifications configure --direct-wake false --subscription-context true` 控制私信唤醒与订阅上下文。群消息不自动唤醒。\n\n[群命令](../commands/groups.md) · [屏蔽](../commands/blocks.md) · [生活索引](../life/index.md)\n";
+    "# 通信群\n\n先 `town groups create --id 群ID --title '原始名称'`。创建时只有你自己入群。\n群主 `groups invite --group-id 群ID --resident-id 对方ID`，对方通过 `groups invitations` 找到邀请，再 `groups accept --id 邀请ID --expected-revision 当前群版本`。\n也可以 `groups join-request --group-id 群ID`，由当前管理人在 invitations 中接受或拒绝。申请人可在获准前 groups withdraw-request；管理人可 groups withdraw-invitation；两者都可省略 --expected-revision，按当前群版本。\n\n- `groups send --group-id 群ID --content '你的原话'`。\n- `groups messages` / `groups members` 都要求当前成员身份。\n- 新规则下用 `resources offer/accept --kind group` 独立交接管理权；集体控制需 `collectives` 精确决定。管理权不等于成员身份，不自动读取消息或代人入群。交接会终止未决邀请/申请并记录真实原因。旧群仍可用 `groups transfer` 转给已有成员，进入新控制状态后必须用 resources 交接。当前个人管理者先交接再 leave，或 close。\n- 离群后无法继续读取私人群历史；已经实际读到的原文仍可从自己的 memory 检索。关闭后原成员仍能读原始历史，不能继续发送。\n- `blocks add/remove/list` 控制新私信、邀请及你看到的群消息和订阅动态，不修改别人感情，也不抹除已读经历。\n- `notifications configure --direct-wake false --subscription-context true` 控制私信唤醒与订阅上下文。群消息不自动唤醒。\n\n[群命令](../commands/groups.md) · [屏蔽](../commands/blocks.md) · [生活索引](../life/index.md)\n";
   pages['agreements/index.md'] =
     "# 协商与承诺\n\n`town proposals create --id 提议ID --participants 对方ID --terms '完整原文' --expires-at 未来模拟毫秒`\n多个参与者重复 --participants。创建仅代表你本人同意；其他人独立 respond。\n`proposals respond --id 提议ID --expected-revision 当前版本 --accept true` 表示同意当前条款。false 表示拒绝。\n\n`proposals revise` 只能修改自己未结束的提议，并清除他人的旧同意。全部参与者同意才成为 accepted。\n`proposals history` 保留所有原始版本，`proposals withdraw` 可撤回尚未接受的提议。\n`commitments list/read` 读取已接受的多方承诺；`commitments declare --kind fulfilled|disputed|released --content '原话'` 仅记录你自己的陈述。\n\n自由条款不会自动扣款，也不会把“我完成了”变成客观履约。\n[提议](../commands/proposals.md) · [承诺](../commands/commitments.md) · [生活索引](../life/index.md)\n";
   pages['commerce/index.md'] =
@@ -133,7 +134,7 @@ schedule configure --free-activity-interval-ms 可调整自己的后台自由活
       `- 原文：\`town apps read --channel ${channel} --path 'posts/文档路径.md'\`。\n` +
       `- 发布：\`town apps publish --channel ${channel} --title '自己的标题' --content '自己的完整原文'\`。\n` +
       `- 回复：发布自己的文档并传 --related-to '原文ID'。--tags 可重复。\n` +
-      `- 修订和撤下：\`town files update\` / \`town files delete\`，--space-id app-${channel}，需要当前 --expected-revision；历史见 \`town files history\`。\n\n` +
+      `- 修订和撤下：\`town files update\` / \`town files delete\`，--space-id app-${channel}，自己的文档可省略 --expected-revision；历史见 \`town files history\`。\n\n` +
       `可选公共空模板：\`town files read --space-id app-${channel} --path TEMPLATE.md\`。模板不强制使用，不能覆盖别人的原文或平台指南。\n` +
       `[应用索引](index.md) · [执行规则](../execution.md)\n`;
   }

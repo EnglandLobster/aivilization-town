@@ -23,6 +23,7 @@ export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v86';
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
 import { COMMUNICATION_TOOLS } from './communicationCatalog';
+import { withOptionalRevisions } from './mechanicalArguments';
 
 const document = { spaceId: text('Space ID', 96), path: text('Relative document path', 240) };
 const metadata = {
@@ -39,7 +40,7 @@ const metadata = {
     DOCUMENT_METADATA_POLICY.maxRelatedToLength,
   ),
 };
-export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
+export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
   tool(
     'files.index',
     'Browse original document metadata only, without body summaries or ranking. Read chosen originals with files.read. In city apps use prefix posts/ to see resident posts.',
@@ -293,7 +294,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
     {},
     [],
   ),
-];
+]);
 
 export type WorldToolDefinition = OpenToolDefinition & { readonly commandType: CoreCommandType };
 function world(
@@ -313,7 +314,7 @@ const commodity = {
   quantity: number('Positive quantity', 0.000001),
 };
 const enterprise = { enterpriseId: text('Enterprise ID', 96) };
-export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = [
+export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevisions([
   world(
     'move',
     'AgentMoveTo',
@@ -524,8 +525,8 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = [
     'Apply to an education examination; world controls qualifications and admission.',
     { targetLevel: { ...integer('Target level', 5), minimum: 1 } },
   ),
-];
-export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = [
+]);
+export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
   ...PUBLIC_GOVERNANCE_TOOLS,
   ...COURTS_TOOLS,
   ...HISTORY_TOOLS,
@@ -546,4 +547,4 @@ export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = [
   ...LIFE_TOOLS,
   ...TRANSIT_TOOLS,
   ...OPEN_WORLD_TOOLS,
-];
+]);

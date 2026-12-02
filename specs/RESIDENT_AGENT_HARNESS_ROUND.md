@@ -83,3 +83,91 @@ tool failure rate, prompt tokens per wake.
 ## Revisions at execution
 
 (Each package records here what it changed from this plan and why.)
+
+### C. Capabilities
+
+The three known failures:
+
+- `no-town-price-record-for-section`: residents asked `city observe --view market --section GOOD`
+  for goods nobody had sold between residents yet. The fact is an empty record, not an error: the
+  view now returns the empty record, the outside's quote for that good, and the goods that have a
+  record.
+- `public-office-not-found`: all nine were `governance offices --section candidates` without
+  `--office`. Without an office the section now lists every seat's candidates. An office the town
+  does not have is refused naming the offices it has, here and in stand, withdraw-candidacy, elect
+  and act.
+- `plan-step-not-plannable:stocks_create` and `:education_apply-exam`: `schedule plan` holds a
+  resident's own bodily and personal-resource acts, and both fit that purpose. They stay outside
+  the plannable set because the set is fixed per policy version, and moving the founding profile
+  to a new version would change the pinned v0 founding manifest (`v0FoundingGolden.test.ts`,
+  `TOWN_FEATURES` in `v0TablePins.test.ts`), which needs the owner's agreement. The need for
+  `stocks create` in a plan is gone, because `production gather` and `stocks deposit` now make the
+  stock. A refused step now names the plannable set in the form it was written, and for
+  `stocks create` it says gather and deposit make the stock.
+
+Everyday acts, as planned, on the existing capabilities. No new capability, so no flag. One
+optional argument was added: `forSeconds` on `production gather` and `production create` starts
+the caller's own work on the new batch in the same call. Each step (create-stock, the batch,
+start-production) is still its own event in the same commit, and a refused step refuses the whole
+call. Gathering wood was `sources list`, `stocks create`, `stocks read`, `production gather` (nine
+arguments), `production read`, `production start`, `stocks withdraw`. It is now
+`production gather --source-id S --quantity N --for-seconds T`, then
+`stocks withdraw --items '{"Wood":N}'` once the work is done. Results carry `filled`, which names
+every argument the system filled and any stock it made. Two existing tests asserted that
+`workers` was required (`extraction.test.ts`, `residentCli.test.ts`), and they were changed to the
+new contract. Every other existing test passes unchanged.
+
+Revisions: one table (`CURRENT_REVISIONS` in `apps/worker/src/openSociety/mechanicalArguments.ts`)
+drives both the schema (`withOptionalRevisions`) and the filling (`withCurrentRevisions`, called
+by the runtime for every call and by the production chain for each step). A revision is filled
+only when the caller controls the resource in person. A resource someone else controls is refused
+with `expectedRevision-required: …`, and a missing resource is left for the capability to report.
+`currentRevisions.test.ts` pins the kept list.
+
+Optional, absent meaning the current revision (51 capabilities): `housing lower`,
+`housing leave`; `production gather` (stock and source), `create`, `start`, `leave`, `cancel`;
+`stocks deposit`, `configure`, `settle`, `close`, `offer`, `cancel-offer` (revision and control
+version); `construction start`, `leave`, `cancel`, `finish`; `premises configure`, `close`,
+`reopen`, `offer`, `cancel-offer`; `materials reserve`, `withdraw`; `registers configure`,
+`nominate`; `programs revise`, `disable`, `cancel`; `mandates revoke`; `resources offer`, `cancel`,
+`manage`; `collectives withdraw`, `leave`; `files update`, `delete`; `groups withdraw-request`,
+`withdraw-invitation`, `transfer`, `close`, `leave`; `proposals revise`, `withdraw`;
+`offers withdraw`; `payments cancel`; `governance withdraw`; `life stop-rest`, `stop-study`,
+`stop-work`, `business claim-wage`. A source's revision is filled because a source is nobody's
+offer. A batch's revision is filled for a listed worker because its terms are fixed when it is
+made.
+
+Kept required (43 arguments on 40 capabilities):
+
+| Capability                                                                                            | Argument                                 | Why it stays                                     |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------ |
+| governance propose                                                                                    | expectedProcedureRevision                | the public procedure the proposal is made under  |
+| governance vote                                                                                       | expectedRevision                         | a ballot on the exact proposal read              |
+| governance close                                                                                      | expectedRevision                         | closes a public proposal others vote on          |
+| governance execute                                                                                    | expectedRevision                         | executes the exact approved action               |
+| courts rule                                                                                           | expectedRevision                         | rules on the case as read, evidence included     |
+| stocks accept                                                                                         | expectedRevision, expectedControlVersion | accepts a handover on its exact terms            |
+| construction create                                                                                   | expectedSiteRevision                     | public land under its rule                       |
+| premises accept                                                                                       | expectedRevision, expectedControlVersion | accepts a handover on its exact terms            |
+| premises collect-salvage                                                                              | expectedRevision                         | remains another controller authorized            |
+| registers accept                                                                                      | expectedRevision                         | accepts a nominated ownership                    |
+| records put, delete                                                                                   | expectedRevision                         | a shared entry others may have written           |
+| programs check, run                                                                                   | expectedRevision                         | the exact version principals authorized          |
+| mandates grant                                                                                        | programRevision                          | authorizes an exact program version              |
+| programs schedule                                                                                     | programRevision                          | runs an exact program version                    |
+| resources accept                                                                                      | expectedRevision, expectedControlVersion | accepts a handover on its exact terms            |
+| collectives respond, join                                                                             | expectedRevision                         | consent to the exact charter or amendment        |
+| collectives propose                                                                                   | expectedVersion                          | the charter authority the decision is made under |
+| collectives vote, decide, execute                                                                     | expectedRevision                         | the exact decision and its ballots               |
+| funds contribute                                                                                      | expectedRevision                         | pays into an account others control              |
+| groups accept, reject                                                                                 | expectedRevision                         | answers the exact invitation or application      |
+| proposals respond                                                                                     | expectedRevision                         | consent to the exact terms                       |
+| orders create                                                                                         | offerRevision                            | buys on the exact offer terms                    |
+| orders accept, pay, confirm, cancel, deliver, dispute, refund, propose-settlement, respond-settlement | expectedRevision                         | money, goods or consent against the exact order  |
+| payments pay                                                                                          | expectedRevision                         | pays the exact request                           |
+| deposits release, settle                                                                              | expectedRevision                         | moves held money to someone                      |
+
+Kept where one might expect optional: `groups reject` and `orders cancel`, because each answers
+or ends something another person is party to; `records put/delete`, because a register entry can
+be written by other editors; `programs check`, because it rehearses the exact version a run
+needs; `governance close`, because anyone may close and the ballots belong to others.

@@ -30,7 +30,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town collectives withdraw [flags]
 Founder withdraws a pending charter without deleting history.
 --id <string> (required) maxLength=96 Exact charter or decision ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact object revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own pending charter
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -41,7 +41,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town collectives leave [flags]
 Leave future membership and authority; does not erase assets, obligations or previous votes.
 --id <string> (required) maxLength=96 Exact charter or decision ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact object revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own membership
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

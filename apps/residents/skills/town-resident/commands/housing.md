@@ -17,7 +17,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town housing lower [flags]
 Personally select a lower supported housing-service standard when no physical activity is active. Future upkeep uses that standard; no refund, debt cancellation, relocation, construction or private lease change occurs.
 --target-tier <integer> (required) min=0 max=9007199254740991 Lower supported tier
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact observed personal standard revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own housing standard
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -39,7 +39,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town housing leave [flags]
 Personally relinquish your exact registered residence and release its registration capacity. This does not move your body, end leases or permits, return deposits, erase debts or alter your service standard. Use each contract and travel action separately.
 --expected-residence-id <string> (required) maxLength=200 Exact currently registered residence ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Observed personal occupancy revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own registered residence
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

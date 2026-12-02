@@ -137,6 +137,16 @@ export function isContextOverflowAnswer(status: number, body: string): boolean {
   return CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body));
 }
 
+/**
+ * Whether a completion stopped at the output-token limit (`length` on OpenAI-compatible servers,
+ * `max_tokens` on gateways that pass Anthropic's reason through). Its text and tool calls may be
+ * cut: a tool call's `arguments` is passed on as received, so it may be truncated JSON, and the
+ * list of calls may be missing its last ones.
+ */
+export function endedAtOutputLimit(finishReason: string): boolean {
+  return ['length', 'max_tokens', 'max_output_tokens'].includes(finishReason.toLowerCase());
+}
+
 export function chatCompletionsUrl(endpoint: string): string {
   let url: URL;
   try {
@@ -318,7 +328,8 @@ function parseResponse(value: unknown, requestedModel: string) {
       return {
         id: typeof call.id === 'string' && call.id ? call.id : `call_${index}`,
         name: fn.name,
-        // Some servers send parsed objects; the wire format is a JSON string.
+        // Some servers send parsed objects; the wire format is a JSON string. Not parsed here:
+        // the caller parses it, and after a `length` finish it may be cut (`endedAtOutputLimit`).
         arguments:
           typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
       };

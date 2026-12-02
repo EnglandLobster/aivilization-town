@@ -9,6 +9,7 @@ import {
   type ChatAssistantMessage,
   type ChatCompletionClient,
   type ChatCompletionRequest,
+  type ChatCompletionResult,
   type ChatMessage,
 } from '@aivilization/llm';
 import {
@@ -79,7 +80,10 @@ const say = (
   content,
   ...(calls.length ? { toolCalls: calls } : {}),
 });
-type Step = ChatAssistantMessage | Error | ((request: ChatCompletionRequest) => Promise<never>);
+type Step =
+  | ChatAssistantMessage
+  | Error
+  | ((request: ChatCompletionRequest) => Promise<ChatCompletionResult>);
 type Sent = { messages: ChatMessage[]; toolChoice: string | undefined; tools: unknown };
 /** A provider that answers from a script and records what it was sent. */
 function scripted(steps: Step[], promptTokens = 100) {
@@ -741,6 +745,38 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
   });
   await t.run();
   expect(t.provider.requests[2]!.messages).toHaveLength(2);
+});
+
+const cutReply = (message: ChatAssistantMessage) => () =>
+  Promise.resolve({ model: 'fixture-model', message, finishReason: 'length', attempts: 1 });
+
+test('a reply cut at the output limit runs none of its calls; each is answered so the model can resend', async () => {
+  const cutCalls = [call('city_observe', { view: 'self' }), call('memory_search', '{"query":"面')];
+  const t = driverWith([
+    cutReply(say(null, cutCalls)),
+    say(null, [call('city_observe', { view: 'self' })]),
+    say('好了。'),
+  ]);
+  expect(await t.run()).toMatchObject({ status: 'completed', summary: '好了。' });
+  // Only the resent call reached the town.
+  expect(t.calls.runs.map((r) => r.request.name)).toEqual(['world.observe']);
+  const resent = t.provider.requests[1]!;
+  expect(toolErrors(resent.messages)).toEqual(
+    cutCalls.map((c) => [c.id, 'not-run-reply-cut-at-output-limit'] as const),
+  );
+  expect(last(resent)).toContain('Send the calls again, shorter');
+  expect(t.trace()).toMatchObject({
+    end: 'reply',
+    steps: [{ finishReason: 'length', toolCalls: 2 }, {}, {}],
+  });
+  // It is a step: with a step limit of one the wake closes after it.
+  const limited = driverWith([
+    cutReply(say(null, [call('city_observe', { view: 'self' })])),
+    say('交接。'),
+  ]);
+  expect(await limited.run(undefined, 1)).toMatchObject({ status: 'completed' });
+  expect(limited.calls.runs).toHaveLength(0);
+  expect(limited.trace()).toMatchObject({ end: 'step-limit' });
 });
 
 const overflowError = () =>

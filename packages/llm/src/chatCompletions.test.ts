@@ -3,6 +3,7 @@ import {
   ChatCompletionError,
   chatCompletionsUrl,
   createChatCompletionClient,
+  endedAtOutputLimit,
   type ChatCompletionRequest,
 } from './chatCompletions';
 
@@ -176,6 +177,34 @@ describe('chat completions client', () => {
     expect(refused).toMatchObject({ retryable: false, status: 401, attempts: 1 });
     expect((refused as Error).message).not.toContain('secret-key');
     expect(unauthorized.calls).toHaveLength(1);
+  });
+
+  test('a reply cut at the output limit is passed on as received, its finish reason telling so', async () => {
+    const { instance } = client([
+      () =>
+        json({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: {
+                content: null,
+                tool_calls: [{ id: 'a', function: { name: 'town', arguments: '{"command":"he' } }],
+              },
+            },
+          ],
+        }),
+    ]);
+    const result = await instance.complete(request);
+    expect(result.finishReason).toBe('length');
+    expect(result.message.toolCalls).toEqual([
+      { id: 'a', name: 'town', arguments: '{"command":"he' },
+    ]);
+    expect(['length', 'max_tokens', 'MAX_TOKENS'].map(endedAtOutputLimit)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['stop', 'tool_calls', 'unknown'].some(endedAtOutputLimit)).toBe(false);
   });
 
   test('an answer that the request exceeds the context is marked and never retried', async () => {

@@ -344,6 +344,40 @@ merges first and the others are checked against its pins at merge time.
   their content defaults, including the three an open town with resident commerce enables) and the
   canonical planner's trade-activity duration.
 
+**Revision at execution (2026-12-01): step 6 splits into 6a and 6b; 6a absorbs 7b and the core of 8.**
+
+- _6a: physical founding reads the definition._ `TownDefinition` gains four parts, each typed and
+  validated by its owner: `spatial` (world, `townSpatial.ts`: a `replicated-districts` template, which
+  is v0's 7-place map with the town-districts-v1 rule, or an `explicit-areas` tree of typed places
+  mapped onto `WorldLocationKind`, with capacities and links); `founding` (world, `townFounding.ts`
+  and `townPopulation.ts`: the per-settlement endowment with per-good market reserves and per-area
+  overrides, and the population); `materials` (recipe timing, the per-raw-recipe source rule, IDs for
+  goods whose names do not reduce to one); `premises` (the construction calibration, and the site and
+  facility founding rules by place role). The district count stays a founding input. A
+  _settlement_ (a district, or an area holding places) is the founding unit every former
+  "× districts" rule iterates; transit stops are the settlements' gateways. The run profiles stay
+  founding inputs on top of a definition.
+- _Population._ A definition gives either generator parameters (v0) or explicit residents and
+  households. Explicit residents are implemented (they need an explicit layout); households are typed
+  and validated, but founding them refuses (`town-population-households-not-yet-supported`) until a
+  mechanism reads them. Immigration needs a newcomer generator (an explicit population may name one).
+- _Out of content._ The district, allocation and population generators moved to world; the
+  canonical scenario generators (`createCommodityMarketPoolSeeds`, which now takes the goods, the
+  population presets and allocation) moved to the worker (`scenarioPopulation.ts`). Content keeps
+  their data. Logic still in content: the ablation cohort generator behind the pinned
+  `aivilizationAblationScenarioPreset` (canonical only), the city-app text helpers, `deepFreeze`.
+- _v0 digest._ `TOWN_DEFINITION_V0` moved from `cd037ead…` to `96a6c54f…` by adding the four parts
+  with today's values. No town records v0's digest (only another definition is recorded), so no town
+  is affected. Every step 0 pin, founding golden and historical replay is unchanged.
+- _Coupling the toy definition found._ The recorded world policies depended on the order founding
+  wrote agents in, while the journal persists stable JSON with sorted keys: a town whose resident IDs
+  were not founded in sorted order refused to reopen. Founding now computes them from the world as
+  persisted (v0 is unchanged, its IDs are founded in order).
+- _6b, next:_ an `institutions`-style part for the office roster, court, transit, logistics, public
+  services, employment, housing and care founding terms and their per-district multipliers (which
+  still scale with the settlement count), and the experimental features' terms. The `--definition`
+  CLI and the `verify:town-definition` script stay with step 8.
+
 ---
 
 ## 5. Risks and open questions for the owner

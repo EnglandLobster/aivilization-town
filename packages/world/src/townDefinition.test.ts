@@ -1,5 +1,7 @@
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { createPremisesPolicy } from '@aivilization/premises';
 import { describe, expect, test } from 'vitest';
+import { FIXTURE_PREMISES_POLICY } from './testFixtures/premisesPolicy';
 import {
   assertTownDefinition,
   townDefinitionDigest,
@@ -114,4 +116,40 @@ describe('townDefinitionDigest', () => {
       `aivilization-v0@${townDefinitionDigest(TOWN_DEFINITION_V0)}`,
     );
   });
+});
+
+test('the founding parts are checked against the goods, occupations and places they name', () => {
+  const v0 = copy();
+  const premises = { ...v0.premises.policy, baseMaterialsPerArea: { Mooncake: 1 } };
+  expect(() =>
+    assertTownDefinition({ ...v0, premises: { ...v0.premises, policy: premises } }),
+  ).toThrow('invalid-town-definition:unknown-good:premises-materials:Mooncake');
+  const population = v0.founding.population;
+  if (population.kind !== 'generated') throw Error('v0 generates its population');
+  const jobs = [{ minimumEducation: 0, options: [{ occupation: 'Astronaut', share: 1 }] }];
+  expect(() =>
+    assertTownDefinition({
+      ...v0,
+      founding: {
+        ...v0.founding,
+        population: {
+          ...population,
+          settled: { ...population.settled, jobsByMinimumEducation: jobs },
+        },
+      },
+    }),
+  ).toThrow('invalid-town-definition:unknown-occupation:population:Astronaut');
+  expect(() =>
+    assertTownDefinition({
+      ...v0,
+      founding: { ...v0.founding, endowmentByArea: { harbour: v0.founding.endowment } },
+    }),
+  ).toThrow('invalid-town-definition:unknown-settlement-area:endowment:harbour');
+  expect(() =>
+    assertTownDefinition({ ...v0, materials: { ...v0.materials, goodIds: { Wood: '木' } } }),
+  ).toThrow('invalid-town-definition:materials:invalid-materials-terms:good-id:木');
+});
+
+test('the world test fixtures restate the v0 premises calibration exactly', () => {
+  expect(FIXTURE_PREMISES_POLICY).toEqual(createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy));
 });

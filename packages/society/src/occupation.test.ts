@@ -6,6 +6,7 @@ import {
   evaluateOccupationApplication,
   isEligibleForOccupation,
 } from './index';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 
 describe('occupation eligibility', () => {
   const educationScores = [0, 50, 100, 150, 200, 250, 300, 350, 400, 450];
@@ -39,6 +40,7 @@ describe('occupation eligibility', () => {
   test('requires both residential tier and effective knowledge threshold for occupation eligibility', () => {
     expect(
       isEligibleForOccupation({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         agent: { residentialTier: 5, educationScore: 360 },
         populationEducationScores: educationScores,
@@ -46,6 +48,7 @@ describe('occupation eligibility', () => {
     ).toBe(true);
     expect(
       isEligibleForOccupation({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         agent: { residentialTier: 4, educationScore: 320 },
         populationEducationScores: educationScores,
@@ -53,6 +56,7 @@ describe('occupation eligibility', () => {
     ).toBe(false);
     expect(
       isEligibleForOccupation({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         agent: { residentialTier: 5, educationScore: 250 },
         populationEducationScores: educationScores,
@@ -77,6 +81,7 @@ describe('occupation eligibility', () => {
   test('evaluates occupation application job-tier education and prerequisite commodity requirements', () => {
     expect(
       evaluateOccupationApplication({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Stock Clerk',
         agent: {
           residentialTier: 2,
@@ -95,6 +100,7 @@ describe('occupation eligibility', () => {
 
     expect(
       evaluateOccupationApplication({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Stock Clerk',
         agent: {
           residentialTier: 2,
@@ -111,6 +117,7 @@ describe('occupation eligibility', () => {
 
     expect(
       evaluateOccupationApplication({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Stock Clerk',
         agent: {
           residentialTier: 2,

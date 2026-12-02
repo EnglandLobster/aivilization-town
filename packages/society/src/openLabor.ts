@@ -1,6 +1,6 @@
-import { jobTiers, occupations } from '@aivilization/content';
-import { PUBLIC_EMPLOYMENT_POLICY, assertPublicEmploymentTerms } from './publicEmployment';
-import type { PublicEmploymentTerms } from './publicEmployment';
+import { occupationRequirements } from './occupation-catalog';
+import { PUBLIC_EMPLOYMENT_POLICY, assertPublicEmploymentTermsForTown } from './publicEmployment';
+import type { PublicEmploymentTerms, PublicTermsCatalogs } from './publicEmployment';
 import type { RecruitmentCyclePolicy } from './recruitment';
 import type { ResidentialTierUpgradePolicy } from './residential';
 
@@ -37,27 +37,28 @@ export function assertOpenLaborPolicy(p: OpenLaborPolicy): void {
  * Initial public employment terms under open-labor-v1: no housing tier (1 is every resident), no
  * education floor or population quantile (share 1), one flat application limit, filled in order of
  * application. Capacity and each occupation's prerequisite good (a cost, consumed on applying) are
- * those of the scenario.
+ * those of the town's catalogs.
  */
 export function openPublicEmploymentTerms(
   policy: OpenLaborPolicy,
   cycle: RecruitmentCyclePolicy,
+  catalogs: PublicTermsCatalogs,
 ): PublicEmploymentTerms {
   assertOpenLaborPolicy(policy);
   const t: PublicEmploymentTerms = {
-    occupations: occupations.map((o) => ({
+    occupations: catalogs.occupations.occupations.map((o) => ({
       occupationName: o.name,
       minimumResidentialTier: 1,
       educationFloor: 0,
       eligibilityShare: 1,
-      prerequisiteCommodity: jobTiers.find((t) => t.tier === o.jobTier)!.prerequisiteCommodity,
+      prerequisiteCommodity: occupationRequirements(o, catalogs.occupations).prerequisiteCommodity,
     })),
     quotaByResidentialTier: [policy.publicApplicationsPerCycle],
     ranking: ['submitted'],
     defaultOccupationCapacity: cycle.defaultOccupationCapacity,
     occupationCapacityOverrides: { ...cycle.occupationCapacityOverrides },
   };
-  assertPublicEmploymentTerms(t);
+  assertPublicEmploymentTermsForTown(t, catalogs);
   return t;
 }
 

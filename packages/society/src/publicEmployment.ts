@@ -1,10 +1,16 @@
-import { jobTiers, occupations, commodities } from '@aivilization/content';
+import {
+  initialOccupationNames,
+  occupationRequirements,
+  resolveOccupation,
+  type OccupationCatalog,
+} from './occupation-catalog';
 import {
   calculateEffectiveKnowledgeThreshold,
   evaluateOccupationRequirements,
   type OccupationApplicationDecision,
   type OccupationApplicationAgentState,
 } from './occupation';
+import type { GoodsCatalog } from '@aivilization/economy';
 import type { RecruitmentCyclePolicy } from './recruitment';
 
 export const PUBLIC_EMPLOYMENT_POLICY = {
@@ -54,6 +60,11 @@ export type PublicEmploymentChanged = {
   readonly previousRevision: number;
   readonly policy: PublicEmploymentRevision;
 };
+/** The town's catalogs a decision about public terms is checked against. */
+export type PublicTermsCatalogs = {
+  readonly occupations: OccupationCatalog;
+  readonly goods: GoodsCatalog;
+};
 const array = (v: unknown): boolean => Array.isArray(v);
 const integer = (v: number, min: number, max = Number.MAX_SAFE_INTEGER) =>
   Number.isSafeInteger(v) && v >= min && v <= max;
@@ -62,8 +73,11 @@ const exact = (v: object, keys: readonly string[]) =>
   !array(v) &&
   Object.keys(v).length === keys.length &&
   keys.every((k) => Object.hasOwn(v, k));
-const names = new Set<string>(occupations.map((o) => o.name));
-const items = new Set<string>(commodities.map((o) => o.name));
+const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+/**
+ * Shape and ranges of terms and the references within them, without the town's catalogs. Event
+ * appliers use this alone, so a recorded revision replays whatever the catalogs say today.
+ */
 export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
   if (
     !exact(t, [
@@ -74,8 +88,7 @@ export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
       'occupationCapacityOverrides',
     ]) ||
     !array(t.occupations) ||
-    t.occupations.length !== names.size ||
-    new Set(t.occupations.map((o) => o.occupationName)).size !== names.size
+    new Set(t.occupations.map((o) => o?.occupationName)).size !== t.occupations.length
   )
     throw Error('invalid-public-employment-terms');
   for (const o of t.occupations)
@@ -87,7 +100,7 @@ export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
         'eligibilityShare',
         'prerequisiteCommodity',
       ]) ||
-      !names.has(o.occupationName) ||
+      !text(o.occupationName) ||
       !integer(o.minimumResidentialTier, 1, 32) ||
       !Number.isFinite(o.educationFloor) ||
       o.educationFloor < 0 ||
@@ -95,7 +108,7 @@ export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
       !Number.isFinite(o.eligibilityShare) ||
       o.eligibilityShare <= 0 ||
       o.eligibilityShare > 1 ||
-      (o.prerequisiteCommodity !== null && !items.has(o.prerequisiteCommodity))
+      (o.prerequisiteCommodity !== null && !text(o.prerequisiteCommodity))
     )
       throw Error('invalid-public-occupation-rule');
   if (
@@ -112,6 +125,7 @@ export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
     t.ranking.some((f) => !['knowledge', 'housing', 'submitted'].includes(f))
   )
     throw Error('invalid-public-employment-ranking');
+  const names = new Set(t.occupations.map((o) => o.occupationName));
   if (
     !integer(t.defaultOccupationCapacity, 0, PUBLIC_EMPLOYMENT_POLICY.maxCapacity) ||
     !t.occupationCapacityOverrides ||
@@ -123,20 +137,37 @@ export function assertPublicEmploymentTerms(t: PublicEmploymentTerms) {
   )
     throw Error('invalid-public-employment-capacity');
 }
+/** Decision time: well-formed terms that list exactly the town's occupations and name its goods. */
+export function assertPublicEmploymentTermsForTown(
+  t: PublicEmploymentTerms,
+  catalogs: PublicTermsCatalogs,
+) {
+  assertPublicEmploymentTerms(t);
+  const names = new Set(initialOccupationNames(catalogs.occupations)),
+    goods = new Set(catalogs.goods.goods.map((g) => g.name));
+  if (t.occupations.length !== names.size) throw Error('invalid-public-employment-terms');
+  for (const o of t.occupations)
+    if (
+      !names.has(o.occupationName) ||
+      (o.prerequisiteCommodity !== null && !goods.has(o.prerequisiteCommodity))
+    )
+      throw Error('invalid-public-occupation-rule');
+}
 /** Copies the effective old requirements exactly; activation is not already a reform or a resident vote. */
 export function inheritedPublicEmploymentTerms(
   quota: readonly number[],
   cycle: RecruitmentCyclePolicy,
+  catalogs: PublicTermsCatalogs,
 ): PublicEmploymentTerms {
   const t: PublicEmploymentTerms = {
-    occupations: occupations.map((o) => {
-      const tier = jobTiers.find((t) => t.tier === o.jobTier)!;
+    occupations: catalogs.occupations.occupations.map((o) => {
+      const required = occupationRequirements(o, catalogs.occupations);
       return {
         occupationName: o.name,
-        minimumResidentialTier: Math.max(o.minResidentialTier, tier.minResidentialTier),
-        educationFloor: Math.max(o.educationFloor, tier.minEducationScore),
+        minimumResidentialTier: required.minimumResidentialTier,
+        educationFloor: required.educationFloor,
         eligibilityShare: o.eligibilityShare,
-        prerequisiteCommodity: tier.prerequisiteCommodity,
+        prerequisiteCommodity: required.prerequisiteCommodity,
       };
     }),
     quotaByResidentialTier: [...quota],
@@ -144,7 +175,7 @@ export function inheritedPublicEmploymentTerms(
     defaultOccupationCapacity: cycle.defaultOccupationCapacity,
     occupationCapacityOverrides: { ...cycle.occupationCapacityOverrides },
   };
-  assertPublicEmploymentTerms(t);
+  assertPublicEmploymentTermsForTown(t, catalogs);
   return t;
 }
 export function initialPublicEmployment(input: {
@@ -170,6 +201,11 @@ export function initialPublicEmployment(input: {
     ],
   };
 }
+/**
+ * Structural and state-internal only (event appliers and replay call it): every revision is well
+ * formed and lists the same occupations as the founding revision. Catalog membership was checked
+ * when each revision was decided.
+ */
 export function assertPublicEmploymentState(s: PublicEmploymentState) {
   if (
     s.policyVersion !== PUBLIC_EMPLOYMENT_POLICY.version ||
@@ -179,8 +215,15 @@ export function assertPublicEmploymentState(s: PublicEmploymentState) {
     s.revisions.length > PUBLIC_EMPLOYMENT_POLICY.maxRevisions
   )
     throw Error('invalid-public-employment-state');
+  let founding: ReadonlySet<string> | undefined;
   for (const [i, p] of s.revisions.entries()) {
     assertPublicEmploymentTerms(p.terms);
+    founding ??= new Set(p.terms.occupations.map((o) => o.occupationName));
+    if (
+      p.terms.occupations.length !== founding.size ||
+      p.terms.occupations.some((o) => !founding!.has(o.occupationName))
+    )
+      throw Error('invalid-public-employment-terms');
     if (
       p.revision !== i + 1 ||
       !integer(p.recordedAt, 0) ||
@@ -217,9 +260,10 @@ export function schedulePublicEmployment(input: {
   expectedRevision: number;
   terms: PublicEmploymentTerms;
   source: Extract<PublicEmploymentRevision['source'], { kind: 'public-decision' }>;
+  catalogs: PublicTermsCatalogs;
 }): PublicEmploymentChanged {
   assertPublicEmploymentState(input.state);
-  assertPublicEmploymentTerms(input.terms);
+  assertPublicEmploymentTermsForTown(input.terms, input.catalogs);
   const previous = input.state.revisions[input.state.revisions.length - 1]!;
   if (input.expectedRevision !== previous.revision)
     throw Error('public-employment-revision-conflict');
@@ -268,10 +312,14 @@ export function evaluatePublicOccupation(input: {
   occupationName: string;
   agent: OccupationApplicationAgentState;
   populationEducationScores: readonly number[];
+  catalog: OccupationCatalog;
 }): OccupationApplicationDecision {
-  const rule = input.terms.occupations.find((o) => o.occupationName === input.occupationName),
-    occupation = occupations.find((o) => o.name === input.occupationName);
-  if (!rule || !occupation) throw Error(`unknown occupation ${input.occupationName}`);
+  const rule = input.terms.occupations.find((o) => o.occupationName === input.occupationName);
+  if (!rule) throw Error(`unknown occupation ${input.occupationName}`);
+  const occupation = resolveOccupation({
+    occupationName: rule.occupationName,
+    catalog: input.catalog,
+  });
   const threshold = calculateEffectiveKnowledgeThreshold({
     educationScores: input.populationEducationScores,
     educationFloor: rule.educationFloor,

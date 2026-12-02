@@ -1,5 +1,4 @@
 import { publicEmploymentAtCycle, publicEmploymentQuota } from '@aivilization/society';
-import { jobTiers, occupations } from '@aivilization/content';
 import {
   calculateNetWorth,
   evaluateExternalExportPrice,
@@ -56,10 +55,12 @@ import {
   evaluateLifestyleTier,
   isCompulsoryLevel,
   isEducationExamTargetLevel,
+  occupationRequirements,
   type EducationExamTargetLevel,
   type EducationLevel,
   type EducationSystemPolicy,
   type LifecyclePolicy,
+  type OccupationCatalog,
   resolveResidentialUpkeepRate,
   resolveTownDayPhase,
   summarizeRegionalServiceQuality,
@@ -641,6 +642,7 @@ function createEducationSystemDecisionContext(input: {
       level,
       stage: educationStage,
       policy,
+      occupations: input.policies?.occupations,
       educationRatePerSecond: resolveEducationOpportunityCostSettings(
         input.educationOpportunityCost,
       ).educationRatePerSecond,
@@ -662,6 +664,7 @@ function createEducationReturnContext(input: {
   readonly level: EducationLevel;
   readonly stage: string;
   readonly policy: EducationSystemPolicy;
+  readonly occupations: OccupationCatalog | undefined;
   readonly educationRatePerSecond: number;
 }): WorldDecisionEducationReturnContext {
   const nextLevel =
@@ -689,7 +692,10 @@ function createEducationReturnContext(input: {
           policy: input.policy,
         })
       : undefined;
-  const currentTierWage = estimateMinTierWageForScore(input.agent.educationScore);
+  const currentTierWage = estimateMinTierWageForScore(
+    input.agent.educationScore,
+    input.occupations,
+  );
   return {
     currentLevel: input.level,
     currentStage: input.stage,
@@ -704,7 +710,9 @@ function createEducationReturnContext(input: {
     wageUpliftEstimate: {
       currentTierWage,
       nextLevelMinTierWage:
-        nextLevel === null ? currentTierWage : estimateMinTierWageForScore(requiredScore),
+        nextLevel === null
+          ? currentTierWage
+          : estimateMinTierWageForScore(requiredScore, input.occupations),
     },
   };
 }
@@ -736,16 +744,31 @@ function createExamAdmissionContext(input: {
 }
 
 /**
- * Minimum base wage among the occupations of the highest job tier a score
- * unlocks (jobTiers.minEducationScore ladder). Pure read-model estimate over
- * the content catalog.
+ * Minimum base wage among the town's occupations of the highest job tier a score
+ * unlocks. A tier's education minimum is its ladder rung's; a town without a
+ * ladder uses the lowest floor among that tier's occupations. Pure read-model
+ * estimate over the town's catalog; a town without occupations expects 0.
  */
-function estimateMinTierWageForScore(score: number): number {
-  const tier = jobTiers.reduce(
-    (best, candidate) => (score >= candidate.minEducationScore ? candidate.tier : best),
-    1,
+function estimateMinTierWageForScore(
+  score: number,
+  catalog: OccupationCatalog | undefined,
+): number {
+  if (catalog === undefined || catalog.occupations.length === 0) return 0;
+  const ranks =
+    catalog.jobLadder?.map((rung) => ({ tier: rung.tier, minimum: rung.minEducationScore })) ??
+    [...new Set(catalog.occupations.map((o) => o.jobTier))]
+      .sort((a, b) => a - b)
+      .map((tier) => ({
+        tier,
+        minimum: Math.min(
+          ...catalog.occupations.filter((o) => o.jobTier === tier).map((o) => o.educationFloor),
+        ),
+      }));
+  const tier = ranks.reduce(
+    (best, candidate) => (score >= candidate.minimum ? candidate.tier : best),
+    ranks[0]?.tier ?? 1,
   );
-  const tierWages = occupations
+  const tierWages = catalog.occupations
     .filter((occupation) => occupation.jobTier === tier)
     .map((occupation) => occupation.baseWage);
   return Math.min(...tierWages);
@@ -1865,7 +1888,9 @@ function createOccupationRules(input: {
   readonly policies: WorldCommandPolicies;
 }): readonly WorldDecisionOccupationRule[] {
   const jobApplication = input.policies.jobApplication;
-  if (jobApplication === undefined) {
+  // Mirrors AgentApplyJob: a town without an occupation catalog lists no occupations.
+  const catalog = input.policies.occupations;
+  if (jobApplication === undefined || catalog === undefined) {
     return [];
   }
 
@@ -1899,23 +1924,20 @@ function createOccupationRules(input: {
     policies: input.policies,
   });
 
-  return occupations
+  return catalog.occupations
     .map((occupation): WorldDecisionOccupationRule => {
-      const jobTier = resolveJobTier(occupation.jobTier);
+      const required = occupationRequirements(occupation, catalog);
       const publicRule = employment?.terms.occupations.find(
         (o) => o.occupationName === occupation.name,
       );
-      const occupationThreshold = calculateEffectiveKnowledgeThreshold({
+      // max(floor, quantile) with the ladder minimum folded into the floor: the same threshold.
+      const effectiveEducationThreshold = calculateEffectiveKnowledgeThreshold({
         educationScores: jobApplication.populationEducationScores,
-        educationFloor: publicRule?.educationFloor ?? occupation.educationFloor,
+        educationFloor: publicRule?.educationFloor ?? required.educationFloor,
         eligibilityShare: publicRule?.eligibilityShare ?? occupation.eligibilityShare,
       });
-      const effectiveEducationThreshold = publicRule
-        ? occupationThreshold
-        : Math.max(occupationThreshold, jobTier.minEducationScore);
       const requiredResidentialTier =
-        publicRule?.minimumResidentialTier ??
-        Math.max(occupation.minResidentialTier, jobTier.minResidentialTier);
+        publicRule?.minimumResidentialTier ?? required.minimumResidentialTier;
       // education-system-v3: eligibility mirrors settlement — a vocational-track
       // applicant is evaluated at the bonus-adjusted effective score.
       const effectiveEducationScore =
@@ -1937,7 +1959,7 @@ function createOccupationRules(input: {
         requiredResidentialTier,
         prerequisiteCommodity: publicRule
           ? publicRule.prerequisiteCommodity
-          : jobTier.prerequisiteCommodity,
+          : required.prerequisiteCommodity,
         applicationLimit,
         currentApplications,
       });
@@ -1954,7 +1976,7 @@ function createOccupationRules(input: {
         requiredResidentialTier,
         prerequisiteCommodity: publicRule
           ? publicRule.prerequisiteCommodity
-          : jobTier.prerequisiteCommodity,
+          : required.prerequisiteCommodity,
         eligible: rejectionReasons.length === 0,
         rejectionReasons,
         applicationQuota: {
@@ -2195,12 +2217,4 @@ function hasMissingInputs(input: {
     ([itemName, requiredQuantity]) =>
       getInventoryQuantity(input.inventory, itemName) < requiredQuantity,
   );
-}
-
-function resolveJobTier(tier: number): (typeof jobTiers)[number] {
-  const jobTier = jobTiers.find((candidate) => candidate.tier === tier);
-  if (jobTier === undefined) {
-    throw new Error(`missing job tier ${tier}`);
-  }
-  return jobTier;
 }

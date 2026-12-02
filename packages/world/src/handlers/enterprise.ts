@@ -8,8 +8,8 @@ import {
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import {
   evaluateOccupationApplication,
-  resolveOccupation,
   type EducationSystemPolicy,
+  type OccupationCatalog,
 } from '@aivilization/society';
 import {
   assertAgentCloseEnterprisePayload,
@@ -107,6 +107,8 @@ export function handleAgentJoinEnterpriseCommand(input: {
   readonly command: CommandEnvelope<'AgentJoinEnterprise', unknown>;
   readonly projection: WorldProjection;
   readonly policy: EnterprisePolicy;
+  /** Needed unless open-labor-v1 holds: a firm whose position is a public occupation is gated by it. */
+  readonly occupations?: OccupationCatalog;
   readonly populationEducationScores: readonly number[];
   readonly educationSystem?: EducationSystemPolicy;
   readonly nextSequence: number;
@@ -124,19 +126,23 @@ export function handleAgentJoinEnterpriseCommand(input: {
     return rejectCommand(input, 'AgentJoinEnterprise', `agent already has job ${agent.job}`);
   }
   // open-labor-v1: whether someone works at a firm is the firm's decision (its posting, and
-  // layoff), not a code-set housing tier, education threshold or prerequisite good.
+  // layoff), not a code-set housing tier, education threshold or prerequisite good. Otherwise a
+  // firm whose position is one of the town's occupations is gated by that occupation's terms.
+  const occupations = input.occupations;
+  if (!input.projection.openLabor && occupations === undefined) {
+    return rejectCommand(input, 'AgentJoinEnterprise', 'missing occupation catalog');
+  }
   const gatedByOccupation =
+    occupations !== undefined &&
     !input.projection.openLabor &&
-    parsePayload(() => {
-      resolveOccupation({ occupationName: enterprise.occupationName });
-      return true;
-    }).status === 'valid';
+    occupations.occupations.some((o) => o.name === enterprise.occupationName);
   let consumedInventory: Readonly<Record<string, number>> = {};
   if (gatedByOccupation) {
     const effectiveScoreResult = parsePayload(() =>
       resolveEffectiveApplicationEducationScore({
         agent,
         occupationName: enterprise.occupationName,
+        catalog: occupations,
         ...(input.educationSystem === undefined ? {} : { educationSystem: input.educationSystem }),
       }),
     );
@@ -152,6 +158,7 @@ export function handleAgentJoinEnterpriseCommand(input: {
           inventory: agent.inventory,
         },
         populationEducationScores: input.populationEducationScores,
+        catalog: occupations,
       }),
     );
     if (qualificationResult.status === 'invalid') {

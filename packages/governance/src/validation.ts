@@ -8,11 +8,15 @@ import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
   assertPublicEmploymentTerms,
+  assertPublicEmploymentTermsForTown,
   assertPublicHousingTerms,
+  assertPublicHousingTermsForTown,
   assertPublicReliefTerms,
   assertPublicTransitTerms,
   assertPublicServicesTerms,
+  assertPublicServicesTermsForTown,
   assertLogisticsTerms,
+  type PublicTermsCatalogs,
 } from '@aivilization/society';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -199,6 +203,7 @@ function assertPublicPaymentRecipient(r: PublicPaymentRecipient) {
   }
   assertPublicMoneyAccount(r);
 }
+/** Grant and shape of an action; catalog membership is `assertPublicActionForTown`'s, at decision time. */
 export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGrant) {
   require(grant.actions.includes(a.kind));
   if (a.kind === 'pay') {
@@ -364,6 +369,21 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
   require(a.kind === 'set-subsidy');
   keys(a.terms, ['minimumBalance', 'maxSubsidy']);
   require([a.terms.minimumBalance, a.terms.maxSubsidy].every((n) => Number.isFinite(n) && n >= 0));
+}
+/** Whether an action's terms refer to the town's occupations or goods, so need its catalogs. */
+export function publicActionNeedsCatalogs(a: PublicAction): boolean {
+  return a.kind === 'set-housing' || a.kind === 'set-employment' || a.kind === 'set-services';
+}
+/**
+ * Decision time, after `assertPublicAction`: terms that name occupations or goods name this
+ * town's. Recorded actions are not checked against catalogs again (appliers use
+ * `assertPublicAction` alone), so a past decision replays whatever the catalogs say today.
+ */
+export function assertPublicActionForTown(a: PublicAction, catalogs: PublicTermsCatalogs): void {
+  if (a.kind === 'set-housing') assertPublicHousingTermsForTown(a.terms, catalogs.goods);
+  else if (a.kind === 'set-employment') assertPublicEmploymentTermsForTown(a.terms, catalogs);
+  else if (a.kind === 'set-services')
+    assertPublicServicesTermsForTown(a.terms, catalogs.occupations);
 }
 export function publicEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;

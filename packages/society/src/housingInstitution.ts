@@ -1,4 +1,4 @@
-import { commodities } from '@aivilization/content';
+import type { GoodsCatalog } from '@aivilization/economy';
 import type { ResidentialTierUpgradePolicy, ResidentialUpkeepPolicy } from './residential';
 /** Public authorization changes this initial service tariff, never private rent or physical premises. */
 export const PUBLIC_HOUSING_POLICY = {
@@ -57,7 +57,11 @@ const exact = (v: object, keys: readonly string[]) =>
 const time = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
 const price = (n: number) => Number.isFinite(n) && n >= 0 && n <= PUBLIC_HOUSING_POLICY.maxPrice;
-const items = new Set<string>(commodities.map((c) => c.name));
+const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+/**
+ * Shape and bounds of terms, without the town's goods: what event appliers check, so a recorded
+ * revision replays whatever the goods catalog says today.
+ */
 export function assertPublicHousingTerms(t: PublicHousingTerms) {
   if (
     !exact(t, ['standards', 'landValueCoefficientPerHour']) ||
@@ -86,15 +90,27 @@ export function assertPublicHousingTerms(t: PublicHousingTerms) {
         !u.inventoryCosts ||
         typeof u.inventoryCosts !== 'object' ||
         isArray(u.inventoryCosts) ||
-        Object.entries(u.inventoryCosts).some(([item, n]) => !items.has(item) || !price(n)))
+        Object.entries(u.inventoryCosts).some(([item, n]) => !text(item) || !price(n)))
     )
       throw Error('invalid-public-housing-upgrade');
   }
+}
+/** Decision time: well-formed terms whose upgrade costs name only the town's goods. */
+export function assertPublicHousingTermsForTown(t: PublicHousingTerms, goods: GoodsCatalog) {
+  assertPublicHousingTerms(t);
+  const names = new Set(goods.goods.map((g) => g.name));
+  if (
+    t.standards.some(
+      (s) => s.upgrade && Object.keys(s.upgrade.inventoryCosts).some((item) => !names.has(item)),
+    )
+  )
+    throw Error('invalid-public-housing-upgrade');
 }
 export function inheritedPublicHousingTerms(
   upkeep: ResidentialUpkeepPolicy,
   upgrade: ResidentialTierUpgradePolicy,
   tiers: readonly number[],
+  goods: GoodsCatalog,
 ): PublicHousingTerms {
   const terms: PublicHousingTerms = {
     landValueCoefficientPerHour: upkeep.landValueCoefficientPerHour ?? 0,
@@ -118,7 +134,7 @@ export function inheritedPublicHousingTerms(
       };
     }),
   };
-  assertPublicHousingTerms(terms);
+  assertPublicHousingTermsForTown(terms, goods);
   return terms;
 }
 export function initialPublicHousing(input: {
@@ -195,9 +211,10 @@ export function enactPublicHousing(input: {
   expectedRevision: number;
   terms: PublicHousingTerms;
   source: Extract<PublicHousingSource, { kind: 'public-decision' }>;
+  goods: GoodsCatalog;
 }): PublicHousingChanged {
   assertPublicHousingState(input.state);
-  assertPublicHousingTerms(input.terms);
+  assertPublicHousingTermsForTown(input.terms, input.goods);
   const previous = input.state.revisions.at(-1)!;
   if (previous.revision !== input.expectedRevision) throw Error('public-housing-revision-conflict');
   const e: PublicHousingChanged = {

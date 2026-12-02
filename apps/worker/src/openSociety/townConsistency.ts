@@ -15,14 +15,16 @@ import {
   assertPhysicalHousingRestPolicy,
   assertOpenLaborPolicy,
   assertPublicEmploymentState,
+  assertPublicEmploymentTermsForTown,
   assertPublicHousingState,
+  assertPublicHousingTermsForTown,
   assertResidentImmigrationPolicy,
   assertResidentVitalityPolicy,
   assertResidentRestPolicy,
   assertValidTownGovernancePolicy,
   assertPublicReliefTerms,
   assertPublicTransitTerms,
-  assertPublicServicesTerms,
+  assertPublicServicesTermsForTown,
   assertLogisticsTerms,
 } from '@aivilization/society';
 import {
@@ -31,6 +33,9 @@ import {
   assertResidentLaborConfiguration,
   assertResidentRestTimeCompatibility,
   assertResidentStudyConfiguration,
+  requireGoodsCatalog,
+  requireOccupationCatalog,
+  requirePublicTermsCatalogs,
   type WorldCommandPolicies,
   type WorldProjection,
 } from '@aivilization/world';
@@ -54,11 +59,19 @@ export function assertTownConsistency(
   const grant = world.publicGovernance?.authority.grant;
   if (!!world.publicEmployment !== !!grant?.employment)
     throw Error('inconsistent-public-employment-state');
-  if (world.publicEmployment) assertPublicEmploymentState(world.publicEmployment);
+  // Recorded public terms name this town's occupations and goods (replay itself never asks).
+  if (world.publicEmployment) {
+    assertPublicEmploymentState(world.publicEmployment);
+    const catalogs = requirePublicTermsCatalogs(policies);
+    for (const r of world.publicEmployment.revisions)
+      assertPublicEmploymentTermsForTown(r.terms, catalogs);
+  }
   if (!!world.publicHousing !== !!grant?.housing) throw Error('inconsistent-public-housing-state');
   if (world.publicHousing) {
     if (!world.housingChoice) throw Error('public-housing-requires-housing-choice');
     assertPublicHousingState(world.publicHousing);
+    const goods = requireGoodsCatalog(policies);
+    for (const r of world.publicHousing.revisions) assertPublicHousingTermsForTown(r.terms, goods);
   }
   if (!!world.materials?.resourcePrincipals !== !!grant?.resourceCustody)
     throw Error('inconsistent-resource-principals-state');
@@ -76,7 +89,11 @@ export function assertTownConsistency(
   }
   if (!!world.publicServices !== !!grant?.services)
     throw Error('inconsistent-public-services-state');
-  if (world.publicServices) assertPublicServicesTerms(world.publicServices.current.terms);
+  if (world.publicServices)
+    assertPublicServicesTermsForTown(
+      world.publicServices.current.terms,
+      requireOccupationCatalog(policies),
+    );
   if (!!world.residentLogistics !== !!grant?.logistics)
     throw Error('inconsistent-town-logistics-state');
   if (world.residentLogistics) {

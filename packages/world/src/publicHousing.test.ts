@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import { asAgentId, asLocationId, createCommandEnvelope } from '@aivilization/sim-core';
 import type { PublicHousingTerms } from '@aivilization/society';
 import {
@@ -13,11 +14,13 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from './index';
+const catalogs = { occupations: V0_OCCUPATIONS, goods: V0_GOODS };
 const hour = 3600000;
 const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: {},
   maxSatiety: 100,
   wageCalculator: () => 0,
+  ...catalogs,
   laborCost: { energyCostPerHour: 0, satietyCostPerHour: 0 },
   criticalThresholds: { energy: 0, health: 0 },
   residentialUpkeep: {
@@ -67,6 +70,7 @@ function fixture(enabled = true) {
     requestId: `h-${++n}`,
     simulationId: 'housing',
     nextSequence: events.length + 1,
+    catalogs,
   });
   const commit = (es: readonly WorldEvent[]) => {
     w = es.reduce(applyWorldEvent, w);

@@ -13,6 +13,7 @@ import {
   enactPublicServices,
   publicServicesWage,
   spendableMicros,
+  type OccupationCatalog,
   type PublicCareQuote,
   type PublicServicesChanged,
 } from '@aivilization/society';
@@ -60,6 +61,7 @@ export function decideServicesAction(
   w: WorldProjection,
   p: PublicProposal,
   actorId: string,
+  occupations: OccupationCatalog,
 ): { accepted: true; change: PublicServicesChanged } | { accepted: false; reason: string } {
   const a = p.action;
   if (a.kind !== 'set-services' || !w.publicServices)
@@ -78,6 +80,7 @@ export function decideServicesAction(
           actorId,
           procedureRevision: p.procedureRevision,
         },
+        occupations,
       }),
     };
   } catch (error) {
@@ -93,10 +96,31 @@ export function applyServicesAction(
   actorId: string,
   recorded: PublicServicesChanged,
 ): WorldProjection {
-  const expected = decideServicesAction(w, p, actorId);
-  if (!expected.accepted || !publicEqual(expected.change, recorded))
+  // The recorded change is exactly what this decision authorized. Whether its terms fit the town's
+  // occupations was decided when it was made; replay does not consult the catalog.
+  const a = p.action,
+    s = w.publicServices;
+  if (
+    a.kind !== 'set-services' ||
+    !s ||
+    a.expectedRevision !== s.current.revision ||
+    !publicEqual(recorded, {
+      previousRevision: s.current.revision,
+      next: {
+        revision: s.current.revision + 1,
+        terms: a.terms,
+        changedAt: w.clock.now,
+        source: {
+          kind: 'public-decision',
+          proposalId: p.id,
+          actorId,
+          procedureRevision: p.procedureRevision,
+        },
+      },
+    })
+  )
     throw Error('public-services-effect-mismatch');
-  return { ...w, publicServices: applyPublicServicesChange(w.publicServices!, recorded) };
+  return { ...w, publicServices: applyPublicServicesChange(s, recorded) };
 }
 
 /** One admission to care: who paid what of the fee, and the transfers to the outside provider. */

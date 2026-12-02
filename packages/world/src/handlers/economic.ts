@@ -25,6 +25,7 @@ import {
   evaluateResidentialTierUpgrade,
   evaluateTradeTax,
   type EducationSystemPolicy,
+  type OccupationCatalog,
   type RecruitmentCyclePolicy,
   type ResidentialTierUpgradePolicy,
   type TaxPolicy,
@@ -425,6 +426,7 @@ function createTradeEvents(
 export function handleAgentApplyJobCommand(input: {
   readonly command: CommandEnvelope<'AgentApplyJob', unknown>;
   readonly projection: WorldProjection;
+  readonly occupations: OccupationCatalog;
   readonly populationEducationScores: readonly number[];
   readonly quotaByResidentialTier: readonly number[];
   readonly recruitmentCycle?: RecruitmentCyclePolicy;
@@ -496,6 +498,7 @@ export function handleAgentApplyJobCommand(input: {
     resolveEffectiveApplicationEducationScore({
       agent,
       occupationName: payload.occupationName,
+      catalog: input.occupations,
       ...(input.educationSystem === undefined ? {} : { educationSystem: input.educationSystem }),
     }),
   );
@@ -515,6 +518,7 @@ export function handleAgentApplyJobCommand(input: {
         inventory: agent.inventory,
       },
       populationEducationScores: input.populationEducationScores,
+      catalog: input.occupations,
     }),
   );
   if (applicationResult.status === 'invalid') {

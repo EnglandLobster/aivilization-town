@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import {
   asAgentId,
   asLocationId,
@@ -28,6 +29,7 @@ function fixture(
     satietyRecoveryByCommodity: {},
     maxSatiety: 100,
     wageCalculator: () => 101.000003,
+    occupations: V0_OCCUPATIONS,
     laborPay: { version: 'labor-proportional-pay-v1', referenceSeconds: 3600 },
     laborCost: { energyCostPerHour: 10, satietyCostPerHour: 5 },
     criticalThresholds: { energy: 0, health: 0 },
@@ -279,7 +281,11 @@ test('a real recruitment boundary stops the previous public job immediately and 
   for (const t of [once, split]) {
     expect(t.w.agents.alice!.job).toBe('Cashier');
     expect(t.w.jobApplications[0]!.resolvedAt).toBe(60000);
-    expect(t.events.filter(e => e.type === 'JobAssigned' || e.type === 'JobApplicationResolved').every(e => e.occurredAt === 60000)).toBe(true);
+    expect(
+      t.events
+        .filter((e) => e.type === 'JobAssigned' || e.type === 'JobApplicationResolved')
+        .every((e) => e.occurredAt === 60000),
+    ).toBe(true);
     expect(t.session()).toMatchObject({
       status: 'interrupted',
       endReason: 'employment-ended',

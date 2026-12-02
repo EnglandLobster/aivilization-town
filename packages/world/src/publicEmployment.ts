@@ -17,6 +17,7 @@ import {
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
+import { requirePublicTermsCatalogs } from './townCatalogs';
 
 export function enablePublicEmploymentEvent(input: {
   projection: WorldProjection;
@@ -30,12 +31,13 @@ export function enablePublicEmploymentEvent(input: {
   if (w.publicEmployment || !w.publicGovernance || !p?.recruitmentCycle)
     throw Error('public-employment-requires-public-authority-and-recruitment');
   enablePublicEmploymentAuthority(w.publicGovernance.authority);
+  const catalogs = requirePublicTermsCatalogs(input.policies);
   const state = initialPublicEmployment({
     at: w.clock.now,
     cycleDurationMs: p.recruitmentCycle.cycleDurationMs,
     terms: w.openLabor
-      ? openPublicEmploymentTerms(w.openLabor, p.recruitmentCycle)
-      : inheritedPublicEmploymentTerms(p.quotaByResidentialTier, p.recruitmentCycle),
+      ? openPublicEmploymentTerms(w.openLabor, p.recruitmentCycle, catalogs)
+      : inheritedPublicEmploymentTerms(p.quotaByResidentialTier, p.recruitmentCycle, catalogs),
     sourceVersion: w.openLabor?.version ?? p.recruitmentCycle.policyVersion,
   });
   return createEventEnvelope({

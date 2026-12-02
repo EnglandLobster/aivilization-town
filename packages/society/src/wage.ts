@@ -1,6 +1,5 @@
 import { cumulativeUnitAllocation } from '@aivilization/economy';
-import type { OccupationConfig } from '@aivilization/content';
-import { resolveOccupation } from './occupation-catalog';
+import { resolveOccupation, type OccupationCatalog } from './occupation-catalog';
 import { calculateEffectiveKnowledgeThreshold } from './occupation';
 import { evaluateIncomeTax, type TaxPolicy } from './tax';
 
@@ -9,12 +8,12 @@ export type KnowledgePremiumFunction = (effectiveKnowledgeThreshold: number) => 
 export function calculateStaticWage(input: {
   readonly occupationName: string;
   readonly overallPriceChangeRatio: number;
-  readonly occupationCatalog?: readonly OccupationConfig[];
+  readonly catalog: OccupationCatalog;
 }): number {
   assertPositiveFinite(input.overallPriceChangeRatio, 'overallPriceChangeRatio');
 
   const occupation = resolveOccupation(input);
-  if (occupation.jobTier > 3) {
+  if (occupation.wageRegime !== 'static') {
     throw new Error(`${occupation.name} uses dynamic wage regime`);
   }
 
@@ -28,7 +27,7 @@ export function calculateDynamicWage(input: {
   readonly shortTermAdjustment: number;
   readonly maxShortTermAdjustment: number;
   readonly knowledgePremium: KnowledgePremiumFunction;
-  readonly occupationCatalog?: readonly OccupationConfig[];
+  readonly catalog: OccupationCatalog;
 }): number {
   assertPositiveFinite(input.overallPriceChangeRatio, 'overallPriceChangeRatio');
   assertNonNegativeFinite(input.maxShortTermAdjustment, 'maxShortTermAdjustment');
@@ -44,7 +43,7 @@ export function calculateDynamicWage(input: {
   }
 
   const occupation = resolveOccupation(input);
-  if (occupation.jobTier <= 3) {
+  if (occupation.wageRegime !== 'dynamic') {
     throw new Error(`${occupation.name} uses static wage regime`);
   }
 

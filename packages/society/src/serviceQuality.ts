@@ -1,4 +1,4 @@
-export { TOWN_SERVICE_QUALITY_POLICY_VERSION } from '@aivilization/content';
+export const TOWN_SERVICE_QUALITY_POLICY_VERSION = 'town-service-quality-v1';
 
 export type TownPublicService = 'education' | 'healthcare';
 

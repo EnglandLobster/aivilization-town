@@ -1,6 +1,7 @@
 import { V0_GOODS } from '@aivilization/content';
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import {
   applyWorldEvent,
   createWorldProjection,
@@ -15,6 +16,7 @@ const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: {},
   maxSatiety: 100,
   wageCalculator: () => 100,
+  occupations: V0_OCCUPATIONS,
   laborCost: { energyCostPerHour: 0, satietyCostPerHour: 0 },
   criticalThresholds: { energy: 0, health: 0 },
   enterprise: {

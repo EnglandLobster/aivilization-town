@@ -1,24 +1,18 @@
-export type WageType = 'static' | 'dynamic';
+import type {
+  JobTierConfig,
+  OccupationCatalog,
+  OccupationConfig,
+  WageRegime,
+} from '@aivilization/society';
+import { deepFreeze } from './deepFreeze';
 
-export type JobTierConfig = {
-  readonly tier: number;
-  readonly tierName: string;
-  readonly minResidentialTier: number;
-  readonly minEducationScore: number;
-  readonly prerequisiteCommodity: string | null;
-  readonly wageType: WageType;
-  readonly source: string;
-};
-
-export type OccupationConfig = {
-  readonly name: string;
-  readonly jobTier: number;
-  readonly minResidentialTier: number;
-  readonly educationFloor: number;
-  readonly eligibilityShare: number;
-  readonly baseWage: number;
-  readonly source: string;
-};
+/** The occupation concepts belong to society; re-exported for existing importers. */
+export type { JobTierConfig, OccupationConfig };
+export type WageType = WageRegime;
+/** A row of the paper's tier table: a ladder rung plus the tier's wage type column. */
+export type V0JobTierRow = JobTierConfig & { readonly wageType: WageType };
+/** A row of the paper's occupation table; its wage regime comes from its tier's row. */
+export type V0OccupationRow = Omit<OccupationConfig, 'wageRegime'>;
 
 const jobTierSource = 'AIvilization v0 Appendix B Table 10';
 const occupationSource = 'AIvilization v0 Appendix B Table 11';
@@ -78,7 +72,7 @@ export const jobTiers = [
     wageType: 'dynamic',
     source: jobTierSource,
   },
-] as const satisfies readonly JobTierConfig[];
+] as const satisfies readonly V0JobTierRow[];
 
 export const occupations = [
   {
@@ -234,4 +228,32 @@ export const occupations = [
     baseWage: 1411,
     source: occupationSource,
   },
-] as const satisfies readonly OccupationConfig[];
+] as const satisfies readonly V0OccupationRow[];
+
+/**
+ * The v0 town's occupation catalog, frozen: the tables above with no value changed (its validity
+ * and its equality with the tables are pinned by jobs.test.ts). Each
+ * occupation's wage regime is its tier's wage type (static for tiers 1-3, dynamic above), written
+ * out so that no code compares tier numbers. The raw tables stay byte-identical because the
+ * canonical policy manifest records them.
+ */
+export const V0_OCCUPATIONS: OccupationCatalog = deepFreeze({
+  occupations: occupations.map((o) => ({
+    name: o.name,
+    jobTier: o.jobTier,
+    minResidentialTier: o.minResidentialTier,
+    educationFloor: o.educationFloor,
+    eligibilityShare: o.eligibilityShare,
+    baseWage: o.baseWage,
+    wageRegime: jobTiers.find((tier) => tier.tier === o.jobTier)!.wageType,
+    source: o.source,
+  })),
+  jobLadder: jobTiers.map((tier) => ({
+    tier: tier.tier,
+    tierName: tier.tierName,
+    minResidentialTier: tier.minResidentialTier,
+    minEducationScore: tier.minEducationScore,
+    prerequisiteCommodity: tier.prerequisiteCommodity,
+    source: tier.source,
+  })),
+});

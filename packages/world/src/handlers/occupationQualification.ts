@@ -3,6 +3,7 @@ import {
   evaluateEffectiveEducationScoreForOccupation,
   resolveOccupation,
   type EducationSystemPolicy,
+  type OccupationCatalog,
 } from '@aivilization/society';
 import type { WorldAgentState } from '../projection';
 
@@ -14,6 +15,7 @@ import type { WorldAgentState } from '../projection';
 export function resolveEffectiveApplicationEducationScore(input: {
   readonly agent: WorldAgentState;
   readonly occupationName: string;
+  readonly catalog: OccupationCatalog;
   readonly educationSystem?: EducationSystemPolicy;
 }): number {
   const policy = input.educationSystem;
@@ -24,7 +26,7 @@ export function resolveEffectiveApplicationEducationScore(input: {
     score: input.agent.educationScore,
     level: input.agent.educationLevel ?? deriveEducationLevel(input.agent.educationScore, policy),
     ...(input.agent.educationTrack === undefined ? {} : { track: input.agent.educationTrack }),
-    occupationTier: resolveOccupation({ occupationName: input.occupationName }).jobTier,
+    occupationTier: resolveOccupation(input).jobTier,
     policy,
   });
 }

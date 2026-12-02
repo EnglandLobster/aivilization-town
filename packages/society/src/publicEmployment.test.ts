@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { occupations, commodities } from '@aivilization/content';
+import { occupations, commodities, V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import { evaluateOccupationApplication } from './occupation';
 import {
   initialPublicEmployment,
@@ -10,14 +10,16 @@ import {
   evaluatePublicOccupation,
   publicEmploymentQuota,
   assertPublicEmploymentTerms,
+  assertPublicEmploymentTermsForTown,
 } from './publicEmployment';
+const catalogs = { occupations: V0_OCCUPATIONS, goods: V0_GOODS };
 const cycle = {
   policyVersion: 'original-cycle',
   cycleDurationMs: 60000,
   defaultOccupationCapacity: 1,
   occupationCapacityOverrides: { Chef: 2 },
 };
-const terms = () => inheritedPublicEmploymentTerms([1, 1, 2, 3, 4, 5], cycle);
+const terms = () => inheritedPublicEmploymentTerms([1, 1, 2, 3, 4, 5], cycle, catalogs);
 const source = {
   kind: 'public-decision' as const,
   proposalId: 'proposal',
@@ -36,6 +38,7 @@ test('inherited public rules preserve every named legacy occupation admission wi
             occupationName: occupation.name,
             agent: { residentialTier, educationScore, inventory },
             populationEducationScores,
+            catalog: V0_OCCUPATIONS,
           };
           expect(evaluatePublicOccupation({ terms: t, ...input })).toEqual(
             evaluateOccupationApplication(input),
@@ -44,6 +47,7 @@ test('inherited public rules preserve every named legacy occupation admission wi
   expect(
     evaluatePublicOccupation({
       terms: t,
+      catalog: V0_OCCUPATIONS,
       occupationName: 'Chef',
       agent: { residentialTier: 1, educationScore: 330, inventory },
       populationEducationScores,
@@ -72,6 +76,7 @@ test('a legitimate changed rule takes effect only in the next cycle and never ch
     expectedRevision: 1,
     terms: changed,
     source,
+    catalogs,
   });
   const state = applyPublicEmploymentEvent(initial, event);
   expect(publicEmploymentAtCycle(state, 0)).toBeUndefined();
@@ -83,13 +88,21 @@ test('a legitimate changed rule takes effect only in the next cycle and never ch
   expect(
     evaluatePublicOccupation({
       terms: changed,
+      catalog: V0_OCCUPATIONS,
       occupationName: 'Chef',
       agent: { residentialTier: 1, educationScore: 330, inventory: {} },
       populationEducationScores: [180, 330],
     }).status,
   ).toBe('accepted');
   expect(() =>
-    schedulePublicEmployment({ state, at: 110000, expectedRevision: 1, terms: changed, source }),
+    schedulePublicEmployment({
+      state,
+      at: 110000,
+      expectedRevision: 1,
+      terms: changed,
+      source,
+      catalogs,
+    }),
   ).toThrow('public-employment-revision-conflict');
   const second = schedulePublicEmployment({
       state,
@@ -97,6 +110,7 @@ test('a legitimate changed rule takes effect only in the next cycle and never ch
       expectedRevision: 2,
       terms: terms(),
       source: { ...source, proposalId: 'later' },
+      catalogs,
     }),
     next = applyPublicEmploymentEvent(state, second);
   expect(publicEmploymentAtCycle(next, 2)?.revision).toBe(3);
@@ -115,19 +129,26 @@ test('closed actual catalogs, finite quotas and future-cycle sources reject malf
     { ...t, quotaByResidentialTier: [Infinity] },
     { ...t, ranking: ['housing', 'housing'] as const },
     { ...t, occupationCapacityOverrides: { Invented: 1 } },
+  ])
+    expect(() => assertPublicEmploymentTerms(invalid)).toThrow();
+  // Membership in the town's catalogs is a decision-time check; the shape alone is still valid.
+  for (const outsideTown of [
     { ...t, occupations: t.occupations.slice(1) },
     {
       ...t,
       occupations: t.occupations.map((o) => ({ ...o, prerequisiteCommodity: 'Invented resource' })),
     },
-  ])
-    expect(() => assertPublicEmploymentTerms(invalid)).toThrow();
+  ]) {
+    expect(() => assertPublicEmploymentTerms(outsideTown)).not.toThrow();
+    expect(() => assertPublicEmploymentTermsForTown(outsideTown, catalogs)).toThrow();
+  }
   const event = schedulePublicEmployment({
     state,
     at: 1000,
     expectedRevision: 1,
     terms: t,
     source,
+    catalogs,
   });
   expect(() =>
     applyPublicEmploymentEvent(state, { ...event, policy: { ...event.policy, effectiveCycle: 0 } }),

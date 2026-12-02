@@ -17,6 +17,7 @@ import {
   jobTiers,
   occupations,
   V0_GOODS,
+  V0_OCCUPATIONS,
 } from '@aivilization/content';
 import {
   createDeterministicStrategicPlanningPolicyManifest,
@@ -316,6 +317,8 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     },
     educationSystem: options?.educationSystem ?? canonicalEducationSystemPolicy,
     wageCalculator: calculateOccupationWage,
+    // The town's occupation catalog (v0 here); excluded from the recorded world-policy digest.
+    occupations: V0_OCCUPATIONS,
     laborCost: { ...canonicalLaborCost },
     criticalThresholds: { ...canonicalCriticalThresholds },
     residentialAssignment: createAivilizationResidentialAssignmentPolicy(),
@@ -1146,7 +1149,9 @@ function createSatietyRecoveryByCommodity(): Record<string, number> {
 }
 
 function calculateOccupationWage(occupationName: string): number {
-  const occupation = occupations.find((candidate) => candidate.name === occupationName);
+  const occupation = V0_OCCUPATIONS.occupations.find(
+    (candidate) => candidate.name === occupationName,
+  );
   if (occupation === undefined) {
     throw new Error(`unknown occupation: ${occupationName}`);
   }

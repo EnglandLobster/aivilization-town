@@ -42,13 +42,6 @@ export default tseslint.config(
       '**/*.test.ts',
       // Today's offenders. This list only shrinks: a step that removes a file's content import
       // deletes its line here, and nothing is ever added (step 9 deletes the list).
-      'packages/society/src/housingInstitution.ts',
-      'packages/society/src/occupation-catalog.ts',
-      'packages/society/src/occupation.ts',
-      'packages/society/src/openLabor.ts',
-      'packages/society/src/publicEmployment.ts',
-      'packages/society/src/serviceQuality.ts',
-      'packages/society/src/wage.ts',
     ],
     rules: {
       'no-restricted-imports': [

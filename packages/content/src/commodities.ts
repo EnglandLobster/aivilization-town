@@ -1,4 +1,5 @@
 import type { CommodityConfig, GoodsCatalog, ProductionRecipe } from '@aivilization/economy';
+import { deepFreeze } from './deepFreeze';
 
 const commoditySource = 'AIvilization v0 Appendix B Table 7';
 const recipeSource = 'AIvilization v0 Appendix B Table 9';
@@ -409,11 +410,3 @@ export const V0_GOODS: GoodsCatalog = deepFreeze({
   recipes: productionRecipes,
   rewardGood: 'Gold Apple',
 });
-
-function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
-}

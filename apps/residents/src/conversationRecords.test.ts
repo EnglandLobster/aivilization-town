@@ -1,7 +1,13 @@
 import { expect, test } from 'vitest';
 import type { ChatMessage } from '@aivilization/llm';
 import { applyContextDiff, diffContext } from './contextDiff';
-import { heldRecordSources, newHeldRecords, withoutHeldRecords } from './conversationRecords';
+import {
+  heldCallsIn,
+  heldRecordSources,
+  holdsAnswer,
+  newHeldRecords,
+  withoutHeldRecords,
+} from './conversationRecords';
 
 const assistant = (calls: { id: string; name: string; arguments: unknown }[]): ChatMessage => ({
   role: 'assistant',
@@ -67,4 +73,48 @@ test('held items leave both sides of the diff; others stay and the diff is exact
   expect(withoutHeldRecords(after, new Set())).toBe(after);
   expect(withoutHeldRecords(after, new Set(['other']))).toBe(after);
   expect(withoutHeldRecords({ memories: null }, held)).toEqual({ memories: null });
+});
+
+test('a noted call is held while its result stays at its place in the conversation', () => {
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 's' },
+    { role: 'user', content: 'u' },
+    assistant([
+      { id: 'note', name: 'cognition_update', arguments: {} },
+      { id: 'stock', name: 'call_tool', arguments: { name: 'stocks_create', arguments: {} } },
+    ]),
+    result('note', { ok: true, data: { key: 'self' } }),
+    result('stock', { ok: false, error: 'x' }),
+  ];
+  const calls = [
+    { message: 3, toolCallId: 'note', source: 'tool-a' },
+    { message: 4, toolCallId: 'stock', source: 'tool-b' },
+    // Not at its noted place (a dropped step, or another conversation): holds nothing.
+    { message: 4, toolCallId: 'other', source: 'tool-c' },
+    { message: 9, toolCallId: 'note', source: 'tool-d' },
+  ];
+  expect(heldCallsIn(messages, calls)).toEqual(calls.slice(0, 2));
+  expect([...heldRecordSources(messages, calls)].sort()).toEqual(['tool-a', 'tool-b']);
+  expect(heldCallsIn(messages.slice(0, 4), calls)).toEqual(calls.slice(0, 1));
+  expect(heldRecordSources(messages).size).toBe(0);
+});
+
+test('an answer is held unless it was cut, its outcome is unknown, or the town replaced its data', () => {
+  expect(holdsAnswer(JSON.stringify({ ok: true, data: { id: 'x' } }))).toBe(true);
+  expect(holdsAnswer(JSON.stringify({ ok: false, error: 'refused' }))).toBe(true);
+  expect(holdsAnswer('{"ok":true,"data":{"id":"x"\n[output truncated: 5 more characters]')).toBe(
+    false,
+  );
+  expect(
+    holdsAnswer(
+      JSON.stringify({
+        ok: false,
+        error: 'fetch failed',
+        outcome: 'unknown-check-before-retrying',
+      }),
+    ),
+  ).toBe(false);
+  expect(
+    holdsAnswer(JSON.stringify({ ok: true, data: { truncated: true, instruction: 'Reduce' } })),
+  ).toBe(false);
 });

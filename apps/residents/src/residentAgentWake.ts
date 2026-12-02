@@ -4,8 +4,11 @@ import type {
   ChatCompletionUsage,
   ChatMessage,
 } from '@aivilization/llm';
+import { toolCallRecordSource } from '@aivilization/worker';
+import { holdsAnswer, type HeldCall } from './conversationRecords';
 import {
   executeResidentAgentTool,
+  invokeTown,
   RESIDENT_AGENT_TOOLS,
   type ResidentAgentInvoke,
 } from './residentAgentTools';
@@ -13,7 +16,8 @@ import type { TownConnection } from './townConnection';
 
 /**
  * One wake of the native resident: completions and tool execution over a message list that
- * already ends with the wake's user message, until the resident replies, waits, or a limit
+ * already ends with the wake's user message, until the resident replies, waits, or a limit (the
+ * budget, the step limit, the hard size limit, or the soft deadline passed at the end of a step)
  * closes the wake with one completion without tools that asks for the handoff; then, past the
  * compaction threshold, the handoff the next conversation opens with. The caller owns the
  * conversation and the trace; this only grows `messages` and reports what happened.
@@ -26,11 +30,19 @@ export const MAX_TOOL_OUTPUT_CHARS = 24_000;
 export const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 
+/** The message that closes a wake at a limit before its handoff. */
+export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
+  return limit === 'time-limit'
+    ? 'WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. Reply with your brief handoff.'
+    : `WAKE ENDED (${limit}): no more tools can run now. Reply with your brief handoff.`;
+}
+
 export type WakeEnd =
   | 'reply'
   | 'waiting'
   | 'budget-exhausted'
   | 'step-limit'
+  | 'time-limit'
   | 'conversation-full'
   | 'aborted'
   | 'provider-error';
@@ -54,7 +66,15 @@ export type WakeInput = {
   readonly model: string;
   readonly connection: TownConnection;
   readonly invoke: ResidentAgentInvoke | undefined;
+  /** The resident; with each request ID it gives the source of the town's record of a call. */
+  readonly actorId: string;
   readonly signal: AbortSignal;
+  /**
+   * Wall-clock time (ms since the epoch, on `now`) past which no new step starts: a step that
+   * completes after it closes the wake as the step limit does. A step in progress runs on.
+   */
+  readonly softDeadlineAt: number | undefined;
+  readonly now: () => number;
   readonly maxSteps: number;
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
@@ -84,11 +104,14 @@ export type WakeOutcome = {
   readonly completeAt: number | undefined;
   /** The conversation's size at that step. */
   readonly sizeAtComplete: number;
+  /** This wake's calls whose answer the conversation holds (index into `messages`). */
+  readonly heldCalls: readonly HeldCall[];
 };
 export type WakeStep = {
   readonly completeAt: number;
   readonly sizeTokens: number;
   readonly commands: number;
+  readonly heldCalls: readonly HeldCall[];
 };
 
 const requestChars = (messages: readonly ChatMessage[]) =>
@@ -139,9 +162,19 @@ export async function runResidentAgentWake(
   let handoff: 'written' | 'failed' | undefined;
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
-  // After the budget, step limit or hard size limit, one completion without tools asks for the
-  // handoff.
-  let closing: 'budget-exhausted' | 'step-limit' | 'conversation-full' | undefined;
+  const heldCalls: HeldCall[] = [];
+  // The request ID of the call being run, once the town has answered it. The driver generates
+  // every request ID, so it knows the source of the town's record of the call.
+  let answered: string | undefined;
+  const invoke = input.invoke ?? invokeTown;
+  const noting: ResidentAgentInvoke = async (request, connection) => {
+    const result = await invoke(request, connection);
+    answered = request.requestId;
+    return result;
+  };
+  // After the budget, step limit, soft deadline or hard size limit, one completion without tools
+  // asks for the handoff.
+  let closing: 'budget-exhausted' | 'step-limit' | 'time-limit' | 'conversation-full' | undefined;
   const answerUnrun = (calls: readonly { readonly id: string }[]) => {
     // Every call needs an answer before the conversation can go on; nothing more runs.
     for (const call of calls)
@@ -152,7 +185,7 @@ export async function runResidentAgentWake(
       });
   };
   const complete = async (toolChoice: 'none' | undefined) => {
-    const from = Date.now();
+    const from = input.now();
     const result = await input.client.complete({
       model: input.model,
       messages,
@@ -168,7 +201,7 @@ export async function runResidentAgentWake(
     if (text) lastText = text;
     steps.push({
       step: steps.length + 1,
-      latencyMs: Date.now() - from,
+      latencyMs: input.now() - from,
       attempts: result.attempts,
       model: result.model,
       finishReason: result.finishReason,
@@ -193,8 +226,9 @@ export async function runResidentAgentWake(
           answerUnrun(calls.slice(index));
           break;
         }
-        const from = Date.now();
-        const outcome = await executeResidentAgentTool(call, input.connection, input.invoke);
+        const from = input.now();
+        answered = undefined;
+        const outcome = await executeResidentAgentTool(call, input.connection, noting);
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {
           callId: call.id,
@@ -202,10 +236,17 @@ export async function runResidentAgentWake(
           arguments: call.arguments,
           capability: outcome.capability ?? null,
           ok: outcome.ok,
-          elapsedMs: Date.now() - from,
+          elapsedMs: input.now() - from,
           output: outcome.content,
         });
-        messages.push({ role: 'tool', toolCallId: call.id, content: capped(outcome.content) });
+        const content = capped(outcome.content);
+        if (answered !== undefined && holdsAnswer(content))
+          heldCalls.push({
+            message: messages.length,
+            toolCallId: call.id,
+            source: toolCallRecordSource(input.actorId, answered),
+          });
+        messages.push({ role: 'tool', toolCallId: call.id, content });
         if (outcome.capability === 'schedule.wait' && outcome.ok) {
           stop = 'waiting';
           // The handoff the resident wrote for the wait wins over text in the same reply, which
@@ -223,17 +264,17 @@ export async function runResidentAgentWake(
         break;
       }
       input.signal.throwIfAborted();
-      input.onStep?.({ completeAt, sizeTokens, commands });
+      input.onStep?.({ completeAt, sizeTokens, commands, heldCalls: [...heldCalls] });
       if (sizeTokens >= input.hardLimitTokens) {
         closing = 'conversation-full';
         compactNext = true;
         messages.push({ role: 'user', content: CONVERSATION_FULL });
       } else if (stop === 'budget-exhausted' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
-        messages.push({
-          role: 'user',
-          content: `WAKE ENDED (${closing}): no more tools can run now. Reply with your brief handoff.`,
-        });
+        messages.push({ role: 'user', content: wakeEnded(closing) });
+      } else if (input.softDeadlineAt !== undefined && input.now() >= input.softDeadlineAt) {
+        closing = 'time-limit';
+        messages.push({ role: 'user', content: wakeEnded(closing) });
       }
     }
     if (closing === 'conversation-full') handoff = 'written';
@@ -271,5 +312,6 @@ export async function runResidentAgentWake(
     handoff,
     completeAt,
     sizeAtComplete,
+    heldCalls,
   };
 }

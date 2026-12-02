@@ -11,7 +11,9 @@ import {
   postRoundAdvanceMs,
 } from '@aivilization/worker';
 import {
+  RESIDENT_WAKE_SOFT_DEADLINE_SHARE,
   runResidentOpportunities,
+  runResidentWake,
   type OpportunityEvent,
   type OpportunityRunnerOptions,
   type ResidentDriverFactory,
@@ -474,4 +476,28 @@ test('hand-back in a pool: a failure pauses new starts until a running wake succ
     [0, false],
     [0, false],
   ]);
+});
+
+test('a wake gives its driver a soft deadline at 80% of the timeout', async () => {
+  let given: number | undefined;
+  const driver: OpenAgentDriver = {
+    id: 'deadline',
+    run: (input) => {
+      given = input.softDeadlineAt;
+      return Promise.resolve({ status: 'completed', summary: 'ok' });
+    },
+  };
+  const before = Date.now();
+  await runResidentWake({
+    driver,
+    actorId: 'r1',
+    turnId: 't1',
+    context: {},
+    invoke: () => Promise.reject(new Error('unused')),
+    timeoutMs: 180_000,
+  });
+  const after = Date.now();
+  expect(RESIDENT_WAKE_SOFT_DEADLINE_SHARE).toBe(0.8);
+  expect(given).toBeGreaterThanOrEqual(before + 144_000);
+  expect(given).toBeLessThanOrEqual(after + 144_000);
 });

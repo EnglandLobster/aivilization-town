@@ -12,6 +12,7 @@ import {
   type TownConflictPolicy,
 } from '../conflict';
 import type { WorldEvent } from '../events';
+import { listAgentsAtLocation } from '../locationOccupancy';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import {
   makeEvent,
@@ -288,8 +289,8 @@ export function handleAgentInterveneCommand(input: {
     payload.attackerAgentId,
     payload.targetAgentId,
   ]);
-  const witnessAgentIds = Object.values(input.projection.agents)
-    .filter((candidate) => candidate.locationId === locationId && !partyIds.has(candidate.agentId))
+  const witnessAgentIds = listAgentsAtLocation(input.projection.agents, locationId)
+    .filter((candidate) => !partyIds.has(candidate.agentId))
     .map((candidate) => candidate.agentId)
     .sort((left, right) => left.localeCompare(right));
   const events: WorldEvent[] = [
@@ -363,10 +364,8 @@ export function resolveConflictParties(
     return rejectCommand(input, commandType, 'conflict requires co-location with the target');
   }
   const partyIds = new Set<string>([agent.agentId, targetAgentId]);
-  const witnessAgentIds = Object.values(input.projection.agents)
-    .filter(
-      (candidate) => candidate.locationId === agent.locationId && !partyIds.has(candidate.agentId),
-    )
+  const witnessAgentIds = listAgentsAtLocation(input.projection.agents, agent.locationId)
+    .filter((candidate) => !partyIds.has(candidate.agentId))
     .map((candidate) => candidate.agentId)
     .sort((left, right) => left.localeCompare(right));
   return { target, locationId: agent.locationId, witnessAgentIds };

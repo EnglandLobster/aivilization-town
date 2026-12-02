@@ -23,13 +23,18 @@ import {
   aivilizationTaxPolicyDefaults,
   aivilizationWagePolicyDefaults,
 } from '../scenarios';
+import { townLocations } from '../locations';
+import { V0_RESIDENT_POPULATION } from '../residentInitialization';
+import { TOWN_DISTRICT_ENDOWMENT, TOWN_DISTRICTS_POLICY } from '../townDistricts';
 import { TOWN_DEFINITION_V0 } from './aivilizationV0';
 
 /**
- * The v0 definition's digest. It never moves: v0 is frozen, and every town without a recorded
- * definition opens as v0. A change to v0's content is a new definition with a new id.
+ * The v0 definition's digest. v0 is frozen, and every town without a recorded definition opens as
+ * v0: a change to v0's content is a new definition with a new id. The digest moves only when a
+ * refactoring step adds a part with today's values (step 6a added spatial, founding, materials and
+ * premises: cd037ead… → 96a6c54f…); no town records v0's digest, so no town is affected.
  */
-const V0_DIGEST = 'cd037eadc2254d3dcca157e931df3af438f443974e2abcd8672090d635a09478';
+const V0_DIGEST = '96a6c54f8909b27b401bafaf02f0df46786372d89da21f9bd1e857ff0a87a253';
 
 describe('TOWN_DEFINITION_V0', () => {
   test('is a valid town definition with a pinned digest', () => {
@@ -67,6 +72,14 @@ describe('TOWN_DEFINITION_V0', () => {
     expect(society.tax).toBe(aivilizationTaxPolicyDefaults);
     expect(society.lifestyle).toBe(aivilizationLifestylePolicyDefaults);
     expect(society.housing.assignment).toBe(aivilizationResidentialAssignmentPolicyDefaults);
+    const { spatial, founding } = TOWN_DEFINITION_V0;
+    expect(spatial).toEqual({
+      layout: 'replicated-districts',
+      districts: TOWN_DISTRICTS_POLICY,
+      template: townLocations,
+    });
+    expect(founding.endowment).toBe(TOWN_DISTRICT_ENDOWMENT);
+    expect(founding.population).toBe(V0_RESIDENT_POPULATION);
   });
 
   test('is frozen all the way down', () => {

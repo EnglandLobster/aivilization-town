@@ -57,10 +57,14 @@ const TABLES: Record<string, string> = {
   // step 2: the frozen v0 occupation catalog built from the two tables above (new export)
   V0_OCCUPATIONS: 'be94a706435942c69feaad26004213257d4af9af78132aa2a065fbcf01c7fb4b',
   // step 5: the frozen v0 town definition composed from the tables here (new export)
-  TOWN_DEFINITION_V0: 'cd037eadc2254d3dcca157e931df3af438f443974e2abcd8672090d635a09478',
+  // step 6a: moved from cd037ead… by ADDING the spatial, founding, materials and premises parts
+  // (the district grid, endowment, generator, materials and premises terms); no value changed
+  TOWN_DEFINITION_V0: '96a6c54f8909b27b401bafaf02f0df46786372d89da21f9bd1e857ff0a87a253',
   // locations.ts and townDistricts.ts: the 7-place map and the district grid
   townLocations: '94a3adcb7fcbeca2994e283c7b267491884ab21107c00f6f5500b95a69777c0f',
   TOWN_DISTRICTS_POLICY: '37c9fa73ace17133fbd00a88258918f0d3cca21ac3dffe61c24d5b1b96e798ef',
+  // step 6a: moved here with its pin from apps/worker/src/openSociety/manifest.ts
+  TOWN_DISTRICT_ENDOWMENT: '37a7d44ca884033b25c994bbcee429ae69cdf785cdc5161b575956aa5351d51a',
   // scenarios.ts: every aivilization*Defaults table (28) and the other scenario tables
   aivilizationCollectiveActionPolicyDefaults:
     '9f40e9c3eaaf4952933e9156da2a67515386c3d79537bd2514e571349866cd35',
@@ -149,23 +153,17 @@ const TABLES: Record<string, string> = {
   CITY_APPS_VERSION: 'city-apps-v1',
   CITY_DIRECTORY_SPACE: 'city-directory',
   CITY_SERVICES_AUTHOR: 'city-services',
-  RESIDENT_INITIALIZATION_VERSION: 'resident-initialization-v2',
+  // step 6a: the resident generator's parameters as data (new export; the generator and its
+  // version moved to world, townPopulation.ts)
+  V0_RESIDENT_POPULATION: '4cf4284a4532aa2a031400afacf474a9b167b813277034d725f652aafae420b7',
 };
 
 /**
- * Generator outputs a v0 founding reads, at the arguments founding uses (one district; three
- * districts, the shape `--districts 3` and transit use). The founding goldens in the worker cover
- * them end to end; these catch a change at its source.
+ * Generator outputs a v0 founding reads. The district generator's outputs (townDistrict1..2,
+ * locations1/3/3Capacity12, transitStops3, allocateSettled2, allocateNewcomers90) moved with their
+ * values to packages/world/src/townSpatial.test.ts when the generator moved to world (step 6a).
  */
 const DERIVED: Record<string, string> = {
-  townDistrict1: 'b2d1603b665a06a2c6152e5201a368514316068882802123896edc73addb92e8',
-  townDistrict2: '6ddf52dbde82bbd582c4bea7fbe26d7cc5705bbcd903fce521db0c7a987424b3',
-  locations1: '94a3adcb7fcbeca2994e283c7b267491884ab21107c00f6f5500b95a69777c0f',
-  locations3: 'b8b07c32041312642f50adc8fcdf34c106bdfae2b54ea51d99ae985806c26f60',
-  locations3Capacity12: 'f1f2c78541808e6b1674f4752384daf1bcda3986ccec28d4a5b2d116eeaaad78',
-  transitStops3: '494f7e5319fdeb14a16b04cae5be39eb33953b017337d63850d599303a6ef190',
-  allocateSettled2: '41decdb631382d8c5461679407ba1dd6535dd8c87e50d1eacecf81249a6532da',
-  allocateNewcomers90: '2347b30102b3f95e3625d6c88c8bfb949f2c65fcc0f1f20e29f4422167a8c89e',
   marketPoolSeeds: '1692d1c0aff1c772e195596f50eae319650fa5a96c9acfb7d9eddcfa12ae1220',
 };
 
@@ -190,14 +188,6 @@ describe('v0 content tables are byte-stable', () => {
 
   test('founding generator outputs', () => {
     expect({
-      townDistrict1: pin(content.townDistrict(1)),
-      townDistrict2: pin(content.townDistrict(2)),
-      locations1: pin(content.createTownDistrictLocations(1)),
-      locations3: pin(content.createTownDistrictLocations(3)),
-      locations3Capacity12: pin(content.createTownDistrictLocations(3, 12)),
-      transitStops3: pin(content.townTransitStops(3)),
-      allocateSettled2: pin(content.allocateTownDistrictResidents(2, 'settled')),
-      allocateNewcomers90: pin(content.allocateTownDistrictResidents(90, 'newcomers')),
       marketPoolSeeds: pin(
         content.createCommodityMarketPoolSeeds({ commodityReserve: 100, currencyReserve: 1_000 }),
       ),

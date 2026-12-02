@@ -12,7 +12,7 @@ import {
   type MaterialEvent,
 } from '@aivilization/materials';
 import {
-  PREMISES_POLICY,
+  createPremisesPolicy,
   PUBLIC_LAND_USE_POLICY,
   emptyPremisesState,
   applyPremisesEvent,
@@ -30,6 +30,9 @@ import {
   type ConstructionWorkDecision,
   type PremisesEvent,
 } from './index';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+
+const PREMISES_POLICY = createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy);
 function setup() {
   const policy = createMaterialsPolicy([
     {

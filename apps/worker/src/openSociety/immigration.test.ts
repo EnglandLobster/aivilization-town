@@ -122,7 +122,9 @@ test('a newcomer is a full resident, generated as init would, and can act like a
     locationId: 'residential-block',
     residenceLocationId: 'residential-block',
   });
-  expect(generatedNewcomers(t.manifest, 0, 3).map((n) => n.identity)).toEqual(t.manifest.residents);
+  expect(generatedNewcomers(t.manifest, t.r.townDefinition, 0, 3).map((n) => n.identity)).toEqual(
+    t.manifest.residents,
+  );
   // Starting cash is new money from outside, so the supply grew by exactly that.
   const cash = ['resident-0004', 'resident-0005'].reduce(
     (sum, id) => sum + r.state.world.agents[id]!.balance,

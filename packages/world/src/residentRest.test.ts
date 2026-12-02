@@ -10,11 +10,7 @@ import {
   PHYSICAL_HOUSING_REST_POLICY,
   HOUSING_OCCUPANCY_POLICY,
 } from '@aivilization/society';
-import {
-  emptyPremisesState,
-  PREMISES_POLICY,
-  PUBLIC_LAND_USE_POLICY,
-} from '@aivilization/premises';
+import { emptyPremisesState, PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
 import { enablePhysicalHousingRestEvent } from './physicalHousingRest';
 import { expect, test } from 'vitest';
 import {
@@ -24,6 +20,7 @@ import {
   type WorldCommandPolicies,
   type WorldEvent,
 } from './index';
+import { FIXTURE_PREMISES_POLICY as PREMISES_POLICY } from './testFixtures/premisesPolicy';
 
 const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: {},

@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import {
-  TOWN_DISTRICTS_POLICY,
-  townDistrictCount,
-  townDistrictLocationId,
-  townLocations,
-} from '@aivilization/content';
+import { TOWN_DEFINITION_V0, TOWN_DISTRICTS_POLICY, townLocations } from '@aivilization/content';
 import { asLocationId } from '@aivilization/sim-core';
-import { travelSecondsFrom, type WorldProjection } from '@aivilization/world';
+import {
+  minimumTownSettlements,
+  townDistrictLocationId,
+  travelSecondsFrom,
+  type WorldProjection,
+} from '@aivilization/world';
 import { digest } from './journal';
 import { OPEN_SOCIETY_MAX_RESIDENTS, createOpenSocietyManifest } from './manifest';
 import { TOWN_INTERDEPENDENT_PROFILE, TOWN_PROFILE, createTownManifest } from './runProfile';
@@ -70,7 +70,7 @@ test.each([TOWN_PROFILE, TOWN_INTERDEPENDENT_PROFILE] as const)(
         const world = runtime.state.world;
         expect(manifest.provenance).toMatchObject({
           townWorld: TOWN_DISTRICTS_POLICY.version,
-          townDistricts: String(townDistrictCount(count)),
+          townDistricts: String(minimumTownSettlements(TOWN_DEFINITION_V0.spatial, count)),
         });
         expect(Object.keys(world.agents)).toHaveLength(count);
         expect(world.moneySupply).toBe(

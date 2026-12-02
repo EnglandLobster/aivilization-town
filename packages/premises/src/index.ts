@@ -16,3 +16,4 @@ export * from './principal';
 export * from './principalControl';
 
 export * from './constructionFacts';
+export * from './townTerms';

@@ -4,11 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { OpenSocietyRuntime } from './runtime';
-import {
-  createOpenSocietyManifest,
-  PROCESSED_COMMODITIES,
-  serializableWorldPolicy,
-} from './manifest';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { processedGoods } from '@aivilization/economy';
+import { createOpenSocietyManifest, serializableWorldPolicy } from './manifest';
 import { createTownManifest, TOWN_INTERDEPENDENT_PROFILE } from './runProfile';
 
 const clean: (() => void)[] = [];
@@ -22,7 +20,8 @@ test('the interdependent profile seeds a small purse, a raw-only outside market 
   const pools = Object.keys(m.initialWorld.marketPools);
   expect(pools).toContain('Wheat');
   expect(pools).not.toContain('Bread');
-  expect(pools.some((c) => PROCESSED_COMMODITIES.has(c))).toBe(false);
+  const processed = processedGoods(TOWN_DEFINITION_V0.economy.goods);
+  expect(pools.some((c) => processed.has(c))).toBe(false);
   expect(m.initialWorld.treasury).toBe(3000);
   expect(m.initialWorld.materials?.expertise?.policy.version).toBe('resident-learning-by-doing-v1');
   expect(m.initialWorld.materials?.regrowth?.policy.version).toBe('material-source-regrowth-v1');

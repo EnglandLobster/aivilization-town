@@ -15,8 +15,15 @@
  * - `credit` (`@aivilization/credit`): the town bank.
  * - `society` (`@aivilization/society`): occupations, physiology, survival, healthcare, education,
  *   wages, job applications, tax, lifestyle, housing and the public budget.
- * Later parts (founding terms, the spatial template, institutions) are added as further keys
- * beside these, never by reshaping them.
+ * - `spatial` (`./townSpatial`, world): the places, as a replicated district template or an
+ *   explicit tree of areas with typed places and links.
+ * - `founding` (`./townFounding`, world): what each settlement brings to the town's accounts and
+ *   who the town starts with (a population generator's parameters, or explicit residents).
+ * - `materials` (`@aivilization/materials`): how goods recipes become processing recipes and
+ *   finite raw sources.
+ * - `premises` (`@aivilization/premises`): the construction calibration and the founding rules for
+ *   open land and seeded service stations.
+ * Later parts (institutions) are added as further keys beside these, never by reshaping them.
  *
  * Domain code never reads a definition: the application layer (policy assembly) turns its parts
  * into the policies and catalogs decisions take as arguments. Event appliers never need it.
@@ -26,6 +33,20 @@ import { assertCreditTerms, type CreditTerms } from '@aivilization/credit';
 import { assertEconomyTerms, type EconomyTerms } from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
 import { assertSocietyTerms, type SocietyTerms } from '@aivilization/society';
+import { assertMaterialsTerms, type MaterialsTerms } from '@aivilization/materials';
+import {
+  assertPremisesTerms,
+  premisesMaterialGoods,
+  type PremisesTerms,
+} from '@aivilization/premises';
+import {
+  assertFoundingTerms,
+  endowmentAreas,
+  endowmentGoods,
+  type FoundingTerms,
+} from './townFounding';
+import { populationReferences } from './townPopulation';
+import { assertSpatialTerms, type SpatialTerms } from './townSpatial';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -37,7 +58,21 @@ export type TownDefinition = {
   readonly enterprise: EnterpriseTerms;
   readonly credit: CreditTerms;
   readonly society: SocietyTerms;
+  readonly spatial: SpatialTerms;
+  readonly founding: FoundingTerms;
+  readonly materials: MaterialsTerms;
+  readonly premises: PremisesTerms;
 };
+
+const PLACE_ROLES = new Set([
+  'residence',
+  'education',
+  'healthcare',
+  'food',
+  'market',
+  'production',
+  'social',
+]);
 
 /** sha256 of the definition's canonical JSON: what a town records and verifies on open. */
 export function townDefinitionDigest(definition: TownDefinition): string {
@@ -72,6 +107,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
   part('enterprise', () => assertEnterpriseTerms(definition.enterprise));
   part('credit', () => assertCreditTerms(definition.credit));
   part('society', () => assertSocietyTerms(definition.society));
+  part('spatial', () => assertSpatialTerms(definition.spatial));
+  part('founding', () => assertFoundingTerms(definition.founding));
+  part('materials', () =>
+    assertMaterialsTerms(definition.materials, definition.economy.goods.recipes),
+  );
+  part('premises', () => assertPremisesTerms(definition.premises));
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -90,6 +131,9 @@ export function assertTownDefinition(definition: TownDefinition): void {
       'education-investment-inventory',
       Object.keys(society.education.investment.inventoryCostsPerHour),
     ],
+    ['premises-materials', premisesMaterialGoods(definition.premises)],
+    ['market-reserves', endowmentGoods(definition.founding)],
+    ['population', populationReferences(definition.founding.population).goods],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
@@ -99,4 +143,28 @@ export function assertTownDefinition(definition: TownDefinition): void {
     society.jobApplication.recruitmentCycle.occupationCapacityOverrides,
   ))
     if (!occupations.has(name)) fail(`unknown-occupation:recruitment-capacity:${name}`);
+  for (const name of populationReferences(definition.founding.population).occupations)
+    if (!occupations.has(name)) fail(`unknown-occupation:population:${name}`);
+
+  const premises = definition.premises;
+  for (const kind of [...premises.sites.placeKinds, ...premises.facilities.map((f) => f.placeKind)])
+    if (!PLACE_ROLES.has(kind)) fail(`unknown-place-role:premises:${kind}`);
+  const spatial = definition.spatial;
+  const settlementAreas = new Set(
+    spatial.layout === 'explicit-areas'
+      ? spatial.areas.filter((a) => a.gatewayLocationId !== undefined).map((a) => a.areaId)
+      : [],
+  );
+  for (const area of endowmentAreas(definition.founding))
+    if (!settlementAreas.has(area)) fail(`unknown-settlement-area:endowment:${area}`);
+  const population = definition.founding.population;
+  if (population.kind === 'explicit') {
+    if (spatial.layout !== 'explicit-areas') fail('explicit-population-requires-explicit-layout');
+    const places = new Set(
+      spatial.layout === 'explicit-areas' ? spatial.places.map((p) => p.locationId) : [],
+    );
+    for (const r of population.residents)
+      for (const at of [r.locationId, r.residenceLocationId])
+        if (at !== null && !places.has(at)) fail(`unknown-place:population:${r.id}:${at}`);
+  }
 }

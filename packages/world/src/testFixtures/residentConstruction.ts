@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { createCommandEnvelope, asAgentId, asLocationId } from '@aivilization/sim-core';
-import { PREMISES_POLICY, PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
+import { PUBLIC_LAND_USE_POLICY } from '@aivilization/premises';
 import { createMaterialsPolicy } from '@aivilization/materials';
 import { createWorldProjection, applyWorldEvent } from '../projection';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../residentPremises';
 import { handleAdvanceSimulationTimeCommand, handleAgentMoveToCommand } from '../agentActions';
 import type { WorldEvent } from '../events';
+import { FIXTURE_PREMISES_POLICY as PREMISES_POLICY } from './premisesPolicy';
 export function residentConstructionFixture() {
   const initial = createWorldProjection({
     agents: ['donor', 'builder', 'worker'].map((id) => ({

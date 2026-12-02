@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest';
 import {
   emptyPremisesState,
-  PREMISES_POLICY,
+  createPremisesPolicy,
   PUBLIC_LAND_USE_POLICY,
   type PremisesBuilding,
 } from './index';
 import { residentialStructureAt, assertResidentialStructureInterval } from './residentialStructure';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+
+const PREMISES_POLICY = createPremisesPolicy(TOWN_DEFINITION_V0.premises.policy);
 const building: PremisesBuilding = {
   id: 'home',
   siteId: 'site',

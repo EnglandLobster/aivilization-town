@@ -1,29 +1,21 @@
-import { randomUUID } from 'node:crypto';
-import type { OpenAgentDriver } from '@aivilization/agent-runtime';
-import {
-  OpenSocietyRuntime,
-  planResidentRound,
-  postRoundAdvanceMs,
-  residentIds,
-  residentSessionId,
-} from '@aivilization/worker';
+import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
-  createResidentDriver,
+  DEFAULT_PROVIDER_OUTAGE_POLICY,
+  residentDriverFactory,
+  runResidentOpportunities,
+  type OpportunityEvent,
+  type ProviderOutagePolicy,
+  type ResidentDriverFactory,
+} from './opportunityRunner';
+import {
   residentDriverDirectory,
   resolveResidentDriver,
   type ResidentDriverConfig,
 } from './residentDriver';
 import { startResidentServer } from './server';
-import type { TownConnection } from './townConnection';
 
 export const RESIDENT_SOCIETY_DAEMON_VERSION = 'resident-society-daemon-v1';
-type DriverFactory = (input: {
-  actorId: string;
-  connection: TownConnection;
-  directory: string;
-  sessionId?: string;
-}) => OpenAgentDriver;
 export type ResidentSocietyDaemonOptions = {
   readonly root: string;
   readonly port?: number;
@@ -31,14 +23,29 @@ export type ResidentSocietyDaemonOptions = {
   readonly driver?: ResidentDriverConfig;
   readonly model?: string;
   readonly timeoutMs?: number;
+  /** Opportunities in which a resident acts (handed-back turns do not count). */
   readonly maxOpportunities?: number;
-  readonly createDriver?: DriverFactory;
+  /** Wakes running at once (default 1). */
+  readonly concurrency?: number;
+  /**
+   * Default: a provider failure before any call is handed back and retried, with wall-clock
+   * backoff while everyone fails, until the outage limit. `stopOnProviderError` ends the run at
+   * the first provider failure instead.
+   */
+  readonly providerOutage?: Partial<ProviderOutagePolicy>;
+  readonly stopOnProviderError?: boolean;
+  readonly createDriver?: ResidentDriverFactory;
   readonly onProgress?: (event: {
     actorId: string;
     turnId: string;
     status: string;
     calls?: number;
+    requeued?: true;
   }) => void;
+  /** The provider is failing for everyone: the daemon waits `retryInMs`, or gives up. */
+  readonly onOutage?: (
+    event: Extract<OpportunityEvent, { kind: 'provider-unavailable' | 'provider-outage' }>,
+  ) => void;
 };
 /** Adapter orchestration only: one world clock/writer, the original application decides every effect. */
 export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonOptions) {
@@ -50,11 +57,16 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
     (!Number.isSafeInteger(options.maxOpportunities) || options.maxOpportunities < 1)
   )
     throw Error('invalid-daemon-opportunity-limit');
+  const concurrency = options.concurrency ?? 1;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64)
+    throw Error('invalid-daemon-concurrency');
   // Resolved before the town opens, so a missing provider setting fails before any opportunity.
   const driverConfig =
     options.createDriver === undefined
       ? (options.driver ?? resolveResidentDriver({ model: options.model }))
       : undefined;
+  const createDriver = options.createDriver ?? residentDriverFactory(driverConfig!);
+  const driverKind = driverConfig?.kind ?? 'agent';
   const runtime = new OpenSocietyRuntime(options.root);
   const controller = new AbortController();
   let server: Awaited<ReturnType<typeof startResidentServer>>;
@@ -69,69 +81,43 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
     throw error;
   }
   let closePromise: Promise<void> | undefined;
-  const advance = (delta: number) => {
-    const result = runtime.advanceTime(delta, randomUUID());
-    if (!result.ok) throw Error(result.error ?? 'daemon-clock-refused');
-  };
   const run = async () => {
-    let opportunities = 0;
-    while (
-      !controller.signal.aborted &&
-      (options.maxOpportunities === undefined || opportunities < options.maxOpportunities)
-    ) {
-      const plan = planResidentRound(runtime.state, runtime.manifest.policy, 1);
-      if (plan.kind === 'idle') return { status: 'idle' as const, opportunities };
-      if (plan.kind === 'advance') {
-        advance(plan.deltaMs);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        continue;
-      }
-      const actorId = plan.actorIds[0]!;
-      const sessionId = residentSessionId(runtime.state, actorId);
-      const turn = runtime.beginTurn(actorId);
-      options.onProgress?.({ actorId, turnId: turn.id, status: 'running' });
-      let result: Awaited<ReturnType<OpenAgentDriver['run']>>;
-      try {
-        const driverInput = {
-          actorId,
-          // A newcomer who arrived during this run gets their token here, before their first turn.
-          connection: { endpoint: server.url, token: credentials.issue(actorId) },
-          directory: residentDriverDirectory(options.root, driverConfig?.kind ?? 'agent', actorId),
-          ...(sessionId ? { sessionId } : {}),
-        };
-        const driver =
-          options.createDriver?.(driverInput) ?? createResidentDriver(driverConfig!, driverInput);
-        result = await driver.run({
-          actorId,
-          turnId: turn.id,
-          context: runtime.context(actorId),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]),
-          invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
-        });
-      } catch (error) {
-        result = {
-          status: 'provider-error',
-          summary: error instanceof Error ? error.message : 'driver-failed',
-        };
-      }
-      const finished = runtime.finishTurn(actorId, result);
-      opportunities++;
-      options.onProgress?.({
-        actorId,
-        turnId: finished.id,
-        status: result.status,
-        calls: finished.calls,
-      });
-      if (controller.signal.aborted) return { status: 'stopped' as const, opportunities };
-      if (result.status === 'provider-error')
-        return { status: 'provider-error' as const, opportunities };
-      const cadence = postRoundAdvanceMs(runtime.manifest.policy);
-      if (cadence !== undefined) advance(cadence);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+    const outcome = await runResidentOpportunities({
+      runtime,
+      endpoint: server.url,
+      token: (actorId) => credentials.issue(actorId),
+      directory: (actorId) => residentDriverDirectory(options.root, driverKind, actorId),
+      createDriver,
+      concurrency,
+      ...(options.maxOpportunities === undefined
+        ? {}
+        : { limit: { acted: options.maxOpportunities } }),
+      timeoutMs: timeout,
+      failure: options.stopOnProviderError
+        ? { kind: 'stop' }
+        : {
+            kind: 'hand-back',
+            outage: { ...DEFAULT_PROVIDER_OUTAGE_POLICY, ...options.providerOutage },
+          },
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (event.kind === 'started')
+          options.onProgress?.({ actorId: event.actorId, turnId: event.turnId, status: 'running' });
+        else if (event.kind === 'finished')
+          options.onProgress?.({
+            actorId: event.actorId,
+            turnId: event.turnId,
+            status: event.status,
+            calls: event.calls,
+            ...(event.requeued ? { requeued: true as const } : {}),
+          });
+        else if (event.kind === 'provider-unavailable' || event.kind === 'provider-outage')
+          options.onOutage?.(event);
+      },
+    });
     return {
-      status: controller.signal.aborted ? ('stopped' as const) : ('limit-reached' as const),
-      opportunities,
+      status: outcome.status,
+      opportunities: outcome.acted,
     };
   };
   // Give the caller the stop handle before starting a provider or completing a turn.

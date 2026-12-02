@@ -8,6 +8,7 @@ export * from './openCode';
 export * from './report';
 
 export * from './daemon';
+export * from './opportunityRunner';
 export * from './replica';
 export * from './partitionExecution';
 export * from './partitionRunner';

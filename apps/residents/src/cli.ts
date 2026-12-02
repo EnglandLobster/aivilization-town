@@ -16,23 +16,24 @@ import {
   recoverOpenSocietyJournal,
   TOWN_DEFINITION_V0,
   createSocietyMetrics,
-  planResidentRound,
-  postRoundAdvanceMs,
   lastFinishedTurn,
   residentIds,
-  residentSessionId,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import type { OpenSocietyManifest } from '@aivilization/worker';
-import { loadResidentCredentials, type ResidentCredentials } from './credentials';
+import { loadResidentCredentials } from './credentials';
 import { syncSocietyReplica } from './replica';
 import {
-  createResidentDriver,
   describeResidentDriver,
   residentDriverDirectory,
   resolveResidentDriver,
-  type ResidentDriverConfig,
 } from './residentDriver';
+import {
+  DEFAULT_PROVIDER_OUTAGE_POLICY,
+  residentDriverFactory,
+  runResidentOpportunities,
+  type OpportunityEvent,
+} from './opportunityRunner';
 import { residentReport, verifyResidentChain } from './report';
 import { startResidentServer, record } from './server';
 import { cityAppsVerificationTask, verifyCityAppsChain } from './cityAppsVerification';
@@ -218,14 +219,19 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's
           stable facts (town-reference-v1); off only to compare runs without it
           --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]
-          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): residents due at the same simulated time act
-          in parallel, N at a time
+          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated
+          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in
+          rounds of N); the clock moves only when nobody is running and nobody is due
           free mode: [--target-opportunities N (run until the town has N opportunities in which a resident acted; resumable)]
           free mode: a provider failure before any call hands the opportunity back and is retried after a wait
           (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180
+          verification modes: one resident at a time; the first provider failure ends the run
+          SIGINT/SIGTERM: running wakes are aborted, their turns finished (or handed back), the report written
   call CAPABILITY --root DIR --actor ID --args '{...}'
   advance --root DIR --delta MILLISECONDS
   partition-daemon --root COMPUTE_DIR --source URL --source-credentials FILE [--max-opportunities N] [--poll-ms 1000] [--driver ...]
+          a provider failure before any call is handed back and claimed again after a wait (--outage-backoff-ms 60000,
+          doubling up to 15 minutes); gives up after --max-outage-minutes 180
   partition-run --root COMPUTE_DIR --source URL --source-credentials FILE [--claim-id ID] [--driver ...] (one assigned opportunity)
   replicate --root REPLICA_DIR --source URL --source-credentials FILE [--pages 16] (trusted operator only)
   recover-journal --root DIR          (offline explicit tail recovery, preserves original bytes)
@@ -252,129 +258,48 @@ function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string 
   return `链路验收模式（不是自然涌现研究）：请用真实工具验证完整链路。先自主发现所需能力并观察世界；检索个人经历；创建一条自己的目标或认识；查询已有公共信息空间，若没有合适空间可创建允许大家投稿的公共空间，并写一篇你自己的文档（内容由你决定）；通过消息告知一位居民 ${others.join(' / ')} 这份文档的位置；发起前往一个可达地点的真实移动并确认工具返回的行程状态；最后使用等待工具等待到达并留下摘要。已有消息可阅读、回应。具体想法、地点和文字由你决定。动作失败时根据实际错误修正，不伪造成功。`;
 }
 
-function advance(runtime: OpenSocietyRuntime, deltaMs: number) {
-  const result = runtime.advanceTime(deltaMs, randomUUID());
-  if (!result.ok) throw new Error(result.error);
-}
-
-/**
- * Free-mode scheduling with simultaneity: every resident due at the current simulated time (up to
- * `concurrency`) acts in parallel; each capability call still commits atomically in arrival order.
- * The clock advances only after the whole round has finished, so no decision races time. Who is
- * due and when is decided by `planResidentRound` (shared with the daemon and partitions); with a
- * wake grid, more due residents than slots are served in successive rounds at the same instant.
- *
- * Provider outages: a turn that fails before the resident made any call is handed back (the
- * resident keeps their wake time and reason) and retried. When every turn in a round failed that
- * way, the run waits in wall-clock time with exponential backoff; the retried round is the probe.
- * It gives up once the outage has lasted longer than `maxOutageMs`.
- */
-async function runConcurrentRounds(input: {
-  readonly runtime: OpenSocietyRuntime;
-  readonly driver: ResidentDriverConfig;
-  readonly endpoint: string;
-  readonly credentials: ResidentCredentials;
-  /** Turns to start in this invocation, or a town-wide target of acted opportunities. */
-  readonly limit: { readonly turns: number } | { readonly targetOpportunities: number };
-  readonly timeout: number;
-  readonly concurrency: number;
-  readonly backoffBaseMs: number;
-  readonly maxOutageMs: number;
-}) {
-  const { runtime } = input;
-  let started = 0;
-  // Opportunities in which a resident actually acted: finished turns that were not handed back.
-  let acted = 'turns' in input.limit ? 0 : runtime.state.actedOpportunities;
-  let outageSince: number | undefined;
-  let failedRounds = 0;
-  const remaining = () =>
-    'turns' in input.limit ? input.limit.turns - started : input.limit.targetOpportunities - acted;
-  while (remaining() > 0) {
-    const plan = planResidentRound(
-      runtime.state,
-      runtime.manifest.policy,
-      Math.min(input.concurrency, remaining()),
-    );
-    if (plan.kind === 'idle') {
-      print({ status: 'idle', simulationTime: runtime.state.world.clock.now });
-      return;
-    }
-    if (plan.kind === 'advance') {
-      advance(runtime, plan.deltaMs);
-      continue;
-    }
-    const round = plan.actorIds.map((actorId) => {
-      const sessionId = residentSessionId(runtime.state, actorId);
-      const turn = runtime.beginTurn(actorId);
-      const driver = createResidentDriver(input.driver, {
-        // A newcomer who arrived during this run gets their token before their first turn.
-        connection: { endpoint: input.endpoint, token: input.credentials.issue(actorId) },
-        directory: residentDriverDirectory(root, input.driver.kind, actorId),
-        ...(sessionId === undefined ? {} : { sessionId }),
-      });
+/** The run's JSON lines; scripts and experiments read `status`, `simulationTime` and the ordinals. */
+function printOpportunityEvent(
+  event: OpportunityEvent,
+  run: { readonly model: string; readonly concurrency: number },
+) {
+  switch (event.kind) {
+    case 'started':
       print({
-        opportunity: ++started,
-        actorId,
-        turnId: turn.id,
-        model: input.driver.model,
+        opportunity: event.opportunity,
+        actorId: event.actorId,
+        turnId: event.turnId,
+        model: run.model,
         mode: values.mode,
-        concurrency: input.concurrency,
-        due: plan.due,
-        simulationTime: runtime.state.world.clock.now,
+        concurrency: run.concurrency,
+        due: event.due,
+        simulationTime: event.simulationTime,
         status: 'running',
       });
-      return { actorId, turn, driver, context: runtime.context(actorId) };
-    });
-    const results = await Promise.all(
-      round.map(async ({ actorId, turn, driver, context }) => {
-        let result: Awaited<ReturnType<typeof driver.run>>;
-        try {
-          result = await driver.run({
-            actorId,
-            turnId: turn.id,
-            context,
-            signal: AbortSignal.timeout(input.timeout),
-            invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
-          });
-        } catch (error) {
-          result = {
-            status: 'provider-error',
-            summary: error instanceof Error ? error.message : 'driver-failed',
-          };
-        }
-        const finished = runtime.finishTurn(actorId, {
-          ...result,
-          ...(result.status === 'provider-error' ? { requeue: true as const } : {}),
-        });
-        print({
-          actorId,
-          turnId: finished.id,
-          calls: finished.calls,
-          status: result.status,
-          ...(finished.requeued ? { requeued: true } : {}),
-          summary: result.summary,
-        });
-        return finished;
-      }),
-    );
-    acted += results.filter((turn) => !turn.requeued).length;
-    const cadence = postRoundAdvanceMs(runtime.manifest.policy);
-    if (cadence !== undefined) advance(runtime, cadence);
-    if (!results.every((turn) => turn.requeued)) {
-      outageSince = undefined;
-      failedRounds = 0;
-      continue;
-    }
-    // Nobody could act this round: the provider is down. Wait, then retry the same opportunities.
-    outageSince ??= Date.now();
-    if (Date.now() - outageSince >= input.maxOutageMs) {
-      print({ status: 'provider-outage', since: new Date(outageSince).toISOString() });
-      process.exitCode = 1;
       return;
-    }
-    const waitMs = Math.min(input.backoffBaseMs * 2 ** failedRounds++, 900_000);
-    print({ status: 'provider-unavailable', retryInMs: waitMs, failedRounds });
-    await new Promise((resolveWait) => setTimeout(resolveWait, waitMs));
+    case 'finished':
+      print({
+        actorId: event.actorId,
+        turnId: event.turnId,
+        calls: event.calls,
+        status: event.status,
+        ...(event.requeued ? { requeued: true } : {}),
+        summary: event.summary,
+      });
+      return;
+    case 'idle':
+      print({ status: 'idle', simulationTime: event.simulationTime });
+      return;
+    case 'provider-unavailable':
+      print({
+        status: 'provider-unavailable',
+        retryInMs: event.retryInMs,
+        failedRounds: event.failedRounds,
+      });
+      return;
+    case 'provider-outage':
+      print({ status: 'provider-outage', since: event.since });
+      return;
   }
 }
 
@@ -509,13 +434,18 @@ async function main() {
           : await runResidentPartitionWorker({
               ...options,
               pollMs: integer(values['poll-ms'], 100, 60000),
+              providerOutage: {
+                backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900_000),
+                maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
+              },
               ...(values['max-opportunities']
                 ? { maxOpportunities: integer(values['max-opportunities'], 1, 1000000) }
                 : {}),
               onProgress: print,
             });
       print(result);
-      if (result.status === 'provider-error') process.exitCode = 1;
+      if (result.status === 'provider-error' || result.status === 'provider-outage')
+        process.exitCode = 1;
     } finally {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
@@ -743,6 +673,10 @@ async function main() {
       ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
     });
     const server = await startResidentServer(runtime, credentials);
+    const controller = new AbortController();
+    const stop = () => controller.abort('run-stopped');
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
     try {
       const turnCount = integer(values.turns, 1, 1000);
       const timeout = integer(values.timeout, 1000, 600_000);
@@ -751,98 +685,55 @@ async function main() {
         throw new Error('concurrency-is-only-for-free-mode');
       if (values['target-opportunities'] !== undefined && values.mode !== 'free')
         throw new Error('target-opportunities-is-only-for-free-mode');
-      if (values.mode === 'free') {
-        await runConcurrentRounds({
-          runtime,
-          driver: config,
-          endpoint: server.url,
-          credentials,
-          limit:
-            values['target-opportunities'] === undefined
-              ? { turns: turnCount }
-              : {
-                  targetOpportunities: integer(values['target-opportunities'], 1, 1_000_000),
+      const outcome = await runResidentOpportunities({
+        runtime,
+        endpoint: server.url,
+        token: (actorId) => credentials.issue(actorId),
+        directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
+        createDriver: residentDriverFactory(config),
+        concurrency,
+        limit:
+          values['target-opportunities'] === undefined
+            ? { turns: turnCount }
+            : {
+                // A town-wide target: resuming with the same target does nothing more.
+                acted: Math.max(
+                  0,
+                  integer(values['target-opportunities'], 1, 1_000_000) -
+                    runtime.state.actedOpportunities,
+                ),
+              },
+        timeoutMs: timeout,
+        // Verification modes stop at the first provider failure, for inspection.
+        failure:
+          values.mode === 'free'
+            ? {
+                kind: 'hand-back',
+                outage: {
+                  ...DEFAULT_PROVIDER_OUTAGE_POLICY,
+                  backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900_000),
+                  maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
                 },
-          timeout,
-          concurrency,
-          backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900_000),
-          maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
-        });
-      }
-      // Verification modes keep their explicitly ordered sequential orchestration.
-      for (let index = 0; values.mode !== 'free' && index < turnCount; index++) {
-        const plan = planResidentRound(runtime.state, runtime.manifest.policy, 1);
-        if (plan.kind === 'idle') break;
-        if (plan.kind === 'advance') {
-          advance(runtime, plan.deltaMs);
-          index--;
-          continue;
-        }
-        const actorId = plan.actorIds[0]!;
-        const sessionId = residentSessionId(runtime.state, actorId);
-        const turn = runtime.beginTurn(actorId);
-        const resident = createResidentDriver(config, {
-          connection: { endpoint: server.url, token: credentials.issue(actorId) },
-          directory: residentDriverDirectory(root, config.kind, actorId),
-          ...(sessionId === undefined ? {} : { sessionId }),
-          ...(values.mode === 'verification' ? { task: verificationTask(runtime, actorId) } : {}),
-          ...(values.mode === 'apps-verification'
-            ? { task: cityAppsVerificationTask(runtime, actorId) }
-            : {}),
-        });
-        print({
-          opportunity: index + 1,
-          actorId,
-          turnId: turn.id,
-          model: config.model,
-          mode: values.mode,
-          simulationTime: runtime.state.world.clock.now,
-          status: 'running',
-        });
-        try {
-          const result = await resident.run({
-            actorId,
-            turnId: turn.id,
-            context: runtime.context(actorId),
-            signal: AbortSignal.timeout(timeout),
-            invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
-          });
-          const finished = runtime.finishTurn(actorId, result);
-          print({
-            actorId,
-            turnId: finished.id,
-            calls: finished.calls,
-            status: result.status,
-            summary: result.summary,
-          });
-          let cadence = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
-          // Verification explicitly advances to a pending arrival after each population round.
-          // This is test orchestration, not a hidden instruction or citizen decision.
-          if (
-            values.mode === 'verification' &&
-            (index + 1) % Object.keys(runtime.state.residents).length === 0
-          ) {
-            const arrivals = Object.values(runtime.state.world.activityTimeByAgent)
-              .map((activity) => activity.availableAt)
-              .filter((at) => at > runtime.state.world.clock.now);
-            if (arrivals.length > 0)
-              cadence = Math.max(cadence, Math.min(...arrivals) - runtime.state.world.clock.now);
-          }
-          if (cadence > 0) advance(runtime, Math.min(cadence, 86_400_000));
-          if (result.status === 'provider-error') {
-            process.exitCode = 1;
-            break;
-          }
-        } catch (error) {
-          if (!runtime.journal.lookup(actorId, `${turn.id}-finished`))
-            runtime.finishTurn(actorId, {
-              status: 'provider-error',
-              summary: error instanceof Error ? error.message : 'driver-failed',
-            });
-          throw error;
-        }
-      }
+              }
+            : { kind: 'stop' },
+        ...(values.mode === 'verification'
+          ? {
+              task: (actorId: string) => verificationTask(runtime, actorId),
+              advanceToPendingArrival: true,
+            }
+          : {}),
+        ...(values.mode === 'apps-verification'
+          ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
+          : {}),
+        signal: controller.signal,
+        onEvent: (event) => printOpportunityEvent(event, { model: config.model, concurrency }),
+      });
+      if (outcome.status === 'stopped') print({ status: 'stopped' });
+      if (outcome.status === 'provider-error' || outcome.status === 'provider-outage')
+        process.exitCode = 1;
     } finally {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
       await server.close();
       mkdirSync(root, { recursive: true, mode: 0o700 });
       const report = residentReport(runtime);

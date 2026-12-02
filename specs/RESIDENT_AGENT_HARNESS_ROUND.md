@@ -83,3 +83,33 @@ tool failure rate, prompt tokens per wake.
 ## Revisions at execution
 
 (Each package records here what it changed from this plan and why.)
+
+**A. Driver.**
+
+- The driver is split into `residentConversation.ts` (store and open-or-continue decision),
+  `residentAgentWake.ts` (the wake loop) and `residentAgentTrace.ts`; `residentAgent.ts` composes
+  them and keeps the existing exports.
+- A cut-off wake keeps its opening and completed steps. Each completed step is also saved as it
+  happens, so a killed runner keeps them too: one more write of the conversation file per tool
+  step (about 4 at the median wake and 9 at p90 in the 2026-12-01 run, whose files were
+  120–330 KB at the end). A wake whose `schedule_wait` succeeded counts as completed even if the abort arrives in
+  that step. A kept wake at the hard limit opens a new conversation next. Conversations already
+  on disk continue: no driver or file version change.
+- The largest repetition in wake diffs was not records already in the conversation but a fault in
+  the diff: a key added in the middle of an object failed the exactness check, and every changed
+  top-level value was then sent whole (84 of 190 later wakes). Key order is no longer read as a
+  change, and arrays whose items all begin with the same unique string field (signposts' `place`)
+  diff by it. On that run's reconstructed contexts this removes 21% of diff characters.
+- Records already in the conversation: exact only for world commands (their result lists the
+  events committed; a record is sourced from its event) and sent messages (the result is the
+  message). That removes a further 8% (30% with the above). Records of any other call are sourced
+  from a digest of the request ID that the context does not carry: telling them apart exactly
+  needs the worker to put the producing `requestId` on each experience it derives from a request.
+  Of what remains, 12% of the diff is records of own world actions taken while a plan was queued
+  (plan steps run after the wake), which must stay.
+- `self.physiology` and `vitality.body` carry the same satiety and energy values (about 3% of
+  diff characters, both copies together); that duplication is in the worker's context and left
+  there.
+- Reasoning text of finished wakes: option `AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=drop`
+  (default `keep`). `runtime.env.example` holds no resident driver settings, so it is not added
+  there; `cli.ts` help does not list it yet.

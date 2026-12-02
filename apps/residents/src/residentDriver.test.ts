@@ -39,6 +39,7 @@ test('the agent driver is the default and fails up front, naming what is missing
     townReference: 'on',
     compactTokens: 64_000,
     hardLimitTokens: 112_000,
+    reasoningAcrossWakes: 'keep',
   });
   expect(JSON.stringify(flagged)).not.toContain('provider-secret');
   expect(createResidentDriver(flagged, { connection, directory: '/tmp/unused' }).id).toBe(
@@ -79,6 +80,22 @@ test('the town reference is on by default and can be switched off by flag or env
   expect(() => resolveResidentDriver({ driver: 'opencode', townReference: 'off' }, {})).toThrow(
     '--town-reference is only for --driver agent',
   );
+});
+
+test('reasoning text of finished wakes is kept by default and can be dropped by environment', () => {
+  expect(resolveResidentDriver({}, env)).not.toHaveProperty('reasoningAcrossWakes');
+  const dropped = resolveResidentDriver(
+    {},
+    { ...env, AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES: 'drop' },
+  );
+  expect(dropped).toMatchObject({ kind: 'agent', reasoningAcrossWakes: 'drop' });
+  expect(describeResidentDriver(dropped)).toMatchObject({ reasoningAcrossWakes: 'drop' });
+  expect(
+    resolveResidentDriver({}, { ...env, AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES: 'keep' }),
+  ).not.toHaveProperty('reasoningAcrossWakes');
+  expect(() =>
+    resolveResidentDriver({}, { ...env, AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES: 'off' }),
+  ).toThrow('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
 });
 
 test('opencode stays selectable with its pinned default model; options cannot be mixed up', () => {

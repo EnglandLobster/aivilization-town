@@ -6,7 +6,9 @@ import {
   createResidentAgentDriver,
   DEFAULT_COMPACT_TOKENS,
   DEFAULT_HARD_LIMIT_TOKENS,
+  REASONING_ACROSS_WAKES,
   RESIDENT_AGENT_DRIVER_VERSION,
+  type ReasoningAcrossWakes,
 } from './residentAgent';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import type { TownConnection } from './townConnection';
@@ -30,6 +32,8 @@ export type ResidentDriverConfig =
       readonly compactTokens?: number;
       /** A single wake reaching this many prompt tokens is closed; the driver's default otherwise. */
       readonly hardLimitTokens?: number;
+      /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
+      readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
@@ -88,6 +92,9 @@ export function resolveResidentDriver(
     env.AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS,
     'AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
   );
+  const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
+  if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
+    throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
   if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
     throw new Error(
       'AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
@@ -98,6 +105,7 @@ export function resolveResidentDriver(
     ...(reference === 'off' ? { townReference: false } : {}),
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
+    ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
     client: createChatCompletionClient({
       endpoint: endpoint!,
       apiKey: apiKey!,
@@ -122,6 +130,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         townReference: config.townReference === false ? 'off' : 'on',
         compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
         hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
+        reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
       }
     : { driver: config.kind, model: config.model };
 }
@@ -147,6 +156,9 @@ export function createResidentDriver(
       ...(config.townReference === false ? { townReference: false } : {}),
       ...(config.compactTokens === undefined ? {} : { compactTokens: config.compactTokens }),
       ...(config.hardLimitTokens === undefined ? {} : { hardLimitTokens: config.hardLimitTokens }),
+      ...(config.reasoningAcrossWakes === undefined
+        ? {}
+        : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
       ...task,
     });
   return createOpenCodeResidentDriver({

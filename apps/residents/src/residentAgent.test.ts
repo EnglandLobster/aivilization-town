@@ -22,6 +22,7 @@ import {
   type ResidentAgentDriverOptions,
   type TownReferenceText,
 } from './residentAgent';
+import { completedPrefix } from './residentConversation';
 import {
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
@@ -417,16 +418,19 @@ test('long tool output is capped in the conversation; the trace keeps all of it'
   expect(traced!.output).toBe(JSON.stringify(big));
 });
 
-test('a cut-off wake is dropped from the conversation; the next wake continues the last completed one and says so', async () => {
+test('a cut-off wake keeps its opening and completed steps; the next wake continues from them and says so', async () => {
   const controller = new AbortController();
+  const send = call('messages_send', { recipientId: 'r2', content: '你好' });
+  const observe = call('city_observe', { view: 'self' });
+  const search = call('memory_search');
   const t = driverWith(
     [
       say('醒了，先休息。'),
       // Wake 2: one call reaches the town, then the provider fails.
-      say('先发个消息', [call('messages_send', { recipientId: 'r2', content: '你好' })]),
+      say('先发个消息', [send]),
       new Error('socket hang up'),
-      // Wake 3: a call, then the wake is aborted (opportunity timeout).
-      say(null, [call('city_observe', { view: 'self' }), call('memory_search')]),
+      // Wake 3: a call, then the wake is aborted (opportunity timeout) before the next one runs.
+      say(null, [observe, search]),
       // Wake 4.
       say('知道了。'),
     ],
@@ -437,44 +441,197 @@ test('a cut-off wake is dropped from the conversation; the next wake continues t
   );
   expect(await t.run()).toMatchObject({ status: 'completed' });
   const afterFirst = loadResidentConversation(t.directory)!;
-  const late = await t.run();
+  const late = await t.run(undefined, 40, { simulationTime: 2_000, self: { balance: 5 } });
   expect(late).toMatchObject({ status: 'provider-error', summary: '先发个消息' });
   expect(late.usage).toMatchObject({ townCommands: 1 });
   expect(t.trace(2)).toMatchObject({
     end: 'provider-error',
-    conversation: { kept: false, startIndex: 3 },
+    conversation: { kept: true, droppedMessages: 0, startIndex: 3 },
   });
-  // Its partial messages are gone; the cut-off is recorded.
+  // The wake message, the call and its result stay: exactly the cut-off wake's last request.
   const afterCut = loadResidentConversation(t.directory)!;
-  expect(afterCut.messages).toEqual(afterFirst.messages);
-  expect(afterCut.interrupted).toMatchObject({
-    turnId: 'turn-2',
-    end: 'provider-error',
-    townCommands: 1,
-    error: 'socket hang up',
+  const failedRequest = t.provider.requests[2]!.messages;
+  expect(afterCut.messages).toEqual(failedRequest);
+  expect(afterCut.messages.slice(0, afterFirst.messages.length)).toEqual(afterFirst.messages);
+  expect(toolMessages(afterCut.messages).map((m) => m.toolCallId)).toEqual([send.id]);
+  expect(afterCut).toMatchObject({
+    wakes: 2,
+    interrupted: {
+      turnId: 'turn-2',
+      end: 'provider-error',
+      townCommands: 1,
+      error: 'socket hang up',
+      keptSteps: 1,
+    },
   });
+  expect(afterCut.inFlight).toBeUndefined();
+  // The cut-off wake was given this context; the next diff is taken against it.
+  expect(afterCut.lastContext).toMatchObject({ self: { balance: 5 } });
 
-  const aborted = await t.run(controller.signal);
+  const aborted = await t.run(controller.signal, 40, {
+    simulationTime: 3_000,
+    self: { balance: 6 },
+  });
   expect(aborted.status).toBe('provider-error');
-  expect(t.trace(3)).toMatchObject({ end: 'aborted', status: 'provider-error' });
-  // After the abort nothing further ran.
+  expect(t.trace(3)).toMatchObject({
+    end: 'aborted',
+    status: 'provider-error',
+    conversation: { kept: true, droppedMessages: 0 },
+  });
+  // After the abort nothing further ran; the call not run is answered so the step is complete.
   expect(t.calls.runs.map((r) => r.request.name)).toEqual(['messages.send', 'world.observe']);
+  const afterAbort = loadResidentConversation(t.directory)!.messages;
+  expect(toolErrors(afterAbort).slice(-2)).toEqual([
+    [observe.id, undefined],
+    [search.id, 'not-run-wake-ended'],
+  ]);
 
-  await t.run();
+  await t.run(undefined, 40, { simulationTime: 4_000, self: { balance: 6 } });
   const requests = t.provider.requests;
-  // Wake 3 and wake 4 each start with exactly the conversation as wake 1 left it.
-  for (const index of [3, 4]) {
-    const sent = requests[index]!.messages;
-    expect(sent.slice(0, afterFirst.messages.length)).toEqual(afterFirst.messages);
-    expect(sent).toHaveLength(afterFirst.messages.length + 1);
-  }
+  // Every request starts with the kept messages of the one before it.
+  expect(prefixBreaks(requests)).toEqual([]);
   expect(last(requests[3]!)).toContain(
-    'NOTE: your previous wake (turn-2) was cut off (provider-error: socket hang up) after 1 tool calls',
+    'NOTE: your previous wake (turn-2) was cut off (provider-error: socket hang up) after 1 tool calls that reached the town. What it did up to its last completed step is above',
   );
+  expect(last(requests[3]!)).toContain('= self.balance 6');
   expect(last(requests[4]!)).toContain(
     'NOTE: your previous wake (turn-3) was cut off (aborted: opportunity-timeout) after 1 tool calls',
   );
+  // The balance was 6 in the cut-off wake's context already.
+  expect(last(requests[4]!)).not.toContain('self.balance');
   expect(loadResidentConversation(t.directory)!.interrupted).toBeUndefined();
+  expect(loadResidentConversation(t.directory)!.wakes).toBe(4);
+});
+
+test('a cut-off before the first completion leaves the conversation as it was', async () => {
+  const t = driverWith([say('醒了。'), new Error('socket hang up'), say('又醒了。')]);
+  await t.run();
+  const before = loadResidentConversation(t.directory)!;
+  expect(await t.run()).toMatchObject({
+    status: 'provider-error',
+    summary: '(no handoff: provider-error after 0 tool calls)',
+  });
+  expect(t.trace(2)).toMatchObject({
+    conversation: { kept: false, droppedMessages: 1, startIndex: 3 },
+  });
+  const after = loadResidentConversation(t.directory)!;
+  expect(after.messages).toEqual(before.messages);
+  expect(after.lastContext).toEqual(before.lastContext);
+  expect(after.interrupted).not.toHaveProperty('keptSteps');
+  await t.run();
+  expect(last(t.provider.requests[2]!)).toContain(
+    "after 0 tool calls that reached the town. What it said and saw is not in this conversation; only the town's records show what took effect.",
+  );
+  expect(t.provider.requests[2]!.messages).toHaveLength(before.messages.length + 1);
+});
+
+test('a first wake cut off after a step opens the conversation with what it did', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const t = driverWith([say(null, [observe]), new Error('fetch failed'), say('继续。')]);
+  expect((await t.run()).status).toBe('provider-error');
+  const kept = loadResidentConversation(t.directory)!;
+  expect(kept.messages).toEqual(t.provider.requests[1]!.messages);
+  expect(kept.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+  expect(kept).toMatchObject({ id: 'conversation-turn-1', wakes: 1, compactNext: false });
+  expect(t.trace(1)).toMatchObject({
+    conversation: { opened: 'first', startIndex: 0, kept: true, droppedMessages: 0 },
+  });
+  await t.run();
+  expect(t.trace(2)).toMatchObject({
+    conversation: { id: 'conversation-turn-1', opened: null, startIndex: 4 },
+  });
+  expect(prefixBreaks(t.provider.requests)).toEqual([]);
+});
+
+test('an unfinished closing is dropped; the completed step before it stays', async () => {
+  const t = driverWith([
+    say(null, [call('read_guide')]),
+    new Error('socket hang up'), // the closing completion after the step limit
+    say('好。'),
+  ]);
+  expect((await t.run(undefined, 1)).status).toBe('provider-error');
+  const closingRequest = t.provider.requests[1]!.messages;
+  expect(String(closingRequest.at(-1)?.content)).toContain('WAKE ENDED (step-limit)');
+  const kept = loadResidentConversation(t.directory)!.messages;
+  expect(kept).toEqual(closingRequest.slice(0, -1));
+  expect(t.trace(1)).toMatchObject({ conversation: { kept: true, droppedMessages: 1 } });
+  await t.run();
+  expect(t.provider.requests[2]!.messages.slice(0, kept.length)).toEqual(kept);
+});
+
+test('a kept cut-off wake at the hard limit opens a new conversation next', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      new Error('socket hang up'),
+      say('新的。'),
+    ],
+    undefined,
+    { compactTokens: 50, hardLimitTokens: 100 },
+  );
+  expect((await t.run()).status).toBe('provider-error');
+  expect(String(t.provider.requests[1]!.messages.at(-1)?.content)).toMatch(/^CONVERSATION FULL/);
+  expect(loadResidentConversation(t.directory)).toMatchObject({ compactNext: true, wakes: 1 });
+  await t.run();
+  expect(t.trace(2)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
+});
+
+test('an abort after a successful schedule_wait cuts nothing off: the wake ended by waiting', async () => {
+  const controller = new AbortController();
+  const t = driverWith(
+    [say(null, [call('schedule_wait', { until: 5000, summary: '等回信' }), call('memory_search')])],
+    () => {
+      controller.abort(new Error('opportunity-timeout'));
+      return okResult({ status: 'waiting' });
+    },
+  );
+  expect(await t.run(controller.signal)).toMatchObject({ status: 'completed', summary: '等回信' });
+  expect(t.trace()).toMatchObject({ end: 'waiting', conversation: { kept: true } });
+  const saved = loadResidentConversation(t.directory)!;
+  expect(saved.interrupted).toBeUndefined();
+  expect(toolErrors(saved.messages).at(-1)![1]).toBe('not-run-wake-ended');
+});
+
+test('every completed step is saved, so a runner killed mid-wake keeps the steps before it', async () => {
+  let midWake: string | undefined;
+  const first = call('city_observe', { view: 'self' });
+  const second = call('memory_search');
+  const t = driverWith(
+    [say(null, [first]), say(null, [second]), say('完成。'), say('下一次。')],
+    (request) => {
+      // The file as it stands while the second step's call is at the town.
+      if (request.name === 'memory.search')
+        midWake = readFileSync(residentConversationPath(t.directory), 'utf8');
+      return okResult({ done: true });
+    },
+  );
+  await t.run();
+  const atKill = JSON.parse(midWake!) as ReturnType<typeof loadResidentConversation> & object;
+  expect(atKill).toMatchObject({ inFlight: { turnId: 'turn-1', keptSteps: 1 }, wakes: 1 });
+  expect(atKill.messages).toEqual(t.provider.requests[1]!.messages);
+  // What a runner killed at that moment leaves behind.
+  writeFileSync(residentConversationPath(t.directory), midWake!);
+  await t.run();
+  const next = t.provider.requests[3]!;
+  expect(next.messages.slice(0, atKill.messages.length)).toEqual(atKill.messages);
+  expect(next.messages).toHaveLength(atKill.messages.length + 1);
+  expect(last(next)).toContain(
+    'NOTE: your previous wake (turn-1) was cut off (runner-stopped) after an unknown number of tool calls that reached the town. What it did up to its last completed step is above',
+  );
+  expect(t.trace(2)).toMatchObject({ conversation: { opened: null, startIndex: 4 } });
+});
+
+test('a conversation is kept only if every tool call in it has its answer', () => {
+  const asked = call('memory_search');
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 's' },
+    { role: 'user', content: 'u' },
+    say(null, [asked]),
+  ];
+  expect(completedPrefix(messages, 3)).toBeUndefined();
+  messages.push({ role: 'tool', toolCallId: asked.id, content: '{}' });
+  expect(completedPrefix(messages, 4)).toEqual(messages);
+  expect(completedPrefix(messages, 2)).toEqual(messages.slice(0, 2));
 });
 
 test('a runner stopped mid-wake is noticed at the next wake', async () => {
@@ -829,4 +986,114 @@ test('an unreadable reference is left out and recorded; the wake still runs', as
   expect(await t.run()).toMatchObject({ status: 'completed', summary: '今天先休息。' });
   expect(t.provider.requests[0]!.messages[1]!.content).toMatch(/^YOUR IDENTITY/);
   expect(t.trace().townReference).toEqual({ error: 'town-http-404' });
+});
+
+const think = (
+  content: string | null,
+  calls: ReturnType<typeof call>[],
+  reasoningContent: string,
+): ChatAssistantMessage => ({ ...say(content, calls), reasoningContent });
+const reasoned = (messages: readonly ChatMessage[]) =>
+  messages.flatMap((m) =>
+    m.role === 'assistant' && m.reasoningContent !== undefined ? [m.reasoningContent] : [],
+  );
+const twoWakes = () => [
+  think(null, [call('city_observe', { view: 'self' })], '想一想'),
+  think('看过了。', [], '总结'),
+  think(null, [call('memory_search')], '再想'),
+  think('好。', [], '结束'),
+];
+
+test('reasoning text of finished wakes is kept by default, byte for byte', async () => {
+  const t = driverWith(twoWakes());
+  await t.run();
+  const saved = loadResidentConversation(t.directory)!.messages;
+  expect(saved).toEqual([...t.provider.requests[1]!.messages, twoWakes()[1]!]);
+  expect(reasoned(saved)).toEqual(['想一想', '总结']);
+  await t.run();
+  expect(prefixBreaks(t.provider.requests)).toEqual([]);
+  expect(t.trace(2)).toMatchObject({ conversation: { reasoningAcrossWakes: 'keep' } });
+});
+
+test('with reasoning dropped across wakes, a wake still sends its own reasoning; the saved conversation has none', async () => {
+  const t = driverWith(twoWakes(), undefined, { reasoningAcrossWakes: 'drop' });
+  await t.run();
+  // Within the wake the provider gets the reasoning back.
+  expect(reasoned(t.provider.requests[1]!.messages)).toEqual(['想一想']);
+  const afterFirst = loadResidentConversation(t.directory)!.messages;
+  expect(reasoned(afterFirst)).toEqual([]);
+  expect(afterFirst.filter((m) => m.role === 'assistant')).toHaveLength(2);
+  await t.run();
+  const [, , nextWake, withinNext] = t.provider.requests;
+  expect(nextWake!.messages.slice(0, afterFirst.length)).toEqual(afterFirst);
+  expect(reasoned(withinNext!.messages)).toEqual(['再想']);
+  expect(reasoned(loadResidentConversation(t.directory)!.messages)).toEqual([]);
+  // The cost for the provider cache: the next wake's first request departs from the previous
+  // request at the previous wake's first reply, which is sent again without its reasoning.
+  expect(prefixBreaks(t.provider.requests)).toEqual([2]);
+  const firstReply = t.provider.requests[1]!.messages.findIndex((m) => m.role === 'assistant');
+  expect(nextWake!.messages.slice(0, firstReply)).toEqual(
+    t.provider.requests[1]!.messages.slice(0, firstReply),
+  );
+  expect(t.trace(2)).toMatchObject({ conversation: { reasoningAcrossWakes: 'drop' } });
+
+  // A cut-off wake's kept steps are saved without it too.
+  const cut = driverWith(
+    [think(null, [call('city_observe', { view: 'self' })], '想'), new Error('socket hang up')],
+    undefined,
+    { reasoningAcrossWakes: 'drop' },
+  );
+  await cut.run();
+  const kept = loadResidentConversation(cut.directory)!.messages;
+  expect(kept.filter((m) => m.role === 'assistant')).toHaveLength(1);
+  expect(reasoned(kept)).toEqual([]);
+});
+
+test('a wake’s diff leaves out records of calls whose results the conversation holds; what happened meanwhile still arrives', async () => {
+  const town = await realTown();
+  const [a, b] = town.ids;
+  const provider = scripted([
+    say(null, [
+      call('travel_go', { targetLocationId: 'restaurant', reason: 'curiosity' }),
+      call('messages_send', { recipientId: b, content: '我去餐馆了' }),
+    ]),
+    say('出门了。'),
+    say('知道了。'),
+  ]);
+  await town.wake(a, provider.client);
+  const results = toolMessages(provider.requests[1]!.messages).map(
+    (m) =>
+      JSON.parse(m.content) as { ok: boolean; data: { events?: { id: string }[]; id?: string } },
+  );
+  expect(results.map((r) => r.ok)).toEqual([true, true]);
+  const own = new Set([...results[0]!.data.events!.map((e) => e.id), results[1]!.data.id!]);
+  // b replies while a is not acting.
+  town.runtime.beginTurn(b);
+  const reply = town.runtime.invoke(b, {
+    name: 'messages.send',
+    arguments: { recipientId: a, content: '好的，回头见' },
+    requestId: 'b-reply',
+  });
+  expect(reply.ok).toBe(true);
+  town.runtime.finishTurn(b, { summary: 'sent' });
+  expect(town.runtime.advanceTime(3_600_000, 'hour').ok).toBe(true);
+  const { context } = await town.wake(a, provider.client);
+
+  type Item = { id: string; sourceIds: string[] };
+  const given = residentCliContext(context) as unknown as { memories: { items: Item[] } };
+  const ownItems = given.memories.items.filter((item) => own.has(item.sourceIds[0]!));
+  const otherItems = given.memories.items.filter((item) => !own.has(item.sourceIds[0]!));
+  expect(ownItems.length).toBeGreaterThan(1);
+  const replyId = (reply.data as { id: string }).id;
+  const replyItem = otherItems.find((item) => item.sourceIds[0] === replyId);
+  expect(replyItem).toBeDefined();
+  const wake = last(provider.requests[2]!);
+  for (const item of ownItems) expect(wake).not.toContain(item.id);
+  expect(wake).toContain(`+ memories.items[id=${replyItem!.id}]`);
+  expect(wake).toContain(
+    `NOT REPEATED: ${ownItems.length} new memories records of your own tool calls whose results are above in this conversation.`,
+  );
+  // The resident is last given the whole context, own records included.
+  expect(loadResidentConversation(join(town.root, 'agent', a))!.lastContext).toEqual(given);
+  expect(prefixBreaks(provider.requests)).toEqual([]);
 });

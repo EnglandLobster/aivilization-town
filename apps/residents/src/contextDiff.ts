@@ -4,11 +4,13 @@
  * changed in it. Exact by construction: `applyContextDiff(before, diff)` equals `after` (checked on
  * every diff; a mismatch falls back to replacing the changed top-level values whole).
  *
- * Objects diff by key. An array whose items all carry a unique string `id` (or `key`) diffs by that
- * identity when the surviving items keep their order; any other changed array is replaced whole.
- * Nothing is summarized, scored or reordered.
+ * Objects diff by key; key order is not information, so values are compared with their keys
+ * sorted. An array whose items all carry a unique string `id`, else `key`, else a unique string
+ * under the name every item starts with (a signpost's `place`), diffs by that identity when the
+ * surviving items keep their order; any other changed array is replaced whole. Nothing is
+ * summarized, scored or reordered.
  */
-export type ContextPathSegment = string | { readonly by: 'id' | 'key'; readonly value: string };
+export type ContextPathSegment = string | { readonly by: string; readonly value: string };
 export type ContextChange =
   | { readonly op: 'set'; readonly path: readonly ContextPathSegment[]; readonly value: unknown }
   | { readonly op: 'remove'; readonly path: readonly ContextPathSegment[] }
@@ -23,10 +25,31 @@ export type ContextChange =
 type Json = unknown;
 const isObject = (value: Json): value is Record<string, Json> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
+/** JSON with object keys sorted: equal for equal values whatever order their keys were built in. */
+const canonical = (value: Json): string =>
+  JSON.stringify(value, (_, entry: Json) =>
+    isObject(entry)
+      ? Object.fromEntries(
+          Object.keys(entry)
+            .sort()
+            .map((key) => [key, entry[key]]),
+        )
+      : entry,
+  );
+const same = (a: Json, b: Json) => canonical(a) === canonical(b);
 
-function identity(items: readonly Json[]): 'id' | 'key' | undefined {
-  for (const by of ['id', 'key'] as const) {
+function identity(items: readonly Json[]): string | undefined {
+  const first = items[0];
+  const leading = isObject(first) ? Object.keys(first)[0] : undefined;
+  const names = ['id', 'key'];
+  // A leading name counts only when every item starts with it.
+  if (
+    leading !== undefined &&
+    !names.includes(leading) &&
+    items.every((item) => isObject(item) && Object.keys(item)[0] === leading)
+  )
+    names.push(leading);
+  for (const by of names) {
     const seen = new Set<string>();
     if (
       items.every((item) => {

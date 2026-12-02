@@ -126,9 +126,9 @@ describe('local runtime steering command drain', () => {
     ]);
     expect(result.projection.agents['agent-ada']?.registration?.displayName).toBe('Ada');
     expect(result.projection.moneySupply).toBe(600);
-    await expect(
-      storage.steeringTraceRepository.query({ simulationId: 'sim-1' }),
-    ).resolves.toEqual([]);
+    await expect(storage.steeringTraceRepository.query({ simulationId: 'sim-1' })).resolves.toEqual(
+      [],
+    );
     expect(result.checkpoint).toMatchObject({ lastConsumedSequence: 1 });
 
     const restarted = createLocalWorldRuntimeStorage({

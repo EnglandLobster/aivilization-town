@@ -153,18 +153,13 @@ const TABLES: Record<string, string> = {
   CITY_APPS_VERSION: 'city-apps-v1',
   CITY_DIRECTORY_SPACE: 'city-directory',
   CITY_SERVICES_AUTHOR: 'city-services',
+  // step 6a: the citations the canonical scenario generators record (new export; the generators
+  // moved to the worker, scenarioPopulation.ts, with the marketPoolSeeds pin and the district
+  // generator pins to world, townSpatial.test.ts)
+  aivilizationScenarioSources: '14c5db1ce27fb3fff519cf02e49277926824bc7dd54e2409969937988c405313',
   // step 6a: the resident generator's parameters as data (new export; the generator and its
   // version moved to world, townPopulation.ts)
   V0_RESIDENT_POPULATION: '4cf4284a4532aa2a031400afacf474a9b167b813277034d725f652aafae420b7',
-};
-
-/**
- * Generator outputs a v0 founding reads. The district generator's outputs (townDistrict1..2,
- * locations1/3/3Capacity12, transitStops3, allocateSettled2, allocateNewcomers90) moved with their
- * values to packages/world/src/townSpatial.test.ts when the generator moved to world (step 6a).
- */
-const DERIVED: Record<string, string> = {
-  marketPoolSeeds: '1692d1c0aff1c772e195596f50eae319650fa5a96c9acfb7d9eddcfa12ae1220',
 };
 
 describe('v0 content tables are byte-stable', () => {
@@ -184,13 +179,5 @@ describe('v0 content tables are byte-stable', () => {
           .map((k) => [k, pinOf(exported[k])]),
       ),
     ).toEqual(TABLES);
-  });
-
-  test('founding generator outputs', () => {
-    expect({
-      marketPoolSeeds: pin(
-        content.createCommodityMarketPoolSeeds({ commodityReserve: 100, currencyReserve: 1_000 }),
-      ),
-    }).toEqual(DERIVED);
   });
 });

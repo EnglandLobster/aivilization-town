@@ -1,7 +1,5 @@
-import {
-  aivilizationAblationScenarioPreset,
-  createCommodityMarketPoolSeeds,
-} from '@aivilization/content';
+import { aivilizationAblationScenarioPreset } from '@aivilization/content';
+import { createCommodityMarketPoolSeeds } from './scenarioPopulation';
 import { describe, expect, test } from 'vitest';
 import { createWorldProjectionFromScenario } from './index';
 

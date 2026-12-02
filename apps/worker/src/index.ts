@@ -99,6 +99,7 @@ export * from './objectiveReplanning';
 export * from './projectionHydration';
 export * from './scenarioProfileSeeding';
 export * from './scenarioProjection';
+export * from './scenarioPopulation';
 export * from './socialPlanning';
 export * from './socialMatterPlanning';
 export * from './socialObservationIntentions';

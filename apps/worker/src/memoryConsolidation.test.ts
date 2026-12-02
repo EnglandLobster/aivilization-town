@@ -766,9 +766,10 @@ describe('worker memory consolidation', () => {
     });
     const beliefKey = 'social-knowledge:agent-2:wheat-harvest';
     expect(asserted.correctionRecords).toEqual([]);
-    expect(
-      asserted.profile.beliefs.find((entry) => entry.key === beliefKey)?.provenance,
-    ).toEqual({ kind: 'hearsay', status: 'influencing' });
+    expect(asserted.profile.beliefs.find((entry) => entry.key === beliefKey)?.provenance).toEqual({
+      kind: 'hearsay',
+      status: 'influencing',
+    });
 
     // Second batch: the corrected claim flips the belief to corrected and the
     // correction itself becomes a fresh firsthand memory for later reflection.
@@ -1401,10 +1402,22 @@ function createIdentityLoopMicroPlanners(): readonly DomainMicroPlanner[] {
             relationDelta: 1,
             attitudeDelta: 1,
             turns: [
-              { speakerAgentId: agentId, utterance: "I'd like to compare notes about community plans." },
-              { speakerAgentId: otherAgentId, utterance: 'What part of community plans matters most to you?' },
-              { speakerAgentId: agentId, utterance: 'I want to understand your perspective on community plans.' },
-              { speakerAgentId: otherAgentId, utterance: "Let's keep each other informed about community plans." },
+              {
+                speakerAgentId: agentId,
+                utterance: "I'd like to compare notes about community plans.",
+              },
+              {
+                speakerAgentId: otherAgentId,
+                utterance: 'What part of community plans matters most to you?',
+              },
+              {
+                speakerAgentId: agentId,
+                utterance: 'I want to understand your perspective on community plans.',
+              },
+              {
+                speakerAgentId: otherAgentId,
+                utterance: "Let's keep each other informed about community plans.",
+              },
             ],
           },
         },

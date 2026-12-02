@@ -77,7 +77,9 @@ describe('worker objective lifecycle', () => {
     const planProgressRepository = new InMemoryBranchPlanProgressRepository();
     const objective = createObjective(agentA, 'objective-trade');
     await intentionRepository.setObjective(agentA, objective);
-    await planRepository.save(createSingleStepPlanRecord({ agentId: agentA, planId: objective.id }));
+    await planRepository.save(
+      createSingleStepPlanRecord({ agentId: agentA, planId: objective.id }),
+    );
     await planProgressRepository.save(
       markSubtaskCompleted(
         createBranchPlanProgress({ planId: objective.id, agentId: agentA, createdAt: 100 }),

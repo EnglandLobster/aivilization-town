@@ -11,7 +11,6 @@ import {
   type RecruitmentCycleTerms,
   type WageTerms,
 } from '@aivilization/society';
-import { V0_GOODS } from './commodities';
 import { townLocations, type TownLocationConfig } from './locations';
 
 export type MbtiType =
@@ -599,63 +598,19 @@ export type CreateAivilizationAblationAgentSeedsInput = {
   readonly source?: string;
 };
 
-export type CreateAivilizationPopulationAgentSeedsInput = {
-  readonly agentCount: number;
-  readonly idPrefix?: string;
-  readonly displayNamePrefix?: string;
-  readonly startingIndex?: number;
-  readonly locationIds?: readonly (LocationId | null)[];
-  readonly residenceLocationId?: LocationId | null;
-  /** Optional per-agent durable homes, used by scenario capacity allocation. */
-  readonly residenceLocationIds?: readonly (LocationId | null)[];
-  readonly residentialTier?: number;
-  /** Zero-padded width of the serial in IDs and display names; defaults to 3. */
-  readonly serialDigits?: number;
-  readonly source?: string;
-};
-
-export type CreateAivilizationPopulationScenarioPresetInput = {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string;
-  readonly agentCount: number;
-  readonly idPrefix?: string;
-  readonly displayNamePrefix?: string;
-  readonly startingIndex?: number;
-  readonly residentialTier?: number;
-  readonly timeScale?: number;
-  readonly clock?: SimulationClock;
-  readonly locations?: readonly TownLocationConfig[];
-  /** Optional town-wide capacity allocation for each Agent's initial position. */
-  readonly initialLocationIds?: readonly (LocationId | null)[];
-  /**
-   * Optional pre-allocated home assignments. Multi-partition composition must
-   * allocate these once across the whole town rather than independently per
-   * partition, otherwise every shard can consume the same finite slots.
-   */
-  readonly residenceLocationIds?: readonly (LocationId | null)[];
-  /** Zero-padded width of the serial in IDs and display names; defaults to 3. */
-  readonly serialDigits?: number;
-  readonly source?: string;
-};
-
-export type CreateCommodityMarketPoolSeedsInput = {
-  readonly commodityReserve: number;
-  readonly currencyReserve: number;
-  readonly source?: string;
-  /**
-   * Optional region to tag every produced seed with. Omitted keeps the legacy
-   * single-region seed shape. Used only when the regional-markets switch is on.
-   */
-  readonly regionId?: string;
-};
-
 const profileExampleSource = 'AIvilization v0 Appendix A Table 6';
 const ablationSetupSource = 'AIvilization v0 Section 5.1 Experimental Setup';
-const activityTradeSource =
-  'AIvilization v0 Appendix B Table 8 trade excludes Gold Apple; reserves supplied by scenario caller';
-const runtimeScaleProfileSource =
-  'AIvilization v0 backend runtime scale profile for 25/100/1000 agent town modes';
+/**
+ * Citations the canonical scenario generators (worker `scenarioPopulation.ts`) record on the agent
+ * and market seeds they make from this content.
+ */
+export const aivilizationScenarioSources = {
+  profileExample: profileExampleSource,
+  activityTrade:
+    'AIvilization v0 Appendix B Table 8 trade excludes Gold Apple; reserves supplied by scenario caller',
+  runtimeScaleProfile:
+    'AIvilization v0 backend runtime scale profile for 25/100/1000 agent town modes',
+} as const;
 const residentialPhysiologyCapSource =
   'AIvilization v0 Section 3.1.1 residential-tier physiology bounds; Appendix A Table 6 shows tier 5 uses 500 caps';
 const survivalTimePolicySource =
@@ -1512,180 +1467,6 @@ export function createAivilizationAblationAgentSeeds(
   );
 }
 
-export function createCommodityMarketPoolSeeds(
-  input: CreateCommodityMarketPoolSeedsInput,
-): ScenarioMarketPoolSeed[] {
-  assertPositiveFinite(input.commodityReserve, 'commodityReserve');
-  assertPositiveFinite(input.currencyReserve, 'currencyReserve');
-  const source = input.source ?? activityTradeSource;
-  assertNonEmptyString(source, 'source');
-
-  return V0_GOODS.goods
-    .filter((commodity) => commodity.marketed !== false)
-    .map((commodity) => ({
-      commodity: commodity.name,
-      commodityReserve: input.commodityReserve,
-      currencyReserve: input.currencyReserve,
-      source,
-      ...(input.regionId === undefined ? {} : { regionId: input.regionId }),
-    }));
-}
-
-export function createAivilizationPopulationAgentSeeds(
-  input: CreateAivilizationPopulationAgentSeedsInput,
-): ScenarioAgentSeed[] {
-  const idPrefix = input.idPrefix ?? 'agent';
-  const displayNamePrefix = input.displayNamePrefix ?? 'Agent';
-  const startingIndex = input.startingIndex ?? 1;
-  const residentialTier = input.residentialTier ?? 1;
-  const source = input.source ?? runtimeScaleProfileSource;
-  const locationIds = input.locationIds ?? townLocations.map((location) => location.locationId);
-  const residenceLocationId =
-    input.residenceLocationId === undefined ? null : input.residenceLocationId;
-  const serialDigits = input.serialDigits ?? 3;
-
-  assertPositiveInteger(input.agentCount, 'agentCount');
-  assertPositiveInteger(serialDigits, 'serialDigits');
-  assertNonEmptyString(idPrefix, 'idPrefix');
-  assertNonEmptyString(displayNamePrefix, 'displayNamePrefix');
-  assertPositiveInteger(startingIndex, 'startingIndex');
-  assertPositiveInteger(residentialTier, 'residentialTier');
-  assertNonEmptyString(source, 'source');
-  assertNonEmptyArray(locationIds, 'locationIds');
-
-  return Array.from({ length: input.agentCount }, (_, index) => {
-    const serial = startingIndex + index;
-    const serialLabel = formatAgentSerial(serial, serialDigits);
-    const mbti =
-      aivilizationScenarioDefaults.mbtiTypes[
-        index % aivilizationScenarioDefaults.mbtiTypes.length
-      ] ?? 'INTJ';
-    const locationId = locationIds[index % locationIds.length];
-    if (locationId === undefined) {
-      throw new Error('locationIds must not be empty');
-    }
-
-    return {
-      agentId: asAgentId(`${idPrefix}-${serialLabel}`),
-      displayName: `${displayNamePrefix} ${serialLabel}`,
-      profile: {
-        personality: { mbti },
-        source: profileExampleSource,
-      },
-      physiology: { ...aivilizationScenarioDefaults.maxPhysiology },
-      educationScore: (index % 6) * 80,
-      balance: 100 + (index % 20) * 25,
-      residentialTier,
-      job: null,
-      inventory: {},
-      locationId,
-      residenceLocationId:
-        input.residenceLocationIds === undefined
-          ? residenceLocationId
-          : (input.residenceLocationIds[index] ?? null),
-      source,
-      tags: ['runtime-scale', 'profile-seeded'],
-    };
-  });
-}
-
-export function createAivilizationPopulationScenarioPreset(
-  input: CreateAivilizationPopulationScenarioPresetInput,
-): ScenarioPreset {
-  const source = input.source ?? runtimeScaleProfileSource;
-  const locations = input.locations ?? townLocations;
-  const timeScale = input.timeScale ?? aivilizationScenarioDefaults.publicTimeScale;
-
-  assertNonEmptyString(input.id, 'id');
-  assertNonEmptyString(input.name, 'name');
-  assertNonEmptyString(input.description, 'description');
-  assertNonEmptyString(source, 'source');
-  assertPositiveFinite(timeScale, 'timeScale');
-  assertNonEmptyArray(locations, 'locations');
-  const initialLocationIds =
-    input.initialLocationIds ?? allocateScenarioLocationIds(input.agentCount, locations);
-  if (initialLocationIds.length !== input.agentCount) {
-    throw new Error('initialLocationIds length must equal agentCount');
-  }
-  const residenceLocationIds =
-    input.residenceLocationIds ?? allocateScenarioResidenceLocationIds(input.agentCount, locations);
-  if (residenceLocationIds.length !== input.agentCount) {
-    throw new Error('residenceLocationIds length must equal agentCount');
-  }
-
-  return {
-    id: input.id,
-    name: input.name,
-    description: input.description,
-    clock: input.clock ?? { now: 0, tickDurationMs: 1000 },
-    timeScale,
-    locations,
-    agentSeeds: createAivilizationPopulationAgentSeeds({
-      agentCount: input.agentCount,
-      ...(input.idPrefix === undefined ? {} : { idPrefix: input.idPrefix }),
-      ...(input.displayNamePrefix === undefined
-        ? {}
-        : { displayNamePrefix: input.displayNamePrefix }),
-      ...(input.startingIndex === undefined ? {} : { startingIndex: input.startingIndex }),
-      ...(input.residentialTier === undefined ? {} : { residentialTier: input.residentialTier }),
-      ...(input.serialDigits === undefined ? {} : { serialDigits: input.serialDigits }),
-      locationIds: initialLocationIds,
-      residenceLocationIds,
-      source,
-    }),
-    source,
-  };
-}
-
-export function allocateScenarioLocationIds(
-  agentCount: number,
-  locations: readonly TownLocationConfig[],
-): readonly (LocationId | null)[] {
-  assertPositiveInteger(agentCount, 'agentCount');
-  assertNonEmptyArray(locations, 'locations');
-  const remaining = locations.map((location) => location.capacity ?? agentCount);
-  const allocated: (LocationId | null)[] = [];
-  let cursor = 0;
-  for (let agentIndex = 0; agentIndex < agentCount; agentIndex += 1) {
-    let selectedIndex: number | undefined;
-    for (let attempt = 0; attempt < locations.length; attempt += 1) {
-      const candidateIndex = (cursor + attempt) % locations.length;
-      if ((remaining[candidateIndex] ?? 0) > 0) {
-        selectedIndex = candidateIndex;
-        break;
-      }
-    }
-    if (selectedIndex === undefined) {
-      allocated.push(null);
-      continue;
-    }
-    const location = locations[selectedIndex];
-    if (location === undefined) throw new Error('locations must not be empty');
-    allocated.push(location.locationId);
-    remaining[selectedIndex] = (remaining[selectedIndex] ?? 0) - 1;
-    cursor = (selectedIndex + 1) % locations.length;
-  }
-  return allocated;
-}
-
-export function allocateScenarioResidenceLocationIds(
-  agentCount: number,
-  locations: readonly TownLocationConfig[],
-): readonly (LocationId | null)[] {
-  assertPositiveInteger(agentCount, 'agentCount');
-  assertNonEmptyArray(locations, 'locations');
-  const slots: LocationId[] = [];
-  for (const location of locations
-    .filter((candidate) => candidate.kind === 'residence')
-    .sort((left, right) => left.locationId.localeCompare(right.locationId))) {
-    const available = location.capacity ?? agentCount;
-    for (let index = 0; index < available && slots.length < agentCount; index += 1) {
-      slots.push(location.locationId);
-    }
-  }
-  return Array.from({ length: agentCount }, (_, index) => slots[index] ?? null);
-}
-
 export const aivilizationAblationScenarioPreset = {
   id: 'aivilization-ablation-80-agent-cohort',
   name: 'AIvilization Ablation Cohort',
@@ -1711,17 +1492,5 @@ function assertNonEmptyString(value: string, name: string): void {
 function assertPositiveInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${name} must be a positive integer`);
-  }
-}
-
-function assertPositiveFinite(value: number, name: string): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`${name} must be positive`);
-  }
-}
-
-function assertNonEmptyArray<TValue>(values: readonly TValue[], name: string): void {
-  if (values.length === 0) {
-    throw new Error(`${name} must not be empty`);
   }
 }

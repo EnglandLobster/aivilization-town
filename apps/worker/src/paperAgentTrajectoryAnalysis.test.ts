@@ -91,9 +91,9 @@ describe('worker paper agent trajectory analysis', () => {
       affinityTags: ['study'],
     });
     expect(omitted).toBe('Study.');
-    expect(() =>
-      createGuidanceObservations([legacyTrace], createRun()),
-    ).toThrow('lacks objective content required for trajectory analysis');
+    expect(() => createGuidanceObservations([legacyTrace], createRun())).toThrow(
+      'lacks objective content required for trajectory analysis',
+    );
   });
 
   test('requires paired payment and education-change event provenance', () => {

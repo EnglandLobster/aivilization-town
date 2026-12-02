@@ -1,7 +1,5 @@
-import {
-  aivilizationAblationScenarioPreset,
-  createCommodityMarketPoolSeeds,
-} from '@aivilization/content';
+import { aivilizationAblationScenarioPreset } from '@aivilization/content';
+import { createCommodityMarketPoolSeeds } from './scenarioPopulation';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

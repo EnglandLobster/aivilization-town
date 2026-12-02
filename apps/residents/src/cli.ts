@@ -144,11 +144,11 @@ const HELP = `Open Agent Society — one authoritative experimental town
           with the outside market needs a market place; resident buildings add stations and may post a use price)]
           [--public-payments (resident-public-payments-v1: an approved public decision may pay existing public money, from the
           treasury or one budget account, to a named resident, enterprise, common account or public account; whole or refused)]
-          [--public-offices (public-offices-v1, turns on --public-payments too: elected mayor, treasurer and bank governor;
-          the holder issues the actions their office lists alone and at once; residents can invalidate an act or remove a holder)]
+          [--public-offices (public-offices-v1, turns on --public-payments too: the elected offices of the town definition's
+          roster; the holder issues the actions their office lists alone and at once; residents can invalidate an act or remove a holder)]
           [--open-labor (open-labor-v1: no job or home is gated by housing tier or education; firms decide who stays,
-          public openings fill in order of application, the same 3 applications per day for everyone)]
-          [--outside-trader (outside-market-trader-v1: the outside buys 25% below and sells 25% above spot, its prices drift back
+          public openings fill in order of application, the same number of applications per day for everyone)]
+          [--outside-trader (outside-market-trader-v1: the outside buys below and sells above spot by its spread, its prices drift back
           toward reference prices each day and seeded outside events shift one good for a few days; completed resident orders
           enter a public price record in city observe --view market)]
           [--public-registries (public-registries-v1: official registers of listed associations and of completed, cancelled or
@@ -170,8 +170,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
           headway a departure with finite seats leaves each stop for any other, faster than walking; riders pay the
           fare and wait in real time; operating cost per departure paid from the infrastructure budget account, then
           the treasury, or the departure is cancelled and refunded; fare, headway, seats, speed and cost are a public
-          setting (set-transit; the mayor's too with --public-offices); founded at fare 5, every 60 min, 8 seats,
-          2.5x walking, cost 10)]
+          setting (set-transit; the mayor's too with --public-offices), founded on the town definition's terms)]
           [--public-services (public-services-v1: the education account pays the public share of tuition and the healthcare
           account the public share of care, before the treasury; public wages are paid from the treasury as work happens and
           a session ends when public money runs out, the unpaid rest lapsing; a course falls back to self-pay for what public
@@ -179,7 +178,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
           residents enact (set-services; the mayor's too with --public-offices))]
           [--logistics (town-logistics-v1: a pickup point at every place; send goods you carry, or from a stock you may
           withdraw from there, to a named resident's pickup point, standard or express, fee by distance and units to the
-          treasury, daily capacity per tier; the parcel waits 3 days for collection, then goes back; an offer may be
+          treasury, daily capacity per tier; the parcel waits its holding period for collection, then goes back; an offer may be
           --delivery-mode shipped; terms are set by set-logistics (the mayor's too with --public-offices))]
           [--courts (town-courts-v1, turns on --public-offices too: a party to an order, deposit or payment request files a
           case for a fee to the treasury; an elected judge rules (divide the escrow, order a capped payment paid from what

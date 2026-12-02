@@ -1,23 +1,4 @@
-import {
-  aivilizationHealthcarePolicyDefaults,
-  aivilizationCreditPolicyDefaults,
-  aivilizationEducationPolicyDefaults,
-  aivilizationEducationSystemPolicyDefaults,
-  aivilizationExternalTradePolicyDefaults,
-  aivilizationJobApplicationPolicyDefaults,
-  aivilizationLifestylePolicyDefaults,
-  aivilizationProductionPolicyDefaults,
-  aivilizationResidentialPhysiologyCaps,
-  aivilizationResidentialAssignmentPolicyDefaults,
-  aivilizationScenarioDefaults,
-  aivilizationSurvivalTimePolicyDefaults,
-  aivilizationTaxPolicyDefaults,
-  aivilizationWagePolicyDefaults,
-  jobTiers,
-  occupations,
-  V0_GOODS,
-  V0_OCCUPATIONS,
-} from '@aivilization/content';
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   createDeterministicStrategicPlanningPolicyManifest,
   createDeterministicGlobalSynthesisPolicyManifest,
@@ -29,12 +10,15 @@ import {
   WORLD_DECISION_CONTEXT_VIEW_VERSION,
 } from '@aivilization/agent-runtime';
 import {
+  assertValidResidentialAssignmentPolicy,
   createSocialOutcomePolicyManifest,
+  residentialTierUpgradePolicy,
   SOCIAL_OUTCOME_POLICY_VERSION,
   SOCIAL_RELATION_DECAY_POLICY_VERSION,
-  validateEducationSystemPolicy,
   type ConsumptionPolicy,
   type EducationSystemPolicy,
+  type OccupationCatalog,
+  type ResidentialAssignmentPolicy,
 } from '@aivilization/society';
 import type { GoodsCatalog } from '@aivilization/economy';
 import {
@@ -46,6 +30,7 @@ import {
   TOWN_SPATIAL_GRAPH_POLICY_VERSION,
   WORLD_PROJECTION_MEMORY_RETENTION_POLICY_VERSION,
   type RuntimeAgentCreatorIdentityRule,
+  type TownDefinition,
   type WorldCommandPolicies,
 } from '@aivilization/world';
 import {
@@ -60,7 +45,6 @@ import {
 } from './canonicalMemoryConsolidation';
 import {
   AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS,
-  createAivilizationResidentialAssignmentPolicy,
   type AivilizationExperimentalFeatureKey,
 } from './experimentalFeatures';
 import {
@@ -129,107 +113,8 @@ export type AivilizationExperimentalPolicySwitches = {
   readonly townConstruction?: boolean;
 };
 
-const canonicalLaborCost = {
-  energyCostPerHour: 10,
-  satietyCostPerHour: 10,
-} as const;
-
-const canonicalCriticalThresholds = {
-  energy: 1,
-  health: 1,
-} as const;
-
-const canonicalSleepPolicy = {
-  energyRecoveryPerSecond: 1,
-  maxEnergy: aivilizationScenarioDefaults.maxPhysiology.energy,
-} as const;
-
-const canonicalResidentialUpgradePolicy = {
-  maxResidentialTier: 6,
-  currencyCostPerTargetTier: 100,
-} as const;
-
-const canonicalEnterprisePolicy = {
-  policyVersion: 'agent-enterprise-v3',
-  minimumInitialCapital: 100,
-  maximumInitialCapital: 1_000_000,
-  maximumEmployees: 100,
-  solvency: {
-    evaluationCadenceMs: 3_600_000,
-    minimumCashBalance: 1,
-    gracePeriodMs: 21_600_000,
-  },
-  dividend: {
-    paymentCadenceMs: 86_400_000,
-    minimumCashReserve: 100,
-    payoutRatio: 0.25,
-  },
-} as const;
-
+/** final-consumption-v1 is the mechanism; which goods are final consumption goods is town data. */
 const FINAL_CONSUMPTION_POLICY_VERSION = 'final-consumption-v1';
-
-const canonicalExternalMarketPolicy = {
-  policyVersion: 'external-market-liquidity-v1',
-  cadenceMs: 3_600_000,
-  commodityReserveFloor: 25,
-  commodityReserveCeiling: 100_000,
-  currencyReserveFloor: 250,
-  currencyReserveCeiling: 1_000_000,
-  maxAdjustmentRatioPerCadence: 0.1,
-} as const;
-
-const canonicalPublicBudgetPolicy = {
-  policyVersion: 'public-budget-v1',
-  cadenceMs: 3_600_000,
-  minimumTreasuryReserve: 100,
-  allocations: [
-    { service: 'education', amountPerCadence: 10 },
-    { service: 'healthcare', amountPerCadence: 10 },
-    { service: 'infrastructure', amountPerCadence: 10 },
-  ],
-} as const;
-
-const canonicalCreditPolicy = aivilizationCreditPolicyDefaults;
-
-const canonicalExternalTradePolicy = aivilizationExternalTradePolicyDefaults;
-
-const canonicalEducationSystemPolicy: EducationSystemPolicy = {
-  policyVersion: aivilizationEducationSystemPolicyDefaults.policyVersion,
-  enabled: aivilizationEducationSystemPolicyDefaults.enabled,
-  levelScoreThresholds: [...aivilizationEducationSystemPolicyDefaults.levelScoreThresholds] as [
-    number,
-    number,
-    number,
-    number,
-    number,
-  ],
-  compulsoryLevels: [...aivilizationEducationSystemPolicyDefaults.compulsoryLevels] as (
-    | 0
-    | 1
-    | 2
-    | 3
-    | 4
-    | 5
-  )[],
-  levelTuitionPerHour: { ...aivilizationEducationSystemPolicyDefaults.levelTuitionPerHour },
-  employedStudyEfficiencyRatio:
-    aivilizationEducationSystemPolicyDefaults.employedStudyEfficiencyRatio,
-  examCycleDurationMs: aivilizationEducationSystemPolicyDefaults.examCycleDurationMs,
-  admissionQuotaByLevel: { ...aivilizationEducationSystemPolicyDefaults.admissionQuotaByLevel },
-  vocationalTrackShare: aivilizationEducationSystemPolicyDefaults.vocationalTrackShare,
-  vocationalTrackJobTierBonus: {
-    ...aivilizationEducationSystemPolicyDefaults.vocationalTrackJobTierBonus,
-  },
-  ...(aivilizationEducationSystemPolicyDefaults.wellbeingExamScoreBonus === undefined
-    ? {}
-    : {
-        wellbeingExamScoreBonus: {
-          ...aivilizationEducationSystemPolicyDefaults.wellbeingExamScoreBonus,
-        },
-      }),
-  source: aivilizationEducationSystemPolicyDefaults.source,
-};
-validateEducationSystemPolicy(canonicalEducationSystemPolicy);
 
 export type AivilizationWorldCommandPolicyOptions = {
   /**
@@ -248,12 +133,20 @@ export type AivilizationWorldCommandPolicyOptions = {
   readonly educationSystem?: EducationSystemPolicy;
 };
 
+/**
+ * The town's world command policies, assembled from its definition. `definition` defaults to v0
+ * only as a convenience for tests: every runtime, manifest and canonical path passes the town's
+ * definition explicitly (step 9 of the town-definition refactor decides whether to drop the
+ * default).
+ */
 export function createAivilizationWorldCommandPolicies(
   randomSeed?: string,
   agentRegistration?: AivilizationAgentRegistrationPolicyInput,
   experimental?: AivilizationExperimentalPolicySwitches,
   options?: AivilizationWorldCommandPolicyOptions,
+  definition: TownDefinition = TOWN_DEFINITION_V0,
 ): WorldCommandPolicyResolver {
+  const wage = definition.society.wage;
   return (projection) => {
     const basePolicies = createAivilizationWorldCommandPoliciesSnapshot(
       Object.values(projection.agents).map((agent) => agent.educationScore),
@@ -261,18 +154,16 @@ export function createAivilizationWorldCommandPolicies(
       agentRegistration,
       experimental,
       options,
+      definition,
     );
     return createProjectionBackedWorldCommandPolicies({
       basePolicies,
       projection,
       knowledgePremium: (effectiveKnowledgeThreshold) =>
-        1 +
-        effectiveKnowledgeThreshold *
-          aivilizationWagePolicyDefaults.knowledgePremiumPerEducationPoint,
-      shortTermAdjustment: aivilizationWagePolicyDefaults.shortTermAdjustment,
-      maxShortTermAdjustment: aivilizationWagePolicyDefaults.maxShortTermAdjustment,
-      missingMarketPriceIndexStrategy:
-        aivilizationWagePolicyDefaults.missingMarketPriceIndexStrategy,
+        1 + effectiveKnowledgeThreshold * wage.knowledgePremiumPerEducationPoint,
+      shortTermAdjustment: wage.shortTermAdjustment,
+      maxShortTermAdjustment: wage.maxShortTermAdjustment,
+      missingMarketPriceIndexStrategy: wage.missingMarketPriceIndexStrategy,
     });
   };
 }
@@ -283,7 +174,11 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
   agentRegistration?: AivilizationAgentRegistrationPolicyInput,
   experimental?: AivilizationExperimentalPolicySwitches,
   options?: AivilizationWorldCommandPolicyOptions,
+  /** Defaults to v0 for tests only; see `createAivilizationWorldCommandPolicies`. */
+  definition: TownDefinition = TOWN_DEFINITION_V0,
 ): WorldCommandPolicies {
+  const { economy, enterprise, credit, society } = definition;
+  const { physiology, survival } = society;
   const experimentalPolicies = AIVILIZATION_EXPERIMENTAL_FEATURE_SPECS.reduce(
     (policies, spec) =>
       spec.withCommandPolicy !== undefined && experimental?.[spec.key] === true
@@ -301,170 +196,153 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
             maxAgentsPerCreator: agentRegistration.maxAgentsPerCreator,
           },
         }),
-    goods: V0_GOODS,
-    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(V0_GOODS),
-    maxSatiety: aivilizationScenarioDefaults.maxPhysiology.satiety,
+    goods: economy.goods,
+    satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods),
+    maxSatiety: physiology.maximum.satiety,
     educationInvestment: {
-      currencyCostPerHour: aivilizationEducationPolicyDefaults.studyInvestment.currencyCostPerHour,
+      currencyCostPerHour: society.education.investment.currencyCostPerHour,
       inventoryCostsPerHour: {
-        ...aivilizationEducationPolicyDefaults.studyInvestment.inventoryCostsPerHour,
+        ...society.education.investment.inventoryCostsPerHour,
       },
     },
-    educationSystem: options?.educationSystem ?? canonicalEducationSystemPolicy,
-    wageCalculator: calculateOccupationWage,
-    // The town's occupation catalog (v0 here); excluded from the recorded world-policy digest.
-    occupations: V0_OCCUPATIONS,
-    laborCost: { ...canonicalLaborCost },
-    criticalThresholds: { ...canonicalCriticalThresholds },
-    residentialAssignment: createAivilizationResidentialAssignmentPolicy(),
+    educationSystem: options?.educationSystem ?? structuredClone(society.education.system),
+    wageCalculator: occupationBaseWage(society.occupations),
+    // The town's occupations: covered by the town-definition digest, not the world-policy one.
+    occupations: society.occupations,
+    laborCost: { ...physiology.laborCost },
+    criticalThresholds: { ...physiology.criticalThresholds },
+    residentialAssignment: residentialAssignmentPolicy(society.housing.assignment),
     residentialPhysiologyCaps: {
-      caps: aivilizationResidentialPhysiologyCaps.map((cap) => ({
+      caps: physiology.residentialCaps.map((cap) => ({
         residentialTier: cap.residentialTier,
         maxEnergy: cap.maxEnergy,
         maxSatiety: cap.maxSatiety,
         maxHealth: cap.maxHealth,
       })),
     },
-    sleep: { ...canonicalSleepPolicy },
+    sleep: {
+      energyRecoveryPerSecond: physiology.sleepEnergyRecoveryPerSecond,
+      maxEnergy: physiology.maximum.energy,
+    },
     seeDoctor: {
-      healthRecoveryPerSecond: 1,
-      maxHealth: aivilizationScenarioDefaults.maxPhysiology.health,
+      healthRecoveryPerSecond: society.healthcare.healthRecoveryPerSecond,
+      maxHealth: physiology.maximum.health,
       treatmentCost: {
-        currencyCostPerSecond:
-          aivilizationHealthcarePolicyDefaults.seeDoctorTreatmentCost.currencyCostPerSecond,
+        currencyCostPerSecond: society.healthcare.treatmentCost.currencyCostPerSecond,
       },
     },
     production: {
       efficiency: {
-        minEfficiency: aivilizationProductionPolicyDefaults.productionEfficiency.minEfficiency,
-        educationScoreForMaxEfficiency:
-          aivilizationProductionPolicyDefaults.productionEfficiency.educationScoreForMaxEfficiency,
-        educationLevelMultipliers: [
-          ...aivilizationProductionPolicyDefaults.productionEfficiency.educationLevelMultipliers,
-        ],
+        minEfficiency: economy.productionEfficiency.minEfficiency,
+        educationScoreForMaxEfficiency: economy.productionEfficiency.educationScoreForMaxEfficiency,
+        educationLevelMultipliers: [...economy.productionEfficiency.educationLevelMultipliers],
         physiologyCaps: {
-          caps: aivilizationProductionPolicyDefaults.productionEfficiency.physiologyCaps.caps.map(
-            (cap) => ({
-              residentialTier: cap.residentialTier,
-              maxEnergy: cap.maxEnergy,
-              maxSatiety: cap.maxSatiety,
-              maxHealth: cap.maxHealth,
-            }),
-          ),
+          caps: economy.productionEfficiency.physiologyCaps.caps.map((cap) => ({
+            residentialTier: cap.residentialTier,
+            maxEnergy: cap.maxEnergy,
+            maxSatiety: cap.maxSatiety,
+            maxHealth: cap.maxHealth,
+          })),
         },
         residentialTierForMaxEfficiency:
-          aivilizationProductionPolicyDefaults.productionEfficiency.residentialTierForMaxEfficiency,
+          economy.productionEfficiency.residentialTierForMaxEfficiency,
       },
     },
     tradeActivity: {
       durationSeconds: CANONICAL_TRADE_ACTIVITY_DURATION_SECONDS,
     },
     tax: {
-      policyVersion: aivilizationTaxPolicyDefaults.policyVersion,
-      neutralRate: aivilizationTaxPolicyDefaults.neutralRate,
-      incomeTaxBrackets: aivilizationTaxPolicyDefaults.incomeTaxBrackets.map((bracket) => ({
+      policyVersion: society.tax.policyVersion,
+      neutralRate: society.tax.neutralRate,
+      incomeTaxBrackets: society.tax.incomeTaxBrackets.map((bracket) => ({
         ...bracket,
       })),
-      tradeTaxRate: aivilizationTaxPolicyDefaults.tradeTaxRate,
-      dividendTaxRate: aivilizationTaxPolicyDefaults.dividendTaxRate,
-      source: aivilizationTaxPolicyDefaults.source,
+      tradeTaxRate: society.tax.tradeTaxRate,
+      ...(society.tax.dividendTaxRate === undefined
+        ? {}
+        : { dividendTaxRate: society.tax.dividendTaxRate }),
+      source: society.tax.source,
     },
     lifestyle: {
-      policyVersion: aivilizationLifestylePolicyDefaults.policyVersion,
-      netWorthBoundaries: [...aivilizationLifestylePolicyDefaults.netWorthBoundaries] as [
-        number,
-        number,
-        number,
-      ],
-      strugglingNonSurvivalSpendCapRatio:
-        aivilizationLifestylePolicyDefaults.strugglingNonSurvivalSpendCapRatio,
-      ...(aivilizationLifestylePolicyDefaults.wellbeingSpendCapMultiplierRange === undefined
+      policyVersion: society.lifestyle.policyVersion,
+      netWorthBoundaries: [...society.lifestyle.netWorthBoundaries] as [number, number, number],
+      strugglingNonSurvivalSpendCapRatio: society.lifestyle.strugglingNonSurvivalSpendCapRatio,
+      ...(society.lifestyle.wellbeingSpendCapMultiplierRange === undefined
         ? {}
         : {
             wellbeingSpendCapMultiplierRange: [
-              ...aivilizationLifestylePolicyDefaults.wellbeingSpendCapMultiplierRange,
+              ...society.lifestyle.wellbeingSpendCapMultiplierRange,
             ] as [number, number],
           }),
-      source: aivilizationLifestylePolicyDefaults.source,
+      source: society.lifestyle.source,
     },
-    consumption: createConsumptionPolicy(V0_GOODS),
+    consumption: createConsumptionPolicy(economy.goods),
     ...(experimental?.townCarryingCapacity === true
       ? {}
-      : { externalMarket: { ...canonicalExternalMarketPolicy } }),
+      : { externalMarket: { ...economy.externalMarket } }),
     publicBudget: {
-      ...canonicalPublicBudgetPolicy,
-      allocations: canonicalPublicBudgetPolicy.allocations.map((allocation) => ({ ...allocation })),
+      ...society.publicBudget,
+      allocations: society.publicBudget.allocations.map((allocation) => ({ ...allocation })),
     },
-    credit: { ...canonicalCreditPolicy },
-    externalTrade: { ...canonicalExternalTradePolicy },
-    enterprise: {
-      ...canonicalEnterprisePolicy,
-      solvency: { ...canonicalEnterprisePolicy.solvency },
-      dividend: { ...canonicalEnterprisePolicy.dividend },
-    },
+    credit: { ...credit.bank },
+    externalTrade: { ...economy.externalTrade },
+    enterprise: structuredClone(enterprise.firms),
     jobApplication: {
       populationEducationScores,
-      quotaByResidentialTier: [
-        ...aivilizationJobApplicationPolicyDefaults.applicationQuota.quotaByResidentialTier,
-      ],
+      quotaByResidentialTier: [...society.jobApplication.applicationQuota.quotaByResidentialTier],
       recruitmentCycle: {
-        policyVersion: aivilizationJobApplicationPolicyDefaults.recruitmentCycle.policyVersion,
-        cycleDurationMs: aivilizationJobApplicationPolicyDefaults.recruitmentCycle.cycleDurationMs,
+        policyVersion: society.jobApplication.recruitmentCycle.policyVersion,
+        cycleDurationMs: society.jobApplication.recruitmentCycle.cycleDurationMs,
         defaultOccupationCapacity:
-          aivilizationJobApplicationPolicyDefaults.recruitmentCycle.defaultOccupationCapacity,
+          society.jobApplication.recruitmentCycle.defaultOccupationCapacity,
         occupationCapacityOverrides: {
-          ...aivilizationJobApplicationPolicyDefaults.recruitmentCycle.occupationCapacityOverrides,
+          ...society.jobApplication.recruitmentCycle.occupationCapacityOverrides,
         },
       },
     },
-    residentialTierUpgrade: {
-      maxResidentialTier: canonicalResidentialUpgradePolicy.maxResidentialTier,
-      costs: jobTiers
-        .filter((tier) => tier.tier > 1)
-        .map((tier) => ({
-          targetResidentialTier: tier.tier,
-          currencyCost: tier.tier * canonicalResidentialUpgradePolicy.currencyCostPerTargetTier,
-          minEducationScore: tier.minEducationScore,
-          ...(tier.prerequisiteCommodity === null
-            ? {}
-            : { inventoryCosts: { [tier.prerequisiteCommodity]: 1 } }),
-        })),
-    },
+    residentialTierUpgrade: residentialTierUpgradePolicy(
+      society.housing.upgrade,
+      society.occupations.jobLadder,
+    ),
     sleepDeprivation: {
-      energyThreshold: aivilizationSurvivalTimePolicyDefaults.sleepDeprivation.energyThreshold,
-      healthDecayPerSecond:
-        aivilizationSurvivalTimePolicyDefaults.sleepDeprivation.healthDecayPerSecond,
-      minHealth: aivilizationSurvivalTimePolicyDefaults.sleepDeprivation.minHealth,
+      energyThreshold: survival.sleepDeprivation.energyThreshold,
+      healthDecayPerSecond: survival.sleepDeprivation.healthDecayPerSecond,
+      minHealth: survival.sleepDeprivation.minHealth,
     },
     stochasticIllness: {
-      policyVersion: aivilizationSurvivalTimePolicyDefaults.stochasticIllness.policyVersion,
-      settlementCadenceMs:
-        aivilizationSurvivalTimePolicyDefaults.stochasticIllness.settlementCadenceMs,
-      illnessProbabilityPercentPerHour:
-        aivilizationSurvivalTimePolicyDefaults.stochasticIllness.illnessProbabilityPercentPerHour,
-      healthDamage: aivilizationSurvivalTimePolicyDefaults.stochasticIllness.healthDamage,
-      minHealth: aivilizationSurvivalTimePolicyDefaults.stochasticIllness.minHealth,
+      policyVersion: survival.stochasticIllness.policyVersion,
+      settlementCadenceMs: survival.stochasticIllness.settlementCadenceMs,
+      illnessProbabilityPercentPerHour: survival.stochasticIllness.illnessProbabilityPercentPerHour,
+      healthDamage: survival.stochasticIllness.healthDamage,
+      minHealth: survival.stochasticIllness.minHealth,
     },
     residentialUpkeep: {
-      policyVersion: aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.policyVersion,
-      costs: aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.costs.map((cost) => ({
+      policyVersion: survival.residentialUpkeep.policyVersion,
+      costs: survival.residentialUpkeep.costs.map((cost) => ({
         residentialTier: cost.residentialTier,
         currencyCostPerHour: cost.currencyCostPerHour,
       })),
-      arrearsDowngradeThresholdHours:
-        aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.arrearsDowngradeThresholdHours,
-      landValueCoefficientPerHour:
-        aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.landValueCoefficientPerHour,
+      ...(survival.residentialUpkeep.arrearsDowngradeThresholdHours === undefined
+        ? {}
+        : {
+            arrearsDowngradeThresholdHours:
+              survival.residentialUpkeep.arrearsDowngradeThresholdHours,
+          }),
+      ...(survival.residentialUpkeep.landValueCoefficientPerHour === undefined
+        ? {}
+        : {
+            landValueCoefficientPerHour: survival.residentialUpkeep.landValueCoefficientPerHour,
+          }),
     },
     landValue: {
-      policyVersion: aivilizationSurvivalTimePolicyDefaults.landValue.policyVersion,
-      updateCadenceMs: aivilizationSurvivalTimePolicyDefaults.landValue.updateCadenceMs,
-      baseline: aivilizationSurvivalTimePolicyDefaults.landValue.baseline,
-      populationWeight: aivilizationSurvivalTimePolicyDefaults.landValue.populationWeight,
-      liquidityWeight: aivilizationSurvivalTimePolicyDefaults.landValue.liquidityWeight,
-      smoothingFactor: aivilizationSurvivalTimePolicyDefaults.landValue.smoothingFactor,
-      minIndex: aivilizationSurvivalTimePolicyDefaults.landValue.minIndex,
-      maxIndex: aivilizationSurvivalTimePolicyDefaults.landValue.maxIndex,
+      policyVersion: survival.landValue.policyVersion,
+      updateCadenceMs: survival.landValue.updateCadenceMs,
+      baseline: survival.landValue.baseline,
+      populationWeight: survival.landValue.populationWeight,
+      liquidityWeight: survival.landValue.liquidityWeight,
+      smoothingFactor: survival.landValue.smoothingFactor,
+      minIndex: survival.landValue.minIndex,
+      maxIndex: survival.landValue.maxIndex,
     },
     ...(options?.timeSettlementAmortizationBuckets === undefined
       ? {}
@@ -477,18 +355,14 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
       ? {}
       : {
           physiologicalSafetyNet: {
-            policyVersion:
-              aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet.policyVersion,
+            policyVersion: survival.physiologicalSafetyNet.policyVersion,
             criticalThresholds: {
-              ...aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet.criticalThresholds,
+              ...survival.physiologicalSafetyNet.criticalThresholds,
             },
-            persistenceDurationMs:
-              aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet.persistenceDurationMs,
-            grantCooldownMs:
-              aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet.grantCooldownMs,
+            persistenceDurationMs: survival.physiologicalSafetyNet.persistenceDurationMs,
+            grantCooldownMs: survival.physiologicalSafetyNet.grantCooldownMs,
             essentialInventoryTargets: {
-              ...aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet
-                .essentialInventoryTargets,
+              ...survival.physiologicalSafetyNet.essentialInventoryTargets,
             },
           },
         }),
@@ -598,8 +472,12 @@ export function createAivilizationWorldPolicyManifest(
      */
     readonly educationSystem?: EducationSystemPolicy;
   } = {},
+  /** Defaults to v0 for tests only; the canonical path passes v0 explicitly. */
+  definition: TownDefinition = TOWN_DEFINITION_V0,
 ) {
-  const educationSystemPolicy = input.educationSystem ?? aivilizationEducationSystemPolicyDefaults;
+  const { economy, enterprise, credit, society } = definition;
+  const { physiology, survival } = society;
+  const educationSystemPolicy = input.educationSystem ?? society.education.system;
   const experimentalPolicyVersions: Partial<Record<AivilizationExperimentalFeatureKey, string>> =
     {};
   const experimentalParameters: Partial<Record<AivilizationExperimentalFeatureKey, unknown>> = {};
@@ -612,7 +490,7 @@ export function createAivilizationWorldPolicyManifest(
   const manifest = {
     schemaVersion: AIVILIZATION_WORLD_POLICY_MANIFEST_SCHEMA_VERSION,
     policyVersions: {
-      educationInvestment: aivilizationEducationPolicyDefaults.studyInvestment.policyVersion,
+      educationInvestment: society.education.investment.policyVersion,
       educationSystem: educationSystemPolicy.policyVersion,
       educationAccumulation: CANONICAL_EDUCATION_ACCUMULATION_POLICY_VERSION,
       educationOpportunityCost: EDUCATION_OPPORTUNITY_COST_POLICY_VERSION,
@@ -633,29 +511,28 @@ export function createAivilizationWorldPolicyManifest(
       socialOutcome: SOCIAL_OUTCOME_POLICY_VERSION,
       socialRelationDecay: SOCIAL_RELATION_DECAY_POLICY_VERSION,
       townSpatialGraph: TOWN_SPATIAL_GRAPH_POLICY_VERSION,
-      wageRegime: aivilizationWagePolicyDefaults.policyVersion,
-      tax: aivilizationTaxPolicyDefaults.policyVersion,
-      lifestyle: aivilizationLifestylePolicyDefaults.policyVersion,
+      wageRegime: society.wage.policyVersion,
+      tax: society.tax.policyVersion,
+      lifestyle: society.lifestyle.policyVersion,
       consumption: FINAL_CONSUMPTION_POLICY_VERSION,
       ...(input.townCarryingCapacity === true
         ? {}
-        : { externalMarket: canonicalExternalMarketPolicy.policyVersion }),
-      publicBudget: canonicalPublicBudgetPolicy.policyVersion,
-      credit: canonicalCreditPolicy.policyVersion,
-      externalTrade: canonicalExternalTradePolicy.policyVersion,
-      enterprise: canonicalEnterprisePolicy.policyVersion,
-      applicationQuota: aivilizationJobApplicationPolicyDefaults.applicationQuota.policyVersion,
-      recruitmentCycle: aivilizationJobApplicationPolicyDefaults.recruitmentCycle.policyVersion,
+        : { externalMarket: economy.externalMarket.policyVersion }),
+      publicBudget: society.publicBudget.policyVersion,
+      credit: credit.bank.policyVersion,
+      externalTrade: economy.externalTrade.policyVersion,
+      enterprise: enterprise.firms.policyVersion,
+      applicationQuota: society.jobApplication.applicationQuota.policyVersion,
+      recruitmentCycle: society.jobApplication.recruitmentCycle.policyVersion,
       ...(input.townCarryingCapacity === true
         ? {}
         : {
-            physiologicalSafetyNet:
-              aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet.policyVersion,
+            physiologicalSafetyNet: survival.physiologicalSafetyNet.policyVersion,
           }),
-      residentialUpkeep: aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.policyVersion,
-      residentialAssignment: aivilizationResidentialAssignmentPolicyDefaults.policyVersion,
-      landValue: aivilizationSurvivalTimePolicyDefaults.landValue.policyVersion,
-      stochasticIllness: aivilizationSurvivalTimePolicyDefaults.stochasticIllness.policyVersion,
+      residentialUpkeep: survival.residentialUpkeep.policyVersion,
+      residentialAssignment: society.housing.assignment.policyVersion,
+      landValue: survival.landValue.policyVersion,
+      stochasticIllness: survival.stochasticIllness.policyVersion,
       memoryConsolidation: CANONICAL_MEMORY_CONSOLIDATION_POLICY_ID,
       worldProjectionMemoryRetention: WORLD_PROJECTION_MEMORY_RETENTION_POLICY_VERSION,
       ...experimentalPolicyVersions,
@@ -673,14 +550,14 @@ export function createAivilizationWorldPolicyManifest(
     },
     parameters: {
       townSpatialGraph: createTownSpatialGraphPolicyManifest(),
-      maxPhysiology: { ...aivilizationScenarioDefaults.maxPhysiology },
-      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(V0_GOODS),
-      laborCost: { ...canonicalLaborCost },
-      criticalThresholds: { ...canonicalCriticalThresholds },
+      maxPhysiology: { ...physiology.maximum },
+      satietyRecoveryByCommodity: createSatietyRecoveryByCommodity(economy.goods),
+      laborCost: { ...physiology.laborCost },
+      criticalThresholds: { ...physiology.criticalThresholds },
       educationInvestment: {
-        ...aivilizationEducationPolicyDefaults.studyInvestment,
+        ...society.education.investment,
         inventoryCostsPerHour: {
-          ...aivilizationEducationPolicyDefaults.studyInvestment.inventoryCostsPerHour,
+          ...society.education.investment.inventoryCostsPerHour,
         },
       },
       educationSystem: {
@@ -720,18 +597,18 @@ export function createAivilizationWorldPolicyManifest(
         dialogue: createSocialDialoguePolicyManifest(),
         outcome: createSocialOutcomePolicyManifest(),
       },
-      wageRegime: { ...aivilizationWagePolicyDefaults },
+      wageRegime: { ...society.wage },
       tax: {
-        ...aivilizationTaxPolicyDefaults,
-        incomeTaxBrackets: aivilizationTaxPolicyDefaults.incomeTaxBrackets.map((bracket) => ({
+        ...society.tax,
+        incomeTaxBrackets: society.tax.incomeTaxBrackets.map((bracket) => ({
           ...bracket,
         })),
       },
       lifestyle: {
-        ...aivilizationLifestylePolicyDefaults,
-        netWorthBoundaries: [...aivilizationLifestylePolicyDefaults.netWorthBoundaries],
+        ...society.lifestyle,
+        netWorthBoundaries: [...society.lifestyle.netWorthBoundaries],
       },
-      consumption: createConsumptionPolicy(V0_GOODS),
+      consumption: createConsumptionPolicy(economy.goods),
       ...(input.townCarryingCapacity === true
         ? {
             externalMarket: {
@@ -739,98 +616,93 @@ export function createAivilizationWorldPolicyManifest(
               reason: 'explicit-external-trade-only',
             },
           }
-        : { externalMarket: { ...canonicalExternalMarketPolicy } }),
+        : { externalMarket: { ...economy.externalMarket } }),
       publicBudget: {
-        ...canonicalPublicBudgetPolicy,
-        allocations: canonicalPublicBudgetPolicy.allocations.map((allocation) => ({
+        ...society.publicBudget,
+        allocations: society.publicBudget.allocations.map((allocation) => ({
           ...allocation,
         })),
       },
-      credit: { ...canonicalCreditPolicy },
-      externalTrade: { ...canonicalExternalTradePolicy },
-      enterprise: {
-        ...canonicalEnterprisePolicy,
-        solvency: { ...canonicalEnterprisePolicy.solvency },
-        dividend: { ...canonicalEnterprisePolicy.dividend },
-      },
+      credit: { ...credit.bank },
+      externalTrade: { ...economy.externalTrade },
+      enterprise: structuredClone(enterprise.firms),
       applicationQuota: {
-        ...aivilizationJobApplicationPolicyDefaults.applicationQuota,
-        quotaByResidentialTier: [
-          ...aivilizationJobApplicationPolicyDefaults.applicationQuota.quotaByResidentialTier,
-        ],
+        ...society.jobApplication.applicationQuota,
+        quotaByResidentialTier: [...society.jobApplication.applicationQuota.quotaByResidentialTier],
       },
       recruitmentCycle: {
-        ...aivilizationJobApplicationPolicyDefaults.recruitmentCycle,
+        ...society.jobApplication.recruitmentCycle,
         occupationCapacityOverrides: {
-          ...aivilizationJobApplicationPolicyDefaults.recruitmentCycle.occupationCapacityOverrides,
+          ...society.jobApplication.recruitmentCycle.occupationCapacityOverrides,
         },
       },
-      residentialPhysiologyCaps: aivilizationResidentialPhysiologyCaps.map((cap) => ({ ...cap })),
-      sleep: { ...canonicalSleepPolicy },
+      residentialPhysiologyCaps: physiology.residentialCaps.map((cap) => ({ ...cap })),
+      sleep: {
+        energyRecoveryPerSecond: physiology.sleepEnergyRecoveryPerSecond,
+        maxEnergy: physiology.maximum.energy,
+      },
       healthcare: {
-        healthRecoveryPerSecond: 1,
-        maxHealth: aivilizationScenarioDefaults.maxPhysiology.health,
+        healthRecoveryPerSecond: society.healthcare.healthRecoveryPerSecond,
+        maxHealth: physiology.maximum.health,
         treatmentCost: {
-          ...aivilizationHealthcarePolicyDefaults.seeDoctorTreatmentCost,
+          ...society.healthcare.treatmentCost,
         },
       },
       production: {
-        ...aivilizationProductionPolicyDefaults.productionEfficiency,
+        ...economy.productionEfficiency,
         physiologyCaps: {
-          caps: aivilizationProductionPolicyDefaults.productionEfficiency.physiologyCaps.caps.map(
-            (cap) => ({ ...cap }),
-          ),
+          caps: economy.productionEfficiency.physiologyCaps.caps.map((cap) => ({ ...cap })),
         },
       },
       survival: {
-        sleepDeprivation: { ...aivilizationSurvivalTimePolicyDefaults.sleepDeprivation },
-        stochasticIllness: { ...aivilizationSurvivalTimePolicyDefaults.stochasticIllness },
+        sleepDeprivation: { ...survival.sleepDeprivation },
+        stochasticIllness: { ...survival.stochasticIllness },
         residentialUpkeep: {
-          policyVersion: aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.policyVersion,
-          costs: aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.costs.map((cost) => ({
+          policyVersion: survival.residentialUpkeep.policyVersion,
+          costs: survival.residentialUpkeep.costs.map((cost) => ({
             ...cost,
           })),
-          arrearsDowngradeThresholdHours:
-            aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.arrearsDowngradeThresholdHours,
-          landValueCoefficientPerHour:
-            aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.landValueCoefficientPerHour,
+          arrearsDowngradeThresholdHours: survival.residentialUpkeep.arrearsDowngradeThresholdHours,
+          landValueCoefficientPerHour: survival.residentialUpkeep.landValueCoefficientPerHour,
         },
-        landValue: { ...aivilizationSurvivalTimePolicyDefaults.landValue },
+        landValue: { ...survival.landValue },
         ...(input.townCarryingCapacity === true
           ? { physiologicalSafetyNet: { enabled: false, reason: 'no-unfunded-inventory-grants' } }
           : {
               physiologicalSafetyNet: {
-                ...aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet,
+                ...survival.physiologicalSafetyNet,
                 criticalThresholds: {
-                  ...aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet
-                    .criticalThresholds,
+                  ...survival.physiologicalSafetyNet.criticalThresholds,
                 },
                 essentialInventoryTargets: {
-                  ...aivilizationSurvivalTimePolicyDefaults.physiologicalSafetyNet
-                    .essentialInventoryTargets,
+                  ...survival.physiologicalSafetyNet.essentialInventoryTargets,
                 },
               },
             }),
       },
       residentialUpgrade: {
-        ...canonicalResidentialUpgradePolicy,
-        costs: jobTiers
+        ...society.housing.upgrade,
+        costs: (society.occupations.jobLadder ?? [])
           .filter((tier) => tier.tier > 1)
           .map((tier) => ({
             targetResidentialTier: tier.tier,
-            currencyCost: tier.tier * canonicalResidentialUpgradePolicy.currencyCostPerTargetTier,
+            currencyCost: tier.tier * society.housing.upgrade.currencyCostPerTargetTier,
             minEducationScore: tier.minEducationScore,
             prerequisiteCommodity: tier.prerequisiteCommodity,
           })),
       },
-      residentialAssignment: { ...aivilizationResidentialAssignmentPolicyDefaults },
-      occupations: occupations.map((occupation) => ({ ...occupation })),
+      residentialAssignment: { ...society.housing.assignment },
+      // paper-occupation-catalog-v1 records the paper's rows: the wage regime is its tier's column.
+      occupations: society.occupations.occupations.map(({ wageRegime, ...row }) => {
+        void wageRegime;
+        return row;
+      }),
       ...experimentalParameters,
     },
   } as const;
   return {
     ...manifest,
-    policyRegistry: createCanonicalPolicyRegistry(manifest),
+    policyRegistry: createCanonicalPolicyRegistry(manifest, definition),
   } as const;
 }
 
@@ -845,10 +717,13 @@ type CanonicalPolicyRegistryEntry = {
   readonly compatibilityBoundary: string;
 };
 
-function createCanonicalPolicyRegistry(manifest: {
-  readonly policyVersions: Readonly<Record<string, string>>;
-  readonly parameters: Readonly<Record<string, unknown>>;
-}) {
+function createCanonicalPolicyRegistry(
+  manifest: {
+    readonly policyVersions: Readonly<Record<string, string>>;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  },
+  { economy, enterprise, credit, society }: TownDefinition,
+) {
   const entries = [
     registryEntry(
       'townSpatialGraph',
@@ -894,7 +769,7 @@ function createCanonicalPolicyRegistry(manifest: {
     ),
     registryEntry(
       'educationSystem',
-      aivilizationEducationSystemPolicyDefaults.policyVersion,
+      society.education.system.policyVersion,
       ['educationSystem'],
       'repository-defined',
       'The paper models education as a continuous score; discrete levels, the nine-year compulsory stage, thresholds, tuition rates, the employed-study efficiency penalty, the exam-release cadence/quotas/track share, and the vocational-track job-tier bonus are repository-defined.',
@@ -961,7 +836,7 @@ function createCanonicalPolicyRegistry(manifest: {
     ),
     registryEntry(
       'tax',
-      aivilizationTaxPolicyDefaults.policyVersion,
+      society.tax.policyVersion,
       ['tax'],
       'repository-defined',
       'The paper does not model taxation; brackets, the neutral rate, the trade tax rate, and the dividend tax rate are repository-defined.',
@@ -982,35 +857,35 @@ function createCanonicalPolicyRegistry(manifest: {
     ),
     registryEntry(
       'externalMarket',
-      canonicalExternalMarketPolicy.policyVersion,
+      economy.externalMarket.policyVersion,
       ['externalMarket'],
       'repository-defined',
       'External reserve rebalancing is a repository-defined liquidity backstop for thin or isolated regional markets.',
     ),
     registryEntry(
       'publicBudget',
-      canonicalPublicBudgetPolicy.policyVersion,
+      society.publicBudget.policyVersion,
       ['publicBudget'],
       'repository-defined',
       'Treasury reserve and public-service allocation rules are repository-defined extensions that close the fiscal spending loop.',
     ),
     registryEntry(
       'credit',
-      canonicalCreditPolicy.policyVersion,
+      credit.bank.policyVersion,
       ['credit'],
       'repository-defined',
       'The paper does not model banking; town-bank deposit/loan rates, the reserve requirement, the missed-payment grace window, and the history-scaled credit-limit schedule are repository-defined.',
     ),
     registryEntry(
       'externalTrade',
-      canonicalExternalTradePolicy.policyVersion,
+      economy.externalTrade.policyVersion,
       ['externalTrade'],
       'repository-defined',
       'The paper does not model external trade; the rolling net-export balance, its 1% decay, and the saturating sqrt-balance price impact are repository-defined, benchmarked against the CS2 TradeSystem.',
     ),
     registryEntry(
       'enterprise',
-      canonicalEnterprisePolicy.policyVersion,
+      enterprise.firms.policyVersion,
       ['enterprise'],
       'repository-defined',
       'Enterprise ownership, capitalization, employment, and closure rules are repository-defined extensions to the agent economy.',
@@ -1073,7 +948,7 @@ function createCanonicalPolicyRegistry(manifest: {
     ),
     registryEntry(
       'residentialAssignment',
-      aivilizationResidentialAssignmentPolicyDefaults.policyVersion,
+      society.housing.assignment.policyVersion,
       ['residentialAssignment'],
       'repository-defined',
       'Durable home assignment is distinct from physical location; the authority freezes vacancy evidence and deterministic migrant selection.',
@@ -1146,12 +1021,24 @@ function createConsumptionPolicy(goods: GoodsCatalog): ConsumptionPolicy {
   };
 }
 
-function calculateOccupationWage(occupationName: string): number {
-  const occupation = V0_OCCUPATIONS.occupations.find(
-    (candidate) => candidate.name === occupationName,
-  );
-  if (occupation === undefined) {
-    throw new Error(`unknown occupation: ${occupationName}`);
-  }
-  return occupation.baseWage;
+/** Base wages from the town's occupations (the projection-backed policies index them later). */
+function occupationBaseWage(catalog: OccupationCatalog): (occupationName: string) => number {
+  return (occupationName) => {
+    const occupation = catalog.occupations.find((candidate) => candidate.name === occupationName);
+    if (occupation === undefined) {
+      throw new Error(`unknown occupation: ${occupationName}`);
+    }
+    return occupation.baseWage;
+  };
+}
+
+function residentialAssignmentPolicy(
+  terms: ResidentialAssignmentPolicy,
+): ResidentialAssignmentPolicy {
+  const policy: ResidentialAssignmentPolicy = {
+    policyVersion: terms.policyVersion,
+    arrivalSelection: terms.arrivalSelection,
+  };
+  assertValidResidentialAssignmentPolicy(policy);
+  return policy;
 }

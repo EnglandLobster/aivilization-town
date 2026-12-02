@@ -1,3 +1,4 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { validateEducationSystemPolicy } from '@aivilization/society';
 import { isDeepStrictEqual } from 'node:util';
 import type { WorldProjection } from '@aivilization/world';
@@ -36,8 +37,9 @@ export function resolveCanonicalPolicyContinuation(
     }
   }
   if (configuration.educationSystem) validateEducationSystemPolicy(configuration.educationSystem);
+  // A canonical continuation is the v0 town: its manifest and policies come from v0.
   const expected: unknown = JSON.parse(
-    JSON.stringify(createAivilizationWorldPolicyManifest(configuration)),
+    JSON.stringify(createAivilizationWorldPolicyManifest(configuration, TOWN_DEFINITION_V0)),
   );
   if (!isDeepStrictEqual(expected, source.sourcePolicyManifest))
     throw new Error('canonical-policy-source-manifest-mismatch');
@@ -46,6 +48,7 @@ export function resolveCanonicalPolicyContinuation(
     configuration.agentRegistration,
     configuration,
     configuration.educationSystem ? { educationSystem: configuration.educationSystem } : undefined,
+    TOWN_DEFINITION_V0,
   )(world);
   // The migrated journal is the whole-world authority. These must never run once per compute partition.
   return {

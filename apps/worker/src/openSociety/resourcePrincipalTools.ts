@@ -29,6 +29,7 @@ import { principalVisibleTo, constructionVisibleTo } from './resourceControlAcce
 import { ToolRefusal, pageItems, stringArg } from './arguments';
 import { digest } from './journal';
 import { openWorldPolicies } from './manifest';
+import { townDefinitionOf } from './townDefinition';
 
 /** Closed envelope validation precedes the asserted input type at this adapter boundary. */
 function parse(name: string, value: unknown): PrincipalRequest {
@@ -126,7 +127,13 @@ function execute(
       ...context,
       command,
       authorization: materialAuthorization(s, () => undefined),
-      policies: openWorldPolicies(m.seed, s.world, m.rhythm, m.canonicalPolicyContinuation),
+      policies: openWorldPolicies(
+        m.seed,
+        s.world,
+        m.rhythm,
+        m.canonicalPolicyContinuation,
+        townDefinitionOf(m),
+      ),
     });
   })();
   if (!d.accepted) throw new ToolRefusal(d.reason);

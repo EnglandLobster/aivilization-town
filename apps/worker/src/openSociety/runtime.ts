@@ -58,7 +58,7 @@ import {
   boundaryAvailability,
 } from './capabilityBoundaries';
 import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
-import type { WorldEvent } from '@aivilization/world';
+import type { TownDefinition, WorldEvent } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
 import { executeLogisticsTool } from './logisticsTools';
@@ -81,6 +81,7 @@ import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
 import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
 import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
+import { verifiedTownDefinition } from './townDefinition';
 import { executeScheduleTool } from './scheduleTools';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
@@ -98,6 +99,8 @@ import type {
 
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
+  /** What this town is, resolved and verified once on open. */
+  readonly townDefinition: TownDefinition;
   constructor(
     rootDir: string,
     manifest?: OpenSocietyManifest,
@@ -106,6 +109,7 @@ export class OpenSocietyRuntime {
     validateCapabilityBoundaries(OPEN_SOCIETY_TOOLS);
     this.journal = new OpenSocietyJournal(rootDir, manifest, storage);
     try {
+      this.townDefinition = verifiedTownDefinition(this.manifest);
       if (
         this.manifest.canonicalPolicyContinuation &&
         this.manifest.provenance.worldPolicyAdapter !== 'canonical-policy-continuation-v1'
@@ -118,6 +122,7 @@ export class OpenSocietyRuntime {
             this.manifest.initialWorld,
             this.manifest.rhythm,
             this.manifest.canonicalPolicyContinuation,
+            this.townDefinition,
           ),
         ) !== digest(this.manifest.worldPolicies)
       ) {
@@ -988,6 +993,7 @@ export class OpenSocietyRuntime {
               before.world,
               this.manifest.rhythm,
               this.manifest.canonicalPolicyContinuation,
+              this.townDefinition,
             ),
             actorId: 'system',
             requestId: `${requestId}-step-${events.length}`,
@@ -1600,6 +1606,7 @@ export class OpenSocietyRuntime {
       this.state.world,
       this.manifest.rhythm,
       this.manifest.canonicalPolicyContinuation,
+      this.townDefinition,
     );
   }
   private failure(error: string): OpenToolResult {

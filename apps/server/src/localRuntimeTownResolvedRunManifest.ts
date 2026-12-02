@@ -1,3 +1,4 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertReproducibleSourceRevision,
   createFileEventStoreRuntimeIndexPolicyManifest,
@@ -62,35 +63,41 @@ export function createCanonicalLocalRuntimeTownResolvedRunManifest(
   const educationSystemOverride = createLocalRuntimeTownEducationSystemPolicyOverride(
     config.profileId,
   );
-  const worldPolicyManifest = createAivilizationWorldPolicyManifest({
-    ...(config.participantAccess?.mode !== 'authenticated'
-      ? {}
-      : {
-          agentRegistration: {
-            maxAgentsPerCreator: config.participantAccess.maxAgentsPerParticipant,
-            creatorIdentityRule: 'authenticated-principal-subject',
-          },
-        }),
-    ...(config.townWeatherEnabled ? { townWeather: true } : {}),
-    ...(config.townConditionsEnabled ? { townConditions: true } : {}),
-    ...(config.townBulletinEnabled ? { townBulletin: true } : {}),
-    ...(config.socialMattersEnabled ? { socialMatters: true } : {}),
-    ...(config.townConflictEnabled ? { townConflict: true } : {}),
-    ...(config.townWellbeingEnabled ? { townWellbeing: true } : {}),
-    ...(config.townCalendarEnabled ? { townCalendar: true } : {}),
-    ...(config.townLifecycleEnabled ? { townLifecycle: true } : {}),
-    ...(config.townDiscourseEnabled ? { townDiscourse: true } : {}),
-    ...(config.townCollectiveActionEnabled ? { townCollectiveAction: true } : {}),
-    ...(config.townMigrationEnabled ? { townMigration: true } : {}),
-    ...(config.townServiceQualityEnabled ? { townServiceQuality: true } : {}),
-    ...(config.townGovernanceEnabled ? { townGovernance: true } : {}),
-    ...(config.townSurvivalPressureEnabled ? { townSurvivalPressure: true } : {}),
-    ...(config.townCarryingCapacityEnabled ? { townCarryingCapacity: true } : {}),
-    ...(config.townConstructionEnabled ? { townConstruction: true } : {}),
-    // The paper-ablation cohort runs with the education system disabled;
-    // record that override so the manifest provenance matches the runtime.
-    ...(educationSystemOverride === undefined ? {} : { educationSystem: educationSystemOverride }),
-  });
+  const worldPolicyManifest = createAivilizationWorldPolicyManifest(
+    {
+      ...(config.participantAccess?.mode !== 'authenticated'
+        ? {}
+        : {
+            agentRegistration: {
+              maxAgentsPerCreator: config.participantAccess.maxAgentsPerParticipant,
+              creatorIdentityRule: 'authenticated-principal-subject',
+            },
+          }),
+      ...(config.townWeatherEnabled ? { townWeather: true } : {}),
+      ...(config.townConditionsEnabled ? { townConditions: true } : {}),
+      ...(config.townBulletinEnabled ? { townBulletin: true } : {}),
+      ...(config.socialMattersEnabled ? { socialMatters: true } : {}),
+      ...(config.townConflictEnabled ? { townConflict: true } : {}),
+      ...(config.townWellbeingEnabled ? { townWellbeing: true } : {}),
+      ...(config.townCalendarEnabled ? { townCalendar: true } : {}),
+      ...(config.townLifecycleEnabled ? { townLifecycle: true } : {}),
+      ...(config.townDiscourseEnabled ? { townDiscourse: true } : {}),
+      ...(config.townCollectiveActionEnabled ? { townCollectiveAction: true } : {}),
+      ...(config.townMigrationEnabled ? { townMigration: true } : {}),
+      ...(config.townServiceQualityEnabled ? { townServiceQuality: true } : {}),
+      ...(config.townGovernanceEnabled ? { townGovernance: true } : {}),
+      ...(config.townSurvivalPressureEnabled ? { townSurvivalPressure: true } : {}),
+      ...(config.townCarryingCapacityEnabled ? { townCarryingCapacity: true } : {}),
+      ...(config.townConstructionEnabled ? { townConstruction: true } : {}),
+      // The paper-ablation cohort runs with the education system disabled;
+      // record that override so the manifest provenance matches the runtime.
+      ...(educationSystemOverride === undefined
+        ? {}
+        : { educationSystem: educationSystemOverride }),
+    },
+    // The canonical runtime is the v0 town.
+    TOWN_DEFINITION_V0,
+  );
 
   return createLocalSimulationRuntimeResolvedRunManifest({
     schemaVersion: LOCAL_SIMULATION_RUNTIME_RESOLVED_RUN_MANIFEST_SCHEMA_VERSION,

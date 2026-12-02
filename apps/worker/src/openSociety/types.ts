@@ -42,7 +42,7 @@ import type {
 import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { TownArchivePolicy, TownArchiveState } from './townArchive';
-import type { WorldEvent, WorldProjection } from '@aivilization/world';
+import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 export type ResidentIdentity = {
@@ -77,9 +77,15 @@ export type OpenSocietyManifest = {
   readonly communicationPolicy?: CommunicationPolicy;
   readonly cognitionVersion: string;
   readonly worldPolicies: Readonly<Record<string, unknown>>;
+  /**
+   * What this town is (town-definition-v1). Absent means v0, so every town founded so far, and
+   * every default new one, records no field and keeps its bytes. When present, the provenance
+   * records `townDefinition: "<id>@<digest>"` and the town refuses to open unless both agree.
+   */
+  readonly townDefinition?: TownDefinition;
   readonly initialWorld: WorldProjection;
   readonly residents: readonly ResidentIdentity[];
-  readonly provenance: Readonly<Record<string, string>>;
+  readonly provenance: Readonly<Record<string, string>> & { readonly townDefinition?: string };
 };
 export type ResidentExperience = {
   readonly id: string;

@@ -131,6 +131,7 @@ import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aiv
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import { stableJson } from './jsonCommitments';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
 /** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
@@ -917,7 +918,16 @@ export function createOpenSocietyManifest(input: {
           collaborationPolicy: COLLABORATION_POLICY,
         }),
     cognitionVersion,
-    worldPolicies: serializableWorldPolicy(seed, world, rhythm, undefined, definition),
+    // Computed from the world as the town reads it back (the journal persists stable JSON, which
+    // orders every record's keys): policy inputs that follow record order, such as the
+    // population's education scores, then agree on open whatever order founding wrote them in.
+    worldPolicies: serializableWorldPolicy(
+      seed,
+      JSON.parse(stableJson(world)) as WorldProjection,
+      rhythm,
+      undefined,
+      definition,
+    ),
     initialWorld: world,
     residents: founders.map((founder) => ({
       id: founder.id,

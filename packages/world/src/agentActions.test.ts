@@ -6,6 +6,7 @@ import {
   createCommandEnvelope,
   type CoreCommandType,
 } from '@aivilization/sim-core';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import { createMemoryProvenance, createShortTermMemoryRecord } from '@aivilization/memory';
 import type { EducationSystemPolicy, ResidentialPhysiologyCapPolicy } from '@aivilization/society';
 import { describe, expect, test } from 'vitest';
@@ -2588,6 +2589,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
       quotaByResidentialTier: [1, 1, 2],
       nextSequence: 1,
@@ -2649,6 +2651,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 100, 300],
       quotaByResidentialTier: [1],
       nextSequence: 1,
@@ -2702,6 +2705,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
       quotaByResidentialTier: [1],
       nextSequence: 1,
@@ -2742,6 +2746,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
       quotaByResidentialTier: [1, 1],
       nextSequence: 1,
@@ -2792,6 +2797,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
       quotaByResidentialTier: [1, 1],
       nextSequence: 1,
@@ -2842,6 +2848,7 @@ describe('agent job application command handling', () => {
         satietyRecoveryByCommodity: {},
         maxSatiety: 100,
         wageCalculator: () => 0,
+        occupations: V0_OCCUPATIONS,
         laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
         criticalThresholds: { energy: 1, health: 1 },
         jobApplication: {
@@ -2900,6 +2907,7 @@ describe('agent job application command handling', () => {
         issuedAt: 70,
       }),
       projection,
+      occupations: V0_OCCUPATIONS,
       // Cashier eligibilityShare 0.56 over a single-score population puts the
       // knowledge threshold at 160: raw score 150 fails, the 中职 tier-3 bonus
       // (+10) lifts the effective score to exactly 160.

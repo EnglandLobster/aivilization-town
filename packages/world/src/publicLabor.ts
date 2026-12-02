@@ -12,6 +12,7 @@ import {
   progressPublicLabor,
   applyPublicLaborEvent,
   publicLaborBody,
+  type OccupationCatalog,
   type PublicLaborEvent,
   type PublicLaborBody,
 } from '@aivilization/society';
@@ -19,6 +20,7 @@ import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-cor
 import { applyWorldEvent, type WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
+import { requireOccupationCatalog } from './townCatalogs';
 import type { PublicLaborConfiguration } from './publicLaborModel';
 import { publicLaborTransactions } from './publicLaborAccounting';
 import { publicLaborQuotedWage } from './publicServices';
@@ -37,13 +39,16 @@ type Context = {
   requestId: string;
   nextSequence: number;
 };
+/**
+ * Structural and world-internal (what the activation applier checks): the town's occupation
+ * catalog is not consulted, so a recorded activation replays whatever the catalog says today.
+ */
 export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLaborConfiguration) {
   assertPublicLaborPolicy(c.policy);
   // public-services-v1 pays public wages as earned; every other town keeps the prefunded policy.
   if (paidAsEarned(c.policy) !== !!w.publicServices)
     throw Error('invalid-public-labor-configuration');
   calculateLaborPay(1, 1, c.pay);
-  const names = initialOccupationNames();
   if (
     !w.residentRest ||
     w.treasury === undefined ||
@@ -53,13 +58,10 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
     c.locationIds.some(
       (id) => !w.locations[id]?.activityAffinities.includes('work') || premisesAtLocation(w, id),
     ) ||
-    Object.keys(c.occupationWages).length !== names.length ||
-    names.some(
-      (n) =>
-        !Object.hasOwn(c.occupationWages, n) ||
-        !Number.isFinite(c.occupationWages[n]) ||
-        c.occupationWages[n]! < 0,
-    ) ||
+    !c.occupationWages ||
+    typeof c.occupationWages !== 'object' ||
+    Array.isArray(c.occupationWages) ||
+    Object.values(c.occupationWages).some((n) => !Number.isFinite(n) || n < 0) ||
     ![
       c.effort.energyCostPerHour,
       c.effort.satietyCostPerHour,
@@ -70,6 +72,20 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
       ...Object.values(c.body.deprivation ?? {}),
     ].every((n) => Number.isFinite(n) && n >= 0) ||
     (c.body.deprivation?.minHealth ?? 0) > 100
+  )
+    throw Error('invalid-public-labor-configuration');
+}
+/** Decision time: also a wage for exactly every occupation of the town. */
+export function assertPublicLaborConfigurationForTown(
+  w: WorldProjection,
+  c: PublicLaborConfiguration,
+  occupations: OccupationCatalog,
+) {
+  assertPublicLaborConfiguration(w, c);
+  const names = initialOccupationNames(occupations);
+  if (
+    Object.keys(c.occupationWages).length !== names.length ||
+    names.some((n) => !Object.hasOwn(c.occupationWages, n))
   )
     throw Error('invalid-public-labor-configuration');
 }
@@ -87,6 +103,7 @@ export function enablePublicLaborEvent(
     )
   )
     throw Error('public-labor-requires-period-pay-and-no-prepaid-activity');
+  const occupations = requireOccupationCatalog(p);
   const configuration: PublicLaborConfiguration = {
     policy: w.publicServices ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY : PUBLIC_LABOR_POLICY,
     sourceId: 'initial-public-employment-v1',
@@ -102,10 +119,10 @@ export function enablePublicLaborEvent(
       .map((l) => String(l.locationId))
       .sort(),
     occupationWages: Object.fromEntries(
-      initialOccupationNames().map((name) => [name, p.wageCalculator(name)]),
+      initialOccupationNames(occupations).map((name) => [name, p.wageCalculator(name)]),
     ),
   };
-  assertPublicLaborConfiguration(w, configuration);
+  assertPublicLaborConfigurationForTown(w, configuration, occupations);
   return createEventEnvelope({
     id: `${input.requestId}:public-labor-enabled`,
     simulationId: input.simulationId,

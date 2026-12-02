@@ -1,4 +1,4 @@
-import { V0_GOODS } from '@aivilization/content';
+import { V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import { createAmmPool } from '@aivilization/economy';
 import {
   asAgentId,
@@ -858,6 +858,7 @@ describe('worker world decision context', () => {
     });
     const policies: WorldCommandPolicies = {
       goods: V0_GOODS,
+      occupations: V0_OCCUPATIONS,
       satietyRecoveryByCommodity: { Apple: 15 },
       maxSatiety: 100,
       wageCalculator: () => 250,
@@ -977,6 +978,7 @@ describe('worker world decision context', () => {
     );
     const policies: WorldCommandPolicies = {
       goods: V0_GOODS,
+      occupations: V0_OCCUPATIONS,
       satietyRecoveryByCommodity: { Apple: 25 },
       maxSatiety: 100,
       wageCalculator: () => 250,
@@ -1148,6 +1150,7 @@ describe('worker world decision context', () => {
       satietyRecoveryByCommodity: {},
       maxSatiety: 100,
       wageCalculator: () => 250,
+      occupations: V0_OCCUPATIONS,
       laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
       criticalThresholds: { energy: 20, health: 35 },
     };
@@ -1309,6 +1312,7 @@ describe('worker world decision context', () => {
       satietyRecoveryByCommodity: {},
       maxSatiety: 100,
       wageCalculator: () => 250,
+      occupations: V0_OCCUPATIONS,
       laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
       criticalThresholds: { energy: 20, health: 35 },
       educationSystem,
@@ -1952,6 +1956,7 @@ describe('worker world decision context', () => {
     });
     const policies: WorldCommandPolicies = {
       goods: V0_GOODS,
+      occupations: V0_OCCUPATIONS,
       satietyRecoveryByCommodity: { Apple: 25 },
       maxSatiety: 100,
       wageCalculator: (occupationName) => (occupationName === 'Cleaner' ? 251 : 300),

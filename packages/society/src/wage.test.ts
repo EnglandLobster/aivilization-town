@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import { calculateDynamicWage, calculateStaticWage } from './index';
 
 describe('occupation wages', () => {
@@ -7,6 +8,7 @@ describe('occupation wages', () => {
   test('applies the overall price change ratio to static wage occupations', () => {
     expect(
       calculateStaticWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Cleaner',
         overallPriceChangeRatio: 1.2,
       }),
@@ -16,6 +18,7 @@ describe('occupation wages', () => {
   test('calculates dynamic wages from knowledge premium, price change, and short-term adjustment', () => {
     expect(
       calculateDynamicWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         populationEducationScores: educationScores,
         overallPriceChangeRatio: 1.1,
@@ -29,6 +32,7 @@ describe('occupation wages', () => {
   test('rejects occupation wage calculations that cross static and dynamic regimes', () => {
     expect(() =>
       calculateStaticWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         overallPriceChangeRatio: 1,
       }),
@@ -36,6 +40,7 @@ describe('occupation wages', () => {
 
     expect(() =>
       calculateDynamicWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Cleaner',
         populationEducationScores: educationScores,
         overallPriceChangeRatio: 1,
@@ -49,6 +54,7 @@ describe('occupation wages', () => {
   test('bounds short-term wage adjustments', () => {
     expect(() =>
       calculateDynamicWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         populationEducationScores: educationScores,
         overallPriceChangeRatio: 1,
@@ -62,6 +68,7 @@ describe('occupation wages', () => {
   test('rejects unknown occupations at the wage boundary', () => {
     expect(() =>
       calculateStaticWage({
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Ghost Writer',
         overallPriceChangeRatio: 1,
       }),

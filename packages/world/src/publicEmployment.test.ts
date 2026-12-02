@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
+import { V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
-import type { PublicEmploymentTerms } from '@aivilization/society';
+import type {
+  OccupationCatalog,
+  PublicEmploymentTerms,
+  PublicTermsCatalogs,
+} from '@aivilization/society';
 import {
   createWorldProjection,
   applyWorldEvent,
@@ -11,7 +16,8 @@ import {
   type WorldEvent,
   type WorldCommandPolicies,
 } from './index';
-function fixture() {
+const catalogs = { occupations: V0_OCCUPATIONS, goods: V0_GOODS };
+function fixture(town: PublicTermsCatalogs = catalogs) {
   const initial = createWorldProjection({
     agents: ['a', 'b', 'c'].map((id, i) => ({
       agentId: asAgentId(id),
@@ -29,6 +35,7 @@ function fixture() {
     satietyRecoveryByCommodity: {},
     maxSatiety: 100,
     wageCalculator: () => 10,
+    ...town,
     laborCost: { energyCostPerHour: 0, satietyCostPerHour: 0 },
     criticalThresholds: { energy: 0, health: 0 },
     jobApplication: {
@@ -51,6 +58,7 @@ function fixture() {
     requestId: `employment-${++n}`,
     simulationId: 'test',
     nextSequence: events.length + 1,
+    catalogs: town,
   });
   const commit = (es: readonly WorldEvent[]) => {
     for (const e of es) {
@@ -340,4 +348,128 @@ test('journal replay refuses forged admission policy sources and prevents employ
     'employment-event-policy-source-mismatch',
   );
   expect(() => applyWorldEvent(t.initial, event)).toThrow('employment-event-without-institution');
+});
+
+/** A town that is not v0: two occupations of its own, no job ladder, two goods. */
+const VILLAGE_OCCUPATIONS: OccupationCatalog = {
+  occupations: [
+    {
+      name: 'Fisher',
+      jobTier: 1,
+      minResidentialTier: 1,
+      educationFloor: 0,
+      eligibilityShare: 1,
+      baseWage: 40,
+      wageRegime: 'static',
+      source: 'test village',
+    },
+    {
+      name: 'Teacher of the village',
+      jobTier: 2,
+      minResidentialTier: 1,
+      educationFloor: 200,
+      eligibilityShare: 0.5,
+      baseWage: 60,
+      wageRegime: 'dynamic',
+      source: 'test village',
+    },
+  ],
+};
+const village = {
+  occupations: VILLAGE_OCCUPATIONS,
+  goods: {
+    goods: ['Fish', 'Chalk'].map((name) => ({
+      name,
+      tier: 'Primary' as const,
+      minResidentialTier: null,
+      role: 'village good',
+      source: 'test village',
+    })),
+    recipes: [],
+  },
+};
+test('replay never consults the occupation catalog: a village history replays, while a v0 decision refuses its terms', () => {
+  const t = fixture(village);
+  const founded = t.w.publicEmployment!.revisions[0]!.terms;
+  expect(founded.occupations.map((o) => o.occupationName)).toEqual([
+    'Fisher',
+    'Teacher of the village',
+  ]);
+  // No ladder: each occupation keeps its own requirements and has no prerequisite good.
+  expect(founded.occupations[1]).toEqual({
+    occupationName: 'Teacher of the village',
+    minimumResidentialTier: 1,
+    educationFloor: 200,
+    eligibilityShare: 0.5,
+    prerequisiteCommodity: null,
+  });
+  expect(
+    t.apply('b', 'Teacher of the village').some((e) => e.type === 'JobApplicationSubmitted'),
+  ).toBe(true);
+  const refused = t.apply('c', 'Chef');
+  expect(refused.map((e) => e.type)).toEqual(['ActionRejected', 'ShortTermMemoryRecorded']);
+  expect(JSON.stringify(refused[0]!.payload)).toContain('unknown occupation Chef');
+  const reform: PublicEmploymentTerms = {
+    ...founded,
+    occupations: founded.occupations.map((o) =>
+      o.occupationName === 'Fisher' ? { ...o, prerequisiteCommodity: 'Fish' } : o,
+    ),
+  };
+  // Decided against v0's catalogs, the village's terms name no known occupation or good.
+  expect(
+    residentPublicGovernanceCommand({
+      ...t.ctx('a'),
+      catalogs,
+      command: {
+        type: 'propose',
+        id: 'v0-view',
+        text: 'Refused under another town',
+        action: { kind: 'set-employment', expectedRevision: 1, terms: reform },
+        closesAt: t.w.clock.now + 10,
+        expectedProcedureRevision: 1,
+      },
+    }),
+  ).toEqual({ accepted: false, reason: 'public-action-outside-grant-or-invalid' });
+  // Without catalogs the decision fails closed instead of assuming one.
+  const { catalogs: _omitted, ...withoutCatalogs } = t.ctx('a');
+  void _omitted;
+  expect(
+    residentPublicGovernanceCommand({
+      ...withoutCatalogs,
+      command: {
+        type: 'propose',
+        id: 'no-catalogs',
+        text: 'No catalogs',
+        action: { kind: 'set-employment', expectedRevision: 1, terms: reform },
+        closesAt: t.w.clock.now + 10,
+        expectedProcedureRevision: 1,
+      },
+    }),
+  ).toEqual({ accepted: false, reason: 'town-catalogs-required' });
+  t.propose('reform', reform);
+  t.time(10);
+  t.ok({ type: 'close', id: 'reform', expectedRevision: t.rev('reform') });
+  t.ok({ type: 'execute', id: 'reform', expectedRevision: t.rev('reform') });
+  expect(t.w.publicEmployment!.revisions[1]!.terms).toEqual(reform);
+  // Every applier, including the employment-policy and activation appliers, takes no catalog.
+  t.replay();
+  // A job application without the town's occupations is refused, not judged by another catalog.
+  const { occupations: _none, ...noCatalog } = t.policies;
+  void _none;
+  expect(
+    dispatchWorldCommand({
+      projection: t.w,
+      policies: noCatalog,
+      nextSequence: t.events.length + 1,
+      command: createCommandEnvelope({
+        id: 'apply-without-catalog',
+        simulationId: 'test',
+        source: 'agent-runtime',
+        actorId: 'c',
+        type: 'AgentApplyJob',
+        issuedAt: t.w.clock.now,
+        payload: { occupationName: 'Fisher' },
+      }),
+    })[0],
+  ).toMatchObject({ type: 'ActionRejected', payload: { reason: 'missing occupation catalog' } });
 });

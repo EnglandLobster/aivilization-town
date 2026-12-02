@@ -53,6 +53,8 @@ const TABLES: Record<string, string> = {
   // jobs.ts: the 6-tier job ladder and occupations
   jobTiers: '1aafd72b85b487ef75a1ab19db534451ab218a9a29bcb290e25aeb5dbeb969db',
   occupations: 'be7b98cc3cc7b7cc9da304f2ac92805b049f313e97c8d6c522cd3d80c7a630d1',
+  // step 2: the frozen v0 occupation catalog built from the two tables above (new export)
+  V0_OCCUPATIONS: 'be94a706435942c69feaad26004213257d4af9af78132aa2a065fbcf01c7fb4b',
   // locations.ts and townDistricts.ts: the 7-place map and the district grid
   townLocations: '94a3adcb7fcbeca2994e283c7b267491884ab21107c00f6f5500b95a69777c0f',
   TOWN_DISTRICTS_POLICY: '37c9fa73ace17133fbd00a88258918f0d3cca21ac3dffe61c24d5b1b96e798ef',

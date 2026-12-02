@@ -1,4 +1,5 @@
 import type { CommandDraft } from '@aivilization/agent-runtime';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import { createAmmPool } from '@aivilization/economy';
 import {
   InMemoryEventStore,
@@ -26,6 +27,7 @@ const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: { Bread: 15 },
   maxSatiety: 100,
   wageCalculator: () => 10,
+  occupations: V0_OCCUPATIONS,
   laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
   criticalThresholds: { energy: 1, health: 1 },
   sleep: { energyRecoveryPerSecond: 1, maxEnergy: 100 },

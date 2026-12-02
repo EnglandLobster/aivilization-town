@@ -3,7 +3,7 @@ import { publicEmploymentWorldPolicies } from './publicEmployment';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { handlePublicLabor } from './publicLabor';
 import { educationAuthorityFactsEqual, assertEducationAuthorityState } from './educationAuthority';
-import type { LaborPayPolicy } from '@aivilization/society';
+import type { LaborPayPolicy, OccupationCatalog } from '@aivilization/society';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
 import type { RenewableResourcePolicy } from '@aivilization/economy';
 import type {
@@ -187,6 +187,13 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
   readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
   readonly maxSatiety: number;
   readonly wageCalculator: (occupationName: string) => number;
+  /**
+   * This town's occupations (town data, not code). Decisions that look an occupation up (public
+   * employment, labor and services terms, job applications, firm-join qualification) read it
+   * here and refuse with `occupation-catalog-required` when it is absent; event appliers never
+   * read it. Not part of the recorded world-policy digest.
+   */
+  readonly occupations?: OccupationCatalog;
   readonly laborPay?: LaborPayPolicy;
   readonly laborCost: {
     readonly energyCostPerHour: number;
@@ -827,6 +834,9 @@ export function dispatchWorldCommand(input: {
         command: input.command as CommandEnvelope<'AgentJoinEnterprise', unknown>,
         projection: input.projection,
         policy: input.policies.enterprise,
+        ...(input.policies.occupations === undefined
+          ? {}
+          : { occupations: input.policies.occupations }),
         populationEducationScores:
           input.policies.jobApplication?.populationEducationScores ??
           Object.values(input.projection.agents).map((agent) => agent.educationScore),
@@ -1017,9 +1027,13 @@ export function dispatchWorldCommand(input: {
       if (input.policies.jobApplication === undefined) {
         return rejectCommand(input, 'AgentApplyJob', 'missing job application policy');
       }
+      if (input.policies.occupations === undefined) {
+        return rejectCommand(input, 'AgentApplyJob', 'missing occupation catalog');
+      }
       return handleAgentApplyJobCommand({
         command: input.command as CommandEnvelope<'AgentApplyJob', unknown>,
         projection: input.projection,
+        occupations: input.policies.occupations,
         populationEducationScores: input.policies.jobApplication.populationEducationScores,
         quotaByResidentialTier: input.policies.jobApplication.quotaByResidentialTier,
         ...(input.policies.jobApplication.recruitmentCycle === undefined

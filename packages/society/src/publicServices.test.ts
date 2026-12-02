@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import { initialOccupationNames } from './occupation-catalog';
 import {
   PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
@@ -14,6 +15,7 @@ import {
 import {
   applyPublicCare,
   assertPublicServicesTerms,
+  assertPublicServicesTermsForTown,
   createPublicServicesState,
   decidePublicCare,
   publicFundsSplit,
@@ -22,7 +24,7 @@ import {
 import { quoteEarnedLaborCompensation } from './wage';
 
 const terms: PublicServicesTerms = {
-  wagesPerHour: Object.fromEntries(initialOccupationNames().map((n) => [n, 30])),
+  wagesPerHour: Object.fromEntries(initialOccupationNames(V0_OCCUPATIONS).map((n) => [n, 30])),
   care: { feePerHour: 20, publicShare: 0.5, capacityPerHour: 2 },
 };
 
@@ -46,8 +48,12 @@ test('terms are bounded and complete: every public occupation, wage 0-500, fee 0
   expect(() => assertPublicServicesTerms(terms)).not.toThrow();
   const { Cleaner: _c, ...missing } = terms.wagesPerHour;
   void _c;
+  // Pricing exactly the town's occupations is a decision-time check against its catalog.
+  expect(() => assertPublicServicesTerms({ ...terms, wagesPerHour: missing })).not.toThrow();
+  expect(() =>
+    assertPublicServicesTermsForTown({ ...terms, wagesPerHour: missing }, V0_OCCUPATIONS),
+  ).toThrow('public-services-terms-outside-bounds');
   for (const bad of [
-    { ...terms, wagesPerHour: missing },
     { ...terms, wagesPerHour: { ...terms.wagesPerHour, Cleaner: 501 } },
     { ...terms, care: { ...terms.care, feePerHour: 201 } },
     { ...terms, care: { ...terms.care, publicShare: 1.1 } },
@@ -57,7 +63,7 @@ test('terms are bounded and complete: every public occupation, wage 0-500, fee 0
 });
 
 test('care: the healthcare account, then the treasury, pay the public share; admissions per clock hour are finite', () => {
-  let s = createPublicServicesState({ at: 0, terms });
+  let s = createPublicServicesState({ at: 0, terms, occupations: V0_OCCUPATIONS });
   const decide = (at: number, patientMicros = 100e6) =>
     decidePublicCare({
       state: s,

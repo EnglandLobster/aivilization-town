@@ -4,6 +4,7 @@ import {
   type LocationId,
   type SimulationClock,
 } from '@aivilization/sim-core';
+import { TOWN_SERVICE_QUALITY_POLICY_VERSION } from '@aivilization/society';
 import { commodities } from './commodities';
 import { townLocations, type TownLocationConfig } from './locations';
 
@@ -879,7 +880,8 @@ export const aivilizationSurvivalTimePolicyDefaults = {
 } as const satisfies ScenarioSurvivalTimePolicyDefaults;
 
 export const TOWN_WEATHER_POLICY_VERSION = 'town-weather-v2';
-export const TOWN_SERVICE_QUALITY_POLICY_VERSION = 'town-service-quality-v1';
+/** Owned by society (its service-quality rule); re-exported here for existing importers. */
+export { TOWN_SERVICE_QUALITY_POLICY_VERSION };
 export const TOWN_GOVERNANCE_POLICY_VERSION = 'town-governance-v1';
 
 export const aivilizationTownGovernancePolicyDefaults = {

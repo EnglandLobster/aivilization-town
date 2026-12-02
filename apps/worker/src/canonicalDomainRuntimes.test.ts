@@ -1,3 +1,4 @@
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import {
   AGENT_ACTION_COMMAND_TYPES,
   createBranchPlan,
@@ -57,6 +58,7 @@ const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: { Apple: 10, Bread: 15 },
   maxSatiety: 100,
   wageCalculator: () => 10,
+  occupations: V0_OCCUPATIONS,
   laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
   criticalThresholds: { energy: 1, health: 1 },
   educationInvestment: { currencyCostPerHour: 20, inventoryCostsPerHour: {} },

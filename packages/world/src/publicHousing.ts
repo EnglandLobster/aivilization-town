@@ -16,6 +16,7 @@ import {
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
+import { requireGoodsCatalog } from './townCatalogs';
 export function enablePublicHousingEvent(input: {
   projection: WorldProjection;
   policies: WorldCommandPolicies;
@@ -41,6 +42,7 @@ export function enablePublicHousingEvent(input: {
       p.residentialUpkeep,
       p.residentialTierUpgrade,
       w.housingChoice.availableTiers,
+      requireGoodsCatalog(p),
     ),
     sourceVersion: p.residentialUpkeep.policyVersion ?? 'unversioned-inherited-housing-policy',
     ...(p.residentialUpkeep.arrearsDowngradeThresholdHours === undefined

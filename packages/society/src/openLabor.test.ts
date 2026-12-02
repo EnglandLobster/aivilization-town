@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { occupations } from '@aivilization/content';
+import { occupations, V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import {
   OPEN_LABOR_POLICY,
   assertOpenLaborPolicy,
@@ -8,6 +8,7 @@ import {
 } from './openLabor';
 import { evaluatePublicOccupation, publicEmploymentQuota } from './publicEmployment';
 
+const catalogs = { occupations: V0_OCCUPATIONS, goods: V0_GOODS };
 const cycle = {
   policyVersion: 'recruitment-cycle-v1',
   cycleDurationMs: 86_400_000,
@@ -17,7 +18,7 @@ const cycle = {
 
 describe('open-labor-v1', () => {
   it('seeds public terms with no tier, score or rank and one flat limit', () => {
-    const t = openPublicEmploymentTerms(OPEN_LABOR_POLICY, cycle);
+    const t = openPublicEmploymentTerms(OPEN_LABOR_POLICY, cycle, catalogs);
     expect(t.occupations).toHaveLength(occupations.length);
     expect(
       t.occupations.every(
@@ -38,6 +39,7 @@ describe('open-labor-v1', () => {
     expect(
       evaluatePublicOccupation({
         terms: t,
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         agent: { residentialTier: 1, educationScore: 0, inventory: { Transistor: 1 } },
         populationEducationScores: [0, 300, 900],
@@ -46,6 +48,7 @@ describe('open-labor-v1', () => {
     expect(
       evaluatePublicOccupation({
         terms: t,
+        catalog: V0_OCCUPATIONS,
         occupationName: 'Doctor',
         agent: { residentialTier: 1, educationScore: 0, inventory: {} },
         populationEducationScores: [0, 300, 900],

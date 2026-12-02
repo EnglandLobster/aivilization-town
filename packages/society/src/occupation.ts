@@ -1,5 +1,8 @@
-import type { JobTierConfig, OccupationConfig } from '@aivilization/content';
-import { resolveJobTier, resolveOccupation } from './occupation-catalog';
+import {
+  occupationRequirements,
+  resolveOccupation,
+  type OccupationCatalog,
+} from './occupation-catalog';
 
 export type OccupationAgentState = {
   readonly residentialTier: number;
@@ -63,7 +66,7 @@ export function isEligibleForOccupation(input: {
   readonly occupationName: string;
   readonly agent: OccupationAgentState;
   readonly populationEducationScores: readonly number[];
-  readonly occupationCatalog?: readonly OccupationConfig[];
+  readonly catalog: OccupationCatalog;
 }): boolean {
   const occupation = resolveOccupation(input);
   const threshold = calculateEffectiveKnowledgeThreshold({
@@ -82,32 +85,24 @@ export function evaluateOccupationApplication(input: {
   readonly occupationName: string;
   readonly agent: OccupationApplicationAgentState;
   readonly populationEducationScores: readonly number[];
-  readonly occupationCatalog?: readonly OccupationConfig[];
-  readonly jobTierCatalog?: readonly JobTierConfig[];
+  readonly catalog: OccupationCatalog;
 }): OccupationApplicationDecision {
   const occupation = resolveOccupation(input);
-  const jobTier = resolveJobTier({
-    jobTier: occupation.jobTier,
-    ...(input.jobTierCatalog === undefined ? {} : { jobTierCatalog: input.jobTierCatalog }),
-  });
-  const occupationThreshold = calculateEffectiveKnowledgeThreshold({
+  const required = occupationRequirements(occupation, input.catalog);
+  // The ladder's education minimum raises the floor; max(floor, quantile) is unchanged by order.
+  const effectiveEducationThreshold = calculateEffectiveKnowledgeThreshold({
     educationScores: input.populationEducationScores,
-    educationFloor: occupation.educationFloor,
+    educationFloor: required.educationFloor,
     eligibilityShare: occupation.eligibilityShare,
   });
-  const effectiveEducationThreshold = Math.max(occupationThreshold, jobTier.minEducationScore);
-  const effectiveResidentialTier = Math.max(
-    occupation.minResidentialTier,
-    jobTier.minResidentialTier,
-  );
 
   return evaluateOccupationRequirements({
     occupationName: occupation.name,
     jobTier: occupation.jobTier,
     agent: input.agent,
-    minimumResidentialTier: effectiveResidentialTier,
+    minimumResidentialTier: required.minimumResidentialTier,
     effectiveEducationThreshold,
-    prerequisiteCommodity: jobTier.prerequisiteCommodity,
+    prerequisiteCommodity: required.prerequisiteCommodity,
   });
 }
 

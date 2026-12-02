@@ -4,6 +4,7 @@ import {
   dispatchWorldCommand,
   type WorldCommandPolicies,
 } from '@aivilization/world';
+import { V0_OCCUPATIONS } from '@aivilization/content';
 import { describe, expect, test } from 'vitest';
 import {
   createProjectionBackedWageCalculator,
@@ -16,6 +17,7 @@ const educationScores = [0, 50, 100, 150, 200, 250, 300, 350, 400, 450];
 const expectedDoctorWage = 1824.3225;
 
 const basePolicies: WorldCommandPolicies = {
+  occupations: V0_OCCUPATIONS,
   satietyRecoveryByCommodity: { Bread: 15 },
   maxSatiety: 100,
   wageCalculator: () => 0,
@@ -80,6 +82,7 @@ describe('projection-backed wage policy', () => {
     const projection = createProjectionWithPriceIndices();
     const calculator = createProjectionBackedWageCalculator({
       projection,
+      occupations: V0_OCCUPATIONS,
       shortTermAdjustment: 0.05,
       maxShortTermAdjustment: 0.1,
       knowledgePremium: (effectiveKnowledgeThreshold) => 1 + effectiveKnowledgeThreshold / 1000,
@@ -97,6 +100,7 @@ describe('projection-backed wage policy', () => {
     expect(() =>
       createProjectionBackedWageCalculator({
         projection,
+        occupations: V0_OCCUPATIONS,
         knowledgePremium: (effectiveKnowledgeThreshold) => 1 + effectiveKnowledgeThreshold / 1000,
       }),
     ).toThrow(/market price index/i);
@@ -108,6 +112,7 @@ describe('projection-backed wage policy', () => {
     });
     const calculator = createProjectionBackedWageCalculator({
       projection,
+      occupations: V0_OCCUPATIONS,
       missingMarketPriceIndexStrategy: 'neutral',
       knowledgePremium: (effectiveKnowledgeThreshold) => 1 + effectiveKnowledgeThreshold / 1000,
     });

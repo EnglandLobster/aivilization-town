@@ -230,6 +230,9 @@ importers:
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
+      '@aivilization/society':
+        specifier: workspace:*
+        version: link:../society
 
   packages/credit:
     dependencies:
@@ -319,9 +322,6 @@ importers:
 
   packages/society:
     dependencies:
-      '@aivilization/content':
-        specifier: workspace:*
-        version: link:../content
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy

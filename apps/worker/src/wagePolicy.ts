@@ -3,19 +3,26 @@ import {
   calculateStaticWage,
   resolveOccupation,
   type KnowledgePremiumFunction,
+  type OccupationCatalog,
 } from '@aivilization/society';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import type { WorldCommandPolicyResolver } from './worldCommandPolicySource';
 
 export type ProjectionBackedWagePolicyInput = {
   readonly projection: WorldProjection;
+  /** The town's occupations; a wage asked for without them is refused (occupation-catalog-required). */
+  readonly occupations: OccupationCatalog | undefined;
   readonly knowledgePremium: KnowledgePremiumFunction;
   readonly shortTermAdjustment?: number;
   readonly maxShortTermAdjustment?: number;
   readonly missingMarketPriceIndexStrategy?: 'error' | 'neutral';
 };
 
-export type ProjectionBackedWorldCommandPoliciesInput = ProjectionBackedWagePolicyInput & {
+/** The occupation catalog is the base policies' own. */
+export type ProjectionBackedWorldCommandPoliciesInput = Omit<
+  ProjectionBackedWagePolicyInput,
+  'occupations'
+> & {
   readonly basePolicies: WorldCommandPolicies;
 };
 
@@ -38,11 +45,14 @@ export function createProjectionBackedWageCalculator(
   const maxShortTermAdjustment = input.maxShortTermAdjustment ?? Math.abs(shortTermAdjustment);
 
   return (occupationName) => {
-    const occupation = resolveOccupation({ occupationName });
-    if (occupation.jobTier <= 3) {
+    const catalog = input.occupations;
+    if (catalog === undefined) throw new Error('occupation-catalog-required');
+    const occupation = resolveOccupation({ occupationName, catalog });
+    if (occupation.wageRegime === 'static') {
       return calculateStaticWage({
         occupationName,
         overallPriceChangeRatio,
+        catalog,
       });
     }
 
@@ -54,6 +64,7 @@ export function createProjectionBackedWageCalculator(
       shortTermAdjustment,
       maxShortTermAdjustment,
       knowledgePremium: input.knowledgePremium,
+      catalog,
     });
   };
 }
@@ -92,6 +103,7 @@ export function createProjectionBackedWorldCommandPolicies(
         }),
     wageCalculator: createProjectionBackedWageCalculator({
       projection: input.projection,
+      occupations: input.basePolicies.occupations,
       knowledgePremium: input.knowledgePremium,
       ...(input.shortTermAdjustment === undefined
         ? {}

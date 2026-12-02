@@ -15,6 +15,8 @@ import {
   completePublicOfficeAct,
   decidePublicOfficeCommand,
   preparePublicOfficeAct,
+  assertPublicActionForTown,
+  publicActionNeedsCatalogs,
   type PublicAction,
   type PublicGovernanceEvent,
   type PublicGovernanceState,
@@ -31,6 +33,7 @@ import {
   type PublicEmploymentChanged,
   assertValidTownGovernancePolicy,
   decideGovernanceChange,
+  type PublicTermsCatalogs,
   createInitialTownGovernanceState,
   type TownGovernancePolicy,
 } from '@aivilization/society';
@@ -76,8 +79,27 @@ type Context = {
   readonly nextSequence: number;
   /** The tax, budget and subsidy in force, so an office act can record what it replaced. */
   readonly standingPolicies?: StandingPolicies;
+  /**
+   * The town's occupations and goods, which housing, employment and services terms must name.
+   * An action with such terms is refused (`town-catalogs-required`) when they are absent.
+   */
+  readonly catalogs?: PublicTermsCatalogs;
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
+/** Decision time only: an action's terms name the town's occupations and goods. */
+function checkActionForTown(
+  input: Context,
+  action: PublicAction,
+): { accepted: false; reason: string } | undefined {
+  if (!publicActionNeedsCatalogs(action)) return undefined;
+  if (!input.catalogs) return no('town-catalogs-required');
+  try {
+    assertPublicActionForTown(action, input.catalogs);
+  } catch {
+    return no('public-action-outside-grant-or-invalid');
+  }
+  return undefined;
+}
 export function enableResidentPublicGovernanceEvent(
   input: Omit<Context, 'actorId'> & {
     grant: PublicJurisdictionGrant;
@@ -131,6 +153,8 @@ function decidePublicEffects(
   const at = input.projection.clock.now,
     action = proposal.action,
     effects: PublicEffects = {};
+  const catalogs = input.catalogs;
+  if (publicActionNeedsCatalogs(action) && !catalogs) return no('town-catalogs-required');
   if (action.kind === 'manage-resource') {
     if (action.request.resourceKind === 'stock') {
       const d = publicMaterialOperation({ ...input, proposal });
@@ -171,6 +195,7 @@ function decidePublicEffects(
         expectedRevision: action.expectedRevision,
         terms: action.terms,
         source,
+        goods: catalogs!.goods,
       });
     } catch (error) {
       return no(error instanceof Error ? error.message : 'invalid-public-housing-change');
@@ -185,6 +210,7 @@ function decidePublicEffects(
         expectedRevision: action.expectedRevision,
         terms: action.terms,
         source,
+        catalogs: catalogs!,
       });
     } catch (error) {
       return no(error instanceof Error ? error.message : 'invalid-public-employment-change');
@@ -221,7 +247,12 @@ function decidePublicEffects(
     effects.transitChange = d.change;
   }
   if (action.kind === 'set-services') {
-    const d = decideServicesAction(input.projection, proposal, input.actorId);
+    const d = decideServicesAction(
+      input.projection,
+      proposal,
+      input.actorId,
+      catalogs!.occupations,
+    );
     if (!d.accepted) return d;
     effects.servicesChange = d.change;
   }
@@ -322,6 +353,8 @@ export function residentPublicGovernanceCommand(
   if (c.type === 'act') {
     const ready = preparePublicOfficeAct(state.authority, input.actorId, at, c.officeId, c.action);
     if (!ready.accepted) return ready;
+    const outsideTown = checkActionForTown(input, c.action);
+    if (outsideTown) return outsideTown;
     const replaced = standingSetting(input.projection, c.action.kind, input.standingPolicies);
     const d = decidePublicEffects(input, ready.authorization, eventId);
     if (!d.accepted) return d;
@@ -338,7 +371,9 @@ export function residentPublicGovernanceCommand(
   }
   if (c.type !== 'execute') {
     const d = decidePublicCommand(state.authority, input.actorId, at, c, alive);
-    return d.accepted ? committed(input, eventId, d.events) : d;
+    if (!d.accepted) return d;
+    const outsideTown = c.type === 'propose' ? checkActionForTown(input, c.action) : undefined;
+    return outsideTown ?? committed(input, eventId, d.events);
   }
   const ready = preparePublicExecution(
     state.authority,

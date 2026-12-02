@@ -24,7 +24,7 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
-import { enablePublicLaborEvent } from '@aivilization/world';
+import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
@@ -217,8 +217,14 @@ export function serializableWorldPolicy(
   canonicalSource?: CanonicalPolicyContinuation,
 ): Readonly<Record<string, unknown>> {
   // Callback implementations are pinned by worldPolicyAdapter below; data parameters are recorded in full.
-  // The goods catalog is town definition data, not a mechanism parameter, so it is not recorded here.
-  const policies = { ...openWorldPolicies(seed, world, rhythm, canonicalSource), goods: undefined };
+  // The town's catalogs (goods, occupations) are town definition data, not mechanism parameters,
+  // so they are not recorded here and towns recorded before they travelled on the policies keep
+  // their digest. Step 5 of the town-definition refactor makes the town-definition digest cover them.
+  const policies = {
+    ...openWorldPolicies(seed, world, rhythm, canonicalSource),
+    goods: undefined,
+    occupations: undefined,
+  };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
 }
 export function createOpenSocietyManifest(input: {
@@ -1192,11 +1198,13 @@ export function generatedNewcomers(manifest: OpenSocietyManifest, first: number,
 function foundingPublicServices(policies: WorldCommandPolicies, at: number, districts: number) {
   const referenceSeconds =
     policies.laborPay?.referenceSeconds ?? RESIDENT_RHYTHM_POLICY.wagePeriodSeconds;
+  const occupations = requireOccupationCatalog(policies);
   return createPublicServicesState({
     at,
+    occupations,
     terms: {
       wagesPerHour: Object.fromEntries(
-        initialOccupationNames().map((name) => [
+        initialOccupationNames(occupations).map((name) => [
           name,
           (policies.wageCalculator(name) * 3600) / referenceSeconds,
         ]),

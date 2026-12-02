@@ -1,4 +1,4 @@
-import { V0_GOODS } from '@aivilization/content';
+import { V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import {
   createBranchPlan,
   createBranchPlanProgress,
@@ -76,6 +76,7 @@ describe('worker agent scheduling', () => {
     const tradeRuntime = createRuntimeBinding('trade');
     const policies: WorldCommandPolicies = {
       goods: V0_GOODS,
+      occupations: V0_OCCUPATIONS,
       satietyRecoveryByCommodity: { Apple: 15 },
       maxSatiety: 100,
       wageCalculator: () => 250,

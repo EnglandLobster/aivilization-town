@@ -1,4 +1,4 @@
-import { V0_GOODS } from '@aivilization/content';
+import { V0_GOODS, V0_OCCUPATIONS } from '@aivilization/content';
 import {
   createBranchPlan,
   createBranchPlanProgress,
@@ -49,6 +49,7 @@ const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: { Apple: 10 },
   maxSatiety: 100,
   wageCalculator: () => 10,
+  occupations: V0_OCCUPATIONS,
   laborCost: { energyCostPerHour: 10, satietyCostPerHour: 10 },
   criticalThresholds: { energy: 1, health: 1 },
   sleep: { energyRecoveryPerSecond: 1, maxEnergy: 100 },
@@ -1379,7 +1380,8 @@ describe('canonical active-plan worker tick', () => {
         agentId: agentA,
         objectiveId: 'auto-objective-agent-a-100-1',
         selectedCandidateId: 'occupation-application:Cleaner',
-        rationale: 'The occupation is currently eligible and pays 10, compared with the current wage 0.',
+        rationale:
+          'The occupation is currently eligible and pays 10, compared with the current wage 0.',
         score: 83,
         shortTermMemoryContextIds: [],
         profileEntryKeys: [],

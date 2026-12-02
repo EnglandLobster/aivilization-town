@@ -63,6 +63,7 @@ export * from './educationAuthority';
 
 export * from './productiveWages';
 
+export * from './townCatalogs';
 export * from './publicLabor';
 export * from './publicLaborModel';
 

@@ -4,10 +4,13 @@ import { publicHousingQuery } from './publicHousingQuery';
 import { publicEmploymentQuery } from './publicEmploymentQuery';
 import {
   assertPublicAction,
+  assertPublicActionForTown,
+  publicActionNeedsCatalogs,
   type PublicAction,
   type PublicProcedure,
 } from '@aivilization/governance';
 import {
+  publicTermsCatalogsOf,
   residentPublicGovernanceCommand,
   type ResidentPublicGovernanceCommand,
   type WorldCommandPolicies,
@@ -185,6 +188,7 @@ export function executePublicGovernanceTool(
   }
   let command: ResidentPublicGovernanceCommand;
   const office = () => stringArg(args, 'office');
+  const catalogs = publicTermsCatalogsOf(policies);
   if (name === 'governance.stand')
     command = { type: 'stand', officeId: office(), statement: stringArg(args, 'statement') };
   else if (name === 'governance.withdraw-candidacy')
@@ -207,6 +211,9 @@ export function executePublicGovernanceTool(
     const action = args.action as PublicAction;
     try {
       assertPublicAction(action, a.grant);
+      // Terms naming occupations or goods must name the town's (refused here as before).
+      if (catalogs && publicActionNeedsCatalogs(action))
+        assertPublicActionForTown(action, catalogs);
     } catch {
       throw new ToolRefusal('public-action-outside-grant-or-invalid');
     }
@@ -243,6 +250,7 @@ export function executePublicGovernanceTool(
     premisesAuthorization: premisesAuthorization(s, () => undefined),
     controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
+    ...(catalogs === undefined ? {} : { catalogs }),
     actorId,
     command,
     requestId: `public-${digest([actorId, requestId]).slice(0, 32)}`,

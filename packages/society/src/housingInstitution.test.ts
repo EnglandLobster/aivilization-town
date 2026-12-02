@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest';
+import { V0_GOODS } from '@aivilization/content';
 import {
   initialPublicHousing,
   inheritedPublicHousingTerms,
@@ -7,7 +8,9 @@ import {
   publicHousingAt,
   publicHousingPolicies,
   assertPublicHousingTerms,
+  assertPublicHousingTermsForTown,
 } from './housingInstitution';
+const goods = V0_GOODS;
 const source = {
   kind: 'public-decision' as const,
   proposalId: 'change-price',
@@ -37,6 +40,7 @@ function fixture() {
       ],
     },
     [1, 2],
+    goods,
   );
   const state = initialPublicHousing({
     at: 100,
@@ -62,7 +66,14 @@ test('inheritance records original fees and enforcement separately; public price
       upgrade: s.upgrade ? { ...s.upgrade, minEducationScore: 0 } : null,
     })),
   };
-  const event = enactPublicHousing({ state, at: 200, expectedRevision: 1, terms: changed, source });
+  const event = enactPublicHousing({
+    state,
+    at: 200,
+    expectedRevision: 1,
+    terms: changed,
+    source,
+    goods,
+  });
   const next = applyPublicHousingEvent(state, event);
   expect(publicHousingAt(next, 99)).toBeUndefined();
   expect(publicHousingAt(next, 199)).toEqual(state.revisions[0]);
@@ -84,7 +95,7 @@ test('inheritance records original fees and enforcement separately; public price
     'public-housing-event-source-mismatch',
   );
   expect(() =>
-    enactPublicHousing({ state: next, at: 201, expectedRevision: 1, terms, source }),
+    enactPublicHousing({ state: next, at: 201, expectedRevision: 1, terms, source, goods }),
   ).toThrow('public-housing-revision-conflict');
 });
 test('a price grant cannot create new physical standards, body effects, currency, arbitrary items or retroactive enactment', () => {
@@ -103,23 +114,36 @@ test('a price grant cannot create new physical standards, body effects, currency
     standards: [...terms.standards, { tier: 3, upkeepPerHour: 0, upgrade: null }],
   };
   expect(() =>
-    enactPublicHousing({ state, at: 200, expectedRevision: 1, terms: newTier, source }),
+    enactPublicHousing({ state, at: 200, expectedRevision: 1, terms: newTier, source, goods }),
   ).toThrow('invalid-public-housing-revision');
-  expect(() => enactPublicHousing({ state, at: 99, expectedRevision: 1, terms, source })).toThrow(
-    'invalid-public-housing-revision',
+  expect(() =>
+    enactPublicHousing({ state, at: 99, expectedRevision: 1, terms, source, goods }),
+  ).toThrow('invalid-public-housing-revision');
+  const imaginary = {
+    ...terms,
+    standards: [
+      terms.standards[0]!,
+      {
+        ...terms.standards[1]!,
+        upgrade: { currencyCost: 0, minEducationScore: 0, inventoryCosts: { ImaginaryHouse: 1 } },
+      },
+    ],
+  };
+  // Whether a good exists is the town's goods catalog, checked when terms are decided.
+  expect(() => assertPublicHousingTerms(imaginary)).not.toThrow();
+  expect(() => assertPublicHousingTermsForTown(imaginary, goods)).toThrow(
+    'invalid-public-housing-upgrade',
   );
   expect(() =>
-    assertPublicHousingTerms({
-      ...terms,
-      standards: [
-        terms.standards[0]!,
-        {
-          ...terms.standards[1]!,
-          upgrade: { currencyCost: 0, minEducationScore: 0, inventoryCosts: { ImaginaryHouse: 1 } },
-        },
-      ],
+    enactPublicHousing({
+      state,
+      at: 100,
+      expectedRevision: 1,
+      terms: imaginary,
+      source,
+      goods,
     }),
   ).toThrow('invalid-public-housing-upgrade');
-  const e = enactPublicHousing({ state, at: 100, expectedRevision: 1, terms, source });
+  const e = enactPublicHousing({ state, at: 100, expectedRevision: 1, terms, source, goods });
   expect(applyPublicHousingEvent(state, e).revisions).toHaveLength(2);
 });

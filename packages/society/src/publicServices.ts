@@ -1,4 +1,4 @@
-import { initialOccupationNames } from './occupation-catalog';
+import { initialOccupationNames, type OccupationCatalog } from './occupation-catalog';
 
 /**
  * public-services-v1: the school, the hospital and public work are wired to public money.
@@ -83,13 +83,16 @@ const micros = (n: number) => Number.isSafeInteger(n) && n >= 0;
 /** Counters keep whole micros, so sums of many settlements stay exact decimals. */
 const toMicros = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
 
+/**
+ * Shape and bounds of terms, without the town's catalogs: what event appliers check, so a recorded
+ * revision replays whatever the catalogs say today.
+ */
 export function assertPublicServicesTerms(t: PublicServicesTerms): void {
-  const p = PUBLIC_SERVICES_POLICY,
-    names = initialOccupationNames();
+  const p = PUBLIC_SERVICES_POLICY;
   if (
     !exact(t, ['wagesPerHour', 'care']) ||
-    !exact(t.wagesPerHour, names) ||
-    names.some((n) => !finite(t.wagesPerHour[n], 0, p.maxWagePerHour)) ||
+    !exact(t.wagesPerHour, Object.keys(t.wagesPerHour ?? {})) ||
+    Object.values(t.wagesPerHour).some((n) => !finite(n, 0, p.maxWagePerHour)) ||
     !exact(t.care, ['feePerHour', 'publicShare', 'capacityPerHour']) ||
     !finite(t.care.feePerHour, 0, p.maxCareFeePerHour) ||
     !finite(t.care.publicShare, 0, 1) ||
@@ -99,8 +102,23 @@ export function assertPublicServicesTerms(t: PublicServicesTerms): void {
   )
     throw Error('public-services-terms-outside-bounds');
 }
-const copyTerms = (t: PublicServicesTerms): PublicServicesTerms => ({
-  wagesPerHour: Object.fromEntries(initialOccupationNames().map((n) => [n, t.wagesPerHour[n]!])),
+/** Decision time: within bounds, and a wage for exactly every occupation of the town. */
+export function assertPublicServicesTermsForTown(
+  t: PublicServicesTerms,
+  occupations: OccupationCatalog,
+): void {
+  assertPublicServicesTerms(t);
+  if (!exact(t.wagesPerHour, initialOccupationNames(occupations)))
+    throw Error('public-services-terms-outside-bounds');
+}
+/** Wages are recorded in the catalog's occupation order. */
+const copyTerms = (
+  t: PublicServicesTerms,
+  occupations: OccupationCatalog,
+): PublicServicesTerms => ({
+  wagesPerHour: Object.fromEntries(
+    initialOccupationNames(occupations).map((n) => [n, t.wagesPerHour[n]!]),
+  ),
   care: {
     feePerHour: t.care.feePerHour,
     publicShare: t.care.publicShare,
@@ -110,16 +128,17 @@ const copyTerms = (t: PublicServicesTerms): PublicServicesTerms => ({
 export function createPublicServicesState(input: {
   readonly at: number;
   readonly terms: PublicServicesTerms;
+  readonly occupations: OccupationCatalog;
 }): PublicServicesState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-services-founding');
-  assertPublicServicesTerms(input.terms);
+  assertPublicServicesTermsForTown(input.terms, input.occupations);
   return {
     policy: structuredClone(PUBLIC_SERVICES_POLICY),
     foundedAt: input.at,
     current: {
       revision: 1,
-      terms: copyTerms(input.terms),
+      terms: copyTerms(input.terms, input.occupations),
       changedAt: input.at,
       source: { kind: 'founding' },
     },
@@ -134,16 +153,17 @@ export function enactPublicServices(input: {
   readonly expectedRevision: number;
   readonly terms: PublicServicesTerms;
   readonly source: Extract<PublicServicesSource, { kind: 'public-decision' }>;
+  readonly occupations: OccupationCatalog;
 }): PublicServicesChanged {
   const s = input.state;
   if (input.expectedRevision !== s.current.revision)
     throw Error('public-services-revision-conflict');
-  assertPublicServicesTerms(input.terms);
+  assertPublicServicesTermsForTown(input.terms, input.occupations);
   return {
     previousRevision: s.current.revision,
     next: {
       revision: s.current.revision + 1,
-      terms: copyTerms(input.terms),
+      terms: copyTerms(input.terms, input.occupations),
       changedAt: input.at,
       source: { ...input.source },
     },
@@ -155,7 +175,10 @@ export function applyPublicServicesChange(
 ): PublicServicesState {
   if (c.previousRevision !== s.current.revision || c.next.revision !== s.current.revision + 1)
     throw Error('public-services-revision-conflict');
+  // Structural and state-internal: a revision prices the same occupations as the one it replaces.
   assertPublicServicesTerms(c.next.terms);
+  if (!exact(c.next.terms.wagesPerHour, Object.keys(s.current.terms.wagesPerHour)))
+    throw Error('public-services-terms-outside-bounds');
   return { ...s, current: structuredClone(c.next) };
 }
 

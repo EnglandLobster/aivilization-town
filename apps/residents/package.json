@@ -34,7 +34,8 @@
     "verify:material-production": "node scripts/verify-material-production.mjs",
     "verify:premises": "node scripts/verify-premises.mjs",
     "verify:facility-use": "node scripts/verify-facility-use.mjs",
-    "verify:atomic-exchange": "node scripts/verify-atomic-exchange.mjs"
+    "verify:atomic-exchange": "node scripts/verify-atomic-exchange.mjs",
+    "verify:town-definition": "node scripts/verify-town-definition.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

@@ -510,12 +510,18 @@ describe('a toy town definition founds, runs, reopens and replays', () => {
     ).toThrow('immigration-requires-a-newcomer-generator');
   });
 
-  test('founding inputs that only fit a replicated layout are refused', () => {
+  test('founding inputs that contradict the definition are refused', () => {
     expect(() =>
       createTownManifest({ definition: TOY_TOWN, seed: 'toy-town', districts: 2 }),
     ).toThrow('town-districts-require-replicated-layout');
     expect(() => createTownManifest({ definition: TOY_TOWN, count: 7 })).toThrow(
       'explicit-population-count-mismatch',
+    );
+    expect(() => createTownManifest({ definition: TOY_TOWN, residenceCapacity: 10 })).toThrow(
+      'town-residence-capacity-requires-replicated-layout',
+    );
+    expect(() => createTownManifest({ definition: TOY_TOWN, initialization: 'newcomers' })).toThrow(
+      'explicit-population-cannot-found-as-newcomers',
     );
   });
 });

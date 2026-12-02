@@ -63,8 +63,9 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * deadline closes the wake with a handoff, as the step limit does, before the hard abort. A
  * conversation the provider finds larger than the model's context is not a refusal: before the
  * wake's first step it is replaced at once by a new one, after a step the wake keeps its steps and
- * the next wake opens a new conversation. The wake loop is `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written
- * as research evidence; model text in it establishes nothing, only committed events do.
+ * the next wake opens a new conversation. The wake loop is `residentAgentWake.ts`; a trace of
+ * each wake (`residentAgentTrace.ts`) is written as research evidence; model text in it
+ * establishes nothing, only committed events do.
  */
 export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
 /**

@@ -4,9 +4,10 @@ import type { OpenAiCompatibleFetch } from './openAiCompatibleProvider';
  * A provider-agnostic client for OpenAI-compatible `/chat/completions` with function tools: one
  * request per call, no streaming, no conversation state. Callers own the tool loop. Transient
  * failures (network errors, timeouts, HTTP 408/429/5xx, unreadable bodies) are retried with
- * exponential backoff; anything else fails at once. An answer that the request is larger than the
- * model's context is marked (`contextOverflow`) and not retried. The API key is sent only as a
- * bearer header and is never part of an error message.
+ * jittered exponential backoff, or after the delay the provider states; a provider's
+ * `x-should-retry` overrides the status. Anything else fails at once. An answer that the request
+ * is larger than the model's context is marked (`contextOverflow`) and not retried. The API key
+ * is sent only as a bearer header and is never part of an error message.
  */
 export type ChatTool = {
   readonly name: string;
@@ -68,13 +69,22 @@ export type ChatCompletionClientConfig = {
   readonly fetch?: OpenAiCompatibleFetch;
   /** Total requests per completion, including the first (default 3). */
   readonly maxAttempts?: number;
-  /** First retry delay; doubles per retry, at most 60 s (default 1000 ms). */
+  /**
+   * First retry delay; doubles per retry (default 1000 ms). Each delay is drawn between half and
+   * all of it, so many clients failing together do not retry together.
+   */
   readonly retryBaseMs?: number;
   /** Per-request timeout; the caller's signal still applies (default: none). */
   readonly timeoutMs?: number;
   /** Header that carries a request's `sessionId`, e.g. `x-opencode-session` (default: none). */
   readonly sessionHeader?: string;
+  /** Uniform in [0, 1) for retry jitter (default `Math.random`; tests inject it). */
+  readonly random?: () => number;
+  /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
+/** Longest wait between two attempts, whatever the provider asks. */
+const MAX_RETRY_DELAY_MS = 60_000;
 export class ChatCompletionError extends Error {
   constructor(
     message: string,
@@ -173,6 +183,8 @@ export function createChatCompletionClient(
     throw new Error('maxAttempts must be an integer in [1, 20]');
   if (config.apiKey !== undefined && !config.apiKey.trim()) throw new Error('apiKey is empty');
   const fetchImplementation = config.fetch ?? fetch;
+  const random = config.random ?? Math.random;
+  const sleep = config.sleep ?? delay;
   const redact = (text: string) =>
     config.apiKey ? text.replaceAll(config.apiKey, '[REDACTED]') : text;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -220,20 +232,18 @@ export function createChatCompletionClient(
               );
             }
           } else {
-            const body = await response.text().catch(() => '');
-            const text = redact(body.slice(0, 500));
+            const answer = await response.text().catch(() => '');
+            const text = redact(answer.slice(0, 500));
             const status = response.status;
-            const overflow = isContextOverflowAnswer(status, body.slice(0, 4000));
+            const overflow = isContextOverflowAnswer(status, answer.slice(0, 4000));
             failure = new ChatCompletionError(
               `chat completion failed with HTTP ${status}${text ? `: ${text}` : ''}`,
-              !overflow && (status === 408 || status === 429 || status >= 500),
+              !overflow && retryableAnswer(status, response.headers),
               status,
               1,
               overflow,
             );
-            const header = response.headers.get('retry-after');
-            const seconds = header === null || header.trim() === '' ? NaN : Number(header);
-            if (Number.isFinite(seconds) && seconds >= 0) retryAfterMs = seconds * 1000;
+            retryAfterMs = statedRetryDelayMs(response.headers);
           }
         } catch (error) {
           // The caller's own abort ends the request; it is not a provider failure to retry.
@@ -251,13 +261,40 @@ export function createChatCompletionClient(
             attempt,
             failure.contextOverflow,
           );
-        await delay(
-          Math.min(retryAfterMs ?? retryBaseMs * 2 ** (attempt - 1), 60_000),
-          request.signal,
-        );
+        // Jitter spreads clients that failed together: the backoff is drawn from its upper half;
+        // a delay the provider stated is kept as the earliest time and stretched by up to 25%.
+        const wait =
+          retryAfterMs === undefined
+            ? retryBaseMs * 2 ** (attempt - 1) * (0.5 + 0.5 * random())
+            : retryAfterMs * (1 + 0.25 * random());
+        await sleep(Math.min(wait, MAX_RETRY_DELAY_MS), request.signal);
       }
     },
   };
+}
+
+/**
+ * Whether a failed HTTP answer is worth another attempt: 408, 429 and 5xx, unless the provider's
+ * `x-should-retry` says otherwise (`true` retries any status, `false` none), as the OpenAI and
+ * Anthropic SDKs do (rule taken from pi-ai's `utils/provider-retry.js`, MIT).
+ */
+function retryableAnswer(status: number, headers: Headers): boolean {
+  const shouldRetry = headers.get('x-should-retry')?.trim().toLowerCase();
+  if (shouldRetry === 'true') return true;
+  if (shouldRetry === 'false') return false;
+  return status === 408 || status === 429 || status >= 500;
+}
+/** The delay the provider asks for: `retry-after-ms` (milliseconds), else `retry-after` (seconds). */
+function statedRetryDelayMs(headers: Headers): number | undefined {
+  const parse = (name: string) => {
+    const value = headers.get(name)?.trim();
+    const number = value ? Number(value) : NaN;
+    return Number.isFinite(number) && number >= 0 ? number : undefined;
+  };
+  const ms = parse('retry-after-ms');
+  if (ms !== undefined) return ms;
+  const seconds = parse('retry-after');
+  return seconds === undefined ? undefined : seconds * 1000;
 }
 
 function requestBody(request: ChatCompletionRequest) {

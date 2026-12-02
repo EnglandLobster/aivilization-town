@@ -142,7 +142,9 @@ describe('chat completions client', () => {
     expect(result.usage?.cachedPromptTokens).toBe(8);
   });
 
-  test('retries 429, 5xx, network errors and unreadable bodies with backoff, then succeeds', async () => {
+  test('retries 429, 5xx, network errors and unreadable bodies with jittered backoff, then succeeds', async () => {
+    const waits: number[] = [];
+    const draws = [0, 0.5, 0, 0.999];
     const { instance, calls } = client(
       [
         () => json({ error: 'slow down' }, 429, { 'retry-after': '0' }),
@@ -153,15 +155,70 @@ describe('chat completions client', () => {
         () => new Response('<html>gateway</html>', { status: 200 }),
         () => reply({ content: 'ok' }),
       ],
-      { maxAttempts: 5, retryBaseMs: 5 },
+      {
+        maxAttempts: 5,
+        retryBaseMs: 100,
+        random: () => draws.shift()!,
+        sleep: (ms: number) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
     );
-    const started = Date.now();
     const result = await instance.complete(request);
     expect(result.attempts).toBe(5);
     expect(result.message.content).toBe('ok');
     expect(calls).toHaveLength(5);
-    // Backoff after the 503 (5 ms), the network error (10 ms) and the bad body (20 ms).
-    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+    // The stated 0 s; then 200, 400 and 800 ms backoff, each drawn from its upper half.
+    expect(waits).toEqual([0, 150, 200, 799.6]);
+  });
+
+  test('retry-after-ms wins over retry-after; a stated delay is stretched, never shortened; 60 s at most', async () => {
+    const waits: number[] = [];
+    const { instance } = client(
+      [
+        () => json({}, 429, { 'retry-after-ms': '250', 'retry-after': '9' }),
+        () => json({}, 503, { 'retry-after': '2' }),
+        () => json({}, 503, { 'retry-after': '3600' }),
+        () => json({}, 503, { 'retry-after': 'soon', 'retry-after-ms': '-1' }),
+        () => reply({ content: 'ok' }),
+      ],
+      {
+        maxAttempts: 5,
+        retryBaseMs: 1000,
+        random: () => 0.4,
+        sleep: (ms: number) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      },
+    );
+    await instance.complete(request);
+    // Unreadable stated delays fall back to the backoff of the fourth attempt (8 s × 0.7).
+    expect(waits).toEqual([275, 2200, 60_000, 5600]);
+  });
+
+  test('x-should-retry overrides the status: false stops a 5xx, true retries a 4xx', async () => {
+    const stop = client([() => json({}, 503, { 'x-should-retry': 'false' }), () => json({}, 503)]);
+    await expect(stop.instance.complete(request)).rejects.toMatchObject({
+      retryable: false,
+      status: 503,
+      attempts: 1,
+    });
+    expect(stop.calls).toHaveLength(1);
+    const retry = client([
+      () => json({}, 409, { 'x-should-retry': 'true' }),
+      () => reply({ content: 'ok' }),
+    ]);
+    expect((await retry.instance.complete(request)).attempts).toBe(2);
+    // A request too large is not retried whatever the header says.
+    const overflow = client([
+      () => new Response('', { status: 413, headers: { 'x-should-retry': 'true' } }),
+    ]);
+    await expect(overflow.instance.complete(request)).rejects.toMatchObject({
+      contextOverflow: true,
+      retryable: false,
+    });
   });
 
   test('gives up after maxAttempts and does not retry client errors; never leaks the key', async () => {

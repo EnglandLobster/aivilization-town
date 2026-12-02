@@ -781,6 +781,58 @@ test('retries with backoff through the real client before the loop sees a failur
   expect(trace).not.toContain('provider-key');
 });
 
+test('a refused request is reported as rejected; a transient failure is not; one session ID per conversation', async () => {
+  const sessions: (string | null)[] = [];
+  let status = 401;
+  const client = createChatCompletionClient({
+    endpoint: 'http://127.0.0.1:9/v1',
+    apiKey: 'provider-key',
+    retryBaseMs: 1,
+    maxAttempts: 2,
+    sessionHeader: 'x-session',
+    fetch: (_url, init) => {
+      sessions.push(new Headers(init?.headers).get('x-session'));
+      return Promise.resolve(
+        status === 200
+          ? Response.json({ choices: [{ finish_reason: 'stop', message: { content: '好的' } }] })
+          : new Response('{"error":"no such key"}', { status }),
+      );
+    },
+  });
+  const run = (directory: string, turnId: string) =>
+    createResidentAgentDriver({
+      connection,
+      client,
+      model: 'm',
+      directory,
+      townReference: false,
+    }).run({
+      actorId: 'r1',
+      turnId,
+      context: context(),
+      signal: new AbortController().signal,
+      invoke: () => Promise.reject(new Error('unused')),
+    });
+  const directory = join(tempDir(), 'agent', 'r1');
+  const refused = await run(directory, 't1');
+  expect(refused).toMatchObject({ status: 'provider-error' });
+  expect(refused.rejected).toContain('HTTP 401');
+  expect(refused.rejected).not.toContain('provider-key');
+  status = 503;
+  const busy = await run(directory, 't2');
+  expect(busy).toMatchObject({ status: 'provider-error' });
+  expect(busy.rejected).toBeUndefined();
+  status = 200;
+  await run(directory, 't3');
+  await run(directory, 't4');
+  await run(join(tempDir(), 'agent', 'r1'), 't3');
+  // 1 refused, 2 attempts while busy, then two wakes of one conversation and one of another town.
+  expect(sessions).toHaveLength(6);
+  expect(sessions.every((id) => /^[0-9a-f]{32}$/.test(id ?? ''))).toBe(true);
+  expect(sessions[3]).toBe(sessions[4]);
+  expect(sessions[5]).not.toBe(sessions[3]);
+});
+
 /** A real town with its resident server; wakes go through the real `/invoke` and `/reference`. */
 async function realTown(count = 2) {
   const root = tempDir();
@@ -1092,7 +1144,9 @@ test('a wake’s diff leaves out records of calls whose results the conversation
   const { context } = await town.wake(a, provider.client);
 
   type Item = { id: string; sourceIds: string[] };
-  const given = residentCliContext(context, 'function') as unknown as { memories: { items: Item[] } };
+  const given = residentCliContext(context, 'function') as unknown as {
+    memories: { items: Item[] };
+  };
   const ownItems = given.memories.items.filter((item) => own.has(item.sourceIds[0]!));
   const otherItems = given.memories.items.filter((item) => !own.has(item.sourceIds[0]!));
   expect(ownItems.length).toBeGreaterThan(1);
@@ -1224,7 +1278,9 @@ test('against the real authority: the record of an own call is sourced as the dr
   expect(town.runtime.advanceTime(3_600_000, 'hour').ok).toBe(true);
   const { context } = await town.wake(a, provider.client);
   type Item = { id: string; sourceIds: string[] };
-  const given = residentCliContext(context, 'function') as unknown as { memories: { items: Item[] } };
+  const given = residentCliContext(context, 'function') as unknown as {
+    memories: { items: Item[] };
+  };
   const own = given.memories.items.find((item) => item.sourceIds[0] === held[0]!.source);
   expect(own).toBeDefined();
   const wake = last(provider.requests[2]!);

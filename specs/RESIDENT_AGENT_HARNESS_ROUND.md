@@ -337,3 +337,15 @@ guide sources; prompt `resident-agent-prompt-v12`, Skill `town-resident-skill-v1
 - A test fails if the system prompt, the tools, any guide page as `read_guide` returns it, a
   context of a town with every optional feature, or its reference shows a `town` command line or a
   `--flag`.
+
+**After the packages, found by the first attempt at the comparison run.** The provider's key
+had stopped working (HTTP 401), and the replacement gateway refused requests without a session
+header (HTTP 400). Both times the runner handed the turns back and waited with backoff, which
+cannot help.
+
+- A request the provider refused itself (`ChatCompletionError` that is not retryable) is reported
+  by the driver as `rejected` with the provider's answer; the runner hands the turn back, starts
+  no new wake and ends the run as `provider-rejected` (exit code 1).
+- The chat client sends a request's `sessionId` in a configured header
+  (`AIVILIZATION_LLM_SESSION_HEADER`, e.g. `x-opencode-session`); the driver gives each
+  conversation one stable ID, distinct between towns.

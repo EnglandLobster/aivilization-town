@@ -107,7 +107,11 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
     );
     const outcome = await application.done;
     console.log(JSON.stringify({ event: 'resident-society-finished', ...outcome }));
-    if (outcome.status === 'provider-error' || outcome.status === 'provider-outage')
+    if (
+      outcome.status === 'provider-error' ||
+      outcome.status === 'provider-outage' ||
+      outcome.status === 'provider-rejected'
+    )
       process.exitCode = 1;
   } finally {
     try {

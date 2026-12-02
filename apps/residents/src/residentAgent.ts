@@ -301,6 +301,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const wake = await runResidentAgentWake(
         {
           client: options.client,
+          // Stable for the conversation and distinct between towns (the directory is the
+          // resident's own in this town).
+          sessionId: createHash('sha256')
+            .update(`${options.directory}\n${conversationId}`)
+            .digest('hex')
+            .slice(0, 32),
           model: options.model,
           connection: options.connection,
           invoke: options.invoke,
@@ -418,6 +424,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         status,
         summary: (summary || 'No textual handoff.').slice(-4000),
         usage: { ...usage, townCommands: commands },
+        ...(wake.rejected && error !== undefined ? { rejected: error } : {}),
       };
     },
   };

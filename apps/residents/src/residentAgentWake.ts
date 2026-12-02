@@ -1,8 +1,9 @@
-import type {
-  ChatAssistantMessage,
-  ChatCompletionClient,
-  ChatCompletionUsage,
-  ChatMessage,
+import {
+  ChatCompletionError,
+  type ChatAssistantMessage,
+  type ChatCompletionClient,
+  type ChatCompletionUsage,
+  type ChatMessage,
 } from '@aivilization/llm';
 import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
@@ -63,6 +64,8 @@ export type WakeUsage = {
 };
 export type WakeInput = {
   readonly client: ChatCompletionClient;
+  /** Names the conversation to the provider (routing and caching), where the client sends one. */
+  readonly sessionId?: string;
   readonly model: string;
   readonly connection: TownConnection;
   readonly invoke: ResidentAgentInvoke | undefined;
@@ -84,6 +87,8 @@ export type WakeInput = {
 export type WakeOutcome = {
   readonly end: WakeEnd;
   readonly error: string | undefined;
+  /** The provider refused the request itself (not a transient failure): retrying cannot succeed. */
+  readonly rejected: boolean;
   /** The handoff: the wait's summary, else the last text. */
   readonly summary: string;
   /** The last non-empty assistant text of the wake. */
@@ -157,6 +162,7 @@ export async function runResidentAgentWake(
   let summary = '';
   let lastText = '';
   let error: string | undefined;
+  let rejected = false;
   let sizeTokens = 0;
   let compactNext = false;
   let handoff: 'written' | 'failed' | undefined;
@@ -192,6 +198,7 @@ export async function runResidentAgentWake(
       tools: RESIDENT_AGENT_TOOLS,
       ...(toolChoice ? { toolChoice } : {}),
       signal: input.signal,
+      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
     });
     addUsage(usage, result.usage);
     sizeTokens = sizeOf(result.usage, messages);
@@ -297,10 +304,13 @@ export async function runResidentAgentWake(
   } catch (caught) {
     end = input.signal.aborted ? 'aborted' : 'provider-error';
     error = caught instanceof Error ? caught.message : String(caught);
+    rejected =
+      end === 'provider-error' && caught instanceof ChatCompletionError && !caught.retryable;
   }
   return {
     end,
     error,
+    rejected,
     summary,
     lastText,
     tools,

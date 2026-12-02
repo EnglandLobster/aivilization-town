@@ -34,6 +34,12 @@ export type ChatCompletionRequest = {
   readonly tools: readonly ChatTool[];
   readonly toolChoice?: 'auto' | 'none';
   readonly signal?: AbortSignal;
+  /**
+   * A stable ID of the conversation this request continues. Sent in the client's session header
+   * when one is configured: some gateways route and cache by it, and some refuse a request
+   * without it.
+   */
+  readonly sessionId?: string;
 };
 export type ChatCompletionUsage = {
   readonly promptTokens: number;
@@ -65,6 +71,8 @@ export type ChatCompletionClientConfig = {
   readonly retryBaseMs?: number;
   /** Per-request timeout; the caller's signal still applies (default: none). */
   readonly timeoutMs?: number;
+  /** Header that carries a request's `sessionId`, e.g. `x-opencode-session` (default: none). */
+  readonly sessionHeader?: string;
 };
 export class ChatCompletionError extends Error {
   constructor(
@@ -108,6 +116,12 @@ export function createChatCompletionClient(
     config.apiKey ? text.replaceAll(config.apiKey, '[REDACTED]') : text;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (config.apiKey !== undefined) headers.authorization = `Bearer ${config.apiKey}`;
+  const sessionHeader = config.sessionHeader?.toLowerCase();
+  if (
+    sessionHeader !== undefined &&
+    (!/^[a-z0-9-]+$/.test(sessionHeader) || sessionHeader in headers)
+  )
+    throw new Error('sessionHeader must be a header name other than the ones the client sets');
   return {
     url,
     complete: async (request) => {
@@ -123,7 +137,10 @@ export function createChatCompletionClient(
           ];
           const response = await fetchImplementation(url, {
             method: 'POST',
-            headers,
+            headers:
+              sessionHeader === undefined || request.sessionId === undefined
+                ? headers
+                : { ...headers, [sessionHeader]: request.sessionId },
             body,
             ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }),
           });

@@ -189,6 +189,25 @@ describe('chat completions client', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('a configured session header carries the request session ID; without either it is not sent', async () => {
+    const ok = () => reply({ role: 'assistant', content: 'ok' });
+    const withHeader = client([ok, ok], { sessionHeader: 'X-OpenCode-Session' });
+    await withHeader.instance.complete({ ...request, sessionId: 'conversation-1' });
+    await withHeader.instance.complete(request);
+    const sent = withHeader.calls.map((call) => call.init.headers as Record<string, string>);
+    expect(sent[0]).toMatchObject({ 'x-opencode-session': 'conversation-1' });
+    expect(sent[0]!.authorization).toBe('Bearer secret-key');
+    expect(Object.keys(sent[1]!)).not.toContain('x-opencode-session');
+    const without = client([ok]);
+    await without.instance.complete({ ...request, sessionId: 'conversation-1' });
+    expect(Object.keys(without.calls[0]!.init.headers as object).sort()).toEqual([
+      'authorization',
+      'content-type',
+    ]);
+    for (const sessionHeader of ['Authorization', 'content-type', 'bad header'])
+      expect(() => client([], { sessionHeader })).toThrow('sessionHeader');
+  });
+
   test('a per-request timeout is a retryable failure', async () => {
     const hang = (_url: string | URL | Request, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) =>

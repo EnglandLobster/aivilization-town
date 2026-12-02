@@ -212,7 +212,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
   run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]
           --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;
           needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY
-          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS); each resident keeps one continuing
+          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing
           conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed; past
           AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 64000) prompt tokens the resident writes a handoff and the next
           wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 112000) is closed
@@ -302,6 +302,9 @@ function printOpportunityEvent(
       return;
     case 'provider-outage':
       print({ status: 'provider-outage', since: event.since });
+      return;
+    case 'provider-rejected':
+      print({ status: 'provider-rejected', error: event.error });
       return;
   }
 }
@@ -732,7 +735,11 @@ async function main() {
         onEvent: (event) => printOpportunityEvent(event, { model: config.model, concurrency }),
       });
       if (outcome.status === 'stopped') print({ status: 'stopped' });
-      if (outcome.status === 'provider-error' || outcome.status === 'provider-outage')
+      if (
+        outcome.status === 'provider-error' ||
+        outcome.status === 'provider-outage' ||
+        outcome.status === 'provider-rejected'
+      )
         process.exitCode = 1;
     } finally {
       process.off('SIGINT', stop);

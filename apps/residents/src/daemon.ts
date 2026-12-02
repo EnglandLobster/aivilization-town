@@ -44,7 +44,10 @@ export type ResidentSocietyDaemonOptions = {
   }) => void;
   /** The provider is failing for everyone: the daemon waits `retryInMs`, or gives up. */
   readonly onOutage?: (
-    event: Extract<OpportunityEvent, { kind: 'provider-unavailable' | 'provider-outage' }>,
+    event: Extract<
+      OpportunityEvent,
+      { kind: 'provider-unavailable' | 'provider-outage' | 'provider-rejected' }
+    >,
   ) => void;
 };
 /** Adapter orchestration only: one world clock/writer, the original application decides every effect. */
@@ -111,7 +114,11 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
             calls: event.calls,
             ...(event.requeued ? { requeued: true as const } : {}),
           });
-        else if (event.kind === 'provider-unavailable' || event.kind === 'provider-outage')
+        else if (
+          event.kind === 'provider-unavailable' ||
+          event.kind === 'provider-outage' ||
+          event.kind === 'provider-rejected'
+        )
           options.onOutage?.(event);
       },
     });

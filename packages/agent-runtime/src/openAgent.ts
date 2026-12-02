@@ -351,5 +351,11 @@ export type OpenAgentDriver = {
     readonly sessionId?: string;
     readonly summary: string;
     readonly usage?: unknown;
+    /**
+     * With `provider-error`: the provider refused the request itself (a wrong key, a missing
+     * setting, a malformed request), so the same request cannot succeed later. The text is the
+     * provider's answer. A runner stops instead of waiting and retrying.
+     */
+    readonly rejected?: string;
   }>;
 };

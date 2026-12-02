@@ -291,6 +291,39 @@ test('hand-back: a provider that never answers consumes nothing and the run give
   expect(t.runtime.turnHistory().every((turn) => turn.requeued)).toBe(true);
 });
 
+test('a request the provider refused ends the run at once: the turn is handed back and nothing waits', async () => {
+  const t = town({ count: 2 });
+  const refusal = 'chat completion failed with HTTP 401: the key does not exist';
+  let wakes = 0;
+  const factory: ResidentDriverFactory = () => ({
+    id: 'refused',
+    run: () => {
+      wakes++;
+      return Promise.resolve({
+        status: 'provider-error',
+        summary: 'no handoff',
+        rejected: refusal,
+      });
+    },
+  });
+  let slept = 0;
+  const { done, events } = run(t.runtime, factory, {
+    limit: { acted: 4 },
+    sleep: () => {
+      slept++;
+      return Promise.resolve();
+    },
+  });
+  expect(await done).toMatchObject({ status: 'provider-rejected', started: 1, acted: 0 });
+  expect(wakes).toBe(1);
+  expect(slept).toBe(0);
+  expect(events.at(-1)).toEqual({ kind: 'provider-rejected', error: refusal });
+  expect(events.some((event) => event.kind === 'provider-unavailable')).toBe(false);
+  // The opportunity was not used up: the same resident is due again at the same time.
+  expect(t.runtime.turnHistory().map((turn) => turn.requeued)).toEqual([true]);
+  expect(t.runtime.state.actedOpportunities).toBe(0);
+});
+
 test('stop policy: the first provider failure finishes its turn and ends the run once running wakes end', async () => {
   const t = town({ count: 3 });
   const [a] = t.ids as [string];

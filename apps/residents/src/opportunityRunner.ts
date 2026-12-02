@@ -170,10 +170,18 @@ export type OpportunityEvent =
       readonly retryInMs: number;
       readonly failedRounds: number;
     }
-  | { readonly kind: 'provider-outage'; readonly since: string };
+  | { readonly kind: 'provider-outage'; readonly since: string }
+  /** The provider refused a request itself; `error` is its answer. Retrying cannot succeed. */
+  | { readonly kind: 'provider-rejected'; readonly error: string };
 
 export type OpportunityRunResult = {
-  readonly status: 'idle' | 'limit-reached' | 'stopped' | 'provider-error' | 'provider-outage';
+  readonly status:
+    | 'idle'
+    | 'limit-reached'
+    | 'stopped'
+    | 'provider-error'
+    | 'provider-outage'
+    | 'provider-rejected';
   /** Turns begun in this run, handed-back ones included. */
   readonly started: number;
   /** Opportunities in which a resident acted: finished turns that were not handed back. */
@@ -241,7 +249,9 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
  * Failures (`hand-back`): a handed-back wake pauses new starts; the next wake that ends without
  * a hand-back resumes them. If every wake in flight ends handed back, the run waits in wall-clock
  * time with exponential backoff and retries the same opportunities, giving up after the outage
- * limit. With concurrency 1 this is: fail, wait, retry.
+ * limit. With concurrency 1 this is: fail, wait, retry. A request the provider refused itself (a
+ * wrong key, a missing setting) cannot succeed later: the turn is handed back as usual, no new
+ * wake starts, and the run ends as `provider-rejected` with the provider's answer.
  */
 export async function runResidentOpportunities(
   options: OpportunityRunnerOptions,
@@ -265,6 +275,8 @@ export async function runResidentOpportunities(
   let acted = 0;
   let paused = false;
   let providerError = false;
+  // Set when the provider refused a request itself: no new wake starts and the run ends.
+  let rejected: string | undefined;
   let fatal: { readonly error: unknown } | undefined;
   let finishedSinceDrain = false;
   let arrivalDue = false;
@@ -352,6 +364,8 @@ export async function runResidentOpportunities(
         paused = false;
       }
       if (failure.kind === 'stop' && outcome.status === 'provider-error') providerError = true;
+      if (outcome.status === 'provider-error' && outcome.rejected !== undefined)
+        rejected ??= outcome.rejected;
       if (
         options.advanceToPendingArrival &&
         opportunity % Object.keys(runtime.state.residents).length === 0
@@ -371,7 +385,7 @@ export async function runResidentOpportunities(
       if (fatal !== undefined) throw fatal.error;
       if (inFlight.size === 0) {
         // Nobody is running: the only point where a round's cadence or the clock may move.
-        if (finishedSinceDrain && !stopped() && !providerError) {
+        if (finishedSinceDrain && !stopped() && !providerError && rejected === undefined) {
           let deltaMs = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
           if (arrivalDue) deltaMs = Math.max(deltaMs, pendingArrivalMs());
           if (deltaMs > 0) await advance(deltaMs);
@@ -379,6 +393,10 @@ export async function runResidentOpportunities(
         finishedSinceDrain = false;
         arrivalDue = false;
         if (stopped()) return result('stopped');
+        if (rejected !== undefined) {
+          emit({ kind: 'provider-rejected', error: rejected });
+          return result('provider-rejected');
+        }
         if (providerError) return result('provider-error');
         if (paused) {
           const next = outage!.next();
@@ -397,7 +415,13 @@ export async function runResidentOpportunities(
         }
         if (slots() <= 0) return result('limit-reached');
       }
-      if (!stopped() && !providerError && !paused && (rolling || inFlight.size === 0)) {
+      if (
+        !stopped() &&
+        !providerError &&
+        rejected === undefined &&
+        !paused &&
+        (rolling || inFlight.size === 0)
+      ) {
         const free = slots();
         if (free > 0) {
           const plan = planResidentRound(

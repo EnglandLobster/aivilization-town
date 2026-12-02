@@ -84,6 +84,7 @@ export function resolveResidentDriver(
     throw new Error('--town-reference (or AIVILIZATION_TOWN_REFERENCE) must be on or off');
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
+  const sessionHeader = env.AIVILIZATION_LLM_SESSION_HEADER || undefined;
   const compactTokens = positive(
     env.AIVILIZATION_RESIDENT_COMPACT_TOKENS,
     'AIVILIZATION_RESIDENT_COMPACT_TOKENS',
@@ -111,6 +112,7 @@ export function resolveResidentDriver(
       apiKey: apiKey!,
       ...(maxAttempts === undefined ? {} : { maxAttempts }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(sessionHeader === undefined ? {} : { sessionHeader }),
     }),
   };
 }

@@ -138,3 +138,4 @@ export * from './canonicalSocietyCandidate';
 
 export * from './canonicalRequestHistory';
 export * from './openSociety/residentIdentity';
+export * from './openSociety/residentTurns';

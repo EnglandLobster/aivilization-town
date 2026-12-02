@@ -152,7 +152,20 @@ export function assertPopulationTerms(terms: PopulationTerms): void {
       if (!ids.has(id) || members.has(id)) fail(`household-member:${h.householdId}:${id}`);
       members.add(id);
     }
-  if (terms.newcomers !== undefined) assertGenerated(terms.newcomers, fail);
+  if (terms.newcomers === undefined) return;
+  assertGenerated(terms.newcomers, fail);
+  // Arrivals continue the newcomer series after the founding residents, so no listed resident
+  // may hold an ID that a later arrival will be given.
+  const { idPrefix, serialDigits } = terms.newcomers.series;
+  for (const id of ids) {
+    const serial = id.startsWith(`${idPrefix}-`) ? id.slice(idPrefix.length + 1) : '';
+    if (
+      /^\d+$/.test(serial) &&
+      Number(serial) > terms.residents.length &&
+      serial === String(Number(serial)).padStart(serialDigits, '0')
+    )
+      fail(`resident-id-in-newcomer-series:${id}`);
+  }
 }
 
 /** Every good and occupation the population terms name, for the definition's cross-checks. */

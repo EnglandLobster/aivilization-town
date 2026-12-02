@@ -1,4 +1,8 @@
-import { validateOpenToolArguments, type OpenToolDefinition } from '@aivilization/agent-runtime';
+import {
+  validateOpenToolArguments,
+  withOmittedArrays,
+  type OpenToolDefinition,
+} from '@aivilization/agent-runtime';
 
 /** Deliberately small command language: argv quoting, never shell evaluation. */
 export function parseResidentCommand(command: string): string[] {
@@ -188,16 +192,10 @@ export function parseCapabilityFlags(
       throw new Error('invalid-number:--quantity');
     args.items = { [item.name]: Number(item.quantity) };
   }
-  for (const name of definition.inputSchema.required)
-    if (
-      definition.inputSchema.properties[name]?.type === 'array' &&
-      (definition.inputSchema.properties[name]?.minItems ?? 0) === 0 &&
-      args[name] === undefined
-    )
-      args[name] = [];
+  const filled = withOmittedArrays(definition, args);
   if (options.validate !== false) {
-    const error = validateOpenToolArguments(definition, args);
+    const error = validateOpenToolArguments(definition, filled);
     if (error !== undefined) throw new Error(error);
   }
-  return args;
+  return filled;
 }

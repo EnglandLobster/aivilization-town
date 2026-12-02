@@ -292,12 +292,12 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           : [...continued.messages, { role: 'user', content: wakeMessage }];
       const startIndex = continued === undefined ? 0 : continued.messages.length;
       // Written before anything runs, so a runner stopped mid-wake is noticed at the next wake.
-      if (saved !== undefined)
-        saveConversation(options.directory, {
-          ...saved,
-          inFlight: { turnId: input.turnId },
-          ...(interrupted === undefined ? {} : { interrupted }),
-        });
+      // A first wake has no file yet; an empty conversation holds the mark.
+      saveConversation(options.directory, {
+        ...(saved ?? emptyConversation(options, referenceSetting)),
+        inFlight: { turnId: input.turnId },
+        ...(interrupted === undefined ? {} : { interrupted }),
+      });
 
       // Tool results with their full output by message index, for the trace.
       const tools = new Map<number, ToolTrace>();

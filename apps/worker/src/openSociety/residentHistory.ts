@@ -292,7 +292,7 @@ export class ResidentHistory {
 
   /** Whether the owner has a record with this ID in the stream. */
   has(stream: HistoryStream, ownerId: string, id: string): boolean {
-    return this.repaired(() => this.matching(stream, ownerId, id).length > 0);
+    return this.repaired(() => this.newestMatch(stream, ownerId, id) !== undefined);
   }
   /** The newest version of the owner's record with this ID. */
   latest<S extends HistoryStream>(
@@ -300,10 +300,9 @@ export class ResidentHistory {
     ownerId: string,
     id: string,
   ): StreamRecord[S] | undefined {
-    return this.repaired(() => {
-      const found = this.matching(stream, ownerId, id);
-      return found.length ? (this.record(Math.max(...found)) as StreamRecord[S]) : undefined;
-    });
+    return this.repaired(
+      () => this.newestMatch(stream, ownerId, id) as StreamRecord[S] | undefined,
+    );
   }
   /** Every line of the owner's stream, oldest first. */
   records<S extends HistoryStream>(stream: S, ownerId: string): StreamRecord[S][] {
@@ -405,16 +404,26 @@ export class ResidentHistory {
       throw error;
     }
   }
-  private matching(stream: HistoryStream, ownerId: string, id: string): number[] {
+  /**
+   * The newest line that is this owner's record with this ID. Lines sharing the key's hash are
+   * tried from the newest, so a page with many versions costs one read, not one per version.
+   */
+  private newestMatch(
+    stream: HistoryStream,
+    ownerId: string,
+    id: string,
+  ): HistoryRecord | undefined {
     const code = STREAMS.indexOf(stream);
-    return this.keys
+    const lines = this.keys
       .find(keyHash(stream, ownerId, id))
       .map((value) => value - 1)
-      .filter((line) => {
-        if (this.streams[line] !== code) return false;
-        const record = this.record(line);
-        return record.ownerId === ownerId && recordId(record) === id;
-      });
+      .filter((line) => this.streams[line] === code)
+      .sort((a, b) => b - a);
+    for (const line of lines) {
+      const record = this.record(line);
+      if (record.ownerId === ownerId && recordId(record) === id) return record;
+    }
+    return undefined;
   }
   private record(ordinal: number): HistoryRecord {
     return JSON.parse(this.line(ordinal).toString('utf8')) as HistoryRecord;

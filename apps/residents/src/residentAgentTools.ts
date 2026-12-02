@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   validateOpenToolArguments,
+  withOmittedArrays,
   type OpenToolDefinition,
   type OpenToolRequest,
 } from '@aivilization/agent-runtime';
@@ -220,7 +221,7 @@ export async function executeResidentAgentTool(
 
 async function runCapability(
   name: string,
-  args: Record<string, unknown>,
+  given: Record<string, unknown>,
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
 ): Promise<ResidentAgentToolOutcome> {
@@ -228,6 +229,8 @@ async function runCapability(
   if (definition === undefined)
     return refusal(`unknown-tool:${name}`, { help: 'open_category lists the tools of an area' });
   const tool = capabilityFunctionName(definition.name);
+  // As the `town` CLI does: a required list that may be empty can be left out.
+  const args = withOmittedArrays(definition, given);
   const invalid = validateOpenToolArguments(definition, args);
   if (invalid !== undefined) return refusal(invalid, { tool, parameters: parameters(definition) });
   const reached = { capability: definition.name, arguments: args };

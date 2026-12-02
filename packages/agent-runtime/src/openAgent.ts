@@ -266,6 +266,23 @@ export type OpenToolRequest = {
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly requestId: string;
 };
+/**
+ * A required array without `minItems` may be left out by a caller: it means `[]`. Every adapter
+ * (the `town` CLI, the native agent's function tools) fills them in with this before validating,
+ * so the same call is accepted whichever way it arrives.
+ */
+export function withOmittedArrays(
+  definition: OpenToolDefinition,
+  args: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const filled: Record<string, unknown> = { ...args };
+  for (const name of definition.inputSchema.required) {
+    const property = definition.inputSchema.properties[name];
+    if (property?.type === 'array' && (property.minItems ?? 0) === 0 && filled[name] === undefined)
+      filled[name] = [];
+  }
+  return filled;
+}
 /** Reject unknown keys: runtime authority fields are never accepted from model payloads. */
 export function validateOpenToolArguments(
   definition: OpenToolDefinition,

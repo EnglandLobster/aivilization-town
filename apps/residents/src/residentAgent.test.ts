@@ -320,6 +320,20 @@ test('parallel tool calls run sequentially in order and each gets its own result
   ]);
 });
 
+test('a required list that may be empty can be left out, as the tool description and the town CLI allow', async () => {
+  const t = driverWith([
+    say(null, [call('cognition_update', { key: 'plan', kind: 'goal', statement: '先找份工。' })]),
+    say('记下了。'),
+  ]);
+  expect((await t.run()).status).toBe('completed');
+  expect(t.calls.runs.map((r) => r.request)).toMatchObject([
+    {
+      name: 'cognition.update',
+      arguments: { key: 'plan', kind: 'goal', statement: '先找份工。', evidenceIds: [] },
+    },
+  ]);
+});
+
 test('unknown tools and bad arguments return readable errors; open_category returns schemas; call_tool runs one', async () => {
   const t = driverWith([
     say(null, [
@@ -475,6 +489,31 @@ test('a runner stopped mid-wake is noticed at the next wake', async () => {
     'NOTE: your previous wake (turn-killed) was cut off (runner-stopped) after an unknown number of tool calls',
   );
   expect(prefixBreaks(t.provider.requests)).toEqual([]);
+});
+
+test("a runner stopped during a resident's very first wake is noticed too", async () => {
+  // The file as it stands while the first wake's tool call is at the town.
+  let midWake: string | undefined;
+  const t = driverWith(
+    [say(null, [call('city_observe', { view: 'self' })]), say('第一次。'), say('第二次。')],
+    () => {
+      midWake = readFileSync(residentConversationPath(t.directory), 'utf8');
+      return okResult({ done: true });
+    },
+  );
+  await t.run();
+  expect(JSON.parse(midWake!)).toMatchObject({ inFlight: { turnId: 'turn-1' }, messages: [] });
+  // What a runner killed at that moment leaves behind.
+  writeFileSync(residentConversationPath(t.directory), midWake!);
+  await t.run();
+  const reopened = t.provider.requests[2]!;
+  expect(reopened.messages).toHaveLength(2);
+  expect(last(reopened)).toContain(
+    'NOTE: your previous wake (turn-1) was cut off (runner-stopped) after an unknown number of tool calls',
+  );
+  expect(t.trace(2)).toMatchObject({ conversation: { opened: 'first' } });
+  expect(loadResidentConversation(t.directory)).toMatchObject({ wakes: 1 });
+  expect(loadResidentConversation(t.directory)!.inFlight).toBeUndefined();
 });
 
 test('compaction: past the threshold the resident writes a handoff and the next wake opens a new conversation', async () => {

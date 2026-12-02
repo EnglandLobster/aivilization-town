@@ -1,6 +1,6 @@
 import { bindResidentPartitions, residentPartitionAuthorityId } from './partitionBindings';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { planResidentRound } from '@aivilization/worker';
+import { arrivedResidentIds, planResidentRound, residentSessionId } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 export const PARTITION_SCHEDULER_VERSION = 'resident-partition-scheduler-v1';
 export type ResidentPartitionConfiguration = {
@@ -86,9 +86,9 @@ export class ResidentPartitionExecution {
   };
   /**
    * The residents a partition schedules: those its configuration lists, plus the arrived
-   * residents nobody lists, dealt in ID (arrival) order over the partitions sorted by ID. A
-   * newcomer's partition never changes, because later arrivals have later IDs. Recomputed only
-   * when someone arrives (the state's arrival table is then a new object).
+   * residents nobody lists, dealt in arrival order over the partitions sorted by ID. A
+   * newcomer's partition never changes, because later arrivals come later in that order.
+   * Recomputed only when someone arrives (the state's arrival table is then a new object).
    */
   private owned(partitionId: string): ReadonlySet<string> {
     const arrived = this.runtime.state.arrivedResidents;
@@ -97,9 +97,8 @@ export class ResidentPartitionExecution {
       const byPartition = new Map(partitions.map((p) => [p.id, new Set<string>(p.actors)]));
       const listed = new Set(partitions.flatMap((p) => p.actors));
       const order = partitions.map((p) => p.id).sort();
-      Object.keys(arrived ?? {})
+      arrivedResidentIds(this.runtime.state)
         .filter((id) => !listed.has(id))
-        .sort()
         .forEach((id, index) => byPartition.get(order[index % order.length]!)!.add(id));
       this.ownership = { arrived, byPartition };
     }
@@ -174,7 +173,7 @@ export class ResidentPartitionExecution {
     return this.delivery(grant);
   }
   private delivery(grant: Grant) {
-    const sessionId = this.runtime.state.residents[grant.actorId]?.sessionId;
+    const sessionId = residentSessionId(this.runtime.state, grant.actorId);
     return {
       status: 'claimed' as const,
       authorityId: this.authorityId,

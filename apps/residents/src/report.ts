@@ -61,10 +61,10 @@ export function residentReport(runtime: OpenSocietyRuntime) {
 /** Acceptance is evaluated from durable effects, never the model's narrative. */
 export function verifyResidentChain(runtime: OpenSocietyRuntime) {
   const allTurns = runtime.turnHistory();
+  // One read of the journal: `journal.commits` reads and checks every commit on each access.
+  const journal = runtime.journal.commits;
   const checks = runtime.manifest.residents.map(({ id }) => {
-    const commits = runtime.journal.commits.filter(
-      (commit) => commit.actorId === id && commit.result.ok,
-    );
+    const commits = journal.filter((commit) => commit.actorId === id && commit.result.ok);
     const did = (capability: string) => commits.some((commit) => commit.capability === capability);
     const turns = allTurns.filter((turn) => turn.actorId === id);
     const facts = {
@@ -83,7 +83,7 @@ export function verifyResidentChain(runtime: OpenSocietyRuntime) {
       readMessage: did('messages.read'),
       startedJourney: did('world.move'),
       waited: did('schedule.wait'),
-      arrived: runtime.journal.commits.some((commit) =>
+      arrived: journal.some((commit) =>
         commit.worldEvents?.some(
           (event) => event.type === 'AgentLocationChanged' && event.payload.agentId === id,
         ),

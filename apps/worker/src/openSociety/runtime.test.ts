@@ -6,6 +6,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { DEFAULT_OPEN_AGENT_POLICY } from '@aivilization/agent-runtime';
 import { createOpenSocietyManifest } from './manifest';
 import { OpenSocietyRuntime } from './runtime';
+import { lastFinishedTurn, residentSessionId } from './residentTurns';
+import type { OpenSocietyState } from './types';
 
 const roots: string[] = [];
 const runtimes: OpenSocietyRuntime[] = [];
@@ -377,6 +379,41 @@ test('a provider failure preserves the resident already committed wait and recor
   runtimes.push(reopened);
   expect(reopened.state).toEqual(state);
   expect(readFileSync(join(root, 'journal.jsonl'))).toEqual(bytes);
+});
+
+test('a town whose journal predates lastFinishedTurnId keeps the handoff and driver session on its next wake', () => {
+  const { root, runtime, a, invoke } = setup();
+  expect(invoke('schedule.wait', { until: 10000, summary: 'Back at ten' }).ok).toBe(true);
+  const finished = runtime.finishTurn(a, { summary: '', sessionId: 'old-session' });
+  // What replaying such a journal yields: the resident record names neither the finished turn
+  // nor the session; the finished turn is still the active one and carries both.
+  const older = Object.fromEntries(
+    Object.entries(runtime.state.residents[a]!).filter(
+      ([field]) => field !== 'lastFinishedTurnId' && field !== 'sessionId',
+    ),
+  ) as OpenSocietyState['residents'][string];
+  (runtime.journal as unknown as { current: OpenSocietyState }).current = {
+    ...runtime.state,
+    residents: { ...runtime.state.residents, [a]: older },
+  };
+  expect(runtime.state.turns[finished.id]).toMatchObject({ sessionId: 'old-session' });
+  expect(lastFinishedTurn(runtime.state, a)?.id).toBe(finished.id);
+  expect(residentSessionId(runtime.state, a)).toBe('old-session');
+  expect(runtime.context(a).previousHandoff).toBe('Back at ten');
+  expect(runtime.advanceTime(10000, 'tick-1').ok).toBe(true);
+  const next = runtime.beginTurn(a);
+  expect(runtime.state.residents[a]).toMatchObject({
+    activeTurnId: next.id,
+    lastFinishedTurnId: finished.id,
+    sessionId: 'old-session',
+  });
+  expect(runtime.state.turns[finished.id]?.summary).toBe('Back at ten');
+  expect(runtime.context(a).previousHandoff).toBe('Back at ten');
+  const state = structuredClone(runtime.state);
+  runtime.close();
+  const reopened = new OpenSocietyRuntime(root);
+  runtimes.push(reopened);
+  expect(reopened.state).toEqual(state);
 });
 
 test('provider failure without committed handoff preserves public text and remains visibly failed', () => {

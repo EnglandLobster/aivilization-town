@@ -96,6 +96,7 @@ import type {
   ResidentRuntimeState,
   ResidentTurn,
 } from './types';
+import { lastFinishedTurn } from './residentTurns';
 
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
@@ -264,6 +265,12 @@ export class OpenSocietyRuntime {
     const previous =
       resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
     if (previous?.status === 'running') return previous;
+    // A journal written before `lastFinishedTurnId` existed still holds the finished turn as the
+    // active one. Name it on the resident before it is replaced, with its driver session, so the
+    // turn stays in the table and the next wake keeps its handoff.
+    const carried =
+      resident.lastFinishedTurnId === undefined ? lastFinishedTurn(this.state, actorId) : undefined;
+    const carriedSessionId = resident.sessionId ?? carried?.sessionId;
     const id = `turn-${this.state.revision + 1}-${actorId}`;
     const at = this.state.world.clock.now;
     const turn: ResidentTurn = {
@@ -286,6 +293,8 @@ export class OpenSocietyRuntime {
         residents: [
           {
             ...resident,
+            ...(carried === undefined ? {} : { lastFinishedTurnId: carried.id }),
+            ...(carriedSessionId === undefined ? {} : { sessionId: carriedSessionId }),
             activeTurnId: id,
             lastTurnOrdinal: this.state.revision + 1,
             wakeReason: 'turn-active',

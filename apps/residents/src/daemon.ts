@@ -5,6 +5,7 @@ import {
   planResidentRound,
   postRoundAdvanceMs,
   residentIds,
+  residentSessionId,
 } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
@@ -86,7 +87,7 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
         continue;
       }
       const actorId = plan.actorIds[0]!;
-      const sessionId = runtime.state.residents[actorId]?.sessionId;
+      const sessionId = residentSessionId(runtime.state, actorId);
       const turn = runtime.beginTurn(actorId);
       options.onProgress?.({ actorId, turnId: turn.id, status: 'running' });
       let result: Awaited<ReturnType<OpenAgentDriver['run']>>;

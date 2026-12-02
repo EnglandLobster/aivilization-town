@@ -147,6 +147,32 @@ describe('explicit population', () => {
     ]);
   });
 
+  test('a listed resident may not hold an ID that a later arrival will be given', () => {
+    const named = (ids: readonly [string, string]): ExplicitPopulationTerms => ({
+      ...terms,
+      residents: terms.residents.map((r, index) => ({
+        ...r,
+        id: ids[index]!,
+        acquaintances: [ids[1 - index]!],
+      })),
+      newcomers: V0,
+    });
+    const { idPrefix, serialDigits } = V0.series;
+    const id = (serial: number) => `${idPrefix}-${String(serial).padStart(serialDigits, '0')}`;
+    // Arrivals are numbered after the two founders: serials 1 and 2 are never generated.
+    expect(() => assertPopulationTerms(named([id(1), id(2)]))).not.toThrow();
+    expect(() => assertPopulationTerms(named(['li-ming', `${idPrefix}-x3`]))).not.toThrow();
+    expect(() => assertPopulationTerms(named([id(1), id(3)]))).toThrow(
+      `invalid-population-terms:resident-id-in-newcomer-series:${id(3)}`,
+    );
+    // Without a newcomer generator nobody arrives, so any ID is free.
+    const closed: ExplicitPopulationTerms = {
+      ...terms,
+      residents: named([id(1), id(3)]).residents,
+    };
+    expect(() => assertPopulationTerms(closed)).not.toThrow();
+  });
+
   test('households are validated, but founding them is not yet supported', () => {
     const withHousehold = {
       ...terms,

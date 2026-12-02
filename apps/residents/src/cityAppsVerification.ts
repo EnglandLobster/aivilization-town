@@ -19,10 +19,10 @@ export function verifyCityAppsChain(runtime: OpenSocietyRuntime) {
       doc.path.startsWith('posts/') &&
       !doc.deleted,
   );
+  // One read of the journal: `journal.commits` reads and checks every commit on each access.
+  const journal = runtime.journal.commits;
   const actors = citizens.map((actorId) => {
-    const commits = runtime.journal.commits.filter(
-      (commit) => commit.actorId === actorId && commit.result.ok,
-    );
+    const commits = journal.filter((commit) => commit.actorId === actorId && commit.result.ok);
     const reads = commits
       .filter((commit) => commit.capability === 'files.read')
       .map((commit) => commit.result.data);

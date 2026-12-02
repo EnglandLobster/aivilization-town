@@ -18,6 +18,7 @@ import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
 import { residentIdentity } from './residentIdentity';
+import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
@@ -95,10 +96,7 @@ export function buildOpenResidentContext(
   const lifeInbox = state.communication
     ? residentLifeInbox(state, actorId, policy.contextMessages)
     : undefined;
-  const lastTurn =
-    resident.lastFinishedTurnId === undefined
-      ? undefined
-      : state.turns[resident.lastFinishedTurnId];
+  const lastTurn = lastFinishedTurn(state, actorId);
   // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
   const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
   return {

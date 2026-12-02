@@ -19,7 +19,21 @@ export function residentIdentity(
   }
   return initial.get(id);
 }
-/** Every resident now in town, in ID order (creation and arrival order). O(population). */
+/**
+ * Every resident now in town, in ID order: a stable order to iterate in. It is the arrival order
+ * only while serials fit the series' width; use `arrivedResidentIds` where that matters.
+ * O(population).
+ */
 export function residentIds(state: OpenSocietyState): string[] {
   return Object.keys(state.residents).sort();
+}
+/**
+ * The residents who arrived after the founding, in arrival order. They all come from the one
+ * newcomer series (`<prefix>-<serial>`, zero-padded and never truncated), so a longer ID is a
+ * later serial and IDs of one length compare as text. Independent of the table's key order.
+ */
+export function arrivedResidentIds(state: Pick<OpenSocietyState, 'arrivedResidents'>): string[] {
+  return Object.keys(state.arrivedResidents ?? {}).sort(
+    (a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0),
+  );
 }

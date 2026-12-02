@@ -60,3 +60,12 @@ function assertNonNegativeFinite(value: number, name: string): void {
     throw new Error(`${name} must be non-negative finite`);
   }
 }
+
+/** The enterprise part of a town definition: the rules firms are founded and run under. */
+export type EnterpriseTerms = {
+  readonly firms: EnterprisePolicy;
+};
+
+export function assertEnterpriseTerms(terms: EnterpriseTerms): void {
+  assertValidEnterprisePolicy(terms.firms);
+}

@@ -1,13 +1,7 @@
-export type CommodityConsumptionRule =
-  | {
-      readonly kind: 'consumable';
-      readonly utilityPoints: number;
-    }
-  | {
-      readonly kind: 'durable';
-      readonly utilityPoints: number;
-      readonly lifetimeSeconds: number;
-    };
+import type { GoodConsumption } from '@aivilization/economy';
+
+/** A good's final-consumption effect, as its goods catalog states it (economy owns the concept). */
+export type CommodityConsumptionRule = GoodConsumption;
 
 export type ConsumptionPolicy = {
   readonly policyVersion: string;

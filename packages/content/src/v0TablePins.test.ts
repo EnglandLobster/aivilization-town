@@ -49,12 +49,15 @@ const TABLES: Record<string, string> = {
   // commodities.ts: goods and recipes
   commodities: 'bbef75f861db86a9221416b3aa6474b7fb2e245b046a9269add10674c8984943',
   productionRecipes: 'c62b79bf50a5a22314e19fef838151d1ee0266e5e0cab1c73b032b46a9f30c83',
-  V0_GOODS: 'f33ff3ac2ef0f4670856c084d5f93d02010c7960707e38cf1532df11e0f4afde',
+  // step 4: the goods' effects (satiety, price category, consumption, marketed) added; no value changed
+  V0_GOODS: '2e9e82e3ad36fde32efa61b3115a2de7a0664bee79f947b11c758d2e9d06fb11',
   // jobs.ts: the 6-tier job ladder and occupations
   jobTiers: '1aafd72b85b487ef75a1ab19db534451ab218a9a29bcb290e25aeb5dbeb969db',
   occupations: 'be7b98cc3cc7b7cc9da304f2ac92805b049f313e97c8d6c522cd3d80c7a630d1',
   // step 2: the frozen v0 occupation catalog built from the two tables above (new export)
   V0_OCCUPATIONS: 'be94a706435942c69feaad26004213257d4af9af78132aa2a065fbcf01c7fb4b',
+  // step 5: the frozen v0 town definition composed from the tables here (new export)
+  TOWN_DEFINITION_V0: 'cd037eadc2254d3dcca157e931df3af438f443974e2abcd8672090d635a09478',
   // locations.ts and townDistricts.ts: the 7-place map and the district grid
   townLocations: '94a3adcb7fcbeca2994e283c7b267491884ab21107c00f6f5500b95a69777c0f',
   TOWN_DISTRICTS_POLICY: '37c9fa73ace17133fbd00a88258918f0d3cca21ac3dffe61c24d5b1b96e798ef',

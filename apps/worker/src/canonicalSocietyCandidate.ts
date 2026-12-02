@@ -1,3 +1,4 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createCanonicalRequestHistory,
@@ -90,6 +91,7 @@ export function createCanonicalSocietyCandidate(input: {
       world.projection,
       undefined,
       input.policies,
+      TOWN_DEFINITION_V0,
     ),
     provenance: {
       mode: 'canonical-migration-candidate',

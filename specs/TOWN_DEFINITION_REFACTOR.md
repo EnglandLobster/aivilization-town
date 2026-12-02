@@ -323,6 +323,27 @@ package cycle (content → society → content). So each domain moves its own ty
 version), step 3 for economy (goods and recipe types). Steps 0, 2, 3 and 7a start together; step 0
 merges first and the others are checked against its pins at merge time.
 
+**Revision at execution (2026-12-01): steps 4 and 5.**
+
+- _Safety-net basket._ It is not founding-only: the safety net grants it whenever it fires. It
+  already was data (in the survival table), so step 4 leaves it there and step 5 makes it part of
+  the definition's `society.survival` terms, where `assertTownDefinition` checks its goods exist.
+- _Premises material requirements_ move with the other premises founding terms in step 6, not in
+  step 4. `PREMISES_POLICY` is snapshotted into the world at founding, so it is a founding part.
+- _Food classification._ Step 4 also makes the price index's food basket a good's
+  `priceCategory`, deleting the tier and role-text rule, next to `satiety`, `consumption` and
+  `marketed`.
+- _Parts._ `TownDefinition` has one key per bounded context: `economy` (goods, production
+  efficiency, outside trade and outside-market reserves), `enterprise` (firm terms), `credit` (the
+  town bank) and `society` (occupations, physiology, survival, healthcare, education, wage, job
+  applications, tax, lifestyle, housing, public budget). Governance, materials, premises and world
+  parts arrive with the founding terms in step 6. The worker's calibration constants (labor and
+  sleep physiology, incapacitation thresholds, treatment recovery, the upgrade price, enterprise
+  terms, outside-market floors, the public budget) are v0 definition data now, not worker code.
+- _Not yet definition data._ The experimental features' terms (the feature registry still reads
+  their content defaults, including the three an open town with resident commerce enables) and the
+  canonical planner's trade-activity duration.
+
 ---
 
 ## 5. Risks and open questions for the owner

@@ -18,3 +18,4 @@ export * from './replay';
 export * from './snapshot';
 export * from './sourceRevision';
 export * from './time';
+export * from './canonicalJson';

@@ -210,31 +210,9 @@ export function evaluateProductionEfficiency(input: {
   >;
   readonly policy: ProductionEfficiencyPolicy;
 }): ProductionEfficiencyDecision {
-  const minEfficiencyError = validateMinEfficiency(input.policy.minEfficiency);
-  if (minEfficiencyError !== undefined) {
-    return rejectEfficiency(minEfficiencyError);
-  }
-  if (!Number.isFinite(input.policy.educationScoreForMaxEfficiency)) {
-    return rejectEfficiency('educationScoreForMaxEfficiency must be positive');
-  }
-  if (input.policy.educationScoreForMaxEfficiency <= 0) {
-    return rejectEfficiency('educationScoreForMaxEfficiency must be positive');
-  }
-  const levelMultipliersError = validateEducationLevelMultipliers(
-    input.policy.educationLevelMultipliers,
-  );
-  if (levelMultipliersError !== undefined) {
-    return rejectEfficiency(levelMultipliersError);
-  }
-  if (
-    input.policy.residentialTierForMaxEfficiency !== undefined &&
-    !isPositiveFinite(input.policy.residentialTierForMaxEfficiency)
-  ) {
-    return rejectEfficiency('residentialTierForMaxEfficiency must be positive');
-  }
-  const physiologyCapsError = validatePhysiologyCapsPolicy(input.policy.physiologyCaps);
-  if (physiologyCapsError !== undefined) {
-    return rejectEfficiency(physiologyCapsError);
+  const policyError = productionEfficiencyPolicyError(input.policy);
+  if (policyError !== undefined) {
+    return rejectEfficiency(policyError);
   }
 
   const educationScore = input.agent.educationScore ?? 0;
@@ -291,12 +269,38 @@ export function evaluateProductionEfficiency(input: {
     );
   }
 
-  const progress =
-    factors.reduce((sum, factor) => sum + factor, 0) / factors.length;
+  const progress = factors.reduce((sum, factor) => sum + factor, 0) / factors.length;
   return {
     status: 'accepted',
     efficiency: input.policy.minEfficiency + (1 - input.policy.minEfficiency) * progress,
   };
+}
+
+/** Why a production-efficiency policy is invalid, or `undefined` when it is valid. */
+export function productionEfficiencyPolicyError(
+  policy: ProductionEfficiencyPolicy,
+): string | undefined {
+  const minEfficiencyError = validateMinEfficiency(policy.minEfficiency);
+  if (minEfficiencyError !== undefined) {
+    return minEfficiencyError;
+  }
+  if (
+    !Number.isFinite(policy.educationScoreForMaxEfficiency) ||
+    policy.educationScoreForMaxEfficiency <= 0
+  ) {
+    return 'educationScoreForMaxEfficiency must be positive';
+  }
+  const levelMultipliersError = validateEducationLevelMultipliers(policy.educationLevelMultipliers);
+  if (levelMultipliersError !== undefined) {
+    return levelMultipliersError;
+  }
+  if (
+    policy.residentialTierForMaxEfficiency !== undefined &&
+    !isPositiveFinite(policy.residentialTierForMaxEfficiency)
+  ) {
+    return 'residentialTierForMaxEfficiency must be positive';
+  }
+  return validatePhysiologyCapsPolicy(policy.physiologyCaps);
 }
 
 function validateEducationLevelMultipliers(

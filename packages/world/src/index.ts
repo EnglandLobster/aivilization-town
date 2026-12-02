@@ -98,3 +98,4 @@ export * from './publicTransit';
 export * from './publicServices';
 export * from './residentLogistics';
 export * from './publicCourts';
+export * from './townDefinition';

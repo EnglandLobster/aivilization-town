@@ -4,8 +4,14 @@ import {
   type LocationId,
   type SimulationClock,
 } from '@aivilization/sim-core';
-import { TOWN_SERVICE_QUALITY_POLICY_VERSION } from '@aivilization/society';
-import { commodities } from './commodities';
+import {
+  TOWN_SERVICE_QUALITY_POLICY_VERSION,
+  type ApplicationQuotaTerms,
+  type JobApplicationTerms,
+  type RecruitmentCycleTerms,
+  type WageTerms,
+} from '@aivilization/society';
+import { V0_GOODS } from './commodities';
 import { townLocations, type TownLocationConfig } from './locations';
 
 export type MbtiType =
@@ -495,34 +501,11 @@ export type ScenarioEducationPolicyDefaults = {
   readonly educationSystem: ScenarioEducationSystemPolicyConfig;
 };
 
-export type ScenarioWagePolicyDefaults = {
-  readonly policyVersion: string;
-  readonly knowledgePremiumPerEducationPoint: number;
-  readonly shortTermAdjustment: number;
-  readonly maxShortTermAdjustment: number;
-  readonly missingMarketPriceIndexStrategy: 'neutral';
-  readonly source: string;
-};
-
-export type ScenarioApplicationQuotaPolicyConfig = {
-  readonly policyVersion: string;
-  readonly quotaByResidentialTier: readonly number[];
-  readonly source: string;
-};
-
-export type ScenarioRecruitmentCyclePolicyConfig = {
-  readonly policyVersion: string;
-  readonly cycleDurationMs: number;
-  readonly defaultOccupationCapacity: number;
-  readonly occupationCapacityOverrides: Readonly<Record<string, number>>;
-  readonly matchingStrategy: 'applicant-proposing-stable';
-  readonly source: string;
-};
-
-export type ScenarioJobApplicationPolicyDefaults = {
-  readonly applicationQuota: ScenarioApplicationQuotaPolicyConfig;
-  readonly recruitmentCycle: ScenarioRecruitmentCyclePolicyConfig;
-};
+/** The wage and job-application terms are society's (`WageTerms`, `JobApplicationTerms`). */
+export type ScenarioWagePolicyDefaults = WageTerms;
+export type ScenarioApplicationQuotaPolicyConfig = ApplicationQuotaTerms;
+export type ScenarioRecruitmentCyclePolicyConfig = RecruitmentCycleTerms;
+export type ScenarioJobApplicationPolicyDefaults = JobApplicationTerms;
 
 export type ScenarioProductionPolicyDefaults = {
   readonly productionEfficiency: ScenarioProductionEfficiencyPolicyConfig;
@@ -1537,8 +1520,8 @@ export function createCommodityMarketPoolSeeds(
   const source = input.source ?? activityTradeSource;
   assertNonEmptyString(source, 'source');
 
-  return commodities
-    .filter((commodity) => commodity.name !== 'Gold Apple')
+  return V0_GOODS.goods
+    .filter((commodity) => commodity.marketed !== false)
     .map((commodity) => ({
       commodity: commodity.name,
       commodityReserve: input.commodityReserve,

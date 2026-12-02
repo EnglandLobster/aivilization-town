@@ -1,0 +1,49 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import {
+  assertTownDefinition,
+  townDefinitionReference,
+  type TownDefinition,
+} from '@aivilization/world';
+import type { OpenSocietyManifest } from './types';
+
+/**
+ * The definition a town runs on: the one its manifest records, else v0 (every town founded
+ * without one). Assumes the manifest was verified on open (`verifiedTownDefinition`).
+ */
+export function townDefinitionOf(
+  manifest: Pick<OpenSocietyManifest, 'townDefinition'>,
+): TownDefinition {
+  return manifest.townDefinition ?? TOWN_DEFINITION_V0;
+}
+
+/**
+ * Resolves a town's definition on open and fails closed: a recorded definition must match the
+ * `<id>@<digest>` its provenance records (`town-definition-digest-mismatch`) and be valid
+ * (`invalid-town-definition:...`); a provenance reference without a definition is refused
+ * (`town-definition-missing`). A canonical continuation is a v0 town by construction and may not
+ * record another (`canonical-policy-town-definition-unsupported`).
+ */
+export function verifiedTownDefinition(
+  manifest: Pick<
+    OpenSocietyManifest,
+    'townDefinition' | 'provenance' | 'canonicalPolicyContinuation'
+  >,
+): TownDefinition {
+  const recorded = manifest.townDefinition;
+  const reference = manifest.provenance.townDefinition;
+  if (recorded === undefined) {
+    if (reference !== undefined) throw new Error('town-definition-missing');
+    return TOWN_DEFINITION_V0;
+  }
+  if (manifest.canonicalPolicyContinuation)
+    throw new Error('canonical-policy-town-definition-unsupported');
+  let actual: string;
+  try {
+    actual = townDefinitionReference(recorded);
+  } catch {
+    throw new Error('town-definition-digest-mismatch');
+  }
+  if (reference !== actual) throw new Error('town-definition-digest-mismatch');
+  assertTownDefinition(recorded);
+  return recorded;
+}

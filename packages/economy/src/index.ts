@@ -24,3 +24,4 @@ export * from './cumulativeAllocation';
 export * from './estateCashModel';
 export * from './estateCash';
 export * from './outsideTrader';
+export * from './townTerms';

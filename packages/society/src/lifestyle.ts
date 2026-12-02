@@ -92,7 +92,7 @@ export function evaluateLifestyleTier(input: {
   return 'affluent';
 }
 
-function assertValidLifestylePolicy(policy: LifestylePolicy): void {
+export function assertValidLifestylePolicy(policy: LifestylePolicy): void {
   if (policy.policyVersion.trim().length === 0) {
     throw new Error('lifestyle policyVersion must not be empty');
   }

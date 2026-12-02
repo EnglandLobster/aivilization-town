@@ -41,6 +41,7 @@ import { nearestFirst } from './nearby';
 import { digest } from './journal';
 import { worldExperiences } from './worldTools';
 import { openWorldPolicies } from './manifest';
+import { townDefinitionOf } from './townDefinition';
 import { ownLaborContext } from './laborContext';
 export function materialAuthorization(
   s: OpenSocietyState,
@@ -100,7 +101,13 @@ function execute(
     requestId: `materials-${digest([a, requestId]).slice(0, 32)}`,
     simulationId: m.simulationId,
     nextSequence: s.worldSequence + 1,
-    policies: openWorldPolicies(m.seed, s.world, m.rhythm, m.canonicalPolicyContinuation),
+    policies: openWorldPolicies(
+      m.seed,
+      s.world,
+      m.rhythm,
+      m.canonicalPolicyContinuation,
+      townDefinitionOf(m),
+    ),
     ...(enterpriseId ? { enterpriseId } : {}),
   });
   if (!d.accepted) throw new ToolRefusal(d.reason);

@@ -24,7 +24,11 @@ import {
   publicEmploymentWorldPolicies,
 } from '@aivilization/world';
 import { ENTERPRISE_CONTROL_VERSION } from '@aivilization/enterprise';
-import { enablePublicLaborEvent, requireOccupationCatalog } from '@aivilization/world';
+import {
+  enablePublicLaborEvent,
+  requireGoodsCatalog,
+  requireOccupationCatalog,
+} from '@aivilization/world';
 import {
   enableResidentExtractionEvent,
   enableResidentMaterialGrowthEvent,
@@ -89,11 +93,11 @@ import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import {
   CITY_APPS_VERSION,
+  TOWN_DEFINITION_V0,
   initializeResidentPopulation,
   RESIDENT_INITIALIZATION_VERSION,
   createAivilizationPopulationScenarioPreset,
   createCommodityMarketPoolSeeds,
-  commodities,
   productionRecipes,
   allocateTownDistrictResidents,
   createTownDistrictLocations,
@@ -118,7 +122,7 @@ import {
   DOCUMENT_METADATA_POLICY,
 } from '@aivilization/information';
 import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
-import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { createWorldProjectionFromScenario } from '../scenarioProjection';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
@@ -163,11 +167,18 @@ export const PROCESSED_COMMODITIES: ReadonlySet<string> = new Set(
   productionRecipes.filter((r) => Object.keys(r.inputs).length > 0).map((r) => r.output),
 );
 
+/**
+ * The world policies of an open town: assembled from its definition (`definition`), then shaped by
+ * what the town has enabled in its world. A canonical continuation is a v0 town by construction
+ * and assembles its own policies. `definition` defaults to v0 only as a convenience for tests:
+ * the runtime, founding and canonical paths pass it explicitly.
+ */
 export function openWorldPolicies(
   seed: string,
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
   canonicalSource?: CanonicalPolicyContinuation,
+  definition: TownDefinition = TOWN_DEFINITION_V0,
 ) {
   assertEducationAuthorityState(world);
   if (canonicalSource && rhythm) throw new Error('canonical-policy-rhythm-transition-required');
@@ -181,6 +192,8 @@ export function openWorldPolicies(
             world.residentCommerce
               ? { socialMatters: true, townCollectiveAction: true, townBulletin: true }
               : undefined,
+            undefined,
+            definition,
           )(world),
           rhythm,
         ),
@@ -215,13 +228,15 @@ export function serializableWorldPolicy(
   world: WorldProjection,
   rhythm?: ResidentRhythmPolicy,
   canonicalSource?: CanonicalPolicyContinuation,
+  /** Defaults to v0 for tests only, as in `openWorldPolicies`. */
+  definition: TownDefinition = TOWN_DEFINITION_V0,
 ): Readonly<Record<string, unknown>> {
   // Callback implementations are pinned by worldPolicyAdapter below; data parameters are recorded in full.
-  // The town's catalogs (goods, occupations) are town definition data, not mechanism parameters,
-  // so they are not recorded here and towns recorded before they travelled on the policies keep
-  // their digest. Step 5 of the town-definition refactor makes the town-definition digest cover them.
+  // The town's catalogs (goods, occupations) are town-definition data, not mechanism parameters:
+  // the town-definition digest covers them (and the wage callback computed from them), so they
+  // are not recorded here and towns recorded before they travelled on the policies keep their digest.
   const policies = {
-    ...openWorldPolicies(seed, world, rhythm, canonicalSource),
+    ...openWorldPolicies(seed, world, rhythm, canonicalSource, definition),
     goods: undefined,
     occupations: undefined,
   };
@@ -456,6 +471,9 @@ export function createOpenSocietyManifest(input: {
   const continuity = input.continuity === true;
   const initialization = input.initialization ?? (continuity ? 'settled' : 'newcomers');
   const rhythm = continuity ? RESIDENT_RHYTHM_POLICY : undefined;
+  // Founding always makes a v0 town and records no definition (founding from another is step 6).
+  const policiesOf = (founded: WorldProjection) =>
+    openWorldPolicies(seed, founded, rhythm, undefined, TOWN_DEFINITION_V0);
   const cognitionVersion = continuity ? CONTINUOUS_COGNITION_VERSION : COGNITION_POLICY_VERSION;
   const rawPreset = createAivilizationPopulationScenarioPreset({
     id: 'open-residents-v1',
@@ -559,7 +577,7 @@ export function createOpenSocietyManifest(input: {
     ...(input.publicServices
       ? {
           publicServices: foundingPublicServices(
-            openWorldPolicies(seed, premisesWorld, rhythm),
+            policiesOf(premisesWorld),
             premisesWorld.clock.now,
             districts,
           ),
@@ -587,7 +605,7 @@ export function createOpenSocietyManifest(input: {
     ...(input.publicOffices
       ? {
           publicBank: initialPublicBank(
-            openWorldPolicies(seed, premisesWorld, rhythm).credit ??
+            policiesOf(premisesWorld).credit ??
               (() => {
                 throw Error('public-offices-require-a-town-bank');
               })(),
@@ -628,7 +646,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableResidentExtractionEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         sources: seedOpenMaterialSources(world, districts),
         requestId: 'seed-physical-production-v1',
         simulationId: 'manifest-seed',
@@ -670,9 +688,7 @@ export function createOpenSocietyManifest(input: {
         requestId: 'seed-resident-products-v1',
         nextSequence: 1,
         at: world.clock.now,
-        policy: createResidentProductsPolicy(
-          seededGoodEffects(openWorldPolicies(seed, world, rhythm)),
-        ),
+        policy: createResidentProductsPolicy(seededGoodEffects(policiesOf(world))),
       }),
     );
   }
@@ -681,7 +697,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableResidentStudyEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         requestId: 'seed-elapsed-study-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -692,7 +708,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableEducationAuthorityEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         mode: 'scenario',
         requestId: 'seed-education-authority-v1',
         simulationId: 'manifest-seed',
@@ -704,7 +720,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableResidentLaborEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         requestId: 'seed-elapsed-labor-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -755,7 +771,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enableHousingChoiceEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         requestId: 'seed-housing-choice-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -766,7 +782,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicHousingEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         requestId: 'seed-public-housing-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -777,7 +793,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicEmploymentEvent({
         projection: world,
-        policies: perDistrictPublicHiring(openWorldPolicies(seed, world, rhythm), districts),
+        policies: perDistrictPublicHiring(policiesOf(world), districts),
         requestId: 'seed-public-employment-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -788,7 +804,7 @@ export function createOpenSocietyManifest(input: {
       world,
       enablePublicLaborEvent({
         projection: world,
-        policies: openWorldPolicies(seed, world, rhythm),
+        policies: policiesOf(world),
         requestId: 'seed-public-labor-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -804,8 +820,7 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
-  if (input.elapsedRest)
-    assertResidentRestTimeCompatibility(openWorldPolicies(seed, world, rhythm));
+  if (input.elapsedRest) assertResidentRestTimeCompatibility(policiesOf(world));
   if (input.outsideTrader)
     world = applyWorldEvent(
       world,
@@ -883,7 +898,7 @@ export function createOpenSocietyManifest(input: {
           collaborationPolicy: COLLABORATION_POLICY,
         }),
     cognitionVersion,
-    worldPolicies: serializableWorldPolicy(seed, world, rhythm),
+    worldPolicies: serializableWorldPolicy(seed, world, rhythm, undefined, TOWN_DEFINITION_V0),
     initialWorld: world,
     residents: preset.agentSeeds.map((agent, index) => ({
       id: agent.agentId,
@@ -1100,7 +1115,7 @@ export function createOpenSocietyManifest(input: {
  */
 function seededGoodEffects(policies: WorldCommandPolicies) {
   return Object.fromEntries(
-    commodities.map((c) => {
+    requireGoodsCatalog(policies).goods.map((c) => {
       const rule = policies.consumption?.rules[c.name];
       return [
         c.name,

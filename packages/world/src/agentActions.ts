@@ -40,6 +40,7 @@ import type { WorldEconomicPolicies } from './economicPolicies';
 import type { SocialMattersPolicy } from './matters';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { populationEducationScores } from './policyReadViews';
 import type { TownWeatherPolicy } from './weather';
 import { resolveAgentServiceQuality } from './serviceQuality';
 import {
@@ -839,7 +840,7 @@ export function dispatchWorldCommand(input: {
           : { occupations: input.policies.occupations }),
         populationEducationScores:
           input.policies.jobApplication?.populationEducationScores ??
-          Object.values(input.projection.agents).map((agent) => agent.educationScore),
+          populationEducationScores(input.projection.agents),
         ...(input.policies.educationSystem === undefined
           ? {}
           : { educationSystem: input.policies.educationSystem }),

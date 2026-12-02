@@ -6,3 +6,4 @@ export * from './scenarios';
 export * from './cityApps';
 export * from './residentInitialization';
 export * from './townDistricts';
+export * from './definitions/aivilizationV0';

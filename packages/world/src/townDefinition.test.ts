@@ -1,0 +1,117 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { describe, expect, test } from 'vitest';
+import {
+  assertTownDefinition,
+  townDefinitionDigest,
+  townDefinitionReference,
+  type TownDefinition,
+} from './index';
+
+const copy = () => structuredClone(TOWN_DEFINITION_V0);
+
+describe('assertTownDefinition', () => {
+  test('accepts v0 and a copy with other values', () => {
+    expect(() => assertTownDefinition(TOWN_DEFINITION_V0)).not.toThrow();
+    const village = copy();
+    expect(() =>
+      assertTownDefinition({
+        ...village,
+        id: 'village',
+        credit: { bank: { ...village.credit.bank, loanDailyInterestRate: 0.0001 } },
+      }),
+    ).not.toThrow();
+  });
+
+  test('checks what crosses parts: goods and occupations named outside their own part', () => {
+    const v0 = copy();
+    const { society } = v0;
+    const withSociety = (part: Partial<TownDefinition['society']>): TownDefinition => ({
+      ...v0,
+      society: { ...society, ...part },
+    });
+    expect(() =>
+      assertTownDefinition(
+        withSociety({
+          occupations: {
+            ...society.occupations,
+            jobLadder: society.occupations.jobLadder!.map((rung) =>
+              rung.tier === 2 ? { ...rung, prerequisiteCommodity: 'Truffle' } : rung,
+            ),
+          },
+        }),
+      ),
+    ).toThrow('invalid-town-definition:unknown-good:job-ladder-prerequisite:Truffle');
+    expect(() =>
+      assertTownDefinition(
+        withSociety({
+          education: {
+            ...society.education,
+            investment: { ...society.education.investment, inventoryCostsPerHour: { Slate: 1 } },
+          },
+        }),
+      ),
+    ).toThrow('invalid-town-definition:unknown-good:education-investment-inventory:Slate');
+    expect(() =>
+      assertTownDefinition(
+        withSociety({
+          jobApplication: {
+            ...society.jobApplication,
+            recruitmentCycle: {
+              ...society.jobApplication.recruitmentCycle,
+              occupationCapacityOverrides: { Astronaut: 2 },
+            },
+          },
+        }),
+      ),
+    ).toThrow('invalid-town-definition:unknown-occupation:recruitment-capacity:Astronaut');
+  });
+
+  test('names the part whose own validator refused it', () => {
+    const v0 = copy();
+    expect(() =>
+      assertTownDefinition({
+        ...v0,
+        economy: { ...v0.economy, goods: { ...v0.economy.goods, rewardGood: 'Mooncake' } },
+      }),
+    ).toThrow('invalid-town-definition:economy:invalid-goods-catalog:reward-good-unknown:Mooncake');
+    expect(() =>
+      assertTownDefinition({
+        ...v0,
+        society: { ...v0.society, wage: { ...v0.society.wage, maxShortTermAdjustment: -1 } },
+      }),
+    ).toThrow(
+      'invalid-town-definition:society:invalid-society-terms:wage-max-short-term-adjustment',
+    );
+    expect(() =>
+      assertTownDefinition({ ...v0, credit: { bank: { ...v0.credit.bank, policyVersion: ' ' } } }),
+    ).toThrow(/^invalid-town-definition:credit:/);
+    expect(() => assertTownDefinition({ ...v0, id: '' })).toThrow('invalid-town-definition:id');
+    expect(() =>
+      assertTownDefinition({ ...v0, version: 'town-definition-v0' } as unknown as TownDefinition),
+    ).toThrow('invalid-town-definition:version:town-definition-v0');
+  });
+});
+
+describe('townDefinitionDigest', () => {
+  test('covers every part and ignores key order', () => {
+    const v0 = copy();
+    const reordered = Object.fromEntries(Object.entries(v0).reverse()) as TownDefinition;
+    expect(townDefinitionDigest(reordered)).toBe(townDefinitionDigest(TOWN_DEFINITION_V0));
+    const varied = {
+      ...v0,
+      society: {
+        ...v0.society,
+        occupations: {
+          ...v0.society.occupations,
+          occupations: v0.society.occupations.occupations.map((o, i) =>
+            i === 0 ? { ...o, baseWage: o.baseWage + 1 } : o,
+          ),
+        },
+      },
+    };
+    expect(townDefinitionDigest(varied)).not.toBe(townDefinitionDigest(TOWN_DEFINITION_V0));
+    expect(townDefinitionReference(TOWN_DEFINITION_V0)).toBe(
+      `aivilization-v0@${townDefinitionDigest(TOWN_DEFINITION_V0)}`,
+    );
+  });
+});

@@ -196,7 +196,7 @@ function compareResolutionOrder(
   );
 }
 
-function validateRecruitmentPolicy(policy: RecruitmentCyclePolicy): void {
+export function validateRecruitmentPolicy(policy: RecruitmentCyclePolicy): void {
   const ranking = policy.employerRanking;
   if (
     (ranking !== undefined || policy.policyVersion === PUBLIC_EMPLOYMENT_POLICY.version) &&

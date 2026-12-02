@@ -224,15 +224,24 @@ importers:
 
   packages/content:
     dependencies:
+      '@aivilization/credit':
+        specifier: workspace:*
+        version: link:../credit
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy
+      '@aivilization/enterprise':
+        specifier: workspace:*
+        version: link:../enterprise
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
       '@aivilization/society':
         specifier: workspace:*
         version: link:../society
+      '@aivilization/world':
+        specifier: workspace:*
+        version: link:../world
 
   packages/credit:
     dependencies:

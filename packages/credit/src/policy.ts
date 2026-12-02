@@ -44,11 +44,7 @@ export function validateCreditPolicy(policy: CreditPolicy): void {
   if (!Number.isInteger(policy.accrualCadenceMs) || policy.accrualCadenceMs < 1) {
     throw new Error('accrualCadenceMs must be a positive integer');
   }
-  if (
-    !Number.isFinite(policy.reserveRatio) ||
-    policy.reserveRatio < 0 ||
-    policy.reserveRatio > 1
-  ) {
+  if (!Number.isFinite(policy.reserveRatio) || policy.reserveRatio < 0 || policy.reserveRatio > 1) {
     throw new Error('reserveRatio must be in [0, 1]');
   }
   if (!Number.isInteger(policy.maxLoansPerAgent) || policy.maxLoansPerAgent < 1) {
@@ -107,4 +103,13 @@ function assertPositiveFinite(value: number, name: string): void {
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`${name} must be positive finite`);
   }
+}
+
+/** The credit part of a town definition: the town bank's rates, limits and reserve ratio. */
+export type CreditTerms = {
+  readonly bank: CreditPolicy;
+};
+
+export function assertCreditTerms(terms: CreditTerms): void {
+  validateCreditPolicy(terms.bank);
 }

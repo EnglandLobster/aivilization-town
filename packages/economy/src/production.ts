@@ -1,10 +1,5 @@
-import {
-  commodities,
-  productionRecipes,
-  type CommodityConfig,
-  type ProductionRecipe,
-} from '@aivilization/content';
 import { rollProbabilityPercent, type SeededRandom } from '@aivilization/sim-core';
+import type { CommodityConfig, GoodsCatalog, ProductionRecipe } from './goods';
 import { getInventoryQuantity, type Inventory } from './inventory';
 
 export type ProductionAgentState = {
@@ -90,8 +85,7 @@ export type ProductionRecipeOverride = {
 } & Partial<Omit<ProductionRecipe, 'output'>>;
 
 export type ProductionCatalogInput = {
-  readonly commodityCatalog?: readonly CommodityConfig[];
-  readonly recipeCatalog?: readonly ProductionRecipe[];
+  readonly goods: GoodsCatalog;
   readonly recipeOverrides?: readonly ProductionRecipeOverride[];
 };
 
@@ -105,8 +99,7 @@ export function planProduction(input: {
   readonly quantity: number;
   readonly agent: ProductionAgentState;
   readonly rng?: SeededRandom;
-  readonly commodityCatalog?: readonly CommodityConfig[];
-  readonly recipeCatalog?: readonly ProductionRecipe[];
+  readonly goods: GoodsCatalog;
   readonly recipeOverrides?: readonly ProductionRecipeOverride[];
   readonly productionEfficiency?: ProductionEfficiencyPolicy;
 }): ProductionPlan {
@@ -115,8 +108,7 @@ export function planProduction(input: {
   }
 
   const definition = resolveProductionDefinition(input.commodityName, {
-    ...(input.commodityCatalog === undefined ? {} : { commodityCatalog: input.commodityCatalog }),
-    ...(input.recipeCatalog === undefined ? {} : { recipeCatalog: input.recipeCatalog }),
+    goods: input.goods,
     ...(input.recipeOverrides === undefined ? {} : { recipeOverrides: input.recipeOverrides }),
   });
 
@@ -188,13 +180,21 @@ export function planProduction(input: {
     );
   }
 
+  const rewardGood = input.goods.rewardGood;
+  if (recipe.rewardProbabilityPercent > 0 && rewardGood === undefined) {
+    return reject(
+      'policy-invalid',
+      `${input.commodityName} has a reward chance but no reward good`,
+    );
+  }
   const rewardCount = countRewards(recipe.rewardProbabilityPercent, input.quantity, input.rng);
+  const produced: Record<string, number> = { [input.commodityName]: input.quantity };
+  if (rewardCount > 0 && rewardGood !== undefined) {
+    produced[rewardGood] = (produced[rewardGood] ?? 0) + rewardCount;
+  }
   return {
     status: 'accepted',
-    produced:
-      rewardCount === 0
-        ? { [input.commodityName]: input.quantity }
-        : { [input.commodityName]: input.quantity, 'Gold Apple': rewardCount },
+    produced,
     consumedInputs,
     energyCost,
     satietyCost,
@@ -396,14 +396,10 @@ export function scaleProductionCost(
 
 export function resolveProductionDefinition(
   commodityName: string,
-  input: ProductionCatalogInput = {},
+  input: ProductionCatalogInput,
 ): ProductionDefinition | undefined {
-  const commodityCatalog = input.commodityCatalog ?? commodities;
-  const recipeCatalog = applyRecipeOverrides(
-    input.recipeCatalog ?? productionRecipes,
-    input.recipeOverrides ?? [],
-  );
-  const commodity = commodityCatalog.find((candidate) => candidate.name === commodityName);
+  const recipeCatalog = applyRecipeOverrides(input.goods.recipes, input.recipeOverrides ?? []);
+  const commodity = input.goods.goods.find((candidate) => candidate.name === commodityName);
   const recipe = recipeCatalog.find((candidate) => candidate.output === commodityName);
 
   if (commodity === undefined || recipe === undefined) {

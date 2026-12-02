@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { publicLaborEscrowBalance } from '@aivilization/society';
 import { publicTransitEscrowBalance, residentStudyEscrowBalance } from '@aivilization/world';
 import { commonAccountsBalance, estateCashBalance } from '@aivilization/economy';
@@ -251,7 +252,7 @@ export function recordMarketMetricsToEventStream(
   const expectedVersion =
     input.expectedVersion ?? input.eventStore.getStreamVersion(input.streamName);
   const snapshots = createMarketPriceSnapshotsFromProjections(input);
-  const priceIndex = calculatePriceIndices(snapshots);
+  const priceIndex = calculatePriceIndices(snapshots, V0_GOODS.goods);
   const priceIndexEvent = createEventEnvelope({
     id: `${input.appendIdempotencyKey}:event:market-price-index`,
     simulationId: input.simulationId,

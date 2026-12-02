@@ -972,6 +972,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.randomSeed === undefined
           ? {}
           : { randomSeed: input.policies.randomSeed }),
+        ...(input.policies.goods === undefined ? {} : { goods: input.policies.goods }),
         ...(input.policies.production?.recipeOverrides === undefined
           ? {}
           : { recipeOverrides: input.policies.production.recipeOverrides }),

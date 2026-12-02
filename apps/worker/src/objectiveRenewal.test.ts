@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import {
   createBranchPlan,
   InMemoryBranchPlanRepository,
@@ -1644,6 +1645,7 @@ function createProfile(
 
 function createRulesPolicies(): WorldCommandPolicies {
   return {
+    goods: V0_GOODS,
     satietyRecoveryByCommodity: { Bread: 15 },
     maxSatiety: 100,
     wageCalculator: () => 10,

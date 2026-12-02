@@ -224,6 +224,9 @@ importers:
 
   packages/content:
     dependencies:
+      '@aivilization/economy':
+        specifier: workspace:*
+        version: link:../economy
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core

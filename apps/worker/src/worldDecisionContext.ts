@@ -1,5 +1,5 @@
 import { publicEmploymentAtCycle, publicEmploymentQuota } from '@aivilization/society';
-import { commodities, jobTiers, occupations } from '@aivilization/content';
+import { jobTiers, occupations } from '@aivilization/content';
 import {
   calculateNetWorth,
   evaluateExternalExportPrice,
@@ -2022,13 +2022,16 @@ function createProductionRules(input: {
   readonly marketPools: Readonly<Record<string, AmmPool>>;
 }): readonly WorldDecisionProductionRule[] {
   if (input.projection.materials?.extraction) return []; // Legacy instant production is explicitly disabled in the physical mode.
+  const goods = input.policies.goods;
+  if (goods === undefined) return []; // Mirrors AgentProduce: a town without a goods catalog produces nothing.
   const agentEducationLevel = resolveEnabledAgentEducationLevel({
     agent: input.agent,
     policies: input.policies,
   });
-  return commodities
+  return goods.goods
     .flatMap((commodity): readonly WorldDecisionProductionRule[] => {
       const definition = resolveProductionDefinition(commodity.name, {
+        goods,
         ...(input.policies.production?.recipeOverrides === undefined
           ? {}
           : { recipeOverrides: input.policies.production.recipeOverrides }),

@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { createAmmPool } from '@aivilization/economy';
 import {
   asMemoryRecordId,
@@ -26,6 +27,7 @@ const agentOne = asAgentId('agent-1');
 const agentTwo = asAgentId('agent-2');
 
 const policies: WorldCommandPolicies = {
+  goods: V0_GOODS,
   satietyRecoveryByCommodity: {},
   maxSatiety: 100,
   wageCalculator: () => 10,

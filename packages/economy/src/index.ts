@@ -2,6 +2,7 @@ export * from './amm';
 export * from './accounting';
 export * from './externalTrade';
 export * from './gini';
+export * from './goods';
 export * from './inventory';
 export * from './inventoryRequest';
 export * from './liquidity';

@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { createOpenSocietyManifest } from './manifest';
+import { V0_GOODS } from '@aivilization/content';
+import {
+  openWorldPolicies,
+  serializableWorldPolicy,
+  type createOpenSocietyManifest,
+} from './manifest';
 import {
   INTERDEPENDENT_ECONOMY,
   TOWN_INTERDEPENDENT_PROFILE,
@@ -120,4 +125,14 @@ test('the interdependent town differs only in its economy', () => {
   expect(interdependent.initialWorld.agents).toEqual(town.initialWorld.agents);
   expect(interdependent.policy).toEqual(town.policy);
   expect(interdependent.residents).toEqual(town.residents);
+});
+
+test('the goods catalog reaches command policies but is not recorded in worldPolicies', () => {
+  const manifest = createTownManifest({ count: 2 });
+  const live = openWorldPolicies(manifest.seed, manifest.initialWorld, manifest.rhythm);
+  expect(live.goods).toBe(V0_GOODS);
+  expect(manifest.worldPolicies).not.toHaveProperty('goods');
+  expect(serializableWorldPolicy(manifest.seed, manifest.initialWorld, manifest.rhythm)).toEqual(
+    manifest.worldPolicies,
+  );
 });

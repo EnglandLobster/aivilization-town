@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { describe, expect, test } from 'vitest';
 import {
   calculateNetWorth,
@@ -15,12 +16,15 @@ describe('price indices and valuation', () => {
   });
 
   test('calculates food, non-food, and overall price indices from paper formulas', () => {
-    const index = calculatePriceIndices([
-      { commodity: 'Apple', baselinePrice: 10, currentPrice: 20 },
-      { commodity: 'Bread', baselinePrice: 4, currentPrice: 32 },
-      { commodity: 'Wood', baselinePrice: 5, currentPrice: 20 },
-      { commodity: 'Book', baselinePrice: 8, currentPrice: 8 },
-    ]);
+    const index = calculatePriceIndices(
+      [
+        { commodity: 'Apple', baselinePrice: 10, currentPrice: 20 },
+        { commodity: 'Bread', baselinePrice: 4, currentPrice: 32 },
+        { commodity: 'Wood', baselinePrice: 5, currentPrice: 20 },
+        { commodity: 'Book', baselinePrice: 8, currentPrice: 8 },
+      ],
+      V0_GOODS.goods,
+    );
 
     expect(index.food).toBeCloseTo(4, 8);
     expect(index.nonFood).toBeCloseTo(2, 8);

@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import { createSeededRandom } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import { planProduction, type ProductionAgentState } from './index';
@@ -40,6 +41,7 @@ const bookReadyAgent = {
 describe('planProduction', () => {
   test('accepts chip production with exact non-substitutable inputs and physiological costs', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: chipReadyAgent,
@@ -57,6 +59,7 @@ describe('planProduction', () => {
 
   test('keeps recipe costs unchanged when no production efficiency policy is present', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -75,6 +78,7 @@ describe('planProduction', () => {
 
   test('scales production costs by education-driven efficiency policy', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -98,6 +102,7 @@ describe('planProduction', () => {
 
   test('keeps base recipe costs once education reaches maximum efficiency', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -118,6 +123,7 @@ describe('planProduction', () => {
 
   test('combines physiology, residential tier, and education into production efficiency', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: bookReadyAgent,
@@ -136,6 +142,7 @@ describe('planProduction', () => {
 
   test('rejects production efficiency policies missing a physiology cap for the agent tier', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Book',
       quantity: 1,
       agent: bookReadyAgent,
@@ -156,6 +163,7 @@ describe('planProduction', () => {
 
   test('rejects invalid production efficiency policy values', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: chipReadyAgent,
@@ -174,6 +182,7 @@ describe('planProduction', () => {
 
   test('rejects production when any required material input is missing', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -194,6 +203,7 @@ describe('planProduction', () => {
 
   test('rejects production below the commodity residential tier gate', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -214,6 +224,7 @@ describe('planProduction', () => {
     ['labor', { availableLaborSeconds: 4.9 }, 'insufficient-labor'],
   ] as const)('rejects chip production with insufficient %s', (_label, patch, reason) => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -230,6 +241,7 @@ describe('planProduction', () => {
 
   test('uses deterministic reward rolls for special production rewards', () => {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: chipReadyAgent,
@@ -251,8 +263,12 @@ describe('production efficiency education level multiplier', () => {
     educationLevelMultipliers: [1, 1.2, 1.5, 2, 2.5, 3],
   };
 
-  function efficiencyOf(agent: { readonly educationScore: number; readonly educationLevel?: number }) {
+  function efficiencyOf(agent: {
+    readonly educationScore: number;
+    readonly educationLevel?: number;
+  }) {
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -285,6 +301,7 @@ describe('production efficiency education level multiplier', () => {
   test('keeps the legacy factor when the level or the multiplier table is absent', () => {
     expect(efficiencyOf({ educationScore: 250 })).toBeCloseTo(0.75);
     const plan = planProduction({
+      goods: V0_GOODS,
       commodityName: 'Chip',
       quantity: 1,
       agent: {
@@ -311,6 +328,7 @@ describe('production efficiency education level multiplier', () => {
     };
     expect(
       planProduction({
+        goods: V0_GOODS,
         commodityName: 'Chip',
         quantity: 1,
         agent: baseAgent,
@@ -323,6 +341,7 @@ describe('production efficiency education level multiplier', () => {
     });
     expect(
       planProduction({
+        goods: V0_GOODS,
         commodityName: 'Chip',
         quantity: 1,
         agent: baseAgent,
@@ -335,6 +354,7 @@ describe('production efficiency education level multiplier', () => {
     });
     expect(
       planProduction({
+        goods: V0_GOODS,
         commodityName: 'Chip',
         quantity: 1,
         agent: { ...baseAgent, educationLevel: 9 },
@@ -347,6 +367,7 @@ describe('production efficiency education level multiplier', () => {
     });
     expect(
       planProduction({
+        goods: V0_GOODS,
         commodityName: 'Chip',
         quantity: 1,
         agent: { ...baseAgent, educationLevel: 1.5 },

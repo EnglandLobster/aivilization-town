@@ -1,3 +1,4 @@
+import { V0_GOODS } from '@aivilization/content';
 import {
   createBranchPlan,
   createBranchPlanProgress,
@@ -44,6 +45,7 @@ const partition = createSimulationPartition({ simulationId, partitionKey: 'world
 const hourMs = 60 * 60 * 1000;
 
 const policies: WorldCommandPolicies = {
+  goods: V0_GOODS,
   satietyRecoveryByCommodity: { Apple: 10 },
   maxSatiety: 100,
   wageCalculator: () => 10,

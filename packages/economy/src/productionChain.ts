@@ -1,4 +1,4 @@
-import type { CommodityConfig, ProductionRecipe } from '@aivilization/content';
+import type { GoodsCatalog } from './goods';
 import { addInventory, getInventoryQuantity, removeInventory, type Inventory } from './inventory';
 import {
   evaluateProductionEfficiency,
@@ -48,8 +48,7 @@ type ProductionChainInput = {
   readonly commodityName: string;
   readonly quantity: number;
   readonly agent: ProductionAgentState;
-  readonly commodityCatalog?: readonly CommodityConfig[];
-  readonly recipeCatalog?: readonly ProductionRecipe[];
+  readonly goods: GoodsCatalog;
   readonly recipeOverrides?: readonly ProductionRecipeOverride[];
   readonly productionEfficiency?: ProductionEfficiencyPolicy;
 };
@@ -89,8 +88,7 @@ export function planProductionChain(input: ProductionChainInput): ProductionChai
   const state: PlanningState = {
     agent: input.agent,
     catalog: {
-      ...(input.commodityCatalog === undefined ? {} : { commodityCatalog: input.commodityCatalog }),
-      ...(input.recipeCatalog === undefined ? {} : { recipeCatalog: input.recipeCatalog }),
+      goods: input.goods,
       ...(input.recipeOverrides === undefined ? {} : { recipeOverrides: input.recipeOverrides }),
     },
     virtualInventory: { ...input.agent.inventory },

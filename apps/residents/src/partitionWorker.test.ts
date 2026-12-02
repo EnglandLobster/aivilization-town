@@ -155,7 +155,7 @@ test('lost finish transport and authority restart replay the saved handoff witho
     { summary: 'Exact original result', sessionId: 'observed-session', status: 'completed' },
   ]);
 });
-test('provider failure stops rather than silently retrying; waiting is abortable', async () => {
+test('stopOnProviderError stops at the first failure, which is handed back; waiting is abortable', async () => {
   const t = await fixture();
   const p = t.config.partitions[0]!;
   let calls = 0;
@@ -163,6 +163,7 @@ test('provider failure stops rather than silently retrying; waiting is abortable
     connection: { endpoint: t.server.url, token: p.token },
     directory: join(t.root, 'failed'),
     model: 'test',
+    stopOnProviderError: true,
     createDriver: () => ({
       id: 'failure',
       run: () => {
@@ -171,8 +172,12 @@ test('provider failure stops rather than silently retrying; waiting is abortable
       },
     }),
   });
-  expect(result).toEqual({ status: 'provider-error', opportunities: 1, completed: 0 });
+  expect(result).toEqual({ status: 'provider-error', opportunities: 0, completed: 0 });
   expect(calls).toBe(1);
+  // No call reached the town, so the authority handed the opportunity back.
+  expect(t.runtime.turnHistory()).toMatchObject([
+    { actorId: p.actors[0], status: 'provider-error', requeued: true },
+  ]);
   const controller = new AbortController();
   const stopped = runResidentPartitionWorker({
     connection: { endpoint: t.server.url, token: p.token },
@@ -265,4 +270,67 @@ test('a partition opportunity runs the native agent with its short-lived actor t
   expect(turn).toMatchObject({ status: 'waiting', summary: '等', calls: 1 });
   expect(turn?.sessionId).toBeUndefined();
   expect(readdirSync(join(t.root, p.id, p.actors[0]!))).toContain(`${turn!.id}.json`);
+});
+
+test('a failure before any call is handed back and claimed again after a backoff; a long outage gives up', async () => {
+  const t = await fixture();
+  const p = t.config.partitions[0]!;
+  let calls = 0;
+  const waits: number[] = [];
+  const progress: string[] = [];
+  const recovered = await runResidentPartitionWorker({
+    connection: { endpoint: t.server.url, token: p.token },
+    directory: join(t.root, 'recovering'),
+    model: 'test',
+    maxOpportunities: 1,
+    providerOutage: { backoffBaseMs: 10, maxOutageMs: 60_000 },
+    sleep: (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    },
+    onProgress: (value) => progress.push(value.status),
+    createDriver: () => ({
+      id: 'flaky',
+      run: () =>
+        Promise.resolve(
+          ++calls <= 2
+            ? { status: 'provider-error' as const, summary: 'socket closed' }
+            : { status: 'completed' as const, summary: 'answered' },
+        ),
+    }),
+  });
+  expect(recovered).toEqual({ status: 'limit-reached', opportunities: 1, completed: 1 });
+  expect(calls).toBe(3);
+  expect(waits).toEqual([10, 20]);
+  expect(progress).toEqual([
+    'provider-error',
+    'provider-unavailable',
+    'provider-error',
+    'provider-unavailable',
+    'completed',
+  ]);
+  // The same opportunity was retried: two handed-back turns, then the one that acted.
+  expect(
+    t.runtime
+      .turnHistory()
+      .filter((turn) => turn.actorId === p.actors[0])
+      .map((turn) => [turn.startedAt, turn.requeued ?? false]),
+  ).toEqual([
+    [0, true],
+    [0, true],
+    [0, false],
+  ]);
+
+  const q = t.config.partitions[1]!;
+  const down = await runResidentPartitionWorker({
+    connection: { endpoint: t.server.url, token: q.token },
+    directory: join(t.root, 'down'),
+    model: 'test',
+    providerOutage: { backoffBaseMs: 10, maxOutageMs: 0 },
+    createDriver: () => ({
+      id: 'down',
+      run: () => Promise.resolve({ status: 'provider-error' as const, summary: 'down' }),
+    }),
+  });
+  expect(down).toEqual({ status: 'provider-outage', opportunities: 0, completed: 0 });
 });

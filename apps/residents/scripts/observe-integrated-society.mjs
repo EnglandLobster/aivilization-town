@@ -51,6 +51,8 @@ const application = await startResidentSocietyDaemon({
   driver: { kind: 'opencode', model: 'opencode-go/deepseek-v4.1-flash' },
   maxOpportunities: 8,
   timeoutMs: 300000,
+  // A provider failure stops this run for inspection instead of being retried.
+  stopOnProviderError: true,
   onProgress: (event) => console.log(JSON.stringify(event)),
 });
 let outcome;

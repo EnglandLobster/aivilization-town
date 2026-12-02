@@ -29,7 +29,8 @@ function town(options: Parameters<typeof createOpenSocietyManifest>[0]) {
   );
   clean.push(() => r.close());
   let n = 0;
-  const plan = (limit = 10) => planResidentRound(r.state, r.manifest.policy, limit);
+  const plan = (limit = 10, inFlight?: ReadonlySet<string>) =>
+    planResidentRound(r.state, r.manifest.policy, limit, inFlight);
   const advance = (ms: number) => expect(r.advanceTime(ms, `t${++n}`).ok).toBe(true);
   /** Everyone begins on the same world, then acts, then finishes, as in a parallel round. */
   const round = (actorIds: readonly string[], script: (actorId: string) => Calls = () => []) => {
@@ -46,7 +47,7 @@ function town(options: Parameters<typeof createOpenSocietyManifest>[0]) {
   const nextRound = (limit = 10) => {
     for (;;) {
       const next = plan(limit);
-      if (next.kind === 'idle') throw new Error('idle');
+      if (next.kind === 'idle' || next.kind === 'busy') throw new Error(next.kind);
       if (next.kind === 'round') return { at: r.state.world.clock.now, ...next };
       advance(next.deltaMs);
     }
@@ -184,4 +185,26 @@ test('a town without the policy is scheduled exactly as before', () => {
     t.round([expected.next], () => script);
   }
   expect(advances).toBeGreaterThan(5);
+});
+
+test('a rolling pool plans with its running turns named: they are not due and the clock waits for them', () => {
+  const t = town({ count: 3, wakeGrid: true });
+  const [a, b, c] = t.ids as [string, string, string];
+  t.r.beginTurn(a);
+  // Unnamed, a's running turn is an interrupted one and stays due (beginTurn resumes it).
+  expect(t.plan(10)).toMatchObject({ kind: 'round', actorIds: [b, c, a] });
+  expect(t.plan(10, new Set([a]))).toMatchObject({ kind: 'round', actorIds: [b, c], due: 2 });
+  t.r.beginTurn(b);
+  t.r.finishTurn(b, { summary: 'test' });
+  t.r.beginTurn(c);
+  t.r.finishTurn(c, { summary: 'test' });
+  // Nobody else is due at this instant, but a is still running: no advance.
+  expect(t.plan(10, new Set([a]))).toEqual({ kind: 'busy' });
+  t.r.finishTurn(a, { summary: 'test' });
+  expect(t.plan(10)).toMatchObject({ kind: 'advance' });
+  // A town without the grid holds the same barrier.
+  const exact = town({ count: 1 });
+  const [x] = exact.ids as [string];
+  exact.r.beginTurn(x);
+  expect(exact.plan(10, new Set([x]))).toEqual({ kind: 'busy' });
 });

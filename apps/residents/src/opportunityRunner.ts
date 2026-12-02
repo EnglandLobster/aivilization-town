@@ -1,0 +1,415 @@
+import { randomUUID } from 'node:crypto';
+import type { OpenAgentDriver, OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
+import { planResidentRound, postRoundAdvanceMs, residentSessionId } from '@aivilization/worker';
+import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
+import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
+import type { TownConnection } from './townConnection';
+
+/**
+ * The one runner that decides who wakes and runs their wakes in a single writer process: `run`
+ * (free and verification modes) and the society daemon. Partition execution has remote
+ * claimants and keeps its own claim loop, sharing the wake (`runResidentWake`), the failure
+ * classification (`finishResidentWake`) and the outage policy (`ProviderOutage`) from here.
+ */
+export const RESIDENT_OPPORTUNITY_RUNNER_VERSION = 'resident-opportunity-runner-v1';
+
+export type ResidentDriverInput = {
+  readonly actorId: string;
+  readonly connection: TownConnection;
+  readonly directory: string;
+  readonly sessionId?: string;
+  readonly sessionScope?: string;
+  readonly task?: string;
+};
+export type ResidentDriverFactory = (input: ResidentDriverInput) => OpenAgentDriver;
+export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>>;
+
+export function residentDriverFactory(config: ResidentDriverConfig): ResidentDriverFactory {
+  return (input) => createResidentDriver(config, input);
+}
+
+/**
+ * One wake: the driver runs until it hands off, its timeout passes or `signal` aborts. A driver
+ * that throws is a provider failure; `recover` may add what the caller observed of the session.
+ */
+export async function runResidentWake(input: {
+  readonly driver: OpenAgentDriver;
+  readonly actorId: string;
+  readonly turnId: string;
+  readonly context: unknown;
+  readonly invoke: (request: OpenToolRequest) => Promise<OpenToolResult>;
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal;
+  readonly recover?: () => { readonly sessionId?: string };
+}): Promise<ResidentWakeResult> {
+  try {
+    return await input.driver.run({
+      actorId: input.actorId,
+      turnId: input.turnId,
+      context: input.context,
+      signal:
+        input.signal === undefined
+          ? AbortSignal.timeout(input.timeoutMs)
+          : AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs)]),
+      invoke: input.invoke,
+    });
+  } catch (error) {
+    return {
+      ...input.recover?.(),
+      status: 'provider-error',
+      summary: error instanceof Error ? error.message : 'driver-failed',
+    };
+  }
+}
+
+/**
+ * The failure classification every runner shares. With `handBack`, a provider failure before the
+ * resident made any call hands the turn back: the resident keeps their wake time and reason and
+ * the same opportunity is retried (the runtime checks the call count). A failure after calls were
+ * made, or any failure without `handBack`, finishes the turn as a provider error.
+ */
+export function finishResidentWake(
+  runtime: OpenSocietyRuntime,
+  actorId: string,
+  result: Pick<ResidentWakeResult, 'status' | 'summary' | 'sessionId'>,
+  handBack: boolean,
+): ResidentTurn {
+  return runtime.finishTurn(actorId, {
+    status: result.status,
+    summary: result.summary,
+    ...(result.sessionId === undefined ? {} : { sessionId: result.sessionId }),
+    ...(handBack && result.status === 'provider-error' ? { requeue: true as const } : {}),
+  });
+}
+
+export type ProviderOutagePolicy = {
+  /** First wall-clock wait after everyone started has failed; doubles per failed retry. */
+  readonly backoffBaseMs: number;
+  readonly maxBackoffMs: number;
+  /** Give up once the provider has been failing this long. */
+  readonly maxOutageMs: number;
+};
+export const DEFAULT_PROVIDER_OUTAGE_POLICY: ProviderOutagePolicy = {
+  backoffBaseMs: 60_000,
+  maxBackoffMs: 900_000,
+  maxOutageMs: 180 * 60_000,
+};
+
+/** Wall-clock outage bookkeeping: when it began, and how long to wait before the next probe. */
+export class ProviderOutage {
+  private since: number | undefined;
+  private retries = 0;
+  constructor(
+    private readonly policy: ProviderOutagePolicy,
+    private readonly now: () => number = Date.now,
+  ) {}
+  /** A wake ended without a provider failure (or after calls reached the town). */
+  succeeded() {
+    this.since = undefined;
+    this.retries = 0;
+  }
+  failed() {
+    this.since ??= this.now();
+  }
+  /** Everyone started has failed: wait and retry, or give up after the outage limit. */
+  next():
+    | { readonly kind: 'retry'; readonly waitMs: number; readonly failedRounds: number }
+    | { readonly kind: 'give-up'; readonly since: number } {
+    const since = (this.since ??= this.now());
+    if (this.now() - since >= this.policy.maxOutageMs) return { kind: 'give-up', since };
+    const waitMs = Math.min(
+      this.policy.backoffBaseMs * 2 ** this.retries++,
+      this.policy.maxBackoffMs,
+    );
+    return { kind: 'retry', waitMs, failedRounds: this.retries };
+  }
+}
+
+export type OpportunityFailurePolicy =
+  /** Hand back provider failures before any call; back off while everyone fails; give up. */
+  | { readonly kind: 'hand-back'; readonly outage: ProviderOutagePolicy }
+  /** The first provider failure finishes its turn and ends the run once running wakes end. */
+  | { readonly kind: 'stop' };
+
+export type OpportunityEvent =
+  | {
+      readonly kind: 'started';
+      /** Ordinal of the opportunity in this run, from 1. */
+      readonly opportunity: number;
+      readonly actorId: string;
+      readonly turnId: string;
+      /** Residents who were due (and not running) when this one was chosen. */
+      readonly due: number;
+      readonly simulationTime: number;
+    }
+  | {
+      readonly kind: 'finished';
+      readonly opportunity: number;
+      readonly actorId: string;
+      readonly turnId: string;
+      readonly calls: number;
+      /** What the driver reported. */
+      readonly status: ResidentWakeResult['status'];
+      readonly requeued: boolean;
+      readonly summary: string;
+    }
+  | { readonly kind: 'idle'; readonly simulationTime: number }
+  | {
+      readonly kind: 'provider-unavailable';
+      readonly retryInMs: number;
+      readonly failedRounds: number;
+    }
+  | { readonly kind: 'provider-outage'; readonly since: string };
+
+export type OpportunityRunResult = {
+  readonly status: 'idle' | 'limit-reached' | 'stopped' | 'provider-error' | 'provider-outage';
+  /** Turns begun in this run, handed-back ones included. */
+  readonly started: number;
+  /** Opportunities in which a resident acted: finished turns that were not handed back. */
+  readonly acted: number;
+};
+
+export type OpportunityRunnerOptions = {
+  readonly runtime: OpenSocietyRuntime;
+  /** The town HTTP endpoint residents' tools call, and the token each resident calls it with. */
+  readonly endpoint: string;
+  readonly token: (actorId: string) => string;
+  /** The resident's driver evidence directory. */
+  readonly directory: (actorId: string) => string;
+  readonly createDriver: ResidentDriverFactory;
+  /** Wakes running at once (at least 1). */
+  readonly concurrency: number;
+  /** Turns to begin, or opportunities in which someone acts; absent runs until idle or stopped. */
+  readonly limit?: { readonly turns: number } | { readonly acted: number };
+  readonly timeoutMs: number;
+  readonly failure: OpportunityFailurePolicy;
+  /** A task given to the resident's driver for this wake (verification modes only). */
+  readonly task?: (actorId: string) => string | undefined;
+  /** Stops new wakes and aborts running ones; their turns are finished before the run returns. */
+  readonly signal?: AbortSignal;
+  readonly onEvent?: (event: OpportunityEvent) => void;
+  /**
+   * Test orchestration for verification mode, not a resident decision: after every population's
+   * worth of opportunities the clock also moves to the earliest pending activity end, so
+   * journeys started under the prompted task complete. Needs concurrency 1.
+   */
+  readonly advanceToPendingArrival?: boolean;
+  /** Wall-clock wait between outage probes (tests replace it). */
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  readonly now?: () => number;
+};
+
+const MAX_ADVANCE_MS = 86_400_000;
+
+export function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * A rolling pool: up to `concurrency` wakes run at once and when one finishes the next due
+ * resident starts at once, longest-waiting first. The planner is told who is running, so a
+ * running resident is never started twice, on the wake grid nobody gets a second opportunity at
+ * one instant, and the clock moves only when nobody is running and nobody is due. Every
+ * capability call commits through the runtime, in arrival order.
+ *
+ * A town without the wake grid (historical) is run in rounds as before: up to `concurrency`
+ * residents start together, the next round starts when all have finished, and the policy's
+ * cadence is charged after each round. Without the grid nothing else stops a resident from acting
+ * twice at one instant.
+ *
+ * Failures (`hand-back`): a handed-back wake pauses new starts; the next wake that ends without
+ * a hand-back resumes them. If every wake in flight ends handed back, the run waits in wall-clock
+ * time with exponential backoff and retries the same opportunities, giving up after the outage
+ * limit. With concurrency 1 this is: fail, wait, retry.
+ */
+export async function runResidentOpportunities(
+  options: OpportunityRunnerOptions,
+): Promise<OpportunityRunResult> {
+  const { runtime, failure, signal } = options;
+  if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1)
+    throw Error('invalid-runner-concurrency');
+  if (options.advanceToPendingArrival && options.concurrency !== 1)
+    throw Error('pending-arrival-orchestration-needs-concurrency-1');
+  const rolling = runtime.manifest.policy.wakeGrid !== undefined;
+  const outage =
+    failure.kind === 'hand-back' ? new ProviderOutage(failure.outage, options.now) : undefined;
+  const sleep = options.sleep ?? sleepUnlessAborted;
+  const emit = (event: OpportunityEvent) => options.onEvent?.(event);
+  // Aborts running wakes when the run fails; the caller's signal aborts them on stop.
+  const failed = new AbortController();
+  const wakeSignal =
+    signal === undefined ? failed.signal : AbortSignal.any([signal, failed.signal]);
+  const inFlight = new Map<string, Promise<void>>();
+  let started = 0;
+  let acted = 0;
+  let paused = false;
+  let providerError = false;
+  let fatal: { readonly error: unknown } | undefined;
+  let finishedSinceDrain = false;
+  let arrivalDue = false;
+  const stopped = () => signal?.aborted === true;
+  const result = (status: OpportunityRunResult['status']): OpportunityRunResult => ({
+    status,
+    started,
+    acted,
+  });
+  const slots = () => {
+    let free = options.concurrency - inFlight.size;
+    if (options.limit !== undefined)
+      free = Math.min(
+        free,
+        'turns' in options.limit
+          ? options.limit.turns - started
+          : options.limit.acted - acted - inFlight.size,
+      );
+    return free;
+  };
+  const advance = async (deltaMs: number) => {
+    const advanced = runtime.advanceTime(Math.min(deltaMs, MAX_ADVANCE_MS), randomUUID());
+    if (!advanced.ok) throw Error(advanced.error ?? 'runner-clock-refused');
+    // Let the town's HTTP server and stop handlers run between advances.
+    await yieldToEventLoop();
+  };
+  const pendingArrivalMs = () => {
+    const now = runtime.state.world.clock.now;
+    const arrivals = Object.values(runtime.state.world.activityTimeByAgent)
+      .map((activity) => activity.availableAt)
+      .filter((at) => at > now);
+    return arrivals.length === 0 ? 0 : Math.min(...arrivals) - now;
+  };
+  const start = (actorId: string, due: number) => {
+    const sessionId = residentSessionId(runtime.state, actorId);
+    const turn = runtime.beginTurn(actorId);
+    const opportunity = ++started;
+    const task = options.task?.(actorId);
+    const driver = options.createDriver({
+      actorId,
+      // A newcomer who arrived during this run gets their token before their first turn.
+      connection: { endpoint: options.endpoint, token: options.token(actorId) },
+      directory: options.directory(actorId),
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(task === undefined ? {} : { task }),
+    });
+    emit({
+      kind: 'started',
+      opportunity,
+      actorId,
+      turnId: turn.id,
+      due,
+      simulationTime: runtime.state.world.clock.now,
+    });
+    const context = runtime.context(actorId);
+    const wake = (async () => {
+      const outcome = await runResidentWake({
+        driver,
+        actorId,
+        turnId: turn.id,
+        context,
+        timeoutMs: options.timeoutMs,
+        signal: wakeSignal,
+        invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
+      });
+      const finished = finishResidentWake(runtime, actorId, outcome, outage !== undefined);
+      const requeued = finished.requeued === true;
+      finishedSinceDrain = true;
+      if (!requeued) acted++;
+      emit({
+        kind: 'finished',
+        opportunity,
+        actorId,
+        turnId: finished.id,
+        calls: finished.calls,
+        status: outcome.status,
+        requeued,
+        summary: outcome.summary,
+      });
+      if (requeued) {
+        outage?.failed();
+        paused = true;
+      } else {
+        outage?.succeeded();
+        paused = false;
+      }
+      if (failure.kind === 'stop' && outcome.status === 'provider-error') providerError = true;
+      if (
+        options.advanceToPendingArrival &&
+        opportunity % Object.keys(runtime.state.residents).length === 0
+      )
+        arrivalDue = true;
+    })()
+      .catch((error: unknown) => {
+        // The turn stays running if finishing it failed; the next start resumes it.
+        fatal ??= { error };
+      })
+      .finally(() => inFlight.delete(actorId));
+    inFlight.set(actorId, wake);
+  };
+
+  try {
+    for (;;) {
+      if (fatal !== undefined) throw fatal.error;
+      if (inFlight.size === 0) {
+        // Nobody is running: the only point where a round's cadence or the clock may move.
+        if (finishedSinceDrain && !stopped() && !providerError) {
+          let deltaMs = postRoundAdvanceMs(runtime.manifest.policy) ?? 0;
+          if (arrivalDue) deltaMs = Math.max(deltaMs, pendingArrivalMs());
+          if (deltaMs > 0) await advance(deltaMs);
+        }
+        finishedSinceDrain = false;
+        arrivalDue = false;
+        if (stopped()) return result('stopped');
+        if (providerError) return result('provider-error');
+        if (paused) {
+          const next = outage!.next();
+          if (next.kind === 'give-up') {
+            emit({ kind: 'provider-outage', since: new Date(next.since).toISOString() });
+            return result('provider-outage');
+          }
+          emit({
+            kind: 'provider-unavailable',
+            retryInMs: next.waitMs,
+            failedRounds: next.failedRounds,
+          });
+          await sleep(next.waitMs, signal);
+          paused = false;
+          continue;
+        }
+        if (slots() <= 0) return result('limit-reached');
+      }
+      if (!stopped() && !providerError && !paused && (rolling || inFlight.size === 0)) {
+        const free = slots();
+        if (free > 0) {
+          const plan = planResidentRound(
+            runtime.state,
+            runtime.manifest.policy,
+            free,
+            new Set(inFlight.keys()),
+          );
+          if (plan.kind === 'round') for (const actorId of plan.actorIds) start(actorId, plan.due);
+          else if (plan.kind === 'advance') {
+            await advance(plan.deltaMs);
+            continue;
+          } else if (plan.kind === 'idle') {
+            emit({ kind: 'idle', simulationTime: runtime.state.world.clock.now });
+            return result('idle');
+          }
+        }
+      }
+      if (inFlight.size > 0) await Promise.race(inFlight.values());
+    }
+  } catch (error) {
+    failed.abort('runner-failed');
+    await Promise.allSettled(inFlight.values());
+    throw error;
+  }
+}

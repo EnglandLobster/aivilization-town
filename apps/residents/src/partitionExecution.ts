@@ -2,6 +2,7 @@ import { bindResidentPartitions, residentPartitionAuthorityId } from './partitio
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { arrivedResidentIds, planResidentRound, residentSessionId } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
+import { finishResidentWake } from './opportunityRunner';
 export const PARTITION_SCHEDULER_VERSION = 'resident-partition-scheduler-v1';
 export type ResidentPartitionConfiguration = {
   readonly version: typeof PARTITION_SCHEDULER_VERSION;
@@ -142,13 +143,13 @@ export class ResidentPartitionExecution {
     const owned = this.owned(partition.id);
     let actor = [...owned].sort().find((a) => this.pending(a)) ?? this.runtime.nextResident(owned);
     if (!actor) {
-      const pending = Object.keys(this.runtime.state.residents).some((a) => this.pending(a));
-      // The clock moves only when no turn is out anywhere and nobody, in any partition, is due.
-      const plan =
-        pending || this.grants.size
-          ? undefined
-          : planResidentRound(this.runtime.state, this.runtime.manifest.policy, 1);
-      if (plan?.kind === 'advance') {
+      // The clock moves only when no turn is out anywhere and nobody, in any partition, is due
+      // (a grant is always for a pending turn, so the pending turns are everything in flight).
+      const pending = new Set(
+        Object.keys(this.runtime.state.residents).filter((a) => this.pending(a)),
+      );
+      const plan = planResidentRound(this.runtime.state, this.runtime.manifest.policy, 1, pending);
+      if (plan.kind === 'advance') {
         const result = this.runtime.advanceTime(
           plan.deltaMs,
           `partition-clock-${this.runtime.state.revision}`,
@@ -198,7 +199,9 @@ export class ResidentPartitionExecution {
     const grant = this.grants.get(token);
     if (!grant || grant.partitionId !== partitionId || !this.active(grant))
       throw Error('invalid-or-expired-partition-grant');
-    const turn = this.runtime.finishTurn(grant.actorId, input);
+    // The same classification as the single-process runner: a provider failure before the
+    // resident made any call hands the opportunity back to be claimed again.
+    const turn = finishResidentWake(this.runtime, grant.actorId, input, true);
     this.grants.delete(token);
     this.receipts.set(`${partitionId}:${token}`, { signature, turn });
     // Receipt cache is only a bounded transport convenience; durable truth is turn.finished.

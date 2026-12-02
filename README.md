@@ -132,8 +132,11 @@ node apps/server/dist/localRuntimeTownCliMain.js resident-society \
 ```
 
 Stop any existing writer first. SIGINT/SIGTERM stops the provider before releasing the writer.
-Use `--max-opportunities N` for a bounded run. Provider failure stops for inspection rather than
-silently retrying. This mode injects no social task, does not migrate canonical directories, and
+Use `--max-opportunities N` for a bounded run and `--concurrency N` for wakes running at once. A
+provider failure before the resident made any call hands the opportunity back; while every running
+wake fails the daemon waits (`--outage-backoff-ms`, doubling up to 15 minutes) and retries, and it
+stops after `--max-outage-minutes` (default 180). `--stop-on-provider-error` stops at the first
+failure for inspection instead. This mode injects no social task, does not migrate canonical directories, and
 does not yet supply multi-host partitions or the old participant UI. Without the subcommand the
 server retains its canonical planner entry. See [daemon integration](specs/SOCIETY_DAEMON_INTEGRATION_V1.md).
 For an interrupted journal append, the separate offline operator command
@@ -163,7 +166,9 @@ pnpm residents partition-run --root .local/compute/p1 --source http://127.0.0.1:
 
 For a persistent compute process, use `partition-daemon` with the same connection arguments.
 It polls while waiting and continues after completed opportunities; `--max-opportunities N` bounds
-an acceptance run. Provider or transport failure stops for inspection. SIGINT/SIGTERM cancels the
+an acceptance run. A provider failure before the resident made any call is handed back by the
+authority and claimed again after a wait (`--outage-backoff-ms`, `--max-outage-minutes`, as for
+`run`); a transport failure stops for inspection. SIGINT/SIGTERM cancels the
 provider. Preserve the compute directory to resume observed sessions and resend a saved handoff;
 its authority/partition binding prevents reuse with another world. See
 [partition continuity and recovery limits](specs/SOCIETY_PARTITION_CONTINUITY_V1.md).

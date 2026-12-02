@@ -120,21 +120,46 @@ test('scheduler ownership excludes administrator clock/turn races; stop aborts p
   }
   await d.stop();
   await d.stop();
-  expect(await d.done).toEqual({ status: 'stopped', opportunities: 1 });
+  // The aborted wake made no call, so its opportunity was handed back, not consumed.
+  expect(await d.done).toEqual({ status: 'stopped', opportunities: 0 });
   const r = new OpenSocietyRuntime(t.root);
+  const [stopped] = Object.values(r.state.turns);
   try {
-    expect(Object.values(r.state.turns)[0]?.status).not.toBe('running');
+    expect(stopped).toMatchObject({ status: 'provider-error', requeued: true });
     expect(r.state.world.clock.now).toBe(0);
   } finally {
     r.close();
   }
+  // The next start gives the same resident the same opportunity.
+  const resumed = await startResidentSocietyDaemon({
+    root: t.root,
+    model: 'test',
+    maxOpportunities: 1,
+    createDriver: () => ({
+      id: 'resumed',
+      run: () => Promise.resolve({ status: 'completed', summary: 'resumed' }),
+    }),
+  });
+  cleanup.push(resumed.stop);
+  expect(await resumed.done).toEqual({ status: 'limit-reached', opportunities: 1 });
+  await resumed.stop();
+  const after = new OpenSocietyRuntime(t.root);
+  try {
+    expect(after.turnHistory().map((turn) => [turn.startedAt, turn.status])).toEqual([
+      [0, 'provider-error'],
+      [0, 'completed'],
+    ]);
+  } finally {
+    after.close();
+  }
 });
-test('a provider failure is recorded and stops without hidden retry or simulation clock advancement', async () => {
+test('stopOnProviderError: a provider failure is recorded and stops without retry or simulation clock advancement', async () => {
   const t = seed();
   let calls = 0;
   const d = await startResidentSocietyDaemon({
     root: t.root,
     model: 'test',
+    stopOnProviderError: true,
     createDriver: () => ({
       id: 'fails',
       run: () => {
@@ -154,6 +179,55 @@ test('a provider failure is recorded and stops without hidden retry or simulatio
   } finally {
     r.close();
   }
+});
+test('a provider failure before any call is handed back and retried after a backoff; a long outage stops the daemon', async () => {
+  const t = seed(1);
+  let calls = 0;
+  const outages: unknown[] = [];
+  const progress: unknown[] = [];
+  const d = await startResidentSocietyDaemon({
+    root: t.root,
+    model: 'test',
+    maxOpportunities: 1,
+    providerOutage: { backoffBaseMs: 1, maxOutageMs: 60_000 },
+    onOutage: (event) => outages.push(event),
+    onProgress: (event) => progress.push(event),
+    createDriver: () => ({
+      id: 'flaky',
+      run: () => {
+        if (++calls <= 2) throw Error('fetch failed');
+        return Promise.resolve({ status: 'completed', summary: 'answered' });
+      },
+    }),
+  });
+  cleanup.push(d.stop);
+  expect(await d.done).toEqual({ status: 'limit-reached', opportunities: 1 });
+  await d.stop();
+  expect(calls).toBe(3);
+  expect(outages).toEqual([
+    { kind: 'provider-unavailable', retryInMs: 1, failedRounds: 1 },
+    { kind: 'provider-unavailable', retryInMs: 2, failedRounds: 2 },
+  ]);
+  expect(progress.filter((event) => (event as { requeued?: true }).requeued)).toHaveLength(2);
+  const r = new OpenSocietyRuntime(t.root);
+  try {
+    expect(r.turnHistory().map((turn) => turn.requeued ?? false)).toEqual([true, true, false]);
+  } finally {
+    r.close();
+  }
+
+  const down = seed(1);
+  const stopped = await startResidentSocietyDaemon({
+    root: down.root,
+    model: 'test',
+    providerOutage: { backoffBaseMs: 1, maxOutageMs: 0 },
+    createDriver: () => ({
+      id: 'down',
+      run: () => Promise.resolve({ status: 'provider-error', summary: 'down' }),
+    }),
+  });
+  cleanup.push(stopped.stop);
+  expect(await stopped.done).toEqual({ status: 'provider-outage', opportunities: 0 });
 });
 test('restart resumes the original interrupted turn and same request receipt without paying again', async () => {
   const t = seed(1),

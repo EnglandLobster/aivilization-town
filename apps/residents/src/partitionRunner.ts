@@ -5,14 +5,16 @@ import {
   observedPartitionSession,
 } from './partitionCheckpoint';
 import { join } from 'node:path';
-import type { OpenAgentDriver, OpenToolResult } from '@aivilization/agent-runtime';
+import type { OpenToolResult } from '@aivilization/agent-runtime';
+import {
+  residentDriverFactory,
+  runResidentWake,
+  type ResidentDriverFactory,
+  type ResidentWakeResult,
+} from './opportunityRunner';
 import type { ResidentPartitionExecution } from './partitionExecution';
 import { townRequest, type TownConnection } from './townConnection';
-import {
-  createResidentDriver,
-  resolveResidentDriver,
-  type ResidentDriverConfig,
-} from './residentDriver';
+import { resolveResidentDriver, type ResidentDriverConfig } from './residentDriver';
 /** One remote compute opportunity. Only a short-lived actor token reaches the resident driver. */
 export async function runResidentPartitionOpportunity(input: {
   readonly connection: TownConnection;
@@ -23,22 +25,16 @@ export async function runResidentPartitionOpportunity(input: {
   readonly model?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
-  readonly createDriver?: (input: {
-    actorId: string;
-    connection: TownConnection;
-    directory: string;
-    sessionId?: string;
-  }) => OpenAgentDriver;
+  readonly createDriver?: ResidentDriverFactory;
 }) {
   input.signal?.throwIfAborted();
   const timeout = input.timeoutMs ?? 180000;
   if (!Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 600000)
     throw Error('invalid-partition-timeout');
   // Resolved before claiming, so a missing provider setting never takes an opportunity.
-  const driverConfig =
-    input.createDriver === undefined
-      ? (input.driver ?? resolveResidentDriver({ model: input.model }))
-      : undefined;
+  const createDriver =
+    input.createDriver ??
+    residentDriverFactory(input.driver ?? resolveResidentDriver({ model: input.model }));
   const identity = (await townRequest(input.connection, '/partition/identity')) as ReturnType<
     ResidentPartitionExecution['identity']
   >;
@@ -60,7 +56,7 @@ export async function runResidentPartitionOpportunity(input: {
   );
   const sessionId = observed ?? claim.sessionId;
   const connection = { endpoint: input.connection.endpoint, token: claim.token };
-  let result: Awaited<ReturnType<OpenAgentDriver['run']>>;
+  let result: ResidentWakeResult;
   if (checkpoint) {
     result = checkpoint;
   } else if (claim.turn.status === 'waiting' || claim.turn.status === 'budget-exhausted') {
@@ -77,41 +73,38 @@ export async function runResidentPartitionOpportunity(input: {
       directory,
       ...(sessionId ? { sessionId } : {}),
     };
-    try {
-      const driver =
-        input.createDriver?.(driverInput) ?? createResidentDriver(driverConfig!, driverInput);
-      const signals = [
-        AbortSignal.timeout(Math.min(timeout, Math.max(1, claim.remainingLeaseMs - 250))),
-        ...(input.signal ? [input.signal] : []),
-      ];
-      result = await driver.run({
-        actorId: claim.actorId,
-        turnId: claim.turnId,
-        context: claim.context,
-        signal: AbortSignal.any(signals),
-        invoke: async (request) =>
-          (await townRequest(connection, '/invoke', request)) as OpenToolResult,
-      });
-    } catch (error) {
-      const observedSession = observedPartitionSession(
-        directory,
-        claim.actorId,
-        claim.turnId,
-        claim.authorityId,
-      );
-      result = {
-        ...(observedSession ? { sessionId: observedSession } : {}),
-        status: 'provider-error',
-        summary: error instanceof Error ? error.message : 'partition-driver-failed',
-      };
-    }
+    result = await runResidentWake({
+      // A driver that cannot be created fails this wake like a provider error.
+      driver: {
+        id: 'partition-wake',
+        run: (wake) => createDriver(driverInput).run(wake),
+      },
+      actorId: claim.actorId,
+      turnId: claim.turnId,
+      context: claim.context,
+      // The wake ends before the grant's lease does.
+      timeoutMs: Math.min(timeout, Math.max(1, claim.remainingLeaseMs - 250)),
+      ...(input.signal ? { signal: input.signal } : {}),
+      invoke: async (request) =>
+        (await townRequest(connection, '/invoke', request)) as OpenToolResult,
+      recover: () => {
+        const observedSession = observedPartitionSession(
+          directory,
+          claim.actorId,
+          claim.turnId,
+          claim.authorityId,
+        );
+        return observedSession ? { sessionId: observedSession } : {};
+      },
+    });
   }
   writePartitionResult(directory, claim.actorId, claim.turnId, result, claim.authorityId);
-  const finished = await townRequest(input.connection, '/partition/finish', {
+  // The authority hands back a provider failure before any call (see finishResidentWake).
+  const finished = (await townRequest(input.connection, '/partition/finish', {
     token: claim.token,
     status: result.status,
     summary: result.summary,
     ...(result.sessionId ? { sessionId: result.sessionId } : {}),
-  });
+  })) as ReturnType<ResidentPartitionExecution['finish']>;
   return { status: result.status, actorId: claim.actorId, turnId: claim.turnId, finished };
 }

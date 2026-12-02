@@ -7,11 +7,16 @@ import {
 } from '@aivilization/residents';
 
 export const RESIDENT_SOCIETY_CLI_HELP = `resident-society --root DIR [--port 4320] [--driver agent|opencode] [--model MODEL] [--endpoint URL] [--timeout 180000] [--max-opportunities N]
+  [--concurrency N (default 1: wakes running at once; on the wake grid the next due resident starts when one finishes)]
+  [--outage-backoff-ms 60000] [--max-outage-minutes 180] [--stop-on-provider-error]
 Runs autonomous residents through the original identity-bound town CLI and complete society journal.
 --driver agent (default) is the native resident agent: it needs --model or AIVILIZATION_LLM_MODEL, --endpoint or
 AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY. --driver opencode runs OpenCode residents (default model opencode-go/deepseek-v4.1-flash).
 DIR must already contain an explicitly initialized open society manifest; canonical data is never implicitly migrated.
-No task/story is injected. Provider failure stops this process for inspection. SIGINT/SIGTERM stops the provider before releasing the writer.
+No task/story is injected. A provider failure before the resident made any call hands the opportunity back; while every
+running wake fails, the daemon waits (--outage-backoff-ms, doubling up to 15 minutes) and retries, and it stops after
+--max-outage-minutes. --stop-on-provider-error stops at the first provider failure for inspection instead.
+SIGINT/SIGTERM stops the provider before releasing the writer.
 The existing canonical planner remains the default without the resident-society subcommand.
 This is single-writer daemon integration, not multi-host partition support.
 `;
@@ -27,6 +32,10 @@ export function resolveResidentSocietyCli(argv: readonly string[]) {
       endpoint: { type: 'string' },
       timeout: { type: 'string', default: '180000' },
       'max-opportunities': { type: 'string' },
+      concurrency: { type: 'string', default: '1' },
+      'outage-backoff-ms': { type: 'string', default: '60000' },
+      'max-outage-minutes': { type: 'string', default: '180' },
+      'stop-on-provider-error': { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });
@@ -49,6 +58,12 @@ export function resolveResidentSocietyCli(argv: readonly string[]) {
       ...(values.endpoint === undefined ? {} : { endpoint: values.endpoint }),
       port: integer(values.port, 0, 65535),
       timeoutMs: integer(values.timeout, 1000, 600000),
+      concurrency: integer(values.concurrency, 1, 64),
+      providerOutage: {
+        backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900000),
+        maxOutageMs: integer(values['max-outage-minutes'], 0, 10080) * 60000,
+      },
+      ...(values['stop-on-provider-error'] ? { stopOnProviderError: true } : {}),
       ...(values['max-opportunities'] === undefined
         ? {}
         : { maxOpportunities: integer(values['max-opportunities'], 1, 1000000) }),
@@ -71,6 +86,7 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
     ...options,
     driver,
     onProgress: (event) => console.log(JSON.stringify({ event: 'resident-opportunity', ...event })),
+    onOutage: ({ kind, ...event }) => console.log(JSON.stringify({ event: kind, ...event })),
   });
   const stop = () => {
     void application.stop().catch((error) => {
@@ -91,7 +107,8 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
     );
     const outcome = await application.done;
     console.log(JSON.stringify({ event: 'resident-society-finished', ...outcome }));
-    if (outcome.status === 'provider-error') process.exitCode = 1;
+    if (outcome.status === 'provider-error' || outcome.status === 'provider-outage')
+      process.exitCode = 1;
   } finally {
     try {
       await application.stop();

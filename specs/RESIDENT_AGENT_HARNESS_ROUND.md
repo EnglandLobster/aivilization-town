@@ -113,3 +113,37 @@ tool failure rate, prompt tokens per wake.
 - Reasoning text of finished wakes: option `AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=drop`
   (default `keep`). `runtime.env.example` holds no resident driver settings, so it is not added
   there; `cli.ts` help does not list it yet.
+
+**D. Runner** (`apps/residents/src/opportunityRunner.ts`):
+
+- One runner, `runResidentOpportunities`, for `run` free mode, the verification modes and the
+  daemon. Verification modes keep stopping at the first provider failure (failure policy `stop`)
+  and keep their "advance to a pending arrival after each population round" step as a runner option
+  (`advanceToPendingArrival`), marked as test orchestration. After a provider failure in `stop` mode
+  the clock is no longer advanced by the cadence (verification used to; the daemon did not). A
+  driver that throws in verification mode is now recorded as a provider-error line instead of
+  ending the process with a stderr message; the exit code is still 1. `run` now stops cleanly on
+  SIGINT/SIGTERM (running wakes are aborted, their turns finished or handed back, the report written).
+- The daemon hands back and backs off like `run` (defaults: 60 s first wait, doubling to 15 minutes,
+  give up after 180 minutes); `stopOnProviderError` (server flag `--stop-on-provider-error`) keeps
+  the old stop; it also takes `--concurrency`. Its `opportunities` and `--max-opportunities` now count
+  opportunities in which a resident acted, so handed-back turns do not use up the budget. A stop
+  that aborts a wake before any call hands that opportunity back.
+- Partition mode keeps its own claim loop (remote claimants, grants, leases), but now shares the
+  wake (`runResidentWake`), the classification (`finishResidentWake`: the authority hands back a
+  provider failure before any call) and the outage bookkeeping (`ProviderOutage`: `partition-daemon`
+  waits and claims again instead of exiting). Its clock barrier is stated through the same planner
+  argument (pending turns are in flight).
+- Rolling pool only on the wake grid. A town without `resident-wake-grid-v1` keeps rounds: there,
+  the cadence charged after each round is the only thing that stops a resident from acting twice at
+  one instant, and a rolling pool has no round to charge it after. Every town founded from a
+  profile has the grid.
+- Within the pool, a handed-back wake pauses new starts until a running wake ends without a hand-back;
+  if all running wakes end handed back, the run backs off. With concurrency 1 this is the old "fail,
+  wait, retry".
+- With concurrency above 1, the journal depends on the order in which wakes finish. That was true of
+  rounds as well (calls commit in arrival order); the pool adds that who starts next at an instant,
+  and what they see, depends on which wake finished first. Runs from the same start can differ from
+  each other and from the round version; with concurrency 1 the order is unchanged (tested against
+  the round loop, with and without the grid).
+- Not changed: the 180 s wake timeout stays a hard abort, with no notice to the resident.

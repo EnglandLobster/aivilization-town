@@ -20,8 +20,10 @@ import type { TownConnection } from './townConnection';
  * already ends with the wake's user message, until the resident replies, waits, or a limit (the
  * budget, the step limit, the hard size limit, or the soft deadline passed at the end of a step)
  * closes the wake with one completion without tools that asks for the handoff; then, past the
- * compaction threshold, the handoff the next conversation opens with. The caller owns the
- * conversation and the trace; this only grows `messages` and reports what happened.
+ * compaction threshold, the handoff the next conversation opens with. A provider answer that the
+ * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
+ * the caller's decision. The caller owns the conversation and the trace; this only grows
+ * `messages` and reports what happened.
  */
 
 /** Size estimate when the provider reports no usage: about three characters per token. */
@@ -45,6 +47,8 @@ export type WakeEnd =
   | 'step-limit'
   | 'time-limit'
   | 'conversation-full'
+  /** The provider answered that the conversation is larger than the model's context. */
+  | 'context-overflow'
   | 'aborted'
   | 'provider-error';
 export type ToolTrace = {
@@ -302,10 +306,16 @@ export async function runResidentAgentWake(
       }
     }
   } catch (caught) {
-    end = input.signal.aborted ? 'aborted' : 'provider-error';
+    const provider = caught instanceof ChatCompletionError ? caught : undefined;
+    end = input.signal.aborted
+      ? 'aborted'
+      : provider?.contextOverflow
+        ? 'context-overflow'
+        : 'provider-error';
     error = caught instanceof Error ? caught.message : String(caught);
-    rejected =
-      end === 'provider-error' && caught instanceof ChatCompletionError && !caught.retryable;
+    rejected = end === 'provider-error' && provider !== undefined && !provider.retryable;
+    // The conversation cannot take another request: whatever is kept of it opens anew next.
+    if (end === 'context-overflow') compactNext = true;
   }
   return {
     end,

@@ -20,9 +20,10 @@ import {
 } from './residentAgentPrompt';
 import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
-import { runResidentAgentWake } from './residentAgentWake';
+import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
 import {
   completedPrefix,
+  CONTEXT_OVERFLOW_REOPENED_NOTE,
   conversationAfterCutOff,
   conversationOpenReason,
   cutOffNote,
@@ -59,8 +60,10 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * (`previousHandoff`). The conversation is a private file per resident (`residentConversation.ts`),
  * saved after each completed tool step; a cut-off wake keeps its opening and completed steps, drops
  * only an unfinished step, and the next wake says so. A step that ends past the runner's soft
- * deadline closes the wake with a handoff, as the step limit does, before the hard abort. The
- * wake loop is `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written
+ * deadline closes the wake with a handoff, as the step limit does, before the hard abort. A
+ * conversation the provider finds larger than the model's context is not a refusal: before the
+ * wake's first step it is replaced at once by a new one, after a step the wake keeps its steps and
+ * the next wake opens a new conversation. The wake loop is `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written
  * as research evidence; model text in it establishes nothing, only committed events do.
  */
 export const RESIDENT_AGENT_DRIVER_VERSION = 'resident-agent-v2';
@@ -246,18 +249,15 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       // Continue the saved conversation, or open a new one.
       const saved = loadResidentConversation(options.directory);
       const interrupted = pendingCutOff(saved);
-      const notes = interrupted === undefined ? [] : [cutOffNote(interrupted)];
-      const openReason = conversationOpenReason(saved, key);
-      const continued = openReason === undefined ? saved : undefined;
-      const conversationId = continued?.id ?? `conversation-${input.turnId}`;
-      const { messages, opening } = wakeStart({
-        continued,
-        context,
-        reference,
-        notes,
-        task: options.task,
-      });
-      const startIndex = continued === undefined ? 0 : continued.messages.length;
+      let openReason = conversationOpenReason(saved, key);
+      let continued = openReason === undefined ? saved : undefined;
+      // The saved conversation, when the provider found it too large before this wake's first
+      // step; the wake then runs in a new conversation.
+      let overflowed: { readonly id: string; readonly error: string | undefined } | undefined;
+      let conversationId = '';
+      let messages: ChatMessage[] = [];
+      let opening: string | undefined;
+      let startIndex = 0;
       saveResidentConversation(
         options.directory,
         inFlightConversation(saved, key, input.turnId, interrupted),
@@ -298,62 +298,118 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens, calls);
       };
 
-      const wake = await runResidentAgentWake(
-        {
-          client: options.client,
-          // Stable for the conversation and distinct between towns (the directory is the
-          // resident's own in this town).
-          sessionId: createHash('sha256')
-            .update(`${options.directory}\n${conversationId}`)
-            .digest('hex')
-            .slice(0, 32),
-          model: options.model,
-          connection: options.connection,
-          invoke: options.invoke,
-          actorId: input.actorId,
-          signal: input.signal,
-          softDeadlineAt: input.softDeadlineAt,
-          now,
-          maxSteps,
-          compactTokens,
-          hardLimitTokens,
-          // Each completed step is saved, so a runner killed mid-wake leaves it in the
-          // conversation too.
-          onStep: (step) => {
-            const kept = keptConversation(step.completeAt, step.sizeTokens, step.heldCalls);
-            if (kept !== undefined)
-              saveResidentConversation(options.directory, {
-                ...kept,
-                inFlight: { turnId: input.turnId, keptSteps: stepsUpTo(step.completeAt) },
-              });
+      let wake: WakeOutcome;
+      for (;;) {
+        const fresh = `conversation-${input.turnId}`;
+        conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
+        const notes = [
+          ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
+          ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
+        ];
+        ({ messages, opening } = wakeStart({
+          continued,
+          context,
+          reference,
+          notes,
+          task: options.task,
+        }));
+        startIndex = continued === undefined ? 0 : continued.messages.length;
+        wake = await runResidentAgentWake(
+          {
+            client: options.client,
+            // Stable for the conversation and distinct between towns (the directory is the
+            // resident's own in this town).
+            sessionId: createHash('sha256')
+              .update(`${options.directory}\n${conversationId}`)
+              .digest('hex')
+              .slice(0, 32),
+            model: options.model,
+            connection: options.connection,
+            invoke: options.invoke,
+            actorId: input.actorId,
+            signal: input.signal,
+            softDeadlineAt: input.softDeadlineAt,
+            now,
+            maxSteps,
+            compactTokens,
+            hardLimitTokens,
+            // Each completed step is saved, so a runner killed mid-wake leaves it in the
+            // conversation too.
+            onStep: (step) => {
+              const kept = keptConversation(step.completeAt, step.sizeTokens, step.heldCalls);
+              if (kept !== undefined)
+                saveResidentConversation(options.directory, {
+                  ...kept,
+                  inFlight: { turnId: input.turnId, keptSteps: stepsUpTo(step.completeAt) },
+                });
+            },
           },
-        },
-        messages,
-      );
+          messages,
+        );
+        // Too large before any step: the request that failed was the saved conversation plus
+        // this wake's message, so nothing of the wake is lost by opening a new conversation now,
+        // from the full context and the last handoff, as compaction does. A new conversation's
+        // opening that is too large has nothing left to shed and ends the wake below.
+        if (
+          wake.end !== 'context-overflow' ||
+          wake.completeAt !== undefined ||
+          continued === undefined
+        )
+          break;
+        overflowed = { id: conversationId, error: wake.error };
+        continued = undefined;
+        openReason = 'context-overflow';
+      }
       const { end, error, sizeTokens, compactNext, handoff, usage, commands } = wake;
       let summary = wake.summary;
-      const status = end === 'aborted' || end === 'provider-error' ? 'provider-error' : 'completed';
+      const overflow = end === 'context-overflow';
+      // An overflow after completed steps keeps them and ends the wake like the hard limit, but
+      // with no handoff: the conversation cannot take the request that would ask for one.
+      const status =
+        end === 'aborted' || end === 'provider-error' || (overflow && wake.completeAt === undefined)
+          ? 'provider-error'
+          : 'completed';
+      // A new conversation's opening the provider finds too large: no retry can shed anything.
+      const rejected =
+        wake.rejected || (overflow && wake.completeAt === undefined) ? error : undefined;
       // What the conversation keeps of a cut-off wake: its opening and completed steps.
       const cutOffKept =
-        status === 'provider-error' && wake.completeAt !== undefined
+        (status === 'provider-error' || overflow) && wake.completeAt !== undefined
           ? keptConversation(wake.completeAt, wake.sizeAtComplete, wake.heldCalls)
           : undefined;
       const keptLength =
-        status === 'completed' ? messages.length : (cutOffKept?.messages.length ?? startIndex);
-      if (status === 'provider-error') {
+        status === 'completed' && !overflow
+          ? messages.length
+          : (cutOffKept?.messages.length ?? startIndex);
+      const cutOff = {
+        turnId: input.turnId,
+        end,
+        townCommands: commands,
+        ...(error === undefined ? {} : { error }),
+        ...(cutOffKept === undefined ? {} : { keptSteps: stepsUpTo(keptLength) }),
+      };
+      if (overflow && cutOffKept !== undefined) {
+        // The next conversation opens with the handoff this wake began with and the last thing
+        // the resident wrote in it, and a note that says so.
+        const before = context.previousHandoff;
+        summary =
+          [typeof before === 'string' ? before : '', wake.lastText].filter(Boolean).join('\n\n') ||
+          `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
+        saveResidentConversation(
+          options.directory,
+          conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
+        );
+      } else if (status === 'provider-error') {
         summary = wake.lastText || `(no handoff: ${end} after ${commands} tool calls)`;
         saveResidentConversation(
           options.directory,
           conversationAfterCutOff(
-            saved,
+            // A conversation found too large is not continued.
+            saved !== undefined && overflowed !== undefined
+              ? { ...saved, compactNext: true }
+              : saved,
             key,
-            {
-              turnId: input.turnId,
-              end,
-              townCommands: commands,
-              ...(error === undefined ? {} : { error }),
-              ...(cutOffKept === undefined ? {} : { keptSteps: stepsUpTo(keptLength) }),
-            },
+            cutOff,
             cutOffKept,
           ),
         );
@@ -401,12 +457,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
           // its opening and completed steps, dropping the rest, or nothing before its first.
           kept: keptLength > startIndex,
-          ...(status === 'completed' ? {} : { droppedMessages: messages.length - keptLength }),
+          ...(status === 'completed' && !overflow
+            ? {}
+            : { droppedMessages: messages.length - keptLength }),
           reasoningAcrossWakes,
           sizeTokens,
           compactNext,
           ...(handoff === undefined ? {} : { handoff }),
           ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
+          // The conversation this wake began in, which the provider found too large.
+          ...(overflowed === undefined ? {} : { overflowed }),
         },
         usage: { ...usage, townCommands: commands },
         steps: wake.steps,
@@ -424,7 +484,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         status,
         summary: (summary || 'No textual handoff.').slice(-4000),
         usage: { ...usage, townCommands: commands },
-        ...(wake.rejected && error !== undefined ? { rejected: error } : {}),
+        ...(rejected === undefined ? {} : { rejected }),
       };
     },
   };

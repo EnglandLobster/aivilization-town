@@ -743,6 +743,126 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
   expect(t.provider.requests[2]!.messages).toHaveLength(2);
 });
 
+const overflowError = () =>
+  new ChatCompletionError(
+    "chat completion failed with HTTP 400: This model's maximum context length is 131072 tokens.",
+    false,
+    400,
+    1,
+    true,
+  );
+
+test('a conversation too large before the first step is replaced in the same wake, not refused', async () => {
+  const t = driverWith([
+    say('第一次。'),
+    overflowError(),
+    say(null, [call('city_observe', { view: 'self' })]),
+    say('重新开始。'),
+    say('继续。'),
+  ]);
+  await t.run();
+  const result = await t.run(undefined, 40, {
+    previousHandoff: '第一次。',
+    simulationTime: 2_000,
+  });
+  expect(result).toMatchObject({ status: 'completed', summary: '重新开始。' });
+  expect(result.rejected).toBeUndefined();
+  // The failed request was the saved conversation plus the wake message; the next opens anew
+  // from the full context, which carries the last handoff, and says why.
+  const [failed, reopened] = [t.provider.requests[1]!, t.provider.requests[2]!];
+  expect(failed.messages).toHaveLength(4);
+  expect(reopened.messages).toHaveLength(2);
+  expect(reopened.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
+  expect(last(reopened)).toContain('"previousHandoff":"第一次。"');
+  expect(last(reopened)).toContain(
+    'NOTE: your conversation had grown larger than the model can read, so this wake opens a new one',
+  );
+  expect(t.calls.runs).toHaveLength(1);
+  expect(t.trace(2)).toMatchObject({
+    status: 'completed',
+    end: 'reply',
+    conversation: {
+      id: 'conversation-turn-2',
+      opened: 'context-overflow',
+      startIndex: 0,
+      overflowed: { id: 'conversation-turn-1', error: overflowError().message },
+    },
+  });
+  expect(loadResidentConversation(t.directory)).toMatchObject({
+    id: 'conversation-turn-2',
+    wakes: 1,
+    compactNext: false,
+  });
+  // The new conversation continues at the next wake.
+  await t.run(undefined, 40, { simulationTime: 3_000 });
+  expect(t.trace(3)).toMatchObject({ conversation: { id: 'conversation-turn-2', opened: null } });
+});
+
+test('a conversation too large after a step keeps the step and opens anew at the next wake', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const t = driverWith([
+    say('第一次。'),
+    say('看看自己', [observe]),
+    overflowError(),
+    say('新的。'),
+  ]);
+  await t.run();
+  const result = await t.run(undefined, 40, {
+    previousHandoff: '我在攒钱。',
+    simulationTime: 2_000,
+  });
+  // Not a refusal and not a failure: the call reached the town and the wake keeps it.
+  expect(result).toMatchObject({ status: 'completed', summary: '我在攒钱。\n\n看看自己' });
+  expect(result.rejected).toBeUndefined();
+  expect(t.trace(2)).toMatchObject({
+    status: 'completed',
+    end: 'context-overflow',
+    conversation: { kept: true, droppedMessages: 0, compactNext: true },
+  });
+  const saved = loadResidentConversation(t.directory)!;
+  expect(saved.messages).toEqual(t.provider.requests[2]!.messages);
+  expect(saved).toMatchObject({
+    compactNext: true,
+    interrupted: { turnId: 'turn-2', end: 'context-overflow', townCommands: 1, keptSteps: 1 },
+  });
+  await t.run(undefined, 40, { previousHandoff: result.summary, simulationTime: 3_000 });
+  const opening = t.provider.requests[3]!;
+  expect(opening.messages).toHaveLength(2);
+  expect(last(opening)).toContain(
+    'NOTE: your previous wake (turn-2) ended after 1 tool calls that reached the town, when the conversation grew larger than the model can read',
+  );
+  expect(t.trace(3)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
+});
+
+test("a new conversation's opening too large for the provider is refused: no retry can shed it", async () => {
+  let requests = 0;
+  const client = createChatCompletionClient({
+    endpoint: 'http://127.0.0.1:9/v1',
+    retryBaseMs: 1,
+    fetch: () => {
+      requests++;
+      return Promise.resolve(new Response('', { status: 413 }));
+    },
+  });
+  const directory = join(tempDir(), 'agent', 'r1');
+  const result = await createResidentAgentDriver({
+    connection,
+    client,
+    model: 'm',
+    directory,
+    townReference: false,
+  }).run({
+    actorId: 'r1',
+    turnId: 't',
+    context: context(),
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+  expect(requests).toBe(1);
+  expect(result).toMatchObject({ status: 'provider-error' });
+  expect(result.rejected).toContain('HTTP 413');
+});
+
 test('retries with backoff through the real client before the loop sees a failure', async () => {
   let requests = 0;
   const client = createChatCompletionClient({

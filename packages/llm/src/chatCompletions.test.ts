@@ -178,6 +178,40 @@ describe('chat completions client', () => {
     expect(unauthorized.calls).toHaveLength(1);
   });
 
+  test('an answer that the request exceeds the context is marked and never retried', async () => {
+    const answers: [number, string, boolean][] = [
+      // DeepSeek / OpenAI
+      [
+        400,
+        '{"error":{"message":"This model\'s maximum context length is 131072 tokens. However, you requested 140000 tokens. Please reduce the length of the messages."}}',
+        true,
+      ],
+      [400, '{"error":{"code":"context_length_exceeded"}}', true],
+      [400, 'Range of input length should be [1, 98304]', true], // DashScope
+      [400, 'invalid params, context window exceeds limit', true], // MiniMax
+      [400, 'Your request exceeded model token limit: 262144', true], // Kimi
+      [400, '{"code":"1261","message":"Prompt exceeds max length"}', true], // z.ai
+      [413, '', true],
+      [500, "Input length (265330) exceeds model's maximum context length (262144).", true],
+      [429, 'too many tokens per minute', false],
+      [400, 'Rate limit reached: too many tokens', false],
+      [400, '{"error":"missing session header"}', false],
+      [401, '{"error":"no such key"}', false],
+    ];
+    for (const [status, body, overflow] of answers) {
+      const answer = () => new Response(body, { status });
+      const { instance, calls } = client([answer, answer], { maxAttempts: 2 });
+      const error = await instance.complete(request).catch((e: unknown) => e);
+      expect(error, `${status} ${body}`).toMatchObject({
+        contextOverflow: overflow,
+        status,
+        retryable: !overflow && status === 429,
+        attempts: !overflow && status === 429 ? 2 : 1,
+      });
+      expect(calls).toHaveLength(!overflow && status === 429 ? 2 : 1);
+    }
+  });
+
   test('the caller abort stops the request and any backoff without further attempts', async () => {
     const controller = new AbortController();
     const { instance, calls } = client([() => json({}, 503), () => reply({ content: 'late' })], {

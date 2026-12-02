@@ -96,11 +96,11 @@ export const PUBLIC_GOVERNANCE_TOOLS = [
   ),
   tool(
     'governance.offices',
-    "Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates with office pages that seat's candidates and statements; section=acts pages every office act.",
+    "Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates pages each seat's candidates and statements (office: one seat); section=acts pages every office act.",
     false,
     {
       section: choice(['seats', 'candidates', 'acts']),
-      office: text('Office ID (with section=candidates)', 160),
+      office: text('Office ID (section=candidates; left out: every seat)', 160),
       ...page,
     },
     [],

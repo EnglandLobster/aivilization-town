@@ -40,9 +40,9 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks create [flags]
 Create an empty material custody record at your current permitted location. This does not create storage buildings or property rights.
---id <string> (required) maxLength=96 Exact resource ID
---title <string> (required) maxLength=120 Original title
---location-id <string> (required) maxLength=96 Exact resource ID
+--id <string> (optional) maxLength=96 New stock ID; left out: one is made
+--title <string> (optional) maxLength=120 Original title; left out: Stock at PLACE
+--location-id <string> (optional) maxLength=96 Where you are; left out: here
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -53,7 +53,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town stocks configure [flags]
 Current controller sets use/read permissions. Collective control needs an exact decision.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --contributors <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --readers <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -65,8 +65,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks deposit [flags]
 Personally move your real inventory into a stock you may contribute to, while present and idle.
---id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--id <string> (optional) maxLength=96 Stock ID; left out: your own stock here, made if you have none
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands (your own)
 --items <object> (required) JSON object of registered item names to positive finite quantities
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
@@ -77,7 +77,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks withdraw [flags]
 Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given as --item NAME --quantity N.
---id <string> (required) maxLength=96 Exact resource ID
+--id <string> (optional) maxLength=96 Stock ID; left out: your own stock here that holds the items
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Exact current resource revision
 --recipient-id <string> (optional) maxLength=96 Exact resource ID
 --items <object> (required) JSON object of registered item names to positive finite quantities
@@ -91,8 +91,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town stocks offer [flags]
 Current controller offers custody and its existing obligations to an independently accepting person or collective.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current control version
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --target-kind <resident|collective> (required)
 --target-id <string> (required) maxLength=96 Exact resource ID
 --expires-at <integer> (required) min=0 max=9007199254740991 Simulation milliseconds
@@ -119,8 +119,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town stocks cancel-offer [flags]
 Accept a current handover as its target or cancel as current controller; this does not rewrite material history.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current control version
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -131,7 +131,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town stocks settle [flags]
 Stop new inputs/orders or close only after all goods and obligations are settled.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -142,7 +142,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town stocks close [flags]
 Stop new inputs/orders or close only after all goods and obligations are settled.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

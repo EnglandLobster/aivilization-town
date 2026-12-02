@@ -21,7 +21,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town mandates revoke [flags]
 Revoke your mandate for future execution; past facts remain.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own mandate
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

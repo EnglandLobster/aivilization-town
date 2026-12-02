@@ -1,5 +1,6 @@
 import {
   effectiveController,
+  personallyControls,
   personalControlAuthorization,
   type ControlAuthorizationPort,
 } from '@aivilization/authority';
@@ -32,7 +33,7 @@ import {
 } from '@aivilization/materials';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
 import type { CollectiveResourceAction } from '@aivilization/collaboration';
-import type { OpenSocietyState, OpenSocietyManifest } from './types';
+import type { OpenSocietyState, OpenSocietyManifest, ResidentExperience } from './types';
 import type { ToolExecution } from './informationTools';
 import { controllerAvailable, principalVisibleTo } from './resourceControlAccess';
 import { parseMaterialCommand } from './materialCommands';
@@ -43,6 +44,8 @@ import { worldExperiences } from './worldTools';
 import { openWorldPolicies } from './manifest';
 import { townDefinitionOf } from './townDefinition';
 import { ownLaborContext } from './laborContext';
+import { applyOpenSocietyEffects } from './state';
+import { freshId, withCurrentRevisions } from './mechanicalArguments';
 export function materialAuthorization(
   s: OpenSocietyState,
   authorize: ControlAuthorizationPort,
@@ -418,43 +421,220 @@ export function executeMaterialTool(
       },
     });
   }
-  return execute(
-    s,
-    m,
-    a,
-    parseMaterialCommand(
-      name,
-      Object.fromEntries(
-        Object.entries(personalDefaults(s, a, name, args)).filter(([k]) => k !== 'enterpriseId'),
-      ),
-    ),
-    requestId,
-    personalControlAuthorization(a),
-    typeof args.enterpriseId === 'string' ? args.enterpriseId : undefined,
-  );
+  const enterpriseId = typeof args.enterpriseId === 'string' ? args.enterpriseId : undefined;
+  const { enterpriseId: _employer, ...rest } = args;
+  void _employer;
+  const plan = ownSteps(s, a, name, rest, requestId);
+  // One step and nothing filled: exactly the call as given.
+  if (plan.steps.length === 1 && !Object.keys(plan.filled).length)
+    return execute(
+      s,
+      m,
+      a,
+      parseMaterialCommand(name, plan.steps[0]!.args(s)),
+      requestId,
+      personalControlAuthorization(a),
+      enterpriseId,
+    );
+  return executeSteps(s, m, a, plan, enterpriseId);
 }
+type Args = Readonly<Record<string, unknown>>;
+/** One material command of a call; its arguments are read against the state it acts on. */
+type Step = {
+  readonly name: string;
+  readonly requestId: string;
+  readonly args: (working: OpenSocietyState) => Record<string, unknown>;
+  /** The step that makes the batch, which an explicit employer pays for. */
+  readonly employed?: true;
+};
+/** The caller's own stocks at a place, by ID: where their own goods are kept there. */
+function ownStocksAt(s: OpenSocietyState, actorId: string, locationId: string, open = true) {
+  return Object.values(s.world.materials?.stocks ?? {})
+    .filter(
+      (v) =>
+        v.locationId === locationId &&
+        (open ? v.status === 'open' : v.status !== 'closed') &&
+        personallyControls(v, actorId),
+    )
+    .sort((l, r) => l.id.localeCompare(r.id, 'en'));
+}
+const hereOf = (s: OpenSocietyState, actorId: string) =>
+  String(s.world.agents[actorId]?.locationId ?? '');
 /**
- * The forms residents write for their own actions, where they mean one thing: `stocks withdraw`
- * without `--recipient-id` takes the goods yourself and without `--expected-revision` takes them
- * from the stock as it is now; `production start --for-seconds N` works N simulated seconds from
- * now (as `--until now + N s`).
+ * The forms residents write for their own actions, where filling in involves no choice. A left-out
+ * stock is your own stock where the act happens (made in the same call, as its own event, where
+ * you would otherwise always have to make one first); a left-out revision is the current one of
+ * your own resource (withCurrentRevisions); left-out workers are you alone; a left-out product name
+ * is the source's good or the recipe's output; `forSeconds`/`until` on gather and create also start
+ * your own work on the new batch. `stocks withdraw` without a recipient takes the goods yourself
+ * and without a revision takes them from the stock as it is now; `production start --for-seconds N`
+ * works N simulated seconds from now. Every step is an explicit event and the call is atomic.
  */
-function personalDefaults(
+function ownSteps(
   s: OpenSocietyState,
   actorId: string,
   name: string,
-  args: Record<string, unknown>,
-): Record<string, unknown> {
+  args: Args,
+  requestId: string,
+): { readonly steps: readonly Step[]; readonly filled: Readonly<Record<string, unknown>> } {
+  const materials = s.world.materials!;
+  const filled: Record<string, unknown> = {};
+  const steps: Step[] = [];
+  const now = s.world.clock.now;
+  const fill = (key: string, value: () => unknown) => {
+    if (args[key] !== undefined) return args[key];
+    const made = value();
+    filled[key] = made;
+    return made;
+  };
+  /** Your own open stock at `locationId`, or, without `refusal`, a new one made there first. */
+  const ownStock = (locationId: string, refusal?: string) => () => {
+    const own = ownStocksAt(s, actorId, locationId)[0];
+    if (own) return own.id;
+    if (refusal) throw new ToolRefusal(refusal);
+    const id = freshId('stock', actorId, `${requestId}:stock`);
+    steps.push({
+      name: 'stocks.create',
+      requestId: `${requestId}:stock`,
+      args: () => ({ id, title: `Stock at ${locationId}`, locationId }),
+    });
+    filled.createdStock = id;
+    return id;
+  };
+  /** Revisions are read when the step runs, after any earlier step of the same call. */
+  const current = (step: string, given: Args) => (w: OpenSocietyState) => {
+    const revisions = withCurrentRevisions(w, actorId, step, given);
+    Object.assign(filled, revisions.filled);
+    return { ...revisions.args };
+  };
+  const startAfter = (id: unknown, workers: unknown) => {
+    if (args.forSeconds === undefined) return;
+    if (!Array.isArray(workers) || !workers.includes(actorId))
+      throw new ToolRefusal('for-seconds-starts-your-own-work: list yourself among the workers');
+    steps.push({
+      name: 'production.start',
+      requestId: `${requestId}:start`,
+      args: current(
+        'production.start',
+        withRelativeUntil(now, { id, forSeconds: args.forSeconds }),
+      ),
+    });
+  };
+  const { forSeconds: _forSeconds, ...batch } = args;
+  void _forSeconds;
+  if (name === 'production.gather') {
+    const sources = materials.extraction?.sources ?? {};
+    const sourceId = String(args.sourceId);
+    const source = Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
+    if (!source) throw new ToolRefusal('material-source-not-found');
+    const given = {
+      ...batch,
+      stockId: fill('stockId', ownStock(source.locationId)),
+      workers: fill('workers', () => [actorId]),
+      productName: fill('productName', () => source.commodity),
+      description: fill('description', () => ''),
+    };
+    steps.push({ name, requestId, args: current(name, given), employed: true });
+    startAfter(batch.id, given.workers);
+    return { steps, filled };
+  }
+  if (name === 'production.create') {
+    const recipeId = String(args.recipeId);
+    const recipe = materials.policy.recipes.find((r) => r.id === recipeId);
+    const product = recipe ? undefined : residentProduct(materials, recipeId);
+    const here = hereOf(s, actorId);
+    const given = {
+      ...batch,
+      stockId: fill(
+        'stockId',
+        ownStock(
+          here,
+          `no-own-stock-here: deposit the inputs into your stock at ${here} first (stocks deposit without id makes it)`,
+        ),
+      ),
+      workers: fill('workers', () => [actorId]),
+      productName: fill(
+        'productName',
+        () => product?.name ?? Object.keys(recipe?.outputs ?? {}).join(' + '),
+      ),
+      description: fill('description', () => ''),
+    };
+    steps.push({ name, requestId, args: current(name, given), employed: true });
+    startAfter(batch.id, given.workers);
+    return { steps, filled };
+  }
+  if (name === 'stocks.deposit') {
+    const given = { ...args, id: fill('id', ownStock(hereOf(s, actorId))) };
+    steps.push({ name, requestId, args: current(name, given) });
+    return { steps, filled };
+  }
   if (name === 'stocks.withdraw') {
-    const stock = s.world.materials?.stocks[stringArg(args, 'id')];
-    return {
+    const items = args.items !== null && typeof args.items === 'object' ? args.items : {};
+    const holds = (v: MaterialStock) =>
+      Object.entries(items).every(([item, q]) => (v.inventory[item] ?? 0) >= Number(q));
+    const id = fill('id', () => {
+      const own = ownStocksAt(s, actorId, hereOf(s, actorId), false).find(holds);
+      if (!own)
+        throw new ToolRefusal(
+          'no-own-stock-here-holds-these-items: give the stock id (stocks list shows yours)',
+        );
+      return own.id;
+    });
+    const stock = materials.stocks[String(id)];
+    const given = {
       ...args,
+      id,
       recipientId: args.recipientId ?? actorId,
       expectedRevision: args.expectedRevision ?? stock?.revision ?? 0,
     };
+    return { steps: [{ name, requestId, args: () => given }], filled };
   }
-  if (name === 'production.start') return withRelativeUntil(s.world.clock.now, args);
-  return args;
+  if (name === 'stocks.create') {
+    const locationId = fill('locationId', () => hereOf(s, actorId));
+    const given = {
+      ...args,
+      locationId,
+      title: fill('title', () => `Stock at ${String(locationId)}`),
+    };
+    return { steps: [{ name, requestId, args: () => given }], filled };
+  }
+  const given = name === 'production.start' ? withRelativeUntil(now, { ...args }) : { ...args };
+  return { steps: [{ name, requestId, args: current(name, given) }], filled };
+}
+/** The steps of one call against a working state, committed together or not at all. */
+function executeSteps(
+  s: OpenSocietyState,
+  m: OpenSocietyManifest,
+  a: string,
+  plan: ReturnType<typeof ownSteps>,
+  enterpriseId: string | undefined,
+): ToolExecution {
+  let working = s;
+  const worldEvents: WorldEvent[] = [];
+  const experiences: ResidentExperience[] = [];
+  const receipts: unknown[] = [];
+  let labor: unknown;
+  for (const step of plan.steps) {
+    const done = execute(
+      working,
+      m,
+      a,
+      parseMaterialCommand(step.name, step.args(working)),
+      step.requestId,
+      personalControlAuthorization(a),
+      step.employed ? enterpriseId : undefined,
+    );
+    const data = done.data as { receipts: unknown[]; labor?: unknown };
+    receipts.push(...data.receipts);
+    if (data.labor !== undefined) labor = data.labor;
+    worldEvents.push(...(done.effects.worldEvents ?? []));
+    experiences.push(...(done.effects.experiences ?? []));
+    working = applyOpenSocietyEffects(working, { worldEvents: done.effects.worldEvents ?? [] });
+  }
+  return {
+    data: { receipts, ...(labor === undefined ? {} : { labor }), filled: plan.filled },
+    effects: { worldEvents, experiences },
+  };
 }
 /** `--for-seconds N` instead of `--until`: the deadline N simulated seconds from now. */
 export function withRelativeUntil(now: number, args: Record<string, unknown>) {

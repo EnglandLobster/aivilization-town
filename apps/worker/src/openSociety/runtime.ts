@@ -74,6 +74,7 @@ import { executeCommunicationTool } from './communicationTools';
 import { CITY_APPS_VERSION } from '@aivilization/content';
 import { prepareCityAppInstallation } from './cityApps';
 import { OPEN_SOCIETY_TOOLS, OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
 import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
 import { readFiscalObservation } from './fiscalObservation';
@@ -557,6 +558,7 @@ export class OpenSocietyRuntime {
     }
     let execution: ToolExecution = { data: null, effects: {} };
     let error: string | undefined;
+    let filled: Readonly<Record<string, unknown>> = {};
     try {
       const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
@@ -569,7 +571,7 @@ export class OpenSocietyRuntime {
           throw new ToolRefusal('reserved-record-id');
       const invalid = validateOpenToolArguments(definition, request.arguments);
       if (invalid !== undefined) throw new ToolRefusal(invalid);
-      const args =
+      const limited =
         definition.inputSchema.properties.limit === undefined
           ? request.arguments
           : {
@@ -579,6 +581,16 @@ export class OpenSocietyRuntime {
                 this.manifest.policy.maxQueryItems,
               ),
             };
+      // IDs and own revisions the resident left out; a call that gives them is untouched.
+      const mechanical = withMechanicalArguments(
+        this.state,
+        actorId,
+        request.name,
+        limited,
+        request.requestId,
+      );
+      filled = mechanical.filled;
+      const args = mechanical.args;
       if (request.name.startsWith('rules.'))
         execution = executeRulebookTool(
           this.state,
@@ -881,7 +893,7 @@ export class OpenSocietyRuntime {
     const clock = (effects.worldEvents ?? [])
       .filter((event) => event.type === 'SimulationTimeAdvanced')
       .at(-1);
-    let data = execution.data;
+    let data = error === undefined ? withFilled(execution.data, filled) : execution.data;
     if (JSON.stringify(data).length > this.manifest.policy.maxResultChars) {
       data = {
         truncated: true,

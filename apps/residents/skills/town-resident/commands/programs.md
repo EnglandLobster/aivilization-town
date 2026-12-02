@@ -20,7 +20,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town programs revise [flags]
 Define an explicit finite procedure. Publishing is not consent or authorization. Revision invalidates previous mandates.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own program
 --title <string> (required) maxLength=120 Original title
 --purpose <string> (required) maxLength=2000 Original purpose, not executable instructions
 --runners <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
@@ -35,7 +35,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town programs disable [flags]
 Owner disables future execution without undoing past facts.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own program
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -116,7 +116,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town programs cancel [flags]
 Cancel your schedule; completed effects remain.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own schedule
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

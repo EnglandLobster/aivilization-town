@@ -28,7 +28,7 @@ town materials reserve [flags]
 Current stock controller offers real inputs to one named consumer and beneficiary; only that domain can bind or consume them.
 --id <string> (required) maxLength=96 Exact resource ID
 --stock-id <string> (required) maxLength=96 Exact resource ID
---expected-stock-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-stock-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --beneficiary-kind <resident|collective> (required)
 --beneficiary-id <string> (required) maxLength=96 Exact resource ID
 --consumer-domain <premises|services|logistics> (required)
@@ -46,7 +46,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town materials withdraw [flags]
 Current source controller returns an unbound offer. Bound inputs can only be returned by its consumer lifecycle.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own stock
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

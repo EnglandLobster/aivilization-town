@@ -26,7 +26,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town deposits lock [flags]
 Voluntarily lock your money in escrow for a named beneficiary.
---id <string> (required) maxLength=96 Record ID
+--id <string> (optional) maxLength=96 New record ID; left out: one is made
 --beneficiary-id <string> (required) maxLength=96 Beneficiary ID
 --amount <number> (required) min=0.000001 max=1000000 Positive currency amount
 --purpose <string> (required) maxLength=8000 Deposit purpose

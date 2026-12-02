@@ -31,7 +31,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town business claim-wage [flags]
 Collect only your own earned unpaid wage, including after leaving a firm. Use claim revision from city observe --view labor --section ID. Payment is limited by real employer cash and records withholding.
 --id <string> (required) maxLength=200 Own labor session and claim ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current claim revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own wage claim
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

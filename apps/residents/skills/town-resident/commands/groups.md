@@ -6,7 +6,7 @@
 town groups withdraw-request [flags]
 Personally withdraw your pending join request before it is accepted.
 --id <string> (required) maxLength=96 Record ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current group revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own request
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -17,7 +17,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town groups withdraw-invitation [flags]
 Current personal controller withdraws an unaccepted invitation; collective controllers use an exact resources decision.
 --id <string> (required) maxLength=96 Record ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current group revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own group
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -105,7 +105,7 @@ town groups transfer [flags]
 Legacy unconverted groups only: transfer to an existing member. Controlled groups use resources offer/accept for independent agreement.
 --group-id <string> (required) maxLength=96 Group ID
 --target-id <string> (required) maxLength=96 Member ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current group revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own group
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -116,7 +116,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town groups leave [flags]
 Leave as member or close as owner. History retains original authors.
 --group-id <string> (required) maxLength=96 Group ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current group revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own membership
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -127,7 +127,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town groups close [flags]
 Leave as member or close as owner. History retains original authors.
 --group-id <string> (required) maxLength=96 Group ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current group revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own group
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

@@ -77,7 +77,7 @@ Revise your document using its current revision. Space ownership does not let yo
 --space-id <string> (required) maxLength=96 Space ID
 --path <string> (required) maxLength=240 Relative document path
 --content <string> (required) maxLength=8000 Replacement content
---expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own document
 --title <string> (optional) maxLength=120 Your own title; never automatically summarized
 --tags <array> (optional) repeat flag per item; an empty quoted string is one item, not an empty list Up to 12 author-supplied tags, each at most 40 characters
 --related-to <string> (optional) maxLength=160 Author-supplied related location, enterprise or document ID; not verification
@@ -93,7 +93,7 @@ town files delete [flags]
 Tombstone your document, or moderate a document in your space. History remains visible to authorized readers.
 --space-id <string> (required) maxLength=96 Space ID
 --path <string> (required) maxLength=240 Relative document path
---expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own document
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

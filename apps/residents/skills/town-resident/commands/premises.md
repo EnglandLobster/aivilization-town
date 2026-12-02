@@ -29,7 +29,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town premises configure [flags]
 Set future entry, operation and residence grants independently. Existing tenancy and possessions are not erased. residence=open (where the town enables it) lets anyone, newcomers included, register residence while there is room, without asking you or paying you; omitted or listed, only you and named residents may. usePricePerHour (where the town enables town-facilities) is what anyone who may enter but does not operate the building pays you per hour of care or teaching station time; omitted or 0, it is free. A collective controller names the common account that receives it.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
 --title <string> (required) maxLength=120 Original title
 --entry <public|listed> (required)
 --visitors <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
@@ -48,7 +48,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town premises close [flags]
 Close only after occupants and obligations clear, or reopen a physically usable building with no active construction.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -59,7 +59,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town premises reopen [flags]
 Close only after occupants and obligations clear, or reopen a physically usable building with no active construction.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -70,8 +70,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town premises offer [flags]
 Offer control and its existing obligations to an independently accepting resident or collective.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
 --target-kind <resident|collective> (required)
 --target-id <string> (required) maxLength=96 Exact resource ID
 --expires-at <integer> (required) min=0 max=9007199254740991 Simulation deadline
@@ -98,8 +98,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town premises cancel-offer [flags]
 Accept as the exact offered target or cancel as current controller; preserve original authors and prior use obligations.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
---expected-control-version <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
+--expected-control-version <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own building
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

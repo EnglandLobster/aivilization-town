@@ -73,7 +73,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town construction start [flags]
 Personally begin finite real work at the external site while capable and idle; naming workers never starts them. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own work on construction you are listed on
 --until <integer> (optional) min=0 max=9007199254740991 Simulation deadline in milliseconds
 --for-seconds <integer> (optional) min=1 max=86400 Simulated seconds from now
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -86,7 +86,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town construction leave [flags]
 Personally leave construction, retaining actual progress.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own work on construction you are listed on
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -97,7 +97,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town construction cancel [flags]
 Current project controller cancels unfinished construction and returns unconsumed reserved materials.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own construction
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -108,7 +108,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town construction finish [flags]
 Explicitly retry settlement after work is complete; unresolved obligations still block it.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own construction
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

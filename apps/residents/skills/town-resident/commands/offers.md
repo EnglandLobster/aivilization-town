@@ -5,8 +5,8 @@
 ```text
 town offers publish [flags]
 Publish a goods or subjective-service offer. No inventory or currency is created.
---id <string> (required) maxLength=96 Record ID
---kind <goods|service> (required)
+--id <string> (optional) maxLength=96 New record ID; left out: one is made
+--kind <goods|service> (optional) Left out: service when commodity is service, else goods
 --delivery-mode <in-person|remote|shipped> (optional) in-person (default): handed over where both are; remote: services only; shipped (town-logistics-v1, goods): you send it by parcel, at your cost, to the pickup point the buyer names
 --commodity <string> (required) maxLength=96 Existing tradable commodity; use service for services
 --description <string> (required) maxLength=8000 Exact original terms
@@ -24,7 +24,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town offers withdraw [flags]
 Withdraw your listing; existing accepted orders remain binding.
 --id <string> (required) maxLength=96 Record ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own offer
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

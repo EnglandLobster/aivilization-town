@@ -21,7 +21,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town registers configure [flags]
 Owner changes current read/edit permissions; this does not make anyone join a social group.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own register
 --visibility <public|private> (required)
 --readers <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --editors <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
@@ -35,7 +35,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town registers nominate [flags]
 Offer ownership to a resident; they must independently accept this exact revision.
 --id <string> (required) maxLength=96 Stable resident-chosen ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own register
 --successor-id <string> (required) maxLength=96 Stable resident-chosen ID
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.

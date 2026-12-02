@@ -317,7 +317,9 @@ test('typed {tool, arguments} steps run like command lines, mixed with them; liv
   ]);
   expect(refusals.map((r) => r?.error)).toEqual([
     'plan-step-unknown-tool:no_such',
-    'plan-step-not-plannable:offers_publish',
+    expect.stringMatching(
+      /^plan-step-not-plannable:offers_publish; plannable: travel_go, life_eat, /,
+    ),
     'plan-step-invalid:missing-argument:targetLocationId',
     'plan-step-invalid:invalid-number:quantity',
     'invalid-array:steps',
@@ -404,4 +406,16 @@ test('v2 also lets residents plan using goods they own; v1 towns keep the v1 set
     ok: true,
     data: { plan: { version: 'resident-action-plans-v2' } },
   });
+});
+
+test('a step outside the plannable set is refused with the set, in the form it was written', () => {
+  const create = 'town stocks create --id s1 --title Larder --location-id workshop';
+  const exam = { tool: 'education_apply-exam', arguments: { targetLevel: 1 } };
+  const v2 = 'resident-action-plans-v2';
+  expect(() => parseActionPlanStep(create, v2)).toThrow(
+    /^plan-step-not-plannable:stocks create; plannable: travel go, life eat, .*life consume\. Production gather and stocks deposit make your own stock when you leave its ID out\.$/,
+  );
+  expect(() => parseActionPlanStep(exam, v2)).toThrow(
+    /^plan-step-not-plannable:education_apply-exam; plannable: travel_go, .*life_consume$/,
+  );
 });

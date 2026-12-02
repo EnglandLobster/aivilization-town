@@ -108,9 +108,6 @@ test('residential tier one can gather finite wheat, actually mill and bake, and 
   const sourceBefore = structuredClone(
     t.r.state.world.materials!.extraction!.sources['source-wheat'],
   );
-  const { workers, ...withoutWorkers } = create;
-  expect(workers).toEqual([t.a]);
-  expect(t.call(t.a, 'production.gather', withoutWorkers).error).toBe('missing-argument:workers');
   expect(t.call(t.a, 'production.gather', { ...create, workers: [] }).error).toBe(
     'array-too-short:workers',
   );

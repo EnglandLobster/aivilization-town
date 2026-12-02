@@ -38,7 +38,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town payments request [flags]
 Request equal amounts from listed payers. Each pays independently; no automatic deductions.
---id <string> (required) maxLength=96 Record ID
+--id <string> (optional) maxLength=96 New record ID; left out: one is made
 --payers <array> (optional flag; omitted means []) repeat flag per item; an empty quoted string is one item, not an empty list
 --amount-each <number> (required) min=0.000001 max=1000000 Positive currency amount
 --description <string> (required) maxLength=8000 Payment purpose
@@ -63,7 +63,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town payments cancel [flags]
 Pay your share or cancel your own request. Already paid shares are not undone.
 --id <string> (required) maxLength=96 Record ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Current revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own payment request
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

@@ -280,29 +280,19 @@ test('array help explains omission while CLI preserves an explicitly empty strin
   ).toEqual(['']);
 });
 
-test('production requires explicit workers rather than help promising that an empty worker list works', async () => {
+test('production workers left out mean you alone, and help never promises that an empty list works', async () => {
   for (const operation of ['gather', 'create']) {
     const c = RESIDENT_COMMANDS.find((c) => c.route === `production ${operation}`)!;
-    expect(commandHelp(c)).toContain('--workers <array> (required)');
+    expect(commandHelp(c)).toContain('--workers <array> (optional)');
     expect(commandHelp(c)).toContain('minItems=1');
+    expect(commandHelp(c)).toContain('left out: you alone');
     const flags = [
-      '--id',
-      'batch',
-      '--stock-id',
-      'stock',
-      '--expected-revision',
-      '1',
       '--quantity',
       '1',
-      '--product-name',
-      'Food',
-      '--description',
-      'My purpose',
-      ...(operation === 'gather'
-        ? ['--source-id', 'source-apple', '--source-revision', '1']
-        : ['--recipe-id', 'bread']),
+      ...(operation === 'gather' ? ['--source-id', 'source-apple'] : ['--recipe-id', 'bread']),
     ];
-    await expect(parseCliFlags(c.definition, flags)).rejects.toThrow('missing-argument:workers');
+    // Left out, the town fills in the caller; the CLI does not turn it into an empty list.
+    expect((await parseCliFlags(c.definition, flags)).args.workers).toBeUndefined();
     expect(
       (await parseCliFlags(c.definition, [...flags, '--workers', 'resident-001'])).args.workers,
     ).toEqual(['resident-001']);

@@ -122,7 +122,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town governance withdraw [flags]
 The author may abandon a proposal before voting closes; originals and ballots remain recorded.
 --id <string> (required) maxLength=160 Public proposal or objection ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact observed proposal revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands, for your own proposal
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -142,9 +142,9 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town governance offices [flags]
-Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates with office pages that seat's candidates and statements; section=acts pages every office act.
+Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates pages each seat's candidates and statements (office: one seat); section=acts pages every office act.
 --section <seats|candidates|acts> (optional)
---office <string> (optional) maxLength=160 Office ID (with section=candidates)
+--office <string> (optional) maxLength=160 Office ID (section=candidates; left out: every seat)
 --offset <integer> (optional) min=0 max=9007199254740991 Pagination offset
 --limit <integer> (optional) min=1 max=30 Page size
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

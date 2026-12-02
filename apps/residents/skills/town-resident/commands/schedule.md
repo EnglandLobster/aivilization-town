@@ -16,7 +16,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town schedule remind [flags]
 Set yourself a reminder at a future simulation timestamp.
---id <string> (required) maxLength=96 Your reminder ID
+--id <string> (optional) maxLength=96 Your reminder ID; left out: one is made
 --at <integer> (required) min=0 max=9007199254740991 Future simulation timestamp
 --text <string> (required) maxLength=2000 Reminder
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -59,9 +59,9 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town schedule plan [flags]
 Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.
---id <string> (required) maxLength=96 Your plan ID
+--id <string> (optional) maxLength=96 Your plan ID; left out: one is made
 --note <string> (required) maxLength=1000 Why you are doing this, in your own words
---steps <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=8 One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. 'town travel go --target-location-id workshop'. Only your own actions; plannable in your context lists which commands this town allows. Use "current" for expectedRevision / sourceRevision you cannot know yet, and production start with until "complete" to work until the batch is done.
+--steps <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=8 One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. 'town travel go --target-location-id workshop'. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); production gather with forSeconds gathers and works in one step.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

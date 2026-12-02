@@ -54,7 +54,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town orders create [flags]
 Request an order against a fixed offer version; seller must accept. A shipped offer (town-logistics-v1) needs --pickup-point-id: where the seller sends the parcel for you to collect.
---id <string> (required) maxLength=96 Record ID
+--id <string> (optional) maxLength=96 New record ID; left out: one is made
 --offer-id <string> (required) maxLength=96 Offer ID
 --offer-revision <integer> (required) min=0 max=9007199254740991 Offer revision
 --quantity <integer> (required) min=1 max=1000000 Units

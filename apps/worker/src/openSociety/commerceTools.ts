@@ -69,7 +69,9 @@ export function executeCommerceTool(
       c = {
         type: name,
         id,
-        kind: stringArg(args, 'kind') as 'goods' | 'service',
+        kind: stringArg(args, 'kind', args.commodity === 'service' ? 'service' : 'goods') as
+          | 'goods'
+          | 'service',
         ...(args.deliveryMode === undefined
           ? {}
           : { deliveryMode: stringArg(args, 'deliveryMode') as DeliveryMode }),

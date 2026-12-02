@@ -238,11 +238,17 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
       summary: text('What you want to remember next time', 2000),
     },
   ),
-  tool('schedule.remind', 'Set yourself a reminder at a future simulation timestamp.', true, {
-    id: text('Your reminder ID', 96),
-    at: integer('Future simulation timestamp'),
-    text: text('Reminder', 2000),
-  }),
+  tool(
+    'schedule.remind',
+    'Set yourself a reminder at a future simulation timestamp.',
+    true,
+    {
+      id: text('Your reminder ID; left out: one is made', 96),
+      at: integer('Future simulation timestamp'),
+      text: text('Reminder', 2000),
+    },
+    ['at', 'text'],
+  ),
   tool(
     'schedule.configure',
     'Choose your own background free-activity interval. Explicit waits and reminders remain separate; no mandatory routine.',
@@ -267,7 +273,7 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
     'Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.',
     true,
     {
-      id: text('Your plan ID', 96),
+      id: text('Your plan ID; left out: one is made', 96),
       note: text('Why you are doing this, in your own words', 1000),
       steps: {
         type: 'array',
@@ -275,9 +281,10 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = [
         minItems: 1,
         maxItems: 8,
         description:
-          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. \'town travel go --target-location-id workshop\'. Only your own actions; plannable in your context lists which commands this town allows. Use "current" for expectedRevision / sourceRevision you cannot know yet, and production start with until "complete" to work until the batch is done.',
+          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or a town command exactly as you would type it, e.g. \'town travel go --target-location-id workshop\'. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); production gather with forSeconds gathers and works in one step.',
       },
     },
+    ['note', 'steps'],
   ),
   tool(
     'schedule.plan-cancel',

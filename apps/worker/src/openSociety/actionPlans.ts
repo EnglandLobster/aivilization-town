@@ -30,6 +30,11 @@ const PLANNABLE: Readonly<Record<OpenAgentActionPlansPolicy['version'], Readonly
   'resident-action-plans-v1': new Set(PLANNABLE_V1),
   'resident-action-plans-v2': new Set([...PLANNABLE_V1, 'world.consume']),
 };
+/** What a plan can do instead of a step it cannot hold. */
+const UNPLANNABLE_HINTS: Readonly<Record<string, string>> = {
+  'stocks.create':
+    '. Production gather and stocks deposit make your own stock when you leave its ID out.',
+};
 /** Capabilities a town's plan policy lets residents queue. Fixed per policy version. */
 export function plannableCapabilities(
   version: OpenAgentActionPlansPolicy['version'],
@@ -118,7 +123,7 @@ export function parseActionPlanStep(
     throw new ToolRefusal(
       `plan-step-not-plannable:${route}; plannable: ${[...PLANNABLE[version]]
         .map(typed ? capabilityFunctionName : residentCapabilityRoute)
-        .join(', ')}`,
+        .join(', ')}${UNPLANNABLE_HINTS[definition.name] ?? ''}`,
     );
   const supported = PLACEHOLDERS[definition.name] ?? {};
   const placeholders = Object.fromEntries(

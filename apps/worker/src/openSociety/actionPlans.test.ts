@@ -413,7 +413,7 @@ test('a step outside the plannable set is refused with the set, in the form it w
   const exam = { tool: 'education_apply-exam', arguments: { targetLevel: 1 } };
   const v2 = 'resident-action-plans-v2';
   expect(() => parseActionPlanStep(create, v2)).toThrow(
-    /^plan-step-not-plannable:stocks create; plannable: travel go, life eat, .*life consume$/,
+    /^plan-step-not-plannable:stocks create; plannable: travel go, life eat, .*life consume\. Production gather and stocks deposit make your own stock when you leave its ID out\.$/,
   );
   expect(() => parseActionPlanStep(exam, v2)).toThrow(
     /^plan-step-not-plannable:education_apply-exam; plannable: travel_go, .*life_consume$/,

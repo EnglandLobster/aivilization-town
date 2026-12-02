@@ -1,5 +1,6 @@
 import { tool, text, integer, number, choice, strings, page } from './capabilitySchema';
 const id = text('Record ID', 96),
+  newId = text('New record ID; left out: one is made', 96),
   expectedRevision = integer('Current revision'),
   amount = number('Positive currency amount', 0.000001);
 export const COMMERCE_TOOLS = [
@@ -8,8 +9,11 @@ export const COMMERCE_TOOLS = [
     'Publish a goods or subjective-service offer. No inventory or currency is created.',
     true,
     {
-      id,
-      kind: choice(['goods', 'service']),
+      id: newId,
+      kind: {
+        ...choice(['goods', 'service']),
+        description: 'Left out: service when commodity is service, else goods',
+      },
       deliveryMode: {
         ...choice(['in-person', 'remote', 'shipped']),
         description:
@@ -29,7 +33,7 @@ export const COMMERCE_TOOLS = [
           'market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.',
       },
     },
-    ['id', 'kind', 'commodity', 'description', 'unitPrice', 'maxQuantity'],
+    ['commodity', 'description', 'unitPrice', 'maxQuantity'],
   ),
   tool('offers.withdraw', 'Withdraw your listing; existing accepted orders remain binding.', true, {
     id,
@@ -93,13 +97,13 @@ export const COMMERCE_TOOLS = [
     'Request an order against a fixed offer version; seller must accept. A shipped offer (town-logistics-v1) needs --pickup-point-id: where the seller sends the parcel for you to collect.',
     true,
     {
-      id,
+      id: newId,
       offerId: text('Offer ID', 96),
       offerRevision: integer('Offer revision'),
       quantity: { ...integer('Units', 1000000), minimum: 1 },
       pickupPointId: text('Shipped offers: the pickup point (any place ID) to send it to', 96),
     },
-    ['id', 'offerId', 'offerRevision', 'quantity'],
+    ['offerId', 'offerRevision', 'quantity'],
   ),
   ...['accept', 'pay', 'confirm', 'cancel'].map((op) =>
     tool(
@@ -156,7 +160,8 @@ export const COMMERCE_TOOLS = [
     'payments.request',
     'Request equal amounts from listed payers. Each pays independently; no automatic deductions.',
     true,
-    { id, payers: strings, amountEach: amount, description: text('Payment purpose') },
+    { id: newId, payers: strings, amountEach: amount, description: text('Payment purpose') },
+    ['payers', 'amountEach', 'description'],
   ),
   ...['pay', 'cancel'].map((op) =>
     tool(
@@ -166,12 +171,18 @@ export const COMMERCE_TOOLS = [
       { id, expectedRevision },
     ),
   ),
-  tool('deposits.lock', 'Voluntarily lock your money in escrow for a named beneficiary.', true, {
-    id,
-    beneficiaryId: text('Beneficiary ID', 96),
-    amount,
-    purpose: text('Deposit purpose'),
-  }),
+  tool(
+    'deposits.lock',
+    'Voluntarily lock your money in escrow for a named beneficiary.',
+    true,
+    {
+      id: newId,
+      beneficiaryId: text('Beneficiary ID', 96),
+      amount,
+      purpose: text('Deposit purpose'),
+    },
+    ['beneficiaryId', 'amount', 'purpose'],
+  ),
   tool('deposits.release', 'Beneficiary returns a held deposit to its payer.', true, {
     id,
     expectedRevision,

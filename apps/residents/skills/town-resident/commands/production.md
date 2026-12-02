@@ -4,17 +4,18 @@
 
 ```text
 town production gather [flags]
-Reserve a finite source for actual labor into an authorized stock at that same location. Nothing is harvested until someone personally starts and works. Cancellation returns unearned material to its original source.
+Reserve units of a finite source for actual labor into a stock at that same location; sourceId and quantity are enough, and forSeconds also starts your own work now. Nothing is harvested until someone personally works. Cancellation returns unearned material to its original source.
 --enterprise-id <string> (optional) maxLength=96 Optional explicit employer paying the assigned workers from its real account; requires productive employment mode and current employer authority
---id <string> (required) maxLength=96 Exact resource ID
---stock-id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--id <string> (optional) maxLength=96 New batch ID; left out: one is made
+--stock-id <string> (optional) maxLength=96 Stock at the source; left out: your own stock there, made if you have none
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Stock revision you read; left out: as it now stands (your own)
 --source-id <string> (required) maxLength=96 Exact resource ID
---source-revision <integer> (required) min=0 max=9007199254740991 Exact current source revision
+--source-revision <integer> (optional) min=0 max=9007199254740991 Source revision you read; left out: as it now stands
 --quantity <integer> (required) min=0 max=100 Whole units
---product-name <string> (required) maxLength=120 Resident name
---description <string> (required) maxLength=2000 Original description
---workers <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 At least one resident ID permitted to work. Authorization does not start anyone; each person starts independently.
+--product-name <string> (optional) maxLength=120 Resident name; left out: the source's good
+--description <string> (optional) maxLength=2000 Original description; left out: none
+--workers <array> (optional) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 Resident IDs permitted to work; left out: you alone. Authorization does not start anyone; each person starts independently.
+--for-seconds <integer> (optional) min=1 max=86400 Also start your own work on it now, for this many simulated seconds
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -82,16 +83,17 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town production create [flags]
-Current stock controller reserves real inputs for a named product using a registered recipe and willing workers. Nobody is made to work.
+Current stock controller reserves real inputs for a named product using a registered recipe and willing workers; recipeId and quantity are enough, and forSeconds also starts your own work now. Nobody is made to work.
 --enterprise-id <string> (optional) maxLength=96 Optional explicit employer paying the assigned workers from its real account; requires productive employment mode and current employer authority
---id <string> (required) maxLength=96 Exact resource ID
---stock-id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--id <string> (optional) maxLength=96 New batch ID; left out: one is made
+--stock-id <string> (optional) maxLength=96 Stock holding the inputs; left out: your own stock here
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands (your own)
 --recipe-id <string> (required) maxLength=96 Exact resource ID
 --quantity <integer> (required) min=0 max=100 Whole product units
---product-name <string> (required) maxLength=120 Resident product name
---description <string> (required) maxLength=2000 Original description
---workers <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 At least one resident ID permitted to work. Authorization does not start anyone; each person starts independently.
+--product-name <string> (optional) maxLength=120 Resident product name; left out: the recipe's output
+--description <string> (optional) maxLength=2000 Original description; left out: none
+--workers <array> (optional) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 Resident IDs permitted to work; left out: you alone. Authorization does not start anyone; each person starts independently.
+--for-seconds <integer> (optional) min=1 max=86400 Also start your own work on it now, for this many simulated seconds
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -102,7 +104,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 town production start [flags]
 Personally work while present, capable and idle with an available workstation where required. Give --until, an absolute simulation deadline, or --for-seconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (production read workWindow) ends with the work. Leave early with production leave; output requires actual labor.
 --id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands (you are listed)
 --until <integer> (optional) min=0 max=9007199254740991 Simulation milliseconds
 --for-seconds <integer> (optional) min=1 max=86400 Simulated seconds from now
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

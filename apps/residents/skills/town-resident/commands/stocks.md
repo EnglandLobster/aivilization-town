@@ -40,9 +40,9 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks create [flags]
 Create an empty material custody record at your current permitted location. This does not create storage buildings or property rights.
---id <string> (required) maxLength=96 Exact resource ID
---title <string> (required) maxLength=120 Original title
---location-id <string> (required) maxLength=96 Exact resource ID
+--id <string> (optional) maxLength=96 New stock ID; left out: one is made
+--title <string> (optional) maxLength=120 Original title; left out: Stock at PLACE
+--location-id <string> (optional) maxLength=96 Where you are; left out: here
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
@@ -65,8 +65,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks deposit [flags]
 Personally move your real inventory into a stock you may contribute to, while present and idle.
---id <string> (required) maxLength=96 Exact resource ID
---expected-revision <integer> (required) min=0 max=9007199254740991 Exact current resource revision
+--id <string> (optional) maxLength=96 Stock ID; left out: your own stock here, made if you have none
+--expected-revision <integer> (optional) min=0 max=9007199254740991 Revision you read; left out: as it now stands (your own)
 --items <object> (required) JSON object of registered item names to positive finite quantities
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
@@ -77,7 +77,7 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 ```text
 town stocks withdraw [flags]
 Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given as --item NAME --quantity N.
---id <string> (required) maxLength=96 Exact resource ID
+--id <string> (optional) maxLength=96 Stock ID; left out: your own stock here that holds the items
 --expected-revision <integer> (optional) min=0 max=9007199254740991 Exact current resource revision
 --recipient-id <string> (optional) maxLength=96 Exact resource ID
 --items <object> (required) JSON object of registered item names to positive finite quantities

@@ -196,20 +196,42 @@ export function travelSecondsFrom(
   locations: Readonly<Record<string, WorldLocationState>>,
   fromLocationId: LocationId,
 ): ReadonlyMap<LocationId, number> {
+  // Binary-heap Dijkstra, O(E log V). Equal distances settle in the order the
+  // locations first entered the frontier, as the former linear scan over the
+  // frontier map did, so the settled map's values and iteration order are unchanged.
   const settled = new Map<LocationId, number>();
-  const frontier = new Map<LocationId, number>([[fromLocationId, 0]]);
-  while (frontier.size > 0) {
-    let current: LocationId | undefined;
-    for (const [id, seconds] of frontier)
-      if (current === undefined || seconds < frontier.get(current)!) current = id;
-    const seconds = frontier.get(current!)!;
-    frontier.delete(current!);
-    settled.set(current!, seconds);
-    for (const connection of locations[current!]?.connections ?? []) {
+  const frontierSeconds = new Map<LocationId, number>();
+  const frontierOrder = new Map<LocationId, number>();
+  const frontier = new BinaryMinHeap<{
+    readonly locationId: LocationId;
+    readonly seconds: number;
+    readonly order: number;
+  }>((left, right) =>
+    left.seconds !== right.seconds ? left.seconds < right.seconds : left.order < right.order,
+  );
+  const enqueue = (locationId: LocationId, seconds: number): void => {
+    let order = frontierOrder.get(locationId);
+    if (order === undefined) {
+      order = frontierOrder.size;
+      frontierOrder.set(locationId, order);
+    }
+    frontierSeconds.set(locationId, seconds);
+    frontier.push({ locationId, seconds, order });
+  };
+  enqueue(fromLocationId, 0);
+  for (let entry = frontier.pop(); entry !== undefined; entry = frontier.pop()) {
+    const current = entry.locationId;
+    // Lazy deletion: settled locations and superseded distances are stale entries.
+    if (settled.has(current) || frontierSeconds.get(current) !== entry.seconds) continue;
+    const seconds = entry.seconds;
+    settled.set(current, seconds);
+    for (const connection of locations[current]?.connections ?? []) {
       if (settled.has(connection.targetLocationId)) continue;
       const candidate = seconds + connection.travelDurationSeconds;
-      if (candidate < (frontier.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY))
-        frontier.set(connection.targetLocationId, candidate);
+      if (
+        candidate < (frontierSeconds.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY)
+      )
+        enqueue(connection.targetLocationId, candidate);
     }
   }
   return settled;

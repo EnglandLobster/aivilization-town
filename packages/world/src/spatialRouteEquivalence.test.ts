@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import type { WorldAgentTransitState, WorldLocationState } from './projection';
 import {
   resolveSpatialRoute,
+  travelSecondsFrom,
   TOWN_SPATIAL_CONGESTION_MAX_DELAY_RATIO,
   TOWN_SPATIAL_EDGE_DELAY_EXPONENT,
   TOWN_SPATIAL_EDGE_DELAY_FACTOR,
@@ -434,4 +435,56 @@ describe('heap Dijkstra equivalence with the linear-scan reference', () => {
       })?.locationIds,
     ).toEqual(['s', 'a', 't']);
   });
+});
+
+/**
+ * Test-only reference: the linear frontier scan `travelSecondsFrom` used before
+ * the binary heap, kept verbatim apart from its name.
+ */
+function linearScanReferenceTravelSeconds(
+  locations: Readonly<Record<string, WorldLocationState>>,
+  fromLocationId: LocationId,
+): ReadonlyMap<LocationId, number> {
+  const settled = new Map<LocationId, number>();
+  const frontier = new Map<LocationId, number>([[fromLocationId, 0]]);
+  while (frontier.size > 0) {
+    let current: LocationId | undefined;
+    for (const [id, seconds] of frontier)
+      if (current === undefined || seconds < frontier.get(current)!) current = id;
+    const seconds = frontier.get(current!)!;
+    frontier.delete(current!);
+    settled.set(current!, seconds);
+    for (const connection of locations[current!]?.connections ?? []) {
+      if (settled.has(connection.targetLocationId)) continue;
+      const candidate = seconds + connection.travelDurationSeconds;
+      if (candidate < (frontier.get(connection.targetLocationId) ?? Number.POSITIVE_INFINITY))
+        frontier.set(connection.targetLocationId, candidate);
+    }
+  }
+  return settled;
+}
+
+describe('heap travel-seconds equivalence with the linear-scan reference', () => {
+  test.each([
+    { wellFormed: true, firstSeed: 200_001 },
+    { wellFormed: false, firstSeed: 300_001 },
+  ])(
+    'returns identical distances in identical settle order (well-formed: $wellFormed)',
+    ({ wellFormed, firstSeed }) => {
+      let reached = 0;
+      for (let seed = firstSeed; seed < firstSeed + 400; seed += 1) {
+        const random = createSeededRandom(seed);
+        const graph = generateGraph(random, wellFormed);
+        for (let query = 0; query < 4; query += 1) {
+          const from = random() < 0.05 ? asLocationId('missing') : pick(random, graph.locationIds);
+          const expected = [...linearScanReferenceTravelSeconds(graph.locations, from)];
+          const actual = [...travelSecondsFrom(graph.locations, from)];
+          // Entry order matters: callers may iterate the map ("nearest first").
+          expect(actual, `seed ${seed} query ${query}`).toStrictEqual(expected);
+          reached += expected.length;
+        }
+      }
+      expect(reached).toBeGreaterThan(3200);
+    },
+  );
 });

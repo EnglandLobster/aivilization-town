@@ -15,6 +15,7 @@ import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
 import { runResidentAgentWake } from './residentAgentWake';
 import {
+  completedPrefix,
   conversationAfterCutOff,
   conversationOpenReason,
   cutOffNote,
@@ -47,8 +48,9 @@ export { MAX_TOOL_OUTPUT_CHARS } from './residentAgentWake';
  * messages are never rewritten, so every request starts with the exact messages of the previous
  * one and the provider's prompt cache holds. Past a size threshold the resident writes a handoff
  * and the next wake opens a new conversation from the full context and that handoff
- * (`previousHandoff`). The conversation is a private file per resident (`residentConversation.ts`);
- * a cut-off wake's partial messages are dropped and the next wake says so. The wake loop is
+ * (`previousHandoff`). The conversation is a private file per resident (`residentConversation.ts`),
+ * saved after each completed tool step; a cut-off wake keeps its opening and completed steps, drops
+ * only an unfinished step, and the next wake says so. The wake loop is
  * `residentAgentWake.ts`; a trace of each wake (`residentAgentTrace.ts`) is written as research
  * evidence; model text in it establishes nothing, only committed events do.
  */
@@ -221,6 +223,35 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         options.directory,
         inFlightConversation(saved, key, input.turnId, interrupted),
       );
+      // The conversation holding this wake's messages up to `end`: this wake's context is the one
+      // the next diff is taken against, since its opening message is kept.
+      const holding = (
+        kept: readonly ChatMessage[],
+        sizeTokens: number,
+        compactNext: boolean,
+      ): ResidentConversation => ({
+        version: RESIDENT_CONVERSATION_VERSION,
+        id: conversationId,
+        ...key,
+        messages: kept,
+        lastContext: context,
+        // What the resident now holds: this wake's reference, else the one they had.
+        lastReference: reference ?? continued?.lastReference ?? null,
+        wakes: (continued?.wakes ?? 0) + 1,
+        sizeTokens,
+        compactNext,
+      });
+      // Completed tool steps of this wake within the first `end` messages.
+      const stepsUpTo = (end: number) =>
+        messages.slice(startIndex, end).filter((m) => m.role === 'assistant').length;
+      // A kept wake whose size reached the hard limit cannot take another wake: the next one
+      // opens a new conversation.
+      const keptConversation = (end: number, sizeTokens: number) => {
+        const kept = completedPrefix(messages, end);
+        return kept === undefined
+          ? undefined
+          : holding(kept, sizeTokens, sizeTokens >= hardLimitTokens);
+      };
 
       const wake = await runResidentAgentWake(
         {
@@ -232,37 +263,48 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           maxSteps,
           compactTokens,
           hardLimitTokens,
+          // Each completed step is saved, so a runner killed mid-wake leaves it in the
+          // conversation too.
+          onStep: (step) => {
+            const kept = keptConversation(step.completeAt, step.sizeTokens);
+            if (kept !== undefined)
+              saveResidentConversation(options.directory, {
+                ...kept,
+                inFlight: { turnId: input.turnId, keptSteps: stepsUpTo(step.completeAt) },
+              });
+          },
         },
         messages,
       );
       const { end, error, sizeTokens, compactNext, handoff, usage, commands } = wake;
       let summary = wake.summary;
       const status = end === 'aborted' || end === 'provider-error' ? 'provider-error' : 'completed';
+      // What the conversation keeps of a cut-off wake: its opening and completed steps.
+      const cutOffKept =
+        status === 'provider-error' && wake.completeAt !== undefined
+          ? keptConversation(wake.completeAt, wake.sizeAtComplete)
+          : undefined;
+      const keptLength =
+        status === 'completed' ? messages.length : (cutOffKept?.messages.length ?? startIndex);
       if (status === 'provider-error') {
         summary = wake.lastText || `(no handoff: ${end} after ${commands} tool calls)`;
         saveResidentConversation(
           options.directory,
-          conversationAfterCutOff(saved, key, {
-            turnId: input.turnId,
-            end,
-            townCommands: commands,
-            ...(error === undefined ? {} : { error }),
-          }),
+          conversationAfterCutOff(
+            saved,
+            key,
+            {
+              turnId: input.turnId,
+              end,
+              townCommands: commands,
+              ...(error === undefined ? {} : { error }),
+              ...(cutOffKept === undefined ? {} : { keptSteps: stepsUpTo(keptLength) }),
+            },
+            cutOffKept,
+          ),
         );
-      } else {
-        saveResidentConversation(options.directory, {
-          version: RESIDENT_CONVERSATION_VERSION,
-          id: conversationId,
-          ...key,
-          messages,
-          lastContext: context,
-          // What the resident now holds: this wake's reference, else the one they had.
-          lastReference: reference ?? continued?.lastReference ?? null,
-          wakes: (continued?.wakes ?? 0) + 1,
-          sizeTokens,
-          compactNext,
-        });
-      }
+      } else
+        saveResidentConversation(options.directory, holding(messages, sizeTokens, compactNext));
       if (reference !== undefined) storeTownReference(options.directory, reference);
       const townReference =
         referenceSetting === 'off'
@@ -296,8 +338,10 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           id: conversationId,
           startIndex,
           opened: openReason ?? null,
-          // A cut-off wake's messages are not kept in the conversation.
-          kept: status === 'completed',
+          // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
+          // its opening and completed steps, dropping the rest, or nothing before its first.
+          kept: keptLength > startIndex,
+          ...(status === 'completed' ? {} : { droppedMessages: messages.length - keptLength }),
           sizeTokens,
           compactNext,
           ...(handoff === undefined ? {} : { handoff }),

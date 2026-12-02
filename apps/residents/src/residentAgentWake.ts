@@ -58,6 +58,8 @@ export type WakeInput = {
   readonly maxSteps: number;
   readonly compactTokens: number;
   readonly hardLimitTokens: number;
+  /** Called after each completed tool step the wake goes on from, so the caller can save it. */
+  readonly onStep?: (step: WakeStep) => void;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -75,6 +77,18 @@ export type WakeOutcome = {
   readonly sizeTokens: number;
   readonly compactNext: boolean;
   readonly handoff: 'written' | 'failed' | undefined;
+  /**
+   * Length of `messages` after the wake's last completed tool step (an assistant message and an
+   * answer to each of its calls); undefined before the first. What a cut-off wake keeps.
+   */
+  readonly completeAt: number | undefined;
+  /** The conversation's size at that step. */
+  readonly sizeAtComplete: number;
+};
+export type WakeStep = {
+  readonly completeAt: number;
+  readonly sizeTokens: number;
+  readonly commands: number;
 };
 
 const requestChars = (messages: readonly ChatMessage[]) =>
@@ -123,6 +137,8 @@ export async function runResidentAgentWake(
   let sizeTokens = 0;
   let compactNext = false;
   let handoff: 'written' | 'failed' | undefined;
+  let completeAt: number | undefined;
+  let sizeAtComplete = 0;
   // After the budget, step limit or hard size limit, one completion without tools asks for the
   // handoff.
   let closing: 'budget-exhausted' | 'step-limit' | 'conversation-full' | undefined;
@@ -198,11 +214,16 @@ export async function runResidentAgentWake(
           summary = (typeof written === 'string' && written) || text;
         } else if (errorOf(outcome.content) === 'turn-budget-exhausted') stop = 'budget-exhausted';
       }
-      input.signal.throwIfAborted();
+      // Every call of this step has its answer: a cut-off from here on keeps it.
+      completeAt = messages.length;
+      sizeAtComplete = sizeTokens;
+      // A successful wait is the wake's own end; an abort arriving after it cuts nothing off.
       if (stop === 'waiting') {
         end = 'waiting';
         break;
       }
+      input.signal.throwIfAborted();
+      input.onStep?.({ completeAt, sizeTokens, commands });
       if (sizeTokens >= input.hardLimitTokens) {
         closing = 'conversation-full';
         compactNext = true;
@@ -248,5 +269,7 @@ export async function runResidentAgentWake(
     sizeTokens,
     compactNext,
     handoff,
+    completeAt,
+    sizeAtComplete,
   };
 }

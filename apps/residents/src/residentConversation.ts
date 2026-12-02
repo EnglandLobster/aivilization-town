@@ -34,8 +34,11 @@ export type ResidentConversation = {
   readonly sizeTokens: number;
   /** The next wake opens a new conversation. */
   readonly compactNext: boolean;
-  /** A wake is running (written before it starts): found at the next wake, it was cut off. */
-  readonly inFlight?: { readonly turnId: string };
+  /**
+   * A wake is running (written before it starts, and again with each completed tool step it
+   * saves): found at the next wake, it was cut off.
+   */
+  readonly inFlight?: { readonly turnId: string; readonly keptSteps?: number };
   /** The last wake was cut off; the next wake message says so. */
   readonly interrupted?: ConversationCutOff;
 };
@@ -44,6 +47,8 @@ export type ConversationCutOff = {
   readonly end: string;
   readonly townCommands: number | null;
   readonly error?: string;
+  /** Completed tool steps of the cut-off wake that the conversation keeps; absent: none. */
+  readonly keptSteps?: number;
 };
 /** What a conversation must match to be continued: the driver, prompt, model and reference setting. */
 export type ConversationKey = {
@@ -112,13 +117,21 @@ export function conversationOpenReason(
 export function pendingCutOff(
   saved: ResidentConversation | undefined,
 ): ConversationCutOff | undefined {
-  return saved?.inFlight === undefined
-    ? saved?.interrupted
-    : { turnId: saved.inFlight.turnId, end: 'runner-stopped', townCommands: null };
+  if (saved?.inFlight === undefined) return saved?.interrupted;
+  const { turnId, keptSteps } = saved.inFlight;
+  return {
+    turnId,
+    end: 'runner-stopped',
+    townCommands: null,
+    ...(keptSteps === undefined ? {} : { keptSteps }),
+  };
 }
 /** The note the next wake carries about a cut-off wake. */
 export function cutOffNote(cutOff: ConversationCutOff): string {
-  return `your previous wake (${cutOff.turnId}) was cut off (${cutOff.end}${cutOff.error === undefined ? '' : `: ${cutOff.error}`}) after ${cutOff.townCommands ?? 'an unknown number of'} tool calls that reached the town. What it said and saw is not in this conversation; only the town's records show what took effect.`;
+  const head = `your previous wake (${cutOff.turnId}) was cut off (${cutOff.end}${cutOff.error === undefined ? '' : `: ${cutOff.error}`}) after ${cutOff.townCommands ?? 'an unknown number of'} tool calls that reached the town.`;
+  return (cutOff.keptSteps ?? 0) > 0
+    ? `${head} What it did up to its last completed step is above in this conversation; anything after that is not, and only the town's records show whether it took effect.`
+    : `${head} What it said and saw is not in this conversation; only the town's records show what took effect.`;
 }
 
 /**
@@ -139,15 +152,37 @@ export function inFlightConversation(
 }
 
 /**
- * After a cut-off wake: its partial messages are dropped and the conversation stays as the last
- * completed wake left it; the next wake message says what happened.
+ * After a cut-off wake. With no completed tool step the conversation stays as the last completed
+ * wake left it. With one or more, `withSteps` is the conversation that keeps the wake's opening
+ * and its completed steps (a prefix of the wake's last request, so the provider's cache still
+ * holds). Either way the next wake message says what happened.
  */
 export function conversationAfterCutOff(
   saved: ResidentConversation | undefined,
   key: ConversationKey,
   cutOff: ConversationCutOff,
+  withSteps?: ResidentConversation,
 ): ResidentConversation {
-  const kept = { ...(saved ?? emptyResidentConversation(key)) };
+  const kept = { ...(withSteps ?? saved ?? emptyResidentConversation(key)) };
   delete kept.inFlight;
   return { ...kept, interrupted: cutOff };
+}
+
+/**
+ * The messages up to `end`, which follows a completed step, so every tool call in them has its
+ * answer. Checked anyway, since a provider refuses a conversation with an unanswered call:
+ * undefined if one is not answered, and then nothing of the wake is kept.
+ */
+export function completedPrefix(
+  messages: readonly ChatMessage[],
+  end: number,
+): ChatMessage[] | undefined {
+  const kept = messages.slice(0, end);
+  const answered = new Set(kept.flatMap((m) => (m.role === 'tool' ? [m.toolCallId] : [])));
+  const complete = kept.every(
+    (message) =>
+      message.role !== 'assistant' ||
+      (message.toolCalls ?? []).every((call) => answered.has(call.id)),
+  );
+  return complete ? kept : undefined;
 }

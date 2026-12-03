@@ -12,9 +12,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The four tasks do not depend on one another, so each runs on its own machine at the same
-  # time: a run takes as long as the slowest (the tests), not their sum, and a failing task
-  # does not hide the result of the others.
+  # The tasks do not depend on one another, so each runs on its own machine at the same time: a
+  # run takes as long as the slowest (the tests), not their sum, and a failing task does not hide
+  # the result of the others. `verify:residents` builds the residents CLI and runs its acceptance
+  # scripts against local fake providers; none of them reaches an external model.
   task:
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
@@ -22,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, typecheck, 'test:coverage', build]
+        task: [lint, typecheck, 'test:coverage', build, 'verify:residents']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,9 +43,33 @@ jobs:
       - name: Run ${{ matrix.task }}
         run: pnpm ${{ matrix.task }}
 
+      - name: Format check
+        if: ${{ !cancelled() && matrix.task == 'lint' }}
+        run: pnpm format:check
+
+      # The commits this run adds: a pull request's against its base, a push against the commit
+      # main was at before it (the parent, when that is unknown: a new branch or a forced push
+      # from an unrelated history).
       - name: Whitespace check
-        if: matrix.task == 'lint' && github.event_name == 'push'
-        run: git diff --check HEAD~1 HEAD
+        if: ${{ !cancelled() && matrix.task == 'lint' }}
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            base="$PR_BASE"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ] \
+            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
+          else
+            base=HEAD~1
+          fi
+          git diff --check "$base" HEAD
+
+      # Known vulnerabilities in what the packages ship (dependencies, not the dev toolchain).
+      - name: Audit runtime dependencies
+        if: ${{ !cancelled() && matrix.task == 'lint' }}
+        run: pnpm audit --prod --audit-level=high
 
   # The one status the branch rule on main requires: it passes only if every task passed.
   check:

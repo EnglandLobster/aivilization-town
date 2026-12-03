@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r --sort build",
-    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint .",
     "drill:runtime-recovery": "pnpm --filter @aivilization/server recovery-drill",
     "migrate:runtime-data-v1-to-v2": "pnpm --filter @aivilization/server migrate-data-v1-to-v2",
@@ -14,7 +15,8 @@
     "test": "pnpm --filter @aivilization/web build:client && vitest run",
     "typecheck": "pnpm -r --sort typecheck",
     "test:coverage": "pnpm --filter @aivilization/web build:client && vitest run --coverage --testTimeout=30000",
-    "residents": "node apps/residents/dist/cli.js"
+    "residents": "node apps/residents/dist/cli.js",
+    "verify:residents": "pnpm --filter @aivilization/residents... build && pnpm --filter @aivilization/residents verify:offline"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

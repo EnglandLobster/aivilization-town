@@ -43,12 +43,14 @@ Prerequisites: Node.js 22+, Corepack, pnpm 10.12.4 (`corepack enable`).
 
 ```sh
 pnpm install
-pnpm check        # lint + typecheck + test across the whole workspace (the gate to run before finishing)
+pnpm check        # format:check + lint + typecheck + test across the whole workspace (the gate to run before finishing)
 pnpm build        # tsup build of every package/app, topologically sorted
-pnpm lint         # eslint . (type-checked rules; consistent-type-imports and no-floating-promises are errors)
+pnpm lint         # eslint . (type-checked rules; consistent-type-imports and no-floating-promises are errors;
+                  #   WORKSPACE_LAYERS in eslint.config.js enforces the package dependency graph)
 pnpm typecheck    # tsc --noEmit in every package
 pnpm test         # builds the web client (vite) first, then vitest run across all projects
-pnpm format       # prettier --write .
+pnpm format       # prettier --write .   (pnpm format:check is the read-only form CI runs)
+pnpm verify:residents  # build the residents CLI, run its acceptance scripts against fake providers (no API)
 ```
 
 Tests use a single Vitest root config (`vitest.config.ts`) that aggregates each package's

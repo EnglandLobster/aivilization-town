@@ -28,7 +28,7 @@ simulation's invariants instead of eroding them.
 ```bash
 corepack enable
 pnpm install --frozen-lockfile
-pnpm check   # lint + typecheck + test — must pass before every PR
+pnpm check   # format:check + lint + typecheck + test — must pass before every PR
 pnpm build
 ```
 

@@ -253,7 +253,7 @@ pnpm check
 pnpm build
 ```
 
-`pnpm check` runs lint, TypeScript checking, and all tests across the workspace. Tests build the
+`pnpm check` runs the Prettier check, lint, TypeScript checking, and all tests across the workspace. Tests build the
 Vite browser bundle before checking the server’s static asset contract.
 
 The frontend uses React for the observatory and PixiJS for the city. For live frontend development,

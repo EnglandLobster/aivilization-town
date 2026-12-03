@@ -1,5 +1,177 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+
+/**
+ * The workspace dependency graph (AGENTS.md §4): for each package and app, the workspace packages
+ * its source may import. Dependencies point downward; an import of anything else is an error, so a
+ * domain package cannot reach `world`, `content`, the cognitive layer or an app, and no package can
+ * reach an app. Adding an edge is a decision: change this table and AGENTS.md §4 together.
+ *
+ * Town-definition refactor (specs/TOWN_DEFINITION_REFACTOR.md): "what this town is" reaches domain
+ * code as arguments, never as a module-global import of the content tables. Only `content`'s
+ * consumers above the domain layer list it; tests anywhere may import it (`TESTS_MAY_IMPORT`).
+ */
+/** @type {Record<string, readonly string[]>} */
+const WORKSPACE_LAYERS = {
+  // Foundation: no workspace dependencies.
+  'packages/sim-core': [],
+  'packages/authority': [],
+  'packages/llm': ['sim-core'],
+  // Domain packages: pure decisions and appliers.
+  'packages/economy': ['sim-core'],
+  'packages/credit': ['sim-core'],
+  'packages/society': ['sim-core', 'economy'],
+  'packages/enterprise': ['sim-core', 'authority', 'economy'],
+  'packages/commerce': ['authority', 'economy'],
+  'packages/collaboration': ['authority'],
+  'packages/information': ['authority'],
+  'packages/materials': ['authority', 'economy'],
+  'packages/premises': ['authority', 'economy', 'materials'],
+  'packages/governance': ['authority', 'credit', 'society'],
+  'packages/memory': ['sim-core', 'llm'],
+  'packages/observability': ['sim-core'],
+  // Integration boundary over the domains.
+  'packages/world': [
+    'sim-core',
+    'authority',
+    'economy',
+    'credit',
+    'society',
+    'enterprise',
+    'commerce',
+    'materials',
+    'premises',
+    'governance',
+    'memory',
+  ],
+  // Data above the domains: the v0 definition and its tables (type imports from the domains).
+  'packages/content': ['sim-core', 'economy', 'credit', 'enterprise', 'society', 'world'],
+  // Cognitive layer.
+  'packages/agent-runtime': ['sim-core', 'llm', 'memory', 'society'],
+  // Apps: adapters and the composition root.
+  'apps/web': ['observability'],
+  'apps/api': ['sim-core', 'observability'],
+  'apps/worker': [
+    'sim-core',
+    'authority',
+    'economy',
+    'credit',
+    'society',
+    'enterprise',
+    'commerce',
+    'collaboration',
+    'information',
+    'materials',
+    'premises',
+    'governance',
+    'memory',
+    'observability',
+    'world',
+    'content',
+    'agent-runtime',
+    'api',
+  ],
+  'apps/residents': ['sim-core', 'llm', 'memory', 'world', 'agent-runtime', 'worker'],
+  'apps/server': [
+    'sim-core',
+    'llm',
+    'memory',
+    'observability',
+    'world',
+    'content',
+    'agent-runtime',
+    'api',
+    'web',
+    'worker',
+    'residents',
+  ],
+};
+/** @type {(text: string) => { dependencies?: object; devDependencies?: object; peerDependencies?: object }} */
+const readManifest = JSON.parse;
+const TESTS_MAY_IMPORT = ['content'];
+const TEST_FILES = ['**/*.test.ts', '**/*.test.tsx'];
+
+/**
+ * One `no-restricted-imports` entry per workspace directory (source, then tests), and a check at
+ * load time that every workspace dependency a package.json declares is an edge of the table, so a
+ * new upward dependency fails lint before any import uses it.
+ */
+function workspaceLayerRules() {
+  for (const root of ['packages', 'apps'])
+    for (const entry of readdirSync(new URL(`./${root}/`, import.meta.url), {
+      withFileTypes: true,
+    }))
+      if (
+        entry.isDirectory() &&
+        existsSync(new URL(`./${root}/${entry.name}/package.json`, import.meta.url)) &&
+        !(`${root}/${entry.name}` in WORKSPACE_LAYERS)
+      )
+        throw new Error(
+          `${root}/${entry.name} has no entry in WORKSPACE_LAYERS (eslint.config.js): say what it may import.`,
+        );
+  for (const [dir, allowed] of Object.entries(WORKSPACE_LAYERS)) {
+    const manifest = readManifest(
+      readFileSync(new URL(`./${dir}/package.json`, import.meta.url), 'utf8'),
+    );
+    const declared = Object.keys({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.peerDependencies,
+    })
+      .filter((name) => name.startsWith('@aivilization/'))
+      .map((name) => name.slice('@aivilization/'.length));
+    const outside = declared.filter((name) => !allowed.includes(name));
+    if (outside.length > 0)
+      throw new Error(
+        `${dir}/package.json declares @aivilization/{${outside.join(',')}}, which WORKSPACE_LAYERS in eslint.config.js does not allow (AGENTS.md §4).`,
+      );
+  }
+  /**
+   * @param {string} dir
+   * @param {readonly string[]} allowed
+   */
+  const restriction = (dir, allowed) => [
+    'error',
+    {
+      patterns: [
+        {
+          group: ['@aivilization/*', ...allowed.map((name) => `!@aivilization/${name}`)],
+          message: `${dir} may import only ${
+            allowed.length === 0
+              ? 'no workspace package'
+              : allowed.map((n) => `@aivilization/${n}`).join(', ')
+          } (WORKSPACE_LAYERS in eslint.config.js, AGENTS.md §4; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
+        },
+        {
+          group: ['@aivilization/*/*'],
+          message: 'Import a workspace package through its public `src/index.ts` barrel.',
+        },
+        {
+          group: ['**/apps/**', '**/packages/**'],
+          message:
+            'Import another workspace package by its @aivilization/* name, not a relative path.',
+        },
+      ],
+    },
+  ];
+  return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => [
+    {
+      files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
+      ignores: TEST_FILES,
+      rules: { 'no-restricted-imports': restriction(dir, allowed) },
+    },
+    {
+      files: TEST_FILES.map((glob) => `${dir}/{src,client}/${glob}`),
+      rules: {
+        'no-restricted-imports': restriction(dir, [
+          ...allowed,
+          ...TESTS_MAY_IMPORT.filter((name) => !allowed.includes(name)),
+        ]),
+      },
+    },
+  ]);
+}
 
 export default tseslint.config(
   {
@@ -31,29 +203,7 @@ export default tseslint.config(
       '@typescript-eslint/no-floating-promises': 'error',
     },
   },
-  {
-    // Town-definition refactor (specs/TOWN_DEFINITION_REFACTOR.md): "what this town is" reaches
-    // domain code as arguments, never as a module-global import of the content tables. Domain
-    // packages and world must not import `@aivilization/content`; their tests may.
-    files: [
-      'packages/{economy,enterprise,credit,society,commerce,collaboration,information,governance,materials,premises,memory,authority,sim-core,world,agent-runtime,llm,observability}/src/**/*.ts',
-    ],
-    ignores: ['**/*.test.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: '@aivilization/content',
-              message:
-                'Domain and world code take the town definition as arguments (specs/TOWN_DEFINITION_REFACTOR.md); only tests may import content.',
-            },
-          ],
-        },
-      ],
-    },
-  },
+  ...workspaceLayerRules(),
   {
     files: [
       'scripts/**/*.mjs',

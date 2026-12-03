@@ -160,30 +160,36 @@ credit 领域为纯决策函数与领域事件，不得依赖 `world`、worker�
 
 ## 4. 依赖方向
 
-依赖必须从外层指向内层。当前允许的核心方向：
+依赖必须从外层指向内层。当前允许的方向（`eslint.config.js` 的 `WORKSPACE_LAYERS` 逐包强制，见下）：
 
 ```text
-sim-core
-├── credit
-├── economy
-├── llm
-├── observability
-└── society (also depends on economy integer-allocation primitives)
+sim-core, authority                       (foundation: no workspace dependencies)
+llm                     → sim-core
+economy, credit         → sim-core
+society                 → sim-core, economy (integer-allocation primitives)
+enterprise              → sim-core, authority, economy
+commerce, materials     → authority, economy
+collaboration, information → authority
+premises                → authority, economy, materials
+governance              → authority, credit, society
+memory                  → sim-core, llm
+observability           → sim-core
 
-economy + sim-core
-└── enterprise
+world                   → sim-core, authority, economy, credit, society, enterprise, commerce,
+                          materials, premises, governance, memory
 
-credit + economy + enterprise + commerce + memory + sim-core + society
-└── world
+content                 → sim-core, economy, credit, enterprise, society, world
+                          (data: the frozen v0 town definition and its tables; types only from the
+                          domains, plus re-exported policy-version constants)
 
-domain packages + world (types only, plus re-exported policy-version constants)
-└── content   (data: the frozen v0 town definition and its tables)
+agent-runtime           → sim-core, llm, memory, society
 
-llm + memory + sim-core + society
-└── agent-runtime
-
-domain packages + world + content + agent-runtime
-└── worker / server / API / web adapters
+apps/web                → observability
+apps/api                → sim-core, observability
+apps/worker             → every package above except llm, and api
+apps/residents          → sim-core, llm, memory, world, agent-runtime, worker
+apps/server             → sim-core, llm, memory, observability, world, content, agent-runtime,
+                          api, web, worker, residents   (composition root)
 ```
 
 "这个镇是什么"（商品、职业、地图、开局、机构、各功能的标定）是一份由镇子保存、带版本和摘要的数据
@@ -196,9 +202,12 @@ domain packages + world + content + agent-runtime
 
 强制要求：
 
-- 禁止 `economy`、`enterprise`、`credit`、`society` 依赖 `world`。
-- 禁止任何 domain package 依赖 apps。
-- 禁止通过相对路径跨 package 导入内部文件；使用公开 package export。
+- 上表就是 `eslint.config.js` 的 `WORKSPACE_LAYERS`：每个包和 app 的源码只能导入表中列出的工作区包
+  （测试另可导入 `content`），否则 `pnpm lint` 报错；package.json 声明了表外的工作区依赖、或新增了
+  没有表项的包时，lint 直接失败。新增一条边是一个决定：同时改表和本节。
+- 由此：领域包不得依赖 `world`、`content`、认知层或任何 app；任何 package 不得依赖 apps；
+  app 之间也只能向下（`server` 是唯一的组合根）。
+- 禁止通过相对路径跨 package 导入内部文件，也禁止 `@aivilization/x/...` 深路径；使用公开 package export（lint 强制）。
 - 新依赖必须说明为什么现有端口无法满足，且不得形成循环依赖。
 - 为共享类型新增依赖前，先判断类型应归属 `sim-core`、领域包还是集成层；不要建立无归属的 `common` 大杂烩。
 

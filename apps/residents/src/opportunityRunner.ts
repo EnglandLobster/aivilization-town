@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { OpenAgentDriver, OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { planResidentRound, postRoundAdvanceMs, residentSessionId } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
+import { isLocalFault } from './durableFile';
 import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
 import type { TownConnection } from './townConnection';
 
@@ -40,7 +41,8 @@ export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
 /**
  * One wake: the driver runs until it hands off, its timeout passes or `signal` aborts. The driver
  * is given a soft deadline at `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of the timeout. A driver that
- * throws is a provider failure; `recover` may add what the caller observed of the session.
+ * throws is a provider failure, except a local fault (`isLocalFault`: a full disk, an I/O error),
+ * which is thrown on; `recover` may add what the caller observed of the session.
  */
 export async function runResidentWake(input: {
   readonly driver: OpenAgentDriver;
@@ -65,6 +67,9 @@ export async function runResidentWake(input: {
       invoke: input.invoke,
     });
   } catch (error) {
+    // A local fault (a full or failing disk) is not the provider's: retrying the wake would spin
+    // on the same disk and could damage more files. It stops the runner.
+    if (isLocalFault(error)) throw error;
     return {
       ...input.recover?.(),
       status: 'provider-error',

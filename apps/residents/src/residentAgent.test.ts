@@ -34,6 +34,7 @@ import {
   residentAgentUserMessage,
 } from './residentAgentPrompt';
 import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { runResidentAgentWake } from './residentAgentWake';
 import { startResidentServer } from './server';
 import type { TownConnection } from './townConnection';
 
@@ -1522,4 +1523,95 @@ test('a step that ends past the soft deadline closes the wake with a handoff; th
   const free = driverWith([say(null, [observe]), say('好。')], undefined, { now: () => 5 });
   await free.run(undefined, 40, {}, 10);
   expect(free.trace()).toMatchObject({ end: 'reply' });
+});
+
+test.each([
+  ['torn mid-write', '{"version":"resident-conversation-v1","id":"conversation-turn-1","mess'],
+  ['not a conversation', '{"version":"resident-conversation-v1","id":7,"messages":"x"}'],
+  ['empty', ''],
+])(
+  'a damaged conversation file (%s) is moved aside and the wake opens a new conversation',
+  async (_name, damaged) => {
+    const t = driverWith([say('第一次。'), say('重新开始。')]);
+    await t.run();
+    writeFileSync(residentConversationPath(t.directory), damaged);
+    const result = await t.run(undefined, 40, {
+      previousHandoff: '第一次。',
+      simulationTime: 2_000,
+    });
+    expect(result).toMatchObject({ status: 'completed', summary: '重新开始。' });
+    // A new conversation: system prompt and the opening, with a note on why.
+    const opening = t.provider.requests[1]!;
+    expect(opening.messages).toHaveLength(2);
+    expect(last(opening)).toContain('NOTE: your saved conversation could not be read');
+    const quarantined = readdirSync(t.directory).filter((f) =>
+      f.startsWith('conversation.json.corrupt.'),
+    );
+    expect(quarantined).toHaveLength(1);
+    expect(readFileSync(join(t.directory, quarantined[0]!), 'utf8')).toBe(damaged);
+    expect(t.trace(2)).toMatchObject({
+      status: 'completed',
+      conversation: {
+        opened: 'unreadable',
+        startIndex: 0,
+        quarantined: { path: join(t.directory, quarantined[0]!) },
+      },
+    });
+    // The new conversation is saved whole and continued at the next wake.
+    expect(loadResidentConversation(t.directory)).toMatchObject({ id: 'conversation-turn-2' });
+  },
+);
+
+test('a step that cannot be saved (a full disk) is thrown, not reported as a provider failure', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const provider = scripted([say(null, [observe]), say('完成。')]);
+  const full = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+    code: 'ENOSPC',
+  });
+  const wake = runResidentAgentWake(
+    {
+      client: provider.client,
+      model: 'fixture-model',
+      connection,
+      invoke: town().invoke,
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlineAt: undefined,
+      now: Date.now,
+      maxSteps: 40,
+      compactTokens: 160_000,
+      hardLimitTokens: 220_000,
+      onStep: () => {
+        throw full;
+      },
+    },
+    [
+      { role: 'system', content: 'system' },
+      { role: 'user', content: 'wake' },
+    ],
+  );
+  await expect(wake).rejects.toBe(full);
+  // A program error in the caller is thrown the same way.
+  const bug = new TypeError('cannot read properties of undefined');
+  await expect(
+    runResidentAgentWake(
+      {
+        client: scripted([say(null, [call('city_observe', { view: 'self' })])]).client,
+        model: 'fixture-model',
+        connection,
+        invoke: town().invoke,
+        actorId: 'r1',
+        signal: new AbortController().signal,
+        softDeadlineAt: undefined,
+        now: Date.now,
+        maxSteps: 40,
+        compactTokens: 160_000,
+        hardLimitTokens: 220_000,
+        onStep: () => {
+          throw bug;
+        },
+      },
+      [{ role: 'user', content: 'wake' }],
+    ),
+  ).rejects.toBe(bug);
 });

@@ -24,12 +24,13 @@ import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
 import {
   completedPrefix,
   CONTEXT_OVERFLOW_REOPENED_NOTE,
+  CONVERSATION_UNREADABLE_NOTE,
   conversationAfterCutOff,
   conversationOpenReason,
   cutOffNote,
   inFlightConversation,
-  loadResidentConversation,
   pendingCutOff,
+  readResidentConversation,
   RESIDENT_CONVERSATION_VERSION,
   saveResidentConversation,
   type ConversationKey,
@@ -250,9 +251,20 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       }
 
       // Continue the saved conversation, or open a new one.
-      const saved = loadResidentConversation(options.directory);
+      // A damaged file is moved aside and the wake opens a new conversation.
+      const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
+      if (quarantined !== undefined)
+        process.emitWarning(
+          JSON.stringify({
+            event: 'conversation-quarantined',
+            actorId: input.actorId,
+            ...quarantined,
+          }),
+          { code: 'AIVILIZATION_CONVERSATION_QUARANTINED' },
+        );
       const interrupted = pendingCutOff(saved);
-      let openReason = conversationOpenReason(saved, key);
+      let openReason =
+        quarantined === undefined ? conversationOpenReason(saved, key) : 'unreadable';
       let continued = openReason === undefined ? saved : undefined;
       // The saved conversation, when the provider found it too large before this wake's first
       // step; the wake then runs in a new conversation.
@@ -306,6 +318,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
         const notes = [
+          ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
           ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
           ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
         ];
@@ -470,6 +483,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
           // The conversation this wake began in, which the provider found too large.
           ...(overflowed === undefined ? {} : { overflowed }),
+          // The saved conversation file that could not be read, and where it was moved.
+          ...(quarantined === undefined ? {} : { quarantined }),
         },
         usage: { ...usage, townCommands: commands },
         steps: wake.steps,

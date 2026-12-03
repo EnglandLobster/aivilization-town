@@ -534,3 +534,51 @@ test('a wake gives its driver a soft deadline at 80% of the timeout', async () =
   expect(given).toBeGreaterThanOrEqual(before + 144_000);
   expect(given).toBeLessThanOrEqual(after + 144_000);
 });
+
+const diskFull = () =>
+  Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+
+test('a local fault in a wake (a full disk) is thrown, not handed back as a provider failure', async () => {
+  const full = diskFull();
+  const failing = (error: Error): OpenAgentDriver => ({
+    id: 'failing',
+    run: () => Promise.reject(error),
+  });
+  const wake = (driver: OpenAgentDriver) =>
+    runResidentWake({
+      driver,
+      actorId: 'r1',
+      turnId: 't1',
+      context: {},
+      invoke: () => Promise.reject(new Error('unused')),
+      timeoutMs: 60_000,
+    });
+  await expect(wake(failing(full))).rejects.toBe(full);
+  // Anything else a driver throws is still the provider's failure, handed back as before.
+  expect(await wake(failing(new Error('fetch failed')))).toEqual({
+    status: 'provider-error',
+    summary: 'fetch failed',
+  });
+});
+
+test('a full disk stops the run at once instead of retrying the same opportunity', async () => {
+  const t = town({ count: 3, wakeGrid: true });
+  const [a] = t.ids as [string];
+  let wakes = 0;
+  const factory: ResidentDriverFactory = ({ actorId }) => ({
+    id: 'disk',
+    run: async ({ invoke, turnId }) => {
+      wakes++;
+      if (actorId === a) throw diskFull();
+      await invoke({ name: 'world.observe', arguments: { view: 'self' }, requestId: turnId });
+      return { status: 'completed', summary: 'ok' };
+    },
+  });
+  const { done, events } = run(t.runtime, factory, { concurrency: 3, limit: { turns: 30 } });
+  await expect(done).rejects.toMatchObject({ code: 'ENOSPC' });
+  // No retry: the failing resident ran once and nothing waited for a provider.
+  expect(wakes).toBeLessThanOrEqual(3);
+  expect(events.some((e) => e.kind === 'provider-unavailable')).toBe(false);
+  // The failed turn stays running; the next start resumes it.
+  expect(t.runtime.state.residents[a]!.activeTurnId).toBeDefined();
+});

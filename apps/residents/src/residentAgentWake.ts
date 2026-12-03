@@ -28,6 +28,18 @@ import type { TownConnection } from './townConnection';
  * `messages` and reports what happened.
  */
 
+/**
+ * What `complete` throws when the provider's client failed: only these (and the wake's own abort)
+ * end a wake as a provider failure. Anything else thrown during a wake, such as a step that could
+ * not be saved (a full disk) or a program error, is the caller's and is thrown on.
+ */
+class ProviderFailure extends Error {
+  constructor(readonly failure: unknown) {
+    super(failure instanceof Error ? failure.message : String(failure));
+    this.name = 'ProviderFailure';
+  }
+}
+
 /** Size estimate when the provider reports no usage: about three characters per token. */
 const CHARS_PER_TOKEN = 3;
 /** Cap on one tool result kept in the conversation; the runtime bounds results at 24,000 data characters. */
@@ -186,7 +198,11 @@ const capped = (content: string) =>
     ? `${content.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n[output truncated: ${content.length - MAX_TOOL_OUTPUT_CHARS} more characters; narrow the query]`
     : content;
 
-/** Runs one wake, appending to `messages`. Never throws: a failure is reported as its end. */
+/**
+ * Runs one wake, appending to `messages`. A provider failure or an abort is reported as its end;
+ * only what is not the provider's is thrown: an `onStep` that fails (a full disk) or a program
+ * error.
+ */
 export async function runResidentAgentWake(
   input: WakeInput,
   messages: ChatMessage[],
@@ -230,14 +246,19 @@ export async function runResidentAgentWake(
   };
   const complete = async (toolChoice: 'none' | undefined) => {
     const from = input.now();
-    const result = await input.client.complete({
-      model: input.model,
-      messages,
-      tools: RESIDENT_AGENT_TOOLS,
-      ...(toolChoice ? { toolChoice } : {}),
-      signal: input.signal,
-      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-    });
+    let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
+    try {
+      result = await input.client.complete({
+        model: input.model,
+        messages,
+        tools: RESIDENT_AGENT_TOOLS,
+        ...(toolChoice ? { toolChoice } : {}),
+        signal: input.signal,
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      });
+    } catch (failure) {
+      throw new ProviderFailure(failure);
+    }
     addUsage(usage, result.usage);
     sizeTokens = sizeOf(result.usage, messages);
     const message: ChatAssistantMessage = result.message;
@@ -336,13 +357,22 @@ export async function runResidentAgentWake(
         answerUnrun(message.toolCalls ?? []);
         if (text) summary = text;
         handoff = 'written';
-      } catch {
+      } catch (caught) {
+        if (!(caught instanceof ProviderFailure)) throw caught;
         // The wake itself completed; the next conversation opens with the earlier handoff.
         messages.length = before;
         handoff = 'failed';
       }
     }
-  } catch (caught) {
+  } catch (thrown) {
+    // Only the provider's failure or the wake's own abort ends the wake here; a local fault (a
+    // step that could not be saved) or a program error is not a provider failure.
+    if (
+      !(thrown instanceof ProviderFailure) &&
+      !(input.signal.aborted && thrown === input.signal.reason)
+    )
+      throw thrown;
+    const caught = thrown instanceof ProviderFailure ? thrown.failure : thrown;
     const provider = caught instanceof ChatCompletionError ? caught : undefined;
     end = input.signal.aborted
       ? 'aborted'

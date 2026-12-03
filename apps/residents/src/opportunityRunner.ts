@@ -420,7 +420,7 @@ export async function runResidentOpportunities(
       if (isolated !== undefined) {
         // The failures were this resident's; others' wakes go on.
         paused = false;
-      } else if (outcome.requestRejected !== undefined) {
+      } else if (requeued && outcome.requestRejected !== undefined) {
         // A refusal of what one resident sent is not an outage: their retry opens a new
         // conversation at once, and nobody else waits.
       } else if (

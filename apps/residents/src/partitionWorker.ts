@@ -122,7 +122,7 @@ export async function runResidentPartitionWorker(
       };
     // An isolated resident's failures were their own; a refused request is retried at once in a
     // new conversation. Neither is an outage.
-    if (isolated || requestRejected !== undefined) continue;
+    if (isolated || (requeued && requestRejected !== undefined)) continue;
     if (!requeued) {
       outage.succeeded();
       continue;

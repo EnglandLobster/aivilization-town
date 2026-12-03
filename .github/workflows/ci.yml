@@ -6,9 +6,23 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to a pull request replaces its run in progress; every push to main is checked.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  # The four tasks do not depend on one another, so each runs on its own machine at the same
+  # time: a run takes as long as the slowest (the tests), not their sum, and a failing task
+  # does not hide the result of the others.
+  task:
+    name: ${{ matrix.task }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, typecheck, 'test:coverage', build]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,18 +39,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Test with coverage
-        run: pnpm test:coverage
-
-      - name: Build
-        run: pnpm build
+      - name: Run ${{ matrix.task }}
+        run: pnpm ${{ matrix.task }}
 
       - name: Whitespace check
+        if: matrix.task == 'lint' && github.event_name == 'push'
         run: git diff --check HEAD~1 HEAD
-        if: github.event_name == 'push'
+
+  # The one status the branch rule on main requires: it passes only if every task passed.
+  check:
+    if: always()
+    needs: [task]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every task passed
+        run: test "${{ needs.task.result }}" = success

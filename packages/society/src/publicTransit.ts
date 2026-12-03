@@ -42,6 +42,44 @@ export const PUBLIC_TRANSIT_POLICY = {
    */
   budgetService: PUBLIC_SERVICES_POLICY.accounts.infrastructure,
 } as const;
+/**
+ * A town's money scale for its transit network, from its definition: the highest fare. A town
+ * whose definition gives one runs `town-transit-v2`, the same network with that bound; without one
+ * it runs `town-transit-v1` and its bound above, unchanged.
+ */
+export type PublicTransitScale = { readonly maxFare: number };
+export const PUBLIC_TRANSIT_SCALED_VERSION = 'town-transit-v2';
+export type PublicTransitPolicy =
+  | typeof PUBLIC_TRANSIT_POLICY
+  | (Omit<typeof PUBLIC_TRANSIT_POLICY, 'version' | 'maxFare'> & {
+      readonly version: typeof PUBLIC_TRANSIT_SCALED_VERSION;
+      readonly maxFare: number;
+    });
+/** Throws `invalid-public-transit-scale`. */
+export function assertPublicTransitScale(scale: PublicTransitScale): void {
+  if (
+    typeof scale !== 'object' ||
+    scale === null ||
+    Array.isArray(scale) ||
+    Object.keys(scale).length !== 1 ||
+    !whole(scale.maxFare, 1, Number.MAX_SAFE_INTEGER)
+  )
+    throw Error('invalid-public-transit-scale');
+}
+/** The transit policy a town runs: v1 without a scale, v2 with the scale's fare bound. */
+export function publicTransitPolicy(scale?: PublicTransitScale): PublicTransitPolicy {
+  if (scale === undefined) return PUBLIC_TRANSIT_POLICY;
+  assertPublicTransitScale(scale);
+  return {
+    ...PUBLIC_TRANSIT_POLICY,
+    version: PUBLIC_TRANSIT_SCALED_VERSION,
+    maxFare: scale.maxFare,
+  };
+}
+/** The scale a transit policy was made from (undefined for v1). */
+export function publicTransitScaleOf(policy: PublicTransitPolicy): PublicTransitScale | undefined {
+  return policy.version === PUBLIC_TRANSIT_SCALED_VERSION ? { maxFare: policy.maxFare } : undefined;
+}
 
 export type PublicTransitTerms = {
   /** Whole money per ride, to the treasury. */
@@ -104,7 +142,7 @@ export type PublicTransitStats = {
   readonly paidFromTreasury: number;
 };
 export type PublicTransitState = {
-  readonly policy: typeof PUBLIC_TRANSIT_POLICY;
+  readonly policy: PublicTransitPolicy;
   readonly foundedAt: number;
   readonly stops: readonly string[];
   readonly current: PublicTransitRevision;
@@ -146,7 +184,7 @@ export type PublicTransitDepartureOutcome = {
 };
 /** The departures due at one instant, in stop order, with the terms in force and their source. */
 export type PublicTransitSettlement = {
-  readonly policyVersion: typeof PUBLIC_TRANSIT_POLICY.version;
+  readonly policyVersion: PublicTransitPolicy['version'];
   readonly at: number;
   readonly revision: number;
   readonly source: PublicTransitSource;
@@ -175,8 +213,8 @@ export function publicTransitCostFloor(t: Pick<PublicTransitTerms, 'seats' | 'sp
 const whole = (n: unknown, min: number, max: number): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= min && n <= max;
 
-export function assertPublicTransitTerms(t: PublicTransitTerms): void {
-  const p = PUBLIC_TRANSIT_POLICY;
+/** Within the bounds of the transit policy in force (`PUBLIC_TRANSIT_POLICY` for v1). */
+export function assertPublicTransitTerms(t: PublicTransitTerms, p: PublicTransitPolicy): void {
   const gridMinutes = p.gridMs / MINUTE;
   const speedSteps =
     typeof t?.speedFactor === 'number' ? t.speedFactor / p.speedFactorStep : Number.NaN;
@@ -217,6 +255,8 @@ export function createPublicTransitState(input: {
   readonly at: number;
   readonly stops: readonly string[];
   readonly terms: PublicTransitTerms;
+  /** The town's transit scale (its definition's); absent: town-transit-v1. */
+  readonly scale?: PublicTransitScale;
 }): PublicTransitState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-transit-founding');
@@ -227,11 +267,12 @@ export function createPublicTransitState(input: {
   )
     throw Error('public-transit-needs-two-stops');
   const terms = { ...input.terms };
-  assertPublicTransitTerms(terms);
+  const policy = publicTransitPolicy(input.scale);
+  assertPublicTransitTerms(terms, policy);
   const base = { foundedAt: input.at };
   const nextAt = departureAfter(base, terms, input.at);
   return {
-    policy: { ...PUBLIC_TRANSIT_POLICY },
+    policy: { ...policy },
     foundedAt: input.at,
     stops: [...input.stops],
     current: { revision: 1, terms, changedAt: input.at, source: { kind: 'founding' } },
@@ -254,7 +295,7 @@ export function enactPublicTransit(input: {
   const s = input.state;
   if (input.expectedRevision !== s.current.revision)
     throw Error('public-transit-revision-conflict');
-  assertPublicTransitTerms(input.terms);
+  assertPublicTransitTerms(input.terms, s.policy);
   const t = input.terms;
   const terms: PublicTransitTerms = {
     fare: t.fare,

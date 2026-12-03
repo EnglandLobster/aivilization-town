@@ -58,7 +58,7 @@ import {
   boundaryAvailability,
 } from './capabilityBoundaries';
 import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
-import type { TownDefinition, WorldEvent } from '@aivilization/world';
+import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
 import { executeLogisticsTool } from './logisticsTools';
@@ -73,7 +73,11 @@ import { validInformationId } from '@aivilization/information';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_APPS_VERSION } from '@aivilization/content';
 import { prepareCityAppInstallation } from './cityApps';
-import { OPEN_SOCIETY_TOOLS, OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import {
+  OPEN_SOCIETY_TOOLS,
+  OPEN_SOCIETY_TOOLS_BY_NAME,
+  OPEN_CAPABILITY_CATALOG_VERSION,
+} from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
 import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
@@ -98,6 +102,8 @@ import type {
   ResidentTurn,
 } from './types';
 import { lastFinishedTurn } from './residentTurns';
+import { firstDeathInstant } from './deathInstant';
+import { RESIDENT_DEATH_HEALTH_TOLERANCE } from '@aivilization/society';
 
 /**
  * The first source of the record a resident's own call leaves in their memories, when the call is
@@ -570,7 +576,7 @@ export class OpenSocietyRuntime {
     let error: string | undefined;
     let filled: Readonly<Record<string, unknown>> = {};
     try {
-      const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
+      const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -1015,17 +1021,18 @@ export class OpenSocietyRuntime {
       programRuns += due;
       if (until > working.world.clock.now) {
         const before = working;
+        // A step is a pure function of its end instant here: each is advanced at most once.
+        const steps = new Map<number, ReturnType<typeof advanceTo>>();
         const stepTo = (to: number) => {
+          let stepped = steps.get(to);
+          if (stepped === undefined) steps.set(to, (stepped = advanceTo(to)));
+          return stepped;
+        };
+        const advanceTo = (to: number) => {
           const step = dispatchOpenWorldCommand({
             state: before,
             manifest: this.manifest,
-            policies: openWorldPolicies(
-              this.manifest.seed,
-              before.world,
-              this.manifest.rhythm,
-              this.manifest.canonicalPolicyContinuation,
-              this.townDefinition,
-            ),
+            policies: this.policiesFor(before.world),
             actorId: 'system',
             requestId: `${requestId}-step-${events.length}`,
             commandType: 'AdvanceSimulationTime',
@@ -1035,16 +1042,30 @@ export class OpenSocietyRuntime {
         };
         let stepped = stepTo(until);
         // resident-vitality-v1: a body dies at the first millisecond its health is 0. Health only
-        // falls while time passes, so that instant is found by halving the step; the advance ends
-        // there and the death is committed at its own time, whatever the length of the advance.
-        if (residentsDueToDie(stepped.after.world).length) {
-          let alive = before.world.clock.now,
-            dead = until;
-          while (dead - alive > 1) {
-            const middle = Math.floor((alive + dead) / 2);
-            if (residentsDueToDie(stepTo(middle).after.world).length) dead = middle;
-            else alive = middle;
-          }
+        // falls while time passes, so that instant is unique; it is found from the dying bodies'
+        // rates of loss and confirmed by stepping (`firstDeathInstant`: the instant halving the
+        // step finds). The advance ends there and the death is committed at its own time,
+        // whatever the length of the advance.
+        const dying = residentsDueToDie(stepped.after.world);
+        if (dying.length) {
+          const healthOf = (world: WorldProjection) =>
+            Object.fromEntries(
+              dying.flatMap((id) => {
+                const agent = world.agents[id];
+                return agent === undefined ? [] : [[id, agent.physiology.health]];
+              }),
+            );
+          const { at: dead } = firstDeathInstant({
+            alive: before.world.clock.now,
+            aliveHealth: healthOf(before.world),
+            dead: until,
+            watched: dying,
+            tolerance: RESIDENT_DEATH_HEALTH_TOLERANCE,
+            probe: (at) => {
+              const world = stepTo(at).after.world;
+              return { dies: residentsDueToDie(world).length > 0, health: healthOf(world) };
+            },
+          });
           if (dead < until) stepped = stepTo(dead);
           until = dead;
           target = dead;
@@ -1589,7 +1610,7 @@ export class OpenSocietyRuntime {
       return error === undefined
         ? readingExperiences(this.state, this.history, actorId, request.name, execution.data)
         : [];
-    const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
+    const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
     if (
       request.name.startsWith('world.') ||
       request.name.startsWith('messages.') ||
@@ -1632,14 +1653,31 @@ export class OpenSocietyRuntime {
       },
     ];
   }
+  /**
+   * The policies of a world of this town, built once per world: a projection is replaced, never
+   * changed, and the manifest and definition are fixed for the runtime's life. Callers only read
+   * them (`WorldCommandPolicies` is readonly).
+   */
+  private readonly policiesByWorld = new WeakMap<
+    WorldProjection,
+    ReturnType<typeof openWorldPolicies>
+  >();
+  private policiesFor(world: WorldProjection) {
+    let policies = this.policiesByWorld.get(world);
+    if (policies === undefined) {
+      policies = openWorldPolicies(
+        this.manifest.seed,
+        world,
+        this.manifest.rhythm,
+        this.manifest.canonicalPolicyContinuation,
+        this.townDefinition,
+      );
+      this.policiesByWorld.set(world, policies);
+    }
+    return policies;
+  }
   private policies() {
-    return openWorldPolicies(
-      this.manifest.seed,
-      this.state.world,
-      this.manifest.rhythm,
-      this.manifest.canonicalPolicyContinuation,
-      this.townDefinition,
-    );
+    return this.policiesFor(this.state.world);
   }
   private failure(error: string): OpenToolResult {
     return {

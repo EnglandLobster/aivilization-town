@@ -30,6 +30,10 @@
  * - `features` (`./townFeatures`, world, entries owned by world, economy and society): the
  *   calibration of each opt-in experimental feature, keyed by its registry key. Each entry is
  *   optional; without it a town of this definition cannot enable that feature.
+ * - `scale` (`./townScale`, world, entries owned by governance, society and materials): optional;
+ *   the policy bounds that depend on the size of the town's money and population (a court's
+ *   largest ordered payment, office salaries, fares, public wages and care fees, material caps).
+ *   An absent entry keeps the v1 bounds in code; a present one runs the scaled policy version.
  * Later parts are added as further keys beside these, never by reshaping them.
  *
  * Domain code never reads a definition: the application layer (policy assembly) turns its parts
@@ -56,6 +60,7 @@ import { populationReferences } from './townPopulation';
 import { assertSpatialTerms, type SpatialTerms } from './townSpatial';
 import { assertInstitutionTerms, type InstitutionTerms } from './townInstitutions';
 import { assertFeatureTerms, type FeatureTerms } from './townFeatures';
+import { assertScaleTerms, type ScaleTerms } from './townScale';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -73,6 +78,14 @@ export type TownDefinition = {
   readonly premises: PremisesTerms;
   readonly institutions: InstitutionTerms;
   readonly features: FeatureTerms;
+  /** Absent in every definition written before it (v0 included): every bound as in code. */
+  readonly scale?: ScaleTerms;
+  /**
+   * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
+   * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
+   * name their own units (`economy.goods`).
+   */
+  readonly currencyUnit?: string;
 };
 
 const PLACE_ROLES = new Set([
@@ -84,6 +97,17 @@ const PLACE_ROLES = new Set([
   'production',
   'social',
 ]);
+
+/** A unit name residents read: a short, non-blank single line. */
+export function displayUnit(unit: unknown): unit is string {
+  return (
+    typeof unit === 'string' &&
+    unit.trim() === unit &&
+    unit.length > 0 &&
+    unit.length <= 16 &&
+    !/[\n\r]/.test(unit)
+  );
+}
 
 /** sha256 of the definition's canonical JSON: what a town records and verifies on open. */
 export function townDefinitionDigest(definition: TownDefinition): string {
@@ -107,6 +131,8 @@ export function assertTownDefinition(definition: TownDefinition): void {
   if (typeof definition !== 'object' || definition === null) fail('shape');
   if (definition.version !== TOWN_DEFINITION_VERSION) fail(`version:${String(definition.version)}`);
   if (typeof definition.id !== 'string' || definition.id.trim() === '') fail('id');
+  if (definition.currencyUnit !== undefined && !displayUnit(definition.currencyUnit))
+    fail('currency-unit');
   const part = (name: string, assert: () => void) => {
     try {
       assert();
@@ -124,7 +150,11 @@ export function assertTownDefinition(definition: TownDefinition): void {
     assertMaterialsTerms(definition.materials, definition.economy.goods.recipes),
   );
   part('premises', () => assertPremisesTerms(definition.premises));
-  part('institutions', () => assertInstitutionTerms(definition.institutions));
+  if (definition.scale !== undefined) {
+    const scale = definition.scale;
+    part('scale', () => assertScaleTerms(scale));
+  }
+  part('institutions', () => assertInstitutionTerms(definition.institutions, definition.scale));
   part('features', () => assertFeatureTerms(definition.features));
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));

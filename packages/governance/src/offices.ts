@@ -3,6 +3,7 @@ import {
   type PublicAction,
   type PublicDecision,
   type PublicGovernanceState,
+  type PublicOfficesGrant,
   type PublicProposal,
 } from './model';
 import {
@@ -33,6 +34,59 @@ export const PUBLIC_OFFICES_POLICY = {
   maxStatementLength: 500,
   maxActTextLength: 2_000,
 } as const;
+/**
+ * A town's money scale for its offices, from its definition: the highest daily salary a seat may
+ * pay. A town whose definition gives one runs `public-offices-v2`, the same offices with that
+ * bound; without one it runs `public-offices-v1` and its bound above, unchanged.
+ */
+export type OfficeScale = { readonly maxSalaryPerDay: number };
+export const PUBLIC_OFFICES_SCALED_VERSION = 'public-offices-v2';
+export type PublicOfficesPolicy =
+  | typeof PUBLIC_OFFICES_POLICY
+  | (Omit<typeof PUBLIC_OFFICES_POLICY, 'version' | 'maxSalaryPerDay'> & {
+      readonly version: typeof PUBLIC_OFFICES_SCALED_VERSION;
+      readonly maxSalaryPerDay: number;
+    });
+/** Throws `invalid-office-scale`. */
+export function assertOfficeScale(scale: OfficeScale): void {
+  const max = scale?.maxSalaryPerDay;
+  if (
+    typeof scale !== 'object' ||
+    Array.isArray(scale) ||
+    Object.keys(scale).length !== 1 ||
+    typeof max !== 'number' ||
+    !Number.isFinite(max) ||
+    max <= 0 ||
+    max > Number.MAX_SAFE_INTEGER
+  )
+    throw Error('invalid-office-scale');
+}
+/** The offices policy a town runs: v1 without a scale, v2 with the scale's salary bound. */
+export function publicOfficesPolicy(scale?: OfficeScale): PublicOfficesPolicy {
+  if (scale === undefined) return PUBLIC_OFFICES_POLICY;
+  assertOfficeScale(scale);
+  return {
+    ...PUBLIC_OFFICES_POLICY,
+    version: PUBLIC_OFFICES_SCALED_VERSION,
+    maxSalaryPerDay: scale.maxSalaryPerDay,
+  };
+}
+/** The scale an offices policy was made from (undefined for v1). */
+export function officeScaleOf(policy: PublicOfficesPolicy): OfficeScale | undefined {
+  return policy.version === PUBLIC_OFFICES_SCALED_VERSION
+    ? { maxSalaryPerDay: policy.maxSalaryPerDay }
+    : undefined;
+}
+/** The offices grant of a town of this scale. */
+export function publicOfficesGrant(scale?: OfficeScale): PublicOfficesGrant {
+  if (scale === undefined) return PUBLIC_OFFICES_GRANT;
+  assertOfficeScale(scale);
+  return {
+    ...PUBLIC_OFFICES_GRANT,
+    version: PUBLIC_OFFICES_SCALED_VERSION,
+    scale: { maxSalaryPerDay: scale.maxSalaryPerDay },
+  };
+}
 /** What an office may list: never the procedure itself, invalidation or removal (direct procedure only). */
 export const OFFICE_ACTION_KINDS = [
   'set-tax',
@@ -112,7 +166,7 @@ export type PublicOfficeAct = {
   readonly invalidatedByProposal?: string;
 };
 export type PublicOfficesState = {
-  readonly policy: typeof PUBLIC_OFFICES_POLICY;
+  readonly policy: PublicOfficesPolicy;
   readonly offices: readonly PublicOffice[];
   readonly seats: Readonly<Record<string, PublicOfficeSeat>>;
   readonly acts: Readonly<Record<string, PublicOfficeAct>>;
@@ -174,7 +228,7 @@ export type PublicOfficeElection = {
 };
 /** One settlement at a time boundary: salaries, seats a death emptied, then the elections due. */
 export type PublicOfficesSettlement = {
-  readonly policyVersion: typeof PUBLIC_OFFICES_POLICY.version;
+  readonly policyVersion: PublicOfficesPolicy['version'];
   readonly at: number;
   readonly salaries: readonly {
     readonly officeId: string;
@@ -206,11 +260,15 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** A plain boolean, so a readonly array keeps its element type. */
 const isList = (v: unknown): boolean => Array.isArray(v);
-export function assertPublicOffices(offices: readonly PublicOffice[]): void {
+/** A roster within the bounds of the offices policy in force (`PUBLIC_OFFICES_POLICY` for v1). */
+export function assertPublicOffices(
+  offices: readonly PublicOffice[],
+  policy: Pick<PublicOfficesPolicy, 'maxOffices' | 'minTermMs' | 'maxTermMs' | 'maxSalaryPerDay'>,
+): void {
   const ok =
     isList(offices) &&
     offices.length >= 1 &&
-    offices.length <= PUBLIC_OFFICES_POLICY.maxOffices &&
+    offices.length <= policy.maxOffices &&
     new Set(offices.map((o) => o.id)).size === offices.length &&
     offices.every(
       (o) =>
@@ -223,12 +281,12 @@ export function assertPublicOffices(offices: readonly PublicOffice[]): void {
         new Set(o.actions).size === o.actions.length &&
         o.actions.every((k: string) => (OFFICE_ACTION_KINDS as readonly string[]).includes(k)) &&
         Number.isSafeInteger(o.termMs) &&
-        o.termMs >= PUBLIC_OFFICES_POLICY.minTermMs &&
-        o.termMs <= PUBLIC_OFFICES_POLICY.maxTermMs &&
+        o.termMs >= policy.minTermMs &&
+        o.termMs <= policy.maxTermMs &&
         typeof o.salaryPerDay === 'number' &&
         Number.isFinite(o.salaryPerDay) &&
         o.salaryPerDay >= 0 &&
-        o.salaryPerDay <= PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
+        o.salaryPerDay <= policy.maxSalaryPerDay,
     );
   if (!ok) throw Error('invalid-public-offices');
 }
@@ -274,8 +332,10 @@ export function officeLeversOf(s: PublicGovernanceState, immigration: boolean): 
 export function foundingPublicOffices(
   roster: readonly PublicOffice[],
   levers: OfficeLevers,
+  /** The town's office scale (its definition's); absent: public-offices-v1. */
+  scale?: OfficeScale,
 ): PublicOffice[] {
-  assertPublicOffices(roster);
+  assertPublicOffices(roster, publicOfficesPolicy(scale));
   const offices = roster.flatMap((office) => {
     const actions = office.actions.filter((kind) => {
       const mechanism = LEVER_MECHANISM[kind as (typeof OFFICE_ACTION_KINDS)[number]];
@@ -297,10 +357,13 @@ export function enablePublicOfficesAuthority(
     readonly offices: readonly PublicOffice[];
     readonly at: number;
     readonly immigration: boolean;
+    /** The town's office scale (its definition's); absent: public-offices-v1. */
+    readonly scale?: OfficeScale;
   },
 ): PublicGovernanceState {
   if (s.grant.offices || s.offices) throw Error('public-offices-already-enabled');
-  assertPublicOffices(input.offices);
+  const policy = publicOfficesPolicy(input.scale);
+  assertPublicOffices(input.offices, policy);
   if (!publicTime(input.at)) throw Error('invalid-public-offices');
   const held = new Set(input.offices.flatMap((o) => o.actions));
   if (held.has('pay') && !s.grant.payments) throw Error('public-offices-require-public-payments');
@@ -324,15 +387,15 @@ export function enablePublicOfficesAuthority(
   const grant = {
     ...s.grant,
     actions: [...s.grant.actions, ...added],
-    offices: PUBLIC_OFFICES_GRANT,
+    offices: publicOfficesGrant(input.scale),
   };
   assertPublicGrant(grant);
-  const closes = input.at + PUBLIC_OFFICES_POLICY.firstCloseAfterMs;
+  const closes = input.at + policy.firstCloseAfterMs;
   return {
     ...s,
     grant,
     offices: {
-      policy: { ...PUBLIC_OFFICES_POLICY },
+      policy: { ...policy },
       offices: structuredClone(input.offices),
       seats: Object.fromEntries(
         input.offices.map((o) => [
@@ -354,7 +417,7 @@ export function enablePublicOfficesAuthority(
       actCount: 0,
       candidacyCount: 0,
       foundedAt: input.at,
-      nextSalaryAt: input.at + PUBLIC_OFFICES_POLICY.dayMs,
+      nextSalaryAt: input.at + policy.dayMs,
     },
   };
 }

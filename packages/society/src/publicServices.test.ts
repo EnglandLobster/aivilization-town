@@ -1,3 +1,4 @@
+import { PUBLIC_SERVICES_POLICY } from './publicServices';
 import { expect, test } from 'vitest';
 import { V0_OCCUPATIONS } from '@aivilization/content';
 import { initialOccupationNames } from './occupation-catalog';
@@ -41,7 +42,9 @@ test('founding terms: wages per hour from the reference period, care from the de
   });
   expect(Object.values(founded.wagesPerHour).every((w) => w === 30)).toBe(true);
   expect(founded.care).toEqual({ feePerHour: 72, publicShare: 0.25, capacityPerHour: 30 });
-  expect(() => assertPublicServicesTermsForTown(founded, V0_OCCUPATIONS)).not.toThrow();
+  expect(() =>
+    assertPublicServicesTermsForTown(founded, V0_OCCUPATIONS, PUBLIC_SERVICES_POLICY),
+  ).not.toThrow();
   const city = foundingPublicServicesTerms({
     founding: { care: { publicShare: 0, capacityPerSettlementHour: 10 } },
     occupations: V0_OCCUPATIONS,
@@ -82,13 +85,19 @@ test('public funds split: the named account first, then the treasury; never more
 });
 
 test('terms are bounded and complete: every public occupation, wage 0-500, fee 0-200, share 0-1', () => {
-  expect(() => assertPublicServicesTerms(terms)).not.toThrow();
+  expect(() => assertPublicServicesTerms(terms, PUBLIC_SERVICES_POLICY)).not.toThrow();
   const { Cleaner: _c, ...missing } = terms.wagesPerHour;
   void _c;
   // Pricing exactly the town's occupations is a decision-time check against its catalog.
-  expect(() => assertPublicServicesTerms({ ...terms, wagesPerHour: missing })).not.toThrow();
   expect(() =>
-    assertPublicServicesTermsForTown({ ...terms, wagesPerHour: missing }, V0_OCCUPATIONS),
+    assertPublicServicesTerms({ ...terms, wagesPerHour: missing }, PUBLIC_SERVICES_POLICY),
+  ).not.toThrow();
+  expect(() =>
+    assertPublicServicesTermsForTown(
+      { ...terms, wagesPerHour: missing },
+      V0_OCCUPATIONS,
+      PUBLIC_SERVICES_POLICY,
+    ),
   ).toThrow('public-services-terms-outside-bounds');
   for (const bad of [
     { ...terms, wagesPerHour: { ...terms.wagesPerHour, Cleaner: 501 } },
@@ -96,7 +105,9 @@ test('terms are bounded and complete: every public occupation, wage 0-500, fee 0
     { ...terms, care: { ...terms.care, publicShare: 1.1 } },
     { ...terms, care: { ...terms.care, capacityPerHour: 1.5 } },
   ])
-    expect(() => assertPublicServicesTerms(bad)).toThrow('public-services-terms-outside-bounds');
+    expect(() => assertPublicServicesTerms(bad, PUBLIC_SERVICES_POLICY)).toThrow(
+      'public-services-terms-outside-bounds',
+    );
 });
 
 test('care: the healthcare account, then the treasury, pay the public share; admissions per clock hour are finite', () => {

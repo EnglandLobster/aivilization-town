@@ -1,3 +1,4 @@
+import { PUBLIC_TRANSIT_POLICY } from './publicTransit';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import { expect, test } from 'vitest';
 import {
@@ -46,7 +47,9 @@ function ride(s: PublicTransitState, riderId: string, at: number, balance = 100,
 }
 
 test('terms are bounded in code; the operating cost has a floor that grows with seats and speed', () => {
-  expect(() => assertPublicTransitTerms(PUBLIC_TRANSIT_FOUNDING_TERMS)).not.toThrow();
+  expect(() =>
+    assertPublicTransitTerms(PUBLIC_TRANSIT_FOUNDING_TERMS, PUBLIC_TRANSIT_POLICY),
+  ).not.toThrow();
   expect(publicTransitCostFloor(PUBLIC_TRANSIT_FOUNDING_TERMS)).toBe(10);
   for (const bad of [
     { fare: -1 },
@@ -63,12 +66,14 @@ test('terms are bounded in code; the operating cost has a floor that grows with 
     { costPerDeparture: 9 },
     { seats: 40, speedFactor: 4, costPerDeparture: 79 },
   ])
-    expect(() => assertPublicTransitTerms(terms(bad)), JSON.stringify(bad)).toThrow(
-      'public-transit-terms-outside-bounds',
-    );
+    expect(
+      () => assertPublicTransitTerms(terms(bad), PUBLIC_TRANSIT_POLICY),
+      JSON.stringify(bad),
+    ).toThrow('public-transit-terms-outside-bounds');
   expect(() =>
     assertPublicTransitTerms(
       terms({ headwayMinutes: 0, fare: 0, seats: 1, speedFactor: 1.5, costPerDeparture: 1 }),
+      PUBLIC_TRANSIT_POLICY,
     ),
   ).not.toThrow();
   expect(() =>

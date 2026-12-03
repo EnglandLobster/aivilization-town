@@ -11,7 +11,11 @@ import type {
   PublicTransitTerms,
   PublicServicesTerms,
   LogisticsTerms,
+  PublicTransitScale,
+  PublicServicesScale,
 } from '@aivilization/society';
+import type { CourtScale } from './courts';
+import type { OfficeScale } from './offices';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
 /**
@@ -188,13 +192,47 @@ export type PublicJurisdictionGrant = {
   readonly construction?: typeof PUBLIC_CONSTRUCTION_PRINCIPALS_GRANT;
   readonly resourceCustody?: typeof PUBLIC_RESOURCE_CUSTODY_GRANT;
   readonly payments?: typeof PUBLIC_PAYMENTS_GRANT;
-  readonly offices?: typeof PUBLIC_OFFICES_GRANT;
+  readonly offices?: PublicOfficesGrant;
   readonly relief?: typeof PUBLIC_RELIEF_GRANT;
-  readonly transit?: typeof PUBLIC_TRANSIT_GRANT;
-  readonly services?: typeof PUBLIC_SERVICES_GRANT;
+  readonly transit?: PublicTransitGrant;
+  readonly services?: PublicServicesGrant;
   readonly logistics?: typeof PUBLIC_LOGISTICS_GRANT;
-  readonly courts?: typeof PUBLIC_COURTS_GRANT;
+  readonly courts?: PublicCourtsGrant;
 };
+/**
+ * A grant whose institution a town's definition scales (town-courts-v2, public-offices-v2,
+ * town-transit-v2, public-services-v2): the v1 grant, or the same grant under the scaled version
+ * with the scale the institution's terms are bounded by, so a decision is checked against it.
+ */
+export type ScaledGrant<G extends { readonly version: string }, V extends string, S> =
+  | G
+  | (Omit<G, 'version'> & { readonly version: V; readonly scale: S });
+export type PublicCourtsGrant = ScaledGrant<
+  typeof PUBLIC_COURTS_GRANT,
+  'town-courts-v2',
+  CourtScale
+>;
+export type PublicOfficesGrant = ScaledGrant<
+  typeof PUBLIC_OFFICES_GRANT,
+  'public-offices-v2',
+  OfficeScale
+>;
+export type PublicTransitGrant = ScaledGrant<
+  typeof PUBLIC_TRANSIT_GRANT,
+  'town-transit-v2',
+  PublicTransitScale
+>;
+export type PublicServicesGrant = ScaledGrant<
+  typeof PUBLIC_SERVICES_GRANT,
+  'public-services-v2',
+  PublicServicesScale
+>;
+/** The scale a grant records (undefined for a v1 grant). */
+export function grantScale<G extends { readonly version: string }, V extends string, S>(
+  grant: ScaledGrant<G, V, S>,
+): S | undefined {
+  return 'scale' in grant ? grant.scale : undefined;
+}
 /**
  * town-transit-v1: the transit network is provided and kept running by the code; its terms are a
  * public setting residents change. Fares go to the treasury; operating costs are paid from the

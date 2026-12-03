@@ -213,7 +213,7 @@ export function executePublicGovernanceTool(
       assertPublicAction(action, a.grant);
       // Terms naming occupations or goods must name the town's (refused here as before).
       if (catalogs && publicActionNeedsCatalogs(action))
-        assertPublicActionForTown(action, catalogs);
+        assertPublicActionForTown(action, catalogs, a.grant);
     } catch {
       throw new ToolRefusal('public-action-outside-grant-or-invalid');
     }

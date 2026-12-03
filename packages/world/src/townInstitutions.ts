@@ -11,9 +11,12 @@
  * Founding terms are snapshotted into the world when the institution is enabled; residents change
  * them afterwards through public decisions, so a recorded town never reads these again.
  */
+import type { ScaleTerms } from './townScale';
 import {
   assertCourtTerms,
   assertPublicOffices,
+  publicOfficesPolicy,
+  townCourtsPolicy,
   type CourtTerms,
   type PublicOffice,
 } from '@aivilization/governance';
@@ -22,6 +25,7 @@ import {
   assertPublicEmploymentFoundingTerms,
   assertPublicServicesFoundingTerms,
   assertPublicTransitTerms,
+  publicTransitPolicy,
   type LogisticsFoundingTerms,
   type PublicEmploymentFoundingTerms,
   type PublicServicesFoundingTerms,
@@ -55,8 +59,11 @@ export const INSTITUTION_ENTRIES = [
   'publicEmployment',
 ] as const satisfies readonly (keyof InstitutionTerms)[];
 
-/** Each present entry by its owner's validator; no other keys. Throws `<entry>:<detail>`. */
-export function assertInstitutionTerms(terms: InstitutionTerms): void {
+/**
+ * Each present entry by its owner's validator, within the bounds of the policy the town's scale
+ * gives (v1's without one); no other keys. Throws `<entry>:<detail>`.
+ */
+export function assertInstitutionTerms(terms: InstitutionTerms, scale: ScaleTerms = {}): void {
   if (typeof terms !== 'object' || terms === null || Array.isArray(terms)) throw Error('shape');
   for (const key of Object.keys(terms))
     if (!(INSTITUTION_ENTRIES as readonly string[]).includes(key)) throw Error(`unknown:${key}`);
@@ -68,9 +75,15 @@ export function assertInstitutionTerms(terms: InstitutionTerms): void {
       throw Error(`${name}:${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  entry('offices', terms.offices, assertPublicOffices);
-  entry('courts', terms.courts, assertCourtTerms);
-  entry('transit', terms.transit, assertPublicTransitTerms);
+  entry('offices', terms.offices, (offices) =>
+    assertPublicOffices(offices, publicOfficesPolicy(scale.offices)),
+  );
+  entry('courts', terms.courts, (courts) =>
+    assertCourtTerms(courts, townCourtsPolicy(scale.courts)),
+  );
+  entry('transit', terms.transit, (transit) =>
+    assertPublicTransitTerms(transit, publicTransitPolicy(scale.transit)),
+  );
   entry('logistics', terms.logistics, assertLogisticsFoundingTerms);
   entry('publicServices', terms.publicServices, assertPublicServicesFoundingTerms);
   entry('publicEmployment', terms.publicEmployment, assertPublicEmploymentFoundingTerms);

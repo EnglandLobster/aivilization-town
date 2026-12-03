@@ -5,7 +5,7 @@ import {
   economicAccount,
   type AccountingTransaction,
 } from '@aivilization/economy';
-import type { TOWN_COURTS_POLICY } from '@aivilization/governance';
+import type { TownCourtsVersion } from '@aivilization/governance';
 import {
   applyCourtEvent,
   applyCourtTermsChange,
@@ -81,7 +81,7 @@ export type ResidentCourtCommand =
   | { readonly type: 'answer'; readonly caseId: string; readonly text: string };
 /** One filing (with its fee, filer to treasury) or one answer. */
 export type ResidentCourtPayload = {
-  readonly policyVersion: typeof TOWN_COURTS_POLICY.version;
+  readonly policyVersion: TownCourtsVersion;
   readonly event: Extract<CourtEvent, { type: 'CourtCaseFiled' | 'CourtCaseAnswered' }>;
   readonly feeTransaction?: AccountingTransaction;
 };
@@ -248,7 +248,7 @@ export function applyCourtsAction(
 
 /** A ruling's recorded effects: the court fact, and the money and goods it moved. */
 export type CourtRulingCommit = {
-  readonly policyVersion: typeof TOWN_COURTS_POLICY.version;
+  readonly policyVersion: TownCourtsVersion;
   readonly event: Extract<CourtEvent, { type: 'CourtCaseRuled' }>;
   readonly commerce?: ResidentCommercePayload;
 };

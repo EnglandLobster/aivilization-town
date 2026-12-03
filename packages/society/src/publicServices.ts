@@ -27,6 +27,51 @@ export const PUBLIC_SERVICES_POLICY = {
   /** Which budget account pays which use; the treasury pays after it. */
   accounts: { tuition: 'education', care: 'healthcare', infrastructure: 'infrastructure' },
 } as const;
+/**
+ * A town's money scale for its public services, from its definition: the highest public hourly
+ * wage and care fee per hour. A town whose definition gives one runs `public-services-v2`, the
+ * same services with those bounds; without one it runs `public-services-v1` and its bounds above.
+ */
+export type PublicServicesScale = {
+  readonly maxWagePerHour: number;
+  readonly maxCareFeePerHour: number;
+};
+export const PUBLIC_SERVICES_SCALED_VERSION = 'public-services-v2';
+export type PublicServicesPolicy =
+  | typeof PUBLIC_SERVICES_POLICY
+  | (Omit<typeof PUBLIC_SERVICES_POLICY, 'version' | 'maxWagePerHour' | 'maxCareFeePerHour'> & {
+      readonly version: typeof PUBLIC_SERVICES_SCALED_VERSION;
+      readonly maxWagePerHour: number;
+      readonly maxCareFeePerHour: number;
+    });
+/** Throws `invalid-public-services-scale`. */
+export function assertPublicServicesScale(scale: PublicServicesScale): void {
+  if (
+    !exact(scale, ['maxWagePerHour', 'maxCareFeePerHour']) ||
+    !finite(scale.maxWagePerHour, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER) ||
+    !finite(scale.maxCareFeePerHour, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER)
+  )
+    throw Error('invalid-public-services-scale');
+}
+/** The public services policy a town runs: v1 without a scale, v2 with the scale's bounds. */
+export function publicServicesPolicy(scale?: PublicServicesScale): PublicServicesPolicy {
+  if (scale === undefined) return PUBLIC_SERVICES_POLICY;
+  assertPublicServicesScale(scale);
+  return {
+    ...structuredClone(PUBLIC_SERVICES_POLICY),
+    version: PUBLIC_SERVICES_SCALED_VERSION,
+    maxWagePerHour: scale.maxWagePerHour,
+    maxCareFeePerHour: scale.maxCareFeePerHour,
+  };
+}
+/** The scale a public services policy was made from (undefined for v1). */
+export function publicServicesScaleOf(
+  policy: PublicServicesPolicy,
+): PublicServicesScale | undefined {
+  return policy.version === PUBLIC_SERVICES_SCALED_VERSION
+    ? { maxWagePerHour: policy.maxWagePerHour, maxCareFeePerHour: policy.maxCareFeePerHour }
+    : undefined;
+}
 export type PublicServicePayer = 'education' | 'healthcare' | 'infrastructure' | 'treasury';
 export type PublicCareTerms = {
   readonly feePerHour: number;
@@ -56,7 +101,7 @@ export type PublicServicesRevision = {
   readonly source: PublicServicesSource;
 };
 export type PublicServicesState = {
-  readonly policy: typeof PUBLIC_SERVICES_POLICY;
+  readonly policy: PublicServicesPolicy;
   readonly foundedAt: number;
   readonly current: PublicServicesRevision;
   /** Care admissions in the hour that starts at `startsAt`. */
@@ -87,8 +132,11 @@ const toMicros = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
  * Shape and bounds of terms, without the town's catalogs: what event appliers check, so a recorded
  * revision replays whatever the catalogs say today.
  */
-export function assertPublicServicesTerms(t: PublicServicesTerms): void {
-  const p = PUBLIC_SERVICES_POLICY;
+export function assertPublicServicesTerms(
+  t: PublicServicesTerms,
+  /** The policy in force (`PUBLIC_SERVICES_POLICY` for v1). */
+  p: PublicServicesPolicy,
+): void {
   if (
     !exact(t, ['wagesPerHour', 'care']) ||
     !exact(t.wagesPerHour, Object.keys(t.wagesPerHour ?? {})) ||
@@ -106,8 +154,9 @@ export function assertPublicServicesTerms(t: PublicServicesTerms): void {
 export function assertPublicServicesTermsForTown(
   t: PublicServicesTerms,
   occupations: OccupationCatalog,
+  policy: PublicServicesPolicy,
 ): void {
-  assertPublicServicesTerms(t);
+  assertPublicServicesTerms(t, policy);
   if (!exact(t.wagesPerHour, initialOccupationNames(occupations)))
     throw Error('public-services-terms-outside-bounds');
 }
@@ -187,12 +236,15 @@ export function createPublicServicesState(input: {
   readonly at: number;
   readonly terms: PublicServicesTerms;
   readonly occupations: OccupationCatalog;
+  /** The town's public services scale (its definition's); absent: public-services-v1. */
+  readonly scale?: PublicServicesScale;
 }): PublicServicesState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-services-founding');
-  assertPublicServicesTermsForTown(input.terms, input.occupations);
+  const policy = publicServicesPolicy(input.scale);
+  assertPublicServicesTermsForTown(input.terms, input.occupations, policy);
   return {
-    policy: structuredClone(PUBLIC_SERVICES_POLICY),
+    policy: structuredClone(policy),
     foundedAt: input.at,
     current: {
       revision: 1,
@@ -216,7 +268,7 @@ export function enactPublicServices(input: {
   const s = input.state;
   if (input.expectedRevision !== s.current.revision)
     throw Error('public-services-revision-conflict');
-  assertPublicServicesTermsForTown(input.terms, input.occupations);
+  assertPublicServicesTermsForTown(input.terms, input.occupations, s.policy);
   return {
     previousRevision: s.current.revision,
     next: {
@@ -234,7 +286,7 @@ export function applyPublicServicesChange(
   if (c.previousRevision !== s.current.revision || c.next.revision !== s.current.revision + 1)
     throw Error('public-services-revision-conflict');
   // Structural and state-internal: a revision prices the same occupations as the one it replaces.
-  assertPublicServicesTerms(c.next.terms);
+  assertPublicServicesTerms(c.next.terms, s.policy);
   if (!exact(c.next.terms.wagesPerHour, Object.keys(s.current.terms.wagesPerHour)))
     throw Error('public-services-terms-outside-bounds');
   return { ...s, current: structuredClone(c.next) };
@@ -298,7 +350,7 @@ export function careWindowAt(s: PublicServicesState, at: number) {
 }
 
 export type PublicCareQuote = {
-  readonly policyVersion: typeof PUBLIC_SERVICES_POLICY.version;
+  readonly policyVersion: PublicServicesPolicy['version'];
   readonly revision: number;
   readonly durationSeconds: number;
   readonly feePerHour: number;

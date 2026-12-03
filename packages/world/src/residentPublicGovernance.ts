@@ -94,7 +94,9 @@ function checkActionForTown(
   if (!publicActionNeedsCatalogs(action)) return undefined;
   if (!input.catalogs) return no('town-catalogs-required');
   try {
-    assertPublicActionForTown(action, input.catalogs);
+    const grant = input.projection.publicGovernance?.authority.grant;
+    if (!grant) return no('public-governance-not-enabled');
+    assertPublicActionForTown(action, input.catalogs, grant);
   } catch {
     return no('public-action-outside-grant-or-invalid');
   }

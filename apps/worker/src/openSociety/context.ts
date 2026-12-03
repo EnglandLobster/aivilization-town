@@ -23,6 +23,8 @@ import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
 import { residentParcels } from './logisticsTools';
+import { goodUnits } from './townReference';
+import { agentsAt, pendingRemindersOf } from './contextIndexes';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -45,13 +47,11 @@ export function visiblePeople(
 ) {
   const agent = state.world.agents[actorId];
   if (state.world.transitByAgent?.[actorId] !== undefined) return [];
-  return Object.values(state.world.agents)
+  if (agent?.locationId === null) return [];
+  return agentsAt(state.world, agent?.locationId)
     .filter(
       (other) =>
-        other.agentId !== actorId &&
-        agent?.locationId !== null &&
-        other.locationId === agent?.locationId &&
-        state.world.transitByAgent?.[other.agentId] === undefined,
+        other.agentId !== actorId && state.world.transitByAgent?.[other.agentId] === undefined,
     )
     .map((other) => ({
       id: other.agentId,
@@ -89,9 +89,9 @@ export function buildOpenResidentContext(
     .map((id) => state.information.messages[id])
     .filter((message) => message !== undefined);
   const people = visiblePeople(state, manifest, actorId);
-  const reminders = Object.values(state.reminders)
-    .filter((reminder) => reminder.ownerId === actorId && !reminder.done)
-    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
+  const reminders = [...pendingRemindersOf(state, actorId)].sort(
+    (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
+  );
   // Pending group, proposal, order and payment items; present whenever residents can talk.
   const lifeInbox = state.communication
     ? residentLifeInbox(state, actorId, policy.contextMessages)
@@ -153,6 +153,7 @@ export function buildOpenResidentContext(
         ? undefined
         : state.turns[resident.activeTurnId]?.reason) ?? resident.wakeReason,
     self: residentPresentSelf(state, actorId, policies),
+    ...unitsContext(state, actorId, policies),
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,
       travel: state.world.transitByAgent?.[actorId] ?? null,
@@ -317,6 +318,29 @@ export function buildOpenResidentContext(
       maxCallsPerTurn: policy.maxCallsPerTurn,
       usedCalls:
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
+    },
+  };
+}
+
+/**
+ * The units money and the goods I hold are counted in, when the town's definition names any (v0
+ * names none: no key, the context as before). Amounts stay plain numbers; the town reference lists
+ * every good's unit.
+ */
+function unitsContext(state: OpenSocietyState, actorId: string, policies: WorldCommandPolicies) {
+  const byGood = goodUnits(policies);
+  const money = policies.currencyUnit;
+  if (money === undefined && Object.keys(byGood).length === 0) return {};
+  const held = Object.keys(state.world.agents[actorId]?.inventory ?? {})
+    .filter((name) => byGood[name] !== undefined)
+    .sort((a, b) => a.localeCompare(b, 'en'));
+  return {
+    units: {
+      ...(money === undefined ? {} : { money }),
+      ...(held.length
+        ? { goods: Object.fromEntries(held.map((name) => [name, byGood[name]!])) }
+        : {}),
+      note: 'Amounts of money and quantities of goods are plain numbers counted in these units.',
     },
   };
 }

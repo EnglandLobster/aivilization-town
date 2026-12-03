@@ -4,7 +4,6 @@ import {
   publicHousingAt,
   publicReliefOn,
   publicTransitCostFloor,
-  PUBLIC_TRANSIT_POLICY,
 } from '@aivilization/society';
 import { publicTransitDailyCost } from './transitTools';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
@@ -339,7 +338,7 @@ function transit(world: WorldProjection): string[] {
   const s = world.publicTransit;
   if (!s) return [];
   const t = s.current.terms;
-  const p = PUBLIC_TRANSIT_POLICY;
+  const p = s.policy;
   const { departuresPerDay, operatingCostPerDay } = publicTransitDailyCost(s);
   const mayor = world.publicGovernance?.authority.offices?.offices.some((o) =>
     o.actions.includes('set-transit'),

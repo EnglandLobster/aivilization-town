@@ -3,7 +3,15 @@ import {
   assertPrincipalOperationRequest,
 } from '@aivilization/authority';
 import { assertPublicBankTerms } from '@aivilization/credit';
-import { assertCourtRemedy, assertCourtTerms } from './courts';
+import {
+  assertCourtRemedy,
+  assertCourtScale,
+  assertCourtTerms,
+  publicCourtsGrant,
+  townCourtsPolicy,
+} from './courts';
+import { assertOfficeScale, publicOfficesGrant } from './offices';
+import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -16,6 +24,10 @@ import {
   assertPublicServicesTerms,
   assertPublicServicesTermsForTown,
   assertLogisticsTerms,
+  assertPublicServicesScale,
+  assertPublicTransitScale,
+  publicServicesPolicy,
+  publicTransitPolicy,
   type PublicTermsCatalogs,
 } from '@aivilization/society';
 import {
@@ -31,6 +43,7 @@ import {
   PUBLIC_SERVICES_GRANT,
   PUBLIC_LOGISTICS_GRANT,
   PUBLIC_COURTS_GRANT,
+  grantScale,
   type PublicAction,
   type PublicMoneyAccount,
   type PublicPaymentRecipient,
@@ -63,6 +76,35 @@ function keys(o: object, required: readonly string[], optional: readonly string[
       Object.keys(o).every((k) => [...required, ...optional].includes(k)),
   );
 }
+/** A v1 grant exactly, or the scaled grant its own (valid) scale gives, exactly. */
+function scaledGrantValid<S>(
+  grant: object,
+  v1: object,
+  scaled: (scale: S) => object,
+  assertScale: (scale: S) => unknown,
+): boolean {
+  if (publicEqual(grant, v1)) return true;
+  if (!('scale' in grant)) return false;
+  const scale = grant.scale as S;
+  try {
+    assertScale(scale);
+  } catch {
+    return false;
+  }
+  return publicEqual(grant, scaled(scale));
+}
+/** The court policy a grant's terms are bounded by. */
+export function grantCourtsPolicy(grant: PublicJurisdictionGrant) {
+  return townCourtsPolicy(grant.courts ? grantScale(grant.courts) : undefined);
+}
+/** The transit policy a grant's terms are bounded by. */
+export function grantTransitPolicy(grant: PublicJurisdictionGrant) {
+  return publicTransitPolicy(grant.transit ? grantScale(grant.transit) : undefined);
+}
+/** The public services policy a grant's terms are bounded by. */
+export function grantServicesPolicy(grant: PublicJurisdictionGrant) {
+  return publicServicesPolicy(grant.services ? grantScale(grant.services) : undefined);
+}
 export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   keys(
     grant,
@@ -81,18 +123,40 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
       'courts',
     ],
   );
-  if (grant.transit) require(publicEqual(grant.transit, PUBLIC_TRANSIT_GRANT));
+  if (grant.transit)
+    require(
+      scaledGrantValid(
+        grant.transit,
+        PUBLIC_TRANSIT_GRANT,
+        publicTransitGrant,
+        assertPublicTransitScale,
+      ),
+    );
   require(grant.actions.includes('set-transit') === !!grant.transit);
   if (grant.logistics) require(publicEqual(grant.logistics, PUBLIC_LOGISTICS_GRANT));
   require(grant.actions.includes('set-logistics') === !!grant.logistics);
-  if (grant.courts) require(publicEqual(grant.courts, PUBLIC_COURTS_GRANT));
+  if (grant.courts)
+    require(
+      scaledGrantValid(grant.courts, PUBLIC_COURTS_GRANT, publicCourtsGrant, assertCourtScale),
+    );
   require(grant.actions.includes('set-courts') === !!grant.courts);
   require(grant.actions.includes('rule-case') === !!grant.courts);
   if (grant.relief) require(publicEqual(grant.relief, PUBLIC_RELIEF_GRANT));
   require(grant.actions.includes('set-relief') === !!grant.relief);
-  if (grant.services) require(publicEqual(grant.services, PUBLIC_SERVICES_GRANT));
+  if (grant.services)
+    require(
+      scaledGrantValid(
+        grant.services,
+        PUBLIC_SERVICES_GRANT,
+        publicServicesGrant,
+        assertPublicServicesScale,
+      ),
+    );
   require(grant.actions.includes('set-services') === !!grant.services);
-  if (grant.offices) require(publicEqual(grant.offices, PUBLIC_OFFICES_GRANT));
+  if (grant.offices)
+    require(
+      scaledGrantValid(grant.offices, PUBLIC_OFFICES_GRANT, publicOfficesGrant, assertOfficeScale),
+    );
   require(grant.actions.includes('remove-officer') === !!grant.offices);
   require(grant.actions.includes('set-bank') === !!grant.offices);
   if (grant.actions.includes('set-immigration')) require(!!grant.offices);
@@ -228,7 +292,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     keys(a, ['kind', 'expectedRevision', 'terms']);
     require(!!grant.courts && a.expectedRevision >= 1);
     try {
-      assertCourtTerms(a.terms);
+      assertCourtTerms(a.terms, grantCourtsPolicy(grant));
     } catch {
       require(false);
     }
@@ -303,7 +367,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
     require(!!grant.transit && a.expectedRevision >= 1);
     keys(a.terms, ['fare', 'headwayMinutes', 'seats', 'speedFactor', 'costPerDeparture']);
     try {
-      assertPublicTransitTerms(a.terms);
+      assertPublicTransitTerms(a.terms, grantTransitPolicy(grant));
     } catch {
       require(false);
     }
@@ -312,7 +376,7 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
   if (a.kind === 'set-services') {
     require(!!grant.services && a.expectedRevision >= 1);
     try {
-      assertPublicServicesTerms(a.terms);
+      assertPublicServicesTerms(a.terms, grantServicesPolicy(grant));
     } catch {
       require(false);
     }
@@ -379,11 +443,15 @@ export function publicActionNeedsCatalogs(a: PublicAction): boolean {
  * town's. Recorded actions are not checked against catalogs again (appliers use
  * `assertPublicAction` alone), so a past decision replays whatever the catalogs say today.
  */
-export function assertPublicActionForTown(a: PublicAction, catalogs: PublicTermsCatalogs): void {
+export function assertPublicActionForTown(
+  a: PublicAction,
+  catalogs: PublicTermsCatalogs,
+  grant: PublicJurisdictionGrant,
+): void {
   if (a.kind === 'set-housing') assertPublicHousingTermsForTown(a.terms, catalogs.goods);
   else if (a.kind === 'set-employment') assertPublicEmploymentTermsForTown(a.terms, catalogs);
   else if (a.kind === 'set-services')
-    assertPublicServicesTermsForTown(a.terms, catalogs.occupations);
+    assertPublicServicesTermsForTown(a.terms, catalogs.occupations, grantServicesPolicy(grant));
 }
 export function publicEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;

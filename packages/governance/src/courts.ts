@@ -1,4 +1,9 @@
-import { PUBLIC_COURTS_GRANT, type PublicAction, type PublicGovernanceState } from './model';
+import {
+  PUBLIC_COURTS_GRANT,
+  type PublicAction,
+  type PublicCourtsGrant,
+  type PublicGovernanceState,
+} from './model';
 import { assertPublicGrant, publicId, publicText, publicTime } from './validation';
 
 /**
@@ -30,6 +35,66 @@ export const TOWN_COURTS_POLICY = {
   maxRemedySoughtChars: 500,
   maxAnswerChars: 2_000,
 } as const;
+/**
+ * A town's money scale for its court, from its definition: the largest payment one ruling may
+ * order. A town whose definition gives one runs `town-courts-v2`, the same court with that bound;
+ * without one it runs `town-courts-v1` and its bounds above, unchanged.
+ */
+export type CourtScale = { readonly maxOrderedPayment: number };
+export const TOWN_COURTS_SCALED_VERSION = 'town-courts-v2';
+type CourtBounds = {
+  readonly [K in keyof (typeof TOWN_COURTS_POLICY)['bounds']]: {
+    readonly min: number;
+    readonly max: number;
+  };
+};
+export type TownCourtsPolicy =
+  | typeof TOWN_COURTS_POLICY
+  | (Omit<typeof TOWN_COURTS_POLICY, 'version' | 'bounds'> & {
+      readonly version: typeof TOWN_COURTS_SCALED_VERSION;
+      readonly bounds: CourtBounds;
+    });
+export type TownCourtsVersion = TownCourtsPolicy['version'];
+/** Throws `invalid-court-scale`. */
+export function assertCourtScale(scale: CourtScale): void {
+  if (
+    !scale ||
+    typeof scale !== 'object' ||
+    Array.isArray(scale) ||
+    Object.keys(scale).length !== 1 ||
+    !scaleMoney(scale.maxOrderedPayment)
+  )
+    throw Error('invalid-court-scale');
+}
+/** The court policy a town runs: v1 without a scale, v2 with the scale's bound. */
+export function townCourtsPolicy(scale?: CourtScale): TownCourtsPolicy {
+  if (scale === undefined) return TOWN_COURTS_POLICY;
+  assertCourtScale(scale);
+  return {
+    ...TOWN_COURTS_POLICY,
+    version: TOWN_COURTS_SCALED_VERSION,
+    bounds: {
+      ...TOWN_COURTS_POLICY.bounds,
+      maxOrderedPayment: { min: 0, max: scale.maxOrderedPayment },
+    },
+  };
+}
+/** The scale a court policy was made from (undefined for v1). */
+export function courtScaleOf(policy: TownCourtsPolicy): CourtScale | undefined {
+  return policy.version === TOWN_COURTS_SCALED_VERSION
+    ? { maxOrderedPayment: policy.bounds.maxOrderedPayment.max }
+    : undefined;
+}
+/** The court grant of a town of this scale (v2 records the scale its terms are checked against). */
+export function publicCourtsGrant(scale?: CourtScale): PublicCourtsGrant {
+  if (scale === undefined) return PUBLIC_COURTS_GRANT;
+  assertCourtScale(scale);
+  return {
+    ...PUBLIC_COURTS_GRANT,
+    version: TOWN_COURTS_SCALED_VERSION,
+    scale: { maxOrderedPayment: scale.maxOrderedPayment },
+  };
+}
 export type CourtTerms = {
   readonly filingFee: number;
   readonly maxOrderedPayment: number;
@@ -112,7 +177,7 @@ export type CourtCase = {
   readonly closedAt?: number;
 };
 export type PublicCourtsState = {
-  readonly policy: typeof TOWN_COURTS_POLICY;
+  readonly policy: TownCourtsPolicy;
   readonly terms: CourtTermsRevision;
   readonly cases: Readonly<Record<string, CourtCase>>;
   readonly caseCount: number;
@@ -144,7 +209,7 @@ export type CourtEvent =
     };
 /** Cases that lapsed at one boundary. */
 export type CourtsSettlement = {
-  readonly policyVersion: typeof TOWN_COURTS_POLICY.version;
+  readonly policyVersion: TownCourtsVersion;
   readonly at: number;
   readonly lapsed: readonly string[];
 };
@@ -156,9 +221,12 @@ const fail = (reason = 'invalid-court-event'): never => {
 export const courtCaseId = (n: number) => `case-${n}`;
 export const courtRecordKey = (r: CourtRecordRef) => `${r.kind}:${r.id}`;
 const money = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+/** A scale bound: a positive amount within the safe integers. */
+const scaleMoney = (n: unknown): n is number => money(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER;
 
-export function assertCourtTerms(t: CourtTerms): void {
-  const b = TOWN_COURTS_POLICY.bounds;
+/** Within the bounds of the court policy in force (`TOWN_COURTS_POLICY` for v1). */
+export function assertCourtTerms(t: CourtTerms, policy: Pick<TownCourtsPolicy, 'bounds'>): void {
+  const b = policy.bounds;
   const within = (v: unknown, r: { min: number; max: number }, whole: boolean) =>
     money(v) && v >= r.min && v <= r.max && (!whole || Number.isSafeInteger(v));
   if (
@@ -191,12 +259,15 @@ export function assertCourtRemedy(r: CourtRemedy): void {
 }
 
 /** Trusted extension at town creation: the court's actions join the public grant. */
-export function enablePublicCourtsAuthority(s: PublicGovernanceState): PublicGovernanceState {
+export function enablePublicCourtsAuthority(
+  s: PublicGovernanceState,
+  scale?: CourtScale,
+): PublicGovernanceState {
   if (s.grant.courts) throw Error('public-courts-already-enabled');
   const grant = {
     ...s.grant,
     actions: [...s.grant.actions, 'set-courts' as const, 'rule-case' as const],
-    courts: PUBLIC_COURTS_GRANT,
+    courts: publicCourtsGrant(scale),
   };
   assertPublicGrant(grant);
   return { ...s, grant };
@@ -205,11 +276,17 @@ export function enablePublicCourtsAuthority(s: PublicGovernanceState): PublicGov
  * The town starts with a working court on its founding terms: the fee, payment cap, pending limit
  * and docket are the town's calibration (its definition's institutions), within the bounds above.
  */
-export function createPublicCourtsState(at: number, founding: CourtTerms): PublicCourtsState {
+export function createPublicCourtsState(
+  at: number,
+  founding: CourtTerms,
+  /** The town's court scale (its definition's); absent: town-courts-v1. */
+  scale?: CourtScale,
+): PublicCourtsState {
   if (!publicTime(at)) throw Error('invalid-public-courts-founding');
-  assertCourtTerms(founding);
+  const policy = townCourtsPolicy(scale);
+  assertCourtTerms(founding, policy);
   return {
-    policy: TOWN_COURTS_POLICY,
+    policy,
     terms: {
       revision: 1,
       terms: { ...founding },
@@ -236,7 +313,7 @@ export function decideCourtTermsChange(input: {
 }): CourtTermsChanged {
   const s = input.state;
   if (input.expectedRevision !== s.terms.revision) throw Error('court-terms-revision-conflict');
-  assertCourtTerms(input.terms);
+  assertCourtTerms(input.terms, s.policy);
   const t = input.terms;
   return {
     previousRevision: s.terms.revision,
@@ -260,7 +337,7 @@ export function applyCourtTermsChange(
 ): PublicCourtsState {
   if (c.previousRevision !== s.terms.revision || c.next.revision !== s.terms.revision + 1)
     throw Error('court-terms-revision-conflict');
-  assertCourtTerms(c.next.terms);
+  assertCourtTerms(c.next.terms, s.policy);
   return { ...s, terms: structuredClone(c.next) };
 }
 

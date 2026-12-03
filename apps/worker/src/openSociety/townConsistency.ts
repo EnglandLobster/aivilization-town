@@ -1,5 +1,16 @@
 import { assertPublicBankTerms } from '@aivilization/credit';
-import { assertCourtTerms, assertPublicOffices } from '@aivilization/governance';
+import {
+  assertCourtTerms,
+  assertPublicOffices,
+  publicCourtsGrant,
+  publicOfficesGrant,
+  publicOfficesPolicy,
+  publicServicesGrant,
+  publicTransitGrant,
+  townCourtsPolicy,
+} from '@aivilization/governance';
+import { publicServicesPolicy, publicTransitPolicy } from '@aivilization/society';
+import { materialsPolicyOf } from './materialPolicy';
 import { assertResourcePrincipalPolicy } from '@aivilization/authority';
 import {
   PUBLIC_GOVERNANCE_POLICY,
@@ -61,7 +72,9 @@ import { openTownFeatures } from './openTownFeatures';
  * that definition. What says how a mechanism works (a policy version with its structural bounds
  * and caps: material extraction, the parcel network, the public procedure) is code, and the world's
  * recorded copy must equal the version this code runs (`publicEqual` with the domain's constant).
- * Definition-scaled caps (scale track S3) will arrive as new versions a definition names.
+ * Definition-scaled bounds (scale track S3: the court, offices, transit, public services and
+ * material caps) are recorded as the policy and grant the definition's scale gives, the v1 ones
+ * without it, and are checked equal to them here: a scaled bound is never a way past this check.
  */
 export function assertTownConsistency(
   world: WorldProjection,
@@ -108,23 +121,45 @@ export function assertTownConsistency(
     throw Error('inconsistent-resource-principals-state');
   if (!!world.publicBank !== !!grant?.offices) throw Error('inconsistent-public-offices-state');
   if (!!world.publicCourts !== !!grant?.courts) throw Error('inconsistent-public-courts-state');
-  if (world.publicCourts) assertCourtTerms(world.publicCourts.terms.terms);
+  // Scaled institutions (scale track S3): the recorded policy and grant are the ones the town's
+  // definition gives (v1 without its scale entry), and the terms in force are within them.
+  const scale = definition.scale ?? {};
+  if (world.publicCourts) {
+    const policy = townCourtsPolicy(scale.courts);
+    if (!publicEqual(world.publicCourts.policy, policy))
+      throw Error('unsupported-town-courts-policy');
+    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts)))
+      throw Error('inconsistent-public-courts-grant');
+    assertCourtTerms(world.publicCourts.terms.terms, policy);
+  }
   if (!!world.publicRelief !== !!grant?.relief) throw Error('inconsistent-public-relief-state');
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
   if (!!world.publicTransit !== !!grant?.transit) throw Error('inconsistent-public-transit-state');
   if (world.publicTransit) {
-    assertPublicTransitTerms(world.publicTransit.current.terms);
+    const policy = publicTransitPolicy(scale.transit);
+    if (!publicEqual(world.publicTransit.policy, policy))
+      throw Error('unsupported-public-transit-policy');
+    if (!publicEqual(grant?.transit, publicTransitGrant(scale.transit)))
+      throw Error('inconsistent-public-transit-grant');
+    assertPublicTransitTerms(world.publicTransit.current.terms, policy);
     const held = Object.values(world.publicTransit.rides).reduce((a, r) => a + r.fare, 0);
     if (Math.abs(held - world.publicTransit.escrow) > 1e-9)
       throw Error('inconsistent-public-transit-escrow');
   }
   if (!!world.publicServices !== !!grant?.services)
     throw Error('inconsistent-public-services-state');
-  if (world.publicServices)
+  if (world.publicServices) {
+    const policy = publicServicesPolicy(scale.publicServices);
+    if (!publicEqual(world.publicServices.policy, policy))
+      throw Error('unsupported-public-services-policy');
+    if (!publicEqual(grant?.services, publicServicesGrant(scale.publicServices)))
+      throw Error('inconsistent-public-services-grant');
     assertPublicServicesTermsForTown(
       world.publicServices.current.terms,
       requireOccupationCatalog(policies),
+      policy,
     );
+  }
   if (!!world.residentLogistics !== !!grant?.logistics)
     throw Error('inconsistent-town-logistics-state');
   if (world.residentLogistics) {
@@ -133,8 +168,22 @@ export function assertTownConsistency(
     assertLogisticsTerms(world.residentLogistics.current.terms);
   }
   if (world.publicBank) assertPublicBankTerms(world.publicBank.terms);
-  if (world.publicGovernance?.authority.offices)
-    assertPublicOffices(world.publicGovernance.authority.offices.offices);
+  const offices = world.publicGovernance?.authority.offices;
+  if (offices) {
+    const policy = publicOfficesPolicy(scale.offices);
+    if (!publicEqual(offices.policy, policy)) throw Error('unsupported-public-offices-policy');
+    if (!publicEqual(grant?.offices, publicOfficesGrant(scale.offices)))
+      throw Error('inconsistent-public-offices-grant');
+    assertPublicOffices(offices.offices, policy);
+  }
+  if (world.materials) {
+    const caps = materialsPolicyOf(definition);
+    if (
+      world.materials.policy.maxStocks !== caps.maxStocks ||
+      world.materials.policy.maxJobs !== caps.maxJobs
+    )
+      throw Error('inconsistent-materials-caps');
+  }
   if (!!world.premises?.resourcePrincipals !== !!grant?.construction)
     throw Error('inconsistent-premises-principals-state');
   if (world.premises?.resourcePrincipals && !world.materials?.resourcePrincipals)

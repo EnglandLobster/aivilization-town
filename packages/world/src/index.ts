@@ -105,3 +105,4 @@ export * from './townFounding';
 export * from './townPopulation';
 export * from './townInstitutions';
 export * from './townFeatures';
+export * from './townScale';

@@ -91,10 +91,16 @@ export function seedPublicGovernance(
   );
   const paid = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
   const relieving = options.relief ? enablePublicReliefAuthority(paid) : paid;
-  const riding = options.transit ? enablePublicTransitAuthority(relieving) : relieving;
-  const serving = options.services ? enablePublicServicesAuthority(riding) : riding;
+  // Scaled institutions (the definition's scale part) run their v2 grants and bounds.
+  const scale = definition.scale ?? {};
+  const riding = options.transit
+    ? enablePublicTransitAuthority(relieving, scale.transit)
+    : relieving;
+  const serving = options.services
+    ? enablePublicServicesAuthority(riding, scale.publicServices)
+    : riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
-  const paying = options.courts ? enablePublicCourtsAuthority(shipping) : shipping;
+  const paying = options.courts ? enablePublicCourtsAuthority(shipping, scale.courts) : shipping;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
@@ -102,9 +108,11 @@ export function seedPublicGovernance(
           offices: foundingPublicOffices(
             requireInstitutionTerms(definition, 'offices'),
             officeLeversOf(paying, immigration),
+            scale.offices,
           ),
           at: world.clock.now,
           immigration,
+          ...(scale.offices ? { scale: scale.offices } : {}),
         })
       : paying,
     institutionPolicy: createAivilizationTownGovernancePolicy(definition),

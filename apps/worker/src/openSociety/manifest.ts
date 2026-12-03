@@ -10,7 +10,7 @@ import {
   createPublicTransitState,
   OPEN_LABOR_VERSION,
   PHYSICAL_HOUSING_REST_POLICY,
-  PUBLIC_TRANSIT_POLICY,
+  publicTransitPolicy,
 } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
 import { enableResourcePrincipalsEvent } from '@aivilization/world';
@@ -599,6 +599,7 @@ export function createOpenSocietyManifest(input: {
             at: premisesWorld.clock.now,
             stops: layout.settlements.map((settlement) => settlement.gatewayLocationId),
             terms: requireInstitutionTerms(definition, 'transit'),
+            ...(definition.scale?.transit ? { scale: definition.scale.transit } : {}),
           }),
         }
       : {}),
@@ -610,6 +611,7 @@ export function createOpenSocietyManifest(input: {
             premisesWorld.clock.now,
             settlements,
             requireInstitutionTerms(definition, 'publicServices'),
+            definition.scale?.publicServices,
           ),
         }
       : {}),
@@ -629,6 +631,7 @@ export function createOpenSocietyManifest(input: {
           publicCourts: createPublicCourtsState(
             premisesWorld.clock.now,
             requireInstitutionTerms(definition, 'courts'),
+            definition.scale?.courts,
           ),
         }
       : {}),
@@ -1027,7 +1030,7 @@ export function createOpenSocietyManifest(input: {
             ...(input.publicPayments ? { publicPayments: PUBLIC_PAYMENTS_GRANT.version } : {}),
             ...(input.publicOffices
               ? {
-                  publicOffices: PUBLIC_OFFICES_POLICY.version,
+                  publicOffices: publicOfficesPolicy(definition.scale?.offices).version,
                   publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
                 }
               : {}),
@@ -1098,7 +1101,7 @@ export function createOpenSocietyManifest(input: {
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
-      ...(input.courts ? { courts: TOWN_COURTS_POLICY.version } : {}),
+      ...(input.courts ? { courts: townCourtsPolicy(definition.scale?.courts).version } : {}),
       ...(input.townArchive ? { townArchive: TOWN_ARCHIVE_POLICY.version } : {}),
       ...(input.residentProvision
         ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
@@ -1106,8 +1109,10 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentSpending
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
         : {}),
-      ...(input.transit ? { transit: PUBLIC_TRANSIT_POLICY.version } : {}),
-      ...(input.publicServices ? { publicServices: PUBLIC_SERVICES_POLICY.version } : {}),
+      ...(input.transit ? { transit: publicTransitPolicy(definition.scale?.transit).version } : {}),
+      ...(input.publicServices
+        ? { publicServices: publicServicesPolicy(definition.scale?.publicServices).version }
+        : {}),
       ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
       ...layout.provenance,
       mode: 'experimental-open-agent',
@@ -1261,11 +1266,14 @@ function foundingPublicServices(
   at: number,
   settlements: number,
   founding: PublicServicesFoundingTerms,
+  /** The definition's public services scale; absent: public-services-v1. */
+  scale?: PublicServicesScale,
 ) {
   const occupations = requireOccupationCatalog(policies);
   return createPublicServicesState({
     at,
     occupations,
+    ...(scale ? { scale } : {}),
     terms: foundingPublicServicesTerms({
       founding,
       occupations,
@@ -1322,10 +1330,10 @@ function assertDefinitionCovers(
 }
 import {
   PUBLIC_GOVERNANCE_POLICY,
-  PUBLIC_OFFICES_POLICY,
   PUBLIC_PAYMENTS_GRANT,
-  TOWN_COURTS_POLICY,
   createPublicCourtsState,
+  publicOfficesPolicy,
+  townCourtsPolicy,
 } from '@aivilization/governance';
 import { initialPublicBank, PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { publicBankWorldPolicies } from '@aivilization/world';
@@ -1355,8 +1363,9 @@ import {
   foundingPublicServicesTerms,
   foundingRecruitmentCycle,
   PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
-  PUBLIC_SERVICES_POLICY,
+  publicServicesPolicy,
   type PublicEmploymentFoundingTerms,
+  type PublicServicesScale,
   type PublicServicesFoundingTerms,
 } from '@aivilization/society';
 import {

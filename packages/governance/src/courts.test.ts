@@ -1,3 +1,4 @@
+import { TOWN_COURTS_POLICY } from './index';
 import { expect, test } from 'vitest';
 import {
   applyCourtEvent,
@@ -17,6 +18,11 @@ import {
   enablePublicPaymentsAuthority,
   nextCourtsBoundary,
   preparePublicOfficeAct,
+  assertPublicGrant,
+  courtScaleOf,
+  publicCourtsGrant,
+  townCourtsPolicy,
+  PUBLIC_COURTS_GRANT,
   type CourtEvent,
   type PublicAction,
   type PublicCourtsState,
@@ -53,7 +59,7 @@ const rule = (caseId: string, expectedRevision: number, remedy: unknown) =>
   >;
 
 test('founding terms are within bounds; a change is bounded, revisioned and keeps filed cases', () => {
-  expect(() => assertCourtTerms(FOUNDING_COURT_TERMS)).not.toThrow();
+  expect(() => assertCourtTerms(FOUNDING_COURT_TERMS, TOWN_COURTS_POLICY)).not.toThrow();
   for (const bad of [
     { ...FOUNDING_COURT_TERMS, filingFee: -1 },
     { ...FOUNDING_COURT_TERMS, filingFee: 501 },
@@ -64,7 +70,9 @@ test('founding terms are within bounds; a change is bounded, revisioned and keep
     { ...FOUNDING_COURT_TERMS, docketCapacity: 1.5 },
     { ...FOUNDING_COURT_TERMS, extra: 1 },
   ])
-    expect(() => assertCourtTerms(bad as never)).toThrow('court-terms-outside-bounds');
+    expect(() => assertCourtTerms(bad as never, TOWN_COURTS_POLICY)).toThrow(
+      'court-terms-outside-bounds',
+    );
   let s = createPublicCourtsState(0, FOUNDING_COURT_TERMS);
   s = applied(s, file(s, 10));
   const source = {
@@ -310,4 +318,87 @@ test('the court in the public grant: the mayor and a direct proposal set terms; 
   ).toMatchObject({
     reason: 'public-office-holder-required',
   });
+});
+
+test('town-courts-v2: the scale bounds terms and rides on the grant; v1 is unchanged', () => {
+  expect(townCourtsPolicy()).toBe(TOWN_COURTS_POLICY);
+  expect(publicCourtsGrant()).toBe(PUBLIC_COURTS_GRANT);
+  const v2 = townCourtsPolicy({ maxOrderedPayment: 50_000 });
+  expect(v2.version).toBe('town-courts-v2');
+  expect(courtScaleOf(v2)).toEqual({ maxOrderedPayment: 50_000 });
+  expect(courtScaleOf(TOWN_COURTS_POLICY)).toBeUndefined();
+  const big = { ...FOUNDING_COURT_TERMS, maxOrderedPayment: 50_000 };
+  expect(() => assertCourtTerms(big, TOWN_COURTS_POLICY)).toThrow('court-terms-outside-bounds');
+  expect(() => assertCourtTerms(big, v2)).not.toThrow();
+  expect(() => assertCourtTerms({ ...big, maxOrderedPayment: 50_001 }, v2)).toThrow();
+  for (const bad of [{ maxOrderedPayment: 0 }, { maxOrderedPayment: Number.NaN }, {}])
+    expect(() => townCourtsPolicy(bad as never)).toThrow('invalid-court-scale');
+
+  const residents = ['a', 'b'];
+  const base = createPublicGovernanceState(
+    {
+      id: 'town',
+      source: { kind: 'explicit-scenario-grant', version: 'fixture-v1', description: 'Fixture.' },
+      residents,
+      actions: ['set-tax', 'set-procedure', 'invalidate-decision'],
+    },
+    {
+      electorate: residents,
+      minimumTurnout: 1,
+      minimumYes: 1,
+      allowVoteChanges: true,
+      minimumVotingMs: 100,
+      maximumVotingMs: 1000,
+      executionWindowMs: 1000,
+      executors: 'electorate',
+    },
+  );
+  const scaled = enablePublicCourtsAuthority(base, { maxOrderedPayment: 50_000 });
+  expect(scaled.grant.courts).toEqual({
+    ...PUBLIC_COURTS_GRANT,
+    version: 'town-courts-v2',
+    scale: { maxOrderedPayment: 50_000 },
+  });
+  const propose = (s: typeof scaled, maxOrderedPayment: number) =>
+    decidePublicCommand(s, 'a', 0, {
+      type: 'propose',
+      id: 'p',
+      text: 'x',
+      action: {
+        kind: 'set-courts',
+        expectedRevision: 1,
+        terms: { ...FOUNDING_COURT_TERMS, maxOrderedPayment },
+      },
+      closesAt: 100,
+      expectedProcedureRevision: 1,
+    });
+  expect(propose(scaled, 50_000)).toMatchObject({ accepted: true });
+  expect(propose(scaled, 50_001)).toMatchObject({ accepted: false });
+  expect(propose(enablePublicCourtsAuthority(base), 50_000)).toMatchObject({ accepted: false });
+  // A grant whose scale was tampered with, or a v2 version without a scale, is not a grant.
+  const tampered = {
+    ...scaled.grant,
+    courts: { ...scaled.grant.courts!, version: 'town-courts-v1' },
+  };
+  expect(() => assertPublicGrant(tampered as never)).toThrow('invalid-public-governance');
+  const { scale: _scale, ...unscaled } = { ...PUBLIC_COURTS_GRANT, scale: 1 };
+  void _scale;
+  expect(() =>
+    assertPublicGrant({
+      ...scaled.grant,
+      courts: { ...unscaled, version: 'town-courts-v2' } as never,
+    }),
+  ).toThrow('invalid-public-governance');
+  // The state records the scaled policy; its appliers check against it.
+  const state = createPublicCourtsState(
+    0,
+    { ...FOUNDING_COURT_TERMS, maxOrderedPayment: 40_000 },
+    {
+      maxOrderedPayment: 50_000,
+    },
+  );
+  expect(state.policy).toEqual(v2);
+  expect(() =>
+    createPublicCourtsState(0, { ...FOUNDING_COURT_TERMS, maxOrderedPayment: 40_000 }),
+  ).toThrow('court-terms-outside-bounds');
 });

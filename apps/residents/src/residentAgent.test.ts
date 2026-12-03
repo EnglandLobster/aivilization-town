@@ -1652,3 +1652,65 @@ test.each([
     expect(t.trace()).toMatchObject({ conversation: { compactNext: closes } });
   },
 );
+
+test('a handoff that fails at the threshold keeps the earlier one: a wait without a summary erases nothing', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('schedule_wait', { until: 5000, summary: '' })]),
+      new Error('socket hang up'), // the handoff completion
+    ],
+    undefined,
+    { compactTokens: 50 },
+  );
+  const result = await t.run(undefined, 40, { previousHandoff: '我在攒钱开面包店。' });
+  expect(result).toMatchObject({ status: 'completed', summary: '我在攒钱开面包店。' });
+  expect(t.trace()).toMatchObject({
+    end: 'waiting',
+    conversation: { compactNext: true, handoff: 'failed' },
+  });
+  // With text of its own the wake adds it after the earlier handoff, as after an overflow.
+  const u = driverWith(
+    [
+      say('今天去看了店面。', [call('schedule_wait', { until: 5000, summary: '' })]),
+      new Error('socket hang up'),
+    ],
+    undefined,
+    { compactTokens: 50 },
+  );
+  expect((await u.run(undefined, 40, { previousHandoff: '我在攒钱开面包店。' })).summary).toBe(
+    '我在攒钱开面包店。\n\n今天去看了店面。',
+  );
+  // An empty reply below the threshold leaves the earlier handoff too.
+  const v = driverWith([say('')]);
+  expect((await v.run(undefined, 40, { previousHandoff: '等 r2 回信。' })).summary).toBe(
+    '等 r2 回信。',
+  );
+  // A failure before any step does as well, rather than a placeholder.
+  const w = driverWith([new Error('socket hang up')]);
+  expect(await w.run(undefined, 40, { previousHandoff: '等 r2 回信。' })).toMatchObject({
+    status: 'provider-error',
+    summary: '等 r2 回信。',
+  });
+});
+
+test('tool results count toward the size at once: a step with a large result reaches the hard limit at that step', async () => {
+  const big = 'x'.repeat(6_000); // about 2,000 tokens at three characters each
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('交接。'), // the closing completion
+    ],
+    () => okResult({ text: big }),
+    { compactTokens: 1_000, hardLimitTokens: 1_500 },
+  );
+  // The provider reports 100 prompt tokens: without the step's result the wake would go on.
+  const result = await t.run();
+  const closing = t.provider.requests[1]!;
+  expect(closing.toolChoice).toBe('none');
+  expect(last(closing)).toMatch(/^CONVERSATION FULL/);
+  expect(result).toMatchObject({ status: 'completed', summary: '交接。' });
+  expect(t.trace()).toMatchObject({
+    end: 'conversation-full',
+    conversation: { compactNext: true },
+  });
+});

@@ -250,9 +250,16 @@ export async function runResidentAgentWake(
   // After the budget, step limit, soft deadline or hard size limit, one completion without tools
   // asks for the handoff.
   let closing: 'budget-exhausted' | 'step-limit' | 'time-limit' | 'conversation-full' | undefined;
+  // A message appended after the last completion counts toward the conversation's size at
+  // once (estimated), so a step whose results are large reaches the hard limit at that step,
+  // not one completion later; the next completion's usage replaces the estimate.
+  const append = (message: ChatMessage) => {
+    messages.push(message);
+    sizeTokens += Math.ceil(JSON.stringify(message).length / CHARS_PER_TOKEN);
+  };
   const answerUnrun = (calls: readonly { readonly id: string }[], content = NOT_RUN_WAKE_ENDED) => {
     // Every call needs an answer before the conversation can go on.
-    for (const call of calls) messages.push({ role: 'tool', toolCallId: call.id, content });
+    for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
   const complete = async (toolChoice: 'none' | undefined) => {
     const from = input.now();
@@ -325,7 +332,7 @@ export async function runResidentAgentWake(
             toolCallId: call.id,
             source: toolCallRecordSource(input.actorId, answered),
           });
-        messages.push({ role: 'tool', toolCallId: call.id, content });
+        append({ role: 'tool', toolCallId: call.id, content });
         if (outcome.capability === 'schedule.wait' && outcome.ok) {
           stop = 'waiting';
           // The handoff the resident wrote for the wait wins over text in the same reply, which

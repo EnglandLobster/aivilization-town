@@ -377,7 +377,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         openReason = 'context-overflow';
       }
       const { end, error, sizeTokens, compactNext, handoff, usage, commands } = wake;
-      let summary = wake.summary;
+      // The handoff this wake began with. The turn's summary is the next wake's previousHandoff,
+      // which a new conversation opens with: a wake that leaves none must not erase it.
+      const previousHandoff =
+        typeof context.previousHandoff === 'string' ? context.previousHandoff : '';
+      let summary =
+        handoff === 'failed'
+          ? // The handoff asked for at the threshold failed: the next conversation opens with the
+            // earlier one and what this wake left, as after an overflow.
+            [previousHandoff, wake.summary].filter(Boolean).join('\n\n')
+          : wake.summary || previousHandoff;
       const overflow = end === 'context-overflow';
       // An overflow after completed steps keeps them and ends the wake like the hard limit, but
       // with no handoff: the conversation cannot take the request that would ask for one.
@@ -415,16 +424,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       if (overflow && cutOffKept !== undefined) {
         // The next conversation opens with the handoff this wake began with and the last thing
         // the resident wrote in it, and a note that says so.
-        const before = context.previousHandoff;
         summary =
-          [typeof before === 'string' ? before : '', wake.lastText].filter(Boolean).join('\n\n') ||
+          [previousHandoff, wake.lastText].filter(Boolean).join('\n\n') ||
           `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
         saveResidentConversation(
           options.directory,
           conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
         );
       } else if (status === 'provider-error') {
-        summary = wake.lastText || `(no handoff: ${end} after ${commands} tool calls)`;
+        summary =
+          wake.lastText || previousHandoff || `(no handoff: ${end} after ${commands} tool calls)`;
         // A conversation found too large, or refused for what it holds, is not continued: the
         // next wake opens a new one, with or without this wake's completed steps on file.
         const closed = overflowed !== undefined || compactNext;

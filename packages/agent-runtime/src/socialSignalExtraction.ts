@@ -106,7 +106,10 @@ export function validateSocialSignalTurnExtractions(input: {
     ) {
       continue;
     }
-    if (entry.signals.length === 0 || entry.signals.some((signal) => !isSocialSignalName(signal.signal))) {
+    if (
+      entry.signals.length === 0 ||
+      entry.signals.some((signal) => !isSocialSignalName(signal.signal))
+    ) {
       return undefined;
     }
     if (

@@ -25,9 +25,7 @@ export const REGIONAL_POOL_KEY_SEPARATOR = '::';
  * stable address even when regional markets are off.
  */
 export function resolveRegionId(regionId: string | undefined): string {
-  return regionId === undefined || regionId.length === 0
-    ? DEFAULT_MARKET_REGION_ID
-    : regionId;
+  return regionId === undefined || regionId.length === 0 ? DEFAULT_MARKET_REGION_ID : regionId;
 }
 
 /**

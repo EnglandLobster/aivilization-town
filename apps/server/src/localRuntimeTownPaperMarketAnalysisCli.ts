@@ -18,11 +18,13 @@ export type LocalRuntimeTownPaperMarketAnalysisCliConfig = {
   };
 };
 
-export function resolveLocalRuntimeTownPaperMarketAnalysisCliConfig(input: {
-  readonly argv?: readonly string[];
-  readonly cwd?: string;
-  readonly now?: number;
-} = {}): LocalRuntimeTownPaperMarketAnalysisCliConfig {
+export function resolveLocalRuntimeTownPaperMarketAnalysisCliConfig(
+  input: {
+    readonly argv?: readonly string[];
+    readonly cwd?: string;
+    readonly now?: number;
+  } = {},
+): LocalRuntimeTownPaperMarketAnalysisCliConfig {
   const options = parseOptions(input.argv ?? []);
   const cwd = input.cwd ?? process.cwd();
   const realWorldWindow = resolveRealWorldWindow(options);

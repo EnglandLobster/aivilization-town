@@ -254,8 +254,9 @@ function renderNormalizedPriceSeries(series: readonly (readonly MarketOhlcBar[])
   const paths = normalized
     .map((item, index) => {
       const path = item.points
-        .map((point, pointIndex) =>
-          `${pointIndex === 0 ? 'M' : 'L'} ${x(point.observedAt)} ${y(point.value)}`,
+        .map(
+          (point, pointIndex) =>
+            `${pointIndex === 0 ? 'M' : 'L'} ${x(point.observedAt)} ${y(point.value)}`,
         )
         .join(' ');
       return `<path d="${path}" fill="none" stroke="${colors[index]}" stroke-width="2"/><text x="${80 + index * 210}" y="28" fill="${colors[index]}" font-size="13">${escapeXml(item.commodityId)}</text>`;

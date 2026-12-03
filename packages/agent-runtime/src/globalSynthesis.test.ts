@@ -79,10 +79,7 @@ describe('deterministic global synthesis', () => {
     });
 
     const result = createDeterministicGlobalSynthesisResult(
-      createInput(
-        [production, healthcare],
-        createWorldContext({ health: 10 }),
-      ),
+      createInput([production, healthcare], createWorldContext({ health: 10 })),
     );
 
     expect(result.actions.map((action) => action.id)).toEqual(['see-doctor', 'produce-chip']);

@@ -35,7 +35,10 @@ try {
       actorId: 'a',
       turnId: kind,
       context: {},
-      signal: kind === 'timeout' ? globalThis.AbortSignal.timeout(1500) : new globalThis.AbortController().signal,
+      signal:
+        kind === 'timeout'
+          ? globalThis.AbortSignal.timeout(1500)
+          : new globalThis.AbortController().signal,
       invoke: async () => {
         throw Error('Fixture must not execute a resident action');
       },

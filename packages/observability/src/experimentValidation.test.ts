@@ -604,9 +604,7 @@ describe('experiment validation report', () => {
         ),
         ...createPriceSeriesFromReturns(
           'Alternating',
-          alternatingMagnitudes.map((magnitude, index) =>
-            index % 4 < 2 ? magnitude : -magnitude,
-          ),
+          alternatingMagnitudes.map((magnitude, index) => (index % 4 < 2 ? magnitude : -magnitude)),
         ),
       ],
       thresholds: {

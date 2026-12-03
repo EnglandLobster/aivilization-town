@@ -16,13 +16,11 @@
 
 下一层仍包括真实并发在途、故障接管、长期分区循环、物理多机及所有资源责任跨运行模式；不得以本切片完成宣称整个R01完成。
 
-
 ## 首次实际验收（已终止，失败保留）
 
 `apps/residents/scripts/verify-canonical-partition-handoff.mjs`已通过格式/lint并从实际revision756启动。输出目录`.local/canonical-cutover-20261007/partition-handoff-1`，先保存完整before-state、核对25名居民最新权威session与原CLI标记，再按每份文件摘要复制历史证据。启动两分区服务前后完整状态与journal相等；此后claim才允许原调度推进。
 
 进程session49901，日志`/tmp/canonical-partition-handoff.log`；运行中不能覆盖编译文件、重启native daemon或把旧副本视为新的世界。`verification.json`仅在服务/子进程完成并回放核验后生成。当前没有宣称session连续性或两分区交接已完成；分区归属配置已在原权威持久绑定，后续启动必须使用同一归属或明确实现迁移。
-
 
 首次运行最终停在revision763：p2居民已提交4项真实操作，供应商导出显示助手完成，但客户端没有收到结构化完成事件并在300秒后退出。失败、实际行动和完整回放均保留于`evidence/SOCIETY_CANONICAL_PARTITION_HANDOFF_FAILURE_2026-10-07.json`。上述session49901已终止，不是当前运行。
 
@@ -33,7 +31,6 @@
 交接先按字节复制证据，再持久保存内容寻址的来源证明（原标记精确字节及摘要、来源与目标、session、workspace），最后更新目标活动标记。源文件与旧observed-session不改写；重试核对证明。后续provider证据同时记录工作目录身份，真实完成时核对session和workspace。供应商内部丢失输出的具体机制尚未直接观测，不能仅凭此推断全部超时原因。
 
 修复已通过lint、全仓排序typecheck、residents及依赖build，全仓3306通过/1原跳过；11项针对测试覆盖旧标记兼容、跨目录续接、错误session/非法标识拒绝和分区客户端。第二次实际验收从revision763开始，目录`partition-handoff-2`，保持原静态分区归属，继续下一个自然机会，不重放失败轮次；真实结果以该目录verification.json为准，尚未据此宣称成功。
-
 
 ## 第二次真实结果（已终止）
 

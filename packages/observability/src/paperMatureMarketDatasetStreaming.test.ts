@@ -65,8 +65,9 @@ describe('streaming paper mature market dataset', () => {
     expect(readFileSync(join(artifactDir, 'artifact.json'), 'utf8')).toBe(
       `${JSON.stringify(expected.artifact, null, 2)}\n`,
     );
-    expect(readFileSync(join(artifactDir, 'transactions.jsonl'), 'utf8'))
-      .toBe(expected.trades.map((trade) => JSON.stringify(trade)).join('\n') + '\n');
+    expect(readFileSync(join(artifactDir, 'transactions.jsonl'), 'utf8')).toBe(
+      expected.trades.map((trade) => JSON.stringify(trade)).join('\n') + '\n',
+    );
   });
 
   test('checks the immutable source snapshot between both passes and after selection', async () => {
@@ -163,19 +164,21 @@ function createSource(
       byteLength: times.length * 100,
       sha256: `sha256:${hashDigit.repeat(64)}`,
     },
-    trades: times.map((observedAt, index): MarketTradeObservation => ({
-      observationId: `${partitionKey}-trade-${index + 1}`,
-      simulationId: 'sim-paper-market',
-      agentId: index % 2 === 0 ? 'agent-a' : 'agent-b',
-      commodityId: partitionKey === 'world-east' ? 'Fish' : 'Apple',
-      sourceEventId: `${partitionKey}-event-${index + 1}`,
-      sourceSequence: index + 1,
-      side: index % 2 === 0 ? 'sell' : 'buy',
-      observedAt,
-      price: 10,
-      commodityQuantity: 1,
-      currencyQuantity: 10,
-    })),
+    trades: times.map(
+      (observedAt, index): MarketTradeObservation => ({
+        observationId: `${partitionKey}-trade-${index + 1}`,
+        simulationId: 'sim-paper-market',
+        agentId: index % 2 === 0 ? 'agent-a' : 'agent-b',
+        commodityId: partitionKey === 'world-east' ? 'Fish' : 'Apple',
+        sourceEventId: `${partitionKey}-event-${index + 1}`,
+        sourceSequence: index + 1,
+        side: index % 2 === 0 ? 'sell' : 'buy',
+        observedAt,
+        price: 10,
+        commodityQuantity: 1,
+        currencyQuantity: 10,
+      }),
+    ),
   };
 }
 

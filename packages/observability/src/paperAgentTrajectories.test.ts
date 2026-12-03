@@ -75,9 +75,10 @@ describe('paper agent trajectory analysis', () => {
         residentialTransitionEventIds: ['home-guided-1'],
       },
     });
-    expect(
-      artifact.trajectories.find((row) => row.agentId === 'unguided-1'),
-    ).toMatchObject({ guidedEarly: false, laterEducationGuidanceCount: 1 });
+    expect(artifact.trajectories.find((row) => row.agentId === 'unguided-1')).toMatchObject({
+      guidedEarly: false,
+      laterEducationGuidanceCount: 1,
+    });
     expect(artifact.report.markdown).toContain('Observational correlation only');
     expect(artifact.report.markdown).toContain('not causal treatment effects');
     expect(artifact.run).toMatchObject({
@@ -328,10 +329,7 @@ function snapshot(
 }
 
 function createGuidance(
-  input: Omit<
-    PaperAgentTrajectoryArtifactInput['guidance'][number],
-    'planId'
-  >,
+  input: Omit<PaperAgentTrajectoryArtifactInput['guidance'][number], 'planId'>,
 ) {
   return { ...input, planId: input.objectiveId };
 }

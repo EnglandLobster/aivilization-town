@@ -97,7 +97,8 @@ type CanonicalSocialDialogueVariant = {
 const CANONICAL_SOCIAL_DIALOGUE_VARIANTS: readonly CanonicalSocialDialogueVariant[] = [
   {
     opening: (topic) => `I'd like to compare notes about ${topic}.`,
-    response: (topic) => `What part of ${topic} matters most to you right now? I want to hear your perspective.`,
+    response: (topic) =>
+      `What part of ${topic} matters most to you right now? I want to hear your perspective.`,
     goalShare: (topic) =>
       `It connects to my current plans, and I want to understand your perspective on ${topic}.`,
     continuation: (topic) => `Let's keep each other informed as we learn more about ${topic}.`,
@@ -105,7 +106,8 @@ const CANONICAL_SOCIAL_DIALOGUE_VARIANTS: readonly CanonicalSocialDialogueVarian
   {
     opening: (topic) => `Could we compare notes about ${topic} today?`,
     response: (topic) => `Gladly — your perspective on ${topic} would help me too.`,
-    goalShare: (topic) => `Here is how ${topic} fits my plans, but I would rather listen to you first.`,
+    goalShare: (topic) =>
+      `Here is how ${topic} fits my plans, but I would rather listen to you first.`,
     continuation: (topic) => `Let's stay in touch as ${topic} develops.`,
   },
   {
@@ -363,7 +365,10 @@ function scoreGoalRelevance(
   if (candidateJob !== undefined && [...goalTokens].some((token) => candidateJob.includes(token))) {
     score += 1;
   }
-  if (hasAny(goalTokens, ['work', 'job', 'income', 'employ', 'occupation']) && candidate.job !== null) {
+  if (
+    hasAny(goalTokens, ['work', 'job', 'income', 'employ', 'occupation']) &&
+    candidate.job !== null
+  ) {
     score += 0.75;
   }
   if (hasAny(goalTokens, ['study', 'education', 'learn', 'school'])) {
@@ -579,7 +584,10 @@ function latestObservationFocus(context: WorkerDomainRuntimeFactoryInput): strin
     .sort((left, right) => right.observedAt - left.observedAt)[0]?.focus;
 }
 
-function compareTargetCandidates(left: ScoredTargetCandidate, right: ScoredTargetCandidate): number {
+function compareTargetCandidates(
+  left: ScoredTargetCandidate,
+  right: ScoredTargetCandidate,
+): number {
   if (left.score.total !== right.score.total) {
     return right.score.total - left.score.total;
   }

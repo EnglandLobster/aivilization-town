@@ -1,4 +1,8 @@
-import { createMemoryProvenance, createShortTermMemoryRecord, type ShortTermMemoryRecord } from '@aivilization/memory';
+import {
+  createMemoryProvenance,
+  createShortTermMemoryRecord,
+  type ShortTermMemoryRecord,
+} from '@aivilization/memory';
 import {
   createSeededRandom,
   type AgentId,

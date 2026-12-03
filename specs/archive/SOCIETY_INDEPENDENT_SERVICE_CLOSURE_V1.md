@@ -22,7 +22,6 @@ principals.list与rules世界策略主动查询显示marker，默认上下文不
 
 本项到原世界显式迁移和全部门禁通过后回到整体责任地图。原工资、服务实际效果、货物保管及退出现金路径仍未齐；该依赖标记不替代任何拥有域的清偿规则或新继任权限，不启用自然人口退出。
 
-
 ## 验证收口
 
 lint、全仓typecheck、依赖build通过；全仓3316通过/1原跳过。编译运行者CLI把原世界801→802，只新增依赖marker，其他world/非world状态、公共grant、manifest、历史前缀与回放不变；重复CLI为802→802，不追加事件。首份报告误留周期责任字段标签，原始校验已是serviceClosurePolicy；已保留原报告，修正标签并再次live读回/幂等验证。见`evidence/SOCIETY_INDEPENDENT_SERVICE_CLOSURE_2026-10-07.json`。

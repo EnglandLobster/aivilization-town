@@ -7,14 +7,24 @@ export function assertMaterialConsumerEnvelope(
   domain: 'premises' | 'services' | 'logistics',
 ) {
   for (const e of events) {
-    if (e.type === 'MaterialResourcePrincipalsEnabled' || e.type === 'MaterialPrincipalControlChanged' ||
-      (e.type === 'MaterialReceiptRecorded' && e.receipt.principalAuthorization))
+    if (
+      e.type === 'MaterialResourcePrincipalsEnabled' ||
+      e.type === 'MaterialPrincipalControlChanged' ||
+      (e.type === 'MaterialReceiptRecorded' && e.receipt.principalAuthorization)
+    )
       throw Error('principal-administration-needs-authority-envelope');
     if (e.type === 'MaterialReservationChanged' && e.reservation.principalVersion) {
       const r = e.reservation;
-      if (!before?.reservations?.records[r.id] || r.consumer.domain !== domain ||
-        !events.some(v => v.type === 'MaterialReceiptRecorded' &&
-          v.receipt.reservationId === r.id && v.receipt.operation === 'consumer-materials'))
+      if (
+        !before?.reservations?.records[r.id] ||
+        r.consumer.domain !== domain ||
+        !events.some(
+          (v) =>
+            v.type === 'MaterialReceiptRecorded' &&
+            v.receipt.reservationId === r.id &&
+            v.receipt.operation === 'consumer-materials',
+        )
+      )
         throw Error('principal-reservation-needs-owning-consumer');
     }
   }

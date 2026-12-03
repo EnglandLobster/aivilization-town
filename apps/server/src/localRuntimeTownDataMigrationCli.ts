@@ -15,11 +15,13 @@ export type LocalRuntimeTownDataMigrationCliConfig = {
   readonly sourceWriterConfirmedStopped: true;
 };
 
-export function resolveLocalRuntimeTownDataMigrationCliConfig(input: {
-  readonly argv?: readonly string[];
-  readonly cwd?: string;
-  readonly sourceRevision?: LocalRuntimeTownSourceRevision;
-} = {}): LocalRuntimeTownDataMigrationCliConfig {
+export function resolveLocalRuntimeTownDataMigrationCliConfig(
+  input: {
+    readonly argv?: readonly string[];
+    readonly cwd?: string;
+    readonly sourceRevision?: LocalRuntimeTownSourceRevision;
+  } = {},
+): LocalRuntimeTownDataMigrationCliConfig {
   const argv = input.argv ?? [];
   const cwd = input.cwd ?? process.cwd();
   let sourceRootDir: string | undefined;

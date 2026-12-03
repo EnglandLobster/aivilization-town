@@ -68,9 +68,7 @@ describe('paper market analysis artifact', () => {
         syntheticInputsMayEstablishPaperReproduction: false,
       },
     });
-    expect(artifact.table1.rows.map((row) => row.commodityId)).toEqual(
-      PAPER_TABLE_1_COMMODITIES,
-    );
+    expect(artifact.table1.rows.map((row) => row.commodityId)).toEqual(PAPER_TABLE_1_COMMODITIES);
     expect(artifact.table1.rows.every((row) => row.returnObservationCount === 100)).toBe(true);
     expect(artifact.table1.rows[0]?.paperReference).toMatchObject({
       commodityId: 'Wood',
@@ -243,10 +241,7 @@ function createBars(): MarketOhlcBar[] {
       const intervalStartedAt = analysisStartedAt + index * intervalMs;
       const basePrice = 50 + commodityIndex * 20;
       const closePrice =
-        basePrice *
-        Math.exp(
-          index * 0.0002 + Math.sin(index * 0.37 + commodityIndex) * 0.008,
-        );
+        basePrice * Math.exp(index * 0.0002 + Math.sin(index * 0.37 + commodityIndex) * 0.008);
       const openPrice = closePrice * (1 + (index % 2 === 0 ? -0.001 : 0.001));
       return {
         barId: `${simulationId}:${commodityId}:${intervalStartedAt}`,

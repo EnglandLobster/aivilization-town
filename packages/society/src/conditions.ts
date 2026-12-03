@@ -211,7 +211,8 @@ function assertWeatherConditionConfig(
   }
   if (
     config.shelteredMaxResidentialTier !== undefined &&
-    (!Number.isInteger(config.shelteredMaxResidentialTier) || config.shelteredMaxResidentialTier < 1)
+    (!Number.isInteger(config.shelteredMaxResidentialTier) ||
+      config.shelteredMaxResidentialTier < 1)
   ) {
     throw new Error(
       `town condition ${kind} shelteredMaxResidentialTier must be a positive integer, received ${config.shelteredMaxResidentialTier}`,

@@ -134,9 +134,9 @@ describe('social matters lifecycle', () => {
       payload: { matterId: 'matter-cmd-raise', assigneeAgentId: 'agent-2' },
     })[0];
     expect(earlyAssign?.type).toBe('ActionRejected');
-    expect(
-      earlyAssign?.type === 'ActionRejected' ? earlyAssign.payload.reason : '',
-    ).toContain('accepted');
+    expect(earlyAssign?.type === 'ActionRejected' ? earlyAssign.payload.reason : '').toContain(
+      'accepted',
+    );
 
     projection = apply(
       projection,
@@ -181,9 +181,9 @@ describe('social matters lifecycle', () => {
       payload: { matterId: 'matter-cmd-raise', outcome: 'fulfilled' },
     })[0];
     expect(selfReport?.type).toBe('ActionRejected');
-    expect(
-      selfReport?.type === 'ActionRejected' ? selfReport.payload.reason : '',
-    ).toContain('world-verified delivery');
+    expect(selfReport?.type === 'ActionRejected' ? selfReport.payload.reason : '').toContain(
+      'world-verified delivery',
+    );
 
     // Partial delivery: executing. Full delivery: closed fulfilled with the
     // canonical fulfilled-commitment social outcome.
@@ -217,7 +217,9 @@ describe('social matters lifecycle', () => {
       closure: 'fulfilled',
       fulfillmentEventId: 'cmd-deliver-2:event:0',
     });
-    const social = finalEvents.filter((event) => event.type === 'SocialInteractionCompleted').at(-1);
+    const social = finalEvents
+      .filter((event) => event.type === 'SocialInteractionCompleted')
+      .at(-1);
     expect(social?.payload).toMatchObject({
       sourceAgentId: 'agent-2',
       targetAgentId: 'agent-1',
@@ -264,9 +266,9 @@ describe('social matters lifecycle', () => {
       payload: { matterId: 'matter-cmd-raise', assigneeAgentId: 'agent-2' },
     })[0];
     expect(incapable?.type).toBe('ActionRejected');
-    expect(
-      incapable?.type === 'ActionRejected' ? incapable.payload.reason : '',
-    ).toContain('lacks capability');
+    expect(incapable?.type === 'ActionRejected' ? incapable.payload.reason : '').toContain(
+      'lacks capability',
+    );
   });
 
   test('withdraw and reject/defer response handling', () => {
@@ -337,10 +339,11 @@ describe('social matters lifecycle', () => {
       }),
     );
 
-    const advance = dispatch(
-      projection,
-      { id: 'cmd-advance', type: 'AdvanceSimulationTime', payload: { deltaMs: 10_001 } },
-    );
+    const advance = dispatch(projection, {
+      id: 'cmd-advance',
+      type: 'AdvanceSimulationTime',
+      payload: { deltaMs: 10_001 },
+    });
     const types = advance.map((event) => event.type);
     expect(types.filter((type) => type === 'MatterClosed')).toHaveLength(2);
     const closures = advance

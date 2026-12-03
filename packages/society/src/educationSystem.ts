@@ -154,10 +154,14 @@ export function validateEducationSystemPolicy(policy: EducationSystemPolicy): vo
   }
   for (const [tier, bonus] of Object.entries(policy.vocationalTrackJobTierBonus ?? {})) {
     if (!Number.isInteger(Number(tier)) || Number(tier) < 1) {
-      throw new Error(`education system vocational track bonus tier ${tier} must be a positive integer`);
+      throw new Error(
+        `education system vocational track bonus tier ${tier} must be a positive integer`,
+      );
     }
     if (!Number.isFinite(bonus) || bonus < 0) {
-      throw new Error(`education system vocational track bonus for tier ${tier} must be non-negative`);
+      throw new Error(
+        `education system vocational track bonus for tier ${tier} must be non-negative`,
+      );
     }
   }
   if (

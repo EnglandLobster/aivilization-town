@@ -10,7 +10,6 @@
 
 本地checkpoint不是领域真相；它不能改变权威返回的actor、turn、时间或原文授权。已结束turn仍由权威journal判断，支付请求仍按原requestId去重。单机文件/进程模型、静态归属和本机HTTP限制仍在；跨主机部署、自动迁移和canonical数据迁移继续总目标。验证需区分受控恢复、真实OpenCode续接和无剧情长程运行。
 
-
 ## 运行入口与证明范围
 
 `pnpm residents partition-daemon --root COMPUTE_DIR --source http://127.0.0.1:4320 --source-credentials FILE --model PROVIDER/MODEL [--max-opportunities N] [--poll-ms 1000]`。既有`partition-run`仍只执行一次。错误配置/凭据/网络错误抛出并退出，模型返回provider-error同样停止；没有隐藏模型重试。等待退避100–60000ms可中断，机会计数不包括等待轮询。
@@ -20,7 +19,6 @@
 `observed-session.json`包括transport、scope、actor、turn与实际sessionID；`cli-session.json`保留原传输证明。只有当前turn/actor/authority匹配才使用本地观察恢复，源权威已交接的历史sessionID仍按原校验处理。完成记录`partition-result.json`也包含authorityId，先fsync临时文件、rename、同步目录，再提交finish。同turn再次运行的provider证据写入新的attempt文件，原文件不覆盖。损坏checkpoint拒绝，不猜测或删除；没有实际观察的session不得补造。
 
 已完成的受控范围是有序中止供应商、丢失finish提交、重启权威与重放回执后的持续运行。SIGKILL后遗留供应商子进程的安全接管、多主机租约/网络部署、动态归属与canonical旧数据迁移尚未验收，仍属于原R01完整目标；不能把本阶段结果泛化为任意断电或自动failover。
-
 
 ## 验收结果
 

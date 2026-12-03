@@ -93,11 +93,7 @@ try {
   assert.equal(remainder, 0.19999999999999996);
   await call(owner, ['life', 'eat', '--commodity-name', 'Apple Pie', '--quantity', '0.2']);
   assert.equal(runtime.state.world.agents[owner].inventory['Apple Pie'], undefined);
-  await call(
-    owner,
-    ['life', 'eat', '--commodity-name', 'Apple Pie', '--quantity', '0.000001'],
-    1,
-  );
+  await call(owner, ['life', 'eat', '--commodity-name', 'Apple Pie', '--quantity', '0.000001'], 1);
   assert.equal(runtime.state.world.agents[worker].inventory['Apple Pie'], 0.4);
   assert.equal(runtime.state.world.agents[other].inventory['Apple Pie'], 0.4);
   const record = runtime.journal.commits

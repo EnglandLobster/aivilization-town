@@ -665,9 +665,8 @@ describe('agent cycle trace repositories', () => {
     (
       read!.socialSignalExtraction![0] as unknown as { extractedSignalCount: number }
     ).extractedSignalCount = 999;
-    (
-      read!.socialSignalExtraction![0]!.usage as unknown as { totalTokens: number }
-    ).totalTokens = 999;
+    (read!.socialSignalExtraction![0]!.usage as unknown as { totalTokens: number }).totalTokens =
+      999;
     (
       read!.globalSynthesis!.choices as unknown as {
         rationale: string;

@@ -6,10 +6,10 @@
 
 `residentTransportDepartureGap.test.ts`从实际材料预留、货运offer/accept/fund/load及可选vehicles.drive开始，再输入原死亡capture：
 
-| 场景 | 已确认行为 | 缺口 |
-|---|---|---|
-| 载货车辆停在出发地，承运人退出 | prepareResidentEmploymentDeparture会返回accepted；原货物和8元托管仍在；有驾驶权限的friend无法开走货车或退货 | 编排只查活跃身体占用，没有让原运输责任进入可接续状态 |
-| 载货车辆已出发，承运人退出 | 完整候选拒绝残留transit；若外层先capture删除身体，车辆保留journey，到达时advanceResidentMobility返回空 | 人体transit被删除，但车辆到达依赖已不存在者的位置；永久挂起 |
+| 场景                           | 已确认行为                                                                                                  | 缺口                                                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 载货车辆停在出发地，承运人退出 | prepareResidentEmploymentDeparture会返回accepted；原货物和8元托管仍在；有驾驶权限的friend无法开走货车或退货 | 编排只查活跃身体占用，没有让原运输责任进入可接续状态        |
+| 载货车辆已出发，承运人退出     | 完整候选拒绝残留transit；若外层先capture删除身体，车辆保留journey，到达时advanceResidentMobility返回空      | 人体transit被删除，但车辆到达依赖已不存在者的位置；永久挂起 |
 
 两例都保持原货物和现金守恒、拒绝冒充本人或无权替换承运人；这证明现有安全约束的必要性，不证明可用闭环。诊断没有改变真实实验journal，也没有开启人口模式。
 
@@ -40,9 +40,7 @@
 
 下一实现必须解决位置与保管角色的真实断点，不以单加拒绝门或另建运输平台替代。全部25项社会能力与长期责任/全运行模式范围不变。
 
-
 诊断工程检查：3352全仓通过/1原跳过，lint、排序typecheck通过；最终中点测试文件另通过eslint与world typecheck。只修改测试/规范，未改package export或生产源码，本轮不重复build。证据 `evidence/SOCIETY_TRANSPORT_DEPARTURE_GAP_2026-10-07.json` 明确acceptance=false。
-
 
 ## 行程中断领域原语（领域切片验收通过）
 
@@ -56,9 +54,7 @@ advanceMobility与nextMobilityBoundary忽略中断旅程及关联的未完结接
 
 5个领域用例覆盖零/中途/到达前、拒绝与迁出来源、真实下单接客后中断不退费；1个真实world货运fixture验证拒绝半套事件且状态不变。原车辆/货运与缺口诊断一同回归，不能把这一领域原语等同于运输退出功能验收。下一仍按上文完整契约实现world位置/身体与保管接续。
 
-
 领域原语最终检查：24针对、3358全仓通过/1原跳过，lint/排序typecheck、worker及依赖build通过。6新增测试实例。worker对新事件采用显式分支，在world原子adapter开放前不投递部分事件的居民经历或回执。证据 `evidence/SOCIETY_JOURNEY_INTERRUPTION_DOMAIN_2026-10-07.json`，完整transportAcceptance仍为false。
-
 
 ## 车辆world中断与退出候选（工程切片验收通过）
 
@@ -74,7 +70,6 @@ ResidentMobilityCommitted可选transportInterruption绑定真实人口来源、�
 
 新增3个world组合：零时刻/中点司机退出时路线保留、资金与库存守恒；真实下单/托管/载客后司机退出，存活乘客继续推进时间仍不抵达，普通移动拒绝。缺packet、丢失同行transit、重复事件拒绝；旧独立事件拒绝用例保留，域与应用版本回放一致。原已停放载货接续缺口仍保留，不能以这次车辆中断取代保管接续。
 
-
 车辆world切片最终门禁：6项定向（包含原错误顺序诊断）、3361全仓通过/1原跳过，lint/排序typecheck/worker依赖build通过；3新增正向world组合。证据 `evidence/SOCIETY_VEHICLE_DEPARTURE_WORLD_2026-10-07.json`。transportAcceptance=false：步行、停放载货、独立保管接续/恢复和实际runtime原子人口事务仍未完成。
 
 ## 接续前的居民感知与授权边界
@@ -89,9 +84,7 @@ ResidentMobilityCommitted可选transportInterruption绑定真实人口来源、�
 
 2个新增读端口用例覆盖常态有界、主动原文展开、原对象不变/副本隔离、其他居民不可见和旧无记录输出；另回归3个contextDelivery用例。最终门禁：5针对、3363全仓通过/1原跳过，lint/排序typecheck/worker及依赖build通过。本切片不改变运输资金/库存或接手权限，不算接续完成。
 
-
 本轮同时修正lint的产物范围：.local包含journal、供应商工作区与观察脚本，没有受版本控制的源码，现从源码lint排除；严格TypeScript/应用源码规则不变。上轮生成的观察脚本解析失败已被识别为此范围问题，没有删除实验或弱化领域断言。证据 `evidence/SOCIETY_INTERRUPTED_TRAVEL_CONTEXT_2026-10-07.json`。
-
 
 ## 物流保管接续领域状态机（领域切片验收通过）
 
@@ -106,7 +99,6 @@ freight-custody-handoff-v1明确绑定货运修订、前后保管人、目标载
 5个新领域用例及8个原货运用例覆盖真实意义上的独立确认、物理端口拒绝、前人退出来源、原条款/资金不变、事件回放、篡改、到期/改版、撤回与集体授权失效。物理端口目前是领域测试桩，不是实际同址、车辆或载荷已接通的证明。接下来的world adapter必须从实际材料custody/中断位置/驾驶许可读取并原子提交holder变更和材料保管证据，逐一替换当前把f.carrierId当实际操作人的读取；费用仍走原合同来源。未经该adapter核验的模块事件不得加入运行journal。
 
 CLI接入、资源权限证明消费、当前holder查询、收付端口/实物/位置一致性、接手后的恢复行程与完整人口事务仍在原目标内。此模块的休眠是明确的分层实施状态，不能作为完整交付。
-
 
 物流保管领域最终门禁：13针对、3368全仓通过/1原跳过，lint/排序typecheck/worker及依赖build通过。5新增用例。证据 `evidence/SOCIETY_FREIGHT_CUSTODY_DOMAIN_2026-10-07.json`，worldAcceptance=false；当前不声称真实物品已换保管人或已有可用接手CLI。
 

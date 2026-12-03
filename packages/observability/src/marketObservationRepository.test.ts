@@ -227,17 +227,14 @@ describe('market observation repositories', () => {
     const trade = createTrade({ observationId: 'externally-duplicated-trade' });
     await repository.recordTrades([trade]);
 
-    appendFileSync(
-      join(rootDir, 'market-trade-observations.jsonl'),
-      `${JSON.stringify(trade)}\n`,
-    );
+    appendFileSync(join(rootDir, 'market-trade-observations.jsonl'), `${JSON.stringify(trade)}\n`);
 
     expect(() => repository.getStorageDiagnostics()).toThrow(
       'duplicate observationId externally-duplicated-trade',
     );
-    expect(() =>
-      new FileMarketObservationRepository({ rootDir }).getStorageDiagnostics(),
-    ).toThrow('duplicate observationId externally-duplicated-trade');
+    expect(() => new FileMarketObservationRepository({ rootDir }).getStorageDiagnostics()).toThrow(
+      'duplicate observationId externally-duplicated-trade',
+    );
   });
 
   test('publishes storage limits as repository decisions rather than paper constants', () => {

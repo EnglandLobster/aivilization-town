@@ -2,10 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  createEpochIdempotencyKey,
-  createPaperMarketCollectionPlan,
-} from '@aivilization/worker';
+import { createEpochIdempotencyKey, createPaperMarketCollectionPlan } from '@aivilization/worker';
 import { resolveLocalRuntimeTownCliConfig } from './localRuntimeTownCli';
 import { runLocalRuntimeTownPaperMarketCollectionShardEpoch } from './localRuntimeTownPaperMarketCollectionShard';
 

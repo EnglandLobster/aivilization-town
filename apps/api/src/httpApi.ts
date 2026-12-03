@@ -320,10 +320,7 @@ async function routeTownHttpRequest<
         // settlement, the legacy cross-partition transaction is disabled and
         // rejects here. Surface that as a distinct status so callers know to use
         // the canonical tick instead of retrying the legacy endpoint.
-        if (
-          error instanceof Error &&
-          error.message.includes('simulation-wide authority')
-        ) {
+        if (error instanceof Error && error.message.includes('simulation-wide authority')) {
           throw new TownHttpApiError(
             409,
             'social_interactions_managed_by_authority',

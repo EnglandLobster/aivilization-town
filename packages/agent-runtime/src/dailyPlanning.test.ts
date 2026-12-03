@@ -1,7 +1,4 @@
-import {
-  createShortTermMemoryRecord,
-  type LongTermAgentProfile,
-} from '@aivilization/memory';
+import { createShortTermMemoryRecord, type LongTermAgentProfile } from '@aivilization/memory';
 import { asAgentId, type AgentId } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
@@ -81,7 +78,8 @@ describe('daily planning', () => {
       endsAtOffsetMs: 22 * hourMs,
     });
     expect(plan.items.find((item) => item.id === 'memory-social-follow-up')).toMatchObject({
-      description: 'Follow up on recent social plans from memory: Maria invited agent-a to coordinate the Valentine party at the town square.',
+      description:
+        'Follow up on recent social plans from memory: Maria invited agent-a to coordinate the Valentine party at the town square.',
       source: 'memory-context',
       startsAtOffsetMs: 18 * hourMs,
       endsAtOffsetMs: 20 * hourMs,
@@ -93,7 +91,9 @@ describe('daily planning', () => {
       createdAt: 8 * hourMs,
     });
 
-    expect(intentions.find((intention) => intention.id.endsWith(':memory-social-follow-up'))).toEqual({
+    expect(
+      intentions.find((intention) => intention.id.endsWith(':memory-social-follow-up')),
+    ).toEqual({
       id: 'daily-plan:agent-a:0:memory-social-follow-up',
       agentId,
       description:

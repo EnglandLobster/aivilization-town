@@ -144,12 +144,11 @@ describe('education-exam application after departure', () => {
       policies: createPolicies({ educationSystem }),
       nextSequence: 100,
     });
-    expect(
-      settlement.filter((event) => event.type === 'EducationExamResolved'),
-    ).toEqual([]);
+    expect(settlement.filter((event) => event.type === 'EducationExamResolved')).toEqual([]);
     expect(
       settlement.filter(
-        (event) => event.type === 'ShortTermMemoryRecorded' && event.payload.record.agentId === 'agent-1',
+        (event) =>
+          event.type === 'ShortTermMemoryRecorded' && event.payload.record.agentId === 'agent-1',
       ),
     ).toEqual([]);
   });
@@ -677,8 +676,7 @@ describe('education-exam wellbeing bonus snapshot', () => {
       payload: { educationScore: 200 },
     });
     expect(
-      (legacy.events[0] as { payload: Record<string, unknown> }).payload
-        .effectiveEducationScore,
+      (legacy.events[0] as { payload: Record<string, unknown> }).payload.effectiveEducationScore,
     ).toBeUndefined();
   });
 });

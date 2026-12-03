@@ -218,9 +218,7 @@ export function createPaperMarketAnalysisArtifact(
     priceSeries: bars.map(toCloseObservation),
     ljungBoxLagCount: PAPER_MARKET_ANALYSIS_LJUNG_BOX_LAG_COUNT,
   });
-  const diagnosticsByCommodity = new Map(
-    diagnostics.map((row) => [row.commodityId, row] as const),
-  );
+  const diagnosticsByCommodity = new Map(diagnostics.map((row) => [row.commodityId, row] as const));
   const tableRows = PAPER_TABLE_1_COMMODITIES.map((commodityId, index) =>
     createTableRow(
       commodityId,
@@ -302,9 +300,7 @@ export function createPaperMarketAnalysisArtifact(
       mimeType: 'text/csv',
       rows: tableRows,
       claimChecks: {
-        allCommoditiesMeetMinimumReturnCount: tableRows.every(
-          (row) => row.meetsMinimumReturnCount,
-        ),
+        allCommoditiesMeetMinimumReturnCount: tableRows.every((row) => row.meetsMinimumReturnCount),
         allCommoditiesExceedPaperHeavyTailFloor: tableRows.every(
           (row) => row.meetsPaperHeavyTailStatement,
         ),
@@ -447,10 +443,7 @@ function assertSourceBars(
     if (bar.intervalEndedAt - bar.intervalStartedAt !== PAPER_MARKET_FIGURE_INTERVAL_MS) {
       throw new Error(`bar ${bar.barId} must use five-minute intervals`);
     }
-    if (
-      (bar.intervalStartedAt - intervalOriginAt) % PAPER_MARKET_FIGURE_INTERVAL_MS !==
-      0
-    ) {
+    if ((bar.intervalStartedAt - intervalOriginAt) % PAPER_MARKET_FIGURE_INTERVAL_MS !== 0) {
       throw new Error(`bar ${bar.barId} does not align with interval origin`);
     }
     if (
@@ -699,9 +692,7 @@ function hashBars(bars: readonly MarketOhlcBar[]): string {
   return `sha256:${sha256(stableStringify(bars))}`;
 }
 
-function createAnalysisId(
-  artifact: Omit<PaperMarketAnalysisArtifact, 'analysisId'>,
-): string {
+function createAnalysisId(artifact: Omit<PaperMarketAnalysisArtifact, 'analysisId'>): string {
   return `${ARTIFACT_ID_PREFIX}${sha256(stableStringify(artifact))}`;
 }
 

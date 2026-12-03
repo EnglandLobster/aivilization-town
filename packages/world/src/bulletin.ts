@@ -61,11 +61,7 @@ export function createTownBulletin(input: {
   if (input.body.trim().length === 0) {
     throw new Error('bulletin body must not be empty');
   }
-  if (
-    input.priority !== undefined &&
-    input.priority !== 'normal' &&
-    input.priority !== 'high'
-  ) {
+  if (input.priority !== undefined && input.priority !== 'normal' && input.priority !== 'high') {
     throw new Error('bulletin priority must be normal or high');
   }
   if ((input.authorAgentId === undefined) === (input.authorSubjectId === undefined)) {
@@ -76,7 +72,9 @@ export function createTownBulletin(input: {
   }
   const effectiveAt = input.effectiveAt ?? input.currentSimulationTime;
   if (!Number.isFinite(effectiveAt) || effectiveAt < 0) {
-    throw new Error(`bulletin effectiveAt must be a non-negative finite number, received ${effectiveAt}`);
+    throw new Error(
+      `bulletin effectiveAt must be a non-negative finite number, received ${effectiveAt}`,
+    );
   }
   if (effectiveAt < input.currentSimulationTime) {
     throw new Error('bulletin effectiveAt must not be in the past');
@@ -94,10 +92,7 @@ export function createTownBulletin(input: {
 }
 
 /** A bulletin becomes effective once the simulation clock reaches effectiveAt. */
-export function isBulletinEffective(
-  bulletin: TownBulletin,
-  simulationTime: number,
-): boolean {
+export function isBulletinEffective(bulletin: TownBulletin, simulationTime: number): boolean {
   return bulletin.effectiveAt <= simulationTime;
 }
 
@@ -108,7 +103,9 @@ export function cloneTownBulletin(bulletin: TownBulletin): TownBulletin {
     body: bulletin.body,
     priority: bulletin.priority,
     ...(bulletin.authorAgentId === undefined ? {} : { authorAgentId: bulletin.authorAgentId }),
-    ...(bulletin.authorSubjectId === undefined ? {} : { authorSubjectId: bulletin.authorSubjectId }),
+    ...(bulletin.authorSubjectId === undefined
+      ? {}
+      : { authorSubjectId: bulletin.authorSubjectId }),
     postedAt: bulletin.postedAt,
     effectiveAt: bulletin.effectiveAt,
   };

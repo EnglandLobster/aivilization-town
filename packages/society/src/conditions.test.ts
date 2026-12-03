@@ -95,7 +95,11 @@ describe('town condition catalog derivation', () => {
 
   test('combines weather exposure and physiology conditions in canonical order', () => {
     expect(
-      derive({ weather: 'stormy', outdoors: true, physiology: { energy: 5, satiety: 5, health: 5 } }),
+      derive({
+        weather: 'stormy',
+        outdoors: true,
+        physiology: { energy: 5, satiety: 5, health: 5 },
+      }),
     ).toEqual([
       { kind: 'soaked', severity: 'severe', need: 'shelter' },
       { kind: 'overtired', severity: 'severe', need: 'sleep' },

@@ -45,15 +45,7 @@ const TASK_DEFINITIONS: Readonly<
     name: 'High-Tech Industrial Production with State Maintenance',
     topLevelLongTermGoal:
       'Craft as much high value objectives as possible, earn as much money as possible, while maintaining an higher satiety/energy/health value',
-    affinityTags: [
-      'production',
-      'trade',
-      'work',
-      'education',
-      'satiety',
-      'energy',
-      'health',
-    ],
+    affinityTags: ['production', 'trade', 'work', 'education', 'satiety', 'energy', 'health'],
     paperTable: 'Table 2',
     paperFigure: 'Figure 11',
     metricIds: [
@@ -88,15 +80,7 @@ const TASK_DEFINITIONS: Readonly<
     name: 'Action Diversity',
     topLevelLongTermGoal:
       'Generate diverse actions and encourage trying various available actions to explore the world.',
-    affinityTags: [
-      'exploration',
-      'production',
-      'trade',
-      'work',
-      'education',
-      'social',
-      'health',
-    ],
+    affinityTags: ['exploration', 'production', 'trade', 'work', 'education', 'social', 'health'],
     paperTable: 'Table 4',
     paperFigure: 'Figure 13',
     metricIds: [
@@ -238,19 +222,14 @@ export function createPaperPlannerAblationExperimentPolicyManifest() {
       initialInventory: 'empty',
       timeScale: 35,
     },
-    requiredVariants: [
-      'default',
-      'without-branch',
-      'without-objective-decomposition',
-    ],
+    requiredVariants: ['default', 'without-branch', 'without-objective-decomposition'],
     taskIds: ['task-1', 'task-2', 'task-3', 'task-4'],
     topLevelGoalRule: 'same-paper-reported-long-term-goal-for-all-agents-in-a-task-run',
     experimentDurationRule:
       'explicit-runtime-input-required-because-section-5-does-not-report-duration',
     terminalAggregation: 'arithmetic-mean-across-80-agent-end-state',
     netWorthDefinition: 'terminal-currency-balance-plus-terminal-inventory-amm-spot-value',
-    task1ItemCountDefinition:
-      'cumulative-produced-quantity-of-all-TertiaryHighTech-commodities',
+    task1ItemCountDefinition: 'cumulative-produced-quantity-of-all-TertiaryHighTech-commodities',
     task3ActionIdentity:
       'normalized-candidate-action-description-with-whitespace-collapsed-and-case-folded',
     task3TurnDefinition: 'one-persisted-agent-cycle-trace',
@@ -275,9 +254,9 @@ export function createPaperPlannerAblationRunArtifact(input: {
 }): PaperPlannerAblationRunArtifact {
   validateRun(input.run);
   const task = getPaperPlannerAblationTaskDefinition(input.run.taskId);
-  const agentOutcomes = input.agentOutcomes.map(cloneAndValidateAgentOutcome).sort((left, right) =>
-    left.agentId.localeCompare(right.agentId),
-  );
+  const agentOutcomes = input.agentOutcomes
+    .map(cloneAndValidateAgentOutcome)
+    .sort((left, right) => left.agentId.localeCompare(right.agentId));
   if (agentOutcomes.length !== 80) {
     throw new Error('paper planner ablation run requires exactly 80 agent outcomes');
   }
@@ -309,9 +288,8 @@ export function createPaperPlannerAblationRunArtifact(input: {
         (total, turn) => total + turn.actionSignatures.length,
         0,
       ),
-      productionEventCount: new Set(
-        agentOutcomes.flatMap((outcome) => outcome.productionEventIds),
-      ).size,
+      productionEventCount: new Set(agentOutcomes.flatMap((outcome) => outcome.productionEventIds))
+        .size,
     },
     metrics: task.metricIds.map((metricId) =>
       createMetric(metricId, agentOutcomes, planningTurns, input.run),
@@ -495,19 +473,40 @@ function createMetric(
   });
   switch (metricId) {
     case 'average-currency-balance':
-      return terminalMetric(outcomes.map((outcome) => outcome.currencyBalance), 'currency');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.currencyBalance),
+        'currency',
+      );
     case 'average-inventory-value':
-      return terminalMetric(outcomes.map((outcome) => outcome.inventoryValue), 'currency');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.inventoryValue),
+        'currency',
+      );
     case 'average-net-worth':
-      return terminalMetric(outcomes.map((outcome) => outcome.netWorth), 'currency');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.netWorth),
+        'currency',
+      );
     case 'average-education-score':
-      return terminalMetric(outcomes.map((outcome) => outcome.educationScore), 'score');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.educationScore),
+        'score',
+      );
     case 'average-satiety':
-      return terminalMetric(outcomes.map((outcome) => outcome.satiety), 'physiology');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.satiety),
+        'physiology',
+      );
     case 'average-energy':
-      return terminalMetric(outcomes.map((outcome) => outcome.energy), 'physiology');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.energy),
+        'physiology',
+      );
     case 'average-health':
-      return terminalMetric(outcomes.map((outcome) => outcome.health), 'physiology');
+      return terminalMetric(
+        outcomes.map((outcome) => outcome.health),
+        'physiology',
+      );
     case 'average-high-tech-items-produced':
       return terminalMetric(
         outcomes.map((outcome) => outcome.highTechItemsProduced),

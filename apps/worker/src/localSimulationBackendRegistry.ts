@@ -107,9 +107,7 @@ export function createLocalSimulationBackendRegistry(
       }),
       ...(augment === undefined
         ? {}
-        : Object.fromEntries(
-            Object.entries(augment).filter(([, value]) => value !== undefined),
-          )),
+        : Object.fromEntries(Object.entries(augment).filter(([, value]) => value !== undefined))),
     });
     backends.set(key, backend);
     return backend;

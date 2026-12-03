@@ -1,4 +1,8 @@
-import { asAgentId, createCommandEnvelope, type HumanCommandAttribution } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  createCommandEnvelope,
+  type HumanCommandAttribution,
+} from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import {
   applyWorldEvent,
@@ -148,9 +152,9 @@ describe('town bulletin commands', () => {
       type: 'ActionRejected',
       payload: { commandType: 'AgentPostBulletin', reason: 'missing bulletin policy' },
     });
-    expect(
-      postBulletin(createProjection(), { title: ' ', body: 'There' })[0],
-    ).toMatchObject({ type: 'ActionRejected' });
+    expect(postBulletin(createProjection(), { title: ' ', body: 'There' })[0]).toMatchObject({
+      type: 'ActionRejected',
+    });
     expect(
       postBulletin(createProjection(), { title: 'T', body: 'B', priority: 'urgent' })[0],
     ).toMatchObject({ type: 'ActionRejected' });
@@ -176,9 +180,9 @@ describe('town bulletin commands', () => {
         attribution: { ...operatorAttribution, principalRoles: ['participant'] },
       }),
     ).toThrow(/operator role/);
-    expect(() =>
-      issueBulletin(createProjection(), { payload: { title: 'T', body: 'B' } }),
-    ).toThrow(/attribution/);
+    expect(() => issueBulletin(createProjection(), { payload: { title: 'T', body: 'B' } })).toThrow(
+      /attribution/,
+    );
     expect(() =>
       issueBulletin(createProjection(), {
         payload: { title: 'T', body: 'B' },

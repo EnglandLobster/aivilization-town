@@ -46,9 +46,9 @@ export function calculateEducationInvestmentRequirements(input: {
   assertNonNegativeFinite(input.policy.currencyCostPerHour, 'currencyCostPerHour');
   const durationHours = input.studyDurationSeconds / 3600;
   const inventoryCosts: Record<string, number> = {};
-  for (const [itemName, quantityPerHour] of Object.entries(
-    input.policy.inventoryCostsPerHour,
-  ).sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [itemName, quantityPerHour] of Object.entries(input.policy.inventoryCostsPerHour).sort(
+    ([left], [right]) => left.localeCompare(right),
+  )) {
     if (itemName.trim().length === 0) {
       throw new Error('inventory cost item name must not be empty');
     }

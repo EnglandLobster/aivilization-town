@@ -72,9 +72,7 @@ export function assertValidRenewableResourcePolicy(policy: RenewableResourcePoli
     assertFiniteNonNegative(resource.initialStock, `${resource.commodityName} initialStock`);
     assertFinitePositive(resource.carryingCapacity, `${resource.commodityName} carryingCapacity`);
     if (resource.initialStock > resource.carryingCapacity) {
-      throw new Error(
-        `${resource.commodityName} initialStock must not exceed carryingCapacity`,
-      );
+      throw new Error(`${resource.commodityName} initialStock must not exceed carryingCapacity`);
     }
     assertFiniteNonNegative(
       resource.regenerationPerCadence,

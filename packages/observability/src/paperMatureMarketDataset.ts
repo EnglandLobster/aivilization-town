@@ -15,8 +15,7 @@ export const PAPER_MATURE_MARKET_DATASET_MAXIMUM_PARTICIPANT_CV = 0.1;
 const TRANSACTION_FILENAME = 'transactions.jsonl';
 const MANIFEST_FILENAME = 'artifact.json';
 const DATASET_ID_PREFIX = 'paper-mature-market-dataset:sha256:';
-export const PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME =
-  'market-trade-observations.jsonl';
+export const PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME = 'market-trade-observations.jsonl';
 
 export type PaperMatureMarketSourceLedgerFile = {
   readonly filename: typeof PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME;
@@ -186,8 +185,7 @@ export function createPaperMatureMarketDatasetPolicy(
     sourceCompletenessRule: 'exact-run-manifest-partition-set',
     crossPartitionOrderRule:
       'observed-at-then-source-sequence-then-partition-key-then-observation-id',
-    sourceIdentityRule:
-      'global-observation-and-event-ids-plus-partition-local-sequence',
+    sourceIdentityRule: 'global-observation-and-event-ids-plus-partition-local-sequence',
     participantIdentityRule: 'required-fail-closed',
     timeBasis: 'simulated-time',
   };
@@ -707,21 +705,17 @@ function assertValidSourceArtifact(artifact: PaperMatureMarketDatasetArtifact): 
         partition.firstSourceSequence !== null ||
         partition.lastSourceSequence !== null
       ) {
-        throw new Error(`empty source partition ${partition.partitionKey} must have null boundaries`);
+        throw new Error(
+          `empty source partition ${partition.partitionKey} must have null boundaries`,
+        );
       }
     } else {
       assertNonEmpty(partition.firstObservationId ?? '', 'source firstObservationId');
       assertNonEmpty(partition.lastObservationId ?? '', 'source lastObservationId');
       assertFinite(partition.firstObservedAt ?? Number.NaN, 'source firstObservedAt');
       assertFinite(partition.lastObservedAt ?? Number.NaN, 'source lastObservedAt');
-      assertNonNegativeInteger(
-        partition.firstSourceSequence ?? -1,
-        'source firstSourceSequence',
-      );
-      assertNonNegativeInteger(
-        partition.lastSourceSequence ?? -1,
-        'source lastSourceSequence',
-      );
+      assertNonNegativeInteger(partition.firstSourceSequence ?? -1, 'source firstSourceSequence');
+      assertNonNegativeInteger(partition.lastSourceSequence ?? -1, 'source lastSourceSequence');
     }
     tradeCount += partition.tradeCount;
   }
@@ -930,9 +924,7 @@ function parseTradeLines(content: string): PaperMatureMarketDatasetTrade[] {
   }
   return trimmed
     .split('\n')
-    .map((line) =>
-      cloneAndValidateDatasetTrade(JSON.parse(line) as PaperMatureMarketDatasetTrade),
-    );
+    .map((line) => cloneAndValidateDatasetTrade(JSON.parse(line) as PaperMatureMarketDatasetTrade));
 }
 
 function stableStringify(value: unknown): string {
@@ -982,10 +974,7 @@ function cloneSourceLedgerFile(
   };
 }
 
-function assertValidSourceLedgerFile(
-  file: PaperMatureMarketSourceLedgerFile,
-  name: string,
-): void {
+function assertValidSourceLedgerFile(file: PaperMatureMarketSourceLedgerFile, name: string): void {
   if (file.filename !== PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME) {
     throw new Error(`${name}.filename is unsupported`);
   }

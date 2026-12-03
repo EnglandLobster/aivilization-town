@@ -171,7 +171,9 @@ function parseMarker(
     throw new Error(`migrated runtime data marker is missing its artifact ID: ${markerPath}`);
   }
   if (marker.origin === 'initialized-empty-v2' && marker.migrationArtifactId !== undefined) {
-    throw new Error(`fresh runtime data marker must not contain migration provenance: ${markerPath}`);
+    throw new Error(
+      `fresh runtime data marker must not contain migration provenance: ${markerPath}`,
+    );
   }
   assertTimestamp(marker.registeredAt, 'marker.registeredAt');
   assertSourceRevision(marker.registeredBySourceRevision);

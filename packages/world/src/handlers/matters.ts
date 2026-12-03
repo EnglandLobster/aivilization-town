@@ -8,7 +8,11 @@ import {
   assertAgentRespondMatterPayload,
 } from '../commands';
 import type { WorldEvent } from '../events';
-import { isMatterAssignable, type SocialMattersPolicy, type WorldSocialMatterState } from '../matters';
+import {
+  isMatterAssignable,
+  type SocialMattersPolicy,
+  type WorldSocialMatterState,
+} from '../matters';
 import type { WorldProjection } from '../projection';
 import {
   makeEvent,
@@ -46,7 +50,8 @@ export function handleAgentRaiseMatterCommand(input: {
       : { requiredCommodity: { ...payload.requiredCommodity } }),
     responses: [],
     createdAt: input.command.issuedAt,
-    expiresAt: input.projection.clock.now + (payload.expiresInMs ?? input.socialMatters.defaultExpiryMs),
+    expiresAt:
+      input.projection.clock.now + (payload.expiresInMs ?? input.socialMatters.defaultExpiryMs),
   };
   return [
     makeEvent(input, 0, 'MatterRaised', { matter }),

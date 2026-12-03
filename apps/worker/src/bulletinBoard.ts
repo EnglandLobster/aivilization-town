@@ -49,11 +49,7 @@ function createBulletinObservationRecord(input: {
     occurredAt: bulletin.postedAt,
     importanceScore: bulletin.priority === 'high' ? 0.9 : 0.5,
     source: { eventIds: [] },
-    tags: [
-      'town-bulletin',
-      `bulletin-priority-${bulletin.priority}`,
-      bulletin.bulletinId,
-    ],
+    tags: ['town-bulletin', `bulletin-priority-${bulletin.priority}`, bulletin.bulletinId],
     // The town channel broadcasts secondhand by nature: residents read or
     // hear the board rather than witnessing the underlying events.
     provenance: createMemoryProvenance({ kind: 'hearsay' }),

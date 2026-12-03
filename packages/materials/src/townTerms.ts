@@ -38,8 +38,7 @@ export function assertMaterialsTerms(terms: MaterialsTerms, recipes?: readonly P
   };
   if (typeof terms !== 'object' || terms === null) fail('shape');
   const { workMsPerRecipeSecond, minimumWorkMs } = terms.recipeTiming ?? {};
-  if (!(Number.isFinite(workMsPerRecipeSecond) && workMsPerRecipeSecond > 0))
-    fail('recipe-timing');
+  if (!(Number.isFinite(workMsPerRecipeSecond) && workMsPerRecipeSecond > 0)) fail('recipe-timing');
   if (!(Number.isSafeInteger(minimumWorkMs) && minimumWorkMs > 0)) fail('recipe-timing');
   const tier = terms.processing?.minResidentialTier;
   if (!(Number.isSafeInteger(tier) && tier >= 1)) fail('processing-tier');

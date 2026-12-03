@@ -1,12 +1,16 @@
 type MaybePromise<TValue> = TValue | Promise<TValue>;
 
 export type SocietyProjectionApiService<TProjection> = {
-  readonly getSocietyProjection: (request: { readonly simulationId: string }) => Promise<TProjection>;
+  readonly getSocietyProjection: (request: {
+    readonly simulationId: string;
+  }) => Promise<TProjection>;
 };
 
 export function createSocietyProjectionApiService<TProjection>(input: {
   readonly projections: {
-    readonly getProjection: (request: { readonly simulationId: string }) => MaybePromise<TProjection>;
+    readonly getProjection: (request: {
+      readonly simulationId: string;
+    }) => MaybePromise<TProjection>;
   };
 }): SocietyProjectionApiService<TProjection> {
   return {

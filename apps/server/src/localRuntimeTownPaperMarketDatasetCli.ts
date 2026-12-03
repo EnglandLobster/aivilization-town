@@ -28,16 +28,16 @@ export type LocalRuntimeTownPaperMarketDatasetCliConfig = {
   readonly confirmedQuiescentSource: true;
 };
 
-export function resolveLocalRuntimeTownPaperMarketDatasetCliConfig(input: {
-  readonly argv?: readonly string[];
-  readonly cwd?: string;
-  readonly now?: number;
-} = {}): LocalRuntimeTownPaperMarketDatasetCliConfig {
+export function resolveLocalRuntimeTownPaperMarketDatasetCliConfig(
+  input: {
+    readonly argv?: readonly string[];
+    readonly cwd?: string;
+    readonly now?: number;
+  } = {},
+): LocalRuntimeTownPaperMarketDatasetCliConfig {
   const options = parseOptions(input.argv ?? []);
   if (!options.confirmQuiescentSource) {
-    throw new Error(
-      'paper market dataset extraction requires --confirm-quiescent-source',
-    );
+    throw new Error('paper market dataset extraction requires --confirm-quiescent-source');
   }
   const cwd = input.cwd ?? process.cwd();
   const rootDir = resolveRequiredPath(options.rootDir, cwd, 'root-dir');
@@ -118,8 +118,7 @@ export async function runLocalRuntimeTownPaperMarketDatasetExtraction(
           fromObservedAt: config.collectionWindowStartedAt,
           toObservedAtExclusive: config.collectionWindowEndedAt,
         }),
-      readLedgerFileProvenance: () =>
-        readPaperMarketSourceLedgerFileProvenance(source.ledgerPath),
+      readLedgerFileProvenance: () => readPaperMarketSourceLedgerFileProvenance(source.ledgerPath),
     })),
     artifactRootDir,
     stagingDir: join(artifactRootDir, '.staging'),
@@ -131,9 +130,7 @@ export async function runLocalRuntimeTownPaperMarketDatasetExtraction(
   };
 }
 
-export function hasLocalRuntimeTownPaperMarketDatasetHelpFlag(
-  argv: readonly string[],
-): boolean {
+export function hasLocalRuntimeTownPaperMarketDatasetHelpFlag(argv: readonly string[]): boolean {
   return argv.includes('--help') || argv.includes('-h');
 }
 
@@ -255,10 +252,7 @@ export function resolvePaperMarketDatasetSourcePartitions(input: {
       throw new Error(`manifest partition directory does not exist: ${partitionDir}`);
     }
     const observabilityDir = join(partitionDir, 'observability');
-    const ledgerPath = join(
-      observabilityDir,
-      PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME,
-    );
+    const ledgerPath = join(observabilityDir, PAPER_MATURE_MARKET_SOURCE_LEDGER_FILENAME);
     if (!existsSync(ledgerPath)) {
       throw new Error(`market trade source does not exist: ${ledgerPath}`);
     }
@@ -290,10 +284,7 @@ export function assertPaperMarketDatasetManifestPolicies(input: {
     );
   }
   const storage = marketObservations.storage;
-  if (
-    !isRecord(storage) ||
-    storage.policyVersion !== MARKET_OBSERVATION_STORAGE_POLICY_VERSION
-  ) {
+  if (!isRecord(storage) || storage.policyVersion !== MARKET_OBSERVATION_STORAGE_POLICY_VERSION) {
     throw new Error(
       `resolved run manifest must declare ${MARKET_OBSERVATION_STORAGE_POLICY_VERSION}`,
     );

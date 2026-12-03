@@ -55,9 +55,7 @@ export function resolveWorldRenewableResourceAvailability(input: {
     input.policy.regenerationCadenceMs;
   const cadenceCount = Math.max(
     0,
-    Math.floor(
-      (settledThrough - previousLastRegenerationAt) / input.policy.regenerationCadenceMs,
-    ),
+    Math.floor((settledThrough - previousLastRegenerationAt) / input.policy.regenerationCadenceMs),
   );
   let availableStock = current?.stock ?? resource.initialStock;
   let regeneration: ReturnType<typeof evaluateRenewableResourceRegeneration> | undefined;
@@ -77,8 +75,7 @@ export function resolveWorldRenewableResourceAvailability(input: {
           };
     availableStock = decision.nextStock;
   }
-  const lastRegenerationAt =
-    cadenceCount === 0 ? previousLastRegenerationAt : settledThrough;
+  const lastRegenerationAt = cadenceCount === 0 ? previousLastRegenerationAt : settledThrough;
   return {
     regionId,
     commodityName: input.commodityName,

@@ -8,7 +8,6 @@ R01的完整目标仍包括认证分区计算、权威调度、canonical迁移�
 
 验收要覆盖同时含信息与经济事实、重投、完整回放、源继续增长、错世界/篡改/乱序、前缀成功后失败再恢复、禁止副本执行命令及误打开Runtime。此次不新增居民命令或上下文。不把本地受信投递称为已完成跨主机认证、owner分配、调度barrier或全部R01；本轮先通过server现有管理凭据提供完整事实HTTP读取和编译CLI接收，并做真实进程故障演练；独立分区凭据、归属与调度接入仍需继续。
 
-
 ## 当前接线与明确限制
 
 `GET /admin/replication/manifest`及`GET /admin/replication/commits?sequence=...&hash=...&limit=...`只允许管理凭据，居民403、匿名401。管理凭据仍有原管理权限，不能冒充已经实现了分区最小权限；当前server仍监听本机。adapter `syncSocietyReplica`按最多1024页的显式预算拉取，默认16页/每页32提交，禁止重定向，逐请求30秒超时；返回caught-up只表示该次查询时已追平。上限按完整提交数，不拆分提交，不承诺固定字节大小。
@@ -16,7 +15,6 @@ R01的完整目标仍包括认证分区计算、权威调度、canonical迁移�
 `pnpm residents replicate --root REPLICA --source URL --source-credentials FILE [--pages 16]`读取本地管理凭据文件，不把token放进命令行或日志。满预算返回已落盘cursor，下次调用恢复；权威继续增长不改变过去hash。副本启动使用journal而非Runtime，因此不执行到期任务或居民程序。角色标记与新manifest在确认任何提交前同步到磁盘；正常Runtime与副本双向转换都拒绝。`recover-journal`显式识别既有副本角色并保留它，不能借恢复升级为权威。
 
 测试包含完整信息/银行存款/时间效果、重复投递、增长后续传、错世界/hash/乱序/游标、重复request导致的批次前缀落盘后恢复、外部传入对象不改历史、角色隔离与部分尾部恢复、真实HTTP权限隔离。进程脚本`apps/residents/scripts/verify-commit-delivery.mjs`在接收落盘后SIGKILL，不保存返回cursor；通过编译CLI重开，journal不重复写入、后续完整状态相同、原存款只发生一次。此注入验证落盘后确认丢失，不冒充验证所有系统调用断电点。
-
 
 ## 最终验证
 

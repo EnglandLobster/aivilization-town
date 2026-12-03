@@ -16,7 +16,6 @@ worker只读adapter复用governance.employment，新增可选section=application
 
 覆盖本人隔离、待处理/已处理/旧记录无新增字段、稳定分页、空列表、非法section、历史revision组合语义，查询前后领域状态不变及journal回放。同步CLI schema与Skill版本，运行lint、typecheck、全仓测试与相关build，再通过认证CLI读取真实记录。无需新增招聘聚合或重写旧事件。本闭环结束即回到总能力地图，不能继续派生招聘平台。
 
-
 ## 验收结果
 
 新增2项测试覆盖本人隔离、pending/accepted/rejected、旧字段缺失、稳定分页/空页、非法section及revision组合拒绝，领域状态不变与完整journal回放；原3项公共制度测试保持通过。lint、全仓排序typecheck、依赖顺序build通过，全仓3308通过/1原跳过。实际认证CLI完成6次调用/1次预期拒绝，从本人真实apply-job事件读到pending，另一居民查不到该记录，查询领域状态与重放相等。

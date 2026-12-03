@@ -2,8 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { cloneSourceRevision, type SourceRevision } from '@aivilization/sim-core';
 
-export const PAPER_AGENT_TRAJECTORY_POLICY_VERSION =
-  'paper-agent-trajectory-analysis-v1';
+export const PAPER_AGENT_TRAJECTORY_POLICY_VERSION = 'paper-agent-trajectory-analysis-v1';
 export const PAPER_AGENT_TRAJECTORY_DEFAULT_EARLY_WINDOW_FRACTION = 0.25;
 export const PAPER_AGENT_TRAJECTORY_DEFAULT_HIGH_STATUS_MINIMUM_TIER = 5;
 
@@ -213,8 +212,7 @@ export function createPaperAgentTrajectoryPolicyManifest(): PaperAgentTrajectory
     educationGuidanceTags: [...EDUCATION_GUIDANCE_TAGS].sort(),
     earlyWindowFraction: PAPER_AGENT_TRAJECTORY_DEFAULT_EARLY_WINDOW_FRACTION,
     earlyWindowBoundary: 'experiment-start-inclusive-cutoff-exclusive',
-    highStatusMinimumOccupationTier:
-      PAPER_AGENT_TRAJECTORY_DEFAULT_HIGH_STATUS_MINIMUM_TIER,
+    highStatusMinimumOccupationTier: PAPER_AGENT_TRAJECTORY_DEFAULT_HIGH_STATUS_MINIMUM_TIER,
     outcomes: [
       'education-investment',
       'education-score-change',
@@ -463,14 +461,11 @@ function createTrajectoryRow(input: {
       sourceEventIds: input.investments.flatMap((item) => item.eventIds),
     },
     mobility: {
-      upwardOccupationMobility:
-        input.final.occupationTier > input.initial.occupationTier,
-      highStatusOccupation:
-        input.final.occupationTier >= input.highStatusMinimumOccupationTier,
+      upwardOccupationMobility: input.final.occupationTier > input.initial.occupationTier,
+      highStatusOccupation: input.final.occupationTier >= input.highStatusMinimumOccupationTier,
       occupationTransitionCount: input.occupationTransitions.length,
       occupationTransitionEventIds: input.occupationTransitions.map((item) => item.eventId),
-      residentialTierDelta:
-        input.final.residentialTier - input.initial.residentialTier,
+      residentialTierDelta: input.final.residentialTier - input.initial.residentialTier,
       residentialTransitionCount: input.residentialTransitions.length,
       residentialTransitionEventIds: input.residentialTransitions.map((item) => item.eventId),
     },
@@ -573,9 +568,7 @@ function createCohortSummary(
     upwardOccupationMobilityRate: upwardCount / rows.length,
     highStatusOccupationCount: highStatusCount,
     highStatusOccupationRate: highStatusCount / rows.length,
-    medianResidentialTierDelta: median(
-      rows.map((row) => row.mobility.residentialTierDelta),
-    ),
+    medianResidentialTierDelta: median(rows.map((row) => row.mobility.residentialTierDelta)),
   };
 }
 
@@ -1018,9 +1011,7 @@ function median(values: readonly number[]): number {
   }
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1]! + sorted[middle]!) / 2
-    : sorted[middle]!;
+  return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
 }
 
 function sum(values: readonly number[]): number {
@@ -1056,9 +1047,7 @@ function cloneSnapshot(snapshot: PaperAgentTrajectorySnapshot): PaperAgentTrajec
   return { ...snapshot };
 }
 
-function cloneGuidance(
-  observation: PaperAgentGuidanceObservation,
-): PaperAgentGuidanceObservation {
+function cloneGuidance(observation: PaperAgentGuidanceObservation): PaperAgentGuidanceObservation {
   return { ...observation, affinityTags: [...observation.affinityTags] };
 }
 
@@ -1079,7 +1068,9 @@ function writeAtomically(path: string, content: string): void {
 }
 
 function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(6).replace(/0+$/u, '').replace(/\.$/u, '');
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(6).replace(/0+$/u, '').replace(/\.$/u, '');
 }
 
 function escapeMarkdown(value: string): string {

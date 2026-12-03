@@ -49,12 +49,7 @@ export async function runWorkerPaperMatureMarketDatasetExtraction(
     input.sources.map(async (source) => source.readLedgerFileProvenance()),
   );
   input.sources.forEach((source, index) => {
-    if (
-      !sameLedgerFile(
-        ledgerFilesBeforeQuery[index]!,
-        ledgerFilesAfterQuery[index]!,
-      )
-    ) {
+    if (!sameLedgerFile(ledgerFilesBeforeQuery[index]!, ledgerFilesAfterQuery[index]!)) {
       throw new Error(
         `paper mature market source ${source.partitionKey} changed during extraction`,
       );

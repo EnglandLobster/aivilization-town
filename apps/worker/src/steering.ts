@@ -79,13 +79,12 @@ export type WorkerSteeringCommand = CommandEnvelope<CoreCommandType, unknown>;
  * (town-bulletin switch). Provided by the runtime host when the simulation-wide
  * authority owns bulletin settlement.
  */
-export type WorkerTownBulletinIssuer = (input: {
-  readonly command: WorkerSteeringCommand;
-}) => { readonly bulletinId: string; readonly status: 'posted' | 'scheduled' };
+export type WorkerTownBulletinIssuer = (input: { readonly command: WorkerSteeringCommand }) => {
+  readonly bulletinId: string;
+  readonly status: 'posted' | 'scheduled';
+};
 
-export type WorkerTownGovernanceIssuer = (input: {
-  readonly command: WorkerSteeringCommand;
-}) => {
+export type WorkerTownGovernanceIssuer = (input: { readonly command: WorkerSteeringCommand }) => {
   readonly policyKind: 'tax' | 'public-budget' | 'subsidy';
   readonly governanceRevision: number;
 };

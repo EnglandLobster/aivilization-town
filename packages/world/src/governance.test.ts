@@ -64,7 +64,10 @@ function projectionWithAgent(input: { readonly petitionTopic?: string } = {}): W
   });
 }
 
-function operatorCommand(type: 'SetTaxPolicy' | 'SetPublicBudget' | 'SetSubsidyPolicy', payload: unknown) {
+function operatorCommand(
+  type: 'SetTaxPolicy' | 'SetPublicBudget' | 'SetSubsidyPolicy',
+  payload: unknown,
+) {
   return createCommandEnvelope({
     id: `operator-${type}`,
     simulationId: 'sim-governance',

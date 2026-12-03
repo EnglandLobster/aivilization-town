@@ -23,7 +23,6 @@
 
 屏障检查通过仅表示这些运行事实互相吻合，不表示完整 projection 所有字段已合并，也不表示策略/认知/资产迁移或物理停机已完成。下一步必须接真实冻结导出与来源映射，不能只把该检查器作为最终交付。
 
-
 ## 首条屏障工程验证（2026-10-07）
 
 新增6项检查测试，连同原authority的42项投递/结算测试共48项通过；全仓3213通过/1原有跳过、482文件通过/1跳过，lint、排序全仓typecheck、worker公开导出构建与格式检查通过。所有检查不写领域事件、不改变余额/库存，旧投递调用复用同一个纯读取函数，未修改旧事件解释。
@@ -42,7 +41,6 @@
 
 真正的writer冻结、全语义映射、目标发布与源退役仍继续原完整切换链，本归档不是该链的最终验收。
 
-
 归档入口验证：7项测试覆盖完整字节/未知文件、幂等、损坏、路径重叠/别名、锁竞争、CLI声明与复制中源变化；全仓3220通过/1原跳过，483文件通过/1跳过，lint、排序typecheck、server构建及格式检查通过。真实编译CLI在`.local/canonical-source-archive-20261007`验收3次调用（1次预期拒绝）：独立子进程创建两个canonical分区、完成一次真实交易并退出，之后归档90个条目，原/副本逐文件摘要一致、重复导出不变。该受控子进程确已退出不意味着通用CLI拥有writer围栏。证据见`evidence/SOCIETY_CANONICAL_ARCHIVE_2026-10-07.json`，脚本`apps/residents/scripts/verify-canonical-source-archive.mjs`。
 
 首次lint的类型导入/新脚本目录问题已按仓库约定修正，没有排除脚本或放宽规则。归档功能到此收口；下一步实际围栏与来源映射，禁止以归档成功替代完整R01。
@@ -59,7 +57,6 @@ worker内部`RuntimeOperationDrain`登记每个已接收的异步操作，关闭
 
 自定义host实现须实现新增shutdown契约，不能用同步stop冒充完成；仓库内三个API替身已同步。持久世界事件、policy和资金/库存结算没有改变；本阶段新增8项测试覆盖多任务等待、同步异常/重入关闭、失败等待、暂停兼容、生产者/消费者顺序和真实HTTP application.close的等待与幂等。长连接未结束时HTTP关闭仍等待，不超时宣告成功。
 
-
 有序关闭最终验证：全仓3228通过/1原有跳过、485文件通过/1跳过；lint、排序全仓typecheck、worker与server构建、格式与diff检查通过。初始测试lint与三个旧host替身的类型问题已修正并留日志，无削弱检查。证据`evidence/SOCIETY_CANONICAL_SHUTDOWN_2026-10-07.json`。下一步跨进程持久所有权/围栏与原事实迁移，R01仍未完成。
 
 ## 正式运行与归档的跨进程接收互斥
@@ -69,7 +66,6 @@ worker内部`RuntimeOperationDrain`登记每个已接收的异步操作，关闭
 记录使用随机token与实际PID，写入及删除同步到文件/目录；释放须匹配本次原记录，重复释放幂等。绝不按PID或wall-clock猜测删除陈旧记录；门闩/记录异常拒绝，不能借清理取得权限。成功关闭后释放，失败关闭保留；bootstrap失败可能存在未完成的并行分区初始化，因此也保留记录供后续显式恢复。已有完整runtime后的启动失败在确认后台全部结束后释放。此处尚无自动崩溃接管，显式恢复/源退役仍继续完整R01。
 
 这是同一文件系统上采用该协议的正式CLI与归档入口之间的协作式保护，不阻止旧版本、直接调用底层库或人为改文件。原归档的`operator-declaration-only`仍保持，不能把历史或未接入的writer假装纳入保护。旧manifest及领域事件不变，多分区既有共同writer模式不被改成强制单进程；归档校验也不代替状态/策略/认知映射。
-
 
 所有权验证：新增3项专门测试，并扩展application.close测试证明未结束时仍拒绝归档、结束后可归档且正式启动被archive持有者拒绝。全仓3231通过/1原跳过、486文件通过/1跳过，lint、排序typecheck及server构建通过。真实独立进程脚本`apps/residents/scripts/verify-canonical-ownership.mjs`在`.local/canonical-ownership-20261007`启动deterministic canonical daemon；运行中另一进程归档被拒且不创建目标，SIGTERM完成并以0退出后归档成功，重复归档不变。3次归档CLI调用含1次预期拒绝，非OpenCode或自由社会验收。完整证据`evidence/SOCIETY_CANONICAL_OWNERSHIP_2026-10-07.json`。
 
@@ -85,7 +81,6 @@ worker内部`RuntimeOperationDrain`登记每个已接收的异步操作，关闭
 
 当前正常来源组合不代替完整映射：跨分区制度差异、认知/策略、在途交接、源退役与完整目标仍继续。此阶段从基础设施前置回到真实数据接入，不扩展锁或归档旁支。
 
-
 来源组合验证：新增6项组合测试通过；全仓3237通过/1原有跳过、487文件通过/1跳过，worker公开导出构建通过。该全仓运行在最后补齐验证脚本的sim-core直接开发依赖前完成；之后未修改生产实现。最终lint与排序全仓typecheck复核通过。
 
 真实归档不能宣称组合成功：读取并逐文件复核已有25居民canonical归档，原FileEventStore解码73条事件，与快照检查点73一致；读取不修改归档或临时事件副本。来源仍有22个pendingMoves，均为同分区尚未结束的真实移动，因此屏障返回blocked、没有候选projection。这说明安全关闭只结束在途后台调用，不会把模拟世界的旅行判为完成。分区中另有3份求职申请而authority中为0，来源必须保留，当前真实归档仍未形成目标世界。
@@ -100,7 +95,6 @@ worker内部`RuntimeOperationDrain`登记每个已接收的异步操作，关闭
 
 本阶段只是接续候选及到达语义验证，不启动目标writer；策略来源、全认知、全原操作去重、历史回放、退休标记和目标激活仍须完成。测试明确验证到达前1ms不完成、到期一次完成、之后不重复到达，并验证默认拒绝和跨分区/缺操作/本地状态冲突仍拒绝。
 
-
 原行程接续验收：14项相关测试通过；全仓3239通过/1原有跳过、487文件通过/1跳过，lint、排序全仓typecheck、worker构建、格式与diff检查通过。真实归档显式接续生成候选：25居民、22个原行程、3份分区求职申请、moneySupply 257500，原归档字节不变；默认模式仍报告22个move-pending且无候选。上一节曾误写1份申请，已依据原机器报告及当前归档纠正为3份，未修改原数据。证据`evidence/SOCIETY_CANONICAL_MOVEMENT_CONTINUITY_2026-10-07.json`。首次测试夹具漏写真实消费游标及AgentId类型已修正，未放宽屏障或类型约束。
 
 ## 可执行策略来源接续
@@ -110,7 +104,6 @@ worker内部`RuntimeOperationDrain`登记每个已接收的异步操作，关闭
 OpenSocietyManifest可显式携带该来源，provenance.worldPolicyAdapter须为canonical-policy-continuation-v1。启动、时间推进、租约、生产/设施、企业与服务命令均传递同一来源。whole-world journal接入原authority天气/服务质量策略，不能在计算分区各自结算。独立居民rhythm与旧策略不能同时隐式应用，改变作息结算需后续显式迁移；原默认manifest分支不变。已经由真实启用事件产生的公共住房/就业/教育制度仍经过既有领域adapter。
 
 这建立可执行接续端口，不等于已经证明某份外部配置是历史原策略：最终导入器仍须绑定来源归档/运行manifest/代码版本与原策略一致性证据；原manifest没有记录的自定义策略或时间摊销配置不得猜测。完整认知、去重、跨分区制度差异、source retirement和目标发布继续原范围。新增来源不广播进居民默认上下文，沿既有主动规则查询读取manifest/provenance。
-
 
 策略接续验收：新增4项测试覆盖原计算结果/开关、来源和rhythm冲突、真实Runtime时间推进与关闭重开回放、非法来源启动失败后的writer释放。全仓3243通过/1原有跳过、488文件通过/1跳过，lint、排序全仓typecheck、worker构建、格式与diff检查通过。真实归档中的完整policy manifest与显式默认来源配置重建结果相等，Cleaner/CEO工资结果分别250/2263.244且与原factory一致，来源文件摘要未变；本验证不推断任意旧配置、不创建迁移世界。详见`evidence/SOCIETY_CANONICAL_POLICY_CONTINUITY_2026-10-07.json`。最初测试比较了回调对象身份而非计算结果、JSON类型标注不完整，已修正并保留日志，没有削弱领域或检查规则。
 
@@ -122,7 +115,6 @@ OpenSocietyManifest可显式携带该来源，provenance.worldPolicyAdapter须�
 
 当前覆盖当前居民的完整短期经历账本，不把它称为完整认知：长期画像、意图及branch计划历史、已退出主体、来源绑定/去重、旧历史回放与目标发布仍继续完整R01。原归档保留所有这些文件；此处不调用getOrCreate补造画像，也不改变旧事件解释。首次接入使用manifest持有历史，已读取记录的总内存仍与历史量成正比，后续大规模接入需在同一完整性边界下使用索引，不以缩短历史解决。
 
-
 经历账本验收：新增3项测试（601条超过快速缓冲及512条迁移窗口、原时间倒序、完整原record、本人读取/他人拒绝、无默认正文注入、重开回放、坏页拒绝及旧manifest兼容）通过。全仓3246通过/1原有跳过、489文件通过/1跳过；lint、排序全仓typecheck、worker构建、格式和diff检查通过。真实归档经原memory codec在独立临时副本分页读取25居民共25条记录，归档逐文件摘要不变；该真实样本不冒充601条压力证据。证据`evidence/SOCIETY_CANONICAL_MEMORY_CONTINUITY_2026-10-07.json`。初始夹具使用不存在的时间helper/遗漏context参数以及mock的async lint问题已修正并保留日志，无放宽校验。
 
 ## 已有长期画像与意图状态
@@ -132,7 +124,6 @@ memory的FileLongTermProfileRepository和FileAgentIntentionRepository新增只�
 canonical-cognitive-documents-v1是历史资料集合。初始化通过本人memory.search/read访问，wrapper使用legacy-record；profile/intention原内容在canonicalDocument按需展开。摘要只是资料类型说明，不代替原文；捕获时间是快照边界，不能冒充其中每条观点/计划的形成时间。默认上下文仍只增加历史资料数量，不广播观点。原activeObjective/scheduledIntentions状态保留在历史资料，不注入active cognition、reminder、任务队列或授权，不执行旧计划。
 
 当前读取的是原仓储重建出的最新已有状态，不是全部历史修订。原画像历史、意图增量记录、branch计划/进度原文件仍完整保留在归档；历史revision映射、退出主体、去重、目标激活与源退役继续完整R01，不能把这两种资料的可读性当作全部认知完成。
-
 
 画像/意图接续验收：新增2项集成测试覆盖缺失find不写入、保留已有观点/置信度和active原意图、本人原文读取/他人拒绝、无自动执行或默认正文、关闭重开一致，以及错属主/重复分区拒绝。全仓3248通过/1原有跳过、490文件通过/1跳过，lint、排序typecheck、memory/worker构建、格式及diff检查通过。真实归档通过原repository读取25已有画像、25已有意图状态及25账本记录，原归档逐文件摘要不变。证据`evidence/SOCIETY_CANONICAL_COGNITION_CONTINUITY_2026-10-07.json`。未创建迁移目标或新的模型实验，最新状态之外的历史修订和branch计划继续原目标。
 
@@ -144,7 +135,6 @@ v2通过现有canonicalDocument和本人memory.read展开。资料ID增加原pla
 
 这读取各已存planId的最新状态及其已有进度，不等于每次历史修订或孤立进度都已映射。原原始日志始终在归档中保留，历史修订、无对应plan的进度、退出主体、完整源绑定/退役/发布继续R01，不能以最新计划集合代替所有原始历史。
 
-
 分支计划接续验收：3项相关测试通过（含原画像/意图2项），新测试覆盖65个已存planId、64份已有进度与缺失不补造、完整原阻塞原因、本人读取/他人拒绝、关闭重开一致、错误进度/缺分区planning来源拒绝。全仓3249通过/1原有跳过、491文件通过/1跳过，lint、排序typecheck、worker构建、格式和diff检查通过。真实归档读出25份计划和25份对应进度，连同画像/意图/账本来源验证且原文件摘要不变。证据`evidence/SOCIETY_CANONICAL_PLANNING_CONTINUITY_2026-10-07.json`。尚未覆盖历次修订和孤立进度，更未激活新权威；完整原目标继续。
 
 ## 组合候选与真实归档临时运行
@@ -155,7 +145,6 @@ v2通过现有canonicalDocument和本人memory.read展开。资料ID增加原pla
 
 候选本身不持久化、不激活writer、不退休旧源；也不代替完整源绑定、历史去重和全修订映射。工程验证可在独立临时目录打开候选、推进时间并重开，全部临时文件随后删除，不能称为正式切换。
 
-
 组合候选验收：新增2项测试覆盖不播种世界、各来源集合/捕获时钟一致性、拒绝混入资料、隔离runtime推进与重开；全仓3251通过/1原跳过、492文件通过/1跳过，lint、排序typecheck、worker构建、格式与diff检查通过。真实归档候选含25居民、3申请、22原行程和125条历史资料；临时runtime从模拟时间7000推进到2728000，22原行程均到达原目的地且transit清除，重开回放一致，原归档逐文件摘要不变。全部临时运行文件清理，未正式切换或启动模型。证据`evidence/SOCIETY_CANONICAL_CANDIDATE_2026-10-07.json`。
 
 ## 归档仍保留的认知历史修订
@@ -165,7 +154,6 @@ memory与agent-runtime各自的原文件仓储新增readHistory，只读扫描�
 canonical-cognitive-documents-v3显式声明四种history来源，各分区缺任一种接入则拒绝；校验本人、原record属主与严格前进序号。最新资料和retained-revision分开存放，后者包含原日志类别、原序号和原record，通过本人memory.read展开；默认上下文仍只有数量。v1/v2保持兼容，新增类型不能混入旧版本。
 
 范围为当前居民在归档中仍保留的记录。若原仓储以前做过压缩，已经删除的版本不能恢复，也不伪造；原归档完整保留字节以供审计。退出主体、全authority操作去重、通用源绑定/退役与正式迁移发布仍继续完整R01。没有把历史记录数增加当作新事实或社会涌现。
-
 
 保留历史验收：新增集成测试覆盖旧画像、原意图增量及legacy snapshot、旧计划版本/孤立进度、本人访问与重开、四类不完整尾部拒绝。全仓3252通过/1原跳过、493文件通过/1跳过，lint、排序typecheck、memory/agent-runtime/worker构建、格式及diff检查通过。真实归档候选接入153条retained revisions，连同此前125条资料共278条可查历史（不是278个新世界事实）；临时运行仍完成22原行程并重开一致，原归档不变。证据`evidence/SOCIETY_CANONICAL_RETAINED_HISTORY_2026-10-07.json`。初始测试空affinityTags被原规则拒绝，修正夹具为有效study标签，无改动不变量。
 
@@ -276,14 +264,11 @@ services 领域新增 `resident-service-policy-transition-v1` 与 `ServicePolicy
 
 随后真实OpenCode无剧情完成1次机会、17次调用，sources.list成功且返回声明原文；模型自主开始出行、等待。日志无实际采集/生产/睡眠/学习，不能声称效果已被模型采用。唯一拒绝为resident-labor-not-enabled，继续指向计价周期与真实劳动迁移。journal到73次提交，重开不改日志。证据 `evidence/SOCIETY_CANONICAL_BODY_MATERIALS_2026-10-07.json`。
 
-
 ## 企业双方计价的显式启用
 
 `enable-agreed-labor` 从无实际劳动状态启用既有身体劳动规则与显式双方计价来源；无需给原canonical补造全局时薪。隔离世界revision73→74，原manifest、居民资产/身体/位置/时钟和物品不变，无报价或同意被生成。重复启用不新增提交，回放一致。居民企业的报价/本人接受/真实工作已有定向编译HTTP/CLI验收，11次调用包含3次预期越权拒绝；实际五分钟劳动累计5元，资金守恒。模型是否采用另行记录。初始非企业岗位工资制度与旧实际劳动模式升级尚待独立实现。
 
-
 启用后无剧情OpenCode一次机会执行35次调用，无工具拒绝；记录求职、个人认知、创建库存/预留采集/本人开工。179495ms时达到配置的180000ms预算，由TimeoutError触发SIGTERM，无provider error事件；该轮为provider-error而非完成。没有时间推进/可用产物/劳动报价接受。journal到111，重开回放一致且不新增提交、写锁释放。全仓3286通过/1跳过；证据 `evidence/SOCIETY_AGREED_LABOR_INTEGRATION_2026-10-07.json`，不能将此次动作组合称作稳定涌现。
-
 
 ## 真实服务与生产计薪接入阶段
 
@@ -295,12 +280,9 @@ services 领域新增 `resident-service-policy-transition-v1` 与 `ServicePolicy
 
 定向编译HTTP/CLI验收通过显式阶段后走实际服务/公司授权/本人接受/部分时间/收费/欠薪/再入资支付，服务收入与个人工资分离。真实模型自由运行另行记录。完整设施、初始非企业岗位与所有原运行模式仍按原25项继续。
 
-
 本阶段工程验收：全仓3288通过/1跳过、498文件通过/1跳过；lint、全仓typecheck、worker/residents build、格式检查通过。阶段测试8项；真实CLI服务链26次调用含7次预期拒绝。此前已由模型开工的采集在原定600000ms劳动结束时产生10单位Wood，既有采集来源与身体效果按原world事件结算。证据 `evidence/SOCIETY_CANONICAL_LIVELIHOODS_2026-10-07.json`。
 
-
 随后无剧情OpenCode完成一次机会：19次调用、exit0、124089ms，无工具拒绝。自主创建库存/预留采集/本人开工并等待，记录实际production-progress与SimulationTimeAdvanced。journal到138，重开回放一致、无新增提交且写入者已释放。未出现service engagement或企业劳动报价接受；这是基础生产元能力的自主使用，不是稳定组织或服务涌现。
-
 
 ## 有限建设来源与物理交付接入
 
@@ -312,12 +294,9 @@ services 领域新增 `resident-service-policy-transition-v1` 与 `ServicePolicy
 
 现有设施容量规则已启用；旧场景地点继续按旧语义，新建建筑受真实容量/设施约束。旧地点到完整实体建筑的来源迁移仍未完成，不能称为所有场所均已物理化。无剧情模型观察与定向许可/付款测试分开记录。
 
-
 工程验收：`pnpm --filter @aivilization/residents verify:premises-rights-activation` 验证真实编译CLI的帮助/前提拒绝exit1/启用/重试/回放；既有verify-premises-rights与verify-paid-permits真实CLI链通过。全仓3288通过/1跳过、498文件通过/1跳过，lint、全仓typecheck、residents build与格式检查通过。证据 `evidence/SOCIETY_CANONICAL_PHYSICAL_EXCHANGE_2026-10-07.json`。
 
-
 无剧情OpenCode完成一次机会，16次调用、exit0、无拒绝；自行创建库存/采集任务/开工并等待，保留实际生产进度。未采用建设、空间许可、货运合同或付费许可，不据此声称新机构已经形成。完整journal重开一致，无新增提交且写入者已释放；详细事件计数见本阶段证据。
-
 
 ## 显式新增护理/教学设施
 
@@ -327,9 +306,7 @@ services 领域新增 `resident-service-policy-transition-v1` 与 `ServicePolicy
 
 详细边界与验收要求见 `archive/SOCIETY_SERVICE_FACILITY_REGISTRATION_V1.md`。真实编译CLI验证超容量批失败不改世界、明确登记与重试，并在新增护理位上完成本人同意/参与后的实际照护与收费，健康随实际重叠时间变化。无剧情模型采用另行记录。
 
-
 设施阶段最终验收：全仓3291通过/1跳过，499文件通过/1跳过，lint/typecheck/build/格式检查通过。随后无剧情OpenCode完成31次调用、exit0、无工具拒绝；自主查询建设地块/记忆并进行采集、实际劳动与等待，没有护理/教学服务约定。journal到196，重开回放一致且未新增提交，写入者释放。证据 `evidence/SOCIETY_DECLARED_SERVICE_FACILITIES_2026-10-07.json`；不以基础设施存在或定向照护成功冒充机构涌现。
-
 
 ## 资源主体、空间合同与工程交易接入
 
@@ -343,13 +320,11 @@ services 领域新增 `resident-service-policy-transition-v1` 与 `ServicePolicy
 
 后续真正的边界问题是：私人资源能力的启用被全局公共grant和不相关的车辆领域绑定。应通过明确、兼容的适配协议把能力可用性与公共授权、具体资源来源分开；保留旧协议行为，不删除真实权属/义务/付款验证。该分离尚未实现，保持在完整交付范围。
 
-
 随后真实OpenCode完成24次调用（exit0），出现两次production-workstation-unavailable与一次material-stock-revision-conflict。核对唯一原料源与实际会话：declared-wood的两个劳动位已被居民006/007占用，居民008的同源任务尚未开工；不是缺少室内工位。模型主动查询construction.plan，但未形成建筑/资产交易/集体采购。保留失败及原容量，没有增加车辆或放宽约束。新证据说明拒绝名称混淆了原料源与工位，可解释性需补；整体交易权限解耦仍未实现。证据 `evidence/SOCIETY_CANONICAL_ORGANIZED_RESOURCES_2026-10-07.json`。
 
 ### 2026-10-07 独立资源接入
 
 隔离迁移世界247→248，显式启用independent-resource-adapters-v1，保留原stock/premises主体接入并扩展报价策略到resource-sales-v2。全部其他world字段、已有报价、公共grant和manifest字节不变；无车辆域且未播种车辆。真实管理CLI重试不追加，重新打开回放一致。验证器：`apps/server/scripts/verify-canonical-independent-resources.mjs`；机器证据：`.local/canonical-cutover-20261007/independent-resources-verification.json`。这只使既有私人库存/建筑交易不再依赖无关车辆与公共前提，不表示居民已经采用交易或公共权限获得扩张。
-
 
 ## 原制度与自主选择的显式接入（741→744）
 

@@ -2,11 +2,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import {
-  createTownManifest,
-  OpenSocietyRuntime,
-  SocietyCommitReplica,
-} from '@aivilization/worker';
+import { createTownManifest, OpenSocietyRuntime, SocietyCommitReplica } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { startResidentServer } from './server';
 import { syncSocietyReplica } from './replica';

@@ -1,5 +1,10 @@
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
-import { cloneTownBulletin, createTownBulletin, isBulletinEffective, type TownBulletinPolicy } from '../bulletin';
+import {
+  cloneTownBulletin,
+  createTownBulletin,
+  isBulletinEffective,
+  type TownBulletinPolicy,
+} from '../bulletin';
 import { assertAgentPostBulletinPayload, assertIssueTownBulletinPayload } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';

@@ -71,8 +71,11 @@ test('real newcomer learning crosses the threshold without inventing an admissio
     origin: { source: 'scenario-initial-qualification', level: 2 },
   });
   const index = t.call('world.observe', { view: 'rules', section: 'index' });
-  const sections = (index.data as { sections: readonly { name: string; readWith: string }[] }).sections;
-  expect(sections.find(s => s.name === 'occupations')?.readWith).toBe('town city observe --view rules --section occupations');
+  const sections = (index.data as { sections: readonly { name: string; readWith: string }[] })
+    .sections;
+  expect(sections.find((s) => s.name === 'occupations')?.readWith).toBe(
+    'town city observe --view rules --section occupations',
+  );
   expect(t.call('world.observe', { view: 'rules', section: 'education' }).ok).toBe(true);
   const exam = t.call('world.apply_exam', { targetLevel: 3 });
   expect(exam.ok, exam.error).toBe(true);

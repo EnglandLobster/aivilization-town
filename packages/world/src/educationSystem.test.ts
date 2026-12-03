@@ -114,7 +114,11 @@ describe('education-system study settlement', () => {
     const policies = createPolicies({ educationSystem });
 
     const first = dispatchWorldCommand({
-      command: studyCommand('agent-1', { key: 'study-a', durationSeconds: 7_200, rate: 1 / 72_000 }),
+      command: studyCommand('agent-1', {
+        key: 'study-a',
+        durationSeconds: 7_200,
+        rate: 1 / 72_000,
+      }),
       projection,
       policies,
       nextSequence: 1,
@@ -136,7 +140,11 @@ describe('education-system study settlement', () => {
     });
     const afterAdvance = advance.reduce(applyWorldEvent, afterFirst);
     const second = dispatchWorldCommand({
-      command: studyCommand('agent-1', { key: 'study-b', durationSeconds: 7_200, rate: 1 / 72_000 }),
+      command: studyCommand('agent-1', {
+        key: 'study-b',
+        durationSeconds: 7_200,
+        rate: 1 / 72_000,
+      }),
       projection: afterAdvance,
       policies,
       nextSequence: first.length + advance.length + 1,
@@ -478,8 +486,7 @@ describe('education-system automatic promotion', () => {
     expect(
       firstTick.filter(
         (event) =>
-          event.type === 'EducationLevelChanged' &&
-          event.payload.agentId === 'agent-veteran',
+          event.type === 'EducationLevelChanged' && event.payload.agentId === 'agent-veteran',
       ),
     ).toEqual([]);
     // The fresh agent derives to level 0 (threshold 20 unmet): promotion from

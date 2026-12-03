@@ -118,7 +118,11 @@ describe('paper market figure artifacts', () => {
     const restarted = new FilePaperMarketFigureBundleRepository({ rootDir });
     await expect(restarted.get(bundle.runId)).resolves.toEqual(bundle);
 
-    const bundleDir = join(rootDir, 'paper-market-figure-bundles', encodeURIComponent(bundle.runId));
+    const bundleDir = join(
+      rootDir,
+      'paper-market-figure-bundles',
+      encodeURIComponent(bundle.runId),
+    );
     expect(JSON.parse(readFileSync(join(bundleDir, 'bundle.json'), 'utf8'))).toMatchObject({
       runId: bundle.runId,
       schemaVersion: 'paper-market-figures-v1',

@@ -15,7 +15,10 @@ function reactiveCommand(input: {
   readonly id: string;
   readonly issuedAt: number;
   readonly summary?: string;
-}): CommandEnvelope<'IssueReactiveCommand', { readonly reactiveCommandId: string; readonly summary: string }> {
+}): CommandEnvelope<
+  'IssueReactiveCommand',
+  { readonly reactiveCommandId: string; readonly summary: string }
+> {
   return createCommandEnvelope({
     id: input.id,
     simulationId: 'sim-1',

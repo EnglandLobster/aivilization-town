@@ -130,8 +130,19 @@ test('own application history preserves recorded outcomes, stable pages and old 
     ...t.r.state.world,
     jobApplications: [
       { ...base, applicationId: 'z', agentId: asAgentId(t.a), status: 'pending' as const },
-      { ...base, applicationId: 'private-other', agentId: asAgentId(t.b), status: 'pending' as const },
-      { ...base, applicationId: 'a', agentId: asAgentId(t.a), status: 'accepted' as const, resolvedAt: 200 },
+      {
+        ...base,
+        applicationId: 'private-other',
+        agentId: asAgentId(t.b),
+        status: 'pending' as const,
+      },
+      {
+        ...base,
+        applicationId: 'a',
+        agentId: asAgentId(t.a),
+        status: 'accepted' as const,
+        resolvedAt: 200,
+      },
       {
         ...base,
         submittedAt: 50,

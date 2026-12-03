@@ -113,18 +113,14 @@ export class InMemoryEventStore<
     return this.streams.get(streamName)?.length ?? 0;
   }
 
-  getIdempotentAppend(
-    idempotencyKey: string,
-  ): IdempotentEventStreamAppend<TEvent> | undefined {
+  getIdempotentAppend(idempotencyKey: string): IdempotentEventStreamAppend<TEvent> | undefined {
     assertNonEmpty(idempotencyKey, 'idempotencyKey');
     const record = this.idempotencyRecords.get(idempotencyKey);
     if (record === undefined) return undefined;
     return {
       idempotencyKey,
       streamName: record.streamName,
-      ...(record.expectedVersion === undefined
-        ? {}
-        : { expectedVersion: record.expectedVersion }),
+      ...(record.expectedVersion === undefined ? {} : { expectedVersion: record.expectedVersion }),
       appendedEvents: record.appendedEvents,
       streamVersion: record.streamVersion,
     };

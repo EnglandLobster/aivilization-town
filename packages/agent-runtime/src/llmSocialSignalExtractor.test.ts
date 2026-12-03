@@ -324,9 +324,7 @@ describe('validateSocialSignalTurnExtractions', () => {
     expect(
       validateSocialSignalTurnExtractions({
         turnCount: 4,
-        entries: [
-          { turnIndex: 1, signals: [{ signal: 'betrayal' }, { signal: 'not-a-signal' }] },
-        ],
+        entries: [{ turnIndex: 1, signals: [{ signal: 'betrayal' }, { signal: 'not-a-signal' }] }],
       }),
     ).toBeUndefined();
   });

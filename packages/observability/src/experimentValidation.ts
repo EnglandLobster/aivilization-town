@@ -12,12 +12,7 @@ export type ExperimentValidationMetricId =
 export type ExperimentValidationStatus = 'pass' | 'watch' | 'fail';
 
 export interface ExperimentValidationEvidenceObject {
-  readonly [key: string]:
-    | number
-    | string
-    | boolean
-    | null
-    | ExperimentValidationEvidenceObject;
+  readonly [key: string]: number | string | boolean | null | ExperimentValidationEvidenceObject;
 }
 
 export type ExperimentValidationEvidenceValue =
@@ -480,15 +475,16 @@ export function createCommodityPriceSeriesDiagnostics(input: {
   const ljungBoxLagCount =
     input.ljungBoxLagCount ?? DEFAULT_THRESHOLDS.volatilityClustering.ljungBoxLagCount;
   assertPositiveInteger(ljungBoxLagCount, 'ljungBoxLagCount');
-  return calculatePriceSeriesDiagnostics(input.priceSeries, ljungBoxLagCount).commodityDiagnostics.map(
-    (diagnostics) => ({
-      ...diagnostics,
-      absoluteReturnAutocorrelations: diagnostics.absoluteReturnAutocorrelations.map((item) => ({
-        ...item,
-      })),
-      ljungBox: { ...diagnostics.ljungBox },
-    }),
-  );
+  return calculatePriceSeriesDiagnostics(
+    input.priceSeries,
+    ljungBoxLagCount,
+  ).commodityDiagnostics.map((diagnostics) => ({
+    ...diagnostics,
+    absoluteReturnAutocorrelations: diagnostics.absoluteReturnAutocorrelations.map((item) => ({
+      ...item,
+    })),
+    ljungBox: { ...diagnostics.ljungBox },
+  }));
 }
 
 export function evaluateExperimentValidationReportGate(
@@ -666,7 +662,10 @@ function calculateSingleCommodityDiagnostics(
   commodityId: string,
   series: readonly PriceCloseObservation[],
   requestedLjungBoxLagCount: number,
-): CommodityPriceSeriesDiagnostics & { readonly drawdown: number; readonly logReturnCount: number } {
+): CommodityPriceSeriesDiagnostics & {
+  readonly drawdown: number;
+  readonly logReturnCount: number;
+} {
   if (series.length < 2) {
     throw new Error('priceSeries requires at least two close prices per commodity');
   }
@@ -1524,10 +1523,7 @@ function validateVolatilityClusteringThresholds(
     thresholds.minimumReturnObservationCount,
     'volatilityClustering minimumReturnObservationCount',
   );
-  assertPositiveInteger(
-    thresholds.ljungBoxLagCount,
-    'volatilityClustering ljungBoxLagCount',
-  );
+  assertPositiveInteger(thresholds.ljungBoxLagCount, 'volatilityClustering ljungBoxLagCount');
   assertUnitInterval(
     thresholds.maximumLjungBoxPValue,
     'volatilityClustering maximumLjungBoxPValue',
@@ -1723,8 +1719,7 @@ function calculateLjungBox(
     sampleCount *
     (sampleCount + 2) *
     autocorrelations.reduce(
-      (sum, item) =>
-        sum + item.autocorrelation ** 2 / Math.max(1, sampleCount - item.lag),
+      (sum, item) => sum + item.autocorrelation ** 2 / Math.max(1, sampleCount - item.lag),
       0,
     );
   const degreesOfFreedom = autocorrelations.length;
@@ -1790,29 +1785,17 @@ function regularizedGammaQ(shape: number, value: number): number {
       break;
     }
   }
-  return (
-    Math.exp(-value + shape * Math.log(value) - calculateLogGamma(shape)) * fraction
-  );
+  return Math.exp(-value + shape * Math.log(value) - calculateLogGamma(shape)) * fraction;
 }
 
 function calculateLogGamma(value: number): number {
   const coefficients = [
-    0.9999999999998099,
-    676.5203681218851,
-    -1259.1392167224028,
-    771.3234287776531,
-    -176.6150291621406,
-    12.5073432786869,
-    -0.13857109526572012,
-    9.984369578019572e-6,
+    0.9999999999998099, 676.5203681218851, -1259.1392167224028, 771.3234287776531,
+    -176.6150291621406, 12.5073432786869, -0.13857109526572012, 9.984369578019572e-6,
     1.5056327351493116e-7,
   ];
   if (value < 0.5) {
-    return (
-      Math.log(Math.PI) -
-      Math.log(Math.sin(Math.PI * value)) -
-      calculateLogGamma(1 - value)
-    );
+    return Math.log(Math.PI) - Math.log(Math.sin(Math.PI * value)) - calculateLogGamma(1 - value);
   }
   const shifted = value - 1;
   let series = coefficients[0]!;
@@ -1820,12 +1803,7 @@ function calculateLogGamma(value: number): number {
     series += coefficients[index]! / (shifted + index);
   }
   const scale = shifted + 7.5;
-  return (
-    0.5 * Math.log(2 * Math.PI) +
-    (shifted + 0.5) * Math.log(scale) -
-    scale +
-    Math.log(series)
-  );
+  return 0.5 * Math.log(2 * Math.PI) + (shifted + 0.5) * Math.log(scale) - scale + Math.log(series);
 }
 
 function clampProbability(value: number): number {

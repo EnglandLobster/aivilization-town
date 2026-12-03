@@ -1,7 +1,4 @@
-import {
-  FilePaperMarketCollectionLedger,
-  createEpochIdempotencyKey,
-} from '@aivilization/worker';
+import { FilePaperMarketCollectionLedger, createEpochIdempotencyKey } from '@aivilization/worker';
 import { resolveLocalRuntimeTownCliConfig } from './localRuntimeTownCli';
 import { runLocalRuntimeTownPaperMarketCollectionShardEpoch } from './localRuntimeTownPaperMarketCollectionShard';
 
@@ -13,7 +10,8 @@ async function main(): Promise<void> {
     throw new Error(`paper market collection ${options.collectionId} does not exist`);
   }
   const shard = plan.shards.find((candidate) => candidate.shardId === options.shardId);
-  if (shard === undefined) throw new Error(`paper market collection shard ${options.shardId} is unknown`);
+  if (shard === undefined)
+    throw new Error(`paper market collection shard ${options.shardId} is unknown`);
   const expectedIdempotencyKey = createEpochIdempotencyKey(
     plan.collectionId,
     shard.shardId,
@@ -27,8 +25,7 @@ async function main(): Promise<void> {
     options.epochIndex === 0
       ? undefined
       : projection.epochs.find(
-          (epoch) =>
-            epoch.shardId === shard.shardId && epoch.epochIndex === options.epochIndex - 1,
+          (epoch) => epoch.shardId === shard.shardId && epoch.epochIndex === options.epochIndex - 1,
         )?.result;
   if (options.epochIndex > 0 && previousResult === undefined) {
     throw new Error('paper market collection previous shard epoch is incomplete');

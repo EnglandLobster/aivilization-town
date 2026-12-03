@@ -106,7 +106,11 @@ function handleGovernanceCommand<TPayload extends GovernanceCommandMetadataPaylo
   ) => GovernanceChangeCommand,
 ): WorldEvent[] {
   if (input.governance === undefined) {
-    return rejectGovernanceCommand(input, 'missing-governance-policy', 'town governance is disabled');
+    return rejectGovernanceCommand(
+      input,
+      'missing-governance-policy',
+      'town governance is disabled',
+    );
   }
   const parsed = parsePayload(() => parse(input.command.payload));
   if (parsed.status === 'invalid') {
@@ -118,11 +122,7 @@ function handleGovernanceCommand<TPayload extends GovernanceCommandMetadataPaylo
     payload: parsed.payload,
   });
   if (authority.status === 'rejected') {
-    return rejectGovernanceCommand(
-      input,
-      'governance-authorization-rejected',
-      authority.detail,
-    );
+    return rejectGovernanceCommand(input, 'governance-authorization-rejected', authority.detail);
   }
   const command = toDomainCommand(parsed.payload, authority.authority);
   const decision = decideGovernanceChange({
@@ -188,7 +188,11 @@ function resolveGovernanceAuthority(input: {
   }
   const actorId = input.command.actorId;
   if (input.projection.publicGovernance)
-    return { status: 'rejected', detail: 'exact public proposal approval and execution required; topic petitions do not authorize policy parameters' };
+    return {
+      status: 'rejected',
+      detail:
+        'exact public proposal approval and execution required; topic petitions do not authorize policy parameters',
+    };
   if (actorId === undefined || input.projection.agents[actorId] === undefined) {
     return { status: 'rejected', detail: 'resident governance requires a known actorId' };
   }
@@ -236,10 +240,7 @@ function rejectGovernanceCommand(
     readonly governance?: TownGovernancePolicy;
     readonly nextSequence: number;
   },
-  reason: Extract<
-    WorldEvent,
-    { readonly type: 'GovernanceChangeRejected' }
-  >['payload']['reason'],
+  reason: Extract<WorldEvent, { readonly type: 'GovernanceChangeRejected' }>['payload']['reason'],
   detail: string,
 ): WorldEvent[] {
   return [
@@ -248,9 +249,7 @@ function rejectGovernanceCommand(
       governancePolicyVersion: input.governance?.policyVersion ?? 'town-governance-disabled',
       reason,
       detail,
-      ...(input.command.actorId === undefined
-        ? {}
-        : { actorAgentId: input.command.actorId }),
+      ...(input.command.actorId === undefined ? {} : { actorAgentId: input.command.actorId }),
       ...copyHumanAttribution(input.command as CommandEnvelope<CoreCommandType, unknown>),
       rejectedAt: input.projection.clock.now,
     }),

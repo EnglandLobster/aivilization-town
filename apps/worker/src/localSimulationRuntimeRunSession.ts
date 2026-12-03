@@ -59,8 +59,7 @@ export type LocalSimulationRuntimeRunSessionRepository = {
   ) => Promise<LocalSimulationRuntimeRunSessionState | undefined>;
 };
 
-export const LOCAL_SIMULATION_RUNTIME_RUN_SESSION_LEDGER_VERSION =
-  'local-run-session-ledger-v2';
+export const LOCAL_SIMULATION_RUNTIME_RUN_SESSION_LEDGER_VERSION = 'local-run-session-ledger-v2';
 
 export function createLocalSimulationRuntimeRunSessionLedgerPolicyManifest() {
   return {
@@ -160,14 +159,10 @@ export class FileLocalSimulationRuntimeRunSessionRepository implements LocalSimu
   ): Promise<LocalSimulationRuntimeRunSessionState> {
     return Promise.resolve().then(() => {
       const previous = this.getLatestSession(state.traceId);
-      const saved = cloneSession(
-        preserveStopRequest(state, previous),
-      );
+      const saved = cloneSession(preserveStopRequest(state, previous));
       const previousCycleCount = previous?.cycles.length ?? 0;
       assertSessionCycleExtension(previous, saved);
-      this.sessionsFile.append([
-        createLedgerRecord(saved, saved.cycles.slice(previousCycleCount)),
-      ]);
+      this.sessionsFile.append([createLedgerRecord(saved, saved.cycles.slice(previousCycleCount))]);
       return cloneSession(saved);
     });
   }
@@ -353,9 +348,7 @@ function createCycleAppendResult(
 ): LocalSimulationRuntimeRunSessionCycleAppendResult {
   return {
     completedCycleCount: session.completedCycleCount,
-    ...(session.stopRequestedAt === undefined
-      ? {}
-      : { stopRequestedAt: session.stopRequestedAt }),
+    ...(session.stopRequestedAt === undefined ? {} : { stopRequestedAt: session.stopRequestedAt }),
   };
 }
 

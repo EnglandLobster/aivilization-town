@@ -22,14 +22,19 @@ describe('subtask prioritization market sensitivity probe', () => {
         {
           id: 'recovery',
           objective: 'Restore satiety using market food when affordable.',
-          subtasks: [{ id: 'buy-food', description: 'Buy Fish to recover satiety.', basePriority: 4 }],
+          subtasks: [
+            { id: 'buy-food', description: 'Buy Fish to recover satiety.', basePriority: 4 },
+          ],
         },
       ],
     });
     const candidates = scorePrioritizedSubtaskCandidates({ plan, signals: [] });
     const scripted = createScriptedLlmProvider({
       providerId: 'scripted-price-sensitive-prioritizer',
-      responses: [createPriceSensitivePrioritizationResponse, createPriceSensitivePrioritizationResponse],
+      responses: [
+        createPriceSensitivePrioritizationResponse,
+        createPriceSensitivePrioritizationResponse,
+      ],
     });
     const prioritizer = createTraceableLlmSubtaskPrioritizer({
       provider: scripted.provider,
@@ -166,9 +171,11 @@ function readPrioritizerRequestEconomics(content: string): {
   const agent = readRecord(worldDecisionContext.agent, 'prioritizer request agent');
   const market = readRecord(worldDecisionContext.market, 'prioritizer request market');
   const spotPrices = readArray(market.spotPrices, 'prioritizer request spotPrices');
-  const fishPrice = spotPrices.map((value) => readRecord(value, 'spot price')).find((price) => {
-    return price.commodity === 'Fish';
-  });
+  const fishPrice = spotPrices
+    .map((value) => readRecord(value, 'spot price'))
+    .find((price) => {
+      return price.commodity === 'Fish';
+    });
   if (fishPrice === undefined) {
     throw new Error('prioritizer request missing Fish spot price');
   }

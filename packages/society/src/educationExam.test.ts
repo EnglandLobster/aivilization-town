@@ -437,14 +437,11 @@ describe('wellbeing exam-score bonus', () => {
       cycleNumber: 0,
       policy: bonusPolicy,
     });
-    const admitted = decision.resolutions.find(
-      (resolution) => resolution.status === 'admitted',
-    );
+    const admitted = decision.resolutions.find((resolution) => resolution.status === 'admitted');
     expect(admitted?.agentId).toBe('agent-content');
     expect(admitted?.cutoffScore).toBe(210);
     expect(
-      decision.resolutions.find((resolution) => resolution.agentId === 'agent-distressed')
-        ?.status,
+      decision.resolutions.find((resolution) => resolution.agentId === 'agent-distressed')?.status,
     ).toBe('rejected');
   });
 });

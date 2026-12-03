@@ -10,7 +10,6 @@
 
 配置与短期令牌属于外层计算授权，不属于居民社会授权；租约不会产生集体权限、扣款许可或本人身体同意。此阶段配置静态、单权威进程；不支持自动所有权迁移、多权威failover、跨主机锁或副本本地ACL查询。身份绑定、过期fencing、重试、wait后恢复、并行轮次时间屏障、原文/金钱原子性均需实际HTTP测试。
 
-
 ## 实际入口与恢复语义
 
 权威：`pnpm residents serve --root WORLD --partition-config FILE --port 4320`。配置结构为`{version:"resident-partition-scheduler-v1",leaseMs:600000,partitions:[{id:"p1",token:"至少32字符随机秘密",actors:["resident-001"]},...]}`，必须覆盖全部当前居民且无重复。长期token不能与管理员/居民或其他分区token冲突。`partition-bindings.json`仅持久保存版本、分区ID与居民归属，不含token；已绑定世界缺配置启动server拒绝，重新分配也拒绝。显式token轮换允许，自动成员迁移/扩容尚未实现。
@@ -20,7 +19,6 @@
 `POST /partition/claim`只接受claimId，`POST /partition/finish`由同一分区提交轮次令牌和供应商交接结果。完成重试在当前进程内返回原回执，变更内容拒绝；缓存限1024。旧轮次令牌重启后全部失效，未结束turn可重新领取；已持久结束的turn不会重新交接。已有wait/budget-exhausted恢复直接保存原交接，不再调用模型发新行动。客户端模型预算取自身timeout与权威返回剩余租期减250ms的较小值，server仍在实际操作前复核期限，包括HTTP读取body后的再次验证。SIGINT/SIGTERM先通知driver终止，租约过期不会回滚已提交事实。
 
 当前计算入口为单机会adapter，服务监听本机，受限CLI仍要求本机连接；这是真实独立进程接入，不是完整跨主机部署。常驻分区循环、独立网络部署、故障后的供应商会话连续性、动态归属迁移与canonical旧数据迁移继续原R01范围。不能把管理只读副本当作分区居民查询来源。
-
 
 ## 本阶段验收结果
 

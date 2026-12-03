@@ -1,8 +1,5 @@
 import type { ScenarioPreset } from '@aivilization/content';
-import type {
-  LongTermAgentProfile,
-  LongTermProfileRepository,
-} from '@aivilization/memory';
+import type { LongTermAgentProfile, LongTermProfileRepository } from '@aivilization/memory';
 import type { AgentId, SimulationTimestamp } from '@aivilization/sim-core';
 
 export type ScenarioProfileSeedingInput = {

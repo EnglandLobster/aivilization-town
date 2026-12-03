@@ -89,9 +89,7 @@ describe('resolveAgentRegion', () => {
   const projection = buildProjectionWithPools([]);
 
   it('resolves the region of a located agent from its location', () => {
-    expect(resolveAgentRegion({ projection, agentLocationId: 'downtown-market' })).toBe(
-      'downtown',
-    );
+    expect(resolveAgentRegion({ projection, agentLocationId: 'downtown-market' })).toBe('downtown');
     expect(resolveAgentRegion({ projection, agentLocationId: 'harbor-market' })).toBe('harbor');
   });
 

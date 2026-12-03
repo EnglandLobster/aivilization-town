@@ -29,9 +29,7 @@ describe('paper mature market dataset', () => {
         .map((source) => ({ ...source, trades: [...source.trades].reverse() })),
     });
 
-    expect(bundle.artifact.datasetId).toMatch(
-      /^paper-mature-market-dataset:sha256:[a-f0-9]{64}$/u,
-    );
+    expect(bundle.artifact.datasetId).toMatch(/^paper-mature-market-dataset:sha256:[a-f0-9]{64}$/u);
     expect(bundle.artifact.selection.transactionFile.sha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
     expect(bundle.artifact).toMatchObject({
       schemaVersion: 'paper-mature-market-dataset-v2',

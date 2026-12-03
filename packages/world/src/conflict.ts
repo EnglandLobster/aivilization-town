@@ -1,8 +1,5 @@
 import type { AgentId } from '@aivilization/sim-core';
-import {
-  createDirectedSocialRelationKey,
-  type SocialRelationState,
-} from '@aivilization/society';
+import { createDirectedSocialRelationKey, type SocialRelationState } from '@aivilization/society';
 import type { WorldSocialMatterState } from './matters';
 import type { WorldSocialCommitmentState } from './projection';
 

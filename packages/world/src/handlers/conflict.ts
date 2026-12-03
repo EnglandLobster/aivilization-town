@@ -284,11 +284,7 @@ export function handleAgentInterveneCommand(input: {
   if (relation.status === 'invalid') {
     return rejectCommand(input, 'AgentIntervene', relation.reason);
   }
-  const partyIds = new Set<string>([
-    agent.agentId,
-    payload.attackerAgentId,
-    payload.targetAgentId,
-  ]);
+  const partyIds = new Set<string>([agent.agentId, payload.attackerAgentId, payload.targetAgentId]);
   const witnessAgentIds = listAgentsAtLocation(input.projection.agents, locationId)
     .filter((candidate) => !partyIds.has(candidate.agentId))
     .map((candidate) => candidate.agentId)

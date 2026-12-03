@@ -209,9 +209,7 @@ function chooseBestInventoryFood(input: {
     })[0];
 }
 
-function parseMissingInventoryReason(
-  reason: string,
-):
+function parseMissingInventoryReason(reason: string):
   | {
       readonly commodityName: string;
       readonly requiredQuantity: number;

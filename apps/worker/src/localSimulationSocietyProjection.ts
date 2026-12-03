@@ -34,7 +34,10 @@ export type LocalSimulationSocietyProjection = {
   }[];
   readonly population: {
     readonly totalAgentCount: number;
-    readonly owners: readonly { readonly partitionKey: PartitionKey; readonly agentCount: number }[];
+    readonly owners: readonly {
+      readonly partitionKey: PartitionKey;
+      readonly agentCount: number;
+    }[];
   };
   readonly locations: readonly {
     readonly location: WorldLocationState;
@@ -175,7 +178,9 @@ export type LocalSimulationSocietyAuthorityMarketSource = () => {
 };
 
 export type LocalSimulationSocietyProjectionService = {
-  readonly getProjection: (input: { readonly simulationId: string }) => LocalSimulationSocietyProjection;
+  readonly getProjection: (input: {
+    readonly simulationId: string;
+  }) => LocalSimulationSocietyProjection;
 };
 
 export function createLocalSimulationSocietyProjectionService(input: {
@@ -315,8 +320,7 @@ export function createLocalSimulationSocietyProjectionService(input: {
                 .map((matter) => cloneSocialMatter(matter))
                 .sort(
                   (left, right) =>
-                    left.expiresAt - right.expiresAt ||
-                    left.matterId.localeCompare(right.matterId),
+                    left.expiresAt - right.expiresAt || left.matterId.localeCompare(right.matterId),
                 ),
             }),
         ...(authorityView === undefined
@@ -354,7 +358,9 @@ function loadProjection(partition: LocalSimulationRuntimeHostPartition): WorldPr
   return projection;
 }
 
-function mergeLocations(projections: readonly WorldProjection[]): Readonly<Record<string, WorldLocationState>> {
+function mergeLocations(
+  projections: readonly WorldProjection[],
+): Readonly<Record<string, WorldLocationState>> {
   const locations: Record<string, WorldLocationState> = {};
   for (const projection of projections) {
     for (const [locationId, location] of Object.entries(projection.locations)) {
@@ -395,7 +401,10 @@ function mergeConflictRecords(
   let merged: readonly WorldConflictRecord[] | undefined;
   for (const projection of projections) {
     if (projection.conflictRecords === undefined) continue;
-    if (merged !== undefined && stableStringify(merged) !== stableStringify(projection.conflictRecords)) {
+    if (
+      merged !== undefined &&
+      stableStringify(merged) !== stableStringify(projection.conflictRecords)
+    ) {
       throw new Error('society projection conflict records diverged across partitions');
     }
     merged = structuredClone(projection.conflictRecords);
@@ -434,7 +443,9 @@ function mergeBulletins(
     for (const bulletin of projection.bulletins) {
       const existing = merged.get(bulletin.bulletinId);
       if (existing !== undefined && stableStringify(existing) !== stableStringify(bulletin)) {
-        throw new Error(`society projection bulletin ${bulletin.bulletinId} diverged across partitions`);
+        throw new Error(
+          `society projection bulletin ${bulletin.bulletinId} diverged across partitions`,
+        );
       }
       merged.set(bulletin.bulletinId, structuredClone(bulletin));
     }
@@ -459,7 +470,9 @@ function mergeWeather(projections: readonly WorldProjection[]): WorldWeatherStat
   return merged;
 }
 
-function mergeSocialRelations(projections: readonly WorldProjection[]): readonly SocialRelationState[] {
+function mergeSocialRelations(
+  projections: readonly WorldProjection[],
+): readonly SocialRelationState[] {
   const relations = new Map<string, SocialRelationState>();
   for (const projection of projections) {
     for (const [key, relation] of Object.entries(projection.socialRelations)) {
@@ -492,19 +505,18 @@ function describeUnifiedAuthorityMarket(market: {
   }
   const regionKeys = Object.keys(grouped);
   const hasMultipleRegions =
-    regionKeys.length > 1 || (regionKeys.length === 1 && regionKeys[0] !== DEFAULT_MARKET_REGION_ID);
+    regionKeys.length > 1 ||
+    (regionKeys.length === 1 && regionKeys[0] !== DEFAULT_MARKET_REGION_ID);
 
   if (hasMultipleRegions) {
     return {
       status: 'regional-authority',
-      regions: regionKeys
-        .sort()
-        .map((regionId) => ({
-          regionId,
-          pools: (grouped[regionId] ?? [])
-            .map((pool) => ({ ...pool }))
-            .sort((left, right) => left.commodity.localeCompare(right.commodity)),
-        })),
+      regions: regionKeys.sort().map((regionId) => ({
+        regionId,
+        pools: (grouped[regionId] ?? [])
+          .map((pool) => ({ ...pool }))
+          .sort((left, right) => left.commodity.localeCompare(right.commodity)),
+      })),
       moneySupply: market.moneySupply,
     };
   }
@@ -533,7 +545,9 @@ function describeMarket(
   }));
   const reference = entries[0];
   if (reference === undefined) throw new Error('society projection requires partitions');
-  const samePools = entries.every((entry) => stableStringify(entry.pools) === stableStringify(reference.pools));
+  const samePools = entries.every(
+    (entry) => stableStringify(entry.pools) === stableStringify(reference.pools),
+  );
   return samePools
     ? {
         status: 'consistent-replica',

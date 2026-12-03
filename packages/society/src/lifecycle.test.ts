@@ -38,23 +38,21 @@ describe('deriveAgentAgeMs', () => {
   });
 
   it('treats legacy agents as registered at simulation time zero', () => {
-    expect(
-      deriveAgentAgeMs({ nowMs: 5 * DAY_MS, registeredAtMs: 0, policy }),
-    ).toBe((5 + 21) * DAY_MS);
+    expect(deriveAgentAgeMs({ nowMs: 5 * DAY_MS, registeredAtMs: 0, policy })).toBe(
+      (5 + 21) * DAY_MS,
+    );
   });
 
   it('rejects a registration timestamp in the future', () => {
-    expect(() =>
-      deriveAgentAgeMs({ nowMs: DAY_MS, registeredAtMs: 2 * DAY_MS, policy }),
-    ).toThrow('registeredAtMs must not exceed nowMs');
+    expect(() => deriveAgentAgeMs({ nowMs: DAY_MS, registeredAtMs: 2 * DAY_MS, policy })).toThrow(
+      'registeredAtMs must not exceed nowMs',
+    );
   });
 });
 
 describe('calculatePensionAccrual', () => {
   it('accrues linearly with elapsed time', () => {
-    expect(
-      calculatePensionAccrual({ elapsedMs: 3_600_000, policy }),
-    ).toBe(1.5);
+    expect(calculatePensionAccrual({ elapsedMs: 3_600_000, policy })).toBe(1.5);
     expect(calculatePensionAccrual({ elapsedMs: 7_200_000, policy })).toBe(3);
   });
 
@@ -73,8 +71,7 @@ describe('calculatePensionAccrual', () => {
 
 describe('deriveLifecycleStage', () => {
   it('maps ages onto the four stage thresholds', () => {
-    const stageAt = (days: number) =>
-      deriveLifecycleStage({ ageMs: days * DAY_MS, policy });
+    const stageAt = (days: number) => deriveLifecycleStage({ ageMs: days * DAY_MS, policy });
     expect(stageAt(14)).toBe('child');
     expect(stageAt(15)).toBe('teen');
     expect(stageAt(20)).toBe('teen');
@@ -140,12 +137,8 @@ describe('resolveAgentLifespanMs', () => {
 
 describe('evaluateOldAgeDeath', () => {
   it('fires once the age reaches the pre-rolled lifespan', () => {
-    expect(evaluateOldAgeDeath({ ageMs: 100 * DAY_MS, lifespanMs: 100 * DAY_MS })).toBe(
-      true,
-    );
-    expect(
-      evaluateOldAgeDeath({ ageMs: 99.999 * DAY_MS, lifespanMs: 100 * DAY_MS }),
-    ).toBe(false);
+    expect(evaluateOldAgeDeath({ ageMs: 100 * DAY_MS, lifespanMs: 100 * DAY_MS })).toBe(true);
+    expect(evaluateOldAgeDeath({ ageMs: 99.999 * DAY_MS, lifespanMs: 100 * DAY_MS })).toBe(false);
   });
 });
 
@@ -208,9 +201,7 @@ describe('evaluateIllnessDeath', () => {
   });
 
   it('never dies at or above the health threshold', () => {
-    expect(
-      evaluateIllnessDeath({ health: 30, elapsedMs: 3_600_000, roll: 0, policy }),
-    ).toBe(false);
+    expect(evaluateIllnessDeath({ health: 30, elapsedMs: 3_600_000, roll: 0, policy })).toBe(false);
   });
 
   it('rejects rolls outside [0, 1)', () => {
@@ -237,9 +228,9 @@ describe('assertValidLifecyclePolicy', () => {
   });
 
   it('rejects an empty policyVersion', () => {
-    expect(() =>
-      assertValidLifecyclePolicy({ ...policy, policyVersion: ' ' }),
-    ).toThrow('policyVersion must not be empty');
+    expect(() => assertValidLifecyclePolicy({ ...policy, policyVersion: ' ' })).toThrow(
+      'policyVersion must not be empty',
+    );
   });
 
   it('rejects a non-positive day length', () => {
@@ -258,9 +249,9 @@ describe('assertValidLifecyclePolicy', () => {
   });
 
   it('rejects an inverted lifespan window', () => {
-    expect(() =>
-      assertValidLifecyclePolicy({ ...policy, minLifespanDays: 140 }),
-    ).toThrow('minLifespanDays must not exceed maxLifespanDays');
+    expect(() => assertValidLifecyclePolicy({ ...policy, minLifespanDays: 140 })).toThrow(
+      'minLifespanDays must not exceed maxLifespanDays',
+    );
   });
 
   it('rejects a non-positive settlement cadence', () => {

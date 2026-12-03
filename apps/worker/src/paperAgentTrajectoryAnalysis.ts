@@ -272,8 +272,7 @@ function normalizeRunEvents(
         );
       }
       return (
-        event.occurredAt >= run.experimentStartedAt &&
-        event.occurredAt <= run.experimentEndedAt
+        event.occurredAt >= run.experimentStartedAt && event.occurredAt <= run.experimentEndedAt
       );
     })
     .sort((left, right) => {

@@ -48,7 +48,9 @@ describe('local runtime town paper market analysis CLI', () => {
         ],
       }),
     ).toThrow('start and end must be provided together');
-    expect(createLocalRuntimeTownPaperMarketAnalysisCliHelp()).toContain('ten-commodity Table 1 CSV');
+    expect(createLocalRuntimeTownPaperMarketAnalysisCliHelp()).toContain(
+      'ten-commodity Table 1 CSV',
+    );
   });
 
   test('fails before creating repositories when the frozen dataset is absent', async () => {

@@ -61,9 +61,9 @@ describe('memory provenance model', () => {
     expect(() => createMemoryProvenance({ kind: 'hearsay', status: 'corrected' })).toThrow(
       /correctedByRecordId/,
     );
-    expect(() =>
-      createMemoryProvenance({ kind: 'hearsay', status: 'doubtful' }),
-    ).toThrow(/doubtful requires correctedByRecordId/);
+    expect(() => createMemoryProvenance({ kind: 'hearsay', status: 'doubtful' })).toThrow(
+      /doubtful requires correctedByRecordId/,
+    );
   });
 
   test('keeps provenance optional on short-term records for append compatibility', () => {
@@ -102,7 +102,9 @@ describe('hearsay correction state machine', () => {
     );
 
   test('tags conversation claims as influencing hearsay beliefs', () => {
-    const patch = consolidate([createClaimRecord({ id: 'c-1', occurredAt: 1, claimStatus: 'asserted' })]);
+    const patch = consolidate([
+      createClaimRecord({ id: 'c-1', occurredAt: 1, claimStatus: 'asserted' }),
+    ]);
     expect(patch?.provenance).toEqual({ kind: 'hearsay', status: 'influencing' });
   });
 
@@ -224,9 +226,11 @@ describe('provenance-aware retrieval', () => {
 
   test('ranks firsthand above implanted above hearsay, sinking corrected memories', () => {
     expect(
-      retrieveShortTermMemory(records, { agentId, orderBy: 'provenance-importance', limit: 10 }).map(
-        (entry) => entry.id,
-      ),
+      retrieveShortTermMemory(records, {
+        agentId,
+        orderBy: 'provenance-importance',
+        limit: 10,
+      }).map((entry) => entry.id),
     ).toEqual([
       'legacy-mid',
       'firsthand-low',

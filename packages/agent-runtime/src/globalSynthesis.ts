@@ -133,20 +133,22 @@ export function createDeterministicGlobalSynthesisResult(
     (left, right) =>
       right.priorityScore - left.priorityScore || left.action.id.localeCompare(right.action.id),
   );
-  const choices = candidateScores.map((candidate): GlobalSynthesisChoice => ({
-    actionId: candidate.action.id,
-    priorityScore: candidate.priorityScore,
-    strategicAlignment: candidate.strategicAlignment,
-    branchUrgency: candidate.branchUrgency,
-    rationale: [
-      policy.policyVersion,
-      `feasible=${candidate.feasible}`,
-      `actionPriority=${formatScore(candidate.actionPriority)}`,
-      `strategicAlignment=${formatScore(candidate.strategicAlignment)}`,
-      `branchUrgency=${formatScore(candidate.branchUrgency)}`,
-      `resourceHeadroom=${formatScore(candidate.resourceHeadroom)}`,
-    ].join('; '),
-  }));
+  const choices = candidateScores.map(
+    (candidate): GlobalSynthesisChoice => ({
+      actionId: candidate.action.id,
+      priorityScore: candidate.priorityScore,
+      strategicAlignment: candidate.strategicAlignment,
+      branchUrgency: candidate.branchUrgency,
+      rationale: [
+        policy.policyVersion,
+        `feasible=${candidate.feasible}`,
+        `actionPriority=${formatScore(candidate.actionPriority)}`,
+        `strategicAlignment=${formatScore(candidate.strategicAlignment)}`,
+        `branchUrgency=${formatScore(candidate.branchUrgency)}`,
+        `resourceHeadroom=${formatScore(candidate.resourceHeadroom)}`,
+      ].join('; '),
+    }),
+  );
 
   return {
     actions: applyGlobalSynthesisChoices({

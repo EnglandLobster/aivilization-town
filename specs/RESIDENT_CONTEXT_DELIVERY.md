@@ -156,6 +156,7 @@ production read保留配方、实际进度、允许自愿参与者、当前参�
 事实订单v1：常态仅evidenceTradeEnabled与trades索引，原条款、价款、争议和来源证据均按需展开。trades list/read/ledger按当前个人当事方或集体成员权限读取，默认10/最大30；承运人、服务受益人不会仅因参与运输/接受服务就自动成为商品价款或赞助账目的当事方。来源证据只含交付/时长和合同对象，不含他人身体快照。原文read/ledger按实际完整返回内容去重，超预算拒绝，不能登记假已读。
 
 自动记录实际履约不等于买方确认；通知只给实际个人当事方的简短对象ID、状态和收付结果。集体不广播全体私密账单，成员主动授权查询。跨领域自动结算的经历不附赠给恰好触发推进的无关居民。Skill society/trades.md和commands/trades.md提供真实入口；供应商历史沿用现有管理边界，不承诺撤权清除已读内容。
+
 ### 定期空间许可的交付
 
 `resident-premises-rights-v1` 常态只增加启用标志与 `permits` 导航入口。`permits list` 按 ID 稳定排序、offset/limit 分页（最多 30）；`permits read` 读取本人有权访问的完整原始条款、固定范围与独立署名，原文按查询版本进入经历来源。条款最长 8000 字符，使用人最多 64，scope 最多 4，不在每轮上下文全量注入。
@@ -169,6 +170,7 @@ production read保留配方、实际进度、允许自愿参与者、当前参�
 有偿权限仍使用 `permits` 与 `trades`，不增加默认全量合同段。`trades rules` 根据当前 v1/v2 返回可用来源；`trades read` 返回当前权威供给来源并链接 `town permits read --id ID`。后者仅向许可可读者展开供给累计时间，不意味着获得付款双方的交易账本权限。列表和账本沿用有界分页。
 
 买方接受的回执绑定同一原子提交；实名使用人得到许可 ID、版本及查询入口，不自动得到价格或被安排参加。供给时间片本身不产生居民通知或每轮记忆注入，身体行为依旧本人启动。Skill v23、目录 v24、规则手册 v16 明确区分权限可用时间、身体参与和满意。
+
 # 原子资源交割的按需交付
 
 `resident-program-actions-v2` 的操作仍从 `town programs`、`town mandates` 进入；新语法只在显式启用时可执行。`town rules read --id resident-program-actions` 查询启用与边界，`town wiki society/programs.md` 展开参数、双方授权和整体失败含义。
@@ -217,7 +219,6 @@ Skill v29、目录v30、规则手册v21提供按需说明，供应商会话历�
 
 `production gather/start/leave/cancel`回执分别表示预留、本人开始、实际劳动与退源，不能把预留称作产出。目录v33、Skill v32、规则手册v23给出精确CLI入口。供应商历史与新上下文分开；不承诺撤回权限后删除历史，不向canonical planning stages隐式注入。
 
-
 ### 初始公共劳动的交付
 
 目录v41、Skill v40、规则手册v30沿既有个人劳动入口展开。常态action.labor最多带本人一个活跃过程，字段为来源、修订、真实时段、已赚/已付、保护余额和read/stop入口；不注入所有公共雇员、历史工资、岗位目录或身体。该摘要只进入开放居民上下文，不扩大canonical planning stages。
@@ -258,7 +259,6 @@ Skill v29、目录v30、规则手册v21提供按需说明，供应商会话历�
 
 `housing leave`只由认证本人按精确住所ID和个人版本执行，无代理/集体入口。回执及个人经历记录登记释放，不声称身体已搬离或合同已结清；真实移动、合同结束、押金返还各走原入口。真实换房和租约入住共同推进个人版本，旧确认不能在回到同一地址后复用。启用保持原住所，不选择新房、不登记新产权；旧manifest无该模式。该能力目前只在开放居民实验，全模式和长期住房服务仍需整体验收。
 
-
 ## 资源承担主体（catalog49 / Skill48 / rulebook38）
 
 显式resource-principals模式默认self仅增加`resourcePrincipalsWith: town principals list`。不注入全城组织资产、库存、全部提案或完整授权证据。list只展开当前可见库存元数据，按ID稳定排序；遵循pageItems默认10、硬上限30及manifest.maxQueryItems的更低限制。read须具备实际控制方/有效接收方/既有读者权限，返回单份库存（材料种类仍受领域maxKinds限制）、版本、原许可及精确操作模板；过期接收提议不继续授予阅读。更多库存逐页主动获取。
@@ -277,7 +277,7 @@ principals.control/operate回执只返回已提交事件ID/类型及资源查询
 
 显式启用后，`town principals list`只给政策版本和`town trades list`指针。`town trades list/read/ledger/rules`按原合同主体可见性分页提供新旧记录，read给evidence-order当前requestBase及trades.accept/withdraw/observe展开入口。企业只由当前管理查看；公共合同来自明确公共主体，不公开其他居民私约。许可具名使用者的身体授权不由订单接受推断。
 
-`town principals operate`提交完整精确trades.*请求，收据只带真实事件和`town trades read --id ID`入口。集体/公共提案继续独立确认相同请求，失败不消费决定。实际资金/费用事实可按需查账，不广播每个居民的合同、余额、观点或义务；记入经历不等于常态召回。旧费用确认/和解命令不适用于当前v3客观费用组件，CLI规则明确这一限制及后续总目标。
+`town principals operate`提交完整精确trades.\*请求，收据只带真实事件和`town trades read --id ID`入口。集体/公共提案继续独立确认相同请求，失败不消费决定。实际资金/费用事实可按需查账，不广播每个居民的合同、余额、观点或义务；记入经历不等于常态召回。旧费用确认/和解命令不适用于当前v3客观费用组件，CLI规则明确这一限制及后续总目标。
 
 ### 车辆承担主体与具名驾驶v2
 
@@ -305,13 +305,11 @@ principals read返回精确requestBase及封闭管理操作；排期/预约接�
 
 实际住房休息v1：复用self.housingOccupancyWith单条指针，主动`town housing occupancy`展开本人实际位置的结构来源/版本/condition及明确物理策略；不会注入全城房屋或私人权利。行动仍本人`town life sleep`与停止入口，实际身体回执含区间来源，非预付恢复。供应商历史保留原语义，不将查询或记忆等同每轮新注入。
 
-
 ## 实际资产即期报价（catalog60 / Skill59 / rulebook49）
 
 启用resident-resource-sales-v1后，默认上下文保留原principals入口。真实建筑的当前卖方/拟接收方按需`principals read --kind premises`获取真实来源和报价模板，再operate提交；报价正文及原授权仅沿`principals read --kind resource-sale --id ID`向当前实际买卖主体可见人展开。个人/企业/集体/公共身份分别验证，普通成员能查询不代表能支出。
 
 报价源只包含真实建筑、原交接与义务ID/版本，不开放私人义务原文。历史报价不展开新控制方的后来交接。条款8000字符、引用128项、authority操作32768字符/深度12/每层256元素；超限整次拒绝，禁止截去实证再执行。原子回执证明钱和控制，不证明搬迁、强制使用、满意或社会自然形成。认证CLI、无剧情自由机会和全模式接入分别验收。
-
 
 ### 库存与车辆即期有偿交割v2
 
@@ -325,11 +323,9 @@ principals read返回精确requestBase及封闭管理操作；排期/预约接�
 
 行动入口复用principals.operate，集体与公共按精确决定独立执行；回执给真实协议版本、逐期账目与单份查询入口。自动到期记录system实际执行并保留原授权，不伪造本人操作。有限程序不获得创建周期承诺的新权限。Skill society/obligations.md与commands/obligations.md给真实可执行展开路径；进入记忆不是每轮自动召回，撤权不声称删除供应商已读历史。当前开放journal路径单独验收，R01全模式与继承/整体清算仍须完成。
 
-
 ## 能力发现入口（Skill v62）
 
 residents adapter常态interface仅增加一个固定find指针，系统提示只说明可检索，不注入命令目录或社会目标。`town find`按需检索现有命令schema和平台指南原文，默认10/最大20项、每条原文摘录最多240字符，完整字面匹配优先，无完整命中时标记partial-terms与matchedTerms，按命中词数/种类/名称稳定排序，显式total和nextOffset。最多160字符/8个字面关键词；不读取居民正文、私人认知或世界状态，不把文档命中解释成已启用或获授权。精确helpWith展开完整参数或单页，世界动作仍走原认证校验。结果版本resident-capability-discovery-v1；CLI身份协议v4和旧manifest不变，canonical规划阶段不新增字段。检索结果进入当前供应商工具历史，未再次注入不代表历史被删除。
-
 
 ## 财政事实主动查询（catalog63 / Skill63 / rulebook52）
 
@@ -337,26 +333,21 @@ residents adapter常态interface仅增加一个固定find指针，系统提示�
 
 `town wiki read --page society/finances.md`及命令help可展开真实入口、扫描边界与下一页；已有政策沿governance.status/rules查询。查询回执只读世界事实并沿原调用审计，不赋予资金执行权，不回写旧观点。读取结果可留在供应商历史，不承诺删除。旧manifest和冻结实验不升级；canonical规划阶段不增加字段，R01接入仍需独立验收。
 
-
 ## 常驻自主运行入口
 
 resident-society-daemon-v1复用原runtime.context、认证town CLI及OpenCode供应商会话目录。常态不增加领域正文、目标、推荐动作或新命令；按需查询、动作回执与供应商历史沿原版本。显式server子命令只改变运行组装，不改变居民制度或manifest。调度元数据与失败日志归运行者，不能把admin凭据或完整社会投影注入模型。重启沿原sessionId和真实turn/requestId恢复，不把新进程当成已删除模型历史。
-
 
 ## 显式组合配置的交付
 
 `society-integrated-v1`仅在运行者初始化新目录时选择。`manifest.provenance.runProfile`和原各领域策略来源通过既有`town rules capability --name NAME`/规则查询按需展开；不新增每轮上下文段、排名、社会任务或居民工具。旧目录重开不推断启用此配置，受控能力仍逐项校验本人同意和资源权限。详见`SOCIETY_INTEGRATED_PROFILE_V1.md`。
 
-
 ## 基础设施提交投递不是居民上下文
 
 完整社会副本含原文、授权和认知事实，仅由受信管理端读取；认证居民不可访问`/admin/replication/*`。副本不产生新上下文、提示或社会任务，未来分区给Agent的数据仍须经身份与当前ACL查询。不得把复制了完整状态解释为居民已经知晓，也不得把管理凭据交给模型。
 
-
 ## 分区计算不扩大认知注入
 
 分区claim只把原Runtime.context与原turn交给计算adapter；模型仍使用原受限town CLI和既有按需Skill。长期分区token、管理员token、其他居民原文与完整副本不得进入模型。短期actor token由driver连接环境使用，不加入prompt。恢复已等待的轮次只保存已有交接，不假装又进行了一轮认知。此配置没有新增社会能力、常态上下文段或推荐制度。
-
 
 ## 常驻分区会话连续性
 
@@ -396,17 +387,13 @@ canonical-cognitive-documents-v3的retained-revision沿用本人memory.search/re
 
 有限原料的来源声明只随 `town sources list/read` 主动查询返回 `origin`，旧事件无声明时为null；description是运行者对新增初始供给的说明，不是居民指令或历史产权证明。实际睡眠/学习沿用已有action预览和 `town world observe --view action` 等展开入口，不新增默认大段历史或全域来源列表。
 
-
 ## 双方劳动计价的按需交付
 
 目录v65、Skill v66、规则v54。显式协议工资模式下，个人劳动常态预览仅增加termsRequired和 `town business labor-terms --enterprise-id ENTERPRISE_ID` 指针，不注入报价列表。主动查询按id排序、既有pageItems分页，只返回本人或当前管理主体可读条款；员工当前接受条款可直接展开。改变条款的回执只给操作/id与查询入口，经历通知不含金额/正文。原canonical planning阶段不扩大默认输入；主动查询留在供应商会话历史的内容不会因下一轮未重发而被宣称删除。
 
-
 真实履约与计薪阶段只改变既有能力availability；沿用engagements/production/business的主动查询、个人action/劳动会话预览和原回执，没有增加默认上下文段、全服务列表或机构目标。设施缺失仍由实际查询/行动拒绝暴露；启用不能变成模型已知居民意图。
 
-
 有限新增建设地块沿用`town sites list/read`按需查询，source/sourceId与有限可用面积来自已登记事件；不把地块/蓝图清单加入常态输入。空间许可/物流/有偿交付通过既有能力可用性与对应CLI展开，不增加新居民命令、组织建议或自动房屋用途。
-
 
 后续明确登记的护理/教学位沿用 `town engagements facilities` 分页查询，展示既有source/sourceId与数量。常态上下文不增加设施列表、医生/老师指派或组织建议；新入口仅运行者可用，不加入居民工具catalog。主动展开后的供应商会话历史仍按原契约处理。
 
@@ -426,11 +413,9 @@ canonical-cognitive-documents-v3的retained-revision沿用本人memory.search/re
 
 既有观察页面提供目录、分页、详情和返回原页。所有居民文本以 textContent 显示。管理员原始记录不可转发进居民默认上下文；权限受限的居民查询继续使用现有领域 CLI。此切片仅覆盖当前 resident HTTP 观察入口，不证明分区/多主机观察已完成。
 
-
 ### 独立周期责任接入
 
 Skill v69/规则手册v56。`principals.list.periodicAccess`和规则手册策略明细按需显示`independent-periodic-access-v1`；沿用`obligations list/read/preview`，不开新居民工具、不增加默认正文或planning阶段输入。私人协议启用不包含国库权限；公共账户仍需要原公共grant及独立精确决定。旧manifest不补写，新接入只由显式事件记录。历史CLI输出可能保留于供应商会话，查询缺席不意味着已清除历史。
-
 
 ### 本人就业申请记录（Skill v70，catalog v66）
 

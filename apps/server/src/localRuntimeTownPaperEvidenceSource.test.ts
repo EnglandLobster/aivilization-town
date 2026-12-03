@@ -75,11 +75,15 @@ describe('local runtime town offline paper evidence source', () => {
       'analysis-main',
       '--confirm-quiescent-source',
     ];
-    expect(resolveLocalRuntimeTownPaperStratificationCliConfig({ argv, cwd: '/workspace' })).toMatchObject({
+    expect(
+      resolveLocalRuntimeTownPaperStratificationCliConfig({ argv, cwd: '/workspace' }),
+    ).toMatchObject({
       rootDir: '/workspace/runtime',
       analysisRunId: 'analysis-main',
     });
-    expect(resolveLocalRuntimeTownPaperTrajectoryCliConfig({ argv, cwd: '/workspace' })).toMatchObject({
+    expect(
+      resolveLocalRuntimeTownPaperTrajectoryCliConfig({ argv, cwd: '/workspace' }),
+    ).toMatchObject({
       rootDir: '/workspace/runtime',
       analysisRunId: 'analysis-main',
     });

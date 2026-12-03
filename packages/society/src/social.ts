@@ -501,13 +501,16 @@ function evaluateParticipantOutcome(input: {
   };
 }
 
-function resolveKeywordTurnSignals(turn: SocialDialogueTurnEvidence): readonly ResolvedTurnSignal[] {
+function resolveKeywordTurnSignals(
+  turn: SocialDialogueTurnEvidence,
+): readonly ResolvedTurnSignal[] {
   const intent = normalizeSignalText(turn.intent ?? '');
   const utterance = normalizeSignalText(turn.utterance);
   return socialSignalRules
     .filter(
       (rule) =>
-        containsSignal(intent, rule.intentTokens) || containsSignal(utterance, rule.utteranceTokens),
+        containsSignal(intent, rule.intentTokens) ||
+        containsSignal(utterance, rule.utteranceTokens),
     )
     .map((rule) => ({ signal: rule.signal }));
 }

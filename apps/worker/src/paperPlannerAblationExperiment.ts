@@ -184,7 +184,9 @@ function normalizeTraces(
   return traces
     .filter((trace) => {
       if (trace.simulationId !== run.simulationId) {
-        throw new Error(`trace ${trace.traceId} simulationId must match paper planner ablation run`);
+        throw new Error(
+          `trace ${trace.traceId} simulationId must match paper planner ablation run`,
+        );
       }
       if (!agentIds.has(trace.agentId)) {
         throw new Error(`trace ${trace.traceId} references unknown experiment agent`);

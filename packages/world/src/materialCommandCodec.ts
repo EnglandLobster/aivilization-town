@@ -1,5 +1,8 @@
 import type { PrincipalOperationRequest } from '@aivilization/authority';
-import { type MaterialCommand, type PrincipalMaterialReservationCommand } from '@aivilization/materials';
+import {
+  type MaterialCommand,
+  type PrincipalMaterialReservationCommand,
+} from '@aivilization/materials';
 const obj = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown): v is string => typeof v === 'string';
@@ -195,32 +198,73 @@ const operations: Readonly<Record<string, string>> = {
   'cancel-production': 'production.cancel',
 };
 
-export function decodePrincipalMaterialOperation(r: PrincipalOperationRequest): MaterialCommand | PrincipalMaterialReservationCommand {
+export function decodePrincipalMaterialOperation(
+  r: PrincipalOperationRequest,
+): MaterialCommand | PrincipalMaterialReservationCommand {
   if (r.resourceKind === 'stock') {
     const a = r.operation.arguments;
-    if (r.operation.capability === 'materials.reserve-materials' && a.type === 'reserve-materials') {
+    if (
+      r.operation.capability === 'materials.reserve-materials' &&
+      a.type === 'reserve-materials'
+    ) {
       const o = a.offer;
-      if (!exact(a, ['type', 'offer']) || !obj(o) ||
-        !exact(o, ['id', 'stockId', 'expectedStockRevision', 'items', 'beneficiary', 'consumer', 'terms', 'expiresAt']) ||
-        !str(o.id) || !str(o.stockId) || !num(o.expectedStockRevision) || !obj(o.items) ||
-        !Object.values(o.items).every(num) || !obj(o.beneficiary) ||
-        !exact(o.beneficiary, ['kind', 'id']) || !str(o.beneficiary.id) ||
-        (o.beneficiary.kind !== 'resident' && o.beneficiary.kind !== 'collective' &&
-          o.beneficiary.kind !== 'enterprise' && o.beneficiary.kind !== 'public') ||
-        !obj(o.consumer) || !exact(o.consumer, ['domain', 'id']) || !str(o.consumer.id) ||
-        o.consumer.domain !== 'premises' || !str(o.terms) || !num(o.expiresAt))
+      if (
+        !exact(a, ['type', 'offer']) ||
+        !obj(o) ||
+        !exact(o, [
+          'id',
+          'stockId',
+          'expectedStockRevision',
+          'items',
+          'beneficiary',
+          'consumer',
+          'terms',
+          'expiresAt',
+        ]) ||
+        !str(o.id) ||
+        !str(o.stockId) ||
+        !num(o.expectedStockRevision) ||
+        !obj(o.items) ||
+        !Object.values(o.items).every(num) ||
+        !obj(o.beneficiary) ||
+        !exact(o.beneficiary, ['kind', 'id']) ||
+        !str(o.beneficiary.id) ||
+        (o.beneficiary.kind !== 'resident' &&
+          o.beneficiary.kind !== 'collective' &&
+          o.beneficiary.kind !== 'enterprise' &&
+          o.beneficiary.kind !== 'public') ||
+        !obj(o.consumer) ||
+        !exact(o.consumer, ['domain', 'id']) ||
+        !str(o.consumer.id) ||
+        o.consumer.domain !== 'premises' ||
+        !str(o.terms) ||
+        !num(o.expiresAt)
+      )
         throw Error('invalid-principal-reservation-command');
-      const items = Object.fromEntries(Object.entries(o.items).map(([k,v]) => {
-        if (!num(v)) throw Error('invalid-principal-reservation-items');
-        return [k,v];
-      }));
-      return { type: 'reserve-materials', offer: {
-        id: o.id, stockId: o.stockId, expectedStockRevision: o.expectedStockRevision, items,
-        beneficiary: { kind: o.beneficiary.kind, id: o.beneficiary.id },
-        consumer: { domain: 'premises', id: o.consumer.id }, terms: o.terms, expiresAt: o.expiresAt,
-      } };
+      const items = Object.fromEntries(
+        Object.entries(o.items).map(([k, v]) => {
+          if (!num(v)) throw Error('invalid-principal-reservation-items');
+          return [k, v];
+        }),
+      );
+      return {
+        type: 'reserve-materials',
+        offer: {
+          id: o.id,
+          stockId: o.stockId,
+          expectedStockRevision: o.expectedStockRevision,
+          items,
+          beneficiary: { kind: o.beneficiary.kind, id: o.beneficiary.id },
+          consumer: { domain: 'premises', id: o.consumer.id },
+          terms: o.terms,
+          expiresAt: o.expiresAt,
+        },
+      };
     }
-    if (r.operation.capability === 'materials.reservation-withdrawn' && a.type === 'reservation-withdrawn') {
+    if (
+      r.operation.capability === 'materials.reservation-withdrawn' &&
+      a.type === 'reservation-withdrawn'
+    ) {
       if (!exact(a, ['type', 'id', 'expectedRevision']) || !str(a.id) || !num(a.expectedRevision))
         throw Error('invalid-principal-reservation-command');
       return { type: 'reservation-withdrawn', id: a.id, expectedRevision: a.expectedRevision };

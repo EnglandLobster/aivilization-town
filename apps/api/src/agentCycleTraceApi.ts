@@ -18,9 +18,7 @@ export type AgentCycleTraceQueryRequest = {
 
 export type AgentCycleTraceQueryPort<TTrace> = {
   readonly getTrace: (request: AgentCycleTraceLookupRequest) => MaybePromise<TTrace | undefined>;
-  readonly queryTraces: (
-    request: AgentCycleTraceQueryRequest,
-  ) => MaybePromise<readonly TTrace[]>;
+  readonly queryTraces: (request: AgentCycleTraceQueryRequest) => MaybePromise<readonly TTrace[]>;
 };
 
 export type AgentCycleTraceApiService<TTrace> = {

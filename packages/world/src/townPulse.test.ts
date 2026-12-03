@@ -237,9 +237,7 @@ describe('world town pulse ring', () => {
 
     expect(records).toHaveLength(WORLD_TOWN_PULSE_RING_CAPACITY);
     expect(records[0]?.detail).toBe('topic-5');
-    expect(records[records.length - 1]?.detail).toBe(
-      `topic-${WORLD_TOWN_PULSE_RING_CAPACITY + 4}`,
-    );
+    expect(records[records.length - 1]?.detail).toBe(`topic-${WORLD_TOWN_PULSE_RING_CAPACITY + 4}`);
   });
 
   test('applyWorldEvent snapshots the name before the departure reducer removes the agent', () => {

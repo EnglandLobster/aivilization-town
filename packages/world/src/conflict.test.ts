@@ -43,12 +43,14 @@ const legacyPolicies: WorldCommandPolicies = {
   criticalThresholds: { energy: 1, health: 1 },
 };
 
-function createProjection(input: {
-  readonly targetHealth?: number;
-  readonly withStrainedRelation?: boolean;
-  readonly withBreachedCommitment?: boolean;
-  readonly witnessAtSquare?: boolean;
-} = {}): WorldProjection {
+function createProjection(
+  input: {
+    readonly targetHealth?: number;
+    readonly withStrainedRelation?: boolean;
+    readonly withBreachedCommitment?: boolean;
+    readonly witnessAtSquare?: boolean;
+  } = {},
+): WorldProjection {
   const agent = (agentId: string, inventory: Readonly<Record<string, number>> = {}) => ({
     agentId: asAgentId(agentId),
     locationId: asLocationId('square'),
@@ -93,9 +95,7 @@ function createProjection(input: {
           ]
         : [],
     clock: { now: 0, tickDurationMs: 1_000 },
-    ...(input.withBreachedCommitment === true
-      ? {}
-      : {}),
+    ...(input.withBreachedCommitment === true ? {} : {}),
   });
 }
 
@@ -120,7 +120,12 @@ function createBreachedCommitmentProjection(): WorldProjection {
 
 function run(
   projection: WorldProjection,
-  input: { readonly id?: string; readonly agentId: string; readonly type: string; readonly payload: unknown },
+  input: {
+    readonly id?: string;
+    readonly agentId: string;
+    readonly type: string;
+    readonly payload: unknown;
+  },
   activePolicies: WorldCommandPolicies = policies,
 ): WorldEvent[] {
   return dispatchWorldCommand({
@@ -166,18 +171,17 @@ describe('town conflict commands', () => {
     // The initiator's relation with the target dropped into strained.
     expect(
       Object.values(updated.socialRelations).find(
-        (relation) =>
-          relation.sourceAgentId === 'agent-1' && relation.targetAgentId === 'agent-2',
+        (relation) => relation.sourceAgentId === 'agent-1' && relation.targetAgentId === 'agent-2',
       )?.relationLabel,
     ).toBe('strained');
     // The co-located witness (agent-3) got a firsthand observation memory.
     const witnessMemory = events.find(
       (event) =>
-        event.type === 'ShortTermMemoryRecorded' &&
-        event.payload.record.agentId === 'agent-3',
+        event.type === 'ShortTermMemoryRecorded' && event.payload.record.agentId === 'agent-3',
     );
-    expect(witnessMemory?.type === 'ShortTermMemoryRecorded' && witnessMemory.payload.record.provenance)
-      .toEqual({ kind: 'firsthand', status: 'influencing' });
+    expect(
+      witnessMemory?.type === 'ShortTermMemoryRecorded' && witnessMemory.payload.record.provenance,
+    ).toEqual({ kind: 'firsthand', status: 'influencing' });
     expect(updated.conflictRecords).toHaveLength(1);
     expect(updated.conflictRecords?.[0]).toMatchObject({ kind: 'confrontation' });
 
@@ -354,8 +358,7 @@ describe('town conflict commands', () => {
     });
     const updated = events.reduce(applyWorldEvent, projection);
     const relation = Object.values(updated.socialRelations).find(
-      (candidate) =>
-        candidate.sourceAgentId === 'agent-1' && candidate.targetAgentId === 'agent-2',
+      (candidate) => candidate.sourceAgentId === 'agent-1' && candidate.targetAgentId === 'agent-2',
     );
     expect(relation?.relationScore).toBeCloseTo(-0.08, 6);
     expect(updated.conflictRecords?.[0]).toMatchObject({
@@ -370,20 +373,19 @@ describe('town conflict commands', () => {
     for (const [type, payload] of [
       ['AgentConfront', { targetAgentId: 'agent-2', statement: 'x' }],
       ['AgentAttack', { targetAgentId: 'agent-2' }],
-      [
-        'AgentIntervene',
-        { attackerAgentId: 'agent-1', targetAgentId: 'agent-2', statement: 'x' },
-      ],
+      ['AgentIntervene', { attackerAgentId: 'agent-1', targetAgentId: 'agent-2', statement: 'x' }],
     ] as const) {
       expect(
-        rejection(
-          run(projection, { agentId: 'agent-1', type, payload }, legacyPolicies),
-        ),
+        rejection(run(projection, { agentId: 'agent-1', type, payload }, legacyPolicies)),
       ).toBe('missing conflict policy');
     }
     const updated = run(
       projection,
-      { agentId: 'agent-1', type: 'AgentConfront', payload: { targetAgentId: 'agent-2', statement: 'x' } },
+      {
+        agentId: 'agent-1',
+        type: 'AgentConfront',
+        payload: { targetAgentId: 'agent-2', statement: 'x' },
+      },
       legacyPolicies,
     ).reduce(applyWorldEvent, projection);
     expect(updated.conflictRecords).toBeUndefined();

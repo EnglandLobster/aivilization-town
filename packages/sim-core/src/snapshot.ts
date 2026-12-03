@@ -29,7 +29,8 @@ export function createProjectionCheckpoint(input: {
   const simulationId = asSimulationId(input.simulationId);
   if (
     input.snapshot !== undefined &&
-    (input.snapshot.simulationId !== simulationId || input.snapshot.partitionKey !== input.partitionKey)
+    (input.snapshot.simulationId !== simulationId ||
+      input.snapshot.partitionKey !== input.partitionKey)
   ) {
     throw new Error('checkpoint snapshot must belong to the same simulation partition');
   }

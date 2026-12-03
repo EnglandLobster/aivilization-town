@@ -216,12 +216,10 @@ async function scanMergedSources(input: {
   const globalHash = createHash('sha256');
   const identities = new DiskBucketIdentityIndex(input.identityWorkDir);
   const firstCompleteDayIndex = Math.ceil(
-    (input.run.collectionWindowStartedAt - input.policy.dayOriginAt) /
-      input.policy.dayDurationMs,
+    (input.run.collectionWindowStartedAt - input.policy.dayOriginAt) / input.policy.dayDurationMs,
   );
   const lastCompleteDayIndexExclusive = Math.floor(
-    (input.run.collectionWindowEndedAt - input.policy.dayOriginAt) /
-      input.policy.dayDurationMs,
+    (input.run.collectionWindowEndedAt - input.policy.dayOriginAt) / input.policy.dayDurationMs,
   );
   const daily = Array.from(
     { length: Math.max(0, lastCompleteDayIndexExclusive - firstCompleteDayIndex) },
@@ -271,15 +269,16 @@ async function scanMergedSources(input: {
     throw new Error('paper mature market dataset source trades must not be empty');
   }
   const partitions = cursors.map(createPartitionSummary);
-  const dailyMetrics = daily.map((aggregate): PaperMatureMarketDatasetDailyMetric => ({
-    dayIndex: aggregate.dayIndex,
-    startedAt: input.policy.dayOriginAt + aggregate.dayIndex * input.policy.dayDurationMs,
-    endedAt:
-      input.policy.dayOriginAt + (aggregate.dayIndex + 1) * input.policy.dayDurationMs,
-    tradeCount: aggregate.tradeCount,
-    currencyVolume: aggregate.currencyVolume,
-    participantCount: aggregate.participants.size,
-  }));
+  const dailyMetrics = daily.map(
+    (aggregate): PaperMatureMarketDatasetDailyMetric => ({
+      dayIndex: aggregate.dayIndex,
+      startedAt: input.policy.dayOriginAt + aggregate.dayIndex * input.policy.dayDurationMs,
+      endedAt: input.policy.dayOriginAt + (aggregate.dayIndex + 1) * input.policy.dayDurationMs,
+      tradeCount: aggregate.tradeCount,
+      currencyVolume: aggregate.currencyVolume,
+      participantCount: aggregate.participants.size,
+    }),
+  );
   return {
     partitions,
     tradeCount,
@@ -368,13 +367,15 @@ async function openCursors(
   sources: readonly PaperMatureMarketDatasetStreamSource[],
   run: PaperMatureMarketDatasetArtifactInput['run'],
 ): Promise<StreamCursor[]> {
-  const cursors = sources.map((source): StreamCursor => ({
-    source,
-    iterator: source.openTrades()[Symbol.asyncIterator](),
-    transactionsHash: createHash('sha256'),
-    head: undefined,
-    tradeCount: 0,
-  }));
+  const cursors = sources.map(
+    (source): StreamCursor => ({
+      source,
+      iterator: source.openTrades()[Symbol.asyncIterator](),
+      transactionsHash: createHash('sha256'),
+      head: undefined,
+      tradeCount: 0,
+    }),
+  );
   try {
     await Promise.all(cursors.map((cursor) => advanceCursor(cursor, run)));
     return cursors;
@@ -539,7 +540,9 @@ function findStableWindow(
       continue;
     }
     const currencyVolumeCv = coefficientOfVariation(candidate.map((item) => item.currencyVolume));
-    const participantCountCv = coefficientOfVariation(candidate.map((item) => item.participantCount));
+    const participantCountCv = coefficientOfVariation(
+      candidate.map((item) => item.participantCount),
+    );
     if (
       currencyVolumeCv <= policy.maximumDailyCurrencyVolumeCoefficientOfVariation &&
       participantCountCv <= policy.maximumDailyParticipantCountCoefficientOfVariation
@@ -588,7 +591,10 @@ function assertValidStreamTrade(
   if (trade.simulationId !== run.simulationId) {
     throw new Error(`trade ${trade.observationId} simulationId must match ${run.simulationId}`);
   }
-  if (trade.observedAt < run.collectionWindowStartedAt || trade.observedAt >= run.collectionWindowEndedAt) {
+  if (
+    trade.observedAt < run.collectionWindowStartedAt ||
+    trade.observedAt >= run.collectionWindowEndedAt
+  ) {
     throw new Error(`trade ${trade.observationId} falls outside the collection window`);
   }
   if (trade.agentId === undefined) {
@@ -621,7 +627,8 @@ function canonicalDatasetTrade(
   assertNonEmpty(trade.commodityId, 'trade.commodityId');
   assertNonEmpty(trade.sourceEventId, 'trade.sourceEventId');
   assertNonNegativeInteger(trade.sourceSequence, 'trade.sourceSequence');
-  if (trade.side !== 'buy' && trade.side !== 'sell') throw new Error('trade.side must be buy or sell');
+  if (trade.side !== 'buy' && trade.side !== 'sell')
+    throw new Error('trade.side must be buy or sell');
   assertFinite(trade.observedAt, 'trade.observedAt');
   assertPositiveFinite(trade.price, 'trade.price');
   assertPositiveFinite(trade.commodityQuantity, 'trade.commodityQuantity');
@@ -648,7 +655,10 @@ function canonicalDatasetTrade(
   };
 }
 
-function compareTrades(left: PaperMatureMarketDatasetTrade, right: PaperMatureMarketDatasetTrade): number {
+function compareTrades(
+  left: PaperMatureMarketDatasetTrade,
+  right: PaperMatureMarketDatasetTrade,
+): number {
   return (
     left.observedAt - right.observedAt ||
     left.sourceSequence - right.sourceSequence ||
@@ -664,8 +674,7 @@ function serializeTradeLine(trade: PaperMatureMarketDatasetTrade): string {
 function coefficientOfVariation(values: readonly number[]): number {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   if (mean <= 0) return Number.POSITIVE_INFINITY;
-  const variance =
-    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
   return Math.sqrt(variance) / mean;
 }
 
@@ -690,11 +699,15 @@ function writeAtomically(path: string, content: string): void {
   renameSync(temporaryPath, path);
 }
 
-function cloneRun(run: PaperMatureMarketDatasetArtifact['run']): PaperMatureMarketDatasetArtifact['run'] {
+function cloneRun(
+  run: PaperMatureMarketDatasetArtifact['run'],
+): PaperMatureMarketDatasetArtifact['run'] {
   return JSON.parse(JSON.stringify(run)) as PaperMatureMarketDatasetArtifact['run'];
 }
 
-function cloneArtifact(artifact: PaperMatureMarketDatasetArtifact): PaperMatureMarketDatasetArtifact {
+function cloneArtifact(
+  artifact: PaperMatureMarketDatasetArtifact,
+): PaperMatureMarketDatasetArtifact {
   return JSON.parse(JSON.stringify(artifact)) as PaperMatureMarketDatasetArtifact;
 }
 
@@ -721,7 +734,10 @@ function sha256(value: string): string {
 function assertValidRun(run: PaperMatureMarketDatasetArtifact['run']): void {
   assertNonEmpty(run.runManifestId, 'run.runManifestId');
   assertNonEmpty(run.simulationId, 'run.simulationId');
-  if (run.partitionKeys.length === 0 || !sameStrings(run.partitionKeys, [...new Set(run.partitionKeys)].sort())) {
+  if (
+    run.partitionKeys.length === 0 ||
+    !sameStrings(run.partitionKeys, [...new Set(run.partitionKeys)].sort())
+  ) {
     throw new Error('run.partitionKeys must be non-empty, unique, and sorted');
   }
   assertNonEmpty(run.sourceRevision.commit, 'run.sourceRevision.commit');
@@ -735,9 +751,11 @@ function assertValidRun(run: PaperMatureMarketDatasetArtifact['run']): void {
 }
 
 function assertLedgerFile(file: PaperMatureMarketSourceLedgerFile): void {
-  if (file.filename !== 'market-trade-observations.jsonl') throw new Error('source ledger filename is unsupported');
+  if (file.filename !== 'market-trade-observations.jsonl')
+    throw new Error('source ledger filename is unsupported');
   assertNonNegativeInteger(file.byteLength, 'source ledger byteLength');
-  if (!/^sha256:[a-f0-9]{64}$/u.test(file.sha256)) throw new Error('source ledger sha256 is invalid');
+  if (!/^sha256:[a-f0-9]{64}$/u.test(file.sha256))
+    throw new Error('source ledger sha256 is invalid');
 }
 
 function assertDatasetId(value: string): void {
@@ -763,5 +781,6 @@ function assertPositiveFinite(value: number, name: string): void {
 }
 
 function assertNonNegativeInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a non-negative integer`);
+  if (!Number.isInteger(value) || value < 0)
+    throw new Error(`${name} must be a non-negative integer`);
 }

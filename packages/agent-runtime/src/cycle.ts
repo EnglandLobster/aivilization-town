@@ -108,9 +108,7 @@ export type CycleRepairPolicyInput = DomainMicroPlannerContext & {
   readonly selectedSubtask: PrioritizedSubtask;
 };
 
-export type CycleRepairPolicy = (
-  input: CycleRepairPolicyInput,
-) => AtomicActionProposal | undefined;
+export type CycleRepairPolicy = (input: CycleRepairPolicyInput) => AtomicActionProposal | undefined;
 
 export type CycleSubtaskCompletionPolicy = (input: {
   readonly selectedSubtask: PrioritizedSubtask;
@@ -1117,7 +1115,9 @@ function normalizeReplanningPolicy(
   return {
     consecutiveFailureThreshold: policy?.consecutiveFailureThreshold ?? 2,
     ...(policy?.failureTags === undefined ? {} : { failureTags: policy.failureTags }),
-    ...(policy?.majorContextShift === undefined ? {} : { majorContextShift: policy.majorContextShift }),
+    ...(policy?.majorContextShift === undefined
+      ? {}
+      : { majorContextShift: policy.majorContextShift }),
   };
 }
 

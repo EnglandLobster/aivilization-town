@@ -26,11 +26,13 @@ export type LocalRuntimeTownPaperTrajectoryCliConfig = {
   readonly confirmedQuiescentSource: true;
 };
 
-export function resolveLocalRuntimeTownPaperTrajectoryCliConfig(input: {
-  readonly argv?: readonly string[];
-  readonly cwd?: string;
-  readonly now?: number;
-} = {}): LocalRuntimeTownPaperTrajectoryCliConfig {
+export function resolveLocalRuntimeTownPaperTrajectoryCliConfig(
+  input: {
+    readonly argv?: readonly string[];
+    readonly cwd?: string;
+    readonly now?: number;
+  } = {},
+): LocalRuntimeTownPaperTrajectoryCliConfig {
   const options = parseOptions(input.argv ?? []);
   if (!options.confirmQuiescentSource) {
     throw new Error('paper trajectory analysis requires --confirm-quiescent-source');

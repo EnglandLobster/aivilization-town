@@ -392,9 +392,9 @@ function assertValidQuery(query: SteeringTraceQuery): void {
 function assertResultKind(value: string): asserts value is SteeringTraceResultKind {
   if (
     value !== 'long-horizon-objective-set' &&
-      value !== 'reactive-command-routed' &&
-      value !== 'town-bulletin-issued' &&
-      value !== 'town-governance-policy-set'
+    value !== 'reactive-command-routed' &&
+    value !== 'town-bulletin-issued' &&
+    value !== 'town-governance-policy-set'
   ) {
     throw new Error('resultKind must be a known steering result kind');
   }

@@ -25,7 +25,6 @@ canonical来源的自由世界在394号提交查询 `obligations.list` 被拒绝
 
 切片结束即回到完整能力地图。不追加自动追债、利息、信用评分或机构模板；完整长期责任/清算、公共就业接入、全模式和25项原范围继续。
 
-
 ## 当前实现与证据
 
 world新增`ResidentPeriodicAccessEnabled`与可选`periodicAccess`，通过commerce原事件applier建空账簿或保留旧账簿；原公共grant完全不动。运行者`enable-periodic-access`拒绝活跃轮次并支持幂等重试；旧入口保留原语义。canonical组合字段归agreement；Skill v69/规则手册v56通过原主动查询说明边界。
@@ -36,11 +35,9 @@ world新增`ResidentPeriodicAccessEnabled`与可选`periodicAccess`，通过comm
 
 全仓lint和排序typecheck最终均通过，日志`/tmp/periodic-access-lint3.log`与`/tmp/periodic-access-typecheck3.log`；未覆盖运行中的编译文件。
 
-
 迁移验收脚本 `apps/server/scripts/verify-canonical-periodic-access.mjs` 已准备并通过lint，验证所有非目标world字段、非world社会状态、原manifest/历史日志前缀、单次启用和重复执行/回放；仍未在实际世界执行。
 
 公共就业的独立审查已在revision577的精确历史副本完成（`apps/worker/scripts/verify-canonical-public-employment.mjs`，本地报告`.local/canonical-cutover-20261007/public-employment-rehearsal.json`）：canonical来源招聘条款/周期/version一致，原申请/资产/社会记录不变，仅增加明确set-employment公共授权，幂等与回放成立。这是隔离工程演练，不是当前世界启用、更不是居民表决结果。
-
 
 ## 最终接入结果
 

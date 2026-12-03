@@ -22,7 +22,9 @@ export function programResourceFixture(
       ...(durable
         ? {
             manifest:
-              resourceKind === 'enterprise' ? { enterprisePrograms: true } : { programActions: true },
+              resourceKind === 'enterprise'
+                ? { enterprisePrograms: true }
+                : { programActions: true },
           }
         : {}),
     }),

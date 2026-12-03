@@ -82,9 +82,7 @@ describe('action simulator repair', () => {
                 status: 'rejected',
                 action: candidate,
                 reason: 'satiety too low',
-                traceEvents: [
-                  { type: 'ActionRejected', sequence: 10, summary: 'satiety too low' },
-                ],
+                traceEvents: [{ type: 'ActionRejected', sequence: 10, summary: 'satiety too low' }],
               },
         repair: ({ reason }) => (reason === 'satiety too low' ? repairedAction : undefined),
       }),

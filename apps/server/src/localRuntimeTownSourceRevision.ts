@@ -181,13 +181,19 @@ function runGitText(cwd: string, args: readonly string[]): string {
   return execFileSync('git', [...args], gitOptions(cwd, 'utf8')).trim();
 }
 
-function gitOptions(cwd: string, encoding: 'utf8'): {
+function gitOptions(
+  cwd: string,
+  encoding: 'utf8',
+): {
   readonly cwd: string;
   readonly encoding: 'utf8';
   readonly stdio: ['ignore', 'pipe', 'ignore'];
   readonly timeout: number;
 };
-function gitOptions(cwd: string, encoding: 'buffer'): {
+function gitOptions(
+  cwd: string,
+  encoding: 'buffer',
+): {
   readonly cwd: string;
   readonly encoding: 'buffer';
   readonly stdio: ['ignore', 'pipe', 'ignore'];

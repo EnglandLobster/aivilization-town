@@ -71,9 +71,7 @@ describe('resolveTownDayPhase', () => {
   });
 
   it('rejects negative or non-finite instants', () => {
-    expect(() => resolveTownDayPhase({ atMs: -1, policy })).toThrow(
-      'atMs must be non-negative',
-    );
+    expect(() => resolveTownDayPhase({ atMs: -1, policy })).toThrow('atMs must be non-negative');
     expect(() => resolveTownDayPhase({ atMs: Number.NaN, policy })).toThrow(
       'atMs must be non-negative',
     );

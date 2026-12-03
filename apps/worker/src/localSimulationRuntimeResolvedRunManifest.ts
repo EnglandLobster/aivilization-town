@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  assertSourceWorkspaceFingerprint,
-  type SourceRevision,
-} from '@aivilization/sim-core';
+import { assertSourceWorkspaceFingerprint, type SourceRevision } from '@aivilization/sim-core';
 
 export const LOCAL_SIMULATION_RUNTIME_RESOLVED_RUN_MANIFEST_SCHEMA_VERSION =
   'local-simulation-resolved-run-manifest-v1';

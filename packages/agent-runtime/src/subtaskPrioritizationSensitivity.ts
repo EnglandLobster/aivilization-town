@@ -81,7 +81,9 @@ async function runProbeObservation(input: {
     trace: result.trace,
     ...(input.input.worldDecisionContext === undefined
       ? {}
-      : { worldDecisionContext: createWorldDecisionContextTrace(input.input.worldDecisionContext) }),
+      : {
+          worldDecisionContext: createWorldDecisionContextTrace(input.input.worldDecisionContext),
+        }),
   };
 }
 

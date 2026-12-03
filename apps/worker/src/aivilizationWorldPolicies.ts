@@ -194,7 +194,8 @@ function memoizedSnapshot(
     );
   if (agentRegistration !== undefined || options !== undefined) return build();
   let byInputs = snapshotsByDefinition.get(definition);
-  if (byInputs === undefined) snapshotsByDefinition.set(definition, (byInputs = new Map()));
+  if (byInputs === undefined)
+    snapshotsByDefinition.set(definition, (byInputs = new Map<string, WorldCommandPolicies>()));
   const switches = Object.entries(experimental ?? {})
     .filter(([, on]) => on === true)
     .map(([key]) => key)

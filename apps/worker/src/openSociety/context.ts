@@ -23,6 +23,7 @@ import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
 import { residentParcels } from './logisticsTools';
+import { agentsAt, pendingRemindersOf } from './contextIndexes';
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -45,13 +46,11 @@ export function visiblePeople(
 ) {
   const agent = state.world.agents[actorId];
   if (state.world.transitByAgent?.[actorId] !== undefined) return [];
-  return Object.values(state.world.agents)
+  if (agent?.locationId === null) return [];
+  return agentsAt(state.world, agent?.locationId)
     .filter(
       (other) =>
-        other.agentId !== actorId &&
-        agent?.locationId !== null &&
-        other.locationId === agent?.locationId &&
-        state.world.transitByAgent?.[other.agentId] === undefined,
+        other.agentId !== actorId && state.world.transitByAgent?.[other.agentId] === undefined,
     )
     .map((other) => ({
       id: other.agentId,
@@ -89,9 +88,9 @@ export function buildOpenResidentContext(
     .map((id) => state.information.messages[id])
     .filter((message) => message !== undefined);
   const people = visiblePeople(state, manifest, actorId);
-  const reminders = Object.values(state.reminders)
-    .filter((reminder) => reminder.ownerId === actorId && !reminder.done)
-    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
+  const reminders = [...pendingRemindersOf(state, actorId)].sort(
+    (a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'),
+  );
   // Pending group, proposal, order and payment items; present whenever residents can talk.
   const lifeInbox = state.communication
     ? residentLifeInbox(state, actorId, policy.contextMessages)

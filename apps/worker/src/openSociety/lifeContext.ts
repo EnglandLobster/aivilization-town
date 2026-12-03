@@ -3,6 +3,12 @@ import { canReadGroupInvitation } from './groupInvitationAccess';
 import type { OpenSocietyState } from './types';
 import { unreadMentions } from './publicRegistries';
 import { newReviewsOfMe } from './marketStreet';
+import {
+  liveOrdersOf,
+  openProposalsOf,
+  openRequestsOf,
+  pendingInvitations,
+} from './contextIndexes';
 export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: number) {
   const items: {
     kind: string;
@@ -12,8 +18,8 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
     section?: 'decisions' | 'appointments' | 'messages';
     dueAt?: number;
   }[] = [];
-  for (const i of Object.values(s.communication?.invitations ?? {}))
-    if (i.status === 'pending' && canReadGroupInvitation(s, i, actorId))
+  for (const i of pendingInvitations(s))
+    if (canReadGroupInvitation(s, i, actorId))
       items.push({
         kind: 'group-invitation',
         id: i.id,
@@ -54,8 +60,8 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
       section: 'messages',
       readWith: `town orders reviews --seller-id ${actorId}`,
     });
-  for (const p of Object.values(s.collaboration?.proposals ?? {}))
-    if (p.status === 'open' && p.participants.includes(actorId) && p.consents[actorId] !== true)
+  for (const p of openProposalsOf(s, actorId))
+    if (p.consents[actorId] !== true)
       items.push({
         kind: 'proposal',
         id: p.id,
@@ -63,14 +69,10 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
         dueAt: p.expiresAt,
         readWith: `town proposals read --id ${p.id}`,
       });
-  for (const o of Object.values(s.world.residentCommerce?.orders ?? {}))
-    if (
-      [o.buyerId, o.sellerId].includes(actorId) &&
-      !['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)
-    )
-      items.push({ kind: 'order', id: o.id, at: o.at, readWith: `town orders read --id ${o.id}` });
-  for (const r of Object.values(s.world.residentCommerce?.requests ?? {}))
-    if (!r.closed && r.payers.includes(actorId) && !r.paidBy.includes(actorId))
+  for (const o of liveOrdersOf(s.world, actorId))
+    items.push({ kind: 'order', id: o.id, at: o.at, readWith: `town orders read --id ${o.id}` });
+  for (const r of openRequestsOf(s.world, actorId))
+    if (!r.paidBy.includes(actorId))
       items.push({
         kind: 'payment-request',
         id: r.id,

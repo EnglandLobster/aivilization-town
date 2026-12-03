@@ -2,6 +2,7 @@ import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
+  MAX_RESIDENT_CONCURRENCY,
   residentDriverFactory,
   runResidentOpportunities,
   type OpportunityEvent,
@@ -26,7 +27,7 @@ export type ResidentSocietyDaemonOptions = {
   readonly timeoutMs?: number;
   /** Opportunities in which a resident acts (handed-back turns do not count). */
   readonly maxOpportunities?: number;
-  /** Wakes running at once (default 1). */
+  /** Wakes running at once (default 1, at most `MAX_RESIDENT_CONCURRENCY`). */
   readonly concurrency?: number;
   /**
    * Default: a provider failure before any call is handed back and retried, with wall-clock
@@ -66,7 +67,11 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
   )
     throw Error('invalid-daemon-opportunity-limit');
   const concurrency = options.concurrency ?? 1;
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64)
+  if (
+    !Number.isSafeInteger(concurrency) ||
+    concurrency < 1 ||
+    concurrency > MAX_RESIDENT_CONCURRENCY
+  )
     throw Error('invalid-daemon-concurrency');
   // Resolved before the town opens, so a missing provider setting fails before any opportunity.
   const driverConfig =

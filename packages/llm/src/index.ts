@@ -1,5 +1,6 @@
 export * from './chatCompletions';
 export * from './openAiCompatibleProvider';
+export * from './requestLimiter';
 export * from './providerFactory';
 export * from './scriptedProvider';
 export * from './structuredGateway';

@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { createChatCompletionClient, type ChatCompletionClient } from '@aivilization/llm';
+import {
+  createChatCompletionClient,
+  createRequestLimiter,
+  type ChatCompletionClient,
+  type RequestLimits,
+} from '@aivilization/llm';
 import { createOpenCodeResidentDriver } from './openCode';
 import {
   createResidentAgentDriver,
@@ -34,6 +39,8 @@ export type ResidentDriverConfig =
       readonly hardLimitTokens?: number;
       /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
+      /** The client's limits on requests per minute and in flight, when set (for the record). */
+      readonly requestLimits?: RequestLimits;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
@@ -85,6 +92,20 @@ export function resolveResidentDriver(
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
   const sessionHeader = env.AIVILIZATION_LLM_SESSION_HEADER || undefined;
+  // One limiter for the client every resident's driver shares: requests per minute and in flight
+  // across the whole run, below what the provider allows the key.
+  const requestsPerMinute = positive(env.AIVILIZATION_LLM_MAX_RPM, 'AIVILIZATION_LLM_MAX_RPM');
+  const maxConcurrent = positive(
+    env.AIVILIZATION_LLM_MAX_CONCURRENCY,
+    'AIVILIZATION_LLM_MAX_CONCURRENCY',
+  );
+  const requestLimits: RequestLimits | undefined =
+    requestsPerMinute === undefined && maxConcurrent === undefined
+      ? undefined
+      : {
+          ...(requestsPerMinute === undefined ? {} : { requestsPerMinute }),
+          ...(maxConcurrent === undefined ? {} : { maxConcurrent }),
+        };
   const compactTokens = positive(
     env.AIVILIZATION_RESIDENT_COMPACT_TOKENS,
     'AIVILIZATION_RESIDENT_COMPACT_TOKENS',
@@ -107,12 +128,14 @@ export function resolveResidentDriver(
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
+    ...(requestLimits === undefined ? {} : { requestLimits }),
     client: createChatCompletionClient({
       endpoint: endpoint!,
       apiKey: apiKey!,
       ...(maxAttempts === undefined ? {} : { maxAttempts }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(sessionHeader === undefined ? {} : { sessionHeader }),
+      ...(requestLimits === undefined ? {} : { limiter: createRequestLimiter(requestLimits) }),
     }),
   };
 }
@@ -133,6 +156,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
         hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
         reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
+        ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
       }
     : { driver: config.kind, model: config.model };
 }

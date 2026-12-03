@@ -18,6 +18,7 @@ import {
 } from '@aivilization/worker';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
+import { MAX_RESIDENT_CONCURRENCY } from './opportunityRunner';
 
 /**
  * A free-run experiment: arms (towns) that run in parallel with the same model and settings until
@@ -26,8 +27,11 @@ import { describeResidentDriver, resolveResidentDriver } from './residentDriver'
  * change later (to extend a run). Every start records which engine build ran.
  */
 export const EXPERIMENT_VERSION = 'open-society-experiment-v1';
-/** Parallel resident slots in one run (with OpenCode, each is a process of about 550 MB). */
-export const MAX_RUN_CONCURRENCY = 1000;
+/**
+ * Parallel resident slots in one run (with OpenCode, each is a process of about 550 MB): the
+ * runner's bound on wakes in flight (`MAX_RESIDENT_CONCURRENCY`).
+ */
+export const MAX_RUN_CONCURRENCY = MAX_RESIDENT_CONCURRENCY;
 export type ExperimentArm = {
   readonly name: string;
   readonly root: string;

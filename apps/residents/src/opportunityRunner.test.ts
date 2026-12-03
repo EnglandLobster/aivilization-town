@@ -10,7 +10,10 @@ import {
   planResidentRound,
   postRoundAdvanceMs,
 } from '@aivilization/worker';
+import { startResidentSocietyDaemon } from './daemon';
+import { MAX_RUN_CONCURRENCY } from './experiment';
 import {
+  MAX_RESIDENT_CONCURRENCY,
   RESIDENT_WAKE_SOFT_DEADLINE_SHARE,
   runResidentOpportunities,
   runResidentWake,
@@ -739,4 +742,21 @@ test('in a pool, one resident failing every wake is isolated instead of holding 
   for (const at of isolatedAt)
     expect(tries.filter((turn) => turn.startedAt === at).length).toBeLessThanOrEqual(3);
   expect(slept).toBe(0);
+});
+
+test('one bound on wakes in flight for runs, experiments and the daemon', async () => {
+  expect(MAX_RESIDENT_CONCURRENCY).toBe(1000);
+  expect(MAX_RUN_CONCURRENCY).toBe(MAX_RESIDENT_CONCURRENCY);
+  const t = town({ count: 1 });
+  const driver = scripted(t.runtime, () => ({}));
+  await expect(
+    run(t.runtime, driver.factory, { concurrency: MAX_RESIDENT_CONCURRENCY + 1 }).done,
+  ).rejects.toThrow('invalid-runner-concurrency');
+  await expect(
+    startResidentSocietyDaemon({
+      root: '/nonexistent',
+      concurrency: MAX_RESIDENT_CONCURRENCY + 1,
+      createDriver: driver.factory,
+    }),
+  ).rejects.toThrow('invalid-daemon-concurrency');
 });

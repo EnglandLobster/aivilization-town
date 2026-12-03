@@ -19,6 +19,12 @@ import type { TownConnection } from './townConnection';
  * classification (`finishResidentWake`) and the outage policy (`ProviderOutage`) from here.
  */
 export const RESIDENT_OPPORTUNITY_RUNNER_VERSION = 'resident-opportunity-runner-v1';
+/**
+ * Most wakes one runner keeps in flight: the bound of `run --concurrency`, experiments and the
+ * society daemon alike. What the provider allows is a separate limit, set on the client
+ * (AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY).
+ */
+export const MAX_RESIDENT_CONCURRENCY = 1000;
 
 export type ResidentDriverInput = {
   readonly actorId: string;
@@ -286,7 +292,11 @@ export async function runResidentOpportunities(
   options: OpportunityRunnerOptions,
 ): Promise<OpportunityRunResult> {
   const { runtime, failure, signal } = options;
-  if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1)
+  if (
+    !Number.isSafeInteger(options.concurrency) ||
+    options.concurrency < 1 ||
+    options.concurrency > MAX_RESIDENT_CONCURRENCY
+  )
     throw Error('invalid-runner-concurrency');
   if (options.advanceToPendingArrival && options.concurrency !== 1)
     throw Error('pending-arrival-orchestration-needs-concurrency-1');

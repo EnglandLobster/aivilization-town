@@ -1,4 +1,5 @@
 import type { OpenAiCompatibleFetch } from './openAiCompatibleProvider';
+import type { RequestLimiter } from './requestLimiter';
 
 /**
  * A provider-agnostic client for OpenAI-compatible `/chat/completions` with function tools: one
@@ -82,6 +83,12 @@ export type ChatCompletionClientConfig = {
   readonly random?: () => number;
   /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /**
+   * Limits requests per minute and in flight across every caller of this client (default: no
+   * limit). Each attempt, a retry included, waits for its turn; the per-request timeout starts
+   * once it has one.
+   */
+  readonly limiter?: RequestLimiter;
 };
 /** Longest wait between two attempts, whatever the provider asks. */
 const MAX_RETRY_DELAY_MS = 60_000;
@@ -224,7 +231,9 @@ export function createChatCompletionClient(
         request.signal?.throwIfAborted();
         let failure: ChatCompletionError;
         let retryAfterMs: number | undefined;
+        let release: (() => void) | undefined;
         try {
+          release = await config.limiter?.acquire(request.signal);
           const signals = [
             ...(request.signal ? [request.signal] : []),
             ...(config.timeoutMs === undefined ? [] : [AbortSignal.timeout(config.timeoutMs)]),
@@ -273,6 +282,8 @@ export function createChatCompletionClient(
             `chat completion request failed: ${redact(error instanceof Error ? error.message : String(error))}`,
             true,
           );
+        } finally {
+          release?.();
         }
         if (!failure.retryable || attempt >= maxAttempts)
           throw new ChatCompletionError(

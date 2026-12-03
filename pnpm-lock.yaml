@@ -211,7 +211,11 @@ importers:
 
   packages/authority: {}
 
-  packages/collaboration: {}
+  packages/collaboration:
+    dependencies:
+      '@aivilization/authority':
+        specifier: workspace:*
+        version: link:../authority
 
   packages/commerce:
     dependencies:

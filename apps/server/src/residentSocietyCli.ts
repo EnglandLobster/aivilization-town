@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import {
   describeResidentDriver,
+  MAX_RESIDENT_CONCURRENCY,
   resolveResidentDriver,
   startResidentSocietyDaemon,
 } from '@aivilization/residents';
@@ -58,7 +59,7 @@ export function resolveResidentSocietyCli(argv: readonly string[]) {
       ...(values.endpoint === undefined ? {} : { endpoint: values.endpoint }),
       port: integer(values.port, 0, 65535),
       timeoutMs: integer(values.timeout, 1000, 600000),
-      concurrency: integer(values.concurrency, 1, 64),
+      concurrency: integer(values.concurrency, 1, MAX_RESIDENT_CONCURRENCY),
       providerOutage: {
         backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900000),
         maxOutageMs: integer(values['max-outage-minutes'], 0, 10080) * 60000,

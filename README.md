@@ -98,6 +98,7 @@ export AIVILIZATION_LLM_ENDPOINT=https://example.invalid/v1   # or --endpoint; .
 export AIVILIZATION_LLM_API_KEY=your-key
 export AIVILIZATION_LLM_MODEL=your-model                      # or --model
 # optional: AIVILIZATION_LLM_MAX_ATTEMPTS (default 3), AIVILIZATION_LLM_TIMEOUT_MS (per request)
+# optional, shared by every resident's requests: AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY
 pnpm residents init --root .local/open-residents/my-town --count 2
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
 pnpm residents serve --root .local/open-residents/my-town --port 4320

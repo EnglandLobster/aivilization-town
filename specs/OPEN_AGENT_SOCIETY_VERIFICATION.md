@@ -84,6 +84,29 @@ OpenCode 需事先安装并认证；可通过 --opencode 指定可执行文件�
 
 访问 http://127.0.0.1:4320，在页面中输入该目录 credentials.json 的 admin 值。每人凭证和管理员凭证不同；普通居民凭证不能访问 /admin/report，也不能切换身份。观察页为管理员全局视角，不是注入居民的上下文。不要把凭证放到提示词、URL 或 Git 中。
 
+### 运行中的城镇：轻量观察接口
+
+`serve` 或 resident-society daemon 运行时，管理员（`Authorization: Bearer <credentials.json 的 admin 值>`）用下列只读接口观察城镇。它们只读投影状态或按页读取提交，不从创世重扫 journal，居民醒着时也可调用：
+
+| 接口 | 内容 |
+| --- | --- |
+| `GET /admin/health` | 常数时间：是否应答、模拟时刻、revision、提交数、居民数、醒着的居民数 |
+| `GET /admin/summary` | 当前投影：货币供给、provenance、城市应用、各类计数，以及每位居民的位置/运行/活动/在途状态 |
+| `GET /admin/commits?from=&limit=` | 一页提交摘要（无 payload）；`from` 为 1 起的序号，默认最新一页；`limit` 默认 100、最多 500 |
+| `GET /admin/residents/:id` | 一位居民：身份、状态、认知最新版本、最近 50 条经历及总数、状态中保留的 turn |
+| `GET /admin/documents?spaceId=&offset=&limit=` | 一个空间的未删除文档，按创建时间与 ID 排序；`limit` 默认 50、最多 200 |
+
+未知参数或越界数值返回 400，未知居民返回 404。完整报告 `GET /admin/report` 会在服务器唯一线程上读取全部提交与全部居民历史，只用于已停止或安静的城镇：由本服务器调度（daemon / partition）且有居民醒着时返回 **409** `{"error":"full-report-while-residents-run","use":[…]}`，请改用上表接口；城镇未变化时复用上次结果。服务器自身故障返回 5xx，而不是被当作请求错误。
+
+### 共享的请求限额
+
+所有居民的原生 agent driver 共用一个 LLM 客户端，可用两个环境变量把整次运行的请求控制在服务商给该 key 的限额之下（未设置即不限制；须为正整数）：
+
+- `AIVILIZATION_LLM_MAX_RPM`：整次运行每分钟最多发出的请求数；
+- `AIVILIZATION_LLM_MAX_CONCURRENCY`：整次运行同时在途的请求数上限。
+
+`--concurrency` 限的是同时醒着的居民数（`run` 与 daemon 共用上限 `MAX_RESIDENT_CONCURRENCY` = 1000），与上面两个请求限额相互独立。
+
 单个实验目录只允许一个 writer；使用 serve 时先停服，再执行 run/advance/call/verify。其余命令见 `pnpm residents --help`。损坏或截断日志 fail closed；不自动截掉历史尾部。如果恢复锁自身因恢复进程崩溃残留，需要操作员确认相关进程均退出后清理 writer.lock.recovery，再重放；不能绕过活跃 writer。
 
 ## 5. 工程验证

@@ -13,7 +13,7 @@ I checked the prior economy map (`economy-content-map.md`) and it holds up. Corr
 - `society-integrated-v1` (which CLAUDE.md and AGENTS.md still mention) no longer exists. Only
   `town-v1` and `town-interdependent-v1` remain (`oS/runProfile.ts:8-14`).
 
-## Status (2026-12-02)
+## Status (2026-12-03)
 
 Steps 0–9 and S1 are merged on `scale-foundation` (step 1 folded into 2 and 3; 7b folded into 6a;
 the interface half of 8 done separately). No domain package, `world`, `agent-runtime`, `llm` or
@@ -23,12 +23,26 @@ A toy definition with its own goods, occupations, explicit areas, institutions a
 founds, runs, reopens and replays (`apps/worker/src/openSociety/toyTownDefinition.test.ts`,
 `pnpm --filter @aivilization/residents verify:town-definition`).
 
+S3 is merged for the money-scale bounds and the material caps: a definition may carry an optional
+`scale` part (`packages/world/src/townScale.ts`) giving the court's `maxOrderedPayment`, the office
+`maxSalaryPerDay`, transit `maxFare`, the public `maxWagePerHour` and `maxCareFeePerHour`, and the
+materials `maxStocks`/`maxJobs`. A town whose definition gives an entry runs the scaled version of
+the same mechanism (`town-courts-v2`, `public-offices-v2`, `town-transit-v2`,
+`public-services-v2`; materials keep `resident-materials-v2` with the scale's caps recorded at
+founding), and town consistency checks the recorded policies, grants and caps against the
+definition in both directions. Without a scale (v0 and every existing town) the v1 policies are
+unchanged and the v0 pins replay byte for byte (`apps/worker/src/openSociety/scaledPolicies.test.ts`).
+A definition may also name its currency (`currencyUnit`); with goods' units it reaches residents in
+the town reference (a UNITS line, quantities written with their unit) and a units legend in the
+resident context. Amounts stay plain numbers and no decision reads a unit; v0 names none, so its
+reference and context are unchanged (`apps/worker/src/openSociety/townUnits.test.ts`).
+
 Still code, not definition (each blocks some non-v0 town; listed so they are not forgotten):
 
-1. Policy bounds and caps (S3): transit `maxFare`, court and logistics bounds, `maxSalaryPerDay`,
-   `maxWagePerHour`, `maxOffices`, extraction `maxSources`, premises/materials caps,
-   `OPEN_SOCIETY_MAX_RESIDENTS`. Each needs a new policy version reading its value from the
-   definition; v0 keeps today's numbers.
+1. The remaining policy bounds and caps (rest of S3): logistics bounds, `maxOffices`, extraction
+   `maxSources`, `OPEN_SOCIETY_MAX_RESIDENTS`. Each needs a new policy version reading its value
+   from the definition; v0 keeps today's numbers. (Premises caps were already part of the
+   premises calibration.)
 2. The public procedure's founding terms (`oS/publicGovernancePolicy.ts`: majority turnout and yes
    votes, 60 s minimum voting, 7-day execution window).
 3. Calibration inside the rhythm, vitality, rest, study and labour policies (e.g. work needs

@@ -352,9 +352,11 @@ export type OpenAgentDriver = {
     readonly summary: string;
     readonly usage?: unknown;
     /**
-     * With `provider-error`: the provider refused the request itself (a wrong key, a missing
-     * setting, a malformed request), so the same request cannot succeed later. The text is the
-     * provider's answer. A runner stops instead of waiting and retrying.
+     * With `provider-error`: the provider refused access itself (a wrong key, no credit, a
+     * missing model or setting), so no request can succeed until someone fixes it. The text is the
+     * provider's answer. A runner stops instead of waiting and retrying. A refusal of what one
+     * resident sent is not this: a resident driver reports it apart (`requestRejected` in
+     * `apps/residents`), and the runner does not stop on it.
      */
     readonly rejected?: string;
   }>;

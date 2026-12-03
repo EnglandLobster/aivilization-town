@@ -487,3 +487,41 @@ columns are packages A to E and B (`list_tools`); the tree columns add F and G.
   conversations alike (4.2% and 4.9% in the last 65 wakes; a source ran out); completions were no
   slower (median 6 to 8 s) and 96 to 98% of the prompt came from the cache above 64k. The
   defaults are now 160,000 and 220,000.
+
+## Compaction compared with pi's (2026-12-03)
+
+pi compacts in its coding agent, not in the core (`pi-coding-agent` 1.7.0, `core/compaction`). Past
+`window − 16,384` tokens it keeps the most recent 20,000 tokens verbatim and replaces the rest with
+a summary from a separate request without cache writes: the conversation serialized as text, tool
+results cut to 2,000 characters, reasoning left out, a fixed format for coding work (goal,
+progress, decisions, next steps, files read and modified), the previous summary carried forward. A
+summary cut at the output limit is discarded.
+
+What our compaction costs, from the traces of five real towns (the 2026-12-01 town and the four of
+2026-12-02; threshold 64,000 except the continuation of one; several prompt versions; these runs
+only):
+
+| Measure                                  | Wake that opens after compaction (78) | Continuing wake (723) |
+| ---------------------------------------- | ------------------------------------- | --------------------- |
+| Tool calls per wake                      | 12.3                                  | 6.3                   |
+| of which `city_observe`                  | 4.0                                   | 1.0                   |
+| Elapsed, median                          | 66 s                                  | 35 s                  |
+| Prompt tokens not from the cache, median | 26k                                   | 10k                   |
+| Calls with a wrong form or argument      | 0.7%                                  | 0.9%                  |
+| Calls refused by the world               | 3.0%                                  | 4.2%                  |
+
+- A resident does not make more mistakes after compaction; they look around again, which costs
+  about six calls and doubles the wake.
+- The 90 handoffs written at compaction all ended normally (median 1,241 characters, longest
+  2,093, against a cap of 4,000); one request for a handoff failed and the earlier handoff was
+  used. A guard against a cut handoff is not needed.
+- Not taken: the separate summary request (it reads the conversation without the cache and is not
+  the resident's own words), the coding format, a model table for thresholds. Already present: a
+  size check after every step (the hard limit), reopening on a provider's overflow answer, the
+  earlier handoff in view when the next is written.
+- Deferred: keeping the last two or three wakes verbatim when a conversation reopens, cut at a wake
+  boundary. It aims at the looking-around cost above, and whether it removes it is untested. At
+  160,000 a conversation reopens about once in 22 wakes, so that cost is 1 to 2% of all calls,
+  and 20,000 kept tokens would shorten a conversation from about 24 wakes to 20. With a model
+  whose window forces a threshold near 64,000 it reopens every five or six wakes and the cost is
+  near 15% of calls; do it then.

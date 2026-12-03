@@ -27,7 +27,7 @@ import { applyOpenSocietyEffects } from './state';
 import { ToolRefusal } from './arguments';
 import { digest } from './jsonCommitments';
 import { assertCapabilityEffects } from './capabilityBoundaries';
-import { OPEN_SOCIETY_TOOLS } from './catalog';
+import { OPEN_SOCIETY_TOOLS_BY_NAME } from './catalog';
 import {
   concatenateEffectOrder,
   legacyEffectOrder,
@@ -244,7 +244,7 @@ export function executeResidentProgram(input: {
             step.principalId,
           );
         if (step.capability !== 'resource.control') {
-          const definition = OPEN_SOCIETY_TOOLS.find((t) => t.name === step.capability);
+          const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(step.capability);
           if (!definition) throw new Error(`unregistered-program-capability:${step.capability}`);
           assertCapabilityEffects(definition, execution.effects);
         }

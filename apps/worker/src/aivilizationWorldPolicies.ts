@@ -148,15 +148,15 @@ export function createAivilizationWorldCommandPolicies(
   definition: TownDefinition = TOWN_DEFINITION_V0,
 ): WorldCommandPolicyResolver {
   const wage = definition.society.wage;
+  // The snapshot depends on the projection only through the population's education scores, which
+  // it carries in `jobApplication`; everything else is built once per resolver inputs and shared.
+  const base = () =>
+    memoizedSnapshot(randomSeed, agentRegistration, experimental, options, definition);
   return (projection) => {
-    const basePolicies = createAivilizationWorldCommandPoliciesSnapshot(
+    const basePolicies = withPopulationEducationScores(
+      base(),
       // One array per agents record, shared by every resolve against the same world revision.
       populationEducationScores(projection.agents),
-      randomSeed,
-      agentRegistration,
-      experimental,
-      options,
-      definition,
     );
     return createProjectionBackedWorldCommandPolicies({
       basePolicies,
@@ -168,6 +168,51 @@ export function createAivilizationWorldCommandPolicies(
       missingMarketPriceIndexStrategy: wage.missingMarketPriceIndexStrategy,
     });
   };
+}
+
+/**
+ * Snapshots without population scores, by definition (identity) and the plain inputs. Options and
+ * agent registration are rare per-call objects, so a resolver given them builds its own once.
+ * Shared snapshots are read-only like every `WorldCommandPolicies` (its type is readonly).
+ */
+const snapshotsByDefinition = new WeakMap<TownDefinition, Map<string, WorldCommandPolicies>>();
+function memoizedSnapshot(
+  randomSeed: string | undefined,
+  agentRegistration: AivilizationAgentRegistrationPolicyInput | undefined,
+  experimental: AivilizationExperimentalPolicySwitches | undefined,
+  options: AivilizationWorldCommandPolicyOptions | undefined,
+  definition: TownDefinition,
+): WorldCommandPolicies {
+  const build = () =>
+    createAivilizationWorldCommandPoliciesSnapshot(
+      [],
+      randomSeed,
+      agentRegistration,
+      experimental,
+      options,
+      definition,
+    );
+  if (agentRegistration !== undefined || options !== undefined) return build();
+  let byInputs = snapshotsByDefinition.get(definition);
+  if (byInputs === undefined) snapshotsByDefinition.set(definition, (byInputs = new Map()));
+  const switches = Object.entries(experimental ?? {})
+    .filter(([, on]) => on === true)
+    .map(([key]) => key)
+    .sort();
+  const key = JSON.stringify([randomSeed ?? null, switches]);
+  let snapshot = byInputs.get(key);
+  if (snapshot === undefined) byInputs.set(key, (snapshot = build()));
+  return snapshot;
+}
+/** The snapshot as `createAivilizationWorldCommandPoliciesSnapshot(scores, ...)` would build it. */
+function withPopulationEducationScores(
+  snapshot: WorldCommandPolicies,
+  populationEducationScores: readonly number[],
+): WorldCommandPolicies {
+  const jobApplication = snapshot.jobApplication;
+  return jobApplication === undefined
+    ? snapshot
+    : { ...snapshot, jobApplication: { ...jobApplication, populationEducationScores } };
 }
 
 export function createAivilizationWorldCommandPoliciesSnapshot(

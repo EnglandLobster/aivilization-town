@@ -58,7 +58,7 @@ import {
   boundaryAvailability,
 } from './capabilityBoundaries';
 import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
-import type { TownDefinition, WorldEvent } from '@aivilization/world';
+import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
 import { executeLogisticsTool } from './logisticsTools';
@@ -73,7 +73,11 @@ import { validInformationId } from '@aivilization/information';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_APPS_VERSION } from '@aivilization/content';
 import { prepareCityAppInstallation } from './cityApps';
-import { OPEN_SOCIETY_TOOLS, OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import {
+  OPEN_SOCIETY_TOOLS,
+  OPEN_SOCIETY_TOOLS_BY_NAME,
+  OPEN_CAPABILITY_CATALOG_VERSION,
+} from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
 import { buildTownReference, townReferenceInputs, type TownReference } from './townReference';
@@ -570,7 +574,7 @@ export class OpenSocietyRuntime {
     let error: string | undefined;
     let filled: Readonly<Record<string, unknown>> = {};
     try {
-      const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
+      const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -1019,13 +1023,7 @@ export class OpenSocietyRuntime {
           const step = dispatchOpenWorldCommand({
             state: before,
             manifest: this.manifest,
-            policies: openWorldPolicies(
-              this.manifest.seed,
-              before.world,
-              this.manifest.rhythm,
-              this.manifest.canonicalPolicyContinuation,
-              this.townDefinition,
-            ),
+            policies: this.policiesFor(before.world),
             actorId: 'system',
             requestId: `${requestId}-step-${events.length}`,
             commandType: 'AdvanceSimulationTime',
@@ -1589,7 +1587,7 @@ export class OpenSocietyRuntime {
       return error === undefined
         ? readingExperiences(this.state, this.history, actorId, request.name, execution.data)
         : [];
-    const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === request.name);
+    const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
     if (
       request.name.startsWith('world.') ||
       request.name.startsWith('messages.') ||
@@ -1632,14 +1630,31 @@ export class OpenSocietyRuntime {
       },
     ];
   }
+  /**
+   * The policies of a world of this town, built once per world: a projection is replaced, never
+   * changed, and the manifest and definition are fixed for the runtime's life. Callers only read
+   * them (`WorldCommandPolicies` is readonly).
+   */
+  private readonly policiesByWorld = new WeakMap<
+    WorldProjection,
+    ReturnType<typeof openWorldPolicies>
+  >();
+  private policiesFor(world: WorldProjection) {
+    let policies = this.policiesByWorld.get(world);
+    if (policies === undefined) {
+      policies = openWorldPolicies(
+        this.manifest.seed,
+        world,
+        this.manifest.rhythm,
+        this.manifest.canonicalPolicyContinuation,
+        this.townDefinition,
+      );
+      this.policiesByWorld.set(world, policies);
+    }
+    return policies;
+  }
   private policies() {
-    return openWorldPolicies(
-      this.manifest.seed,
-      this.state.world,
-      this.manifest.rhythm,
-      this.manifest.canonicalPolicyContinuation,
-      this.townDefinition,
-    );
+    return this.policiesFor(this.state.world);
   }
   private failure(error: string): OpenToolResult {
     return {

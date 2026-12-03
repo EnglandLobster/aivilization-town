@@ -548,3 +548,7 @@ export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRev
   ...TRANSIT_TOOLS,
   ...OPEN_WORLD_TOOLS,
 ]);
+/** Each tool by name (the first with a name, as `find` would return); built once at load. */
+export const OPEN_SOCIETY_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = new Map(
+  [...OPEN_SOCIETY_TOOLS].reverse().map((tool) => [tool.name, tool]),
+);

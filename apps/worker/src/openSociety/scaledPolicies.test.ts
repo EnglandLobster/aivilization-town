@@ -236,7 +236,7 @@ describe('definition-scaled policy bounds', () => {
     // A v1 court in a scaled town, or a v2 court in a v0 town.
     const withCourt = (
       world: OpenSocietyManifest['initialWorld'],
-      policy: typeof scaled.initialWorld.publicCourts,
+      policy: NonNullable<OpenSocietyManifest['initialWorld']['publicCourts']>,
     ) => ({
       ...world,
       publicCourts: policy,
@@ -313,16 +313,14 @@ describe('definition-scaled policy bounds', () => {
       ),
     ).toThrow('public-transit-terms-outside-bounds');
     // Material caps other than the definition's.
-    expect(scaled.initialWorld.materials).toBeDefined();
-    if (scaled.initialWorld.materials)
+    const materials = scaled.initialWorld.materials;
+    expect(materials).toBeDefined();
+    if (materials)
       expect(() =>
         assertTownConsistency(
           {
             ...scaled.initialWorld,
-            materials: {
-              ...scaled.initialWorld.materials,
-              policy: { ...scaled.initialWorld.materials.policy, maxStocks: 2_000 },
-            },
+            materials: { ...materials, policy: { ...materials.policy, maxStocks: 2_000 } },
           },
           scaled,
           scaledPolicies,

@@ -80,6 +80,12 @@ export type TownDefinition = {
   readonly features: FeatureTerms;
   /** Absent in every definition written before it (v0 included): every bound as in code. */
   readonly scale?: ScaleTerms;
+  /**
+   * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
+   * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
+   * name their own units (`economy.goods`).
+   */
+  readonly currencyUnit?: string;
 };
 
 const PLACE_ROLES = new Set([
@@ -91,6 +97,17 @@ const PLACE_ROLES = new Set([
   'production',
   'social',
 ]);
+
+/** A unit name residents read: a short, non-blank single line. */
+export function displayUnit(unit: unknown): unit is string {
+  return (
+    typeof unit === 'string' &&
+    unit.trim() === unit &&
+    unit.length > 0 &&
+    unit.length <= 16 &&
+    !/[\n\r]/.test(unit)
+  );
+}
 
 /** sha256 of the definition's canonical JSON: what a town records and verifies on open. */
 export function townDefinitionDigest(definition: TownDefinition): string {
@@ -114,6 +131,8 @@ export function assertTownDefinition(definition: TownDefinition): void {
   if (typeof definition !== 'object' || definition === null) fail('shape');
   if (definition.version !== TOWN_DEFINITION_VERSION) fail(`version:${String(definition.version)}`);
   if (typeof definition.id !== 'string' || definition.id.trim() === '') fail('id');
+  if (definition.currencyUnit !== undefined && !displayUnit(definition.currencyUnit))
+    fail('currency-unit');
   const part = (name: string, assert: () => void) => {
     try {
       assert();

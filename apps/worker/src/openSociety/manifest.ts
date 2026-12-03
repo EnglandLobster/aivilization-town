@@ -221,10 +221,12 @@ export function serializableWorldPolicy(
   // The town's catalogs (goods, occupations) are town-definition data, not mechanism parameters:
   // the town-definition digest covers them (and the wage callback computed from them), so they
   // are not recorded here and towns recorded before they travelled on the policies keep their digest.
+  // The currency's display name is definition data of the same kind.
   const policies = {
     ...openWorldPolicies(seed, world, rhythm, canonicalSource, definition),
     goods: undefined,
     occupations: undefined,
+    currencyUnit: undefined,
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
 }

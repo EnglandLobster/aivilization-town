@@ -257,6 +257,7 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
     wageCalculator: occupationBaseWage(society.occupations),
     // The town's occupations: covered by the town-definition digest, not the world-policy one.
     occupations: society.occupations,
+    ...(definition.currencyUnit === undefined ? {} : { currencyUnit: definition.currencyUnit }),
     laborCost: { ...physiology.laborCost },
     criticalThresholds: { ...physiology.criticalThresholds },
     residentialAssignment: residentialAssignmentPolicy(society.housing.assignment),

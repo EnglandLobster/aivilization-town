@@ -195,6 +195,12 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * read it. Not part of the recorded world-policy digest.
    */
   readonly occupations?: OccupationCatalog;
+  /**
+   * The name money is shown in (the town definition's `currencyUnit`); absent: no unit, as in
+   * every town before it. Presentation only: no decision reads it, and like the catalogs it is
+   * not part of the recorded world-policy digest.
+   */
+  readonly currencyUnit?: string;
   readonly laborPay?: LaborPayPolicy;
   readonly laborCost: {
     readonly energyCostPerHour: number;

@@ -23,6 +23,7 @@ import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
 import { publicSignposts } from './publicRegistries';
 import { residentParcels } from './logisticsTools';
+import { goodUnits } from './townReference';
 import { agentsAt, pendingRemindersOf } from './contextIndexes';
 
 export function residentWorldContext(
@@ -152,6 +153,7 @@ export function buildOpenResidentContext(
         ? undefined
         : state.turns[resident.activeTurnId]?.reason) ?? resident.wakeReason,
     self: residentPresentSelf(state, actorId, policies),
+    ...unitsContext(state, actorId, policies),
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,
       travel: state.world.transitByAgent?.[actorId] ?? null,
@@ -316,6 +318,29 @@ export function buildOpenResidentContext(
       maxCallsPerTurn: policy.maxCallsPerTurn,
       usedCalls:
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
+    },
+  };
+}
+
+/**
+ * The units money and the goods I hold are counted in, when the town's definition names any (v0
+ * names none: no key, the context as before). Amounts stay plain numbers; the town reference lists
+ * every good's unit.
+ */
+function unitsContext(state: OpenSocietyState, actorId: string, policies: WorldCommandPolicies) {
+  const byGood = goodUnits(policies);
+  const money = policies.currencyUnit;
+  if (money === undefined && Object.keys(byGood).length === 0) return {};
+  const held = Object.keys(state.world.agents[actorId]?.inventory ?? {})
+    .filter((name) => byGood[name] !== undefined)
+    .sort((a, b) => a.localeCompare(b, 'en'));
+  return {
+    units: {
+      ...(money === undefined ? {} : { money }),
+      ...(held.length
+        ? { goods: Object.fromEntries(held.map((name) => [name, byGood[name]!])) }
+        : {}),
+      note: 'Amounts of money and quantities of goods are plain numbers counted in these units.',
     },
   };
 }

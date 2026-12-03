@@ -34,11 +34,37 @@ const n = (value: number) => String(Number(value.toPrecision(6)));
 const perHour = (perSecond: number) => n(perSecond * 3600);
 const byName = <T>([a]: readonly [string, T], [b]: readonly [string, T]) =>
   a.localeCompare(b, 'en');
-const goods = (items: Readonly<Record<string, number>>) =>
+/** Units of the town's goods that name one (`CommodityConfig.unit`), by good. */
+type GoodUnits = Readonly<Record<string, string>>;
+/** `2 Wheat` (a good without a unit; one is just `Wheat`), or `2 斤 Wheat` (a good with one). */
+const goods = (items: Readonly<Record<string, number>>, units: GoodUnits = {}) =>
   Object.entries(items)
     .sort(byName)
-    .map(([name, quantity]) => (quantity === 1 ? name : `${n(quantity)} ${name}`))
+    .map(([name, quantity]) => {
+      const unit = units[name];
+      if (unit !== undefined) return `${n(quantity)} ${unit} ${name}`;
+      return quantity === 1 ? name : `${n(quantity)} ${name}`;
+    })
     .join(' + ');
+/** The goods units of a town's catalog; empty for v0, whose goods name none. */
+export function goodUnits(policies: Pick<WorldCommandPolicies, 'goods'>): GoodUnits {
+  const units: Record<string, string> = {};
+  for (const good of policies.goods?.goods ?? [])
+    if (good.unit !== undefined) units[good.name] = good.unit;
+  return units;
+}
+/**
+ * UNITS: the currency's name and the goods' units, when the town's definition gives any (v0
+ * gives none, so its reference is unchanged). Amounts and quantities stay plain numbers.
+ */
+function units(policies: WorldCommandPolicies): string[] {
+  const currency = policies.currencyUnit;
+  const byGood = Object.entries(goodUnits(policies)).sort(byName);
+  if (currency === undefined && byGood.length === 0) return [];
+  return [
+    `UNITS:${currency === undefined ? '' : ` money is counted in ${currency} (every amount of money here and in command results);`}${byGood.length ? ` goods are counted in ${byGood.map(([name, unit]) => `${name} ${unit}`).join(', ')}` : ''}.`,
+  ];
+}
 
 /** District k >= 2 of a generated town suffixes every ID with -dKK; district 1 keeps the template's. */
 const DISTRICT = /^(.*)-d(\d{2,})$/;
@@ -137,7 +163,7 @@ function sources(world: WorldProjection): string[] {
   ];
 }
 
-function recipes(world: WorldProjection): string[] {
+function recipes(world: WorldProjection, units: GoodUnits = {}): string[] {
   const materials = world.materials;
   if (!materials) return [];
   const expertise = materials.expertise?.policy;
@@ -151,7 +177,7 @@ function recipes(world: WorldProjection): string[] {
     `RECIPES [production_recipes] (${materials.policy.version}, seeded): id: inputs -> outputs; energy/satiety/seconds per unit at base pace${oneTier === undefined ? '; minimum housing tier' : `; all need housing tier ${oneTier}+`}.${expertise ? ` Your own work on the same outputs shortens later time and effort (${expertise.version}: ratio ${n(expertise.progressRatio)} per ${n(expertise.referenceWorkMs)} ms practised, floor ${n(expertise.floorMultiplier)}x).` : ''}${skilled ? ` Your education shortens the time and effort of your new batches and gatherings (${skilled.version}): x ${n(skilled.minEfficiency)}/(${n(skilled.minEfficiency)}+${n(1 - skilled.minEfficiency)}*min(score,${n(skilled.educationScoreForFullEfficiency)})/${n(skilled.educationScoreForFullEfficiency)}), so 1x at score 0, ${n(skilled.minEfficiency)}x at ${n(skilled.educationScoreForFullEfficiency)}+${expertise ? `, times practice, floor ${n(skilled.combinedFloorMultiplier)}x` : ''}; a shared batch goes at its slowest worker's pace.` : ''}${materials.products ? ' Not listed: resident-defined products (production products).' : ''}`,
     ...list.map(
       (r) =>
-        `${r.id}: ${goods(r.inputs)} -> ${goods(r.outputs)}; ${n(r.energyCost)}/${n(r.satietyCost)}/${n(r.workMs / 1000)}${oneTier === undefined ? `; tier ${r.minResidentialTier}` : ''}`,
+        `${r.id}: ${goods(r.inputs, units)} -> ${goods(r.outputs, units)}; ${n(r.energyCost)}/${n(r.satietyCost)}/${n(r.workMs / 1000)}${oneTier === undefined ? `; tier ${r.minResidentialTier}` : ''}`,
     ),
   ];
 }
@@ -232,7 +258,7 @@ function education(world: WorldProjection, policies: WorldCommandPolicies): stri
   ];
 }
 
-function housing(world: WorldProjection): string[] {
+function housing(world: WorldProjection, units: GoodUnits = {}): string[] {
   const active = activeHousing(world);
   if (!active) return [];
   // open-labor-v1: no education column while no upgrade asks for a score.
@@ -244,7 +270,7 @@ function housing(world: WorldProjection): string[] {
       `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. Upgrading one tier costs only its price. tier: rate; upgrade cost: ${active.terms.standards
         .map(
           (s) =>
-            `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts)}` : ''}` : ''}`,
+            `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}` : ''}`,
         )
         .join(' | ')}`,
     ];
@@ -252,7 +278,7 @@ function housing(world: WorldProjection): string[] {
     `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. tier: rate; upgrade cost, minimum education score: ${active.terms.standards
       .map(
         (s) =>
-          `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts)}` : ''}, ${n(s.upgrade.minEducationScore)}` : ''}`,
+          `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}, ${n(s.upgrade.minEducationScore)}` : ''}`,
       )
       .join(' | ')}`,
   ];
@@ -453,12 +479,13 @@ export function buildTownReference(
     catalog: OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
+    units(policies),
     places(world),
     sources(world),
-    recipes(world),
+    recipes(world, goodUnits(policies)),
     publicJobs(world),
     education(world, policies),
-    housing(world),
+    housing(world, goodUnits(policies)),
     money(world, policies),
     publicOffices(world),
     courts(world),

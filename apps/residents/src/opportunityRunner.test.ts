@@ -17,6 +17,7 @@ import {
   type OpportunityEvent,
   type OpportunityRunnerOptions,
   type ResidentDriverFactory,
+  type ResidentWakeResult,
 } from './opportunityRunner';
 
 const MIN = 60_000;
@@ -570,7 +571,11 @@ test('a full disk stops the run at once instead of retrying the same opportunity
     run: async ({ invoke, turnId }) => {
       wakes++;
       if (actorId === a) throw diskFull();
-      await invoke({ name: 'world.observe', arguments: { view: 'self' }, requestId: turnId });
+      await invoke({
+        name: 'world.observe',
+        arguments: { view: 'self' },
+        requestId: `${turnId}-observe`,
+      });
       return { status: 'completed', summary: 'ok' };
     },
   });
@@ -581,4 +586,157 @@ test('a full disk stops the run at once instead of retrying the same opportunity
   expect(events.some((e) => e.kind === 'provider-unavailable')).toBe(false);
   // The failed turn stays running; the next start resumes it.
   expect(t.runtime.state.residents[a]!.activeTurnId).toBeDefined();
+});
+
+/** A driver per resident: `fail(actorId, nth)` decides how the nth wake ends, else one call. */
+function failing(
+  runtime: OpenSocietyRuntime,
+  fail: (actorId: string, nth: number) => ResidentWakeResult | undefined,
+) {
+  const counts = new Map<string, number>();
+  const factory: ResidentDriverFactory = ({ actorId }) => ({
+    id: 'failing',
+    run: async ({ invoke, turnId }) => {
+      const nth = counts.get(actorId) ?? 0;
+      counts.set(actorId, nth + 1);
+      const failure = fail(actorId, nth);
+      if (failure !== undefined) return failure;
+      const result = await invoke({
+        name: 'world.observe',
+        arguments: { view: 'self' },
+        requestId: `${turnId}-observe`,
+      });
+      expect(result.ok, result.error).toBe(true);
+      return { status: 'completed', summary: `${actorId} ${nth}` };
+    },
+  });
+  return { factory, counts, clock: () => runtime.state.world.clock.now };
+}
+const refusedRequest = (freshConversation: boolean): ResidentWakeResult => ({
+  status: 'provider-error',
+  summary: 'no handoff',
+  requestRejected: { error: 'chat completion failed with HTTP 400', freshConversation },
+});
+
+test("one resident's refused request closes their conversation and the town goes on: nobody waits", async () => {
+  const t = town({ count: 3, wakeGrid: true });
+  const [a] = t.ids as [string];
+  // a's continuing conversation is refused once; the retry in a new conversation passes.
+  const driver = failing(t.runtime, (id, nth) =>
+    id === a && nth === 0 ? refusedRequest(false) : undefined,
+  );
+  let slept = 0;
+  const { done, events } = run(t.runtime, driver.factory, {
+    concurrency: 2,
+    limit: { acted: 6 },
+    sleep: () => (slept++, Promise.resolve()),
+  });
+  expect(await done).toMatchObject({ status: 'limit-reached', acted: 6 });
+  expect(slept).toBe(0);
+  expect(
+    events.some((e) => e.kind === 'provider-unavailable' || e.kind === 'resident-isolated'),
+  ).toBe(false);
+  const refused = events.find((e) => e.kind === 'finished' && e.requestRejected !== undefined);
+  expect(refused).toMatchObject({ actorId: a, requeued: true });
+  // The same opportunity was retried at once and a acted in it.
+  expect(
+    turns(t.runtime)
+      .filter((turn) => turn[0] === a)
+      .slice(0, 2),
+  ).toEqual([
+    [a, 0, 'provider-error', true],
+    [a, 0, 'completed', false],
+  ]);
+});
+
+test('a resident whose requests keep being refused is isolated; the others act and the clock moves', async () => {
+  const t = town({ count: 4, wakeGrid: true });
+  const [a] = t.ids as [string];
+  const driver = failing(t.runtime, (id) => (id === a ? refusedRequest(true) : undefined));
+  const { done, events } = run(t.runtime, driver.factory, {
+    concurrency: 2,
+    limit: { acted: 12 },
+  });
+  expect(await done).toMatchObject({ status: 'limit-reached', acted: 12 });
+  const isolated = events.filter((e) => e.kind === 'resident-isolated');
+  expect(isolated.length).toBeGreaterThan(0);
+  expect(isolated.every((e) => e.actorId === a && e.reason === 'repeated-request-rejections')).toBe(
+    true,
+  );
+  // Three refusals in a row: two handed back, the third finishes the opportunity.
+  const first = turns(t.runtime)
+    .filter((turn) => turn[0] === a)
+    .slice(0, 3);
+  expect(first).toEqual([
+    [a, 0, 'provider-error', true],
+    [a, 0, 'provider-error', true],
+    [a, 0, 'provider-error', false],
+  ]);
+  expect(driver.clock()).toBeGreaterThan(0);
+});
+
+test('new conversations refused for several residents in a row stop the run: the provider refuses the requests', async () => {
+  const t = town({ count: 5, wakeGrid: true });
+  const driver = failing(t.runtime, () => refusedRequest(true));
+  const { done, events } = run(t.runtime, driver.factory, { limit: { acted: 10 } });
+  expect(await done).toMatchObject({ status: 'provider-rejected', acted: 0 });
+  const stop = events.at(-1);
+  expect(stop).toMatchObject({ kind: 'provider-rejected' });
+  expect(stop?.kind === 'provider-rejected' && stop.error).toContain('3 residents in a row');
+  // Three different residents were refused; nobody's opportunity was used up.
+  expect(new Set(t.runtime.turnHistory().map((turn) => turn.actorId)).size).toBe(3);
+  expect(t.runtime.turnHistory().every((turn) => turn.requeued)).toBe(true);
+});
+
+test('a success between refused new conversations means the refusals were the residents own', async () => {
+  const t = town({ count: 4, wakeGrid: true });
+  const [a, b, c] = t.ids as [string, string, string];
+  // a and b are refused, c succeeds, then a and b again: never three in a row.
+  const driver = failing(t.runtime, (id, nth) =>
+    (id === a || id === b) && nth < 2 ? refusedRequest(true) : id === c ? undefined : undefined,
+  );
+  const { done } = run(t.runtime, driver.factory, { limit: { acted: 8 } });
+  expect(await done).toMatchObject({ status: 'limit-reached', acted: 8 });
+});
+
+test.each([401, 403])(
+  'a refusal about access (HTTP %i) stops the run at once, whoever it came from',
+  async (status) => {
+    const t = town({ count: 3, wakeGrid: true });
+    const [a] = t.ids as [string];
+    const error = `chat completion failed with HTTP ${status}`;
+    const driver = failing(t.runtime, (id) =>
+      id === a ? { status: 'provider-error', summary: 'no handoff', rejected: error } : undefined,
+    );
+    const { done, events } = run(t.runtime, driver.factory, { limit: { acted: 10 } });
+    expect(await done).toMatchObject({ status: 'provider-rejected' });
+    expect(events.at(-1)).toEqual({ kind: 'provider-rejected', error });
+    expect(driver.counts.get(a)).toBe(1);
+  },
+);
+
+test('in a pool, one resident failing every wake is isolated instead of holding the clock at one instant', async () => {
+  const t = town({ count: 4, wakeGrid: true });
+  const [a] = t.ids as [string];
+  const driver = failing(t.runtime, (id) =>
+    id === a ? { status: 'provider-error', summary: 'conversation unreadable' } : undefined,
+  );
+  let slept = 0;
+  const { done, events } = run(t.runtime, driver.factory, {
+    concurrency: 3,
+    limit: { acted: 20 },
+    sleep: () => (slept++, Promise.resolve()),
+  });
+  expect(await done).toMatchObject({ status: 'limit-reached', acted: 20 });
+  expect(events.filter((e) => e.kind === 'resident-isolated')[0]).toMatchObject({
+    actorId: a,
+    reason: 'repeated-failures',
+  });
+  // The clock moved on past a's failures, and a's retries stayed bounded.
+  expect(driver.clock()).toBeGreaterThan(0);
+  const tries = t.runtime.turnHistory().filter((turn) => turn.actorId === a);
+  const isolatedAt = new Set(tries.filter((turn) => !turn.requeued).map((turn) => turn.startedAt));
+  for (const at of isolatedAt)
+    expect(tries.filter((turn) => turn.startedAt === at).length).toBeLessThanOrEqual(3);
+  expect(slept).toBe(0);
 });

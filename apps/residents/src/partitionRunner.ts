@@ -15,6 +15,7 @@ import {
 import type { ResidentPartitionExecution } from './partitionExecution';
 import { townRequest, type TownConnection } from './townConnection';
 import { resolveResidentDriver, type ResidentDriverConfig } from './residentDriver';
+import type { IsolationReason } from './residentFailures';
 /** One remote compute opportunity. Only a short-lived actor token reaches the resident driver. */
 export async function runResidentPartitionOpportunity(input: {
   readonly connection: TownConnection;
@@ -26,6 +27,15 @@ export async function runResidentPartitionOpportunity(input: {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly createDriver?: ResidentDriverFactory;
+  /**
+   * Whether a failed wake isolates its resident (finished instead of handed back); see
+   * `ResidentFailures`. Not asked for a refusal about access.
+   */
+  readonly isolate?: (
+    actorId: string,
+    result: ResidentWakeResult,
+    at: number,
+  ) => IsolationReason | undefined;
 }) {
   input.signal?.throwIfAborted();
   const timeout = input.timeoutMs ?? 180000;
@@ -99,12 +109,18 @@ export async function runResidentPartitionOpportunity(input: {
     });
   }
   writePartitionResult(directory, claim.actorId, claim.turnId, result, claim.authorityId);
-  // The authority hands back a provider failure before any call (see finishResidentWake).
+  const isolated =
+    result.status === 'provider-error' && result.rejected === undefined
+      ? input.isolate?.(claim.actorId, result, claim.turn.startedAt)
+      : undefined;
+  // The authority hands back a provider failure before any call (see finishResidentWake),
+  // unless the resident is isolated.
   const finished = (await townRequest(input.connection, '/partition/finish', {
     token: claim.token,
     status: result.status,
     summary: result.summary,
     ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+    ...(isolated === undefined ? {} : { handBack: false }),
   })) as ReturnType<ResidentPartitionExecution['finish']>;
   return {
     status: result.status,
@@ -113,5 +129,8 @@ export async function runResidentPartitionOpportunity(input: {
     finished,
     // The provider refused the request (a wrong key, a missing setting): no retry can succeed.
     ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
+    // The provider refused what this resident sent: theirs alone.
+    ...(result.requestRejected === undefined ? {} : { requestRejected: result.requestRejected }),
+    ...(isolated === undefined ? {} : { isolated }),
   };
 }

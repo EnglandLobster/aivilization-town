@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { OpenAgentDriver } from '@aivilization/agent-runtime';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
 import { residentCliContext } from './cliContext';
@@ -39,6 +38,7 @@ import {
   withoutReasoning,
 } from './residentConversation';
 import { townRequest, type TownConnection } from './townConnection';
+import type { RequestRejection, ResidentDriver } from './residentWakeResult';
 
 export {
   loadResidentConversation,
@@ -215,7 +215,7 @@ function wakeStart(input: {
   };
 }
 
-export function createResidentAgentDriver(options: ResidentAgentDriverOptions): OpenAgentDriver {
+export function createResidentAgentDriver(options: ResidentAgentDriverOptions): ResidentDriver {
   const compactTokens = options.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
@@ -385,9 +385,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         end === 'aborted' || end === 'provider-error' || (overflow && wake.completeAt === undefined)
           ? 'provider-error'
           : 'completed';
-      // A new conversation's opening the provider finds too large: no retry can shed anything.
-      const rejected =
-        wake.rejected || (overflow && wake.completeAt === undefined) ? error : undefined;
+      // A refusal about access stops the runner; a refusal of what this resident sent closes
+      // their conversation (done below) and is theirs alone. A new conversation's opening the
+      // provider finds too large is the latter: no retry of the same request can shed anything.
+      const rejected = wake.rejection === 'access' ? error : undefined;
+      const requestRejected: RequestRejection | undefined =
+        wake.rejection === 'request' || (overflow && wake.completeAt === undefined)
+          ? {
+              error: error ?? end,
+              freshConversation: continued === undefined && wake.completeAt === undefined,
+            }
+          : undefined;
       // What the conversation keeps of a cut-off wake: its opening and completed steps.
       const cutOffKept =
         (status === 'provider-error' || overflow) && wake.completeAt !== undefined
@@ -503,6 +511,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         summary: (summary || 'No textual handoff.').slice(-4000),
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
+        ...(requestRejected === undefined ? {} : { requestRejected }),
       };
     },
   };

@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import type { OpenAgentDriver, OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
+import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
 import { planResidentRound, postRoundAdvanceMs, residentSessionId } from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 import { isLocalFault } from './durableFile';
 import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
+import {
+  ResidentFailures,
+  type IsolationReason,
+  type ResidentIsolationPolicy,
+} from './residentFailures';
+import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './residentWakeResult';
 import type { TownConnection } from './townConnection';
 
 /**
@@ -22,8 +28,8 @@ export type ResidentDriverInput = {
   readonly sessionScope?: string;
   readonly task?: string;
 };
-export type ResidentDriverFactory = (input: ResidentDriverInput) => OpenAgentDriver;
-export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>>;
+export type ResidentDriverFactory = (input: ResidentDriverInput) => ResidentDriver;
+export type { ResidentWakeResult } from './residentWakeResult';
 
 export function residentDriverFactory(config: ResidentDriverConfig): ResidentDriverFactory {
   return (input) => createResidentDriver(config, input);
@@ -45,7 +51,7 @@ export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
  * which is thrown on; `recover` may add what the caller observed of the session.
  */
 export async function runResidentWake(input: {
-  readonly driver: OpenAgentDriver;
+  readonly driver: ResidentDriver;
   readonly actorId: string;
   readonly turnId: string;
   readonly context: unknown;
@@ -168,6 +174,18 @@ export type OpportunityEvent =
       readonly status: ResidentWakeResult['status'];
       readonly requeued: boolean;
       readonly summary: string;
+      /** The provider refused what this resident sent; their conversation was closed. */
+      readonly requestRejected?: RequestRejection;
+    }
+  | {
+      /**
+       * The resident's failures were their own (see `ResidentFailures`): their opportunity was
+       * finished instead of handed back, so they wake again a whole interval later.
+       */
+      readonly kind: 'resident-isolated';
+      readonly actorId: string;
+      readonly turnId: string;
+      readonly reason: IsolationReason;
     }
   | { readonly kind: 'idle'; readonly simulationTime: number }
   | {
@@ -221,6 +239,8 @@ export type OpportunityRunnerOptions = {
   /** Wall-clock wait between outage probes (tests replace it). */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly now?: () => number;
+  /** When one resident's failures stop being retried (`hand-back` only); defaults otherwise. */
+  readonly isolation?: Partial<ResidentIsolationPolicy>;
 };
 
 const MAX_ADVANCE_MS = 86_400_000;
@@ -254,9 +274,13 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
  * Failures (`hand-back`): a handed-back wake pauses new starts; the next wake that ends without
  * a hand-back resumes them. If every wake in flight ends handed back, the run waits in wall-clock
  * time with exponential backoff and retries the same opportunities, giving up after the outage
- * limit. With concurrency 1 this is: fail, wait, retry. A request the provider refused itself (a
- * wrong key, a missing setting) cannot succeed later: the turn is handed back as usual, no new
- * wake starts, and the run ends as `provider-rejected` with the provider's answer.
+ * limit. With concurrency 1 this is: fail, wait, retry. A resident whose wakes keep failing while
+ * others' succeed, or whose requests the provider keeps refusing, is isolated instead of retried
+ * for ever (`ResidentFailures`); a refusal of one resident's request closes their conversation
+ * and pauses nobody. A refusal about access (a wrong key, a missing setting), or of the first
+ * request of new conversations for several residents in a row, cannot succeed later: the turn is
+ * handed back as usual, no new wake starts, and the run ends as `provider-rejected` with the
+ * provider's answer.
  */
 export async function runResidentOpportunities(
   options: OpportunityRunnerOptions,
@@ -269,6 +293,7 @@ export async function runResidentOpportunities(
   const rolling = runtime.manifest.policy.wakeGrid !== undefined;
   const outage =
     failure.kind === 'hand-back' ? new ProviderOutage(failure.outage, options.now) : undefined;
+  const failures = new ResidentFailures(options.isolation);
   const sleep = options.sleep ?? sleepUnlessAborted;
   const emit = (event: OpportunityEvent) => options.onEvent?.(event);
   // Aborts running wakes when the run fails; the caller's signal aborts them on stop.
@@ -347,7 +372,17 @@ export async function runResidentOpportunities(
         signal: wakeSignal,
         invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
       });
-      const finished = finishResidentWake(runtime, actorId, outcome, outage !== undefined);
+      // An access refusal stops the run below; the turn is handed back as usual.
+      const isolated =
+        outage === undefined || outcome.rejected !== undefined
+          ? undefined
+          : failures.isolation(actorId, outcome, { at: runtime.state.world.clock.now });
+      const finished = finishResidentWake(
+        runtime,
+        actorId,
+        outcome,
+        outage !== undefined && isolated === undefined,
+      );
       const requeued = finished.requeued === true;
       finishedSinceDrain = true;
       if (!requeued) acted++;
@@ -360,8 +395,31 @@ export async function runResidentOpportunities(
         status: outcome.status,
         requeued,
         summary: outcome.summary,
+        ...(outcome.requestRejected === undefined
+          ? {}
+          : { requestRejected: outcome.requestRejected }),
       });
-      if (requeued) {
+      if (isolated !== undefined)
+        emit({ kind: 'resident-isolated', actorId, turnId: finished.id, reason: isolated });
+      const verdict = failures.finished(actorId, outcome, {
+        requeued,
+        isolated: isolated !== undefined,
+        population: Object.keys(runtime.state.residents).length,
+        at: runtime.state.world.clock.now,
+      });
+      if (isolated !== undefined) {
+        // The failures were this resident's; others' wakes go on.
+        paused = false;
+      } else if (outcome.requestRejected !== undefined) {
+        // A refusal of what one resident sent is not an outage: their retry opens a new
+        // conversation at once, and nobody else waits.
+      } else if (
+        requeued &&
+        failures.answersOthers(actorId, { at: runtime.state.world.clock.now })
+      ) {
+        // The provider answers others: this failure is the resident's, retried at once until
+        // they are isolated, and nobody waits.
+      } else if (requeued) {
         outage?.failed();
         paused = true;
       } else {
@@ -371,6 +429,7 @@ export async function runResidentOpportunities(
       if (failure.kind === 'stop' && outcome.status === 'provider-error') providerError = true;
       if (outcome.status === 'provider-error' && outcome.rejected !== undefined)
         rejected ??= outcome.rejected;
+      if (verdict.stop !== undefined) rejected ??= verdict.stop;
       if (
         options.advanceToPendingArrival &&
         opportunity % Object.keys(runtime.state.residents).length === 0

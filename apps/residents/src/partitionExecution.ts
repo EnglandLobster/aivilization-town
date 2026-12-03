@@ -188,10 +188,21 @@ export class ResidentPartitionExecution {
   finish(
     partitionId: string,
     token: string,
-    input: { summary: string; status: 'completed' | 'provider-error'; sessionId?: string },
+    input: {
+      summary: string;
+      status: 'completed' | 'provider-error';
+      sessionId?: string;
+      /** The worker isolates the resident: a failure is finished instead of handed back. */
+      handBack?: false;
+    },
   ) {
     const receipt = this.receipts.get(`${partitionId}:${token}`);
-    const signature = JSON.stringify([input.summary, input.status, input.sessionId ?? null]);
+    const signature = JSON.stringify([
+      input.summary,
+      input.status,
+      input.sessionId ?? null,
+      input.handBack ?? true,
+    ]);
     if (receipt) {
       if (receipt.signature !== signature) throw Error('partition-finish-conflict');
       return receipt.turn;
@@ -200,8 +211,9 @@ export class ResidentPartitionExecution {
     if (!grant || grant.partitionId !== partitionId || !this.active(grant))
       throw Error('invalid-or-expired-partition-grant');
     // The same classification as the single-process runner: a provider failure before the
-    // resident made any call hands the opportunity back to be claimed again.
-    const turn = finishResidentWake(this.runtime, grant.actorId, input, true);
+    // resident made any call hands the opportunity back to be claimed again, unless the worker
+    // isolates the resident (their failures are their own).
+    const turn = finishResidentWake(this.runtime, grant.actorId, input, input.handBack !== false);
     this.grants.delete(token);
     this.receipts.set(`${partitionId}:${token}`, { signature, turn });
     // Receipt cache is only a bounded transport convenience; durable truth is turn.finished.

@@ -589,7 +589,13 @@ test('a wake refused for what was sent closes its conversation; a refusal about 
   // HTTP 400 after a step: the saved conversation is what the provider refused, so continuing
   // it would be refused in every later wake.
   const t = driverWith([step, refusal(400), say('新的。')]);
-  expect((await t.run()).rejected).toContain('HTTP 400');
+  const closed = await t.run();
+  // Not the runner's to stop on: the refusal is this resident's, and a new conversation may pass.
+  expect(closed.rejected).toBeUndefined();
+  expect(closed.requestRejected).toEqual({
+    error: 'chat completion failed with HTTP 400',
+    freshConversation: false,
+  });
   expect(loadResidentConversation(t.directory)).toMatchObject({
     compactNext: true,
     interrupted: { keptSteps: 1 },
@@ -599,13 +605,15 @@ test('a wake refused for what was sent closes its conversation; a refusal about 
   // Refused before any step of a continuing conversation: the same.
   const u = driverWith([say('好。'), refusal(400), say('新的。')]);
   await u.run();
-  expect((await u.run()).rejected).toContain('HTTP 400');
+  expect((await u.run()).requestRejected).toMatchObject({ freshConversation: false });
   expect(loadResidentConversation(u.directory)).toMatchObject({ compactNext: true, wakes: 1 });
   await u.run();
   expect(u.trace(3)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
   // A wrong key says nothing about the conversation: it is continued once the key is right.
   const k = driverWith([step, refusal(401), say('继续。')]);
-  expect((await k.run()).rejected).toContain('HTTP 401');
+  const denied = await k.run();
+  expect(denied.rejected).toContain('HTTP 401');
+  expect(denied.requestRejected).toBeUndefined();
   expect(loadResidentConversation(k.directory)).toMatchObject({ compactNext: false });
   await k.run();
   expect(k.trace(2)).toMatchObject({ conversation: { opened: null } });
@@ -919,7 +927,10 @@ test("a new conversation's opening too large for the provider is refused: no ret
   });
   expect(requests).toBe(1);
   expect(result).toMatchObject({ status: 'provider-error' });
-  expect(result.rejected).toContain('HTTP 413');
+  // The resident's own: a new conversation's opening the provider cannot take.
+  expect(result.rejected).toBeUndefined();
+  expect(result.requestRejected).toMatchObject({ freshConversation: true });
+  expect(result.requestRejected?.error).toContain('HTTP 413');
 });
 
 test('retries with backoff through the real client before the loop sees a failure', async () => {
@@ -1615,3 +1626,29 @@ test('a step that cannot be saved (a full disk) is thrown, not reported as a pro
     ),
   ).rejects.toBe(bug);
 });
+
+test.each([
+  [400, 'request', true],
+  [422, 'request', true],
+  [401, 'access', false],
+  [402, 'access', false],
+  [403, 'access', false],
+  [404, 'access', false],
+  [429, undefined, false],
+] as const)(
+  'HTTP %i refusing a new conversation is a refusal of %s',
+  async (status, kind, closes) => {
+    const t = driverWith([
+      new ChatCompletionError(`chat completion failed with HTTP ${status}`, false, status),
+    ]);
+    const result = await t.run();
+    expect(result.status).toBe('provider-error');
+    expect(result.rejected !== undefined).toBe(kind === 'access');
+    expect(result.requestRejected).toEqual(
+      kind === 'request'
+        ? { error: `chat completion failed with HTTP ${status}`, freshConversation: true }
+        : undefined,
+    );
+    expect(t.trace()).toMatchObject({ conversation: { compactNext: closes } });
+  },
+);

@@ -23,8 +23,8 @@ import type { TownConnection } from './townConnection';
  * closes the wake with one completion without tools that asks for the handoff; then, past the
  * compaction threshold, the handoff the next conversation opens with. A provider answer that the
  * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
- * the caller's decision. A refusal of what was sent (a 4xx other than one about access) also sets
- * `compactNext`. The caller owns the conversation and the trace; this only grows
+ * the caller's decision. A refusal of what was sent (`rejection: 'request'`, a 4xx other than one
+ * about access or timing) also sets `compactNext`. The caller owns the conversation and the trace; this only grows
  * `messages` and reports what happened.
  */
 
@@ -83,6 +83,16 @@ const keepable = (message: ChatAssistantMessage): ChatAssistantMessage =>
 
 /** HTTP statuses of a refusal that is about who asks or where, not about what was sent. */
 const REFUSED_FOR_ACCESS = [401, 402, 403, 404];
+/** 4xx statuses about timing (a timeout, the request rate), not a refusal of the request. */
+const NOT_A_REFUSAL = [408, 429];
+/**
+ * How the provider refused a request (a 4xx it will answer the same way again):
+ * - `access`: about who asks or where (a wrong key, no credit, a missing model or path). The same
+ *   for every resident; a runner stops.
+ * - `request`: about what was sent (a malformed or filtered request, HTTP 400/422 and the like).
+ *   It is this resident's conversation: it is closed, and a new one may succeed.
+ */
+export type WakeRejection = 'access' | 'request';
 
 /** The message that closes a wake at a limit before its handoff. */
 export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
@@ -142,8 +152,8 @@ export type WakeInput = {
 export type WakeOutcome = {
   readonly end: WakeEnd;
   readonly error: string | undefined;
-  /** The provider refused the request itself (not a transient failure): retrying cannot succeed. */
-  readonly rejected: boolean;
+  /** The provider refused the request itself (not a transient failure); see `WakeRejection`. */
+  readonly rejection: WakeRejection | undefined;
   /** The handoff: the wait's summary, else the last text. */
   readonly summary: string;
   /** The last non-empty assistant text of the wake. */
@@ -221,7 +231,7 @@ export async function runResidentAgentWake(
   let summary = '';
   let lastText = '';
   let error: string | undefined;
-  let rejected = false;
+  let rejection: WakeRejection | undefined;
   let sizeTokens = 0;
   let compactNext = false;
   let handoff: 'written' | 'failed' | undefined;
@@ -383,26 +393,26 @@ export async function runResidentAgentWake(
     // Refused means the provider judged this request wrong (a 4xx it will answer the same way
     // again). A server error that says not to retry is still the provider's trouble: the turn is
     // handed back like any other failure.
-    rejected =
+    const status = provider?.status;
+    if (
       end === 'provider-error' &&
       provider !== undefined &&
       !provider.retryable &&
-      provider.status !== undefined &&
-      provider.status >= 400 &&
-      provider.status < 500;
+      status !== undefined &&
+      status >= 400 &&
+      status < 500 &&
+      !NOT_A_REFUSAL.includes(status)
+    )
+      rejection = REFUSED_FOR_ACCESS.includes(status) ? 'access' : 'request';
     // The conversation cannot take another request: whatever is kept of it opens anew next. So
     // too when the provider refused what was sent: the conversation may hold what it refuses, and
     // continuing it would be refused the same way in every later wake.
-    if (
-      end === 'context-overflow' ||
-      (rejected && !REFUSED_FOR_ACCESS.includes(provider?.status ?? 0))
-    )
-      compactNext = true;
+    if (end === 'context-overflow' || rejection === 'request') compactNext = true;
   }
   return {
     end,
     error,
-    rejected,
+    rejection,
     summary,
     lastText,
     tools,

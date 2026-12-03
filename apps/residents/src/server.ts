@@ -126,9 +126,10 @@ export async function startResidentServer(
           const value = await body(request);
           if (
             Object.keys(value).some(
-              (k) => !['token', 'summary', 'status', 'sessionId'].includes(k),
+              (k) => !['token', 'summary', 'status', 'sessionId', 'handBack'].includes(k),
             ) ||
-            !['completed', 'provider-error'].includes(string(value.status))
+            !['completed', 'provider-error'].includes(string(value.status)) ||
+            (value.handBack !== undefined && value.handBack !== false)
           )
             throw Error('invalid-partition-finish');
           respond(
@@ -138,6 +139,7 @@ export async function startResidentServer(
               summary: string(value.summary),
               status: value.status as 'completed' | 'provider-error',
               ...(value.sessionId === undefined ? {} : { sessionId: string(value.sessionId) }),
+              ...(value.handBack === false ? { handBack: false as const } : {}),
             }),
           );
           return;

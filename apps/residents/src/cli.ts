@@ -287,7 +287,16 @@ function printOpportunityEvent(
         calls: event.calls,
         status: event.status,
         ...(event.requeued ? { requeued: true } : {}),
+        ...(event.requestRejected === undefined ? {} : { requestRejected: event.requestRejected }),
         summary: event.summary,
+      });
+      return;
+    case 'resident-isolated':
+      print({
+        status: 'resident-isolated',
+        actorId: event.actorId,
+        turnId: event.turnId,
+        reason: event.reason,
       });
       return;
     case 'idle':

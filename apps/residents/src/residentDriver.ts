@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import type { OpenAgentDriver } from '@aivilization/agent-runtime';
 import { createChatCompletionClient, type ChatCompletionClient } from '@aivilization/llm';
 import { createOpenCodeResidentDriver } from './openCode';
 import {
@@ -12,6 +11,7 @@ import {
 } from './residentAgent';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
 import type { TownConnection } from './townConnection';
+import type { ResidentDriver } from './residentWakeResult';
 
 /**
  * Which program plays the residents. `agent` (default) is the native in-process tool loop against
@@ -145,7 +145,7 @@ export function createResidentDriver(
     readonly sessionScope?: string;
     readonly task?: string;
   },
-): OpenAgentDriver {
+): ResidentDriver {
   const task = input.task === undefined ? {} : { task: input.task };
   if (config.kind === 'agent')
     // The resident's conversation continues from its file in `directory`; provider sessions are

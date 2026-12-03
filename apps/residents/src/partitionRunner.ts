@@ -106,5 +106,12 @@ export async function runResidentPartitionOpportunity(input: {
     summary: result.summary,
     ...(result.sessionId ? { sessionId: result.sessionId } : {}),
   })) as ReturnType<ResidentPartitionExecution['finish']>;
-  return { status: result.status, actorId: claim.actorId, turnId: claim.turnId, finished };
+  return {
+    status: result.status,
+    actorId: claim.actorId,
+    turnId: claim.turnId,
+    finished,
+    // The provider refused the request (a wrong key, a missing setting): no retry can succeed.
+    ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
+  };
 }

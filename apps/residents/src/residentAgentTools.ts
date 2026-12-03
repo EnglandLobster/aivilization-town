@@ -385,11 +385,17 @@ async function runTown(
     );
   }
   const { operation } = parsed;
-  if (
-    parsed.help ||
-    (given === undefined && parsed.rest.length === 0 && requiresArguments(operation.definition))
-  )
+  const { definition } = operation;
+  const bare = given === undefined && parsed.rest.length === 0;
+  if (parsed.help || (bare && requiresArguments(definition)))
     return text(true, townTreeHelp.usage(operation));
+  // Naming an operation is how its usage is asked for, so one that changes something and takes
+  // arguments, all of them optional, does not run on its name alone.
+  if (bare && definition.mutates && Object.keys(definition.inputSchema.properties).length > 0)
+    return text(
+      true,
+      `${townTreeHelp.usage(operation)}\n\nEvery argument is optional. To run it with none: ${TOWN_TOOL} ${JSON.stringify({ command: operation.path, args: {} })}`,
+    );
   const refused = (error: string) =>
     text(false, `error: ${error}\n\n${townTreeHelp.usage(operation)}`);
   let flags: Record<string, unknown>;

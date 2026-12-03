@@ -12,7 +12,8 @@ type OpportunityInput = Parameters<typeof runResidentPartitionOpportunity>[0];
  * Persistent compute loop, never an alternative world scheduler. A provider failure before the
  * resident made any call is handed back by the authority; the worker then follows the same outage
  * policy as the single-process runner (wait with backoff and claim again, give up after the
- * outage limit), or stops at once with `stopOnProviderError`.
+ * outage limit), or stops at once with `stopOnProviderError`. A request the provider refused
+ * ends the loop at once as `provider-rejected`, as it ends the single-process run.
  */
 export async function runResidentPartitionWorker(
   input: Omit<OpportunityInput, 'claimId'> & {
@@ -83,6 +84,14 @@ export async function runResidentPartitionWorker(
     if (input.signal?.aborted) break;
     if (result.status === 'provider-error' && input.stopOnProviderError)
       return { status: 'provider-error' as const, opportunities, completed };
+    // A refused request is not an outage: waiting cannot make it succeed.
+    if (result.rejected !== undefined)
+      return {
+        status: 'provider-rejected' as const,
+        error: result.rejected,
+        opportunities,
+        completed,
+      };
     if (!requeued) {
       outage.succeeded();
       continue;

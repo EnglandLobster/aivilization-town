@@ -283,6 +283,10 @@ describe('chat completions client', () => {
       [400, 'Rate limit reached: too many tokens', false],
       [400, '{"error":"missing session header"}', false],
       [401, '{"error":"no such key"}', false],
+      // A quota, a plan's limit or a concurrency limit is not the size of this request.
+      [403, 'Monthly token limit exceeded', false],
+      [400, 'You exceeded your current quota: too many tokens', false],
+      [400, 'Request exceeds the limit of 4 concurrent requests', false],
     ];
     for (const [status, body, overflow] of answers) {
       const answer = () => new Response(body, { status });

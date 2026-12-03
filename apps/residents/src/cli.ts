@@ -450,7 +450,11 @@ async function main() {
               onProgress: print,
             });
       print(result);
-      if (result.status === 'provider-error' || result.status === 'provider-outage')
+      if (
+        result.status === 'provider-error' ||
+        result.status === 'provider-outage' ||
+        result.status === 'provider-rejected'
+      )
         process.exitCode = 1;
     } finally {
       process.off('SIGINT', stop);

@@ -581,6 +581,35 @@ test('a kept cut-off wake at the hard limit opens a new conversation next', asyn
   expect(t.trace(2)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
 });
 
+test('a wake refused for what was sent closes its conversation; a refusal about access keeps it', async () => {
+  const refusal = (status: number) =>
+    new ChatCompletionError(`chat completion failed with HTTP ${status}`, false, status);
+  const step = say(null, [call('city_observe', { view: 'self' })]);
+  // HTTP 400 after a step: the saved conversation is what the provider refused, so continuing
+  // it would be refused in every later wake.
+  const t = driverWith([step, refusal(400), say('新的。')]);
+  expect((await t.run()).rejected).toContain('HTTP 400');
+  expect(loadResidentConversation(t.directory)).toMatchObject({
+    compactNext: true,
+    interrupted: { keptSteps: 1 },
+  });
+  await t.run();
+  expect(t.trace(2)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
+  // Refused before any step of a continuing conversation: the same.
+  const u = driverWith([say('好。'), refusal(400), say('新的。')]);
+  await u.run();
+  expect((await u.run()).rejected).toContain('HTTP 400');
+  expect(loadResidentConversation(u.directory)).toMatchObject({ compactNext: true, wakes: 1 });
+  await u.run();
+  expect(u.trace(3)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
+  // A wrong key says nothing about the conversation: it is continued once the key is right.
+  const k = driverWith([step, refusal(401), say('继续。')]);
+  expect((await k.run()).rejected).toContain('HTTP 401');
+  expect(loadResidentConversation(k.directory)).toMatchObject({ compactNext: false });
+  await k.run();
+  expect(k.trace(2)).toMatchObject({ conversation: { opened: null } });
+});
+
 test('an abort after a successful schedule_wait cuts nothing off: the wake ended by waiting', async () => {
   const controller = new AbortController();
   const t = driverWith(
@@ -754,6 +783,10 @@ test('a reply cut at the output limit runs none of its calls; each is answered s
     cutCalls.map((c) => [c.id, 'not-run-reply-cut-at-output-limit'] as const),
   );
   expect(last(resent)).toContain('Send the calls again, shorter');
+  // The cut arguments are not sent back: a server that parses them would refuse the conversation.
+  expect(
+    resent.messages.find((m) => m.role === 'assistant')!.toolCalls!.map((c) => c.arguments),
+  ).toEqual([cutCalls[0]!.arguments, '{}']);
   expect(t.trace()).toMatchObject({
     end: 'reply',
     steps: [{ finishReason: 'length', toolCalls: 2 }, {}, {}],

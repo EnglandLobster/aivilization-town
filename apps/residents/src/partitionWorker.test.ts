@@ -333,4 +333,33 @@ test('a failure before any call is handed back and claimed again after a backoff
     }),
   });
   expect(down).toEqual({ status: 'provider-outage', opportunities: 0, completed: 0 });
+
+  // A refused request (a wrong key) is not an outage: the loop ends at once with the answer.
+  const refusedWaits: number[] = [];
+  const refused = await runResidentPartitionWorker({
+    connection: { endpoint: t.server.url, token: q.token },
+    directory: join(t.root, 'refused'),
+    model: 'test',
+    providerOutage: { backoffBaseMs: 10, maxOutageMs: 60_000 },
+    sleep: (ms) => {
+      refusedWaits.push(ms);
+      return Promise.resolve();
+    },
+    createDriver: () => ({
+      id: 'refused',
+      run: () =>
+        Promise.resolve({
+          status: 'provider-error' as const,
+          summary: 'HTTP 401',
+          rejected: 'HTTP 401: no such key',
+        }),
+    }),
+  });
+  expect(refused).toEqual({
+    status: 'provider-rejected',
+    error: 'HTTP 401: no such key',
+    opportunities: 0,
+    completed: 0,
+  });
+  expect(refusedWaits).toEqual([]);
 });

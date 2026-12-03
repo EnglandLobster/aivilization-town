@@ -136,13 +136,34 @@ const CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
   /too many tokens/i,
   /token limit exceeded/i,
 ];
-/** Answers that match a pattern above but are about the request rate, not its size. */
-const NOT_CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [/rate limit/i, /too many requests/i];
+/**
+ * Answers that match a pattern above but are about the request rate, a quota or a concurrency
+ * limit, not the size of this request.
+ */
+const NOT_CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
+  /rate limit/i,
+  /too many requests/i,
+  /quota/i,
+  /billing/i,
+  /usage limit/i,
+  /concurren/i,
+  /per (?:minute|hour|day|week|month)/i,
+  /(?:daily|weekly|monthly)/i,
+];
+/** Statuses about access, payment or the request rate: never an answer about size. */
+const NOT_CONTEXT_OVERFLOW_STATUSES = [401, 402, 403, 429];
 
-/** Whether a failed HTTP answer says the request is too large: HTTP 413, or a known message. */
+/**
+ * Whether a failed HTTP answer says the request is too large: HTTP 413, or a known message. A
+ * wrong yes costs a resident their conversation, so answers about access, payment, rate, quota
+ * or concurrency are never one, whatever their wording.
+ */
 export function isContextOverflowAnswer(status: number, body: string): boolean {
   if (status === 413) return true;
-  if (status === 429 || NOT_CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body)))
+  if (
+    NOT_CONTEXT_OVERFLOW_STATUSES.includes(status) ||
+    NOT_CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body))
+  )
     return false;
   return CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(body));
 }

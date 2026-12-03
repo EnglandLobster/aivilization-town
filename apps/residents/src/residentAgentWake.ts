@@ -23,7 +23,8 @@ import type { TownConnection } from './townConnection';
  * closes the wake with one completion without tools that asks for the handoff; then, past the
  * compaction threshold, the handoff the next conversation opens with. A provider answer that the
  * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
- * the caller's decision. The caller owns the conversation and the trace; this only grows
+ * the caller's decision. A refusal of what was sent (a 4xx other than one about access) also sets
+ * `compactNext`. The caller owns the conversation and the trace; this only grows
  * `messages` and reports what happened.
  */
 
@@ -42,6 +43,34 @@ export const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
   message:
     'Your reply was cut off at the output limit, so its tool calls may be incomplete and none of them was run. Send the calls again, shorter: fewer calls or shorter text in one reply.',
 });
+
+const isJsonObject = (raw: string) => {
+  if (raw.trim() === '') return true;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
+/**
+ * A reply as the conversation keeps it. Tool-call arguments that are not a JSON object (cut at the
+ * output limit, or malformed) would be sent back with every later request, and a server that
+ * parses them refuses the whole conversation: such a call is kept with empty arguments. The call
+ * is still answered from what the model wrote.
+ */
+const keepable = (message: ChatAssistantMessage): ChatAssistantMessage =>
+  message.toolCalls?.some((call) => !isJsonObject(call.arguments))
+    ? {
+        ...message,
+        toolCalls: message.toolCalls.map((call) =>
+          isJsonObject(call.arguments) ? call : { ...call, arguments: '{}' },
+        ),
+      }
+    : message;
+
+/** HTTP statuses of a refusal that is about who asks or where, not about what was sent. */
+const REFUSED_FOR_ACCESS = [401, 402, 403, 404];
 
 /** The message that closes a wake at a limit before its handoff. */
 export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
@@ -212,7 +241,7 @@ export async function runResidentAgentWake(
     addUsage(usage, result.usage);
     sizeTokens = sizeOf(result.usage, messages);
     const message: ChatAssistantMessage = result.message;
-    messages.push(message);
+    messages.push(keepable(message));
     const text = message.content?.trim() ?? '';
     if (text) lastText = text;
     steps.push({
@@ -331,8 +360,14 @@ export async function runResidentAgentWake(
       provider.status !== undefined &&
       provider.status >= 400 &&
       provider.status < 500;
-    // The conversation cannot take another request: whatever is kept of it opens anew next.
-    if (end === 'context-overflow') compactNext = true;
+    // The conversation cannot take another request: whatever is kept of it opens anew next. So
+    // too when the provider refused what was sent: the conversation may hold what it refuses, and
+    // continuing it would be refused the same way in every later wake.
+    if (
+      end === 'context-overflow' ||
+      (rejected && !REFUSED_FOR_ACCESS.includes(provider?.status ?? 0))
+    )
+      compactNext = true;
   }
   return {
     end,

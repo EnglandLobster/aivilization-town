@@ -155,6 +155,20 @@ test('help is asked for in any of the usual ways; an operation without args show
     'usage: town {"command": "orders list", "args": {…}}',
   );
   expect(reached).toHaveLength(1);
+  // One that changes something and takes only optional arguments shows its usage when named,
+  // since naming an operation is how usage is asked for; empty args run it.
+  const create = await town({ command: 'stocks create' });
+  expect(create.ok).toBe(true);
+  expect(create.capability).toBeUndefined();
+  expect(create.content).toContain('usage: town {"command": "stocks create", "args": {…}}');
+  expect(create.content).toContain(
+    'To run it with none: town {"command":"stocks create","args":{}}',
+  );
+  expect(reached).toHaveLength(1);
+  expect(await town({ command: 'stocks create', args: {} })).toMatchObject({
+    capability: 'stocks.create',
+  });
+  expect(lastReached(reached)).toEqual({ name: 'stocks.create', arguments: {} });
 });
 
 test('each level reads as command-line help', async () => {

@@ -549,7 +549,7 @@ function ownSteps(
         'stockId',
         ownStock(
           here,
-          `no-own-stock-here: deposit the inputs into your stock at ${here} first (stocks deposit without id makes it)`,
+          `no-own-stock-here: deposit the inputs into your stock at ${here} first (town stocks deposit without id makes it)`,
         ),
       ),
       workers: fill('workers', () => [actorId]),
@@ -576,7 +576,7 @@ function ownSteps(
       const own = ownStocksAt(s, actorId, hereOf(s, actorId), false).find(holds);
       if (!own)
         throw new ToolRefusal(
-          'no-own-stock-here-holds-these-items: give the stock id (stocks list shows yours)',
+          'no-own-stock-here-holds-these-items: give the stock id (town stocks list shows yours)',
         );
       return own.id;
     });

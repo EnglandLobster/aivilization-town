@@ -404,16 +404,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         );
       } else if (status === 'provider-error') {
         summary = wake.lastText || `(no handoff: ${end} after ${commands} tool calls)`;
+        // A conversation found too large, or refused for what it holds, is not continued: the
+        // next wake opens a new one, with or without this wake's completed steps on file.
+        const closed = overflowed !== undefined || compactNext;
         saveResidentConversation(
           options.directory,
           conversationAfterCutOff(
-            // A conversation found too large is not continued.
-            saved !== undefined && overflowed !== undefined
-              ? { ...saved, compactNext: true }
-              : saved,
+            saved !== undefined && closed ? { ...saved, compactNext: true } : saved,
             key,
             cutOff,
-            cutOffKept,
+            cutOffKept !== undefined && closed ? { ...cutOffKept, compactNext: true } : cutOffKept,
           ),
         );
       } else

@@ -456,6 +456,29 @@ dependency.
   non-numeric string as a revision (1), a number out of range (1) and a string refused by its
   enum or length bound (3).
 
+### Review before publishing (2026-12-03)
+
+A review of the whole round found these, now fixed:
+
+- A wake refused for what was sent (a 4xx other than 401, 402, 403 or 404) used to keep the
+  conversation as it was, so a conversation holding what the provider refuses was refused again
+  in every later wake. Such a conversation is now closed (`compactNext`), with or without the
+  wake's completed steps on file, and the next wake opens a new one. A refusal about access
+  keeps the conversation.
+- Tool-call arguments that are not a JSON object (cut at the output limit, or malformed) are
+  kept in the conversation as `{}`; the call is still answered from what the model wrote.
+- Named without `args`, an operation that changes something and takes arguments, all optional
+  (today `stocks create`), shows its usage and how to run it with none; it used to run.
+- An answer about access, payment, rate, quota or concurrency (HTTP 401, 402, 403, 429, or those
+  words in the body) is never read as context overflow, whatever else it says.
+- `partition-daemon` ends at once as `provider-rejected` (exit code 1) on a refused request, as
+  the single-process run does; it used to wait through the outage backoff.
+- Two refusals of the short production forms name their commands with `town`, so the native
+  agent reads them in function form.
+
+Left as it was: an exception thrown by a driver that is not the provider's (a full disk) is
+still reported and handed back as a provider failure. It was so before this round.
+
 ## Real runs after the round (2026-12-02)
 
 Free runs, 12 residents founded exactly as the 2026-12-01 town, DeepSeek V4.1 Flash (the same

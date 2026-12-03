@@ -2,6 +2,7 @@ import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
+  MAX_RESIDENT_CONCURRENCY,
   residentDriverFactory,
   runResidentOpportunities,
   type OpportunityEvent,
@@ -13,6 +14,7 @@ import {
   resolveResidentDriver,
   type ResidentDriverConfig,
 } from './residentDriver';
+import type { IsolationReason } from './residentFailures';
 import { startResidentServer } from './server';
 
 export const RESIDENT_SOCIETY_DAEMON_VERSION = 'resident-society-daemon-v1';
@@ -25,7 +27,7 @@ export type ResidentSocietyDaemonOptions = {
   readonly timeoutMs?: number;
   /** Opportunities in which a resident acts (handed-back turns do not count). */
   readonly maxOpportunities?: number;
-  /** Wakes running at once (default 1). */
+  /** Wakes running at once (default 1, at most `MAX_RESIDENT_CONCURRENCY`). */
   readonly concurrency?: number;
   /**
    * Default: a provider failure before any call is handed back and retried, with wall-clock
@@ -41,6 +43,10 @@ export type ResidentSocietyDaemonOptions = {
     status: string;
     calls?: number;
     requeued?: true;
+    /** The provider refused what the resident sent; their conversation was closed. */
+    requestRejected?: true;
+    /** With status `isolated`: why the resident's opportunity was finished instead of retried. */
+    isolation?: IsolationReason;
   }) => void;
   /** The provider is failing for everyone: the daemon waits `retryInMs`, or gives up. */
   readonly onOutage?: (
@@ -61,7 +67,11 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
   )
     throw Error('invalid-daemon-opportunity-limit');
   const concurrency = options.concurrency ?? 1;
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64)
+  if (
+    !Number.isSafeInteger(concurrency) ||
+    concurrency < 1 ||
+    concurrency > MAX_RESIDENT_CONCURRENCY
+  )
     throw Error('invalid-daemon-concurrency');
   // Resolved before the town opens, so a missing provider setting fails before any opportunity.
   const driverConfig =
@@ -113,6 +123,14 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
             status: event.status,
             calls: event.calls,
             ...(event.requeued ? { requeued: true as const } : {}),
+            ...(event.requestRejected === undefined ? {} : { requestRejected: true as const }),
+          });
+        else if (event.kind === 'resident-isolated')
+          options.onProgress?.({
+            actorId: event.actorId,
+            turnId: event.turnId,
+            status: 'isolated',
+            isolation: event.reason,
           });
         else if (
           event.kind === 'provider-unavailable' ||

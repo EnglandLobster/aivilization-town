@@ -23,10 +23,22 @@ import type { TownConnection } from './townConnection';
  * closes the wake with one completion without tools that asks for the handoff; then, past the
  * compaction threshold, the handoff the next conversation opens with. A provider answer that the
  * conversation exceeds the model's context ends the wake as `context-overflow`; what to keep is
- * the caller's decision. A refusal of what was sent (a 4xx other than one about access) also sets
- * `compactNext`. The caller owns the conversation and the trace; this only grows
+ * the caller's decision. A refusal of what was sent (`rejection: 'request'`, a 4xx other than one
+ * about access or timing) also sets `compactNext`. The caller owns the conversation and the trace; this only grows
  * `messages` and reports what happened.
  */
+
+/**
+ * What `complete` throws when the provider's client failed: only these (and the wake's own abort)
+ * end a wake as a provider failure. Anything else thrown during a wake, such as a step that could
+ * not be saved (a full disk) or a program error, is the caller's and is thrown on.
+ */
+class ProviderFailure extends Error {
+  constructor(readonly failure: unknown) {
+    super(failure instanceof Error ? failure.message : String(failure));
+    this.name = 'ProviderFailure';
+  }
+}
 
 /** Size estimate when the provider reports no usage: about three characters per token. */
 const CHARS_PER_TOKEN = 3;
@@ -71,6 +83,16 @@ const keepable = (message: ChatAssistantMessage): ChatAssistantMessage =>
 
 /** HTTP statuses of a refusal that is about who asks or where, not about what was sent. */
 const REFUSED_FOR_ACCESS = [401, 402, 403, 404];
+/** 4xx statuses about timing (a timeout, the request rate), not a refusal of the request. */
+const NOT_A_REFUSAL = [408, 429];
+/**
+ * How the provider refused a request (a 4xx it will answer the same way again):
+ * - `access`: about who asks or where (a wrong key, no credit, a missing model or path). The same
+ *   for every resident; a runner stops.
+ * - `request`: about what was sent (a malformed or filtered request, HTTP 400/422 and the like).
+ *   It is this resident's conversation: it is closed, and a new one may succeed.
+ */
+export type WakeRejection = 'access' | 'request';
 
 /** The message that closes a wake at a limit before its handoff. */
 export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
@@ -130,8 +152,8 @@ export type WakeInput = {
 export type WakeOutcome = {
   readonly end: WakeEnd;
   readonly error: string | undefined;
-  /** The provider refused the request itself (not a transient failure): retrying cannot succeed. */
-  readonly rejected: boolean;
+  /** The provider refused the request itself (not a transient failure); see `WakeRejection`. */
+  readonly rejection: WakeRejection | undefined;
   /** The handoff: the wait's summary, else the last text. */
   readonly summary: string;
   /** The last non-empty assistant text of the wake. */
@@ -186,7 +208,11 @@ const capped = (content: string) =>
     ? `${content.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n[output truncated: ${content.length - MAX_TOOL_OUTPUT_CHARS} more characters; narrow the query]`
     : content;
 
-/** Runs one wake, appending to `messages`. Never throws: a failure is reported as its end. */
+/**
+ * Runs one wake, appending to `messages`. A provider failure or an abort is reported as its end;
+ * only what is not the provider's is thrown: an `onStep` that fails (a full disk) or a program
+ * error.
+ */
 export async function runResidentAgentWake(
   input: WakeInput,
   messages: ChatMessage[],
@@ -205,7 +231,7 @@ export async function runResidentAgentWake(
   let summary = '';
   let lastText = '';
   let error: string | undefined;
-  let rejected = false;
+  let rejection: WakeRejection | undefined;
   let sizeTokens = 0;
   let compactNext = false;
   let handoff: 'written' | 'failed' | undefined;
@@ -224,20 +250,32 @@ export async function runResidentAgentWake(
   // After the budget, step limit, soft deadline or hard size limit, one completion without tools
   // asks for the handoff.
   let closing: 'budget-exhausted' | 'step-limit' | 'time-limit' | 'conversation-full' | undefined;
+  // A message appended after the last completion counts toward the conversation's size at
+  // once (estimated), so a step whose results are large reaches the hard limit at that step,
+  // not one completion later; the next completion's usage replaces the estimate.
+  const append = (message: ChatMessage) => {
+    messages.push(message);
+    sizeTokens += Math.ceil(JSON.stringify(message).length / CHARS_PER_TOKEN);
+  };
   const answerUnrun = (calls: readonly { readonly id: string }[], content = NOT_RUN_WAKE_ENDED) => {
     // Every call needs an answer before the conversation can go on.
-    for (const call of calls) messages.push({ role: 'tool', toolCallId: call.id, content });
+    for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
   const complete = async (toolChoice: 'none' | undefined) => {
     const from = input.now();
-    const result = await input.client.complete({
-      model: input.model,
-      messages,
-      tools: RESIDENT_AGENT_TOOLS,
-      ...(toolChoice ? { toolChoice } : {}),
-      signal: input.signal,
-      ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-    });
+    let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
+    try {
+      result = await input.client.complete({
+        model: input.model,
+        messages,
+        tools: RESIDENT_AGENT_TOOLS,
+        ...(toolChoice ? { toolChoice } : {}),
+        signal: input.signal,
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      });
+    } catch (failure) {
+      throw new ProviderFailure(failure);
+    }
     addUsage(usage, result.usage);
     sizeTokens = sizeOf(result.usage, messages);
     const message: ChatAssistantMessage = result.message;
@@ -294,7 +332,7 @@ export async function runResidentAgentWake(
             toolCallId: call.id,
             source: toolCallRecordSource(input.actorId, answered),
           });
-        messages.push({ role: 'tool', toolCallId: call.id, content });
+        append({ role: 'tool', toolCallId: call.id, content });
         if (outcome.capability === 'schedule.wait' && outcome.ok) {
           stop = 'waiting';
           // The handoff the resident wrote for the wait wins over text in the same reply, which
@@ -336,13 +374,22 @@ export async function runResidentAgentWake(
         answerUnrun(message.toolCalls ?? []);
         if (text) summary = text;
         handoff = 'written';
-      } catch {
+      } catch (caught) {
+        if (!(caught instanceof ProviderFailure)) throw caught;
         // The wake itself completed; the next conversation opens with the earlier handoff.
         messages.length = before;
         handoff = 'failed';
       }
     }
-  } catch (caught) {
+  } catch (thrown) {
+    // Only the provider's failure or the wake's own abort ends the wake here; a local fault (a
+    // step that could not be saved) or a program error is not a provider failure.
+    if (
+      !(thrown instanceof ProviderFailure) &&
+      !(input.signal.aborted && thrown === input.signal.reason)
+    )
+      throw thrown;
+    const caught = thrown instanceof ProviderFailure ? thrown.failure : thrown;
     const provider = caught instanceof ChatCompletionError ? caught : undefined;
     end = input.signal.aborted
       ? 'aborted'
@@ -353,26 +400,26 @@ export async function runResidentAgentWake(
     // Refused means the provider judged this request wrong (a 4xx it will answer the same way
     // again). A server error that says not to retry is still the provider's trouble: the turn is
     // handed back like any other failure.
-    rejected =
+    const status = provider?.status;
+    if (
       end === 'provider-error' &&
       provider !== undefined &&
       !provider.retryable &&
-      provider.status !== undefined &&
-      provider.status >= 400 &&
-      provider.status < 500;
+      status !== undefined &&
+      status >= 400 &&
+      status < 500 &&
+      !NOT_A_REFUSAL.includes(status)
+    )
+      rejection = REFUSED_FOR_ACCESS.includes(status) ? 'access' : 'request';
     // The conversation cannot take another request: whatever is kept of it opens anew next. So
     // too when the provider refused what was sent: the conversation may hold what it refuses, and
     // continuing it would be refused the same way in every later wake.
-    if (
-      end === 'context-overflow' ||
-      (rejected && !REFUSED_FOR_ACCESS.includes(provider?.status ?? 0))
-    )
-      compactNext = true;
+    if (end === 'context-overflow' || rejection === 'request') compactNext = true;
   }
   return {
     end,
     error,
-    rejected,
+    rejection,
     summary,
     lastText,
     tools,

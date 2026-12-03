@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { OpenAgentDriver } from '@aivilization/agent-runtime';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
 import { residentCliContext } from './cliContext';
@@ -24,12 +23,13 @@ import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
 import {
   completedPrefix,
   CONTEXT_OVERFLOW_REOPENED_NOTE,
+  CONVERSATION_UNREADABLE_NOTE,
   conversationAfterCutOff,
   conversationOpenReason,
   cutOffNote,
   inFlightConversation,
-  loadResidentConversation,
   pendingCutOff,
+  readResidentConversation,
   RESIDENT_CONVERSATION_VERSION,
   saveResidentConversation,
   type ConversationKey,
@@ -38,6 +38,7 @@ import {
   withoutReasoning,
 } from './residentConversation';
 import { townRequest, type TownConnection } from './townConnection';
+import type { RequestRejection, ResidentDriver } from './residentWakeResult';
 
 export {
   loadResidentConversation,
@@ -214,7 +215,7 @@ function wakeStart(input: {
   };
 }
 
-export function createResidentAgentDriver(options: ResidentAgentDriverOptions): OpenAgentDriver {
+export function createResidentAgentDriver(options: ResidentAgentDriverOptions): ResidentDriver {
   const compactTokens = options.compactTokens ?? DEFAULT_COMPACT_TOKENS;
   const hardLimitTokens = options.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS;
   const referenceSetting = options.townReference === false ? 'off' : 'on';
@@ -250,9 +251,20 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       }
 
       // Continue the saved conversation, or open a new one.
-      const saved = loadResidentConversation(options.directory);
+      // A damaged file is moved aside and the wake opens a new conversation.
+      const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
+      if (quarantined !== undefined)
+        process.emitWarning(
+          JSON.stringify({
+            event: 'conversation-quarantined',
+            actorId: input.actorId,
+            ...quarantined,
+          }),
+          { code: 'AIVILIZATION_CONVERSATION_QUARANTINED' },
+        );
       const interrupted = pendingCutOff(saved);
-      let openReason = conversationOpenReason(saved, key);
+      let openReason =
+        quarantined === undefined ? conversationOpenReason(saved, key) : 'unreadable';
       let continued = openReason === undefined ? saved : undefined;
       // The saved conversation, when the provider found it too large before this wake's first
       // step; the wake then runs in a new conversation.
@@ -306,6 +318,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         const fresh = `conversation-${input.turnId}`;
         conversationId = continued?.id ?? (fresh === overflowed?.id ? `${fresh}-reopened` : fresh);
         const notes = [
+          ...(quarantined === undefined ? [] : [CONVERSATION_UNREADABLE_NOTE]),
           ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
           ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
         ];
@@ -364,7 +377,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         openReason = 'context-overflow';
       }
       const { end, error, sizeTokens, compactNext, handoff, usage, commands } = wake;
-      let summary = wake.summary;
+      // The handoff this wake began with. The turn's summary is the next wake's previousHandoff,
+      // which a new conversation opens with: a wake that leaves none must not erase it.
+      const previousHandoff =
+        typeof context.previousHandoff === 'string' ? context.previousHandoff : '';
+      let summary =
+        handoff === 'failed'
+          ? // The handoff asked for at the threshold failed: the next conversation opens with the
+            // earlier one and what this wake left, as after an overflow.
+            [previousHandoff, wake.summary].filter(Boolean).join('\n\n')
+          : wake.summary || previousHandoff;
       const overflow = end === 'context-overflow';
       // An overflow after completed steps keeps them and ends the wake like the hard limit, but
       // with no handoff: the conversation cannot take the request that would ask for one.
@@ -372,9 +394,17 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         end === 'aborted' || end === 'provider-error' || (overflow && wake.completeAt === undefined)
           ? 'provider-error'
           : 'completed';
-      // A new conversation's opening the provider finds too large: no retry can shed anything.
-      const rejected =
-        wake.rejected || (overflow && wake.completeAt === undefined) ? error : undefined;
+      // A refusal about access stops the runner; a refusal of what this resident sent closes
+      // their conversation (done below) and is theirs alone. A new conversation's opening the
+      // provider finds too large is the latter: no retry of the same request can shed anything.
+      const rejected = wake.rejection === 'access' ? error : undefined;
+      const requestRejected: RequestRejection | undefined =
+        wake.rejection === 'request' || (overflow && wake.completeAt === undefined)
+          ? {
+              error: error ?? end,
+              freshConversation: continued === undefined && wake.completeAt === undefined,
+            }
+          : undefined;
       // What the conversation keeps of a cut-off wake: its opening and completed steps.
       const cutOffKept =
         (status === 'provider-error' || overflow) && wake.completeAt !== undefined
@@ -394,16 +424,16 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       if (overflow && cutOffKept !== undefined) {
         // The next conversation opens with the handoff this wake began with and the last thing
         // the resident wrote in it, and a note that says so.
-        const before = context.previousHandoff;
         summary =
-          [typeof before === 'string' ? before : '', wake.lastText].filter(Boolean).join('\n\n') ||
+          [previousHandoff, wake.lastText].filter(Boolean).join('\n\n') ||
           `(no handoff: the conversation exceeded the model's context after ${commands} tool calls)`;
         saveResidentConversation(
           options.directory,
           conversationAfterCutOff(saved, key, cutOff, { ...cutOffKept, compactNext: true }),
         );
       } else if (status === 'provider-error') {
-        summary = wake.lastText || `(no handoff: ${end} after ${commands} tool calls)`;
+        summary =
+          wake.lastText || previousHandoff || `(no handoff: ${end} after ${commands} tool calls)`;
         // A conversation found too large, or refused for what it holds, is not continued: the
         // next wake opens a new one, with or without this wake's completed steps on file.
         const closed = overflowed !== undefined || compactNext;
@@ -470,6 +500,8 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
           // The conversation this wake began in, which the provider found too large.
           ...(overflowed === undefined ? {} : { overflowed }),
+          // The saved conversation file that could not be read, and where it was moved.
+          ...(quarantined === undefined ? {} : { quarantined }),
         },
         usage: { ...usage, townCommands: commands },
         steps: wake.steps,
@@ -488,6 +520,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         summary: (summary || 'No textual handoff.').slice(-4000),
         usage: { ...usage, townCommands: commands },
         ...(rejected === undefined ? {} : { rejected }),
+        ...(requestRejected === undefined ? {} : { requestRejected }),
       };
     },
   };

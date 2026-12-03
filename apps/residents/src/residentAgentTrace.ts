@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { createFileOnce } from './durableFile';
 import type { ChatMessage } from '@aivilization/llm';
 import type { TownReferenceText } from './residentConversation';
 import {
@@ -14,7 +15,9 @@ import type { ToolTrace } from './residentAgentWake';
 /**
  * The research trace of one wake (`agent/<id>/<turn>.json`), with the static system prompt, tools
  * and town reference stored once per version beside the residents' directories. Model text in a
- * trace establishes nothing; only committed events do.
+ * trace establishes nothing; only committed events do. Every file is created whole or not at all
+ * (`createFileOnce`): residents waking at once share the per-version files, and a reader never
+ * sees half a trace.
  */
 
 /** The town reference text, once per digest beside the residents' directories. */
@@ -22,7 +25,7 @@ export function storeTownReference(directory: string, reference: TownReferenceTe
   const file = join(dirname(directory), `town-reference-${reference.digest.slice(0, 16)}.txt`);
   if (existsSync(file)) return;
   mkdirSync(dirname(directory), { recursive: true, mode: 0o700 });
-  writeFileSync(file, reference.text, { mode: 0o600 });
+  createFileOnce(file, reference.text);
 }
 
 /**
@@ -67,20 +70,15 @@ export function writeResidentAgentTrace(
     dirname(directory),
     `system-prompt-${RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16)}.txt`,
   );
-  if (!existsSync(promptFile))
-    writeFileSync(promptFile, RESIDENT_AGENT_SYSTEM_PROMPT, { mode: 0o600 });
+  if (!existsSync(promptFile)) createFileOnce(promptFile, RESIDENT_AGENT_SYSTEM_PROMPT);
   const toolsFile = join(
     dirname(directory),
     `tools-${RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16)}.json`,
   );
-  if (!existsSync(toolsFile))
-    writeFileSync(toolsFile, JSON.stringify(RESIDENT_AGENT_TOOLS), { mode: 0o600 });
-  const first = join(directory, `${turnId}.json`);
-  const path = existsSync(first)
-    ? join(directory, `${turnId}-attempt-${randomUUID()}.json`)
-    : first;
+  if (!existsSync(toolsFile)) createFileOnce(toolsFile, JSON.stringify(RESIDENT_AGENT_TOOLS));
   // The resident token is never placed in prompts; redact anyway in case a result echoes it.
-  writeFileSync(path, JSON.stringify(trace, null, 2).replaceAll(token, '[REDACTED]'), {
-    mode: 0o600,
-  });
+  const text = JSON.stringify(trace, null, 2).replaceAll(token, '[REDACTED]');
+  // A retried turn (the same turn handed back) keeps every attempt's trace.
+  if (!createFileOnce(join(directory, `${turnId}.json`), text))
+    createFileOnce(join(directory, `${turnId}-attempt-${randomUUID()}.json`), text);
 }

@@ -1,0 +1,30 @@
+import type { OpenAgentDriver } from '@aivilization/agent-runtime';
+
+/**
+ * What a resident driver reports of one wake: the open-agent result, plus a refusal of this
+ * resident's request (`requestRejected`), which is not the runner's to stop on. `rejected` keeps
+ * its contract: a refusal about access (a wrong key, no credit, a missing model) that no resident
+ * can get past, on which the runner stops.
+ */
+export type RequestRejection = {
+  /** The provider's answer. */
+  readonly error: string;
+  /**
+   * The refused request was the first of a new conversation: nothing of an earlier conversation
+   * was in it, so a new conversation cannot mend it. Many residents refused so means the
+   * provider refuses the requests themselves (a setting or protocol it does not accept).
+   */
+  readonly freshConversation: boolean;
+};
+export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
+  /**
+   * With `provider-error`: the provider refused what this resident sent (HTTP 400/422 and the
+   * like, or a new conversation's opening larger than the model's context). The driver has
+   * closed the conversation; the next wake opens a new one.
+   */
+  readonly requestRejected?: RequestRejection;
+};
+/** An open-agent driver whose result may carry `requestRejected`. */
+export type ResidentDriver = Omit<OpenAgentDriver, 'run'> & {
+  run(input: Parameters<OpenAgentDriver['run']>[0]): Promise<ResidentWakeResult>;
+};

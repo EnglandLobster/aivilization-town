@@ -363,3 +363,60 @@ test('a failure before any call is handed back and claimed again after a backoff
   });
   expect(refusedWaits).toEqual([]);
 });
+
+test("a partition worker retries one resident's refused request at once and isolates a resident refused again and again", async () => {
+  const t = await fixture();
+  const [p, q] = t.config.partitions as [
+    (typeof t.config.partitions)[number],
+    (typeof t.config.partitions)[number],
+  ];
+  const refused = {
+    status: 'provider-error' as const,
+    summary: 'no handoff',
+    requestRejected: { error: 'chat completion failed with HTTP 400', freshConversation: false },
+  };
+  const waits: number[] = [];
+  let calls = 0;
+  const healed = await runResidentPartitionWorker({
+    connection: { endpoint: t.server.url, token: p.token },
+    directory: join(t.root, 'healed'),
+    model: 'test',
+    maxOpportunities: 1,
+    providerOutage: { backoffBaseMs: 10, maxOutageMs: 60_000 },
+    sleep: (ms) => (waits.push(ms), Promise.resolve()),
+    createDriver: () => ({
+      id: 'refused-once',
+      run: () =>
+        Promise.resolve(++calls === 1 ? refused : { status: 'completed' as const, summary: 'ok' }),
+    }),
+  });
+  // Not an outage and not the end of the run: retried at once in a new conversation.
+  expect(healed).toEqual({ status: 'limit-reached', opportunities: 1, completed: 1 });
+  expect(waits).toEqual([]);
+
+  const progress: string[] = [];
+  const isolated = await runResidentPartitionWorker({
+    connection: { endpoint: t.server.url, token: q.token },
+    directory: join(t.root, 'isolated'),
+    model: 'test',
+    maxOpportunities: 1,
+    providerOutage: { backoffBaseMs: 10, maxOutageMs: 60_000 },
+    sleep: (ms) => (waits.push(ms), Promise.resolve()),
+    onProgress: (value) => progress.push(value.isolated ?? value.status),
+    createDriver: () => ({ id: 'refused', run: () => Promise.resolve(refused) }),
+  });
+  expect(isolated).toEqual({ status: 'limit-reached', opportunities: 1, completed: 0 });
+  expect(waits).toEqual([]);
+  expect(progress).toEqual(['provider-error', 'provider-error', 'repeated-request-rejections']);
+  // Two refusals handed back, the third finished the opportunity.
+  expect(
+    t.runtime
+      .turnHistory()
+      .filter((turn) => turn.actorId === q.actors[0])
+      .map((turn) => [turn.startedAt, turn.requeued ?? false]),
+  ).toEqual([
+    [0, true],
+    [0, true],
+    [0, false],
+  ]);
+});

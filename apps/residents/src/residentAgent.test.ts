@@ -34,6 +34,7 @@ import {
   residentAgentUserMessage,
 } from './residentAgentPrompt';
 import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { runResidentAgentWake } from './residentAgentWake';
 import { startResidentServer } from './server';
 import type { TownConnection } from './townConnection';
 
@@ -588,7 +589,13 @@ test('a wake refused for what was sent closes its conversation; a refusal about 
   // HTTP 400 after a step: the saved conversation is what the provider refused, so continuing
   // it would be refused in every later wake.
   const t = driverWith([step, refusal(400), say('新的。')]);
-  expect((await t.run()).rejected).toContain('HTTP 400');
+  const closed = await t.run();
+  // Not the runner's to stop on: the refusal is this resident's, and a new conversation may pass.
+  expect(closed.rejected).toBeUndefined();
+  expect(closed.requestRejected).toEqual({
+    error: 'chat completion failed with HTTP 400',
+    freshConversation: false,
+  });
   expect(loadResidentConversation(t.directory)).toMatchObject({
     compactNext: true,
     interrupted: { keptSteps: 1 },
@@ -598,13 +605,15 @@ test('a wake refused for what was sent closes its conversation; a refusal about 
   // Refused before any step of a continuing conversation: the same.
   const u = driverWith([say('好。'), refusal(400), say('新的。')]);
   await u.run();
-  expect((await u.run()).rejected).toContain('HTTP 400');
+  expect((await u.run()).requestRejected).toMatchObject({ freshConversation: false });
   expect(loadResidentConversation(u.directory)).toMatchObject({ compactNext: true, wakes: 1 });
   await u.run();
   expect(u.trace(3)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
   // A wrong key says nothing about the conversation: it is continued once the key is right.
   const k = driverWith([step, refusal(401), say('继续。')]);
-  expect((await k.run()).rejected).toContain('HTTP 401');
+  const denied = await k.run();
+  expect(denied.rejected).toContain('HTTP 401');
+  expect(denied.requestRejected).toBeUndefined();
   expect(loadResidentConversation(k.directory)).toMatchObject({ compactNext: false });
   await k.run();
   expect(k.trace(2)).toMatchObject({ conversation: { opened: null } });
@@ -918,7 +927,10 @@ test("a new conversation's opening too large for the provider is refused: no ret
   });
   expect(requests).toBe(1);
   expect(result).toMatchObject({ status: 'provider-error' });
-  expect(result.rejected).toContain('HTTP 413');
+  // The resident's own: a new conversation's opening the provider cannot take.
+  expect(result.rejected).toBeUndefined();
+  expect(result.requestRejected).toMatchObject({ freshConversation: true });
+  expect(result.requestRejected?.error).toContain('HTTP 413');
 });
 
 test('retries with backoff through the real client before the loop sees a failure', async () => {
@@ -1522,4 +1534,183 @@ test('a step that ends past the soft deadline closes the wake with a handoff; th
   const free = driverWith([say(null, [observe]), say('好。')], undefined, { now: () => 5 });
   await free.run(undefined, 40, {}, 10);
   expect(free.trace()).toMatchObject({ end: 'reply' });
+});
+
+test.each([
+  ['torn mid-write', '{"version":"resident-conversation-v1","id":"conversation-turn-1","mess'],
+  ['not a conversation', '{"version":"resident-conversation-v1","id":7,"messages":"x"}'],
+  ['empty', ''],
+])(
+  'a damaged conversation file (%s) is moved aside and the wake opens a new conversation',
+  async (_name, damaged) => {
+    const t = driverWith([say('第一次。'), say('重新开始。')]);
+    await t.run();
+    writeFileSync(residentConversationPath(t.directory), damaged);
+    const result = await t.run(undefined, 40, {
+      previousHandoff: '第一次。',
+      simulationTime: 2_000,
+    });
+    expect(result).toMatchObject({ status: 'completed', summary: '重新开始。' });
+    // A new conversation: system prompt and the opening, with a note on why.
+    const opening = t.provider.requests[1]!;
+    expect(opening.messages).toHaveLength(2);
+    expect(last(opening)).toContain('NOTE: your saved conversation could not be read');
+    const quarantined = readdirSync(t.directory).filter((f) =>
+      f.startsWith('conversation.json.corrupt.'),
+    );
+    expect(quarantined).toHaveLength(1);
+    expect(readFileSync(join(t.directory, quarantined[0]!), 'utf8')).toBe(damaged);
+    expect(t.trace(2)).toMatchObject({
+      status: 'completed',
+      conversation: {
+        opened: 'unreadable',
+        startIndex: 0,
+        quarantined: { path: join(t.directory, quarantined[0]!) },
+      },
+    });
+    // The new conversation is saved whole and continued at the next wake.
+    expect(loadResidentConversation(t.directory)).toMatchObject({ id: 'conversation-turn-2' });
+  },
+);
+
+test('a step that cannot be saved (a full disk) is thrown, not reported as a provider failure', async () => {
+  const observe = call('city_observe', { view: 'self' });
+  const provider = scripted([say(null, [observe]), say('完成。')]);
+  const full = Object.assign(new Error('ENOSPC: no space left on device, write'), {
+    code: 'ENOSPC',
+  });
+  const wake = runResidentAgentWake(
+    {
+      client: provider.client,
+      model: 'fixture-model',
+      connection,
+      invoke: town().invoke,
+      actorId: 'r1',
+      signal: new AbortController().signal,
+      softDeadlineAt: undefined,
+      now: Date.now,
+      maxSteps: 40,
+      compactTokens: 160_000,
+      hardLimitTokens: 220_000,
+      onStep: () => {
+        throw full;
+      },
+    },
+    [
+      { role: 'system', content: 'system' },
+      { role: 'user', content: 'wake' },
+    ],
+  );
+  await expect(wake).rejects.toBe(full);
+  // A program error in the caller is thrown the same way.
+  const bug = new TypeError('cannot read properties of undefined');
+  await expect(
+    runResidentAgentWake(
+      {
+        client: scripted([say(null, [call('city_observe', { view: 'self' })])]).client,
+        model: 'fixture-model',
+        connection,
+        invoke: town().invoke,
+        actorId: 'r1',
+        signal: new AbortController().signal,
+        softDeadlineAt: undefined,
+        now: Date.now,
+        maxSteps: 40,
+        compactTokens: 160_000,
+        hardLimitTokens: 220_000,
+        onStep: () => {
+          throw bug;
+        },
+      },
+      [{ role: 'user', content: 'wake' }],
+    ),
+  ).rejects.toBe(bug);
+});
+
+test.each([
+  [400, 'request', true],
+  [422, 'request', true],
+  [401, 'access', false],
+  [402, 'access', false],
+  [403, 'access', false],
+  [404, 'access', false],
+  [429, undefined, false],
+] as const)(
+  'HTTP %i refusing a new conversation is a refusal of %s',
+  async (status, kind, closes) => {
+    const t = driverWith([
+      new ChatCompletionError(`chat completion failed with HTTP ${status}`, false, status),
+    ]);
+    const result = await t.run();
+    expect(result.status).toBe('provider-error');
+    expect(result.rejected !== undefined).toBe(kind === 'access');
+    expect(result.requestRejected).toEqual(
+      kind === 'request'
+        ? { error: `chat completion failed with HTTP ${status}`, freshConversation: true }
+        : undefined,
+    );
+    expect(t.trace()).toMatchObject({ conversation: { compactNext: closes } });
+  },
+);
+
+test('a handoff that fails at the threshold keeps the earlier one: a wait without a summary erases nothing', async () => {
+  const t = driverWith(
+    [
+      say(null, [call('schedule_wait', { until: 5000, summary: '' })]),
+      new Error('socket hang up'), // the handoff completion
+    ],
+    undefined,
+    { compactTokens: 50 },
+  );
+  const result = await t.run(undefined, 40, { previousHandoff: '我在攒钱开面包店。' });
+  expect(result).toMatchObject({ status: 'completed', summary: '我在攒钱开面包店。' });
+  expect(t.trace()).toMatchObject({
+    end: 'waiting',
+    conversation: { compactNext: true, handoff: 'failed' },
+  });
+  // With text of its own the wake adds it after the earlier handoff, as after an overflow.
+  const u = driverWith(
+    [
+      say('今天去看了店面。', [call('schedule_wait', { until: 5000, summary: '' })]),
+      new Error('socket hang up'),
+    ],
+    undefined,
+    { compactTokens: 50 },
+  );
+  expect((await u.run(undefined, 40, { previousHandoff: '我在攒钱开面包店。' })).summary).toBe(
+    '我在攒钱开面包店。\n\n今天去看了店面。',
+  );
+  // An empty reply below the threshold leaves the earlier handoff too.
+  const v = driverWith([say('')]);
+  expect((await v.run(undefined, 40, { previousHandoff: '等 r2 回信。' })).summary).toBe(
+    '等 r2 回信。',
+  );
+  // A failure before any step does as well, rather than a placeholder.
+  const w = driverWith([new Error('socket hang up')]);
+  expect(await w.run(undefined, 40, { previousHandoff: '等 r2 回信。' })).toMatchObject({
+    status: 'provider-error',
+    summary: '等 r2 回信。',
+  });
+});
+
+test('tool results count toward the size at once: a step with a large result reaches the hard limit at that step', async () => {
+  const big = 'x'.repeat(6_000); // about 2,000 tokens at three characters each
+  const t = driverWith(
+    [
+      say(null, [call('city_observe', { view: 'self' })]),
+      say('交接。'), // the closing completion
+    ],
+    () => okResult({ text: big }),
+    { compactTokens: 1_000, hardLimitTokens: 1_500 },
+  );
+  // The provider reports 100 prompt tokens: without the step's result the wake would go on.
+  const result = await t.run();
+  const closing = t.provider.requests[1]!;
+  expect(closing.toolChoice).toBe('none');
+  expect(last(closing)).toMatch(/^CONVERSATION FULL/);
+  expect(result).toMatchObject({ status: 'completed', summary: '交接。' });
+  expect(t.trace()).toMatchObject({
+    end: 'conversation-full',
+    conversation: { compactNext: true },
+  });
 });

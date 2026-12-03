@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage } from '@aivilization/llm';
 import type { HeldCall } from './conversationRecords';
+import { replaceFileDurably } from './durableFile';
 
 /**
  * The store of a native resident's continuing conversation (`agent/<id>/conversation.json`): load,
@@ -68,6 +70,8 @@ export type ConversationOpenReason =
   | 'compaction'
   /** The provider found the saved conversation larger than the model's context. */
   | 'context-overflow'
+  /** The saved conversation file could not be read and was moved aside. */
+  | 'unreadable'
   | 'prompt-changed'
   | 'model-changed'
   | 'reference-setting-changed';
@@ -75,20 +79,74 @@ export type ConversationOpenReason =
 export function residentConversationPath(directory: string) {
   return join(directory, 'conversation.json');
 }
-export function loadResidentConversation(directory: string): ResidentConversation | undefined {
-  const file = residentConversationPath(directory);
-  if (!existsSync(file)) return undefined;
-  const value = JSON.parse(readFileSync(file, 'utf8')) as ResidentConversation;
-  if (value.version !== RESIDENT_CONVERSATION_VERSION) return undefined;
-  return value;
+/** A conversation file that could not be read as one, moved aside so a new conversation opens. */
+export type QuarantinedConversation = {
+  /** Where the unreadable file now is (`conversation.json.corrupt.<ms>`). */
+  readonly path: string;
+  readonly error: string;
+};
+export type ConversationRead = {
+  readonly conversation: ResidentConversation | undefined;
+  readonly quarantined?: QuarantinedConversation;
+};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+/** Why a parsed file of this version is not a conversation; undefined when it is one. */
+function shapeError(value: Record<string, unknown>): string | undefined {
+  if (typeof value.id !== 'string') return 'invalid-conversation-id';
+  if (!Array.isArray(value.messages) || !value.messages.every(isRecord))
+    return 'invalid-conversation-messages';
+  if (!isRecord(value.lastContext)) return 'invalid-conversation-context';
+  return undefined;
 }
-/** Written whole to a temporary file and renamed, so a reader never sees half a conversation. */
+/**
+ * The saved conversation, if any. A file of another version is ignored (and replaced at the next
+ * save). A file that cannot be parsed, or is not shaped like a conversation (torn by a crash
+ * before saves were flushed, or damaged on disk), is renamed to `conversation.json.corrupt.<ms>`
+ * and reported, and the wake opens a new conversation: one damaged file costs one resident their
+ * working memory, never the run. A failure to read the file at all (a disk error) is thrown.
+ */
+export function readResidentConversation(
+  directory: string,
+  now: () => number = Date.now,
+): ConversationRead {
+  const file = residentConversationPath(directory);
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { conversation: undefined };
+    throw error;
+  }
+  let value: unknown;
+  let error: string | undefined;
+  try {
+    value = JSON.parse(text);
+  } catch (caught) {
+    error = `unparsable-conversation: ${caught instanceof Error ? caught.message : String(caught)}`;
+  }
+  if (error === undefined && !isRecord(value)) error = 'conversation-not-an-object';
+  if (error === undefined && isRecord(value)) {
+    if (value.version !== RESIDENT_CONVERSATION_VERSION) return { conversation: undefined };
+    error = shapeError(value);
+    if (error === undefined) return { conversation: value as ResidentConversation };
+  }
+  let path = `${file}.corrupt.${now()}`;
+  if (existsSync(path)) path = `${path}-${randomUUID().slice(0, 8)}`;
+  renameSync(file, path);
+  return { conversation: undefined, quarantined: { path, error: error ?? 'invalid-conversation' } };
+}
+/** The saved conversation (see `readResidentConversation`; a damaged file is moved aside). */
+export function loadResidentConversation(directory: string): ResidentConversation | undefined {
+  return readResidentConversation(directory).conversation;
+}
+/**
+ * Written whole to a temporary file, flushed to disk and renamed, so neither a reader nor a crash
+ * or power loss leaves half a conversation.
+ */
 export function saveResidentConversation(directory: string, conversation: ResidentConversation) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const file = residentConversationPath(directory);
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(conversation), { mode: 0o600 });
-  renameSync(temporary, file);
+  replaceFileDurably(residentConversationPath(directory), JSON.stringify(conversation));
 }
 export function emptyResidentConversation(key: ConversationKey): ResidentConversation {
   return {
@@ -148,6 +206,8 @@ export function cutOffNote(cutOff: ConversationCutOff, continued: boolean): stri
     : `${head} What it said and saw is not in this conversation; only the town's records show what took effect.`;
 }
 /** The note a conversation opened in place of one the provider found too large carries. */
+export const CONVERSATION_UNREADABLE_NOTE =
+  "your saved conversation could not be read (the file was damaged), so this wake opens a new one with the full context and your last handoff (previousHandoff). Your notebook and the town's records remain.";
 export const CONTEXT_OVERFLOW_REOPENED_NOTE =
   "your conversation had grown larger than the model can read, so this wake opens a new one with the full context and your last handoff (previousHandoff). The earlier conversation is not here; your notebook and the town's records remain.";
 

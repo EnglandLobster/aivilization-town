@@ -1,4 +1,7 @@
 // Read-only evidence analysis after the sole writer has stopped. No desired social outcome is asserted.
+// Reads each opportunity's driver evidence: the native agent's trace (agent/<actor>/<turn>.json,
+// the default driver) or OpenCode's (opencode/<actor>/<turn>.json), else an operator recovery
+// record. A saved report.json, when present, must match a replay of the journal.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,10 +16,12 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const runtime = new OpenSocietyRuntime(root);
 try {
   const report = residentReport(runtime);
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(report)),
-    JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')),
-  );
+  const savedReport = existsSync(join(root, 'report.json'));
+  if (savedReport)
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(report)),
+      JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')),
+    );
   assert.deepEqual(readFileSync(join(root, 'journal.jsonl')), bytes);
   const commits = runtime.journal.commits;
   const count = (items, key) => {
@@ -31,7 +36,55 @@ try {
   const calls = commits.filter(
     (c) => residentIds.has(c.actorId) && !c.capability.startsWith('turn.'),
   );
+  /** The native agent's trace of one wake, as the analysis reports a driver's evidence. */
+  const agentEvidence = (turn, path) => {
+    const bytes = readFileSync(join(root, path));
+    const evidence = JSON.parse(bytes.toString('utf8'));
+    assert.equal(evidence.driver, 'agent');
+    assert.equal(evidence.mode, 'free');
+    assert.equal(evidence.turnId, turn.id);
+    assert.equal(evidence.actorId, turn.actorId);
+    const tools = (evidence.messages ?? []).filter(
+      (m) => m.role === 'tool' && typeof m.tool === 'string',
+    );
+    return {
+      path,
+      sha256: digest(bytes),
+      actorId: turn.actorId,
+      turnId: turn.id,
+      driver: 'agent',
+      mode: evidence.mode,
+      model: evidence.model,
+      driverVersion: evidence.driverVersion,
+      promptVersion: evidence.promptVersion,
+      transport: evidence.transport,
+      skillVersion: evidence.skillVersion,
+      status: evidence.status,
+      end: evidence.end,
+      elapsedMs: evidence.elapsedMs,
+      simulationTimeAtStart: turn.startedAt,
+      sessionId: evidence.conversation?.id ?? null,
+      completedModelSteps: (evidence.steps ?? []).length,
+      // Provider token categories may overlap; retain the original values, do not invent a total.
+      usage: (evidence.steps ?? []).map((step) => ({
+        step: step.step,
+        attempts: step.attempts ?? null,
+        tokens: step.usage ?? null,
+      })),
+      tools: tools.map((t) => ({
+        tool: t.tool,
+        command: t.capability ?? null,
+        // The town's answer: ok, or refused. A tool that never reached the town has no capability.
+        ok: t.ok === true,
+        status: t.ok === true ? 'ok' : 'refused',
+        exitCode: null,
+        outputTruncated: typeof t.output === 'string' ? t.output.length > 24_000 : null,
+      })),
+    };
+  };
   const provider = report.turns.map((turn) => {
+    const agentPath = join('agent', turn.actorId, `${turn.id}.json`);
+    if (existsSync(join(root, agentPath))) return agentEvidence(turn, agentPath);
     const path = join('opencode', turn.actorId, `${turn.id}.json`);
     if (!existsSync(join(root, path))) {
       const recoveryPath = join('recovery', `${turn.id}.json`);
@@ -71,6 +124,7 @@ try {
       sha256: digest(readFileSync(join(root, path))),
       actorId: turn.actorId,
       turnId: turn.id,
+      driver: 'opencode',
       mode: evidence.mode,
       model: evidence.model,
       openCodeVersion: evidence.openCodeVersion,
@@ -125,7 +179,8 @@ try {
     implementationPhases: existsSync(join(root, 'implementation-phases.json'))
       ? JSON.parse(readFileSync(join(root, 'implementation-phases.json'), 'utf8'))
       : [],
-    replayMatchesSavedReport: true,
+    // null: no saved report.json to compare with.
+    replayMatchesSavedReport: savedReport ? true : null,
     replayLeavesJournalBytesUnchanged: true,
     simulationTime: report.simulationTime,
     journalCommits: commits.length,
@@ -180,12 +235,17 @@ try {
       services: Object.keys(state.services?.services ?? {}),
     },
     commandOutcomes: {
-      // Missing provider metadata remains unknown; journal refusals are a separate layer.
-      succeeded: provider.flatMap((p) => p.tools ?? []).filter((t) => t.exitCode === 0).length,
+      // Missing provider metadata remains unknown; journal refusals are a separate layer. The
+      // native agent's trace states each call's answer (ok); OpenCode's states an exit code.
+      succeeded: provider
+        .flatMap((p) => p.tools ?? [])
+        .filter((t) => t.ok === true || t.exitCode === 0).length,
       failed: provider
         .flatMap((p) => p.tools ?? [])
-        .filter((t) => t.exitCode !== null && t.exitCode !== 0).length,
-      unknown: provider.flatMap((p) => p.tools ?? []).filter((t) => t.exitCode === null).length,
+        .filter((t) => t.ok === false || (t.exitCode !== null && t.exitCode !== 0)).length,
+      unknown: provider
+        .flatMap((p) => p.tools ?? [])
+        .filter((t) => t.ok === undefined && t.exitCode === null).length,
     },
     provider,
     limitations: [

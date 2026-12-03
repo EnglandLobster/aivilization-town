@@ -115,3 +115,25 @@ test('opencode stays selectable with its pinned default model; options cannot be
   ).toThrow('--endpoint is only for --driver agent');
   expect(() => resolveResidentDriver({ driver: 'codex' }, env)).toThrow(/unknown driver codex/);
 });
+
+test('limits on requests per minute and in flight are off by default and set by environment', () => {
+  expect(describeResidentDriver(resolveResidentDriver({}, env))).not.toHaveProperty(
+    'requestLimits',
+  );
+  const limited = resolveResidentDriver(
+    {},
+    { ...env, AIVILIZATION_LLM_MAX_RPM: '120', AIVILIZATION_LLM_MAX_CONCURRENCY: '8' },
+  );
+  expect(describeResidentDriver(limited)).toMatchObject({
+    requestLimits: { requestsPerMinute: 120, maxConcurrent: 8 },
+  });
+  expect(
+    describeResidentDriver(resolveResidentDriver({}, { ...env, AIVILIZATION_LLM_MAX_RPM: '30' })),
+  ).toMatchObject({ requestLimits: { requestsPerMinute: 30 } });
+  expect(() => resolveResidentDriver({}, { ...env, AIVILIZATION_LLM_MAX_RPM: '0' })).toThrow(
+    'AIVILIZATION_LLM_MAX_RPM must be a positive integer',
+  );
+  expect(() =>
+    resolveResidentDriver({}, { ...env, AIVILIZATION_LLM_MAX_CONCURRENCY: 'many' }),
+  ).toThrow('AIVILIZATION_LLM_MAX_CONCURRENCY must be a positive integer');
+});

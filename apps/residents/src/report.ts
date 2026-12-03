@@ -4,8 +4,13 @@ import {
   residentIds,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
+import { commitSummary } from './adminObservation';
 
-/** Administrator projection; never served through a resident credential. */
+/**
+ * Administrator projection; never served through a resident credential. Reads every commit and
+ * every resident's history from disk: for offline analysis of a stopped or quiet town. A running
+ * town is observed with `adminObservation.ts`.
+ */
 export function residentReport(runtime: OpenSocietyRuntime) {
   const state = runtime.state;
   return {
@@ -42,19 +47,7 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     documents: Object.values(state.information.documents),
     messages: Object.values(state.information.messages),
     turns: runtime.turnHistory(),
-    trace: runtime.journal.commits.map((commit) => ({
-      sequence: commit.sequence,
-      at: commit.at,
-      actorId: commit.actorId,
-      capability: commit.capability,
-      ok: commit.result.ok,
-      error: commit.result.error,
-      worldEvents: commit.worldEvents?.map((event) => ({ id: event.id, type: event.type })),
-      informationEvents: commit.informationEvents?.map((event) => event.type),
-      sharedRecordsEvents: commit.sharedRecordsEvents?.map((event) => event.type),
-      coordinationEvents: commit.coordinationEvents?.map((event) => event.type),
-      hash: commit.hash,
-    })),
+    trace: runtime.journal.commits.map(commitSummary),
   };
 }
 

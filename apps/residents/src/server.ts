@@ -1,4 +1,14 @@
 import { readAdminResources, AdminResourceQueryError } from './adminResources';
+import {
+  AdminQueryError,
+  activeTurns,
+  adminCommits,
+  adminDocuments,
+  adminHealth,
+  adminResident,
+  adminSummary,
+} from './adminObservation';
+import { HttpRequestError, httpErrorBody, httpStatusOf } from './httpErrors';
 import { createServer as createHttpsServer } from 'node:https';
 import { resolveResidentListener, type ResidentListenerOptions } from './residentListener';
 import { existsSync } from 'node:fs';
@@ -34,10 +44,16 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   for await (const chunk of request) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += bytes.length;
-    if (size > 65_536) throw new Error('request-too-large');
+    if (size > 65_536) throw new HttpRequestError(413, 'request-too-large');
     chunks.push(bytes);
   }
-  return record(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpRequestError(400, 'invalid-json-body');
+  }
+  return record(value);
 }
 function equal(left: string, right: string): boolean {
   const a = Buffer.from(left);
@@ -75,6 +91,7 @@ export async function startResidentServer(
     ];
     if (new Set(tokens).size !== tokens.length) throw Error('partition-credential-collision');
   }
+  let report: { readonly revision: number; readonly value: unknown } | undefined;
   const handler: RequestListener = (request, response) => {
     void (async () => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -181,8 +198,59 @@ export async function startResidentServer(
           }
           return;
         }
+        // Reads for a running town: never a scan of the journal from genesis.
+        const observation = (read: () => unknown) => {
+          try {
+            respond(response, 200, read());
+          } catch (error) {
+            if (!(error instanceof AdminQueryError)) throw error;
+            respond(response, error.status, { error: error.message });
+          }
+        };
+        if (request.method === 'GET' && url.pathname === '/admin/health') {
+          observation(() => adminHealth(runtime));
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/admin/summary') {
+          observation(() => adminSummary(runtime));
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/admin/commits') {
+          observation(() => adminCommits(runtime, url.searchParams));
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/admin/documents') {
+          observation(() => adminDocuments(runtime, url.searchParams));
+          return;
+        }
+        if (request.method === 'GET' && url.pathname.startsWith('/admin/residents/')) {
+          observation(() => {
+            let id: string;
+            try {
+              id = decodeURIComponent(url.pathname.slice('/admin/residents/'.length));
+            } catch {
+              throw new AdminQueryError(400, 'invalid-admin-query');
+            }
+            if (id === '' || id.includes('/')) throw new AdminQueryError(404, 'unknown-resident');
+            return adminResident(runtime, id);
+          });
+          return;
+        }
+        // The full report reads every commit and every resident's history on the server's only
+        // thread: for a stopped or quiet town. While this server's runner has residents awake
+        // it is refused, so a refresh cannot stall their calls; the result is reused until the
+        // town changes.
         if (request.method === 'GET' && url.pathname === '/admin/report') {
-          respond(response, 200, residentReport(runtime));
+          if ((options.ownsScheduling || partitions) && activeTurns(runtime) > 0) {
+            respond(response, 409, {
+              error: 'full-report-while-residents-run',
+              use: ['/admin/summary', '/admin/commits', '/admin/residents/<id>'],
+            });
+            return;
+          }
+          if (report?.revision !== runtime.state.revision)
+            report = { revision: runtime.state.revision, value: residentReport(runtime) };
+          respond(response, 200, report.value);
           return;
         }
         if (request.method === 'POST') {
@@ -245,9 +313,20 @@ export async function startResidentServer(
         }
       }
       respond(response, 404, { error: 'not-found' });
-    })().catch((error: unknown) =>
-      respond(response, 400, { error: error instanceof Error ? error.message : 'request-failed' }),
-    );
+    })().catch((error: unknown) => {
+      const status = httpStatusOf(error);
+      if (status >= 500)
+        process.stderr.write(
+          `${JSON.stringify({
+            event: 'resident-server-error',
+            method: request.method,
+            path: new URL(request.url ?? '/', 'http://127.0.0.1').pathname,
+            error: error instanceof Error ? error.message : String(error),
+          })}\n`,
+        );
+      if (response.headersSent) response.destroy();
+      else respond(response, status, httpErrorBody(error, status));
+    });
   };
   const server = options.tls ? createHttpsServer(options.tls, handler) : createServer(handler);
   server.requestTimeout = 15_000;

@@ -24,7 +24,15 @@ test('a 300-resident town gets distinct credentials and serves observer, admin a
   const get = (path: string, token: string) =>
     fetch(server.url + path, { headers: { Authorization: 'Bearer ' + token } });
   expect((await fetch(server.url + '/')).status).toBe(200);
-  for (const path of ['/admin/report', '/admin/resources', '/admin/resources?section=stocks'])
+  for (const path of [
+    '/admin/health',
+    '/admin/summary',
+    '/admin/commits',
+    `/admin/residents/${ids[0]!}`,
+    '/admin/report',
+    '/admin/resources',
+    '/admin/resources?section=stocks',
+  ])
     expect((await get(path, credentials.admin)).status, path).toBe(200);
   const last = ids.at(-1)!;
   const context = await get('/context', credentials.residents[last]!);

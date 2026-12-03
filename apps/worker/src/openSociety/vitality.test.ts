@@ -519,3 +519,34 @@ test('a death on the road, in sleep, at school or after work ends what the body 
   expect(session.settledAt).toBe(0.5 * HOUR - 1);
   expect(dueResidents(t.r.state, t.r.manifest.policy)).toEqual([t.ids[4]]);
 });
+
+test('the death instant is the first millisecond a body is dead: alive one millisecond before', () => {
+  // Hunger from the start, from part-way (satiety runs out) and with exhaustion as well, with
+  // health that does not divide the hour: the instant falls between whole seconds.
+  const cases: Body[][] = [
+    [{ energy: 100, satiety: 0, health: 10.0001 }],
+    [{ energy: 100, satiety: 3, health: 9.99 }],
+    [
+      { energy: 10, satiety: 0, health: 7.3 },
+      { energy: 100, satiety: 0, health: 3.65 },
+    ],
+  ];
+  for (const bodies of cases) {
+    const indexed = Object.fromEntries(bodies.map((b, i) => [i, b]));
+    const found = town({ count: bodies.length + 1, bodies: indexed });
+    found.advanceTo(20 * HOUR, 20 * HOUR);
+    const first = Math.min(
+      ...bodies.flatMap((_, i) => {
+        const d = deceased(found, i);
+        return d ? [d.at] : [];
+      }),
+    );
+    expect(Number.isFinite(first)).toBe(true);
+    const before = town({ count: bodies.length + 1, bodies: indexed });
+    before.advance(first - 1);
+    expect(bodies.map((_, i) => deceased(before, i))).toEqual(bodies.map(() => undefined));
+    const at = town({ count: bodies.length + 1, bodies: indexed });
+    at.advance(first);
+    expect(bodies.some((_, i) => deceased(at, i)?.at === first)).toBe(true);
+  }
+});

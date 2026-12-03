@@ -102,6 +102,8 @@ import type {
   ResidentTurn,
 } from './types';
 import { lastFinishedTurn } from './residentTurns';
+import { firstDeathInstant } from './deathInstant';
+import { RESIDENT_DEATH_HEALTH_TOLERANCE } from '@aivilization/society';
 
 /**
  * The first source of the record a resident's own call leaves in their memories, when the call is
@@ -1019,7 +1021,14 @@ export class OpenSocietyRuntime {
       programRuns += due;
       if (until > working.world.clock.now) {
         const before = working;
+        // A step is a pure function of its end instant here: each is advanced at most once.
+        const steps = new Map<number, ReturnType<typeof advanceTo>>();
         const stepTo = (to: number) => {
+          let stepped = steps.get(to);
+          if (stepped === undefined) steps.set(to, (stepped = advanceTo(to)));
+          return stepped;
+        };
+        const advanceTo = (to: number) => {
           const step = dispatchOpenWorldCommand({
             state: before,
             manifest: this.manifest,
@@ -1033,16 +1042,30 @@ export class OpenSocietyRuntime {
         };
         let stepped = stepTo(until);
         // resident-vitality-v1: a body dies at the first millisecond its health is 0. Health only
-        // falls while time passes, so that instant is found by halving the step; the advance ends
-        // there and the death is committed at its own time, whatever the length of the advance.
-        if (residentsDueToDie(stepped.after.world).length) {
-          let alive = before.world.clock.now,
-            dead = until;
-          while (dead - alive > 1) {
-            const middle = Math.floor((alive + dead) / 2);
-            if (residentsDueToDie(stepTo(middle).after.world).length) dead = middle;
-            else alive = middle;
-          }
+        // falls while time passes, so that instant is unique; it is found from the dying bodies'
+        // rates of loss and confirmed by stepping (`firstDeathInstant`: the instant halving the
+        // step finds). The advance ends there and the death is committed at its own time,
+        // whatever the length of the advance.
+        const dying = residentsDueToDie(stepped.after.world);
+        if (dying.length) {
+          const healthOf = (world: WorldProjection) =>
+            Object.fromEntries(
+              dying.flatMap((id) => {
+                const agent = world.agents[id];
+                return agent === undefined ? [] : [[id, agent.physiology.health]];
+              }),
+            );
+          const { at: dead } = firstDeathInstant({
+            alive: before.world.clock.now,
+            aliveHealth: healthOf(before.world),
+            dead: until,
+            watched: dying,
+            tolerance: RESIDENT_DEATH_HEALTH_TOLERANCE,
+            probe: (at) => {
+              const world = stepTo(at).after.world;
+              return { dies: residentsDueToDie(world).length > 0, health: healthOf(world) };
+            },
+          });
           if (dead < until) stepped = stepTo(dead);
           until = dead;
           target = dead;

@@ -4,7 +4,8 @@
     "allowJs": true,
     "checkJs": false,
     "noEmit": true,
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true
   },
   "include": [
     "eslint.config.js",

@@ -66,10 +66,10 @@ jobs:
           fi
           git diff --check "$base" HEAD
 
-      # Known vulnerabilities in what the packages ship (dependencies, not the dev toolchain).
-      - name: Audit runtime dependencies
+      # Known high or critical vulnerabilities in every dependency, the dev toolchain included.
+      - name: Audit dependencies
         if: ${{ !cancelled() && matrix.task == 'lint' }}
-        run: pnpm audit --prod --audit-level=high
+        run: pnpm audit --audit-level=high
 
   # The one status the branch rule on main requires: it passes only if every task passed.
   check:

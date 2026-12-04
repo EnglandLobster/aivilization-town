@@ -9,8 +9,15 @@ import {
   assertCourtTerms,
   publicCourtsGrant,
   townCourtsPolicy,
+  TOWN_COURTS_CHECKED_VERSION,
+  type CourtScale,
 } from './courts';
-import { assertOfficeScale, publicOfficesGrant } from './offices';
+import {
+  assertOfficeScale,
+  publicOfficesGrant,
+  type OfficeChecks,
+  type OfficeScale,
+} from './offices';
 import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertValidTaxPolicy,
@@ -93,9 +100,24 @@ function scaledGrantValid<S>(
   }
   return publicEqual(grant, scaled(scale));
 }
+/** The public-offices-v3 grant its own (valid) scale and checks give, exactly. */
+function checkedOfficesGrantValid(grant: object): boolean {
+  if (!('scale' in grant) || !('checks' in grant)) return false;
+  try {
+    return publicEqual(
+      grant,
+      publicOfficesGrant(grant.scale as OfficeScale, grant.checks as OfficeChecks),
+    );
+  } catch {
+    return false;
+  }
+}
 /** The court policy a grant's terms are bounded by. */
 export function grantCourtsPolicy(grant: PublicJurisdictionGrant) {
-  return townCourtsPolicy(grant.courts ? grantScale(grant.courts) : undefined);
+  return townCourtsPolicy(
+    grant.courts ? grantScale(grant.courts) : undefined,
+    grant.courts?.version === TOWN_COURTS_CHECKED_VERSION ? TOWN_COURTS_CHECKED_VERSION : undefined,
+  );
 }
 /** The transit policy a grant's terms are bounded by. */
 export function grantTransitPolicy(grant: PublicJurisdictionGrant) {
@@ -137,7 +159,14 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   require(grant.actions.includes('set-logistics') === !!grant.logistics);
   if (grant.courts)
     require(
-      scaledGrantValid(grant.courts, PUBLIC_COURTS_GRANT, publicCourtsGrant, assertCourtScale),
+      grant.courts.version === TOWN_COURTS_CHECKED_VERSION
+        ? scaledGrantValid(
+            grant.courts,
+            PUBLIC_COURTS_GRANT,
+            (scale: CourtScale) => publicCourtsGrant(scale, TOWN_COURTS_CHECKED_VERSION),
+            assertCourtScale,
+          )
+        : scaledGrantValid(grant.courts, PUBLIC_COURTS_GRANT, publicCourtsGrant, assertCourtScale),
     );
   require(grant.actions.includes('set-courts') === !!grant.courts);
   require(grant.actions.includes('rule-case') === !!grant.courts);
@@ -155,7 +184,14 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
   require(grant.actions.includes('set-services') === !!grant.services);
   if (grant.offices)
     require(
-      scaledGrantValid(grant.offices, PUBLIC_OFFICES_GRANT, publicOfficesGrant, assertOfficeScale),
+      'checks' in grant.offices
+        ? checkedOfficesGrantValid(grant.offices)
+        : scaledGrantValid(
+            grant.offices,
+            PUBLIC_OFFICES_GRANT,
+            publicOfficesGrant,
+            assertOfficeScale,
+          ),
     );
   require(grant.actions.includes('remove-officer') === !!grant.offices);
   require(grant.actions.includes('set-bank') === !!grant.offices);

@@ -15,7 +15,7 @@ import type {
   PublicServicesScale,
 } from '@aivilization/society';
 import type { CourtScale } from './courts';
-import type { OfficeScale } from './offices';
+import type { OfficeChecks, OfficeScale } from './offices';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
 /**
@@ -207,16 +207,20 @@ export type PublicJurisdictionGrant = {
 export type ScaledGrant<G extends { readonly version: string }, V extends string, S> =
   | G
   | (Omit<G, 'version'> & { readonly version: V; readonly scale: S });
+/** town-courts-v3 is town-courts-v2 with the ruling checks of `decideCourtRuling`. */
 export type PublicCourtsGrant = ScaledGrant<
   typeof PUBLIC_COURTS_GRANT,
-  'town-courts-v2',
+  'town-courts-v2' | 'town-courts-v3',
   CourtScale
 >;
-export type PublicOfficesGrant = ScaledGrant<
-  typeof PUBLIC_OFFICES_GRANT,
-  'public-offices-v2',
-  OfficeScale
->;
+/** public-offices-v3 records the checks its offices are held to beside the scale. */
+export type PublicOfficesGrant =
+  | ScaledGrant<typeof PUBLIC_OFFICES_GRANT, 'public-offices-v2', OfficeScale>
+  | (Omit<typeof PUBLIC_OFFICES_GRANT, 'version'> & {
+      readonly version: 'public-offices-v3';
+      readonly scale: OfficeScale;
+      readonly checks: OfficeChecks;
+    });
 export type PublicTransitGrant = ScaledGrant<
   typeof PUBLIC_TRANSIT_GRANT,
   'town-transit-v2',

@@ -56,58 +56,87 @@ export function decideCommerce(
       transactionId,
     );
   if (c.type === 'offers.publish') {
+    const settlement = s.orderSettlement;
+    if (c.confirmationTimeoutMs !== undefined) {
+      if (!settlement) return no('order-settlement-v2-not-enabled');
+      if (
+        !Number.isSafeInteger(c.confirmationTimeoutMs) ||
+        c.confirmationTimeoutMs < settlement.minConfirmationTimeoutMs ||
+        c.confirmationTimeoutMs > settlement.maxConfirmationTimeoutMs
+      )
+        return no(
+          `invalid-confirmation-timeout:${settlement.minConfirmationTimeoutMs}-${settlement.maxConfirmationTimeoutMs}`,
+        );
+    }
+    // order-settlement-v2: goods with no delivery mode go by parcel where the network runs.
+    const pc =
+      settlement &&
+      c.deliveryMode === undefined &&
+      c.kind === 'goods' &&
+      c.servedOnSite !== true &&
+      c.placeId === undefined &&
+      p.pickupPoint &&
+      settlement.goodsDefaultDeliveryMode === 'shipped'
+        ? { ...c, deliveryMode: 'shipped' as const }
+        : c;
     if (
-      Object.hasOwn(s.offers, c.id) ||
-      !text(c.description) ||
-      !positive(c.unitPrice) ||
-      !Number.isSafeInteger(c.maxQuantity) ||
-      c.maxQuantity < 1 ||
-      c.maxQuantity > 1000000
+      Object.hasOwn(s.offers, pc.id) ||
+      !text(pc.description) ||
+      !positive(pc.unitPrice) ||
+      !Number.isSafeInteger(pc.maxQuantity) ||
+      pc.maxQuantity < 1 ||
+      pc.maxQuantity > 1000000
     )
       return no('invalid-offer');
-    if (c.kind === 'goods' && !p.commodityExists(c.commodity)) return no('unknown-commodity');
-    if (c.kind !== 'goods' && c.kind !== 'service') return no('invalid-offer-kind');
+    if (pc.kind === 'goods' && !p.commodityExists(pc.commodity)) return no('unknown-commodity');
+    if (pc.kind !== 'goods' && pc.kind !== 'service') return no('invalid-offer-kind');
     if (
-      c.deliveryMode !== undefined &&
-      (!['in-person', 'remote', 'shipped'].includes(c.deliveryMode) ||
-        (c.kind === 'goods' && c.deliveryMode === 'remote') ||
-        (c.kind !== 'goods' && c.deliveryMode === 'shipped'))
+      pc.deliveryMode !== undefined &&
+      (!['in-person', 'remote', 'shipped'].includes(pc.deliveryMode) ||
+        (pc.kind === 'goods' && pc.deliveryMode === 'remote') ||
+        (pc.kind !== 'goods' && pc.deliveryMode === 'shipped'))
     )
       return no('invalid-delivery-mode');
     // town-logistics-v1: shipped goods go by parcel, so only where the parcel network runs.
-    if (c.deliveryMode === 'shipped' && !p.pickupPoint) return no('logistics-not-enabled');
+    if (pc.deliveryMode === 'shipped' && !p.pickupPoint) return no('logistics-not-enabled');
     // market-street-v1: the place of sale, and service there.
-    if ((c.placeId !== undefined || c.servedOnSite !== undefined) && !s.market)
+    if ((pc.placeId !== undefined || pc.servedOnSite !== undefined) && !s.market)
       return no('market-street-not-enabled');
-    if (c.servedOnSite !== undefined && typeof c.servedOnSite !== 'boolean')
+    if (pc.servedOnSite !== undefined && typeof pc.servedOnSite !== 'boolean')
       return no('invalid-served-on-site');
-    if (c.servedOnSite === true) {
-      if (c.placeId === undefined) return no('served-on-site-needs-place-id');
-      if (c.deliveryMode === 'remote' || c.deliveryMode === 'shipped')
+    if (pc.servedOnSite === true) {
+      if (pc.placeId === undefined) return no('served-on-site-needs-place-id');
+      if (pc.deliveryMode === 'remote' || pc.deliveryMode === 'shipped')
         return no('served-on-site-is-in-person');
-      if (c.kind === 'goods' && p.edible?.(c.commodity) !== true)
+      if (pc.kind === 'goods' && p.edible?.(pc.commodity) !== true)
         return no('served-on-site-goods-must-be-food');
     }
-    if (c.placeId !== undefined) {
-      const refused = p.placeOfSale ? p.placeOfSale(a, c.placeId) : 'unknown-place';
-      if (refused) return no(`${refused}:${c.placeId}`);
+    if (pc.placeId !== undefined) {
+      const refused = p.placeOfSale ? p.placeOfSale(a, pc.placeId) : 'unknown-place';
+      if (refused) return no(`${refused}:${pc.placeId}`);
     }
     return yes({
       type: 'OfferChanged',
       offer: {
-        id: c.id,
+        id: pc.id,
         sellerId: a,
-        kind: c.kind,
-        ...(c.deliveryMode === undefined ? {} : { deliveryMode: c.deliveryMode }),
-        commodity: c.commodity,
-        description: c.description,
-        unitPrice: c.unitPrice,
-        maxQuantity: c.maxQuantity,
+        kind: pc.kind,
+        ...(pc.deliveryMode === undefined ? {} : { deliveryMode: pc.deliveryMode }),
+        commodity: pc.commodity,
+        description: pc.description,
+        unitPrice: pc.unitPrice,
+        maxQuantity: pc.maxQuantity,
         revision: 1,
         active: true,
         at,
-        ...(c.placeId === undefined ? {} : { placeId: c.placeId }),
-        ...(c.servedOnSite === true ? { servedOnSite: true as const } : {}),
+        ...(pc.placeId === undefined ? {} : { placeId: pc.placeId }),
+        ...(pc.servedOnSite === true ? { servedOnSite: true as const } : {}),
+        ...(settlement
+          ? {
+              confirmationTimeoutMs:
+                pc.confirmationTimeoutMs ?? settlement.defaultConfirmationTimeoutMs,
+            }
+          : {}),
       },
     });
   }

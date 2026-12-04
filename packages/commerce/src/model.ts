@@ -29,6 +29,56 @@ export function assertCommercePolicy(p: CommercePolicy) {
 }
 /** town-logistics-v1 adds `shipped`: goods the seller sends by parcel to the buyer's pickup point. */
 export type DeliveryMode = 'in-person' | 'remote' | 'shipped';
+const HOUR = 3_600_000;
+/**
+ * order-settlement-v2: a delivered order whose buyer neither confirms nor disputes it, and that no
+ * court case is open on, is confirmed by the code once its confirmation window has passed since
+ * delivery: the escrow goes to the seller as a confirmation would send it. The seller names the
+ * window on the offer within the bounds (the default otherwise); an order keeps the window of the
+ * offer version it was made from. Goods offered with no delivery mode, where the parcel network
+ * runs and not at a place of sale, are shipped by default; a seller may still name `in-person`.
+ */
+export const ORDER_SETTLEMENT_POLICY = {
+  version: 'order-settlement-v2',
+  defaultConfirmationTimeoutMs: 24 * HOUR,
+  minConfirmationTimeoutMs: HOUR,
+  maxConfirmationTimeoutMs: 7 * 24 * HOUR,
+  goodsDefaultDeliveryMode: 'shipped',
+} as const;
+export type OrderSettlementPolicy = {
+  readonly version: 'order-settlement-v2';
+  readonly defaultConfirmationTimeoutMs: number;
+  readonly minConfirmationTimeoutMs: number;
+  readonly maxConfirmationTimeoutMs: number;
+  readonly goodsDefaultDeliveryMode: 'shipped' | 'in-person';
+};
+/** Throws `invalid-order-settlement-policy`. */
+export function assertOrderSettlementPolicy(p: OrderSettlementPolicy): void {
+  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n);
+  if (
+    !p ||
+    typeof p !== 'object' ||
+    Object.keys(p).length !== 5 ||
+    p.version !== 'order-settlement-v2' ||
+    !whole(p.minConfirmationTimeoutMs) ||
+    !whole(p.maxConfirmationTimeoutMs) ||
+    !whole(p.defaultConfirmationTimeoutMs) ||
+    p.minConfirmationTimeoutMs < 1 ||
+    p.defaultConfirmationTimeoutMs < p.minConfirmationTimeoutMs ||
+    p.maxConfirmationTimeoutMs < p.defaultConfirmationTimeoutMs ||
+    (p.goodsDefaultDeliveryMode !== 'shipped' && p.goodsDefaultDeliveryMode !== 'in-person')
+  )
+    throw new Error('invalid-order-settlement-policy');
+}
+/**
+ * Structured advice on a refusal, for the resident to act on (order-settlement-v2): which delivery
+ * modes would have worked and the command that does it. It decides nothing.
+ */
+export type CommerceGuidance = {
+  readonly code: 'in-person-delivery-unavailable';
+  readonly suggestedDeliveryModes: readonly DeliveryMode[];
+  readonly hint: string;
+};
 export type Offer = {
   id: string;
   sellerId: string;
@@ -45,6 +95,8 @@ export type Offer = {
   placeId?: string;
   /** market-street-v1: served at `placeId`; the buyer is there to order, be served and confirm. */
   servedOnSite?: true;
+  /** order-settlement-v2: how long after delivery an unconfirmed, undisputed order confirms. */
+  confirmationTimeoutMs?: number;
 };
 export type Order = {
   id: string;
@@ -61,6 +113,10 @@ export type Order = {
   /** Copied from the offer version ordered (market-street-v1). */
   placeId?: string;
   servedOnSite?: true;
+  /** order-settlement-v2: copied from the offer version ordered. */
+  confirmationTimeoutMs?: number;
+  /** order-settlement-v2: when it was delivered (handed over, or its parcel collected). */
+  deliveredAt?: number;
   settlement?: {
     version: 'order-settlement-v1';
     authorId: string;
@@ -129,6 +185,8 @@ export type CommerceState = {
   deposits: Readonly<Record<string, Deposit>>;
   /** market-street-v1: places of sale, on-site service and reviews. */
   market?: MarketStreetState;
+  /** order-settlement-v2; absent: delivered orders wait for the buyer (v1). */
+  orderSettlement?: OrderSettlementPolicy;
 };
 export type CommerceEvent =
   | { type: 'CommerceEnabled'; policy: CommercePolicy }
@@ -146,7 +204,7 @@ export type CommerceDecision =
       transactions: readonly AccountingTransaction[];
       stockTransfers: readonly StockTransfer[];
     }
-  | { accepted: false; reason: string };
+  | { accepted: false; reason: string; guidance?: CommerceGuidance };
 export type CommerceCommand =
   | {
       type: 'offers.publish';
@@ -159,6 +217,8 @@ export type CommerceCommand =
       maxQuantity: number;
       placeId?: string;
       servedOnSite?: boolean;
+      /** order-settlement-v2: the confirmation window of orders on this offer. */
+      confirmationTimeoutMs?: number;
     }
   | { type: 'offers.withdraw'; id: string; expectedRevision: number }
   | {
@@ -239,8 +299,11 @@ export type CommercePorts = {
 export function emptyCommerceState(
   policy: CommercePolicy = COMMERCE_POLICY,
   marketStreet?: MarketStreetPolicy,
+  /** order-settlement-v2; absent: v1. */
+  orderSettlement?: OrderSettlementPolicy,
 ): CommerceState {
   assertCommercePolicy(policy);
+  if (orderSettlement) assertOrderSettlementPolicy(orderSettlement);
   return {
     policy,
     offers: {},
@@ -248,7 +311,17 @@ export function emptyCommerceState(
     requests: {},
     deposits: {},
     ...(marketStreet ? { market: emptyMarketStreet(marketStreet) } : {}),
+    ...(orderSettlement ? { orderSettlement: { ...orderSettlement } } : {}),
   };
+}
+/** Trusted opt-in for an existing town: order-settlement-v2 from now on. */
+export function enableOrderSettlement(
+  s: CommerceState,
+  policy: OrderSettlementPolicy = ORDER_SETTLEMENT_POLICY,
+): CommerceState {
+  if (s.orderSettlement) throw new Error('order-settlement-already-enabled');
+  assertOrderSettlementPolicy(policy);
+  return { ...s, orderSettlement: { ...policy } };
 }
 export function commerceEscrowBalance(s: CommerceState) {
   return (

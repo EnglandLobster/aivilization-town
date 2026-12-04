@@ -11,3 +11,5 @@ export type CreditModuleStatus = {
 export * from './estateCustomerModel';
 export * from './estateCustomers';
 export * from './publicBank';
+export * from './creditV2';
+export * from './liquidAssets';

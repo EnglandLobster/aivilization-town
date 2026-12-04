@@ -18,6 +18,25 @@ export type BankState = {
   /** Loan book keyed by loanId; repaid/defaulted loans stay for audit. */
   readonly loans: Readonly<Record<string, LoanState>>;
   readonly creditHistoryByAgent: Readonly<Record<string, CreditHistory>>;
+  /**
+   * credit-v2 only: per-depositor time-weighted balance accumulators. Absent on
+   * every v1 bank (and never added by v1 events); present once the bank opts
+   * into time-weighted deposit interest (`TimeWeightedDepositAccrualStarted`,
+   * or a bank bootstrapped by a `TimedDepositMade`).
+   */
+  readonly depositAccrual?: Readonly<Record<string, DepositAccrualState>>;
+};
+
+/**
+ * One depositor's open interest period under credit-v2. `weightedBalanceMs`
+ * is Σ balance × Δt over [periodStartedAt, lastChangedAt]; the segment from
+ * `lastChangedAt` to the settlement instant is added at settlement with the
+ * then-current deposit balance.
+ */
+export type DepositAccrualState = {
+  readonly periodStartedAt: number;
+  readonly lastChangedAt: number;
+  readonly weightedBalanceMs: number;
 };
 
 export type LoanStatus = 'active' | 'repaid' | 'defaulted' | 'written-off';
@@ -103,6 +122,22 @@ export function normalizeBankState(state: BankState): BankState {
         ]),
       ),
     ),
+    ...(state.depositAccrual === undefined
+      ? {}
+      : {
+          depositAccrual: sortRecord(
+            Object.fromEntries(
+              Object.entries(state.depositAccrual).map(([agentId, accrual]) => [
+                agentId,
+                {
+                  periodStartedAt: accrual.periodStartedAt,
+                  lastChangedAt: accrual.lastChangedAt,
+                  weightedBalanceMs: snapNearZero(accrual.weightedBalanceMs),
+                },
+              ]),
+            ),
+          ),
+        }),
   };
 }
 
@@ -145,6 +180,28 @@ export function assertValidBankState(state: BankState): void {
     }
     if (!Number.isInteger(history.defaultedCount) || history.defaultedCount < 0) {
       throw new Error('credit history defaultedCount must be a non-negative integer');
+    }
+  }
+  if (state.depositAccrual !== undefined) {
+    for (const [agentId, accrual] of Object.entries(state.depositAccrual)) {
+      if (agentId.trim().length === 0) {
+        throw new Error('deposit accrual must be keyed by agent');
+      }
+      if (
+        !Number.isFinite(accrual.periodStartedAt) ||
+        accrual.periodStartedAt < 0 ||
+        !Number.isFinite(accrual.lastChangedAt) ||
+        accrual.lastChangedAt < accrual.periodStartedAt ||
+        !Number.isFinite(accrual.weightedBalanceMs) ||
+        accrual.weightedBalanceMs < 0
+      ) {
+        throw new Error('deposit accrual must hold ordered finite times and a non-negative sum');
+      }
+    }
+    for (const agentId of Object.keys(state.deposits)) {
+      if (state.depositAccrual[agentId] === undefined) {
+        throw new Error(`time-weighted bank is missing the deposit accrual for ${agentId}`);
+      }
     }
   }
 }

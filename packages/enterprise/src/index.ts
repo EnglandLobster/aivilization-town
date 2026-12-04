@@ -13,3 +13,4 @@ export * from './productionEmployment';
 
 export * from './control';
 export * from './liquidation';
+export * from './closureTax';

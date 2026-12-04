@@ -339,6 +339,16 @@ export function applyCreditDomainEvent(
     throw new Error(`cannot apply ${event.type} to a missing bank`);
   }
   const current = normalizeAndValidate(state);
+  if (
+    current.depositAccrual !== undefined &&
+    (event.type === 'DepositMade' ||
+      event.type === 'WithdrawalMade' ||
+      event.type === 'DepositInterestPaid')
+  ) {
+    // A credit-v2 bank weights balances by time; an untimed v1 deposit fact
+    // would silently corrupt the accumulators, so it fails closed.
+    throw new Error(`time-weighted bank cannot apply untimed ${event.type}`);
+  }
   switch (event.type) {
     case 'DepositMade':
       return normalizeBankState({
@@ -488,7 +498,13 @@ export function applyCreditDomainEvent(
       }
       const deposits = { ...current.deposits };
       delete deposits[event.agentId];
-      return normalizeBankState({ ...current, deposits });
+      if (current.depositAccrual === undefined) {
+        return normalizeBankState({ ...current, deposits });
+      }
+      // The forfeited deposit's open interest period is forfeited with it.
+      const depositAccrual = { ...current.depositAccrual };
+      delete depositAccrual[event.agentId];
+      return normalizeBankState({ ...current, deposits, depositAccrual });
     }
   }
 }

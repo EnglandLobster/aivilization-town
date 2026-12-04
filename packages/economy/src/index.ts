@@ -11,6 +11,7 @@ export * from './production';
 export * from './productionChain';
 export * from './renewableResources';
 export * from './valuation';
+export * from './twap';
 
 export type EconomyModuleStatus = {
   readonly packageName: '@aivilization/economy';

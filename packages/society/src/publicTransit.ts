@@ -49,10 +49,17 @@ export const PUBLIC_TRANSIT_POLICY = {
  */
 export type PublicTransitScale = { readonly maxFare: number };
 export const PUBLIC_TRANSIT_SCALED_VERSION = 'town-transit-v2';
+/**
+ * town-transit-v3: town-transit-v2 (with the scale's fare bound, or v1's without one) in which a
+ * scheduled departure nobody booked does not run: no operating cost is paid for it and nothing is
+ * recorded; the schedule simply moves on to the next departure. A departure with at least one
+ * booked rider runs, is paid for and carries its riders exactly as before.
+ */
+export const PUBLIC_TRANSIT_DEMAND_VERSION = 'town-transit-v3';
 export type PublicTransitPolicy =
   | typeof PUBLIC_TRANSIT_POLICY
   | (Omit<typeof PUBLIC_TRANSIT_POLICY, 'version' | 'maxFare'> & {
-      readonly version: typeof PUBLIC_TRANSIT_SCALED_VERSION;
+      readonly version: typeof PUBLIC_TRANSIT_SCALED_VERSION | typeof PUBLIC_TRANSIT_DEMAND_VERSION;
       readonly maxFare: number;
     });
 /** Throws `invalid-public-transit-scale`. */
@@ -66,19 +73,27 @@ export function assertPublicTransitScale(scale: PublicTransitScale): void {
   )
     throw Error('invalid-public-transit-scale');
 }
-/** The transit policy a town runs: v1 without a scale, v2 with the scale's fare bound. */
-export function publicTransitPolicy(scale?: PublicTransitScale): PublicTransitPolicy {
-  if (scale === undefined) return PUBLIC_TRANSIT_POLICY;
-  assertPublicTransitScale(scale);
+/**
+ * The transit policy a town runs: v1 without a scale, v2 with the scale's fare bound; asked for
+ * `town-transit-v3`, v3 with the scale's fare bound (v1's without one).
+ */
+export function publicTransitPolicy(
+  scale?: PublicTransitScale,
+  version?: typeof PUBLIC_TRANSIT_DEMAND_VERSION,
+): PublicTransitPolicy {
+  if (version !== undefined && version !== PUBLIC_TRANSIT_DEMAND_VERSION)
+    throw Error('invalid-public-transit-version');
+  if (scale === undefined && version === undefined) return PUBLIC_TRANSIT_POLICY;
+  if (scale !== undefined) assertPublicTransitScale(scale);
   return {
     ...PUBLIC_TRANSIT_POLICY,
-    version: PUBLIC_TRANSIT_SCALED_VERSION,
-    maxFare: scale.maxFare,
+    version: version ?? PUBLIC_TRANSIT_SCALED_VERSION,
+    maxFare: scale?.maxFare ?? PUBLIC_TRANSIT_POLICY.maxFare,
   };
 }
-/** The scale a transit policy was made from (undefined for v1). */
+/** The scale a transit policy was made from (undefined for v1; v3 always records its bound). */
 export function publicTransitScaleOf(policy: PublicTransitPolicy): PublicTransitScale | undefined {
-  return policy.version === PUBLIC_TRANSIT_SCALED_VERSION ? { maxFare: policy.maxFare } : undefined;
+  return policy.version === PUBLIC_TRANSIT_POLICY.version ? undefined : { maxFare: policy.maxFare };
 }
 
 export type PublicTransitTerms = {
@@ -257,6 +272,8 @@ export function createPublicTransitState(input: {
   readonly terms: PublicTransitTerms;
   /** The town's transit scale (its definition's); absent: town-transit-v1. */
   readonly scale?: PublicTransitScale;
+  /** `town-transit-v3`: departures nobody booked do not run; absent: v1 or v2 as the scale says. */
+  readonly version?: typeof PUBLIC_TRANSIT_DEMAND_VERSION;
 }): PublicTransitState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-transit-founding');
@@ -267,7 +284,7 @@ export function createPublicTransitState(input: {
   )
     throw Error('public-transit-needs-two-stops');
   const terms = { ...input.terms };
-  const policy = publicTransitPolicy(input.scale);
+  const policy = publicTransitPolicy(input.scale, input.version);
   assertPublicTransitTerms(terms, policy);
   const base = { foundedAt: input.at };
   const nextAt = departureAfter(base, terms, input.at);
@@ -431,7 +448,8 @@ export function nextPublicTransitDue(s: PublicTransitState): number | undefined 
  * Due exactly at `nextPublicTransitDue`. Every stop's scheduled departure (when on the grid) and
  * every booked departure at this instant, in stop order: its fares go to the treasury and its
  * operating cost is paid (budget, then treasury); when that cannot be paid it is cancelled and its
- * riders' fares come back. A rider no longer in town does not board; their fare stays paid.
+ * riders' fares come back. A rider no longer in town does not board; their fare stays paid. Under
+ * town-transit-v3 a departure with no booked rider does not run and costs nothing.
  */
 export function decidePublicTransitSettlement(
   s: PublicTransitState,
@@ -453,6 +471,7 @@ export function decidePublicTransitSettlement(
   for (const stopId of s.stops) {
     const booked = s.departures[departureKey(at, stopId)];
     if (!scheduled && !booked) continue;
+    if (s.policy.version === PUBLIC_TRANSIT_DEMAND_VERSION && !booked?.riderIds.length) continue;
     const rides = (booked?.riderIds ?? []).map((id) => s.rides[id]!);
     const fares = rides.reduce((sum, r) => sum + r.fare, 0);
     const faresMicros = Math.round(fares * 1_000_000);

@@ -1,5 +1,6 @@
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import type {
+  CommerceGuidance,
   CommerceCommand,
   CommerceDecision,
   CommercePorts,
@@ -58,6 +59,9 @@ export function decideOrder(
       ...(c.pickupPointId === undefined ? {} : { pickupPointId: c.pickupPointId }),
       ...(offer.placeId === undefined ? {} : { placeId: offer.placeId }),
       ...(offer.servedOnSite ? { servedOnSite: true as const } : {}),
+      ...(offer.confirmationTimeoutMs === undefined
+        ? {}
+        : { confirmationTimeoutMs: offer.confirmationTimeoutMs }),
       commodity: offer.commodity,
       terms: offer.description,
       quantity: c.quantity,
@@ -175,8 +179,14 @@ export function decideOrder(
     if (!seller || o.status !== 'paid') return no('seller-paid-required');
     if (o.deliveryMode === 'shipped')
       return no(`shipped-order-goes-by-parcel:town parcels send --order-id ${o.id}`);
-    if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, o.sellerId))
-      return no('participants-must-be-idle-and-colocated');
+    if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, o.sellerId)) {
+      if (!s.orderSettlement) return no('participants-must-be-idle-and-colocated');
+      return {
+        accepted: false,
+        reason: 'participants-must-be-idle-and-colocated',
+        guidance: inPersonDeliveryGuidance(o),
+      };
+    }
     if (o.servedOnSite && !ports.isAt?.(o.buyerId, o.placeId!))
       return no(`served-on-site:buyer-must-be-at:${o.placeId}`);
     if (!c.content?.trim() || c.content.length > s.policy.maxText)
@@ -194,6 +204,7 @@ export function decideOrder(
     o.statements = [...o.statements, { authorId: a, kind: 'delivery', content: c.content, at }];
     o.delivered = true;
     o.status = 'delivered';
+    if (s.orderSettlement) o.deliveredAt = at;
   } else if (c.type === 'orders.confirm') {
     if (!buyer || o.status !== 'delivered') return no('buyer-delivered-required');
     if (o.servedOnSite) {
@@ -283,4 +294,22 @@ export function decideOrder(
     transactions,
     stockTransfers,
   };
+}
+
+/**
+ * order-settlement-v2: what to do when an in-person hand-over cannot happen now (the two are not
+ * at one place, both idle). Goods can go by parcel on a shipped offer; a service can be remote.
+ */
+export function inPersonDeliveryGuidance(o: Pick<Order, 'id' | 'kind'>): CommerceGuidance {
+  return o.kind === 'goods'
+    ? {
+        code: 'in-person-delivery-unavailable',
+        suggestedDeliveryModes: ['shipped'],
+        hint: `Meet the buyer at one place while both are idle to hand over order ${o.id}, or settle or cancel it; offer goods with deliveryMode shipped so later orders go by parcel (parcels send --order-id).`,
+      }
+    : {
+        code: 'in-person-delivery-unavailable',
+        suggestedDeliveryModes: ['remote'],
+        hint: `Meet the buyer at one place while both are idle to deliver order ${o.id}, or settle or cancel it; offer the service with deliveryMode remote so later orders need no meeting.`,
+      };
 }

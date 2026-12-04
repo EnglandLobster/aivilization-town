@@ -61,6 +61,8 @@ export function shippedOrderCollected(
     revision: o.revision + 1,
     status: 'delivered',
     delivered: true,
+    // order-settlement-v2: the confirmation window runs from collection.
+    ...(o.confirmationTimeoutMs === undefined ? {} : { deliveredAt: input.at }),
     statements: [
       ...o.statements,
       {

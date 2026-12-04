@@ -41,12 +41,54 @@ export const PUBLIC_OFFICES_POLICY = {
  */
 export type OfficeScale = { readonly maxSalaryPerDay: number };
 export const PUBLIC_OFFICES_SCALED_VERSION = 'public-offices-v2';
+/**
+ * public-offices-v3: the checks on an office that the code enforces, from the town's definition.
+ * A holder acts alone and at once, so what one act can do is bounded: the public money an office
+ * pays out within one day is at most `maxDailyPayShare` of the treasury (more takes a direct
+ * vote), and a standing setting an office changes moves each number by at most a factor of
+ * `maxParameterStep` either way (a zero stays a zero; more takes a direct vote). Under v3 a holder
+ * also cannot pay an enterprise they control, own or work for, or a common account of a
+ * collective they belong to, and a candidate with no valid ballot is never seated.
+ */
+export type OfficeChecks = {
+  /** Of the treasury balance at the act; in (0, 1]. */
+  readonly maxDailyPayShare: number;
+  /** Each number of a setting stays within [old / step, old × step]; at least 1. */
+  readonly maxParameterStep: number;
+};
+export const PUBLIC_OFFICES_CHECKED_VERSION = 'public-offices-v3';
+/** The checks of the v3 baseline: a tenth of the treasury a day, at most double or half a step. */
+export const PUBLIC_OFFICES_CHECKS: OfficeChecks = { maxDailyPayShare: 0.1, maxParameterStep: 2 };
 export type PublicOfficesPolicy =
   | typeof PUBLIC_OFFICES_POLICY
   | (Omit<typeof PUBLIC_OFFICES_POLICY, 'version' | 'maxSalaryPerDay'> & {
       readonly version: typeof PUBLIC_OFFICES_SCALED_VERSION;
       readonly maxSalaryPerDay: number;
+    })
+  | (Omit<typeof PUBLIC_OFFICES_POLICY, 'version' | 'maxSalaryPerDay'> & {
+      readonly version: typeof PUBLIC_OFFICES_CHECKED_VERSION;
+      readonly maxSalaryPerDay: number;
+      readonly checks: OfficeChecks;
     });
+/** Throws `invalid-office-checks`. */
+export function assertOfficeChecks(checks: OfficeChecks): void {
+  const share = checks?.maxDailyPayShare,
+    step = checks?.maxParameterStep;
+  if (
+    typeof checks !== 'object' ||
+    checks === null ||
+    Array.isArray(checks) ||
+    Object.keys(checks).length !== 2 ||
+    typeof share !== 'number' ||
+    !Number.isFinite(share) ||
+    share <= 0 ||
+    share > 1 ||
+    typeof step !== 'number' ||
+    !Number.isFinite(step) ||
+    step < 1
+  )
+    throw Error('invalid-office-checks');
+}
 /** Throws `invalid-office-scale`. */
 export function assertOfficeScale(scale: OfficeScale): void {
   const max = scale?.maxSalaryPerDay;
@@ -61,8 +103,27 @@ export function assertOfficeScale(scale: OfficeScale): void {
   )
     throw Error('invalid-office-scale');
 }
-/** The offices policy a town runs: v1 without a scale, v2 with the scale's salary bound. */
-export function publicOfficesPolicy(scale?: OfficeScale): PublicOfficesPolicy {
+/**
+ * The offices policy a town runs: v1 without a scale, v2 with the scale's salary bound, v3 when
+ * the town's definition gives checks (with the scale's salary bound, or v1's without one).
+ */
+export function publicOfficesPolicy(
+  scale?: OfficeScale,
+  checks?: OfficeChecks,
+): PublicOfficesPolicy {
+  if (checks !== undefined) {
+    assertOfficeChecks(checks);
+    if (scale !== undefined) assertOfficeScale(scale);
+    return {
+      ...PUBLIC_OFFICES_POLICY,
+      version: PUBLIC_OFFICES_CHECKED_VERSION,
+      maxSalaryPerDay: scale?.maxSalaryPerDay ?? PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
+      checks: {
+        maxDailyPayShare: checks.maxDailyPayShare,
+        maxParameterStep: checks.maxParameterStep,
+      },
+    };
+  }
   if (scale === undefined) return PUBLIC_OFFICES_POLICY;
   assertOfficeScale(scale);
   return {
@@ -71,14 +132,33 @@ export function publicOfficesPolicy(scale?: OfficeScale): PublicOfficesPolicy {
     maxSalaryPerDay: scale.maxSalaryPerDay,
   };
 }
-/** The scale an offices policy was made from (undefined for v1). */
+/** The scale an offices policy was made from (undefined for v1; v3 always records its bound). */
 export function officeScaleOf(policy: PublicOfficesPolicy): OfficeScale | undefined {
-  return policy.version === PUBLIC_OFFICES_SCALED_VERSION
-    ? { maxSalaryPerDay: policy.maxSalaryPerDay }
-    : undefined;
+  return policy.version === PUBLIC_OFFICES_POLICY.version
+    ? undefined
+    : { maxSalaryPerDay: policy.maxSalaryPerDay };
 }
-/** The offices grant of a town of this scale. */
-export function publicOfficesGrant(scale?: OfficeScale): PublicOfficesGrant {
+/** The checks an offices policy enforces (undefined before v3). */
+export function officeChecksOf(policy: PublicOfficesPolicy): OfficeChecks | undefined {
+  return policy.version === PUBLIC_OFFICES_CHECKED_VERSION ? { ...policy.checks } : undefined;
+}
+/**
+ * The offices grant of a town of this scale; with checks, the v3 grant, which records the scale
+ * (v1's salary bound without one) and the checks its offices are held to.
+ */
+export function publicOfficesGrant(scale?: OfficeScale, checks?: OfficeChecks): PublicOfficesGrant {
+  if (checks !== undefined) {
+    const policy = publicOfficesPolicy(scale, checks);
+    return {
+      ...PUBLIC_OFFICES_GRANT,
+      version: PUBLIC_OFFICES_CHECKED_VERSION,
+      scale: { maxSalaryPerDay: policy.maxSalaryPerDay },
+      checks: {
+        maxDailyPayShare: checks.maxDailyPayShare,
+        maxParameterStep: checks.maxParameterStep,
+      },
+    };
+  }
   if (scale === undefined) return PUBLIC_OFFICES_GRANT;
   assertOfficeScale(scale);
   return {
@@ -359,10 +439,12 @@ export function enablePublicOfficesAuthority(
     readonly immigration: boolean;
     /** The town's office scale (its definition's); absent: public-offices-v1. */
     readonly scale?: OfficeScale;
+    /** The town's office checks (its definition's); present: public-offices-v3. */
+    readonly checks?: OfficeChecks;
   },
 ): PublicGovernanceState {
   if (s.grant.offices || s.offices) throw Error('public-offices-already-enabled');
-  const policy = publicOfficesPolicy(input.scale);
+  const policy = publicOfficesPolicy(input.scale, input.checks);
   assertPublicOffices(input.offices, policy);
   if (!publicTime(input.at)) throw Error('invalid-public-offices');
   const held = new Set(input.offices.flatMap((o) => o.actions));
@@ -387,7 +469,7 @@ export function enablePublicOfficesAuthority(
   const grant = {
     ...s.grant,
     actions: [...s.grant.actions, ...added],
-    offices: publicOfficesGrant(input.scale),
+    offices: publicOfficesGrant(input.scale, input.checks),
   };
   assertPublicGrant(grant);
   const closes = input.at + policy.firstCloseAfterMs;
@@ -485,13 +567,119 @@ export function decidePublicOfficeCommand(
   };
 }
 
-/** Who may issue this action now under this office; no effects yet. */
+/**
+ * public-offices-v3: what the world knows about the holder and the town when an office pays, read
+ * only. The enterprises and collectives tie a holder to money they would benefit from; the
+ * treasury is the base of the daily pay cap.
+ */
+export type PublicOfficeActContext = {
+  /** Enterprises the holder controls, owns any share of, or is a member of. */
+  readonly holderEnterprises: readonly string[];
+  /** Common accounts of the collectives the holder is a member of. */
+  readonly holderCommonAccounts: readonly string[];
+  /** The treasury balance now. */
+  readonly treasury: number;
+};
+const contextValid = (c: PublicOfficeActContext | undefined): c is PublicOfficeActContext =>
+  !!c &&
+  typeof c === 'object' &&
+  isList(c.holderEnterprises) &&
+  c.holderEnterprises.every((id) => typeof id === 'string') &&
+  isList(c.holderCommonAccounts) &&
+  c.holderCommonAccounts.every((id) => typeof id === 'string') &&
+  typeof c.treasury === 'number' &&
+  Number.isFinite(c.treasury);
+/**
+ * Would this payment credit the holder, directly or through money they benefit from: their own
+ * account always; under v3 also an enterprise they control, own or belong to, and the common
+ * account of a collective they belong to.
+ */
+export function officePaymentBenefitsHolder(
+  holderId: string,
+  recipient: Extract<PublicAction, { kind: 'pay' }>['recipient'],
+  context?: Pick<PublicOfficeActContext, 'holderEnterprises' | 'holderCommonAccounts'>,
+): boolean {
+  if (recipient.kind === 'resident') return recipient.id === holderId;
+  if (recipient.kind === 'enterprise') return !!context?.holderEnterprises.includes(recipient.id);
+  if (recipient.kind === 'common-account')
+    return !!context?.holderCommonAccounts.includes(recipient.id);
+  return false;
+}
+/**
+ * What this office has paid out by its acts in the day before `at` (an invalidated act's money
+ * has moved all the same). Acts are numbered in time order, so this reads back only that day.
+ */
+export function officePaidWithinDay(s: PublicOfficesState, officeId: string, at: number): number {
+  let paid = 0;
+  for (let n = s.actCount; n >= 1; n--) {
+    const act = s.acts[`office-act-${n}`];
+    if (!act) continue;
+    if (act.at <= at - s.policy.dayMs) break;
+    if (act.officeId === officeId && act.action.kind === 'pay') paid += act.action.amount;
+  }
+  return cents(paid);
+}
+/**
+ * public-offices-v3: every number of a standing setting an office changes stays within a factor
+ * of `step` of the number it replaces, either way; a zero stays a zero. Numbers are paired by
+ * their place in the terms (list entries by their `id` or `service` when they have one, else by
+ * position); a number with no counterpart is new and unchecked. Returns the first path that moves
+ * too far, or undefined.
+ */
+export function officeParameterStepViolation(
+  previous: PublicAction,
+  next: PublicAction,
+  step: number,
+): string | undefined {
+  if (!('terms' in previous) || !('terms' in next)) return undefined;
+  const within = (a: number, b: number) =>
+    a === b ||
+    (a !== 0 && b !== 0 && Math.sign(a) === Math.sign(b) && b / a <= step && a / b <= step);
+  const keyOf = (v: unknown, i: number): string => {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const r = v as Record<string, unknown>;
+      if (typeof r.id === 'string') return `id=${r.id}`;
+      if (typeof r.service === 'string') return `service=${r.service}`;
+    }
+    return String(i);
+  };
+  const walk = (a: unknown, b: unknown, path: string): string | undefined => {
+    if (typeof a === 'number' && typeof b === 'number') return within(a, b) ? undefined : path;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const old = new Map(a.map((v: unknown, i) => [keyOf(v, i), v]));
+      for (const [i, v] of (b as unknown[]).entries()) {
+        const k = keyOf(v, i);
+        if (!old.has(k)) continue;
+        const bad = walk(old.get(k), v, `${path}[${k}]`);
+        if (bad) return bad;
+      }
+      return undefined;
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const ra = a as Record<string, unknown>,
+        rb = b as Record<string, unknown>;
+      for (const k of Object.keys(rb).sort()) {
+        if (!Object.hasOwn(ra, k)) continue;
+        const bad = walk(ra[k], rb[k], `${path}.${k}`);
+        if (bad) return bad;
+      }
+    }
+    return undefined;
+  };
+  return walk(previous.terms, next.terms, 'terms');
+}
+
+/**
+ * Who may issue this action now under this office; no effects yet. Under public-offices-v3 a
+ * payment needs the read-only `context` (refused without it) and is checked against it.
+ */
 export function preparePublicOfficeAct(
   s: PublicGovernanceState,
   actorId: string,
   at: number,
   officeId: string,
   action: PublicAction,
+  context?: PublicOfficeActContext,
 ):
   | { readonly accepted: true; readonly id: string; readonly authorization: PublicProposal }
   | { readonly accepted: false; readonly reason: string } {
@@ -516,6 +704,14 @@ export function preparePublicOfficeAct(
     action.recipient.id === actorId
   )
     return no('public-office-self-payment');
+  if (o.policy.version === PUBLIC_OFFICES_CHECKED_VERSION && action.kind === 'pay') {
+    if (!contextValid(context)) return no('public-office-pay-context-required');
+    if (officePaymentBenefitsHolder(actorId, action.recipient, context))
+      return no('public-office-self-payment');
+    const cap = cents(o.policy.checks.maxDailyPayShare * Math.max(0, context.treasury));
+    if (officePaidWithinDay(o, officeId, at) + action.amount > cap)
+      return no('public-office-daily-pay-limit');
+  }
   // As for a voted decision, the act names the exact resource revision it controls.
   if (
     action.kind === 'control-resource' &&
@@ -564,10 +760,26 @@ export function completePublicOfficeAct(
     readonly text?: string;
     readonly effectIds: readonly string[];
     readonly replaced?: PublicAction;
+    /** public-offices-v3: as for `preparePublicOfficeAct`. */
+    readonly context?: PublicOfficeActContext;
   },
 ): PublicDecision {
-  const ready = preparePublicOfficeAct(s, input.actorId, input.at, input.officeId, input.action);
+  const ready = preparePublicOfficeAct(
+    s,
+    input.actorId,
+    input.at,
+    input.officeId,
+    input.action,
+    input.context,
+  );
   if (!ready.accepted) return ready;
+  const policy = s.offices!.policy;
+  if (
+    policy.version === PUBLIC_OFFICES_CHECKED_VERSION &&
+    input.replaced !== undefined &&
+    officeParameterStepViolation(input.replaced, input.action, policy.checks.maxParameterStep)
+  )
+    return no('public-office-parameter-step-too-large');
   if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))
     return no('invalid-public-office-act-text');
   if (input.effectIds.length !== 1 || !input.effectIds.every(publicId))
@@ -605,6 +817,9 @@ export function nextPublicOfficesBoundary(s: PublicOfficesState | undefined): nu
 }
 
 /**
+ * Under public-offices-v3 a candidate with no valid ballot is never seated (nor listed as passed
+ * over): a seat whose candidates have none stays vacant and elects again a day later.
+ *
  * Everything due at `at`, decided in one pass: O(seats + candidates + ballots of the seats that
  * close). Undefined when nothing is due. Order: salaries to the living holders through `at`
  * (sequentially from the treasury; what it cannot pay lapses), seats whose holder has died, then
@@ -681,6 +896,7 @@ export function decidePublicOfficesSettlement(
     share: number;
     order: number;
   };
+  const checked = s.policy.version === PUBLIC_OFFICES_CHECKED_VERSION;
   const tallies = new Map<string, { tally: Ranked[]; valid: number }>();
   const pairs: Ranked[] = [];
   for (const [officeIndex, o] of s.offices.entries()) {
@@ -704,7 +920,10 @@ export function decidePublicOfficesSettlement(
       }))
       .sort((a, b) => b.votes - a.votes || a.order - b.order);
     tallies.set(o.id, { tally, valid });
-    pairs.push(...tally.filter((r) => !seatedElsewhere.has(r.candidateId)));
+    // public-offices-v3: a seat is won by ballots; a candidate nobody voted for is not seated.
+    pairs.push(
+      ...tally.filter((r) => !seatedElsewhere.has(r.candidateId) && (r.votes > 0 || !checked)),
+    );
   }
   pairs.sort(
     (a, b) =>
@@ -730,6 +949,7 @@ export function decidePublicOfficesSettlement(
       winnerId,
       passedOver: tally
         .slice(0, winnerAt === -1 ? tally.length : winnerAt)
+        .filter((r) => r.votes > 0 || !checked)
         .map((r) => r.candidateId),
       electionClosesAt: winnerId === null ? at + s.policy.vacancyCloseAfterMs : at + o.termMs,
     };

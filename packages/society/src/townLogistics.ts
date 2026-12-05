@@ -567,7 +567,9 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
         status: 'collected',
         collectedAt: e.at,
         collectedBy: e.by,
-        ...(e.role === 'sender' ? { returnedToSender: true as const } : {}),
+        ...(e.role === 'sender' && p.senderAccount !== undefined
+          ? { returnedToSender: true as const }
+          : {}),
       },
     },
     open,

@@ -17,6 +17,8 @@ export function decideOrderShipment(
     readonly parcelId: string;
     /** Current enterprise authorization for an enterprise order's seller party. */
     readonly enterpriseMayAct?: (actorId: string, enterpriseId: string) => boolean;
+    /** Old personal shipment records: the signing seller acted personally, before senderAccount. */
+    readonly legacySellerIdOnly?: boolean;
   },
 ):
   | {
@@ -33,9 +35,10 @@ export function decideOrderShipment(
   // The current seller party ships: a departing signature-only publisher cannot move an
   // enterprise's goods, and the current manager can.
   const sellerParty =
-    o.sellerAccount === undefined
+    actorId !== o.buyerId &&
+    (o.sellerAccount === undefined || input.legacySellerIdOnly === true
       ? o.sellerId === actorId
-      : !!input.enterpriseMayAct?.(actorId, o.sellerAccount.id);
+      : !!input.enterpriseMayAct?.(actorId, o.sellerAccount.id));
   if (o.buyerId !== actorId && o.sellerAccount !== undefined && !sellerParty)
     return no('not-authorized-for-enterprise');
   if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');

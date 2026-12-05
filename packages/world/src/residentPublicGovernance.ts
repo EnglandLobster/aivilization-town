@@ -537,7 +537,8 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
     if (
       !seat?.holder ||
       seat.holder.residentId !== act.holderId ||
-      !Object.hasOwn(working.agents, act.holderId)
+      !Object.hasOwn(working.agents, act.holderId) ||
+      !(seat.holder.since <= at && at < seat.holder.until)
     ) {
       governance = lapsed('holder-no-longer-in-office');
     } else {

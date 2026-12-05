@@ -98,9 +98,16 @@ export function idleAt(w: WorldProjection, id: string): string | null {
 /** A parcel of a shipped order can no longer reach the buyer once its holding period ended. */
 export function shipmentReturned(w: WorldProjection, parcelId: string | undefined): boolean {
   const p = parcelId === undefined ? undefined : w.residentLogistics?.parcels[parcelId];
-  return (
-    !!p && ((p.status === 'sent' && w.clock.now >= p.holdUntil) || p.returnedToSender === true)
-  );
+  if (!p) return false;
+  if (p.status === 'sent' && w.clock.now >= p.holdUntil) return true;
+  if (p.status === 'collected' && p.collectedAt !== undefined && p.collectedAt >= p.returnsAt) {
+    // Old snapshots have no returnedToSender key: a personal return is derived from who took it
+    // back after the return trip; an enterprise return is the current manager's signature.
+    return p.senderAccount === undefined
+      ? p.collectedBy === p.senderId
+      : p.returnedToSender === true || p.collectedBy !== undefined;
+  }
+  return p.returnedToSender === true;
 }
 
 function sendParcel(
@@ -156,6 +163,8 @@ export function decideResidentLogistics(
   actorId: string,
   c: ResidentLogisticsCommand,
   transactionId: string,
+  /** Replay of a pre-senderAccount personal shipment: no enterprise account or authority. */
+  legacyPersonalShipment = false,
 ): ({ readonly accepted: true } & Decided) | Refusal {
   const s = w.residentLogistics;
   if (!s) return no('logistics-not-enabled');
@@ -220,17 +229,23 @@ export function decideResidentLogistics(
     id: c.orderId,
     expectedRevision: c.expectedRevision,
     parcelId,
-    enterpriseMayAct: (residentId, enterpriseId) => {
-      const e = w.enterprises[enterpriseId];
-      return e !== undefined && enterpriseMayOperate(e, residentId, 'trade');
-    },
+    ...(legacyPersonalShipment
+      ? { legacySellerIdOnly: true }
+      : {
+          enterpriseMayAct: (residentId: string, enterpriseId: string) => {
+            const e = w.enterprises[enterpriseId];
+            return e !== undefined && enterpriseMayOperate(e, residentId, 'trade');
+          },
+        }),
   });
   if (!shipped.accepted) return shipped;
   const d = sendParcel(
     w,
     {
       senderId: actorId,
-      ...(shipped.order.sellerAccount ? { senderAccount: { ...shipped.order.sellerAccount } } : {}),
+      ...(!legacyPersonalShipment && shipped.order.sellerAccount
+        ? { senderAccount: { ...shipped.order.sellerAccount } }
+        : {}),
       recipientId: shipped.order.buyerId,
       tier: c.tier,
       commodity: shipped.commodity,
@@ -296,7 +311,12 @@ export function applyResidentLogisticsProjection(
     e.occurredAt !== w.clock.now
   )
     throw Error('invalid-logistics-commit');
-  const expected = decideResidentLogistics(w, p.actorId, p.command, e.id);
+  const sent = p.events.find((event) => event.type === 'ParcelSent');
+  const legacyPersonalShipment =
+    p.command.type === 'send' &&
+    sent?.type === 'ParcelSent' &&
+    sent.parcel.senderAccount === undefined;
+  const expected = decideResidentLogistics(w, p.actorId, p.command, e.id, legacyPersonalShipment);
   if (
     !expected.accepted ||
     !publicEqual(expected.events, p.events) ||

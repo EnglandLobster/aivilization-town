@@ -152,7 +152,8 @@ export function applyResidentPublicGovernanceProjection(
         if (
           !seat?.holder ||
           seat.holder.residentId !== pending.holderId ||
-          !Object.hasOwn(w.agents, pending.holderId)
+          !Object.hasOwn(w.agents, pending.holderId) ||
+          !(seat.holder.since <= first.at && first.at < seat.holder.until)
         )
           throw Error('public-office-notice-holder-mismatch');
         const checks = officeChecksOf(office.policy);

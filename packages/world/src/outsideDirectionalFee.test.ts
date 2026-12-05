@@ -417,6 +417,28 @@ describe('P1-4 review: replay refuses dropped spreads, zero money deltas and wro
       payload: { ...trade.payload, moneySupplyDelta: Number.NaN },
     } as WorldEvent;
     expect(() => applyWorldEvent(before, nanDelta)).toThrow('invalid-trade-event');
+    const cheapBuy = {
+      ...trade,
+      payload: {
+        ...trade.payload,
+        currencyQuantity: 1,
+        moneySupplyDelta: -1,
+        poolAfter: {
+          ...before.marketPools.Apple!,
+          commodityReserve: 99,
+          currencyReserve: 1_001,
+        },
+      },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, cheapBuy)).toThrow('invalid-trade-invariant');
+    const relabelled = {
+      ...trade,
+      payload: {
+        ...trade.payload,
+        poolAfter: { ...trade.payload.poolAfter, commodity: 'Bread' },
+      },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, relabelled)).toThrow('invalid-trade-pool-identity');
   });
 
   test('a v2 town cannot relabel its rebalance as v1, and λ beyond its r is refused', () => {
@@ -470,6 +492,16 @@ describe('P1-4 review: replay refuses dropped spreads, zero money deltas and wro
     } as WorldEvent;
     expect(() => applyWorldEvent(before, nanRebalance)).toThrow(
       'invalid-external-market-rebalance',
+    );
+    const relabelledRebalance = {
+      ...rebalance,
+      payload: {
+        ...rebalance.payload,
+        poolAfter: { ...rebalance.payload.poolAfter, commodity: 'Bread' },
+      },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, relabelledRebalance)).toThrow(
+      'invalid-external-market-pool-identity',
     );
   });
 });

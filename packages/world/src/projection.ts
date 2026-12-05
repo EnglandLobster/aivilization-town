@@ -94,6 +94,8 @@ import {
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
   economicAccount,
+  executeAmmBuy,
+  executeAmmSell,
   EXTERNAL_MARKET_LIQUIDITY_V2_VERSION,
   removeInventory,
   type AmmPool,
@@ -1484,6 +1486,34 @@ function applyWorldEventUnobserved(
       const near = (a: number, b: number) =>
         Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
       const buy = event.payload.side === 'buy';
+      // A pool keeps its commodity and region: a valid trade never relabels the pool it moved.
+      if (
+        beforePool !== undefined &&
+        (afterPool.commodity !== beforePool.commodity || afterPool.regionId !== beforePool.regionId)
+      )
+        throw Error('invalid-trade-pool-identity');
+      const execution = projection.townSafeguards?.policy.ammExecution !== undefined;
+      if (beforePool !== undefined && execution) {
+        const expected = buy
+          ? executeAmmBuy(beforePool, event.payload.commodityQuantity)
+          : executeAmmSell(beforePool, event.payload.commodityQuantity);
+        if (
+          expected.status !== 'filled' ||
+          !near(expected.trade.currencyDelta * (buy ? 1 : -1), event.payload.currencyQuantity) ||
+          !near(expected.trade.poolAfter.commodityReserve, afterPool.commodityReserve) ||
+          !near(expected.trade.poolAfter.currencyReserve, afterPool.currencyReserve)
+        )
+          throw Error('invalid-trade-amm-execution');
+      } else if (
+        beforePool !== undefined &&
+        (projection.outsideTrader !== undefined || event.payload.outsideSpread !== undefined)
+      ) {
+        // Market towns: the plain constant-product path never loses invariant. Synthetic legacy
+        // validation fixtures without the outside trader keep their historical shape.
+        const kBefore = beforePool.commodityReserve * beforePool.currencyReserve;
+        const kAfter = afterPool.commodityReserve * afterPool.currencyReserve;
+        if (kAfter < kBefore * (1 - 1e-9)) throw Error('invalid-trade-invariant');
+      }
       // The pool after a trade is a real execution, never the same reserves or a free inventory.
       // Legacy v1 towns without the outside trader keep their historical replay shape.
       if (
@@ -1625,6 +1655,12 @@ function applyWorldEventUnobserved(
         commodity: event.payload.commodityName,
       });
       const beforeRebalance = projection.marketPools[poolKey];
+      if (
+        beforeRebalance !== undefined &&
+        (event.payload.poolAfter.commodity !== beforeRebalance.commodity ||
+          event.payload.poolAfter.regionId !== beforeRebalance.regionId)
+      )
+        throw Error('invalid-external-market-pool-identity');
       const pricePreserving = projection.outsideTrader?.fee?.liquidity === 'price-preserving';
       const v2 = event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION;
       // The policy in force decides which rebalance a town may record: a price-preserving town

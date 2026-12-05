@@ -686,3 +686,96 @@ test('P1-2: replay refuses an in-force payment whose holder became a beneficiary
   };
   expect(() => applyWorldEvent(changed, real)).toThrow('public-office-notice-beneficiary-mismatch');
 });
+
+test('P1-2: a notice whose holder term ends exactly at the deadline lapses and cannot replay in force', () => {
+  const sim = new Sim({ ...genesis(NOTICE), treasury: 100_000 });
+  sim.world = {
+    ...sim.world,
+    enterprises: {
+      firm: {
+        enterpriseId: 'firm',
+        name: 'Firm',
+        ownerAgentId: asAgentId('b'),
+        occupationName: 'Cleaner',
+        balance: 0,
+        inventory: {},
+        maxEmployees: 1,
+        employeeAgentIds: [],
+        status: 'active',
+        foundedAt: 0,
+        cumulativeSales: 0,
+        cumulativePurchases: 0,
+        cumulativeWages: 0,
+      },
+    },
+  };
+  sim.governance({
+    type: 'act',
+    officeId: 'mayor',
+    action: {
+      kind: 'pay',
+      source: { kind: 'treasury' },
+      recipient: { kind: 'enterprise', id: 'firm' },
+      amount: 5_000,
+      purpose: 'review',
+    },
+  });
+  const act = Object.values(sim.world.publicGovernance!.authority.offices!.acts).find(
+    (a) => a.status === 'pending-notice',
+  )!;
+  const at = act.effectiveAt!;
+  const office = sim.world.publicGovernance!.authority.offices!;
+  const seat = office.seats.mayor!;
+  sim.world = {
+    ...sim.world,
+    publicGovernance: {
+      ...sim.world.publicGovernance!,
+      authority: {
+        ...sim.world.publicGovernance!.authority,
+        offices: {
+          ...office,
+          seats: {
+            ...office.seats,
+            mayor: {
+              ...seat,
+              holder: { ...seat.holder!, until: at },
+            },
+          },
+        },
+      },
+    },
+    clock: { ...sim.world.clock, now: at },
+  };
+  const treasury = sim.world.treasury;
+  const events = publicOfficeNoticesDueEvents({
+    projection: sim.world,
+    actorId: 'system',
+    requestId: 'p1-2-term',
+    simulationId: SIM,
+    nextSequence: 1,
+  });
+  const next = events.reduce(applyWorldEvent, sim.world);
+  expect(next.publicGovernance!.authority.offices!.acts[act.id]!.status).toBe('lapsed');
+  expect(next.publicGovernance!.authority.offices!.acts[act.id]!.lapsedReason).toBe(
+    'holder-no-longer-in-office',
+  );
+  expect(next.treasury).toBe(treasury);
+  const real = events[0]!;
+  if (real.type !== 'ResidentPublicGovernanceCommitted') throw Error('no notice');
+  const forged = {
+    ...real,
+    payload: {
+      ...real.payload,
+      events: [
+        {
+          type: 'PublicOfficeNoticeEnded' as const,
+          actId: act.id,
+          previousRevision: act.revision,
+          at,
+          outcome: 'in-force' as const,
+        },
+      ],
+    },
+  };
+  expect(() => applyWorldEvent(sim.world, forged)).toThrow('public-office-notice-holder-mismatch');
+});

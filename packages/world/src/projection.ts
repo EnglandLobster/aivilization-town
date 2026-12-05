@@ -93,6 +93,7 @@ import {
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
   economicAccount,
+  EXTERNAL_MARKET_LIQUIDITY_V2_VERSION,
   removeInventory,
   type AmmPool,
   type EconomicAccountSector,
@@ -1487,11 +1488,19 @@ function applyWorldEventUnobserved(
       }
       // outside-market-trader-v1: what the outside kept, out of a sale or on top of a buy.
       const outsideSpread = event.payload.outsideSpread;
+      // outside-directional-fee-v1 replay proof: the trade's side, pool and pool after the trade
+      // are the facts the integral needs, so a tampered side or pool key cannot pass.
       const spreadSupplyDelta = outsideSpread
         ? assertOutsideSpreadCharge(projection, outsideSpread, {
             eventId: event.id,
             payer: economicAccount(actorSector, actorId),
             poolAmount: event.payload.currencyQuantity,
+            side: event.payload.side,
+            poolKey: resolveMarketPoolKey({
+              regionId: event.payload.regionId,
+              commodity: event.payload.commodityName,
+            }),
+            poolAfter: event.payload.poolAfter,
           })
         : 0;
       const spread = outsideSpread?.amount ?? 0;
@@ -1551,6 +1560,37 @@ function applyWorldEventUnobserved(
         regionId: event.payload.regionId,
         commodity: event.payload.commodityName,
       });
+      if (event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION) {
+        // external-market-liquidity-v2 replay proof: both reserves scale by one λ, so the spot
+        // price is unchanged (relative error < 1e-12), and λ stays in the universal log-symmetric
+        // envelope [1/2, 2] implied by maxAdjustmentRatioPerCadence ∈ (0, 1].
+        const before = projection.marketPools[poolKey];
+        const after = event.payload.poolAfter;
+        if (before === undefined) throw Error('invalid-external-market-rebalance');
+        const commodityScale = after.commodityReserve / before.commodityReserve;
+        const currencyScale = after.currencyReserve / before.currencyReserve;
+        const spotBefore = before.currencyReserve / before.commodityReserve;
+        const spotAfter = after.currencyReserve / after.commodityReserve;
+        if (
+          !Number.isFinite(commodityScale) ||
+          !Number.isFinite(currencyScale) ||
+          !(commodityScale > 0) ||
+          !(currencyScale > 0) ||
+          Math.abs((spotAfter - spotBefore) / spotBefore) >= 1e-12 ||
+          Math.abs(Math.log(commodityScale) - Math.log(currencyScale)) > 1e-12 ||
+          Math.abs(Math.log(commodityScale)) > Math.log(2) + 1e-12 ||
+          Math.abs(
+            event.payload.commodityReserveDelta -
+              (after.commodityReserve - before.commodityReserve),
+          ) >
+            1e-9 * Math.max(1, Math.abs(after.commodityReserve)) ||
+          Math.abs(
+            event.payload.currencyReserveDelta - (after.currencyReserve - before.currencyReserve),
+          ) >
+            1e-9 * Math.max(1, Math.abs(after.currencyReserve))
+        )
+          throw Error('invalid-external-market-rebalance');
+      }
       return {
         ...projection,
         marketPools: { ...projection.marketPools, [poolKey]: event.payload.poolAfter },

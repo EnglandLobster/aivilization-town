@@ -14,23 +14,43 @@
 import type { ScaleTerms } from './townScale';
 import {
   assertCourtTerms,
+  assertLiveElectorateRule,
   assertPublicOffices,
   publicOfficesPolicy,
   townCourtsPolicy,
   type CourtTerms,
+  type LiveElectorateRule,
   type PublicOffice,
 } from '@aivilization/governance';
 import {
   assertLogisticsFoundingTerms,
   assertPublicEmploymentFoundingTerms,
+  assertPublicServiceProvisionTerms,
   assertPublicServicesFoundingTerms,
   assertPublicTransitTerms,
   publicTransitPolicy,
   type LogisticsFoundingTerms,
   type PublicEmploymentFoundingTerms,
+  type PublicServiceProvisionTerms,
   type PublicServicesFoundingTerms,
   type PublicTransitTerms,
 } from '@aivilization/society';
+
+/**
+ * public-electorate-live-v1: how a town's direct votes count residents still in town. It lives
+ * beside the other governance founding terms; absent keeps the founding roster and its absolute
+ * thresholds.
+ */
+export type PublicGovernanceTerms = {
+  readonly liveElectorate?: LiveElectorateRule;
+};
+
+const assertPublicGovernanceTerms = (terms: PublicGovernanceTerms): void => {
+  if (typeof terms !== 'object' || terms === null || Array.isArray(terms))
+    throw Error('invalid-public-governance-terms');
+  for (const key of Object.keys(terms)) if (key !== 'liveElectorate') throw Error(`unknown:${key}`);
+  if (terms.liveElectorate !== undefined) assertLiveElectorateRule(terms.liveElectorate);
+};
 
 export type InstitutionTerms = {
   /**
@@ -48,6 +68,13 @@ export type InstitutionTerms = {
   readonly publicServices?: PublicServicesFoundingTerms;
   /** Whether public recruitment opens its places per settlement or once for the town. */
   readonly publicEmployment?: PublicEmploymentFoundingTerms;
+  /**
+   * public-service-provision-v1: which occupations staff which service at which place kind, and
+   * whether the treasury backstops a service account. Absent: services are provided as before.
+   */
+  readonly publicServiceProvision?: PublicServiceProvisionTerms;
+  /** public-electorate-live-v1: votes count residents still in town. Absent: the founding roster. */
+  readonly publicGovernance?: PublicGovernanceTerms;
 };
 
 export const INSTITUTION_ENTRIES = [
@@ -57,6 +84,8 @@ export const INSTITUTION_ENTRIES = [
   'logistics',
   'publicServices',
   'publicEmployment',
+  'publicServiceProvision',
+  'publicGovernance',
 ] as const satisfies readonly (keyof InstitutionTerms)[];
 
 /**
@@ -87,4 +116,6 @@ export function assertInstitutionTerms(terms: InstitutionTerms, scale: ScaleTerm
   entry('logistics', terms.logistics, assertLogisticsFoundingTerms);
   entry('publicServices', terms.publicServices, assertPublicServicesFoundingTerms);
   entry('publicEmployment', terms.publicEmployment, assertPublicEmploymentFoundingTerms);
+  entry('publicServiceProvision', terms.publicServiceProvision, assertPublicServiceProvisionTerms);
+  entry('publicGovernance', terms.publicGovernance, assertPublicGovernanceTerms);
 }

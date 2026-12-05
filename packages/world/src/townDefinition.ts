@@ -43,7 +43,11 @@ import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { assertCreditTerms, type CreditTerms } from '@aivilization/credit';
 import { assertEconomyTerms, type EconomyTerms } from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
-import { assertSocietyTerms, type SocietyTerms } from '@aivilization/society';
+import {
+  assertPublicServiceProvisionForTown,
+  assertSocietyTerms,
+  type SocietyTerms,
+} from '@aivilization/society';
 import { assertMaterialsTerms, type MaterialsTerms } from '@aivilization/materials';
 import {
   assertPremisesTerms,
@@ -189,6 +193,13 @@ export function assertTownDefinition(definition: TownDefinition): void {
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
 
+  if (definition.institutions.publicServiceProvision !== undefined)
+    part('institutions:publicServiceProvision', () =>
+      assertPublicServiceProvisionForTown(
+        definition.institutions.publicServiceProvision!,
+        society.occupations,
+      ),
+    );
   const occupations = new Set(society.occupations.occupations.map((occupation) => occupation.name));
   for (const name of Object.keys(
     society.jobApplication.recruitmentCycle.occupationCapacityOverrides,

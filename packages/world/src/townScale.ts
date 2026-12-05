@@ -16,9 +16,11 @@
 import {
   assertCourtScale,
   assertOfficeChecks,
+  assertOfficeNotice,
   assertOfficeScale,
   type CourtScale,
   type OfficeChecks,
+  type OfficeNotice,
   type OfficeScale,
 } from '@aivilization/governance';
 import {
@@ -46,6 +48,11 @@ export type ScaleTerms = {
    * that runs public-offices-v3; absent there, the governance baseline applies.
    */
   readonly officeChecks?: OfficeChecks;
+  /**
+   * public-offices-v4 (needs officeChecks): how long a setting act, a large payment and a new
+   * holder wait before taking effect. Absent there, no act is published.
+   */
+  readonly officeNotice?: OfficeNotice;
 };
 
 export const SCALE_ENTRIES = [
@@ -55,6 +62,7 @@ export const SCALE_ENTRIES = [
   'publicServices',
   'materials',
   'officeChecks',
+  'officeNotice',
 ] as const satisfies readonly (keyof ScaleTerms)[];
 
 /** Each present entry by its owner's validator; no other keys. Throws `<entry>:<detail>`. */
@@ -76,4 +84,5 @@ export function assertScaleTerms(terms: ScaleTerms): void {
   entry('publicServices', terms.publicServices, assertPublicServicesScale);
   entry('materials', terms.materials, assertMaterialsScale);
   entry('officeChecks', terms.officeChecks, assertOfficeChecks);
+  entry('officeNotice', terms.officeNotice, assertOfficeNotice);
 }

@@ -337,7 +337,7 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(
         input,
         'AgentTrade',
-        `max-currency-in-exceeded: total ${required} (pool ${currencyRequired} + outside fee ${outsideFee}) > ${payload.maxCurrencyIn}`,
+        `max-currency-in-exceeded: total ${required} (pool ${currencyRequired} + outside fee ${outsideFee}) > ${payload.maxCurrencyIn} (quote includes the outside fee)`,
       );
     }
     const availableBalance = enterprise?.balance ?? agent.balance;

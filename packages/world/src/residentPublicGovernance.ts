@@ -427,6 +427,21 @@ export function residentPublicGovernanceCommand(
     const noticeMs = notice ? officeNoticeMs(notice, c.action, context?.treasury ?? 0) : undefined;
     const replaced = standingSetting(input.projection, c.action.kind, input.standingPolicies);
     // public-offices-v4: an announced act is still decided now as a feasibility check; only the
+    // recorded effect waits for its deadline. The parameter-step bound is part of that check, so a
+    // step no office could take is refused when issued rather than found out at the deadline.
+    if (noticeMs !== undefined && state.authority.offices && replaced) {
+      const checks = officeChecksOf(state.authority.offices.policy);
+      if (
+        checks &&
+        officeParameterStepViolation(
+          officeDayBaseline(state.authority.offices, c.action.kind, at) ?? replaced.action,
+          c.action,
+          checks.maxParameterStep,
+        )
+      )
+        return no('public-office-parameter-step-too-large');
+    }
+    // public-offices-v4: an announced act is still decided now as a feasibility check; only the
     // recorded effect waits for its deadline.
     const d = decidePublicEffects(input, ready.authorization, eventId);
     if (!d.accepted) return d;

@@ -91,6 +91,7 @@ import { applyResidentCommerceProjection } from './projectionReducers/residentCo
 import {
   addInventory,
   assertMoneySupplyDelta,
+  buyWithCurrency,
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
   economicAccount,
@@ -1493,17 +1494,37 @@ function applyWorldEventUnobserved(
       )
         throw Error('invalid-trade-pool-identity');
       const execution = projection.townSafeguards?.policy.ammExecution !== undefined;
-      if (beforePool !== undefined && execution) {
-        const expected = buy
-          ? executeAmmBuy(beforePool, event.payload.commodityQuantity)
-          : executeAmmSell(beforePool, event.payload.commodityQuantity);
-        if (
-          expected.status !== 'filled' ||
-          !near(expected.trade.currencyDelta * (buy ? 1 : -1), event.payload.currencyQuantity) ||
-          !near(expected.trade.poolAfter.commodityReserve, afterPool.commodityReserve) ||
-          !near(expected.trade.poolAfter.currencyReserve, afterPool.currencyReserve)
-        )
-          throw Error('invalid-trade-amm-execution');
+      if (execution) {
+        if (beforePool === undefined) throw Error('invalid-trade-amm-execution');
+        const matches = (trade: {
+          readonly currencyDelta: number;
+          readonly commodityDelta: number;
+          readonly poolAfter: AmmPool;
+        }) =>
+          near(trade.currencyDelta * (buy ? 1 : -1), event.payload.currencyQuantity) &&
+          near(Math.abs(trade.commodityDelta), event.payload.commodityQuantity) &&
+          near(trade.poolAfter.commodityReserve, afterPool.commodityReserve) &&
+          near(trade.poolAfter.currencyReserve, afterPool.currencyReserve);
+        let valid = false;
+        if (buy) {
+          const sized = executeAmmBuy(beforePool, event.payload.commodityQuantity);
+          valid = sized.status === 'filled' && matches(sized.trade);
+          if (!valid) {
+            try {
+              // A budget buy records the currency spent, so replay it from that side too.
+              const budget = buyWithCurrency(beforePool, event.payload.currencyQuantity, {
+                minCommodityOut: event.payload.commodityQuantity,
+              });
+              valid = budget.status === 'filled' && matches(budget.trade);
+            } catch {
+              valid = false;
+            }
+          }
+        } else {
+          const sized = executeAmmSell(beforePool, event.payload.commodityQuantity);
+          valid = sized.status === 'filled' && matches(sized.trade);
+        }
+        if (!valid) throw Error('invalid-trade-amm-execution');
       } else if (
         beforePool !== undefined &&
         (projection.outsideTrader !== undefined || event.payload.outsideSpread !== undefined)

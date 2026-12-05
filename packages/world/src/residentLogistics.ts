@@ -313,7 +313,7 @@ export function applyResidentLogisticsProjection(
     throw Error('invalid-logistics-commit');
   const sent = p.events.find((event) => event.type === 'ParcelSent');
   const legacyPersonalShipment =
-    p.command.type === 'send' &&
+    (p.command.type === 'send' || p.command.type === 'ship-order') &&
     sent?.type === 'ParcelSent' &&
     sent.parcel.senderAccount === undefined;
   const expected = decideResidentLogistics(w, p.actorId, p.command, e.id, legacyPersonalShipment);

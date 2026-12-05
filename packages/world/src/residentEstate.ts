@@ -16,6 +16,7 @@ import {
   commerceEscrowBalance,
   commerceEscrowStock,
   type CommerceEvent,
+  type Order,
 } from '@aivilization/commerce';
 import {
   applyCreditV2DomainEvent,
@@ -40,7 +41,12 @@ import {
   type MaterialEvent,
   type MaterialStock,
 } from '@aivilization/materials';
-import { asAgentId, asLoanId, createEventEnvelope } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  asLoanId,
+  canonicalJsonDigest,
+  createEventEnvelope,
+} from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { settleDepartedProductiveWageEvent } from './productiveWages';
@@ -698,6 +704,29 @@ export function applyResidentEstateProjection(
     }
   }
   const closing = new Set(p.closedEnterprises);
+  // Replay asks the owning commerce rules what every order must become; it never keeps a second
+  // hand-written final-state table that can drift from the decision.
+  const expectedOrders = new Map<string, Order>();
+  if (w.residentCommerce) {
+    const sellerOperational = (enterpriseId: string) => {
+      const enterprise = w.enterprises[enterpriseId];
+      return enterprise !== undefined && isEnterpriseOperational(enterprise);
+    };
+    const buyerClosure = closeCommerceOfDeceased(
+      w.residentCommerce,
+      id,
+      at,
+      (residentId) => Object.hasOwn(w.agents, residentId),
+      sellerOperational,
+    );
+    for (const event of buyerClosure.events)
+      if (event.type === 'OrderChanged') expectedOrders.set(event.order.id, event.order);
+    for (const enterpriseId of p.closedEnterprises) {
+      const closure = closeCommerceOfEnterprise(w.residentCommerce, enterpriseId, at);
+      for (const event of closure.events)
+        if (event.type === 'OrderChanged') expectedOrders.set(event.order.id, event.order);
+    }
+  }
   let next: WorldProjection = w;
   // 1. Commerce: escrow and held goods move only as its own events record.
   if (p.commerce.length) {
@@ -723,16 +752,11 @@ export function applyResidentEstateProjection(
         fail('estate-commerce-must-involve-the-dead');
       if (ev.type === 'OrderChanged') {
         const previous = state.orders[ev.order.id];
+        const expected = expectedOrders.get(ev.order.id);
+        if (expected && canonicalJsonDigest(expected) !== canonicalJsonDigest(ev.order))
+          fail('estate-commerce-order-rule-mismatch');
         const seller = previous?.sellerAccount && w.enterprises[previous.sellerAccount.id];
         if (previous && seller && !isEnterpriseOperational(seller)) {
-          const delivered =
-            previous.status === 'delivered' ||
-            (previous.status === 'disputed' && previous.delivered);
-          const finalState = delivered
-            ? ev.order.status === 'refunded' &&
-              near(ev.order.refunded, previous.refunded + previous.escrow)
-            : ev.order.status === 'cancelled';
-          if (!finalState) fail('estate-commerce-stopped-enterprise-final-state');
           // No escrow may be recorded as received by a stopped enterprise.
           if ((cashDelta.get(`enterprise:${previous.sellerAccount!.id}`) ?? 0) > 1e-9)
             fail('estate-commerce-stopped-enterprise-payee');

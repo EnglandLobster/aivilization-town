@@ -193,3 +193,18 @@ test('P1-9: a dead buyer’s shipped order with a stopped seller is cancelled, n
   expect(changed.order).toMatchObject({ status: 'cancelled', escrow: 0, stockHeld: 0 });
   expect(closure.cash).toContainEqual({ to: 'buyer', amount: 20 });
 });
+
+test('P1-9: a kept-disputed enterprise order with a stopped seller settles to the buyer', () => {
+  const s = state(order('disputed', { delivered: false }), offer());
+  const closure = closeCommerceOfDeceased(
+    s,
+    'buyer',
+    10,
+    () => false,
+    () => false,
+  );
+  const changed = closure.events.find((e) => e.type === 'OrderChanged');
+  if (changed?.type !== 'OrderChanged') throw Error('no order event');
+  expect(changed.order).toMatchObject({ status: 'settled', escrow: 0 });
+  expect(closure.cash).toContainEqual({ to: 'buyer', amount: 20 });
+});

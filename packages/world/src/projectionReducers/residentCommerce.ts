@@ -5,7 +5,11 @@ import {
   type CommerceState,
 } from '@aivilization/commerce';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
-import { applyEnterpriseCommerceCash, enterpriseMayOperate } from '@aivilization/enterprise';
+import {
+  applyEnterpriseCommerceCash,
+  enterpriseMayOperate,
+  isEnterpriseOperational,
+} from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
@@ -58,6 +62,73 @@ export function applyResidentCommerceProjection(
           role === proposedBy
         )
           throw new Error('commerce-settlement-counterparty-required');
+        // The accepted statement is the actor's own signature, and the money/goods endpoints
+        // must be exactly the proposal's, never a third party.
+        const statement = event.order.statements.at(-1);
+        if (!statement || statement.kind !== 'settlement-accepted' || statement.authorId !== actor)
+          throw new Error('commerce-settlement-statement-mismatch');
+        const refund = before.refundAmount;
+        const released = previous.escrow - refund;
+        const sellerAvailable =
+          previous.sellerAccount === undefined ||
+          (() => {
+            const seller = w.enterprises[previous.sellerAccount.id];
+            return seller !== undefined && isEnterpriseOperational(seller);
+          })();
+        const sellerAccount = previous.sellerAccount
+          ? `enterprise:${previous.sellerAccount.id}`
+          : `agent:${previous.sellerId}`;
+        const expectedCash: { to: string; amount: number }[] = [];
+        if (refund > 0) expectedCash.push({ to: `agent:${previous.buyerId}`, amount: refund });
+        if (released > 0)
+          expectedCash.push({
+            to: sellerAvailable ? sellerAccount : `agent:${previous.buyerId}`,
+            amount: released,
+          });
+        const actualCash = e.payload.transactions
+          .flatMap((transaction) => transaction.entries)
+          .filter(
+            (entry) =>
+              entry.amount > 0 && entry.account.accountId !== 'public-service:resident-commerce',
+          )
+          .map((entry) => ({
+            to: entry.account.accountId,
+            amount: entry.amount,
+          }))
+          .sort((left, right) => left.to.localeCompare(right.to) || left.amount - right.amount);
+        expectedCash.sort(
+          (left, right) => left.to.localeCompare(right.to) || left.amount - right.amount,
+        );
+        if (
+          actualCash.length !== expectedCash.length ||
+          actualCash.some(
+            (entry, index) =>
+              entry.to !== expectedCash[index]!.to || entry.amount !== expectedCash[index]!.amount,
+          )
+        )
+          throw new Error('commerce-settlement-cash-endpoint-mismatch');
+        const expectedStock =
+          previous.stockHeld > 0
+            ? [
+                {
+                  to: previous.sellerAccount ? previous.sellerAccount.id : previous.sellerId,
+                  toKind: previous.sellerAccount ? ('enterprise' as const) : undefined,
+                  commodity: previous.commodity,
+                  quantity: previous.stockHeld,
+                },
+              ]
+            : [];
+        const actualStock = e.payload.stockTransfers
+          .map((transfer) => ({
+            to: transfer.to,
+            toKind: transfer.toKind,
+            commodity: transfer.commodity,
+            quantity: transfer.quantity,
+          }))
+          .sort((left, right) => left.to.localeCompare(right.to));
+        expectedStock.sort((left, right) => left.to.localeCompare(right.to));
+        if (JSON.stringify(actualStock) !== JSON.stringify(expectedStock))
+          throw new Error('commerce-settlement-stock-endpoint-mismatch');
       }
     }
     state = applyCommerceEvent(state, event);

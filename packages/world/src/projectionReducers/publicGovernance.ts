@@ -143,10 +143,10 @@ export function applyResidentPublicGovernanceProjection(
     else if (first.type === 'PublicOfficeNoticeEnded') {
       const pending = current.authority.offices?.acts[first.actId];
       if (!pending) throw Error('public-office-notice-target-missing');
-      if (first.outcome === 'in-force' && pending.action.kind === 'pay') {
-        // A published payment is a new decision on the world at its deadline: the holder must
-        // still be in office, the current beneficiary relation must be clear, and the actual
-        // 24h payments must leave room. Replay must not accept a forged in-force event.
+      if (first.outcome === 'in-force') {
+        // Every published act takes effect only on the world at its deadline: the holder must
+        // still hold that seat, strictly inside the term. This covers setting acts as well as pay.
+        if (!current.authority.offices) throw Error('public-office-notice-holder-mismatch');
         const office = current.authority.offices;
         const seat = office.seats[pending.officeId];
         if (
@@ -156,6 +156,12 @@ export function applyResidentPublicGovernanceProjection(
           !(seat.holder.since <= first.at && first.at < seat.holder.until)
         )
           throw Error('public-office-notice-holder-mismatch');
+      }
+      if (first.outcome === 'in-force' && pending.action.kind === 'pay') {
+        // A published payment is a new decision on the world at its deadline: the current
+        // beneficiary relation must be clear and the actual 24h payments must leave room.
+        const office = current.authority.offices;
+        if (!office) throw Error('public-office-notice-holder-mismatch');
         const checks = officeChecksOf(office.policy);
         if (!checks) throw Error('public-office-notice-checks-missing');
         const context = publicOfficeActContext(

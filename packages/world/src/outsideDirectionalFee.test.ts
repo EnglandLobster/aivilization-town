@@ -522,3 +522,38 @@ test('P1-5: a tiny sell whose fee reaches its proceeds is unquotable and cleanly
     'trade-net-proceeds-non-positive',
   );
 });
+
+test('P1-4: a budget buy replays and ammExecution requires the pool before the trade', () => {
+  const deep = new Sim(
+    appleWorld({
+      marketPools: [
+        { commodity: 'Apple', commodityReserve: 100_000, currencyReserve: 1_000_000_000 },
+      ],
+    }),
+  );
+  deep.enableAmm();
+  const bought = deep.command(
+    'AgentTrade',
+    { side: 'buy', commodityName: 'Apple', quantity: 0.0001, currencyBudget: 3 },
+    'trader',
+  );
+  expect(bought[0]?.type, rejected(bought) ?? '').toBe('TradeExecuted');
+
+  const empty = new Sim(
+    createWorldProjection({
+      agents: [agent('trader', 100_000, { Apple: 100 })],
+      moneySupply: 100_000,
+      clock: { now: 0, tickDurationMs: 1_000 },
+    }),
+  );
+  empty.enableAmm();
+  const template = new Sim(appleWorld());
+  template.enableAmm();
+  const [real] = template.command(
+    'AgentTrade',
+    { side: 'buy', commodityName: 'Apple', quantity: 1 },
+    'trader',
+  );
+  if (real?.type !== 'TradeExecuted') throw Error('no trade');
+  expect(() => applyWorldEvent(empty.world, real)).toThrow('invalid-trade-amm-execution');
+});

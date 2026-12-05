@@ -457,4 +457,33 @@ test('P1-7: a settlement acceptance without actorId cannot replay for an enterpr
   void _actor;
   const forged = { ...event, payload };
   expect(() => applyWorldEvent(before, forged)).toThrow('commerce-settlement-actor-required');
+  const orderEvent = event.payload.events.find((e) => e.type === 'OrderChanged');
+  if (orderEvent?.type !== 'OrderChanged') throw Error('no order event');
+  const statements = [...orderEvent.order.statements];
+  statements[statements.length - 1] = {
+    ...statements.at(-1)!,
+    authorId: 'third',
+  };
+  const forgedStatement = {
+    ...event,
+    payload: {
+      ...event.payload,
+      events: [{ ...orderEvent, order: { ...orderEvent.order, statements } }],
+    },
+  };
+  expect(() => applyWorldEvent(before, forgedStatement)).toThrow(
+    'commerce-settlement-statement-mismatch',
+  );
+  const transactions = event.payload.transactions.map((transaction) => ({
+    ...transaction,
+    entries: transaction.entries.map((entry) =>
+      entry.amount > 0 && entry.account.accountId !== 'public-service:resident-commerce'
+        ? { ...entry, account: { ...entry.account, accountId: 'agent:third' } }
+        : entry,
+    ),
+  }));
+  const forgedCash = { ...event, payload: { ...event.payload, transactions } };
+  expect(() => applyWorldEvent(before, forgedCash)).toThrow(
+    'commerce-settlement-cash-endpoint-mismatch',
+  );
 });

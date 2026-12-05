@@ -342,6 +342,17 @@ test('P1-7: a settlement needs the other side, not another manager of the same e
     true,
   );
   expect(h.call('buyer', { type: 'orders.pay', id: 'o', expectedRevision: 2 }).accepted).toBe(true);
+  // The buyer joining the seller firm must not become a seller of their own order.
+  (h.enterprise.operators as Set<string>).add('buyer');
+  (h.enterprise.insiders as Set<string>).add('buyer');
+  expect(
+    h.call('buyer', {
+      type: 'orders.refund',
+      id: 'o',
+      expectedRevision: 3,
+      amount: 5,
+    }),
+  ).toMatchObject({ accepted: false });
   expect(
     h.call('pub', {
       type: 'orders.propose-settlement',
@@ -360,6 +371,22 @@ test('P1-7: a settlement needs the other side, not another manager of the same e
       accept: true,
     }),
   ).toMatchObject({ accepted: false, reason: 'counterparty-consent-required' });
+  const proposedState = h.s();
+  const proposal = proposedState.orders.o!.settlement!;
+  const forged = {
+    ...proposedState.orders.o!,
+    revision: 5,
+    status: 'settled' as const,
+    settlement: {
+      ...proposal,
+      status: 'accepted' as const,
+      respondedBy: 'successor',
+      respondedByRole: 'seller' as const,
+    },
+  };
+  expect(() => applyCommerceEvent(proposedState, { type: 'OrderChanged', order: forged })).toThrow(
+    'commerce-settlement-counterparty-required',
+  );
   expect(
     h.call('buyer', {
       type: 'orders.respond-settlement',

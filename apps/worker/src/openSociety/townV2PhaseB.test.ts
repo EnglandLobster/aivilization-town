@@ -307,3 +307,72 @@ test('phase B also runs in a two-district town-v2, and the directory replays', (
   clean.push(() => reopened.close());
   expect(JSON.stringify(reopened.state)).toBe(before);
 });
+
+test('P1-6: an enterprise return is collected by the current manager, then the order can cancel', () => {
+  const t = town();
+  const [owner, buyer, successor] = t.ids;
+  t.ok(owner, 'world.found_enterprise', {
+    enterpriseId: 'ent',
+    name: 'Ent',
+    occupationName: 'Cleaner',
+    initialCapital: 100,
+    maxEmployees: 2,
+  });
+  t.ok(owner, 'world.trade', {
+    side: 'buy',
+    commodityName: 'Apple',
+    quantity: 2,
+    enterpriseId: 'ent',
+  });
+  t.advance(300_000, 'stock');
+  for (const id of [owner, buyer])
+    if (t.r.state.world.agents[id]!.locationId !== 'market')
+      t.ok(id, 'world.move', { targetLocationId: 'market' });
+  t.advanceTo(t.r.state.world.clock.now + 2 * HOUR, 'gather');
+  t.ok(owner, 'offers.publish', {
+    id: 'ship',
+    kind: 'goods',
+    commodity: 'Apple',
+    description: 'shipped apples',
+    unitPrice: 5,
+    maxQuantity: 2,
+    asEnterpriseId: 'ent',
+    deliveryMode: 'shipped',
+  });
+  t.ok(buyer, 'orders.create', {
+    id: 'o',
+    offerId: 'ship',
+    offerRevision: 1,
+    quantity: 1,
+    pickupPointId: 'market',
+  });
+  t.ok(owner, 'orders.accept', { id: 'o', expectedRevision: 1 });
+  t.ok(buyer, 'orders.pay', { id: 'o', expectedRevision: 2 });
+  t.ok(owner, 'parcels.send', { orderId: 'o', expectedRevision: 3, tier: 'standard' });
+  const parcel = Object.values(t.r.state.world.residentLogistics!.parcels)[0]!;
+  t.ok(owner, 'resources.offer', {
+    kind: 'enterprise',
+    id: 'ent',
+    expectedRevision: 1,
+    expectedControlVersion: 1,
+    target: { kind: 'resident', id: successor },
+    expiresAt: t.r.state.world.clock.now + HOUR,
+    terms: 'Management only.',
+  });
+  t.ok(successor, 'resources.accept', {
+    kind: 'enterprise',
+    id: 'ent',
+    expectedRevision: 2,
+    expectedControlVersion: 2,
+  });
+  t.advanceTo(parcel.returnsAt + 1, 'return');
+  if (t.r.state.world.agents[successor]!.locationId !== 'market')
+    t.ok(successor, 'world.move', { targetLocationId: 'market' });
+  t.advanceTo(t.r.state.world.clock.now + 2 * HOUR, 'successor-arrives');
+  const former = t.call(owner, 'parcels.collect', { id: parcel.id });
+  expect(former.ok, former.error).toBe(false);
+  t.ok(successor, 'parcels.collect', { id: parcel.id });
+  expect(t.r.state.world.enterprises.ent!.inventory.Apple).toBe(2);
+  t.ok(buyer, 'orders.cancel', { id: 'o', expectedRevision: 4 });
+  expect(t.r.state.world.residentCommerce!.orders.o!.status).toBe('cancelled');
+});

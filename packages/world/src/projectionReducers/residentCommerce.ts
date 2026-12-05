@@ -5,6 +5,7 @@ import {
   type CommerceState,
 } from '@aivilization/commerce';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
+import { applyEnterpriseCommerceCash, enterpriseMayOperate } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
 import { recordTownPrices } from '../outsideTrader';
@@ -16,7 +17,39 @@ export function applyResidentCommerceProjection(
   if (e.payload.policyVersion !== 'resident-commerce-v1')
     throw new Error('unsupported-commerce-policy');
   let state: CommerceState | undefined = w.residentCommerce;
-  for (const event of e.payload.events) state = applyCommerceEvent(state, event);
+  for (const event of e.payload.events) {
+    if (event.type === 'OrderChanged' && e.payload.actorId !== undefined) {
+      const previous = state?.orders[event.order.id];
+      const before = previous?.settlement;
+      const after = event.order.settlement;
+      if (previous && before && after?.status === 'accepted') {
+        const actor = e.payload.actorId;
+        const seller =
+          previous.sellerAccount === undefined
+            ? previous.sellerId === actor
+            : (() => {
+                const enterprise = w.enterprises[previous.sellerAccount.id];
+                return enterprise !== undefined && enterpriseMayOperate(enterprise, actor, 'trade');
+              })();
+        const role =
+          actor === previous.buyerId
+            ? 'buyer'
+            : actor !== previous.buyerId && seller
+              ? 'seller'
+              : undefined;
+        const proposedBy =
+          before.proposedByRole ?? (before.authorId === previous.buyerId ? 'buyer' : 'seller');
+        if (
+          role === undefined ||
+          (after.respondedBy !== undefined && after.respondedBy !== actor) ||
+          (after.respondedByRole !== undefined && after.respondedByRole !== role) ||
+          role === proposedBy
+        )
+          throw new Error('commerce-settlement-counterparty-required');
+      }
+    }
+    state = applyCommerceEvent(state, event);
+  }
   if (!state) throw new Error('missing-commerce-state');
   const agents = { ...w.agents };
   const enterprises = { ...w.enterprises };
@@ -35,18 +68,12 @@ export function applyResidentCommerceProjection(
       ) {
         const id = entry.account.accountId.slice('enterprise:'.length),
           enterprise = enterprises[id];
-        if (!enterprise || enterprise.balance + entry.amount < 0)
+        if (!enterprise) throw new Error('invalid-commerce-balance');
+        try {
+          enterprises[id] = applyEnterpriseCommerceCash(enterprise, entry.amount);
+        } catch {
           throw new Error('invalid-commerce-balance');
-        // A commerce sale is enterprise revenue: keep retained earnings (and gross sales) in step
-        // with the balance, or a firm could sell through the counter and close tax-free.
-        enterprises[id] = {
-          ...enterprise,
-          balance: enterprise.balance + entry.amount,
-          retainedEarnings: (enterprise.retainedEarnings ?? 0) + entry.amount,
-          ...(entry.amount > 0
-            ? { cumulativeSales: enterprise.cumulativeSales + entry.amount }
-            : {}),
-        };
+        }
         enterprisesChanged = true;
         continue;
       }

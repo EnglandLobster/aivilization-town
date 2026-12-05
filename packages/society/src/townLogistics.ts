@@ -183,13 +183,18 @@ export type Parcel = {
   readonly orderId?: string;
   /** The sender's own words; no effect. */
   readonly note?: string;
-  readonly status: 'sent' | 'collected';
+  readonly status: 'sent' | 'collected' | 'cancelled';
   readonly collectedAt?: number;
   readonly collectedBy?: string;
+  /** The sender side took the returned goods back; the parcel is no longer on its way. */
+  readonly returnedToSender?: true;
+  /** Cancelled with an enterprise's estate: no collection is possible after this. */
+  readonly cancelledAt?: number;
+  readonly cancelledReason?: string;
 };
 export type ParcelPhase = 'in-transit' | 'waiting' | 'returning' | 'returned' | 'collected';
 export function parcelPhase(p: Parcel, at: number): ParcelPhase {
-  if (p.status === 'collected') return 'collected';
+  if (p.status !== 'sent') return 'collected';
   if (at < p.arrivesAt) return 'in-transit';
   if (at < p.holdUntil) return 'waiting';
   if (at < p.returnsAt) return 'returning';
@@ -246,6 +251,8 @@ export type LogisticsEvent =
       readonly by: string;
       readonly role: 'recipient' | 'sender';
       readonly at: number;
+      /** The sender account's current manager collected, not the recorded signer. */
+      readonly senderMayCollect?: true;
     };
 
 /** The network as founded on `founding` (`logisticsTermsForSettlements` of the town's terms). */
@@ -429,6 +436,8 @@ export function decideParcelCollection(
     readonly actorId: string;
     readonly at: number;
     readonly locationId: string | null;
+    /** The actor currently manages the enterprise sender account. */
+    readonly senderMayCollect?: boolean;
   },
 ):
   | {
@@ -437,14 +446,27 @@ export function decideParcelCollection(
     }
   | Refusal {
   const p = Object.hasOwn(s.parcels, input.parcelId) ? s.parcels[input.parcelId] : undefined;
-  if (!p || (p.senderId !== input.actorId && p.recipientId !== input.actorId))
+  if (
+    !p ||
+    (p.senderId !== input.actorId &&
+      p.recipientId !== input.actorId &&
+      !(p.senderAccount !== undefined && input.senderMayCollect === true))
+  )
     return no('parcel-not-found');
   const where = parcelWaitsFor(p, input.at);
   if (!where) return no('parcel-already-collected');
   if (where.phase === 'in-transit') return no(`parcel-in-transit:arrives-at:${p.arrivesAt}`);
   if (where.phase === 'returning')
     return no(`parcel-returning-to-sender:back-at:${p.originId}:at:${p.returnsAt}`);
-  if (where.for !== input.actorId)
+  const senderMayCollect =
+    where.phase === 'returned' && p.senderAccount !== undefined && input.senderMayCollect === true;
+  const authorized =
+    where.phase === 'waiting'
+      ? where.for === input.actorId
+      : p.senderAccount !== undefined
+        ? senderMayCollect
+        : where.for === input.actorId;
+  if (!authorized)
     return no(
       where.phase === 'waiting'
         ? `parcel-waits-for-its-recipient-until:${p.holdUntil}`
@@ -460,6 +482,7 @@ export function decideParcelCollection(
       by: input.actorId,
       role: where.phase === 'waiting' ? 'recipient' : 'sender',
       at: input.at,
+      ...(senderMayCollect ? { senderMayCollect: true as const } : {}),
     },
   };
 }
@@ -517,7 +540,10 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
   const phase = parcelPhase(p, e.at);
   if (
     (e.role === 'recipient' && (phase !== 'waiting' || e.by !== p.recipientId)) ||
-    (e.role === 'sender' && (phase !== 'returned' || e.by !== p.senderId))
+    (e.role === 'sender' &&
+      (phase !== 'returned' ||
+        (e.by !== p.senderId && !(p.senderAccount !== undefined && e.senderMayCollect === true)) ||
+        (e.senderMayCollect === true && p.senderAccount === undefined)))
   )
     fail();
   const open = { ...s.open };
@@ -541,6 +567,7 @@ export function applyLogisticsEvent(s: TownLogisticsState, e: LogisticsEvent): T
         status: 'collected',
         collectedAt: e.at,
         collectedBy: e.by,
+        ...(e.role === 'sender' ? { returnedToSender: true as const } : {}),
       },
     },
     open,

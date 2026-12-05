@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { asLocationId } from '@aivilization/sim-core';
 import { commerceEscrowBalance } from '@aivilization/commerce';
+import {
+  ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY,
+  assessEnterpriseClosureDividendTax,
+} from '@aivilization/enterprise';
 import { estateCashBalance } from '@aivilization/economy';
 import type { WorldProjection } from '@aivilization/world';
 import { digest, verifyOpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
@@ -121,6 +125,8 @@ function totals(w: WorldProjection) {
   for (const o of Object.values(w.residentCommerce?.offers ?? {}))
     if (o.counter && (o.shelf ?? 0) > 0) add({ [o.commodity]: o.shelf! });
   for (const c of Object.values(w.residentExits?.materials.records ?? {})) add(c.held);
+  for (const p of Object.values(w.residentLogistics?.parcels ?? {}))
+    if (p.status === 'sent') add({ [p.commodity]: p.quantity });
   const money =
     Object.values(w.agents).reduce((n, a) => n + a.balance, 0) +
     Object.values(w.enterprises).reduce((n, e) => n + e.balance, 0) +
@@ -572,5 +578,113 @@ test('P1-9: an owner’s death settles the enterprise’s open orders and counte
   expect(t.w.agents[b]!.balance).toBeCloseTo(bBefore, 6);
   expect(commerceEscrowBalance(t.w.residentCommerce!)).toBeCloseTo(0, 9);
   expect(t.w.enterprises.ent!.inventory).toEqual({});
+  expectConservedAroundDeathsAndSettlements(t);
+});
+
+test('P1-9: a shipped enterprise order is recalled when its owner dies, so the buyer cannot collect and keep a refund', () => {
+  const t = town({
+    count: 2,
+    profile: 'town-v2',
+    bodies: { 0: dying(10) },
+    places: { 0: 'market', 1: 'market' },
+  });
+  const [a, b] = t.ids as [string, string];
+  t.ok(a, 'world.found_enterprise', {
+    enterpriseId: 'ent',
+    name: 'Ent',
+    occupationName: 'Cleaner',
+    initialCapital: 100,
+    maxEmployees: 2,
+  });
+  t.ok(a, 'world.trade', {
+    side: 'buy',
+    commodityName: 'Apple',
+    quantity: 4,
+    enterpriseId: 'ent',
+  });
+  t.advance(300_000);
+  t.ok(a, 'offers.publish', {
+    id: 'ship',
+    kind: 'goods',
+    commodity: 'Apple',
+    description: 'shipped apples',
+    unitPrice: 5,
+    maxQuantity: 2,
+    asEnterpriseId: 'ent',
+    deliveryMode: 'shipped',
+  });
+  t.ok(b, 'orders.create', {
+    id: 'ship-order',
+    offerId: 'ship',
+    offerRevision: 1,
+    quantity: 1,
+    pickupPointId: 'workshop',
+  });
+  t.ok(a, 'orders.accept', { id: 'ship-order', expectedRevision: 1 });
+  const before = t.w.agents[b]!.balance;
+  t.ok(b, 'orders.pay', { id: 'ship-order', expectedRevision: 2 });
+  t.ok(a, 'parcels.send', { orderId: 'ship-order', expectedRevision: 3, tier: 'standard' });
+  const parcel = Object.values(t.w.residentLogistics!.parcels)[0]!;
+  t.advanceTo(6 * HOUR);
+  const { payload } = settlement(t, a);
+  expect(payload.recalledParcels).toContainEqual(
+    expect.objectContaining({ id: parcel.id, enterpriseId: 'ent', quantity: 1 }),
+  );
+  expect(t.w.residentLogistics!.parcels[parcel.id]!.status).toBe('cancelled');
+  expect(t.w.agents[b]!.balance).toBeCloseTo(before, 6);
+  expect(t.call(b, 'parcels.collect', { id: parcel.id }).ok).toBe(false);
+  expect(t.w.enterprises.ent!.status).toBe('closed');
+  expectConservedAroundDeathsAndSettlements(t);
+});
+
+test('P1-8: a surviving enterprise’s escrow release is revenue, retained earnings and sales', () => {
+  const t = town({
+    count: 2,
+    profile: 'town-v2',
+    bodies: { 1: dying(10) },
+    places: { 0: 'market', 1: 'market' },
+  });
+  const [owner, buyer] = t.ids as [string, string];
+  t.ok(owner, 'world.found_enterprise', {
+    enterpriseId: 'ent',
+    name: 'Ent',
+    occupationName: 'Cleaner',
+    initialCapital: 100,
+    maxEmployees: 2,
+  });
+  t.ok(owner, 'offers.publish', {
+    id: 'offer',
+    kind: 'service',
+    commodity: 'consulting',
+    description: 'firm consulting',
+    unitPrice: 5,
+    maxQuantity: 2,
+    asEnterpriseId: 'ent',
+    deliveryMode: 'remote',
+  });
+  t.ok(buyer, 'orders.create', {
+    id: 'order',
+    offerId: 'offer',
+    offerRevision: 1,
+    quantity: 1,
+  });
+  t.ok(owner, 'orders.accept', { id: 'order', expectedRevision: 1 });
+  t.ok(buyer, 'orders.pay', { id: 'order', expectedRevision: 2 });
+  t.ok(owner, 'orders.deliver', { id: 'order', expectedRevision: 3, content: 'handed over' });
+  const before = t.w.enterprises.ent!;
+  t.advanceTo(6 * HOUR);
+  const after = t.w.enterprises.ent!;
+  expect(t.r.state.residents[buyer]!.deceased).toBeDefined();
+  expect(after.balance).toBeCloseTo(before.balance + 5, 6);
+  expect(after.retainedEarnings ?? 0).toBeCloseTo((before.retainedEarnings ?? 0) + 5, 6);
+  expect(after.cumulativeSales).toBeCloseTo(before.cumulativeSales + 5, 6);
+  const tax = assessEnterpriseClosureDividendTax({
+    enterprise: after,
+    dividendTaxRate: 0.1,
+    inventoryValue: 0,
+    policy: ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY,
+  });
+  expect(tax.taxableProfit).toBeCloseTo(after.retainedEarnings ?? 0, 6);
+  expect(tax.tax).toBeGreaterThan(0);
   expectConservedAroundDeathsAndSettlements(t);
 });

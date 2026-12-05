@@ -27,6 +27,7 @@ import {
 } from '@aivilization/credit';
 import { applyEstateCashEvent, estateCashBalance, type Inventory } from '@aivilization/economy';
 import {
+  applyEnterpriseCommerceCash,
   applyEnterpriseDomainEvent,
   hasProtectedEarnedLabor,
   isEnterpriseOperational,
@@ -64,7 +65,7 @@ type Context = {
 /** Where money or goods are held. `estate` is the settling resident's estate custody. */
 export type EstateHolder =
   | {
-      readonly kind: 'resident' | 'estate' | 'enterprise' | 'stock';
+      readonly kind: 'resident' | 'estate' | 'enterprise' | 'stock' | 'parcel';
       readonly id: string;
     }
   | { readonly kind: 'escrow' | 'bank' | 'treasury' };
@@ -113,6 +114,13 @@ export type ResidentEstateSettledPayload = {
   readonly goods: readonly EstateGoodsMove[];
   readonly losses: readonly EstateLoss[];
   readonly kept: readonly EstateKept[];
+  /** In-flight parcels cancelled with a closing enterprise, with the goods they held. */
+  readonly recalledParcels?: readonly {
+    readonly id: string;
+    readonly enterpriseId: string;
+    readonly commodity: string;
+    readonly quantity: number;
+  }[];
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -227,6 +235,8 @@ function settlementPayload(
     : { events: [], cash: [], goods: [] };
   // Their own enterprise commerce is closed with the enterprise below, before its assets move.
   const enterpriseCommerceEvents: CommerceEvent[] = [];
+  const recalledParcels: NonNullable<ResidentEstateSettledPayload['recalledParcels']>[number][] =
+    [];
   for (const m of commerce.cash) {
     const to =
       m.kind === 'enterprise' ? ({ kind: 'enterprise', id: m.to } as EstateHolder) : party(m.to);
@@ -423,6 +433,23 @@ function settlementPayload(
     }
     closing.push(e.enterpriseId);
     const inventory = { ...e.inventory };
+    for (const parcel of Object.values(w.residentLogistics?.parcels ?? {})) {
+      if (parcel.senderAccount?.id !== e.enterpriseId || parcel.status !== 'sent') continue;
+      recalledParcels.push({
+        id: parcel.id,
+        enterpriseId: e.enterpriseId,
+        commodity: parcel.commodity,
+        quantity: parcel.quantity,
+      });
+      goods.push({
+        from: { kind: 'parcel', id: parcel.id },
+        to: { kind: 'enterprise', id: e.enterpriseId },
+        commodity: parcel.commodity,
+        quantity: parcel.quantity,
+        reason: 'parcel-cancelled',
+      });
+      inventory[parcel.commodity] = (inventory[parcel.commodity] ?? 0) + parcel.quantity;
+    }
     if (w.residentCommerce) {
       const closure = closeCommerceOfEnterprise(w.residentCommerce, e.enterpriseId, at);
       enterpriseCommerceEvents.push(...closure.events);
@@ -597,6 +624,7 @@ function settlementPayload(
     goods,
     losses,
     kept,
+    ...(recalledParcels.length ? { recalledParcels } : {}),
   };
 }
 function hasOpenEnterpriseObligations(w: WorldProjection, enterpriseId: string) {
@@ -693,6 +721,19 @@ export function applyResidentEstateProjection(
             : undefined;
       if (!parties.includes(id) && !(sellerEnterprise && closing.has(sellerEnterprise)))
         fail('estate-commerce-must-involve-the-dead');
+      if (ev.type === 'OrderChanged') {
+        const previous = state.orders[ev.order.id];
+        const seller = previous?.sellerAccount && w.enterprises[previous.sellerAccount.id];
+        if (
+          previous &&
+          seller &&
+          !isEnterpriseOperational(seller) &&
+          !['pending', 'accepted', 'paid'].includes(previous.status) &&
+          (ev.order.status !== 'refunded' ||
+            !near(ev.order.refunded, previous.refunded + previous.escrow))
+        )
+          fail('estate-commerce-stopped-enterprise-payee');
+      }
       state = applyCommerceEvent(state, ev);
     }
     const was = commerceEscrowStock(next.residentCommerce),
@@ -711,6 +752,46 @@ export function applyResidentEstateProjection(
     next = { ...next, residentCommerce: state };
   } else if (cashDelta.has('escrow') || goodsDelta.has('escrow'))
     fail('estate-commerce-escrow-mismatch');
+  // 1b. In-flight parcels of a closing enterprise end here; their goods are now the enterprise's.
+  if (p.recalledParcels?.length) {
+    let logistics = next.residentLogistics ?? fail('estate-recalled-parcel-without-logistics');
+    const open = { ...logistics.open };
+    const custody = { ...logistics.custody };
+    const parcels = { ...logistics.parcels };
+    for (const recalled of p.recalledParcels) {
+      const parcel = parcels[recalled.id];
+      if (
+        !parcel ||
+        parcel.senderAccount?.id !== recalled.enterpriseId ||
+        parcel.status !== 'sent' ||
+        parcel.commodity !== recalled.commodity ||
+        !near(parcel.quantity, recalled.quantity)
+      )
+        throw Error('estate-recalled-parcel-mismatch');
+      const found = parcel;
+      parcels[recalled.id] = {
+        ...found,
+        revision: found.revision + 1,
+        status: 'cancelled',
+        cancelledAt: at,
+        cancelledReason: 'enterprise-estate-closed',
+      };
+      for (const id of new Set([found.senderId, found.recipientId])) {
+        const left = (open[id] ?? []).filter((parcelId) => parcelId !== recalled.id);
+        if (left.length) open[id] = left;
+        else delete open[id];
+      }
+      const held = (custody[recalled.commodity] ?? 0) - recalled.quantity;
+      if (held < -1e-9) fail('estate-recalled-parcel-custody');
+      if (Math.abs(held) <= 1e-9) delete custody[recalled.commodity];
+      else custody[recalled.commodity] = held;
+      const parcelDelta = goodsDelta.get(`parcel:${recalled.id}`) ?? {};
+      if (!sameBag(parcelDelta, { [recalled.commodity]: -recalled.quantity }))
+        fail('estate-recalled-parcel-goods');
+    }
+    logistics = { ...logistics, parcels, open, custody };
+    next = { ...next, residentLogistics: logistics };
+  }
   // 2. The bank.
   if (p.bank.length || cashDelta.has('bank')) {
     let bank = next.bank ?? fail('bank-unavailable');
@@ -792,7 +873,10 @@ export function applyResidentEstateProjection(
       if (delta < 0) fail('estate-cannot-take-from-the-living');
       next = {
         ...next,
-        enterprises: { ...next.enterprises, [hid]: { ...e, balance: e.balance + delta } },
+        enterprises: {
+          ...next.enterprises,
+          [hid]: applyEnterpriseCommerceCash(e, delta),
+        },
       };
       continue;
     }
@@ -819,7 +903,12 @@ export function applyResidentEstateProjection(
   for (const [key, delta] of goodsDelta) {
     const [kind, ...rest] = key.split(':');
     const hid = rest.join(':');
-    if (kind === 'escrow' || (kind === 'enterprise' && closing.has(hid)) || key === `estate:${id}`)
+    if (
+      kind === 'escrow' ||
+      kind === 'parcel' ||
+      (kind === 'enterprise' && closing.has(hid)) ||
+      key === `estate:${id}`
+    )
       continue;
     if (kind === 'enterprise') {
       const e = next.enterprises[hid] ?? fail('estate-goods-recipient-unknown-enterprise');
@@ -943,6 +1032,8 @@ export function assertEstateConserves(before: WorldProjection, after: WorldProje
     for (const o of Object.values(w.residentCommerce?.offers ?? {}))
       if (o.counter && (o.shelf ?? 0) > 0) add({ [o.commodity]: o.shelf! });
     for (const r of Object.values(w.residentExits?.materials.records ?? {})) add(r.held);
+    for (const p of Object.values(w.residentLogistics?.parcels ?? {}))
+      if (p.status === 'sent') add({ [p.commodity]: p.quantity });
     return totals;
   };
   const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a));

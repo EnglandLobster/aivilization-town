@@ -33,6 +33,8 @@ import { mayOperateWorldPremises } from './premisesAccess';
 import { isPickupPoint, shipmentReturned } from './residentLogistics';
 export type ResidentCommercePayload = {
   policyVersion: 'resident-commerce-v1';
+  /** The resident whose command produced the events; absent on old records. */
+  actorId?: string;
   events: readonly CommerceEvent[];
   transactions: readonly AccountingTransaction[];
   stockTransfers: readonly StockTransfer[];
@@ -177,6 +179,16 @@ export function residentCommerceEvent(input: {
         occurredAt: w.clock.now,
         payload: {
           policyVersion: 'resident-commerce-v1' as const,
+          // Only a settlement answer needs the responding actor on replay; keeping it off every
+          // other commit leaves ordinary commerce records byte-for-byte unchanged.
+          ...(d.events.some(
+            (event) =>
+              event.type === 'OrderChanged' &&
+              event.order.settlement !== undefined &&
+              event.order.settlement.status !== 'proposed',
+          )
+            ? { actorId: input.actorId }
+            : {}),
           events: d.events,
           transactions: d.transactions,
           stockTransfers: d.stockTransfers,

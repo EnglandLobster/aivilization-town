@@ -564,6 +564,26 @@ export function ownershipPayments(input: {
   });
 }
 
+/**
+ * Commerce cash into (+) or out of (-) an enterprise: the balance, retained earnings and gross
+ * sales move together, so closing tax and dividends see the same profit. Legacy states without
+ * `retainedEarnings` are normalized by the usual rule first.
+ */
+export function applyEnterpriseCommerceCash(
+  enterprise: EnterpriseState,
+  amount: number,
+): EnterpriseState {
+  if (!Number.isFinite(amount)) throw Error('invalid-enterprise-commerce-cash');
+  const normalized = normalizeEnterpriseState(enterprise);
+  if (normalized.balance + amount < 0) throw Error('invalid-enterprise-commerce-cash');
+  return normalizeEnterpriseState({
+    ...normalized,
+    balance: normalized.balance + amount,
+    retainedEarnings: (normalized.retainedEarnings ?? 0) + amount,
+    ...(amount > 0 ? { cumulativeSales: normalized.cumulativeSales + amount } : {}),
+  });
+}
+
 function applyDividendFact(
   current: EnterpriseState,
   event: { totalAmount: number; paidAt: number },

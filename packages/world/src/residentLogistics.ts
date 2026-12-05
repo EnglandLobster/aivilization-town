@@ -98,7 +98,9 @@ export function idleAt(w: WorldProjection, id: string): string | null {
 /** A parcel of a shipped order can no longer reach the buyer once its holding period ended. */
 export function shipmentReturned(w: WorldProjection, parcelId: string | undefined): boolean {
   const p = parcelId === undefined ? undefined : w.residentLogistics?.parcels[parcelId];
-  return !!p && p.status === 'sent' && w.clock.now >= p.holdUntil;
+  return (
+    !!p && ((p.status === 'sent' && w.clock.now >= p.holdUntil) || p.returnedToSender === true)
+  );
 }
 
 function sendParcel(
@@ -160,11 +162,20 @@ export function decideResidentLogistics(
   if (!w.agents[actorId]) return no('known-resident-required');
   if (c.type === 'collect') {
     const here = idleAt(w, actorId);
+    const collecting = s.parcels[c.parcelId];
+    const senderMayCollect =
+      collecting?.senderAccount === undefined
+        ? false
+        : (() => {
+            const e = w.enterprises[collecting.senderAccount.id];
+            return e !== undefined && enterpriseMayOperate(e, actorId, 'trade');
+          })();
     const d = decideParcelCollection(s, {
       parcelId: c.parcelId,
       actorId,
       at: w.clock.now,
       locationId: here,
+      ...(senderMayCollect ? { senderMayCollect: true } : {}),
     });
     if (!d.accepted)
       return here === null && d.reason.startsWith('parcel-waits-at:')

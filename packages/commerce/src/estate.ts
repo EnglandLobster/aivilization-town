@@ -131,22 +131,28 @@ export function closeCommerceOfDeceased(
     if (!open && !shipped && o.status !== 'delivered' && o.status !== 'disputed') continue;
     const performed =
       o.status === 'delivered' || (o.status === 'disputed' && o.delivered) || (shipped && !open);
+    // A seller enterprise that no longer operates cannot receive the money (the same rule as
+    // confirmation and auto-confirmation): it belongs to the buyer's estate instead, and the
+    // order records a refund rather than a completed sale.
+    const sellerCanReceive =
+      !o.sellerAccount || sellerOperational === undefined || sellerOperational(o.sellerAccount.id);
+    const paidToBuyer = performed && !sellerCanReceive;
     const next: Order = {
       ...o,
       revision: o.revision + 1,
-      status: open ? 'cancelled' : performed && o.status === 'delivered' ? 'completed' : 'settled',
+      status: open
+        ? 'cancelled'
+        : paidToBuyer
+          ? 'refunded'
+          : performed && o.status === 'delivered'
+            ? 'completed'
+            : 'settled',
       escrow: 0,
       stockHeld: 0,
-      refunded: performed ? o.refunded : o.refunded + o.escrow,
+      refunded: performed && !paidToBuyer ? o.refunded : o.refunded + o.escrow,
       statements: [...o.statements, statement],
     };
     if (o.escrow > 0) {
-      // A seller enterprise that no longer operates cannot receive the money (the same rule as
-      // confirmation and auto-confirmation): it belongs to the buyer's estate instead.
-      const sellerCanReceive =
-        !o.sellerAccount ||
-        sellerOperational === undefined ||
-        sellerOperational(o.sellerAccount.id);
       const payee = performed && sellerCanReceive ? sellerParty(o).stock : { id: o.buyerId };
       cash.push({
         to: payee.id,

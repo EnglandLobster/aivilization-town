@@ -99,7 +99,8 @@ export function decideOrder(
   }
   const old = s.orders[c.id];
   const buyer = old !== undefined && a === old.buyerId;
-  const seller = old !== undefined && actsForSeller(ports, a, old);
+  // A buyer never acts as the seller of their own order, even after joining the seller firm.
+  const seller = old !== undefined && a !== old.buyerId && actsForSeller(ports, a, old);
   if (!old || (!buyer && !seller)) return no('order-not-found');
   if (c.expectedRevision !== old.revision) return no('revision-conflict');
   const o = { ...old, revision: old.revision + 1 };
@@ -150,7 +151,12 @@ export function decideOrder(
         return no('counterparty-consent-required');
       if (proposal.authorId === a) return no('counterparty-consent-required');
     }
-    o.settlement = { ...proposal, status: c.accept ? 'accepted' : 'declined' };
+    o.settlement = {
+      ...proposal,
+      status: c.accept ? 'accepted' : 'declined',
+      respondedBy: a,
+      respondedByRole: proposedBy === 'seller' ? 'buyer' : 'seller',
+    };
     if (c.accept) {
       if (proposal.refundAmount > o.escrow) return no('settlement-escrow-changed');
       if (proposal.refundAmount > 0)

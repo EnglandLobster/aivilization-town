@@ -188,6 +188,9 @@ export type Order = {
     orderRevision: number;
     status: 'proposed' | 'accepted' | 'declined';
     at: number;
+    /** Who answered and on which side; absent on old records. */
+    respondedBy?: string;
+    respondedByRole?: 'buyer' | 'seller';
   };
   commodity: string;
   terms: string;
@@ -676,10 +679,23 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
           : {}),
       };
     }
-    case 'OrderChanged':
+    case 'OrderChanged': {
       assertOrderShape(e.order);
-      check(s.orders[e.order.id]?.revision, e.order.revision);
+      const previous = s.orders[e.order.id];
+      check(previous?.revision, e.order.revision);
+      const before = previous?.settlement;
+      const after = e.order.settlement;
+      if (before && after?.status === 'accepted') {
+        const proposedBy =
+          before.proposedByRole ?? (before.authorId === e.order.buyerId ? 'buyer' : 'seller');
+        if (
+          (after.respondedByRole !== undefined && after.respondedByRole === proposedBy) ||
+          (after.respondedBy !== undefined && after.respondedBy === before.authorId)
+        )
+          throw new Error('commerce-settlement-counterparty-required');
+      }
       return { ...s, orders: { ...s.orders, [e.order.id]: e.order } };
+    }
     case 'PaymentRequestChanged':
       check(s.requests[e.request.id]?.revision, e.request.revision);
       return { ...s, requests: { ...s.requests, [e.request.id]: e.request } };

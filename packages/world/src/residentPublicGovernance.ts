@@ -22,6 +22,7 @@ import {
   officeNoticeMs,
   officeNoticeOf,
   officeParameterStepViolation,
+  officePaidWithinDay,
   officePaymentBenefitsHolder,
   assertPublicActionForTown,
   publicActionNeedsCatalogs,
@@ -29,7 +30,6 @@ import {
   type PublicGovernanceEvent,
   type PublicGovernanceState,
   type PublicOfficeCommand,
-  type PublicOfficesState,
   type PublicProposal,
   type PublicJurisdictionGrant,
   type PublicProcedure,
@@ -135,21 +135,6 @@ export function publicOfficeActContext(
     .sort();
   return { holderEnterprises, holderCommonAccounts, treasury: w.treasury ?? 0 };
 }
-/**
- * Office pay already in force within the policy's day before `at`, counted at the time it actually
- * took effect (an immediate act: its issue time; a published act: `tookEffectAt`).
- */
-function paidWithinDay(office: PublicOfficesState, officeId: string, at: number): number {
-  let paid = 0;
-  for (const act of Object.values(office.acts)) {
-    if (act.status !== 'in-force' || act.officeId !== officeId || act.action.kind !== 'pay')
-      continue;
-    const when = act.tookEffectAt ?? act.at;
-    if (when > at - office.policy.dayMs) paid += act.action.amount;
-  }
-  return Math.round(paid * 100) / 100;
-}
-
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(
   input: Context,
@@ -578,7 +563,7 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
                 return 'public-office-self-payment';
               const cap =
                 Math.round(checks.maxDailyPayShare * Math.max(0, context.treasury) * 100) / 100;
-              return paidWithinDay(office, act.officeId, at) + act.action.amount > cap
+              return officePaidWithinDay(office, act.officeId, at) + act.action.amount > cap
                 ? 'public-office-daily-pay-limit'
                 : undefined;
             })()

@@ -584,6 +584,8 @@ describe('P0-3: public-offices-v3 checks the holder of an office', () => {
     const cap = 0.1 * t.r.state.world.treasury!;
     const first = pay({ kind: 'resident', id: other }, cap - 100);
     expect(first.ok, first.error).toBe(true);
+    // public-offices-v4: a payment at or above the large-payment share waits out its 6h notice.
+    t.advanceTo(t.r.state.world.clock.now + 6 * HOUR);
     const second = pay({ kind: 'resident', id: other }, 200);
     expect(second.ok).toBe(false);
     expect(second.error).toBe('public-office-daily-pay-limit');

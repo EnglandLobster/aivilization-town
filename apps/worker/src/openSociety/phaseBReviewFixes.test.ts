@@ -10,7 +10,7 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import { openWorldPolicies } from './manifest';
+import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
@@ -187,4 +187,77 @@ test('P2: order reads and wakes follow the enterprise’s current manager', () =
   });
   const listed = t.ok(successor, 'orders.list', {}) as { items: { id: string }[] };
   expect(listed.items.map((o) => o.id)).toContain('firm-order');
+});
+
+test('P1-3: an old town-v2 manifest reopens without the new fee ratio or externalMarket', () => {
+  const m = createTownManifest({ profile: 'town-v2', count: 3 });
+  const outside = m.initialWorld.outsideTrader!;
+  const { maxLiquidityAdjustmentRatioPerCadence: _ratio, ...oldFee } = outside.fee!;
+  void _ratio;
+  const oldWorld = {
+    ...m.initialWorld,
+    outsideTrader: { ...outside, fee: oldFee },
+  };
+  const oldManifest = {
+    ...m,
+    initialWorld: oldWorld,
+    worldPolicies: serializableWorldPolicy(
+      m.seed,
+      oldWorld,
+      m.rhythm,
+      undefined,
+      TOWN_DEFINITION_V0,
+    ),
+  };
+  const root = directory();
+  const runtime = new OpenSocietyRuntime(root, oldManifest, STORAGE);
+  clean.push(() => runtime.close());
+  expect(runtime.state.world.outsideTrader!.fee!.maxLiquidityAdjustmentRatioPerCadence).toBe(
+    undefined,
+  );
+});
+
+test('P1-4: a custom fee ratio is the single source of truth for generation and replay', () => {
+  const manifest = createTownManifest({ profile: 'town-v2', count: 3 });
+  const outside = manifest.initialWorld.outsideTrader!;
+  const apple = Object.entries(manifest.initialWorld.marketPools).find(
+    ([, pool]) => pool.commodity === 'Apple',
+  )!;
+  const w: WorldProjection = {
+    ...manifest.initialWorld,
+    outsideTrader: {
+      ...outside,
+      fee: { ...outside.fee!, maxLiquidityAdjustmentRatioPerCadence: 0.05 },
+    },
+    marketPools: {
+      ...manifest.initialWorld.marketPools,
+      [apple[0]]: { ...apple[1], commodityReserve: 1, currencyReserve: 1_000 },
+    },
+  };
+  const policies = openWorldPolicies(
+    manifest.seed,
+    w,
+    manifest.rhythm,
+    undefined,
+    TOWN_DEFINITION_V0,
+  );
+  const market = 'externalMarket' in policies ? policies.externalMarket : undefined;
+  expect(market).toMatchObject({ maxAdjustmentRatioPerCadence: 0.05 });
+  const events = dispatchWorldCommand({
+    projection: w,
+    policies,
+    nextSequence: 1,
+    command: createCommandEnvelope({
+      id: 'custom-r',
+      simulationId: manifest.simulationId,
+      source: 'system',
+      type: 'AdvanceSimulationTime',
+      payload: { deltaMs: HOUR },
+      issuedAt: w.clock.now,
+    }),
+  });
+  const rebalance = events.find((e) => e.type === 'ExternalMarketRebalanced');
+  expect(rebalance).toBeDefined();
+  const after = events.reduce(applyWorldEvent, w).marketPools[apple[0]]!;
+  expect(Math.abs(after.commodityReserve / 1 - 1)).toBeLessThanOrEqual(0.05 + 1e-12);
 });

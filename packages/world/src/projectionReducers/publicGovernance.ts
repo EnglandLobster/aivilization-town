@@ -9,6 +9,9 @@ import {
   applyPublicGovernanceEvent,
   liveThreshold,
   officeActAuthorization,
+  officeChecksOf,
+  officePaidWithinDay,
+  officePaymentBenefitsHolder,
   publicEqual,
   type PublicGovernanceEvent,
   type PublicOfficeAct,
@@ -27,7 +30,7 @@ import {
   officeActRestoration,
   standingSetting,
 } from '../publicOffices';
-import { invalidatedOfficeAct } from '../residentPublicGovernance';
+import { invalidatedOfficeAct, publicOfficeActContext } from '../residentPublicGovernance';
 import { applyReliefAction } from '../publicRelief';
 import { applyTransitAction } from '../publicTransit';
 import { applyServicesAction } from '../publicServices';
@@ -140,6 +143,33 @@ export function applyResidentPublicGovernanceProjection(
     else if (first.type === 'PublicOfficeNoticeEnded') {
       const pending = current.authority.offices?.acts[first.actId];
       if (!pending) throw Error('public-office-notice-target-missing');
+      if (first.outcome === 'in-force' && pending.action.kind === 'pay') {
+        // A published payment is a new decision on the world at its deadline: the holder must
+        // still be in office, the current beneficiary relation must be clear, and the actual
+        // 24h payments must leave room. Replay must not accept a forged in-force event.
+        const office = current.authority.offices;
+        const seat = office.seats[pending.officeId];
+        if (
+          !seat?.holder ||
+          seat.holder.residentId !== pending.holderId ||
+          !Object.hasOwn(w.agents, pending.holderId)
+        )
+          throw Error('public-office-notice-holder-mismatch');
+        const checks = officeChecksOf(office.policy);
+        if (!checks) throw Error('public-office-notice-checks-missing');
+        const context = publicOfficeActContext(
+          {
+            projection: w,
+            ...(collective?.members ? { memberCollectives: collective.members } : {}),
+          },
+          pending.holderId,
+        );
+        if (officePaymentBenefitsHolder(pending.holderId, pending.action.recipient, context))
+          throw Error('public-office-notice-beneficiary-mismatch');
+        const cap = Math.round(checks.maxDailyPayShare * Math.max(0, context.treasury) * 100) / 100;
+        if (officePaidWithinDay(office, pending.officeId, first.at) + pending.action.amount > cap)
+          throw Error('public-office-notice-daily-limit');
+      }
       decided = officeActAuthorization(current.authority, pending);
     }
     // Invalidating an office act carries the restoring effect of the setting it replaced.

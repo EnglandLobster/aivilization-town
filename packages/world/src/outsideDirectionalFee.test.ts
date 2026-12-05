@@ -407,6 +407,16 @@ describe('P1-4 review: replay refuses dropped spreads, zero money deltas and wro
       payload: { ...trade.payload, moneySupplyDelta: 0 },
     } as WorldEvent;
     expect(() => applyWorldEvent(before, zeroDelta)).toThrow();
+    const samePool = {
+      ...trade,
+      payload: { ...trade.payload, poolAfter: before.marketPools.Apple! },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, samePool)).toThrow('invalid-trade-event');
+    const nanDelta = {
+      ...trade,
+      payload: { ...trade.payload, moneySupplyDelta: Number.NaN },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, nanDelta)).toThrow('invalid-trade-event');
   });
 
   test('a v2 town cannot relabel its rebalance as v1, and λ beyond its r is refused', () => {
@@ -454,6 +464,13 @@ describe('P1-4 review: replay refuses dropped spreads, zero money deltas and wro
       },
     } as WorldEvent;
     expect(() => applyWorldEvent(before, over)).toThrow('invalid-external-market-rebalance');
+    const nanRebalance = {
+      ...rebalance,
+      payload: { ...rebalance.payload, commodityReserveDelta: Number.NaN },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, nanRebalance)).toThrow(
+      'invalid-external-market-rebalance',
+    );
   });
 });
 

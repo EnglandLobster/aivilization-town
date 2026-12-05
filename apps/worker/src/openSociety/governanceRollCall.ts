@@ -124,7 +124,7 @@ export function nextGovernanceRollCallAt(
   let next: number | undefined;
   for (const item of governanceRollCallItems(world, policy)) {
     if (Object.hasOwn(state.called, item.key)) continue;
-    if (item.closesAt - policy.minRemainingMs <= item.callAt) continue;
+    if (item.closesAt - policy.minRemainingMs < item.callAt) continue;
     next = next === undefined ? item.callAt : Math.min(next, item.callAt);
   }
   return next;

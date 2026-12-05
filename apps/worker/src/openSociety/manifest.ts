@@ -218,10 +218,20 @@ export function openWorldPolicies(
     ),
   );
   // outside-market-trader-v1: the outside's own daily movement replaces the hourly reserve floors.
-  // A price-preserving town (outside-directional-fee-v1) still needs those floors: its v2
-  // rebalance runs at the hourly cadence and must see the real r.
+  // A town that records its liquidity ratio on the directional fee (new phase B towns) still needs
+  // those floors, and the ratio is the fee's single source of truth. An older fee without that key
+  // keeps the historical shape: no externalMarket, so old manifests reopen byte-for-byte.
   if (!world.outsideTrader) return composed;
-  if (world.outsideTrader.fee?.liquidity === 'price-preserving') return composed;
+  const ratio = world.outsideTrader.fee?.maxLiquidityAdjustmentRatioPerCadence;
+  if (world.outsideTrader.fee?.liquidity === 'price-preserving' && ratio !== undefined) {
+    const externalMarket = composed.externalMarket;
+    return externalMarket === undefined
+      ? composed
+      : {
+          ...composed,
+          externalMarket: { ...externalMarket, maxAdjustmentRatioPerCadence: ratio },
+        };
+  }
   const { externalMarket: _floors, ...withoutFloors } = composed;
   void _floors;
   return withoutFloors;

@@ -129,7 +129,15 @@ export function assertTownConsistency(
       throw Error('outside-directional-fee-requires-outside-trader-v2');
     if (world.outsideTrader.fee.liquidity !== 'price-preserving')
       throw Error('unsupported-outside-directional-fee');
-    if (!publicEqual(world.outsideTrader.fee, townOutsideDirectionalFee(definition)))
+    const expected = townOutsideDirectionalFee(definition);
+    const { maxLiquidityAdjustmentRatioPerCadence: _ratio, ...withoutRatio } = expected;
+    void _ratio;
+    // An old manifest recorded the fee before the ratio was added; reopen it in that shape.
+    const recorded =
+      world.outsideTrader.fee.maxLiquidityAdjustmentRatioPerCadence === undefined
+        ? withoutRatio
+        : expected;
+    if (!publicEqual(world.outsideTrader.fee, recorded))
       throw Error('inconsistent-outside-directional-fee');
   }
   if (world.residentCommerce?.counter && !world.residentCommerce.market)

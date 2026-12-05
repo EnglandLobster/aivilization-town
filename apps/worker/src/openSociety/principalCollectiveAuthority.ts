@@ -20,6 +20,10 @@ export function principalCollectiveAuthority(
   return {
     available: (id) =>
       !!state.collectives?.charters[id] && collectiveOperable(state.collectives.charters[id]),
+    members: (residentId) =>
+      Object.values(state.collectives?.charters ?? {})
+        .filter((charter) => charter.members.includes(residentId))
+        .map((charter) => charter.id),
     authorize: (input) => {
       const s = state.collectives,
         id = input.decisionId ?? options.decisionId;

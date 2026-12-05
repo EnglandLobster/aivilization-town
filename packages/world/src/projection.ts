@@ -1464,13 +1464,56 @@ function applyWorldEventUnobserved(
       const actorSector: EconomicAccountSector =
         event.payload.enterpriseId === undefined ? 'agent' : 'enterprise';
       const actorId = event.payload.enterpriseId ?? event.payload.agentId;
-      const marketAccount = economicAccount(
-        'market',
-        resolveMarketPoolKey({
-          regionId: event.payload.regionId,
-          commodity: event.payload.commodityName,
-        }),
-      );
+      const tradePoolKey = resolveMarketPoolKey({
+        regionId: event.payload.regionId,
+        commodity: event.payload.commodityName,
+      });
+      const beforePool = projection.marketPools[tradePoolKey];
+      const afterPool = event.payload.poolAfter;
+      const quantities = [
+        event.payload.commodityQuantity,
+        event.payload.currencyQuantity,
+        event.payload.moneySupplyDelta,
+        afterPool?.commodityReserve,
+        afterPool?.currencyReserve,
+      ];
+      const strictPoolProof =
+        projection.outsideTrader?.fee !== undefined || event.payload.outsideSpread !== undefined;
+      if (strictPoolProof && (!beforePool || quantities.some((n) => !Number.isFinite(n))))
+        throw Error('invalid-trade-event');
+      const near = (a: number, b: number) =>
+        Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+      const buy = event.payload.side === 'buy';
+      // The pool after a trade is a real execution, never the same reserves or a free inventory.
+      // Legacy v1 towns without the outside trader keep their historical replay shape.
+      if (
+        (projection.outsideTrader?.fee !== undefined ||
+          event.payload.outsideSpread !== undefined) &&
+        (() => {
+          const before = beforePool!;
+          return (
+            (buy
+              ? !(
+                  afterPool.commodityReserve < before.commodityReserve &&
+                  afterPool.currencyReserve > before.currencyReserve
+                )
+              : !(
+                  afterPool.commodityReserve > before.commodityReserve &&
+                  afterPool.currencyReserve < before.currencyReserve
+                )) ||
+            !near(
+              Math.abs(afterPool.commodityReserve - before.commodityReserve),
+              event.payload.commodityQuantity,
+            ) ||
+            !near(
+              Math.abs(afterPool.currencyReserve - before.currencyReserve),
+              event.payload.currencyQuantity,
+            )
+          );
+        })()
+      )
+        throw Error('invalid-trade-event');
+      const marketAccount = economicAccount('market', tradePoolKey);
       const transaction = createMoneyTransfer({
         transactionId: event.id,
         reason: `trade-${event.payload.side}`,
@@ -1518,6 +1561,13 @@ function applyWorldEventUnobserved(
           moneySupplyDelta: event.payload.moneySupplyDelta,
         });
       const spread = outsideSpread?.amount ?? 0;
+      if (
+        projection.outsideTrader?.fee !== undefined &&
+        event.payload.side === 'sell' &&
+        spread > 0 &&
+        event.payload.currencyQuantity - spread <= 0
+      )
+        throw Error('trade-net-proceeds-non-positive');
       const marketProjection = {
         ...projection,
         marketPools: {
@@ -1574,12 +1624,34 @@ function applyWorldEventUnobserved(
         regionId: event.payload.regionId,
         commodity: event.payload.commodityName,
       });
+      const beforeRebalance = projection.marketPools[poolKey];
       const pricePreserving = projection.outsideTrader?.fee?.liquidity === 'price-preserving';
       const v2 = event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION;
       // The policy in force decides which rebalance a town may record: a price-preserving town
       // cannot relabel a v2 event as v1 to skip the proof, and a v1 town cannot invent v2.
       if (v2 !== pricePreserving) throw Error('invalid-external-market-rebalance');
       if (v2) {
+        const rebalanceFinite = [
+          event.payload.commodityReserveDelta,
+          event.payload.currencyReserveDelta,
+          event.payload.poolAfter.commodityReserve,
+          event.payload.poolAfter.currencyReserve,
+        ];
+        if (!beforeRebalance || rebalanceFinite.some((n) => !Number.isFinite(n)))
+          throw Error('invalid-external-market-rebalance');
+        const rebalancedNear = (a: number, b: number) =>
+          Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+        if (
+          !rebalancedNear(
+            event.payload.poolAfter.commodityReserve,
+            beforeRebalance.commodityReserve + event.payload.commodityReserveDelta,
+          ) ||
+          !rebalancedNear(
+            event.payload.poolAfter.currencyReserve,
+            beforeRebalance.currencyReserve + event.payload.currencyReserveDelta,
+          )
+        )
+          throw Error('invalid-external-market-rebalance');
         // external-market-liquidity-v2 replay proof: both reserves scale by one λ, so the spot
         // price is unchanged (relative error < 1e-12), and λ stays in [1/(1+r), 1+r] for the
         // town's recorded maxAdjustmentRatioPerCadence (absent: the widest valid r = 1).

@@ -562,3 +562,127 @@ test('P1-2: a published payment re-checks the holder relation and the day cap at
   })();
   void cap;
 });
+
+test('P1-2: a published payment and an immediate payment share the actual 24h allowance', () => {
+  const sim = new Sim({ ...genesis(NOTICE), treasury: 100_000 });
+  sim.world = {
+    ...sim.world,
+    enterprises: {
+      firm: {
+        enterpriseId: 'firm',
+        name: 'Firm',
+        ownerAgentId: asAgentId('b'),
+        occupationName: 'Cleaner',
+        balance: 0,
+        inventory: {},
+        maxEmployees: 1,
+        employeeAgentIds: [],
+        status: 'active',
+        foundedAt: 0,
+        cumulativeSales: 0,
+        cumulativePurchases: 0,
+        cumulativeWages: 0,
+      },
+    },
+  };
+  const pay = (amount: number) => ({
+    type: 'act' as const,
+    officeId: 'mayor',
+    action: {
+      kind: 'pay' as const,
+      source: { kind: 'treasury' as const },
+      recipient: { kind: 'enterprise' as const, id: 'firm' },
+      amount,
+      purpose: 'review',
+    },
+  });
+  sim.governance(pay(9_000));
+  const published = Object.values(sim.world.publicGovernance!.authority.offices!.acts).find(
+    (act) => act.status === 'pending-notice',
+  )!;
+  sim.world = { ...sim.world, clock: { ...sim.world.clock, now: published.effectiveAt! } };
+  const notices = publicOfficeNoticesDueEvents({
+    projection: sim.world,
+    actorId: 'system',
+    requestId: 'p1-2-first',
+    simulationId: SIM,
+    nextSequence: sim.sequence,
+  });
+  sim.world = notices.reduce(applyWorldEvent, sim.world);
+  expect(sim.world.publicGovernance!.authority.offices!.acts[published.id]!.status).toBe(
+    'in-force',
+  );
+  // 10h later, still inside the same 24h window and term: 9,000 + 1,500 > 10,000 (10% of 100,000).
+  const later = published.effectiveAt! + 10 * HOUR;
+  sim.world = { ...sim.world, clock: { ...sim.world.clock, now: later } };
+  const refused = residentPublicGovernanceCommand({
+    projection: sim.world,
+    actorId: 'a',
+    requestId: 'p1-2-second',
+    simulationId: SIM,
+    nextSequence: sim.sequence,
+    command: pay(1_500),
+  });
+  expect(refused).toMatchObject({
+    accepted: false,
+    reason: 'public-office-daily-pay-limit',
+  });
+});
+
+test('P1-2: replay refuses an in-force payment whose holder became a beneficiary', () => {
+  const sim = new Sim(genesis(NOTICE));
+  sim.world = {
+    ...sim.world,
+    enterprises: {
+      firm: {
+        enterpriseId: 'firm',
+        name: 'Firm',
+        ownerAgentId: asAgentId('b'),
+        occupationName: 'Cleaner',
+        balance: 0,
+        inventory: {},
+        maxEmployees: 1,
+        employeeAgentIds: [],
+        status: 'active',
+        foundedAt: 0,
+        cumulativeSales: 0,
+        cumulativePurchases: 0,
+        cumulativeWages: 0,
+      },
+    },
+  };
+  sim.governance({
+    type: 'act',
+    officeId: 'mayor',
+    action: {
+      kind: 'pay',
+      source: { kind: 'treasury' },
+      recipient: { kind: 'enterprise', id: 'firm' },
+      amount: 500,
+      purpose: 'review',
+    },
+  });
+  const act = Object.values(sim.world.publicGovernance!.authority.offices!.acts).find(
+    (a) => a.status === 'pending-notice',
+  )!;
+  const at = act.effectiveAt!;
+  const dueWorld = { ...sim.world, clock: { ...sim.world.clock, now: at } };
+  const events = publicOfficeNoticesDueEvents({
+    projection: dueWorld,
+    actorId: 'system',
+    requestId: 'p1-2-forge',
+    simulationId: SIM,
+    nextSequence: 1,
+  });
+  const real = events[0]!;
+  // The holder joins the recipient enterprise before the deadline: a genuine decision lapses,
+  // and a forged in-force event must not slip through replay.
+  const changed = {
+    ...dueWorld,
+    enterprises: {
+      ...dueWorld.enterprises,
+      firm: { ...dueWorld.enterprises.firm!, employeeAgentIds: [asAgentId('a')] },
+    },
+  };
+  expect(() => applyWorldEvent(changed, real)).toThrow('public-office-notice-beneficiary-mismatch');
+});

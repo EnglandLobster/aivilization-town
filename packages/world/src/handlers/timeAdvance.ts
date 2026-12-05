@@ -1375,10 +1375,21 @@ function appendExternalMarketRebalanceEvents(input: {
     for (const [poolKey, pool] of [...pools.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     )) {
-      const decision =
-        input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving'
-          ? rebalanceMarketPoolLiquidityPricePreserving({ pool, policy })
-          : rebalanceMarketPoolLiquidity({ pool, policy });
+      const feeRatio =
+        input.input.projection.outsideTrader?.fee?.maxLiquidityAdjustmentRatioPerCadence;
+      const pricePreserving =
+        input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving';
+      const decision = pricePreserving
+        ? rebalanceMarketPoolLiquidityPricePreserving({
+            pool,
+            // The fee's recorded ratio is the single source of truth; old towns fall back to
+            // the market policy's own ratio.
+            policy:
+              feeRatio === undefined
+                ? policy
+                : { ...policy, maxAdjustmentRatioPerCadence: feeRatio },
+          })
+        : rebalanceMarketPoolLiquidity({ pool, policy });
       if (decision.commodityReserveDelta === 0 && decision.currencyReserveDelta === 0) {
         continue;
       }

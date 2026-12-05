@@ -706,16 +706,22 @@ export function officePaymentBenefitsHolder(
   return false;
 }
 /**
- * What this office has paid out by its acts in the day before `at` (an invalidated act's money
- * has moved all the same). Acts are numbered in time order, so this reads back only that day.
+ * What this office actually paid out in the 24h before `at`. An immediate payment counts at its
+ * issue time, a published one at `tookEffectAt`; a payment later invalidated still counts (the
+ * money moved); pending and lapsed acts, which never paid, do not. Records without `effectIds`
+ * predate the paid marker and are treated as paid when they are `in-force`.
  */
 export function officePaidWithinDay(s: PublicOfficesState, officeId: string, at: number): number {
   let paid = 0;
-  for (let n = s.actCount; n >= 1; n--) {
-    const act = s.acts[`office-act-${n}`];
-    if (!act) continue;
-    if (act.at <= at - s.policy.dayMs) break;
-    if (act.officeId === officeId && act.action.kind === 'pay') paid += act.action.amount;
+  for (const act of Object.values(s.acts)) {
+    if (act.officeId !== officeId || act.action.kind !== 'pay') continue;
+    const paidAlready =
+      act.status === 'in-force' ||
+      (act.status === 'invalidated' &&
+        (act.effectIds.length > 0 || act.tookEffectAt !== undefined));
+    if (!paidAlready) continue;
+    const when = act.tookEffectAt ?? act.at;
+    if (when > at - s.policy.dayMs) paid += act.action.amount;
   }
   return cents(paid);
 }

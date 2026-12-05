@@ -27,6 +27,11 @@ export type StudyTerms = {
   readonly sourceKind: 'external-course' | 'scenario-public-course';
   readonly sourceId: string;
   readonly fundingAuthorityId: string;
+  /**
+   * public-service-provision-v1: present only when the town's own staffed education post runs the
+   * course; its earned tuition goes to the education account rather than an outside provider.
+   */
+  readonly provider?: 'public-staffed';
   readonly allocation: StudyAllocation;
 };
 export type ElapsedStudySession = {
@@ -118,6 +123,7 @@ function validTerms(t: StudyTerms) {
   return (
     [t.modelVersion, t.sourceId, t.fundingAuthorityId].every(id) &&
     ['external-course', 'scenario-public-course'].includes(t.sourceKind) &&
+    (t.provider === undefined || t.provider === 'public-staffed') &&
     validAllocation(t.allocation)
   );
 }
@@ -328,7 +334,7 @@ export function applyElapsedStudyEvent(
       ['actorId', 'locationId', 'startedAt', 'until'].some(
         (k) => previous[k as keyof ElapsedStudySession] !== s[k as keyof ElapsedStudySession],
       ) ||
-      ['sourceId', 'sourceKind', 'modelVersion', 'fundingAuthorityId'].some(
+      ['sourceId', 'sourceKind', 'modelVersion', 'fundingAuthorityId', 'provider'].some(
         (k) => previous.terms[k as keyof StudyTerms] !== s.terms[k as keyof StudyTerms],
       ) ||
       !sameAllocation(previous.terms.allocation, s.terms.allocation) ||

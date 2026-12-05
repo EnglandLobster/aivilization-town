@@ -15,6 +15,8 @@ import {
   publicFundsSplit,
   spendableMicros,
   PUBLIC_SERVICES_POLICY,
+  postForService,
+  staffedTuitionMicros,
   type ElapsedStudyEvent,
   type StudyTerms,
 } from '@aivilization/society';
@@ -39,7 +41,7 @@ import {
 import { studyAccountingTransactions } from './residentStudyAccounting';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from './townFacilities';
 import { premisesServiceFacilityCapacity } from '@aivilization/premises';
-import { publicServiceBalance } from './publicServices';
+import { publicServiceBalance, onDutyStaff, servicePostLocations } from './publicServices';
 
 /** Where a course can be followed: the seeded school, or under town-facilities-v1 any teaching station. */
 export function residentStudyPlace(w: WorldProjection, locationId: string) {
@@ -165,6 +167,7 @@ function courseTerms(
   durationSeconds: number,
   allocation: StudyTerms['allocation'],
   funder: string,
+  provider?: 'public-staffed',
 ): StudyTerms {
   const state = w.residentStudy!,
     a = w.agents[actorId]!,
@@ -174,19 +177,23 @@ function courseTerms(
     employed: a.job !== null,
     policy,
   });
-  const publicFunding = allocation.treasuryMicros + (allocation.budgetMicros ?? 0) > 0;
+  const publicFunding =
+    provider !== undefined || allocation.treasuryMicros + (allocation.budgetMicros ?? 0) > 0;
   return {
     modelVersion: policy.policyVersion,
     sourceKind: publicFunding ? 'scenario-public-course' : 'external-course',
     sourceId: state.configuration.source.sourceId,
     fundingAuthorityId: publicFunding ? funder : `personal-study:${actorId}`,
+    ...(provider ? { provider } : {}),
     allocation: { ...allocation, educationNanoPoints: Math.round(rate * durationSeconds * 1e9) },
   };
 }
 /**
  * public-services-v1: the public share of a compulsory course is what public money can pay now,
  * the education budget account first, then the treasury; the resident pays the rest. Refused only
- * when the resident cannot pay their share.
+ * when the resident cannot pay their share. With public-service-provision-v1 and on-duty staff at
+ * the student's education place, the town runs the course itself: compulsory is free and the rest
+ * pays full tuition straight to the education account; capacity is perStaff times on-duty teachers.
  */
 function quoteFundedStudy(
   w: WorldProjection,
@@ -195,10 +202,47 @@ function quoteFundedStudy(
   level: ReturnType<typeof deriveEducationLevel>,
 ): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
   const policy = w.residentStudy!.configuration.education,
-    a = w.agents[actorId]!;
+    a = w.agents[actorId]!,
+    provision = w.publicServices?.provision;
   const quote = quoteStudyTuition({ level, durationSeconds, treasuryBalance: null, policy });
   if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
   const tuitionMicros = Math.round(quote.tuition * 1e6);
+  if (provision && a.locationId && servicePostLocations(w, 'education').includes(a.locationId)) {
+    const active = Object.values(w.residentStudy!.process.sessions).filter(
+      (session) =>
+        session.status === 'active' &&
+        session.terms.provider === 'public-staffed' &&
+        session.locationId === a.locationId,
+    ).length;
+    const cap =
+      postForService(provision.policy, 'education').perStaff *
+      onDutyStaff(w, 'education', a.locationId, w.clock.now);
+    if (active < cap) {
+      const residentMicros = staffedTuitionMicros({
+        tuitionMicros,
+        compulsory: isCompulsoryLevel(level, policy),
+      });
+      if (residentMicros > spendableMicros(a.balance))
+        return { accepted: false, reason: 'study-resident-share-unaffordable' };
+      return {
+        accepted: true,
+        terms: courseTerms(
+          w,
+          actorId,
+          durationSeconds,
+          {
+            residentMicros,
+            treasuryMicros: 0,
+            budgetMicros: 0,
+            inventoryNanoUnits: {},
+            educationNanoPoints: 0,
+          },
+          'public-service-provision-v1:education',
+          'public-staffed',
+        ),
+      };
+    }
+  }
   const split = publicFundsSplit({
     amountMicros: isCompulsoryLevel(level, policy) ? tuitionMicros : 0,
     accountMicros: spendableMicros(

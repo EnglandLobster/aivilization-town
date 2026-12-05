@@ -12,8 +12,10 @@ import {
   decidePublicCare,
   enactPublicServices,
   publicServicesWage,
+  servicePosts,
   spendableMicros,
   type OccupationCatalog,
+  type ProvidedService,
   type PublicCareQuote,
   type PublicServicesChanged,
 } from '@aivilization/society';
@@ -131,6 +133,21 @@ export type PublicCareChargedPayload = {
 };
 const CARE_PROVIDER = economicAccount('external', 'medical-services');
 function careTransactions(eventId: string, agentId: string, q: PublicCareQuote) {
+  // public-service-provision-v1: the town's own clinic takes the patient's share directly; no
+  // budget account or the treasury pays anything, so no outside provider is involved.
+  if (q.provider === 'public-staffed') {
+    return q.residentMicros > 0
+      ? [
+          createMoneyTransfer({
+            transactionId: `${eventId}:care:patient`,
+            reason: 'public-care-patient',
+            from: economicAccount('agent', agentId),
+            to: economicAccount('public-service', PUBLIC_SERVICES_POLICY.accounts.care),
+            amount: q.residentMicros / 1_000_000,
+          }),
+        ]
+      : [];
+  }
   const healthcare = PUBLIC_SERVICES_POLICY.accounts.care;
   return (
     [
@@ -162,15 +179,18 @@ export function decideWorldPublicCare(
   const s = w.publicServices,
     a = w.agents[agentId];
   if (!s || !a) return { accepted: false, reason: 'public-services-not-enabled' };
+  const carePlace = PUBLIC_SERVICES_POLICY.accounts.care;
   return decidePublicCare({
     state: s,
     at: w.clock.now,
     durationSeconds,
-    healthcareMicros: spendableMicros(
-      publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.care),
-    ),
+    healthcareMicros: spendableMicros(publicServiceBalance(w, carePlace)),
     treasuryMicros: spendableMicros(w.treasury),
     patientMicros: spendableMicros(a.balance),
+    // public-service-provision-v1: only the world knows the patient's place and who is on duty.
+    ...(s.provision && a.locationId && servicePostLocations(w, 'healthcare').includes(a.locationId)
+      ? { staffing: { onDutyStaff: onDutyStaff(w, 'healthcare', a.locationId, w.clock.now) } }
+      : {}),
   });
 }
 export function publicCareChargedPayload(
@@ -198,11 +218,18 @@ export function applyPublicCareChargedProjection(
   )
     throw Error('public-care-charge-proof-mismatch');
   const q = expected.quote;
-  const next = movePublicServiceBalance(
-    w,
-    PUBLIC_SERVICES_POLICY.accounts.care,
-    -q.accountMicros / 1_000_000,
-  );
+  const staffed = q.provider === 'public-staffed';
+  const next = staffed
+    ? movePublicServiceBalance(
+        w,
+        PUBLIC_SERVICES_POLICY.accounts.care,
+        q.residentMicros / 1_000_000,
+      )
+    : movePublicServiceBalance(
+        w,
+        PUBLIC_SERVICES_POLICY.accounts.care,
+        -q.accountMicros / 1_000_000,
+      );
   return {
     ...next,
     ...(next.treasury === undefined
@@ -213,4 +240,50 @@ export function applyPublicCareChargedProjection(
       next.moneySupply + p.transactions.reduce((n, t) => n + calculateCirculatingMoneyDelta(t), 0),
     publicServices: applyPublicCare(w.publicServices, q),
   };
+}
+
+/**
+ * public-service-provision-v1: how many workers are actually on duty for a service at `at` — an
+ * active v4 session, the service matching, started at or before `at` and not ended, the worker
+ * present at the session's place. Keys are sorted, so replay is order-independent.
+ */
+export function onDutyStaff(
+  w: WorldProjection,
+  service: ProvidedService,
+  locationId: string | undefined,
+  at: number,
+): number {
+  const state = w.publicLabor;
+  if (!state || !servicePosts(state.process.policy)) return 0;
+  const post = state.configuration.posts?.find((candidate) => candidate.service === service);
+  if (!post) return 0;
+  let count = 0;
+  for (const id of Object.keys(state.process.sessions).sort()) {
+    const s = state.process.sessions[id]!;
+    if (
+      s.status !== 'active' ||
+      s.terms.service !== service ||
+      !post.occupations.includes(s.terms.occupation) ||
+      !post.locationIds.includes(s.locationId) ||
+      s.startedAt > at ||
+      at >= s.until ||
+      (locationId !== undefined && s.locationId !== locationId)
+    )
+      continue;
+    const a = w.agents[s.actorId];
+    if (!a || a.locationId !== s.locationId) continue;
+    count += 1;
+  }
+  return count;
+}
+
+/** public-service-provision-v1: the places a service's public posts are worked at, ascending. */
+export function servicePostLocations(
+  w: WorldProjection,
+  service: ProvidedService,
+): readonly string[] {
+  const post = w.publicLabor?.configuration.posts?.find(
+    (candidate) => candidate.service === service,
+  );
+  return post ? post.locationIds : [];
 }

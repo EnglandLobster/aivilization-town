@@ -5,6 +5,7 @@ import {
   publicLaborBody,
   calculateLaborPay,
   applyPublicWages,
+  servicePosts,
   spendableMicros,
 } from '@aivilization/society';
 import { asAgentId } from '@aivilization/sim-core';
@@ -18,7 +19,7 @@ import {
 } from '../publicLabor';
 import { mayEnterWorldPremises, worldPremisesUseUntil } from '../premisesAccess';
 import { publicLaborTransactions } from '../publicLaborAccounting';
-import { publicLaborQuotedWage } from '../publicServices';
+import { movePublicServiceBalance, publicLaborQuotedWage } from '../publicServices';
 
 export function applyPublicLaborProjection(
   w: WorldProjection,
@@ -188,11 +189,25 @@ export function applyPublicLaborProjection(
     balance = a?.balance ?? 0,
     treasury = w.treasury,
     services = w.publicServices;
+  const serviceDeltas: Record<string, number> = {};
   for (const e of p.events) {
     const fx = publicLaborEffects(process, e);
     if (fx.reservedMicros > Math.floor(treasury * 1e6))
       throw Error('public-labor-original-funding-required');
-    if (fx.fromTreasury) {
+    if (servicePosts(process.policy)) {
+      // resident-public-labor-v4: the service account pays gross `fromAccount`, the treasury pays
+      // the rest; income tax is split across the two sources. All three parties circulate.
+      const service = e.session.terms.service!,
+        fromAccount = fx.fromAccountMicros ?? 0,
+        fromTreasuryGross = fx.paidMicros - fromAccount,
+        withheld = fx.withheldMicros;
+      if (fromAccount < 0 || fromTreasuryGross < 0) throw Error('invalid-public-labor-money-state');
+      serviceDeltas[service] = (serviceDeltas[service] ?? 0) - fromAccount / 1e6;
+      // The treasury pays the net of its gross and keeps its own tax; the account's tax comes in.
+      treasury += (withheld - fromTreasuryGross) / 1e6;
+      if (!services) throw Error('public-labor-paid-as-earned-requires-public-services');
+      services = applyPublicWages(services, fx.paidMicros, fx.lapsedMicros, service);
+    } else if (fx.fromTreasury) {
       // resident-public-labor-v3: paid what the treasury could pay at this settlement, no less.
       const due = fx.paidMicros + fx.lapsedMicros;
       if (fx.paidMicros !== Math.min(due, spendableMicros(treasury)))
@@ -225,7 +240,7 @@ export function applyPublicLaborProjection(
       availableAt: last.settledAt,
       durationSeconds: (last.settledAt - last.startedAt) / 1000,
     };
-  return {
+  const next: WorldProjection = {
     ...w,
     treasury,
     agents: a
@@ -238,4 +253,11 @@ export function applyPublicLaborProjection(
     publicLabor: { ...state, process },
     ...(services ? { publicServices: services } : {}),
   };
+  // resident-public-labor-v4: move the service accounts' wage payments out (keys sorted).
+  let paid: WorldProjection = next;
+  for (const service of Object.keys(serviceDeltas).sort()) {
+    const delta = serviceDeltas[service]!;
+    if (delta !== 0) paid = movePublicServiceBalance(paid, service, delta);
+  }
+  return paid;
 }

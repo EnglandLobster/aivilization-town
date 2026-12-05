@@ -13,7 +13,7 @@ export { toolAreas };
  * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
  * work, never what to want or do. Changing any byte of (a) requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v13';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v14';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =

@@ -1,0 +1,1101 @@
+[
+  {
+    "name": "city_observe",
+    "description": "Read your own state, location/people, public destinations, market, rules, running action, or fiscal tax/subsidy aggregates. Fiscal is a bounded historical subset, not a complete treasury ledger; use its cursor. Others private state is not visible.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "self",
+            "location",
+            "locations",
+            "market",
+            "rules",
+            "action",
+            "study",
+            "qualifications",
+            "labor",
+            "enterprises",
+            "fiscal"
+          ]
+        },
+        "section": {
+          "type": "string",
+          "description": "Rule group (index lists names), your exact own session ID when view=study/labor, or a good (or service) when view=market to read its recent town prices",
+          "maxLength": 200
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Only view=fiscal: use its returned nextCursor for older facts; do not use section/offset/limit for this view.",
+          "maxLength": 160
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [
+        "view"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_search",
+    "description": "Search your experience archive, newest first. Narrow by text, person or simulation time; results link to original records. Where the context has a notebook (resident-memory-v1), one search reads a fixed window: continue older with cursor=nextCursor instead of offset.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Words to search",
+          "maxLength": 300
+        },
+        "personId": {
+          "type": "string",
+          "description": "Related person",
+          "maxLength": 96
+        },
+        "after": {
+          "type": "integer",
+          "description": "Exclusive earliest observation time",
+          "minimum": 0
+        },
+        "before": {
+          "type": "integer",
+          "description": "Exclusive latest observation time",
+          "minimum": 0
+        },
+        "sourceId": {
+          "type": "string",
+          "description": "Exact document, message or event source ID",
+          "maxLength": 240
+        },
+        "locationId": {
+          "type": "string",
+          "description": "Observed location ID",
+          "maxLength": 96
+        },
+        "cursor": {
+          "type": "integer",
+          "description": "nextCursor of the previous search, to continue with older experiences",
+          "minimum": 0
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "cognition_list",
+    "description": "Read your notebook: the pages you wrote about yourself (self), your goals, notes and beliefs, in full. key reads one page; query matches words in the text. These are your interpretations, not world facts.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Exact page key, as in your notebook index",
+          "maxLength": 96
+        },
+        "query": {
+          "type": "string",
+          "description": "Words that must all appear in the page",
+          "maxLength": 300
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "belief",
+            "goal",
+            "note",
+            "self"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "personId": {
+          "type": "string",
+          "description": "Related resident",
+          "maxLength": 96
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "cognition_update",
+    "description": "Write or revise a page of your own notebook: self (who you are), goal, note or belief. Its first line is its title in your index. Tag notes about someone with people: cognition.list personId finds them, and a notebook context shows their index lines when that person is involved. Only key, kind and statement are needed: without expectedRevision the page is created or written over as it now stands, without active it stays active (active=false archives and keeps the text), without confidence it keeps its confidence. Evidence may be empty for new ideas; cited memories must be yours. evidenceIds are IDs of your own records (memories, memory_search); an ID you cannot see is refused.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Stable entry key",
+          "maxLength": 96
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "belief",
+            "goal",
+            "note",
+            "self"
+          ]
+        },
+        "statement": {
+          "type": "string",
+          "description": "Your interpretation or intention",
+          "maxLength": 8000
+        },
+        "confidence": {
+          "type": "number",
+          "description": "Your confidence; optional",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "description": "Optional guard: the revision you last read (0 = must not exist yet); a mismatch is refused",
+          "minimum": 0
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Optional, default true; false archives the page"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Keep in your own context; optional, preserved on update"
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "People this personal interpretation concerns"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "statement",
+        "evidenceIds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "schedule_wait",
+    "description": "End this opportunity and wait until a future simulation time or an incoming event. Record a short handoff; no world clock is changed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "until": {
+          "type": "integer",
+          "description": "Future simulation timestamp",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string",
+          "description": "What you want to remember next time",
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "until",
+        "summary"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "schedule_plan",
+    "description": "Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Your plan ID; left out: one is made",
+          "maxLength": 96
+        },
+        "note": {
+          "type": "string",
+          "description": "Why you are doing this, in your own words",
+          "maxLength": 1000
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "description": "Tool name, e.g. travel_go"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "description": "That tool's arguments"
+                  }
+                },
+                "required": [
+                  "tool",
+                  "arguments"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "string",
+                "description": "One town command line"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "One action per step: {\"tool\": \"travel_go\", \"arguments\": {\"targetLocationId\": \"workshop\"}}, or the same as one command line: travel_go {\"targetLocationId\":\"workshop\"}. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); production_gather with forSeconds gathers and works in one step."
+        }
+      },
+      "required": [
+        "note",
+        "steps"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "travel_go",
+    "description": "Travel to a known location. World checks route/capacity and returns a journey, not immediate arrival. Observe action status and wait for arrival.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "targetLocationId": {
+          "type": "string",
+          "description": "Destination ID",
+          "maxLength": 96
+        },
+        "reason": {
+          "type": "string",
+          "description": "Your reason",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "targetLocationId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "life_eat",
+    "description": "Eat food you own. World determines nutrition and resource consumption.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "commodityName": {
+          "type": "string",
+          "description": "Commodity name",
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Positive quantity",
+          "minimum": 0.000001,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "commodityName",
+        "quantity"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "life_sleep",
+    "description": "Sleep for a duration; world enforces location, time and physiological recovery.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "durationSeconds": {
+          "type": "number",
+          "description": "Duration in simulated seconds",
+          "minimum": 1,
+          "maximum": 28800
+        }
+      },
+      "required": [
+        "durationSeconds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "business_work",
+    "description": "Work in an occupation you hold. Explicit enterprise-labor mode earns wages and spends effort only over actual time, retains personal unpaid claims and permits early exit. Initial public work retains its recorded policy; inspect city_observe {\"view\":\"rules\",\"section\":\"labor\"}.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "occupationName": {
+          "type": "string",
+          "description": "Occupation",
+          "maxLength": 100
+        },
+        "laborSeconds": {
+          "type": "number",
+          "description": "Labor seconds",
+          "minimum": 1,
+          "maximum": 28800
+        },
+        "enterpriseId": {
+          "type": "string",
+          "description": "Enterprise ID",
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "occupationName",
+        "laborSeconds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "education_study",
+    "description": "Study at an appropriate facility. Education rate and eligibility are authoritative.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "durationSeconds": {
+          "type": "number",
+          "description": "Duration in simulated seconds",
+          "minimum": 1,
+          "maximum": 28800
+        }
+      },
+      "required": [
+        "durationSeconds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "education_apply-exam",
+    "description": "Apply to an education examination; world controls qualifications and admission.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "targetLevel": {
+          "type": "integer",
+          "description": "Target level",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "targetLevel"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "market_trade",
+    "description": "Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world. With amm-execution-v1 a trade may carry a price limit, and a buy may spend an exact budget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "commodityName": {
+          "type": "string",
+          "description": "Commodity name",
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Positive quantity",
+          "minimum": 0.000001,
+          "maximum": 1000000
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "buy",
+            "sell"
+          ]
+        },
+        "enterpriseId": {
+          "type": "string",
+          "description": "Enterprise ID",
+          "maxLength": 96
+        },
+        "maxCurrencyIn": {
+          "type": "number",
+          "description": "amm-execution-v1, buy: refuse if the market would charge more than this (the outside spread, when it runs, is on top)",
+          "minimum": 0.000001,
+          "maximum": 1000000
+        },
+        "minCurrencyOut": {
+          "type": "number",
+          "description": "amm-execution-v1, sell: refuse if the market would pay less than this",
+          "minimum": 0.000001,
+          "maximum": 1000000
+        },
+        "currencyBudget": {
+          "type": "number",
+          "description": "amm-execution-v1, buy: spend exactly this; quantity is then the fewest units you accept",
+          "minimum": 0.000001,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "commodityName",
+        "quantity",
+        "side"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "messages_send",
+    "description": "Send your own message to another resident. Delivery does not imply agreement or a response; the receiver decides independently.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "description": "Resident ID",
+          "maxLength": 96
+        },
+        "content": {
+          "type": "string",
+          "description": "Your message",
+          "maxLength": 8000
+        }
+      },
+      "required": [
+        "recipientId",
+        "content"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "messages_read",
+    "description": "Read a message you sent or received, marking it read if you are the recipient.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Message ID",
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sources_list",
+    "description": "List explicitly enabled finite material sources, locations, remaining quantities and actual work costs. No source means no free raw material.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "production_gather",
+    "description": "Reserve units of a finite source for actual labor into a stock at that same location; sourceId and quantity are enough, and forSeconds also starts your own work now. Nothing is harvested until someone personally works. Cancellation returns unearned material to its original source.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enterpriseId": {
+          "type": "string",
+          "description": "Optional explicit employer paying the assigned workers from its real account; requires productive employment mode and current employer authority",
+          "maxLength": 96
+        },
+        "id": {
+          "type": "string",
+          "description": "New batch ID; left out: one is made",
+          "maxLength": 96
+        },
+        "stockId": {
+          "type": "string",
+          "description": "Stock at the source; left out: your own stock there, made if you have none",
+          "maxLength": 96
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "description": "Stock revision you read; left out: as it now stands (your own)",
+          "minimum": 0
+        },
+        "sourceId": {
+          "type": "string",
+          "description": "Exact resource ID",
+          "maxLength": 96
+        },
+        "sourceRevision": {
+          "type": "integer",
+          "description": "Source revision you read; left out: as it now stands",
+          "minimum": 0
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Whole units",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "productName": {
+          "type": "string",
+          "description": "Resident name; left out: the source's good",
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Original description; left out: none",
+          "maxLength": 2000
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Resident IDs permitted to work; left out: you alone. Authorization does not start anyone; each person starts independently."
+        },
+        "forSeconds": {
+          "type": "integer",
+          "description": "Also start your own work on it now, for this many simulated seconds",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "sourceId",
+        "quantity"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "production_start",
+    "description": "Personally work while present, capable and idle with an available workstation where required. Give until, an absolute simulation deadline, or forSeconds, a duration from now. Partial work is allowed; asking for more than the work left or the longest shift (workWindow in production_read) ends with the work. Leave early with production_leave; output requires actual labor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Exact resource ID",
+          "maxLength": 96
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "description": "Revision you read; left out: as it now stands (you are listed)",
+          "minimum": 0
+        },
+        "until": {
+          "type": "integer",
+          "description": "Simulation milliseconds",
+          "minimum": 0
+        },
+        "forSeconds": {
+          "type": "integer",
+          "description": "Simulated seconds from now",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "production_read",
+    "description": "Read immutable recipe, actual progress and held inputs. A planned order is not completed output.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Exact resource ID",
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "stocks_read",
+    "description": "Read stock metadata, coarse physical facility availability, and, only with current permission, its actual contents. Control and contribution do not imply social membership.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Exact resource ID",
+          "maxLength": 96
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "stocks_withdraw",
+    "description": "Authorized named recipient personally retrieves actual stock at its location. Collective approval must bind this recipient. Recipient defaults to you and the revision to the current one; one good can be given alone, as in stocks_withdraw {\"items\":{\"Wood\":4}}.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stock ID; left out: your own stock here that holds the items",
+          "maxLength": 96
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "description": "Exact current resource revision",
+          "minimum": 0
+        },
+        "recipientId": {
+          "type": "string",
+          "description": "Exact resource ID",
+          "maxLength": 96
+        },
+        "items": {
+          "type": "object",
+          "description": "JSON object of registered item names to positive finite quantities"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "files_index",
+    "description": "Browse original document metadata only, without body summaries or ranking. Read chosen originals with files.read. In city apps use prefix posts/ to see resident posts.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string",
+          "description": "Space ID",
+          "maxLength": 96
+        },
+        "prefix": {
+          "type": "string",
+          "description": "Path prefix, such as posts/",
+          "maxLength": 240
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Author ID",
+          "maxLength": 96
+        },
+        "tag": {
+          "type": "string",
+          "description": "Exact author-supplied tag",
+          "maxLength": 40
+        },
+        "relatedTo": {
+          "type": "string",
+          "description": "Author-supplied related location, enterprise or document ID; not verification",
+          "maxLength": 160
+        },
+        "query": {
+          "type": "string",
+          "description": "Search metadata only",
+          "maxLength": 300
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "files_read",
+    "description": "Read a visible document and its current revision.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string",
+          "description": "Space ID",
+          "maxLength": 96
+        },
+        "path": {
+          "type": "string",
+          "description": "Relative document path",
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "spaceId",
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "history_list",
+    "description": "The town's public history (official archive), newest first: elections, office acts, public decisions and reversals, rulings, arrivals and deaths, enterprises founded and closed, associations listed, places of sale opened. Each line is a committed fact with its time, the people and record IDs, and where to read the full record. Optionally one kind and/or one resident.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "election",
+            "office-act",
+            "decision",
+            "reversal",
+            "ruling",
+            "arrival",
+            "death",
+            "enterprise-founded",
+            "enterprise-closed",
+            "organization-listed",
+            "shop-opened"
+          ]
+        },
+        "residentId": {
+          "type": "string",
+          "description": "Only lines naming this resident",
+          "maxLength": 96
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "offers_list",
+    "description": "Browse active original offers. With market-street-v1: newest first, with term excerpts.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "sellerId": {
+          "type": "string",
+          "description": "Only this seller",
+          "maxLength": 96
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "goods",
+            "service"
+          ]
+        },
+        "commodity": {
+          "type": "string",
+          "description": "Only this exact good (or service)",
+          "maxLength": 96
+        },
+        "placeId": {
+          "type": "string",
+          "description": "Only offers sold at this place",
+          "maxLength": 96
+        },
+        "query": {
+          "type": "string",
+          "description": "Plain substring of the good or the terms, any case",
+          "maxLength": 100
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "orders_read",
+    "description": "Read your record and current revision.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Record ID",
+          "maxLength": 96
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "orders_accept",
+    "description": "As the seller, accept a pending order; goods you sell are reserved for it. expectedRevision is the order's revision as you last read it (orders_read); it is required, because it is your consent to the order as it stands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Record ID",
+          "maxLength": 96
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "description": "Current revision",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "expectedRevision"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "governance_status",
+    "description": "Read the explicit public grant, current procedure, fiscal limits and actual enacted policies. This initial institution is not a claim of unanimous consent.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "governance_employment",
+    "description": "Read the current or specified public employment revision: exact admission requirements, quotas, ranking and capacities. Occupations are paginated; inspect all pages before proposing complete terms. Use section=applications for your own application status, outcomes and history; do not combine it with revision.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "description": "Optional historical policy revision; rules section only",
+          "minimum": 0
+        },
+        "section": {
+          "type": "string",
+          "enum": [
+            "rules",
+            "applications"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "governance_offices",
+    "description": "Where enabled (public-offices-v1): the elected public offices, each seat with its powers, term, salary, holder and term end, when its election closes, how many stand and your own ballot, and the latest office acts. section=candidates pages each seat's candidates and statements (office: one seat); section=acts pages every office act. section is one of seats, candidates or acts; a seat is named with office, not with section.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "seats",
+            "candidates",
+            "acts"
+          ]
+        },
+        "office": {
+          "type": "string",
+          "description": "Office ID (section=candidates; left out: every seat)",
+          "maxLength": 160
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Pagination offset",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Page size",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "governance_elect",
+    "description": "Cast or change your one ballot for an office: name a standing candidate. Changeable until the election closes; at the close the candidate with the most ballots holds the seat for the term.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "office": {
+          "type": "string",
+          "description": "Office ID",
+          "maxLength": 160
+        },
+        "candidate": {
+          "type": "string",
+          "description": "Resident ID of a standing candidate",
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "office",
+        "candidate"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "town",
+    "description": "Every town capability, as a tree used like a command-line program: area, group, operation. command is a path (\"orders\", \"orders review\"). A path that stops at an area or group lists what is under it; an operation with args runs; without args it shows its usage, or runs if it takes no arguments. No command: the areas. search finds operations by words, anywhere or under command. Listings are documentation only: they do not check what your world enables or permits.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "A path in the tree, e.g. orders review; a tool name works too"
+        },
+        "args": {
+          "type": "object",
+          "description": "The operation's arguments"
+        },
+        "search": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Words that must all appear in an operation name, purpose or group purpose"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "read_guide",
+    "description": "Read one page of the town guide: how the world and its institutions work. Without page: the guide entry with its index.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "e.g. society/index.md"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+]

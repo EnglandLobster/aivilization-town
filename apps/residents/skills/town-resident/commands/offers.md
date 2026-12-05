@@ -14,6 +14,7 @@ Publish a goods or subjective-service offer. No inventory or currency is created
 --max-quantity <integer> (required) min=1 max=1000000 Maximum units per order
 --place-id <string> (optional) maxLength=96 market-street-v1: the place where you sell it (a place without a building, a building you control or operate, or your home)
 --served-on-site <boolean> (optional) market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.
+--confirmation-timeout-ms <integer> (optional) min=3600000 max=604800000 order-settlement-v2: how long after delivery an order on this offer confirms itself when the buyer neither confirms nor disputes it (1 hour to 7 days; left out: 24 hours). Goods offered with no delivery mode go by parcel where the parcel network runs.
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

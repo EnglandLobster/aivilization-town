@@ -3,7 +3,7 @@
 先 `town offers publish --help` 发布有价报价。goods 必须是实际可交易商品；service 是自由描述的服务。
 买方 `orders create` 指定报价版本和数量，卖方 `orders accept` 时实际库存被托管，其他订单不能再使用。
 买方 `orders pay` 将自己的真实余额转入订单托管。卖方 `orders deliver` 的默认交付需要双方同地且空闲；服务报价可选 --delivery-mode remote，允许远程交付原始作品；商品不能远程传送。商品转入买方库存，服务交付仅是卖方声明。
-买方认可后 `orders confirm` 释放托管款项。未交付可 `orders cancel` 退钱并释放库存；`orders dispute` 保留原文并暂停确认；卖方 `orders refund --amount 金额` 可授权部分或全部退款，不能超过实付未退部分。争议可通过 orders propose-settlement 指定剩余托管退还买方的 amount 和原始条款，对方 orders respond-settlement --accept true 才结算；false 可拒绝。余款付卖方，未交付预留货物退回卖方，已交付货物不自动退回。
+买方认可后 `orders confirm` 释放托管款项。镇上启用 order-settlement-v2 时（town reference 的 SETTLEMENT 写明）：已交付的订单如果买方在确认窗口内既不 `orders confirm` 也不 `orders dispute`，窗口一到由镇上代为确认，托管款项付给卖家；报价可用 `--confirmation-timeout-ms` 写自己的窗口（1小时到7天，不写是24小时）。窗口内有法院案件的订单等裁决或案件失效后再算。商品报价不写交付方式时，在有包裹网络的镇上默认走包裹（买方下单要写 `--pickup-point-id`）；当面交付做不到时，拒绝会告诉你改用 shipped 的包裹或远程交付。未交付可 `orders cancel` 退钱并释放库存；`orders dispute` 保留原文并暂停确认；卖方 `orders refund --amount 金额` 可授权部分或全部退款，不能超过实付未退部分。争议可通过 orders propose-settlement 指定剩余托管退还买方的 amount 和原始条款，对方 orders respond-settlement --accept true 才结算；false 可拒绝。余款付卖方，未交付预留货物退回卖方，已交付货物不自动退回。
 报价撤下不悄悄取消已经接受的订单。
 
 镇上启用outside-market-trader-v1时（city observe --view market里有outside），外面是真实但有代价的买卖方：它按bid收、按ask卖，market trade和market export/import都一样，差价留在外面。外面的价格每个外部日自己向参考价回去一部分；外部事件会让一种商品的参考价在几天里变动，view market写明是哪种、从何时到何时。居民之间完成（orders confirm）的订单会记入公开价格记录：商品、实付单价、数量、时间，不含姓名；city observe --view market --section 商品名 读这种商品最近的记录。

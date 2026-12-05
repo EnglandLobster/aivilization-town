@@ -484,7 +484,7 @@ export function handleAgentCloseEnterpriseCommand(input: {
             enterpriseNextBalance: closing.balance,
             previousTreasury,
             nextTreasury: previousTreasury + closureTax.tax,
-            policyVersion: input.tax!.policyVersion,
+            policyVersion: input.tax.policyVersion,
             closureTax: {
               policyVersion: closureTax.policyVersion,
               taxDue: closureTax.taxDue,

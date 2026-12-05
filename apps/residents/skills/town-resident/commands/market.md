@@ -4,11 +4,14 @@
 
 ```text
 town market trade [flags]
-Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world.
+Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world. With amm-execution-v1 a trade may carry a price limit, and a buy may spend an exact budget.
 --commodity-name <string> (required) maxLength=100 Commodity name
 --quantity <number> (required) min=0.000001 max=1000000 Positive quantity
 --side <buy|sell> (required)
 --enterprise-id <string> (optional) maxLength=96 Enterprise ID
+--max-currency-in <number> (optional) min=0.000001 max=1000000 amm-execution-v1, buy: refuse if the market would charge more than this (the outside spread, when it runs, is on top)
+--min-currency-out <number> (optional) min=0.000001 max=1000000 amm-execution-v1, sell: refuse if the market would pay less than this
+--currency-budget <number> (optional) min=0.000001 max=1000000 amm-execution-v1, buy: spend exactly this; quantity is then the fewest units you accept
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

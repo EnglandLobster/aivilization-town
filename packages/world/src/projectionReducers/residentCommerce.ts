@@ -5,6 +5,7 @@ import {
   type CommerceState,
 } from '@aivilization/commerce';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
+import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   applyEnterpriseCommerceCash,
   enterpriseMayOperate,
@@ -75,59 +76,99 @@ export function applyResidentCommerceProjection(
             const seller = w.enterprises[previous.sellerAccount.id];
             return seller !== undefined && isEnterpriseOperational(seller);
           })();
-        const sellerAccount = previous.sellerAccount
-          ? `enterprise:${previous.sellerAccount.id}`
-          : `agent:${previous.sellerId}`;
-        const expectedCash: { to: string; amount: number }[] = [];
-        if (refund > 0) expectedCash.push({ to: `agent:${previous.buyerId}`, amount: refund });
+        const sellerId = previous.sellerAccount ? previous.sellerAccount.id : previous.sellerId;
+        const sellerKind = previous.sellerAccount ? ('enterprise' as const) : undefined;
+        const expectedOrder = {
+          ...previous,
+          revision: previous.revision + 1,
+          status: 'settled' as const,
+          escrow: 0,
+          stockHeld: 0,
+          refunded: previous.refunded + refund,
+          settlement: {
+            ...before,
+            status: 'accepted' as const,
+            respondedBy: actor,
+            respondedByRole: role,
+          },
+          statements: [
+            ...previous.statements,
+            {
+              authorId: actor,
+              kind: 'settlement-accepted',
+              content: before.terms,
+              at: statement.at,
+            },
+          ],
+        };
+        if (canonicalJsonDigest(expectedOrder) !== canonicalJsonDigest(event.order))
+          throw new Error('commerce-settlement-order-mismatch');
+        const escrowAccount = 'public-service:resident-commerce';
+        const expectedCash: { from: string; to: string; amount: number }[] = [];
+        if (refund > 0)
+          expectedCash.push({
+            from: escrowAccount,
+            to: `agent:${previous.buyerId}`,
+            amount: refund,
+          });
         if (released > 0)
           expectedCash.push({
-            to: sellerAvailable ? sellerAccount : `agent:${previous.buyerId}`,
+            from: escrowAccount,
+            to: sellerAvailable
+              ? `${sellerKind ?? 'agent'}:${sellerId}`
+              : `agent:${previous.buyerId}`,
             amount: released,
           });
-        const actualCash = e.payload.transactions
-          .flatMap((transaction) => transaction.entries)
-          .filter(
-            (entry) =>
-              entry.amount > 0 && entry.account.accountId !== 'public-service:resident-commerce',
-          )
-          .map((entry) => ({
-            to: entry.account.accountId,
-            amount: entry.amount,
-          }))
-          .sort((left, right) => left.to.localeCompare(right.to) || left.amount - right.amount);
-        expectedCash.sort(
-          (left, right) => left.to.localeCompare(right.to) || left.amount - right.amount,
-        );
+        const actualCash = e.payload.transactions.map((transaction) => {
+          const from = transaction.entries.filter((entry) => entry.amount < 0);
+          const to = transaction.entries.filter((entry) => entry.amount > 0);
+          if (from.length !== 1 || to.length !== 1)
+            throw new Error('commerce-settlement-cash-endpoint-mismatch');
+          return {
+            from: from[0]!.account.accountId,
+            to: to[0]!.account.accountId,
+            amount: to[0]!.amount,
+          };
+        });
+        const cashKey = (entry: { from: string; to: string; amount: number }) =>
+          `${entry.from}|${entry.to}|${entry.amount}`;
         if (
           actualCash.length !== expectedCash.length ||
-          actualCash.some(
-            (entry, index) =>
-              entry.to !== expectedCash[index]!.to || entry.amount !== expectedCash[index]!.amount,
-          )
+          actualCash.map(cashKey).sort().join('\n') !== expectedCash.map(cashKey).sort().join('\n')
         )
           throw new Error('commerce-settlement-cash-endpoint-mismatch');
         const expectedStock =
           previous.stockHeld > 0
             ? [
                 {
-                  to: previous.sellerAccount ? previous.sellerAccount.id : previous.sellerId,
-                  toKind: previous.sellerAccount ? ('enterprise' as const) : undefined,
+                  from: 'escrow',
+                  to: sellerId,
+                  ...(sellerKind === undefined ? {} : { toKind: sellerKind }),
                   commodity: previous.commodity,
                   quantity: previous.stockHeld,
                 },
               ]
             : [];
-        const actualStock = e.payload.stockTransfers
-          .map((transfer) => ({
-            to: transfer.to,
-            toKind: transfer.toKind,
-            commodity: transfer.commodity,
-            quantity: transfer.quantity,
-          }))
-          .sort((left, right) => left.to.localeCompare(right.to));
-        expectedStock.sort((left, right) => left.to.localeCompare(right.to));
-        if (JSON.stringify(actualStock) !== JSON.stringify(expectedStock))
+        const actualStock = e.payload.stockTransfers.map((transfer) => ({
+          from: transfer.from,
+          to: transfer.to,
+          ...(transfer.toKind === undefined ? {} : { toKind: transfer.toKind }),
+          commodity: transfer.commodity,
+          quantity: transfer.quantity,
+        }));
+        const stockKey = (entry: {
+          from: string;
+          to: string;
+          toKind?: string;
+          commodity: string;
+          quantity: number;
+        }) =>
+          `${entry.from}|${entry.to}|${entry.toKind ?? ''}|${entry.commodity}|${entry.quantity}`;
+        if (
+          actualStock.length !== expectedStock.length ||
+          actualStock.map(stockKey).sort().join('\n') !==
+            expectedStock.map(stockKey).sort().join('\n')
+        )
           throw new Error('commerce-settlement-stock-endpoint-mismatch');
       }
     }

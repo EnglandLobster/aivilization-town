@@ -1507,8 +1507,12 @@ function applyWorldEventUnobserved(
           near(trade.poolAfter.currencyReserve, afterPool.currencyReserve);
         let valid = false;
         if (buy) {
-          const sized = executeAmmBuy(beforePool, event.payload.commodityQuantity);
-          valid = sized.status === 'filled' && matches(sized.trade);
+          try {
+            const sized = executeAmmBuy(beforePool, event.payload.commodityQuantity);
+            valid = sized.status === 'filled' && matches(sized.trade);
+          } catch {
+            valid = false;
+          }
           if (!valid) {
             try {
               // A budget buy records the currency spent, so replay it from that side too.

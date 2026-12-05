@@ -130,6 +130,19 @@ export type ResidentEstateSettledPayload = {
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** The enterprise whose goods a parcel carries; old ship-order records have no senderAccount. */
+function parcelEnterpriseId(
+  w: WorldProjection,
+  parcel: {
+    readonly senderAccount?: { readonly kind: 'enterprise'; readonly id: string };
+    readonly orderId?: string;
+  },
+): string | undefined {
+  if (parcel.senderAccount?.kind === 'enterprise') return parcel.senderAccount.id;
+  return parcel.orderId === undefined
+    ? undefined
+    : w.residentCommerce?.orders[parcel.orderId]?.sellerAccount?.id;
+}
 const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind);
 
 /**
@@ -440,7 +453,7 @@ function settlementPayload(
     closing.push(e.enterpriseId);
     const inventory = { ...e.inventory };
     for (const parcel of Object.values(w.residentLogistics?.parcels ?? {})) {
-      if (parcel.senderAccount?.id !== e.enterpriseId || parcel.status !== 'sent') continue;
+      if (parcelEnterpriseId(w, parcel) !== e.enterpriseId || parcel.status !== 'sent') continue;
       recalledParcels.push({
         id: parcel.id,
         enterpriseId: e.enterpriseId,
@@ -704,9 +717,26 @@ export function applyResidentEstateProjection(
     }
   }
   const closing = new Set(p.closedEnterprises);
+  for (const recalled of p.recalledParcels ?? [])
+    if (!closing.has(recalled.enterpriseId)) fail('estate-recalled-parcel-of-open-enterprise');
   // Replay asks the owning commerce rules what every order must become; it never keeps a second
   // hand-written final-state table that can drift from the decision.
   const expectedOrders = new Map<string, Order>();
+  const expectedClosureCash: { from: string; to: string; amount: number }[] = [];
+  const expectedClosureGoods: {
+    from: string;
+    to: string;
+    commodity: string;
+    quantity: number;
+  }[] = [];
+  const expectedHolder = (holderId: string, enterprise = false): string =>
+    enterprise
+      ? `enterprise:${holderId}`
+      : Object.hasOwn(w.agents, holderId)
+        ? `resident:${holderId}`
+        : holderId === id
+          ? `estate:${holderId}`
+          : 'treasury';
   if (w.residentCommerce) {
     const sellerOperational = (enterpriseId: string) => {
       const enterprise = w.enterprises[enterpriseId];
@@ -721,12 +751,80 @@ export function applyResidentEstateProjection(
     );
     for (const event of buyerClosure.events)
       if (event.type === 'OrderChanged') expectedOrders.set(event.order.id, event.order);
+    for (const move of buyerClosure.cash)
+      expectedClosureCash.push({
+        from: 'escrow',
+        to: expectedHolder(move.to, move.kind === 'enterprise'),
+        amount: move.amount,
+      });
+    for (const move of buyerClosure.goods)
+      expectedClosureGoods.push({
+        from: 'escrow',
+        to: expectedHolder(move.to, move.kind === 'enterprise'),
+        commodity: move.commodity,
+        quantity: move.quantity,
+      });
     for (const enterpriseId of p.closedEnterprises) {
       const closure = closeCommerceOfEnterprise(w.residentCommerce, enterpriseId, at);
       for (const event of closure.events)
         if (event.type === 'OrderChanged') expectedOrders.set(event.order.id, event.order);
+      for (const move of closure.cash)
+        expectedClosureCash.push({
+          from: 'escrow',
+          to: expectedHolder(move.to),
+          amount: move.amount,
+        });
+      for (const move of closure.goods)
+        expectedClosureGoods.push({
+          from: 'escrow',
+          to: `enterprise:${enterpriseId}`,
+          commodity: move.commodity,
+          quantity: move.quantity,
+        });
     }
   }
+  for (const recalled of p.recalledParcels ?? [])
+    expectedClosureGoods.push({
+      from: `parcel:${recalled.id}`,
+      to: `enterprise:${recalled.enterpriseId}`,
+      commodity: recalled.commodity,
+      quantity: recalled.quantity,
+    });
+  const actualClosureCash = p.cash
+    .filter((move) => move.reason === 'commerce-closed')
+    .map((move) => ({ from: holderKey(move.from), to: holderKey(move.to), amount: move.amount }));
+  const actualClosureGoods = p.goods
+    .filter((move) => move.reason === 'commerce-closed' || move.reason === 'parcel-cancelled')
+    .map((move) => ({
+      from: holderKey(move.from),
+      to: holderKey(move.to),
+      commodity: move.commodity,
+      quantity: move.quantity,
+    }));
+  const cashKey = (move: { from: string; to: string; amount: number }) =>
+    `${move.from}|${move.to}|${move.amount}`;
+  const goodsKey = (move: { from: string; to: string; commodity: string; quantity: number }) =>
+    `${move.from}|${move.to}|${move.commodity}|${move.quantity}`;
+  if (
+    actualClosureCash.map(cashKey).sort().join('\n') !==
+      expectedClosureCash.map(cashKey).sort().join('\n') ||
+    actualClosureGoods.map(goodsKey).sort().join('\n') !==
+      expectedClosureGoods.map(goodsKey).sort().join('\n')
+  )
+    fail('estate-commerce-closure-ledger-mismatch');
+  const expectedOrderIds = [...expectedOrders.keys()].sort();
+  const actualOrderIds = p.commerce
+    .filter(
+      (event): event is Extract<CommerceEvent, { type: 'OrderChanged' }> =>
+        event.type === 'OrderChanged',
+    )
+    .map((event) => event.order.id)
+    .sort();
+  if (
+    expectedOrderIds.length !== actualOrderIds.length ||
+    expectedOrderIds.some((orderId, index) => orderId !== actualOrderIds[index])
+  )
+    fail('estate-commerce-order-set-mismatch');
   let next: WorldProjection = w;
   // 1. Commerce: escrow and held goods move only as its own events record.
   if (p.commerce.length) {
@@ -790,7 +888,7 @@ export function applyResidentEstateProjection(
       const parcel = parcels[recalled.id];
       if (
         !parcel ||
-        parcel.senderAccount?.id !== recalled.enterpriseId ||
+        parcelEnterpriseId(w, parcel) !== recalled.enterpriseId ||
         parcel.status !== 'sent' ||
         parcel.commodity !== recalled.commodity ||
         !near(parcel.quantity, recalled.quantity)
@@ -871,7 +969,9 @@ export function applyResidentEstateProjection(
     )
       fail('estate-enterprise-closure-source-mismatch');
     const expectedParcels = Object.values(w.residentLogistics?.parcels ?? {})
-      .filter((parcel) => parcel.senderAccount?.id === enterpriseId && parcel.status === 'sent')
+      .filter(
+        (parcel) => parcelEnterpriseId(w, parcel) === enterpriseId && parcel.status === 'sent',
+      )
       .map((parcel) => parcel.id)
       .sort();
     const recordedParcels = (p.recalledParcels ?? [])

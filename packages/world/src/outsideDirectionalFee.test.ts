@@ -539,6 +539,19 @@ test('P1-4: a budget buy replays and ammExecution requires the pool before the t
   );
   expect(bought[0]?.type, rejected(bought) ?? '').toBe('TradeExecuted');
 
+  const shallow = new Sim(
+    appleWorld({
+      marketPools: [{ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1e-18 }],
+    }),
+  );
+  shallow.enableAmm();
+  const rounded = shallow.command(
+    'AgentTrade',
+    { side: 'buy', commodityName: 'Apple', quantity: 1, currencyBudget: 3 },
+    'trader',
+  );
+  expect(rounded[0]?.type, rejected(rounded) ?? '').toBe('TradeExecuted');
+
   const empty = new Sim(
     createWorldProjection({
       agents: [agent('trader', 100_000, { Apple: 100 })],

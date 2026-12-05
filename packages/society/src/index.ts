@@ -66,5 +66,6 @@ export * from './publicRelief';
 
 export * from './publicTransit';
 export * from './publicServices';
+export * from './publicServiceProvision';
 export * from './townLogistics';
 export * from './townTerms';

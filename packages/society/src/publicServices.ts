@@ -1,4 +1,14 @@
 import { initialOccupationNames, type OccupationCatalog } from './occupation-catalog';
+import {
+  assertPublicServiceProvisionForTown,
+  createPublicServiceProvisionState,
+  postForService,
+  publicServiceProvisionPolicy,
+  recordProvisionService,
+  staffedCareWindowAt,
+  type PublicServiceProvisionState,
+  type PublicServiceProvisionTerms,
+} from './publicServiceProvision';
 
 /**
  * public-services-v1: the school, the hospital and public work are wired to public money.
@@ -110,6 +120,11 @@ export type PublicServicesState = {
   readonly spending: Readonly<Record<string, Readonly<Record<string, number>>>>;
   /** Public wages: gross paid as work happened, and gross that lapsed because nothing could pay it. */
   readonly wages: { readonly paid: number; readonly lapsed: number };
+  /**
+   * public-service-provision-v1: posts, staffed-service counters and revenue; present only when the
+   * town's definition opted in. It is orthogonal to the public-services policy version.
+   */
+  readonly provision?: PublicServiceProvisionState;
 };
 export type PublicServicesChanged = {
   readonly previousRevision: number;
@@ -238,11 +253,17 @@ export function createPublicServicesState(input: {
   readonly occupations: OccupationCatalog;
   /** The town's public services scale (its definition's); absent: public-services-v1. */
   readonly scale?: PublicServicesScale;
+  /**
+   * public-service-provision-v1: the town's post catalog; absent: services are as before. When
+   * present, the state carries the provision counters keyed for that policy.
+   */
+  readonly provision?: PublicServiceProvisionTerms;
 }): PublicServicesState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-services-founding');
   const policy = publicServicesPolicy(input.scale);
   assertPublicServicesTermsForTown(input.terms, input.occupations, policy);
+  if (input.provision) assertPublicServiceProvisionForTown(input.provision, input.occupations);
   return {
     policy: structuredClone(policy),
     foundedAt: input.at,
@@ -255,6 +276,14 @@ export function createPublicServicesState(input: {
     careWindow: { startsAt: input.at, admitted: 0 },
     spending: {},
     wages: { paid: 0, lapsed: 0 },
+    ...(input.provision
+      ? {
+          provision: createPublicServiceProvisionState(
+            publicServiceProvisionPolicy(input.provision),
+            input.at,
+          ),
+        }
+      : {}),
   };
 }
 export function enactPublicServices(input: {
@@ -362,10 +391,17 @@ export type PublicCareQuote = {
   readonly residentMicros: number;
   /** The admissions window after this admission. */
   readonly window: { readonly startsAt: number; readonly admitted: number };
+  /** public-service-provision-v1: present only when the town's own staff supplied this admission. */
+  readonly provider?: 'public-staffed';
+  /** public-service-provision-v1: the staffed admissions window after this admission. */
+  readonly staffedWindow?: { readonly startsAt: number; readonly staffedAdmitted: number };
 };
 /**
  * One admission to care: refused when the hour's admissions are used up or the patient cannot pay
  * their share; otherwise the split of the fee among the healthcare account, treasury and patient.
+ * With a provision policy and on-duty staff at the patient's place, the town supplies the care:
+ * the patient pays only the non-public share straight to the healthcare account and no budget
+ * account or the treasury pays anything.
  */
 export function decidePublicCare(input: {
   readonly state: PublicServicesState;
@@ -374,6 +410,11 @@ export function decidePublicCare(input: {
   readonly healthcareMicros: number;
   readonly treasuryMicros: number;
   readonly patientMicros: number;
+  /**
+   * On-duty staff for the town's staffed healthcare post at the patient's place; only supplied by
+   * the world when provision is on and the patient is at such a place.
+   */
+  readonly staffing?: { readonly onDutyStaff: number };
 }): { accepted: true; quote: PublicCareQuote } | { accepted: false; reason: string } {
   const s = input.state,
     t = s.current.terms.care;
@@ -383,6 +424,34 @@ export function decidePublicCare(input: {
   if (window.admitted >= t.capacityPerHour)
     return { accepted: false, reason: 'public-care-capacity-full' };
   const totalMicros = Math.round((t.feePerHour * input.durationSeconds * 1_000_000) / 3600);
+  // public-service-provision-v1: a staffed town clinic serves the patient itself until its staffed
+  // capacity for the hour is used; beyond it, or with nobody on duty, care falls back to outside.
+  if (s.provision && input.staffing && input.staffing.onDutyStaff > 0) {
+    const sw = staffedCareWindowAt(s, input.at),
+      cap = postForService(s.provision.policy, 'healthcare').perStaff * input.staffing.onDutyStaff;
+    if (sw.staffedAdmitted < cap) {
+      const residentMicros = Math.max(0, totalMicros - Math.round(totalMicros * t.publicShare));
+      if (residentMicros > input.patientMicros)
+        return { accepted: false, reason: 'public-care-patient-share-unaffordable' };
+      return {
+        accepted: true,
+        quote: {
+          policyVersion: s.policy.version,
+          revision: s.current.revision,
+          durationSeconds: input.durationSeconds,
+          feePerHour: t.feePerHour,
+          publicShare: t.publicShare,
+          totalMicros,
+          accountMicros: 0,
+          treasuryMicros: 0,
+          residentMicros,
+          provider: 'public-staffed',
+          staffedWindow: { startsAt: sw.startsAt, staffedAdmitted: sw.staffedAdmitted + 1 },
+          window: { startsAt: window.startsAt, admitted: window.admitted + 1 },
+        },
+      };
+    }
+  }
   const split = publicFundsSplit({
     amountMicros: Math.min(totalMicros, Math.round(totalMicros * t.publicShare)),
     accountMicros: input.healthcareMicros,
@@ -408,26 +477,44 @@ export function decidePublicCare(input: {
   };
 }
 export function applyPublicCare(s: PublicServicesState, q: PublicCareQuote): PublicServicesState {
-  return {
+  if (q.provider === 'public-staffed') {
+    if (!s.provision || !q.staffedWindow) throw Error('invalid-public-service-provision');
+    const current = s.provision;
+    const next = recordProvisionService(current, 'healthcare', {
+      revenue: q.residentMicros / 1_000_000,
+      kind: 'staffed',
+    });
+    return {
+      ...s,
+      careWindow: { ...q.window },
+      provision: { ...next, careWindow: { ...q.staffedWindow } },
+    };
+  }
+  const applied = {
     ...recordPublicSpending(s, [
       { payer: 'healthcare', use: 'care', amount: q.accountMicros / 1_000_000 },
       { payer: 'treasury', use: 'care', amount: q.treasuryMicros / 1_000_000 },
     ]),
     careWindow: { ...q.window },
   };
+  return s.provision
+    ? {
+        ...applied,
+        provision: recordProvisionService(applied.provision!, 'healthcare', { kind: 'external' }),
+      }
+    : applied;
 }
-/** Public wages settled: gross paid from the treasury and gross that lapsed, in micros. */
+/** Public wages settled: gross paid from `payer` (the treasury, or a service account) and gross lapsed. */
 export function applyPublicWages(
   s: PublicServicesState,
   paidMicros: number,
   lapsedMicros: number,
+  payer: PublicServicePayer = 'treasury',
 ): PublicServicesState {
   if (!micros(paidMicros) || !micros(lapsedMicros)) throw Error('invalid-public-wages');
   if (!paidMicros && !lapsedMicros) return s;
   return {
-    ...recordPublicSpending(s, [
-      { payer: 'treasury', use: 'wages', amount: paidMicros / 1_000_000 },
-    ]),
+    ...recordPublicSpending(s, [{ payer, use: 'wages', amount: paidMicros / 1_000_000 }]),
     wages: {
       paid: toMicros(s.wages.paid + paidMicros / 1_000_000),
       lapsed: toMicros(s.wages.lapsed + lapsedMicros / 1_000_000),

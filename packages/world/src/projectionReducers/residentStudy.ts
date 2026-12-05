@@ -12,7 +12,11 @@ import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { assertResidentStudyConfiguration, residentStudyPlace } from '../residentStudy';
 import { studyAccountingTransactions } from '../residentStudyAccounting';
-import { movePublicServiceBalance, publicServiceBalance } from '../publicServices';
+import {
+  movePublicServiceBalance,
+  publicServiceBalance,
+  servicePostLocations,
+} from '../publicServices';
 
 /** All final monetary/education effects are in the event; verify their process proof before applying. */
 export function applyResidentStudyProjection(
@@ -65,7 +69,13 @@ export function applyResidentStudyProjection(
   const previous = state.process.sessions[s.id],
     fx = elapsedStudyEffects(state.process, p.event),
     process = applyElapsedStudyEvent(state.process, p.event),
-    r = w.activityTimeByAgent[s.actorId];
+    r = w.activityTimeByAgent[s.actorId],
+    staffed = s.terms.provider === 'public-staffed';
+  if (
+    staffed &&
+    (!w.publicServices?.provision || !servicePostLocations(w, 'education').includes(s.locationId))
+  )
+    throw Error('study-staffed-provider-mismatch');
   if (Object.keys(s.terms.allocation.inventoryNanoUnits).length)
     throw Error('material-study-course-not-integrated');
   if (!previous) {
@@ -83,18 +93,20 @@ export function applyResidentStudyProjection(
     // never reprices historical study from a current level, balance, employment or policy callback.
     const funded = s.terms.allocation.budgetMicros !== undefined;
     const publicFunding =
-      s.terms.allocation.treasuryMicros + (s.terms.allocation.budgetMicros ?? 0) > 0;
+      staffed || s.terms.allocation.treasuryMicros + (s.terms.allocation.budgetMicros ?? 0) > 0;
     if (
       funded !== !!w.publicServices ||
       s.terms.modelVersion !== state.configuration.education.policyVersion ||
       s.terms.sourceId !== state.configuration.source.sourceId ||
       s.terms.sourceKind !== (publicFunding ? 'scenario-public-course' : 'external-course') ||
       s.terms.fundingAuthorityId !==
-        (!publicFunding
-          ? `personal-study:${s.actorId}`
-          : funded
-            ? `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`
-            : `initial-study-grant:${state.configuration.education.policyVersion}`)
+        (staffed
+          ? 'public-service-provision-v1:education'
+          : !publicFunding
+            ? `personal-study:${s.actorId}`
+            : funded
+              ? `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`
+              : `initial-study-grant:${state.configuration.education.policyVersion}`)
     )
       throw Error('study-initial-funding-quote-mismatch');
   } else {
@@ -182,17 +194,45 @@ export function applyResidentStudyProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
-  const funds = funded ? movePublicServiceBalance(w, 'education', budgetDelta) : w;
+  // public-service-provision-v1: the town's staffed course earns its tuition into the education
+  // account (the escrow transfer above) and counts one served course at its start.
+  const serviceDelta = budgetDelta + (staffed ? fx.applied.residentMicros / 1e6 : 0);
+  const funds = funded ? movePublicServiceBalance(w, 'education', serviceDelta) : w;
+  const recordedServices =
+    funded && w.publicServices
+      ? recordPublicSpending(w.publicServices, [
+          { payer: 'education', use: 'tuition', amount: (fx.applied.budgetMicros ?? 0) / 1e6 },
+          { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryMicros / 1e6 },
+        ])
+      : undefined;
+  const services =
+    recordedServices && staffed
+      ? {
+          ...recordedServices,
+          provision: {
+            ...recordedServices.provision!,
+            revenue: {
+              ...recordedServices.provision!.revenue,
+              education:
+                Math.round(
+                  (recordedServices.provision!.revenue.education +
+                    fx.applied.residentMicros / 1e6) *
+                    1e6,
+                ) / 1e6,
+            },
+            served: {
+              ...recordedServices.provision!.served,
+              education: {
+                ...recordedServices.provision!.served.education,
+                staffed: recordedServices.provision!.served.education.staffed + (previous ? 0 : 1),
+              },
+            },
+          },
+        }
+      : recordedServices;
   return {
     ...funds,
-    ...(funded && w.publicServices
-      ? {
-          publicServices: recordPublicSpending(w.publicServices, [
-            { payer: 'education', use: 'tuition', amount: (fx.applied.budgetMicros ?? 0) / 1e6 },
-            { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryMicros / 1e6 },
-          ]),
-        }
-      : {}),
+    ...(services ? { publicServices: services } : {}),
     residentStudy: { ...state, process },
     activityTimeByAgent,
     agents: { ...w.agents, [s.actorId]: { ...a, balance, educationScore: p.educationAfter } },

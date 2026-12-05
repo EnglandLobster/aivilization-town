@@ -28,11 +28,30 @@ export const PUBLIC_LABOR_PAID_AS_EARNED_POLICY = {
   maxDurationMs: 86400000,
   moneyScale: 1000000,
 } as const;
+/**
+ * public-service-provision-v1: only posts that supply a real town service can do public work, and
+ * the wage is paid as earned from that service's account (the treasury only if the provision terms
+ * allow a backstop). What the account cannot pay lapses and is never owed, but the session keeps
+ * running so a worker can wait for students or patients to pay in.
+ */
+export const PUBLIC_LABOR_SERVICE_POSTS_POLICY = {
+  version: 'resident-public-labor-v4',
+  funding: 'service-account-paid-as-earned',
+  source: 'initial-public-employment-regime',
+  cadenceMs: 60000,
+  maxDurationMs: 86400000,
+  moneyScale: 1000000,
+} as const;
 export type PublicLaborPolicy =
   | typeof PUBLIC_LABOR_POLICY
-  | typeof PUBLIC_LABOR_PAID_AS_EARNED_POLICY;
+  | typeof PUBLIC_LABOR_PAID_AS_EARNED_POLICY
+  | typeof PUBLIC_LABOR_SERVICE_POSTS_POLICY;
 export const paidAsEarned = (p: PublicLaborPolicy) =>
-  p.version === PUBLIC_LABOR_PAID_AS_EARNED_POLICY.version;
+  p.version === PUBLIC_LABOR_PAID_AS_EARNED_POLICY.version ||
+  p.version === PUBLIC_LABOR_SERVICE_POSTS_POLICY.version;
+/** Whether this policy restricts public work to service posts and pays from the service account. */
+export const servicePosts = (p: PublicLaborPolicy) =>
+  p.version === PUBLIC_LABOR_SERVICE_POSTS_POLICY.version;
 export type PublicLaborTerms = EarnedLaborCompensation & {
   readonly sourceKind: typeof PUBLIC_LABOR_POLICY.source;
   readonly sourceId: string;
@@ -41,6 +60,8 @@ export type PublicLaborTerms = EarnedLaborCompensation & {
   readonly referenceSeconds: number;
   readonly energyCostPerHour: number;
   readonly satietyCostPerHour: number;
+  /** resident-public-labor-v4 only: the service post this session works. */
+  readonly service?: 'education' | 'healthcare';
 };
 export type PublicLaborSession = {
   readonly id: string;
@@ -58,6 +79,8 @@ export type PublicLaborSession = {
   readonly refundedMicros: number;
   /** resident-public-labor-v3 only: earned gross that public funds could not pay (never owed). */
   readonly lapsedMicros?: number;
+  /** resident-public-labor-v4 only: cumulative gross paid from the service account. */
+  readonly paidFromAccountMicros?: number;
   readonly status: 'active' | 'completed' | 'interrupted';
   readonly endReason?:
     | 'completed'
@@ -88,7 +111,11 @@ const key = (s: string) =>
   !['__proto__', 'prototype', 'constructor'].includes(s);
 const no = (reason: string): Decision => ({ accepted: false, reason });
 export function assertPublicLaborPolicy(p: PublicLaborPolicy) {
-  const known = paidAsEarned(p) ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY : PUBLIC_LABOR_POLICY;
+  const known = servicePosts(p)
+    ? PUBLIC_LABOR_SERVICE_POSTS_POLICY
+    : paidAsEarned(p)
+      ? PUBLIC_LABOR_PAID_AS_EARNED_POLICY
+      : PUBLIC_LABOR_POLICY;
   if (
     Object.keys(p).length !== Object.keys(known).length ||
     Object.entries(known).some(([k, v]) => p[k as keyof typeof p] !== v)
@@ -108,6 +135,7 @@ function validTerms(t: PublicLaborTerms) {
     typeof t.occupation === 'string' &&
     t.occupation.trim().length > 0 &&
     t.occupation.length <= 200 &&
+    (t.service === undefined || t.service === 'education' || t.service === 'healthcare') &&
     typeof t.taxPolicyVersion === 'string' &&
     t.taxPolicyVersion.length > 0 &&
     t.taxPolicyVersion.length <= 200 &&
@@ -140,10 +168,16 @@ export function startPublicLabor(input: {
 }): Decision {
   if (!unit(input.availableTreasuryMicros) || !validTerms(input.terms))
     return no('invalid-public-labor-funding');
-  const asEarned = paidAsEarned(input.state.policy);
+  const asEarned = paidAsEarned(input.state.policy),
+    posts = servicePosts(input.state.policy);
+  // v4 works a service post and never refuses to start for lack of money; the wage is paid (or
+  // lapses) as the work happens.
+  if (posts && input.terms.service === undefined) return no('invalid-public-labor-funding');
+  if (!posts && input.terms.service !== undefined) return no('invalid-public-labor-funding');
   // v3 reserves nothing; it refuses only when public funds cannot pay anything at all.
-  if (asEarned && input.availableTreasuryMicros === 0) return no('public-wage-funds-empty');
-  if (!asEarned && input.availableTreasuryMicros < input.terms.grossMicros)
+  if (!posts && asEarned && input.availableTreasuryMicros === 0)
+    return no('public-wage-funds-empty');
+  if (!posts && !asEarned && input.availableTreasuryMicros < input.terms.grossMicros)
     return no('public-wage-full-funding-required');
   if (Object.hasOwn(input.state.sessions, input.id)) return no('public-labor-id-exists');
   if (input.state.activeByActor[input.actorId]) return no('public-labor-already-active');
@@ -165,19 +199,24 @@ export function startPublicLabor(input: {
       withheldMicros: 0,
       refundedMicros: 0,
       ...(asEarned ? { lapsedMicros: 0 } : {}),
+      ...(posts ? { paidFromAccountMicros: 0 } : {}),
       status: 'active',
     },
   });
 }
 /**
  * Settles elapsed work. Under v3 `availablePublicMicros` is what the treasury can pay now: the
- * elapsed wage is paid up to it; any shortfall lapses and ends the session at this point.
+ * elapsed wage is paid up to it; any shortfall lapses and ends the session at this point. Under v4
+ * it is split between the service account and the (only if the terms allow) treasury; the shortfall
+ * lapses, never ends the session, and payment may resume as the account is paid into.
  */
 export function progressPublicLabor(
   state: PublicLaborState,
   id: string,
   at: number,
-  availablePublicMicros?: number,
+  availablePublicMicros?:
+    | number
+    | { readonly accountMicros: number; readonly treasuryMicros: number },
 ): Decision {
   const old = state.sessions[id];
   if (!old || old.status !== 'active') return no('public-labor-not-active');
@@ -190,8 +229,40 @@ export function progressPublicLabor(
       elapsedMs,
       old.until - old.startedAt,
     );
+  if (servicePosts(state.policy)) {
+    if (
+      typeof availablePublicMicros !== 'object' ||
+      availablePublicMicros === null ||
+      !unit(availablePublicMicros.accountMicros) ||
+      !unit(availablePublicMicros.treasuryMicros)
+    )
+      return no('invalid-public-labor-funding');
+    const due = earnedMicros - old.earnedMicros,
+      fromAccount = Math.min(due, availablePublicMicros.accountMicros),
+      fromTreasury = Math.min(due - fromAccount, availablePublicMicros.treasuryMicros),
+      paid = fromAccount + fromTreasury,
+      paidMicros = old.paidMicros + paid;
+    return decision(state, {
+      type: 'PublicLaborSessionChanged',
+      previousRevision: old.revision,
+      session: {
+        ...old,
+        revision: old.revision + 1,
+        settledAt: through,
+        elapsedMs,
+        earnedMicros,
+        paidMicros,
+        withheldMicros: earnedLaborWithholding(old.terms, paidMicros),
+        lapsedMicros: (old.lapsedMicros ?? 0) + (due - paid),
+        paidFromAccountMicros: (old.paidFromAccountMicros ?? 0) + fromAccount,
+        ...(through === old.until
+          ? { status: 'completed' as const, endReason: 'completed' as const }
+          : {}),
+      },
+    });
+  }
   if (paidAsEarned(state.policy)) {
-    if (availablePublicMicros === undefined || !unit(availablePublicMicros))
+    if (typeof availablePublicMicros !== 'number' || !unit(availablePublicMicros))
       return no('invalid-public-labor-funding');
     const due = earnedMicros - old.earnedMicros,
       paid = Math.min(due, availablePublicMicros),
@@ -269,12 +340,19 @@ export function applyPublicLaborEvent(
   const s = event.session,
     old = state.sessions[s.id],
     asEarned = paidAsEarned(state.policy),
+    posts = servicePosts(state.policy),
     lapsed = s.lapsedMicros ?? 0,
     exhausted = s.endReason === 'public-funds-exhausted';
   if (
     event.type !== 'PublicLaborSessionChanged' ||
     ![s.id, s.actorId, s.locationId].every(key) ||
     !validTerms(s.terms) ||
+    (posts
+      ? s.terms.service === undefined ||
+        s.paidFromAccountMicros === undefined ||
+        !unit(s.paidFromAccountMicros) ||
+        s.paidFromAccountMicros > s.paidMicros
+      : s.paidFromAccountMicros !== undefined || s.terms.service !== undefined) ||
     ![
       event.previousRevision,
       s.revision,
@@ -303,7 +381,7 @@ export function applyPublicLaborEvent(
             'employment-ended',
             'physical-unavailable',
             'permission-ended',
-            ...(asEarned ? ['public-funds-exhausted'] : []),
+            ...(asEarned && !posts ? ['public-funds-exhausted'] : []),
           ].includes(s.endReason ?? '') || s.settledAt === s.until) ||
     s.earnedMicros !==
       cumulativeUnitAllocation(s.terms.grossMicros, s.elapsedMs, s.until - s.startedAt) ||
@@ -338,8 +416,10 @@ export function applyPublicLaborEvent(
       : s.settledAt <= old.settledAt) ||
     s.paidMicros < old.paidMicros ||
     lapsed < (old.lapsedMicros ?? 0) ||
-    // A shortfall ends the session (or comes with its completion); other changes lapse nothing.
-    (lapsed > (old.lapsedMicros ?? 0) && !exhausted && s.status !== 'completed')
+    (posts
+      ? s.paidFromAccountMicros! < (old.paidFromAccountMicros ?? 0)
+      : // A shortfall ends the session (or comes with its completion); other changes lapse nothing.
+        lapsed > (old.lapsedMicros ?? 0) && !exhausted && s.status !== 'completed')
   )
     throw Error('invalid-public-labor-transition');
   const activeByActor = { ...state.activeByActor };
@@ -358,13 +438,20 @@ export function applyPublicLaborEvent(
 export function publicLaborEffects(state: PublicLaborState, event: PublicLaborEvent) {
   applyPublicLaborEvent(state, event);
   const s = event.session,
-    old = state.sessions[s.id];
-  const asEarned = paidAsEarned(state.policy);
+    old = state.sessions[s.id],
+    asEarned = paidAsEarned(state.policy),
+    posts = servicePosts(state.policy),
+    paidMicros = s.paidMicros - (old?.paidMicros ?? 0),
+    fromAccountMicros = posts
+      ? (s.paidFromAccountMicros ?? 0) - (old?.paidFromAccountMicros ?? 0)
+      : 0;
   return {
-    /** v3: wages come straight from the treasury as earned; nothing is reserved. */
-    fromTreasury: asEarned,
+    /** v3: wages come straight from the treasury as earned; nothing is reserved. v4: whether any
+     * part of this settlement came from the treasury (the service account pays first). */
+    fromTreasury: posts ? paidMicros - fromAccountMicros > 0 : asEarned,
+    ...(posts ? { fromAccountMicros, service: s.terms.service } : {}),
     reservedMicros: old || asEarned ? 0 : s.terms.grossMicros,
-    paidMicros: s.paidMicros - (old?.paidMicros ?? 0),
+    paidMicros,
     withheldMicros: s.withheldMicros - (old?.withheldMicros ?? 0),
     refundedMicros: s.refundedMicros - (old?.refundedMicros ?? 0),
     lapsedMicros: (s.lapsedMicros ?? 0) - (old?.lapsedMicros ?? 0),

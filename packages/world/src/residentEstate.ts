@@ -13,6 +13,7 @@ import {
   applyCommerceEvent,
   closeCommerceOfDeceased,
   commerceEscrowBalance,
+  commerceEscrowStock,
   type CommerceEvent,
 } from '@aivilization/commerce';
 import {
@@ -214,12 +215,18 @@ function settlementPayload(
     ? closeCommerceOfDeceased(w.residentCommerce, id, at, (p) => Object.hasOwn(w.agents, p))
     : { events: [], cash: [], goods: [] };
   for (const m of commerce.cash) {
-    const to = party(m.to);
+    const to =
+      m.kind === 'enterprise' ? ({ kind: 'enterprise', id: m.to } as EstateHolder) : party(m.to);
     cash.push({ from: { kind: 'escrow' }, to, amount: m.amount, reason: 'commerce-closed' });
     if (to.kind === 'estate') estateCash += m.amount;
   }
   for (const m of commerce.goods) {
-    const to = w.agents[m.to] ? party(m.to) : estate;
+    const to =
+      m.kind === 'enterprise'
+        ? ({ kind: 'enterprise', id: m.to } as EstateHolder)
+        : w.agents[m.to]
+          ? party(m.to)
+          : estate;
     goods.push({
       from: { kind: 'escrow' },
       to,
@@ -635,21 +642,18 @@ export function applyResidentEstateProjection(
       const parties =
         ev.type === 'OrderChanged'
           ? [ev.order.buyerId, ev.order.sellerId]
-          : ev.type === 'DepositChanged'
-            ? [ev.deposit.payerId, ev.deposit.beneficiaryId]
-            : ev.type === 'PaymentRequestChanged'
-              ? [ev.request.requesterId, ...ev.request.payers]
-              : [];
+          : ev.type === 'OfferChanged'
+            ? [ev.offer.sellerId]
+            : ev.type === 'DepositChanged'
+              ? [ev.deposit.payerId, ev.deposit.beneficiaryId]
+              : ev.type === 'PaymentRequestChanged'
+                ? [ev.request.requesterId, ...ev.request.payers]
+                : [];
       if (!parties.includes(id)) fail('estate-commerce-must-involve-the-dead');
       state = applyCommerceEvent(state, ev);
     }
-    const held = (s: typeof state) =>
-      Object.values(s.orders).reduce<Record<string, number>>(
-        (r, o) => (o.stockHeld ? { ...r, [o.commodity]: (r[o.commodity] ?? 0) + o.stockHeld } : r),
-        {},
-      );
-    const was = held(next.residentCommerce!),
-      now = held(state);
+    const was = commerceEscrowStock(next.residentCommerce),
+      now = commerceEscrowStock(state);
     const delta: Record<string, number> = {};
     for (const k of new Set([...Object.keys(was), ...Object.keys(now)]))
       delta[k] = (now[k] ?? 0) - (was[k] ?? 0);
@@ -739,6 +743,17 @@ export function applyResidentEstateProjection(
     const hid = rest.join(':');
     if (kind === 'escrow' || kind === 'bank' || (kind === 'enterprise' && closing.has(hid)))
       continue;
+    if (kind === 'enterprise') {
+      // commerce-enterprise-sellers-v1: an enterprise that is not closing still receives what an
+      // order owed it.
+      const e = next.enterprises[hid] ?? fail('estate-cash-recipient-unknown-enterprise');
+      if (delta < 0) fail('estate-cannot-take-from-the-living');
+      next = {
+        ...next,
+        enterprises: { ...next.enterprises, [hid]: { ...e, balance: e.balance + delta } },
+      };
+      continue;
+    }
     if (kind === 'resident') {
       const a = agents[hid] ?? fail('estate-cash-recipient-without-body');
       if (delta < 0) fail('estate-cannot-take-from-the-living');
@@ -764,6 +779,16 @@ export function applyResidentEstateProjection(
     const hid = rest.join(':');
     if (kind === 'escrow' || (kind === 'enterprise' && closing.has(hid)) || key === `estate:${id}`)
       continue;
+    if (kind === 'enterprise') {
+      const e = next.enterprises[hid] ?? fail('estate-goods-recipient-unknown-enterprise');
+      const inventory = { ...e.inventory };
+      for (const [k, q] of Object.entries(delta)) {
+        if (q < 0) fail('estate-cannot-take-from-the-living');
+        inventory[k] = (inventory[k] ?? 0) + q;
+      }
+      next = { ...next, enterprises: { ...next.enterprises, [hid]: { ...e, inventory } } };
+      continue;
+    }
     if (kind === 'resident') {
       const a = agents[hid] ?? fail('estate-goods-recipient-without-body');
       const inventory = { ...a.inventory };

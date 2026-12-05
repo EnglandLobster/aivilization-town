@@ -80,7 +80,15 @@ function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[]
     Object.values(table).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [
     ...byId(s.offers)
-      .filter((o) => o.active && o.sellerId === id)
+      .filter(
+        (o) =>
+          o.active &&
+          o.sellerId === id &&
+          o.sellerAccount === undefined &&
+          // A counter shelf goes through the estate (closeCommerceOfDeceased), which may be far
+          // from the counter; the body need not be standing there to end.
+          !(o.counter === true && (o.shelf ?? 0) > 0),
+      )
       .map((o) => ({ type: 'offers.withdraw' as const, id: o.id, expectedRevision: o.revision })),
     ...byId(s.requests)
       .filter((r) => !r.closed && r.requesterId === id)
@@ -88,9 +96,9 @@ function commerceEndedByDeath(w: WorldProjection, id: string): CommerceCommand[]
     ...byId(s.orders)
       .filter(
         (o) =>
-          (o.buyerId === id || o.sellerId === id) &&
+          (o.buyerId === id || (o.sellerId === id && o.sellerAccount === undefined)) &&
           living(o.buyerId) &&
-          living(o.sellerId) &&
+          (o.sellerAccount !== undefined || living(o.sellerId)) &&
           ['pending', 'accepted', 'paid'].includes(o.status),
       )
       .map((o) => ({ type: 'orders.cancel' as const, id: o.id, expectedRevision: o.revision })),

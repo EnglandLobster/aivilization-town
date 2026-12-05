@@ -1,5 +1,11 @@
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import type { CommerceDecision, CommerceState, StockTransfer } from './model';
+import { createMoneyTransfer, economicAccount, type EconomicAccount } from '@aivilization/economy';
+import {
+  escrowToSellerStock,
+  sellerParty,
+  type CommerceDecision,
+  type CommerceState,
+  type StockTransfer,
+} from './model';
 
 /**
  * town-courts-v1: a ruling divides what an order or a deposit holds in escrow, as an accepted
@@ -17,16 +23,18 @@ export function decideCourtEscrowDivision(
     readonly judgeId: string;
     readonly at: number;
     readonly transactionId: string;
+    /** commerce-enterprise-sellers-v1: whether an enterprise seller may still be paid. */
+    readonly enterprise?: { readonly operational: (id: string) => boolean };
   },
 ): CommerceDecision {
   const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
   const escrow = economicAccount('public-service', 'resident-commerce');
-  const pay = (to: string, amount: number, suffix: string) =>
+  const pay = (to: EconomicAccount, amount: number, suffix: string) =>
     createMoneyTransfer({
       transactionId: `${input.transactionId}-${suffix}`,
       reason: 'court-ruling',
       from: escrow,
-      to: economicAccount('agent', to),
+      to,
       amount,
     });
   if (input.record.kind === 'deposit') {
@@ -50,8 +58,10 @@ export function decideCourtEscrowDivision(
         },
       ],
       transactions: [
-        ...(input.toFirst > 0 ? [pay(d.payerId, input.toFirst, 'payer')] : []),
-        ...(rest > 0 ? [pay(d.beneficiaryId, rest, 'beneficiary')] : []),
+        ...(input.toFirst > 0
+          ? [pay(economicAccount('agent', d.payerId), input.toFirst, 'payer')]
+          : []),
+        ...(rest > 0 ? [pay(economicAccount('agent', d.beneficiaryId), rest, 'beneficiary')] : []),
       ],
       stockTransfers: [],
     };
@@ -61,10 +71,11 @@ export function decideCourtEscrowDivision(
   if (!(input.toFirst >= 0 && input.toFirst <= o.escrow))
     return no('court-escrow-split-above-held');
   const rest = o.escrow - input.toFirst;
+  const sellerOperational =
+    o.sellerAccount === undefined || input.enterprise?.operational(o.sellerAccount.id) === true;
   const stockTransfers: StockTransfer[] =
-    o.stockHeld > 0
-      ? [{ from: 'escrow', to: o.sellerId, commodity: o.commodity, quantity: o.stockHeld }]
-      : [];
+    o.stockHeld > 0 ? [escrowToSellerStock(o, o.commodity, o.stockHeld)] : [];
+  const refunded = o.refunded + input.toFirst + (sellerOperational ? 0 : rest);
   return {
     accepted: true,
     events: [
@@ -75,7 +86,7 @@ export function decideCourtEscrowDivision(
           revision: o.revision + 1,
           escrow: 0,
           stockHeld: 0,
-          refunded: o.refunded + input.toFirst,
+          refunded,
           status: 'settled',
           ruledBy: input.caseId,
           statements: [
@@ -86,13 +97,34 @@ export function decideCourtEscrowDivision(
               content: `${input.caseId}: ${input.toFirst} of the escrow to the buyer, ${rest} to the seller.`,
               at: input.at,
             },
+            ...(sellerOperational
+              ? []
+              : [
+                  {
+                    authorId: input.judgeId,
+                    kind: 'seller-enterprise-not-operational',
+                    content:
+                      'The seller enterprise no longer operates: its share was returned to the buyer.',
+                    at: input.at,
+                  },
+                ]),
           ],
         },
       },
     ],
     transactions: [
-      ...(input.toFirst > 0 ? [pay(o.buyerId, input.toFirst, 'buyer')] : []),
-      ...(rest > 0 ? [pay(o.sellerId, rest, 'seller')] : []),
+      ...(input.toFirst > 0
+        ? [pay(economicAccount('agent', o.buyerId), input.toFirst, 'buyer')]
+        : []),
+      ...(rest > 0
+        ? [
+            pay(
+              sellerOperational ? sellerParty(o).account : economicAccount('agent', o.buyerId),
+              rest,
+              'seller',
+            ),
+          ]
+        : []),
     ],
     stockTransfers,
   };

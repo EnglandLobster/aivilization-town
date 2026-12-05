@@ -1,13 +1,19 @@
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
+  actsForSeller,
   assertCommercePolicy,
+  enterpriseSellerRefusal,
+  escrowToSellerStock,
+  sellerToEscrowStock,
   type CommerceCommand,
   type CommerceDecision,
   type CommercePorts,
   type CommerceState,
   type CommerceEvent,
+  type Offer,
 } from './model';
 import { decideOrder } from './orders';
+import { decideCounterBuyNow, decideCounterRestock, counterPublishRefusal } from './counter';
 import { decideMarketReview } from './reviews';
 export function decideCommerce(
   s: CommerceState,
@@ -46,6 +52,7 @@ export function decideCommerce(
     return no('invalid-id');
   if (c.type === 'reviews.post' || c.type === 'reviews.reply')
     return decideMarketReview(s, a, at, c, p);
+  if (c.type === 'orders.buy-now') return decideCounterBuyNow(s, a, at, c, p, transactionId);
   if (c.type.startsWith('orders.'))
     return decideOrder(
       s,
@@ -68,6 +75,16 @@ export function decideCommerce(
           `invalid-confirmation-timeout:${settlement.minConfirmationTimeoutMs}-${settlement.maxConfirmationTimeoutMs}`,
         );
     }
+    // commerce-enterprise-sellers-v1: the seller side of the record may be an enterprise. The
+    // publisher stays the signature; only current enterprise authorization decides who may act.
+    const seller: Pick<Offer, 'sellerId' | 'sellerAccount'> = c.asEnterpriseId
+      ? { sellerId: a, sellerAccount: { kind: 'enterprise', id: c.asEnterpriseId } }
+      : { sellerId: a };
+    if (c.asEnterpriseId !== undefined) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(c.asEnterpriseId)) return no('invalid-id');
+      const refused = enterpriseSellerRefusal(s, p, a, c.asEnterpriseId);
+      if (refused) return no(refused);
+    }
     // order-settlement-v2: goods with no delivery mode go by parcel where the network runs.
     const pc =
       settlement &&
@@ -79,6 +96,10 @@ export function decideCommerce(
       settlement.goodsDefaultDeliveryMode === 'shipped'
         ? { ...c, deliveryMode: 'shipped' as const }
         : c;
+    if (c.counter === true) {
+      const refused = counterPublishRefusal(s, p, a, pc, seller);
+      if (refused) return no(refused);
+    }
     if (
       Object.hasOwn(s.offers, pc.id) ||
       !text(pc.description) ||
@@ -115,37 +136,68 @@ export function decideCommerce(
       const refused = p.placeOfSale ? p.placeOfSale(a, pc.placeId) : 'unknown-place';
       if (refused) return no(`${refused}:${pc.placeId}`);
     }
-    return yes({
-      type: 'OfferChanged',
-      offer: {
-        id: pc.id,
-        sellerId: a,
-        kind: pc.kind,
-        ...(pc.deliveryMode === undefined ? {} : { deliveryMode: pc.deliveryMode }),
-        commodity: pc.commodity,
-        description: pc.description,
-        unitPrice: pc.unitPrice,
-        maxQuantity: pc.maxQuantity,
-        revision: 1,
-        active: true,
-        at,
-        ...(pc.placeId === undefined ? {} : { placeId: pc.placeId }),
-        ...(pc.servedOnSite === true ? { servedOnSite: true as const } : {}),
-        ...(settlement
-          ? {
-              confirmationTimeoutMs:
-                pc.confirmationTimeoutMs ?? settlement.defaultConfirmationTimeoutMs,
-            }
-          : {}),
-      },
-    });
+    const offer: Offer = {
+      id: pc.id,
+      sellerId: a,
+      kind: pc.kind,
+      ...(pc.counter === true
+        ? { deliveryMode: 'in-person' as const }
+        : pc.deliveryMode === undefined
+          ? {}
+          : { deliveryMode: pc.deliveryMode }),
+      commodity: pc.commodity,
+      description: pc.description,
+      unitPrice: pc.unitPrice,
+      maxQuantity: pc.maxQuantity,
+      revision: 1,
+      active: true,
+      at,
+      ...(pc.placeId === undefined ? {} : { placeId: pc.placeId }),
+      ...(pc.servedOnSite === true ? { servedOnSite: true as const } : {}),
+      ...(settlement
+        ? {
+            confirmationTimeoutMs:
+              pc.confirmationTimeoutMs ?? settlement.defaultConfirmationTimeoutMs,
+          }
+        : {}),
+      ...(seller.sellerAccount ? { sellerAccount: { ...seller.sellerAccount } } : {}),
+      ...(pc.counter === true ? { counter: true as const, shelf: pc.shelf } : {}),
+    };
+    return {
+      accepted: true,
+      events: [{ type: 'OfferChanged', offer }],
+      transactions: [],
+      stockTransfers:
+        pc.counter === true && pc.shelf !== undefined
+          ? [sellerToEscrowStock(seller, pc.commodity, pc.shelf)]
+          : [],
+    };
   }
   if (c.type === 'offers.withdraw') {
     const o = s.offers[c.id];
-    if (!o || o.sellerId !== a) return no('offer-not-yours');
+    if (!o || !actsForSeller(p, a, o)) return no('offer-not-yours');
     if (o.revision !== c.expectedRevision) return no('revision-conflict');
-    return yes({ type: 'OfferChanged', offer: { ...o, active: false, revision: o.revision + 1 } });
+    const shelf = o.shelf ?? 0;
+    if (shelf > 0 && (o.placeId === undefined || p.isAt?.(a, o.placeId) !== true))
+      return no(`counter-withdraw-at-place:${o.placeId ?? ''}`);
+    return {
+      accepted: true,
+      events: [
+        {
+          type: 'OfferChanged',
+          offer: {
+            ...o,
+            active: false,
+            revision: o.revision + 1,
+            ...(shelf > 0 ? { shelf: 0 } : {}),
+          },
+        },
+      ],
+      transactions: [],
+      stockTransfers: shelf > 0 ? [escrowToSellerStock(o, o.commodity, shelf)] : [],
+    };
   }
+  if (c.type === 'offers.restock') return decideCounterRestock(s, a, c, p);
   if (c.type === 'payments.transfer') {
     if (!p.exists(c.targetId) || c.targetId === a || !positive(c.amount) || !text(c.note))
       return no('invalid-transfer');

@@ -8,10 +8,20 @@ import {
   type CommerceGuidance,
   type CommercePolicy,
   type CommercePorts,
+  type CounterPolicy,
+  type EnterpriseSellersPolicy,
+  type MarketStreetPolicy,
   type Order,
+  type OrderSettlementPolicy,
   type StockTransfer,
 } from '@aivilization/commerce';
+import {
+  enterpriseInsider,
+  enterpriseMayOperate,
+  isEnterpriseOperational,
+} from '@aivilization/enterprise';
 import type { AccountingTransaction } from '@aivilization/economy';
+import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { residentProduct } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import { courtRecordKey } from '@aivilization/governance';
@@ -27,6 +37,33 @@ export type ResidentCommercePayload = {
   transactions: readonly AccountingTransaction[];
   stockTransfers: readonly StockTransfer[];
 };
+/**
+ * commerce-enterprise-sellers-v1: the enterprise facts the commerce rules read. Authorization is
+ * the same exact-action port the enterprise handlers use; the package boundary stays one-way.
+ */
+function enterpriseSellerPort(
+  w: WorldProjection,
+  authorize?: ControlAuthorizationPort,
+  memberCollectives?: (agentId: string) => readonly string[],
+): NonNullable<CommercePorts['enterprise']> {
+  return {
+    exists: (id) => Object.hasOwn(w.enterprises, id),
+    operational: (id) => {
+      const e = w.enterprises[id];
+      return e !== undefined && isEnterpriseOperational(e);
+    },
+    mayAct: (actorId, id) => {
+      const e = w.enterprises[id];
+      return e !== undefined && enterpriseMayOperate(e, actorId, 'trade', authorize);
+    },
+    insider: (actorId, id) => {
+      const e = w.enterprises[id];
+      return e !== undefined && enterpriseInsider(e, actorId, memberCollectives?.(actorId) ?? []);
+    },
+    balance: (id) => w.enterprises[id]?.balance ?? 0,
+    stock: (id, item) => w.enterprises[id]?.inventory[item] ?? 0,
+  };
+}
 export function residentCommerceEvent(input: {
   projection: WorldProjection;
   actorId: string;
@@ -38,6 +75,10 @@ export function residentCommerceEvent(input: {
   satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
   /** market-street-v1: the public commerce register, read by line id. */
   registerLine?: CommercePorts['registerLine'];
+  /** enterprise-enterprise-sellers-v1: how the application authorizes an actor for an enterprise. */
+  enterpriseAuthorization?: ControlAuthorizationPort;
+  /** commerce-enterprise-sellers-v1: the collectives a resident belongs to (insider checks). */
+  memberCollectives?: (agentId: string) => readonly string[];
 }):
   | { accepted: true; events: readonly WorldEvent[] }
   | { accepted: false; reason: string; guidance?: CommerceGuidance } {
@@ -96,19 +137,33 @@ export function residentCommerceEvent(input: {
             shipmentReturned: (order: Order) => shipmentReturned(w, order.parcelId),
           }
         : {}),
+      ...(s.enterpriseSellers
+        ? {
+            enterprise: enterpriseSellerPort(
+              w,
+              input.enterpriseAuthorization,
+              input.memberCollectives,
+            ),
+          }
+        : {}),
     },
     input.requestId,
   );
   if (!d.accepted) return d;
   // A party who died has no account and no hands: what they left is in estate custody.
+  const accountMissing = (account: { sector: string; accountId: string }) =>
+    account.sector === 'agent'
+      ? !w.agents[account.accountId.slice('agent:'.length)]
+      : account.sector === 'enterprise'
+        ? !w.enterprises[account.accountId.slice('enterprise:'.length)]
+        : false;
+  const endpointMissing = (id: string, kind: 'enterprise' | undefined) =>
+    id === 'escrow' ? false : kind === 'enterprise' ? !w.enterprises[id] : !w.agents[id];
   if (
-    d.transactions.some((t) =>
-      t.entries.some(
-        (x) =>
-          x.account.sector === 'agent' && !w.agents[x.account.accountId.slice('agent:'.length)],
-      ),
-    ) ||
-    d.stockTransfers.some((t) => [t.from, t.to].some((id) => id !== 'escrow' && !w.agents[id]))
+    d.transactions.some((t) => t.entries.some((x) => accountMissing(x.account))) ||
+    d.stockTransfers.some(
+      (t) => endpointMissing(t.from, t.fromKind) || endpointMissing(t.to, t.toKind),
+    )
   )
     return { accepted: false, reason: 'commerce-party-not-in-town' };
   return {
@@ -136,6 +191,13 @@ export function enableResidentCommerceEvent(input: {
   nextSequence: number;
   at: number;
   policy: CommercePolicy;
+  /** commerce-enterprise-sellers-v1 / commerce-counter-v1: explicit enablement, recorded. */
+  enterpriseSellers?: EnterpriseSellersPolicy;
+  counter?: CounterPolicy;
+  /** market-street-v1, needed by a counter; recorded with the enablement. */
+  marketStreet?: MarketStreetPolicy;
+  /** order-settlement-v2, recorded with the enablement. */
+  orderSettlement?: OrderSettlementPolicy;
 }): WorldEvent {
   return createEventEnvelope({
     id: input.requestId + ':commerce-enabled',
@@ -145,7 +207,16 @@ export function enableResidentCommerceEvent(input: {
     occurredAt: input.at,
     payload: {
       policyVersion: 'resident-commerce-v1' as const,
-      events: [{ type: 'CommerceEnabled' as const, policy: input.policy }],
+      events: [
+        {
+          type: 'CommerceEnabled' as const,
+          policy: input.policy,
+          ...(input.marketStreet ? { marketStreet: input.marketStreet } : {}),
+          ...(input.orderSettlement ? { orderSettlement: input.orderSettlement } : {}),
+          ...(input.enterpriseSellers ? { enterpriseSellers: input.enterpriseSellers } : {}),
+          ...(input.counter ? { counter: input.counter } : {}),
+        },
+      ],
       transactions: [],
       stockTransfers: [],
     },
@@ -187,6 +258,12 @@ function decideOrderAutoConfirmation(w: WorldProjection, transactionId: string) 
   return settleExpiredDeliveredOrders(commerce, w.clock.now, {
     hasOpenCase: (id) => Object.hasOwn(cases, courtRecordKey({ kind: 'order', id })),
     transactionId,
+    enterprise: {
+      operational: (id) => {
+        const e = w.enterprises[id];
+        return e !== undefined && isEnterpriseOperational(e);
+      },
+    },
   });
 }
 

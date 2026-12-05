@@ -67,6 +67,8 @@ export function settleExpiredDeliveredOrders(
   input: {
     readonly hasOpenCase: (orderId: string) => boolean;
     readonly transactionId: string;
+    /** commerce-enterprise-sellers-v1: whether an enterprise seller may still be paid. */
+    readonly enterprise?: { readonly operational: (id: string) => boolean };
   },
 ): OrderAutoConfirmation | undefined {
   if (!s.orderSettlement) return undefined;
@@ -83,13 +85,18 @@ export function settleExpiredDeliveredOrders(
   const transactions: AccountingTransaction[] = [];
   const stockTransfers: StockTransfer[] = [];
   for (const { o, dueAt } of due) {
+    const sellerOperational =
+      o.sellerAccount === undefined || input.enterprise?.operational(o.sellerAccount.id) === true;
     if (o.escrow > 0)
       transactions.push(
         createMoneyTransfer({
           transactionId: `${input.transactionId}:${o.id}`,
           reason: 'orders.auto-confirm',
           from: escrow,
-          to: economicAccount('agent', o.sellerId),
+          to:
+            o.sellerAccount && !sellerOperational
+              ? economicAccount('agent', o.buyerId)
+              : sellerPartyAccount(o),
           amount: o.escrow,
         }),
       );
@@ -108,7 +115,8 @@ export function settleExpiredDeliveredOrders(
         revision: o.revision + 1,
         escrow: 0,
         stockHeld: 0,
-        status: 'completed',
+        status: sellerOperational ? 'completed' : 'refunded',
+        refunded: sellerOperational ? o.refunded : o.refunded + o.escrow,
         statements: [
           ...o.statements,
           {
@@ -117,9 +125,26 @@ export function settleExpiredDeliveredOrders(
             content: `Confirmed by the town ${hours}h after delivery: the buyer neither confirmed nor disputed it.`,
             at,
           },
+          ...(sellerOperational
+            ? []
+            : [
+                {
+                  authorId: ORDER_AUTO_CONFIRM_AUTHOR,
+                  kind: 'seller-enterprise-not-operational',
+                  content:
+                    'The seller enterprise no longer operates: the payment was returned to the buyer.',
+                  at,
+                },
+              ]),
         ],
       },
     });
   }
   return { orderIds: due.map((x) => x.o.id), events, transactions, stockTransfers };
+}
+/** commerce-enterprise-sellers-v1: the account money the seller side of an order is paid into. */
+function sellerPartyAccount(o: Order) {
+  return o.sellerAccount
+    ? economicAccount('enterprise', o.sellerAccount.id)
+    : economicAccount('agent', o.sellerId);
 }

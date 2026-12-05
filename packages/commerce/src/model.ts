@@ -1,4 +1,5 @@
-import type { AccountingTransaction } from '@aivilization/economy';
+import type { AccountingTransaction, EconomicAccount } from '@aivilization/economy';
+import { economicAccount } from '@aivilization/economy';
 import {
   applyMarketReviewPosted,
   applyMarketReviewReplied,
@@ -26,6 +27,56 @@ export function assertCommercePolicy(p: CommercePolicy) {
     [p.maxText, p.maxParticipants, p.maxAmount].some((n) => !Number.isSafeInteger(n) || n < 1)
   )
     throw new Error('invalid-commerce-policy');
+}
+/**
+ * commerce-enterprise-sellers-v1: an enterprise may be the seller of an offer. The person who
+ * published it stays `sellerId` (a signature only); the money and stock belong to the enterprise.
+ * What an enterprise itself may do is decided by the injected `CommercePorts.enterprise` port, so
+ * this package never imports the enterprise aggregate.
+ */
+export const ENTERPRISE_SELLERS_POLICY = {
+  version: 'commerce-enterprise-sellers-v1',
+} as const;
+export type EnterpriseSellersPolicy = typeof ENTERPRISE_SELLERS_POLICY;
+/**
+ * commerce-counter-v1: goods sold at once from a counter's shelf. The shelf is stock already in
+ * commerce escrow; a buyer who is at the place takes the goods and pays the seller in one step.
+ */
+export const COUNTER_POLICY = { version: 'commerce-counter-v1', maxShelf: 10_000 } as const;
+export type CounterPolicy = { readonly version: 'commerce-counter-v1'; readonly maxShelf: number };
+export function assertEnterpriseSellersPolicy(p: EnterpriseSellersPolicy): void {
+  if (
+    !p ||
+    typeof p !== 'object' ||
+    Object.keys(p).length !== 1 ||
+    p.version !== ENTERPRISE_SELLERS_POLICY.version
+  )
+    throw new Error('invalid-enterprise-sellers-policy');
+}
+export function assertCounterPolicy(p: CounterPolicy): void {
+  if (
+    !p ||
+    typeof p !== 'object' ||
+    Object.keys(p).length !== 2 ||
+    p.version !== COUNTER_POLICY.version ||
+    !Number.isSafeInteger(p.maxShelf) ||
+    p.maxShelf < 1
+  )
+    throw new Error('invalid-counter-policy');
+}
+/** Whose money and stock a seller side of an offer uses; absent: the resident `sellerId`. */
+export type SellerAccount = { readonly kind: 'enterprise'; readonly id: string };
+function assertSellerAccount(a: SellerAccount | undefined): void {
+  if (
+    a !== undefined &&
+    (!a ||
+      typeof a !== 'object' ||
+      Object.keys(a).length !== 2 ||
+      a.kind !== 'enterprise' ||
+      typeof a.id !== 'string' ||
+      a.id.trim().length === 0)
+  )
+    throw new Error('invalid-seller-account');
 }
 /** town-logistics-v1 adds `shipped`: goods the seller sends by parcel to the buyer's pickup point. */
 export type DeliveryMode = 'in-person' | 'remote' | 'shipped';
@@ -97,6 +148,12 @@ export type Offer = {
   servedOnSite?: true;
   /** order-settlement-v2: how long after delivery an unconfirmed, undisputed order confirms. */
   confirmationTimeoutMs?: number;
+  /** commerce-enterprise-sellers-v1: the enterprise whose money and stock this sale uses. */
+  sellerAccount?: SellerAccount;
+  /** commerce-counter-v1: goods sold from a shelf at the place of sale, in one step. */
+  counter?: true;
+  /** commerce-counter-v1: stock on the counter shelf, held in commerce escrow. */
+  shelf?: number;
 };
 export type Order = {
   id: string;
@@ -115,6 +172,10 @@ export type Order = {
   servedOnSite?: true;
   /** order-settlement-v2: copied from the offer version ordered. */
   confirmationTimeoutMs?: number;
+  /** commerce-enterprise-sellers-v1: the enterprise the seller side of this order belongs to. */
+  sellerAccount?: SellerAccount;
+  /** commerce-counter-v1: bought at once from the counter shelf. */
+  counter?: true;
   /** order-settlement-v2: when it was delivered (handed over, or its parcel collected). */
   deliveredAt?: number;
   settlement?: {
@@ -187,16 +248,39 @@ export type CommerceState = {
   market?: MarketStreetState;
   /** order-settlement-v2; absent: delivered orders wait for the buyer (v1). */
   orderSettlement?: OrderSettlementPolicy;
+  /** commerce-enterprise-sellers-v1; absent: only residents sell. */
+  enterpriseSellers?: EnterpriseSellersPolicy;
+  /** commerce-counter-v1; absent: no counter shelves. */
+  counter?: CounterPolicy;
 };
 export type CommerceEvent =
-  | { type: 'CommerceEnabled'; policy: CommercePolicy }
+  | {
+      type: 'CommerceEnabled';
+      policy: CommercePolicy;
+      /** market-street-v1; only when it is part of this enablement. */
+      marketStreet?: MarketStreetPolicy;
+      /** order-settlement-v2; only when it is part of this enablement. */
+      orderSettlement?: OrderSettlementPolicy;
+      /** commerce-enterprise-sellers-v1; absent on old events and towns that do not opt in. */
+      enterpriseSellers?: EnterpriseSellersPolicy;
+      /** commerce-counter-v1; absent on old events and towns that do not opt in. */
+      counter?: CounterPolicy;
+    }
   | { type: 'OfferChanged'; offer: Offer }
   | { type: 'OrderChanged'; order: Order }
   | { type: 'PaymentRequestChanged'; request: PaymentRequest }
   | { type: 'DepositChanged'; deposit: Deposit }
   | { type: 'MarketReviewPosted'; review: MarketReview }
   | { type: 'MarketReviewReplied'; review: MarketReview };
-export type StockTransfer = { from: string; to: string; commodity: string; quantity: number };
+export type StockTransfer = {
+  from: string;
+  to: string;
+  commodity: string;
+  quantity: number;
+  /** commerce-enterprise-sellers-v1: this endpoint is an enterprise, not a resident. */
+  fromKind?: 'enterprise';
+  toKind?: 'enterprise';
+};
 export type CommerceDecision =
   | {
       accepted: true;
@@ -219,8 +303,15 @@ export type CommerceCommand =
       servedOnSite?: boolean;
       /** order-settlement-v2: the confirmation window of orders on this offer. */
       confirmationTimeoutMs?: number;
+      /** commerce-enterprise-sellers-v1: publish on behalf of this enterprise. */
+      asEnterpriseId?: string;
+      /** commerce-counter-v1: sell goods from a shelf at `placeId`. */
+      counter?: boolean;
+      /** commerce-counter-v1: units put on the shelf (1..counter.maxShelf). */
+      shelf?: number;
     }
   | { type: 'offers.withdraw'; id: string; expectedRevision: number }
+  | { type: 'offers.restock'; id: string; quantity: number }
   | {
       type: 'orders.create';
       id: string;
@@ -229,6 +320,13 @@ export type CommerceCommand =
       quantity: number;
       /** town-logistics-v1: where a shipped order is to be sent. */
       pickupPointId?: string;
+    }
+  | {
+      type: 'orders.buy-now';
+      id: string;
+      offerId: string;
+      offerRevision: number;
+      quantity: number;
     }
   | {
       type:
@@ -295,15 +393,41 @@ export type CommercePorts = {
   pickupPoint?: (placeId: string) => boolean;
   /** The shipped order's parcel can no longer reach the buyer (its holding period ended). */
   shipmentReturned?: (order: Order) => boolean;
+  /**
+   * commerce-enterprise-sellers-v1: the enterprise facts the rules need, supplied by the
+   * application. Absent: every command that names an enterprise is refused.
+   */
+  enterprise?: EnterpriseSellerPort;
+};
+/** The enterprise decisions commerce asks the application to make (`enterpriseMayOperate`, ...). */
+export type EnterpriseSellerPort = {
+  readonly exists: (id: string) => boolean;
+  readonly operational: (id: string) => boolean;
+  /** The actor may trade for the enterprise now (current control or legacy owner/employee). */
+  readonly mayAct: (actorId: string, enterpriseId: string) => boolean;
+  /** The actor is an insider (owner, shareholder, employee, controller or their collective). */
+  readonly insider: (actorId: string, enterpriseId: string) => boolean;
+  readonly balance: (id: string) => number;
+  readonly stock: (id: string, commodity: string) => number;
 };
 export function emptyCommerceState(
   policy: CommercePolicy = COMMERCE_POLICY,
   marketStreet?: MarketStreetPolicy,
   /** order-settlement-v2; absent: v1. */
   orderSettlement?: OrderSettlementPolicy,
+  /** commerce-enterprise-sellers-v1 / commerce-counter-v1; each key appears only when enabled. */
+  extras?: {
+    readonly enterpriseSellers?: EnterpriseSellersPolicy;
+    readonly counter?: CounterPolicy;
+  },
 ): CommerceState {
   assertCommercePolicy(policy);
   if (orderSettlement) assertOrderSettlementPolicy(orderSettlement);
+  if (extras?.enterpriseSellers) assertEnterpriseSellersPolicy(extras.enterpriseSellers);
+  if (extras?.counter) {
+    if (!marketStreet) throw new Error('counter-requires-market-street');
+    assertCounterPolicy(extras.counter);
+  }
   return {
     policy,
     offers: {},
@@ -312,7 +436,28 @@ export function emptyCommerceState(
     deposits: {},
     ...(marketStreet ? { market: emptyMarketStreet(marketStreet) } : {}),
     ...(orderSettlement ? { orderSettlement: { ...orderSettlement } } : {}),
+    ...(extras?.enterpriseSellers ? { enterpriseSellers: { ...extras.enterpriseSellers } } : {}),
+    ...(extras?.counter ? { counter: { ...extras.counter } } : {}),
   };
+}
+/** Trusted opt-in for an existing town: enterprises may be sellers from now on. */
+export function enableEnterpriseSellers(
+  s: CommerceState,
+  policy: EnterpriseSellersPolicy = ENTERPRISE_SELLERS_POLICY,
+): CommerceState {
+  if (s.enterpriseSellers) throw new Error('enterprise-sellers-already-enabled');
+  assertEnterpriseSellersPolicy(policy);
+  return { ...s, enterpriseSellers: { ...policy } };
+}
+/** Trusted opt-in for an existing town with a market street: counters from now on. */
+export function enableCounter(
+  s: CommerceState,
+  policy: CounterPolicy = COUNTER_POLICY,
+): CommerceState {
+  if (s.counter) throw new Error('counter-already-enabled');
+  if (!s.market) throw new Error('counter-requires-market-street');
+  assertCounterPolicy(policy);
+  return { ...s, counter: { ...policy } };
 }
 /** Trusted opt-in for an existing town: order-settlement-v2 from now on. */
 export function enableOrderSettlement(
@@ -329,10 +474,182 @@ export function commerceEscrowBalance(s: CommerceState) {
     Object.values(s.deposits).reduce((n, d) => n + d.held, 0)
   );
 }
+/**
+ * commerce-counter-v1: goods held in commerce custody, by commodity and key order: the goods
+ * orders still hold (their `stockHeld`) plus what offers keep on their counter shelves. It decides
+ * nothing; the projection reconciles movements against it.
+ */
+export function commerceEscrowStock(s: CommerceState | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (commodity: string, quantity: number) => {
+    if (quantity !== 0) out[commodity] = (out[commodity] ?? 0) + quantity;
+  };
+  for (const o of Object.values(s?.orders ?? {})) add(o.commodity, o.stockHeld);
+  for (const o of Object.values(s?.offers ?? {})) add(o.commodity, o.shelf ?? 0);
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+/**
+ * commerce-enterprise-sellers-v1: whether `actorId` may act for the seller side of this record.
+ * An enterprise record names the enterprise and only its current authorization counts; the
+ * publisher's `sellerId` is a signature and grants nothing after they leave. A resident record is
+ * the seller themself. It decides authority only, never whether an action is valid.
+ */
+export function actsForSeller(
+  ports: CommercePorts,
+  actorId: string,
+  rec: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+): boolean {
+  if (rec.sellerAccount) return ports.enterprise?.mayAct(actorId, rec.sellerAccount.id) === true;
+  return actorId === rec.sellerId;
+}
+/**
+ * commerce-enterprise-sellers-v1: the cash account and the stock holder of the seller side. An
+ * enterprise seller's money and goods are the enterprise's; a resident seller's are their own.
+ */
+export function sellerParty(rec: Pick<Offer, 'sellerId' | 'sellerAccount'>): {
+  account: EconomicAccount;
+  stock: { id: string; kind?: 'enterprise' };
+} {
+  return rec.sellerAccount
+    ? {
+        account: economicAccount('enterprise', rec.sellerAccount.id),
+        stock: { id: rec.sellerAccount.id, kind: 'enterprise' },
+      }
+    : { account: economicAccount('agent', rec.sellerId), stock: { id: rec.sellerId } };
+}
+/** The balance the seller side spends from. */
+export function sellerBalance(
+  ports: CommercePorts,
+  rec: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+): number {
+  return rec.sellerAccount
+    ? (ports.enterprise?.balance(rec.sellerAccount.id) ?? 0)
+    : ports.balance(rec.sellerId);
+}
+/** The stock the seller side holds. */
+export function sellerStock(
+  ports: CommercePorts,
+  rec: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+  commodity: string,
+): number {
+  return rec.sellerAccount
+    ? (ports.enterprise?.stock(rec.sellerAccount.id, commodity) ?? 0)
+    : ports.stock(rec.sellerId, commodity);
+}
+/** Whether the enterprise behind a seller record may take new sales now. */
+export function sellerOperational(
+  ports: CommercePorts,
+  rec: Pick<Offer, 'sellerAccount'>,
+): boolean {
+  return rec.sellerAccount ? ports.enterprise?.operational(rec.sellerAccount.id) === true : true;
+}
+/**
+ * commerce-enterprise-sellers-v1, publishing on behalf of an enterprise: enabled, the enterprise
+ * exists and is operational, and this actor may trade for it now. Undefined when permitted.
+ */
+export function enterpriseSellerRefusal(
+  s: CommerceState,
+  ports: CommercePorts,
+  actorId: string,
+  enterpriseId: string,
+): string | undefined {
+  if (!s.enterpriseSellers || !ports.enterprise) return 'enterprise-sellers-not-enabled';
+  if (!ports.enterprise.exists(enterpriseId) || !ports.enterprise.operational(enterpriseId))
+    return `enterprise-not-operational:${enterpriseId}`;
+  if (!ports.enterprise.mayAct(actorId, enterpriseId))
+    return `not-authorized-for-enterprise:${enterpriseId}`;
+  return undefined;
+}
+/**
+ * commerce-enterprise-sellers-v1: why a buyer may not buy an enterprise offer (not operational,
+ * or an insider of it). Undefined when permitted. The caller checks `sellerId` separately.
+ */
+export function enterpriseBuyerRefusal(
+  s: CommerceState,
+  ports: CommercePorts,
+  buyerId: string,
+  rec: Pick<Offer, 'sellerAccount'>,
+): string | undefined {
+  if (!rec.sellerAccount) return undefined;
+  if (!s.enterpriseSellers || !ports.enterprise) return 'enterprise-sellers-not-enabled';
+  const id = rec.sellerAccount.id;
+  if (!ports.enterprise.exists(id) || !ports.enterprise.operational(id))
+    return `seller-enterprise-not-operational:${id}`;
+  if (ports.enterprise.insider(buyerId, id)) return `enterprise-insider-cannot-buy:${id}`;
+  return undefined;
+}
+/** commerce-enterprise-sellers-v1: goods leaving the seller side into commerce escrow. */
+export function sellerToEscrowStock(
+  rec: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+  commodity: string,
+  quantity: number,
+): StockTransfer {
+  const stock = sellerParty(rec).stock;
+  return {
+    from: stock.id,
+    to: 'escrow',
+    commodity,
+    quantity,
+    ...(stock.kind ? { fromKind: stock.kind } : {}),
+  };
+}
+/** commerce-enterprise-sellers-v1: goods returning from commerce escrow to the seller side. */
+export function escrowToSellerStock(
+  rec: Pick<Offer, 'sellerId' | 'sellerAccount'>,
+  commodity: string,
+  quantity: number,
+): StockTransfer {
+  const stock = sellerParty(rec).stock;
+  return {
+    from: 'escrow',
+    to: stock.id,
+    commodity,
+    quantity,
+    ...(stock.kind ? { toKind: stock.kind } : {}),
+  };
+}
+/** commerce-counter-v1: goods leaving commerce escrow to the buyer. */
+export function escrowToBuyerStock(
+  buyerId: string,
+  commodity: string,
+  quantity: number,
+): StockTransfer {
+  return { from: 'escrow', to: buyerId, commodity, quantity };
+}
+/** Structural checks for the optional seller/counter fields of an offer event. */
+function assertOfferShape(o: Offer): void {
+  assertSellerAccount(o.sellerAccount);
+  if (o.counter !== undefined && o.counter !== true) throw new Error('invalid-offer-counter');
+  if (o.shelf !== undefined) {
+    if (!Number.isSafeInteger(o.shelf) || o.shelf < 0) throw new Error('invalid-offer-shelf');
+    if (o.counter !== true) throw new Error('invalid-offer-shelf');
+  }
+}
+/** Structural checks for the optional seller/counter fields of an order event. */
+function assertOrderShape(o: Order): void {
+  assertSellerAccount(o.sellerAccount);
+  if (o.counter !== undefined && o.counter !== true) throw new Error('invalid-order-counter');
+}
+/** Commerce terms other than the shelf (commerce-counter-v1 keeps the revision through restocks). */
+function sameOfferTerms(a: Offer, b: Offer): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete('shelf');
+  for (const key of keys) {
+    const x = (a as unknown as Record<string, unknown>)[key];
+    const y = (b as unknown as Record<string, unknown>)[key];
+    if ((typeof x === 'object' && x !== null) || (typeof y === 'object' && y !== null)) {
+      if (JSON.stringify(x) !== JSON.stringify(y)) return false;
+    } else if (x !== y) return false;
+  }
+  return true;
+}
 export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEvent): CommerceState {
   if (e.type === 'CommerceEnabled') {
     if (s) throw new Error('commerce-already-enabled');
-    return emptyCommerceState(e.policy);
+    return emptyCommerceState(e.policy, e.marketStreet, e.orderSettlement, {
+      ...(e.enterpriseSellers ? { enterpriseSellers: e.enterpriseSellers } : {}),
+      ...(e.counter ? { counter: e.counter } : {}),
+    });
   }
   if (!s) throw new Error('commerce-not-enabled');
   const check = (previous: number | undefined, next: number) => {
@@ -341,7 +658,14 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
   switch (e.type) {
     case 'OfferChanged': {
       const previous = s.offers[e.offer.id];
-      check(previous?.revision, e.offer.revision);
+      assertOfferShape(e.offer);
+      if (previous) {
+        if (e.offer.revision === previous.revision) {
+          // commerce-counter-v1: restocking or a shelf sale changes only the shelf; the revision
+          // names the offer's terms and stays put.
+          if (!sameOfferTerms(previous, e.offer)) throw new Error('commerce-revision-gap');
+        } else check(previous.revision, e.offer.revision);
+      } else check(undefined, e.offer.revision);
       return {
         ...s,
         offers: { ...s.offers, [e.offer.id]: e.offer },
@@ -351,6 +675,7 @@ export function applyCommerceEvent(s: CommerceState | undefined, e: CommerceEven
       };
     }
     case 'OrderChanged':
+      assertOrderShape(e.order);
       check(s.orders[e.order.id]?.revision, e.order.revision);
       return { ...s, orders: { ...s.orders, [e.order.id]: e.order } };
     case 'PaymentRequestChanged':

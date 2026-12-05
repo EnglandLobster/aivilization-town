@@ -308,6 +308,8 @@ export function officeActRestoration(
   act: PublicOfficeAct,
   policies?: StandingPolicies,
 ): { accepted: true; action?: PublicAction } | { accepted: false; reason: string } {
+  // A published act that never took effect leaves nothing to restore.
+  if (act.status === 'pending-notice') return { accepted: true };
   if (act.status !== 'in-force')
     return { accepted: false, reason: 'public-invalidation-target-not-current' };
   if (!act.replaced)

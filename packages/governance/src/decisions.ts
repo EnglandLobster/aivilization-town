@@ -20,6 +20,7 @@ import {
   publicText,
   publicTime,
 } from './validation';
+import { liveThreshold, type PublicResidency } from './electorate';
 const no = (reason: string): PublicDecision => ({ accepted: false, reason });
 const yes = (...events: PublicGovernanceEvent[]): PublicDecision => ({
   accepted: true,
@@ -49,12 +50,29 @@ export function decidePublicCommand(
   c: PublicCommand,
   /** Whether a listed resident is alive; absent: everyone listed is. */
   alive: (id: string) => boolean = () => true,
+  /**
+   * public-electorate-live-v1: the residents actually present. Required by a live procedure;
+   * absent for a fixed-roster town, whose behavior is unchanged.
+   */
+  residency?: PublicResidency,
 ): PublicDecision {
-  if (!publicTime(at) || !publicId(actorId) || !s.grant.residents.includes(actorId))
-    return no('public-resident-required');
+  const procedure =
+    c.type === 'propose' || c.type === 'object'
+      ? s.procedure
+      : Object.hasOwn(s.proposals, c.id)
+        ? s.proposals[c.id]!.procedure
+        : undefined;
+  const live = procedure?.electorateRule !== undefined;
+  if (!publicTime(at) || !publicId(actorId)) return no('public-resident-required');
+  if (live) {
+    if (!residency) return no('public-residency-required');
+    if (!residency.isResident(actorId)) return no('public-resident-required');
+  } else if (!s.grant.residents.includes(actorId)) return no('public-resident-required');
   if (!publicId(c.id)) return no('invalid-public-id');
   if (c.type === 'propose') {
-    if (!s.procedure.electorate.includes(actorId)) return no('public-proposer-not-eligible');
+    const proposingLive = s.procedure.electorateRule !== undefined;
+    if (proposingLive ? !residency!.isResident(actorId) : !s.procedure.electorate.includes(actorId))
+      return no('public-proposer-not-eligible');
     if (c.expectedProcedureRevision !== s.procedureRevision)
       return no('public-procedure-revision-conflict');
     if (Object.hasOwn(s.proposals, c.id)) return no('public-proposal-id-exists');
@@ -88,7 +106,14 @@ export function decidePublicCommand(
       text: c.text,
       action: structuredClone(c.action),
       procedureRevision: s.procedureRevision,
-      procedure: structuredClone(s.procedure),
+      procedure: structuredClone(
+        proposingLive
+          ? {
+              ...s.procedure,
+              electorate: [...new Set(residency!.residents())].sort(),
+            }
+          : s.procedure,
+      ),
       createdAt: at,
       closesAt: c.closesAt,
       expiresAt: c.closesAt + s.procedure.executionWindowMs,
@@ -130,6 +155,8 @@ export function decidePublicCommand(
   if (c.type === 'vote') {
     if (at < (p.votes[actorId]?.at ?? p.createdAt)) return no('invalid-public-time');
     if (!p.procedure.electorate.includes(actorId)) return no('public-voter-not-eligible');
+    if (p.procedure.electorateRule && !residency?.isResident(actorId))
+      return no('public-voter-not-eligible');
     if (at >= p.closesAt) return no('public-voting-deadline-passed');
     if (!['yes', 'no', 'abstain'].includes(c.choice)) return no('invalid-public-vote');
     if (p.votes[actorId] && !p.procedure.allowVoteChanges) return no('public-vote-change-disabled');
@@ -145,6 +172,28 @@ export function decidePublicCommand(
   if (at < p.closesAt) return no('public-voting-still-open');
   const counts = { yes: 0, no: 0, abstain: 0 },
     living = { yes: 0, no: 0, abstain: 0 };
+  const rule = p.procedure.electorateRule;
+  if (rule) {
+    if (!residency) return no('public-residency-required');
+    for (const v of Object.values(p.votes)) {
+      counts[v.choice]++;
+      if (residency.isResident(v.actorId)) living[v.choice]++;
+    }
+    const electorate = p.procedure.electorate.filter((id) => residency.isResident(id)).length;
+    const turnout = living.yes + living.no + living.abstain;
+    return yes({
+      type: 'PublicBallotClosed',
+      proposalId: p.id,
+      previousRevision: p.revision,
+      actorId,
+      at,
+      approved:
+        turnout >= liveThreshold(rule.turnoutShare, electorate) &&
+        living.yes >= liveThreshold(rule.yesShare, electorate),
+      counts,
+      living: { electorate, counts: living },
+    });
+  }
   for (const v of Object.values(p.votes)) {
     counts[v.choice]++;
     if (alive(v.actorId)) living[v.choice]++;
@@ -175,6 +224,8 @@ export function preparePublicExecution(
   at: number,
   id: string,
   expectedRevision: number,
+  /** public-electorate-live-v1: with a residency fact, the 'electorate' executor set is the snapshot still in town. */
+  residency?: PublicResidency,
 ) {
   const p = s.proposals[id];
   const rejected = (reason: string) => ({ accepted: false as const, reason });
@@ -185,7 +236,11 @@ export function preparePublicExecution(
   if (p.procedureRevision !== s.procedureRevision)
     return rejected('public-decision-procedure-superseded');
   const executors =
-    p.procedure.executors === 'electorate' ? p.procedure.electorate : p.procedure.executors;
+    p.procedure.executors === 'electorate'
+      ? p.procedure.electorateRule && residency
+        ? p.procedure.electorate.filter((voter) => residency.isResident(voter))
+        : p.procedure.electorate
+      : p.procedure.executors;
   if (!executors.includes(actorId)) return rejected('public-executor-not-authorized');
   return {
     accepted: true as const,
@@ -200,8 +255,9 @@ export function completePublicExecution(
   id: string,
   expectedRevision: number,
   effectIds: readonly string[],
+  residency?: PublicResidency,
 ): PublicDecision {
-  const ready = preparePublicExecution(s, actorId, at, id, expectedRevision);
+  const ready = preparePublicExecution(s, actorId, at, id, expectedRevision, residency);
   if (!ready.accepted) return ready;
   if (
     !effectIds.length ||
@@ -276,7 +332,11 @@ function invalidationTargetCurrent(
     s.offices && Object.hasOwn(s.offices.acts, a.proposalId)
       ? s.offices.acts[a.proposalId]
       : undefined;
-  return !!act && act.status === 'in-force' && act.revision === a.expectedRevision;
+  return (
+    !!act &&
+    (act.status === 'in-force' || act.status === 'pending-notice') &&
+    act.revision === a.expectedRevision
+  );
 }
 function officerCurrent(
   s: PublicGovernanceState,

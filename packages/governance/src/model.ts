@@ -15,6 +15,8 @@ import type {
   PublicServicesScale,
 } from '@aivilization/society';
 import type { CourtScale } from './courts';
+import type { LiveElectorateRule } from './electorate';
+import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
@@ -40,6 +42,12 @@ export type PublicProcedure = {
   readonly maximumVotingMs: number;
   readonly executionWindowMs: number;
   readonly executors: 'electorate' | readonly string[];
+  /**
+   * public-electorate-live-v1: when present, each proposal snapshots the residents present when it
+   * opens and counts only those still in town at the close, against shares instead of head counts.
+   * Absent: the founding fixed roster and its head counts, unchanged.
+   */
+  readonly electorateRule?: LiveElectorateRule;
 };
 /** A public money account: the treasury, or one public budget account named by its service. */
 export type PublicMoneyAccount =
@@ -220,6 +228,12 @@ export type PublicOfficesGrant =
       readonly version: 'public-offices-v3';
       readonly scale: OfficeScale;
       readonly checks: OfficeChecks;
+    })
+  | (Omit<typeof PUBLIC_OFFICES_GRANT, 'version'> & {
+      readonly version: 'public-offices-v4';
+      readonly scale: OfficeScale;
+      readonly checks: OfficeChecks;
+      readonly notice: OfficeNotice;
     });
 export type PublicTransitGrant = ScaledGrant<
   typeof PUBLIC_TRANSIT_GRANT,

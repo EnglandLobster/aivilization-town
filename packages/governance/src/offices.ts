@@ -13,6 +13,13 @@ import {
   publicText,
   publicTime,
 } from './validation';
+import {
+  assertOfficeNotice,
+  officeNoticeMs,
+  OFFICE_NOTICE_SETTING_KINDS,
+  PUBLIC_OFFICES_NOTICE_VERSION,
+  type OfficeNotice,
+} from './officeNotice';
 
 /**
  * public-offices-v1: a few preset public offices, each filled by election. Who stands, who votes
@@ -69,6 +76,12 @@ export type PublicOfficesPolicy =
       readonly version: typeof PUBLIC_OFFICES_CHECKED_VERSION;
       readonly maxSalaryPerDay: number;
       readonly checks: OfficeChecks;
+    })
+  | (Omit<typeof PUBLIC_OFFICES_POLICY, 'version' | 'maxSalaryPerDay'> & {
+      readonly version: typeof PUBLIC_OFFICES_NOTICE_VERSION;
+      readonly maxSalaryPerDay: number;
+      readonly checks: OfficeChecks;
+      readonly notice: OfficeNotice;
     });
 /** Throws `invalid-office-checks`. */
 export function assertOfficeChecks(checks: OfficeChecks): void {
@@ -110,7 +123,29 @@ export function assertOfficeScale(scale: OfficeScale): void {
 export function publicOfficesPolicy(
   scale?: OfficeScale,
   checks?: OfficeChecks,
+  notice?: OfficeNotice,
 ): PublicOfficesPolicy {
+  if (notice !== undefined) {
+    if (checks === undefined) throw Error('office-notice-requires-checks');
+    assertOfficeChecks(checks);
+    assertOfficeNotice(notice);
+    if (scale !== undefined) assertOfficeScale(scale);
+    return {
+      ...PUBLIC_OFFICES_POLICY,
+      version: PUBLIC_OFFICES_NOTICE_VERSION,
+      maxSalaryPerDay: scale?.maxSalaryPerDay ?? PUBLIC_OFFICES_POLICY.maxSalaryPerDay,
+      checks: {
+        maxDailyPayShare: checks.maxDailyPayShare,
+        maxParameterStep: checks.maxParameterStep,
+      },
+      notice: {
+        settingNoticeMs: notice.settingNoticeMs,
+        largePaymentNoticeMs: notice.largePaymentNoticeMs,
+        largePaymentShare: notice.largePaymentShare,
+        seatingNoticeMs: notice.seatingNoticeMs,
+      },
+    };
+  }
   if (checks !== undefined) {
     assertOfficeChecks(checks);
     if (scale !== undefined) assertOfficeScale(scale);
@@ -140,13 +175,43 @@ export function officeScaleOf(policy: PublicOfficesPolicy): OfficeScale | undefi
 }
 /** The checks an offices policy enforces (undefined before v3). */
 export function officeChecksOf(policy: PublicOfficesPolicy): OfficeChecks | undefined {
-  return policy.version === PUBLIC_OFFICES_CHECKED_VERSION ? { ...policy.checks } : undefined;
+  return policy.version === PUBLIC_OFFICES_CHECKED_VERSION ||
+    policy.version === PUBLIC_OFFICES_NOTICE_VERSION
+    ? { ...policy.checks }
+    : undefined;
+}
+/** The notice rules an offices policy publishes acts under (undefined before v4). */
+export function officeNoticeOf(policy: PublicOfficesPolicy): OfficeNotice | undefined {
+  return policy.version === PUBLIC_OFFICES_NOTICE_VERSION ? { ...policy.notice } : undefined;
 }
 /**
  * The offices grant of a town of this scale; with checks, the v3 grant, which records the scale
  * (v1's salary bound without one) and the checks its offices are held to.
  */
-export function publicOfficesGrant(scale?: OfficeScale, checks?: OfficeChecks): PublicOfficesGrant {
+export function publicOfficesGrant(
+  scale?: OfficeScale,
+  checks?: OfficeChecks,
+  notice?: OfficeNotice,
+): PublicOfficesGrant {
+  if (notice !== undefined) {
+    if (checks === undefined) throw Error('office-notice-requires-checks');
+    const policy = publicOfficesPolicy(scale, checks, notice);
+    return {
+      ...PUBLIC_OFFICES_GRANT,
+      version: PUBLIC_OFFICES_NOTICE_VERSION,
+      scale: { maxSalaryPerDay: policy.maxSalaryPerDay },
+      checks: {
+        maxDailyPayShare: checks.maxDailyPayShare,
+        maxParameterStep: checks.maxParameterStep,
+      },
+      notice: {
+        settingNoticeMs: notice.settingNoticeMs,
+        largePaymentNoticeMs: notice.largePaymentNoticeMs,
+        largePaymentShare: notice.largePaymentShare,
+        seatingNoticeMs: notice.seatingNoticeMs,
+      },
+    };
+  }
   if (checks !== undefined) {
     const policy = publicOfficesPolicy(scale, checks);
     return {
@@ -211,10 +276,18 @@ export type PublicOfficeHolder = {
   readonly since: number;
   readonly until: number;
 };
+/** public-offices-v4: a winner published before taking the seat; the incumbent stays until `seatsAt`. */
+export type PublicOfficeElect = {
+  readonly residentId: string;
+  readonly electedAt: number;
+  readonly seatsAt: number;
+};
 export type PublicOfficeSeat = {
   readonly officeId: string;
   readonly revision: number;
   readonly holder?: PublicOfficeHolder;
+  /** public-offices-v4: the winner waiting to take the seat at `seatsAt`. */
+  readonly elect?: PublicOfficeElect;
   /** The open election for the next holder closes here. */
   readonly electionClosesAt: number;
   readonly candidates: Readonly<Record<string, PublicOfficeCandidate>>;
@@ -242,8 +315,15 @@ export type PublicOfficeAct = {
    */
   readonly replaced?: PublicAction;
   readonly revision: number;
-  readonly status: 'in-force' | 'invalidated';
+  /** public-offices-v4: `pending-notice` awaits its deadline; `lapsed` failed when it came. */
+  readonly status: 'in-force' | 'invalidated' | 'pending-notice' | 'lapsed';
   readonly invalidatedByProposal?: string;
+  /** public-offices-v4: when a pending notice takes effect or lapses. */
+  readonly effectiveAt?: number;
+  /** public-offices-v4: when the act in fact took effect (absent for pending and lapsed). */
+  readonly tookEffectAt?: number;
+  /** public-offices-v4: why a pending notice lapsed at its deadline. */
+  readonly lapsedReason?: string;
 };
 export type PublicOfficesState = {
   readonly policy: PublicOfficesPolicy;
@@ -287,6 +367,17 @@ export type PublicOfficeEvent =
       readonly byProposalId: string;
     }
   | {
+      /** public-offices-v4: a pending notice reached its deadline and took effect or lapsed. */
+      readonly type: 'PublicOfficeNoticeEnded';
+      readonly actId: string;
+      readonly previousRevision: number;
+      readonly at: number;
+      readonly outcome: 'in-force' | 'lapsed';
+      readonly reason?: string;
+      /** In force: the setting the act replaced, as `PublicOfficeAct.replaced`. */
+      readonly replaced?: PublicAction;
+    }
+  | {
       readonly type: 'PublicOfficerRemoved';
       readonly officeId: string;
       readonly holderId: string;
@@ -325,6 +416,13 @@ export type PublicOfficesSettlement = {
     readonly electionClosesAt: number;
   }[];
   readonly elections: readonly PublicOfficeElection[];
+  /** public-offices-v4: winners taking the seat at this boundary (absent before v4). */
+  readonly seated?: readonly {
+    readonly officeId: string;
+    readonly residentId: string;
+    readonly since: number;
+    readonly until: number;
+  }[];
   readonly nextSalaryAt: number;
 };
 export type PublicOfficeCommand =
@@ -441,10 +539,12 @@ export function enablePublicOfficesAuthority(
     readonly scale?: OfficeScale;
     /** The town's office checks (its definition's); present: public-offices-v3. */
     readonly checks?: OfficeChecks;
+    /** The town's notice rules; present: public-offices-v4 (requires checks). */
+    readonly notice?: OfficeNotice;
   },
 ): PublicGovernanceState {
   if (s.grant.offices || s.offices) throw Error('public-offices-already-enabled');
-  const policy = publicOfficesPolicy(input.scale, input.checks);
+  const policy = publicOfficesPolicy(input.scale, input.checks, input.notice);
   assertPublicOffices(input.offices, policy);
   if (!publicTime(input.at)) throw Error('invalid-public-offices');
   const held = new Set(input.offices.flatMap((o) => o.actions));
@@ -469,7 +569,7 @@ export function enablePublicOfficesAuthority(
   const grant = {
     ...s.grant,
     actions: [...s.grant.actions, ...added],
-    offices: publicOfficesGrant(input.scale, input.checks),
+    offices: publicOfficesGrant(input.scale, input.checks, input.notice),
   };
   assertPublicGrant(grant);
   const closes = input.at + policy.firstCloseAfterMs;
@@ -736,13 +836,24 @@ export function preparePublicOfficeAct(
     action.recipient.id === actorId
   )
     return no('public-office-self-payment');
-  if (o.policy.version === PUBLIC_OFFICES_CHECKED_VERSION && action.kind === 'pay') {
+  const checks = officeChecksOf(o.policy);
+  if (checks && action.kind === 'pay') {
     if (!contextValid(context)) return no('public-office-pay-context-required');
     if (officePaymentBenefitsHolder(actorId, action.recipient, context))
       return no('public-office-self-payment');
-    const cap = cents(o.policy.checks.maxDailyPayShare * Math.max(0, context.treasury));
+    const cap = cents(checks.maxDailyPayShare * Math.max(0, context.treasury));
     if (officePaidWithinDay(o, officeId, at) + action.amount > cap)
       return no('public-office-daily-pay-limit');
+  }
+  // public-offices-v4: one published change per setting at a time.
+  if (
+    officeNoticeOf(o.policy) &&
+    (OFFICE_NOTICE_SETTING_KINDS as readonly string[]).includes(action.kind)
+  ) {
+    const pending = Object.values(o.acts).find(
+      (a) => a.status === 'pending-notice' && a.action.kind === action.kind,
+    );
+    if (pending) return no(`office-act-pending-on-setting:${pending.id}`);
   }
   // As for a voted decision, the act names the exact resource revision it controls.
   if (
@@ -806,18 +917,48 @@ export function completePublicOfficeAct(
   );
   if (!ready.accepted) return ready;
   const policy = s.offices!.policy;
+  const notice = officeNoticeOf(policy);
+  const noticeMs =
+    notice === undefined
+      ? undefined
+      : officeNoticeMs(notice, input.action, input.context?.treasury ?? 0);
+  if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))
+    return no('invalid-public-office-act-text');
+  if (noticeMs !== undefined) {
+    // public-offices-v4: published now, decided on the world at `effectiveAt`. No effects yet.
+    return {
+      accepted: true,
+      events: [
+        {
+          type: 'PublicOfficeActed',
+          actorId: input.actorId,
+          at: input.at,
+          act: {
+            id: ready.id,
+            officeId: input.officeId,
+            holderId: input.actorId,
+            at: input.at,
+            action: structuredClone(input.action),
+            ...(input.text === undefined ? {} : { text: input.text }),
+            effectIds: [],
+            revision: 1,
+            status: 'pending-notice',
+            effectiveAt: input.at + noticeMs,
+          },
+        },
+      ],
+    };
+  }
   if (
-    policy.version === PUBLIC_OFFICES_CHECKED_VERSION &&
+    officeChecksOf(policy) &&
     input.replaced !== undefined &&
     officeParameterStepViolation(
       officeDayBaseline(s.offices!, input.action.kind, input.at) ?? input.replaced,
       input.action,
-      policy.checks.maxParameterStep,
+      officeChecksOf(policy)!.maxParameterStep,
     )
   )
     return no('public-office-parameter-step-too-large');
-  if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))
-    return no('invalid-public-office-act-text');
   if (input.effectIds.length !== 1 || !input.effectIds.every(publicId))
     return no('public-execution-effects-required');
   return {
@@ -844,12 +985,35 @@ export function completePublicOfficeAct(
   };
 }
 
-/** The next instant something is due: a daily salary settlement or an election close. */
+/** The next instant something is due: a salary settlement, an election close, a seating or a notice. */
 export function nextPublicOfficesBoundary(s: PublicOfficesState | undefined): number | undefined {
   if (!s) return undefined;
   let next = s.nextSalaryAt;
-  for (const o of s.offices) next = Math.min(next, s.seats[o.id]!.electionClosesAt);
+  for (const o of s.offices) {
+    const seat = s.seats[o.id]!;
+    next = Math.min(next, seat.electionClosesAt);
+    if (seat.elect) next = Math.min(next, seat.elect.seatsAt);
+  }
+  for (const act of Object.values(s.acts))
+    if (act.status === 'pending-notice' && act.effectiveAt !== undefined)
+      next = Math.min(next, act.effectiveAt);
   return next;
+}
+/**
+ * The published acts whose deadline has arrived, in act-number order. The caller re-decides each
+ * on the world of that instant and records it in force or lapsed (public-offices-v4).
+ */
+export function dueOfficeNotices(s: PublicOfficesState, at: number): readonly PublicOfficeAct[] {
+  const number = (id: string) => {
+    const suffix = id.startsWith('office-act-') ? id.slice('office-act-'.length) : '';
+    const n = Number(suffix);
+    return Number.isSafeInteger(n) ? n : Number.MAX_SAFE_INTEGER;
+  };
+  return Object.values(s.acts)
+    .filter(
+      (a) => a.status === 'pending-notice' && a.effectiveAt !== undefined && a.effectiveAt <= at,
+    )
+    .sort((a, b) => number(a.id) - number(b.id));
 }
 
 /**
@@ -872,36 +1036,66 @@ export function decidePublicOfficesSettlement(
 ): PublicOfficesSettlement | undefined {
   const boundary = nextPublicOfficesBoundary(s)!;
   if (at > boundary) fail('public-offices-boundary-passed');
+  const v4 = s.policy.version === PUBLIC_OFFICES_NOTICE_VERSION;
+  const seating = v4 ? s.policy.notice.seatingNoticeMs : 0;
+  const pendingSeat = (o: PublicOffice) => s.seats[o.id]!.elect;
+  const electDue = v4
+    ? s.offices.filter((o) => {
+        const e = pendingSeat(o);
+        return e !== undefined && e.seatsAt <= at && facts.alive(e.residentId);
+      })
+    : [];
+  const electDead = v4
+    ? s.offices.filter((o) => {
+        const e = pendingSeat(o);
+        return e !== undefined && !facts.alive(e.residentId);
+      })
+    : [];
+  // A holder who died while an elected successor waits to take the seat is not a vacancy.
   const dead = new Set(
     s.offices
       .filter((o) => {
-        const h = s.seats[o.id]!.holder;
-        return h !== undefined && !facts.alive(h.residentId);
+        const seat = s.seats[o.id]!;
+        const h = seat.holder;
+        return h !== undefined && !facts.alive(h.residentId) && seat.elect === undefined;
       })
       .map((o) => o.id),
   );
-  if (at < boundary && dead.size === 0) return undefined;
+  if (at < boundary && dead.size === 0 && electDead.length === 0) return undefined;
   const day = s.policy.dayMs;
   const closing = s.offices.filter((o) => s.seats[o.id]!.electionClosesAt <= at);
   const closingIds = new Set(closing.map((o) => o.id));
   // A seat whose holder died and whose election is not closing now elects again a day later.
-  const vacated = s.offices
-    .filter((o) => dead.has(o.id) && !closingIds.has(o.id))
-    .map((o) => {
-      const seat = s.seats[o.id]!;
-      return {
-        officeId: o.id,
-        holderId: seat.holder!.residentId,
-        cause: 'died' as const,
-        electionClosesAt: Math.min(seat.electionClosesAt, at + s.policy.vacancyCloseAfterMs),
-      };
-    });
+  const vacated: PublicOfficesSettlement['vacated'][number][] = [
+    ...s.offices
+      .filter((o) => dead.has(o.id) && !closingIds.has(o.id))
+      .map((o) => {
+        const seat = s.seats[o.id]!;
+        return {
+          officeId: o.id,
+          holderId: seat.holder!.residentId,
+          cause: 'died' as const,
+          electionClosesAt: Math.min(seat.electionClosesAt, at + s.policy.vacancyCloseAfterMs),
+        };
+      }),
+    ...electDead
+      .filter((o) => !closingIds.has(o.id))
+      .map((o) => {
+        const seat = s.seats[o.id]!;
+        return {
+          officeId: o.id,
+          holderId: seat.elect!.residentId,
+          cause: 'died' as const,
+          electionClosesAt: Math.min(seat.electionClosesAt, at + s.policy.vacancyCloseAfterMs),
+        };
+      }),
+  ];
   let treasury = Math.max(0, facts.treasury);
   const salaries: PublicOfficesSettlement['salaries'][number][] = [];
   for (const o of s.offices) {
     const seat = s.seats[o.id]!,
       h = seat.holder;
-    if (!h || dead.has(o.id)) continue;
+    if (!h || !facts.alive(h.residentId)) continue;
     const from = Math.max(seat.salaryAccruedThrough, h.since);
     if (at <= from) continue;
     const due = cents((o.salaryPerDay * (Math.min(at, h.until) - from)) / day);
@@ -916,14 +1110,14 @@ export function decidePublicOfficesSettlement(
       lapsed: due - paid,
     });
   }
-  // Holders whose seats continue past this instant cannot take a second seat.
+  // Holders and elected successors cannot take a second seat.
   const seatedElsewhere = new Set(
-    s.offices
-      .filter((o) => !closingIds.has(o.id) && !dead.has(o.id))
-      .flatMap((o) => {
-        const h = s.seats[o.id]!.holder;
-        return h ? [h.residentId] : [];
-      }),
+    s.offices.flatMap((o) => {
+      const seat = s.seats[o.id]!;
+      const holders =
+        !closingIds.has(o.id) && !dead.has(o.id) && seat.holder ? [seat.holder.residentId] : [];
+      return [...holders, ...(seat.elect ? [seat.elect.residentId] : [])];
+    }),
   );
   type Ranked = {
     officeIndex: number;
@@ -932,7 +1126,9 @@ export function decidePublicOfficesSettlement(
     share: number;
     order: number;
   };
-  const checked = s.policy.version === PUBLIC_OFFICES_CHECKED_VERSION;
+  const checked =
+    s.policy.version === PUBLIC_OFFICES_CHECKED_VERSION ||
+    s.policy.version === PUBLIC_OFFICES_NOTICE_VERSION;
   const tallies = new Map<string, { tally: Ranked[]; valid: number }>();
   const pairs: Ranked[] = [];
   for (const [officeIndex, o] of s.offices.entries()) {
@@ -966,12 +1162,12 @@ export function decidePublicOfficesSettlement(
       b.share - a.share || b.votes - a.votes || a.order - b.order || a.officeIndex - b.officeIndex,
   );
   const winners = new Map<string, string>();
-  const seated = new Set<string>();
+  const seatedResidents = new Set<string>();
   for (const r of pairs) {
     const id = s.offices[r.officeIndex]!.id;
-    if (winners.has(id) || seated.has(r.candidateId)) continue;
+    if (winners.has(id) || seatedResidents.has(r.candidateId)) continue;
     winners.set(id, r.candidateId);
-    seated.add(r.candidateId);
+    seatedResidents.add(r.candidateId);
   }
   const elections = closing.map((o): PublicOfficeElection => {
     const { tally, valid } = tallies.get(o.id)!;
@@ -987,9 +1183,24 @@ export function decidePublicOfficesSettlement(
         .slice(0, winnerAt === -1 ? tally.length : winnerAt)
         .filter((r) => r.votes > 0 || !checked)
         .map((r) => r.candidateId),
-      electionClosesAt: winnerId === null ? at + s.policy.vacancyCloseAfterMs : at + o.termMs,
+      electionClosesAt:
+        winnerId === null ? at + s.policy.vacancyCloseAfterMs : at + seating + o.termMs,
     };
   });
+  const seatedNow = electDue.map((o) => ({
+    officeId: o.id,
+    residentId: s.seats[o.id]!.elect!.residentId,
+    since: s.seats[o.id]!.elect!.seatsAt,
+    until: s.seats[o.id]!.elect!.seatsAt + o.termMs,
+  }));
+  if (
+    v4 &&
+    salaries.length === 0 &&
+    vacated.length === 0 &&
+    elections.length === 0 &&
+    seatedNow.length === 0
+  )
+    return undefined;
   let nextSalaryAt = s.nextSalaryAt;
   while (nextSalaryAt <= at) nextSalaryAt += day;
   return {
@@ -998,6 +1209,7 @@ export function decidePublicOfficesSettlement(
     salaries,
     vacated,
     elections,
+    ...(v4 ? { seated: seatedNow } : {}),
     nextSalaryAt,
   };
 }
@@ -1022,12 +1234,29 @@ export function applyPublicOfficesSettlement(
   }
   for (const v of r.vacated) {
     const seat = seats[v.officeId];
-    if (seat?.holder?.residentId !== v.holderId) fail('invalid-public-offices-settlement');
-    const { holder, ...rest } = seat!;
-    void holder;
+    if (!seat) fail('invalid-public-offices-settlement');
+    const holderGone = seat!.holder?.residentId === v.holderId;
+    const electGone = seat!.elect?.residentId === v.holderId;
+    if (!holderGone && !electGone) fail('invalid-public-offices-settlement');
+    let next: PublicOfficeSeat = seat!;
+    if (holderGone) {
+      const { holder, ...rest } = next;
+      void holder;
+      next = rest;
+    }
+    if (electGone) {
+      const { elect, ...rest } = next;
+      void elect;
+      next = rest;
+    }
+    // A caretaker kept through an elected successor's death serves until the new election closes.
+    const holder = !holderGone && next.holder;
     seats[v.officeId] = {
-      ...rest,
-      revision: rest.revision + 1,
+      ...next,
+      revision: next.revision + 1,
+      ...(holder
+        ? { holder: { ...holder, until: Math.max(holder.until, v.electionClosesAt) } }
+        : {}),
       electionClosesAt: v.electionClosesAt,
     };
   }
@@ -1035,20 +1264,62 @@ export function applyPublicOfficesSettlement(
     const seat = seats[e.officeId],
       office = publicOffice(s, e.officeId);
     if (!seat || !office || seat.electionClosesAt > r.at) fail('invalid-public-offices-settlement');
-    const { holder, ...rest } = seat!;
-    void holder;
+    const { holder, elect, ...rest } = seat!;
+    void elect;
+    const notice = officeNoticeOf(s.policy);
     seats[e.officeId] = {
       ...rest,
       revision: rest.revision + 1,
       ...(e.winnerId === null
         ? {}
-        : { holder: { residentId: e.winnerId, since: r.at, until: e.electionClosesAt } }),
+        : notice && notice.seatingNoticeMs > 0
+          ? {
+              ...(holder
+                ? {
+                    holder: {
+                      ...holder,
+                      until: Math.max(holder.until, r.at + notice.seatingNoticeMs),
+                    },
+                  }
+                : {}),
+              elect: {
+                residentId: e.winnerId,
+                electedAt: r.at,
+                seatsAt: r.at + notice.seatingNoticeMs,
+              },
+            }
+          : { holder: { residentId: e.winnerId, since: r.at, until: e.electionClosesAt } }),
       electionClosesAt: e.electionClosesAt,
       candidates: {},
       candidateCount: 0,
       ballots: {},
       salaryAccruedThrough: r.at,
       lastElection: structuredClone(e),
+    };
+  }
+  for (const p of r.seated ?? []) {
+    const seat = seats[p.officeId],
+      office = publicOffice(s, p.officeId);
+    if (
+      !seat?.elect ||
+      !office ||
+      seat.elect.residentId !== p.residentId ||
+      seat.elect.seatsAt !== p.since ||
+      p.until !== p.since + office.termMs ||
+      p.since > r.at
+    )
+      fail('invalid-public-offices-settlement');
+    const { elect, ...rest } = seat!;
+    void elect;
+    seats[p.officeId] = {
+      ...rest,
+      revision: rest.revision + 1,
+      holder: { residentId: p.residentId, since: p.since, until: p.until },
+      electionClosesAt: p.until,
+      candidates: {},
+      candidateCount: 0,
+      ballots: {},
+      salaryAccruedThrough: r.at,
     };
   }
   return { ...s, seats, nextSalaryAt: r.nextSalaryAt };
@@ -1075,20 +1346,101 @@ export function applyPublicOfficeEvent(
       a.at < seat.holder.since ||
       a.at >= seat.holder.until ||
       !office.actions.includes(a.action.kind) ||
-      a.revision !== 1 ||
-      a.status !== 'in-force' ||
-      a.invalidatedByProposal !== undefined ||
-      a.effectIds.length !== 1
+      a.revision !== 1
     )
       fail('invalid-public-governance-event');
     assertPublicAction(a.action, s.grant);
-    if (a.replaced) {
-      if (a.replaced.kind !== a.action.kind) fail('invalid-public-governance-event');
-      assertPublicAction(a.replaced, s.grant);
+    if (a.status === 'pending-notice') {
+      // public-offices-v4: published, no effect yet. One pending change per setting.
+      const notice = officeNoticeOf(o.policy);
+      if (
+        !notice ||
+        a.effectiveAt === undefined ||
+        !publicTime(a.effectiveAt) ||
+        a.effectiveAt < a.at ||
+        a.effectIds.length !== 0 ||
+        a.replaced !== undefined ||
+        a.tookEffectAt !== undefined ||
+        a.lapsedReason !== undefined ||
+        a.invalidatedByProposal !== undefined ||
+        Object.values(o.acts).some(
+          (x) => x.status === 'pending-notice' && x.action.kind === a.action.kind,
+        )
+      )
+        fail('invalid-public-governance-event');
+    } else {
+      if (
+        a.status !== 'in-force' ||
+        a.invalidatedByProposal !== undefined ||
+        a.effectIds.length !== 1 ||
+        a.effectiveAt !== undefined ||
+        a.tookEffectAt !== undefined ||
+        a.lapsedReason !== undefined
+      )
+        fail('invalid-public-governance-event');
+      if (a.replaced) {
+        if (a.replaced.kind !== a.action.kind) fail('invalid-public-governance-event');
+        assertPublicAction(a.replaced, s.grant);
+      }
     }
     return {
       ...s,
       offices: { ...o, acts: { ...o.acts, [a.id]: structuredClone(a) }, actCount: o.actCount + 1 },
+    };
+  }
+  if (e.type === 'PublicOfficeNoticeEnded') {
+    const act = o.acts[e.actId];
+    if (
+      !act ||
+      act.status !== 'pending-notice' ||
+      act.revision !== e.previousRevision ||
+      !publicTime(e.at) ||
+      act.effectiveAt === undefined ||
+      e.at < act.effectiveAt
+    )
+      fail('invalid-public-governance-event');
+    const pending = act as PublicOfficeAct;
+    if (e.outcome === 'in-force') {
+      if (e.reason !== undefined) fail('invalid-public-governance-event');
+      if (e.replaced) {
+        if (e.replaced.kind !== pending.action.kind) fail('invalid-public-governance-event');
+        assertPublicAction(e.replaced, s.grant);
+      }
+      return {
+        ...s,
+        offices: {
+          ...o,
+          acts: {
+            ...o.acts,
+            [pending.id]: {
+              ...pending,
+              revision: pending.revision + 1,
+              status: 'in-force',
+              tookEffectAt: e.at,
+              ...(e.replaced ? { replaced: structuredClone(e.replaced) } : {}),
+            },
+          },
+        },
+      };
+    }
+    const reason = e.reason;
+    if (e.outcome !== 'lapsed' || reason === undefined || !publicText(reason) || e.replaced)
+      fail('invalid-public-governance-event');
+    const lapsedReason = reason as string;
+    return {
+      ...s,
+      offices: {
+        ...o,
+        acts: {
+          ...o.acts,
+          [pending.id]: {
+            ...pending,
+            revision: pending.revision + 1,
+            status: 'lapsed',
+            lapsedReason,
+          },
+        },
+      },
     };
   }
   if (e.type === 'PublicOfficeActInvalidated') {
@@ -1096,7 +1448,7 @@ export function applyPublicOfficeEvent(
     const source = s.proposals[e.byProposalId];
     if (
       !act ||
-      act.status !== 'in-force' ||
+      (act.status !== 'in-force' && act.status !== 'pending-notice') ||
       act.revision !== e.previousRevision ||
       source?.status !== 'executed' ||
       source.action.kind !== 'invalidate-decision' ||
@@ -1125,8 +1477,10 @@ export function applyPublicOfficeEvent(
     fail('invalid-public-governance-event');
   if (e.type === 'PublicOfficerRemoved') {
     const source = s.proposals[e.byProposalId];
+    const holderGone = seat.holder?.residentId === e.holderId;
+    const electGone = seat.elect?.residentId === e.holderId;
     if (
-      seat.holder?.residentId !== e.holderId ||
+      (!holderGone && !electGone) ||
       source?.status !== 'executed' ||
       source.action.kind !== 'remove-officer' ||
       source.action.officeId !== e.officeId ||
@@ -1134,11 +1488,24 @@ export function applyPublicOfficeEvent(
       e.electionClosesAt !== Math.min(seat.electionClosesAt, e.at + o.policy.vacancyCloseAfterMs)
     )
       fail('invalid-public-governance-event');
-    const { holder, ...rest } = seat;
-    void holder;
+    let next: PublicOfficeSeat = seat;
+    if (holderGone) {
+      const { holder, ...rest } = next;
+      void holder;
+      next = rest;
+    }
+    if (electGone) {
+      const { elect, ...rest } = next;
+      void elect;
+      next = rest;
+    }
+    const holder = !holderGone && next.holder;
     return seatUpdate(s, o, {
-      ...rest,
-      revision: rest.revision + 1,
+      ...next,
+      revision: next.revision + 1,
+      ...(holder
+        ? { holder: { ...holder, until: Math.max(holder.until, e.electionClosesAt) } }
+        : {}),
       electionClosesAt: e.electionClosesAt,
     });
   }

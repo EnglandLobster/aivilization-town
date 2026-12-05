@@ -1,5 +1,7 @@
 export * from './resourcePrincipal';
 export * from './housing';
+export * from './electorate';
+export * from './officeNotice';
 export * from './model';
 export * from './validation';
 export * from './decisions';

@@ -23,13 +23,19 @@ export function applyPublicGovernanceEvent(
     e.type === 'PublicOfficeBallotCast' ||
     e.type === 'PublicOfficeActed' ||
     e.type === 'PublicOfficeActInvalidated' ||
+    e.type === 'PublicOfficeNoticeEnded' ||
     e.type === 'PublicOfficerRemoved'
   )
     return applyPublicOfficeEvent(s, e);
   if (e.type === 'PublicProposalOpened') {
     const p = e.proposal;
     assertPublicAction(p.action, s.grant);
-    assertPublicProcedure(p.procedure, s.grant);
+    assertPublicProcedure(p.procedure, s.grant, {
+      snapshot: p.procedure.electorateRule !== undefined,
+    });
+    const procedureRecorded = p.procedure.electorateRule
+      ? publicEqual({ ...p.procedure, electorate: s.procedure.electorate }, s.procedure)
+      : publicEqual(p.procedure, s.procedure);
     if (
       !publicId(p.id) ||
       Object.hasOwn(s.proposals, p.id) ||
@@ -38,7 +44,7 @@ export function applyPublicGovernanceEvent(
       !publicText(p.text) ||
       !p.procedure.electorate.includes(p.authorId) ||
       p.procedureRevision !== s.procedureRevision ||
-      !publicEqual(p.procedure, s.procedure) ||
+      !procedureRecorded ||
       ![p.createdAt, p.closesAt, p.expiresAt].every(publicTime) ||
       p.closesAt <= p.createdAt ||
       p.expiresAt <= p.closesAt ||
@@ -60,7 +66,7 @@ export function applyPublicGovernanceEvent(
       !publicId(o.id) ||
       Object.hasOwn(s.objections, o.id) ||
       !s.proposals[o.proposalId] ||
-      !s.grant.residents.includes(o.actorId) ||
+      (!s.procedure.electorateRule && !s.grant.residents.includes(o.actorId)) ||
       !publicText(o.text) ||
       !publicTime(o.at) ||
       o.at < s.proposals[o.proposalId]!.createdAt ||
@@ -112,7 +118,7 @@ export function applyPublicGovernanceEvent(
       for (const v of Object.values(p.votes)) recorded[v.choice]++;
       if (
         p.status !== 'voting' ||
-        !s.grant.residents.includes(e.actorId) ||
+        (!p.procedure.electorateRule && !s.grant.residents.includes(e.actorId)) ||
         !publicTime(e.at) ||
         e.at < p.closesAt ||
         !publicEqual(recorded, e.counts) ||

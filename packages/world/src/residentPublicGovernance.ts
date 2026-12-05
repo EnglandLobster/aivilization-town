@@ -22,12 +22,14 @@ import {
   officeNoticeMs,
   officeNoticeOf,
   officeParameterStepViolation,
+  officePaymentBenefitsHolder,
   assertPublicActionForTown,
   publicActionNeedsCatalogs,
   type PublicAction,
   type PublicGovernanceEvent,
   type PublicGovernanceState,
   type PublicOfficeCommand,
+  type PublicOfficesState,
   type PublicProposal,
   type PublicJurisdictionGrant,
   type PublicProcedure,
@@ -133,6 +135,21 @@ export function publicOfficeActContext(
     .sort();
   return { holderEnterprises, holderCommonAccounts, treasury: w.treasury ?? 0 };
 }
+/**
+ * Office pay already in force within the policy's day before `at`, counted at the time it actually
+ * took effect (an immediate act: its issue time; a published act: `tookEffectAt`).
+ */
+function paidWithinDay(office: PublicOfficesState, officeId: string, at: number): number {
+  let paid = 0;
+  for (const act of Object.values(office.acts)) {
+    if (act.status !== 'in-force' || act.officeId !== officeId || act.action.kind !== 'pay')
+      continue;
+    const when = act.tookEffectAt ?? act.at;
+    if (when > at - office.policy.dayMs) paid += act.action.amount;
+  }
+  return Math.round(paid * 100) / 100;
+}
+
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(
   input: Context,
@@ -550,8 +567,25 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
           act.action,
           checks.maxParameterStep,
         );
+      const payLapsed =
+        checks && act.action.kind === 'pay'
+          ? (() => {
+              const context = publicOfficeActContext(
+                { ...input, projection: working },
+                act.holderId,
+              );
+              if (officePaymentBenefitsHolder(act.holderId, act.action.recipient, context))
+                return 'public-office-self-payment';
+              const cap =
+                Math.round(checks.maxDailyPayShare * Math.max(0, context.treasury) * 100) / 100;
+              return paidWithinDay(office, act.officeId, at) + act.action.amount > cap
+                ? 'public-office-daily-pay-limit'
+                : undefined;
+            })()
+          : undefined;
       if (outsideTown) governance = lapsed(outsideTown.reason);
       else if (stepTooLarge) governance = lapsed('public-office-parameter-step-too-large');
+      else if (payLapsed) governance = lapsed(payLapsed);
       else {
         const proposal = officeActAuthorization(state.authority, act);
         const d = decidePublicEffects(

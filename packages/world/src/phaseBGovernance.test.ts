@@ -386,3 +386,179 @@ test('D-T5 a holder removed before the deadline makes the act lapse', () => {
   });
   expect(sim.world.governance?.tax).toBeUndefined();
 });
+
+test('P1-11: a live snapshot and a live closure result are world facts on replay', () => {
+  const liveGrant: PublicJurisdictionGrant = { ...grant, residents: ['a', 'b'] };
+  const authority = createPublicGovernanceState(liveGrant, {
+    electorate: ['a', 'b'],
+    minimumTurnout: 1,
+    minimumYes: 1,
+    allowVoteChanges: true,
+    minimumVotingMs: 100,
+    maximumVotingMs: 10_000,
+    executionWindowMs: 30 * DAY,
+    executors: 'electorate',
+    electorateRule: { version: 'public-electorate-live-v1', turnoutShare: 0.5, yesShare: 0.5 },
+  });
+  const base = {
+    ...createWorldProjection({
+      agents: ['a', 'b'].map((id) => agent(id)),
+      clock: { now: 0, tickDurationMs: 1000 },
+    }),
+    publicGovernance: { authority, institutionPolicy: institution },
+  };
+  const open = residentPublicGovernanceCommand({
+    projection: base,
+    actorId: 'a',
+    requestId: 'open',
+    simulationId: SIM,
+    nextSequence: 1,
+    command: {
+      type: 'propose',
+      id: 'live',
+      text: 'live',
+      action: tax(0.2),
+      closesAt: 5_000,
+      expectedProcedureRevision: base.publicGovernance.authority.procedureRevision,
+    },
+  });
+  if (!open.accepted) throw Error(open.reason);
+  const opened = open.events[0]!;
+  if (opened.type !== 'ResidentPublicGovernanceCommitted') throw Error('no open event');
+  const event = opened.payload.events[0]!;
+  if (event.type !== 'PublicProposalOpened') throw Error('not opened');
+  const shrunk = {
+    ...opened,
+    payload: {
+      ...opened.payload,
+      events: [
+        {
+          ...event,
+          proposal: {
+            ...event.proposal,
+            procedure: { ...event.proposal.procedure, electorate: ['a'] },
+          },
+        },
+      ],
+    },
+  };
+  expect(() => applyWorldEvent(base, shrunk)).toThrow('public-electorate-snapshot-mismatch');
+
+  let world = open.events.reduce(applyWorldEvent, base);
+  world = { ...world, clock: { ...world.clock, now: 5_000 } };
+  const closed = residentPublicGovernanceCommand({
+    projection: world,
+    actorId: 'a',
+    requestId: 'close',
+    simulationId: SIM,
+    nextSequence: 2,
+    command: { type: 'close', id: 'live', expectedRevision: 1 },
+  });
+  if (!closed.accepted) throw Error(closed.reason);
+  const closeCommit = closed.events[0]!;
+  if (closeCommit.type !== 'ResidentPublicGovernanceCommitted') throw Error('no close commit');
+  const ballot = closeCommit.payload.events[0]!;
+  if (ballot.type !== 'PublicBallotClosed') throw Error('not closed');
+  const tampered = {
+    ...closeCommit,
+    payload: { ...closeCommit.payload, events: [{ ...ballot, approved: true }] },
+  };
+  expect(() => applyWorldEvent(world, tampered)).toThrow('public-ballot-live-result-mismatch');
+});
+
+test('P1-2: a published payment re-checks the holder relation and the day cap at its deadline', () => {
+  const worldWithFirm = (sim: Sim) => {
+    sim.world = {
+      ...sim.world,
+      enterprises: {
+        firm: {
+          enterpriseId: 'firm',
+          name: 'Firm',
+          ownerAgentId: asAgentId('b'),
+          occupationName: 'Cleaner',
+          balance: 0,
+          inventory: {},
+          maxEmployees: 1,
+          employeeAgentIds: [],
+          status: 'active',
+          foundedAt: 0,
+          cumulativeSales: 0,
+          cumulativePurchases: 0,
+          cumulativeWages: 0,
+        },
+      },
+    };
+  };
+  const pay = (amount: number) => ({
+    type: 'act' as const,
+    officeId: 'mayor',
+    action: {
+      kind: 'pay' as const,
+      source: { kind: 'treasury' as const },
+      recipient: { kind: 'enterprise' as const, id: 'firm' },
+      amount,
+      purpose: 'review',
+    },
+  });
+  (() => {
+    const sim = new Sim(genesis(NOTICE));
+    worldWithFirm(sim);
+    sim.governance(pay(500));
+    const act = Object.values(sim.world.publicGovernance!.authority.offices!.acts).find(
+      (a) => a.status === 'pending-notice',
+    )!;
+    sim.world = {
+      ...sim.world,
+      enterprises: {
+        ...sim.world.enterprises,
+        firm: {
+          ...sim.world.enterprises.firm!,
+          employeeAgentIds: [asAgentId('a')],
+        },
+      },
+      clock: { ...sim.world.clock, now: act.effectiveAt! },
+    };
+    const treasury = sim.world.treasury;
+    const events = publicOfficeNoticesDueEvents({
+      projection: sim.world,
+      actorId: 'system',
+      requestId: 'notice-insider',
+      simulationId: SIM,
+      nextSequence: 1,
+    });
+    const next = events.reduce(applyWorldEvent, sim.world);
+    expect(next.publicGovernance!.authority.offices!.acts[act.id]!.status).toBe('lapsed');
+    expect(next.publicGovernance!.authority.offices!.acts[act.id]!.lapsedReason).toBe(
+      'public-office-self-payment',
+    );
+    expect(next.treasury).toBe(treasury);
+  })();
+  const cap = (() => {
+    const sim = new Sim({ ...genesis(NOTICE), treasury: 100_000 });
+    worldWithFirm(sim);
+    sim.governance(pay(5_000));
+    const act = Object.values(sim.world.publicGovernance!.authority.offices!.acts).find(
+      (a) => a.status === 'pending-notice',
+    )!;
+    sim.world = {
+      ...sim.world,
+      treasury: 1_000,
+      clock: { ...sim.world.clock, now: act.effectiveAt! },
+    };
+    const treasury = sim.world.treasury;
+    const events = publicOfficeNoticesDueEvents({
+      projection: sim.world,
+      actorId: 'system',
+      requestId: 'notice-cap',
+      simulationId: SIM,
+      nextSequence: 1,
+    });
+    const next = events.reduce(applyWorldEvent, sim.world);
+    expect(next.publicGovernance!.authority.offices!.acts[act.id]!.status).toBe('lapsed');
+    expect(next.publicGovernance!.authority.offices!.acts[act.id]!.lapsedReason).toBe(
+      'public-office-daily-pay-limit',
+    );
+    expect(next.treasury).toBe(treasury);
+  })();
+  void cap;
+});

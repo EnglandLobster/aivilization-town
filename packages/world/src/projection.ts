@@ -8,6 +8,7 @@ import {
 import {
   applyOutsideTraderProjection,
   assertOutsideSpreadCharge,
+  outsideSpreadCharge,
   type OutsideTraderState,
 } from './outsideTrader';
 import {
@@ -1490,19 +1491,32 @@ function applyWorldEventUnobserved(
       const outsideSpread = event.payload.outsideSpread;
       // outside-directional-fee-v1 replay proof: the trade's side, pool and pool after the trade
       // are the facts the integral needs, so a tampered side or pool key cannot pass.
-      const spreadSupplyDelta = outsideSpread
-        ? assertOutsideSpreadCharge(projection, outsideSpread, {
-            eventId: event.id,
-            payer: economicAccount(actorSector, actorId),
-            poolAmount: event.payload.currencyQuantity,
-            side: event.payload.side,
-            poolKey: resolveMarketPoolKey({
-              regionId: event.payload.regionId,
-              commodity: event.payload.commodityName,
-            }),
-            poolAfter: event.payload.poolAfter,
-          })
-        : 0;
+      const spreadInput = {
+        eventId: event.id,
+        payer: economicAccount(actorSector, actorId),
+        poolAmount: event.payload.currencyQuantity,
+        side: event.payload.side,
+        poolKey: resolveMarketPoolKey({
+          regionId: event.payload.regionId,
+          commodity: event.payload.commodityName,
+        }),
+        poolAfter: event.payload.poolAfter,
+      } as const;
+      // A real charge cannot be dropped from the event: recompute it on the state before the trade.
+      const expectedSpread = outsideSpreadCharge(projection, spreadInput);
+      if (expectedSpread !== undefined && outsideSpread === undefined)
+        throw Error('invalid-outside-spread');
+      const spreadSupplyDelta =
+        outsideSpread === undefined
+          ? 0
+          : assertOutsideSpreadCharge(projection, outsideSpread, spreadInput);
+      // With the outside trader on, the main trade's moneySupply delta is a recorded fact, not an
+      // optional hint: validate it even when a tampered event says zero.
+      if (projection.outsideTrader !== undefined)
+        assertMoneySupplyDelta({
+          transaction,
+          moneySupplyDelta: event.payload.moneySupplyDelta,
+        });
       const spread = outsideSpread?.amount ?? 0;
       const marketProjection = {
         ...projection,
@@ -1560,10 +1574,15 @@ function applyWorldEventUnobserved(
         regionId: event.payload.regionId,
         commodity: event.payload.commodityName,
       });
-      if (event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION) {
+      const pricePreserving = projection.outsideTrader?.fee?.liquidity === 'price-preserving';
+      const v2 = event.payload.policyVersion === EXTERNAL_MARKET_LIQUIDITY_V2_VERSION;
+      // The policy in force decides which rebalance a town may record: a price-preserving town
+      // cannot relabel a v2 event as v1 to skip the proof, and a v1 town cannot invent v2.
+      if (v2 !== pricePreserving) throw Error('invalid-external-market-rebalance');
+      if (v2) {
         // external-market-liquidity-v2 replay proof: both reserves scale by one λ, so the spot
-        // price is unchanged (relative error < 1e-12), and λ stays in the universal log-symmetric
-        // envelope [1/2, 2] implied by maxAdjustmentRatioPerCadence ∈ (0, 1].
+        // price is unchanged (relative error < 1e-12), and λ stays in [1/(1+r), 1+r] for the
+        // town's recorded maxAdjustmentRatioPerCadence (absent: the widest valid r = 1).
         const before = projection.marketPools[poolKey];
         const after = event.payload.poolAfter;
         if (before === undefined) throw Error('invalid-external-market-rebalance');
@@ -1571,6 +1590,7 @@ function applyWorldEventUnobserved(
         const currencyScale = after.currencyReserve / before.currencyReserve;
         const spotBefore = before.currencyReserve / before.commodityReserve;
         const spotAfter = after.currencyReserve / after.commodityReserve;
+        const ratio = projection.outsideTrader?.fee?.maxLiquidityAdjustmentRatioPerCadence ?? 1;
         if (
           !Number.isFinite(commodityScale) ||
           !Number.isFinite(currencyScale) ||
@@ -1578,7 +1598,7 @@ function applyWorldEventUnobserved(
           !(currencyScale > 0) ||
           Math.abs((spotAfter - spotBefore) / spotBefore) >= 1e-12 ||
           Math.abs(Math.log(commodityScale) - Math.log(currencyScale)) > 1e-12 ||
-          Math.abs(Math.log(commodityScale)) > Math.log(2) + 1e-12 ||
+          Math.abs(Math.log(commodityScale)) > Math.log1p(ratio) + 1e-12 ||
           Math.abs(
             event.payload.commodityReserveDelta -
               (after.commodityReserve - before.commodityReserve),

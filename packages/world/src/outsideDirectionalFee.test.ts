@@ -386,3 +386,90 @@ describe('outside-directional-fee-v1 at the world boundary', () => {
     ).toBeCloseTo(8, 12);
   });
 });
+
+describe('P1-4 review: replay refuses dropped spreads, zero money deltas and wrong rebalances', () => {
+  test('a real outside charge cannot be omitted and a tampered money-supply delta is refused', () => {
+    const sim = new Sim(appleWorld());
+    sim.enableOutside(true);
+    const before = sim.world;
+    const [trade] = sim.command(
+      'AgentTrade',
+      { side: 'buy', commodityName: 'Apple', quantity: 2 },
+      'trader',
+    );
+    if (trade?.type !== 'TradeExecuted') throw Error('no trade');
+    const { outsideSpread: _spread, ...plainPayload } = trade.payload;
+    void _spread;
+    const noSpread = { ...trade, payload: plainPayload };
+    expect(() => applyWorldEvent(before, noSpread)).toThrow('invalid-outside-spread');
+    const zeroDelta = {
+      ...trade,
+      payload: { ...trade.payload, moneySupplyDelta: 0 },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, zeroDelta)).toThrow();
+  });
+
+  test('a v2 town cannot relabel its rebalance as v1, and λ beyond its r is refused', () => {
+    const sim = new Sim(
+      appleWorld({
+        marketPools: [{ commodity: 'Apple', commodityReserve: 10, currencyReserve: 100 }],
+      }),
+    );
+    sim.apply(
+      enableOutsideTraderEvent({
+        projection: sim.world,
+        simulationId: SIM,
+        requestId: 'outside-trader-r',
+        nextSequence: sim.sequence,
+        policy: traderPolicy,
+        seed: 'track-b-seed',
+        fee: { ...feePolicy, maxLiquidityAdjustmentRatioPerCadence: 0.5 },
+      }),
+    );
+    const before = sim.world;
+    const events = sim.command('AdvanceSimulationTime', { deltaMs: 1_000 });
+    const rebalance = events.find((e) => e.type === 'ExternalMarketRebalanced');
+    if (rebalance?.type !== 'ExternalMarketRebalanced') throw Error('no rebalance');
+    expect(rebalance.payload.policyVersion).toBe('external-market-liquidity-v2');
+    const asV1 = {
+      ...rebalance,
+      payload: { ...rebalance.payload, policyVersion: 'external-market-liquidity-v1' },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, asV1)).toThrow('invalid-external-market-rebalance');
+    const lambda = 1.9;
+    const after = rebalance.payload.poolAfter;
+    const over = {
+      ...rebalance,
+      payload: {
+        ...rebalance.payload,
+        poolAfter: {
+          ...after,
+          commodityReserve: after.commodityReserve * lambda,
+          currencyReserve: after.currencyReserve * lambda,
+        },
+        commodityReserveDelta:
+          after.commodityReserve * lambda - before.marketPools.Apple!.commodityReserve,
+        currencyReserveDelta:
+          after.currencyReserve * lambda - before.marketPools.Apple!.currencyReserve,
+      },
+    } as WorldEvent;
+    expect(() => applyWorldEvent(before, over)).toThrow('invalid-external-market-rebalance');
+  });
+});
+
+test('P1-5: a tiny sell whose fee reaches its proceeds is unquotable and cleanly refused', () => {
+  const sim = new Sim(appleWorld());
+  sim.enableOutside(true);
+  expect(
+    quoteOutsideTrade(sim.world, { commodity: 'Apple', side: 'sell', quantity: 1e-8 }),
+  ).toBeUndefined();
+  const events = sim.command(
+    'AgentTrade',
+    { side: 'sell', commodityName: 'Apple', quantity: 1e-8 },
+    'trader',
+  );
+  expect(events[0]?.type).toBe('ActionRejected');
+  expect((events[0]!.payload as { reason: string }).reason).toContain(
+    'trade-net-proceeds-non-positive',
+  );
+});

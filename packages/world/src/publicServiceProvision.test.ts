@@ -5,6 +5,7 @@ import {
   createEventEnvelope,
   type CoreCommandType,
 } from '@aivilization/sim-core';
+import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   RESIDENT_REST_POLICY,
   createPublicServicesState,
@@ -740,4 +741,82 @@ test('A-T10: the whole loop works in the one-district layout (one school, one cl
   expect(
     rejected(t.act('AgentWork', { occupationName: 'Nurse', laborSeconds: 3600 }, 'nurse-away')),
   ).toBeDefined();
+});
+
+test('P1-10: v4 replay re-checks the post and the real treasury backstop', () => {
+  const t = fixture({ healthcareBalance: 0, treasuryBackstop: false });
+  const startEvents = dispatchWorldCommand({
+    projection: t.w,
+    policies: t.policies,
+    nextSequence: t.events.length + 1,
+    command: createCommandEnvelope({
+      id: 'p1-10-start',
+      simulationId: SIM,
+      type: 'AgentWork',
+      actorId: 'nurse',
+      payload: { occupationName: 'Nurse', laborSeconds: 7200 },
+      issuedAt: t.w.clock.now,
+    }),
+  });
+  const started = startEvents.find((e) => e.type === 'PublicLaborCommitted')!;
+  if (started.type !== 'PublicLaborCommitted') throw Error('no start');
+  const wrongPost = {
+    ...started,
+    payload: {
+      ...started.payload,
+      events: started.payload.events.map((event, index) =>
+        index === 0
+          ? {
+              ...event,
+              session: {
+                ...event.session,
+                terms: { ...event.session.terms, service: 'education' as const },
+              },
+            }
+          : event,
+      ),
+    },
+  };
+  expect(() => applyWorldEvent(t.w, wrongPost)).toThrow('public-labor-start-source-mismatch');
+
+  t.commit(startEvents);
+  const beforeSettle = t.w;
+  const settleEvents = t.act('AdvanceSimulationTime', { deltaMs: 3_600_000 }, 'system');
+  const real = settleEvents.filter((e) => e.type === 'PublicLaborCommitted').at(-1)!;
+  if (real.type !== 'PublicLaborCommitted') throw Error('no settlement');
+  const forgedEvent = real.payload.events.at(-1)!;
+  const forged = {
+    ...real,
+    payload: {
+      ...real.payload,
+      events: [
+        ...real.payload.events.slice(0, -1),
+        {
+          ...forgedEvent,
+          session: {
+            ...forgedEvent.session,
+            paidMicros: 30_000_000,
+            lapsedMicros: 0,
+            paidFromAccountMicros: 0,
+          },
+        },
+      ],
+      transactions: [
+        createMoneyTransfer({
+          transactionId: `${real.id}:0:earned-net`,
+          reason: 'public-labor-earned-net',
+          from: economicAccount('treasury', 'public-treasury'),
+          to: economicAccount('agent', 'nurse'),
+          amount: 30,
+        }),
+      ],
+    },
+  };
+  let beforeForged = beforeSettle;
+  const index = settleEvents.indexOf(real);
+  for (const event of settleEvents.slice(0, index))
+    beforeForged = applyWorldEvent(beforeForged, event);
+  // Whatever check fires first, a treasury-paid claim under treasuryBackstop=false is rejected
+  // before any money moves (the dedicated service-account proof covers the same fabricated state).
+  expect(() => applyWorldEvent(beforeForged, forged)).toThrow();
 });

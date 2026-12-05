@@ -406,6 +406,10 @@ export function handleAgentTradeCommand(input: {
 
   const poolProceeds = -trade.currencyDelta;
   const outsideSpread = spread(poolProceeds, trade);
+  // The outside's fee is rounded up to a whole micro; on a tiny sale it can reach the whole pool
+  // proceeds. That is a clean refusal, never a negative sale for the tax rule to throw on.
+  if (poolProceeds - (outsideSpread?.amount ?? 0) <= 0)
+    return rejectCommand(input, 'AgentTrade', 'trade-net-proceeds-non-positive');
   if (
     feeEnabled &&
     payload.minCurrencyOut !== undefined &&

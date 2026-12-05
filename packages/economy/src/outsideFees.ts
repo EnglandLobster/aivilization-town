@@ -36,9 +36,21 @@ export type OutsideDirectionalFeePolicy = {
   readonly maxHalfSpread: number;
   /** Also enable the price-preserving liquidity top-up (external-market-liquidity-v2). */
   readonly liquidity: 'price-preserving';
+  /**
+   * The market's real `maxAdjustmentRatioPerCadence`, recorded so replay can check the v2
+   * rebalance's λ against `[1/(1+r), 1+r]`. Optional for older towns; absent means the widest
+   * valid bound (r = 1) is the only one replay can prove.
+   */
+  readonly maxLiquidityAdjustmentRatioPerCadence?: number;
 };
 
-const FEE_KEYS = ['version', 'surchargePerLogDeviation', 'maxHalfSpread', 'liquidity'] as const;
+const FEE_KEYS = [
+  'version',
+  'surchargePerLogDeviation',
+  'maxHalfSpread',
+  'liquidity',
+  'maxLiquidityAdjustmentRatioPerCadence',
+] as const;
 
 /** Throws `invalid-outside-directional-fee`; requires an outside-market-trader-v2 policy. */
 export function assertOutsideDirectionalFeePolicy(
@@ -49,9 +61,21 @@ export function assertOutsideDirectionalFeePolicy(
     throw new Error('invalid-outside-directional-fee');
   };
   if (p === null || typeof p !== 'object') fail();
-  const keys = Object.keys(p).sort();
-  const expected = [...FEE_KEYS].sort();
-  if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i])) fail();
+  const keys = Object.keys(p);
+  if (keys.some((key) => !(FEE_KEYS as readonly string[]).includes(key))) fail();
+  if (
+    !['version', 'surchargePerLogDeviation', 'maxHalfSpread', 'liquidity'].every((key) =>
+      keys.includes(key),
+    )
+  )
+    fail();
+  if (
+    p.maxLiquidityAdjustmentRatioPerCadence !== undefined &&
+    (!Number.isFinite(p.maxLiquidityAdjustmentRatioPerCadence) ||
+      p.maxLiquidityAdjustmentRatioPerCadence <= 0 ||
+      p.maxLiquidityAdjustmentRatioPerCadence > 1)
+  )
+    fail();
   if (p.version !== OUTSIDE_DIRECTIONAL_FEE_VERSION) fail();
   if (trader.version !== 'outside-market-trader-v2') fail();
   if (

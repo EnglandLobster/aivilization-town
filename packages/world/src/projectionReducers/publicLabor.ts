@@ -19,7 +19,11 @@ import {
 } from '../publicLabor';
 import { mayEnterWorldPremises, worldPremisesUseUntil } from '../premisesAccess';
 import { publicLaborTransactions } from '../publicLaborAccounting';
-import { movePublicServiceBalance, publicLaborQuotedWage } from '../publicServices';
+import {
+  movePublicServiceBalance,
+  publicLaborQuotedWage,
+  publicServiceBalance,
+} from '../publicServices';
 
 export function applyPublicLaborProjection(
   w: WorldProjection,
@@ -106,6 +110,16 @@ export function applyPublicLaborProjection(
         )
     )
       throw Error('public-labor-start-source-mismatch');
+    if (servicePosts(c.policy)) {
+      // resident-public-labor-v4: only a real service post, at its own place, can start.
+      const post = c.posts?.find((p) => p.service === first.terms.service);
+      if (
+        !post ||
+        !post.occupations.includes(first.terms.occupation) ||
+        !post.locationIds.includes(first.locationId)
+      )
+        throw Error('public-labor-start-source-mismatch');
+    }
   } else {
     if (
       !departedRefund &&
@@ -190,7 +204,45 @@ export function applyPublicLaborProjection(
     treasury = w.treasury,
     services = w.publicServices;
   const serviceDeltas: Record<string, number> = {};
+  const serviceAccountMicros = new Map<string, number>();
+  const accountMicros = (service: string): number => {
+    const known = serviceAccountMicros.get(service);
+    if (known !== undefined) return known;
+    const micros = Math.floor(publicServiceBalance(w, service) * 1e6);
+    serviceAccountMicros.set(service, micros);
+    return micros;
+  };
   for (const e of p.events) {
+    if (servicePosts(process.policy)) {
+      const service = e.session.terms.service;
+      const before = process.sessions[e.session.id];
+      if (before === undefined) {
+        // The first event of a session was checked against the post above.
+        const fxStart = publicLaborEffects(process, e);
+        if ((fxStart.fromAccountMicros ?? 0) !== 0)
+          throw Error('public-labor-service-account-proof-mismatch');
+        process = applyPublicLaborEvent(process, e);
+        continue;
+      }
+      if (!service) throw Error('public-labor-service-account-proof-mismatch');
+      const due = e.session.earnedMicros - before.earnedMicros;
+      const available = Math.max(0, accountMicros(service));
+      const fromAccount = Math.min(due, available);
+      const provision = w.publicServices?.provision;
+      if (!provision) throw Error('public-labor-paid-as-earned-requires-public-services');
+      const treasuryAvailable = provision.policy.treasuryBackstop ? spendableMicros(treasury) : 0;
+      const fromTreasury = Math.min(due - fromAccount, treasuryAvailable);
+      const expectedPaid = before.paidMicros + fromAccount + fromTreasury;
+      const expectedLapsed = (before.lapsedMicros ?? 0) + (due - fromAccount - fromTreasury);
+      const expectedFromAccount = (before.paidFromAccountMicros ?? 0) + fromAccount;
+      if (
+        e.session.paidMicros !== expectedPaid ||
+        (e.session.lapsedMicros ?? 0) !== expectedLapsed ||
+        (e.session.paidFromAccountMicros ?? 0) !== expectedFromAccount
+      )
+        throw Error('public-labor-service-account-proof-mismatch');
+      serviceAccountMicros.set(service, available - fromAccount);
+    }
     const fx = publicLaborEffects(process, e);
     if (fx.reservedMicros > Math.floor(treasury * 1e6))
       throw Error('public-labor-original-funding-required');

@@ -7,8 +7,10 @@ import {
   PUBLIC_GOVERNANCE_POLICY,
   createPublicGovernanceState,
   applyPublicGovernanceEvent,
+  liveThreshold,
   officeActAuthorization,
   publicEqual,
+  type PublicGovernanceEvent,
   type PublicOfficeAct,
   type PublicProposal,
 } from '@aivilization/governance';
@@ -93,6 +95,41 @@ export function applyResidentPublicGovernanceProjection(
     throw Error('unapproved-public-effects');
   if ((first.type === 'PublicOfficeActed' || first.type === 'PublicOfficeNoticeEnded') && second)
     throw Error('unapproved-public-effects');
+  // public-electorate-live-v1: a live proposal's snapshot and result are world facts. Recompute
+  // them from the agents before the commit so a tampered snapshot or `approved` is refused.
+  const liveFacts = (authority: typeof current.authority, event: PublicGovernanceEvent): void => {
+    if (event.type === 'PublicProposalOpened' && event.proposal.procedure.electorateRule) {
+      const expected = Object.keys(w.agents).sort();
+      if (!publicEqual(event.proposal.procedure.electorate, expected))
+        throw Error('public-electorate-snapshot-mismatch');
+    }
+    if (event.type === 'PublicBallotClosed') {
+      const proposal = authority.proposals[event.proposalId];
+      const rule = proposal?.procedure.electorateRule;
+      if (!proposal || !rule) return;
+      const living = { yes: 0, no: 0, abstain: 0 };
+      for (const vote of Object.values(proposal.votes))
+        if (Object.hasOwn(w.agents, vote.actorId)) living[vote.choice]++;
+      const electorate = proposal.procedure.electorate.filter((id) =>
+        Object.hasOwn(w.agents, id),
+      ).length;
+      const turnout = living.yes + living.no + living.abstain;
+      const approved =
+        turnout >= liveThreshold(rule.turnoutShare, electorate) &&
+        living.yes >= liveThreshold(rule.yesShare, electorate);
+      if (
+        !event.living ||
+        !publicEqual(event.living, { electorate, counts: living }) ||
+        event.approved !== approved
+      )
+        throw Error('public-ballot-live-result-mismatch');
+    }
+  };
+  let checked = current.authority;
+  for (const event of e.payload.events) {
+    liveFacts(checked, event);
+    checked = applyPublicGovernanceEvent(checked, event);
+  }
   let next = w;
   if (executes) {
     let decided: PublicProposal | undefined;

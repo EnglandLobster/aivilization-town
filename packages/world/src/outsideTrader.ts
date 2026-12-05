@@ -438,6 +438,8 @@ export function quoteOutsideTrade(
     fee = charge === 'static' ? outsideSpreadAmount(poolAmount, s.policy) : (charge?.amount ?? 0);
   }
   const total = input.side === 'buy' ? poolAmount + fee : poolAmount - fee;
+  // A sell whose fee reaches the pool amount would pay nothing (or less) after rounding: no quote.
+  if (input.side === 'sell' && total <= 0) return undefined;
   const anchors = townOutsideAnchors(w, pool.commodity);
   const spot = getSpotPrice(pool);
   const corrective =

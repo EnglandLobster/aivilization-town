@@ -18,7 +18,7 @@ import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v87';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v88';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -373,8 +373,24 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world(
     'trade',
     'AgentTrade',
-    'Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world.',
-    { ...commodity, side: choice(['buy', 'sell']), enterpriseId: enterprise.enterpriseId },
+    'Buy or sell in your currently accessible market. Prices, slippage, inventory and balance are checked by the world. With amm-execution-v1 a trade may carry a price limit, and a buy may spend an exact budget.',
+    {
+      ...commodity,
+      side: choice(['buy', 'sell']),
+      enterpriseId: enterprise.enterpriseId,
+      maxCurrencyIn: number(
+        'amm-execution-v1, buy: refuse if the market would charge more than this (the outside spread, when it runs, is on top)',
+        0.000001,
+      ),
+      minCurrencyOut: number(
+        'amm-execution-v1, sell: refuse if the market would pay less than this',
+        0.000001,
+      ),
+      currencyBudget: number(
+        'amm-execution-v1, buy: spend exactly this; quantity is then the fewest units you accept',
+        0.000001,
+      ),
+    },
     ['commodityName', 'quantity', 'side'],
   ),
   world(
@@ -487,6 +503,15 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   world('borrow', 'AgentRequestLoan', 'Request a bank loan subject to credit and reserve rules.', {
     amount: number('Amount', 0.01),
   }),
+  world(
+    'repay_loan',
+    'AgentRepayDefaultedLoan',
+    'credit-v2: repay defaulted debt on one of your loans in cash (interest first). While defaulted debt is outstanding the bank lends you nothing and holds your deposit against it.',
+    {
+      loanId: text('Your defaulted loan ID (town city observe --view self shows your loans)', 300),
+      amount: number('Amount', 0.01),
+    },
+  ),
   world(
     'export',
     'AgentExportCommodity',

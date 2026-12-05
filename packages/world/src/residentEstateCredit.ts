@@ -80,6 +80,8 @@ export function assertResidentEstateCreditSnapshot(w: WorldProjection) {
 }
 function assertActivation(w: WorldProjection) {
   assertCreditMode(w);
+  // The estate-credit protocol settles with v1 bank facts; a credit-v2 bank never combines with it.
+  if (w.bank?.depositAccrual) throw Error('estate-credit-requires-credit-v1-bank');
   if (w.estateCredit || Object.keys(w.residentExits!.records).length)
     throw Error('estate-credit-existing-customer-import-required');
   if (Object.keys(w.agents).length > POLICY.maxCustomers)

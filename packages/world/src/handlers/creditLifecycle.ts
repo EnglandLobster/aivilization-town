@@ -6,8 +6,12 @@ import {
 } from '../credit';
 import { calculateCompletedRecruitmentCycleNumbers } from '@aivilization/society';
 import {
+  applyCreditV2DomainEvent,
+  CREDIT_V2_RISK_POLICY,
   type CREDIT_SHARED_CASH_BUDGET_POLICY,
+  evaluateDailyCreditAccrualV2,
   evaluateDailyCreditAccrualWithSharedCashBudget,
+  isTimeWeightedBank,
 } from '@aivilization/credit';
 import type { AgentId, CommandEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
@@ -67,6 +71,12 @@ export function appendCreditAccrualEvents(input: {
       borrowerBalance: (agentId: AgentId) =>
         settling.has(agentId) ? input.balanceOf(agentId) : undefined,
     };
+    // credit-v2: a time-weighted bank collects from cash then deposit and pays time-weighted
+    // interest (the shared-budget collection policy is a v1 estate-credit rule and never combines).
+    if (isTimeWeightedBank(bank)) {
+      bank = appendCreditV2AccrualEvents(input, bank, decisionInput);
+      continue;
+    }
     const decision = input.collectionPolicy
       ? evaluateDailyCreditAccrualWithSharedCashBudget({
           ...decisionInput,
@@ -189,6 +199,98 @@ export function appendCreditAccrualEvents(input: {
         continue;
       }
       throw new Error('unexpected credit domain event from daily accrual');
+    }
+  }
+  return bank;
+}
+
+function appendCreditV2AccrualEvents(
+  input: Parameters<typeof appendCreditAccrualEvents>[0],
+  initial: WorldBankState,
+  decisionInput: Parameters<typeof evaluateDailyCreditAccrual>[0],
+): WorldBankState {
+  let bank = initial;
+  const riskPolicyVersion = CREDIT_V2_RISK_POLICY.version;
+  const decision = evaluateDailyCreditAccrualV2({
+    ...decisionInput,
+    riskPolicy: CREDIT_V2_RISK_POLICY,
+  });
+  for (const domainEvent of decision.events) {
+    const bankPreviousBalance = bank.balance;
+    bank = applyCreditV2DomainEvent(bank, domainEvent);
+    const offset = input.events.length;
+    switch (domainEvent.type) {
+      case 'LoanInstallmentCollected': {
+        const borrowerPreviousBalance = input.balanceOf(domainEvent.borrowerAgentId) ?? 0;
+        const borrowerNextBalance = borrowerPreviousBalance - domainEvent.cashPaid;
+        input.events.push(
+          makeEvent(input, offset, 'LoanInstallmentCollected', {
+            loanId: domainEvent.loanId,
+            borrowerAgentId: domainEvent.borrowerAgentId,
+            settledAt: domainEvent.settledAt,
+            interestAccrued: domainEvent.interestAccrued,
+            cashPaid: domainEvent.cashPaid,
+            depositSetOff: domainEvent.depositSetOff,
+            interestPaid: domainEvent.interestPaid,
+            principalPaid: domainEvent.principalPaid,
+            missedPayments: domainEvent.missedPayments,
+            status: domainEvent.status,
+            borrowerPreviousBalance,
+            borrowerNextBalance,
+            bankPreviousBalance,
+            bankNextBalance: bank.balance,
+            policyVersion: input.policy.policyVersion,
+            riskPolicyVersion,
+          }),
+        );
+        input.setBalance(domainEvent.borrowerAgentId, borrowerNextBalance);
+        if (domainEvent.status !== 'active')
+          input.events.push(
+            makeMemoryEvent(input, input.events.length, {
+              agentId: domainEvent.borrowerAgentId,
+              summary:
+                domainEvent.status === 'repaid'
+                  ? `Fully repaid loan ${domainEvent.loanId} to the town bank.`
+                  : `Defaulted on loan ${domainEvent.loanId} after ${domainEvent.missedPayments} missed daily payments; the bank lends nothing more until the debt is repaid or written off, and holds your deposit against it.`,
+              status: domainEvent.status === 'repaid' ? 'succeeded' : 'failed',
+              sourceEventOffsets: [offset],
+              tags: ['bank', domainEvent.status === 'repaid' ? 'loan-repaid' : 'loan-defaulted'],
+            }),
+          );
+        break;
+      }
+      case 'DefaultedDebtSetOff':
+        input.events.push(
+          makeEvent(input, offset, 'DefaultedDebtSetOff', {
+            loanId: domainEvent.loanId,
+            borrowerAgentId: domainEvent.borrowerAgentId,
+            setOffAt: domainEvent.setOffAt,
+            amount: domainEvent.amount,
+            interestApplied: domainEvent.interestApplied,
+            principalApplied: domainEvent.principalApplied,
+            riskPolicyVersion,
+          }),
+        );
+        break;
+      case 'TimeWeightedDepositInterestPaid':
+        input.events.push(
+          makeEvent(input, offset, 'TimeWeightedDepositInterestPaid', {
+            paidAt: domainEvent.paidAt,
+            settlements: domainEvent.settlements.map((settlement) => {
+              const previousBalance = input.balanceOf(settlement.agentId) ?? 0;
+              const nextBalance = previousBalance + settlement.amount;
+              if (settlement.amount > 0) input.setBalance(settlement.agentId, nextBalance);
+              return { ...settlement, previousBalance, nextBalance };
+            }),
+            bankPreviousBalance,
+            bankNextBalance: bank.balance,
+            policyVersion: input.policy.policyVersion,
+            riskPolicyVersion,
+          }),
+        );
+        break;
+      default:
+        throw new Error('unexpected credit-v2 domain event from daily accrual');
     }
   }
   return bank;

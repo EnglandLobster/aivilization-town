@@ -62,6 +62,7 @@ export const AGENT_ACTION_COMMAND_TYPES = [
   'AgentProduce',
   'AgentRaisePetition',
   'AgentRaiseMatter',
+  'AgentRepayDefaultedLoan',
   'AgentRequestLoan',
   'AgentRespondMatter',
   'AgentSeeDoctor',

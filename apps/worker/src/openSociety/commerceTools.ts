@@ -83,6 +83,9 @@ export function executeCommerceTool(
         ...(args.servedOnSite === undefined
           ? {}
           : { servedOnSite: booleanArg(args, 'servedOnSite') }),
+        ...(args.confirmationTimeoutMs === undefined
+          ? {}
+          : { confirmationTimeoutMs: numberArg(args, 'confirmationTimeoutMs') }),
       };
       break;
     case 'offers.withdraw':
@@ -192,7 +195,12 @@ export function executeCommerceTool(
         }
       : {}),
   });
-  if (!d.accepted) throw new ToolRefusal(d.reason);
+  if (!d.accepted)
+    throw new ToolRefusal(
+      d.reason,
+      // order-settlement-v2: what would work instead of an in-person hand-over that cannot happen.
+      d.guidance ? { guidance: d.guidance } : undefined,
+    );
   let next = applyOpenSocietyEffects(state, { worldEvents: d.events });
   let worldEvents = d.events;
   // market-street-v1: a meal served on site is eaten there, at once, by the buyer who confirms it,

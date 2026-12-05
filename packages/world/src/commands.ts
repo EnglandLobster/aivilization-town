@@ -89,6 +89,15 @@ export type AgentTradePayload = {
    */
   readonly regionId?: string;
   readonly enterpriseId?: string;
+  /** amm-execution-v1: refuse a buy that would cost the pool more than this. */
+  readonly maxCurrencyIn?: number;
+  /** amm-execution-v1: refuse a sell that would pay less than this from the pool. */
+  readonly minCurrencyOut?: number;
+  /**
+   * amm-execution-v1 budget buy: spend exactly this on the pool; `quantity` is then the fewest
+   * units the buyer accepts (refused when the budget buys fewer).
+   */
+  readonly currencyBudget?: number;
 };
 
 export type AgentFoundEnterprisePayload = {
@@ -189,6 +198,24 @@ export function assertAgentDepositPayload(payload: unknown): AgentDepositPayload
 
 export function assertAgentWithdrawPayload(payload: unknown): AgentWithdrawPayload {
   return assertBankAmountPayload(payload, 'AgentWithdraw');
+}
+
+/** credit-v2: repay defaulted debt on one of your loans in cash. */
+export type AgentRepayDefaultedLoanPayload = {
+  readonly loanId: string;
+  readonly amount: number;
+};
+
+export function assertAgentRepayDefaultedLoanPayload(
+  payload: unknown,
+): AgentRepayDefaultedLoanPayload {
+  if (!isRecord(payload)) throw new Error('AgentRepayDefaultedLoan payload must be an object');
+  const loanId = payload['loanId'];
+  const amount = payload['amount'];
+  if (typeof loanId !== 'string' || loanId.trim().length === 0 || loanId.length > 300)
+    throw new Error('AgentRepayDefaultedLoan loanId must not be empty');
+  assertPositiveFinite(amount, 'AgentRepayDefaultedLoan amount');
+  return { loanId, amount };
 }
 
 export function assertAgentRequestLoanPayload(payload: unknown): AgentRequestLoanPayload {
@@ -821,12 +848,32 @@ export function assertAgentTradePayload(payload: unknown): AgentTradePayload {
     }
   }
 
+  const maxCurrencyIn = payload['maxCurrencyIn'];
+  const minCurrencyOut = payload['minCurrencyOut'];
+  const currencyBudget = payload['currencyBudget'];
+  if (maxCurrencyIn !== undefined) {
+    assertPositiveFinite(maxCurrencyIn, 'AgentTrade maxCurrencyIn');
+    if (side !== 'buy') throw new Error('AgentTrade maxCurrencyIn applies to a buy');
+  }
+  if (minCurrencyOut !== undefined) {
+    assertPositiveFinite(minCurrencyOut, 'AgentTrade minCurrencyOut');
+    if (side !== 'sell') throw new Error('AgentTrade minCurrencyOut applies to a sell');
+  }
+  if (currencyBudget !== undefined) {
+    assertPositiveFinite(currencyBudget, 'AgentTrade currencyBudget');
+    if (side !== 'buy') throw new Error('AgentTrade currencyBudget applies to a buy');
+    if (maxCurrencyIn !== undefined)
+      throw new Error('AgentTrade currencyBudget already fixes what the buy costs');
+  }
   return {
     side,
     commodityName,
     quantity,
     ...(regionId === undefined ? {} : { regionId }),
     ...(enterpriseId === undefined ? {} : { enterpriseId: enterpriseId.trim() }),
+    ...(maxCurrencyIn === undefined ? {} : { maxCurrencyIn }),
+    ...(minCurrencyOut === undefined ? {} : { minCurrencyOut }),
+    ...(currencyBudget === undefined ? {} : { currencyBudget }),
   };
 }
 

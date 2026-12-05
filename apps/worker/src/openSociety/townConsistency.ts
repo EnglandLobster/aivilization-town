@@ -2,14 +2,20 @@ import { assertPublicBankTerms } from '@aivilization/credit';
 import {
   assertCourtTerms,
   assertPublicOffices,
+  officeChecksOf,
   publicCourtsGrant,
   publicOfficesGrant,
   publicOfficesPolicy,
   publicServicesGrant,
   publicTransitGrant,
+  TOWN_COURTS_CHECKED_VERSION,
   townCourtsPolicy,
 } from '@aivilization/governance';
-import { publicServicesPolicy, publicTransitPolicy } from '@aivilization/society';
+import {
+  PUBLIC_TRANSIT_DEMAND_VERSION,
+  publicServicesPolicy,
+  publicTransitPolicy,
+} from '@aivilization/society';
 import { materialsPolicyOf } from './materialPolicy';
 import { assertResourcePrincipalPolicy } from '@aivilization/authority';
 import {
@@ -60,6 +66,10 @@ import {
 } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../experimentalFeatures';
 import { openTownFeatures } from './openTownFeatures';
+import { townOfficeChecks } from './manifest';
+import { assertTownSafeguardsState } from '@aivilization/world';
+import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
+import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 
 /**
  * Checks a town's world before any resident acts: every enabled mechanism carries a policy this
@@ -125,10 +135,15 @@ export function assertTownConsistency(
   // definition gives (v1 without its scale entry), and the terms in force are within them.
   const scale = definition.scale ?? {};
   if (world.publicCourts) {
-    const policy = townCourtsPolicy(scale.courts);
+    // town-courts-v3 is the same court with its rulings bounded by the record; asked for by version.
+    const version =
+      world.publicCourts.policy.version === TOWN_COURTS_CHECKED_VERSION
+        ? TOWN_COURTS_CHECKED_VERSION
+        : undefined;
+    const policy = townCourtsPolicy(scale.courts, version);
     if (!publicEqual(world.publicCourts.policy, policy))
       throw Error('unsupported-town-courts-policy');
-    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts)))
+    if (!publicEqual(grant?.courts, publicCourtsGrant(scale.courts, version)))
       throw Error('inconsistent-public-courts-grant');
     assertCourtTerms(world.publicCourts.terms.terms, policy);
   }
@@ -136,7 +151,12 @@ export function assertTownConsistency(
   if (world.publicRelief) assertPublicReliefTerms(world.publicRelief.current.terms);
   if (!!world.publicTransit !== !!grant?.transit) throw Error('inconsistent-public-transit-state');
   if (world.publicTransit) {
-    const policy = publicTransitPolicy(scale.transit);
+    const policy = publicTransitPolicy(
+      scale.transit,
+      world.publicTransit.policy.version === PUBLIC_TRANSIT_DEMAND_VERSION
+        ? PUBLIC_TRANSIT_DEMAND_VERSION
+        : undefined,
+    );
     if (!publicEqual(world.publicTransit.policy, policy))
       throw Error('unsupported-public-transit-policy');
     if (!publicEqual(grant?.transit, publicTransitGrant(scale.transit)))
@@ -170,9 +190,12 @@ export function assertTownConsistency(
   if (world.publicBank) assertPublicBankTerms(world.publicBank.terms);
   const offices = world.publicGovernance?.authority.offices;
   if (offices) {
-    const policy = publicOfficesPolicy(scale.offices);
+    // public-offices-v3 records the checks its offices are held to: the definition's, else baseline.
+    const checks =
+      officeChecksOf(offices.policy) === undefined ? undefined : townOfficeChecks(definition);
+    const policy = publicOfficesPolicy(scale.offices, checks);
     if (!publicEqual(offices.policy, policy)) throw Error('unsupported-public-offices-policy');
-    if (!publicEqual(grant?.offices, publicOfficesGrant(scale.offices)))
+    if (!publicEqual(grant?.offices, publicOfficesGrant(scale.offices, checks)))
       throw Error('inconsistent-public-offices-grant');
     assertPublicOffices(offices.offices, policy);
   }
@@ -204,6 +227,7 @@ export function assertTownConsistency(
   }
   if (world.residentImmigration) assertResidentImmigrationPolicy(world.residentImmigration.policy);
   if (world.outsideTrader) assertOutsideTraderPolicy(world.outsideTrader.policy);
+  if (world.townSafeguards) assertTownSafeguards(world, definition);
   if (world.residentVitality) {
     assertResidentVitalityPolicy(world.residentVitality.policy);
     if (!world.residentExits || !world.residentRest)
@@ -218,4 +242,32 @@ export function assertTownConsistency(
     assertResidentStudyConfiguration(world, world.residentStudy.configuration);
   if (world.residentLabor)
     assertResidentLaborConfiguration(world, world.residentLabor.configuration);
+}
+
+/**
+ * The safeguards a town enabled are the versions this code runs, calibrated by its definition (the
+ * baseline where the definition gives no terms), and each one's prerequisite world is there.
+ */
+function assertTownSafeguards(world: WorldProjection, definition: TownDefinition): void {
+  const s = world.townSafeguards;
+  if (!s) return;
+  assertTownSafeguardsState(world);
+  const p = s.policy;
+  const economy = definition.economy;
+  if (p.twap && !publicEqual(p.twap, economy.twap ?? TOWN_SAFEGUARD_TERMS.twap))
+    throw Error('unsupported-town-safeguards-twap');
+  if (
+    p.priceIndex &&
+    !publicEqual(p.priceIndex, economy.priceIndexWinsor ?? TOWN_SAFEGUARD_TERMS.priceIndexWinsor)
+  )
+    throw Error('unsupported-town-safeguards-price-index');
+  if (
+    p.enterpriseClosureTax &&
+    !publicEqual(p.enterpriseClosureTax, ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY)
+  )
+    throw Error('unsupported-town-safeguards-closure-tax');
+  if (p.externalTrade) {
+    if (p.externalTrade.referenceAnchor === 'outside-reference' && !world.outsideTrader)
+      throw Error('town-safeguards-outside-anchor-requires-outside-trader');
+  }
 }

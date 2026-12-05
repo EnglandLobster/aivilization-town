@@ -397,6 +397,7 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
       'deposit',
       'withdraw',
       'borrow',
+      'repay_loan',
       'export',
       'import',
       'apply_exam',

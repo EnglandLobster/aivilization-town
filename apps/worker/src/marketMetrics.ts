@@ -1,12 +1,17 @@
 import { V0_GOODS } from '@aivilization/content';
 import { publicLaborEscrowBalance } from '@aivilization/society';
-import { publicTransitEscrowBalance, residentStudyEscrowBalance } from '@aivilization/world';
+import {
+  publicTransitEscrowBalance,
+  residentStudyEscrowBalance,
+  townExternalTradeAnchors,
+} from '@aivilization/world';
 import { commonAccountsBalance, estateCashBalance } from '@aivilization/economy';
 import { commerceEscrowBalance } from '@aivilization/commerce';
 import {
   calculateGiniCoefficient,
   calculateNetWorth,
   calculatePriceIndices,
+  calculateWinsorizedPriceIndices,
   getSpotPrice,
   type AmmPool,
   type CommodityPriceSnapshot,
@@ -252,7 +257,27 @@ export function recordMarketMetricsToEventStream(
   const expectedVersion =
     input.expectedVersion ?? input.eventStore.getStreamVersion(input.streamName);
   const snapshots = createMarketPriceSnapshotsFromProjections(input);
-  const priceIndex = calculatePriceIndices(snapshots, V0_GOODS.goods);
+  // price-index-winsorized-v1 (town safeguards, E-06): each commodity's ratio is bounded, and its
+  // current price is the town's geometric TWAP when the observer runs, so one pool pushed to an
+  // extreme for a moment cannot move the index without bound.
+  const winsor = input.currentProjection.townSafeguards?.policy.priceIndex;
+  let usedTwap = false;
+  const twapSnapshots = winsor
+    ? snapshots.map((snapshot) => {
+        const twap = townExternalTradeAnchors(
+          input.currentProjection,
+          snapshot.commodity,
+          input.currentProjection.clock.now,
+        ).twapPrice;
+        if (twap === undefined) return snapshot;
+        usedTwap = true;
+        return { ...snapshot, currentPrice: twap };
+      })
+    : snapshots;
+  const winsorized = winsor
+    ? calculateWinsorizedPriceIndices(twapSnapshots, V0_GOODS.goods, winsor)
+    : undefined;
+  const priceIndex = winsorized ?? calculatePriceIndices(snapshots, V0_GOODS.goods);
   const priceIndexEvent = createEventEnvelope({
     id: `${input.appendIdempotencyKey}:event:market-price-index`,
     simulationId: input.simulationId,
@@ -265,6 +290,14 @@ export function recordMarketMetricsToEventStream(
       foodCount: priceIndex.foodCount,
       nonFoodCount: priceIndex.nonFoodCount,
       ratios: priceIndex.ratios,
+      ...(winsorized
+        ? {
+            winsorPolicyVersion: winsorized.winsorPolicyVersion,
+            winsorizedRatios: winsorized.winsorizedRatios,
+            clampedCommodities: winsorized.clampedCommodities,
+            currentPriceSource: usedTwap ? ('twap-geometric' as const) : ('spot' as const),
+          }
+        : {}),
     },
     occurredAt: input.issuedAt,
     sequence: expectedVersion + 1,

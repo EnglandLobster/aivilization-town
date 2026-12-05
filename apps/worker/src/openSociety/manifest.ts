@@ -413,7 +413,51 @@ export function createOpenSocietyManifest(input: {
    * line each, newest first, with a signpost count. Requires publicRegistries; absent: none.
    */
   townArchive?: boolean;
+  /**
+   * Phase A safeguards, each its own opt-in policy version (none is enabled unless given):
+   * - ammTwap (amm-twap-v1): every market pool keeps a time-weighted price.
+   * - externalTradeV2 (external-trade-v2): exports and imports priced over the balance path from
+   *   the outside's reference price (with the outside trader) or the TWAP (needs ammTwap), the
+   *   same anchor in every region.
+   * - ammExecution (amm-execution-v1): trades round against the trader and honor price limits.
+   * - priceIndexWinsor (price-index-winsorized-v1): bounded commodity ratios in the price index.
+   * - enterpriseClosureTax (enterprise-closure-dividend-tax-v1): an owner's closure pays dividend
+   *   tax on the profit it returns.
+   * - liquidAssets (liquid-asset-assessment-v1): the safety net counts withdrawable deposits.
+   * - outsideTraderV2 (outside-market-trader-v2, needs outsideTrader): log-symmetric shocks that
+   *   end without a step.
+   * - creditV2 (credit-v2): no new loan while defaulted debt is outstanding, the deposit held
+   *   against delinquent debt and set off, deposit interest on the time-weighted balance.
+   * - officeChecks (public-offices-v3, needs publicOffices): no paying firms or collectives the
+   *   holder belongs to, a daily pay cap, a bounded parameter step, no seat without a ballot.
+   * - courtChecks (town-courts-v3, needs courts): rulings bounded by the record itself.
+   * - orderSettlement (order-settlement-v2, needs commerce): delivered orders confirm themselves
+   *   after their window; goods default to parcel delivery where the network runs.
+   * - transitDemand (town-transit-v3, needs transit): departures nobody booked do not run.
+   */
+  ammTwap?: boolean;
+  externalTradeV2?: boolean;
+  ammExecution?: boolean;
+  priceIndexWinsor?: boolean;
+  enterpriseClosureTax?: boolean;
+  liquidAssets?: boolean;
+  outsideTraderV2?: boolean;
+  creditV2?: boolean;
+  officeChecks?: boolean;
+  courtChecks?: boolean;
+  orderSettlement?: boolean;
+  transitDemand?: boolean;
 }): OpenSocietyManifest {
+  if (input.outsideTraderV2 && !input.outsideTrader)
+    throw Error('outside-trader-v2-requires-outside-trader');
+  if (input.externalTradeV2 && !input.outsideTrader && !input.ammTwap)
+    throw Error('external-trade-v2-requires-outside-trader-or-amm-twap');
+  if (input.officeChecks && !input.publicOffices)
+    throw Error('office-checks-require-public-offices');
+  if (input.courtChecks && !input.courts) throw Error('court-checks-require-courts');
+  if (input.orderSettlement && input.life === false)
+    throw Error('order-settlement-requires-commerce');
+  if (input.transitDemand && !input.transit) throw Error('transit-demand-requires-transit');
   if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
   if (input.courts && (!input.publicOffices || input.life === false))
     throw Error('courts-require-public-offices-and-commerce');
@@ -536,6 +580,7 @@ export function createOpenSocietyManifest(input: {
           residentCommerce: emptyCommerceState(
             COMMERCE_POLICY,
             input.marketStreet ? MARKET_STREET_POLICY : undefined,
+            input.orderSettlement ? ORDER_SETTLEMENT_POLICY : undefined,
           ),
         };
   const groupControlEnabled =
@@ -590,6 +635,8 @@ export function createOpenSocietyManifest(input: {
               services: input.publicServices === true,
               logistics: input.logistics === true,
               courts: input.courts === true,
+              ...(input.officeChecks ? { officeChecks: townOfficeChecks(definition) } : {}),
+              ...(input.courtChecks ? { courtChecks: true } : {}),
             },
             definition,
           ),
@@ -602,6 +649,7 @@ export function createOpenSocietyManifest(input: {
             stops: layout.settlements.map((settlement) => settlement.gatewayLocationId),
             terms: requireInstitutionTerms(definition, 'transit'),
             ...(definition.scale?.transit ? { scale: definition.scale.transit } : {}),
+            ...(input.transitDemand ? { version: PUBLIC_TRANSIT_DEMAND_VERSION } : {}),
           }),
         }
       : {}),
@@ -634,6 +682,7 @@ export function createOpenSocietyManifest(input: {
             premisesWorld.clock.now,
             requireInstitutionTerms(definition, 'courts'),
             definition.scale?.courts,
+            input.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
           ),
         }
       : {}),
@@ -880,7 +929,9 @@ export function createOpenSocietyManifest(input: {
       world,
       enableOutsideTraderEvent({
         projection: world,
-        policy: requireOutsideTraderTerms(definition),
+        policy: input.outsideTraderV2
+          ? { ...requireOutsideTraderTerms(definition), version: OUTSIDE_MARKET_TRADER_V2_VERSION }
+          : requireOutsideTraderTerms(definition),
         seed,
         requestId: 'seed-outside-trader-v1',
         simulationId: 'manifest-seed',
@@ -894,6 +945,30 @@ export function createOpenSocietyManifest(input: {
         projection: world,
         policy: residentImmigrationPolicy(input.immigration),
         requestId: 'seed-resident-immigration-v1',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
+  if (input.creditV2) {
+    if (!world.bank) throw Error('credit-v2-requires-a-town-bank');
+    world = applyWorldEvent(
+      world,
+      startTimeWeightedDepositAccrualEvent({
+        projection: world,
+        requestId: 'seed-credit-v2',
+        simulationId: 'manifest-seed',
+        nextSequence: 1,
+      }),
+    );
+  }
+  const safeguards = townSafeguardsPolicy(input, definition, world);
+  if (safeguards)
+    world = applyWorldEvent(
+      world,
+      enableTownSafeguardsEvent({
+        projection: world,
+        policy: safeguards,
+        requestId: 'seed-town-safeguards-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
       }),
@@ -1032,7 +1107,10 @@ export function createOpenSocietyManifest(input: {
             ...(input.publicPayments ? { publicPayments: PUBLIC_PAYMENTS_GRANT.version } : {}),
             ...(input.publicOffices
               ? {
-                  publicOffices: publicOfficesPolicy(definition.scale?.offices).version,
+                  publicOffices: publicOfficesPolicy(
+                    definition.scale?.offices,
+                    input.officeChecks ? townOfficeChecks(definition) : undefined,
+                  ).version,
                   publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
                 }
               : {}),
@@ -1089,7 +1167,33 @@ export function createOpenSocietyManifest(input: {
             rulebook: SOCIETY_RULEBOOK_VERSION,
           }),
       ...(input.immigration ? { immigration: RESIDENT_IMMIGRATION_VERSION } : {}),
-      ...(input.outsideTrader ? { outsideTrader: OUTSIDE_MARKET_TRADER_VERSION } : {}),
+      ...(input.outsideTrader
+        ? {
+            // The policy the outside actually runs (v2 when the town opted into it).
+            outsideTrader: input.outsideTraderV2
+              ? OUTSIDE_MARKET_TRADER_V2_VERSION
+              : OUTSIDE_MARKET_TRADER_VERSION,
+          }
+        : {}),
+      ...(input.creditV2 ? { credit: CREDIT_V2_RISK_POLICY.version } : {}),
+      ...(safeguards
+        ? {
+            townSafeguards: TOWN_SAFEGUARDS_VERSION,
+            ...(safeguards.twap ? { ammTwap: safeguards.twap.policyVersion } : {}),
+            ...(safeguards.externalTrade
+              ? {
+                  externalTrade: safeguards.externalTrade.policyVersion,
+                  externalTradeAnchor: safeguards.externalTrade.referenceAnchor,
+                }
+              : {}),
+            ...(safeguards.ammExecution ? { ammExecution: safeguards.ammExecution } : {}),
+            ...(safeguards.priceIndex ? { priceIndex: safeguards.priceIndex.policyVersion } : {}),
+            ...(safeguards.enterpriseClosureTax
+              ? { enterpriseClosureTax: safeguards.enterpriseClosureTax.version }
+              : {}),
+            ...(safeguards.liquidAssets ? { liquidAssets: safeguards.liquidAssets.version } : {}),
+          }
+        : {}),
       ...(input.vitality
         ? {
             vitality: RESIDENT_VITALITY_VERSION,
@@ -1103,7 +1207,14 @@ export function createOpenSocietyManifest(input: {
       ...(input.skilledWork ? { skilledWork: SKILLED_WORK_POLICY.version } : {}),
       ...(input.publicRegistries ? { publicRegistries: PUBLIC_REGISTRIES_POLICY.version } : {}),
       ...(input.marketStreet ? { marketStreet: MARKET_STREET_POLICY.version } : {}),
-      ...(input.courts ? { courts: townCourtsPolicy(definition.scale?.courts).version } : {}),
+      ...(input.courts
+        ? {
+            courts: townCourtsPolicy(
+              definition.scale?.courts,
+              input.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
+            ).version,
+          }
+        : {}),
       ...(input.townArchive ? { townArchive: TOWN_ARCHIVE_POLICY.version } : {}),
       ...(input.residentProvision
         ? { residentProvision: RESIDENT_DRIVEN_PROVISION_POLICY.version }
@@ -1111,7 +1222,14 @@ export function createOpenSocietyManifest(input: {
       ...(input.residentSpending
         ? { residentSpending: RESIDENT_PUBLIC_SPENDING_POLICY.version }
         : {}),
-      ...(input.transit ? { transit: publicTransitPolicy(definition.scale?.transit).version } : {}),
+      ...(input.transit
+        ? {
+            transit: publicTransitPolicy(
+              definition.scale?.transit,
+              input.transitDemand ? PUBLIC_TRANSIT_DEMAND_VERSION : undefined,
+            ).version,
+          }
+        : {}),
       ...(input.publicServices
         ? { publicServices: publicServicesPolicy(definition.scale?.publicServices).version }
         : {}),
@@ -1131,7 +1249,7 @@ export function createOpenSocietyManifest(input: {
         : {}),
       attention: 'resident-attention-v2',
       reading: 'resident-original-reading-v2',
-      settlement: 'order-settlement-v1',
+      settlement: input.orderSettlement ? ORDER_SETTLEMENT_POLICY.version : 'order-settlement-v1',
       context: 'open-agent-context-v1',
       capabilityCatalog: OPEN_CAPABILITY_CATALOG_VERSION,
       cognition: cognitionVersion,
@@ -1382,3 +1500,83 @@ import {
 } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../experimentalFeatures';
 import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
+
+/** public-offices-v3 checks: the definition's (`scale.officeChecks`), else the baseline. */
+export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): OfficeChecks {
+  return definition.scale?.officeChecks ?? { ...TOWN_SAFEGUARD_TERMS.officeChecks };
+}
+/**
+ * The town-safeguards policy these founding flags enable, calibrated from the definition (its
+ * `economy.twap`, `economy.priceIndexWinsor`, `economy.externalTrade` numbers) or, where it gives
+ * none, the repository baseline. Undefined when no safeguard is enabled.
+ */
+export function townSafeguardsPolicy(
+  input: Pick<
+    Parameters<typeof createOpenSocietyManifest>[0],
+    | 'ammTwap'
+    | 'externalTradeV2'
+    | 'ammExecution'
+    | 'priceIndexWinsor'
+    | 'enterpriseClosureTax'
+    | 'liquidAssets'
+  >,
+  definition: Pick<TownDefinition, 'economy'>,
+  world: Pick<WorldProjection, 'outsideTrader'>,
+): TownSafeguardsPolicy | undefined {
+  if (
+    !input.ammTwap &&
+    !input.externalTradeV2 &&
+    !input.ammExecution &&
+    !input.priceIndexWinsor &&
+    !input.enterpriseClosureTax &&
+    !input.liquidAssets
+  )
+    return undefined;
+  const economy = definition.economy;
+  const externalTrade = (): ExternalTradePolicyV2 => {
+    const terms = economy.externalTrade;
+    if (isExternalTradePolicyV2(terms)) return { ...terms };
+    return {
+      ...terms,
+      policyVersion: EXTERNAL_TRADE_V2_VERSION,
+      // The outside's reference when it trades (a price no resident can move), else the TWAP.
+      referenceAnchor: world.outsideTrader ? 'outside-reference' : 'twap',
+    };
+  };
+  return {
+    version: TOWN_SAFEGUARDS_VERSION,
+    ...(input.ammTwap ? { twap: { ...(economy.twap ?? TOWN_SAFEGUARD_TERMS.twap) } } : {}),
+    ...(input.externalTradeV2 ? { externalTrade: externalTrade() } : {}),
+    ...(input.ammExecution ? { ammExecution: AMM_EXECUTION_VERSION } : {}),
+    ...(input.priceIndexWinsor
+      ? {
+          priceIndex: {
+            ...(economy.priceIndexWinsor ?? TOWN_SAFEGUARD_TERMS.priceIndexWinsor),
+          },
+        }
+      : {}),
+    ...(input.enterpriseClosureTax
+      ? { enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } }
+      : {}),
+    ...(input.liquidAssets ? { liquidAssets: { ...LIQUID_ASSET_ASSESSMENT_POLICY } } : {}),
+  };
+}
+import {
+  AMM_EXECUTION_VERSION,
+  EXTERNAL_TRADE_V2_VERSION,
+  isExternalTradePolicyV2,
+  OUTSIDE_MARKET_TRADER_V2_VERSION,
+  type ExternalTradePolicyV2,
+} from '@aivilization/economy';
+import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
+import { CREDIT_V2_RISK_POLICY, LIQUID_ASSET_ASSESSMENT_POLICY } from '@aivilization/credit';
+import {
+  enableTownSafeguardsEvent,
+  startTimeWeightedDepositAccrualEvent,
+  TOWN_SAFEGUARDS_VERSION,
+  type TownSafeguardsPolicy,
+} from '@aivilization/world';
+import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
+import { TOWN_COURTS_CHECKED_VERSION, type OfficeChecks } from '@aivilization/governance';
+import { PUBLIC_TRANSIT_DEMAND_VERSION } from '@aivilization/society';
+import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';

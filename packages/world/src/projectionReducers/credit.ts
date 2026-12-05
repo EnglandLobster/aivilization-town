@@ -7,11 +7,12 @@ import {
   type EconomicAccountSector,
 } from '@aivilization/economy';
 import {
-  applyCreditDomainEvent,
+  applyCreditV2DomainEvent,
   assertValidBankState,
+  CREDIT_V2_RISK_POLICY,
+  type CreditV2DomainEvent,
   normalizeBankState,
   TOWN_BANK_ACCOUNT_OWNER_ID,
-  type CreditDomainEvent,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
 } from '@aivilization/credit';
 import type { AgentId } from '@aivilization/sim-core';
@@ -183,13 +184,150 @@ function applyCreditProjectionEventUnchecked(
       }
       return next;
     }
+    // credit-v2: the time-weighted bank (`@aivilization/credit` creditV2).
+    case 'TimeWeightedDepositAccrualStarted':
+      assertRiskPolicy(event.payload.policyVersion);
+      if (projection.estateCredit) throw Error('credit-v2-requires-no-estate-credit');
+      return applyBankEvent(projection, {
+        type: 'TimeWeightedDepositAccrualStarted',
+        startedAt: event.payload.startedAt,
+        policyVersion: event.payload.policyVersion,
+      });
+    case 'TimedDepositMade': {
+      assertRiskPolicy(event.payload.riskPolicyVersion);
+      assertBankTransfer(event, 'agent', event.payload.agentId, event.payload.amount);
+      return moveCash(
+        applyBankEvent(projection, {
+          type: 'TimedDepositMade',
+          agentId: event.payload.agentId,
+          amount: event.payload.amount,
+          madeAt: event.payload.madeAt,
+        }),
+        event.payload.agentId,
+        -event.payload.amount,
+      );
+    }
+    case 'TimedWithdrawalMade': {
+      assertRiskPolicy(event.payload.riskPolicyVersion);
+      assertBankTransfer(event, 'bank', event.payload.agentId, event.payload.amount);
+      return moveCash(
+        applyBankEvent(projection, {
+          type: 'TimedWithdrawalMade',
+          agentId: event.payload.agentId,
+          amount: event.payload.amount,
+          withdrawnAt: event.payload.withdrawnAt,
+        }),
+        event.payload.agentId,
+        event.payload.amount,
+      );
+    }
+    case 'LoanInstallmentCollected': {
+      const p = event.payload;
+      assertRiskPolicy(p.riskPolicyVersion);
+      // Only the cash part leaves the wallet; the deposit set-off is a book entry in the bank.
+      if (p.cashPaid > 0) assertBankTransfer(event, 'agent', p.borrowerAgentId, p.cashPaid);
+      return moveCash(
+        applyBankEvent(projection, {
+          type: 'LoanInstallmentCollected',
+          loanId: p.loanId,
+          borrowerAgentId: p.borrowerAgentId,
+          settledAt: p.settledAt,
+          interestAccrued: p.interestAccrued,
+          cashPaid: p.cashPaid,
+          depositSetOff: p.depositSetOff,
+          interestPaid: p.interestPaid,
+          principalPaid: p.principalPaid,
+          missedPayments: p.missedPayments,
+          status: p.status,
+          policyVersion: p.riskPolicyVersion,
+        }),
+        p.borrowerAgentId,
+        -p.cashPaid,
+      );
+    }
+    case 'DefaultedDebtSetOff':
+      assertRiskPolicy(event.payload.riskPolicyVersion);
+      return applyBankEvent(projection, {
+        type: 'DefaultedDebtSetOff',
+        loanId: event.payload.loanId,
+        borrowerAgentId: event.payload.borrowerAgentId,
+        setOffAt: event.payload.setOffAt,
+        amount: event.payload.amount,
+        interestApplied: event.payload.interestApplied,
+        principalApplied: event.payload.principalApplied,
+      });
+    case 'DefaultedLoanRecovered': {
+      const p = event.payload;
+      assertRiskPolicy(p.riskPolicyVersion);
+      assertBankTransfer(event, 'agent', p.borrowerAgentId, p.paidAmount);
+      return moveCash(
+        applyBankEvent(projection, {
+          type: 'DefaultedLoanRecovered',
+          loanId: p.loanId,
+          borrowerAgentId: p.borrowerAgentId,
+          recoveredAt: p.recoveredAt,
+          paidAmount: p.paidAmount,
+          interestPaid: p.interestPaid,
+          principalPaid: p.principalPaid,
+        }),
+        p.borrowerAgentId,
+        -p.paidAmount,
+      );
+    }
+    case 'DefaultedLoanWrittenOff':
+      assertRiskPolicy(event.payload.riskPolicyVersion);
+      return applyBankEvent(projection, {
+        type: 'DefaultedLoanWrittenOff',
+        loanId: event.payload.loanId,
+        borrowerAgentId: event.payload.borrowerAgentId,
+        writtenOffAt: event.payload.writtenOffAt,
+        outstandingPrincipal: event.payload.outstandingPrincipal,
+        outstandingInterest: event.payload.outstandingInterest,
+      });
+    case 'TimeWeightedDepositInterestPaid': {
+      const p = event.payload;
+      assertRiskPolicy(p.riskPolicyVersion);
+      let next = applyBankEvent(projection, {
+        type: 'TimeWeightedDepositInterestPaid',
+        paidAt: p.paidAt,
+        policyVersion: p.riskPolicyVersion,
+        settlements: p.settlements.map((settlement) => ({
+          agentId: settlement.agentId,
+          weightedBalanceMs: settlement.weightedBalanceMs,
+          interestBearingBalanceMs: settlement.interestBearingBalanceMs,
+          amount: settlement.amount,
+        })),
+      });
+      // A positive amount is interest credited from the bank's cash to the depositor's wallet.
+      for (const settlement of p.settlements) {
+        if (!(settlement.amount > 0)) continue;
+        assertBankTransfer(event, 'bank', settlement.agentId, settlement.amount);
+        next = moveCash(next, settlement.agentId, settlement.amount);
+      }
+      return next;
+    }
     default:
       return undefined;
   }
 }
 
-function applyBankEvent(projection: WorldProjection, event: CreditDomainEvent): WorldProjection {
-  return { ...projection, bank: applyCreditDomainEvent(projection.bank, event) };
+function assertRiskPolicy(version: string): void {
+  if (version !== CREDIT_V2_RISK_POLICY.version) throw Error('unsupported-credit-risk-policy');
+}
+
+/** A wallet moved by exactly the bank's cash leg (never by an audit field of the payload). */
+function moveCash(projection: WorldProjection, agentId: AgentId, delta: number): WorldProjection {
+  if (delta === 0) return projection;
+  return updateAgent(projection, agentId, (agent) => {
+    const balance = agent.balance + delta;
+    if (balance < -1e-9) throw Error(`credit cash leg overdraws ${agentId}`);
+    return { ...agent, balance: Math.max(0, balance) };
+  });
+}
+
+/** v1 events fold exactly as before (the credit-v2 applier delegates them unchanged). */
+function applyBankEvent(projection: WorldProjection, event: CreditV2DomainEvent): WorldProjection {
+  return { ...projection, bank: applyCreditV2DomainEvent(projection.bank, event) };
 }
 
 function assertBankTransfer(

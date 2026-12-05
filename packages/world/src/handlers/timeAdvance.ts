@@ -29,6 +29,7 @@ import type { AgentId, CommandEnvelope, LoanId } from '@aivilization/sim-core';
 import type { EnterprisePolicy } from '@aivilization/enterprise';
 import {
   applyCreditDomainEvent,
+  assessLiquidAssets,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
   decideLiquidateDeceasedCustomer,
   type BankState,
@@ -1012,12 +1013,24 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       // balanceByAgent.
       const treasuryFunded = settlementProjection.treasury !== undefined;
       let treasuryBalance = settlementProjection.treasury ?? 0;
+      // liquid-asset-assessment-v1 (E-09): the means test counts the deposit the resident could
+      // withdraw today, so parking cash in the bank does not qualify anyone for relief. The
+      // wallet still moves by exactly the subsidy.
+      const liquidAssetsPolicy = settlementProjection.townSafeguards?.policy.liquidAssets;
       for (const agent of agents) {
         if (!shouldSettleAgent(agent)) {
           continue;
         }
+        const walletBalance = getCurrentBalance(balanceByAgent, agent);
         const decision = evaluateSafetyNetSubsidy({
-          balance: getCurrentBalance(balanceByAgent, agent),
+          balance: liquidAssetsPolicy
+            ? assessLiquidAssets({
+                bank: creditBank,
+                agentId: agent.agentId,
+                walletBalance: Math.max(0, walletBalance),
+                policy: liquidAssetsPolicy,
+              }).liquidAssets
+            : walletBalance,
           minimumBalance: input.safetyNetSubsidy.minimumBalance,
           maxSubsidy: input.safetyNetSubsidy.maxSubsidy,
           ...(treasuryFunded ? { treasuryBalance } : {}),
@@ -1025,17 +1038,21 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         if (decision.status === 'ineligible') {
           continue;
         }
+        const previousBalance = liquidAssetsPolicy ? walletBalance : decision.previousBalance;
+        const nextBalance = liquidAssetsPolicy
+          ? walletBalance + decision.amount
+          : decision.nextBalance;
         events.push(
           makeEvent(input, events.length, 'SubsidyPaid', {
             agentId: agent.agentId,
             amount: decision.amount,
-            previousBalance: decision.previousBalance,
-            nextBalance: decision.nextBalance,
+            previousBalance,
+            nextBalance,
             reason: 'safety-net',
             ...(treasuryFunded ? { fundingSource: 'treasury' as const } : {}),
           }),
         );
-        balanceByAgent.set(agent.agentId, decision.nextBalance);
+        balanceByAgent.set(agent.agentId, nextBalance);
         if (treasuryFunded) {
           treasuryBalance -= decision.amount;
         }

@@ -859,6 +859,8 @@ export class OpenSocietyRuntime {
     } catch (caught) {
       if (!(caught instanceof ToolRefusal)) throw caught;
       error = caught.reason;
+      // Advice on a refusal (what would work instead) reaches the resident with the error.
+      if (caught.data !== undefined) execution = { data: caught.data, effects: {} };
     }
     // A hidden/truncated original must not be marked read or enter personal memory.
     if (
@@ -958,6 +960,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
     const events: WorldEvent[] = [];
@@ -976,6 +979,8 @@ export class OpenSocietyRuntime {
       nextPublicTransitBoundary(working.world) ?? requested,
       // town-courts-v1: a case lapses on the world at its pending limit.
       nextPublicCourtsBoundary(working.world) ?? requested,
+      // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
+      nextOrderConfirmationBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
     );
@@ -1477,6 +1482,35 @@ export class OpenSocietyRuntime {
     );
   }
   /**
+   * order-settlement-v2: at the instant delivered orders fall due, the town confirms each one the
+   * buyer neither confirmed nor disputed and no court case is open on, in one system commit: the
+   * escrow goes to the seller. Wakes nobody (each party sees it in their context).
+   */
+  private settleOrderConfirmations(): void {
+    const world = this.state.world;
+    const boundary = nextOrderConfirmationBoundary(world);
+    if (boundary === undefined || world.clock.now < boundary) return;
+    const requestId = `orders-confirmed-${world.clock.now}-${this.state.revision}`;
+    const event = residentOrdersAutoConfirmedEvent({
+      projection: world,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (event?.type !== 'ResidentOrdersAutoConfirmed') return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.orders',
+      { worldEvents: [event] },
+      {
+        at: event.payload.at,
+        policyVersion: event.payload.policyVersion,
+        orderIds: event.payload.orderIds,
+      },
+    );
+  }
+  /**
    * At an arrival boundary (resident-immigration-v1), commits the public evaluation and its
    * arrivals in one system commit: each newcomer's body as a world event (their starting cash an
    * explicit inflow from outside the town), their identity and their runtime record. A newcomer is
@@ -1715,7 +1749,12 @@ import { publicOfficesSettledEvent } from '@aivilization/world';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';
-import { nextPublicCourtsBoundary, publicCourtsSettledEvent } from '@aivilization/world';
+import {
+  nextOrderConfirmationBoundary,
+  nextPublicCourtsBoundary,
+  publicCourtsSettledEvent,
+  residentOrdersAutoConfirmedEvent,
+} from '@aivilization/world';
 import { executeCourtsTool } from './courtsTools';
 import { executeHistoryTool } from './townArchive';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';

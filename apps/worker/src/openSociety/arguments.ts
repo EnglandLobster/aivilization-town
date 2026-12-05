@@ -40,7 +40,14 @@ export function pageItems<T>(
   };
 }
 export class ToolRefusal extends Error {
-  constructor(readonly reason: string) {
+  /**
+   * `data`: structured advice the refusal carries back to the resident (it decides nothing),
+   * such as order-settlement-v2's delivery `guidance`. Absent on most refusals.
+   */
+  constructor(
+    readonly reason: string,
+    readonly data?: Readonly<Record<string, unknown>>,
+  ) {
     super(reason);
     this.name = 'ToolRefusal';
   }

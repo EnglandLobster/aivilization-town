@@ -10,6 +10,8 @@ import {
   enablePublicCourtsAuthority,
   foundingPublicOffices,
   officeLeversOf,
+  TOWN_COURTS_CHECKED_VERSION,
+  type OfficeChecks,
   type PublicOffice,
 } from '@aivilization/governance';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
@@ -61,6 +63,10 @@ export function seedPublicGovernance(
     services?: boolean;
     logistics?: boolean;
     courts?: boolean;
+    /** public-offices-v3: the checks the offices are held to; absent: v1/v2. */
+    officeChecks?: OfficeChecks;
+    /** town-courts-v3: rulings bounded by the record; absent: v1/v2. */
+    courtChecks?: boolean;
   } = {},
   /** The town's definition: its office roster and its town-governance terms. */
   definition: TownDefinition = TOWN_DEFINITION_V0,
@@ -100,7 +106,13 @@ export function seedPublicGovernance(
     ? enablePublicServicesAuthority(riding, scale.publicServices)
     : riding;
   const shipping = options.logistics ? enablePublicLogisticsAuthority(serving) : serving;
-  const paying = options.courts ? enablePublicCourtsAuthority(shipping, scale.courts) : shipping;
+  const paying = options.courts
+    ? enablePublicCourtsAuthority(
+        shipping,
+        scale.courts,
+        options.courtChecks ? TOWN_COURTS_CHECKED_VERSION : undefined,
+      )
+    : shipping;
   const immigration = options.immigration === true;
   return {
     authority: options.offices
@@ -113,6 +125,7 @@ export function seedPublicGovernance(
           at: world.clock.now,
           immigration,
           ...(scale.offices ? { scale: scale.offices } : {}),
+          ...(options.officeChecks ? { checks: options.officeChecks } : {}),
         })
       : paying,
     institutionPolicy: createAivilizationTownGovernancePolicy(definition),

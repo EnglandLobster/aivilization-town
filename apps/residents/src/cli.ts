@@ -45,6 +45,22 @@ import {
   readTownDirectoryDefinition,
 } from './townDefinitionFile';
 
+/** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
+const SAFEGUARD_FLAGS = [
+  ['amm-twap', 'ammTwap'],
+  ['external-trade-v2', 'externalTradeV2'],
+  ['amm-execution', 'ammExecution'],
+  ['price-index-winsor', 'priceIndexWinsor'],
+  ['enterprise-closure-tax', 'enterpriseClosureTax'],
+  ['liquid-assets', 'liquidAssets'],
+  ['outside-trader-v2', 'outsideTraderV2'],
+  ['credit-v2', 'creditV2'],
+  ['office-checks', 'officeChecks'],
+  ['court-checks', 'courtChecks'],
+  ['order-settlement', 'orderSettlement'],
+  ['transit-demand', 'transitDemand'],
+] as const;
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -78,6 +94,18 @@ const { values, positionals } = parseArgs({
     courts: { type: 'boolean' },
     'town-archive': { type: 'boolean' },
     infrastructure: { type: 'boolean' },
+    'amm-twap': { type: 'boolean' },
+    'external-trade-v2': { type: 'boolean' },
+    'amm-execution': { type: 'boolean' },
+    'price-index-winsor': { type: 'boolean' },
+    'enterprise-closure-tax': { type: 'boolean' },
+    'liquid-assets': { type: 'boolean' },
+    'outside-trader-v2': { type: 'boolean' },
+    'credit-v2': { type: 'boolean' },
+    'office-checks': { type: 'boolean' },
+    'court-checks': { type: 'boolean' },
+    'order-settlement': { type: 'boolean' },
+    'transit-demand': { type: 'boolean' },
     initialization: { type: 'string' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -205,6 +233,19 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--town-archive (town-archive-v1, turns on --public-registries too: town history list, the public history
           newest first (elections, office acts, decisions and reversals, rulings, arrivals and deaths, enterprises,
           associations, shops), one line per committed fact, with a signpost count)]
+          [--amm-twap (amm-twap-v1: every market pool keeps a time-weighted price, the anchor for the safeguards below)]
+          [--external-trade-v2 (external-trade-v2: exports and imports priced over the balance path from the outside's
+          reference price with --outside-trader, or the TWAP with --amm-twap; the same anchor in every region)]
+          [--amm-execution (amm-execution-v1: market trades round against the trader and honor price limits; a buy may spend an exact budget)]
+          [--price-index-winsor (price-index-winsorized-v1: each commodity's ratio in the price index is bounded)]
+          [--enterprise-closure-tax (an owner's closure pays dividend tax on the profit it returns)]
+          [--liquid-assets (the safety net counts withdrawable deposits, not only the wallet)]
+          [--outside-trader-v2 (outside-market-trader-v2, needs --outside-trader: log-symmetric shocks that end without a step)]
+          [--credit-v2 (credit-v2: no loan while defaulted debt is outstanding, deposits held against delinquent debt, interest on the time-weighted balance)]
+          [--office-checks (public-offices-v3, turns on --public-offices too: an office cannot pay itself, its firms or collectives; a daily pay cap; bounded steps)]
+          [--court-checks (town-courts-v3, turns on --courts too: rulings are bounded by the record)]
+          [--order-settlement (order-settlement-v2: delivered orders confirm themselves after their window)]
+          [--transit-demand (town-transit-v3, needs --transit: departures nobody booked do not run)]
           [--infrastructure (all of the town's infrastructure at once: --transit, --logistics, --public-services,
           --courts and --town-archive, with what they turn on (--public-offices, --public-registries); transit needs two
           or more districts)]
@@ -387,6 +428,7 @@ async function main() {
       'courts',
       'town-archive',
       'infrastructure',
+      ...SAFEGUARD_FLAGS.map(([flag]) => flag),
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -585,6 +627,14 @@ async function main() {
           ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
           // The umbrella: every infrastructure policy and the flags they imply, nothing else.
           ...(values.infrastructure ? TOWN_INFRASTRUCTURE : {}),
+          // Phase A safeguards: each its own versioned opt-in (the town-v2 profile gives them all).
+          ...(Object.fromEntries(
+            SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
+          ) as Partial<Record<(typeof SAFEGUARD_FLAGS)[number][1], true>>),
+          ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
+          ...(values['court-checks']
+            ? { publicPayments: true, publicOffices: true, courts: true }
+            : {}),
         })
       : undefined,
   );

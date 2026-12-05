@@ -1,3 +1,5 @@
+import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { minimumTownSettlements } from '@aivilization/world';
 import { createOpenSocietyManifest } from './manifest';
 
 /**
@@ -11,7 +13,15 @@ export const TOWN_PROFILE = 'town-v1';
  * taxes can refill, an outside market for raw materials only, learning by doing and regrowth.
  */
 export const TOWN_INTERDEPENDENT_PROFILE = 'town-interdependent-v1';
-const PROFILES = [TOWN_PROFILE, TOWN_INTERDEPENDENT_PROFILE] as const;
+/**
+ * The unified comparison baseline after phase A: town-v1 with every agreed switch of the
+ * experiments (addressed wake, open labor, resident provision and spending, public registries,
+ * market street, the outside trader, all infrastructure) and every phase A safeguard at its
+ * versioned policy. Other profiles are unchanged; a town founded on this one records it in its
+ * provenance and its manifest policy versions, so two runs differ only by the profile they name.
+ */
+export const TOWN_V2_PROFILE = 'town-v2';
+const PROFILES = [TOWN_PROFILE, TOWN_INTERDEPENDENT_PROFILE, TOWN_V2_PROFILE] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
@@ -72,6 +82,37 @@ export const TOWN_INFRASTRUCTURE = {
   publicRegistries: true,
   townArchive: true,
 } as const;
+/**
+ * What town-v2 adds to the town-v1 features. Each is a reviewed, versioned policy that is off in
+ * every other profile (see the manifest input for what each one does):
+ * amm-twap-v1, external-trade-v2, amm-execution-v1, outside-market-trader-v2,
+ * price-index-winsorized-v1, credit-v2, public-offices-v3, town-courts-v3, order-settlement-v2,
+ * town-transit-v3, enterprise-closure-dividend-tax-v1 and liquid-asset-assessment-v1.
+ */
+export const TOWN_V2_SAFEGUARDS = {
+  ammTwap: true,
+  externalTradeV2: true,
+  ammExecution: true,
+  outsideTraderV2: true,
+  priceIndexWinsor: true,
+  creditV2: true,
+  officeChecks: true,
+  courtChecks: true,
+  orderSettlement: true,
+  transitDemand: true,
+  enterpriseClosureTax: true,
+  liquidAssets: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+export const TOWN_V2_FEATURES = {
+  addressedWake: true,
+  openLabor: true,
+  residentProvision: true,
+  residentSpending: true,
+  marketStreet: true,
+  outsideTrader: true,
+  ...TOWN_INFRASTRUCTURE,
+  ...TOWN_V2_SAFEGUARDS,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export function createTownManifest(
   input: {
     readonly profile?: TownProfile;
@@ -133,6 +174,22 @@ export function createTownManifest(
     readonly courts?: boolean;
     /** Off unless given (town-archive-v1, needs publicRegistries); no profile enables it. */
     readonly townArchive?: boolean;
+    /**
+     * Phase A safeguards, each off unless given (the town-v2 profile gives them all): see the
+     * manifest input of the same names.
+     */
+    readonly ammTwap?: boolean;
+    readonly externalTradeV2?: boolean;
+    readonly ammExecution?: boolean;
+    readonly priceIndexWinsor?: boolean;
+    readonly enterpriseClosureTax?: boolean;
+    readonly liquidAssets?: boolean;
+    readonly outsideTraderV2?: boolean;
+    readonly creditV2?: boolean;
+    readonly officeChecks?: boolean;
+    readonly courtChecks?: boolean;
+    readonly orderSettlement?: boolean;
+    readonly transitDemand?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;
@@ -143,6 +200,25 @@ export function createTownManifest(
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
       : {}),
+    ...(profile === TOWN_V2_PROFILE ? { ...TOWN_V2_FEATURES, ...townV2Districts(seed) } : {}),
   });
   return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };
+}
+
+/**
+ * town-v2 runs a transit network, which needs two or more districts: the districts the population
+ * needs, at least two, unless the founder named a number (checked by the manifest).
+ */
+function townV2Districts(seed: {
+  readonly definition?: Pick<typeof TOWN_DEFINITION_V0, 'spatial' | 'founding'>;
+  readonly count?: number;
+  readonly districts?: number;
+}): { readonly districts?: number } {
+  if (seed.districts !== undefined) return {};
+  const spatial = (seed.definition ?? TOWN_DEFINITION_V0).spatial;
+  // An explicit layout names its own settlements (the manifest refuses a single one).
+  if (spatial.layout !== 'replicated-districts') return {};
+  const population = (seed.definition ?? TOWN_DEFINITION_V0).founding.population;
+  const count = population.kind === 'explicit' ? population.residents.length : (seed.count ?? 3);
+  return { districts: Math.max(2, minimumTownSettlements(spatial, count)) };
 }

@@ -1,4 +1,4 @@
-import { decideCourtEscrowDivision } from '@aivilization/commerce';
+import { decideCourtEscrowDivision, type CommerceState } from '@aivilization/commerce';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -18,6 +18,7 @@ import {
   nextCourtsBoundary,
   publicEqual,
   type CourtEvent,
+  type CourtRecordFacts,
   type CourtRecordRef,
   type CourtTermsChanged,
   type CourtsSettlement,
@@ -277,6 +278,7 @@ export function decideCourtRulingEffect(
           ? commerce.deposits[ref.id]!.held
           : 0
         : undefined;
+  const record = c ? courtRecordFacts(commerce, c.record, c.respondentId) : undefined;
   const d = decideCourtRuling(s, {
     judgeId: actorId,
     at: w.clock.now,
@@ -285,6 +287,8 @@ export function decideCourtRulingEffect(
     held,
     balance: (id) => w.agents[id]?.balance ?? 0,
     alive: alive(w),
+    // town-courts-v3: a ruling is bounded by the record itself (ignored before v3).
+    ...(record ? { record } : {}),
   });
   if (!d.accepted) return d;
   if (d.event.type !== 'CourtCaseRuled' || !c) return no('invalid-court-ruling');
@@ -391,4 +395,43 @@ export function applyPublicCourtsSettledProjection(
   if (!expected || !publicEqual(expected, e.payload.settlement))
     throw Error('courts-settlement-proof-mismatch');
   return { ...w, publicCourts: applyCourtsSettlement(w.publicCourts, expected) };
+}
+
+/**
+ * town-courts-v3: what the record a case is about says now. An order binds both parties to its
+ * total; a deposit to its amount; a payment request binds its requester, and a payer only once
+ * they paid on it (a request alone is one party's claim). `paidAmount` is what the respondent paid
+ * on the record. Undefined when the record is gone.
+ */
+export function courtRecordFacts(
+  commerce: CommerceState,
+  ref: CourtRecordRef,
+  respondentId: string,
+): CourtRecordFacts | undefined {
+  if (ref.kind === 'order') {
+    const o = Object.hasOwn(commerce.orders, ref.id) ? commerce.orders[ref.id] : undefined;
+    if (!o) return undefined;
+    return {
+      principalAmount: o.total,
+      respondentAcknowledged: true,
+      paidAmount: respondentId === o.buyerId ? Math.max(0, o.paid - o.refunded) : 0,
+    };
+  }
+  if (ref.kind === 'deposit') {
+    const d = Object.hasOwn(commerce.deposits, ref.id) ? commerce.deposits[ref.id] : undefined;
+    if (!d) return undefined;
+    return {
+      principalAmount: d.amount,
+      respondentAcknowledged: true,
+      paidAmount: respondentId === d.payerId ? d.amount : 0,
+    };
+  }
+  const r = Object.hasOwn(commerce.requests, ref.id) ? commerce.requests[ref.id] : undefined;
+  if (!r) return undefined;
+  const paid = r.paidBy.includes(respondentId);
+  return {
+    principalAmount: r.amountEach,
+    respondentAcknowledged: respondentId === r.requesterId || paid,
+    paidAmount: paid ? r.amountEach : 0,
+  };
 }

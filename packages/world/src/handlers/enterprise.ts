@@ -2,6 +2,9 @@ import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import {
+  applyEnterpriseDomainEvent,
+  assessEnterpriseClosureDividendTax,
+  enterpriseClosureTaxEvents,
   enterpriseManagementAuthority,
   enterpriseCapitalDistributions,
 } from '@aivilization/enterprise';
@@ -10,6 +13,7 @@ import {
   evaluateOccupationApplication,
   type EducationSystemPolicy,
   type OccupationCatalog,
+  type TaxPolicy,
 } from '@aivilization/society';
 import {
   assertAgentCloseEnterprisePayload,
@@ -415,6 +419,8 @@ export function handleAgentCloseEnterpriseCommand(input: {
   readonly policy: EnterprisePolicy;
   readonly nextSequence: number;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
+  /** The town's tax policy: its dividend rate taxes returned profit under the closure tax. */
+  readonly tax?: TaxPolicy;
 }): WorldEvent[] {
   const owner = resolveCommandAgent(input.projection, input.command);
   const payloadResult = parsePayload(() =>
@@ -444,29 +450,68 @@ export function handleAgentCloseEnterpriseCommand(input: {
     'close',
     input.enterpriseAuthorization,
   );
-  const capitalDistributions = enterprise.control
-    ? enterpriseCapitalDistributions(enterprise)
+  // enterprise-closure-dividend-tax-v1 (E-08): the profit a closure returns pays dividend tax
+  // into the treasury first, so closing is never a cheaper way to take profit out.
+  const closureTaxPolicy = input.projection.townSafeguards?.policy.enterpriseClosureTax;
+  const closureTax =
+    closureTaxPolicy &&
+    input.tax?.dividendTaxRate !== undefined &&
+    input.projection.treasury !== undefined
+      ? assessEnterpriseClosureDividendTax({
+          enterprise,
+          dividendTaxRate: input.tax.dividendTaxRate,
+          policy: closureTaxPolicy,
+        })
+      : undefined;
+  const taxEvents = closureTax ? enterpriseClosureTaxEvents(closureTax) : [];
+  const closing = taxEvents.reduce(applyEnterpriseDomainEvent, enterprise);
+  const capitalDistributions = closing.control
+    ? enterpriseCapitalDistributions(closing)
     : undefined;
   if (capitalDistributions?.some((d) => !input.projection.agents[d.agentId]))
     return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise-capital-successor-required');
+  const taxed = closureTax !== undefined && closureTax.tax > 0 && input.tax !== undefined;
+  const previousTreasury = input.projection.treasury ?? 0;
+  const offset = taxed ? 1 : 0;
   return [
-    makeEvent(input, 0, 'EnterpriseClosed', {
+    ...(taxed
+      ? [
+          makeEvent(input, 0, 'DividendTaxCharged', {
+            enterpriseId: enterprise.enterpriseId,
+            dividendAmount: closureTax.taxableProfit,
+            amount: closureTax.tax,
+            enterprisePreviousBalance: enterprise.balance,
+            enterpriseNextBalance: closing.balance,
+            previousTreasury,
+            nextTreasury: previousTreasury + closureTax.tax,
+            policyVersion: input.tax!.policyVersion,
+            closureTax: {
+              policyVersion: closureTax.policyVersion,
+              taxDue: closureTax.taxDue,
+              uncoveredTax: closureTax.uncoveredTax,
+            },
+          }),
+        ]
+      : []),
+    makeEvent(input, offset, 'EnterpriseClosed', {
       ...(enterpriseRequiresManagement(enterprise) && managementAuthority
         ? { managementAuthority }
         : {}),
       ...(capitalDistributions ? { capitalDistributions } : {}),
       enterpriseId: enterprise.enterpriseId,
       ownerAgentId: enterprise.ownerAgentId,
-      returnedBalance: enterprise.balance,
-      returnedInventory: { ...enterprise.inventory },
-      employeeAgentIds: [...enterprise.employeeAgentIds],
+      returnedBalance: closing.balance,
+      returnedInventory: { ...closing.inventory },
+      employeeAgentIds: [...closing.employeeAgentIds],
       reason: 'owner-closed',
     }),
-    makeMemoryEvent(input, 1, {
-      summary: `Closed ${enterprise.name} and liquidated its remaining assets.`,
+    makeMemoryEvent(input, offset + 1, {
+      summary: taxed
+        ? `Closed ${enterprise.name} and liquidated its remaining assets after ${closureTax.tax} dividend tax on its returned profit.`
+        : `Closed ${enterprise.name} and liquidated its remaining assets.`,
       status: 'succeeded',
       tags: ['enterprise', 'closed', enterprise.enterpriseId],
-      sourceEventOffsets: [0],
+      sourceEventOffsets: taxed ? [0, 1] : [0],
     }),
   ];
 }

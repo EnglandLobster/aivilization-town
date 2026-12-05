@@ -133,6 +133,12 @@ import type {
   EconomicCompositionRecordedPayload,
 } from './events';
 import { resolveMarketPoolKey } from './regionalMarkets';
+import { applyResidentOrdersAutoConfirmedProjection } from './residentCommerce';
+import {
+  applyTownSafeguardsProjection,
+  observeTownSafeguardsTwap,
+  type TownSafeguardsState,
+} from './townSafeguards';
 import { assertWorldAreas, type AreaId, type WorldAreas, type WorldAreaState } from './areas';
 import type { WorldWeatherState } from './weather';
 import { cloneTownBulletin, type WorldBulletinState } from './bulletin';
@@ -526,6 +532,8 @@ export type WorldProjection = {
   readonly residentImmigration?: ResidentImmigrationState;
   /** The outside as a costly trader that moves on its own (outside-market-trader-v1); absent: off. */
   readonly outsideTrader?: OutsideTraderState;
+  /** Phase A safeguards (`./townSafeguards`); absent: every mechanism settles as before. */
+  readonly townSafeguards?: TownSafeguardsState;
   /** public-bank-rates-v1 (with public-offices-v1): publicly set bank rates; absent: as founded. */
   readonly publicBank?: PublicBankState;
   /**
@@ -1162,6 +1170,22 @@ export function applyWorldEvent(
 }
 /** Composition may supply the authoritative collective journal; ordinary world replay grants no such authority. */
 export function applyWorldEventWithPrincipalAuthority(
+  sourceProjection: WorldProjection,
+  event: WorldEvent,
+  collective?: PrincipalCollectivePort,
+): WorldProjection {
+  const safeguards = applyTownSafeguardsProjection(sourceProjection, event);
+  if (safeguards) return safeguards;
+  const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);
+  if (autoConfirmed) return autoConfirmed;
+  // amm-twap-v1: every pool an event moved is observed after it (no events of its own).
+  return observeTownSafeguardsTwap(
+    sourceProjection,
+    applyWorldEventUnobserved(sourceProjection, event, collective),
+    event,
+  );
+}
+function applyWorldEventUnobserved(
   sourceProjection: WorldProjection,
   event: WorldEvent,
   collective?: PrincipalCollectivePort,

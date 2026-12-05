@@ -32,6 +32,12 @@ export const COMMERCE_TOOLS = [
         description:
           'market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.',
       },
+      confirmationTimeoutMs: {
+        ...integer('order-settlement-v2: milliseconds after delivery', 604_800_000),
+        minimum: 3_600_000,
+        description:
+          'order-settlement-v2: how long after delivery an order on this offer confirms itself when the buyer neither confirms nor disputes it (1 hour to 7 days; left out: 24 hours). Goods offered with no delivery mode go by parcel where the parcel network runs.',
+      },
     },
     ['commodity', 'description', 'unitPrice', 'maxQuantity'],
   ),

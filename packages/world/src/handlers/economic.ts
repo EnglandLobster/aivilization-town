@@ -5,6 +5,10 @@ import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
   buyFromPool,
+  buyWithCurrency,
+  executeAmmBuy,
+  executeAmmSell,
+  type AmmExecutionResult,
   economicAccount,
   getInventoryQuantity,
   resolveInventoryRequest,
@@ -266,12 +270,52 @@ export function handleAgentTradeCommand(input: {
           : economicAccount('enterprise', enterprise.enterpriseId),
       poolAmount,
     });
+  // amm-execution-v1 (town safeguards): rounding against the trader, slippage limits, budget buys.
+  const execution = input.projection.townSafeguards?.policy.ammExecution;
+  if (
+    !execution &&
+    (payload.maxCurrencyIn !== undefined ||
+      payload.minCurrencyOut !== undefined ||
+      payload.currencyBudget !== undefined)
+  )
+    return rejectCommand(input, 'AgentTrade', 'amm-execution-v1-not-enabled');
+  const executed = (
+    run: () => AmmExecutionResult,
+  ):
+    | { readonly trade: AmmTradeResult }
+    | { readonly refusal: string }
+    | { readonly invalid: string } => {
+    const result = parsePayload(run);
+    if (result.status === 'invalid') return { invalid: result.reason };
+    if (result.payload.status === 'filled') return { trade: result.payload.trade };
+    const quote = result.payload.quote;
+    return {
+      refusal: `${result.payload.reason}: ${result.payload.message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${Math.abs(quote.currencyDelta)}, spot after ${quote.spotPriceAfter})`,
+    };
+  };
   if (payload.side === 'buy') {
-    const tradeResult = parsePayload(() => buyFromPool(pool, payload.quantity));
-    if (tradeResult.status === 'invalid') {
-      return rejectCommand(input, 'AgentTrade', tradeResult.reason);
+    let trade: AmmTradeResult;
+    if (execution) {
+      const outcome = executed(() =>
+        payload.currencyBudget !== undefined
+          ? buyWithCurrency(pool, payload.currencyBudget, { minCommodityOut: payload.quantity })
+          : executeAmmBuy(pool, payload.quantity, {
+              ...(payload.maxCurrencyIn === undefined
+                ? {}
+                : { maxCurrencyIn: payload.maxCurrencyIn }),
+            }),
+      );
+      if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
+      if ('refusal' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refusal);
+      trade = outcome.trade;
+    } else {
+      const tradeResult = parsePayload(() => buyFromPool(pool, payload.quantity));
+      if (tradeResult.status === 'invalid') {
+        return rejectCommand(input, 'AgentTrade', tradeResult.reason);
+      }
+      trade = tradeResult.payload;
     }
-    const currencyRequired = tradeResult.payload.currencyDelta;
+    const currencyRequired = trade.currencyDelta;
     const outsideSpread = spread(currencyRequired);
     const required = outsideSpread ? currencyRequired + outsideSpread.amount : currencyRequired;
     const availableBalance = enterprise?.balance ?? agent.balance;
@@ -287,9 +331,11 @@ export function handleAgentTradeCommand(input: {
       input,
       payload.side,
       payload.commodityName,
-      payload.quantity,
+      // A budget buy delivers what the budget bought; a sized buy exactly what was asked (the
+      // pool-favoring reserve never records more goods than it still holds).
+      payload.currencyBudget !== undefined ? -trade.commodityDelta : payload.quantity,
       currencyRequired,
-      tradeResult.payload,
+      trade,
       input.activityDurationSeconds,
       requestedRegionId,
       input.tax,
@@ -308,13 +354,30 @@ export function handleAgentTradeCommand(input: {
     return rejectCommand(
       input,
       'AgentTrade',
-      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}`,
+      `insufficient ${payload.commodityName}: required ${payload.quantity}, available ${available}${
+        enterprise === undefined
+          ? heldStockHint(input.projection, agent.agentId, payload.commodityName)
+          : ''
+      }`,
     );
   }
 
-  const tradeResult = parsePayload(() => sellToPool(pool, resolved.quantity));
-  if (tradeResult.status === 'invalid') {
-    return rejectCommand(input, 'AgentTrade', tradeResult.reason);
+  let trade: AmmTradeResult;
+  if (execution) {
+    const outcome = executed(() =>
+      executeAmmSell(pool, resolved.quantity, {
+        ...(payload.minCurrencyOut === undefined ? {} : { minCurrencyOut: payload.minCurrencyOut }),
+      }),
+    );
+    if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
+    if ('refusal' in outcome) return rejectCommand(input, 'AgentTrade', outcome.refusal);
+    trade = outcome.trade;
+  } else {
+    const tradeResult = parsePayload(() => sellToPool(pool, resolved.quantity));
+    if (tradeResult.status === 'invalid') {
+      return rejectCommand(input, 'AgentTrade', tradeResult.reason);
+    }
+    trade = tradeResult.payload;
   }
 
   return createTradeEvents(
@@ -322,15 +385,39 @@ export function handleAgentTradeCommand(input: {
     payload.side,
     payload.commodityName,
     resolved.quantity,
-    -tradeResult.payload.currencyDelta,
-    tradeResult.payload,
+    -trade.currencyDelta,
+    trade,
     input.activityDurationSeconds,
     requestedRegionId,
     input.tax,
     payload.enterpriseId,
     resolved.quantityResolution,
-    spread(-tradeResult.payload.currencyDelta),
+    spread(-trade.currencyDelta),
   );
+}
+
+/**
+ * P1-9: a seller short of goods in hand may hold them in a stock of their own (a workshop's, a
+ * storehouse's). Points at each such open stock holding the commodity: where it is, its id, how
+ * much it holds, and the command that takes the goods out. Empty when there is none. Reads only.
+ */
+export function heldStockHint(w: WorldProjection, agentId: string, commodity: string): string {
+  const stocks = Object.values(w.materials?.stocks ?? {})
+    .filter(
+      (stock) =>
+        stock.ownerId === agentId &&
+        stock.status === 'open' &&
+        (stock.inventory[commodity] ?? 0) > 0,
+    )
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, 3);
+  if (stocks.length === 0) return '';
+  return `; you hold ${commodity} in ${stocks
+    .map(
+      (stock) =>
+        `stock ${stock.id} at ${stock.locationId} (${stock.inventory[commodity]} available: town stocks withdraw --id ${stock.id} --items '${JSON.stringify({ [commodity]: stock.inventory[commodity] })}')`,
+    )
+    .join(', ')}; goods sell from your own inventory, so withdraw them there first`;
 }
 
 function createTradeEvents(

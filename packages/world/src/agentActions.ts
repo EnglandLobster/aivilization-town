@@ -60,6 +60,7 @@ import { handleAgentStartConversationCommand } from './handlers/conversation';
 import { handleAgentConsumeCommand } from './handlers/consumption';
 import {
   handleAgentDepositCommand,
+  handleAgentRepayDefaultedLoanCommand,
   handleAgentRequestLoanCommand,
   handleAgentWithdrawCommand,
 } from './handlers/credit';
@@ -129,6 +130,7 @@ export { handleAgentStartConversationCommand } from './handlers/conversation';
 export { handleAgentConsumeCommand } from './handlers/consumption';
 export {
   handleAgentDepositCommand,
+  handleAgentRepayDefaultedLoanCommand,
   handleAgentRequestLoanCommand,
   handleAgentWithdrawCommand,
 } from './handlers/credit';
@@ -874,6 +876,7 @@ export function dispatchWorldCommand(input: {
         projection: input.projection,
         policy: input.policies.enterprise,
         nextSequence: input.nextSequence,
+        ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
       });
     case 'AgentSetEnterpriseJobPosting':
       if (input.policies.enterprise === undefined) {
@@ -945,6 +948,12 @@ export function dispatchWorldCommand(input: {
         command: input.command as CommandEnvelope<'AgentRequestLoan', unknown>,
         projection: input.projection,
         policy: input.policies.credit,
+        nextSequence: input.nextSequence,
+      });
+    case 'AgentRepayDefaultedLoan':
+      return handleAgentRepayDefaultedLoanCommand({
+        command: input.command as CommandEnvelope<'AgentRepayDefaultedLoan', unknown>,
+        projection: input.projection,
         nextSequence: input.nextSequence,
       });
     case 'AgentExportCommodity':

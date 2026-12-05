@@ -15,8 +15,10 @@
  */
 import {
   assertCourtScale,
+  assertOfficeChecks,
   assertOfficeScale,
   type CourtScale,
+  type OfficeChecks,
   type OfficeScale,
 } from '@aivilization/governance';
 import {
@@ -38,6 +40,12 @@ export type ScaleTerms = {
   readonly publicServices?: PublicServicesScale;
   /** How many material stocks and open production jobs the town holds at once. */
   readonly materials?: MaterialsScale;
+  /**
+   * The checks on an elected office (public-offices-v3): the share of the treasury one office may
+   * pay out in a day and the largest step one act may move a standing setting. Used only by a town
+   * that runs public-offices-v3; absent there, the governance baseline applies.
+   */
+  readonly officeChecks?: OfficeChecks;
 };
 
 export const SCALE_ENTRIES = [
@@ -46,6 +54,7 @@ export const SCALE_ENTRIES = [
   'transit',
   'publicServices',
   'materials',
+  'officeChecks',
 ] as const satisfies readonly (keyof ScaleTerms)[];
 
 /** Each present entry by its owner's validator; no other keys. Throws `<entry>:<detail>`. */
@@ -66,4 +75,5 @@ export function assertScaleTerms(terms: ScaleTerms): void {
   entry('transit', terms.transit, assertPublicTransitScale);
   entry('publicServices', terms.publicServices, assertPublicServicesScale);
   entry('materials', terms.materials, assertMaterialsScale);
+  entry('officeChecks', terms.officeChecks, assertOfficeChecks);
 }

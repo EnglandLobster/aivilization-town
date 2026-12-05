@@ -47,6 +47,7 @@ export type CoreCommandType =
   | 'AgentDeposit'
   | 'AgentWithdraw'
   | 'AgentRequestLoan'
+  | 'AgentRepayDefaultedLoan'
   | 'AgentExportCommodity'
   | 'AgentImportCommodity'
   | 'AgentPostBulletin'

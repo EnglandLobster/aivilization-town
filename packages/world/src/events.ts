@@ -42,6 +42,8 @@ import type {
   OutsideSpreadCharge,
   OutsideTraderEnabledPayload,
 } from './outsideTrader';
+import type { TownSafeguardsEnabledPayload } from './townSafeguards';
+import type { ResidentOrdersAutoConfirmedPayload } from './residentCommerce';
 import type {
   EnterpriseControlEvent,
   EnterpriseManagementAuthority,
@@ -639,6 +641,15 @@ export type DividendTaxChargedPayload = {
   readonly previousTreasury: number;
   readonly nextTreasury: number;
   readonly policyVersion: string;
+  /**
+   * enterprise-closure-dividend-tax-v1: charged before an owner's closure on the profit it returns
+   * (`dividendAmount` is that taxable profit), not after a dividend.
+   */
+  readonly closureTax?: {
+    readonly policyVersion: string;
+    readonly taxDue: number;
+    readonly uncoveredTax: number;
+  };
 };
 
 export type SubsidyPaidPayload = {
@@ -775,6 +786,104 @@ export type DepositInterestPaidPayload = {
   readonly policyVersion: string;
 };
 
+/**
+ * credit-v2 (time-weighted town bank). Every payload carries what the credit domain decided
+ * (`@aivilization/credit` creditV2) plus the cash it moved; a set-off or a write-off is a book entry
+ * inside the bank and moves no wallet. `riskPolicyVersion` names the bank's credit-v2 rules.
+ */
+export type TimeWeightedDepositAccrualStartedPayload = {
+  readonly startedAt: number;
+  readonly policyVersion: 'credit-v2';
+};
+export type TimedDepositMadePayload = {
+  readonly agentId: AgentId;
+  readonly amount: number;
+  readonly madeAt: number;
+  readonly previousBalance: number;
+  readonly nextBalance: number;
+  readonly bankPreviousBalance: number;
+  readonly bankNextBalance: number;
+  readonly policyVersion: string;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+export type TimedWithdrawalMadePayload = {
+  readonly agentId: AgentId;
+  readonly amount: number;
+  readonly withdrawnAt: number;
+  readonly previousBalance: number;
+  readonly nextBalance: number;
+  readonly bankPreviousBalance: number;
+  readonly bankNextBalance: number;
+  readonly policyVersion: string;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+/** One installment: `cashPaid` leaves the wallet; `depositSetOff` is taken from the deposit. */
+export type LoanInstallmentCollectedPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly settledAt: number;
+  readonly interestAccrued: number;
+  readonly cashPaid: number;
+  readonly depositSetOff: number;
+  readonly interestPaid: number;
+  readonly principalPaid: number;
+  readonly missedPayments: number;
+  readonly status: 'active' | 'repaid' | 'defaulted';
+  readonly borrowerPreviousBalance: number;
+  readonly borrowerNextBalance: number;
+  readonly bankPreviousBalance: number;
+  readonly bankNextBalance: number;
+  readonly policyVersion: string;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+export type DefaultedDebtSetOffPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly setOffAt: number;
+  readonly amount: number;
+  readonly interestApplied: number;
+  readonly principalApplied: number;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+/** A borrower's own cash repayment of defaulted debt. */
+export type DefaultedLoanRecoveredPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly recoveredAt: number;
+  readonly paidAmount: number;
+  readonly interestPaid: number;
+  readonly principalPaid: number;
+  readonly borrowerPreviousBalance: number;
+  readonly borrowerNextBalance: number;
+  readonly bankPreviousBalance: number;
+  readonly bankNextBalance: number;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+export type DefaultedLoanWrittenOffPayload = {
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly writtenOffAt: number;
+  readonly outstandingPrincipal: number;
+  readonly outstandingInterest: number;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+/** Every depositor settling this cadence (zero amounts included); positive amounts are paid. */
+export type TimeWeightedDepositInterestPaidPayload = {
+  readonly paidAt: number;
+  readonly settlements: readonly {
+    readonly agentId: AgentId;
+    readonly weightedBalanceMs: number;
+    readonly interestBearingBalanceMs: number;
+    readonly amount: number;
+    readonly previousBalance: number;
+    readonly nextBalance: number;
+  }[];
+  readonly bankPreviousBalance: number;
+  readonly bankNextBalance: number;
+  readonly policyVersion: string;
+  readonly riskPolicyVersion: 'credit-v2';
+};
+
 /** Owner-partition cash reflection derived from one authoritative interest batch. */
 export type BankInterestCreditedPayload = {
   readonly agentId: AgentId;
@@ -882,6 +991,12 @@ export type MarketPriceIndexRecordedPayload = {
   readonly foodCount: number;
   readonly nonFoodCount: number;
   readonly ratios: Readonly<Record<string, number>>;
+  /** price-index-winsorized-v1: the bounded ratios that entered the means. */
+  readonly winsorPolicyVersion?: string;
+  readonly winsorizedRatios?: Readonly<Record<string, number>>;
+  readonly clampedCommodities?: readonly string[];
+  /** Whether current prices were the pools' spots or their town-wide geometric TWAPs. */
+  readonly currentPriceSource?: 'spot' | 'twap-geometric';
 };
 
 /**
@@ -997,6 +1112,10 @@ export type ExternalTradeExecutedPayload = {
   readonly balanceAfter: number;
   readonly spotPrice: number;
   readonly policyVersion: string;
+  /** external-trade-v2: the anchored base price (spread applied) the batch was priced from. */
+  readonly referencePrice?: number;
+  /** external-trade-v2: which anchor set it. */
+  readonly referenceAnchor?: string;
   /** outside-market-trader-v1: the price was quoted off the outside's bid (export) or ask (import). */
   readonly outsideQuote?: {
     readonly policyVersion: string;
@@ -1745,6 +1864,8 @@ export type WorldEventPayloadByType = {
   readonly ResidentArrived: ResidentArrivedPayload;
   readonly OutsideTraderEnabled: OutsideTraderEnabledPayload;
   readonly OutsideMarketSettled: OutsideMarketSettledPayload;
+  readonly TownSafeguardsEnabled: TownSafeguardsEnabledPayload;
+  readonly ResidentOrdersAutoConfirmed: ResidentOrdersAutoConfirmedPayload;
   readonly ResidentVitalityEnabled: { readonly policy: ResidentVitalityPolicy };
   readonly ResidentEstateSettled: ResidentEstateSettledPayload;
   readonly ResidentPublicHousingEnabled: { readonly state: PublicHousingState };
@@ -1897,6 +2018,14 @@ export type WorldEventPayloadByType = {
   readonly LoanRepaid: LoanRepaidPayload;
   readonly LoanDefaulted: LoanDefaultedPayload;
   readonly DepositInterestPaid: DepositInterestPaidPayload;
+  readonly TimeWeightedDepositAccrualStarted: TimeWeightedDepositAccrualStartedPayload;
+  readonly TimedDepositMade: TimedDepositMadePayload;
+  readonly TimedWithdrawalMade: TimedWithdrawalMadePayload;
+  readonly LoanInstallmentCollected: LoanInstallmentCollectedPayload;
+  readonly DefaultedDebtSetOff: DefaultedDebtSetOffPayload;
+  readonly DefaultedLoanRecovered: DefaultedLoanRecoveredPayload;
+  readonly DefaultedLoanWrittenOff: DefaultedLoanWrittenOffPayload;
+  readonly TimeWeightedDepositInterestPaid: TimeWeightedDepositInterestPaidPayload;
   readonly BankInterestCredited: BankInterestCreditedPayload;
   readonly TownBankSnapshotRecorded: TownBankSnapshotRecordedPayload;
   readonly ActionRejected: ActionRejectedPayload;

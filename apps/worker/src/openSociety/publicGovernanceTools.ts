@@ -251,6 +251,11 @@ export function executePublicGovernanceTool(
     controllerAvailable: (c) => controllerAvailable(s, c),
     standingPolicies: policies,
     ...(catalogs === undefined ? {} : { catalogs }),
+    // public-offices-v3: an office cannot pay a common account of a collective its holder is in.
+    memberCollectives: (residentId) =>
+      Object.values(s.collectives?.charters ?? {})
+        .filter((c) => c.members.includes(residentId))
+        .map((c) => c.id),
     actorId,
     command,
     requestId: `public-${digest([actorId, requestId]).slice(0, 32)}`,

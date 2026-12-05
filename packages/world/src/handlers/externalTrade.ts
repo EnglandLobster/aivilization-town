@@ -2,13 +2,13 @@ import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
-  evaluateExternalExportPrice,
-  evaluateExternalImportPrice,
   getInventoryQuantity,
+  isExternalTradePolicyV2,
+  quoteExternalTrade,
   resolveInventoryRequest,
   getSpotPrice,
   type ExternalTradePolicy,
-  type ExternalTradePriceQuote,
+  type ExternalTradePolicyV2,
 } from '@aivilization/economy';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
 import type { CommandEnvelope } from '@aivilization/sim-core';
@@ -17,6 +17,7 @@ import type { ExternalTradeActor, WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
 import { outsideMarketRefusal } from '../townFacilities';
+import { townExternalTradeAnchors } from '../townSafeguards';
 import {
   makeEvent,
   makeMemoryEvent,
@@ -38,7 +39,7 @@ import {
 export function handleAgentExportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentExportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy;
+  readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly nextSequence: number;
@@ -55,7 +56,7 @@ export function handleAgentExportCommodityCommand(input: {
 export function handleAgentImportCommodityCommand(input: {
   readonly command: CommandEnvelope<'AgentImportCommodity', unknown>;
   readonly projection: WorldProjection;
-  readonly policy: ExternalTradePolicy;
+  readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
   readonly enterpriseAuthorization?: ControlAuthorizationPort;
   readonly regionalMarketsEnabled?: boolean;
   readonly nextSequence: number;
@@ -71,7 +72,7 @@ export function handleAgentImportCommodityCommand(input: {
 
 function settleExternalTrade(
   input: WorldCommandHandlerInput & {
-    readonly policy: ExternalTradePolicy;
+    readonly policy: ExternalTradePolicy | ExternalTradePolicyV2;
     readonly enterpriseAuthorization?: ControlAuthorizationPort;
     readonly regionalMarketsEnabled?: boolean;
   },
@@ -128,9 +129,12 @@ function settleExternalTrade(
   const spotPrice = getSpotPrice(pool);
   // outside-market-trader-v1: the outside quotes its bid to an exporter and its ask to an importer.
   const outside = input.projection.outsideTrader?.policy;
-  const quotedPrice = outside
-    ? spotPrice * (direction === 'export' ? 1 - outside.halfSpread : 1 + outside.halfSpread)
-    : spotPrice;
+  // external-trade-v2 (town safeguards, or a definition that names it): the base price is an
+  // anchor a resident cannot move by trading, the same for the whole town at this instant.
+  const policy = input.projection.townSafeguards?.policy.externalTrade ?? input.policy;
+  const anchors = isExternalTradePolicyV2(policy)
+    ? townExternalTradeAnchors(input.projection, payload.commodityName, input.projection.clock.now)
+    : {};
 
   const available = getInventoryQuantity(
     enterprise?.inventory ?? agent.inventory,
@@ -151,24 +155,21 @@ function settleExternalTrade(
   const balanceBefore =
     input.projection.externalTrade?.balancesByCommodity[payload.commodityName] ?? 0;
   const quoteResult = parsePayload(() =>
-    direction === 'export'
-      ? evaluateExternalExportPrice({
-          spotPrice: quotedPrice,
-          quantity,
-          netExportBalance: balanceBefore,
-          policy: input.policy,
-        })
-      : evaluateExternalImportPrice({
-          spotPrice: quotedPrice,
-          quantity,
-          netExportBalance: balanceBefore,
-          policy: input.policy,
-        }),
+    quoteExternalTrade({
+      direction,
+      policy,
+      spotPrice,
+      quantity,
+      netExportBalance: balanceBefore,
+      ...(outside ? { spreadRatio: outside.halfSpread } : {}),
+      ...anchors,
+    }),
   );
   if (quoteResult.status === 'invalid') {
     return rejectCommand(input, commandType, quoteResult.reason);
   }
-  const quote: ExternalTradePriceQuote = quoteResult.payload;
+  const quote = quoteResult.payload;
+  const quotedPrice = quote.referencePrice;
 
   if (direction === 'export') {
     if (quote.total <= 0) {
@@ -217,7 +218,10 @@ function settleExternalTrade(
       balanceBefore,
       balanceAfter,
       spotPrice,
-      policyVersion: input.policy.policyVersion,
+      policyVersion: policy.policyVersion,
+      ...(isExternalTradePolicyV2(policy)
+        ? { referencePrice: quote.referencePrice, referenceAnchor: policy.referenceAnchor }
+        : {}),
       ...(outside
         ? {
             outsideQuote: {

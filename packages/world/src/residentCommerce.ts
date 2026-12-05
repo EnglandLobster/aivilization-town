@@ -1,7 +1,11 @@
 import {
+  nextOrderConfirmationDue,
+  settleExpiredDeliveredOrders,
+  tradeFactsEqual,
   decideCommerce,
   type CommerceCommand,
   type CommerceEvent,
+  type CommerceGuidance,
   type CommercePolicy,
   type CommercePorts,
   type Order,
@@ -10,6 +14,8 @@ import {
 import type { AccountingTransaction } from '@aivilization/economy';
 import { residentProduct } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
+import { courtRecordKey } from '@aivilization/governance';
+import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import type { WorldProjection } from './projection';
 import type { WorldEvent } from './events';
 import { commoditySatietyRecovery } from './handlers/physiology';
@@ -32,7 +38,9 @@ export function residentCommerceEvent(input: {
   satietyRecoveryByCommodity?: Readonly<Record<string, number>>;
   /** market-street-v1: the public commerce register, read by line id. */
   registerLine?: CommercePorts['registerLine'];
-}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+}):
+  | { accepted: true; events: readonly WorldEvent[] }
+  | { accepted: false; reason: string; guidance?: CommerceGuidance } {
   const w = input.projection,
     s = w.residentCommerce;
   if (!s) return { accepted: false, reason: 'commerce-not-enabled' };
@@ -142,4 +150,96 @@ export function enableResidentCommerceEvent(input: {
       stockTransfers: [],
     },
   });
+}
+
+/** order-settlement-v2: delivered orders the town confirmed when their window passed. */
+export type ResidentOrdersAutoConfirmedPayload = {
+  readonly policyVersion: 'order-settlement-v2';
+  readonly at: number;
+  readonly orderIds: readonly string[];
+  readonly commerce: ResidentCommercePayload;
+};
+
+/** The next instant a delivered order confirms itself; undefined: none due (or v1). */
+export function nextOrderConfirmationBoundary(w: WorldProjection): number | undefined {
+  return w.residentCommerce ? nextOrderConfirmationDue(w.residentCommerce) : undefined;
+}
+
+function decideOrderAutoConfirmation(w: WorldProjection, transactionId: string) {
+  const commerce = w.residentCommerce;
+  if (!commerce) return undefined;
+  // An order with an open court case waits for the ruling or the lapse.
+  const cases = w.publicCourts?.openByRecord ?? {};
+  return settleExpiredDeliveredOrders(commerce, w.clock.now, {
+    hasOpenCase: (id) => Object.hasOwn(cases, courtRecordKey({ kind: 'order', id })),
+    transactionId,
+  });
+}
+
+/**
+ * order-settlement-v2, at a clock instant: every delivered order whose confirmation window has
+ * passed and that no court case is open on is confirmed as the buyer's confirmation would: escrow
+ * to the seller, held goods to the buyer. Undefined when nothing is due. Replay recomputes it.
+ */
+export function residentOrdersAutoConfirmedEvent(input: {
+  readonly projection: WorldProjection;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+}): WorldEvent | undefined {
+  const w = input.projection;
+  const decided = decideOrderAutoConfirmation(w, input.requestId);
+  if (!decided || !w.residentCommerce?.orderSettlement) return undefined;
+  return createEventEnvelope({
+    id: input.requestId,
+    simulationId: input.simulationId,
+    sequence: input.nextSequence,
+    occurredAt: w.clock.now,
+    type: 'ResidentOrdersAutoConfirmed' as const,
+    payload: {
+      policyVersion: w.residentCommerce.orderSettlement.version,
+      at: w.clock.now,
+      orderIds: decided.orderIds,
+      commerce: {
+        policyVersion: 'resident-commerce-v1',
+        events: decided.events,
+        transactions: decided.transactions,
+        stockTransfers: decided.stockTransfers,
+      },
+    } satisfies ResidentOrdersAutoConfirmedPayload,
+  });
+}
+
+/** Replays an auto-confirmation only when the world decides exactly the same now. */
+export function applyResidentOrdersAutoConfirmedProjection(
+  w: WorldProjection,
+  e: WorldEvent,
+): WorldProjection | undefined {
+  if (e.type !== 'ResidentOrdersAutoConfirmed') return undefined;
+  const p = e.payload;
+  const decided = decideOrderAutoConfirmation(w, e.id);
+  if (
+    !decided ||
+    p.at !== w.clock.now ||
+    e.occurredAt !== w.clock.now ||
+    p.policyVersion !== w.residentCommerce?.orderSettlement?.version ||
+    !tradeFactsEqual(
+      { orderIds: p.orderIds, ...p.commerce },
+      {
+        orderIds: decided.orderIds,
+        policyVersion: 'resident-commerce-v1',
+        events: decided.events,
+        transactions: decided.transactions,
+        stockTransfers: decided.stockTransfers,
+      },
+    )
+  )
+    throw new Error('order-auto-confirmation-mismatch');
+  const next = applyResidentCommerceProjection(w, {
+    ...e,
+    type: 'ResidentCommerceCommitted',
+    payload: p.commerce,
+  });
+  if (!next) throw new Error('order-auto-confirmation-mismatch');
+  return next;
 }

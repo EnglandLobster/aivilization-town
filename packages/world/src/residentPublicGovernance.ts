@@ -25,6 +25,7 @@ import {
   type PublicJurisdictionGrant,
   type PublicProcedure,
   type PublicCommand,
+  type PublicOfficeActContext,
 } from '@aivilization/governance';
 import {
   enactPublicHousing,
@@ -84,8 +85,45 @@ type Context = {
    * An action with such terms is refused (`town-catalogs-required`) when they are absent.
    */
   readonly catalogs?: PublicTermsCatalogs;
+  /**
+   * public-offices-v3: the collectives a resident is a member of (the society kernel's charters),
+   * so an office cannot pay their common accounts. Absent: no collective ties are known.
+   */
+  readonly memberCollectives?: (residentId: string) => readonly string[];
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
+/**
+ * public-offices-v3: what the world knows of the holder when an office pays (read only): the
+ * enterprises they control, own any share of or work in, the common accounts of the collectives
+ * they belong to, and the treasury the daily pay cap is a share of.
+ */
+export function publicOfficeActContext(
+  input: Pick<Context, 'projection' | 'memberCollectives'>,
+  holderId: string,
+): PublicOfficeActContext {
+  const w = input.projection;
+  const collectives = new Set(input.memberCollectives?.(holderId) ?? []);
+  const controls = (c: { readonly kind: string; readonly id: string } | undefined) =>
+    !!c &&
+    ((c.kind === 'resident' && c.id === holderId) ||
+      (c.kind === 'collective' && collectives.has(c.id)));
+  const holderEnterprises = Object.values(w.enterprises)
+    .filter(
+      (e) =>
+        e.status !== 'closed' &&
+        (e.ownerAgentId === holderId ||
+          (e.ownershipShares?.[holderId] ?? 0) > 0 ||
+          e.employeeAgentIds.some((id) => id === holderId) ||
+          controls(e.control?.controller)),
+    )
+    .map((e) => e.enterpriseId)
+    .sort();
+  const holderCommonAccounts = Object.values(w.commonAccounts?.accounts ?? {})
+    .filter((account) => collectives.has(account.collectiveId))
+    .map((account) => account.id)
+    .sort();
+  return { holderEnterprises, holderCommonAccounts, treasury: w.treasury ?? 0 };
+}
 /** Decision time only: an action's terms name the town's occupations and goods. */
 function checkActionForTown(
   input: Context,
@@ -353,7 +391,15 @@ export function residentPublicGovernanceCommand(
     return d.accepted ? committed(input, eventId, d.events) : d;
   }
   if (c.type === 'act') {
-    const ready = preparePublicOfficeAct(state.authority, input.actorId, at, c.officeId, c.action);
+    const context = publicOfficeActContext(input, input.actorId);
+    const ready = preparePublicOfficeAct(
+      state.authority,
+      input.actorId,
+      at,
+      c.officeId,
+      c.action,
+      context,
+    );
     if (!ready.accepted) return ready;
     const outsideTown = checkActionForTown(input, c.action);
     if (outsideTown) return outsideTown;
@@ -368,6 +414,7 @@ export function residentPublicGovernanceCommand(
       ...(c.text === undefined ? {} : { text: c.text }),
       effectIds: [eventId],
       ...(replaced ? { replaced: replaced.action } : {}),
+      context,
     });
     return complete.accepted ? committed(input, eventId, complete.events, d.effects) : complete;
   }

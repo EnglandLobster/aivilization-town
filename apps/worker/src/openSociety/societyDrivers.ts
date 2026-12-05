@@ -60,6 +60,8 @@ const BY_CAPABILITY: Readonly<Record<string, Driver>> = {
   'system.offices': 'authorised',
   'system.relief': 'authorised',
   'system.courts': 'authorised',
+  // order-settlement-v2: the confirmation window the seller named and the buyer ordered under.
+  'system.orders': 'authorised',
   'system.immigration': 'outside',
   'system.outside-market': 'outside',
   'system.death': 'physics',
@@ -98,6 +100,10 @@ const BY_TYPE: Readonly<Record<string, Driver>> = {
   DepositInterestPaid: 'authorised',
   BankInterestCredited: 'authorised',
   LoanDefaulted: 'authorised',
+  // credit-v2: installments, set-offs and time-weighted interest on loans and deposits residents made.
+  LoanInstallmentCollected: 'authorised',
+  DefaultedDebtSetOff: 'authorised',
+  TimeWeightedDepositInterestPaid: 'authorised',
   PublicOfficesSettled: 'authorised',
   PublicReliefSettled: 'authorised',
   PublicCourtsSettled: 'authorised',

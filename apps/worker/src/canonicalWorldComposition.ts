@@ -18,6 +18,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   housingOccupancy: 'agreement',
   residentImmigration: 'agreement',
   outsideTrader: 'agreement',
+  townSafeguards: 'agreement',
   publicBank: 'agreement',
   publicCourts: 'agreement',
   publicRelief: 'agreement',

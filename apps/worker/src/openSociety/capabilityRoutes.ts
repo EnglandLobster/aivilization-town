@@ -28,6 +28,7 @@ const worldRoutes: Readonly<Record<string, string>> = {
   deposit: 'bank deposit',
   withdraw: 'bank withdraw',
   borrow: 'bank borrow',
+  repay_loan: 'bank repay-loan',
   export: 'market export',
   import: 'market import',
   upgrade_home: 'housing upgrade',

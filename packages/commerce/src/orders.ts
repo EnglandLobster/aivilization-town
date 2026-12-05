@@ -121,6 +121,7 @@ export function decideOrder(
     o.settlement = {
       version: 'order-settlement-v1',
       authorId: a,
+      proposedByRole: a === o.buyerId ? 'buyer' : 'seller',
       refundAmount: c.amount!,
       terms: c.content,
       orderRevision: o.revision,
@@ -140,7 +141,15 @@ export function decideOrder(
       typeof c.accept !== 'boolean'
     )
       return no('settlement-missing-or-stale');
-    if (c.accept && proposal.authorId === a) return no('counterparty-consent-required');
+    const proposedBy =
+      proposal.proposedByRole ?? (proposal.authorId === old.buyerId ? 'buyer' : 'seller');
+    if (c.accept) {
+      // The other side must answer: a seller proposal is the buyer's to accept, and a buyer
+      // proposal is the current seller party's (never another manager on the proposer's side).
+      if (proposedBy === 'seller' ? a !== old.buyerId : !seller)
+        return no('counterparty-consent-required');
+      if (proposal.authorId === a) return no('counterparty-consent-required');
+    }
     o.settlement = { ...proposal, status: c.accept ? 'accepted' : 'declined' };
     if (c.accept) {
       if (proposal.refundAmount > o.escrow) return no('settlement-escrow-changed');

@@ -12,6 +12,7 @@ import {
 import {
   applyCommerceEvent,
   closeCommerceOfDeceased,
+  closeCommerceOfEnterprise,
   commerceEscrowBalance,
   commerceEscrowStock,
   type CommerceEvent,
@@ -28,6 +29,7 @@ import { applyEstateCashEvent, estateCashBalance, type Inventory } from '@aivili
 import {
   applyEnterpriseDomainEvent,
   hasProtectedEarnedLabor,
+  isEnterpriseOperational,
   unpaidEarnedMicros,
   type EnterpriseDomainEvent,
 } from '@aivilization/enterprise';
@@ -212,8 +214,19 @@ function settlementPayload(
     w.agents[p] ? { kind: 'resident', id: p } : p === id ? estate : { kind: 'treasury' };
   // 1. Open dealings.
   const commerce = w.residentCommerce
-    ? closeCommerceOfDeceased(w.residentCommerce, id, at, (p) => Object.hasOwn(w.agents, p))
+    ? closeCommerceOfDeceased(
+        w.residentCommerce,
+        id,
+        at,
+        (p) => Object.hasOwn(w.agents, p),
+        (enterpriseId) => {
+          const e = w.enterprises[enterpriseId];
+          return e !== undefined && isEnterpriseOperational(e);
+        },
+      )
     : { events: [], cash: [], goods: [] };
+  // Their own enterprise commerce is closed with the enterprise below, before its assets move.
+  const enterpriseCommerceEvents: CommerceEvent[] = [];
   for (const m of commerce.cash) {
     const to =
       m.kind === 'enterprise' ? ({ kind: 'enterprise', id: m.to } as EstateHolder) : party(m.to);
@@ -409,6 +422,28 @@ function settlementPayload(
       continue;
     }
     closing.push(e.enterpriseId);
+    const inventory = { ...e.inventory };
+    if (w.residentCommerce) {
+      const closure = closeCommerceOfEnterprise(w.residentCommerce, e.enterpriseId, at);
+      enterpriseCommerceEvents.push(...closure.events);
+      for (const m of closure.cash)
+        cash.push({
+          from: { kind: 'escrow' },
+          to: { kind: 'resident', id: m.to },
+          amount: m.amount,
+          reason: 'commerce-closed',
+        });
+      for (const m of closure.goods) {
+        goods.push({
+          from: { kind: 'escrow' },
+          to: { kind: 'enterprise', id: e.enterpriseId },
+          commodity: m.commodity,
+          quantity: m.quantity,
+          reason: 'commerce-closed',
+        });
+        inventory[m.commodity] = (inventory[m.commodity] ?? 0) + m.quantity;
+      }
+    }
     if (e.balance > 0) {
       cash.push({
         from: { kind: 'enterprise', id: e.enterpriseId },
@@ -418,7 +453,7 @@ function settlementPayload(
       });
       estateCash += e.balance;
     }
-    for (const [commodity, quantity] of Object.entries(e.inventory).sort(([a], [b]) => cmp(a, b)))
+    for (const [commodity, quantity] of Object.entries(inventory).sort(([a], [b]) => cmp(a, b)))
       if (quantity > 0) {
         goods.push({
           from: { kind: 'enterprise', id: e.enterpriseId },
@@ -552,7 +587,7 @@ function settlementPayload(
     residentId: id,
     populationEventId,
     publicId,
-    commerce: commerce.events,
+    commerce: [...commerce.events, ...enterpriseCommerceEvents],
     bank,
     wageWriteOffs,
     closedEnterprises: closing,
@@ -634,6 +669,7 @@ export function applyResidentEstateProjection(
       goodsDelta.set(holderKey(h), bag);
     }
   }
+  const closing = new Set(p.closedEnterprises);
   let next: WorldProjection = w;
   // 1. Commerce: escrow and held goods move only as its own events record.
   if (p.commerce.length) {
@@ -649,7 +685,14 @@ export function applyResidentEstateProjection(
               : ev.type === 'PaymentRequestChanged'
                 ? [ev.request.requesterId, ...ev.request.payers]
                 : [];
-      if (!parties.includes(id)) fail('estate-commerce-must-involve-the-dead');
+      const sellerEnterprise =
+        ev.type === 'OrderChanged'
+          ? ev.order.sellerAccount?.id
+          : ev.type === 'OfferChanged'
+            ? ev.offer.sellerAccount?.id
+            : undefined;
+      if (!parties.includes(id) && !(sellerEnterprise && closing.has(sellerEnterprise)))
+        fail('estate-commerce-must-involve-the-dead');
       state = applyCommerceEvent(state, ev);
     }
     const was = commerceEscrowStock(next.residentCommerce),
@@ -708,7 +751,6 @@ export function applyResidentEstateProjection(
     };
   }
   // 3. Enterprises closing with the estate: everything they hold leaves with the recorded moves.
-  const closing = new Set(p.closedEnterprises);
   for (const enterpriseId of p.closedEnterprises) {
     const e = next.enterprises[enterpriseId];
     if (
@@ -898,6 +940,8 @@ export function assertEstateConserves(before: WorldProjection, after: WorldProje
     for (const s of Object.values(w.materials?.stocks ?? {})) add(s.inventory);
     for (const o of Object.values(w.residentCommerce?.orders ?? {}))
       if (o.stockHeld > 0) add({ [o.commodity]: o.stockHeld });
+    for (const o of Object.values(w.residentCommerce?.offers ?? {}))
+      if (o.counter && (o.shelf ?? 0) > 0) add({ [o.commodity]: o.shelf! });
     for (const r of Object.values(w.residentExits?.materials.records ?? {})) add(r.held);
     return totals;
   };

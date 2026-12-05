@@ -12,6 +12,7 @@ import {
   type AccountingTransaction,
 } from '@aivilization/economy';
 import { publicEqual, type PublicProposal } from '@aivilization/governance';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyLogisticsEvent,
@@ -123,8 +124,11 @@ function sendParcel(
   if (!d.accepted) return d;
   const fee = d.event.parcel.fee;
   if (fee > 0 && w.treasury === undefined) return no('logistics-needs-a-treasury');
-  if ((w.agents[input.senderId]?.balance ?? 0) < fee)
-    return no(`insufficient-balance-for-parcel-fee:${fee}`);
+  const payer = input.senderAccount
+    ? w.enterprises[input.senderAccount.id]
+    : w.agents[input.senderId];
+  if (!payer) return no('logistics-unknown-sender-account');
+  if (payer.balance < fee) return no(`insufficient-balance-for-parcel-fee:${fee}`);
   return {
     accepted: true,
     events: [d.event],
@@ -134,7 +138,9 @@ function sendParcel(
             createMoneyTransfer({
               transactionId: `${transactionId}:parcel-fee`,
               reason: 'parcel-fee',
-              from: economicAccount('agent', input.senderId),
+              from: input.senderAccount
+                ? economicAccount('enterprise', input.senderAccount.id)
+                : economicAccount('agent', input.senderId),
               to: economicAccount('treasury', 'public-treasury'),
               amount: fee,
             }),
@@ -203,12 +209,17 @@ export function decideResidentLogistics(
     id: c.orderId,
     expectedRevision: c.expectedRevision,
     parcelId,
+    enterpriseMayAct: (residentId, enterpriseId) => {
+      const e = w.enterprises[enterpriseId];
+      return e !== undefined && enterpriseMayOperate(e, residentId, 'trade');
+    },
   });
   if (!shipped.accepted) return shipped;
   const d = sendParcel(
     w,
     {
       senderId: actorId,
+      ...(shipped.order.sellerAccount ? { senderAccount: { ...shipped.order.sellerAccount } } : {}),
       recipientId: shipped.order.buyerId,
       tier: c.tier,
       commodity: shipped.commodity,
@@ -287,32 +298,57 @@ export function applyResidentLogisticsProjection(
   let commerce = w.residentCommerce;
   for (const ev of p.commerce) commerce = applyCommerceEvent(commerce, ev);
   const agents = { ...w.agents };
+  const enterprises = { ...w.enterprises };
+  let enterprisesChanged = false;
   let treasury = w.treasury;
   for (const ev of p.events) {
     if (ev.type === 'ParcelSent') {
       const parcel = ev.parcel;
-      const sender = agents[parcel.senderId]!;
-      agents[parcel.senderId] = {
-        ...sender,
-        balance: sender.balance - parcel.fee,
-        // An order's goods leave the order's custody (its OrderChanged), not the sender's hands.
-        ...(parcel.orderId === undefined
-          ? { inventory: removeInventory(sender.inventory, parcel.commodity, parcel.quantity) }
-          : {}),
-      };
+      if (parcel.senderAccount) {
+        const enterprise = enterprises[parcel.senderAccount.id];
+        if (!enterprise) throw Error('logistics-enterprise-sender-unknown');
+        enterprises[parcel.senderAccount.id] = {
+          ...enterprise,
+          balance: enterprise.balance - parcel.fee,
+          // The fee is an expense: keep retained earnings in step with the balance.
+          retainedEarnings: (enterprise.retainedEarnings ?? 0) - parcel.fee,
+        };
+        enterprisesChanged = true;
+      } else {
+        const sender = agents[parcel.senderId]!;
+        agents[parcel.senderId] = {
+          ...sender,
+          balance: sender.balance - parcel.fee,
+          // An order's goods leave the order's custody (its OrderChanged), not the sender's hands.
+          ...(parcel.orderId === undefined
+            ? { inventory: removeInventory(sender.inventory, parcel.commodity, parcel.quantity) }
+            : {}),
+        };
+      }
       if (parcel.fee > 0) treasury = (treasury ?? 0) + parcel.fee;
     } else {
       const parcel = w.residentLogistics.parcels[ev.parcelId]!;
-      const collector = agents[ev.by]!;
-      agents[ev.by] = {
-        ...collector,
-        inventory: addInventory(collector.inventory, parcel.commodity, parcel.quantity),
-      };
+      if (parcel.senderAccount && ev.role === 'sender') {
+        const enterprise = enterprises[parcel.senderAccount.id];
+        if (!enterprise) throw Error('logistics-enterprise-sender-unknown');
+        enterprises[parcel.senderAccount.id] = {
+          ...enterprise,
+          inventory: addInventory(enterprise.inventory, parcel.commodity, parcel.quantity),
+        };
+        enterprisesChanged = true;
+      } else {
+        const collector = agents[ev.by]!;
+        agents[ev.by] = {
+          ...collector,
+          inventory: addInventory(collector.inventory, parcel.commodity, parcel.quantity),
+        };
+      }
     }
   }
   return {
     ...w,
     agents,
+    ...(enterprisesChanged ? { enterprises } : {}),
     ...(treasury === undefined ? {} : { treasury }),
     residentLogistics: logistics,
     ...(commerce ? { residentCommerce: commerce } : {}),

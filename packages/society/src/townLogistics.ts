@@ -156,6 +156,11 @@ export type Parcel = {
   readonly id: string;
   readonly revision: number;
   readonly senderId: string;
+  /**
+   * commerce-enterprise-sellers-v1: the sender's enterprise when it ships an enterprise order.
+   * Absent on every old parcel and every personal one.
+   */
+  readonly senderAccount?: { readonly kind: 'enterprise'; readonly id: string };
   readonly recipientId: string;
   readonly tier: LogisticsTier;
   readonly commodity: string;
@@ -325,6 +330,7 @@ export function logisticsCapacity(s: TownLogisticsState, at: number, tier: Logis
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
 export type ParcelSendInput = {
   readonly senderId: string;
+  readonly senderAccount?: { readonly kind: 'enterprise'; readonly id: string };
   readonly recipientId: string;
   readonly tier: LogisticsTier;
   readonly commodity: string;
@@ -389,6 +395,7 @@ export function decideParcelSend(
         id: `parcel-${s.parcelCount + 1}`,
         revision: 1,
         senderId: input.senderId,
+        ...(input.senderAccount ? { senderAccount: { ...input.senderAccount } } : {}),
         recipientId: input.recipientId,
         tier: input.tier,
         commodity: input.commodity,

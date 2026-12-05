@@ -37,7 +37,16 @@ export function applyResidentCommerceProjection(
           enterprise = enterprises[id];
         if (!enterprise || enterprise.balance + entry.amount < 0)
           throw new Error('invalid-commerce-balance');
-        enterprises[id] = { ...enterprise, balance: enterprise.balance + entry.amount };
+        // A commerce sale is enterprise revenue: keep retained earnings (and gross sales) in step
+        // with the balance, or a firm could sell through the counter and close tax-free.
+        enterprises[id] = {
+          ...enterprise,
+          balance: enterprise.balance + entry.amount,
+          retainedEarnings: (enterprise.retainedEarnings ?? 0) + entry.amount,
+          ...(entry.amount > 0
+            ? { cumulativeSales: enterprise.cumulativeSales + entry.amount }
+            : {}),
+        };
         enterprisesChanged = true;
         continue;
       }

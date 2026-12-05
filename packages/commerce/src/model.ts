@@ -181,6 +181,8 @@ export type Order = {
   settlement?: {
     version: 'order-settlement-v1';
     authorId: string;
+    /** The side that proposed; absent on old records, then derived from `authorId`. */
+    proposedByRole?: 'buyer' | 'seller';
     refundAmount: number;
     terms: string;
     orderRevision: number;

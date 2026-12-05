@@ -11,7 +11,13 @@ export function decideOrderShipment(
   s: CommerceState,
   actorId: string,
   at: number,
-  input: { readonly id: string; readonly expectedRevision: number; readonly parcelId: string },
+  input: {
+    readonly id: string;
+    readonly expectedRevision: number;
+    readonly parcelId: string;
+    /** Current enterprise authorization for an enterprise order's seller party. */
+    readonly enterpriseMayAct?: (actorId: string, enterpriseId: string) => boolean;
+  },
 ):
   | {
       readonly accepted: true;
@@ -23,8 +29,17 @@ export function decideOrderShipment(
   | { readonly accepted: false; readonly reason: string } {
   const no = (reason: string) => ({ accepted: false as const, reason });
   const o = Object.hasOwn(s.orders, input.id) ? s.orders[input.id] : undefined;
-  if (!o || (o.sellerId !== actorId && o.buyerId !== actorId)) return no('order-not-found');
-  if (o.sellerId !== actorId) return no('only-the-seller-ships');
+  if (!o) return no('order-not-found');
+  // The current seller party ships: a departing signature-only publisher cannot move an
+  // enterprise's goods, and the current manager can.
+  const sellerParty =
+    o.sellerAccount === undefined
+      ? o.sellerId === actorId
+      : !!input.enterpriseMayAct?.(actorId, o.sellerAccount.id);
+  if (o.buyerId !== actorId && o.sellerAccount !== undefined && !sellerParty)
+    return no('not-authorized-for-enterprise');
+  if (o.buyerId !== actorId && !sellerParty) return no('order-not-found');
+  if (!sellerParty) return no('only-the-seller-ships');
   if (o.revision !== input.expectedRevision) return no('revision-conflict');
   if (o.deliveryMode !== 'shipped' || o.pickupPointId === undefined)
     return no('order-is-not-shipped-delivery');

@@ -12,6 +12,7 @@ import {
 } from './model';
 import { MARKET_STREET_POLICY } from './marketStreet';
 import { decideCommerce } from './aggregate';
+import { decideOrderShipment } from './shipping';
 
 /**
  * commerce-enterprise-sellers-v1 at the domain boundary: money and stock belong to the enterprise,
@@ -323,4 +324,102 @@ test('C-T6: a confirmation that could pay a closed enterprise is returned to the
   expect(h.balances.buyer).toBe(100);
   expect(h.enterprise.balance).toBe(0);
   h.conserved();
+});
+
+test('P1-7: a settlement needs the other side, not another manager of the same enterprise', () => {
+  const h = harness();
+  expect(h.publish('pub').accepted).toBe(true);
+  expect(
+    h.call('buyer', {
+      type: 'orders.create',
+      id: 'o',
+      offerId: 'offer',
+      offerRevision: 1,
+      quantity: 1,
+    }).accepted,
+  ).toBe(true);
+  expect(h.call('pub', { type: 'orders.accept', id: 'o', expectedRevision: 1 }).accepted).toBe(
+    true,
+  );
+  expect(h.call('buyer', { type: 'orders.pay', id: 'o', expectedRevision: 2 }).accepted).toBe(true);
+  expect(
+    h.call('pub', {
+      type: 'orders.propose-settlement',
+      id: 'o',
+      expectedRevision: 3,
+      amount: 5,
+      content: 'seller proposal',
+    }).accepted,
+  ).toBe(true);
+  (h.enterprise.operators as Set<string>).add('successor');
+  expect(
+    h.call('successor', {
+      type: 'orders.respond-settlement',
+      id: 'o',
+      expectedRevision: 4,
+      accept: true,
+    }),
+  ).toMatchObject({ accepted: false, reason: 'counterparty-consent-required' });
+  expect(
+    h.call('buyer', {
+      type: 'orders.respond-settlement',
+      id: 'o',
+      expectedRevision: 4,
+      accept: true,
+    }).accepted,
+  ).toBe(true);
+  expect(h.s().orders.o!.status).toBe('settled');
+});
+
+test('P1-6: only the enterprise’s current manager ships its order', () => {
+  const base = emptyCommerceState(undefined, MARKET_STREET_POLICY, undefined, {
+    enterpriseSellers: ENTERPRISE_SELLERS_POLICY,
+  });
+  const s = {
+    ...base,
+    orders: {
+      o: {
+        id: 'o',
+        offerId: 'offer',
+        offerRevision: 1,
+        sellerId: 'pub',
+        sellerAccount: { kind: 'enterprise' as const, id: 'ent' },
+        buyerId: 'buyer',
+        kind: 'goods' as const,
+        deliveryMode: 'shipped' as const,
+        pickupPointId: 'shop',
+        commodity: 'Apple',
+        terms: 'terms',
+        quantity: 1,
+        total: 10,
+        revision: 3,
+        status: 'paid' as const,
+        escrow: 10,
+        stockHeld: 1,
+        paid: 10,
+        refunded: 0,
+        delivered: false,
+        at: 0,
+        statements: [],
+      },
+    },
+  };
+  const operators = new Set(['successor']);
+  const mayAct = (actorId: string) => operators.has(actorId);
+  expect(
+    decideOrderShipment(s, 'pub', 0, {
+      id: 'o',
+      expectedRevision: 3,
+      parcelId: 'parcel-1',
+      enterpriseMayAct: mayAct,
+    }),
+  ).toMatchObject({ accepted: false, reason: 'not-authorized-for-enterprise' });
+  expect(
+    decideOrderShipment(s, 'successor', 0, {
+      id: 'o',
+      expectedRevision: 3,
+      parcelId: 'parcel-1',
+      enterpriseMayAct: mayAct,
+    }).accepted,
+  ).toBe(true);
 });

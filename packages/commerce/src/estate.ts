@@ -38,11 +38,69 @@ export type CommerceEstateClosure = {
 const byId = <T extends { id: string }>(table: Readonly<Record<string, T>>) =>
   Object.values(table).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
+/**
+ * A closing enterprise's open commerce is settled by public rule before its assets pass to the
+ * estate: every non-terminal order's escrow goes back to its buyer and held goods back to the
+ * enterprise; an enterprise counter shelf returns to its inventory. Nothing is created or lost.
+ */
+export function closeCommerceOfEnterprise(
+  s: CommerceState,
+  enterpriseId: string,
+  at: number,
+): CommerceEstateClosure {
+  const events: CommerceEvent[] = [];
+  const cash: { to: string; amount: number; kind?: 'enterprise' }[] = [];
+  const goods: {
+    to: string;
+    commodity: string;
+    quantity: number;
+    kind?: 'enterprise';
+  }[] = [];
+  const statement = {
+    authorId: 'system',
+    kind: 'estate-settlement',
+    content: `Closed as the enterprise ${enterpriseId} ceased operating.`,
+    at,
+  };
+  for (const o of byId(s.orders)) {
+    if (o.sellerAccount?.id !== enterpriseId) continue;
+    if (['completed', 'cancelled', 'refunded', 'settled'].includes(o.status)) continue;
+    const next: Order = {
+      ...o,
+      revision: o.revision + 1,
+      status: 'refunded',
+      escrow: 0,
+      stockHeld: 0,
+      refunded: o.refunded + o.escrow,
+      statements: [...o.statements, statement],
+    };
+    if (o.escrow > 0) cash.push({ to: o.buyerId, amount: o.escrow });
+    if (o.stockHeld > 0)
+      goods.push({
+        to: enterpriseId,
+        commodity: o.commodity,
+        quantity: o.stockHeld,
+        kind: 'enterprise',
+      });
+    events.push({ type: 'OrderChanged', order: next });
+  }
+  for (const offer of byId(s.offers)) {
+    if (offer.sellerAccount?.id !== enterpriseId || !offer.counter) continue;
+    const returned = counterShelfReturn(offer);
+    if (!returned) continue;
+    events.push(returned.event);
+    goods.push({ ...returned.goods, to: enterpriseId, kind: 'enterprise' });
+  }
+  return { events, cash, goods };
+}
+
 export function closeCommerceOfDeceased(
   s: CommerceState,
   residentId: string,
   at: number,
   alive: (id: string) => boolean,
+  /** Whether an enterprise seller may still receive money (absent: as before, it may). */
+  sellerOperational?: (enterpriseId: string) => boolean,
 ): CommerceEstateClosure {
   const events: CommerceEvent[] = [];
   const cash: { to: string; amount: number; kind?: 'enterprise' }[] = [];
@@ -83,11 +141,17 @@ export function closeCommerceOfDeceased(
       statements: [...o.statements, statement],
     };
     if (o.escrow > 0) {
-      const payee = performed ? sellerParty(o).stock : { id: o.buyerId };
+      // A seller enterprise that no longer operates cannot receive the money (the same rule as
+      // confirmation and auto-confirmation): it belongs to the buyer's estate instead.
+      const sellerCanReceive =
+        !o.sellerAccount ||
+        sellerOperational === undefined ||
+        sellerOperational(o.sellerAccount.id);
+      const payee = performed && sellerCanReceive ? sellerParty(o).stock : { id: o.buyerId };
       cash.push({
         to: payee.id,
         amount: o.escrow,
-        ...(performed && payee.kind ? { kind: payee.kind } : {}),
+        ...(performed && sellerCanReceive && payee.kind ? { kind: payee.kind } : {}),
       });
     }
     if (o.stockHeld > 0) {

@@ -1,6 +1,7 @@
 import {
   applyCommerceEvent,
   commerceEscrowBalance,
+  commerceEscrowStock,
   type CommerceState,
 } from '@aivilization/commerce';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
@@ -18,12 +19,26 @@ export function applyResidentCommerceProjection(
   for (const event of e.payload.events) state = applyCommerceEvent(state, event);
   if (!state) throw new Error('missing-commerce-state');
   const agents = { ...w.agents };
+  const enterprises = { ...w.enterprises };
+  let enterprisesChanged = false;
   let escrowDelta = 0;
   for (const t of e.payload.transactions) {
     assertMoneySupplyDelta({ transaction: t, moneySupplyDelta: 0 });
     for (const entry of t.entries) {
       if (entry.account.accountId === 'public-service:resident-commerce') {
         escrowDelta += entry.amount;
+        continue;
+      }
+      if (
+        entry.account.sector === 'enterprise' &&
+        entry.account.accountId.startsWith('enterprise:')
+      ) {
+        const id = entry.account.accountId.slice('enterprise:'.length),
+          enterprise = enterprises[id];
+        if (!enterprise || enterprise.balance + entry.amount < 0)
+          throw new Error('invalid-commerce-balance');
+        enterprises[id] = { ...enterprise, balance: enterprise.balance + entry.amount };
+        enterprisesChanged = true;
         continue;
       }
       if (entry.account.sector !== 'agent' || !entry.account.accountId.startsWith('agent:'))
@@ -41,12 +56,25 @@ export function applyResidentCommerceProjection(
   for (const t of e.payload.stockTransfers) {
     if (!Number.isFinite(t.quantity) || t.quantity <= 0 || t.from === t.to)
       throw new Error('invalid-stock-transfer');
-    for (const [id, sign] of [
-      [t.from, -1],
-      [t.to, 1],
+    for (const [id, kind, sign] of [
+      [t.from, t.fromKind, -1],
+      [t.to, t.toKind, 1],
     ] as const) {
       if (id === 'escrow') {
         stockDelta[t.commodity] = (stockDelta[t.commodity] ?? 0) + sign * t.quantity;
+        continue;
+      }
+      if (kind === 'enterprise') {
+        const enterprise = enterprises[id];
+        if (!enterprise) throw new Error('unknown-stock-owner');
+        enterprises[id] = {
+          ...enterprise,
+          inventory:
+            sign < 0
+              ? removeInventory(enterprise.inventory, t.commodity, t.quantity)
+              : addInventory(enterprise.inventory, t.commodity, t.quantity),
+        };
+        enterprisesChanged = true;
         continue;
       }
       const agent = agents[id];
@@ -60,13 +88,8 @@ export function applyResidentCommerceProjection(
       };
     }
   }
-  const quantities = (s: CommerceState | undefined) =>
-    Object.values(s?.orders ?? {}).reduce<Record<string, number>>(
-      (r, o) => ({ ...r, [o.commodity]: (r[o.commodity] ?? 0) + o.stockHeld }),
-      {},
-    );
-  const previous = quantities(w.residentCommerce),
-    next = quantities(state);
+  const previous = commerceEscrowStock(w.residentCommerce),
+    next = commerceEscrowStock(state);
   for (const item of new Set([
     ...Object.keys(previous),
     ...Object.keys(next),
@@ -77,6 +100,7 @@ export function applyResidentCommerceProjection(
   return {
     ...w,
     agents,
+    ...(enterprisesChanged ? { enterprises } : {}),
     residentCommerce: state,
     // outside-market-trader-v1: completed orders enter the public price record.
     ...(w.outsideTrader

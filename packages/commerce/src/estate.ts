@@ -1,4 +1,5 @@
-import type { CommerceEvent, CommerceState, Order } from './model';
+import { counterShelfReturn } from './counter';
+import { sellerParty, type CommerceEvent, type CommerceState, type Order } from './model';
 
 /**
  * resident-vitality-v1: what is still open with a resident whose estate is being settled, closed by
@@ -19,12 +20,19 @@ import type { CommerceEvent, CommerceState, Order } from './model';
 export type CommerceEstateClosure = {
   readonly events: readonly CommerceEvent[];
   /** Money out of escrow to a party. */
-  readonly cash: readonly { readonly to: string; readonly amount: number }[];
+  readonly cash: readonly {
+    readonly to: string;
+    readonly amount: number;
+    /** commerce-enterprise-sellers-v1: the payee is an enterprise. */
+    readonly kind?: 'enterprise';
+  }[];
   /** Goods out of escrow to a party. */
   readonly goods: readonly {
     readonly to: string;
     readonly commodity: string;
     readonly quantity: number;
+    /** commerce-enterprise-sellers-v1: the goods go to an enterprise's inventory. */
+    readonly kind?: 'enterprise';
   }[];
 };
 const byId = <T extends { id: string }>(table: Readonly<Record<string, T>>) =>
@@ -37,8 +45,13 @@ export function closeCommerceOfDeceased(
   alive: (id: string) => boolean,
 ): CommerceEstateClosure {
   const events: CommerceEvent[] = [];
-  const cash: { to: string; amount: number }[] = [];
-  const goods: { to: string; commodity: string; quantity: number }[] = [];
+  const cash: { to: string; amount: number; kind?: 'enterprise' }[] = [];
+  const goods: {
+    to: string;
+    commodity: string;
+    quantity: number;
+    kind?: 'enterprise';
+  }[] = [];
   const statement = {
     authorId: 'system',
     kind: 'estate-settlement',
@@ -46,7 +59,11 @@ export function closeCommerceOfDeceased(
     at,
   };
   for (const o of byId(s.orders)) {
-    if (o.buyerId !== residentId && o.sellerId !== residentId) continue;
+    // commerce-enterprise-sellers-v1: an enterprise order's seller party is the enterprise; a dead
+    // publisher who was only its signature is not a party to it.
+    const involved =
+      o.buyerId === residentId || (o.sellerId === residentId && o.sellerAccount === undefined);
+    if (!involved) continue;
     // town-logistics-v1, an order whose goods are in a parcel: a dead seller has performed (the
     // buyer can still collect them), a dead buyer has not (nobody will; the parcel goes back to the
     // seller), so the payment goes to the seller or back to the buyer.
@@ -65,10 +82,34 @@ export function closeCommerceOfDeceased(
       refunded: performed ? o.refunded : o.refunded + o.escrow,
       statements: [...o.statements, statement],
     };
-    if (o.escrow > 0) cash.push({ to: performed ? o.sellerId : o.buyerId, amount: o.escrow });
-    if (o.stockHeld > 0)
-      goods.push({ to: o.sellerId, commodity: o.commodity, quantity: o.stockHeld });
+    if (o.escrow > 0) {
+      const payee = performed ? sellerParty(o).stock : { id: o.buyerId };
+      cash.push({
+        to: payee.id,
+        amount: o.escrow,
+        ...(performed && payee.kind ? { kind: payee.kind } : {}),
+      });
+    }
+    if (o.stockHeld > 0) {
+      const stock = sellerParty(o).stock;
+      goods.push({
+        to: stock.id,
+        commodity: o.commodity,
+        quantity: o.stockHeld,
+        ...(stock.kind ? { kind: stock.kind } : {}),
+      });
+    }
     events.push({ type: 'OrderChanged', order: next });
+  }
+  // commerce-counter-v1: a resident's own counter shelf goes with their estate; an enterprise's
+  // stays its own whatever happens to the person who published it.
+  for (const offer of byId(s.offers)) {
+    if (offer.sellerId !== residentId || offer.sellerAccount !== undefined || !offer.counter)
+      continue;
+    const returned = counterShelfReturn(offer);
+    if (!returned) continue;
+    events.push(returned.event);
+    goods.push(returned.goods);
   }
   for (const d of byId(s.deposits)) {
     if (d.status !== 'held' || (d.payerId !== residentId && d.beneficiaryId !== residentId))

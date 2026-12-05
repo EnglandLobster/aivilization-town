@@ -6,3 +6,4 @@ export * from './marketStreet';
 export * from './shipping';
 export * from './courtDivision';
 export * from './orderSettlement';
+export * from './counter';

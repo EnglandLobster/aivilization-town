@@ -1,12 +1,21 @@
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
-import type {
-  CommerceGuidance,
-  CommerceCommand,
-  CommerceDecision,
-  CommercePorts,
-  CommerceState,
-  Order,
-  StockTransfer,
+import { createMoneyTransfer, economicAccount, type EconomicAccount } from '@aivilization/economy';
+import {
+  actsForSeller,
+  enterpriseBuyerRefusal,
+  escrowToBuyerStock,
+  escrowToSellerStock,
+  sellerBalance,
+  sellerOperational,
+  sellerParty,
+  sellerStock,
+  sellerToEscrowStock,
+  type CommerceGuidance,
+  type CommerceCommand,
+  type CommerceDecision,
+  type CommercePorts,
+  type CommerceState,
+  type Order,
+  type StockTransfer,
 } from './model';
 export function decideOrder(
   s: CommerceState,
@@ -18,19 +27,23 @@ export function decideOrder(
 ): CommerceDecision {
   const no = (reason: string): CommerceDecision => ({ accepted: false, reason });
   const escrow = economicAccount('public-service', 'resident-commerce');
-  const cash = (from: string, to: string, amount: number) =>
+  if (c.type === 'orders.buy-now') return no('counter-offer-needs-buy-now');
+  const cash = (from: EconomicAccount | 'escrow', to: EconomicAccount | 'escrow', amount: number) =>
     createMoneyTransfer({
       transactionId,
       reason: c.type,
-      from: from === 'escrow' ? escrow : economicAccount('agent', from),
-      to: to === 'escrow' ? escrow : economicAccount('agent', to),
+      from: from === 'escrow' ? escrow : from,
+      to: to === 'escrow' ? escrow : to,
       amount,
     });
   if (c.type === 'orders.create') {
     const offer = s.offers[c.offerId];
     if (!offer?.active || offer.revision !== c.offerRevision)
       return no('offer-unavailable-or-revised');
+    if (offer.counter === true) return no('counter-offer-needs-buy-now');
     if (offer.sellerId === a) return no('cannot-buy-own-offer');
+    const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, a, offer);
+    if (enterpriseRefusal) return no(enterpriseRefusal);
     if (
       Object.hasOwn(s.orders, c.id) ||
       !Number.isSafeInteger(c.quantity) ||
@@ -62,6 +75,7 @@ export function decideOrder(
       ...(offer.confirmationTimeoutMs === undefined
         ? {}
         : { confirmationTimeoutMs: offer.confirmationTimeoutMs }),
+      ...(offer.sellerAccount ? { sellerAccount: { ...offer.sellerAccount } } : {}),
       commodity: offer.commodity,
       terms: offer.description,
       quantity: c.quantity,
@@ -84,13 +98,15 @@ export function decideOrder(
     };
   }
   const old = s.orders[c.id];
-  if (!old || ![old.buyerId, old.sellerId].includes(a)) return no('order-not-found');
+  const buyer = old !== undefined && a === old.buyerId;
+  const seller = old !== undefined && actsForSeller(ports, a, old);
+  if (!old || (!buyer && !seller)) return no('order-not-found');
   if (c.expectedRevision !== old.revision) return no('revision-conflict');
   const o = { ...old, revision: old.revision + 1 };
   const transactions = [];
   const stockTransfers: StockTransfer[] = [];
-  const seller = a === o.sellerId,
-    buyer = a === o.buyerId;
+  /** Money the seller side could not take because the enterprise no longer operates. */
+  const sellerUnavailable = !sellerOperational(ports, o);
   if (c.type === 'orders.propose-settlement') {
     if (
       !['paid', 'delivered', 'disputed'].includes(o.status) ||
@@ -130,25 +146,29 @@ export function decideOrder(
       if (proposal.refundAmount > o.escrow) return no('settlement-escrow-changed');
       if (proposal.refundAmount > 0)
         transactions.push({
-          ...cash('escrow', o.buyerId, proposal.refundAmount),
+          ...cash('escrow', economicAccount('agent', o.buyerId), proposal.refundAmount),
           transactionId: transactionId + '-refund',
         });
       const released = o.escrow - proposal.refundAmount;
-      if (released > 0)
-        transactions.push({
-          ...cash('escrow', o.sellerId, released),
-          transactionId: transactionId + '-release',
-        });
+      if (released > 0) {
+        if (sellerUnavailable) {
+          transactions.push({
+            ...cash('escrow', economicAccount('agent', o.buyerId), released),
+            transactionId: transactionId + '-release',
+          });
+          o.refunded += released;
+        } else
+          transactions.push({
+            ...cash('escrow', sellerParty(o).account, released),
+            transactionId: transactionId + '-release',
+          });
+      }
       o.refunded += proposal.refundAmount;
       o.escrow = 0;
-      if (o.stockHeld > 0)
-        stockTransfers.push({
-          from: 'escrow',
-          to: o.sellerId,
-          commodity: o.commodity,
-          quantity: o.stockHeld,
-        });
-      o.stockHeld = 0;
+      if (o.stockHeld > 0) {
+        stockTransfers.push(escrowToSellerStock(o, o.commodity, o.stockHeld));
+        o.stockHeld = 0;
+      }
       o.status = 'settled';
     }
     o.statements = [
@@ -163,15 +183,15 @@ export function decideOrder(
   } else if (c.type === 'orders.accept') {
     if (!seller || o.status !== 'pending') return no('seller-pending-required');
     if (o.kind === 'goods') {
-      if (ports.stock(a, o.commodity) < o.quantity) return no('insufficient-stock');
-      stockTransfers.push({ from: a, to: 'escrow', commodity: o.commodity, quantity: o.quantity });
+      if (sellerStock(ports, o, o.commodity) < o.quantity) return no('insufficient-stock');
+      stockTransfers.push(sellerToEscrowStock(o, o.commodity, o.quantity));
       o.stockHeld = o.quantity;
     }
     o.status = 'accepted';
   } else if (c.type === 'orders.pay') {
     if (!buyer || o.status !== 'accepted') return no('buyer-accepted-required');
     if (ports.balance(a) < o.total) return no('insufficient-balance');
-    transactions.push(cash(a, 'escrow', o.total));
+    transactions.push(cash(economicAccount('agent', a), 'escrow', o.total));
     o.escrow = o.total;
     o.paid = o.total;
     o.status = 'paid';
@@ -179,7 +199,8 @@ export function decideOrder(
     if (!seller || o.status !== 'paid') return no('seller-paid-required');
     if (o.deliveryMode === 'shipped')
       return no(`shipped-order-goes-by-parcel:town parcels send --order-id ${o.id}`);
-    if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, o.sellerId)) {
+    const handoverWith = o.sellerAccount ? a : o.sellerId;
+    if (o.deliveryMode !== 'remote' && !ports.coLocated(o.buyerId, handoverWith)) {
       if (!s.orderSettlement) return no('participants-must-be-idle-and-colocated');
       return {
         accepted: false,
@@ -193,12 +214,7 @@ export function decideOrder(
       return no('delivery-statement-required');
     // Served on site, the goods stay held until the buyer, there, confirms and takes them.
     if (o.kind === 'goods' && !o.servedOnSite) {
-      stockTransfers.push({
-        from: 'escrow',
-        to: o.buyerId,
-        commodity: o.commodity,
-        quantity: o.stockHeld,
-      });
+      stockTransfers.push(escrowToBuyerStock(o.buyerId, o.commodity, o.stockHeld));
       o.stockHeld = 0;
     }
     o.statements = [...o.statements, { authorId: a, kind: 'delivery', content: c.content, at }];
@@ -210,17 +226,30 @@ export function decideOrder(
     if (o.servedOnSite) {
       if (!ports.isAt?.(a, o.placeId!)) return no(`served-on-site:confirm-at:${o.placeId}`);
       if (o.stockHeld > 0)
-        stockTransfers.push({
-          from: 'escrow',
-          to: o.buyerId,
-          commodity: o.commodity,
-          quantity: o.stockHeld,
-        });
+        stockTransfers.push(escrowToBuyerStock(o.buyerId, o.commodity, o.stockHeld));
       o.stockHeld = 0;
     }
-    if (o.escrow > 0) transactions.push(cash('escrow', o.sellerId, o.escrow));
+    if (o.escrow > 0) {
+      if (sellerUnavailable) {
+        transactions.push(cash('escrow', economicAccount('agent', o.buyerId), o.escrow));
+        o.refunded += o.escrow;
+        o.statements = [
+          ...o.statements,
+          {
+            authorId: a,
+            kind: 'seller-enterprise-not-operational',
+            content:
+              'The seller enterprise no longer operates: the payment was returned to the buyer.',
+            at,
+          },
+        ];
+        o.status = 'refunded';
+      } else {
+        transactions.push(cash('escrow', sellerParty(o).account, o.escrow));
+        o.status = 'completed';
+      }
+    } else o.status = 'completed';
     o.escrow = 0;
-    o.status = 'completed';
   } else if (c.type === 'orders.cancel') {
     // town-logistics-v1: a shipped order is undone only once its parcel can no longer reach the
     // buyer; the goods go back to the seller in the parcel, the payment back to the buyer here.
@@ -230,17 +259,12 @@ export function decideOrder(
         o.status === 'shipped' ? 'shipped-order-parcel-still-on-its-way' : 'order-cannot-cancel',
       );
     if (o.escrow > 0) {
-      transactions.push(cash('escrow', o.buyerId, o.escrow));
+      transactions.push(cash('escrow', economicAccount('agent', o.buyerId), o.escrow));
       o.refunded += o.escrow;
       o.escrow = 0;
     }
     if (o.stockHeld > 0) {
-      stockTransfers.push({
-        from: 'escrow',
-        to: o.sellerId,
-        commodity: o.commodity,
-        quantity: o.stockHeld,
-      });
+      stockTransfers.push(escrowToSellerStock(o, o.commodity, o.stockHeld));
       o.stockHeld = 0;
     }
     o.status = 'cancelled';
@@ -265,25 +289,23 @@ export function decideOrder(
       return no('invalid-refund');
     const held = Math.min(o.escrow, amount),
       own = amount - held;
-    if (ports.balance(a) < own) return no('insufficient-balance');
+    if (own > 0 && sellerBalance(ports, o) < own) return no('insufficient-balance');
     if (held > 0)
       transactions.push({
-        ...cash('escrow', o.buyerId, held),
+        ...cash('escrow', economicAccount('agent', o.buyerId), held),
         transactionId: transactionId + '-escrow',
       });
     if (own > 0)
-      transactions.push({ ...cash(a, o.buyerId, own), transactionId: transactionId + '-seller' });
+      transactions.push({
+        ...cash(sellerParty(o).account, economicAccount('agent', o.buyerId), own),
+        transactionId: transactionId + '-seller',
+      });
     o.escrow -= held;
     o.refunded += amount;
     if (o.refunded === o.paid) {
       o.status = 'refunded';
       if (o.stockHeld > 0) {
-        stockTransfers.push({
-          from: 'escrow',
-          to: o.sellerId,
-          commodity: o.commodity,
-          quantity: o.stockHeld,
-        });
+        stockTransfers.push(escrowToSellerStock(o, o.commodity, o.stockHeld));
         o.stockHeld = 0;
       }
     }

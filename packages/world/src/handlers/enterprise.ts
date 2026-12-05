@@ -434,6 +434,29 @@ export function handleAgentCloseEnterpriseCommand(input: {
   if (enterprise === undefined || enterprise.status === 'closed') {
     return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise is missing or closed');
   }
+  // commerce-enterprise-sellers-v1: stock moved onto a shelf or into an order's escrow must not be
+  // taken out of the closure tax base; an open dealing with this enterprise keeps it open.
+  const commerce = input.projection.residentCommerce;
+  const openOffers = Object.values(commerce?.offers ?? {})
+    .filter(
+      (o) => o.sellerAccount?.id === enterprise.enterpriseId && (o.active || (o.shelf ?? 0) > 0),
+    )
+    .map((o) => o.id)
+    .sort();
+  const openOrders = Object.values(commerce?.orders ?? {})
+    .filter(
+      (o) =>
+        o.sellerAccount?.id === enterprise.enterpriseId &&
+        !['completed', 'cancelled', 'refunded', 'settled'].includes(o.status),
+    )
+    .map((o) => o.id)
+    .sort();
+  if (openOffers.length || openOrders.length)
+    return rejectCommand(
+      input,
+      'AgentCloseEnterprise',
+      `enterprise-has-open-commerce:${[...openOffers, ...openOrders].slice(0, 3).join(',')}`,
+    );
   if (hasEnterprisePrincipalAssets(input.projection, enterprise.enterpriseId))
     return rejectCommand(input, 'AgentCloseEnterprise', 'enterprise-resource-estate-unsettled');
   const decision = decideCloseEnterprise({

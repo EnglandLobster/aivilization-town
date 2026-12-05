@@ -167,7 +167,7 @@ function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 const HELP = `Open Agent Society — one authoritative experimental town
-  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1]
+  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1 | town-v2 (every phase A safeguard, one district; --districts 2+ adds transit)]
           [--definition FILE.json (found the town from a town definition, see definition below; absent is aivilization-v0.
           The definition decides what the town is; flags may only choose what it leaves open, and a contradiction is
           refused, never ignored: --count must equal an explicit population's residents (absent: their number, or 3 for a

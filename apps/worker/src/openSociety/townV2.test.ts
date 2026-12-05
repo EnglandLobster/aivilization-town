@@ -60,9 +60,13 @@ function totalMoney(s: OpenSocietyState) {
   );
 }
 type Ids = [string, string, string, string, string, string, string, string];
-function town(count = 8) {
+function town(count = 8, districts?: number) {
   const root = directory();
-  const manifest = createTownManifest({ profile: TOWN_V2_PROFILE, count });
+  const manifest = createTownManifest({
+    profile: TOWN_V2_PROFILE,
+    count,
+    ...(districts === undefined ? {} : { districts }),
+  });
   const r = new OpenSocietyRuntime(root, manifest, STORAGE);
   clean.push(() => r.close());
   const ids = manifest.residents.map((x) => x.id) as Ids;
@@ -146,7 +150,6 @@ test('town-v2 founds with every phase A policy at its version, and the manifest 
     liquidAssets: 'liquid-asset-assessment-v1',
     publicOffices: 'public-offices-v3',
     courts: 'town-courts-v3',
-    transit: 'town-transit-v3',
     settlement: 'order-settlement-v2',
   });
   // The world carries the same: one accumulator per pool, a time-weighted bank, v3 institutions.
@@ -159,10 +162,18 @@ test('town-v2 founds with every phase A policy at its version, and the manifest 
   expect(w.bank!.depositAccrual).toBeDefined();
   expect(w.outsideTrader!.policy.version).toBe('outside-market-trader-v2');
   expect(w.publicCourts!.policy.version).toBe('town-courts-v3');
-  expect(w.publicTransit!.policy.version).toBe('town-transit-v3');
   expect(w.residentCommerce!.orderSettlement).toBeDefined();
-  // Transit needs two districts, so the baseline founds at least two.
-  expect(w.publicTransit).toBeDefined();
+  // One district: no second district's places, and no transit network (it needs two stops).
+  expect(Object.keys(w.locations).filter((id) => /-d0[2-9]/.test(id))).toEqual([]);
+  expect(w.publicTransit).toBeUndefined();
+  expect(m.provenance).not.toHaveProperty('transit');
+  // Every other piece of infrastructure runs in the one district.
+  expect(w.residentLogistics).toBeDefined();
+  expect(w.publicServices).toBeDefined();
+  expect(w.publicGovernance!.authority.offices!.policy.version).toBe('public-offices-v3');
+  expect(w.publicCourts).toBeDefined();
+  expect(m.provenance).toHaveProperty('logistics');
+  expect(m.provenance).toHaveProperty('publicServices');
   // The founded world passes the town's own consistency check, and its accumulators the audit.
   assertTownSafeguardsState(w);
   assertTownConsistency(
@@ -200,6 +211,34 @@ test('a town-v2 town runs days of cadence with money conserved, reconciled and r
   expect(Number.isFinite(totalMoney(r.state))).toBe(true);
   expect(totalMoney(r.state)).toBeGreaterThan(0);
   expect(money).toBeGreaterThan(0);
+  // The one district's infrastructure works: a parcel quote, the court's terms, the public services.
+  const place = Object.keys(r.state.world.locations)[0]!;
+  const quote = t.call(a, 'parcels.quote', { pickupPointId: place, quantity: 1 });
+  expect(quote.ok, quote.error).toBe(true);
+  expect(r.state.world.publicCourts!.terms.terms.filingFee).toBeGreaterThan(0);
+  expectReplayExact(t);
+});
+
+test('town-v2 with two districts adds the transit network, and an empty bus costs nothing', () => {
+  const t = town(8, 2);
+  const w = t.manifest.initialWorld;
+  expect(Object.keys(w.locations).some((id) => /-d02/.test(id))).toBe(true);
+  expect(t.manifest.provenance).toMatchObject({ transit: 'town-transit-v3' });
+  expect(w.publicTransit!.policy.version).toBe('town-transit-v3');
+  assertTownConsistency(
+    w,
+    t.manifest,
+    openWorldPolicies(t.manifest.seed, w, t.manifest.rhythm, undefined, TOWN_DEFINITION_V0),
+    TOWN_DEFINITION_V0,
+  );
+  const treasury = t.r.state.world.treasury!;
+  t.advanceTo(3 * DAY);
+  expect(t.r.state.world.publicTransit!.stats).toMatchObject({
+    departuresRun: 0,
+    ridersCarried: 0,
+    operatingCostPaid: 0,
+  });
+  expect(t.r.state.world.treasury!).toBe(treasury);
   expectReplayExact(t);
 });
 

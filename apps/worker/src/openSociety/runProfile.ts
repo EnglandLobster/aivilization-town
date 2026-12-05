@@ -1,5 +1,3 @@
-import { TOWN_DEFINITION_V0 } from '@aivilization/content';
-import { minimumTownSettlements } from '@aivilization/world';
 import { createOpenSocietyManifest } from './manifest';
 
 /**
@@ -87,7 +85,9 @@ export const TOWN_INFRASTRUCTURE = {
  * every other profile (see the manifest input for what each one does):
  * amm-twap-v1, external-trade-v2, amm-execution-v1, outside-market-trader-v2,
  * price-index-winsorized-v1, credit-v2, public-offices-v3, town-courts-v3, order-settlement-v2,
- * town-transit-v3, enterprise-closure-dividend-tax-v1 and liquid-asset-assessment-v1.
+ * enterprise-closure-dividend-tax-v1 and liquid-asset-assessment-v1. town-transit-v3 is not here:
+ * the town is founded as one district, and a transit network needs two or more (see
+ * `TOWN_V2_TRANSIT`).
  */
 export const TOWN_V2_SAFEGUARDS = {
   ammTwap: true,
@@ -99,10 +99,24 @@ export const TOWN_V2_SAFEGUARDS = {
   officeChecks: true,
   courtChecks: true,
   orderSettlement: true,
-  transitDemand: true,
   enterpriseClosureTax: true,
   liquidAssets: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * Everything of the infrastructure umbrella a one-district town can run. Transit (a stop at each
+ * district's town square) is the one policy that needs two or more districts.
+ */
+const TOWN_V2_INFRASTRUCTURE = {
+  logistics: true,
+  publicServices: true,
+  publicPayments: true,
+  publicOffices: true,
+  courts: true,
+  publicRegistries: true,
+  townArchive: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/** Added to town-v2 only when the founder names two or more districts: town-transit-v3. */
+export const TOWN_V2_TRANSIT = { transit: true, transitDemand: true } as const;
 export const TOWN_V2_FEATURES = {
   addressedWake: true,
   openLabor: true,
@@ -110,7 +124,7 @@ export const TOWN_V2_FEATURES = {
   residentSpending: true,
   marketStreet: true,
   outsideTrader: true,
-  ...TOWN_INFRASTRUCTURE,
+  ...TOWN_V2_INFRASTRUCTURE,
   ...TOWN_V2_SAFEGUARDS,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export function createTownManifest(
@@ -200,25 +214,13 @@ export function createTownManifest(
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
       : {}),
-    ...(profile === TOWN_V2_PROFILE ? { ...TOWN_V2_FEATURES, ...townV2Districts(seed) } : {}),
+    ...(profile === TOWN_V2_PROFILE
+      ? {
+          ...TOWN_V2_FEATURES,
+          // One district unless the founder says otherwise; two or more bring the transit network.
+          ...((seed.districts ?? 1) >= 2 ? TOWN_V2_TRANSIT : {}),
+        }
+      : {}),
   });
   return { ...manifest, provenance: { ...manifest.provenance, runProfile: profile } };
-}
-
-/**
- * town-v2 runs a transit network, which needs two or more districts: the districts the population
- * needs, at least two, unless the founder named a number (checked by the manifest).
- */
-function townV2Districts(seed: {
-  readonly definition?: Pick<typeof TOWN_DEFINITION_V0, 'spatial' | 'founding'>;
-  readonly count?: number;
-  readonly districts?: number;
-}): { readonly districts?: number } {
-  if (seed.districts !== undefined) return {};
-  const spatial = (seed.definition ?? TOWN_DEFINITION_V0).spatial;
-  // An explicit layout names its own settlements (the manifest refuses a single one).
-  if (spatial.layout !== 'replicated-districts') return {};
-  const population = (seed.definition ?? TOWN_DEFINITION_V0).founding.population;
-  const count = population.kind === 'explicit' ? population.residents.length : (seed.count ?? 3);
-  return { districts: Math.max(2, minimumTownSettlements(spatial, count)) };
 }

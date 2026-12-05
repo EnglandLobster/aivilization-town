@@ -34,6 +34,7 @@ import {
   isEnterpriseOperational,
   unpaidEarnedMicros,
   type EnterpriseDomainEvent,
+  type EnterpriseState,
 } from '@aivilization/enterprise';
 import {
   applyEstateMaterialEvent,
@@ -437,15 +438,7 @@ function settlementPayload(
     cmp(a.enterpriseId, b.enterpriseId),
   )) {
     if (e.status === 'closed' || e.ownerAgentId !== id) continue;
-    const reason = e.control
-      ? 'enterprise-under-explicit-management'
-      : e.employeeAgentIds.length
-        ? 'enterprise-has-employees'
-        : hasProtectedEarnedLabor(e)
-          ? 'enterprise-earned-wages-unpaid'
-          : hasOpenEnterpriseObligations(w, e.enterpriseId)
-            ? 'enterprise-resource-obligations-open'
-            : undefined;
+    const reason = enterpriseClosureBlocker(w, e);
     if (reason) {
       kept.push({ kind: 'enterprise', id: e.enterpriseId, reason });
       continue;
@@ -646,6 +639,18 @@ function settlementPayload(
     ...(recalledParcels.length ? { recalledParcels } : {}),
   };
 }
+/** Why a dead owner's wholly-owned enterprise cannot close with the estate; undefined: it closes. */
+function enterpriseClosureBlocker(
+  w: WorldProjection,
+  enterprise: EnterpriseState,
+): string | undefined {
+  if (enterprise.control) return 'enterprise-under-explicit-management';
+  if (enterprise.employeeAgentIds.length) return 'enterprise-has-employees';
+  if (hasProtectedEarnedLabor(enterprise)) return 'enterprise-earned-wages-unpaid';
+  if (hasOpenEnterpriseObligations(w, enterprise.enterpriseId))
+    return 'enterprise-resource-obligations-open';
+  return undefined;
+}
 function hasOpenEnterpriseObligations(w: WorldProjection, enterpriseId: string) {
   return (
     Object.values(w.materials?.reservations?.records ?? {}).some(
@@ -716,7 +721,22 @@ export function applyResidentEstateProjection(
       goodsDelta.set(holderKey(h), bag);
     }
   }
-  const closing = new Set(p.closedEnterprises);
+  const expectedClosedEnterpriseIds = Object.values(w.enterprises)
+    .filter(
+      (enterprise) =>
+        enterprise.status !== 'closed' &&
+        enterprise.ownerAgentId === id &&
+        enterpriseClosureBlocker(w, enterprise) === undefined,
+    )
+    .map((enterprise) => enterprise.enterpriseId)
+    .sort();
+  const recordedClosedEnterpriseIds = [...p.closedEnterprises].sort();
+  if (
+    expectedClosedEnterpriseIds.length !== recordedClosedEnterpriseIds.length ||
+    expectedClosedEnterpriseIds.some((id, index) => id !== recordedClosedEnterpriseIds[index])
+  )
+    fail('estate-closed-enterprise-set-mismatch');
+  const closing = new Set(expectedClosedEnterpriseIds);
   for (const recalled of p.recalledParcels ?? [])
     if (!closing.has(recalled.enterpriseId)) fail('estate-recalled-parcel-of-open-enterprise');
   // Replay asks the owning commerce rules what every order must become; it never keeps a second
@@ -764,7 +784,7 @@ export function applyResidentEstateProjection(
         commodity: move.commodity,
         quantity: move.quantity,
       });
-    for (const enterpriseId of p.closedEnterprises) {
+    for (const enterpriseId of expectedClosedEnterpriseIds) {
       const closure = closeCommerceOfEnterprise(w.residentCommerce, enterpriseId, at);
       for (const event of closure.events)
         if (event.type === 'OrderChanged') expectedOrders.set(event.order.id, event.order);
@@ -794,7 +814,7 @@ export function applyResidentEstateProjection(
     .filter((move) => move.reason === 'commerce-closed')
     .map((move) => ({ from: holderKey(move.from), to: holderKey(move.to), amount: move.amount }));
   const actualClosureGoods = p.goods
-    .filter((move) => move.reason === 'commerce-closed' || move.reason === 'parcel-cancelled')
+    .filter((move) => move.from.kind === 'parcel' || move.from.kind === 'escrow')
     .map((move) => ({
       from: holderKey(move.from),
       to: holderKey(move.to),
@@ -958,7 +978,7 @@ export function applyResidentEstateProjection(
     };
   }
   // 3. Enterprises closing with the estate: everything they hold leaves with the recorded moves.
-  for (const enterpriseId of p.closedEnterprises) {
+  for (const enterpriseId of expectedClosedEnterpriseIds) {
     const e = next.enterprises[enterpriseId];
     if (
       !e ||

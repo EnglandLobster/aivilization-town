@@ -472,7 +472,7 @@ test('P1-7: a settlement acceptance without actorId cannot replay for an enterpr
     },
   };
   expect(() => applyWorldEvent(before, forgedStatement)).toThrow(
-    'commerce-settlement-statement-mismatch',
+    /commerce-settlement-(order|statement)-mismatch/,
   );
   const transactions = event.payload.transactions.map((transaction) => ({
     ...transaction,
@@ -486,4 +486,58 @@ test('P1-7: a settlement acceptance without actorId cannot replay for an enterpr
   expect(() => applyWorldEvent(before, forgedCash)).toThrow(
     'commerce-settlement-cash-endpoint-mismatch',
   );
+});
+
+test('P1-7: a seller going bankrupt after proposing settles 2 + 3 and replays exactly', () => {
+  const sim = new Sim(baseWorld());
+  expect(sim.run('owner', { ...publishEnterprise, unitPrice: 5, maxQuantity: 1 }).accepted).toBe(
+    true,
+  );
+  expect(
+    sim.run('buyer', {
+      type: 'orders.create',
+      id: 'o',
+      offerId: 'ent-offer',
+      offerRevision: 1,
+      quantity: 1,
+    }).accepted,
+  ).toBe(true);
+  expect(sim.run('owner', { type: 'orders.accept', id: 'o', expectedRevision: 1 }).accepted).toBe(
+    true,
+  );
+  expect(sim.run('buyer', { type: 'orders.pay', id: 'o', expectedRevision: 2 }).accepted).toBe(
+    true,
+  );
+  expect(
+    sim.run('owner', {
+      type: 'orders.propose-settlement',
+      id: 'o',
+      expectedRevision: 3,
+      amount: 2,
+      content: 'split',
+    }).accepted,
+  ).toBe(true);
+  sim.world = {
+    ...sim.world,
+    enterprises: {
+      ...sim.world.enterprises,
+      ent: { ...sim.world.enterprises.ent!, status: 'bankrupt' },
+    },
+  };
+  const before = sim.world;
+  const accepted = sim.run('buyer', {
+    type: 'orders.respond-settlement',
+    id: 'o',
+    expectedRevision: 4,
+    accept: true,
+  });
+  expect(accepted.accepted).toBe(true);
+  if (!accepted.accepted) return;
+  expect(sim.world.residentCommerce!.orders.o).toMatchObject({
+    status: 'settled',
+    escrow: 0,
+    refunded: 5,
+  });
+  const event = accepted.events.find((e) => e.type === 'ResidentCommerceCommitted')!;
+  expect(() => applyWorldEvent(before, event)).not.toThrow();
 });

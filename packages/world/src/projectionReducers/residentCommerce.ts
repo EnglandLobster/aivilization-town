@@ -2,6 +2,8 @@ import {
   applyCommerceEvent,
   commerceEscrowBalance,
   commerceEscrowStock,
+  decideCommerce,
+  type CommercePorts,
   type CommerceState,
 } from '@aivilization/commerce';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
@@ -27,6 +29,87 @@ export function applyResidentCommerceProjection(
       const previous = state?.orders[event.order.id];
       const before = previous?.settlement;
       const after = event.order.settlement;
+      const strictAccept =
+        previous !== undefined &&
+        before?.status === 'proposed' &&
+        event.order.status === 'settled' &&
+        (previous.sellerAccount !== undefined || before.proposedByRole !== undefined);
+      if (strictAccept && state) {
+        const actor = e.payload.actorId;
+        if (actor === undefined) throw new Error('commerce-settlement-actor-required');
+        const enterprisePort: NonNullable<CommercePorts['enterprise']> = {
+          exists: (id) => Object.hasOwn(w.enterprises, id),
+          operational: (id) => {
+            const enterprise = w.enterprises[id];
+            return enterprise !== undefined && isEnterpriseOperational(enterprise);
+          },
+          mayAct: (residentId, enterpriseId) => {
+            const enterprise = w.enterprises[enterpriseId];
+            return (
+              enterprise !== undefined && enterpriseMayOperate(enterprise, residentId, 'trade')
+            );
+          },
+          insider: () => false,
+          balance: (id) => w.enterprises[id]?.balance ?? 0,
+          stock: (id, commodity) => w.enterprises[id]?.inventory[commodity] ?? 0,
+        };
+        const ports: CommercePorts = {
+          exists: (id) => Object.hasOwn(w.agents, id),
+          balance: (id) => w.agents[id]?.balance ?? 0,
+          stock: (id, commodity) => w.agents[id]?.inventory[commodity] ?? 0,
+          coLocated: () => false,
+          commodityExists: () => true,
+          enterprise: enterprisePort,
+        };
+        const expected = decideCommerce(
+          state,
+          actor,
+          e.occurredAt,
+          {
+            type: 'orders.respond-settlement',
+            id: event.order.id,
+            expectedRevision: previous.revision,
+            accept: true,
+          },
+          ports,
+          `${e.id}:settlement`,
+        );
+        if (!expected.accepted)
+          throw new Error(`commerce-settlement-decision-refused:${expected.reason}`);
+        const expectedOrder = expected.events.find(
+          (candidate): candidate is Extract<typeof candidate, { type: 'OrderChanged' }> =>
+            candidate.type === 'OrderChanged',
+        );
+        if (
+          !expectedOrder ||
+          canonicalJsonDigest(expectedOrder.order) !== canonicalJsonDigest(event.order)
+        )
+          throw new Error('commerce-settlement-order-mismatch');
+        const transactionShape = (
+          transactions: readonly {
+            entries: readonly { account: { accountId: string; sector: string }; amount: number }[];
+          }[],
+        ) =>
+          transactions.map((transaction) =>
+            transaction.entries.map((entry) => ({
+              accountId: entry.account.accountId,
+              sector: entry.account.sector,
+              amount: entry.amount,
+            })),
+          );
+        if (
+          canonicalJsonDigest(transactionShape(expected.transactions)) !==
+          canonicalJsonDigest(transactionShape(e.payload.transactions))
+        )
+          throw new Error('commerce-settlement-cash-endpoint-mismatch');
+        if (
+          canonicalJsonDigest(expected.stockTransfers) !==
+          canonicalJsonDigest(e.payload.stockTransfers)
+        )
+          throw new Error('commerce-settlement-stock-endpoint-mismatch');
+        state = applyCommerceEvent(state, event);
+        continue;
+      }
       if (previous && before && after?.status === 'accepted') {
         const strict =
           previous.sellerAccount !== undefined ||

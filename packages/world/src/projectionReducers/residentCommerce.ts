@@ -18,12 +18,22 @@ export function applyResidentCommerceProjection(
     throw new Error('unsupported-commerce-policy');
   let state: CommerceState | undefined = w.residentCommerce;
   for (const event of e.payload.events) {
-    if (event.type === 'OrderChanged' && e.payload.actorId !== undefined) {
+    if (event.type === 'OrderChanged') {
       const previous = state?.orders[event.order.id];
       const before = previous?.settlement;
       const after = event.order.settlement;
       if (previous && before && after?.status === 'accepted') {
+        const strict =
+          previous.sellerAccount !== undefined ||
+          before.proposedByRole !== undefined ||
+          after.respondedByRole !== undefined ||
+          after.respondedBy !== undefined;
         const actor = e.payload.actorId;
+        if (strict && actor === undefined) throw new Error('commerce-settlement-actor-required');
+        if (actor === undefined) {
+          state = applyCommerceEvent(state, event);
+          continue;
+        }
         const seller =
           previous.sellerAccount === undefined
             ? previous.sellerId === actor
@@ -41,6 +51,8 @@ export function applyResidentCommerceProjection(
           before.proposedByRole ?? (before.authorId === previous.buyerId ? 'buyer' : 'seller');
         if (
           role === undefined ||
+          (strict && after.respondedBy !== actor) ||
+          (strict && after.respondedByRole !== role) ||
           (after.respondedBy !== undefined && after.respondedBy !== actor) ||
           (after.respondedByRole !== undefined && after.respondedByRole !== role) ||
           role === proposedBy

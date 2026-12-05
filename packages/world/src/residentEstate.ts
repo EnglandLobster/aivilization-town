@@ -724,15 +724,19 @@ export function applyResidentEstateProjection(
       if (ev.type === 'OrderChanged') {
         const previous = state.orders[ev.order.id];
         const seller = previous?.sellerAccount && w.enterprises[previous.sellerAccount.id];
-        if (
-          previous &&
-          seller &&
-          !isEnterpriseOperational(seller) &&
-          !['pending', 'accepted', 'paid'].includes(previous.status) &&
-          (ev.order.status !== 'refunded' ||
-            !near(ev.order.refunded, previous.refunded + previous.escrow))
-        )
-          fail('estate-commerce-stopped-enterprise-payee');
+        if (previous && seller && !isEnterpriseOperational(seller)) {
+          const delivered =
+            previous.status === 'delivered' ||
+            (previous.status === 'disputed' && previous.delivered);
+          const finalState = delivered
+            ? ev.order.status === 'refunded' &&
+              near(ev.order.refunded, previous.refunded + previous.escrow)
+            : ev.order.status === 'cancelled';
+          if (!finalState) fail('estate-commerce-stopped-enterprise-final-state');
+          // No escrow may be recorded as received by a stopped enterprise.
+          if ((cashDelta.get(`enterprise:${previous.sellerAccount!.id}`) ?? 0) > 1e-9)
+            fail('estate-commerce-stopped-enterprise-payee');
+        }
       }
       state = applyCommerceEvent(state, ev);
     }
@@ -842,6 +846,19 @@ export function applyResidentEstateProjection(
       e.employeeAgentIds.length
     )
       fail('estate-enterprise-closure-source-mismatch');
+    const expectedParcels = Object.values(w.residentLogistics?.parcels ?? {})
+      .filter((parcel) => parcel.senderAccount?.id === enterpriseId && parcel.status === 'sent')
+      .map((parcel) => parcel.id)
+      .sort();
+    const recordedParcels = (p.recalledParcels ?? [])
+      .filter((parcel) => parcel.enterpriseId === enterpriseId)
+      .map((parcel) => parcel.id)
+      .sort();
+    if (
+      expectedParcels.length !== recordedParcels.length ||
+      expectedParcels.some((parcelId, index) => parcelId !== recordedParcels[index])
+    )
+      fail('estate-recalled-parcel-set-mismatch');
     const out: Record<string, number> = {};
     for (const [k, q] of Object.entries(e!.inventory)) if (q) out[k] = -q;
     if (

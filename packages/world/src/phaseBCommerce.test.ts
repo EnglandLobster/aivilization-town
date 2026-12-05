@@ -428,3 +428,33 @@ test('C-T14: the event sequence replays to the same projection', () => {
   expect(replayed).toEqual(sim.world);
   expect(commerceEscrowStock(replayed.residentCommerce).Apple ?? 0).toBe(2);
 });
+
+test('P1-7: a settlement acceptance without actorId cannot replay for an enterprise order', () => {
+  const sim = new Sim(baseWorld());
+  expect(sim.run('owner', publishEnterprise).accepted).toBe(true);
+  enterpriseOrder(sim, 'o');
+  expect(
+    sim.run('owner', {
+      type: 'orders.propose-settlement',
+      id: 'o',
+      expectedRevision: 4,
+      amount: 5,
+      content: 'seller proposal',
+    }).accepted,
+  ).toBe(true);
+  const before = sim.world;
+  const accepted = sim.run('buyer', {
+    type: 'orders.respond-settlement',
+    id: 'o',
+    expectedRevision: 5,
+    accept: true,
+  });
+  expect(accepted.accepted).toBe(true);
+  if (!accepted.accepted) return;
+  const event = accepted.events.find((e) => e.type === 'ResidentCommerceCommitted')!;
+  if (event.type !== 'ResidentCommerceCommitted') throw Error('no commerce commit');
+  const { actorId: _actor, ...payload } = event.payload;
+  void _actor;
+  const forged = { ...event, payload };
+  expect(() => applyWorldEvent(before, forged)).toThrow('commerce-settlement-actor-required');
+});

@@ -449,4 +449,14 @@ test('P1-6: only the enterprise’s current manager ships its order', () => {
       enterpriseMayAct: mayAct,
     }).accepted,
   ).toBe(true);
+  // The buyer joining the seller firm still cannot ship their own order.
+  operators.add('buyer');
+  expect(
+    decideOrderShipment(s, 'buyer', 0, {
+      id: 'o',
+      expectedRevision: 3,
+      parcelId: 'parcel-1',
+      enterpriseMayAct: mayAct,
+    }),
+  ).toMatchObject({ accepted: false });
 });

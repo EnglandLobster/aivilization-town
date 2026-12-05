@@ -18,6 +18,8 @@ import {
   type OfficeChecks,
   type OfficeScale,
 } from './offices';
+import { assertLiveElectorateRule } from './electorate';
+import type { OfficeNotice } from './officeNotice';
 import { publicServicesGrant, publicTransitGrant } from './housing';
 import {
   assertValidTaxPolicy,
@@ -100,13 +102,19 @@ function scaledGrantValid<S>(
   }
   return publicEqual(grant, scaled(scale));
 }
-/** The public-offices-v3 grant its own (valid) scale and checks give, exactly. */
+/** The public-offices-v3/v4 grant its own (valid) scale, checks and notice give, exactly. */
 function checkedOfficesGrantValid(grant: object): boolean {
   if (!('scale' in grant) || !('checks' in grant)) return false;
   try {
     return publicEqual(
       grant,
-      publicOfficesGrant(grant.scale as OfficeScale, grant.checks as OfficeChecks),
+      'notice' in grant
+        ? publicOfficesGrant(
+            grant.scale as OfficeScale,
+            grant.checks as OfficeChecks,
+            grant.notice as OfficeNotice,
+          )
+        : publicOfficesGrant(grant.scale as OfficeScale, grant.checks as OfficeChecks),
     );
   } catch {
     return false;
@@ -250,22 +258,47 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
       ),
   );
 }
-export function assertPublicProcedure(p: PublicProcedure, grant: PublicJurisdictionGrant) {
-  keys(p, [
-    'electorate',
-    'minimumTurnout',
-    'minimumYes',
-    'allowVoteChanges',
-    'minimumVotingMs',
-    'maximumVotingMs',
-    'executionWindowMs',
-    'executors',
-  ]);
-  ids(p.electorate);
-  require(p.electorate.every((a) => grant.residents.includes(a)));
+export function assertPublicProcedure(
+  p: PublicProcedure,
+  grant: PublicJurisdictionGrant,
+  options: { readonly snapshot?: boolean } = {},
+) {
+  keys(
+    p,
+    [
+      'electorate',
+      'minimumTurnout',
+      'minimumYes',
+      'allowVoteChanges',
+      'minimumVotingMs',
+      'maximumVotingMs',
+      'executionWindowMs',
+      'executors',
+    ],
+    ['electorateRule'],
+  );
+  const rule = p.electorateRule;
+  if (rule !== undefined) assertLiveElectorateRule(rule);
+  if (options.snapshot && rule !== undefined) {
+    // A live proposal's electorate is a snapshot of the residents present when it opened: it may
+    // name residents outside the founding grant, but it is still a sorted, unique list of ids.
+    require(
+      isArray(p.electorate) &&
+        p.electorate.length > 0 &&
+        p.electorate.every(publicId) &&
+        new Set(p.electorate).size === p.electorate.length &&
+        p.electorate.every((id, i) => i === 0 || p.electorate[i - 1]! < id),
+    );
+  } else {
+    ids(p.electorate);
+    require(p.electorate.every((a) => grant.residents.includes(a)));
+  }
   require(
     [p.minimumTurnout, p.minimumYes].every(
-      (n) => Number.isSafeInteger(n) && n >= 1 && n <= p.electorate.length,
+      (n) =>
+        Number.isSafeInteger(n) &&
+        n >= 1 &&
+        (options.snapshot && rule !== undefined ? true : n <= p.electorate.length),
     ),
   );
   require(typeof p.allowVoteChanges === 'boolean');

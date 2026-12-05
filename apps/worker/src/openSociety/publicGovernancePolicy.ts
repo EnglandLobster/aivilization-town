@@ -11,7 +11,9 @@ import {
   foundingPublicOffices,
   officeLeversOf,
   TOWN_COURTS_CHECKED_VERSION,
+  type LiveElectorateRule,
   type OfficeChecks,
+  type OfficeNotice,
   type PublicOffice,
 } from '@aivilization/governance';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
@@ -65,6 +67,10 @@ export function seedPublicGovernance(
     courts?: boolean;
     /** public-offices-v3: the checks the offices are held to; absent: v1/v2. */
     officeChecks?: OfficeChecks;
+    /** public-offices-v4: notices before a setting act or large payment takes effect. */
+    officeNotice?: OfficeNotice;
+    /** public-electorate-live-v1: proposals count the residents still in town, by share. */
+    liveElectorate?: LiveElectorateRule;
     /** town-courts-v3: rulings bounded by the record; absent: v1/v2. */
     courtChecks?: boolean;
   } = {},
@@ -93,6 +99,7 @@ export function seedPublicGovernance(
       maximumVotingMs: PUBLIC_GOVERNANCE_POLICY.maxVotingMs,
       executionWindowMs: 7 * 86400000,
       executors: 'electorate',
+      ...(options.liveElectorate ? { electorateRule: options.liveElectorate } : {}),
     },
   );
   const paid = options.payments ? enablePublicPaymentsAuthority(authority) : authority;
@@ -126,6 +133,7 @@ export function seedPublicGovernance(
           immigration,
           ...(scale.offices ? { scale: scale.offices } : {}),
           ...(options.officeChecks ? { checks: options.officeChecks } : {}),
+          ...(options.officeNotice ? { notice: options.officeNotice } : {}),
         })
       : paying,
     institutionPolicy: createAivilizationTownGovernancePolicy(definition),

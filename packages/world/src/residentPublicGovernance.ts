@@ -15,6 +15,13 @@ import {
   completePublicOfficeAct,
   decidePublicOfficeCommand,
   preparePublicOfficeAct,
+  dueOfficeNotices,
+  officeActAuthorization,
+  officeChecksOf,
+  officeDayBaseline,
+  officeNoticeMs,
+  officeNoticeOf,
+  officeParameterStepViolation,
   assertPublicActionForTown,
   publicActionNeedsCatalogs,
   type PublicAction,
@@ -26,6 +33,7 @@ import {
   type PublicProcedure,
   type PublicCommand,
   type PublicOfficeActContext,
+  type PublicResidency,
 } from '@aivilization/governance';
 import {
   enactPublicHousing,
@@ -39,6 +47,7 @@ import {
   type TownGovernancePolicy,
 } from '@aivilization/society';
 import type { WorldProjection } from './projection';
+import { applyWorldEvent } from './projection';
 import type { WorldEvent, GovernancePolicyChangedPayload } from './events';
 import { publicPolicyCommand } from './publicPolicyAction';
 import { decidePublicPayment, type PublicPaymentCommit } from './publicPayment';
@@ -325,6 +334,25 @@ function decidePublicEffects(
   }
   return { accepted: true, effects };
 }
+function effectsPayload(effects: PublicEffects) {
+  return {
+    ...(effects.principalChange ? { principalChange: effects.principalChange } : {}),
+    ...(effects.materialCommit ? { materialCommit: effects.materialCommit } : {}),
+    ...(effects.premisesCommit ? { premisesCommit: effects.premisesCommit } : {}),
+    ...(effects.policyChange ? { policyChange: effects.policyChange } : {}),
+    ...(effects.housingChange ? { housingChange: effects.housingChange } : {}),
+    ...(effects.employmentChange ? { employmentChange: effects.employmentChange } : {}),
+    ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
+    ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
+    ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
+    ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
+    ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
+    ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
+    ...(effects.logisticsChange ? { logisticsChange: effects.logisticsChange } : {}),
+    ...(effects.courtsChange ? { courtsChange: effects.courtsChange } : {}),
+    ...(effects.courtRuling ? { courtRuling: effects.courtRuling } : {}),
+  };
+}
 function committed(
   input: Context,
   eventId: string,
@@ -343,21 +371,7 @@ function committed(
         payload: {
           policyVersion: PUBLIC_GOVERNANCE_POLICY.version,
           events,
-          ...(effects.principalChange ? { principalChange: effects.principalChange } : {}),
-          ...(effects.materialCommit ? { materialCommit: effects.materialCommit } : {}),
-          ...(effects.premisesCommit ? { premisesCommit: effects.premisesCommit } : {}),
-          ...(effects.policyChange ? { policyChange: effects.policyChange } : {}),
-          ...(effects.housingChange ? { housingChange: effects.housingChange } : {}),
-          ...(effects.employmentChange ? { employmentChange: effects.employmentChange } : {}),
-          ...(effects.publicPayment ? { publicPayment: effects.publicPayment } : {}),
-          ...(effects.bankChange ? { bankChange: effects.bankChange } : {}),
-          ...(effects.immigrationChange ? { immigrationChange: effects.immigrationChange } : {}),
-          ...(effects.reliefChange ? { reliefChange: effects.reliefChange } : {}),
-          ...(effects.transitChange ? { transitChange: effects.transitChange } : {}),
-          ...(effects.servicesChange ? { servicesChange: effects.servicesChange } : {}),
-          ...(effects.logisticsChange ? { logisticsChange: effects.logisticsChange } : {}),
-          ...(effects.courtsChange ? { courtsChange: effects.courtsChange } : {}),
-          ...(effects.courtRuling ? { courtRuling: effects.courtRuling } : {}),
+          ...effectsPayload(effects),
         },
       }),
     ],
@@ -385,7 +399,11 @@ export function residentPublicGovernanceCommand(
   const at = input.projection.clock.now,
     c = input.command,
     eventId = `${input.requestId}:public`,
-    alive = (id: string) => Object.hasOwn(input.projection.agents, id);
+    alive = (id: string) => Object.hasOwn(input.projection.agents, id),
+    residency: PublicResidency = {
+      isResident: alive,
+      residents: () => Object.keys(input.projection.agents).sort(),
+    };
   if (c.type === 'stand' || c.type === 'withdraw-candidacy' || c.type === 'elect') {
     const d = decidePublicOfficeCommand(state.authority, input.actorId, at, c, alive);
     return d.accepted ? committed(input, eventId, d.events) : d;
@@ -403,7 +421,13 @@ export function residentPublicGovernanceCommand(
     if (!ready.accepted) return ready;
     const outsideTown = checkActionForTown(input, c.action);
     if (outsideTown) return outsideTown;
+    const notice = state.authority.offices
+      ? officeNoticeOf(state.authority.offices.policy)
+      : undefined;
+    const noticeMs = notice ? officeNoticeMs(notice, c.action, context?.treasury ?? 0) : undefined;
     const replaced = standingSetting(input.projection, c.action.kind, input.standingPolicies);
+    // public-offices-v4: an announced act is still decided now as a feasibility check; only the
+    // recorded effect waits for its deadline.
     const d = decidePublicEffects(input, ready.authorization, eventId);
     if (!d.accepted) return d;
     const complete = completePublicOfficeAct(state.authority, {
@@ -413,13 +437,14 @@ export function residentPublicGovernanceCommand(
       action: c.action,
       ...(c.text === undefined ? {} : { text: c.text }),
       effectIds: [eventId],
-      ...(replaced ? { replaced: replaced.action } : {}),
+      ...(replaced && noticeMs === undefined ? { replaced: replaced.action } : {}),
       context,
     });
-    return complete.accepted ? committed(input, eventId, complete.events, d.effects) : complete;
+    if (!complete.accepted) return complete;
+    return committed(input, eventId, complete.events, noticeMs === undefined ? d.effects : {});
   }
   if (c.type !== 'execute') {
-    const d = decidePublicCommand(state.authority, input.actorId, at, c, alive);
+    const d = decidePublicCommand(state.authority, input.actorId, at, c, alive, residency);
     if (!d.accepted) return d;
     const outsideTown = c.type === 'propose' ? checkActionForTown(input, c.action) : undefined;
     return outsideTown ?? committed(input, eventId, d.events);
@@ -430,6 +455,7 @@ export function residentPublicGovernanceCommand(
     at,
     c.id,
     c.expectedRevision,
+    residency,
   );
   if (!ready.accepted) return ready;
   let effective = ready.proposal;
@@ -451,6 +477,7 @@ export function residentPublicGovernanceCommand(
     c.id,
     c.expectedRevision,
     [eventId],
+    residency,
   );
   if (!complete.accepted) return complete;
   return committed(input, eventId, complete.events, d.effects);
@@ -460,4 +487,91 @@ export function invalidatedOfficeAct(s: PublicGovernanceState, id: string) {
   if (Object.hasOwn(s.proposals, id) || !s.offices || !Object.hasOwn(s.offices.acts, id))
     return undefined;
   return s.offices.acts[id];
+}
+
+/**
+ * public-offices-v4: the published acts whose deadline has arrived, each re-decided on the world of
+ * that instant and recorded in force (with its effects) or lapsed (with a reason). One
+ * `ResidentPublicGovernanceCommitted` per act, applied in order so a later act sees the earlier
+ * effect. This does not re-run a ballot or invent a decision: the act was already issued.
+ */
+export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
+  const offices = input.projection.publicGovernance?.authority.offices;
+  if (!offices) return [];
+  const due = dueOfficeNotices(offices, input.projection.clock.now);
+  const events: WorldEvent[] = [];
+  let working = input.projection;
+  for (const [index, act] of due.entries()) {
+    const at = working.clock.now;
+    const eventId = `${input.requestId}:notice:${act.id}`;
+    const state = working.publicGovernance!;
+    const office = state.authority.offices!;
+    const seat = office.seats[act.officeId];
+    const lapsed = (reason: string): PublicGovernanceEvent => ({
+      type: 'PublicOfficeNoticeEnded',
+      actId: act.id,
+      previousRevision: act.revision,
+      at,
+      outcome: 'lapsed',
+      reason,
+    });
+    let governance: PublicGovernanceEvent;
+    let effects: PublicEffects = {};
+    if (
+      !seat?.holder ||
+      seat.holder.residentId !== act.holderId ||
+      !Object.hasOwn(working.agents, act.holderId)
+    ) {
+      governance = lapsed('holder-no-longer-in-office');
+    } else {
+      const outsideTown = checkActionForTown({ ...input, projection: working }, act.action);
+      const replaced = standingSetting(working, act.action.kind, input.standingPolicies);
+      const checks = officeChecksOf(office.policy);
+      const stepTooLarge =
+        !!checks &&
+        !!replaced &&
+        !!officeParameterStepViolation(
+          officeDayBaseline(office, act.action.kind, at) ?? replaced.action,
+          act.action,
+          checks.maxParameterStep,
+        );
+      if (outsideTown) governance = lapsed(outsideTown.reason);
+      else if (stepTooLarge) governance = lapsed('public-office-parameter-step-too-large');
+      else {
+        const proposal = officeActAuthorization(state.authority, act);
+        const d = decidePublicEffects(
+          { ...input, projection: working, actorId: act.holderId },
+          proposal,
+          eventId,
+        );
+        if (!d.accepted) governance = lapsed(d.reason);
+        else {
+          effects = d.effects;
+          governance = {
+            type: 'PublicOfficeNoticeEnded',
+            actId: act.id,
+            previousRevision: act.revision,
+            at,
+            outcome: 'in-force',
+            ...(replaced ? { replaced: replaced.action } : {}),
+          };
+        }
+      }
+    }
+    const event = createEventEnvelope({
+      id: eventId,
+      simulationId: input.simulationId,
+      type: 'ResidentPublicGovernanceCommitted' as const,
+      sequence: input.nextSequence + index,
+      occurredAt: at,
+      payload: {
+        policyVersion: PUBLIC_GOVERNANCE_POLICY.version,
+        events: [governance],
+        ...effectsPayload(effects),
+      },
+    });
+    events.push(event);
+    working = applyWorldEvent(working, event);
+  }
+  return events;
 }

@@ -29,6 +29,7 @@ import {
 } from './residentCommerce';
 import { enableOutsideTraderEvent } from './outsideTrader';
 import { handleAgentCloseEnterpriseCommand } from './handlers/enterprise';
+import { applyResidentCommerceProjection } from './projectionReducers/residentCommerce';
 import { closureInventoryValue } from './townSafeguards';
 
 /**
@@ -540,4 +541,55 @@ test('P1-7: a seller going bankrupt after proposing settles 2 + 3 and replays ex
   });
   const event = accepted.events.find((e) => e.type === 'ResidentCommerceCommitted')!;
   expect(() => applyWorldEvent(before, event)).not.toThrow();
+});
+
+test('P1-7: a proved court ruling applies over a proposed settlement while ordinary replay still checks', () => {
+  const sim = new Sim(baseWorld());
+  expect(sim.run('owner', publishEnterprise).accepted).toBe(true);
+  enterpriseOrder(sim, 'o');
+  expect(
+    sim.run('owner', {
+      type: 'orders.propose-settlement',
+      id: 'o',
+      expectedRevision: 4,
+      amount: 5,
+      content: 'pending split',
+    }).accepted,
+  ).toBe(true);
+  const division = decideCourtEscrowDivision(sim.world.residentCommerce!, {
+    record: { kind: 'order', id: 'o' },
+    toFirst: 5,
+    caseId: 'case-1',
+    judgeId: 'judge',
+    at: 100,
+    transactionId: 'court',
+    enterprise: { operational: () => true },
+  });
+  if (!division.accepted) throw Error(division.reason);
+  const event = createEventEnvelope({
+    id: 'court-ruling-commerce',
+    simulationId: SIM,
+    sequence: 1,
+    occurredAt: 100,
+    type: 'ResidentCommerceCommitted',
+    payload: {
+      policyVersion: 'resident-commerce-v1' as const,
+      events: division.events,
+      transactions: division.transactions,
+      stockTransfers: division.stockTransfers,
+    },
+  });
+  expect(() => applyResidentCommerceProjection(sim.world, event)).toThrow(
+    'commerce-settlement-actor-required',
+  );
+  const moved = applyResidentCommerceProjection(sim.world, event, {
+    verifiedCourtRuling: true,
+  });
+  expect(moved).toBeDefined();
+  expect(moved!.residentCommerce!.orders.o).toMatchObject({
+    status: 'settled',
+    escrow: 0,
+    stockHeld: 0,
+    ruledBy: 'case-1',
+  });
 });

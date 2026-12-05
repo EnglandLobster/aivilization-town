@@ -350,11 +350,15 @@ export function applyCourtRulingEffect(
   if (!expected.accepted || !publicEqual(expected.commit, recorded))
     throw Error('court-ruling-proof-mismatch');
   const moved = recorded.commerce
-    ? applyResidentCommerceProjection(w, {
-        ...e,
-        type: 'ResidentCommerceCommitted',
-        payload: recorded.commerce,
-      })
+    ? applyResidentCommerceProjection(
+        w,
+        {
+          ...e,
+          type: 'ResidentCommerceCommitted',
+          payload: recorded.commerce,
+        },
+        { verifiedCourtRuling: true },
+      )
     : w;
   if (!moved) throw Error('court-ruling-proof-mismatch');
   return { ...moved, publicCourts: applyCourtEvent(moved.publicCourts!, recorded.event) };

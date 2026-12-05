@@ -19,6 +19,8 @@ import { recordTownPrices } from '../outsideTrader';
 export function applyResidentCommerceProjection(
   w: WorldProjection,
   e: WorldEvent,
+  /** Internal: the court has already proved this ruling; its settlement is not a bilateral answer. */
+  options?: { readonly verifiedCourtRuling?: boolean },
 ): WorldProjection | undefined {
   if (e.type !== 'ResidentCommerceCommitted') return undefined;
   if (e.payload.policyVersion !== 'resident-commerce-v1')
@@ -30,6 +32,7 @@ export function applyResidentCommerceProjection(
       const before = previous?.settlement;
       const after = event.order.settlement;
       const strictAccept =
+        options?.verifiedCourtRuling !== true &&
         previous !== undefined &&
         before?.status === 'proposed' &&
         event.order.status === 'settled' &&

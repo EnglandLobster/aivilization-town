@@ -1375,13 +1375,22 @@ export class OpenSocietyRuntime {
   private settleOfficeNotices(): void {
     const at = this.state.world.clock.now;
     const requestId = `office-notices-${at}-${this.state.revision}`;
+    const policies = this.policiesFor(this.state.world);
+    const catalogs = publicTermsCatalogsOf(policies);
     const events = publicOfficeNoticesDueEvents({
       projection: this.state.world,
       actorId: 'system',
       simulationId: this.manifest.simulationId,
       requestId,
       nextSequence: this.state.worldSequence + 1,
-      standingPolicies: this.policiesFor(this.state.world),
+      standingPolicies: policies,
+      ...(catalogs === undefined ? {} : { catalogs }),
+      // The deadline re-decides the beneficiary relation on the world of that instant: a holder
+      // who joined the recipient during the notice must not be paid by their own office.
+      memberCollectives: (residentId) =>
+        Object.values(this.state.collectives?.charters ?? {})
+          .filter((charter) => charter.members.includes(residentId))
+          .map((charter) => charter.id),
     });
     if (events.length === 0) return;
     this.systemCommit(
@@ -1822,7 +1831,11 @@ export class OpenSocietyRuntime {
 }
 import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
-import { publicOfficesSettledEvent, publicOfficeNoticesDueEvents } from '@aivilization/world';
+import {
+  publicOfficesSettledEvent,
+  publicOfficeNoticesDueEvents,
+  publicTermsCatalogsOf,
+} from '@aivilization/world';
 import { decideGovernanceRollCall, nextGovernanceRollCallAt } from './governanceRollCall';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';

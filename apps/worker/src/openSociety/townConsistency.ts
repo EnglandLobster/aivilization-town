@@ -67,7 +67,7 @@ import {
 } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../experimentalFeatures';
 import { openTownFeatures } from './openTownFeatures';
-import { townOfficeChecks } from './manifest';
+import { townOfficeChecks, townOutsideDirectionalFee } from './manifest';
 import { assertTownSafeguardsState } from '@aivilization/world';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
@@ -129,9 +129,7 @@ export function assertTownConsistency(
       throw Error('outside-directional-fee-requires-outside-trader-v2');
     if (world.outsideTrader.fee.liquidity !== 'price-preserving')
       throw Error('unsupported-outside-directional-fee');
-    const expected =
-      definition.economy.outsideDirectionalFee ?? TOWN_PHASE_B_TERMS.outsideDirectionalFee;
-    if (!publicEqual(world.outsideTrader.fee, expected))
+    if (!publicEqual(world.outsideTrader.fee, townOutsideDirectionalFee(definition)))
       throw Error('inconsistent-outside-directional-fee');
   }
   if (world.residentCommerce?.counter && !world.residentCommerce.market)

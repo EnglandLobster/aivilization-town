@@ -1,5 +1,6 @@
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import {
   quoteOutsideTrade,
   residentCommerceEvent,
@@ -67,12 +68,20 @@ export function executeCommerceTool(
     );
   }
   const [group, operation] = name.split('.');
+  // An enterprise order concerns its current management, not only the resident who signed it.
+  const operatesSeller = (o: (typeof s.orders)[string]) =>
+    o.sellerAccount
+      ? (() => {
+          const e = state.world.enterprises[o.sellerAccount.id];
+          return e !== undefined && enterpriseMayOperate(e, actorId, 'trade');
+        })()
+      : o.sellerId === actorId;
   if (operation === 'list' || operation === 'read') {
     const records =
       group === 'offers'
         ? Object.values(s.offers)
         : group === 'orders'
-          ? Object.values(s.orders).filter((o) => o.buyerId === actorId || o.sellerId === actorId)
+          ? Object.values(s.orders).filter((o) => o.buyerId === actorId || operatesSeller(o))
           : group === 'payments'
             ? Object.values(s.requests).filter(
                 (r) => r.requesterId === actorId || r.payers.includes(actorId),

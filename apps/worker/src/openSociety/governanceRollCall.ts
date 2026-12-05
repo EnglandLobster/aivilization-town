@@ -145,19 +145,23 @@ export function decideGovernanceRollCall(
 } {
   const called: Record<string, true> = { ...state.called };
   const recent: Record<string, number[]> = {};
-  for (const [id, times] of Object.entries(state.recent))
-    recent[id] = times.filter((t) => t > at - DAY_MS);
+  for (const [id, times] of Object.entries(state.recent)) {
+    const kept = times.filter((t) => t > at - DAY_MS);
+    if (kept.length) recent[id] = kept;
+  }
+  const items = governanceRollCallItems(world, policy);
+  // Deterministic cleanup: a key that names no item in progress can never be called again.
+  const liveKeys = new Set(items.map((item) => item.key));
+  for (const key of Object.keys(called)) if (!liveKeys.has(key)) delete called[key];
   const calls: { residentId: string; reason: string }[] = [];
-  const due = governanceRollCallItems(world, policy)
-    .filter(
-      (item) =>
-        !Object.hasOwn(called, item.key) &&
-        item.callAt <= at &&
-        item.closesAt - policy.minRemainingMs > item.callAt,
-    )
+  const due = items
+    .filter((item) => !Object.hasOwn(called, item.key) && item.callAt <= at)
     .sort((a, b) => a.callAt - b.callAt || a.key.localeCompare(b.key, 'en'));
   for (const item of due) {
     called[item.key] = true;
+    // Use the actual processing instant: a late call with less than the minimum left is consumed
+    // without waking anybody, so time never stalls on it.
+    if (item.closesAt - at < policy.minRemainingMs) continue;
     if (item.to.length > policy.maxAddressees) continue;
     for (const residentId of item.to) {
       const history = recent[residentId] ?? [];

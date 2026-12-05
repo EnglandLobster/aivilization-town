@@ -29,6 +29,8 @@ const dying = (health: number): Body => ({ energy: 100, satiety: 0, health });
 
 function town(input: {
   count: number;
+  /** town-v2 for the phase B commerce/estate regression; interdependent otherwise. */
+  profile?: 'town-interdependent-v1' | 'town-v2';
   bodies?: Readonly<Record<number, Body>>;
   places?: Readonly<Record<number, string>>;
   inventory?: Readonly<Record<number, Readonly<Record<string, number>>>>;
@@ -39,7 +41,7 @@ function town(input: {
   const root = mkdtempSync(join(tmpdir(), 'estates-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'town-interdependent-v1',
+    profile: input.profile ?? 'town-interdependent-v1',
     count: input.count,
     seed: 'estates',
     initialization: 'settled',
@@ -116,6 +118,8 @@ function totals(w: WorldProjection) {
   for (const s of Object.values(w.materials?.stocks ?? {})) add(s.inventory);
   for (const o of Object.values(w.residentCommerce?.orders ?? {}))
     add({ [o.commodity]: o.stockHeld });
+  for (const o of Object.values(w.residentCommerce?.offers ?? {}))
+    if (o.counter && (o.shelf ?? 0) > 0) add({ [o.commodity]: o.shelf! });
   for (const c of Object.values(w.residentExits?.materials.records ?? {})) add(c.held);
   const money =
     Object.values(w.agents).reduce((n, a) => n + a.balance, 0) +
@@ -497,5 +501,76 @@ test('replay and reopening from a snapshot give the same town after settled deat
   expect(verified.stateDigest).toBe(before);
   expect(verified.snapshots.every((s) => s.status === 'equal')).toBe(true);
   t.reopen();
+  expectConservedAroundDeathsAndSettlements(t);
+});
+
+test('P1-9: an owner’s death settles the enterprise’s open orders and counter shelf, not orphaning them', () => {
+  const t = town({
+    count: 2,
+    profile: 'town-v2',
+    bodies: { 0: dying(10) },
+    places: { 0: 'market', 1: 'market' },
+  });
+  const [a, b] = t.ids as [string, string];
+  t.ok(a, 'world.found_enterprise', {
+    enterpriseId: 'ent',
+    name: 'Ent',
+    occupationName: 'Cleaner',
+    initialCapital: 100,
+    maxEmployees: 2,
+  });
+  t.ok(a, 'world.trade', {
+    side: 'buy',
+    commodityName: 'Apple',
+    quantity: 5,
+    enterpriseId: 'ent',
+  });
+  t.advance(300_000);
+  t.ok(a, 'offers.publish', {
+    id: 'normal',
+    kind: 'goods',
+    commodity: 'Apple',
+    description: 'firm apples',
+    unitPrice: 5,
+    maxQuantity: 3,
+    asEnterpriseId: 'ent',
+    deliveryMode: 'in-person',
+  });
+  t.ok(a, 'offers.publish', {
+    id: 'shelf',
+    kind: 'goods',
+    commodity: 'Apple',
+    description: 'counter apples',
+    unitPrice: 5,
+    maxQuantity: 3,
+    asEnterpriseId: 'ent',
+    placeId: 'market',
+    counter: true,
+    shelf: 2,
+  });
+  t.ok(b, 'orders.create', {
+    id: 'open-order',
+    offerId: 'normal',
+    offerRevision: 1,
+    quantity: 1,
+  });
+  t.ok(a, 'orders.accept', { id: 'open-order', expectedRevision: 1 });
+  const bBefore = t.w.agents[b]!.balance;
+  t.ok(b, 'orders.pay', { id: 'open-order', expectedRevision: 2 });
+  const escrow = commerceEscrowBalance(t.w.residentCommerce!);
+  expect(escrow).toBeGreaterThan(0);
+  t.advanceTo(6 * HOUR);
+  const { payload } = settlement(t, a);
+  expect(payload.closedEnterprises).toContain('ent');
+  expect(t.w.enterprises.ent!.status).toBe('closed');
+  expect(t.w.residentCommerce!.orders['open-order']).toMatchObject({
+    status: 'refunded',
+    escrow: 0,
+    stockHeld: 0,
+  });
+  expect(t.w.residentCommerce!.offers.shelf).toMatchObject({ active: false, shelf: 0 });
+  expect(t.w.agents[b]!.balance).toBeCloseTo(bBefore, 6);
+  expect(commerceEscrowBalance(t.w.residentCommerce!)).toBeCloseTo(0, 9);
+  expect(t.w.enterprises.ent!.inventory).toEqual({});
   expectConservedAroundDeathsAndSettlements(t);
 });

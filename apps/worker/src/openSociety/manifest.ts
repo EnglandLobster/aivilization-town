@@ -141,7 +141,10 @@ import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { GOVERNANCE_ROLL_CALL_VERSION } from './governanceRollCall';
 import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
-import { OUTSIDE_DIRECTIONAL_FEE_VERSION } from '@aivilization/economy';
+import {
+  OUTSIDE_DIRECTIONAL_FEE_VERSION,
+  type OutsideDirectionalFeePolicy,
+} from '@aivilization/economy';
 import { LIVE_ELECTORATE_VERSION, PUBLIC_OFFICES_NOTICE_VERSION } from '@aivilization/governance';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
@@ -215,7 +218,10 @@ export function openWorldPolicies(
     ),
   );
   // outside-market-trader-v1: the outside's own daily movement replaces the hourly reserve floors.
+  // A price-preserving town (outside-directional-fee-v1) still needs those floors: its v2
+  // rebalance runs at the hourly cadence and must see the real r.
   if (!world.outsideTrader) return composed;
+  if (world.outsideTrader.fee?.liquidity === 'price-preserving') return composed;
   const { externalMarket: _floors, ...withoutFloors } = composed;
   void _floors;
   return withoutFloors;
@@ -1005,13 +1011,7 @@ export function createOpenSocietyManifest(input: {
           ? { ...requireOutsideTraderTerms(definition), version: OUTSIDE_MARKET_TRADER_V2_VERSION }
           : requireOutsideTraderTerms(definition),
         seed,
-        ...(input.outsideDirectionalFee
-          ? {
-              fee:
-                definition.economy.outsideDirectionalFee ??
-                TOWN_PHASE_B_TERMS.outsideDirectionalFee,
-            }
-          : {}),
+        ...(input.outsideDirectionalFee ? { fee: townOutsideDirectionalFee(definition) } : {}),
         requestId: 'seed-outside-trader-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -1612,6 +1612,21 @@ import {
 } from '../townDefinitionTerms';
 import { requireFeatureTerms } from '../experimentalFeatures';
 import { OPEN_TOWN_COMMERCE_FEATURES, openTownFeatures } from './openTownFeatures';
+
+/**
+ * outside-directional-fee-v1: the definition's terms (else the phase B baseline), with the
+ * definition's real liquidity ratio recorded so replay can check the v2 λ bound.
+ */
+export function townOutsideDirectionalFee(
+  definition: Pick<TownDefinition, 'economy'>,
+): OutsideDirectionalFeePolicy {
+  return {
+    ...(definition.economy.outsideDirectionalFee ?? TOWN_PHASE_B_TERMS.outsideDirectionalFee),
+    maxLiquidityAdjustmentRatioPerCadence:
+      definition.economy.outsideDirectionalFee?.maxLiquidityAdjustmentRatioPerCadence ??
+      definition.economy.externalMarket.maxAdjustmentRatioPerCadence,
+  };
+}
 
 /** public-offices-v3 checks: the definition's (`scale.officeChecks`), else the baseline. */
 export function townOfficeChecks(definition: Pick<TownDefinition, 'scale'>): OfficeChecks {

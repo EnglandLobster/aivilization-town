@@ -1,5 +1,6 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { effectiveController } from '@aivilization/authority';
+import { enterpriseMayOperate } from '@aivilization/enterprise';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
 import { MENTION } from './publicRegistries';
 
@@ -199,10 +200,21 @@ function addressedRequests(
     }
     if (e.type === 'ResidentCommerceCommitted')
       for (const c of e.payload.events) {
-        // Every unsettled order step leaves the next move to the other side.
-        if (c.type === 'OrderChanged' && !SETTLED_ORDER.has(c.order.status))
-          out.push({ kind: 'order', id: c.order.id, to: [c.order.buyerId, c.order.sellerId] });
-        else if (
+        // Every unsettled order step leaves the next move to the other side. An enterprise order
+        // is the current management's, not only the resident who signed it.
+        if (c.type === 'OrderChanged' && !SETTLED_ORDER.has(c.order.status)) {
+          const sellerSide = c.order.sellerAccount
+            ? Object.keys(state.world.agents).filter((id) => {
+                const e = state.world.enterprises[c.order.sellerAccount!.id];
+                return e !== undefined && enterpriseMayOperate(e, id, 'trade');
+              })
+            : [c.order.sellerId];
+          out.push({
+            kind: 'order',
+            id: c.order.id,
+            to: [...new Set([c.order.buyerId, ...sellerSide])],
+          });
+        } else if (
           c.type === 'PaymentRequestChanged' &&
           !c.request.closed &&
           state.world.residentCommerce?.requests[c.request.id] === undefined

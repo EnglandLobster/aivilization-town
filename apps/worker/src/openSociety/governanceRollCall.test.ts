@@ -223,3 +223,24 @@ test('D-T8 an item with more addressees than the cap is called for nobody', () =
   expect(d.calls).toEqual([]);
   expect(nextGovernanceRollCallAt(world, d.next, policy)).toBeUndefined();
 });
+
+test('P2: a late call consumes the item without waking anybody, and the record is pruned', () => {
+  const world = fixture();
+  const policy: GovernanceRollCallPolicy = {
+    ...GOVERNANCE_ROLL_CALL_POLICY,
+    minRemainingMs: 2 * HOUR,
+  };
+  const late = now + 2 * HOUR;
+  const decision = decideGovernanceRollCall(world, { called: {}, recent: {} }, policy, late);
+  expect(decision.calls).toEqual([]);
+  expect(decision.next.called['vote:p']).toBe(true);
+  // A later decision keeps no key that names nothing in progress.
+  const after = decideGovernanceRollCall(
+    world,
+    { called: { 'vote:gone': true }, recent: { a: [late - 2 * 24 * HOUR] } },
+    policy,
+    late + 3 * HOUR,
+  );
+  expect(after.next.called['vote:gone']).toBeUndefined();
+  expect(after.next.recent.a).toBeUndefined();
+});

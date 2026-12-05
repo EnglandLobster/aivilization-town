@@ -20,7 +20,9 @@ import {
 import {
   calculateNetWorth,
   decayExternalTradeBalance,
+  EXTERNAL_MARKET_LIQUIDITY_V2_VERSION,
   rebalanceMarketPoolLiquidity,
+  rebalanceMarketPoolLiquidityPricePreserving,
   validateExternalTradePolicy,
   type ExternalMarketLiquidityPolicy,
   type ExternalTradePolicy,
@@ -1373,13 +1375,19 @@ function appendExternalMarketRebalanceEvents(input: {
     for (const [poolKey, pool] of [...pools.entries()].sort(([left], [right]) =>
       left.localeCompare(right),
     )) {
-      const decision = rebalanceMarketPoolLiquidity({ pool, policy });
+      const decision =
+        input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving'
+          ? rebalanceMarketPoolLiquidityPricePreserving({ pool, policy })
+          : rebalanceMarketPoolLiquidity({ pool, policy });
       if (decision.commodityReserveDelta === 0 && decision.currencyReserveDelta === 0) {
         continue;
       }
       input.events.push(
         makeEvent(input.input, input.events.length, 'ExternalMarketRebalanced', {
-          policyVersion: policy.policyVersion,
+          policyVersion:
+            input.input.projection.outsideTrader?.fee?.liquidity === 'price-preserving'
+              ? EXTERNAL_MARKET_LIQUIDITY_V2_VERSION
+              : policy.policyVersion,
           commodityName: pool.commodity,
           ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
           poolAfter: decision.poolAfter,

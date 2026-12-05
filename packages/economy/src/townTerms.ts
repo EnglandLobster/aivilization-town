@@ -11,6 +11,7 @@ import {
   type ExternalMarketLiquidityPolicy,
 } from './liquidity';
 import { assertOutsideTraderPolicy, type OutsideTraderPolicy } from './outsideTrader';
+import { assertOutsideDirectionalFeePolicy, type OutsideDirectionalFeePolicy } from './outsideFees';
 import { productionEfficiencyPolicyError, type ProductionEfficiencyPolicy } from './production';
 import { validatePriceIndexWinsorPolicy, type PriceIndexWinsorPolicy } from './priceIndex';
 import { validateTwapPolicy, type TwapPolicy } from './twap';
@@ -39,6 +40,11 @@ export type EconomyTerms = {
    */
   readonly outsideTrader?: OutsideTraderPolicy;
   /**
+   * outside-directional-fee-v1: the outside's spread rises with deviation from its reference and
+   * shrinks toward the band when a trade corrects it. Requires `outsideTrader` to be v2.
+   */
+  readonly outsideDirectionalFee?: OutsideDirectionalFeePolicy;
+  /**
    * The market's time-weighted price observer (amm-twap-v1): checkpoint spacing, ring size and the
    * default window. Used only by a town that enables the observer; absent there, the repository
    * baseline applies.
@@ -55,6 +61,15 @@ export function assertEconomyTerms(terms: EconomyTerms): void {
       assertOutsideTraderPolicy(terms.outsideTrader);
     } catch {
       throw new Error('invalid-economy-terms:outside-trader');
+    }
+  }
+  if (terms.outsideDirectionalFee !== undefined) {
+    if (terms.outsideTrader === undefined)
+      throw new Error('invalid-economy-terms:outside-directional-fee');
+    try {
+      assertOutsideDirectionalFeePolicy(terms.outsideDirectionalFee, terms.outsideTrader);
+    } catch {
+      throw new Error('invalid-economy-terms:outside-directional-fee');
     }
   }
   if (terms.twap !== undefined) {

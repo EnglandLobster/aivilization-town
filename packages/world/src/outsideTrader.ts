@@ -1,13 +1,24 @@
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
+  assertOutsideDirectionalFeePolicy,
   assertOutsideTraderPolicy,
+  buyFromPool,
   calculateCirculatingMoneyDelta,
+  createAmmPool,
   createMoneyTransfer,
+  decideOutsideDirectionalFee,
   decideOutsideMarketDay,
   economicAccount,
+  executeAmmBuy,
+  executeAmmSell,
+  getSpotPrice,
   outsideSpreadAmount,
+  sellToPool,
   type AccountingTransaction,
+  type AmmPool,
+  type AmmTradeResult,
   type EconomicAccount,
+  type OutsideDirectionalFeePolicy,
   type OutsideMarketDay,
   type OutsideReference,
   type OutsideShock,
@@ -16,6 +27,7 @@ import {
 import { tradeFactsEqual, type CommerceEvent, type CommerceState } from '@aivilization/commerce';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { resolveMarketPoolKey } from './regionalMarkets';
 
 /** The outside world's own account: spreads, outside supply and outside demand cross it. */
 export const OUTSIDE_MARKET_ACCOUNT = economicAccount('external', 'outside-market');
@@ -41,6 +53,8 @@ export type OutsideTraderState = {
   readonly shock?: OutsideShock;
   /** The latest shock that has ended. */
   readonly lastShock?: OutsideShock;
+  /** outside-directional-fee-v1: absent keeps the static spread. */
+  readonly fee?: OutsideDirectionalFeePolicy;
   /** Public price record: the latest completed orders per commodity (services: `service`). */
   readonly townPrices: Readonly<Record<string, readonly TownPriceEntry[]>>;
 };
@@ -48,6 +62,7 @@ export type OutsideTraderEnabledPayload = {
   readonly policy: OutsideTraderPolicy;
   readonly seed: string;
   readonly references: Readonly<Record<string, OutsideReference>>;
+  readonly fee?: OutsideDirectionalFeePolicy;
 };
 export type OutsideMarketSettledPayload = OutsideMarketDay & {
   readonly policyVersion: OutsideTraderPolicy['version'];
@@ -61,6 +76,19 @@ export type OutsideSpreadCharge = {
   readonly halfSpread: number;
   readonly amount: number;
   readonly transaction: AccountingTransaction;
+  /** Only outside-directional-fee-v1. */
+  readonly directional?: {
+    readonly version: 'outside-directional-fee-v1';
+    readonly poolKey: string;
+    readonly side: 'buy' | 'sell';
+    readonly anchor: number;
+    readonly anchorBase: number;
+    readonly band: { readonly low: number; readonly high: number };
+    readonly spotBefore: number;
+    readonly spotAfter: number;
+    readonly correctiveFee: number;
+    readonly awayFee: number;
+  };
 };
 
 type Context = {
@@ -72,10 +100,15 @@ type Context = {
 
 /** Enabled at founding: every outside pool's reserves as they are now become its reference. */
 export function enableOutsideTraderEvent(
-  input: Context & { readonly policy: OutsideTraderPolicy; readonly seed: string },
+  input: Context & {
+    readonly policy: OutsideTraderPolicy;
+    readonly seed: string;
+    readonly fee?: OutsideDirectionalFeePolicy;
+  },
 ): WorldEvent {
   if (input.projection.outsideTrader) throw Error('outside-trader-already-enabled');
   assertOutsideTraderPolicy(input.policy);
+  if (input.fee !== undefined) assertOutsideDirectionalFeePolicy(input.fee, input.policy);
   return createEventEnvelope({
     id: input.requestId,
     simulationId: input.simulationId,
@@ -86,6 +119,7 @@ export function enableOutsideTraderEvent(
       policy: structuredClone(input.policy),
       seed: input.seed,
       references: currentReferences(input.projection),
+      ...(input.fee === undefined ? {} : { fee: structuredClone(input.fee) }),
     } satisfies OutsideTraderEnabledPayload,
   });
 }
@@ -162,14 +196,129 @@ export function outsideMarketSettledEvent(input: Context): WorldEvent {
   });
 }
 
+/**
+ * The town-wide outside anchors of one commodity: the geometric mean over every pool of the
+ * commodity that has a founding reference, of the reference price (with the active shock) and of
+ * the unshocked reference. One pool is its own anchor; regions share the same anchor at an
+ * instant. Undefined when the trader is off or no pool of the commodity has a reference.
+ * Keys are visited in order.
+ */
+export function townOutsideAnchors(
+  w: WorldProjection,
+  commodity: string,
+): { readonly anchor: number; readonly anchorBase: number } | undefined {
+  const s = w.outsideTrader;
+  if (!s) return undefined;
+  const keys = Object.keys(w.marketPools)
+    .filter((key) => w.marketPools[key]!.commodity === commodity && s.references[key] !== undefined)
+    .sort();
+  const prices = keys.flatMap((key) => {
+    const ref = s.references[key]!;
+    const base = ref.currencyReserve / ref.commodityReserve;
+    if (!(base > 0) || !Number.isFinite(base)) return [];
+    const shocked = s.shock?.commodity === ref.commodity ? base * s.shock.factor : base;
+    return [{ base, shocked }];
+  });
+  if (prices.length === 0) return undefined;
+  const geometric = (values: readonly number[]) =>
+    Math.exp(values.reduce((sum, value) => sum + Math.log(value), 0) / values.length);
+  return {
+    anchor: geometric(prices.map((p) => p.shocked)),
+    anchorBase: geometric(prices.map((p) => p.base)),
+  };
+}
+
+/** Rebuild a pool carrying exactly `spot` (its invariant is not read by the fee integral). */
+function poolAtSpot(pool: AmmPool, spot: number): AmmPool {
+  return createAmmPool({ ...pool, commodityReserve: 1, currencyReserve: spot });
+}
+
+function directionalCharge(
+  w: WorldProjection,
+  s: NonNullable<WorldProjection['outsideTrader']>,
+  input: {
+    readonly eventId: string;
+    readonly payer: EconomicAccount;
+    readonly poolAmount: number;
+    readonly side: 'buy' | 'sell';
+    readonly poolKey: string;
+    readonly poolAfter: AmmPool;
+  },
+): OutsideSpreadCharge | 'static' | undefined {
+  if (!s.fee) throw Error('outside-directional-fee-not-enabled');
+  const poolBefore = w.marketPools[input.poolKey];
+  if (!poolBefore) throw Error('outside-directional-fee-unknown-pool');
+  const anchors = townOutsideAnchors(w, poolBefore.commodity);
+  // No reference price: the pool keeps the plain static spread, as before the fee existed.
+  if (!anchors) return 'static';
+  const quote = decideOutsideDirectionalFee({
+    trader: s.policy,
+    fee: s.fee,
+    side: input.side,
+    poolBefore,
+    poolAfter: input.poolAfter,
+    anchor: anchors.anchor,
+    anchorBase: anchors.anchorBase,
+  });
+  if (!(quote.fee > 0)) return undefined;
+  return {
+    policyVersion: s.policy.version,
+    halfSpread: s.policy.halfSpread,
+    amount: quote.fee,
+    transaction: createMoneyTransfer({
+      transactionId: `${input.eventId}:outside-spread`,
+      reason: 'outside-market-spread',
+      from: input.payer,
+      to: OUTSIDE_MARKET_ACCOUNT,
+      amount: quote.fee,
+    }),
+    directional: {
+      version: 'outside-directional-fee-v1',
+      poolKey: input.poolKey,
+      side: input.side,
+      anchor: anchors.anchor,
+      anchorBase: anchors.anchorBase,
+      band: { low: quote.band.low, high: quote.band.high },
+      spotBefore: quote.spotBefore,
+      spotAfter: quote.spotAfter,
+      correctiveFee: quote.correctiveFee,
+      awayFee: quote.awayFee,
+    },
+  };
+}
+
 /** The spread on an AgentTrade whose plain market value is `poolAmount`; undefined when off. */
 export function outsideSpreadCharge(
   w: WorldProjection,
-  input: { readonly eventId: string; readonly payer: EconomicAccount; readonly poolAmount: number },
+  input: {
+    readonly eventId: string;
+    readonly payer: EconomicAccount;
+    readonly poolAmount: number;
+    /** Required when the directional fee is on; ignored otherwise. */
+    readonly side?: 'buy' | 'sell';
+    readonly poolKey?: string;
+    readonly poolAfter?: AmmPool;
+  },
 ): OutsideSpreadCharge | undefined {
   const s = w.outsideTrader;
   if (!s) return undefined;
-  const amount = outsideSpreadAmount(input.poolAmount, s.policy);
+  let amount: number;
+  if (s.fee) {
+    if (input.side === undefined || input.poolKey === undefined || input.poolAfter === undefined)
+      throw Error('outside-directional-fee-needs-trade');
+    const charge = directionalCharge(w, s, {
+      eventId: input.eventId,
+      payer: input.payer,
+      poolAmount: input.poolAmount,
+      side: input.side,
+      poolKey: input.poolKey,
+      poolAfter: input.poolAfter,
+    });
+    if (charge !== 'static') return charge;
+    amount = outsideSpreadAmount(input.poolAmount, s.policy);
+  } else {
+    amount = outsideSpreadAmount(input.poolAmount, s.policy);
+  }
   if (!(amount > 0)) return undefined;
   return {
     policyVersion: s.policy.version,
@@ -185,15 +334,121 @@ export function outsideSpreadCharge(
   };
 }
 
-/** Checks a recorded spread against the policy in force and returns its effect on circulation. */
+/**
+ * Checks a recorded spread against the policy in force and returns its effect on circulation.
+ * A directional charge carries enough recorded facts (`side`, `poolKey`, `spotAfter`) to re-derive
+ * the path even when a caller does not pass the trade back in; a caller that does gets the same
+ * answer, since the integral reads only `poolBefore` and the two spots.
+ */
 export function assertOutsideSpreadCharge(
   w: WorldProjection,
   charge: OutsideSpreadCharge,
-  input: { readonly eventId: string; readonly payer: EconomicAccount; readonly poolAmount: number },
+  input: {
+    readonly eventId: string;
+    readonly payer: EconomicAccount;
+    readonly poolAmount: number;
+    readonly side?: 'buy' | 'sell';
+    readonly poolKey?: string;
+    readonly poolAfter?: AmmPool;
+  },
 ): number {
-  if (!tradeFactsEqual(charge, outsideSpreadCharge(w, input)))
+  let checked = input;
+  if (w.outsideTrader?.fee && charge.directional) {
+    const d = charge.directional;
+    const poolBefore = w.marketPools[d.poolKey];
+    const poolAfter =
+      input.poolAfter ??
+      (poolBefore === undefined ? undefined : poolAtSpot(poolBefore, d.spotAfter));
+    checked = {
+      ...input,
+      side: input.side ?? d.side,
+      poolKey: input.poolKey ?? d.poolKey,
+      ...(poolAfter === undefined ? {} : { poolAfter }),
+    };
+  }
+  let recomputed: OutsideSpreadCharge | undefined;
+  try {
+    recomputed = outsideSpreadCharge(w, checked);
+  } catch {
     throw Error('invalid-outside-spread');
+  }
+  if (!tradeFactsEqual(charge, recomputed)) throw Error('invalid-outside-spread');
   return calculateCirculatingMoneyDelta(charge.transaction);
+}
+
+/**
+ * A read-only quote of one buy or sell against the pool a resident would reach, with the same
+ * execution rounding the trade command uses. Undefined when the trader is off or the trade is
+ * invalid. `total` is what the resident pays (buy) or receives (sell) including the spread.
+ */
+export function quoteOutsideTrade(
+  w: WorldProjection,
+  input: {
+    readonly commodity: string;
+    readonly regionId?: string;
+    readonly side: 'buy' | 'sell';
+    readonly quantity: number;
+  },
+):
+  | {
+      readonly unitPrice: number;
+      readonly total: number;
+      readonly poolAmount: number;
+      readonly fee: number;
+      readonly corrective: boolean;
+    }
+  | undefined {
+  const s = w.outsideTrader;
+  if (!s) return undefined;
+  const poolKey = resolveMarketPoolKey({ regionId: input.regionId, commodity: input.commodity });
+  const pool = w.marketPools[poolKey];
+  if (!pool) return undefined;
+  const execution = w.townSafeguards?.policy.ammExecution !== undefined;
+  let trade: AmmTradeResult;
+  try {
+    if (input.side === 'buy') {
+      if (execution) {
+        const result = executeAmmBuy(pool, input.quantity);
+        if (result.status !== 'filled') return undefined;
+        trade = result.trade;
+      } else {
+        trade = buyFromPool(pool, input.quantity);
+      }
+    } else if (execution) {
+      const result = executeAmmSell(pool, input.quantity);
+      if (result.status !== 'filled') return undefined;
+      trade = result.trade;
+    } else {
+      trade = sellToPool(pool, input.quantity);
+    }
+  } catch {
+    return undefined;
+  }
+  const poolAmount = input.side === 'buy' ? trade.currencyDelta : -trade.currencyDelta;
+  let fee = 0;
+  if (s.fee) {
+    const charge = directionalCharge(w, s, {
+      eventId: 'quote',
+      payer: OUTSIDE_MARKET_ACCOUNT,
+      poolAmount,
+      side: input.side,
+      poolKey,
+      poolAfter: trade.poolAfter,
+    });
+    fee = charge === 'static' ? outsideSpreadAmount(poolAmount, s.policy) : (charge?.amount ?? 0);
+  }
+  const total = input.side === 'buy' ? poolAmount + fee : poolAmount - fee;
+  const anchors = townOutsideAnchors(w, pool.commodity);
+  const spot = getSpotPrice(pool);
+  const corrective =
+    anchors !== undefined && (input.side === 'buy' ? spot < anchors.anchor : spot > anchors.anchor);
+  return {
+    unitPrice: total / input.quantity,
+    total,
+    poolAmount,
+    fee,
+    corrective,
+  };
 }
 
 /**
@@ -235,6 +490,7 @@ export function applyOutsideTraderProjection(
   if (e.type === 'OutsideTraderEnabled') {
     const p = e.payload;
     assertOutsideTraderPolicy(p.policy);
+    if (p.fee !== undefined) assertOutsideDirectionalFeePolicy(p.fee, p.policy);
     if (
       w.outsideTrader ||
       e.occurredAt !== w.clock.now ||
@@ -252,6 +508,7 @@ export function applyOutsideTraderProjection(
         settledAt: w.clock.now,
         references: structuredClone(p.references),
         townPrices: {},
+        ...(p.fee === undefined ? {} : { fee: structuredClone(p.fee) }),
       },
     };
   }
@@ -288,6 +545,7 @@ export function applyOutsideTraderProjection(
     references: s.references,
     ...(shock ? { shock } : {}),
     ...((day.shockEnded ?? s.lastShock) ? { lastShock: day.shockEnded ?? s.lastShock! } : {}),
+    ...(s.fee === undefined ? {} : { fee: s.fee }),
     townPrices: s.townPrices,
   };
   return { ...w, marketPools, outsideTrader: next };

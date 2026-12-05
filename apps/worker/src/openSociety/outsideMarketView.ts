@@ -1,5 +1,10 @@
-import { outsideQuote, type OutsideShock } from '@aivilization/economy';
-import type { WorldProjection } from '@aivilization/world';
+import {
+  getSpotPrice,
+  outsideDirectionalMarginalQuote,
+  outsideQuote,
+  type OutsideShock,
+} from '@aivilization/economy';
+import { quoteOutsideTrade, townOutsideAnchors, type WorldProjection } from '@aivilization/world';
 
 /** The one line a wake carries about the market (outside-market-trader-v1); the rest is pulled. */
 export const OUTSIDE_MARKET_SIGNPOST =
@@ -29,16 +34,49 @@ function shockFact(shock: OutsideShock | undefined) {
 export function outsideMarketView(w: WorldProjection, section: string | undefined) {
   const s = w.outsideTrader!;
   const p = s.policy;
+  const fee = s.fee;
   const records = s.townPrices;
   const quote = ([key, pool]: [string, (typeof w.marketPools)[string]]) => {
     const q = outsideQuote(pool, p);
     const ref = s.references[key];
     const factor = s.shock?.commodity === pool.commodity ? s.shock.factor : 1;
-    return {
+    const base = {
       commodity: pool.commodity,
       bid: money(q.bid),
       ask: money(q.ask),
       referencePrice: ref ? money((ref.currencyReserve * factor) / ref.commodityReserve) : null,
+    };
+    if (!fee) return base;
+    const anchors = townOutsideAnchors(w, pool.commodity);
+    if (!anchors) return base;
+    const spot = getSpotPrice(pool);
+    const marginal = outsideDirectionalMarginalQuote({
+      trader: p,
+      fee,
+      spot,
+      anchor: anchors.anchor,
+      anchorBase: anchors.anchorBase,
+    });
+    return {
+      ...base,
+      anchor: anchors.anchor,
+      band: { low: marginal.band.low, high: marginal.band.high },
+      deviation: Math.log(spot / anchors.anchor),
+      marginal: { bid: marginal.bid, ask: marginal.ask },
+      oneUnit: {
+        buy: quoteOutsideTrade(w, {
+          commodity: pool.commodity,
+          ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
+          side: 'buy',
+          quantity: 1,
+        }),
+        sell: quoteOutsideTrade(w, {
+          commodity: pool.commodity,
+          ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
+          side: 'sell',
+          quantity: 1,
+        }),
+      },
     };
   };
   if (section !== undefined && section !== '') {
@@ -72,6 +110,16 @@ export function outsideMarketView(w: WorldProjection, section: string | undefine
       halfSpread: p.halfSpread,
       dailyReversion: p.dailyReversion,
       nextDayAt: s.settledAt + p.intervalMs,
+      ...(fee === undefined
+        ? {}
+        : {
+            directionalFee: {
+              version: fee.version,
+              surchargePerLogDeviation: fee.surchargePerLogDeviation,
+              maxHalfSpread: fee.maxHalfSpread,
+              note: `Trades that move the price back toward the outside's reference pay less (never beyond the band); trades that push it further pay more, up to ${fee.maxHalfSpread}.`,
+            },
+          }),
       quotes: Object.entries(w.marketPools)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(quote),

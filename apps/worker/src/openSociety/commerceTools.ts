@@ -1,5 +1,10 @@
 import type { CommerceCommand, DeliveryMode } from '@aivilization/commerce';
-import { residentCommerceEvent, type WorldCommandPolicies } from '@aivilization/world';
+import type { ControlAuthorizationPort } from '@aivilization/authority';
+import {
+  quoteOutsideTrade,
+  residentCommerceEvent,
+  type WorldCommandPolicies,
+} from '@aivilization/world';
 import {
   booleanArg,
   stringArg,
@@ -13,6 +18,7 @@ import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
 import { commerceLineById, completedOrderLine, executeRegistryTool } from './publicRegistries';
+import { comparePrices } from './priceComparison';
 import { executeMarketRead, marketOfferCatalog, offerFilter } from './marketStreet';
 import { dispatchOpenWorldCommand } from './worldTools';
 export function executeCommerceTool(
@@ -24,6 +30,8 @@ export function executeCommerceTool(
   requestId: string,
   /** The world's rules, for what is eaten on site (market-street-v1); programs pay without it. */
   policies?: WorldCommandPolicies,
+  /** commerce-enterprise-sellers-v1: a collective's exact decision for the actor, where one applies. */
+  enterpriseAuthorization?: ControlAuthorizationPort,
 ): ToolExecution {
   const s = state.world.residentCommerce;
   if (!s) throw new ToolRefusal('commerce-not-enabled');
@@ -34,6 +42,30 @@ export function executeCommerceTool(
   if (name === 'offers.storefront' || name === 'orders.reviews')
     return executeMarketRead(state, actorId, name, args);
   if (name === 'offers.list' && s.market) return result(marketOfferCatalog(state, args));
+  if (name === 'market.compare') {
+    const quantity = numberArg(args, 'quantity');
+    return result(
+      comparePrices({
+        world: state.world,
+        actorId,
+        commodity: stringArg(args, 'commodity'),
+        quantity,
+        limit: typeof args.limit === 'number' ? args.limit : 10,
+        ...(args.cursor === undefined ? {} : { cursor: stringArg(args, 'cursor') }),
+        outsideQuote: (commodity, side, units) => {
+          const quote = quoteOutsideTrade(state.world, { commodity, side, quantity: units });
+          return quote === undefined
+            ? undefined
+            : {
+                unitPrice: quote.unitPrice,
+                total: quote.total,
+                fee: quote.fee,
+                corrective: quote.corrective,
+              };
+        },
+      }),
+    );
+  }
   const [group, operation] = name.split('.');
   if (operation === 'list' || operation === 'read') {
     const records =
@@ -86,6 +118,23 @@ export function executeCommerceTool(
         ...(args.confirmationTimeoutMs === undefined
           ? {}
           : { confirmationTimeoutMs: numberArg(args, 'confirmationTimeoutMs') }),
+        ...(args.asEnterpriseId === undefined
+          ? {}
+          : { asEnterpriseId: stringArg(args, 'asEnterpriseId') }),
+        ...(args.counter === undefined ? {} : { counter: booleanArg(args, 'counter') }),
+        ...(args.shelf === undefined ? {} : { shelf: numberArg(args, 'shelf') }),
+      };
+      break;
+    case 'offers.restock':
+      c = { type: name, id, quantity: numberArg(args, 'quantity') };
+      break;
+    case 'orders.buy-now':
+      c = {
+        type: name,
+        id,
+        offerId: stringArg(args, 'offerId'),
+        offerRevision: numberArg(args, 'offerRevision'),
+        quantity: numberArg(args, 'quantity'),
       };
       break;
     case 'offers.withdraw':
@@ -188,6 +237,13 @@ export function executeCommerceTool(
     requestId: `commerce-${digest([actorId, requestId]).slice(0, 32)}`,
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
+    // commerce-enterprise-sellers-v1: internal relations follow the same charter membership the
+    // office checks use; a management control held by a collective needs its own decision.
+    memberCollectives: (residentId) =>
+      Object.values(state.collectives?.charters ?? {})
+        .filter((charter) => charter.members.includes(residentId))
+        .map((charter) => charter.id),
+    ...(enterpriseAuthorization ? { enterpriseAuthorization } : {}),
     ...(policies ? { satietyRecoveryByCommodity: policies.satietyRecoveryByCommodity } : {}),
     ...(state.publicRegistries
       ? {

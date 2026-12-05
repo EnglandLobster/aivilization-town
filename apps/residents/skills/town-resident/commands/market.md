@@ -1,5 +1,18 @@
 # market
 
+## market compare
+
+```text
+town market compare [flags]
+Compare what one good costs now: the outside’s buy and sell quotes, then active offers with their unit price, place, delivery and availability, newest first. Ordered by time, never by price or a score; nothing is recommended.
+--commodity <string> (required) maxLength=96 Existing tradable good
+--quantity <integer> (required) min=1 max=1000000 Units to price
+--limit <integer> (optional) min=1 max=50 Offer rows (1-50; left out: 10)
+--cursor <string> (optional) maxLength=160 nextCursor of the previous comparison
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## market trade
 
 ```text

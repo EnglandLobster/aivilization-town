@@ -3,6 +3,7 @@ import {
   assertCourtTerms,
   assertPublicOffices,
   officeChecksOf,
+  officeNoticeOf,
   publicCourtsGrant,
   publicOfficesGrant,
   publicOfficesPolicy,
@@ -69,6 +70,7 @@ import { openTownFeatures } from './openTownFeatures';
 import { townOfficeChecks } from './manifest';
 import { assertTownSafeguardsState } from '@aivilization/world';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
+import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY } from '@aivilization/enterprise';
 
 /**
@@ -100,6 +102,46 @@ export function assertTownConsistency(
   if (world.publicEmployment) requireInstitutionTerms(definition, 'publicEmployment');
   if (world.openLabor) requireOpenLaborTerms(definition);
   if (world.outsideTrader) requireOutsideTraderTerms(definition);
+  // Phase B: posts, the directional fee, counters, published acts and the live electorate each
+  // appear only with the mechanism they belong to.
+  if (world.publicServices?.provision) {
+    if (world.publicLabor?.configuration.policy.version !== 'resident-public-labor-v4')
+      throw Error('inconsistent-public-service-provision-state');
+    const posts = world.publicLabor.configuration.posts;
+    if (posts === undefined) throw Error('inconsistent-public-service-provision-state');
+    const provisionPosts = world.publicServices.provision.policy.posts;
+    if (posts.length !== provisionPosts.length)
+      throw Error('inconsistent-public-service-provision-state');
+    for (const post of provisionPosts) {
+      const labor = posts.find((p) => p.service === post.service);
+      if (
+        labor === undefined ||
+        labor.occupations.length !== post.occupations.length ||
+        labor.occupations.some((o, i) => o !== post.occupations[i])
+      )
+        throw Error('inconsistent-public-service-provision-state');
+    }
+  } else if (world.publicLabor?.configuration.policy.version === 'resident-public-labor-v4') {
+    throw Error('inconsistent-public-service-provision-state');
+  }
+  if (world.outsideTrader?.fee) {
+    if (world.outsideTrader.policy.version !== 'outside-market-trader-v2')
+      throw Error('outside-directional-fee-requires-outside-trader-v2');
+    if (world.outsideTrader.fee.liquidity !== 'price-preserving')
+      throw Error('unsupported-outside-directional-fee');
+    const expected =
+      definition.economy.outsideDirectionalFee ?? TOWN_PHASE_B_TERMS.outsideDirectionalFee;
+    if (!publicEqual(world.outsideTrader.fee, expected))
+      throw Error('inconsistent-outside-directional-fee');
+  }
+  if (world.residentCommerce?.counter && !world.residentCommerce.market)
+    throw Error('counter-requires-market-street');
+  if (
+    world.publicGovernance?.authority.offices &&
+    officeNoticeOf(world.publicGovernance.authority.offices.policy) !== undefined &&
+    officeChecksOf(world.publicGovernance.authority.offices.policy) === undefined
+  )
+    throw Error('office-notice-requires-checks');
   for (const key of openTownFeatures({
     publicGovernance: !!world.publicGovernance,
     residentCommerce: !!world.residentCommerce,
@@ -179,6 +221,17 @@ export function assertTownConsistency(
       requireOccupationCatalog(policies),
       policy,
     );
+    if (world.publicServices.provision) {
+      const expected =
+        definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision;
+      if (
+        !publicEqual(world.publicServices.provision.policy, {
+          ...expected,
+          version: 'public-service-provision-v1',
+        })
+      )
+        throw Error('inconsistent-public-service-provision-policy');
+    }
   }
   if (!!world.residentLogistics !== !!grant?.logistics)
     throw Error('inconsistent-town-logistics-state');
@@ -193,9 +246,13 @@ export function assertTownConsistency(
     // public-offices-v3 records the checks its offices are held to: the definition's, else baseline.
     const checks =
       officeChecksOf(offices.policy) === undefined ? undefined : townOfficeChecks(definition);
-    const policy = publicOfficesPolicy(scale.offices, checks);
+    const notice =
+      officeNoticeOf(offices.policy) === undefined
+        ? undefined
+        : (definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice);
+    const policy = publicOfficesPolicy(scale.offices, checks, notice);
     if (!publicEqual(offices.policy, policy)) throw Error('unsupported-public-offices-policy');
-    if (!publicEqual(grant?.offices, publicOfficesGrant(scale.offices, checks)))
+    if (!publicEqual(grant?.offices, publicOfficesGrant(scale.offices, checks, notice)))
       throw Error('inconsistent-public-offices-grant');
     assertPublicOffices(offices.offices, policy);
   }

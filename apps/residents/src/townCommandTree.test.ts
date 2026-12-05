@@ -187,7 +187,7 @@ test('each level reads as command-line help', async () => {
   const trade = await text({ command: 'trade' });
   expect(trade).toContain('\ngroups:\n');
   expect(trade).toMatch(/^ {2}orders +按别人的报价下单/mu);
-  expect(trade).toMatch(/^ +reviews, review, reply, registry, create, accept, pay, /mu);
+  expect(trade).toMatch(/^ +buy-now, reviews, review, reply, registry, create, accept, pay, /mu);
   // A small area lists every operation, as its groups would.
   const money = TOWN_TREE.find((area) => area.key === 'money')!;
   expect(money.groups.reduce((sum, g) => sum + g.operations.length, 0)).toBeLessThanOrEqual(

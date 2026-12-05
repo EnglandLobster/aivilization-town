@@ -114,6 +114,8 @@ export function publicOfficesQuery(
         'residents reverse an act by a direct invalidate-decision naming its id: a standing setting returns to what the act replaced if nothing changed it since; a payment already made is not clawed back. remove-officer vacates a seat.',
       bounds:
         'every act passes the same checks as a voted decision; an office holder cannot pay themself',
+      notice:
+        'public-offices-v4: a setting act and a large payment are published as pending-notice and take effect at effectiveAt unless reversed meanwhile (lapsed records the reason); a new holder is elect until seatsAt and may be removed before taking the seat',
     },
     seats: o.offices.map((office) => {
       const seat = o.seats[office.id]!;
@@ -125,6 +127,7 @@ export function publicOfficesQuery(
         termMs: office.termMs,
         salaryPerDay: office.salaryPerDay,
         holder: seat.holder ?? null,
+        elect: seat.elect ?? null,
         electionClosesAt: seat.electionClosesAt,
         candidates: seat.candidateCount,
         youStand: Object.hasOwn(seat.candidates, actorId),

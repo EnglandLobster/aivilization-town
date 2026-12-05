@@ -117,6 +117,21 @@ const TOWN_V2_INFRASTRUCTURE = {
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /** Added to town-v2 only when the founder names two or more districts: town-transit-v3. */
 export const TOWN_V2_TRANSIT = { transit: true, transitDemand: true } as const;
+/**
+ * Phase B of town-v2: public services staffed by real posts, the directional outside fee with
+ * price-preserving liquidity, enterprise sellers, one-step counters, the live electorate,
+ * published office acts and the governance roll call. Each is its own versioned opt-in; a town
+ * founded before this joined keeps its manifest and replays unchanged.
+ */
+export const TOWN_V2_PHASE_B = {
+  publicServiceProvision: true,
+  outsideDirectionalFee: true,
+  enterpriseSellers: true,
+  counterSales: true,
+  liveElectorate: true,
+  officeNotice: true,
+  governanceRollCall: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,
   openLabor: true,
@@ -126,6 +141,7 @@ export const TOWN_V2_FEATURES = {
   outsideTrader: true,
   ...TOWN_V2_INFRASTRUCTURE,
   ...TOWN_V2_SAFEGUARDS,
+  ...TOWN_V2_PHASE_B,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export function createTownManifest(
   input: {
@@ -204,6 +220,17 @@ export function createTownManifest(
     readonly courtChecks?: boolean;
     readonly orderSettlement?: boolean;
     readonly transitDemand?: boolean;
+    /**
+     * Phase B, each off unless given (the town-v2 profile gives them all): see the manifest input
+     * of the same names.
+     */
+    readonly publicServiceProvision?: boolean;
+    readonly outsideDirectionalFee?: boolean;
+    readonly enterpriseSellers?: boolean;
+    readonly counterSales?: boolean;
+    readonly liveElectorate?: boolean;
+    readonly officeNotice?: boolean;
+    readonly governanceRollCall?: boolean;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

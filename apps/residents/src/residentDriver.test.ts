@@ -35,7 +35,7 @@ test('the agent driver is the default and fails up front, naming what is missing
     model: 'flag-model',
     endpointHost: '127.0.0.1:9',
     driverVersion: 'resident-agent-v2',
-    promptVersion: 'resident-agent-prompt-v14',
+    promptVersion: 'resident-agent-prompt-v15',
     townReference: 'on',
     compactTokens: 160_000,
     hardLimitTokens: 220_000,

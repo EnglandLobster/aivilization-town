@@ -72,6 +72,9 @@ export function executePublicGovernanceTool(
       grant: { ...a.grant, residents: members(a.grant.residents, actorId) },
       procedure: procedureView(a.procedure, actorId),
       procedureRevision: a.procedureRevision,
+      // public-electorate-live-v1: the rule and who it counts now (the snapshot stays per proposal).
+      liveElectorate: a.procedure.electorateRule ?? null,
+      residentsInTown: members(Object.keys(s.world.agents).sort(), actorId),
       institutionLimits: state.institutionPolicy,
       housing: a.grant.housing
         ? { grant: a.grant.housing, rulesWith: 'town governance housing' }

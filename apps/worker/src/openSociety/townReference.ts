@@ -10,6 +10,7 @@ import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world'
 import { publicLaborQuotedWage } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
+import { officeNoticeOf } from '@aivilization/governance';
 
 /**
  * town-reference-v1: one compact text of the town's stable facts, the same for every resident and
@@ -305,10 +306,11 @@ function money(world: WorldProjection, policies: WorldCommandPolicies): string[]
 /** outside-market-trader-v1: what the outside charges and how it moves (the rule, not prices). */
 function outsideTrader(world: WorldProjection): string[] {
   const p = world.outsideTrader?.policy;
+  const fee = world.outsideTrader?.fee;
   if (!p) return [];
   const s = p.shock;
   return [
-    `OUTSIDE TRADER [city_observe {"view":"market"}] (${p.version}): the outside buys at spot x ${n(1 - p.halfSpread)} and sells at spot x ${n(1 + p.halfSpread)} (also for export and import); the difference stays outside. Every ${n(p.intervalMs / 3_600_000)} h each outside price moves ${n(p.dailyReversion)} of the way back toward its reference price, whatever residents do. On a seeded ${n(s.dailyProbability)} of days without one, an outside event shifts one good's reference price by ${n(s.minMagnitude)}-${n(s.maxMagnitude)} for ${n(s.minDays)}-${n(s.maxDays)} days. Reference prices of processed goods are at least their inputs' x ${n(1 + p.valueAddedPremium)}. The market view also lists completed orders between residents (good, unit price, quantity, time; no names).`,
+    `OUTSIDE TRADER [city_observe {"view":"market"}] (${p.version}): the outside buys at spot x ${n(1 - p.halfSpread)} and sells at spot x ${n(1 + p.halfSpread)} (also for export and import); the difference stays outside.${fee ? ` Directional fee (${fee.version}): a trade that moves the price back toward the outside reference pays less (never beyond the band), and a trade that pushes it further pays more, up to ${n(fee.maxHalfSpread)} added to the half spread; the outside's own reserves keep the spot unchanged when they are topped up (external-market-liquidity-v2). A buy with a budget spends the budget on the pool amount and adds the fee.` : ''} Every ${n(p.intervalMs / 3_600_000)} h each outside price moves ${n(p.dailyReversion)} of the way back toward its reference price, whatever residents do. On a seeded ${n(s.dailyProbability)} of days without one, an outside event shifts one good's reference price by ${n(s.minMagnitude)}-${n(s.maxMagnitude)} for ${n(s.minDays)}-${n(s.maxDays)} days. Reference prices of processed goods are at least their inputs' x ${n(1 + p.valueAddedPremium)}. The market view also lists completed orders between residents (good, unit price, quantity, time; no names).`,
   ];
 }
 
@@ -319,8 +321,10 @@ function publicOffices(world: WorldProjection): string[] {
   const day = o.policy.dayMs;
   const bank = world.publicBank;
   const bounds = PUBLIC_BANK_RATES_POLICY.bounds;
+  const notice = officeNoticeOf(o.policy);
+  const live = world.publicGovernance?.authority.procedure.electorateRule;
   return [
-    `OFFICES [governance_offices] (${o.policy.version}): elected seats; the holder issues the listed actions alone and at once with governance_act, each a public act checked like a voted decision. ${o.offices.map((x) => `${x.id} ${x.title}: ${x.actions.join(', ')}; term ${n(x.termMs / day)} days; salary ${n(x.salaryPerDay)} per day from the treasury (unpaid part lapses)`).join(' | ')}.`,
+    `OFFICES [governance_offices] (${o.policy.version}): elected seats; the holder issues the listed actions with governance_act, each a public act checked like a voted decision.${notice ? ` Published acts (public-offices-v4): a setting act waits ${n(notice.settingNoticeMs / 3_600_000)} h, a payment of at least ${n(notice.largePaymentShare)} of the treasury waits ${n(notice.largePaymentNoticeMs / 3_600_000)} h, and a new holder takes the seat ${n(notice.seatingNoticeMs / 3_600_000)} h after winning; a pending act can be reversed by invalidate-decision before it takes effect.` : ' A holder acts alone and at once.'} ${o.offices.map((x) => `${x.id} ${x.title}: ${x.actions.join(', ')}; term ${n(x.termMs / day)} days; salary ${n(x.salaryPerDay)} per day from the treasury (unpaid part lapses)`).join(' | ')}.${live ? ` Direct votes (${live.version}) count the residents still in town: a proposal needs turnout and yes votes above ${n(live.turnoutShare)} and ${n(live.yesShare)} of them; its electorate is the snapshot of who was in town when it opened.` : ''}`,
     `ELECTIONS [governance_offices, governance_stand, governance_elect]: each seat's first election closes at simulation time ${o.foundedAt + o.policy.firstCloseAfterMs}, then at each term end; a seat without a holder (nobody stood, removal, death) elects ${n(o.policy.vacancyCloseAfterMs / day)} day later. Any living resident may stand and has one changeable ballot per seat; no quorum, most valid ballots wins, earlier candidacy breaks a tie; one seat per resident. A holder cannot pay themself. Residents reverse an act by a direct invalidate-decision naming the act (a standing setting returns; money paid is not returned) or vacate a seat by remove-officer.`,
     ...(bank
       ? [
@@ -384,7 +388,7 @@ function services(world: WorldProjection): string[] {
     o.actions.includes('set-services'),
   );
   return [
-    `PUBLIC SERVICES [governance_status; city_observe {"view":"fiscal"}] (${p.version} revision ${s.current.revision}): each budget account pays the service it is named for, then the treasury pays. Tuition: the public share of a compulsory level is paid by the ${p.accounts.tuition} account, then the treasury, as far as they can now; the student pays the rest, and a course is refused only if the student cannot pay that. Care: ${n(c.feePerHour)} per hour of treatment; ${n(c.publicShare)} of it paid by the ${p.accounts.care} account, then the treasury; the patient pays the rest; at most ${n(c.capacityPerHour)} admissions per clock hour, then refused until the next hour. Infrastructure costs: the ${p.accounts.infrastructure} account, then the treasury. Public wages (PUBLIC JOBS public-wage column) are paid from the treasury as the work happens, at each settlement; nothing is reserved; when the treasury cannot pay, the work ends there and the unpaid part lapses (never owed). Wages and care terms are set by set-services (direct procedure${office ? ` or ${office.id}` : ''}); bounds: wage 0-${n(p.maxWagePerHour)} per hour each, fee 0-${n(p.maxCareFeePerHour)} per hour, share 0-1, admissions 0-${n(p.maxCareCapacityPerHour)} per hour.`,
+    `PUBLIC SERVICES [governance_status; city_observe {"view":"fiscal"}] (${p.version} revision ${s.current.revision}): each budget account pays the service it is named for, then the treasury pays. Tuition: the public share of a compulsory level is paid by the ${p.accounts.tuition} account, then the treasury, as far as they can now; the student pays the rest, and a course is refused only if the student cannot pay that. Care: ${n(c.feePerHour)} per hour of treatment; ${n(c.publicShare)} of it paid by the ${p.accounts.care} account, then the treasury; the patient pays the rest; at most ${n(c.capacityPerHour)} admissions per clock hour, then refused until the next hour. Infrastructure costs: the ${p.accounts.infrastructure} account, then the treasury.${s.provision ? ` Staffed posts (${s.provision.policy.version}): ${s.provision.policy.posts.map((post) => `${post.service} at ${post.placeKind} by ${post.occupations.join('/')} (${n(post.perStaff)} per staff member)`).join('; ')}. A resident at the service's place with a post on duty provides it there: the fee (less the public share for care, nothing for compulsory study) goes to the service's own account, and a post's wage is paid from that account as the work happens; ${s.provision.policy.treasuryBackstop ? 'the treasury tops up what it cannot pay' : 'the treasury is not used when it cannot pay (the unpaid time lapses, never owed)'}. Public posts exist only for those services.` : ''} Public wages (PUBLIC JOBS public-wage column) ${s.provision ? 'of a service post are paid from that service account as work happens; other public work is refused' : 'are paid from the treasury as the work happens, at each settlement; nothing is reserved; when the treasury cannot pay, the work ends there and the unpaid part lapses (never owed)'}. Wages and care terms are set by set-services (direct procedure${office ? ` or ${office.id}` : ''}); bounds: wage 0-${n(p.maxWagePerHour)} per hour each, fee 0-${n(p.maxCareFeePerHour)} per hour, share 0-1, admissions 0-${n(p.maxCareCapacityPerHour)} per hour.`,
   ];
 }
 
@@ -404,6 +408,15 @@ function logistics(world: WorldProjection): string[] {
   return [
     `LOGISTICS [parcels_quote, parcels_list; governance_status] (${s.policy.version} revision ${s.current.revision}): every place is a pickup point. Present and idle at one, you send goods you carry (or from a stock there you may withdraw from) to a named recipient at any pickup point; you pay fee = base + per-minute x uncongested travel minutes + per-unit x units to the treasury; transit = travel time x the tier factor (same place: at once). The goods are in custody until collected: the recipient collects there, idle, until the holding period ends; then the parcel goes back free, taking as long as it took, and waits at its origin for the sender. Each tier's daily capacity in units resets on the day grid from ${s.foundedAt}; a full tier refuses until then. An offer may have deliveryMode shipped (goods): the buyer names a pickup point in orders_create, the seller ships the paid order by parcel at the seller's cost, and collection is delivery (then confirm as usual); if the parcel goes back, either side may cancel and the payment returns.`,
     `In force: ${tier('standard')}; ${tier('express')}; holding ${n(t.holdingMs / 3_600_000)} h. Set by set-logistics (direct procedure${mayor ? ' or the mayor' : ''}) for parcels sent afterwards. Bounds: base ${n(b.baseFee.min)}-${n(b.baseFee.max)}, per-minute ${n(b.feePerMinute.min)}-${n(b.feePerMinute.max)}, per-unit ${n(b.feePerUnit.min)}-${n(b.feePerUnit.max)}, factor ${n(b.speedFactor.min)}-${n(b.speedFactor.max)}, capacity ${n(b.dailyCapacityUnits.min)}-${n(b.dailyCapacityUnits.max)} units/day (0 closes a tier), holding ${n(b.holdingMs.min / 3_600_000)}-${n(b.holdingMs.max / 3_600_000)} h.`,
+  ];
+}
+
+/** Phase B commerce: enterprise sellers, one-step counters and the price comparison view. */
+function commerce(world: WorldProjection): string[] {
+  const c = world.residentCommerce;
+  if (!c?.enterpriseSellers && !c?.counter) return [];
+  return [
+    `COMMERCE [offers_publish, offers_restock, orders_buy_now, market_compare] (${c.enterpriseSellers?.version ?? c.counter?.version ?? 'commerce'}):${c.enterpriseSellers ? " an enterprise's current management may publish an offer in its name: the seller of record is the publishing resident, while its money and goods move through the enterprise, and an insider (owner, shareholder, employee or controller, including a collective it belongs to) may not buy it." : ''}${c.counter ? ` A goods offer may hold a shelf of stock in commerce custody at the place it is sold; a buyer present there takes stock in one step at the fixed unit price, with no accept, pay, delivery or confirm rounds; the shelf is restocked with offers_restock and returns to the seller when withdrawn.` : ''} market_compare lists the outside's buy and sell quotes and every active goods offer for a good with its delivered unit price, place and delivery, newest offer first: by time, never by price, score or recommendation.`,
   ];
 }
 
@@ -451,6 +464,11 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
     world.publicGovernance?.authority.offices?.offices,
     world.publicBank,
     world.outsideTrader?.policy,
+    world.outsideTrader?.fee,
+    world.publicServices?.provision,
+    world.residentCommerce?.enterpriseSellers,
+    world.residentCommerce?.counter,
+    world.publicGovernance?.authority.procedure.electorateRule,
     world.publicRelief?.current,
     world.publicTransit?.current,
     world.publicServices?.current,
@@ -493,6 +511,7 @@ export function buildTownReference(
     transit(world),
     services(world),
     logistics(world),
+    commerce(world),
     body(policies, world),
   ].filter((section) => section.length > 0);
   const text = [

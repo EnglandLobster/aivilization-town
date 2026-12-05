@@ -15,6 +15,20 @@ Publish a goods or subjective-service offer. No inventory or currency is created
 --place-id <string> (optional) maxLength=96 market-street-v1: the place where you sell it (a place without a building, a building you control or operate, or your home)
 --served-on-site <boolean> (optional) market-street-v1: served at --place-id. The buyer orders, is served and confirms there; food is eaten there on confirmation.
 --confirmation-timeout-ms <integer> (optional) min=3600000 max=604800000 order-settlement-v2: how long after delivery an order on this offer confirms itself when the buyer neither confirms nor disputes it (1 hour to 7 days; left out: 24 hours). Goods offered with no delivery mode go by parcel where the parcel network runs.
+--as-enterprise-id <string> (optional) maxLength=96 commerce-enterprise-sellers-v1: publish as this enterprise (its current management only); money and goods move through the enterprise, you remain the seller of record
+--counter <boolean> (optional) commerce-counter-v1: sell goods from a shelf at placeId; buyers there take stock in one step with orders buy-now
+--shelf <integer> (optional) min=1 max=10000 commerce-counter-v1: goods move from your inventory (or the enterprise’s) into commerce custody; the shelf is restocked with offers restock
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
+## offers restock
+
+```text
+town offers restock [flags]
+Put more of your own stock on a counter offer’s shelf. Seller-side authority is required; the offer revision does not change.
+--id <string> (required) maxLength=96 Record ID
+--quantity <integer> (required) min=1 max=1000000 Units to add to the shelf
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```

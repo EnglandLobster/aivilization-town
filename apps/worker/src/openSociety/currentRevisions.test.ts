@@ -332,6 +332,7 @@ const KEPT: Readonly<Record<string, string>> = {
   'groups.reject expectedRevision': 'answers the exact invitation or application',
   'proposals.respond expectedRevision': 'consent to the exact terms',
   'orders.create offerRevision': 'buys on the exact offer terms',
+  'orders.buy-now offerRevision': 'buys from the exact counter shelf terms',
   'orders.accept expectedRevision': 'accepts the exact order',
   'orders.pay expectedRevision': 'pays into escrow on the exact order',
   'orders.confirm expectedRevision': 'releases escrow on the exact order',

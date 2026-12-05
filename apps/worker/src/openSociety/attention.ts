@@ -233,6 +233,38 @@ function addressedRequests(
  * a request to more than `maxAddressees` residents (after leaving out the actor) wakes none of
  * them. Without the policy the effects are returned unchanged.
  */
+/**
+ * governance-roll-call-v1: wakes the residents `decideGovernanceRollCall` chose, under the same
+ * message pacing as an addressed request (the first cause that sets a wake is the one recorded).
+ * The caller commits the updated call record in the same effects.
+ */
+export function withRollCallWakes(
+  state: OpenSocietyState,
+  policy: OpenAgentPolicy,
+  effects: OpenSocietyEffects,
+  calls: readonly { readonly residentId: string; readonly reason: string }[],
+  at: number,
+): OpenSocietyEffects {
+  if (calls.length === 0) return effects;
+  const updated = new Map<string, ResidentRuntimeState>();
+  const own = new Map((effects.residents ?? []).map((r) => [r.actorId, r]));
+  const current = (id: string) => updated.get(id) ?? own.get(id) ?? state.residents[id]!;
+  for (const call of calls) {
+    if (state.residents[call.residentId] === undefined) continue;
+    if (state.world.agents[call.residentId] === undefined) continue;
+    const next = attentionWake(state, policy, current(call.residentId), at, call.reason);
+    if (next) updated.set(call.residentId, next);
+  }
+  if (updated.size === 0) return effects;
+  return {
+    ...effects,
+    residents: [
+      ...(effects.residents ?? []).filter((r) => !updated.has(r.actorId)),
+      ...updated.values(),
+    ],
+  };
+}
+
 export function withAddressedWakes(
   state: OpenSocietyState,
   policy: OpenAgentPolicy,

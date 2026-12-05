@@ -150,7 +150,7 @@ test('town-v2 founds with every phase A policy at its version, and the manifest 
     priceIndex: 'price-index-winsorized-v1',
     enterpriseClosureTax: 'enterprise-closure-dividend-tax-v1',
     liquidAssets: 'liquid-asset-assessment-v1',
-    publicOffices: 'public-offices-v3',
+    publicOffices: 'public-offices-v4',
     courts: 'town-courts-v3',
     settlement: 'order-settlement-v2',
   });
@@ -172,7 +172,7 @@ test('town-v2 founds with every phase A policy at its version, and the manifest 
   // Every other piece of infrastructure runs in the one district.
   expect(w.residentLogistics).toBeDefined();
   expect(w.publicServices).toBeDefined();
-  expect(w.publicGovernance!.authority.offices!.policy.version).toBe('public-offices-v3');
+  expect(w.publicGovernance!.authority.offices!.policy.version).toBe('public-offices-v4');
   expect(w.publicCourts).toBeDefined();
   expect(m.provenance).toHaveProperty('logistics');
   expect(m.provenance).toHaveProperty('publicServices');
@@ -510,7 +510,8 @@ describe('P0-3: public-offices-v3 checks the holder of an office', () => {
     t.ok(mayor, 'governance.stand', { office: 'mayor', statement: '我来当镇长。' });
     for (const v of [voter1, voter2, voter3])
       t.ok(v, 'governance.elect', { office: 'mayor', candidate: mayor });
-    t.advanceTo(DAY);
+    // public-offices-v4: the winner is elect until seatsAt (the baseline seating notice).
+    t.advanceTo(DAY + 2 * HOUR);
     const gov = () => t.r.state.world.publicGovernance!.authority;
     expect(gov().offices!.seats.mayor!.holder?.residentId).toBe(mayor);
     const pay = (recipient: Record<string, unknown>, amount: number) =>
@@ -623,7 +624,8 @@ describe('P0-4: town-courts-v3 bounds a ruling by the record', () => {
     t.ok(judge, 'governance.stand', { office: 'judge', statement: '我来当法官。' });
     for (const v of [v1, v2, v3])
       t.ok(v, 'governance.elect', { office: 'judge', candidate: judge });
-    t.advanceTo(DAY);
+    // public-offices-v4: the winner is elect until seatsAt (the baseline seating notice).
+    t.advanceTo(DAY + 2 * HOUR);
     expect(
       t.r.state.world.publicGovernance!.authority.offices!.seats.judge!.holder?.residentId,
     ).toBe(judge);

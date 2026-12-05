@@ -1,5 +1,11 @@
 import { assertTownConsistency } from './townConsistency';
-import { isAttentionWake, messageWakeAt, residentBusyUntil, withAddressedWakes } from './attention';
+import {
+  isAttentionWake,
+  messageWakeAt,
+  residentBusyUntil,
+  withAddressedWakes,
+  withRollCallWakes,
+} from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
@@ -805,6 +811,7 @@ export class OpenSocietyRuntime {
           request.requestId,
         );
       else if (
+        request.name === 'market.compare' ||
         ['offers.', 'orders.', 'payments.', 'deposits.'].some((p) => request.name.startsWith(p))
       )
         execution = executeCommerceTool(
@@ -957,6 +964,8 @@ export class OpenSocietyRuntime {
     // first: a home a death vacated is vacant for the arrivals.
     this.settleDeaths();
     this.settleOffices();
+    this.settleOfficeNotices();
+    this.settleGovernanceRollCall();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -983,6 +992,14 @@ export class OpenSocietyRuntime {
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
+      // governance-roll-call-v1: a call falls due before a public item closes.
+      working.governanceRollCall
+        ? (nextGovernanceRollCallAt(
+            working.world,
+            working.governanceRollCall.state,
+            working.governanceRollCall.policy,
+          ) ?? requested)
+        : requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -1190,6 +1207,8 @@ export class OpenSocietyRuntime {
     });
     this.settleDeaths();
     this.settleOffices();
+    this.settleOfficeNotices();
+    this.settleGovernanceRollCall();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -1345,6 +1364,63 @@ export class OpenSocietyRuntime {
         salariesPaid: s.salaries.reduce((sum, p) => sum + p.paid, 0),
         salariesLapsed: s.salaries.reduce((sum, p) => sum + p.lapsed, 0),
       },
+    );
+  }
+  /**
+   * public-offices-v4: at the office boundary, after salaries and elections, every published act
+   * whose deadline has arrived is re-decided on this world and recorded in force or lapsed. One
+   * system commit carries all of them in act-id order; the next event was computed on the state
+   * after the previous one. Nothing happens when no act is due.
+   */
+  private settleOfficeNotices(): void {
+    const at = this.state.world.clock.now;
+    const requestId = `office-notices-${at}-${this.state.revision}`;
+    const events = publicOfficeNoticesDueEvents({
+      projection: this.state.world,
+      actorId: 'system',
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+      standingPolicies: this.policiesFor(this.state.world),
+    });
+    if (events.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.office-notices',
+      { worldEvents: events },
+      {
+        at,
+        notices: events.length,
+      },
+    );
+  }
+  /**
+   * governance-roll-call-v1: consumes every call due at this instant and wakes the residents the
+   * policy chose under message pacing. Items are marked called even when nobody is woken, so the
+   * next call time always moves forward; nothing happens without the policy or when none is due.
+   */
+  private settleGovernanceRollCall(): void {
+    const roll = this.state.governanceRollCall;
+    if (!roll) return;
+    const at = this.state.world.clock.now;
+    const decision = decideGovernanceRollCall(this.state.world, roll.state, roll.policy, at);
+    const changed =
+      decision.calls.length > 0 || JSON.stringify(decision.next) !== JSON.stringify(roll.state);
+    if (!changed) return;
+    const requestId = `roll-call-${at}-${this.state.revision}`;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.governance-roll-call',
+      withRollCallWakes(
+        this.state,
+        this.manifest.policy,
+        { governanceRollCall: decision.next },
+        decision.calls,
+        at,
+      ),
+      { at, calls: decision.calls.length },
     );
   }
   /**
@@ -1746,7 +1822,8 @@ export class OpenSocietyRuntime {
 }
 import { executePublicGovernanceTool } from './publicGovernanceTools';
 import { nextPublicOfficesBoundary } from '@aivilization/governance';
-import { publicOfficesSettledEvent } from '@aivilization/world';
+import { publicOfficesSettledEvent, publicOfficeNoticesDueEvents } from '@aivilization/world';
+import { decideGovernanceRollCall, nextGovernanceRollCallAt } from './governanceRollCall';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';

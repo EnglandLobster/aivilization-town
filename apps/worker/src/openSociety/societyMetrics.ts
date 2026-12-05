@@ -209,6 +209,17 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     goodsOut: 0,
     shocks: [] as { commodity: string; factor: number; since: number; until: number }[],
   };
+  // Phase B counts read from committed facts (facts, not model claims).
+  const phaseB = {
+    correctiveFees: 0,
+    awayFees: 0,
+    enterpriseOffers: 0,
+    counterSales: 0,
+    counterRevenue: 0,
+    noticesInForce: 0,
+    noticesLapsed: 0,
+    rollCalls: 0,
+  };
   // town-logistics-v1: parcels sent and collected; what is still in custody comes from the state.
   const parcelSender = new Map<string, string>();
   const parcels = {
@@ -298,13 +309,18 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       case 'SubsidyPaid':
         money(inflow, str(p.agentId), `subsidy:${str(p.reason) ?? 'unspecified'}`, num(p.amount));
         return;
-      case 'TradeExecuted':
+      case 'TradeExecuted': {
         // The outside's spread is an accounting transaction (traced above as an outflow).
-        outside.spreadKept += num(record(p.outsideSpread)?.amount);
+        const spread = record(p.outsideSpread);
+        outside.spreadKept += num(spread?.amount);
+        const directional = record(spread?.directional);
+        phaseB.correctiveFees += num(directional?.correctiveFee);
+        phaseB.awayFees += num(directional?.awayFee);
         if (p.side === 'sell')
           money(inflow, str(p.agentId), 'marketSales', num(p.currencyQuantity));
         else money(outflow, str(p.agentId), 'marketPurchases', num(p.currencyQuantity));
         return;
+      }
       case 'ExternalTradeExecuted': {
         const trader = str(record(p.trader)?.agentId);
         if (p.direction === 'export') money(inflow, trader, 'exports', num(p.totalCurrency));
@@ -354,6 +370,14 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       }
       case 'PublicOfficesSettled':
         // public-offices-v1: its only money is the salary transfers traced above.
+        return;
+      case 'ResidentPublicGovernanceCommitted':
+        for (const inner of Array.isArray(p.events) ? p.events : []) {
+          const e = record(inner);
+          if (e?.type !== 'PublicOfficeNoticeEnded') continue;
+          if (e.outcome === 'in-force') phaseB.noticesInForce++;
+          else phaseB.noticesLapsed++;
+        }
         return;
       case 'PublicReliefSettled':
         // resident-driven-provision-v1: its only money is the relief transfers traced above.
@@ -417,13 +441,25 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
             : []) {
           const e = record(inner);
           const order = record(e?.order);
+          const offer = record(e?.offer);
+          if (
+            e?.type === 'OfferChanged' &&
+            (record(offer?.sellerAccount) !== undefined || offer?.counter === true)
+          )
+            phaseB.enterpriseOffers++;
           const id = str(order?.id);
           if (e?.type !== 'OrderChanged' || id === undefined) continue;
           if (!ordersSeen.has(id)) {
             ordersSeen.add(id);
             interact(str(order?.buyerId), str(order?.sellerId), 'order', at);
           }
-          if (order?.status === 'completed') ordersCompleted.add(id);
+          if (order?.status === 'completed') {
+            ordersCompleted.add(id);
+            if (order?.counter === true) {
+              phaseB.counterSales++;
+              phaseB.counterRevenue += num(order?.paid);
+            }
+          }
         }
         return;
       case 'ResidentLogisticsCommitted':
@@ -506,6 +542,8 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       firstAt ??= commit.at;
       lastAt = Math.max(lastAt, commit.at);
       const isResident = residents.has(commit.actorId);
+      if (commit.capability === 'system.governance-roll-call')
+        phaseB.rollCalls += num(record(commit.result.data)?.calls);
       if (commit.capability === 'turn.started') {
         for (const turn of commit.turns ?? []) {
           const reason = turn.reason.split(':')[0] ?? turn.reason;
@@ -723,6 +761,75 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
                 goodsIn: round(outside.goodsIn),
                 goodsOut: round(outside.goodsOut),
                 shocks: outside.shocks.map((x) => ({ ...x })),
+              },
+            }
+          : {}),
+        ...(manifest.provenance.publicServiceProvision ||
+        manifest.provenance.outsideDirectionalFee ||
+        manifest.provenance.enterpriseSellers ||
+        manifest.provenance.counter ||
+        manifest.provenance.liveElectorate ||
+        manifest.provenance.officeNotice ||
+        manifest.provenance.governanceRollCall
+          ? {
+              phaseB: {
+                ...(manifest.provenance.publicServiceProvision &&
+                state?.world.publicServices?.provision
+                  ? {
+                      publicServiceProvision: {
+                        policyVersion: manifest.provenance.publicServiceProvision,
+                        revenue: roundBag({
+                          ...state.world.publicServices.provision.revenue,
+                        }),
+                        served: Object.fromEntries(
+                          Object.entries(state.world.publicServices.provision.served).map(
+                            ([service, counts]) => [service, { ...counts }],
+                          ),
+                        ),
+                      },
+                    }
+                  : {}),
+                ...(manifest.provenance.outsideDirectionalFee
+                  ? {
+                      outsideDirectionalFee: {
+                        policyVersion: manifest.provenance.outsideDirectionalFee,
+                        correctiveFees: round(phaseB.correctiveFees),
+                        awayFees: round(phaseB.awayFees),
+                      },
+                    }
+                  : {}),
+                ...(manifest.provenance.enterpriseSellers
+                  ? { enterpriseSellers: { policyVersion: manifest.provenance.enterpriseSellers } }
+                  : {}),
+                ...(manifest.provenance.counter
+                  ? {
+                      counter: {
+                        policyVersion: manifest.provenance.counter,
+                        sales: phaseB.counterSales,
+                        revenue: round(phaseB.counterRevenue),
+                      },
+                    }
+                  : {}),
+                ...(manifest.provenance.officeNotice
+                  ? {
+                      officeNotice: {
+                        policyVersion: manifest.provenance.officeNotice,
+                        inForce: phaseB.noticesInForce,
+                        lapsed: phaseB.noticesLapsed,
+                      },
+                    }
+                  : {}),
+                ...(manifest.provenance.liveElectorate
+                  ? { liveElectorate: manifest.provenance.liveElectorate }
+                  : {}),
+                ...(manifest.provenance.governanceRollCall
+                  ? {
+                      governanceRollCall: {
+                        policyVersion: manifest.provenance.governanceRollCall,
+                        calls: phaseB.rollCalls,
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),

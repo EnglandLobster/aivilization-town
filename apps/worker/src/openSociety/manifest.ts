@@ -88,7 +88,13 @@ import {
   type ResidentRhythmPolicy,
 } from '@aivilization/society';
 import { applyResidentRhythm, applyResidentVitality } from './rhythmPolicy';
-import { COMMERCE_POLICY, MARKET_STREET_POLICY, emptyCommerceState } from '@aivilization/commerce';
+import {
+  COMMERCE_POLICY,
+  COUNTER_POLICY,
+  ENTERPRISE_SELLERS_POLICY,
+  MARKET_STREET_POLICY,
+  emptyCommerceState,
+} from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import { CITY_APPS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
@@ -132,6 +138,11 @@ import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPoli
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
+import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
+import { GOVERNANCE_ROLL_CALL_VERSION } from './governanceRollCall';
+import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
+import { OUTSIDE_DIRECTIONAL_FEE_VERSION } from '@aivilization/economy';
+import { LIVE_ELECTORATE_VERSION, PUBLIC_OFFICES_NOTICE_VERSION } from '@aivilization/governance';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
 /** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
@@ -393,6 +404,29 @@ export function createOpenSocietyManifest(input: {
    */
   publicServices?: boolean;
   /**
+   * public-service-provision-v1: public posts staff education and healthcare, fees go to the
+   * service accounts, and public labor v4 pays only service posts from those accounts. Requires
+   * publicServices and publicLabor; absent: as before.
+   */
+  publicServiceProvision?: boolean;
+  /**
+   * outside-directional-fee-v1: the outside charges more on trades that push its price away from
+   * the reference and less on trades that bring it back, within the static band; its pools are
+   * topped up by a factor that leaves the spot unchanged (external-market-liquidity-v2). Requires
+   * outsideTrader and outsideTraderV2; absent: the static spread.
+   */
+  outsideDirectionalFee?: boolean;
+  /** commerce-enterprise-sellers-v1: an enterprise's current management may publish offers. */
+  enterpriseSellers?: boolean;
+  /** commerce-counter-v1: an offer may hold goods on a shelf and a buyer take them in one step. */
+  counterSales?: boolean;
+  /** public-electorate-live-v1: direct votes count the residents still in town, by share. */
+  liveElectorate?: boolean;
+  /** public-offices-v4: setting acts and large payments wait out a published notice. */
+  officeNotice?: boolean;
+  /** governance-roll-call-v1: wake eligible residents before a public item closes. */
+  governanceRollCall?: boolean;
+  /**
    * The parcel network (town-logistics-v1): a pickup point at every place; residents send goods to
    * a named recipient's pickup point for a fee to the treasury, standard or express, within a daily
    * capacity; parcels wait for collection, then go back; a shipped order is fulfilled by parcel.
@@ -469,6 +503,20 @@ export function createOpenSocietyManifest(input: {
     throw Error('resident-spending-requires-public-governance');
   if (input.publicServices && !input.publicGovernance)
     throw Error('public-services-require-public-governance');
+  if (input.publicServiceProvision && (!input.publicServices || !input.publicLabor))
+    throw Error('public-service-provision-requires-public-services-and-public-labor');
+  if (input.outsideDirectionalFee && (!input.outsideTrader || !input.outsideTraderV2))
+    throw Error('outside-directional-fee-requires-outside-trader-and-outside-trader-v2');
+  if (input.enterpriseSellers && input.life === false)
+    throw Error('enterprise-sellers-requires-commerce');
+  if (input.counterSales && (input.life === false || !input.marketStreet))
+    throw Error('counter-sales-requires-market-street');
+  if (input.liveElectorate && !input.publicGovernance)
+    throw Error('live-electorate-requires-public-governance');
+  if (input.officeNotice && !input.officeChecks)
+    throw Error('office-notice-requires-office-checks');
+  if (input.governanceRollCall && (!input.addressedWake || !input.publicGovernance))
+    throw Error('governance-roll-call-requires-addressed-wake-and-public-governance');
   if (input.logistics && (!input.publicGovernance || input.life === false))
     throw Error('logistics-requires-public-governance-and-commerce');
   if (input.openLabor && !input.publicEmployment)
@@ -487,6 +535,9 @@ export function createOpenSocietyManifest(input: {
   )
     throw Error('enterprise-programs-require-resource-control-and-program-actions');
   const definition = input.definition ?? TOWN_DEFINITION_V0;
+  const phaseBProvision = input.publicServiceProvision
+    ? (definition.institutions.publicServiceProvision ?? TOWN_PHASE_B_TERMS.publicServiceProvision)
+    : undefined;
   const recordsDefinition = !isTownDefinitionV0(definition);
   if (recordsDefinition) assertTownDefinition(definition);
   assertDefinitionCovers(definition, input);
@@ -581,6 +632,14 @@ export function createOpenSocietyManifest(input: {
             COMMERCE_POLICY,
             input.marketStreet ? MARKET_STREET_POLICY : undefined,
             input.orderSettlement ? ORDER_SETTLEMENT_POLICY : undefined,
+            input.enterpriseSellers || input.counterSales
+              ? {
+                  ...(input.enterpriseSellers
+                    ? { enterpriseSellers: ENTERPRISE_SELLERS_POLICY }
+                    : {}),
+                  ...(input.counterSales ? { counter: COUNTER_POLICY } : {}),
+                }
+              : undefined,
           ),
         };
   const groupControlEnabled =
@@ -636,6 +695,18 @@ export function createOpenSocietyManifest(input: {
               logistics: input.logistics === true,
               courts: input.courts === true,
               ...(input.officeChecks ? { officeChecks: townOfficeChecks(definition) } : {}),
+              ...(input.officeNotice
+                ? {
+                    officeNotice: definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice,
+                  }
+                : {}),
+              ...(input.liveElectorate
+                ? {
+                    liveElectorate:
+                      definition.institutions.publicGovernance?.liveElectorate ??
+                      TOWN_PHASE_B_TERMS.liveElectorate,
+                  }
+                : {}),
               ...(input.courtChecks ? { courtChecks: true } : {}),
             },
             definition,
@@ -662,6 +733,7 @@ export function createOpenSocietyManifest(input: {
             settlements,
             requireInstitutionTerms(definition, 'publicServices'),
             definition.scale?.publicServices,
+            phaseBProvision,
           ),
         }
       : {}),
@@ -933,6 +1005,13 @@ export function createOpenSocietyManifest(input: {
           ? { ...requireOutsideTraderTerms(definition), version: OUTSIDE_MARKET_TRADER_V2_VERSION }
           : requireOutsideTraderTerms(definition),
         seed,
+        ...(input.outsideDirectionalFee
+          ? {
+              fee:
+                definition.economy.outsideDirectionalFee ??
+                TOWN_PHASE_B_TERMS.outsideDirectionalFee,
+            }
+          : {}),
         requestId: 'seed-outside-trader-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -1020,6 +1099,9 @@ export function createOpenSocietyManifest(input: {
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,
+    ...(input.governanceRollCall
+      ? { governanceRollCallPolicy: TOWN_PHASE_B_TERMS.governanceRollCall }
+      : {}),
     ...(input.life === false
       ? {}
       : {
@@ -1110,9 +1192,17 @@ export function createOpenSocietyManifest(input: {
                   publicOffices: publicOfficesPolicy(
                     definition.scale?.offices,
                     input.officeChecks ? townOfficeChecks(definition) : undefined,
+                    input.officeNotice
+                      ? (definition.scale?.officeNotice ?? TOWN_PHASE_B_TERMS.officeNotice)
+                      : undefined,
                   ).version,
                   publicBankRates: PUBLIC_BANK_RATES_POLICY.version,
+                  ...(input.officeNotice ? { officeNotice: PUBLIC_OFFICES_NOTICE_VERSION } : {}),
                 }
+              : {}),
+            ...(input.liveElectorate ? { liveElectorate: LIVE_ELECTORATE_VERSION } : {}),
+            ...(input.governanceRollCall
+              ? { governanceRollCall: GOVERNANCE_ROLL_CALL_VERSION }
               : {}),
           }
         : {}),
@@ -1173,6 +1263,12 @@ export function createOpenSocietyManifest(input: {
             outsideTrader: input.outsideTraderV2
               ? OUTSIDE_MARKET_TRADER_V2_VERSION
               : OUTSIDE_MARKET_TRADER_VERSION,
+            ...(input.outsideDirectionalFee
+              ? {
+                  outsideDirectionalFee: OUTSIDE_DIRECTIONAL_FEE_VERSION,
+                  externalMarketLiquidity: 'external-market-liquidity-v2',
+                }
+              : {}),
           }
         : {}),
       ...(input.creditV2 ? { credit: CREDIT_V2_RISK_POLICY.version } : {}),
@@ -1231,7 +1327,15 @@ export function createOpenSocietyManifest(input: {
           }
         : {}),
       ...(input.publicServices
-        ? { publicServices: publicServicesPolicy(definition.scale?.publicServices).version }
+        ? {
+            publicServices: publicServicesPolicy(definition.scale?.publicServices).version,
+            ...(input.publicServiceProvision
+              ? {
+                  publicServiceProvision: PUBLIC_SERVICE_PROVISION_VERSION,
+                  publicLaborProvision: 'resident-public-labor-v4',
+                }
+              : {}),
+          }
         : {}),
       ...(input.logistics ? { logistics: TOWN_LOGISTICS_POLICY.version } : {}),
       ...layout.provenance,
@@ -1260,6 +1364,10 @@ export function createOpenSocietyManifest(input: {
             communication: COMMUNICATION_POLICY.version,
             collaboration: COLLABORATION_POLICY.version,
             commerce: COMMERCE_POLICY.version,
+            ...(input.enterpriseSellers
+              ? { enterpriseSellers: ENTERPRISE_SELLERS_POLICY.version }
+              : {}),
+            ...(input.counterSales ? { counter: COUNTER_POLICY.version } : {}),
           }),
       scheduler: 'open-simulation-round-robin-v1',
       initialBackground:
@@ -1388,12 +1496,15 @@ function foundingPublicServices(
   founding: PublicServicesFoundingTerms,
   /** The definition's public services scale; absent: public-services-v1. */
   scale?: PublicServicesScale,
+  /** public-service-provision-v1: the town's posts; absent: services as before. */
+  provision?: PublicServiceProvisionTerms,
 ) {
   const occupations = requireOccupationCatalog(policies);
   return createPublicServicesState({
     at,
     occupations,
     ...(scale ? { scale } : {}),
+    ...(provision ? { provision } : {}),
     terms: foundingPublicServicesTerms({
       founding,
       occupations,
@@ -1485,6 +1596,7 @@ import {
   PUBLIC_LABOR_PAID_AS_EARNED_POLICY,
   publicServicesPolicy,
   type PublicEmploymentFoundingTerms,
+  type PublicServiceProvisionTerms,
   type PublicServicesScale,
   type PublicServicesFoundingTerms,
 } from '@aivilization/society';

@@ -412,11 +412,11 @@ const declarations: readonly Declaration[] = [
   ),
   declare('commitments.declare', claim('collaboration', 'collaboration', ['collaborationEvents'])),
   declare(
-    'offers.list offers.read orders.list orders.read payments.list payments.read deposits.list deposits.read',
+    'offers.list offers.read orders.list orders.read payments.list payments.read deposits.list deposits.read market.compare',
     query('commerce', 'commerce', ['world-fact', 'attributed-claim', 'consent']),
   ),
   declare(
-    'offers.publish offers.withdraw orders.create orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
+    'offers.publish offers.restock offers.withdraw orders.create orders.buy-now orders.accept orders.pay orders.confirm orders.cancel orders.refund orders.propose-settlement orders.respond-settlement payments.transfer payments.request payments.pay payments.cancel deposits.lock deposits.release deposits.settle',
     resource('commerce', 'commerce'),
   ),
   declare(

@@ -38,13 +38,59 @@ export const COMMERCE_TOOLS = [
         description:
           'order-settlement-v2: how long after delivery an order on this offer confirms itself when the buyer neither confirms nor disputes it (1 hour to 7 days; left out: 24 hours). Goods offered with no delivery mode go by parcel where the parcel network runs.',
       },
+      asEnterpriseId: text(
+        'commerce-enterprise-sellers-v1: publish as this enterprise (its current management only); money and goods move through the enterprise, you remain the seller of record',
+        96,
+      ),
+      counter: {
+        type: 'boolean',
+        description:
+          'commerce-counter-v1: sell goods from a shelf at placeId; buyers there take stock in one step with orders buy-now',
+      },
+      shelf: {
+        ...integer('commerce-counter-v1: units put on the shelf now', 10000),
+        minimum: 1,
+        description:
+          'commerce-counter-v1: goods move from your inventory (or the enterprise’s) into commerce custody; the shelf is restocked with offers restock',
+      },
     },
     ['commodity', 'description', 'unitPrice', 'maxQuantity'],
+  ),
+  tool(
+    'offers.restock',
+    'Put more of your own stock on a counter offer’s shelf. Seller-side authority is required; the offer revision does not change.',
+    true,
+    { id, quantity: { ...integer('Units to add to the shelf', 1000000), minimum: 1 } },
+    ['id', 'quantity'],
   ),
   tool('offers.withdraw', 'Withdraw your listing; existing accepted orders remain binding.', true, {
     id,
     expectedRevision,
   }),
+  tool(
+    'orders.buy-now',
+    'commerce-counter-v1: buy from a counter shelf in one step while you are at its place. Money moves to the seller and goods to you; the order is completed at once.',
+    true,
+    {
+      id: newId,
+      offerId: text('Counter offer ID', 96),
+      offerRevision: integer('Offer revision'),
+      quantity: { ...integer('Units from the shelf', 10000), minimum: 1 },
+    },
+    ['offerId', 'offerRevision', 'quantity'],
+  ),
+  tool(
+    'market.compare',
+    'Compare what one good costs now: the outside’s buy and sell quotes, then active offers with their unit price, place, delivery and availability, newest first. Ordered by time, never by price or a score; nothing is recommended.',
+    false,
+    {
+      commodity: text('Existing tradable good', 96),
+      quantity: { ...integer('Units to price', 1000000), minimum: 1 },
+      limit: { ...integer('Offer rows (1-50; left out: 10)', 50), minimum: 1 },
+      cursor: text('nextCursor of the previous comparison', 160),
+    },
+    ['commodity', 'quantity'],
+  ),
   tool(
     'offers.list',
     'Browse active original offers. With market-street-v1: newest first, with term excerpts.',

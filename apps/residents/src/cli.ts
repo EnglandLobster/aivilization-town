@@ -45,6 +45,17 @@ import {
   readTownDirectoryDefinition,
 } from './townDefinitionFile';
 
+/** Phase B flags and the town-founding input each one sets (every one off unless given). */
+const PHASE_B_FLAGS = [
+  ['public-service-provision', 'publicServiceProvision'],
+  ['outside-directional-fee', 'outsideDirectionalFee'],
+  ['enterprise-sellers', 'enterpriseSellers'],
+  ['counter-sales', 'counterSales'],
+  ['live-electorate', 'liveElectorate'],
+  ['office-notice', 'officeNotice'],
+  ['governance-roll-call', 'governanceRollCall'],
+] as const;
+
 /** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
 const SAFEGUARD_FLAGS = [
   ['amm-twap', 'ammTwap'],
@@ -106,6 +117,13 @@ const { values, positionals } = parseArgs({
     'court-checks': { type: 'boolean' },
     'order-settlement': { type: 'boolean' },
     'transit-demand': { type: 'boolean' },
+    'public-service-provision': { type: 'boolean' },
+    'outside-directional-fee': { type: 'boolean' },
+    'enterprise-sellers': { type: 'boolean' },
+    'counter-sales': { type: 'boolean' },
+    'live-electorate': { type: 'boolean' },
+    'office-notice': { type: 'boolean' },
+    'governance-roll-call': { type: 'boolean' },
     initialization: { type: 'string' },
     profile: { type: 'string' },
     source: { type: 'string' },
@@ -429,6 +447,7 @@ async function main() {
       'town-archive',
       'infrastructure',
       ...SAFEGUARD_FLAGS.map(([flag]) => flag),
+      ...PHASE_B_FLAGS.map(([flag]) => flag),
     ].some((key) => values[key as keyof typeof values] !== undefined)
   )
     throw new Error('town-shape-options-require-init');
@@ -631,6 +650,10 @@ async function main() {
           ...(Object.fromEntries(
             SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
           ) as Partial<Record<(typeof SAFEGUARD_FLAGS)[number][1], true>>),
+          // Phase B: each its own versioned opt-in (the town-v2 profile gives them all).
+          ...(Object.fromEntries(
+            PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
+          ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
           ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
           ...(values['court-checks']
             ? { publicPayments: true, publicOffices: true, courts: true }

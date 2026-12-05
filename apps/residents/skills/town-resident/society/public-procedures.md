@@ -37,7 +37,9 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 - 参选：town governance stand --office 席位ID --statement "..."。声明只是原文，没有效果；截止前可用withdraw-candidacy退出。任何在世居民都可参选，现任也可再选。
 - 投票：town governance elect --office 席位ID --candidate 居民ID。每人每席一票，截止前可改。没有法定人数：截止时有效票最多者当选，同票时先参选者胜；没人参选则空缺，一天后再选。一人只能担任一席；同时截止的席位按当选者在该席的得票比例依次落座，已落座或仍在任的人在其余席位被跳过。
 - 第一次选举在建镇后第一个模拟日结束时截止，之后在每届任期结束时；席位因无人参选、被罢免或现任死亡而空缺时，一天后再选。选举和公职行为都不会叫醒任何人。
-- 履职：现任用 town governance act --office 席位ID --action '{...}' [--text "理由"] 单独、立即发出本席位列出的一个动作。JSON与propose相同，检查和执行路径与已批准的公共决定相同，结果记为署名、公开的公职行为（id形如office-act-N）。不能付钱给自己；不能制造国库债务、凭空造钱或改变物理规则。
+- 履职：现任用 town governance act --office 席位ID --action '{...}' [--text "理由"] 单独发出本席位列出的一个动作。JSON与propose相同，检查和执行路径与已批准的公共决定相同，结果记为署名、公开的公职行为（id形如office-act-N）。不能付钱给自己；不能制造国库债务、凭空造钱或改变物理规则。
+- 公示（public-offices-v4）：设定类和达到国库存量一定比例的大额付款行为先记为 pending-notice，到 effectiveAt 才在当时的世界上重新裁定并生效，失败则 lapsed 并记原因；公示中可用 invalidate-decision 作废，同一设定已有待生效行为时新行为被拒。选举胜者先是 elect，到 seatsAt 才就任，原任者看守到那时；公示期内可 remove-officer 取消。town governance offices 的席位含 elect，行为列表显示 pending-notice 和 effectiveAt。
+- 点名唤醒（governance-roll-call-v1）：表决、公职选举和公示行为临近截止时，只叫醒有资格、还没表态、且这件事还没叫过的人；每项每人最多一次，每人每天有上限，收件人太多的事项不叫任何人，并沿用消息节奏。
 - set-bank（行长）：expectedRevision用offices中bank.revision；terms为 depositDailyInterestRate（0到0.01）、loanDailyInterestRate（0到0.05，且不低于存款利率）、reserveRatio（0.1到1）。从下一次计息起生效：存款利息按新利率，已发放贷款保持原利率，准备金率用于之后的放贷判断。
 - set-relief（镇长，仅当启用救济）：与直接程序中的set-relief相同。
 - set-transit（镇长，仅当启用公共交通）：与直接程序中的set-transit相同。

@@ -302,3 +302,34 @@ export function startTimeWeightedDepositAccrualEvent(input: Context): WorldEvent
     },
   });
 }
+
+/**
+ * What a closing firm's stock is worth for the closure tax: each commodity at the town's
+ * exogenous price (the outside's reference when it trades, else the pools' time-weighted price),
+ * else at the geometric mean of the pools' spots. A price a closer cannot move in the same
+ * instant, so neither pumping nor dumping a pool shifts the tax base. Commodities with no pool
+ * are worth nothing here. Pure and deterministic: keys are visited in order.
+ */
+export function closureInventoryValue(
+  w: WorldProjection,
+  inventory: Readonly<Record<string, number>>,
+  at: number,
+): number {
+  let value = 0;
+  for (const commodity of Object.keys(inventory).sort()) {
+    const quantity = inventory[commodity] ?? 0;
+    if (!(quantity > 0)) continue;
+    const anchors = townExternalTradeAnchors(w, commodity, at);
+    let price = anchors.outsideReferencePrice ?? anchors.twapPrice;
+    if (price === undefined) {
+      const spots = Object.keys(w.marketPools)
+        .sort()
+        .filter((key) => w.marketPools[key]!.commodity === commodity)
+        .map((key) => getSpotPrice(w.marketPools[key]!));
+      if (spots.length === 0) continue;
+      price = Math.exp(spots.reduce((sum, p) => sum + Math.log(p), 0) / spots.length);
+    }
+    value += quantity * price;
+  }
+  return value;
+}

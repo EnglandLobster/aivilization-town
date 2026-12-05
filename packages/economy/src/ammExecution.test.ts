@@ -125,3 +125,24 @@ describe('amm-execution-v1', () => {
     expect(filled(executeAmmSell(regional, 1)).poolAfter.regionId).toBe('north');
   });
 });
+
+describe('dust trades the rounding would leave moving nothing', () => {
+  test('a sell or buy that rounds to a zero payment is no trade, never a zero-amount fill', () => {
+    for (const quantity of [1e-15, 1e-14, 1e-13, 1e-12]) {
+      for (const run of [executeAmmSell, executeAmmBuy]) {
+        let result: AmmExecutionResult | undefined;
+        try {
+          result = run(apple, quantity);
+        } catch (error) {
+          expect((error as Error).message).toMatch(/too small/);
+        }
+        if (result?.status === 'filled') {
+          // Whatever fills moves real value in both directions.
+          expect(Math.abs(result.trade.currencyDelta)).toBeGreaterThan(0);
+          expect(Math.abs(result.trade.commodityDelta)).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(() => executeAmmSell(apple, 1e-15)).toThrow('sell is too small to pay out');
+  });
+});

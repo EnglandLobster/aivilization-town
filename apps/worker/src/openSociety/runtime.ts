@@ -1193,6 +1193,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();

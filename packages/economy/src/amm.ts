@@ -165,6 +165,12 @@ export function executeAmmBuy(
       commodityReserveAfter,
       pool,
     );
+    if (
+      !(currencyReserveAfter > pool.currencyReserve) ||
+      !(commodityReserveAfter < pool.commodityReserve)
+    ) {
+      throw new Error('buy is too small to cost anything after rounding');
+    }
     trade = tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
   }
   if (options.maxCurrencyIn !== undefined) {
@@ -195,7 +201,11 @@ export function executeAmmSell(
       commodityReserveAfter,
       pool,
     );
-    if (!(currencyReserveAfter <= pool.currencyReserve)) {
+    // Strict: a sell the rounding leaves paying nothing (or taking in nothing) is no trade.
+    if (
+      !(currencyReserveAfter < pool.currencyReserve) ||
+      !(commodityReserveAfter > pool.commodityReserve)
+    ) {
       throw new Error('sell is too small to pay out after rounding');
     }
     trade = tradeResult(pool, commodityReserveAfter, currencyReserveAfter);

@@ -645,11 +645,22 @@ export function officeParameterStepViolation(
   };
   const walk = (a: unknown, b: unknown, path: string): string | undefined => {
     if (typeof a === 'number' && typeof b === 'number') return within(a, b) ? undefined : path;
+    // A bound given up (or put on a bound-less number) is the largest step there is: the top tax
+    // bracket's `upToAmount` going from null to a number is how a new bracket gets in unchecked.
+    if ((typeof a === 'number' && b === null) || (a === null && typeof b === 'number')) return path;
     if (Array.isArray(a) && Array.isArray(b)) {
       const old = new Map(a.map((v: unknown, i) => [keyOf(v, i), v]));
       for (const [i, v] of (b as unknown[]).entries()) {
         const k = keyOf(v, i);
-        if (!old.has(k)) continue;
+        if (!old.has(k)) {
+          // A new entry of a list kept by position (tax brackets) is held to the last old entry;
+          // one that names itself (a service, an id) is new and unchecked.
+          if (k === String(i) && a.length > 0) {
+            const bad = walk(a[a.length - 1], v, `${path}[${k}]`);
+            if (bad) return bad;
+          }
+          continue;
+        }
         const bad = walk(old.get(k), v, `${path}[${k}]`);
         if (bad) return bad;
       }
@@ -667,6 +678,27 @@ export function officeParameterStepViolation(
     return undefined;
   };
   return walk(previous.terms, next.terms, 'terms');
+}
+
+/**
+ * The standing setting of this kind as it stood a day ago: what the earliest act of the kind in
+ * the day before `at` replaced (an act is an act whether or not it was later invalidated). Acts
+ * within a day are all measured from it, so several acts in a day cannot each take a full step and
+ * multiply to `step^k`. Undefined when no act of the kind was made in that day.
+ */
+export function officeDayBaseline(
+  s: PublicOfficesState,
+  kind: PublicAction['kind'],
+  at: number,
+): PublicAction | undefined {
+  let baseline: PublicAction | undefined;
+  for (let n = s.actCount; n >= 1; n--) {
+    const act = s.acts[`office-act-${n}`];
+    if (!act) continue;
+    if (act.at <= at - s.policy.dayMs) break;
+    if (act.action.kind === kind && act.replaced !== undefined) baseline = act.replaced;
+  }
+  return baseline;
 }
 
 /**
@@ -777,7 +809,11 @@ export function completePublicOfficeAct(
   if (
     policy.version === PUBLIC_OFFICES_CHECKED_VERSION &&
     input.replaced !== undefined &&
-    officeParameterStepViolation(input.replaced, input.action, policy.checks.maxParameterStep)
+    officeParameterStepViolation(
+      officeDayBaseline(s.offices!, input.action.kind, input.at) ?? input.replaced,
+      input.action,
+      policy.checks.maxParameterStep,
+    )
   )
     return no('public-office-parameter-step-too-large');
   if (input.text !== undefined && !publicText(input.text, PUBLIC_OFFICES_POLICY.maxActTextLength))

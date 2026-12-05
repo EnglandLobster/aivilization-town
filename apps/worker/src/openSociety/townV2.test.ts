@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { applyCreditV2DomainEvent, isUnresolvedDefault } from '@aivilization/credit';
+import { asAgentId, asLoanId } from '@aivilization/sim-core';
 import {
   decideOutsideMarketDay,
   getSpotPrice,
@@ -20,7 +22,7 @@ import {
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { digest, OpenSocietyJournal } from './journal';
 import { assertTownConsistency } from './townConsistency';
-import { openWorldPolicies } from './manifest';
+import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { createTownManifest, isTownProfile, TOWN_PROFILE, TOWN_V2_PROFILE } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { createSocietyMetrics } from './societyMetrics';
@@ -370,8 +372,57 @@ describe('P0-6 / P1-3: a delivered order the buyer never answers settles itself'
     expect(t.r.state.world.agents[seller]!.balance).toBeCloseTo(sellerBefore + 40, 6);
     expect(totalMoney(t.r.state)).toBeCloseTo(money, 6);
     expect(t.r.journal.commits.filter((c) => c.capability === 'system.orders')).toHaveLength(1);
+    // The public trade register and the metrics count it as the completed order it is.
+    const lines = Object.values(t.r.state.publicRegistries!.commerce.pages).flat();
+    expect(lines.filter((l) => l.kind === 'order-completed' && l.orderId === order)).toHaveLength(
+      1,
+    );
+    const metrics = createSocietyMetrics(t.r.manifest);
+    for (const commit of t.r.journal.commits) metrics.add(commit);
+    expect(metrics.result().commerce).toMatchObject({ ordersCompleted: 1 });
     expect(other).toBeDefined();
     expectReplayExact(t);
+  });
+
+  test('the order is confirmed at the exact instant it falls due, in the same advance that lands there', () => {
+    const t = town();
+    const [, , buyer, seller] = t.ids;
+    const order = paidServiceOrder(t, buyer, seller, HOUR);
+    const o = () => t.r.state.world.residentCommerce!.orders[order]!;
+    const due = t.r.state.world.clock.now + HOUR;
+    const sellerBefore = t.r.state.world.agents[seller]!.balance;
+    // One advance of exactly the window: it lands on the due instant and settles there.
+    const landed = t.r.advanceTime(HOUR, 'exact');
+    expect(landed.ok).toBe(true);
+    expect(t.r.state.world.clock.now).toBe(due);
+    expect(o()).toMatchObject({ status: 'completed', escrow: 0 });
+    expect(t.r.state.world.agents[seller]!.balance).toBeCloseTo(sellerBefore + 40, 6);
+    // Nothing is held any more for a late case to divide.
+    expect(t.r.state.world.residentCommerce!.orders[order]!.escrow).toBe(0);
+    expect(buyer).toBeDefined();
+  });
+
+  test('an order held by a case is confirmed at the instant the case lapses', () => {
+    const t = town();
+    const [, , buyer, seller] = t.ids;
+    const order = paidServiceOrder(t, buyer, seller, HOUR);
+    t.ok(buyer, 'courts.file', {
+      recordKind: 'order',
+      recordId: order,
+      claim: '没有修好。',
+      remedySought: '退款。',
+    });
+    const lapsesAt = t.r.state.world.publicCourts!.pending[0]!.lapsesAt;
+    expect(lapsesAt).toBeGreaterThan(t.r.state.world.clock.now + HOUR);
+    const o = () => t.r.state.world.residentCommerce!.orders[order]!;
+    // Up to the instant before the lapse the case holds the order.
+    t.advanceTo(lapsesAt - 1);
+    expect(o().status).toBe('delivered');
+    // The advance that lands on the lapse also releases the order: nothing waits for another tick.
+    t.advanceTo(lapsesAt);
+    expect(t.r.state.world.clock.now).toBe(lapsesAt);
+    expect(t.r.state.world.publicCourts!.cases['case-1']!.status).not.toBe('pending');
+    expect(o()).toMatchObject({ status: 'completed', escrow: 0 });
   });
 
   test('an order with an open court case waits for the ruling', () => {
@@ -733,5 +784,134 @@ describe('amm-execution-v1 through the resident commands', () => {
     expect(old.ok).toBe(false);
     expect(old.error).toContain('amm-execution-v1-not-enabled');
     expect(b).toBeDefined();
+  });
+});
+
+describe('credit-v2 with resident-vitality: a depositor or debtor who dies settles through the bank', () => {
+  /**
+   * A town-v2 town with vitality where three residents are already as the bank would have left
+   * them: one with a deposit and a defaulted loan the estate can pay in full, one with a defaulted
+   * loan the estate cannot pay, one who emptied their deposit and left an idle interest period.
+   * All three have no health left, so the first advance settles their deaths.
+   */
+  function dyingDebtors() {
+    const base = createTownManifest({ profile: TOWN_V2_PROFILE, count: 8, vitality: true });
+    const [rich, poor, idle] = base.residents.map((x) => x.id) as [string, string, string];
+    let bank = base.initialWorld.bank!;
+    const apply = (e: Parameters<typeof applyCreditV2DomainEvent>[1]) => {
+      bank = applyCreditV2DomainEvent(bank, e);
+    };
+    apply({ type: 'TimedDepositMade', agentId: asAgentId(rich), amount: 100, madeAt: 0 });
+    apply({ type: 'TimedDepositMade', agentId: asAgentId(idle), amount: 50, madeAt: 0 });
+    apply({
+      type: 'TimedWithdrawalMade',
+      agentId: asAgentId(idle),
+      amount: 50,
+      withdrawnAt: 1_000,
+    });
+    const defaulted = (borrower: string, id: string) => {
+      apply({
+        type: 'LoanIssued',
+        loanId: asLoanId(id),
+        borrowerAgentId: asAgentId(borrower),
+        principal: 300,
+        dailyInterestRate: 0.01,
+        termDays: 3,
+        issuedAt: 0,
+      });
+      bank = {
+        ...bank,
+        loans: {
+          ...bank.loans,
+          [id]: { ...bank.loans[id]!, status: 'defaulted', missedPayments: 3 },
+        },
+      };
+    };
+    defaulted(rich, 'loan-rich');
+    defaulted(poor, 'loan-poor');
+    const agents = { ...base.initialWorld.agents };
+    const wallet = { [rich]: 400, [poor]: 40 };
+    for (const id of [rich, poor, idle])
+      agents[id] = {
+        ...agents[id]!,
+        physiology: { ...agents[id]!.physiology, health: 0 },
+        ...(id in wallet ? { balance: wallet[id as keyof typeof wallet] } : {}),
+      };
+    // The 300 each borrowed was cash the bank gave out: it is in the wallets above, so the
+    // town's money is the same as the founded town's, only moved.
+    const before = base.initialWorld;
+    const moved =
+      Object.values(agents).reduce((n, a) => n + a.balance, 0) -
+      Object.values(before.agents).reduce((n, a) => n + a.balance, 0);
+    const initialWorld = { ...before, agents, bank };
+    const manifest = {
+      ...base,
+      initialWorld,
+      worldPolicies: serializableWorldPolicy(base.seed, initialWorld, base.rhythm),
+    };
+    return { manifest, rich, poor, idle, moved };
+  }
+
+  test('the clock advances, the estate is paid from the bank, and the ledger is clean and replays exactly', () => {
+    const { manifest, rich, poor, idle } = dyingDebtors();
+    const root = directory();
+    const r = new OpenSocietyRuntime(root, manifest, STORAGE);
+    clean.push(() => r.close());
+    expect(r.state.world.bank!.depositAccrual).toBeDefined();
+    expect(r.state.world.bank!.depositAccrual![idle]).toBeDefined();
+    const bankCash = r.state.world.bank!.balance;
+    // Three days: the first advance settles the deaths (it used to throw and stall the clock).
+    for (let i = 0; i < 3; i += 1) expect(r.advanceTime(HOUR, `d${i}`).ok).toBe(true);
+    expect(r.state.world.clock.now).toBeGreaterThan(0);
+    for (const id of [rich, poor, idle]) expect(r.state.residents[id]!.deceased).toBeDefined();
+    const bank = r.state.world.bank!;
+    // The deposit went to the estate, which repaid the defaulted loan in full: nothing left owed.
+    expect(bank.deposits[rich]).toBeUndefined();
+    expect(bank.loans['loan-rich']).toMatchObject({ principal: 0, accruedInterest: 0 });
+    // The poor estate paid what it had and the bank wrote the rest off: no unresolved default.
+    expect(bank.loans['loan-poor']!.status).toBe('written-off');
+    expect(Object.values(bank.loans).some((l) => isUnresolvedDefault(l))).toBe(false);
+    // No open interest period survives for anyone who died, including the idle one.
+    for (const id of [rich, poor, idle]) expect(bank.depositAccrual![id]).toBeUndefined();
+    // The bank's cash moved by what the estates paid in less what they drew out.
+    expect(bank.balance).toBeGreaterThan(bankCash - 100 - 1);
+    // The settlement is a public, committed fact, and money reconciles in the journal.
+    const metrics = createSocietyMetrics(r.manifest);
+    for (const commit of r.journal.commits) metrics.add(commit);
+    expect(metrics.result().coverage.balancesReconciled).toBe(true);
+    expectReplayExact({ root, r } as unknown as ReturnType<typeof town>);
+  });
+});
+
+describe('P2: a credit-v2 default reaches the public register', () => {
+  test('the installment that defaults a loan is a loan-defaulted line with what is still owed', () => {
+    const t = town();
+    const [a, b] = t.ids;
+    t.ok(a, 'world.borrow', { amount: 100 });
+    // Everything the borrower has goes away, so no installment can be paid and nothing is deposited.
+    const wallet = t.r.state.world.agents[a]!.balance;
+    t.advance(HOUR, 'settle');
+    t.ok(a, 'payments.transfer', {
+      targetId: b,
+      amount: t.r.state.world.agents[a]!.balance,
+      note: '全部给你',
+    });
+    expect(wallet).toBeGreaterThan(0);
+    t.advanceTo(8 * DAY);
+    const loan = Object.values(t.r.state.world.bank!.loans)[0]!;
+    expect(loan.status).toBe('defaulted');
+    const lines = Object.values(t.r.state.publicRegistries!.commerce.pages).flat();
+    const line = lines.find((l) => l.kind === 'loan-defaulted');
+    expect(line).toMatchObject({ borrowerId: a, loanId: loan.loanId, lender: 'town-bank' });
+    expect(line!.amount).toBeCloseTo(loan.principal + loan.accruedInterest, 6);
+    // The default is in the committed events, not only in the register.
+    expect(
+      t.r.journal.commits.some((c) =>
+        (c.worldEvents ?? []).some(
+          (e) => e.type === 'LoanInstallmentCollected' && e.payload.status === 'defaulted',
+        ),
+      ),
+    ).toBe(true);
+    expectReplayExact(t);
   });
 });

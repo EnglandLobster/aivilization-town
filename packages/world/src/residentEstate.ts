@@ -16,9 +16,12 @@ import {
   type CommerceEvent,
 } from '@aivilization/commerce';
 import {
-  applyCreditDomainEvent,
+  applyCreditV2DomainEvent,
+  closeIdleDepositAccrualEvent,
+  isTimeWeightedBank,
+  isUnresolvedDefault,
   splitLoanPayment,
-  type CreditDomainEvent,
+  type CreditV2DomainEvent,
 } from '@aivilization/credit';
 import { applyEstateCashEvent, estateCashBalance, type Inventory } from '@aivilization/economy';
 import {
@@ -92,7 +95,7 @@ export type ResidentEstateSettledPayload = {
   /** The public principal that receives control (public governance's jurisdiction). */
   readonly publicId: string;
   readonly commerce: readonly CommerceEvent[];
-  readonly bank: readonly CreditDomainEvent[];
+  readonly bank: readonly CreditV2DomainEvent[];
   readonly wageWriteOffs: readonly {
     readonly enterpriseId: string;
     readonly event: Extract<EnterpriseDomainEvent, { type: 'EnterpriseEarnedWageWrittenOff' }>;
@@ -228,12 +231,25 @@ function settlementPayload(
       estateGoods[m.commodity] = (estateGoods[m.commodity] ?? 0) + m.quantity;
   }
   // 2. The bank deposit into the estate; loans repaid from it.
-  const bank: CreditDomainEvent[] = [];
+  const bank: CreditV2DomainEvent[] = [];
   if (w.bank) {
+    // credit-v2: a time-weighted bank takes timed facts, also owes the dead's defaulted debt the
+    // same treatment as an active loan, and closes the dead's interest period. v1 banks are
+    // exactly as before.
+    const timed = isTimeWeightedBank(w.bank);
     const deposit = w.bank.deposits[id] ?? 0;
     const withdrawn = Math.min(deposit, w.bank.balance);
     if (withdrawn > 0) {
-      bank.push({ type: 'WithdrawalMade', agentId: asAgentId(id), amount: withdrawn });
+      bank.push(
+        timed
+          ? {
+              type: 'TimedWithdrawalMade',
+              agentId: asAgentId(id),
+              amount: withdrawn,
+              withdrawnAt: at,
+            }
+          : { type: 'WithdrawalMade', agentId: asAgentId(id), amount: withdrawn },
+      );
       cash.push({ from: { kind: 'bank' }, to: estate, amount: withdrawn, reason: 'bank-deposit' });
       estateCash += withdrawn;
     }
@@ -253,25 +269,41 @@ function settlementPayload(
       });
     }
     for (const loan of Object.values(w.bank.loans)
-      .filter((l) => l.borrowerAgentId === id && l.status === 'active')
+      .filter(
+        (l) =>
+          l.borrowerAgentId === id && (l.status === 'active' || (timed && isUnresolvedDefault(l))),
+      )
       .sort((a, b) => cmp(a.loanId, b.loanId))) {
+      const defaulted = loan.status === 'defaulted';
       let principal = loan.principal,
         interest = loan.accruedInterest;
       const pay = Math.min(estateCash, principal + interest);
       if (pay > 0) {
         const split = splitLoanPayment(loan, pay);
-        bank.push({
-          type: 'LoanRepaid',
-          loanId: asLoanId(loan.loanId),
-          borrowerAgentId: asAgentId(id),
-          settledAt: at,
-          interestAccrued: 0,
-          paidAmount: split.paidAmount,
-          interestPaid: split.interestPaid,
-          principalPaid: split.principalPaid,
-          missedPayments: loan.missedPayments,
-          status: split.status,
-        });
+        bank.push(
+          defaulted
+            ? {
+                type: 'DefaultedLoanRecovered',
+                loanId: asLoanId(loan.loanId),
+                borrowerAgentId: asAgentId(id),
+                recoveredAt: at,
+                paidAmount: split.paidAmount,
+                interestPaid: split.interestPaid,
+                principalPaid: split.principalPaid,
+              }
+            : {
+                type: 'LoanRepaid',
+                loanId: asLoanId(loan.loanId),
+                borrowerAgentId: asAgentId(id),
+                settledAt: at,
+                interestAccrued: 0,
+                paidAmount: split.paidAmount,
+                interestPaid: split.interestPaid,
+                principalPaid: split.principalPaid,
+                missedPayments: loan.missedPayments,
+                status: split.status,
+              },
+        );
         cash.push({
           from: estate,
           to: { kind: 'bank' },
@@ -283,14 +315,25 @@ function settlementPayload(
         principal = split.nextPrincipal;
         interest = split.nextAccruedInterest;
       }
-      bank.push({
-        type: 'LoanWrittenOff',
-        loanId: asLoanId(loan.loanId),
-        borrowerAgentId: asAgentId(id),
-        writtenOffAt: at,
-        outstandingPrincipal: principal,
-        outstandingInterest: interest,
-      });
+      bank.push(
+        defaulted
+          ? {
+              type: 'DefaultedLoanWrittenOff',
+              loanId: asLoanId(loan.loanId),
+              borrowerAgentId: asAgentId(id),
+              writtenOffAt: at,
+              outstandingPrincipal: principal,
+              outstandingInterest: interest,
+            }
+          : {
+              type: 'LoanWrittenOff',
+              loanId: asLoanId(loan.loanId),
+              borrowerAgentId: asAgentId(id),
+              writtenOffAt: at,
+              outstandingPrincipal: principal,
+              outstandingInterest: interest,
+            },
+      );
       losses.push({
         kind: 'loan',
         id: loan.loanId,
@@ -298,6 +341,16 @@ function settlementPayload(
         debtor: id,
         amount: principal + interest,
       });
+    }
+    // A fully withdrawn deposit leaves an open zero-balance interest period: close it, so the
+    // dead leave no entry in the bank's ledger.
+    if (timed) {
+      const settled = bank.reduce<ReturnType<typeof applyCreditV2DomainEvent>>(
+        applyCreditV2DomainEvent,
+        w.bank,
+      );
+      const idle = closeIdleDepositAccrualEvent(settled, asAgentId(id), at);
+      if (idle) bank.push(idle);
     }
   }
   // Wages still owed to the dead resident that no employer could pay.
@@ -615,14 +668,24 @@ export function applyResidentEstateProjection(
   if (p.bank.length || cashDelta.has('bank')) {
     let bank = next.bank ?? fail('bank-unavailable');
     for (const ev of p.bank) {
-      const subject =
-        ev.type === 'WithdrawalMade' || ev.type === 'DepositForfeited'
-          ? ev.agentId
-          : ev.type === 'LoanRepaid' || ev.type === 'LoanWrittenOff'
-            ? ev.borrowerAgentId
-            : fail('estate-bank-event-unsupported');
-      if (subject !== id) fail('estate-bank-event-must-concern-the-dead');
-      bank = applyCreditDomainEvent(bank, ev);
+      const subjects: readonly string[] =
+        ev.type === 'WithdrawalMade' ||
+        ev.type === 'TimedWithdrawalMade' ||
+        ev.type === 'DepositForfeited'
+          ? [ev.agentId]
+          : ev.type === 'LoanRepaid' ||
+              ev.type === 'LoanWrittenOff' ||
+              ev.type === 'DefaultedLoanRecovered' ||
+              ev.type === 'DefaultedLoanWrittenOff'
+            ? [ev.borrowerAgentId]
+            : // The dead's idle interest period closes with nothing paid.
+              ev.type === 'TimeWeightedDepositInterestPaid' &&
+                ev.settlements.every((x) => x.amount === 0)
+              ? ev.settlements.map((x) => x.agentId)
+              : fail('estate-bank-event-unsupported');
+      if (subjects.length === 0 || subjects.some((subject) => subject !== id))
+        fail('estate-bank-event-must-concern-the-dead');
+      bank = applyCreditV2DomainEvent(bank, ev);
     }
     if (!near(bank.balance - next.bank!.balance, cashDelta.get('bank') ?? 0))
       fail('estate-bank-cash-mismatch');

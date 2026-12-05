@@ -184,8 +184,11 @@ export function recordPublicFacts(
   };
   const statuses = new Map<string, Order['status']>();
   for (const e of commit.worldEvents ?? []) {
-    if (e.type === 'ResidentCommerceCommitted')
-      for (const c of e.payload.events) {
+    // order-settlement-v2: an order the town confirmed is a completed order like any other.
+    if (e.type === 'ResidentCommerceCommitted' || e.type === 'ResidentOrdersAutoConfirmed')
+      for (const c of e.type === 'ResidentCommerceCommitted'
+        ? e.payload.events
+        : e.payload.commerce.events) {
         if (c.type !== 'OrderChanged') continue;
         const previous = statuses.has(c.order.id)
           ? statuses.get(c.order.id)
@@ -205,7 +208,21 @@ export function recordPublicFacts(
         },
         e.payload.defaultedAt,
       );
-    else if (e.type === 'ResidentPublicGovernanceCommitted')
+    else if (e.type === 'LoanInstallmentCollected' && e.payload.status === 'defaulted') {
+      // credit-v2: the installment that crosses the default threshold is the default; what is owed
+      // is read from the book it produced.
+      const loan = after.world.bank?.loans[e.payload.loanId];
+      addLine(
+        {
+          kind: 'loan-defaulted',
+          amount: loan ? loan.principal + loan.accruedInterest : 0,
+          loanId: e.payload.loanId,
+          borrowerId: e.payload.borrowerAgentId,
+          lender: 'town-bank',
+        },
+        e.payload.settledAt,
+      );
+    } else if (e.type === 'ResidentPublicGovernanceCommitted')
       for (const g of e.payload.events) {
         if (g.type === 'PublicProposalOpened') decisions++;
         else if (g.type === 'PublicOfficeActed') officeActs++;

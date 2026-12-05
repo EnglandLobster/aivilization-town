@@ -542,6 +542,68 @@ describe('E-08: closing a firm taxes the profit it returns', () => {
   });
 });
 
+describe('E-08 (stock): profit held as goods is taxed as profit, at a price the closer cannot move', () => {
+  function closeWithStock(tax: boolean, options: { twap?: boolean; pump?: boolean } = {}) {
+    const sim = new Sim(
+      createWorldProjection({
+        agents: [agent('owner', 1_000), agent('pumper', 2_000)],
+        enterprises: [
+          {
+            enterpriseId: 'firm',
+            name: 'Firm',
+            ownerAgentId: asAgentId('owner'),
+            occupationName: 'Cleaner',
+            // Cash was turned into goods just before closing: little cash, most profit in stock.
+            balance: 100,
+            inventory: { Apple: 70 },
+            maxEmployees: 2,
+            employeeAgentIds: [],
+            status: 'active',
+            foundedAt: 0,
+            cumulativeSales: 800,
+            cumulativePurchases: 0,
+            cumulativeWages: 0,
+            retainedEarnings: 800,
+          },
+        ],
+        marketPools: [{ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1_000 }],
+        moneySupply: 4_100,
+        treasury: 0,
+      }),
+    );
+    if (tax)
+      sim.enable({
+        enterpriseClosureTax: { ...ENTERPRISE_CLOSURE_DIVIDEND_TAX_POLICY },
+        ...(options.twap ? { twap } : {}),
+      });
+    sim.advance(DAY);
+    if (options.pump)
+      sim.command('AgentTrade', { side: 'buy', commodityName: 'Apple', quantity: 60 }, 'pumper');
+    const events = sim.command('AgentCloseEnterprise', { enterpriseId: 'firm' }, 'owner');
+    expect(rejected(events)).toBeNull();
+    return { sim, events };
+  }
+  test('the stock counts toward the taxable profit, so the cash it was swapped from pays the tax', () => {
+    const { sim, events } = closeWithStock(true);
+    // 800 of profit at 10%: 80, drawn from the 100 in the till (the stock alone is worth 700).
+    expect(sim.world.treasury).toBeCloseTo(80, 6);
+    const charged = events.find((e) => e.type === 'DividendTaxCharged');
+    expect(charged?.payload).toMatchObject({ dividendAmount: 800, amount: 80 });
+    expect(cash(sim.world, 'owner')).toBeCloseTo(1_000 + 20, 6);
+    expect(sim.world.agents.owner!.inventory.Apple).toBe(70);
+    expect(privateMoney(sim.world)).toBeCloseTo(privateMoney(closeWithStock(false).sim.world), 6);
+  });
+  test('a pump just before closing does not move the base when the town keeps a TWAP', () => {
+    const calm = closeWithStock(true, { twap: true });
+    const pumped = closeWithStock(true, { twap: true, pump: true });
+    expect(pumped.sim.world.marketPools.Apple!.currencyReserve).toBeGreaterThan(2_000);
+    expect(pumped.sim.world.treasury).toBeCloseTo(calm.sim.world.treasury!, 6);
+    expect(calm.sim.world.treasury).toBeCloseTo(80, 6);
+    // Without the safeguard the cash-only base is the whole story.
+    expect(closeWithStock(false).sim.world.treasury).toBe(0);
+  });
+});
+
 describe('E-09: the safety net counts the deposit a resident could withdraw', () => {
   function relief(liquid: boolean) {
     const sim = new Sim(
@@ -655,5 +717,20 @@ describe('amm-execution-v1: price limits and rounding against the trader', () =>
     sim.command('AgentTrade', { side: 'sell', commodityName: 'Apple', quantity: held }, 'trader');
     const after = sim.world.marketPools.Apple!;
     expect(after.commodityReserve * after.currencyReserve).toBeGreaterThanOrEqual(k * (1 - 1e-12));
+  });
+
+  test('a dust sell the rounding would pay nothing for is refused cleanly, never a zero-amount trade', () => {
+    const sim = new Sim(appleWorld());
+    sim.enable({ ammExecution: AMM_EXECUTION_VERSION });
+    const events = sim.command(
+      'AgentTrade',
+      { side: 'sell', commodityName: 'Apple', quantity: 1e-15 },
+      'trader',
+    );
+    expect(events[0]?.type).toBe('ActionRejected');
+    expect(rejected(events)).toMatch(/too small/);
+    // Nothing moved: the pool and the trader are as they were, and the world still folds.
+    expect(sim.world.marketPools.Apple).toEqual(appleWorld().marketPools.Apple);
+    expect(cash(sim.world, 'trader')).toBe(100_000);
   });
 });

@@ -28,8 +28,11 @@ import {
 import type { AgentId, CommandEnvelope, LoanId } from '@aivilization/sim-core';
 import type { EnterprisePolicy } from '@aivilization/enterprise';
 import {
-  applyCreditDomainEvent,
+  applyCreditV2DomainEvent,
   assessLiquidAssets,
+  CREDIT_V2_RISK_POLICY,
+  decideLiquidateDeceasedCustomerV2,
+  isTimeWeightedBank,
   CREDIT_SHARED_CASH_BUDGET_POLICY,
   decideLiquidateDeceasedCustomer,
   type BankState,
@@ -2174,7 +2177,13 @@ function appendLifecycleSettlementEvents(input: {
     let depositForfeited = 0;
     const writtenOffLoanIds: LoanId[] = [];
     if (bank !== undefined) {
-      const liquidation = decideLiquidateDeceasedCustomer({
+      // credit-v2: the same liquidation, also writing off defaulted debt and closing an idle
+      // zero-balance interest period (which nothing else would ever close for a departed agent).
+      const liquidation = (
+        isTimeWeightedBank(bank)
+          ? decideLiquidateDeceasedCustomerV2
+          : decideLiquidateDeceasedCustomer
+      )({
         bank,
         agentId: agent.agentId,
         settledAt,
@@ -2205,8 +2214,37 @@ function appendLifecycleSettlementEvents(input: {
             }),
           );
           depositForfeited = domainEvent.forfeitedAmount;
+        } else if (domainEvent.type === 'DefaultedLoanWrittenOff') {
+          input.events.push(
+            makeEvent(input.handlerInput, input.events.length, 'DefaultedLoanWrittenOff', {
+              loanId: domainEvent.loanId,
+              borrowerAgentId: domainEvent.borrowerAgentId,
+              writtenOffAt: domainEvent.writtenOffAt,
+              outstandingPrincipal: domainEvent.outstandingPrincipal,
+              outstandingInterest: domainEvent.outstandingInterest,
+              riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
+            }),
+          );
+          writtenOffLoanIds.push(domainEvent.loanId);
+        } else if (domainEvent.type === 'TimeWeightedDepositInterestPaid') {
+          // Zero interest: the period of a departed agent with nothing deposited just closes.
+          const wallet = getCurrentBalance(input.balanceByAgent, agent);
+          input.events.push(
+            makeEvent(input.handlerInput, input.events.length, 'TimeWeightedDepositInterestPaid', {
+              paidAt: domainEvent.paidAt,
+              settlements: domainEvent.settlements.map((settlement) => ({
+                ...settlement,
+                previousBalance: wallet,
+                nextBalance: wallet,
+              })),
+              bankPreviousBalance: bank.balance,
+              bankNextBalance: bank.balance,
+              policyVersion: input.handlerInput.credit?.policyVersion ?? 'credit-v1',
+              riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
+            }),
+          );
         }
-        bank = applyCreditDomainEvent(bank, domainEvent);
+        bank = applyCreditV2DomainEvent(bank, domainEvent);
       }
     }
     // Open social matters die with either party: a later expiry or

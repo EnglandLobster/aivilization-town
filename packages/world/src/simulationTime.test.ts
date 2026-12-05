@@ -3372,6 +3372,53 @@ describe('town lifecycle settlement', () => {
     expect(settled.moneySupply).toBe(moneySupplyBefore - 80);
   });
 
+  test('credit-v2: a death writes off defaulted debt and closes an idle zero-balance interest period', () => {
+    const deathPolicy: LifecyclePolicy = {
+      ...lifecyclePolicy,
+      stageThresholdsDays: { teen: 15, adult: 21, elderly: 40 },
+      minLifespanDays: 22,
+      maxLifespanDays: 22,
+    };
+    const loan = {
+      loanId: asLoanId('loan-d'),
+      borrowerAgentId: asAgentId('agent-citizen'),
+      principal: 300,
+      dailyInterestRate: 0.01,
+      termDays: 30,
+      issuedAt: 0,
+      accruedInterest: 10,
+      lastAccrualAt: 0,
+      missedPayments: 3,
+      status: 'defaulted' as const,
+    };
+    const projection = createWorldProjection({
+      agents: [lifecycleAgent({ balance: 80 })],
+      bank: {
+        balance: 1000,
+        // Emptied their deposit the day before: nothing deposited, a zero-balance period still open.
+        deposits: {},
+        depositAccrual: {
+          'agent-citizen': { periodStartedAt: 0, lastChangedAt: 100, weightedBalanceMs: 5 },
+        },
+        loans: { 'loan-d': loan },
+        creditHistoryByAgent: {},
+      },
+      clock: { now: 0, tickDurationMs: DAY_MS },
+    });
+    const events = advance(projection, 1, { ...policies, lifecycle: deathPolicy });
+    expect(events.map((event) => event.type)).toEqual([
+      'SimulationTimeAdvanced',
+      'DefaultedLoanWrittenOff',
+      'TimeWeightedDepositInterestPaid',
+      'AgentDied',
+    ]);
+    const settled = events.reduce(applyWorldEvent, projection);
+    expect(settled.bank?.loans['loan-d']).toMatchObject({ status: 'written-off' });
+    // Nothing of the dead is left in the bank's interest ledger, and no cash moved.
+    expect(settled.bank?.depositAccrual).toEqual({});
+    expect(settled.bank?.balance).toBe(1000);
+  });
+
   test("a matter expiring in the same advance as its assignee's death closes exactly once", () => {
     // Regression: the pre-loop expiry settlement and the death voiding both
     // targeted the matter from the stale projection; the reducer rejects the

@@ -13,6 +13,7 @@ import {
   CREDIT_V2_RISK_POLICY,
   decideDepositV2,
   decideIssueLoanV2,
+  decideLiquidateDeceasedCustomerV2,
   decideRecoverDefaultedLoan,
   decideStartTimeWeightedDepositAccrual,
   decideWithdrawV2,
@@ -973,3 +974,89 @@ function loanFixture(
     loanId: asLoanId(overrides.loanId),
   };
 }
+
+describe('leaving the town with a time-weighted position', () => {
+  const started = (): BankState => {
+    let bank = normalizeBankState({ ...createBankState({ reserves: 10_000 }), depositAccrual: {} });
+    bank = applyCreditV2DomainEvent(bank, {
+      type: 'TimedDepositMade',
+      agentId: shop,
+      amount: 50,
+      madeAt: 0,
+    });
+    // The shop empties its deposit: a zero-balance interest period stays open until a cadence.
+    bank = applyCreditV2DomainEvent(bank, {
+      type: 'TimedWithdrawalMade',
+      agentId: shop,
+      amount: 50,
+      withdrawnAt: 1_000,
+    });
+    return bank;
+  };
+  const withDefault = (bank: BankState): BankState =>
+    normalizeBankState({
+      ...bank,
+      loans: {
+        d1: {
+          loanId: asLoanId('d1'),
+          borrowerAgentId: shop,
+          principal: 300,
+          dailyInterestRate: 0.01,
+          termDays: 30,
+          issuedAt: 0,
+          accruedInterest: 10,
+          lastAccrualAt: 0,
+          missedPayments: 3,
+          status: 'defaulted',
+        },
+      },
+    });
+
+  test('a leftover zero-balance period is closed, with nothing paid, and cannot linger', () => {
+    const bank = started();
+    expect(bank.depositAccrual![shop]).toBeDefined();
+    const decision = decideLiquidateDeceasedCustomerV2({ bank, agentId: shop, settledAt: 5_000 });
+    expect(decision.status).toBe('accepted');
+    if (decision.status !== 'accepted') return;
+    expect(decision.events.map((e) => e.type)).toEqual(['TimeWeightedDepositInterestPaid']);
+    const settled = decision.events.reduce(applyCreditV2DomainEvent, bank);
+    expect(settled.depositAccrual).toEqual({});
+    expect(settled.balance).toBe(bank.balance);
+    // An agent with a deposit keeps the v1 shape: forfeiture drops its period along with it.
+    const funded = applyCreditV2DomainEvent(bank, {
+      type: 'TimedDepositMade',
+      agentId: saver,
+      amount: 80,
+      madeAt: 2_000,
+    });
+    const forfeit = decideLiquidateDeceasedCustomerV2({
+      bank: funded,
+      agentId: saver,
+      settledAt: 5_000,
+    });
+    expect(forfeit.status === 'accepted' && forfeit.events.map((e) => e.type)).toEqual([
+      'DepositForfeited',
+    ]);
+  });
+
+  test('defaulted debt still on the book is written off too, so nothing stays blocked behind the dead', () => {
+    const bank = withDefault(started());
+    expect(unresolvedDefaultedDebt(bank, shop)).toBe(310);
+    const decision = decideLiquidateDeceasedCustomerV2({ bank, agentId: shop, settledAt: 5_000 });
+    if (decision.status !== 'accepted') throw Error(decision.reason);
+    expect(decision.events.map((e) => e.type)).toEqual([
+      'DefaultedLoanWrittenOff',
+      'TimeWeightedDepositInterestPaid',
+    ]);
+    const settled = decision.events.reduce(applyCreditV2DomainEvent, bank);
+    expect(settled.loans.d1).toMatchObject({ status: 'written-off' });
+    expect(unresolvedDefaultedDebt(settled, shop)).toBe(0);
+    expect(settled.depositAccrual).toEqual({});
+  });
+
+  test('a v1 bank is liquidated exactly as before', () => {
+    const v1 = createBankState({ reserves: 100 });
+    const decision = decideLiquidateDeceasedCustomerV2({ bank: v1, agentId: shop, settledAt: 1 });
+    expect(decision).toEqual({ status: 'accepted', events: [] });
+  });
+});

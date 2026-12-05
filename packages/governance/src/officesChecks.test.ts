@@ -322,3 +322,76 @@ test('v3: a candidate with no valid ballot is not seated, even alone; the seat e
   // The settlement applies under its own version.
   expect(applyPublicOfficesSettlement(s.offices!, r).seats.mayor?.holder).toBeUndefined();
 });
+
+const tax = (brackets: { upToAmount: number | null; rate: number }[]): PublicAction =>
+  ({
+    kind: 'set-tax',
+    expectedRevision: 1,
+    terms: {
+      neutralRate: 0.1,
+      incomeTaxBrackets: brackets,
+      tradeTaxRate: 0.05,
+      dividendTaxRate: 0.1,
+    },
+  }) as unknown as PublicAction;
+
+test('v3: giving up the top bracket bound, or slipping in a bracket, is not a way around the step', () => {
+  const before = tax([
+    { upToAmount: 100, rate: 0.1 },
+    { upToAmount: null, rate: 0.2 },
+  ]);
+  // The top bracket's bound null → a number, then a new unbounded bracket at any rate.
+  const smuggled = tax([
+    { upToAmount: 100, rate: 0.1 },
+    { upToAmount: 500, rate: 0.2 },
+    { upToAmount: null, rate: 0.9 },
+  ]);
+  expect(officeParameterStepViolation(before, smuggled, 2)).toBe(
+    'terms.incomeTaxBrackets[1].upToAmount',
+  );
+  // A bracket added at the end of a list kept by position is held to the last old one.
+  const longer = tax([
+    { upToAmount: 100, rate: 0.1 },
+    { upToAmount: null, rate: 0.2 },
+    { upToAmount: null, rate: 0.9 },
+  ]);
+  expect(officeParameterStepViolation(before, longer, 2)).toBe('terms.incomeTaxBrackets[2].rate');
+  // Moving a bound that stays a bound by a step, or keeping the unbounded one, is as before.
+  expect(
+    officeParameterStepViolation(
+      before,
+      tax([
+        { upToAmount: 150, rate: 0.15 },
+        { upToAmount: null, rate: 0.3 },
+      ]),
+      2,
+    ),
+  ).toBeUndefined();
+});
+
+test('v3: acts within a day are all measured from the setting a day ago, not from each other', () => {
+  let s = seated();
+  const first = act(s, DAY + 1, budget(60_000, 200), { replaced: budget(60_000, 100) });
+  if (!first.accepted) throw Error(first.reason);
+  s = first.state;
+  // Doubling again at once would be 4x the setting of a day ago: refused, though 2x its predecessor.
+  expect(act(s, DAY + 2, budget(60_000, 400), { replaced: budget(60_000, 200) })).toEqual({
+    accepted: false,
+    reason: 'public-office-parameter-step-too-large',
+  });
+  // Back inside the day's step is fine, and so is another act that stays within it.
+  const second = act(s, DAY + 3, budget(60_000, 150), { replaced: budget(60_000, 200) });
+  expect(second.accepted).toBe(true);
+  // A day after the first act the baseline is what that day started with.
+  expect(act(s, 2 * DAY + 2, budget(60_000, 400), { replaced: budget(60_000, 200) }).accepted).toBe(
+    true,
+  );
+  // v1/v2 never had the check: 100 → 200 → 400 in a day goes through.
+  let v1 = seated(false);
+  const a1 = act(v1, DAY + 1, budget(60_000, 200), { replaced: budget(60_000, 100) });
+  if (!a1.accepted) throw Error(a1.reason);
+  v1 = a1.state;
+  expect(act(v1, DAY + 2, budget(60_000, 400), { replaced: budget(60_000, 200) }).accepted).toBe(
+    true,
+  );
+});

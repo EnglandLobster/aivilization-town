@@ -407,8 +407,14 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         money(outflow, str(p.agentId), 'housingUpgrade', num(p.currencyCost));
         return;
       case 'ResidentCommerceCommitted':
-        // Money is traced above; the order itself names both sides of the agreement.
-        for (const inner of Array.isArray(p.events) ? p.events : []) {
+      case 'ResidentOrdersAutoConfirmed':
+        // Money is traced above; the order itself names both sides of the agreement. An order the
+        // town confirmed (order-settlement-v2) carries its commerce events one level down.
+        for (const inner of Array.isArray(p.events)
+          ? p.events
+          : Array.isArray(record(p.commerce)?.events)
+            ? (record(p.commerce)!.events as unknown[])
+            : []) {
           const e = record(inner);
           const order = record(e?.order);
           const id = str(order?.id);

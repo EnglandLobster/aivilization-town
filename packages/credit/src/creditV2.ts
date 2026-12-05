@@ -2,6 +2,7 @@ import { asAgentId, type AgentId, type LoanId } from '@aivilization/sim-core';
 import {
   applyCreditDomainEvent,
   decideIssueLoan,
+  decideLiquidateDeceasedCustomer,
   splitLoanPayment,
   type CreditDecision,
   type CreditDomainEvent,
@@ -416,6 +417,66 @@ export function decideWriteOffDefaultedLoan(input: {
     outstandingPrincipal: loan.principal,
     outstandingInterest: loan.accruedInterest,
   });
+}
+
+/**
+ * A depositor who emptied their deposit keeps an open, zero-balance interest period until the next
+ * cadence closes it. If they leave the town before then (death, emigration) nothing would ever
+ * close it. This is the zero-interest settlement that does: it closes the period at `at` (what
+ * the idle period would have earned goes with the departed) and drops the entry. Undefined when
+ * the bank is not time-weighted, the agent still has a deposit, or there is no open period.
+ */
+export function closeIdleDepositAccrualEvent(
+  bank: BankState | undefined,
+  agentId: AgentId,
+  at: number,
+): Extract<CreditV2OnlyDomainEvent, { type: 'TimeWeightedDepositInterestPaid' }> | undefined {
+  const accrual = bank?.depositAccrual?.[agentId];
+  if (bank === undefined || accrual === undefined) return undefined;
+  if ((bank.deposits[agentId] ?? 0) > CREDIT_AMOUNT_EPSILON) return undefined;
+  const paidAt = Math.max(at, accrual.lastChangedAt);
+  return {
+    type: 'TimeWeightedDepositInterestPaid',
+    paidAt,
+    policyVersion: CREDIT_V2_RISK_POLICY.version,
+    settlements: [
+      {
+        agentId,
+        weightedBalanceMs: closeAccrualSegment(accrual, 0, paidAt),
+        interestBearingBalanceMs: 0,
+        amount: 0,
+      },
+    ],
+  };
+}
+
+/**
+ * credit-v2 liquidation of a customer who leaves the town for good with their estate not settled
+ * through the bank (no cash moves): active loans are written off, defaulted debt still on the book
+ * is written off, the deposit is forfeited, and an idle zero-balance interest period is closed.
+ * v1 facts for what v1 already had, so a replay of those folds as before.
+ */
+export function decideLiquidateDeceasedCustomerV2(input: {
+  readonly bank: BankState | undefined;
+  readonly agentId: AgentId;
+  readonly settledAt: number;
+}): CreditV2Decision {
+  const v1 = decideLiquidateDeceasedCustomer(input);
+  if (v1.status === 'rejected' || input.bank === undefined) return v1;
+  const events: CreditV2DomainEvent[] = [...v1.events];
+  for (const loan of loansOf(input.bank, input.agentId).filter(isUnresolvedDefault)) {
+    events.push({
+      type: 'DefaultedLoanWrittenOff',
+      loanId: loan.loanId,
+      borrowerAgentId: loan.borrowerAgentId,
+      writtenOffAt: input.settledAt,
+      outstandingPrincipal: loan.principal,
+      outstandingInterest: loan.accruedInterest,
+    });
+  }
+  const idle = closeIdleDepositAccrualEvent(input.bank, input.agentId, input.settledAt);
+  if (idle !== undefined) events.push(idle);
+  return { status: 'accepted', events };
 }
 
 // ---------------------------------------------------------------------------

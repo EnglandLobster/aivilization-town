@@ -1,3 +1,4 @@
+import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
@@ -460,6 +461,12 @@ export function handleAgentCloseEnterpriseCommand(input: {
       ? assessEnterpriseClosureDividendTax({
           enterprise,
           dividendTaxRate: input.tax.dividendTaxRate,
+          // Profit held as stock is profit still: the stock at the town's exogenous price.
+          inventoryValue: closureInventoryValue(
+            input.projection,
+            enterprise.inventory,
+            input.projection.clock.now,
+          ),
           policy: closureTaxPolicy,
         })
       : undefined;

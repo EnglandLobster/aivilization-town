@@ -44,6 +44,52 @@ export function rebalanceMarketPoolLiquidity(input: {
   };
 }
 
+/**
+ * external-market-liquidity-v2: top up both reserves by the same factor, so the pool's spot price
+ * does not move — only its depth. `λ` is clamped symmetrically in log space to
+ * `[1/(1+r), 1+r]`; when both floors cannot be met at once the floor requirement wins, and when
+ * both ceilings would be crossed the ceiling requirement wins. A pool inside its band is returned
+ * unchanged with zero deltas.
+ */
+export const EXTERNAL_MARKET_LIQUIDITY_V2_VERSION = 'external-market-liquidity-v2' as const;
+
+export function rebalanceMarketPoolLiquidityPricePreserving(input: {
+  readonly pool: AmmPool;
+  readonly policy: ExternalMarketLiquidityPolicy;
+}): ExternalMarketLiquidityDecision {
+  assertValidExternalMarketLiquidityPolicy(input.policy);
+  const { pool, policy } = input;
+  const ratio = policy.maxAdjustmentRatioPerCadence;
+  const lo = Math.max(
+    policy.commodityReserveFloor / pool.commodityReserve,
+    policy.currencyReserveFloor / pool.currencyReserve,
+  );
+  const hi = Math.min(
+    policy.commodityReserveCeiling / pool.commodityReserve,
+    policy.currencyReserveCeiling / pool.currencyReserve,
+  );
+  let target: number;
+  if (lo <= 1 && hi >= 1) target = 1;
+  else if (lo > hi) target = lo;
+  else if (lo > 1) target = lo;
+  else target = hi;
+  const lambda = Math.min(1 + ratio, Math.max(1 / (1 + ratio), target));
+  if (lambda === 1) {
+    return { poolAfter: pool, commodityReserveDelta: 0, currencyReserveDelta: 0 };
+  }
+  const commodityReserve = pool.commodityReserve * lambda;
+  const currencyReserve = pool.currencyReserve * lambda;
+  return {
+    poolAfter: createAmmPool({
+      ...pool,
+      commodityReserve,
+      currencyReserve,
+    }),
+    commodityReserveDelta: commodityReserve - pool.commodityReserve,
+    currencyReserveDelta: currencyReserve - pool.currencyReserve,
+  };
+}
+
 export function assertValidExternalMarketLiquidityPolicy(
   policy: ExternalMarketLiquidityPolicy,
 ): void {

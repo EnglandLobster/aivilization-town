@@ -43,7 +43,7 @@ import {
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import { sortedPopulationEducationScores } from '../policyReadViews';
-import { resolveAgentRegion, resolveMarketPool } from '../regionalMarkets';
+import { resolveAgentRegion, resolveMarketPool, resolveMarketPoolKey } from '../regionalMarkets';
 import type { SocialMattersPolicy } from '../matters';
 import { appendMatterFulfillmentEvents } from './matters';
 import { outsideSpreadCharge, type OutsideSpreadCharge } from '../outsideTrader';
@@ -261,7 +261,13 @@ export function handleAgentTradeCommand(input: {
   }
 
   // outside-market-trader-v1: the outside keeps a spread on top of a buy or out of a sale.
-  const spread = (poolAmount: number) =>
+  // outside-directional-fee-v1 reads the pool before and after the trade to price the path.
+  const feeEnabled = input.projection.outsideTrader?.fee !== undefined;
+  const poolKey = resolveMarketPoolKey({
+    regionId: requestedRegionId,
+    commodity: payload.commodityName,
+  });
+  const spread = (poolAmount: number, trade: AmmTradeResult) =>
     outsideSpreadCharge(input.projection, {
       eventId: `${input.command.id}:event:0`,
       payer:
@@ -269,6 +275,9 @@ export function handleAgentTradeCommand(input: {
           ? economicAccount('agent', agent.agentId)
           : economicAccount('enterprise', enterprise.enterpriseId),
       poolAmount,
+      side: payload.side,
+      poolKey,
+      poolAfter: trade.poolAfter,
     });
   // amm-execution-v1 (town safeguards): rounding against the trader, slippage limits, budget buys.
   const execution = input.projection.townSafeguards?.policy.ammExecution;
@@ -300,7 +309,7 @@ export function handleAgentTradeCommand(input: {
         payload.currencyBudget !== undefined
           ? buyWithCurrency(pool, payload.currencyBudget, { minCommodityOut: payload.quantity })
           : executeAmmBuy(pool, payload.quantity, {
-              ...(payload.maxCurrencyIn === undefined
+              ...(payload.maxCurrencyIn === undefined || feeEnabled
                 ? {}
                 : { maxCurrencyIn: payload.maxCurrencyIn }),
             }),
@@ -316,8 +325,21 @@ export function handleAgentTradeCommand(input: {
       trade = tradeResult.payload;
     }
     const currencyRequired = trade.currencyDelta;
-    const outsideSpread = spread(currencyRequired);
-    const required = outsideSpread ? currencyRequired + outsideSpread.amount : currencyRequired;
+    const outsideSpread = spread(currencyRequired, trade);
+    const outsideFee = outsideSpread?.amount ?? 0;
+    const required = currencyRequired + outsideFee;
+    if (
+      feeEnabled &&
+      payload.currencyBudget === undefined &&
+      payload.maxCurrencyIn !== undefined &&
+      required > payload.maxCurrencyIn
+    ) {
+      return rejectCommand(
+        input,
+        'AgentTrade',
+        `max-currency-in-exceeded: total ${required} (pool ${currencyRequired} + outside fee ${outsideFee}) > ${payload.maxCurrencyIn}`,
+      );
+    }
     const availableBalance = enterprise?.balance ?? agent.balance;
     if (availableBalance < required) {
       return rejectCommand(
@@ -366,7 +388,9 @@ export function handleAgentTradeCommand(input: {
   if (execution) {
     const outcome = executed(() =>
       executeAmmSell(pool, resolved.quantity, {
-        ...(payload.minCurrencyOut === undefined ? {} : { minCurrencyOut: payload.minCurrencyOut }),
+        ...(payload.minCurrencyOut === undefined || feeEnabled
+          ? {}
+          : { minCurrencyOut: payload.minCurrencyOut }),
       }),
     );
     if ('invalid' in outcome) return rejectCommand(input, 'AgentTrade', outcome.invalid);
@@ -380,19 +404,32 @@ export function handleAgentTradeCommand(input: {
     trade = tradeResult.payload;
   }
 
+  const poolProceeds = -trade.currencyDelta;
+  const outsideSpread = spread(poolProceeds, trade);
+  if (
+    feeEnabled &&
+    payload.minCurrencyOut !== undefined &&
+    poolProceeds - (outsideSpread?.amount ?? 0) < payload.minCurrencyOut
+  ) {
+    return rejectCommand(
+      input,
+      'AgentTrade',
+      `min-currency-out-not-met: net ${poolProceeds - (outsideSpread?.amount ?? 0)} (pool ${poolProceeds} − outside fee ${outsideSpread?.amount ?? 0}) < ${payload.minCurrencyOut}`,
+    );
+  }
   return createTradeEvents(
     input,
     payload.side,
     payload.commodityName,
     resolved.quantity,
-    -trade.currencyDelta,
+    poolProceeds,
     trade,
     input.activityDurationSeconds,
     requestedRegionId,
     input.tax,
     payload.enterpriseId,
     resolved.quantityResolution,
-    spread(-trade.currencyDelta),
+    outsideSpread,
   );
 }
 

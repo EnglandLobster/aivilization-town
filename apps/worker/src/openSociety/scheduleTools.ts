@@ -5,6 +5,9 @@ import { latestVersions, type HistoryReader } from './residentHistory';
 import { isAttentionWake } from './attention';
 import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
+import { submitBodyIntent } from './body/bodyContract';
+const requestIdOrPlan = (id: string) => `schedule-plan-${id}`;
+
 export function executeScheduleTool(
   state: OpenSocietyState,
   history: HistoryReader,
@@ -36,13 +39,57 @@ export function executeScheduleTool(
     const commands = steps as readonly Parameters<typeof parseActionPlanStep>[0][];
     if (!commands.length || commands.length > policy.maxSteps)
       throw new ToolRefusal('invalid-plan-length');
+    const parsedSteps = commands.map((command) => parseActionPlanStep(command, policy.version));
+    // resident-body-v1: a body town compiles the queued steps into raw legs of one intent and
+    // runs them through the same terms guard and executor as any other body intent.
+    if (state.body !== undefined) {
+      const active = resident.body?.intent;
+      const replace =
+        active?.status === 'active' ? active.origin.kind === 'schedule-plan' : undefined;
+      if (replace === false) throw new ToolRefusal('body-intent-active');
+      const submitted = submitBodyIntent(
+        state,
+        actorId,
+        {
+          id,
+          note: stringArg(args, 'note'),
+          validUntil: at + state.body.maxIntentLifetimeMs,
+          legs: parsedSteps.map((step) => ({ kind: 'raw' as const, step })),
+          origin: { kind: 'schedule-plan' },
+          ...(replace === undefined ? {} : { replace }),
+        },
+        { body: state.body },
+        requestIdOrPlan(id),
+      );
+      if (!submitted.ok) throw new ToolRefusal(submitted.reason, submitted.data ?? submitted.facts);
+      return {
+        data: {
+          plan: submitted.intent,
+          replaced: replace === true ? (active?.id ?? null) : null,
+          validUntil: submitted.intent.validUntil,
+          runs: 'Steps start after this opportunity and run as your own commands without waking you; you are woken when the chain completes or stops.',
+        },
+        effects: {
+          residents: [
+            {
+              ...resident,
+              body: {
+                ...(resident.body ?? {}),
+                intent: submitted.intent,
+                lastIntentId: submitted.intent.id,
+              },
+            },
+          ],
+        },
+      };
+    }
     const plan: ResidentActionPlan = {
       version: policy.version,
       id,
       note: stringArg(args, 'note'),
       createdAt: at,
       createdRevision: state.revision,
-      steps: commands.map((command) => parseActionPlanStep(command, policy.version)),
+      steps: parsedSteps,
       next: 0,
       status: 'active',
     };
@@ -56,6 +103,22 @@ export function executeScheduleTool(
     };
   }
   if (name === 'schedule.plan-cancel') {
+    if (state.body !== undefined) {
+      const intent = resident.body?.intent;
+      if (
+        intent === undefined ||
+        intent.status !== 'active' ||
+        intent.origin.kind !== 'schedule-plan'
+      )
+        throw new ToolRefusal('no-active-plan');
+      const cancelled = { ...intent, status: 'cancelled' as const };
+      return {
+        data: { plan: cancelled },
+        effects: {
+          residents: [{ ...resident, body: { ...(resident.body ?? {}), intent: cancelled } }],
+        },
+      };
+    }
     if (resident.plan?.status !== 'active') throw new ToolRefusal('no-active-plan');
     const plan: ResidentActionPlan = { ...resident.plan, status: 'cancelled' };
     return { data: { plan }, effects: { residents: [{ ...resident, plan }] } };

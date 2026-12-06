@@ -414,11 +414,13 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]
-    : tool.category === 'world'
-      ? Object.entries(worldGroups)
-          .filter(([, operations]) => operations.includes(tool.name.slice('world.'.length)))
-          .map(([id]) => id)
-      : SOCIETY_RULES.filter((r) => r.groups.includes(tool.category)).map((r) => r.id);
+    : tool.category === 'body'
+      ? ['body-time-space']
+      : tool.category === 'world'
+        ? Object.entries(worldGroups)
+            .filter(([, operations]) => operations.includes(tool.name.slice('world.'.length)))
+            .map(([id]) => id)
+        : SOCIETY_RULES.filter((r) => r.groups.includes(tool.category)).map((r) => r.id);
   if (!matches.length) throw new Error(`unclassified-society-capability:${tool.name}`);
   return [...new Set(['integrity', ...matches])];
 }

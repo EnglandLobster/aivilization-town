@@ -8,6 +8,7 @@ import {
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
+import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
@@ -547,8 +548,12 @@ export class OpenSocietyRuntime {
    */
   runDueBody(): void {
     if (this.state.body === undefined) return;
+    const stateOf = () => this.state;
     runDueBody({
-      state: this.state,
+      // The executor commits between steps; it must always read the state after its own commit.
+      get state() {
+        return stateOf();
+      },
       manifest: this.manifest,
       invoke: (actorId, request, options) => this.invoke(actorId, request, options),
       commit: (actorId, requestId, capability, effects, data) =>
@@ -623,7 +628,10 @@ export class OpenSocietyRuntime {
     let error: string | undefined;
     let filled: Readonly<Record<string, unknown>> = {};
     try {
-      const definition = OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name);
+      const definition =
+        OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name) ??
+        BODY_TOOLS_BY_NAME.get(request.name) ??
+        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -670,6 +678,7 @@ export class OpenSocietyRuntime {
           request.name,
           args,
           request.requestId,
+          (stopActorId, stopRequest) => this.invoke(stopActorId, stopRequest, { body: true }),
         );
       else if (request.name.startsWith('routines.'))
         execution = executeRoutineTool(
@@ -1921,6 +1930,7 @@ import { decideGovernanceRollCall, nextGovernanceRollCallAt } from './governance
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';
+import { TRANSIT_CANCEL_TOOLS_BY_NAME } from './transitCatalog';
 import {
   nextOrderConfirmationBoundary,
   nextPublicCourtsBoundary,

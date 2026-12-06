@@ -11,7 +11,11 @@ import type {
   PublicServicesChanged,
   PublicTransitChanged,
 } from '@aivilization/society';
-import type { PublicTransitRideBookedPayload, PublicTransitSettledPayload } from './publicTransit';
+import type {
+  PublicTransitRideBookedPayload,
+  PublicTransitRideCancelledPayload,
+  PublicTransitSettledPayload,
+} from './publicTransit';
 import type { PublicCareChargedPayload } from './publicServices';
 import type { ResidentLogisticsPayload } from './residentLogistics';
 import type {
@@ -1915,6 +1919,7 @@ export type WorldEventPayloadByType = {
   readonly PublicOfficesSettled: PublicOfficesSettledPayload;
   readonly PublicReliefSettled: PublicReliefSettledPayload;
   readonly PublicTransitRideBooked: PublicTransitRideBookedPayload;
+  readonly PublicTransitRideCancelled: PublicTransitRideCancelledPayload;
   readonly PublicTransitDeparturesSettled: PublicTransitSettledPayload;
   readonly PublicCareCharged: PublicCareChargedPayload;
   readonly ResidentCourtCommitted: ResidentCourtPayload;

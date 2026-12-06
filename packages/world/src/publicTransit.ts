@@ -9,8 +9,10 @@ import { asAgentId, asLocationId, createEventEnvelope } from '@aivilization/sim-
 import {
   applyPublicTransitChange,
   applyPublicTransitRide,
+  applyPublicTransitRideCancellation,
   applyPublicTransitSettlement,
   decidePublicTransitRide,
+  decidePublicTransitRideCancellation,
   decidePublicTransitSettlement,
   enactPublicTransit,
   nextPublicTransitDue,
@@ -43,6 +45,12 @@ export type PublicTransitRideBookedPayload = {
 export type PublicTransitSettledPayload = {
   readonly settlement: PublicTransitSettlement;
   readonly transactions: readonly AccountingTransaction[];
+};
+/** `town-transit-ride-cancel-v1`: a waiting rider cancelled; the fare returns from escrow. */
+export type PublicTransitRideCancelledPayload = {
+  readonly ride: PublicTransitRide;
+  /** The refund out of escrow; absent for a fare of 0. */
+  readonly transaction?: AccountingTransaction;
 };
 
 export function decideTransitAction(
@@ -191,6 +199,59 @@ export function bookPublicTransitRide(input: {
         sequence: input.nextSequence + 1,
         occurredAt: at,
         payload: activity,
+      }),
+    ],
+  };
+}
+
+function refundTransaction(eventId: string, ride: PublicTransitRide) {
+  return ride.fare > 0
+    ? createMoneyTransfer({
+        transactionId: `${eventId}:refund`,
+        reason: 'public-transit-cancel-refund',
+        from: escrowAccount(),
+        to: economicAccount('agent', ride.riderId),
+        amount: ride.fare,
+      })
+    : undefined;
+}
+
+/**
+ * `town-transit-ride-cancel-v1`: a rider still waiting at the stop cancels the booked ride. The
+ * fare comes back out of escrow and the seat is released in the same event; the rider's reserved
+ * time ends at this instant. A rider already riding cannot get off in between stops.
+ */
+export function cancelPublicTransitRide(input: {
+  readonly projection: WorldProjection;
+  readonly actorId: string;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+}): { accepted: true; events: readonly WorldEvent[] } | { accepted: false; reason: string } {
+  const w = input.projection;
+  if (!w.publicTransit) return { accepted: false, reason: 'public-transit-not-enabled' };
+  const at = w.clock.now;
+  const id = `${input.requestId}:transit-cancel`;
+  const d = decidePublicTransitRideCancellation({
+    state: w.publicTransit,
+    riderId: input.actorId,
+    at,
+  });
+  if (!d.accepted) return d;
+  const transaction = refundTransaction(id, d.ride);
+  return {
+    accepted: true,
+    events: [
+      createEventEnvelope({
+        id,
+        simulationId: input.simulationId,
+        type: 'PublicTransitRideCancelled' as const,
+        sequence: input.nextSequence,
+        occurredAt: at,
+        payload: {
+          ride: d.ride,
+          ...(transaction ? { transaction } : {}),
+        } satisfies PublicTransitRideCancelledPayload,
       }),
     ],
   };
@@ -394,6 +455,43 @@ export function applyPublicTransitProjection(
       throw Error('public-transit-ride-proof-mismatch');
     const paid = applyTransactions(w, e.payload.transaction ? [e.payload.transaction] : []);
     return { ...paid, publicTransit: applyPublicTransitRide(w.publicTransit!, ride) };
+  }
+  if (e.type === 'PublicTransitRideCancelled') {
+    if (!w.publicTransit || e.occurredAt !== w.clock.now)
+      throw Error('invalid-public-transit-cancellation');
+    const ride = e.payload.ride;
+    const expected = decidePublicTransitRideCancellation({
+      state: w.publicTransit,
+      riderId: ride.riderId,
+      at: w.clock.now,
+    });
+    if (
+      !expected.accepted ||
+      !publicEqual(expected.ride, ride) ||
+      !publicEqual(refundTransaction(e.id, ride), e.payload.transaction)
+    )
+      throw Error('public-transit-cancel-proof-mismatch');
+    const paid = applyTransactions(w, e.payload.transaction ? [e.payload.transaction] : []);
+    const reserved = paid.activityTimeByAgent[ride.riderId];
+    if (
+      !reserved ||
+      reserved.commandType !== 'ResidentTransitRide' ||
+      reserved.startedAt !== ride.bookedAt ||
+      reserved.availableAt !== ride.arrivesAt
+    )
+      throw Error('transit-cancel-reservation-mismatch');
+    return {
+      ...paid,
+      activityTimeByAgent: {
+        ...paid.activityTimeByAgent,
+        [ride.riderId]: {
+          ...reserved,
+          availableAt: w.clock.now,
+          durationSeconds: (w.clock.now - reserved.startedAt) / 1000,
+        },
+      },
+      publicTransit: applyPublicTransitRideCancellation(w.publicTransit, ride),
+    };
   }
   if (e.type !== 'PublicTransitDeparturesSettled') return undefined;
   if (!w.publicTransit || e.occurredAt !== w.clock.now)

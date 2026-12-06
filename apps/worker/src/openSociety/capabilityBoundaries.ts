@@ -2,6 +2,8 @@ import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { residentCapabilityRoute } from './capabilityRoutes';
+import { BODY_TOOLS_V1 } from './body/bodyCatalog';
+import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
 
 export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -123,9 +125,30 @@ const resource = (domain: string, feature: Feature): Boundary => ({
 // Names are explicit: adding a command without a reviewed boundary fails at startup and in tests.
 // Families bound adapter writes; the owning domain still enforces event semantics and authorization.
 const declarations: readonly Declaration[] = [
-  // [STAGE1-BODY-ANCHOR] Track 1 only: declare body.* and transit.cancel here, with
-  // feature 'resident-body'. Wave 0 leaves this empty so startup validation sees no orphan.
-  //
+  // [STAGE1-BODY-ANCHOR] Track 1 only: body.* and transit.cancel.
+  declare('body.preview body.status', {
+    ...query('body/world/society', 'resident-body', ['world-fact']),
+    changes:
+      'Authorized observation of your own intent, the pure-derived activity stage and the compiled route; a preview commits nothing.',
+  }),
+  declare('body.plan body.cancel body.stop', {
+    domain: 'body/world/society',
+    feature: 'resident-body',
+    records: ['world-fact'],
+    effects: ['residents'],
+    participation: 'personal-physical-action',
+    changes:
+      'Only your own one body intent and its roll-forward progress; each leg later runs as your ordinary authorized command under your identity, checked against the terms you bound.',
+    neverImplies:
+      'No step is carried out by the body itself, no counterparty, price, route or quantity is replaced, and stopping never withdraws escrow owed to another party.',
+  }),
+  declare('transit.cancel', {
+    ...physical('society/world/economy', 'public-transit', ['worldEvents']),
+    changes:
+      'While still waiting, your own booked ride: the seat is released, the fare returns from escrow and your reserved time ends now.',
+    neverImplies:
+      'No cancellation after departure, no withdrawal of another party’s escrow, no new money and no change to the terms in force.',
+  }),
   // [STAGE1-ROUTINES-ANCHOR] Track 3 only: declare routines.* here, with feature
   // 'resident-routines'. Wave 0 leaves this empty.
   declare(
@@ -573,9 +596,14 @@ export function capabilityBoundary(tool: OpenToolDefinition) {
   };
 }
 export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[]) {
-  const names = new Set(tools.map((t) => t.name));
-  if (names.size !== tools.length) throw new Error('duplicate-capability-name');
-  for (const tool of tools) capabilityBoundary(tool);
+  // Stage 1 Wave 1 body commands are invokable before Wave 2 adds them to the shared catalog;
+  // validation still covers them here so a missing declaration fails at startup.
+  const all = [...tools];
+  for (const extra of [...BODY_TOOLS_V1, ...TRANSIT_CANCEL_TOOLS_V1])
+    if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
+  const names = new Set(all.map((t) => t.name));
+  if (names.size !== all.length) throw new Error('duplicate-capability-name');
+  for (const tool of all) capabilityBoundary(tool);
   for (const name of contracts.keys())
     if (!names.has(name)) throw new Error(`orphan-capability-boundary:${name}`);
 }

@@ -455,6 +455,53 @@ export function applyPublicTransitRide(
   };
 }
 
+/**
+ * `town-transit-ride-cancel-v1`: a rider still waiting may cancel before the departure leaves.
+ * At or after the departure instant the departure's own settlement is the first thing that
+ * happens, so a ride still on the books then is refused as `transit-riding` (the rider rides on
+ * and gets off at the next stop if they wish).
+ */
+export function decidePublicTransitRideCancellation(input: {
+  readonly state: PublicTransitState;
+  readonly riderId: string;
+  readonly at: number;
+}):
+  | { readonly accepted: true; readonly ride: PublicTransitRide }
+  | { readonly accepted: false; readonly reason: string } {
+  const s = input.state;
+  if (s.policy.rideCancellation !== PUBLIC_TRANSIT_RIDE_CANCEL_VERSION)
+    return { accepted: false, reason: 'transit-ride-cancel-not-enabled' };
+  const ride = s.rides[input.riderId];
+  if (ride === undefined) return { accepted: false, reason: 'transit-no-booked-ride' };
+  if (!(ride.departureAt > input.at)) return { accepted: false, reason: 'transit-riding' };
+  return { accepted: true, ride };
+}
+/**
+ * Releases the cancelled ride's seat and escrow. No statistic key is added: how often riders
+ * cancel is derived from the committed events, and a town without the capability keeps a
+ * byte-identical `stats`.
+ */
+export function applyPublicTransitRideCancellation(
+  s: PublicTransitState,
+  ride: PublicTransitRide,
+): PublicTransitState {
+  const held = s.rides[ride.riderId];
+  if (held === undefined || held.id !== ride.id) throw Error('transit-no-booked-ride');
+  const key = departureKey(ride.departureAt, ride.fromStopId);
+  const booked = s.departures[key];
+  if (booked === undefined || !booked.riderIds.includes(ride.riderId))
+    throw Error('transit-ride-reservation-mismatch');
+  const riderIds = booked.riderIds.filter((id) => id !== ride.riderId);
+  const departures = { ...s.departures };
+  if (riderIds.length) departures[key] = { ...booked, riderIds };
+  else delete departures[key];
+  const rides = { ...s.rides };
+  delete rides[ride.riderId];
+  const escrow = s.escrow - ride.fare;
+  if (escrow < -1e-9) throw Error('transit-fare-escrow-mismatch');
+  return { ...s, departures, rides, escrow };
+}
+
 /** The next instant something is due: a scheduled departure or a booked one; undefined: none. */
 export function nextPublicTransitDue(s: PublicTransitState): number | undefined {
   let next = s.nextAt;

@@ -21,6 +21,7 @@ import {
 } from '@aivilization/world';
 import { createEconomicCompositionPayload } from '../marketMetrics';
 import { digest, OpenSocietyJournal } from './journal';
+import { officeStepRange } from './publicOfficesView';
 import { assertTownConsistency } from './townConsistency';
 import { openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { createTownManifest, isTownProfile, TOWN_PROFILE, TOWN_V2_PROFILE } from './runProfile';
@@ -613,9 +614,37 @@ describe('P0-3: public-offices-v3 checks the holder of an office', () => {
       });
     const tooFar = act(reserve * 3);
     expect(tooFar.ok).toBe(false);
-    expect(tooFar.error).toMatch(/step/);
+    expect(tooFar.error).toBe('public-office-parameter-step-too-large');
+    // public-offices-v4: the refusal says which lever, what it is measured from, and what is allowed.
+    expect(tooFar.data).toMatchObject({
+      stepAdvice: {
+        field: 'terms.filingFee',
+        measuredFrom: reserve,
+        maxStep: 2,
+        allowedNow: { min: reserve / 2, max: reserve * 2 },
+      },
+    });
+    const actAt = t.r.state.world.clock.now;
     const withinStep = act(reserve * 1.5);
     expect(withinStep.ok, withinStep.error).toBe(true);
+    // The notice ends: the act is in force, and is the baseline every later act in the day measures from.
+    t.advanceTo(actAt + 3 * HOUR);
+    const afterNotice = act(reserve * 2.5);
+    expect(afterNotice.ok).toBe(false);
+    expect(afterNotice.error).toBe('public-office-parameter-step-too-large');
+    expect(afterNotice.data).toMatchObject({
+      stepAdvice: {
+        field: 'terms.filingFee',
+        measuredFrom: reserve,
+        baselineChangesAt: actAt + DAY,
+      },
+    });
+  });
+
+  test('the allowed band of one act is the parameter step either way', () => {
+    expect(officeStepRange(0, 2)).toEqual({ min: 0, max: 0 });
+    expect(officeStepRange(0.001, 2)).toEqual({ min: 0.0005, max: 0.002 });
+    expect(officeStepRange(-4, 2)).toEqual({ min: -8, max: -2 });
   });
 });
 

@@ -15,7 +15,7 @@ import {
   type ResidentPublicGovernanceCommand,
   type WorldCommandPolicies,
 } from '@aivilization/world';
-import { officeNotFound, publicOfficesQuery } from './publicOfficesView';
+import { officeNotFound, officeStepAdvice, publicOfficesQuery } from './publicOfficesView';
 import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import type { ToolExecution } from './informationTools';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
@@ -265,10 +265,15 @@ export function executePublicGovernanceTool(
     simulationId: m.simulationId,
     nextSequence: s.worldSequence + 1,
   });
-  if (!d.accepted)
+  if (!d.accepted) {
+    if (d.reason === 'public-office-parameter-step-too-large' && command.type === 'act') {
+      const advice = officeStepAdvice(s.world, policies, command.action);
+      throw new ToolRefusal(d.reason, advice === undefined ? undefined : { stepAdvice: advice });
+    }
     throw new ToolRefusal(
       d.reason === 'public-office-not-found' && a.offices ? officeNotFound(a.offices) : d.reason,
     );
+  }
   const acted =
     d.events[0]?.type === 'ResidentPublicGovernanceCommitted'
       ? d.events[0].payload.events[0]

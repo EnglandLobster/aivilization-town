@@ -1,10 +1,212 @@
-import type { InterruptSource } from './interruptTypes';
+import { addressedRequests } from '../attention';
+import { residentBodyThresholds, townDayIndex } from './checkpoints';
+import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
+
+const AXES = ['satiety', 'energy', 'health'] as const;
+
+const detected = (
+  residentId: string,
+  at: number,
+  key: string,
+  summary: string,
+  sourceIds: readonly string[] = [],
+): {
+  readonly residentId: string;
+  readonly signal: Omit<InterruptSignal, 'deliverAt' | 'urgency' | 'type'>;
+} => ({
+  residentId,
+  signal: { key, detectedAt: at, summary, sourceIds },
+});
 
 /**
- * The stage 1 interrupt sources, fixed per policy version. Wave 0 registers none: the hook is an
- * identity, so no commit changes shape and no resident is woken early. Track 2 adds `body-threshold`,
- * `wage-unpaid`, `wage-voided`, `addressed`, `daily-reflection` and the `nextBoundary` leg sources;
- * Track 3 adds `food-out` and `self-condition`. A later policy version appends a new array rather
- * than changing this one.
+ * `body-threshold`: a physiological axis fell below the resident's line in this step. Only a
+ * downward crossing counts, and only once per axis per day, so a long decline does not keep
+ * waking the same resident. The line may be raised by the resident's own active food/sleep
+ * routine (a resident may ask for more warning than the policy minimum).
+ *
+ * The advance stops at the predicted crossing (`nextBodyBoundary`), so the crossing is detected
+ * in the step that ends on it and delivered immediately.
  */
-export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [];
+export const bodyThresholdSource: InterruptSource = {
+  type: 'body-threshold',
+  urgency: 'immediate',
+  detect: (input: InterruptDetection) => {
+    const after = input.after;
+    const policy = input.policy.interrupts;
+    if (after === undefined || policy === undefined) return [];
+    const out = [];
+    for (const residentId of Object.keys(after.residents).sort((a, b) =>
+      a.localeCompare(b, 'en'),
+    )) {
+      const before = input.state.world.agents[residentId]?.physiology;
+      const now = after.world.agents[residentId]?.physiology;
+      if (before === undefined || now === undefined) continue;
+      const lines = residentBodyThresholds(input.state, residentId, policy.bodyThresholds);
+      for (const axis of AXES) {
+        if (!(before[axis] >= lines[axis] && now[axis] < lines[axis])) continue;
+        const day = townDayIndex(input.at, input.clock.dayLengthMs);
+        out.push(
+          detected(
+            residentId,
+            input.at,
+            day === undefined ? axis : `${axis}:day-${day}`,
+            `Your ${axis} fell below ${lines[axis]}.`,
+            [`body-threshold:${axis}`],
+          ),
+        );
+      }
+    }
+    return out;
+  },
+};
+
+/**
+ * `wage-unpaid`: an enterprise payroll did not pay the full wage and the arrears grew. The fact is
+ * in the enterprise's arrears memo; no money moved in it. One signal per accrual step.
+ */
+export const wageUnpaidSource: InterruptSource = {
+  type: 'wage-unpaid',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    const out = [];
+    for (const event of input.effects.worldEvents ?? []) {
+      if (event.type !== 'EnterpriseWageArrearsUpdated') continue;
+      const p = event.payload;
+      if (!(p.nextArrears > p.previousArrears)) continue;
+      out.push(
+        detected(
+          p.agentId,
+          input.at,
+          `claim:${p.enterpriseId}:${p.agentId}:${p.previousArrears}->${p.nextArrears}`,
+          `Your wage from enterprise ${p.enterpriseId} was short: ${p.wageAmount} due, ${p.paidAmount} paid, arrears now ${p.nextArrears}.`,
+          [p.enterpriseId],
+        ),
+      );
+    }
+    return out;
+  },
+};
+
+/**
+ * `wage-voided`: public labour time that public funds could not pay lapsed and is never owed. Read
+ * from the session's own `lapsedMicros` growth, not from a re-computation of the wage rule.
+ */
+export const wageVoidedSource: InterruptSource = {
+  type: 'wage-voided',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    const out = [];
+    for (const event of input.effects.worldEvents ?? []) {
+      if (event.type !== 'PublicLaborCommitted') continue;
+      for (const change of event.payload.events) {
+        if (change.type !== 'PublicLaborSessionChanged') continue;
+        const session = change.session;
+        const before =
+          input.state.world.publicLabor?.process.sessions[session.id]?.lapsedMicros ?? 0;
+        const after = session.lapsedMicros ?? 0;
+        if (!(after > before)) continue;
+        out.push(
+          detected(
+            session.actorId,
+            input.at,
+            `session:${session.id}:${before}->${after}`,
+            `Public labour pay lapsed: ${after - before} more was not paid and is never owed.`,
+            [session.id],
+          ),
+        );
+      }
+    }
+    return out;
+  },
+};
+
+/**
+ * `addressed`: an existing request that personally asks the resident for a response, under the
+ * same `maxAddressees` and direct-message preference rules as the historical addressed wake. With
+ * addressed wakes off, direct messages keep their own wake path in `informationTools`, so this
+ * source is empty.
+ */
+export const addressedSource: InterruptSource = {
+  type: 'addressed',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    const cap = input.policy.addressedWake?.maxAddressees;
+    if (cap === undefined) return [];
+    const out = [];
+    for (const request of addressedRequests(input.state, input.effects)) {
+      const to = [...new Set(request.to)].filter(
+        (id) =>
+          id !== input.actorId &&
+          input.state.residents[id] !== undefined &&
+          input.state.world.agents[id] !== undefined,
+      );
+      if (to.length === 0 || to.length > cap) continue;
+      if (
+        request.kind === 'message' &&
+        input.state.communication?.preferences[to[0] ?? '']?.directWake === false
+      )
+        continue;
+      const at = Math.max(input.at, request.notBefore ?? input.at);
+      const key =
+        request.kind === 'message'
+          ? `message:${request.id}`
+          : `addressed-${request.kind}:${request.id}`;
+      for (const id of to)
+        out.push(
+          detected(id, at, key, `Addressed to you: ${request.kind} ${request.id}.`, [request.id]),
+        );
+    }
+    return out;
+  },
+};
+
+/**
+ * `daily-reflection`: the day's reflection point has come and the resident has not taken it yet.
+ * It is delivered at the next checkpoint, so a long shift sees it when the shift hands back; a
+ * resident already in an opportunity has it marked as taken (`consumeDeliveredInterrupts`).
+ */
+export const dailyReflectionSource: InterruptSource = {
+  type: 'daily-reflection',
+  urgency: 'next-checkpoint',
+  detect: (input: InterruptDetection) => {
+    const policy = input.policy.interrupts;
+    const dayLength = input.clock.dayLengthMs;
+    if (policy === undefined || dayLength === undefined) return [];
+    const day = Math.floor(input.at / dayLength);
+    const out = [];
+    for (const residentId of Object.keys(input.state.residents).sort((a, b) =>
+      a.localeCompare(b, 'en'),
+    )) {
+      if (input.state.world.agents[residentId] === undefined) continue;
+      const attention = input.state.residents[residentId]?.attention;
+      const fraction = attention?.reflection.dayFraction ?? policy.reflectionDayFraction;
+      const offset = Math.min(dayLength - 1, Math.round(fraction * dayLength));
+      const point = day * dayLength + offset;
+      if (input.at < point) continue;
+      if ((attention?.reflection.lastDay ?? -1) >= day) continue;
+      out.push(
+        detected(
+          residentId,
+          input.at,
+          `day-${day}`,
+          `The daily reflection point has come (day ${day + 1}).`,
+          [`daily-reflection:${day}`],
+        ),
+      );
+    }
+    return out;
+  },
+};
+
+/**
+ * The stage 1 interrupt sources, fixed per policy version. Track 3 registers `food-out` and
+ * `self-condition` when it lands; a later policy version appends a new array rather than changing
+ * this one.
+ */
+export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
+  bodyThresholdSource,
+  wageUnpaidSource,
+  wageVoidedSource,
+  addressedSource,
+  dailyReflectionSource,
+];

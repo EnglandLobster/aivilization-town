@@ -12,7 +12,8 @@ import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
-import { withInterruptSignals } from './interrupts/interruptDelivery';
+import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
+import type { InterruptClock } from './interrupts/interruptTypes';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import { executeHousingChoiceTool } from './housingChoiceTools';
@@ -302,6 +303,19 @@ export class OpenSocietyRuntime {
     const carriedSessionId = resident.sessionId ?? carried?.sessionId;
     const id = `turn-${this.state.revision + 1}-${actorId}`;
     const at = this.state.world.clock.now;
+    // resident-interrupts-v1: this opportunity consumes the signals whose delivery instant has
+    // come; their facts become one observation so the reason survives in the resident's history.
+    const delivered =
+      this.manifest.policy.interrupts === undefined
+        ? undefined
+        : consumeDeliveredInterrupts(
+            this.state,
+            actorId,
+            at,
+            this.manifest.policy,
+            id,
+            this.interruptClock(),
+          );
     const turn: ResidentTurn = {
       id,
       actorId,
@@ -324,11 +338,15 @@ export class OpenSocietyRuntime {
             ...resident,
             ...(carried === undefined ? {} : { lastFinishedTurnId: carried.id }),
             ...(carriedSessionId === undefined ? {} : { sessionId: carriedSessionId }),
+            ...(delivered === undefined ? {} : { attention: delivered.attention }),
             activeTurnId: id,
             lastTurnOrdinal: this.state.revision + 1,
             wakeReason: 'turn-active',
           },
         ],
+        ...(delivered === undefined || delivered.experiences.length === 0
+          ? {}
+          : { experiences: [...delivered.experiences] }),
       },
       turn,
     );
@@ -981,6 +999,8 @@ export class OpenSocietyRuntime {
       ),
       actorId,
       this.state.world.clock.now,
+      undefined,
+      this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
     );
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
@@ -1070,7 +1090,11 @@ export class OpenSocietyRuntime {
           ) ?? requested)
         : requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
-      nextBodyBoundary(working) ?? requested,
+      nextBodyBoundary(
+        working,
+        undefined,
+        this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+      ) ?? requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -1101,6 +1125,13 @@ export class OpenSocietyRuntime {
         nextOpenPremisesBoundary(working) ?? target,
         nextProgramBoundary(working.coordination) ?? target,
         nextCollectiveBoundary(working.collectives) ?? target,
+        // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
+        // (for example when a session starts part-way), so re-read it at every boundary.
+        nextBodyBoundary(
+          working,
+          undefined,
+          this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+        ) ?? target,
       );
       const due = programRunsDueAt(working.coordination, until);
       if (
@@ -1273,6 +1304,7 @@ export class OpenSocietyRuntime {
         'system',
         next.world.clock.now,
         next,
+        this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ),
       result: {
         ok: true,
@@ -1879,6 +1911,41 @@ export class OpenSocietyRuntime {
   }
   private policies() {
     return this.policiesFor(this.state.world);
+  }
+  /**
+   * resident-interrupts-v1: the read-only clock facts the checkpoint and signal rules use. The
+   * calendar's day length and passive decay come from the same world policies every settlement
+   * uses, so a predicted crossing cannot disagree with the rates time advancement applies.
+   */
+  private interruptClock(): InterruptClock {
+    const policies = this.policies();
+    const calendar = policies.calendar;
+    const deprivation = policies.sleepDeprivation;
+    return {
+      ...(this.manifest.policy.wakeGrid === undefined
+        ? {}
+        : { wakeGridQuantumMs: this.manifest.policy.wakeGrid.quantumMs }),
+      ...(calendar === undefined
+        ? {}
+        : {
+            dayLengthMs: calendar.dayLengthMs,
+            physiology: {
+              decay: {
+                energyPerHour: calendar.physiologicalDecay.energyPerHour,
+                satietyPerHour: calendar.physiologicalDecay.satietyPerHour,
+              },
+              ...(deprivation === undefined
+                ? {}
+                : {
+                    deprivation: {
+                      energyThreshold: deprivation.energyThreshold,
+                      healthDecayPerSecond: deprivation.healthDecayPerSecond,
+                      minHealth: deprivation.minHealth,
+                    },
+                  }),
+            },
+          }),
+    };
   }
   private failure(error: string): OpenToolResult {
     return {

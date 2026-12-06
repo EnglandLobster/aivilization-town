@@ -186,6 +186,90 @@ export function assertValidTownCalendarPolicy(policy: TownCalendarPolicy): void 
   );
 }
 
+/**
+ * resident-readable-time-v1: the town clock as people say it. `Day N` counts from 1 on the
+ * town's first day; the time is the minute of the day the instant falls in. Integer arithmetic
+ * only, scaled by the town's own `dayLengthMs` — one day is not assumed to be 24 sim hours.
+ */
+export type TownClockLabel = {
+  /** Day number as read, starting at 1. */
+  readonly day: number;
+  /** Minute of the day in [0, 1440). */
+  readonly minuteOfDay: number;
+  /** `Day N · HH:MM`. */
+  readonly label: string;
+};
+
+export type TownClockParse = {
+  readonly atMs: number;
+  readonly dayIndex: number;
+  readonly minuteOfDay: number;
+};
+
+const MINUTES_PER_DAY = 1440;
+
+/** The town clock label of an instant; `dayLengthMs` comes from the town calendar. */
+export function formatTownClock(atMs: number, dayLengthMs: number): TownClockLabel {
+  assertNonNegativeFinite(atMs, 'atMs');
+  if (!Number.isFinite(dayLengthMs) || dayLengthMs <= 0)
+    throw new Error('town calendar dayLengthMs must be a positive finite number');
+  const dayIndex = Math.floor(atMs / dayLengthMs);
+  const withinDay = atMs - dayIndex * dayLengthMs;
+  const minuteOfDay = Math.min(
+    MINUTES_PER_DAY - 1,
+    Math.floor((withinDay * MINUTES_PER_DAY) / dayLengthMs),
+  );
+  const hour = Math.floor(minuteOfDay / 60);
+  const minute = minuteOfDay % 60;
+  return {
+    day: dayIndex + 1,
+    minuteOfDay,
+    label: `Day ${dayIndex + 1} · ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+  };
+}
+
+/** The first integer millisecond whose displayed clock time is this minute of the day. */
+function minuteStartMs(minuteOfDay: number, dayLengthMs: number): number {
+  const scaled = minuteOfDay * dayLengthMs;
+  return Math.floor(scaled / MINUTES_PER_DAY) + (scaled % MINUTES_PER_DAY === 0 ? 0 : 1);
+}
+
+/**
+ * resident-readable-time-v1: read a town clock time back to simulated milliseconds.
+ * `"Day N · HH:MM"` / `"Day N HH:MM"` names a day (N starts at 1); `"HH:MM"` is the next time
+ * that clock reading comes round at or after `nowMs`. Malformed text (including `Day 0`,
+ * `24:00`, non-integers or a backwards range) returns `undefined`, never a guess.
+ */
+export function parseTownClock(
+  text: string,
+  dayLengthMs: number,
+  nowMs: number,
+): TownClockParse | undefined {
+  if (!Number.isFinite(dayLengthMs) || dayLengthMs <= 0 || !Number.isSafeInteger(nowMs)) return;
+  if (nowMs < 0) return;
+  const input = text.trim();
+  const dayMatch = /^day\s+(\d+)\s*(?:·|\s)\s*(\d{1,2}):(\d{2})$/i.exec(input);
+  const timeMatch = dayMatch ?? /^(\d{1,2}):(\d{2})$/.exec(input);
+  if (!timeMatch) return;
+  const hasDay = dayMatch !== null;
+  const day = hasDay ? Number(timeMatch[1]) : 0;
+  const hour = Number(timeMatch[hasDay ? 2 : 1]);
+  const minute = Number(timeMatch[hasDay ? 3 : 2]);
+  if (hasDay && (!Number.isSafeInteger(day) || day < 1)) return;
+  if (!Number.isSafeInteger(hour) || hour < 0 || hour > 23) return;
+  if (!Number.isSafeInteger(minute) || minute < 0 || minute > 59) return;
+  const minuteOfDay = hour * 60 + minute;
+  const dayIndex = hasDay ? day - 1 : Math.floor(nowMs / dayLengthMs);
+  const withinDay = minuteStartMs(minuteOfDay, dayLengthMs);
+  if (withinDay < 0 || !Number.isSafeInteger(withinDay)) return;
+  let atMs = dayIndex * dayLengthMs + withinDay;
+  if (!Number.isSafeInteger(atMs)) return;
+  if (!hasDay && atMs < nowMs) atMs += dayLengthMs;
+  if (!Number.isSafeInteger(atMs)) return;
+  const atDayIndex = Math.floor(atMs / dayLengthMs);
+  return { atMs, dayIndex: atDayIndex, minuteOfDay };
+}
+
 function resolvePhaseIndex(policy: TownCalendarPolicy, atMsWithinDay: number): number {
   let phaseIndex = 0;
   for (let index = 1; index < policy.phases.length; index += 1) {

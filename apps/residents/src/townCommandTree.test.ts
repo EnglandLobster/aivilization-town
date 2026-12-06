@@ -36,10 +36,16 @@ test('a plan step that calls town is expanded to the capability it names', async
     note: 'n',
     steps: [
       { tool: 'town', arguments: { command: 'travel go', args: { targetLocationId: 'market' } } },
+      // Flags written in the command itself are that capability's arguments too.
+      {
+        tool: 'town',
+        arguments: { command: 'orders review --order-id order-7 --content 好吃 --stars 5' },
+      },
     ],
   });
   expect(lastReached(reached).arguments.steps).toEqual([
     { tool: 'travel_go', arguments: { targetLocationId: 'market' } },
+    { tool: 'orders_review', arguments: { orderId: 'order-7', content: '好吃', stars: 5 } },
   ]);
 });
 

@@ -754,7 +754,9 @@ export class OpenSocietyRuntime {
         error = program.error;
       } else if (request.name === 'world.observe') {
         if (args.cursor !== undefined && args.view !== 'fiscal')
-          throw new ToolRefusal('cursor-only-supported-for-fiscal-observation');
+          throw new ToolRefusal('cursor-only-supported-for-fiscal-observation', {
+            hint: 'A cursor pages the fiscal view only: town city observe --view fiscal --cursor f1:1:1:0; other views page with --offset and --limit.',
+          });
         if (
           args.view === 'fiscal' &&
           ['section', 'offset', 'limit'].some((key) => request.arguments[key] !== undefined)

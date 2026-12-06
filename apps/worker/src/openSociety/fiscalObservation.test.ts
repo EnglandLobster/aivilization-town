@@ -157,13 +157,16 @@ test('runtime observation is authenticated, read-only for world state, replayabl
         requestId: 'unknown',
       }),
     ).toThrow('unknown-resident');
-    expect(
-      runtime.invoke(actor, {
-        name: 'world.observe',
-        arguments: { view: 'self', cursor: 'f1:1:1:0' },
-        requestId: 'wrong-view',
-      }).error,
-    ).toBe('cursor-only-supported-for-fiscal-observation');
+    const wrongView = runtime.invoke(actor, {
+      name: 'world.observe',
+      arguments: { view: 'self', cursor: 'f1:1:1:0' },
+      requestId: 'wrong-view',
+    });
+    expect(wrongView.error).toBe('cursor-only-supported-for-fiscal-observation');
+    // The sibling paging refusal says where a cursor does work, and how other views page.
+    expect(wrongView.data).toMatchObject({
+      hint: expect.stringContaining('cursor pages the fiscal view only') as string,
+    });
     const wrongPage = runtime.invoke(actor, {
       name: 'world.observe',
       arguments: { view: 'fiscal', limit: 1 },

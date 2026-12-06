@@ -416,12 +416,22 @@ const groupOf = (operation: TreeOperation) =>
 
 /**
  * A plan step written as a call of the native agent's own `town` tree names a capability: expand it
- * to that capability's call (its command flags merged with the step's own arguments). Any other step
- * is left exactly as written for the worker to judge.
+ * to that capability's call. It is expanded only where a direct `town` call would run it: the same
+ * input rules apply (one spelling of the arguments, an object, no search, no argument given
+ * differently in the command and in args), and anything else is left for the worker to refuse.
  */
 function expandPlanStep(step: unknown): unknown {
   if (!isObject(step) || step.tool !== TOWN_TOOL || !isObject(step.arguments)) return step;
-  const command = commandOf(step.arguments.command);
+  const inner = step.arguments;
+  if (inner.args !== undefined && inner.arguments !== undefined) return step;
+  const stated = inner.args ?? inner.arguments;
+  if (stated !== undefined && !isObject(stated)) return step;
+  if (
+    inner.search !== undefined &&
+    (typeof inner.search !== 'string' || inner.search.trim() !== '')
+  )
+    return step;
+  const command = commandOf(inner.command);
   if (command === undefined) return step;
   const parsed = parseTownCommand(command);
   if (parsed.kind !== 'operation' || parsed.help) return step;
@@ -431,14 +441,13 @@ function expandPlanStep(step: unknown): unknown {
   } catch {
     return step;
   }
-  const stated = isObject(step.arguments.args)
-    ? step.arguments.args
-    : isObject(step.arguments.arguments)
-      ? step.arguments.arguments
-      : {};
+  const args = stated ?? {};
+  for (const [name, value] of Object.entries(flags))
+    if (Object.hasOwn(args, name) && JSON.stringify(args[name]) !== JSON.stringify(value))
+      return step;
   return {
     tool: capabilityFunctionName(parsed.operation.definition.name),
-    arguments: { ...flags, ...stated },
+    arguments: { ...flags, ...args },
   };
 }
 

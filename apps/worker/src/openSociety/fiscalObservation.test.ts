@@ -167,6 +167,9 @@ test('runtime observation is authenticated, read-only for world state, replayabl
     expect(wrongView.data).toMatchObject({
       hint: expect.stringContaining('cursor pages the fiscal view only') as string,
     });
+    // No example cursor: a made-up one would page an empty range.
+    expect((wrongView.data as { hint: string }).hint).not.toContain('f1:1:1:0');
+    expect((wrongView.data as { hint: string }).hint).toContain('nextCursor');
     const wrongPage = runtime.invoke(actor, {
       name: 'world.observe',
       arguments: { view: 'fiscal', limit: 1 },

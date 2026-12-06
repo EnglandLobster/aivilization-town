@@ -5,8 +5,9 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
   if (!s) return undefined;
   // resident-public-labor-v4 (public-service-provision-v1): the service account pays as work happens.
   if (servicePosts(w.publicLabor.process.policy)) {
-    const service = s.terms.service ?? '',
-      backstop = w.publicServices?.provision?.policy.treasuryBackstop === true;
+    const service = s.terms.service,
+      backstop = w.publicServices?.provision?.policy.treasuryBackstop === true,
+      account = service === undefined ? 'the service account' : `the ${service} service account`;
     return {
       session: s,
       source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
@@ -15,14 +16,18 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
       paidNet: (s.paidMicros - s.withheldMicros) / 1e6,
       tax: s.withheldMicros / 1e6,
       lapsed: (s.lapsedMicros ?? 0) / 1e6,
-      serviceAccount: service,
-      serviceAccountBalance: publicServiceBalance(w, service),
+      serviceAccount: service ?? null,
+      serviceAccountBalance: publicServiceBalance(w, service ?? ''),
       treasuryBackstop: backstop,
       paidFromAccount: (s.paidFromAccountMicros ?? 0) / 1e6,
       ...(s.status === 'active'
         ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
         : {}),
-      note: `Public work at a service post is paid from the ${service} service account as it happens, at each settlement; nothing is reserved. What the account cannot pay lapses and is never owed, and the session keeps running${backstop ? '; the treasury tops up what the account cannot pay' : '; the treasury does not top it up'}.`,
+      note: `Public work at a service post is paid from ${account} as it happens, at each settlement; nothing is reserved. ${
+        backstop
+          ? 'The treasury tops up what the account cannot pay, and the session keeps running; only what neither the account nor the treasury can pay lapses, and it is never owed.'
+          : 'What the account cannot pay lapses and is never owed, and the session keeps running; the treasury does not top it up.'
+      }`,
     };
   }
   // resident-public-labor-v3 (public-services-v1): paid as earned; what lapsed is not owed.

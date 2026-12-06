@@ -41,11 +41,54 @@ test('a plan step that calls town is expanded to the capability it names', async
         tool: 'town',
         arguments: { command: 'orders review --order-id order-7 --content 好吃 --stars 5' },
       },
+      // The same value in the command and in args is not a conflict (the town tool accepts it).
+      {
+        tool: 'town',
+        arguments: {
+          command: 'travel go --target-location-id market',
+          args: { targetLocationId: 'market' },
+        },
+      },
     ],
   });
   expect(lastReached(reached).arguments.steps).toEqual([
     { tool: 'travel_go', arguments: { targetLocationId: 'market' } },
     { tool: 'orders_review', arguments: { orderId: 'order-7', content: '好吃', stars: 5 } },
+    { tool: 'travel_go', arguments: { targetLocationId: 'market' } },
+  ]);
+});
+
+test('a plan step the town tool itself would refuse is left for the worker', async () => {
+  const { call, reached } = harness();
+  // The same inputs as a direct `town` call: a conflicting argument, malformed args, both
+  // spellings at once, and a search. None is expanded, so nothing is dropped or overridden.
+  const conflict = {
+    tool: 'town',
+    arguments: {
+      command: 'market give --commodity-name Apple --quantity 1 --target-agent-id resident-0002',
+      args: { targetAgentId: 'resident-0003' },
+    },
+  };
+  const malformed = { tool: 'town', arguments: { command: 'travel go', args: ['market'] } };
+  const bothSpellings = {
+    tool: 'town',
+    arguments: {
+      command: 'travel go',
+      args: { targetLocationId: 'market' },
+      arguments: { targetLocationId: 'workshop' },
+    },
+  };
+  const search = { tool: 'town', arguments: { command: 'travel go', search: 'market' } };
+  await call('schedule_plan', {
+    id: 'p2',
+    note: 'n',
+    steps: [conflict, malformed, bothSpellings, search],
+  });
+  expect(lastReached(reached).arguments.steps).toEqual([
+    conflict,
+    malformed,
+    bothSpellings,
+    search,
   ]);
 });
 

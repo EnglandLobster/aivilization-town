@@ -11,7 +11,10 @@ import { activePublicLaborContext, publicLaborDetails } from './publicLaborConte
  * resident-public-labor-v4 reads: a service post is paid from its service account, the treasury only
  * where the provision terms allow a backstop. v2/v3 output stays byte-for-byte as it was.
  */
-function world(policy: PublicLaborPolicy, treasuryBackstop = false): WorldProjection {
+function world(
+  policy: PublicLaborPolicy,
+  over: { readonly treasuryBackstop?: boolean; readonly withoutService?: boolean } = {},
+): WorldProjection {
   const session = {
     id: 'pl-1',
     actorId: 'r1',
@@ -30,7 +33,7 @@ function world(policy: PublicLaborPolicy, treasuryBackstop = false): WorldProjec
       energyCostPerHour: 0.5,
       satietyCostPerHour: 0.5,
       grossMicros: 30_000_000,
-      service: 'healthcare',
+      ...(over.withoutService === true ? {} : { service: 'healthcare' }),
     },
     earnedMicros: 14_224_800,
     paidMicros: 0,
@@ -50,7 +53,7 @@ function world(policy: PublicLaborPolicy, treasuryBackstop = false): WorldProjec
       },
     },
     publicServices: {
-      provision: { policy: { treasuryBackstop } },
+      provision: { policy: { treasuryBackstop: over.treasuryBackstop ?? false } },
     },
     publicBudget: { serviceBalances: { healthcare: 0 } },
   } as unknown as WorldProjection;
@@ -66,6 +69,26 @@ test('v4: a service post is paid from its service account, and says so', () => {
     lapsed: 14.2248,
   });
   expect(publicLaborDetails(w, 'pl-1')!.note).not.toContain('from the treasury');
+});
+
+test('v4: with a backstop, only what neither the account nor the treasury pays lapses', () => {
+  const w = world(PUBLIC_LABOR_SERVICE_POSTS_POLICY, { treasuryBackstop: true });
+  const detail = publicLaborDetails(w, 'pl-1')!;
+  expect(detail).toMatchObject({ treasuryBackstop: true, serviceAccount: 'healthcare' });
+  expect(detail.note).toContain(
+    'only what neither the account nor the treasury can pay lapses, and it is never owed',
+  );
+  expect(detail.note).toContain('The treasury tops up what the account cannot pay');
+});
+
+test('v4: a session with no service names the account neutrally instead of blank', () => {
+  const w = world(PUBLIC_LABOR_SERVICE_POSTS_POLICY, { withoutService: true });
+  const detail = publicLaborDetails(w, 'pl-1')!;
+  expect(detail).toMatchObject({ serviceAccount: null, serviceAccountBalance: 0 });
+  expect(detail.note).toContain('paid from the service account as it happens');
+  expect(detail.note).not.toContain('undefined');
+  expect(detail.note).not.toContain('  ');
+  expect(activePublicLaborContext(w, 'r1')).toMatchObject({ serviceAccount: null });
 });
 
 test('v3: the paid-as-earned treasury shape is unchanged', () => {

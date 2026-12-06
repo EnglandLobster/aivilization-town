@@ -1,0 +1,398 @@
+import { validInformationId } from '@aivilization/information';
+import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
+import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
+import type { OpenSocietyState } from '../types';
+import { digest } from '../journal';
+import { plannableCapabilities } from '../actionPlans';
+import { bindLegTerms, resolveTownTime } from './bodyTerms';
+import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+
+/**
+ * Intent validation (`resident-body-v1`). Everything a resident can get wrong is reported at
+ * once: structure, missing required fields (every one of them in `data.missing`), readable time
+ * inputs, feasibility that is already certainly impossible, and the material terms bound as they
+ * stand right now. The validator only refuses what cannot work; it never changes what the
+ * resident asked for.
+ */
+export type BodyIntentInput = {
+  readonly note: string;
+  readonly validUntil: TownTimeInput;
+  readonly legs: readonly unknown[];
+  readonly id?: string;
+  readonly replace?: boolean;
+  readonly origin?: BodyIntentOrigin;
+};
+export type ValidatedBodyIntent =
+  | { readonly ok: true; readonly intent: BodyIntent }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly facts: Readonly<Record<string, unknown>>;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
+
+const LEG_KINDS = [
+  'go',
+  'fetch',
+  'stash',
+  'sell-outside',
+  'buy-outside',
+  'buy-counter',
+  'deliver',
+  'give',
+  'eat',
+  'sleep',
+  'work',
+  'study',
+  'gather',
+  'produce',
+  'raw',
+] as const;
+type LegKind = (typeof LEG_KINDS)[number];
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isPositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+const isNonNegative = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const legKind = (leg: Record<string, unknown>): LegKind | undefined =>
+  typeof leg.kind === 'string' && (LEG_KINDS as readonly string[]).includes(leg.kind)
+    ? (leg.kind as LegKind)
+    : undefined;
+
+type Structure = {
+  readonly missing: string[];
+  readonly invalid: string[];
+};
+
+function inspect(leg: Record<string, unknown>, index: number, structure: Structure): void {
+  const missing = (field: string) => structure.missing.push(`legs[${index}].${field}`);
+  const invalid = (field: string) => structure.invalid.push(`legs[${index}].${field}`);
+  const kind = legKind(leg);
+  if (kind === undefined) {
+    missing('kind');
+    return;
+  }
+  const needString = (field: string) => {
+    if (!(field in leg)) missing(field);
+    else if (!isId(leg[field])) invalid(field);
+  };
+  const needPositive = (field: string) => {
+    if (!(field in leg)) missing(field);
+    else if (!isPositive(leg[field])) invalid(field);
+  };
+  const needBounded = (field: string) => {
+    if (!(field in leg)) missing(field);
+    else if (!isNonNegative(leg[field])) invalid(field);
+  };
+  const needRevision = (field: string) => {
+    if (!(field in leg)) missing(field);
+    else if (!isRevision(leg[field])) invalid(field);
+  };
+  const needTime = (field: string) => {
+    if (!(field in leg)) missing(field);
+    else if (typeof leg[field] !== 'string' && typeof leg[field] !== 'number') invalid(field);
+  };
+  switch (kind) {
+    case 'go': {
+      needString('to');
+      if (!('travel' in leg)) {
+        missing('travel');
+        break;
+      }
+      if (!isRecord(leg.travel)) {
+        invalid('travel');
+        break;
+      }
+      const travel = leg.travel;
+      if (travel.mode !== 'walk' && travel.mode !== 'transit' && travel.mode !== 'auto')
+        invalid('travel.mode');
+      if (travel.mode === 'transit' || travel.mode === 'auto') {
+        if (!('maxFare' in travel)) missing('travel.maxFare');
+        else if (!isNonNegative(travel.maxFare)) invalid('travel.maxFare');
+        if (!('ifUnavailable' in travel)) missing('travel.ifUnavailable');
+        else if (travel.ifUnavailable !== 'stop' && travel.ifUnavailable !== 'walk')
+          invalid('travel.ifUnavailable');
+      }
+      if (travel.mode === 'auto') {
+        if (!('walkUpToMinutes' in travel)) missing('travel.walkUpToMinutes');
+        else if (!isNonNegative(travel.walkUpToMinutes)) invalid('travel.walkUpToMinutes');
+      }
+      break;
+    }
+    case 'fetch':
+      needString('stockId');
+      needString('commodity');
+      needPositive('quantity');
+      break;
+    case 'stash':
+      needString('commodity');
+      needPositive('quantity');
+      if ('stockId' in leg && leg.stockId !== undefined && !isId(leg.stockId)) invalid('stockId');
+      break;
+    case 'sell-outside':
+      needString('commodity');
+      needPositive('quantity');
+      needBounded('minCurrencyOut');
+      break;
+    case 'buy-outside':
+      needString('commodity');
+      needPositive('quantity');
+      needBounded('maxCurrencyIn');
+      break;
+    case 'buy-counter':
+      needString('offerId');
+      needRevision('offerRevision');
+      needPositive('quantity');
+      needBounded('maxTotal');
+      break;
+    case 'deliver':
+      needString('orderId');
+      needRevision('orderRevision');
+      break;
+    case 'give':
+      needString('to');
+      needString('commodity');
+      needPositive('quantity');
+      break;
+    case 'eat':
+      needString('commodity');
+      needPositive('quantity');
+      break;
+    case 'sleep':
+      needTime('until');
+      break;
+    case 'work':
+      needString('occupationName');
+      needTime('until');
+      if ('enterpriseId' in leg && leg.enterpriseId !== undefined && !isId(leg.enterpriseId))
+        invalid('enterpriseId');
+      break;
+    case 'study':
+      needTime('until');
+      break;
+    case 'gather':
+      needString('sourceId');
+      needPositive('forSeconds');
+      if ('stockId' in leg && leg.stockId !== undefined && !isId(leg.stockId)) invalid('stockId');
+      break;
+    case 'produce':
+      needString('productionId');
+      break;
+    case 'raw': {
+      if (!('step' in leg)) {
+        missing('step');
+        break;
+      }
+      if (!isRecord(leg.step)) {
+        invalid('step');
+        break;
+      }
+      if (!isId(leg.step.capability)) missing('step.capability');
+      if (!isRecord(leg.step.arguments)) missing('step.arguments');
+      break;
+    }
+  }
+}
+
+/**
+ * `raw` legs are the schedule-plan adapter's parsed steps; their capability must be one the
+ * action-plan policy allows, exactly as a queued plan step would be.
+ */
+function rawCapabilityAllowed(state: OpenSocietyState, leg: BodyLeg): string | undefined {
+  if (leg.kind !== 'raw') return undefined;
+  const policy = state.actionPlans;
+  if (!policy) return 'action-plans-not-enabled';
+  return plannableCapabilities(policy.version).has(leg.step.capability)
+    ? undefined
+    : `body-step-not-allowed:${leg.step.capability}`;
+}
+
+export function validateBodyIntent(
+  state: OpenSocietyState,
+  actorId: string,
+  input: BodyIntentInput,
+  policy: OpenAgentBodyPolicy,
+  dayLengthMs: number | undefined,
+  requestId?: string,
+): ValidatedBodyIntent {
+  const now = state.world.clock.now;
+  const structure: Structure = { missing: [], invalid: [] };
+  if (!Array.isArray(input.legs)) {
+    return {
+      ok: false,
+      reason: 'body-intent-incomplete',
+      facts: { missing: ['legs'] },
+      data: { missing: ['legs'] },
+    };
+  }
+  if (input.legs.length < 1 || input.legs.length > policy.maxLegs) {
+    return {
+      ok: false,
+      reason: 'body-intent-invalid',
+      facts: { legs: input.legs.length, maxLegs: policy.maxLegs },
+      data: { legs: input.legs.length, maxLegs: policy.maxLegs },
+    };
+  }
+  input.legs.forEach((raw, index) => {
+    if (!isRecord(raw)) {
+      structure.invalid.push(`legs[${index}]`);
+      return;
+    }
+    inspect(raw, index, structure);
+  });
+  if (structure.missing.length || structure.invalid.length)
+    return {
+      ok: false,
+      reason: structure.missing.length ? 'body-intent-incomplete' : 'body-intent-invalid',
+      facts: { missing: structure.missing, invalid: structure.invalid },
+      data: { missing: structure.missing, invalid: structure.invalid },
+    };
+  const legs = input.legs as unknown as readonly BodyLeg[];
+  const validUntil = resolveTownTime(input.validUntil, now, dayLengthMs);
+  if (
+    validUntil === undefined ||
+    now >= validUntil ||
+    validUntil > now + policy.maxIntentLifetimeMs
+  )
+    return {
+      ok: false,
+      reason: 'body-intent-invalid',
+      facts: { validUntil: input.validUntil, now, maxLifetimeMs: policy.maxIntentLifetimeMs },
+      data: { validUntil: input.validUntil, now, maxLifetimeMs: policy.maxIntentLifetimeMs },
+    };
+  // Feasibility: only what is certainly impossible now, never a change to what was asked.
+  for (const [index, leg] of legs.entries()) {
+    if (leg.kind === 'go') {
+      if (!state.world.locations[leg.to])
+        return {
+          ok: false,
+          reason: 'state-drifted',
+          facts: { leg: index, to: leg.to, missing: true },
+          data: { leg: index, to: leg.to, missing: true },
+        };
+      const transit = state.world.publicTransit;
+      if (leg.travel.mode !== 'walk' && !transit) {
+        const here = state.world.agents[actorId]?.locationId;
+        const walkMs = walkMsBetween(state.world, here ?? undefined, leg.to);
+        if (
+          leg.travel.mode === 'transit' ||
+          walkMs === undefined ||
+          walkMs > leg.travel.walkUpToMinutes * 60_000
+        )
+          return {
+            ok: false,
+            reason: 'transit-not-in-this-town',
+            facts: { leg: index, to: leg.to },
+            data: { leg: index, to: leg.to },
+          };
+      }
+      if (leg.travel.mode === 'walk') {
+        const walkMs = walkMsBetween(
+          state.world,
+          state.world.agents[actorId]?.locationId ?? undefined,
+          leg.to,
+        );
+        if (walkMs === undefined)
+          return {
+            ok: false,
+            reason: 'route-unavailable',
+            facts: { leg: index, to: leg.to },
+            data: { leg: index, to: leg.to },
+          };
+        if (walkMs > policy.maxWalkLegMs)
+          return {
+            ok: false,
+            reason: 'walk-leg-exceeds-checkpoint-bound',
+            facts: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
+            data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
+          };
+      } else if (transit) {
+        const pair = chooseTransitPair(state, actorId, leg.to, now);
+        if ('ok' in pair)
+          return {
+            ok: false,
+            reason: pair.reason,
+            facts: { leg: index, ...pair.facts },
+            data: { leg: index, ...pair.facts },
+          };
+        if (pair.walkToStopMs > policy.maxWalkLegMs || pair.walkFromStopMs > policy.maxWalkLegMs)
+          return {
+            ok: false,
+            reason: 'walk-leg-exceeds-checkpoint-bound',
+            facts: {
+              leg: index,
+              walkToStopMs: pair.walkToStopMs,
+              walkFromStopMs: pair.walkFromStopMs,
+              maxWalkLegMs: policy.maxWalkLegMs,
+            },
+            data: {
+              leg: index,
+              walkToStopMs: pair.walkToStopMs,
+              walkFromStopMs: pair.walkFromStopMs,
+              maxWalkLegMs: policy.maxWalkLegMs,
+            },
+          };
+      }
+    }
+    if (leg.kind === 'give' && !state.world.agents[leg.to])
+      return {
+        ok: false,
+        reason: 'state-drifted',
+        facts: { leg: index, to: leg.to, missing: true },
+        data: { leg: index, to: leg.to, missing: true },
+      };
+    if (leg.kind === 'raw') {
+      const refusal = rawCapabilityAllowed(state, leg);
+      if (refusal !== undefined)
+        return {
+          ok: false,
+          reason: refusal,
+          facts: { leg: index, capability: leg.step.capability },
+          data: { leg: index, capability: leg.step.capability },
+        };
+    }
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs);
+    if (!terms.ok)
+      return {
+        ok: false,
+        reason: terms.reason,
+        facts: { leg: index, ...terms.facts },
+        data: { leg: index, ...terms.facts },
+      };
+  }
+  const bound = legs.map((leg) => {
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs);
+    return terms.ok ? terms.terms : null;
+  });
+  const id = input.id ?? `body-${digest([actorId, requestId ?? String(now)]).slice(0, 12)}`;
+  if (!validInformationId(id))
+    return {
+      ok: false,
+      reason: 'invalid-intent-id',
+      facts: { id },
+      data: { id },
+    };
+  return {
+    ok: true,
+    intent: {
+      version: 'resident-body-v1',
+      id,
+      origin: input.origin ?? { kind: 'resident' },
+      note: input.note,
+      createdAt: now,
+      createdRevision: state.revision,
+      validUntil,
+      legs,
+      bound,
+      leg: 0,
+      step: 0,
+      status: 'active',
+      stage: 'leaving',
+      stageSince: now,
+    },
+  };
+}

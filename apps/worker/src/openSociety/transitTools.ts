@@ -6,6 +6,7 @@ import {
 } from '@aivilization/society';
 import {
   bookPublicTransitRide,
+  cancelPublicTransitRide,
   publicTransitWalkSeconds,
   type WorldProjection,
 } from '@aivilization/world';
@@ -125,6 +126,32 @@ export function executeTransitTool(
         termsWith: 'town governance propose (set-transit)',
       },
       effects: {},
+    };
+  }
+  if (name === 'transit.cancel') {
+    // Once the departure has left, the ride is a journey: no between-stop exit.
+    if (w.transitByAgent?.[actorId]?.reason === 'public-transit')
+      throw new ToolRefusal('transit-riding', {
+        note: 'You are already riding: get off at your stop and walk from there.',
+      });
+    const d = cancelPublicTransitRide({
+      projection: w,
+      actorId,
+      simulationId: m.simulationId,
+      requestId: `transit-cancel-${digest([actorId, requestId]).slice(0, 32)}`,
+      nextSequence: s.worldSequence + 1,
+    });
+    if (!d.accepted) throw new ToolRefusal(d.reason);
+    const cancelled = d.events[0];
+    const ride =
+      cancelled?.type === 'PublicTransitRideCancelled' ? cancelled.payload.ride : undefined;
+    return {
+      data: {
+        ride,
+        refund: ride?.fare ?? 0,
+        note: 'Your seat is released, the fare is back with you, and you are free now.',
+      },
+      effects: { worldEvents: d.events, experiences: worldExperiences(s, d.events, actorId) },
     };
   }
   if (name !== 'transit.ride') throw new ToolRefusal('unknown-transit-command');

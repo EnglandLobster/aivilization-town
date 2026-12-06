@@ -1,0 +1,438 @@
+import { resolveActionPlanArguments } from '../actionPlans';
+import { residentBusyUntil } from '../attention';
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import type { ResidentBodyState } from './bodyTypes';
+import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
+import type { ActivityStage, BodyIntent, BodyStopReason } from './bodyTypes';
+import { validateBodyIntent, type BodyIntentInput, type ValidatedBodyIntent } from './bodyIntent';
+import { checkLegTerms, type BodyRefusal, type LegCheck } from './bodyTerms';
+import { compileGo, type BodyStepPlan } from './bodyRoute';
+import { residentActivityStage, type ActivityStageView } from './activityStage';
+import { digest } from '../journal';
+
+/**
+ * The one body contract other tracks call (`resident-body-v1`). Wave 1 implements the pure
+ * functions here and the executor/tool adapters use them; Wave 2/T2/T3 call the same functions
+ * rather than growing a second executor. Nothing here writes world facts: submitting an intent
+ * only records the resident's own decision, and each step is still an ordinary capability call.
+ */
+export type BodyExecutionPolicy = {
+  readonly body: OpenAgentBodyPolicy;
+  readonly dayLengthMs?: number;
+};
+
+export function bodyPolicyOf(manifest: OpenSocietyManifest): BodyExecutionPolicy | undefined {
+  const body = manifest.policy.body;
+  if (body === undefined) return undefined;
+  const dayLengthMs = manifest.rhythm?.dayLengthMs;
+  return { body, ...(dayLengthMs === undefined ? {} : { dayLengthMs }) };
+}
+
+/**
+ * Submit (or replace) the resident's one active intent. `replace` is the resident's own explicit
+ * approval to drop an existing active intent; without it an active intent refuses the new one.
+ */
+export function submitBodyIntent(
+  state: OpenSocietyState,
+  actorId: string,
+  input: BodyIntentInput,
+  policy: BodyExecutionPolicy,
+  requestId?: string,
+): ValidatedBodyIntent {
+  const resident = state.residents[actorId];
+  if (resident === undefined) return refused('unknown-resident', { actorId });
+  const current = resident.body?.intent;
+  if (current?.status === 'active' && input.replace !== true)
+    return refused('body-intent-active', {
+      intentId: current.id,
+      status: current.status,
+      hint: 'Finish or cancel it first, or submit with replace: true.',
+    });
+  return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId);
+}
+
+/** The resident's body state after a new intent is accepted. */
+export function bodyStateWithIntent(
+  resident: ResidentBodyState | undefined,
+  intent: BodyIntent,
+): ResidentBodyState {
+  return { ...(resident ?? {}), intent, lastIntentId: intent.id };
+}
+
+/** Mark the intent cancelled/exited (a terminal state), keeping the last intent for status. */
+export function finishIntent(
+  intent: BodyIntent,
+  status: Extract<BodyIntent['status'], 'cancelled' | 'exited' | 'completed' | 'stopped'>,
+  at: number,
+): BodyIntent {
+  const { pending: _pending, stopAfterCurrent: _stopAfter, ...rest } = intent;
+  void _pending;
+  void _stopAfter;
+  return { ...rest, status, stage: 'idle', stageSince: at };
+}
+
+/** The intent asked to give up after the activity in hand finishes. */
+export function afterCurrent(intent: BodyIntent, mode: 'cancel' | 'exit'): BodyIntent {
+  return {
+    ...intent,
+    status: intent.status === 'completed' ? 'active' : intent.status,
+    stopAfterCurrent: mode,
+  };
+}
+
+/** A stop (not a cancellation): the reason and the facts on hand are kept for the hand-back. */
+export function stopIntent(
+  intent: BodyIntent,
+  reason: BodyStopReason,
+  at: number,
+  facts: Readonly<Record<string, unknown>>,
+): BodyIntent {
+  const { pending: _pending, stopAfterCurrent: _stopAfter, ...rest } = intent;
+  void _pending;
+  void _stopAfter;
+  return {
+    ...rest,
+    status: 'stopped',
+    stop: { reason, leg: intent.leg, at, facts },
+    stage: 'idle',
+    stageSince: at,
+  };
+}
+
+export function stageOf(state: OpenSocietyState, actorId: string): ActivityStageView {
+  return residentActivityStage(state, actorId);
+}
+
+/** When the chain can next act: the end of the activity in hand, bounded by its expiry. */
+export function nextBodyActionAt(
+  state: OpenSocietyState,
+  actorId: string,
+  intent: BodyIntent,
+): number | undefined {
+  if (intent.status !== 'active') return undefined;
+  const now = state.world.clock.now;
+  return Math.min(Math.max(now, residentBusyUntil(state, actorId)), intent.validUntil);
+}
+
+export type NextStep =
+  | { readonly ok: true; readonly done: true }
+  | { readonly ok: true; readonly plan: BodyStepPlan }
+  | BodyRefusal;
+
+const stepStage = (leg: BodyIntent['legs'][number]): ActivityStage => {
+  switch (leg.kind) {
+    case 'go':
+      return 'walking';
+    case 'fetch':
+    case 'stash':
+      return 'fetching';
+    case 'sell-outside':
+    case 'buy-outside':
+    case 'buy-counter':
+      return 'trading';
+    case 'deliver':
+      return 'delivering';
+    case 'eat':
+      return 'eating';
+    case 'sleep':
+      return 'sleeping';
+    case 'work':
+      return 'working';
+    case 'study':
+      return 'studying';
+    case 'gather':
+    case 'produce':
+      return 'producing';
+    default:
+      return 'leaving';
+  }
+};
+
+/**
+ * What to do next, and what world command carries it, checked against the bound terms now. This
+ * is the only place a committing step's arguments and mechanical versions are produced.
+ */
+export function nextBodyStep(
+  state: OpenSocietyState,
+  actorId: string,
+  intent: BodyIntent,
+  policy: BodyExecutionPolicy,
+): NextStep {
+  const now = state.world.clock.now;
+  const legIndex = intent.leg;
+  const leg = intent.legs[legIndex];
+  if (leg === undefined) return { ok: true, done: true };
+  const bound = intent.bound[legIndex] ?? null;
+  const policyBits = { maxWalkLegMs: policy.body.maxWalkLegMs };
+  if (leg.kind === 'go') {
+    const compiled = compileGo(state, actorId, legIndex, leg, bound, intent.step, policyBits);
+    if (!compiled.ok) return compiled;
+    if ('plan' in compiled && compiled.plan) {
+      const guard = checkLegTerms(state, actorId, leg, bound, now, intent.validUntil, policyBits);
+      return guard.ok
+        ? { ok: true, plan: { ...compiled.plan } }
+        : { ok: false, reason: guard.reason, facts: guard.facts };
+    }
+    return { ok: true, done: true };
+  }
+  if (intent.step > 0) return { ok: true, done: true };
+  const guard: LegCheck = checkLegTerms(
+    state,
+    actorId,
+    leg,
+    bound,
+    now,
+    intent.validUntil,
+    policyBits,
+  );
+  if (!guard.ok) return guard;
+  const request = requestFor(state, actorId, intent, leg, guard.fill, now);
+  if (!request.ok) return request;
+  return {
+    ok: true,
+    plan: {
+      leg: legIndex,
+      step: 0,
+      name: request.name,
+      arguments: request.arguments,
+      completesLeg: true,
+      stage: stepStage(leg),
+    },
+  };
+}
+
+type BuiltRequest =
+  | {
+      readonly ok: true;
+      readonly name: string;
+      readonly arguments: Readonly<Record<string, unknown>>;
+    }
+  | BodyRefusal;
+const missing = (reason: string, facts: Record<string, unknown>): BodyRefusal => ({
+  ok: false,
+  reason: reason as BodyRefusal['reason'],
+  facts,
+});
+const secondsUntil = (until: number, now: number): number =>
+  Math.max(1, Math.round((until - now) / 1000));
+
+function requestFor(
+  state: OpenSocietyState,
+  actorId: string,
+  intent: BodyIntent,
+  leg: BodyIntent['legs'][number],
+  fill: Readonly<Record<string, number | string>>,
+  now: number,
+): BuiltRequest {
+  switch (leg.kind) {
+    case 'go':
+      return missing('route-unavailable', { to: leg.to });
+    case 'fetch':
+      return {
+        ok: true,
+        name: 'stocks.withdraw',
+        arguments: {
+          id: leg.stockId,
+          expectedRevision: fill.expectedRevision,
+          items: { [leg.commodity]: leg.quantity },
+        },
+      };
+    case 'stash':
+      return {
+        ok: true,
+        name: 'stocks.deposit',
+        arguments: {
+          ...(leg.stockId === undefined ? {} : { id: leg.stockId }),
+          ...(fill.expectedRevision === undefined
+            ? {}
+            : { expectedRevision: fill.expectedRevision }),
+          items: { [leg.commodity]: leg.quantity },
+        },
+      };
+    case 'sell-outside':
+      return {
+        ok: true,
+        name: 'world.trade',
+        arguments: {
+          commodityName: leg.commodity,
+          quantity: leg.quantity,
+          side: 'sell',
+          minCurrencyOut: leg.minCurrencyOut,
+        },
+      };
+    case 'buy-outside':
+      return {
+        ok: true,
+        name: 'world.trade',
+        arguments: {
+          commodityName: leg.commodity,
+          quantity: leg.quantity,
+          side: 'buy',
+          maxCurrencyIn: leg.maxCurrencyIn,
+        },
+      };
+    case 'buy-counter':
+      return {
+        ok: true,
+        name: 'orders.buy-now',
+        arguments: {
+          // Mechanical order ID, stable for this leg so a retry reuses the same record.
+          id: `order-${digest([intent.id, intent.createdRevision, intent.leg, 'buy-counter']).slice(0, 16)}`,
+          offerId: leg.offerId,
+          offerRevision: fill.offerRevision,
+          quantity: leg.quantity,
+        },
+      };
+    case 'deliver':
+      return {
+        ok: true,
+        name: 'orders.deliver',
+        arguments: {
+          id: leg.orderId,
+          expectedRevision: fill.expectedRevision,
+          content: intent.note.length ? intent.note : 'Delivered in person.',
+        },
+      };
+    case 'give':
+      return {
+        ok: true,
+        name: 'world.give',
+        arguments: {
+          commodityName: leg.commodity,
+          quantity: leg.quantity,
+          targetAgentId: leg.to,
+          ...(intent.note.length ? { note: intent.note } : {}),
+        },
+      };
+    case 'eat':
+      return {
+        ok: true,
+        name: 'world.eat',
+        arguments: { commodityName: leg.commodity, quantity: leg.quantity },
+      };
+    case 'sleep': {
+      const until =
+        typeof intent.bound[intent.leg]?.exact.until === 'number'
+          ? (intent.bound[intent.leg]!.exact.until as number)
+          : now;
+      return {
+        ok: true,
+        name: 'world.sleep',
+        arguments: { durationSeconds: secondsUntil(until, now) },
+      };
+    }
+    case 'work': {
+      const until = intent.bound[intent.leg]?.exact.until;
+      const deadline = typeof until === 'number' ? until : now;
+      return {
+        ok: true,
+        name: 'world.work',
+        arguments: {
+          occupationName: leg.occupationName,
+          laborSeconds: secondsUntil(deadline, now),
+          ...(leg.enterpriseId === undefined ? {} : { enterpriseId: leg.enterpriseId }),
+        },
+      };
+    }
+    case 'study': {
+      const until = intent.bound[intent.leg]?.exact.until;
+      const deadline = typeof until === 'number' ? until : now;
+      return {
+        ok: true,
+        name: 'world.study',
+        arguments: { durationSeconds: secondsUntil(deadline, now) },
+      };
+    }
+    case 'gather': {
+      const materials = state.world.materials;
+      const source = materials?.extraction?.sources[leg.sourceId];
+      if (!materials || !source) return missing('state-drifted', { sourceId: leg.sourceId });
+      // The resident wrote the labour time, not a unit count: reserve the units that time can
+      // actually earn, never more than the source has left (between 1 and 100 per command).
+      const perUnit = Math.max(1, source.workMs);
+      const quantity = Math.max(
+        1,
+        Math.min(100, source.remaining, Math.floor((leg.forSeconds * 1000) / perUnit) || 1),
+      );
+      return {
+        ok: true,
+        name: 'production.gather',
+        arguments: {
+          sourceId: leg.sourceId,
+          quantity,
+          forSeconds: leg.forSeconds,
+          ...(leg.stockId === undefined ? {} : { stockId: leg.stockId }),
+          ...(fill.expectedRevision === undefined
+            ? {}
+            : { expectedRevision: fill.expectedRevision }),
+          ...(fill.sourceRevision === undefined ? {} : { sourceRevision: fill.sourceRevision }),
+        },
+      };
+    }
+    case 'produce':
+      return {
+        ok: true,
+        name: 'production.start',
+        arguments: {
+          id: leg.productionId,
+          expectedRevision: fill.expectedRevision,
+          until: fill.until,
+        },
+      };
+    case 'raw': {
+      let resolved: Record<string, unknown>;
+      try {
+        resolved = resolveActionPlanArguments(state, leg.step, now);
+      } catch (error) {
+        return missing('refused:plan-step-unresolved', {
+          capability: leg.step.capability,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return {
+        ok: true,
+        name: leg.step.capability,
+        arguments: { ...resolved, ...fill },
+      };
+    }
+  }
+}
+
+/** What Wave 2 context shows about the body; absent without a policy or an intent. */
+export function bodyContext(state: OpenSocietyState, actorId: string) {
+  if (state.body === undefined) return undefined;
+  const resident = state.residents[actorId];
+  const intent = resident?.body?.intent;
+  if (resident === undefined) return undefined;
+  const view = residentActivityStage(state, actorId);
+  const nextAt = intent === undefined ? undefined : nextBodyActionAt(state, actorId, intent);
+  return {
+    intent:
+      intent === undefined
+        ? null
+        : {
+            id: intent.id,
+            origin: intent.origin,
+            note: intent.note,
+            status: intent.status,
+            validUntil: intent.validUntil,
+            leg: intent.leg,
+            step: intent.step,
+            legs: intent.legs.length,
+            ...(intent.pending === undefined ? {} : { pending: intent.pending.request.name }),
+            ...(intent.stop === undefined ? {} : { stop: intent.stop }),
+            ...(intent.stopAfterCurrent === undefined
+              ? {}
+              : { stopAfterCurrent: intent.stopAfterCurrent }),
+          },
+    stage: view,
+    ...(nextAt === undefined ? {} : { nextAt }),
+    planWith: 'town body plan',
+    stopWith: 'town body stop',
+    cancelWith: 'town body cancel',
+  };
+}
+
+function refused(reason: string, facts: Record<string, unknown>): ValidatedBodyIntent {
+  return { ok: false, reason, facts, data: facts };
+}

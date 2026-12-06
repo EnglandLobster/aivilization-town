@@ -1,5 +1,23 @@
 import { tool, text, page } from './capabilitySchema';
 
+/**
+ * `town-transit-ride-cancel-v1` (Wave 1): kept out of `TRANSIT_TOOLS` so the shared capability
+ * catalog and generated command tree stay byte-identical until Wave 2 wires it in. The runtime
+ * resolves it directly when the capability is enabled.
+ */
+export const TRANSIT_CANCEL_TOOLS_V1 = [
+  tool(
+    'transit.cancel',
+    'While you are waiting at the stop for your booked ride, cancel it before the departure leaves: your seat is released, the fare comes back out of escrow and you are free at once. Once the departure has left you are riding and cannot get off between stops; ride to your stop and walk from there.',
+    true,
+    {},
+    [],
+  ),
+];
+export const TRANSIT_CANCEL_TOOLS_BY_NAME = new Map(
+  TRANSIT_CANCEL_TOOLS_V1.map((definition) => [definition.name, definition]),
+);
+
 /** town-transit-v1: riding the town's transit network and reading its timetable and accounts. */
 export const TRANSIT_TOOLS = [
   tool(

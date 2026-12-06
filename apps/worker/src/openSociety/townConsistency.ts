@@ -204,6 +204,7 @@ export function assertTownConsistency(
       world.publicTransit.policy.version === PUBLIC_TRANSIT_DEMAND_VERSION
         ? PUBLIC_TRANSIT_DEMAND_VERSION
         : undefined,
+      world.publicTransit.policy.rideCancellation,
     );
     if (!publicEqual(world.publicTransit.policy, policy))
       throw Error('unsupported-public-transit-policy');

@@ -387,6 +387,11 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         transit.ridesBooked++;
         transit.faresHeld += num(record(p.ride)?.fare);
         return;
+      case 'PublicTransitRideCancelled':
+        // town-transit-ride-cancel-v1: the fare comes back out of escrow to its rider (traced).
+        transit.ridersRefunded++;
+        transit.faresHeld -= num(record(p.ride)?.fare);
+        return;
       case 'PublicTransitDeparturesSettled':
         // Fares to the treasury or back to riders, operating costs to the outside (all traced).
         for (const raw of list(record(p.settlement)?.departures)) {

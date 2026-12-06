@@ -1,0 +1,334 @@
+import { asLocationId } from '@aivilization/sim-core';
+import { travelSecondsFrom, type WorldProjection } from '@aivilization/world';
+import { upcomingPublicTransitDepartures } from '@aivilization/society';
+import type {
+  ActivityStage,
+  BodyLeg,
+  BodyStopReason,
+  BoundLegTerms,
+  TravelRule,
+} from './bodyTypes';
+import type { OpenSocietyState } from '../types';
+
+/**
+ * Route compilation for the body executor. A `go` leg is either a plain walk or a stop-to-stop
+ * transit ride with walking at both ends. The stop pair is chosen deterministically (shortest
+ * estimated door-to-door time, ties by stop ID) and never re-chosen: once bound, the exact stops
+ * live in `BoundLegTerms.exact` and every later step follows them.
+ */
+export type BodyStepPlan = {
+  readonly leg: number;
+  readonly step: number;
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+  /** The leg ends when this step succeeds (the door has been reached). */
+  readonly completesLeg: boolean;
+  readonly stage: ActivityStage;
+};
+export type RouteFailure = {
+  readonly ok: false;
+  readonly reason: Extract<
+    BodyStopReason,
+    | 'route-unavailable'
+    | 'price-out-of-bounds'
+    | 'seats-full'
+    | 'service-suspended'
+    | 'departure-cancelled'
+  >;
+  readonly facts: Readonly<Record<string, unknown>>;
+};
+
+const locationId = (id: string) => asLocationId(id);
+
+/** Uncongested walking milliseconds from one place to another; undefined when disconnected. */
+export function walkMsBetween(
+  world: WorldProjection,
+  from: string | null | undefined,
+  to: string,
+): number | undefined {
+  if (from === undefined || from === null) return undefined;
+  if (from === to) return 0;
+  if (!world.locations[from] || !world.locations[to]) return undefined;
+  const seconds = travelSecondsFrom(world.locations, locationId(from)).get(locationId(to));
+  return seconds === undefined ? undefined : seconds * 1000;
+}
+
+export type TransitChoice = {
+  readonly fromStopId: string;
+  readonly toStopId: string;
+  readonly walkToStopMs: number;
+  readonly rideMs: number;
+  readonly walkFromStopMs: number;
+  readonly fare: number;
+};
+
+/**
+ * The stop pair with the shortest estimated door-to-door time at the terms in force, ties by the
+ * pair's ID string. Seat availability and suspension are not part of the choice: they are checked
+ * when the ride would be booked, so the same pair is used whether or not the service runs.
+ */
+export function chooseTransitPair(
+  state: OpenSocietyState,
+  actorId: string,
+  destination: string,
+  now: number,
+): TransitChoice | RouteFailure {
+  const world = state.world;
+  const transit = world.publicTransit;
+  if (!transit) {
+    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+  }
+  const here: string = world.agents[actorId]?.locationId ?? '';
+  if (!world.locations[destination]) {
+    return { ok: false, reason: 'route-unavailable', facts: { to: destination } };
+  }
+  const speed = transit.current.terms.speedFactor;
+  let best: (TransitChoice & { readonly key: string; readonly totalMs: number }) | undefined;
+  for (const fromStopId of transit.stops) {
+    const walkToStopMs = walkMsBetween(world, here, fromStopId);
+    if (walkToStopMs === undefined) continue;
+    const waitMs = Math.max(
+      0,
+      (upcomingPublicTransitDepartures(transit, fromStopId, now)[0]?.at ?? now) - now,
+    );
+    for (const toStopId of transit.stops) {
+      if (toStopId === fromStopId) continue;
+      const rideWalkSeconds = transitWalkSeconds(world, fromStopId, toStopId);
+      const walkFromStopMs = walkMsBetween(world, toStopId, destination);
+      if (rideWalkSeconds === undefined || walkFromStopMs === undefined) continue;
+      const rideMs = Math.ceil(rideWalkSeconds / speed) * 1000;
+      const totalMs = walkToStopMs + waitMs + rideMs + walkFromStopMs;
+      const key = `${fromStopId}|${toStopId}`;
+      if (
+        best === undefined ||
+        totalMs < best.totalMs ||
+        (totalMs === best.totalMs && key < best.key)
+      )
+        best = {
+          fromStopId,
+          toStopId,
+          walkToStopMs,
+          rideMs,
+          walkFromStopMs,
+          fare: transit.current.terms.fare,
+          key,
+          totalMs,
+        };
+    }
+  }
+  if (!best) return { ok: false, reason: 'route-unavailable', facts: { to: destination, here } };
+  return {
+    fromStopId: best.fromStopId,
+    toStopId: best.toStopId,
+    walkToStopMs: best.walkToStopMs,
+    rideMs: best.rideMs,
+    walkFromStopMs: best.walkFromStopMs,
+    fare: best.fare,
+  };
+}
+
+function transitWalkSeconds(world: WorldProjection, fromStopId: string, toStopId: string) {
+  if (!world.locations[fromStopId] || !world.locations[toStopId]) return undefined;
+  return travelSecondsFrom(world.locations, locationId(fromStopId)).get(locationId(toStopId));
+}
+
+/** Whether a travel rule walks or rides here and now, by the rule the resident wrote. */
+export function travelModeAt(
+  state: OpenSocietyState,
+  actorId: string,
+  to: string,
+  travel: TravelRule,
+): 'walk' | 'transit' | RouteFailure {
+  if (travel.mode === 'walk') return 'walk';
+  if (travel.mode === 'transit') return 'transit';
+  const world = state.world;
+  const walkMs = walkMsBetween(world, world.agents[actorId]?.locationId, to);
+  if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
+  return walkMs <= travel.walkUpToMinutes * 60_000 ? 'walk' : 'transit';
+}
+
+/** Transit remains a possible route from here under this rule. */
+export function travelNeedsTransit(
+  state: OpenSocietyState,
+  actorId: string,
+  to: string,
+  travel: TravelRule,
+): boolean {
+  return travelModeAt(state, actorId, to, travel) === 'transit';
+}
+
+const boundStop = (bound: BoundLegTerms | null, key: string): string | undefined => {
+  const value = bound?.exact[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
+ * Compile one `go` leg into its remaining steps. Steps are stable: 0) be at the boarding stop,
+ * 1) ride, 2) be at the destination. A phase already satisfied is skipped without a call. Seat
+ * availability and service are checked at the ride, and `ifUnavailable` is the resident's own
+ * declared fallback to walking.
+ */
+export function compileGo(
+  state: OpenSocietyState,
+  actorId: string,
+  legIndex: number,
+  leg: Extract<BodyLeg, { kind: 'go' }>,
+  bound: BoundLegTerms | null,
+  step: number,
+  policy: { readonly maxWalkLegMs: number },
+): { ok: true; plan?: BodyStepPlan; done?: true } | RouteFailure {
+  const world = state.world;
+  const here: string = world.agents[actorId]?.locationId ?? '';
+  const mode = travelModeAt(state, actorId, leg.to, leg.travel);
+  if (typeof mode === 'object') return mode;
+  if (mode === 'walk') {
+    if (step > 0) return { ok: true, done: true };
+    const ms = walkMsBetween(world, here, leg.to);
+    if (ms === undefined) return { ok: false, reason: 'route-unavailable', facts: { to: leg.to } };
+    if (ms > policy.maxWalkLegMs)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
+      };
+    if (here === leg.to) return { ok: true, done: true };
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step: 0,
+        name: 'world.move',
+        arguments: { targetLocationId: leg.to },
+        completesLeg: true,
+        stage: 'walking',
+      },
+    };
+  }
+  const fromStopId = boundStop(bound, 'fromStopId');
+  const toStopId = boundStop(bound, 'toStopId');
+  if (fromStopId === undefined || toStopId === undefined)
+    return { ok: false, reason: 'route-unavailable', facts: { missing: 'bound-stops' } };
+  if (!world.publicTransit)
+    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+  if (step === 0) {
+    if (here === fromStopId) return compileGo(state, actorId, legIndex, leg, bound, 1, policy);
+    const ms = walkMsBetween(world, here, fromStopId);
+    if (ms === undefined)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { fromStopId, here },
+      };
+    if (ms > policy.maxWalkLegMs)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, fromStopId },
+      };
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step: 0,
+        name: 'world.move',
+        arguments: { targetLocationId: fromStopId },
+        completesLeg: false,
+        stage: 'walking',
+      },
+    };
+  }
+  if (leg.travel.mode === 'walk') return { ok: true, done: true };
+  const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg) : undefined;
+  if (unavailable) {
+    if (leg.travel.ifUnavailable === 'walk')
+      return {
+        ok: true,
+        plan: {
+          leg: legIndex,
+          step,
+          name: 'world.move',
+          arguments: { targetLocationId: leg.to },
+          completesLeg: true,
+          stage: 'walking',
+        },
+      };
+    return unavailable;
+  }
+  if (step === 1)
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step: 1,
+        name: 'transit.ride',
+        arguments: { toStopId },
+        completesLeg: false,
+        stage: 'waiting-transit',
+      },
+    };
+  if (step === 2) {
+    if (here === leg.to) return { ok: true, done: true };
+    // A refunded departure leaves the rider at the boarding stop with the reservation released;
+    // the ride the resident bound never happened, so hand that back instead of silently walking.
+    if (here === fromStopId && here !== toStopId)
+      return {
+        ok: false,
+        reason: 'departure-cancelled',
+        facts: { fromStopId, toStopId, to: leg.to, here },
+      };
+    const ms = walkMsBetween(world, here, leg.to);
+    if (ms === undefined)
+      return { ok: false, reason: 'route-unavailable', facts: { to: leg.to, here } };
+    if (ms > policy.maxWalkLegMs)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
+      };
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step: 2,
+        name: 'world.move',
+        arguments: { targetLocationId: leg.to },
+        completesLeg: true,
+        stage: 'walking',
+      },
+    };
+  }
+  return { ok: true, done: true };
+}
+
+/** Why the bound transit leg cannot board now, or undefined when it can. */
+export function transitUnavailable(
+  state: OpenSocietyState,
+  fromStopId: string,
+  leg: Extract<BodyLeg, { kind: 'go' }>,
+): RouteFailure | undefined {
+  const transit = state.world.publicTransit;
+  if (!transit)
+    return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
+  const terms = transit.current.terms;
+  if (leg.travel.mode === 'transit' || leg.travel.mode === 'auto') {
+    if (terms.fare > leg.travel.maxFare)
+      return {
+        ok: false,
+        reason: 'price-out-of-bounds',
+        facts: { fare: terms.fare, maxFare: leg.travel.maxFare },
+      };
+  }
+  if (terms.headwayMinutes === 0)
+    return { ok: false, reason: 'service-suspended', facts: { terms } };
+  const departures = upcomingPublicTransitDepartures(transit, fromStopId, state.world.clock.now);
+  if (!departures.some((departure) => departure.seatsFree > 0))
+    return {
+      ok: false,
+      reason: 'seats-full',
+      facts: {
+        departures: departures.map((departure) => ({ ...departure })),
+        seats: terms.seats,
+      },
+    };
+  return undefined;
+}

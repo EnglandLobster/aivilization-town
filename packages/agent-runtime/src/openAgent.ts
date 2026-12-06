@@ -332,7 +332,7 @@ export type OpenToolProperty = {
   readonly maxLength?: number;
   readonly minItems?: number;
   readonly maxItems?: number;
-  readonly items?: { readonly type: 'string' } | OpenToolCallItems;
+  readonly items?: { readonly type: 'string' } | { readonly type: 'object' } | OpenToolCallItems;
 };
 /**
  * Array items that are each one tool call: `{tool, arguments}` with typed arguments, or a town
@@ -424,11 +424,19 @@ export function validateOpenToolArguments(
     const type = property.type;
     if (type === 'array') {
       const callItems = property.items !== undefined && 'anyOf' in property.items;
+      const objectItems =
+        property.items !== undefined &&
+        'type' in property.items &&
+        property.items.type === 'object';
       if (
         !Array.isArray(item) ||
         item.length > 100 ||
         item.some((entry: unknown) =>
-          callItems ? !isOpenToolCallItem(entry) : typeof entry !== 'string',
+          callItems
+            ? !isOpenToolCallItem(entry)
+            : objectItems
+              ? !isPlainObject(entry)
+              : typeof entry !== 'string',
         )
       )
         return `invalid-array:${key}`;

@@ -1049,16 +1049,25 @@ export class OpenSocietyRuntime {
       actorId,
       this.state.world.clock.now,
     );
-    // A direct leave/cancel followed by an independent restart must invalidate the old `started`
-    // generation in this same commit, before any later `body.stop` can see it.
-    const reconciled = reconcileStartedEffects(this.state, baseEffects);
+    const changed = domainChanged(baseEffects);
+    // One authoritative post-command world projection serves both provenance reconciliation and
+    // interrupt detection. It is only needed when one of those features is enabled; interrupt-only
+    // towns need it too, because body-threshold compares this post-state with the previous one.
     const afterBase =
-      this.state.body === undefined ? undefined : applyOpenSocietyEffects(this.state, reconciled);
+      changed && (this.state.body !== undefined || this.state.interrupts !== undefined)
+        ? applyOpenSocietyEffects(this.state, baseEffects)
+        : undefined;
+    // A direct leave/cancel followed by an independent restart must invalidate the old `started`
+    // generation in this same commit. Read-only commands (no domain change) never reach this.
+    const reconciled =
+      changed && this.state.body !== undefined && afterBase !== undefined
+        ? reconcileStartedEffects(this.state, baseEffects, afterBase)
+        : baseEffects;
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
     const effects =
-      this.state.interrupts !== undefined && domainChanged(reconciled)
+      changed && this.state.interrupts !== undefined && afterBase !== undefined
         ? withInterruptSignals(
             this.state,
             this.manifest.policy,
@@ -1708,41 +1717,44 @@ export class OpenSocietyRuntime {
             },
           ];
     });
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.transit',
-      {
-        worldEvents: [...events!],
-        ...(refunded.length
-          ? {
-              experiences: refunded.map((r) => ({
-                id: `experience-${requestId}-${r.riderId}`,
-                ownerId: r.riderId,
-                at,
-                kind: 'observation' as const,
-                summary: `Your transit departure from ${name(r.stopId)} (${r.stopId}) to ${name(r.toStopId)} (${r.toStopId}) due at ${at} was cancelled: the town could not pay its operating cost. Your fare of ${r.fare} was refunded and you are free at ${r.stopId}.`,
-                sourceIds: [requestId],
-                people: [],
-                locationIds: [r.stopId],
-                provenance: 'firsthand' as const,
-              })),
-              residents,
-            }
-          : {}),
-      },
-      {
-        at,
-        policyVersion: x.policyVersion,
-        revision: x.revision,
-        source: x.source,
-        ran: x.departures.filter((d) => d.status === 'ran').length,
-        cancelled: x.departures.filter((d) => d.status === 'cancelled').length,
-        boarded: events!.length - 1,
-        refunded: refunded.length,
-        operatingCost: x.departures.reduce((a, d) => a + d.cost, 0),
-      },
-    );
+    const transitEffects: OpenSocietyEffects = {
+      worldEvents: [...events!],
+      ...(refunded.length
+        ? {
+            experiences: refunded.map((r) => ({
+              id: `experience-${requestId}-${r.riderId}`,
+              ownerId: r.riderId,
+              at,
+              kind: 'observation' as const,
+              summary: `Your transit departure from ${name(r.stopId)} (${r.stopId}) to ${name(r.toStopId)} (${r.toStopId}) due at ${at} was cancelled: the town could not pay its operating cost. Your fare of ${r.fare} was refunded and you are free at ${r.stopId}.`,
+              sourceIds: [requestId],
+              people: [],
+              locationIds: [r.stopId],
+              provenance: 'firsthand' as const,
+            })),
+            residents,
+          }
+        : {}),
+    };
+    const transitAfter =
+      this.state.body === undefined
+        ? undefined
+        : applyOpenSocietyEffects(this.state, transitEffects);
+    const reconciledTransit =
+      this.state.body === undefined || transitAfter === undefined
+        ? transitEffects
+        : reconcileStartedEffects(this.state, transitEffects, transitAfter);
+    this.systemCommit('system', requestId, 'system.transit', reconciledTransit, {
+      at,
+      policyVersion: x.policyVersion,
+      revision: x.revision,
+      source: x.source,
+      ran: x.departures.filter((d) => d.status === 'ran').length,
+      cancelled: x.departures.filter((d) => d.status === 'cancelled').length,
+      boarded: events!.length - 1,
+      refunded: refunded.length,
+      operatingCost: x.departures.reduce((a, d) => a + d.cost, 0),
+    });
   }
   /**
    * town-courts-v1: at a pending limit, the cases nobody ruled on lapse in one system commit; their

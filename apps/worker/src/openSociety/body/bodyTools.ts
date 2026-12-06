@@ -314,22 +314,20 @@ function bodyStop(
   if (started.kind === 'ride') {
     if (started.bookingId === undefined) return other();
     if (ride === undefined) {
-      if (journey !== undefined && journey.arrivesAt === started.until)
+      if (
+        journey !== undefined &&
+        journey.reason === 'public-transit' &&
+        journey.fromLocationId === started.fromStopId &&
+        journey.toLocationId === started.toStopId &&
+        journey.arrivesAt === started.until
+      )
         return afterArrival(
-          journey.reason === 'public-transit' ? 'riding' : 'walking',
+          'riding',
           `You cannot stop between stops; you arrive at ${journey.arrivesAt} and then are free.`,
         );
       return stopped('idle', 'Your ride is no longer waiting; nothing is left.');
     }
-    if (
-      started.bookingId !== undefined
-        ? ride.id !== started.bookingId
-        : ride.fromStopId !== started.fromStopId ||
-          ride.toStopId !== started.toStopId ||
-          ride.arrivesAt !== started.until ||
-          ride.departureAt !== started.startedAt
-    )
-      return other();
+    if (ride.id !== started.bookingId) return other();
     if (state.world.publicTransit?.policy.rideCancellation === undefined)
       return afterArrival(
         'waiting-transit',
@@ -345,9 +343,15 @@ function bodyStop(
   if (started.kind === 'move') {
     if (journey === undefined)
       return stopped('idle', 'You already arrived; nothing is left to stop.');
-    if (journey.arrivesAt !== started.until) return other();
+    if (
+      journey.reason === 'public-transit' ||
+      journey.departedAt !== started.startedAt ||
+      journey.arrivesAt !== started.until ||
+      journey.toLocationId !== started.toStopId
+    )
+      return other();
     return afterArrival(
-      journey.reason === 'public-transit' ? 'riding' : 'walking',
+      'walking',
       `You cannot stop between stops; you arrive at ${journey.arrivesAt} and then are free.`,
     );
   }

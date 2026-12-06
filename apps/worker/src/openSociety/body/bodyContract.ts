@@ -237,11 +237,23 @@ function startedStillLive(
     const ride = state.world.publicTransit?.rides[actorId];
     if (ride !== undefined && ride.id === started.bookingId) return true;
     const journey = state.world.transitByAgent?.[actorId];
-    return journey !== undefined && journey.arrivesAt === started.until;
+    return (
+      journey !== undefined &&
+      journey.reason === 'public-transit' &&
+      journey.arrivesAt === started.until &&
+      journey.fromLocationId === started.fromStopId &&
+      journey.toLocationId === started.toStopId
+    );
   }
   if (started.kind === 'move') {
     const journey = state.world.transitByAgent?.[actorId];
-    return journey !== undefined && journey.arrivesAt === started.until;
+    return (
+      journey !== undefined &&
+      journey.reason !== 'public-transit' &&
+      journey.departedAt === started.startedAt &&
+      journey.arrivesAt === started.until &&
+      journey.toLocationId === started.toStopId
+    );
   }
   if (started.kind === 'rest') {
     const id = state.world.residentRest?.activeByActor[actorId];
@@ -284,6 +296,34 @@ export function reconcileStartedEffects(
     const intent = resident.body?.intent;
     const started = intent?.started;
     if (intent === undefined || started === undefined) continue;
+    const journey = after.world.transitByAgent?.[resident.actorId];
+    if (
+      started.kind === 'ride' &&
+      started.boarded !== true &&
+      after.world.publicTransit?.rides[resident.actorId] === undefined &&
+      journey !== undefined &&
+      journey.reason === 'public-transit' &&
+      journey.fromLocationId === started.fromStopId &&
+      journey.toLocationId === started.toStopId &&
+      journey.arrivesAt === started.until
+    ) {
+      updates.push({
+        ...resident,
+        body: {
+          ...resident.body,
+          intent: {
+            ...intent,
+            started: {
+              ...started,
+              boarded: true,
+              startedAt: journey.departedAt,
+              until: journey.arrivesAt,
+            },
+          },
+        },
+      });
+      continue;
+    }
     if (startedStillLive(after, resident.actorId, started)) continue;
     const { started: _started, ...rest } = intent;
     void _started;

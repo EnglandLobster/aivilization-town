@@ -2304,3 +2304,70 @@ test('an atomic immediate stop reaches the same revision on the crash-recovery p
   expect(reopened.state.revision).toBe(normalRevision);
   expect(digest(reopened.state)).toBe(normalDigest);
 });
+
+test('a cancelled departure clears provenance before a later preview reads it', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {}, treasury: 0 }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.ok(a, 'body.plan', {
+    note: '坐车',
+    validUntil: now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'town-square-d02',
+        travel: { mode: 'transit', maxFare: 10, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
+  t.advanceTo(ride.departureAt);
+  expect(t.r.state.world.publicTransit!.rides[a]).toBeUndefined();
+  expect(t.body(a)?.started).toBeUndefined();
+  const before = JSON.stringify({
+    body: t.r.state.residents[a]!.body,
+    attention: t.r.state.residents[a]!.attention ?? null,
+  });
+  const preview = t.call(a, 'body.preview', {
+    note: '看看',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [{ kind: 'go', to: 'market', travel: { mode: 'walk' } }],
+  });
+  expect(preview.ok, preview.error).toBe(true);
+  expect(
+    JSON.stringify({
+      body: t.r.state.residents[a]!.body,
+      attention: t.r.state.residents[a]!.attention ?? null,
+    }),
+  ).toBe(before);
+});
+
+test('a coincident independent walk is not claimed after a departure refund', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {}, treasury: 0 }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.ok(a, 'body.plan', {
+    note: '坐车',
+    validUntil: now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'town-square-d02',
+        travel: { mode: 'transit', maxFare: 10, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
+  t.advanceTo(ride.departureAt);
+  expect(t.r.state.world.publicTransit!.rides[a]).toBeUndefined();
+  // A 360-second walk from the town square to the residential block arrives at exactly the
+  // cancelled bus's would-be arrival instant.
+  t.ok(a, 'world.move', { targetLocationId: 'residential-block' });
+  const journey = t.r.state.world.transitByAgent?.[a];
+  expect(journey).toBeDefined();
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.body(a)?.stopAfterCurrent).toBeUndefined();
+  expect(t.r.state.world.transitByAgent?.[a]?.arrivesAt).toBe(journey!.arrivesAt);
+});

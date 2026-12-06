@@ -996,3 +996,26 @@ test('a next-day notice does not reset the current day budget before it is consu
   expect(afterSecond.attention!.deliveredToday).toEqual({ day: 0, count: 12 });
   expect(afterSecond.nextWakeAt).toBe(nextDay);
 });
+
+test('an interrupt-only town still sees a legacy work commit cross its threshold', () => {
+  const t = town();
+  const a = t.a;
+  const state = t.runtime.state as unknown as {
+    world: { agents: Record<string, { job: string | null; physiology: Record<string, number> }> };
+  };
+  state.world.agents[a] = {
+    ...state.world.agents[a]!,
+    job: 'Cleaner',
+    physiology: { energy: 25, satiety: 100, health: 100 },
+  };
+  t.runtime.beginTurn(a);
+  const result = t.runtime.invoke(a, {
+    name: 'world.work',
+    arguments: { occupationName: 'Cleaner', laborSeconds: 28_800 },
+    requestId: 'interrupt-only-work',
+  });
+  t.runtime.finishTurn(a, { summary: 'work' });
+  expect(result.ok, result.error).toBe(true);
+  const pending = t.runtime.state.residents[a]!.attention?.pending ?? [];
+  expect(pending.some((signal) => signal.type === 'body-threshold')).toBe(true);
+});

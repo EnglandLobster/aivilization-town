@@ -108,7 +108,7 @@ export function withInterruptSignals(
       if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;
       const key = keyOf(source.type, hit.signal.key);
       const unique = `${hit.residentId}|${key}`;
-      if (detected.has(unique)) continue;
+      // Same key in one batch: keep the latest cumulative summary and delivery facts.
       detected.set(unique, {
         residentId: hit.residentId,
         type: source.type,
@@ -236,6 +236,7 @@ export function consumeDeliveredInterrupts(
   policy: OpenAgentPolicy,
   turnId: string,
   clock: InterruptClock = {},
+  wakeReason?: string,
 ): ConsumedInterrupts | undefined {
   const resident = state.residents[actorId];
   if (policy.interrupts === undefined || state.interrupts === undefined || resident === undefined)
@@ -247,11 +248,15 @@ export function consumeDeliveredInterrupts(
   let deliveredToday = attention.deliveredToday;
   if (day !== undefined && deliveredToday.day !== day) deliveredToday = { day, count: 0 };
   if (day !== undefined && due.length > 0) {
-    const checkpointSignals = due.filter((signal) => signal.urgency === 'next-checkpoint').length;
-    deliveredToday = {
-      day,
-      count: deliveredToday.count + (checkpointSignals > 0 ? 1 : 0),
-    };
+    // Only an opportunity actually caused by a checkpoint signal spends the daily budget. A
+    // regular wake that happens to consume a suppressed notice does not become a checkpoint wake.
+    const caused = due.some(
+      (signal) =>
+        signal.urgency === 'next-checkpoint' &&
+        wakeReason !== undefined &&
+        wakeReason.includes(`${signal.type}:${signal.key}`),
+    );
+    if (caused) deliveredToday = { day, count: deliveredToday.count + 1 };
   }
   let reflection = attention.reflection;
   if (day !== undefined && clock.dayLengthMs !== undefined) {

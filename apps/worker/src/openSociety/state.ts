@@ -85,6 +85,18 @@ function initialInterruptClock(manifest: OpenSocietyManifest) {
         }),
   };
 }
+/**
+ * Derived state that older snapshots did not carry (an interrupt clock is a pure projection of the
+ * manifest's calendar and physiology). Normalising it on restore/verification keeps a genuine
+ * pre-fix snapshot equal to a full replay instead of invalidating it.
+ */
+export function normalizeOpenSocietyState(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+): OpenSocietyState {
+  if (manifest.policy.interrupts === undefined || state.interruptClock !== undefined) return state;
+  return { ...state, interruptClock: initialInterruptClock(manifest) };
+}
 export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
   const historical = new Map<string, number>();
   for (const { ownerId } of initialExperiences(manifest))

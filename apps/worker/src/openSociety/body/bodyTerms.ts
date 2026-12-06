@@ -56,13 +56,14 @@ export function resolveTownTime(
 ): number | undefined {
   if (typeof input === 'number')
     return Number.isSafeInteger(input) && input >= 0 ? input : undefined;
-  if (typeof input !== 'string' || dayLengthMs === undefined) return undefined;
+  if (typeof input !== 'string') return undefined;
   const text = input.trim();
-  // The CLI passes flags as text: a plain integer string is still milliseconds.
+  // The CLI passes flags as text: a plain integer string is milliseconds even without a calendar.
   if (/^\d+$/u.test(text)) {
     const ms = Number(text);
     return Number.isSafeInteger(ms) && ms >= 0 ? ms : undefined;
   }
+  if (dayLengthMs === undefined) return undefined;
   return parseTownClock(text, dayLengthMs, now)?.atMs;
 }
 
@@ -87,15 +88,16 @@ export function bindLegTerms(
   now: number,
   dayLengthMs: number | undefined,
   policy: { readonly maxWalkLegMs: number } = { maxWalkLegMs: Number.MAX_SAFE_INTEGER },
+  plannedLocationId?: string,
 ): LegTerms {
   const world = state.world;
   const actor = world.agents[actorId];
   switch (leg.kind) {
     case 'go': {
-      const mode = travelModeAt(state, actorId, leg.to, leg.travel);
+      const mode = travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId);
       if (typeof mode === 'object') return mode;
       if (mode === 'walk') return { ok: true, terms: { exact: { mode: 'walk' }, bounds: {} } };
-      const pair = chooseTransitPair(state, actorId, leg.to, now);
+      const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
       if ('ok' in pair) return pair;
       return {
         ok: true,
@@ -278,7 +280,7 @@ export function bindLegTerms(
     case 'study': {
       const study = state.world.residentStudy;
       const until = resolveTownTime(leg.until, now, dayLengthMs);
-      const locationId = actor?.locationId ?? null;
+      const locationId = plannedLocationId ?? actor?.locationId ?? null;
       if (until === undefined || study === undefined || locationId === null)
         return {
           ok: false,
@@ -491,12 +493,16 @@ function rawTerms(
     case 'world.sleep':
     case 'world.study':
     case 'world.work': {
-      const durationSeconds = num('durationSeconds');
+      // The authoritative schemas differ: work takes laborSeconds, sleep/study durationSeconds.
+      const durationSeconds =
+        step.capability === 'world.work' ? num('laborSeconds') : num('durationSeconds');
       if (durationSeconds === undefined || durationSeconds <= 0)
         return fail('refused:raw-duration-incomplete', { capability: step.capability });
       const exact: Record<string, string | number | null> = {
         capability: step.capability,
-        durationSeconds,
+        ...(step.capability === 'world.work'
+          ? { laborSeconds: durationSeconds }
+          : { durationSeconds }),
       };
       if (step.capability === 'world.work') {
         exact.occupationName = str('occupationName') ?? '';
@@ -552,6 +558,7 @@ function rawTerms(
             quantity: production.quantity,
             productName: production.productName,
             until: num('until') ?? null,
+            forSeconds: num('forSeconds') ?? null,
           },
           bounds: {},
         },
@@ -575,26 +582,48 @@ function rawTerms(
         },
       };
     }
-    case 'production.create':
+    case 'production.create': {
+      const stockId = str('stockId');
+      const recipeId = str('recipeId');
+      const quantity = num('quantity');
+      if (!recipeId || quantity === undefined || quantity <= 0)
+        return fail('refused:raw-create-incomplete', { capability: step.capability });
+      if (stockId !== undefined) {
+        const stock = stockOf(state, stockId);
+        if (!stock) return fail('state-drifted', { stockId, missing: true });
+        if (!personallyControls(stock, actorId))
+          return fail('state-drifted', { stockId, controller: effectiveController(stock) });
+      }
+      return {
+        ok: true,
+        terms: {
+          exact: {
+            capability: step.capability,
+            stockId: stockId ?? null,
+            recipeId,
+            quantity,
+            productName: str('productName') ?? null,
+          },
+          bounds: {},
+        },
+      };
+    }
     case 'stocks.deposit':
     case 'stocks.withdraw': {
-      const id = str('id') ?? str('stockId');
-      if (step.capability !== 'production.create' && id === undefined)
-        return fail('refused:raw-stock-incomplete', { capability: step.capability });
+      const id = str('id');
       if (id !== undefined) {
         const stock = stockOf(state, id);
         if (!stock) return fail('state-drifted', { stockId: id, missing: true });
         if (!personallyControls(stock, actorId))
           return fail('state-drifted', { stockId: id, controller: effectiveController(stock) });
       }
-      const items = args.items;
       return {
         ok: true,
         terms: {
           exact: {
             capability: step.capability,
             stockId: id ?? null,
-            items: stable(items ?? null),
+            items: stable(args.items ?? null),
           },
           bounds: {},
         },
@@ -951,12 +980,22 @@ function checkRaw(
   }
   const args = step.arguments;
   const fill: Record<string, number | string> = {};
-  const id =
-    typeof args.id === 'string'
-      ? args.id
+  const batchId = typeof args.id === 'string' ? args.id : undefined;
+  const stockId =
+    step.capability === 'stocks.deposit' || step.capability === 'stocks.withdraw'
+      ? batchId
       : typeof args.stockId === 'string'
         ? args.stockId
         : undefined;
+  const stockFill = (id: string | undefined) => {
+    if (id === undefined) return undefined;
+    const stock = stockOf(state, id);
+    if (!stock) return fail('state-drifted', { stockId: id, missing: true });
+    if (!personallyControls(stock, actorId))
+      return fail('state-drifted', { stockId: id, controller: effectiveController(stock) });
+    if (needsFill(args, 'expectedRevision', 'current')) fill.expectedRevision = stock.revision;
+    return undefined;
+  };
   switch (step.capability) {
     case 'world.move': {
       const to = typeof args.targetLocationId === 'string' ? args.targetLocationId : undefined;
@@ -965,24 +1004,28 @@ function checkRaw(
       break;
     }
     case 'production.start': {
-      const production = id === undefined ? undefined : productionOf(state, id);
+      const production = batchId === undefined ? undefined : productionOf(state, batchId);
       if (!production || !production.workers.includes(actorId))
         return fail('state-drifted', {
-          productionId: id ?? null,
+          productionId: batchId ?? null,
           missing: production === undefined,
         });
       const window = materialProductionWorkWindow(state.world.materials!, production);
-      if (!window) return fail('refused:production-not-startable', { productionId: id });
+      if (!window) return fail('refused:production-not-startable', { productionId: batchId });
       if (needsFill(args, 'expectedRevision', 'current'))
         fill.expectedRevision = production.revision;
       const explicit = typeof args.until === 'number' ? args.until : undefined;
+      const forSeconds = typeof args.forSeconds === 'number' ? args.forSeconds : undefined;
       if (explicit !== undefined) {
         if (explicit <= now || explicit > now + window.maximumDurationMs)
           return fail('refused:production-until-outside-window', {
-            productionId: id,
+            productionId: batchId,
             until: explicit,
             latest: now + window.maximumDurationMs,
           });
+      } else if (forSeconds !== undefined) {
+        if (forSeconds <= 0)
+          return fail('refused:production-duration-invalid', { productionId: batchId });
       } else if (needsFill(args, 'until', 'complete')) {
         fill.until = now + window.maximumDurationMs;
       }
@@ -993,23 +1036,23 @@ function checkRaw(
       const source = sourceOf(state, sourceId);
       if (!source) return fail('state-drifted', { sourceId, missing: true });
       if (needsFill(args, 'sourceRevision', 'current')) fill.sourceRevision = source.revision;
-      if (id !== undefined) {
-        const stock = stockOf(state, id);
-        if (!stock || !personallyControls(stock, actorId))
-          return fail('state-drifted', { stockId: id, missing: stock === undefined });
-        if (needsFill(args, 'expectedRevision', 'current')) fill.expectedRevision = stock.revision;
-      }
+      const problem = stockFill(stockId);
+      if (problem !== undefined) return problem;
       break;
     }
-    case 'production.create':
+    case 'production.create': {
+      const recipeId = typeof args.recipeId === 'string' ? args.recipeId : '';
+      const quantity = typeof args.quantity === 'number' ? args.quantity : undefined;
+      if (!recipeId || quantity === undefined || quantity <= 0)
+        return fail('refused:raw-create-incomplete', { capability: step.capability });
+      const problem = stockFill(stockId);
+      if (problem !== undefined) return problem;
+      break;
+    }
     case 'stocks.deposit':
     case 'stocks.withdraw': {
-      if (id === undefined) break;
-      const stock = stockOf(state, id);
-      if (!stock) return fail('state-drifted', { stockId: id, missing: true });
-      if (!personallyControls(stock, actorId))
-        return fail('state-drifted', { stockId: id, controller: effectiveController(stock) });
-      if (needsFill(args, 'expectedRevision', 'current')) fill.expectedRevision = stock.revision;
+      const problem = stockFill(stockId);
+      if (problem !== undefined) return problem;
       break;
     }
     default:

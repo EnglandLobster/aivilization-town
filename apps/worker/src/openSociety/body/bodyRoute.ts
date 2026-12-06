@@ -73,13 +73,14 @@ export function chooseTransitPair(
   actorId: string,
   destination: string,
   now: number,
+  fromLocationId?: string,
 ): TransitChoice | RouteFailure {
   const world = state.world;
   const transit = world.publicTransit;
   if (!transit) {
     return { ok: false, reason: 'route-unavailable', facts: { transit: 'not-in-this-town' } };
   }
-  const here: string = world.agents[actorId]?.locationId ?? '';
+  const here: string = fromLocationId ?? world.agents[actorId]?.locationId ?? '';
   if (!world.locations[destination]) {
     return { ok: false, reason: 'route-unavailable', facts: { to: destination } };
   }
@@ -139,11 +140,12 @@ export function travelModeAt(
   actorId: string,
   to: string,
   travel: TravelRule,
+  fromLocationId?: string,
 ): 'walk' | 'transit' | RouteFailure {
   if (travel.mode === 'walk') return 'walk';
   if (travel.mode === 'transit') return 'transit';
   const world = state.world;
-  const walkMs = walkMsBetween(world, world.agents[actorId]?.locationId, to);
+  const walkMs = walkMsBetween(world, fromLocationId ?? world.agents[actorId]?.locationId, to);
   if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
   return walkMs <= travel.walkUpToMinutes * 60_000 ? 'walk' : 'transit';
 }

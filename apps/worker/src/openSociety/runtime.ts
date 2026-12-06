@@ -341,6 +341,7 @@ export class OpenSocietyRuntime {
             this.manifest.policy,
             id,
             this.interruptClock(),
+            reason ?? resident.wakeReason,
           );
     const turn: ResidentTurn = {
       id,
@@ -1049,17 +1050,18 @@ export class OpenSocietyRuntime {
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
-    const effects = domainChanged(baseEffects)
-      ? withInterruptSignals(
-          this.state,
-          this.manifest.policy,
-          baseEffects,
-          actorId,
-          this.state.world.clock.now,
-          applyOpenSocietyEffects(this.state, baseEffects),
-          this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
-        )
-      : baseEffects;
+    const effects =
+      this.state.interrupts !== undefined && domainChanged(baseEffects)
+        ? withInterruptSignals(
+            this.state,
+            this.manifest.policy,
+            baseEffects,
+            actorId,
+            this.state.world.clock.now,
+            applyOpenSocietyEffects(this.state, baseEffects),
+            this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+          )
+        : baseEffects;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
     const clock = (effects.worldEvents ?? [])

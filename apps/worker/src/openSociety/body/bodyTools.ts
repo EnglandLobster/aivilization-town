@@ -2,7 +2,7 @@ import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtim
 import { ToolRefusal, booleanArg, stringArg } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
-import type { BodyIntent } from './bodyTypes';
+import type { BodyIntent, BodyStartedActivity } from './bodyTypes';
 import {
   bodyPolicyOf,
   bodyStateWithIntent,
@@ -273,7 +273,6 @@ function bodyStop(
       effects: { residents: [{ ...resident, body: bodyStateWithIntent(resident.body, next) }] },
     };
   };
-  const started = intent.started;
   const ride = state.world.publicTransit?.rides[actorId];
   const journey = state.world.transitByAgent?.[actorId];
   const restId = state.world.residentRest?.activeByActor[actorId];
@@ -288,6 +287,89 @@ function bodyStop(
   const publicSession =
     publicId === undefined ? undefined : state.world.publicLabor?.process.sessions[publicId];
   const production = ownProduction(state, actorId);
+  const productionJob =
+    production === undefined ? undefined : state.world.materials?.productions[production.id];
+  const leg = intent.legs[intent.leg];
+  const bound = intent.bound[intent.leg] ?? null;
+  const boundStop = (key: string) =>
+    typeof bound?.exact[key] === 'string' ? bound.exact[key] : undefined;
+  // Old progress rows written before `started` existed can still attribute their own booking/activity
+  // from the current leg and the activity's start boundary. This is a compatibility path, not the
+  // normal identity match used for new intents.
+  const legacy = (): BodyStartedActivity | undefined => {
+    if (leg?.kind === 'go' && ride !== undefined) {
+      if (
+        boundStop('fromStopId') === ride.fromStopId &&
+        boundStop('toStopId') === ride.toStopId &&
+        ride.departureAt >= intent.createdAt
+      )
+        return {
+          kind: 'ride',
+          command: 'transit.ride',
+          startedAt: ride.departureAt,
+          until: ride.arrivesAt,
+          fromStopId: ride.fromStopId,
+          toStopId: ride.toStopId,
+        };
+    }
+    if (leg?.kind === 'go' && journey !== undefined && journey.departedAt === intent.stageSince)
+      return {
+        kind: 'move',
+        command: 'world.move',
+        startedAt: journey.departedAt,
+        until: journey.arrivesAt,
+        toStopId: journey.toLocationId,
+      };
+    if (
+      leg?.kind === 'sleep' &&
+      restSession !== undefined &&
+      restSession.startedAt === intent.stageSince
+    )
+      return {
+        kind: 'rest',
+        command: 'world.sleep',
+        startedAt: restSession.startedAt,
+        until: restSession.until,
+        id: restSession.id,
+      };
+    if (
+      leg?.kind === 'study' &&
+      studySession !== undefined &&
+      studySession.startedAt === intent.stageSince
+    )
+      return {
+        kind: 'study',
+        command: 'world.study',
+        startedAt: studySession.startedAt,
+        until: studySession.until,
+        id: studySession.id,
+      };
+    const session = privateSession ?? publicSession;
+    if (leg?.kind === 'work' && session !== undefined && session.startedAt === intent.stageSince)
+      return {
+        kind: 'work',
+        command: 'world.work',
+        startedAt: session.startedAt,
+        until: session.until,
+        id: session.id,
+      };
+    if (
+      (leg?.kind === 'produce' || leg?.kind === 'gather') &&
+      productionJob !== undefined &&
+      productionJob.session?.startedAt === intent.stageSince
+    )
+      return {
+        kind: 'production',
+        command: 'production.start',
+        startedAt: productionJob.session.startedAt,
+        ...(productionJob.session.until === undefined
+          ? {}
+          : { until: productionJob.session.until }),
+        id: productionJob.id,
+      };
+    return undefined;
+  };
+  const started = intent.started ?? legacy();
   const other = (): ToolExecution => ({
     data: {
       intent,
@@ -321,7 +403,8 @@ function bodyStop(
     if (
       ride.fromStopId !== started.fromStopId ||
       ride.toStopId !== started.toStopId ||
-      ride.arrivesAt !== started.until
+      ride.arrivesAt !== started.until ||
+      ride.departureAt !== started.startedAt
     )
       return other();
     if (state.world.publicTransit?.policy.rideCancellation === undefined)
@@ -348,7 +431,11 @@ function bodyStop(
   if (started.kind === 'rest') {
     if (restSession === undefined)
       return stopped('idle', 'You are no longer resting; nothing is left to stop.');
-    if (restSession.startedAt !== started.startedAt || restSession.until !== started.until)
+    if (
+      started.id !== undefined
+        ? restSession.id !== started.id
+        : restSession.startedAt !== started.startedAt || restSession.until !== started.until
+    )
       return other();
     const rest = ownRest(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_rest', rest, requestId, 'stop-rest');
@@ -358,7 +445,11 @@ function bodyStop(
   if (started.kind === 'study') {
     if (studySession === undefined)
       return stopped('idle', 'You are no longer studying; nothing is left to stop.');
-    if (studySession.startedAt !== started.startedAt || studySession.until !== started.until)
+    if (
+      started.id !== undefined
+        ? studySession.id !== started.id
+        : studySession.startedAt !== started.startedAt || studySession.until !== started.until
+    )
       return other();
     const study = ownStudy(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_study', study, requestId, 'stop-study');
@@ -372,7 +463,12 @@ function bodyStop(
     const session = privateSession ?? publicSession;
     if (session === undefined)
       return stopped('idle', 'Your shift has ended; nothing is left to stop.');
-    if (session.startedAt !== started.startedAt || session.until !== started.until) return other();
+    if (
+      started.id !== undefined
+        ? session.id !== started.id
+        : session.startedAt !== started.startedAt || session.until !== started.until
+    )
+      return other();
     const labor = ownLabor(state, actorId)!;
     const result = invokeStop(invoke, actorId, 'world.stop_work', labor, requestId, 'stop-work');
     if (!result.ok) throw new ToolRefusal(`stop-refused:${result.error ?? 'stop-work'}`);

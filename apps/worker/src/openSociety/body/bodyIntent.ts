@@ -264,7 +264,9 @@ export function validateBodyIntent(
       facts: { validUntil: input.validUntil, now, maxLifetimeMs: policy.maxIntentLifetimeMs },
       data: { validUntil: input.validUntil, now, maxLifetimeMs: policy.maxIntentLifetimeMs },
     };
-  // Feasibility: only what is certainly impossible now, never a change to what was asked.
+  // Feasibility: only what is certainly impossible now, never a change to what was asked. A leg's
+  // planned origin is the previous `go` destination, not the resident's current place.
+  let plannedLocationId: string | undefined = state.world.agents[actorId]?.locationId ?? undefined;
   for (const [index, leg] of legs.entries()) {
     if (leg.kind === 'go') {
       if (!state.world.locations[leg.to])
@@ -276,8 +278,7 @@ export function validateBodyIntent(
         };
       const transit = state.world.publicTransit;
       if (leg.travel.mode !== 'walk' && !transit) {
-        const here = state.world.agents[actorId]?.locationId;
-        const walkMs = walkMsBetween(state.world, here ?? undefined, leg.to);
+        const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
         if (
           leg.travel.mode === 'transit' ||
           walkMs === undefined ||
@@ -291,11 +292,7 @@ export function validateBodyIntent(
           };
       }
       if (leg.travel.mode === 'walk') {
-        const walkMs = walkMsBetween(
-          state.world,
-          state.world.agents[actorId]?.locationId ?? undefined,
-          leg.to,
-        );
+        const walkMs = walkMsBetween(state.world, plannedLocationId, leg.to);
         if (walkMs === undefined)
           return {
             ok: false,
@@ -311,7 +308,7 @@ export function validateBodyIntent(
             data: { leg: index, walkLegMs: walkMs, maxWalkLegMs: policy.maxWalkLegMs },
           };
       } else if (transit) {
-        const pair = chooseTransitPair(state, actorId, leg.to, now);
+        const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
         if ('ok' in pair)
           return {
             ok: false,
@@ -355,7 +352,7 @@ export function validateBodyIntent(
           data: { leg: index, capability: leg.step.capability },
         };
     }
-    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy);
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy, plannedLocationId);
     if (!terms.ok)
       return {
         ok: false,
@@ -363,9 +360,21 @@ export function validateBodyIntent(
         facts: { leg: index, ...terms.facts },
         data: { leg: index, ...terms.facts },
       };
+    if (leg.kind === 'go') plannedLocationId = leg.to;
   }
+  let boundPlannedLocationId: string | undefined =
+    state.world.agents[actorId]?.locationId ?? undefined;
   const bound = legs.map((leg) => {
-    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy);
+    const terms = bindLegTerms(
+      state,
+      actorId,
+      leg,
+      now,
+      dayLengthMs,
+      policy,
+      boundPlannedLocationId,
+    );
+    if (leg.kind === 'go') boundPlannedLocationId = leg.to;
     return terms.ok ? terms.terms : null;
   });
   const id = input.id ?? `body-${digest([actorId, requestId ?? String(now)]).slice(0, 12)}`;

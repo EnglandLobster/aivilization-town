@@ -20,7 +20,12 @@ import {
 import { join } from 'node:path';
 import { assertOpenAgentPolicy, type OpenToolResult } from '@aivilization/agent-runtime';
 import { assertInformationPolicy } from '@aivilization/information';
-import { applyOpenSocietyCommit, initialExperiences, initialOpenSocietyState } from './state';
+import {
+  applyOpenSocietyCommit,
+  initialExperiences,
+  initialOpenSocietyState,
+  normalizeOpenSocietyState,
+} from './state';
 import {
   HistoryVerification,
   ResidentHistory,
@@ -281,7 +286,7 @@ export class OpenSocietyJournal {
         if (snapshot === undefined) continue;
         acknowledged = Math.max(acknowledged, snapshot.sequence);
         if (!this.restoreIndex(snapshot)) continue;
-        this.current = snapshot.state;
+        this.current = normalizeOpenSocietyState(snapshot.state, this.manifest);
         this.lastHash = snapshot.hash;
         this.openedFromSnapshot = snapshot.sequence;
         this.lastSnapshotBytes = statSync(file.path).size;
@@ -512,7 +517,7 @@ export class OpenSocietyJournal {
       if (file === undefined) return;
       const snapshot = parseSnapshot(readSnapshotFile(file), file.sequence, this.manifestHash);
       if (snapshot === undefined) checked.push({ sequence: file.sequence, status: 'invalid-file' });
-      else if (digest(snapshot.state) !== digest(state))
+      else if (digest(normalizeOpenSocietyState(snapshot.state, this.manifest)) !== digest(state))
         throw new Error('journal-snapshot-state-mismatch');
       else if (digest(snapshot.history) !== digest(history.checkpoint()))
         throw new Error('journal-snapshot-history-mismatch');

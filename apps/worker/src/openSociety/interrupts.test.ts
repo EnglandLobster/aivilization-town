@@ -876,3 +876,60 @@ describe('nextBodyBoundary', () => {
     expect(crossing).toBeLessThan(20 * HOUR);
   });
 });
+
+test('one batch keeps the latest cumulative wage summary for the same session', () => {
+  const t = town();
+  const now = t.now();
+  const state = mutable(t.runtime.state);
+  state.world.clock.now = now;
+  setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
+  state.world.publicLabor = {
+    process: { sessions: {}, activeByActor: {} },
+  } as unknown as NonNullable<OpenSocietyState['world']['publicLabor']>;
+  const session = {
+    id: 'session-batch',
+    actorId: t.a,
+    locationId: 'town-square',
+    revision: 1,
+    startedAt: now - HOUR,
+    until: now + HOUR,
+    settledAt: now,
+    elapsedMs: HOUR,
+    earnedMicros: 20,
+    paidMicros: 5,
+    withheldMicros: 1,
+    refundedMicros: 0,
+    lapsedMicros: 4,
+    status: 'active' as const,
+    terms: { energyCostPerHour: 5, satietyCostPerHour: 3 },
+  };
+  const event = (lapsedMicros: number, revision: number) =>
+    ({
+      type: 'PublicLaborCommitted',
+      payload: {
+        actorId: 'system',
+        policyVersion: 'resident-public-labor-v2',
+        events: [
+          {
+            type: 'PublicLaborSessionChanged',
+            previousRevision: revision - 1,
+            session: { ...session, revision, lapsedMicros },
+          },
+        ],
+        transactions: [],
+      },
+    }) as unknown as WorldEvent;
+  const out = withInterruptSignals(
+    state,
+    t.manifest.policy,
+    { worldEvents: [event(4, 1), event(9, 2)] },
+    'system',
+    now,
+    undefined,
+    t.clock(),
+  );
+  const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
+  const notices = resident.attention!.pending.filter((entry) => entry.type === 'wage-voided');
+  expect(notices).toHaveLength(1);
+  expect(notices[0]!.summary).toContain('9 in total');
+});

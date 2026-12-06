@@ -74,7 +74,12 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
       // The step was prepared but never invoked. Re-check its deadline and terms against the live
       // state before running it; an expired or drifted pending step is handed back, never executed.
       if (now >= intent.validUntil) {
-        commitFinal(ports, actorId, intent, pending.request.requestId, 'stopped', 'expired', now);
+        const stopped = stopIntent(intent, 'expired', now, {
+          validUntil: intent.validUntil,
+          pending: pending.request.name,
+          requestId: pending.request.requestId,
+        });
+        commitFinal(ports, actorId, stopped, pending.request.requestId, 'stopped', 'expired', now);
         return;
       }
       const checked = nextBodyStep(state, actorId, intent, policy);
@@ -232,6 +237,24 @@ function applyOutcome(
   result: OpenToolResult,
   now: number,
 ): boolean {
+  // A post-action immediate signal may already have stopped this intent (for example eating the
+  // last apple triggers `food-out`). Never overwrite that terminal decision with the pre-invoke
+  // active copy; keep it and only attach the activity provenance the signal could not know.
+  const latest = ports.state.residents[actorId]?.body?.intent;
+  if (
+    latest !== undefined &&
+    latest.id === intent.id &&
+    latest.createdRevision === intent.createdRevision &&
+    latest.status !== 'active'
+  ) {
+    const started = startedFrom(ports.state, actorId, pending, now);
+    const preserved: BodyIntent = {
+      ...latest,
+      ...(latest.started === undefined && started !== undefined ? { started } : {}),
+    };
+    commitProgress(ports, actorId, preserved, pending.request.requestId);
+    return false;
+  }
   if (!result.ok) {
     const reason = stopReason(result.error ?? 'refused');
     const stopped = stopIntent(intent, reason, now, {
@@ -282,7 +305,7 @@ function startedFrom(
     return {
       kind: 'ride',
       command: pending.request.name,
-      startedAt: now,
+      startedAt: ride.departureAt,
       until: ride.arrivesAt,
       fromStopId: ride.fromStopId,
       toStopId: ride.toStopId,
@@ -296,39 +319,67 @@ function startedFrom(
       until: journey.arrivesAt,
       toStopId: journey.toLocationId,
     };
-  const activity = state.world.activityTimeByAgent[actorId];
-  if (activity === undefined || activity.availableAt <= now) return undefined;
-  switch (activity.commandType) {
-    case 'AgentSleep':
-      return {
-        kind: 'rest',
-        command: pending.request.name,
-        startedAt: activity.startedAt,
-        until: activity.availableAt,
-      };
-    case 'AgentStudy':
-      return {
-        kind: 'study',
-        command: pending.request.name,
-        startedAt: activity.startedAt,
-        until: activity.availableAt,
-      };
-    case 'AgentWork':
-      return {
-        kind: 'work',
-        command: pending.request.name,
-        startedAt: activity.startedAt,
-        until: activity.availableAt,
-      };
-    default:
-      break;
-  }
-  if (pending.request.name === 'production.start') {
-    const id =
-      typeof pending.request.arguments.id === 'string' ? pending.request.arguments.id : undefined;
-    if (id !== undefined)
-      return { kind: 'production', command: pending.request.name, startedAt: now, id };
-  }
+  const restId = state.world.residentRest?.activeByActor[actorId];
+  const rest = restId === undefined ? undefined : state.world.residentRest?.sessions[restId];
+  if (rest !== undefined && rest.status === 'active' && rest.until > now)
+    return {
+      kind: 'rest',
+      command: pending.request.name,
+      startedAt: rest.startedAt,
+      until: rest.until,
+      id: rest.id,
+    };
+  const studyId = state.world.residentStudy?.process.activeByActor[actorId];
+  const study =
+    studyId === undefined ? undefined : state.world.residentStudy?.process.sessions[studyId];
+  if (study !== undefined && study.status === 'active' && study.until > now)
+    return {
+      kind: 'study',
+      command: pending.request.name,
+      startedAt: study.startedAt,
+      until: study.until,
+      id: study.id,
+    };
+  const privateId = state.world.residentLabor?.process.activeByActor[actorId];
+  const privateSession =
+    privateId === undefined ? undefined : state.world.residentLabor?.process.sessions[privateId];
+  if (
+    privateSession !== undefined &&
+    privateSession.status === 'active' &&
+    privateSession.until > now
+  )
+    return {
+      kind: 'work',
+      command: pending.request.name,
+      startedAt: privateSession.startedAt,
+      until: privateSession.until,
+      id: privateSession.id,
+    };
+  const publicId = state.world.publicLabor?.process.activeByActor[actorId];
+  const publicSession =
+    publicId === undefined ? undefined : state.world.publicLabor?.process.sessions[publicId];
+  if (publicSession !== undefined && publicSession.status === 'active' && publicSession.until > now)
+    return {
+      kind: 'work',
+      command: pending.request.name,
+      startedAt: publicSession.startedAt,
+      until: publicSession.until,
+      id: publicSession.id,
+    };
+  const production = Object.values(state.world.materials?.productions ?? {}).find(
+    (job) => job.status === 'open' && job.session?.actorId === actorId,
+  );
+  if (
+    production !== undefined &&
+    (pending.request.name.startsWith('production.') || pending.request.name === 'production.gather')
+  )
+    return {
+      kind: 'production',
+      command: pending.request.name,
+      startedAt: production.session?.startedAt ?? now,
+      ...(production.session?.until === undefined ? {} : { until: production.session.until }),
+      id: production.id,
+    };
   return undefined;
 }
 

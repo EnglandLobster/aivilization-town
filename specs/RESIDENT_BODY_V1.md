@@ -113,3 +113,9 @@ resume/cancel/list/reflection`、`transit.cancel` 正式进入共享目录与命
 - **检查点预算**：`maxPendingSignals` 只限制待看通知，immediate 信号保留独立容量；预算按实际
   检查点唤醒/不同送达时刻计数，而不是每条通知；`wage-voided` 按会话稳定键合并累计损失。
   默认 12 次/日足以在未拨款公共劳动班次下送达每日自省与私信。
+- **第二轮审查补充**：过期 pending 以 `stopIntent(...,'expired')` 提交真实 stopped 意图；raw 步按
+  各命令权威参数名（如 `world.work.laborSeconds`）绑定；多腿意图维护规划起点，使
+  `go school → study` 与往返 auto 按各腿起点绑定；执行结果不会覆盖刚触发的 immediate 停链；
+  旧快照缺失的 `interruptClock` 在恢复/校验时按 manifest 规范化；`body.stop` 用精确会话/订座 ID
+  匹配，并覆盖 `gather` 创建的 production 会话与旧日志的兼容推断；预算只统计真正由检查点信号
+  引起的唤醒。

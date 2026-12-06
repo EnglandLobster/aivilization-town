@@ -10,6 +10,7 @@ import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans
 import { executeBodyTool } from './body/bodyTools';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
+import { reconcileStartedEffects } from './body/bodyContract';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
@@ -111,6 +112,7 @@ import { publicMoneyView, publicServicesView } from './publicMoney';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
+  OpenSocietyState,
   ResidentExperience,
   ResidentRuntimeState,
   ResidentTurn,
@@ -1047,21 +1049,26 @@ export class OpenSocietyRuntime {
       actorId,
       this.state.world.clock.now,
     );
+    // A direct leave/cancel followed by an independent restart must invalidate the old `started`
+    // generation in this same commit, before any later `body.stop` can see it.
+    const reconciled = reconcileStartedEffects(this.state, baseEffects);
+    const afterBase =
+      this.state.body === undefined ? undefined : applyOpenSocietyEffects(this.state, reconciled);
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
     const effects =
-      this.state.interrupts !== undefined && domainChanged(baseEffects)
+      this.state.interrupts !== undefined && domainChanged(reconciled)
         ? withInterruptSignals(
             this.state,
             this.manifest.policy,
-            baseEffects,
+            reconciled,
             actorId,
             this.state.world.clock.now,
-            applyOpenSocietyEffects(this.state, baseEffects),
+            afterBase,
             this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
           )
-        : baseEffects;
+        : reconciled;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
     const clock = (effects.worldEvents ?? [])
@@ -1343,6 +1350,35 @@ export class OpenSocietyRuntime {
       simulationId: this.manifest.simulationId,
       id: `time-${digest(['system', requestId]).slice(0, 32)}`,
     });
+    const advanceBase = withAddressedWakes(
+      this.state,
+      this.manifest.policy,
+      {
+        ...mergeProgramEffects(recorded, {
+          ...(next.collaboration
+            ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
+            : {}),
+        }),
+        experiences,
+        residents: [...residents.values()],
+        reminders,
+        ...(recorded.worldSequenceThrough === undefined
+          ? {}
+          : { worldSequenceThrough: recorded.worldSequenceThrough }),
+      },
+      'system',
+      next.world.clock.now,
+    );
+    const afterAdvance: OpenSocietyState = {
+      ...next,
+      residents: {
+        ...next.residents,
+        ...Object.fromEntries(
+          (advanceBase.residents ?? []).map((resident) => [resident.actorId, resident]),
+        ),
+      },
+    };
+    const reconciledAdvance = reconcileStartedEffects(this.state, advanceBase, afterAdvance);
     const advanced = this.journal.commit({
       actorId: 'system',
       requestId,
@@ -1352,28 +1388,10 @@ export class OpenSocietyRuntime {
       effects: withInterruptSignals(
         this.state,
         this.manifest.policy,
-        withAddressedWakes(
-          this.state,
-          this.manifest.policy,
-          {
-            ...mergeProgramEffects(recorded, {
-              ...(next.collaboration
-                ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
-                : {}),
-            }),
-            experiences,
-            residents: [...residents.values()],
-            reminders,
-            ...(recorded.worldSequenceThrough === undefined
-              ? {}
-              : { worldSequenceThrough: recorded.worldSequenceThrough }),
-          },
-          'system',
-          next.world.clock.now,
-        ),
+        reconciledAdvance,
         'system',
         next.world.clock.now,
-        next,
+        afterAdvance,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ),
       result: {

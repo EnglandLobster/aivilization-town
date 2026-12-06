@@ -239,23 +239,17 @@ function applyOutcome(
   now: number,
 ): boolean {
   // A post-action immediate signal may already have stopped this intent (for example eating the
-  // last apple triggers `food-out`). Never overwrite that terminal decision with the pre-invoke
-  // active copy; keep it and only attach the activity provenance the signal could not know.
+  // last apple triggers `food-out`). The invoke commit already persisted the terminal intent and
+  // its complete `started` provenance; appending another progress commit would make the normal and
+  // crash-recovery paths end at different revisions, so simply stop here.
   const latest = ports.state.residents[actorId]?.body?.intent;
   if (
     latest !== undefined &&
     latest.id === intent.id &&
     latest.createdRevision === intent.createdRevision &&
     latest.status !== 'active'
-  ) {
-    const started = startedFrom(ports.state, actorId, pending, now);
-    const preserved: BodyIntent = {
-      ...latest,
-      ...(latest.started === undefined && started !== undefined ? { started } : {}),
-    };
-    commitProgress(ports, actorId, preserved, pending.request.requestId);
+  )
     return false;
-  }
   if (!result.ok) {
     const reason = stopReason(result.error ?? 'refused');
     const stopped = stopIntent(intent, reason, now, {

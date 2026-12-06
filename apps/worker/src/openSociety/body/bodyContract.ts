@@ -1,6 +1,11 @@
 import { resolveActionPlanArguments } from '../actionPlans';
 import { residentBusyUntil } from '../attention';
-import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import type {
+  OpenSocietyEffects,
+  OpenSocietyManifest,
+  OpenSocietyState,
+  ResidentRuntimeState,
+} from '../types';
 import type { ResidentBodyState } from './bodyTypes';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { ActivityStage, BodyIntent, BodyStartedActivity, BodyStopReason } from './bodyTypes';
@@ -9,6 +14,7 @@ import { checkLegTerms, type BodyRefusal, type LegCheck } from './bodyTerms';
 import { compileGo, type BodyStepPlan } from './bodyRoute';
 import { residentActivityStage, type ActivityStageView } from './activityStage';
 import { digest } from '../journal';
+import { applyOpenSocietyEffects } from '../state';
 
 /**
  * The one body contract other tracks call (`resident-body-v1`). Wave 1 implements the pure
@@ -205,6 +211,94 @@ export function startedFrom(
       id: production.id,
     };
   return undefined;
+}
+
+/** Whether the activity/booking named by `started` still belongs to this exact chain now. */
+function applyEffectsForStarted(state: OpenSocietyState, effects: OpenSocietyEffects) {
+  return applyOpenSocietyEffects(state, effects);
+}
+
+function startedStillLive(
+  state: OpenSocietyState,
+  actorId: string,
+  started: BodyStartedActivity,
+): boolean {
+  if (started.kind === 'production') {
+    const job = state.world.materials?.productions[started.id ?? ''];
+    return (
+      job !== undefined &&
+      job.status === 'open' &&
+      job.session?.actorId === actorId &&
+      job.session.startedAt === started.startedAt
+    );
+  }
+  if (started.kind === 'ride') {
+    if (started.bookingId === undefined) return false;
+    const ride = state.world.publicTransit?.rides[actorId];
+    if (ride !== undefined && ride.id === started.bookingId) return true;
+    const journey = state.world.transitByAgent?.[actorId];
+    return journey !== undefined && journey.arrivesAt === started.until;
+  }
+  if (started.kind === 'move') {
+    const journey = state.world.transitByAgent?.[actorId];
+    return journey !== undefined && journey.arrivesAt === started.until;
+  }
+  if (started.kind === 'rest') {
+    const id = state.world.residentRest?.activeByActor[actorId];
+    const session = id === undefined ? undefined : state.world.residentRest?.sessions[id];
+    return session !== undefined && session.status === 'active' && session.id === started.id;
+  }
+  if (started.kind === 'study') {
+    const id = state.world.residentStudy?.process.activeByActor[actorId];
+    const session = id === undefined ? undefined : state.world.residentStudy?.process.sessions[id];
+    return session !== undefined && session.status === 'active' && session.id === started.id;
+  }
+  const privateId = state.world.residentLabor?.process.activeByActor[actorId];
+  if (privateId !== undefined && privateId === started.id) {
+    const session = state.world.residentLabor?.process.sessions[privateId];
+    return session !== undefined && session.status === 'active';
+  }
+  const publicId = state.world.publicLabor?.process.activeByActor[actorId];
+  if (publicId !== undefined && publicId === started.id) {
+    const session = state.world.publicLabor?.process.sessions[publicId];
+    return session !== undefined && session.status === 'active';
+  }
+  return false;
+}
+
+/**
+ * Drop `started` provenance once the activity/booking it names no longer exists or has been
+ * replaced. A direct leave/cancel followed by an independent restart (even at the same instant)
+ * must not leave a stale generation that `body.stop` could later claim. The world is unchanged;
+ * this only reconciles the body intent in the same commit.
+ */
+export function reconcileStartedEffects(
+  state: OpenSocietyState,
+  effects: OpenSocietyEffects,
+  afterOverride?: OpenSocietyState,
+): OpenSocietyEffects {
+  if (state.body === undefined) return effects;
+  const after = afterOverride ?? applyEffectsForStarted(state, effects);
+  const updates: ResidentRuntimeState[] = [];
+  for (const resident of Object.values(after.residents)) {
+    const intent = resident.body?.intent;
+    const started = intent?.started;
+    if (intent === undefined || started === undefined) continue;
+    if (startedStillLive(after, resident.actorId, started)) continue;
+    const { started: _started, ...rest } = intent;
+    void _started;
+    updates.push({ ...resident, body: { ...resident.body, intent: rest } });
+  }
+  if (updates.length === 0) return effects;
+  return {
+    ...effects,
+    residents: [
+      ...(effects.residents ?? []).filter(
+        (resident) => !updates.some((entry) => entry.actorId === resident.actorId),
+      ),
+      ...updates,
+    ],
+  };
 }
 
 export function stageOf(state: OpenSocietyState, actorId: string): ActivityStageView {

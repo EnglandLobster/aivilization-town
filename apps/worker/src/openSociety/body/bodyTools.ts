@@ -2,7 +2,7 @@ import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtim
 import { ToolRefusal, booleanArg, stringArg } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
-import type { BodyIntent, BodyStartedActivity } from './bodyTypes';
+import type { BodyIntent } from './bodyTypes';
 import {
   bodyPolicyOf,
   bodyStateWithIntent,
@@ -289,96 +289,7 @@ function bodyStop(
   const production = ownProduction(state, actorId);
   const productionJob =
     production === undefined ? undefined : state.world.materials?.productions[production.id];
-  const leg = intent.legs[intent.leg];
-  const bound = intent.bound[intent.leg] ?? null;
-  const boundStop = (key: string) =>
-    typeof bound?.exact[key] === 'string' ? bound.exact[key] : undefined;
-  // Old progress rows written before `started` existed can still attribute their own booking/activity
-  // from the current leg and the activity's start boundary. This is a compatibility path, not the
-  // normal identity match used for new intents.
-  const legacy = (): BodyStartedActivity | undefined => {
-    // A freshly submitted intent has executed no step and owns nothing. Never infer an external
-    // booking or activity from a leg it has not run yet.
-    const executed =
-      intent.pending !== undefined ||
-      intent.step > 0 ||
-      intent.leg > 0 ||
-      intent.stage !== 'leaving';
-    if (!executed) return undefined;
-    if (leg?.kind === 'go' && ride !== undefined) {
-      if (
-        boundStop('fromStopId') === ride.fromStopId &&
-        boundStop('toStopId') === ride.toStopId &&
-        ride.departureAt >= intent.createdAt
-      )
-        return {
-          kind: 'ride',
-          command: 'transit.ride',
-          startedAt: ride.departureAt,
-          until: ride.arrivesAt,
-          fromStopId: ride.fromStopId,
-          toStopId: ride.toStopId,
-          bookingId: ride.id,
-        };
-    }
-    if (leg?.kind === 'go' && journey !== undefined && journey.departedAt === intent.stageSince)
-      return {
-        kind: 'move',
-        command: 'world.move',
-        startedAt: journey.departedAt,
-        until: journey.arrivesAt,
-        toStopId: journey.toLocationId,
-      };
-    if (
-      leg?.kind === 'sleep' &&
-      restSession !== undefined &&
-      restSession.startedAt === intent.stageSince
-    )
-      return {
-        kind: 'rest',
-        command: 'world.sleep',
-        startedAt: restSession.startedAt,
-        until: restSession.until,
-        id: restSession.id,
-      };
-    if (
-      leg?.kind === 'study' &&
-      studySession !== undefined &&
-      studySession.startedAt === intent.stageSince
-    )
-      return {
-        kind: 'study',
-        command: 'world.study',
-        startedAt: studySession.startedAt,
-        until: studySession.until,
-        id: studySession.id,
-      };
-    const session = privateSession ?? publicSession;
-    if (leg?.kind === 'work' && session !== undefined && session.startedAt === intent.stageSince)
-      return {
-        kind: 'work',
-        command: 'world.work',
-        startedAt: session.startedAt,
-        until: session.until,
-        id: session.id,
-      };
-    if (
-      (leg?.kind === 'produce' || leg?.kind === 'gather') &&
-      productionJob !== undefined &&
-      productionJob.session?.startedAt === intent.stageSince
-    )
-      return {
-        kind: 'production',
-        command: 'production.start',
-        startedAt: productionJob.session.startedAt,
-        ...(productionJob.session.until === undefined
-          ? {}
-          : { until: productionJob.session.until }),
-        id: productionJob.id,
-      };
-    return undefined;
-  };
-  const started = intent.started ?? legacy();
+  const started = intent.started;
   const other = (): ToolExecution => ({
     data: {
       intent,
@@ -401,6 +312,7 @@ function bodyStop(
       : stopped('idle', 'Nothing was running; the remaining legs are dropped.');
   }
   if (started.kind === 'ride') {
+    if (started.bookingId === undefined) return other();
     if (ride === undefined) {
       if (journey !== undefined && journey.arrivesAt === started.until)
         return afterArrival(

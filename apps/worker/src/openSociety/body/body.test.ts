@@ -1789,7 +1789,7 @@ test('an independent sleep started after the chain is not stopped by body.stop',
   expect(t.r.state.world.residentRest!.activeByActor[a]).toBe(independentId);
 });
 
-test('a legacy intent without provenance still stops its own transit booking', () => {
+test('a legacy intent without a booking ID does not claim the visible booking', () => {
   const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
   const a = t.ids[0]!;
   t.ok(a, 'body.plan', {
@@ -1810,10 +1810,11 @@ test('a legacy intent without provenance still stops its own transit booking', (
   const { started: _started, ...legacy } = intent;
   void _started;
   mutable.residents[a]!.body!.intent = legacy;
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
   const result = t.call(a, 'body.stop', {});
   expect(result.ok, result.error).toBe(true);
-  expect((result.data as { stopped: string }).stopped).toBe('waiting-transit');
-  expect(t.r.state.world.publicTransit!.rides[a]).toBeUndefined();
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.publicTransit!.rides[a]?.id).toBe(ride.id);
 });
 
 test('a numeric string validUntil works without a town calendar', () => {
@@ -2148,4 +2149,158 @@ test('body.stop does not end a production session restarted independently on the
   const result = t.call(a, 'body.stop', {});
   expect(result.ok, result.error).toBe(true);
   expect(t.r.state.world.materials!.productions[batch.id]!.session?.actorId).toBe(a);
+});
+
+test('body.stop does not end a same-instant independent restart of the same batch', () => {
+  const t = open(manifestFor({ inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.ok(a, 'body.plan', {
+    note: '采苹果',
+    validUntil: now + 3_600_000,
+    legs: [{ kind: 'gather', sourceId: 'source-apple', forSeconds: 120 }],
+  });
+  const batch = Object.values(t.r.state.world.materials!.productions).find(
+    (job) => job.session?.actorId === a,
+  )!;
+  t.ok(a, 'production.leave', {
+    id: batch.id,
+    expectedRevision: t.r.state.world.materials!.productions[batch.id]!.revision,
+  });
+  const revision = t.r.state.world.materials!.productions[batch.id]!.revision;
+  t.ok(a, 'production.start', { id: batch.id, expectedRevision: revision, forSeconds: 1 });
+  expect(t.r.state.world.materials!.productions[batch.id]!.session?.actorId).toBe(a);
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.materials!.productions[batch.id]!.session?.actorId).toBe(a);
+});
+
+test('a zero-fare body intent that stopped before any step cannot cancel a manual ride', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.ok(a, 'body.plan', {
+    note: '坐不起',
+    validUntil: now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'town-square-d02',
+        travel: { mode: 'transit', maxFare: 0, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  expect(t.body(a)?.stop?.reason).toBe('price-out-of-bounds');
+  expect(t.body(a)?.started).toBeUndefined();
+  t.ok(a, 'transit.ride', { toStopId: 'town-square-d02' });
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.publicTransit!.rides[a]?.id).toBe(ride.id);
+});
+
+test('an old started record without bookingId never claims a same-departure replacement', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  t.ok(a, 'body.plan', {
+    note: '坐车',
+    validUntil: t.r.state.world.clock.now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'town-square-d02',
+        travel: { mode: 'transit', maxFare: 10, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  const mutable = t.r.state as unknown as {
+    residents: Record<string, { body?: { intent?: { started?: Record<string, unknown> } } }>;
+  };
+  const started = mutable.residents[a]!.body!.intent!.started!;
+  delete started.bookingId;
+  const first = t.r.state.world.publicTransit!.rides[a]!;
+  t.ok(a, 'transit.cancel', {});
+  t.ok(a, 'transit.ride', { toStopId: 'town-square-d02' });
+  const second = t.r.state.world.publicTransit!.rides[a]!;
+  expect(second.id).not.toBe(first.id);
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.publicTransit!.rides[a]?.id).toBe(second.id);
+});
+
+test('an atomic immediate stop reaches the same revision on the crash-recovery path', () => {
+  const m = manifestFor({ routines: true, inventory: { Apple: 1 } });
+  const a = m.residents[0]!.id;
+  const prepare = (runtime: OpenSocietyRuntime) => {
+    const mutable = runtime.state as unknown as {
+      world: { agents: Record<string, { physiology: Record<string, number> }> };
+    };
+    mutable.world.agents[a] = {
+      ...mutable.world.agents[a]!,
+      physiology: { ...mutable.world.agents[a]!.physiology, satiety: 10 },
+    };
+    runtime.beginTurn(a);
+    expect(
+      runtime.invoke(a, {
+        name: 'routines.set',
+        arguments: {
+          kind: 'eat',
+          whenSatietyBelow: 200,
+          foods: ['Apple'],
+          quantityPerMeal: 1,
+        },
+        requestId: 'revision-routine',
+      }).ok,
+    ).toBe(true);
+    runtime.finishTurn(a, { summary: 'setup' });
+  };
+  const planArgs = {
+    note: '吃掉最后一个再出门',
+    validUntil: 3_600_000,
+    legs: [
+      { kind: 'eat', commodity: 'Apple', quantity: 1 },
+      { kind: 'go', to: 'market', travel: { mode: 'walk' } },
+    ],
+  };
+  const normal = open(m, dir('body-revision-normal-'));
+  prepare(normal.r);
+  normal.r.beginTurn(a);
+  expect(
+    normal.r.invoke(a, { name: 'body.plan', arguments: planArgs, requestId: 'revision-plan' }).ok,
+  ).toBe(true);
+  normal.r.finishTurn(a, { summary: 'done' });
+  const normalRevision = normal.r.state.revision;
+  const normalDigest = digest(normal.r.state);
+
+  const crashRoot = dir('body-revision-crash-');
+  const crash = open(m, crashRoot);
+  prepare(crash.r);
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const real = OpenSocietyRuntime.prototype.invoke;
+  let bodyCalls = 0;
+  const spy = vi.spyOn(OpenSocietyRuntime.prototype, 'invoke').mockImplementation(function (
+    this: OpenSocietyRuntime,
+    actorId,
+    request,
+    options,
+  ) {
+    const result = real.call(this, actorId, request, options);
+    if (options?.body && ++bodyCalls === 1) throw new Error('crash-after-atomic-stop');
+    return result;
+  });
+  crash.r.beginTurn(a);
+  expect(
+    crash.r.invoke(a, { name: 'body.plan', arguments: planArgs, requestId: 'revision-plan' }).ok,
+  ).toBe(true);
+  expect(() => crash.r.finishTurn(a, { summary: 'done' })).toThrow('crash-after-atomic-stop');
+  spy.mockRestore();
+  crash.r.close();
+  const reopened = new OpenSocietyRuntime(crashRoot);
+  clean.push(() => reopened.close());
+  reopened.runDueBody();
+  expect(reopened.state.revision).toBe(normalRevision);
+  expect(digest(reopened.state)).toBe(normalDigest);
 });

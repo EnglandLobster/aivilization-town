@@ -1,4 +1,4 @@
-import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
+import type { OpenAgentInterruptsPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 /**
@@ -31,6 +31,28 @@ export type InterruptDetection = {
   /** The submitting resident, or `system` for time advancement. */
   readonly actorId: string;
   readonly at: number;
+  /** The committed agent policy, so a source can read its own pacing and addressed-wake limits. */
+  readonly policy: OpenAgentPolicy;
+  /** The town clock (day length, wake grid, passive physiology) the rule can use. */
+  readonly clock: InterruptClock;
+};
+
+/**
+ * Read-only scheduling facts a checkpoint or signal source may use: the wake-grid quantum, the
+ * calendar's day length and the passive physiology rates. It never carries decisions, only the
+ * terms the town was founded with.
+ */
+export type InterruptClock = {
+  readonly wakeGridQuantumMs?: number;
+  readonly dayLengthMs?: number;
+  readonly physiology?: {
+    readonly decay: { readonly energyPerHour: number; readonly satietyPerHour: number };
+    readonly deprivation?: {
+      readonly energyThreshold: number;
+      readonly healthDecayPerSecond: number;
+      readonly minHealth: number;
+    };
+  };
 };
 
 export type InterruptSource = {

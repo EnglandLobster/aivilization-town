@@ -93,7 +93,11 @@ export function planResidentRound(
         : align(Math.max(resident.nextWakeAt, hadOpportunityNow(state, resident) ? now + 1 : now)),
     );
     // Stage 1: a pending interrupt's delivery checkpoint or a predicted body-threshold crossing.
-    const bodyBoundary = nextBodyBoundary(state, resident.actorId);
+    const bodyBoundary = nextBodyBoundary(
+      state,
+      resident.actorId,
+      policy.wakeGrid === undefined ? {} : { wakeGridQuantumMs: policy.wakeGrid.quantumMs },
+    );
     if (bodyBoundary !== undefined) consider(bodyBoundary);
   }
   for (const reminder of Object.values(state.reminders))

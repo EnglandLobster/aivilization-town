@@ -3,12 +3,16 @@ import { effectiveController } from '@aivilization/authority';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
 import { MENTION } from './publicRegistries';
+import { nextCheckpointAt } from './interrupts/checkpoints';
 
 /**
  * When a direct message should wake its recipient. Without a pacing policy this is the arrival
  * time (historical behavior). With `resident-message-pacing-v1`, a message waits until the
  * recipient's current activity or journey ends and until the minimum interval since the start of
  * their last opportunity has passed. It never moves an earlier wake later.
+ *
+ * With `resident-interrupts-v1` the "ends of their own activity" is the next checkpoint instead of
+ * the end of the activity: a running sleep, shift or journey hands back at a safe point.
  */
 export function messageWakeAt(
   state: OpenSocietyState,
@@ -20,7 +24,15 @@ export function messageWakeAt(
   if (!pacing) return at;
   // beginTurn names turns `turn-${ordinal}-${actorId}` with the same ordinal it records here.
   const lastTurn = state.turns[`turn-${resident.lastTurnOrdinal}-${resident.actorId}`];
-  const busyUntil = pacing.deferDuringActivity ? residentBusyUntil(state, resident.actorId) : 0;
+  const busyUntil = pacing.deferDuringActivity
+    ? policy.interrupts === undefined
+      ? residentBusyUntil(state, resident.actorId)
+      : (nextCheckpointAt(state, resident.actorId, at, {
+          ...(policy.wakeGrid === undefined
+            ? {}
+            : { wakeGridQuantumMs: policy.wakeGrid.quantumMs }),
+        }) ?? residentBusyUntil(state, resident.actorId))
+    : 0;
   return Math.max(at, (lastTurn?.startedAt ?? -Infinity) + pacing.minIntervalMs, busyUntil);
 }
 /** End of the resident's own committed activity or journey; 0 when idle. */
@@ -36,7 +48,11 @@ export function residentBusyUntil(state: OpenSocietyState, actorId: string): num
  * with `resident-addressed-wake-v1`, another addressed request (`addressed-KIND:ID`).
  */
 export function isAttentionWake(reason: string): boolean {
-  return reason.startsWith('message:') || reason.startsWith('addressed-');
+  return (
+    reason.startsWith('message:') ||
+    reason.startsWith('addressed-') ||
+    reason.startsWith('interrupt:')
+  );
 }
 
 /**
@@ -64,7 +80,7 @@ function attentionWake(
     : undefined;
 }
 
-type AddressedRequest = {
+export type AddressedRequest = {
   readonly kind: string;
   readonly id: string;
   readonly to: readonly string[];
@@ -91,7 +107,7 @@ const residentTarget = (value: unknown): string | undefined => {
  * message naming `@resident-id` (to that member) are.
  * Control handover offers (`resources.offer`) are not listed yet.
  */
-function addressedRequests(
+export function addressedRequests(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
 ): AddressedRequest[] {
@@ -284,6 +300,8 @@ export function withAddressedWakes(
   actorId: string,
   at: number,
 ): OpenSocietyEffects {
+  // resident-interrupts-v1: addressed requests are signals through the one hook, not direct wakes.
+  if (policy.interrupts !== undefined) return effects;
   const cap = policy.addressedWake?.maxAddressees;
   if (cap === undefined) return effects;
   // The commit's own record of a resident (the last one, as the journal applies them in order).

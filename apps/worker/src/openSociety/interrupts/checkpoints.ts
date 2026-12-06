@@ -1,29 +1,221 @@
+import { advanceElapsedPhysiology } from '@aivilization/society';
+import type { WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
+import type { InterruptClock } from './interruptTypes';
+import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
 
-/**
- * Stage 1 checkpoint hook. `nextBodyBoundary` is the instant at which a pending signal or a
- * predicted body-threshold crossing must be handled; Track 2 implements it. Without the interrupt
- * policy it returns `undefined`, so scheduling and advance-time targets are unchanged.
- *
- * `planResidentRound` calls it per resident; `advanceTime` calls it for the whole state.
- */
-export function nextBodyBoundary(_state: OpenSocietyState, _actorId?: string): number | undefined {
-  void _state;
-  void _actorId;
-  return undefined;
+/** A readable-time day is read from the town calendar; this is only a fallback horizon. */
+const LOOKAHEAD_PER_DAY = 24 * 60 * 60 * 1000;
+
+const alignTo = (at: number, quantumMs: number | undefined): number =>
+  quantumMs === undefined ? at : Math.ceil(at / quantumMs) * quantumMs;
+
+function dayIndexOf(atMs: number, dayLengthMs: number | undefined): number | undefined {
+  return dayLengthMs === undefined ? undefined : Math.floor(atMs / dayLengthMs);
 }
 
 /**
- * The next safe point at which a running activity may hand control back (Track 2). Not used in
- * Wave 0; it is exported so both the body executor and the interrupt hook can share one rule.
+ * The first instant after `now` at which the resident's next physiological threshold would be
+ * crossed. Only axes that are both above their threshold now and lower at the horizon are
+ * watched; a rising or flat axis cannot cross downwards in this segment. The horizon is the end
+ * of any active session, or one day for an idle resident, and the caller re-predicts at each
+ * cleared boundary.
+ */
+function firstBodyCrossing(
+  state: OpenSocietyState,
+  actorId: string,
+  clock: InterruptClock,
+  now: number,
+): number | undefined {
+  const thresholds = state.interrupts?.bodyThresholds;
+  const physiology = clock.physiology;
+  if (thresholds === undefined || physiology === undefined) return;
+  const agent = state.world.agents[actorId];
+  if (agent === undefined) return;
+  const session = currentSession(state.world, actorId, now);
+  const lookahead = now + (clock.dayLengthMs ?? LOOKAHEAD_PER_DAY);
+  const horizon = session === undefined ? lookahead : Math.min(session.end, lookahead);
+  if (!(horizon > now)) return;
+  const probe = (at: number): PhysiologyValues => {
+    const next = advanceElapsedPhysiology({
+      previous: agent.physiology,
+      elapsedMs: at - now,
+      decay: {
+        energyPerHour: physiology.decay.energyPerHour + (session?.energyCostPerHour ?? 0),
+        satietyPerHour: physiology.decay.satietyPerHour + (session?.satietyCostPerHour ?? 0),
+      },
+      ...(physiology.deprivation === undefined ? {} : { deprivation: physiology.deprivation }),
+      ...(session?.sleep === undefined ? {} : { sleep: session.sleep }),
+    }).next;
+    return { satiety: next.satiety, energy: next.energy, health: next.health };
+  };
+  return firstThresholdInstant({
+    from: now,
+    until: horizon,
+    thresholds: residentBodyThresholds(state, actorId, thresholds),
+    probe,
+  });
+}
+
+type CurrentSession = {
+  readonly end: number;
+  readonly energyCostPerHour?: number;
+  readonly satietyCostPerHour?: number;
+  readonly sleep?: { readonly energyPerSecond: number; readonly maximum: number };
+};
+
+/** The actual session that sets the rates right now, read only from committed world facts. */
+function currentSession(
+  world: WorldProjection,
+  actorId: string,
+  now: number,
+): CurrentSession | undefined {
+  const restId = world.residentRest?.activeByActor[actorId];
+  const rest = restId === undefined ? undefined : world.residentRest?.sessions[restId];
+  if (rest !== undefined && rest.status === 'active' && rest.until > now)
+    return {
+      end: rest.until,
+      sleep: { energyPerSecond: rest.energyPerSecond, maximum: rest.maximum },
+    };
+  const laborId = world.residentLabor?.process.activeByActor[actorId];
+  const labor = laborId === undefined ? undefined : world.residentLabor?.process.sessions[laborId];
+  if (labor !== undefined && labor.status === 'active' && labor.until > now)
+    return {
+      end: labor.until,
+      energyCostPerHour: labor.energyCostPerHour,
+      satietyCostPerHour: labor.satietyCostPerHour,
+    };
+  const publicId = world.publicLabor?.process.activeByActor[actorId];
+  const publicLabor =
+    publicId === undefined ? undefined : world.publicLabor?.process.sessions[publicId];
+  if (publicLabor !== undefined && publicLabor.status === 'active' && publicLabor.until > now)
+    return {
+      end: publicLabor.until,
+      energyCostPerHour: publicLabor.terms.energyCostPerHour,
+      satietyCostPerHour: publicLabor.terms.satietyCostPerHour,
+    };
+  return;
+}
+
+/**
+ * The lines a resident asked to be told about: the interrupt policy's body thresholds, raised by
+ * their own active food/sleep routine lines (a resident may want more warning than the minimum).
+ */
+export function residentBodyThresholds(
+  state: OpenSocietyState,
+  actorId: string,
+  thresholds: { readonly satiety: number; readonly energy: number; readonly health: number },
+): { readonly satiety: number; readonly energy: number; readonly health: number } {
+  let satiety = thresholds.satiety;
+  let energy = thresholds.energy;
+  for (const routine of state.residents[actorId]?.routines ?? []) {
+    if (routine.status !== 'active') continue;
+    if (routine.spec.kind === 'eat') satiety = Math.max(satiety, routine.spec.whenSatietyBelow);
+    if (routine.spec.kind === 'sleep' && 'energyBelow' in routine.spec.trigger)
+      energy = Math.max(energy, routine.spec.trigger.energyBelow);
+  }
+  return { satiety, energy, health: thresholds.health };
+}
+
+/**
+ * The next safe point at which a running activity may hand control back. With
+ * `resident-interrupts-v1`:
+ *
+ * - waiting for a booked transit departure: now (a waiter may cancel at any instant);
+ * - riding or walking: the arrival instant (a journey cannot be interrupted mid-leg), aligned;
+ * - flexible rest/labour/study/timed production: `min(end, startedAt + k·interval)`, aligned;
+ * - an old commit-once activity: its `availableAt`, aligned;
+ * - idle: now, aligned.
+ *
+ * Without the policy this is `undefined`, so the scheduling and advance-time targets are
+ * unchanged.
  */
 export function nextCheckpointAt(
-  _state: OpenSocietyState,
-  _actorId: string,
-  _now: number,
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+  clock?: InterruptClock,
 ): number | undefined {
-  void _state;
-  void _actorId;
-  void _now;
-  return undefined;
+  const policy = state.interrupts;
+  if (policy === undefined) return;
+  const quantum = clock?.wakeGridQuantumMs;
+  const align = (at: number) => alignTo(at, quantum);
+  // A booked ride that has not departed yet: its holder may cancel, so any instant is safe.
+  const ride = state.world.publicTransit?.rides[actorId];
+  if (ride !== undefined && ride.departureAt > now) return align(now);
+  // A journey in progress cannot be interrupted: the next safe point is arrival.
+  const journey = state.world.transitByAgent?.[actorId];
+  if (journey !== undefined && journey.arrivesAt > now) return align(journey.arrivesAt);
+  const activity = state.world.activityTimeByAgent[actorId];
+  if (activity === undefined || activity.availableAt <= now) return align(now);
+  if (activity.settlementTiming === 'effects-at-commit') return align(activity.availableAt);
+  const interval = policy.checkpointIntervalMs;
+  const elapsed = Math.max(0, now - activity.startedAt);
+  const steps = Math.floor(elapsed / interval) + 1;
+  const checkpoint = activity.startedAt + steps * interval;
+  return align(Math.min(activity.availableAt, checkpoint));
+}
+
+/**
+ * The next instant at which time must stop for a resident: a pending signal's delivery point, the
+ * daily reflection point, or a predicted body-threshold crossing. `planResidentRound` and
+ * `advanceTime` both consult it so neither moves the clock past a hand-back point. Without the
+ * interrupt policy it returns `undefined` (byte-identical historical scheduling).
+ */
+export function nextBodyBoundary(
+  state: OpenSocietyState,
+  actorId?: string,
+  clock?: InterruptClock,
+): number | undefined {
+  if (state.interrupts === undefined) return;
+  const effective = clock ?? {};
+  const now = state.world.clock.now;
+  const quantum = effective.wakeGridQuantumMs;
+  const residents =
+    actorId === undefined
+      ? Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en'))
+      : [actorId];
+  let next = Infinity;
+  const consider = (at: number | undefined, align = true) => {
+    if (at === undefined || !Number.isSafeInteger(at)) return;
+    const point = align ? alignTo(at, quantum) : at;
+    if (point > now && point < next) next = point;
+  };
+  for (const id of residents) {
+    if (state.world.agents[id] === undefined) continue;
+    for (const signal of state.residents[id]?.attention?.pending ?? [])
+      consider(signal.deliverAt, false);
+    consider(nextReflectionAt(state, id, now, effective));
+    consider(firstBodyCrossing(state, id, effective, now));
+  }
+  return next === Infinity ? undefined : next;
+}
+
+/** The next daily reflection instant after `now` (today's if still ahead, else tomorrow's). */
+export function nextReflectionAt(
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+  clock: InterruptClock,
+): number | undefined {
+  const policy = state.interrupts;
+  const dayLength = clock.dayLengthMs;
+  if (policy === undefined || dayLength === undefined) return;
+  const attention = state.residents[actorId]?.attention;
+  const fraction = attention?.reflection.dayFraction ?? policy.reflectionDayFraction;
+  const day = Math.floor(now / dayLength);
+  const offset = Math.min(dayLength - 1, Math.round(fraction * dayLength));
+  const today = day * dayLength + offset;
+  if (today > now) return today;
+  const lastDay = attention?.reflection.lastDay;
+  if (lastDay === undefined || lastDay < day) {
+    // The point has passed and was not taken yet: it is due now, so no future boundary applies.
+    return;
+  }
+  return (day + 1) * dayLength + offset;
+}
+
+/** Exported for the interrupt context and tests: the day index an instant falls in. */
+export function townDayIndex(atMs: number, dayLengthMs: number | undefined): number | undefined {
+  return dayIndexOf(atMs, dayLengthMs);
 }

@@ -1,23 +1,300 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
-import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import type {
+  OpenSocietyEffects,
+  OpenSocietyState,
+  ResidentExperience,
+  ResidentRuntimeState,
+} from '../types';
+import { INTERRUPT_SOURCES_V1 } from './sources';
+import type {
+  InterruptClock,
+  InterruptSignal,
+  InterruptUrgency,
+  ResidentAttentionState,
+} from './interruptTypes';
+import { nextCheckpointAt, townDayIndex } from './checkpoints';
+
+/** How many recently delivered keys are remembered per resident (bounded deduplication). */
+const deliveredWindow = (policy: OpenAgentPolicy): number =>
+  Math.max(32, (policy.interrupts?.maxPendingSignals ?? 20) * 4);
+
+/** The default attention record: no signals yet and the policy's reflection point. */
+export function defaultAttention(policy: OpenAgentPolicy): ResidentAttentionState {
+  return {
+    pending: [],
+    suppressed: 0,
+    deliveredToday: { day: 0, count: 0 },
+    delivered: [],
+    reflection: { dayFraction: policy.interrupts?.reflectionDayFraction ?? 0 },
+  };
+}
+
+export function attentionOf(
+  state: OpenSocietyState,
+  actorId: string,
+  policy: OpenAgentPolicy,
+): ResidentAttentionState {
+  return state.residents[actorId]?.attention ?? defaultAttention(policy);
+}
+
+const align = (at: number, quantumMs: number | undefined): number =>
+  quantumMs === undefined ? at : Math.ceil(at / quantumMs) * quantumMs;
+
+const keyOf = (type: string, key: string): string => `${type}:${key}`;
 
 /**
- * Stage 1 interrupt delivery hook. With `resident-interrupts-v1`, each source's new signals are
- * deduplicated, throttled, persisted on the resident's attention state and given a delivery
- * instant; Track 2 implements that here. Without the policy this is the identity: every commit's
- * effects pass through byte-for-byte as before.
+ * Wave 2: delegate to bodyContract.stopBodyIntent. Track 2 owns the interrupt hook, not the body
+ * contract, so this local helper only marks the persisted intent as interrupted; it never calls a
+ * stop command, moves money or edits another body file. When Wave 2 lands the shared body
+ * contract, this function is replaced by its `stopIntent` call with the same result shape.
+ */
+function stopInterruptedIntent(
+  resident: ResidentRuntimeState,
+  at: number,
+  signalKey: string,
+): ResidentRuntimeState {
+  const intent = resident.body?.intent;
+  if (intent === undefined || intent.status !== 'active') return resident;
+  return {
+    ...resident,
+    body: {
+      ...resident.body,
+      intent: {
+        ...intent,
+        status: 'stopped',
+        stop: {
+          reason: 'interrupted',
+          leg: intent.leg,
+          at,
+          facts: { signal: signalKey },
+          signal: signalKey,
+        },
+      },
+    },
+  };
+}
+
+type NewSignal = {
+  readonly residentId: string;
+  readonly type: string;
+  readonly urgency: InterruptUrgency;
+  readonly key: string;
+  readonly detectedAt: number;
+  readonly summary: string;
+  readonly sourceIds: readonly string[];
+};
+
+/**
+ * `resident-interrupts-v1` delivery. Every source's new signals are deduplicated (`type:key`, against
+ * both what is pending and what was delivered), throttled (`next-checkpoint` only, per resident per
+ * day; `immediate` is never throttled), persisted on the resident's attention record and given a
+ * delivery instant. A wake is moved earlier only; the first cause that sets it is recorded.
+ *
+ * Without the interrupt policy this is the identity: the commit's effects are returned untouched,
+ * byte for byte, exactly as before the hook existed.
  */
 export function withInterruptSignals(
   state: OpenSocietyState,
   policy: OpenAgentPolicy,
   effects: OpenSocietyEffects,
-  _actorId: string,
-  _at: number,
-  _after?: OpenSocietyState,
+  actorId: string,
+  at: number,
+  after?: OpenSocietyState,
+  clock: InterruptClock = {},
 ): OpenSocietyEffects {
-  void _actorId;
-  void _at;
-  void _after;
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
-  return effects;
+  const detected = new Map<string, NewSignal>();
+  for (const source of INTERRUPT_SOURCES_V1) {
+    for (const hit of source.detect({
+      state,
+      effects,
+      ...(after ? { after } : {}),
+      actorId,
+      at,
+      policy,
+      clock,
+    })) {
+      const resident = state.residents[hit.residentId];
+      if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;
+      const key = keyOf(source.type, hit.signal.key);
+      const unique = `${hit.residentId}|${key}`;
+      if (detected.has(unique)) continue;
+      detected.set(unique, {
+        residentId: hit.residentId,
+        type: source.type,
+        urgency: source.urgency,
+        key: hit.signal.key,
+        detectedAt: hit.signal.detectedAt,
+        summary: hit.signal.summary,
+        sourceIds: hit.signal.sourceIds,
+      });
+    }
+  }
+  if (detected.size === 0) return effects;
+
+  const own = new Map((effects.residents ?? []).map((resident) => [resident.actorId, resident]));
+  const updated = new Map<string, ResidentRuntimeState>();
+  const current = (id: string): ResidentRuntimeState =>
+    updated.get(id) ?? own.get(id) ?? state.residents[id]!;
+  for (const signal of detected.values()) {
+    const resident = current(signal.residentId);
+    const attention = resident.attention ?? defaultAttention(policy);
+    const key = keyOf(signal.type, signal.key);
+    if (
+      attention.delivered.includes(key) ||
+      attention.pending.some((pending) => keyOf(pending.type, pending.key) === key)
+    )
+      continue;
+    const base = Math.max(at, signal.detectedAt);
+    const deliverAt =
+      signal.urgency === 'immediate'
+        ? align(base, clock.wakeGridQuantumMs)
+        : (nextCheckpointAt(state, signal.residentId, base, clock) ??
+          align(base, clock.wakeGridQuantumMs));
+    const day = townDayIndex(deliverAt, clock.dayLengthMs);
+    let deliveredToday = attention.deliveredToday;
+    if (day !== undefined) {
+      deliveredToday = deliveredToday.day === day ? deliveredToday : { day, count: 0 };
+    }
+    if (attention.pending.length >= policy.interrupts.maxPendingSignals) {
+      updated.set(signal.residentId, {
+        ...resident,
+        attention: { ...attention, suppressed: attention.suppressed + 1 },
+      });
+      continue;
+    }
+    let throttled = false;
+    if (signal.urgency === 'next-checkpoint' && day !== undefined) {
+      const pendingToday = attention.pending.filter(
+        (pending) =>
+          pending.urgency === 'next-checkpoint' &&
+          townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+      ).length;
+      if (deliveredToday.count + pendingToday >= policy.interrupts.maxCheckpointWakesPerDay)
+        throttled = true;
+    }
+    const persisted: InterruptSignal = {
+      type: signal.type,
+      key: signal.key,
+      urgency: signal.urgency,
+      detectedAt: base,
+      deliverAt,
+      summary: signal.summary,
+      sourceIds: signal.sourceIds,
+    };
+    const nextAttention: ResidentAttentionState = {
+      ...attention,
+      pending: [...attention.pending, persisted],
+      suppressed: attention.suppressed + (throttled ? 1 : 0),
+      deliveredToday,
+    };
+    let next: ResidentRuntimeState = { ...resident, attention: nextAttention };
+    if (signal.urgency === 'immediate') next = stopInterruptedIntent(next, at, key);
+    if (!throttled) {
+      const reason = `interrupt:${signal.type}:${signal.key}`;
+      if (next.wakeReason === 'turn-active') {
+        next = { ...next, wakeReason: reason };
+      } else if (deliverAt < next.nextWakeAt) {
+        next = { ...next, nextWakeAt: deliverAt, wakeReason: reason };
+      }
+    }
+    // Keep the newest keys only; the window bounds memory without reopening a recent wake.
+    updated.set(signal.residentId, next);
+  }
+  if (updated.size === 0) return effects;
+  return {
+    ...effects,
+    residents: [
+      ...(effects.residents ?? []).filter((resident) => !updated.has(resident.actorId)),
+      ...updated.values(),
+    ],
+  };
+}
+
+export type ConsumedInterrupts = {
+  readonly attention: ResidentAttentionState;
+  readonly delivered: readonly InterruptSignal[];
+  readonly experiences: readonly ResidentExperience[];
+};
+
+/**
+ * The opportunity start consumes every pending signal whose delivery instant has come: its key
+ * enters the recent-delivery window, it leaves `pending`, the day's checkpoint count grows and one
+ * observation records why the resident woke. The resident's own reflection point is marked as
+ * taken here too, so an opportunity that spans it is not woken again for it.
+ *
+ * Pure; `beginTurn` folds the returned attention and experience into its own system commit. It is
+ * exported for that single Wave 2 wiring point and for replay tests.
+ */
+export function consumeDeliveredInterrupts(
+  state: OpenSocietyState,
+  actorId: string,
+  at: number,
+  policy: OpenAgentPolicy,
+  turnId: string,
+  clock: InterruptClock = {},
+): ConsumedInterrupts | undefined {
+  const resident = state.residents[actorId];
+  if (policy.interrupts === undefined || state.interrupts === undefined || resident === undefined)
+    return;
+  const attention = resident.attention ?? defaultAttention(policy);
+  const due = attention.pending.filter((signal) => signal.deliverAt <= at);
+  const remaining = attention.pending.filter((signal) => signal.deliverAt > at);
+  const day = townDayIndex(at, clock.dayLengthMs);
+  let deliveredToday = attention.deliveredToday;
+  if (day !== undefined && deliveredToday.day !== day) deliveredToday = { day, count: 0 };
+  if (day !== undefined && due.length > 0) {
+    deliveredToday = {
+      day,
+      count:
+        deliveredToday.count + due.filter((signal) => signal.urgency === 'next-checkpoint').length,
+    };
+  }
+  let reflection = attention.reflection;
+  if (day !== undefined && clock.dayLengthMs !== undefined) {
+    const fraction = attention.reflection.dayFraction;
+    const point =
+      day * clock.dayLengthMs +
+      Math.min(clock.dayLengthMs - 1, Math.round(fraction * clock.dayLengthMs));
+    if (at >= point && (attention.reflection.lastDay ?? -1) < day)
+      reflection = { ...attention.reflection, lastDay: day };
+  }
+  const delivered =
+    due.length === 0
+      ? attention.delivered
+      : [...attention.delivered, ...due.map((s) => keyOf(s.type, s.key))].slice(
+          -deliveredWindow(policy),
+        );
+  const nextAttention: ResidentAttentionState = {
+    ...attention,
+    pending: remaining,
+    delivered,
+    deliveredToday,
+    reflection,
+  };
+  const experiences: ResidentExperience[] =
+    due.length === 0
+      ? []
+      : [
+          {
+            id: `interrupt-${turnId}`,
+            ownerId: actorId,
+            at,
+            kind: 'observation',
+            summary: `You woke for: ${due.map((signal) => signal.summary).join(' ')}`.slice(
+              0,
+              1000,
+            ),
+            sourceIds: due.map((signal) => `${signal.type}:${signal.key}`),
+            people: [],
+            provenance: 'firsthand',
+          },
+        ];
+  const unchanged =
+    due.length === 0 &&
+    reflection === attention.reflection &&
+    deliveredToday.day === attention.deliveredToday.day &&
+    deliveredToday.count === attention.deliveredToday.count;
+  if (unchanged) return;
+  return { attention: nextAttention, delivered: due, experiences };
 }

@@ -58,6 +58,8 @@ export type ResidentRoutine = {
   readonly spec: RoutineSpec;
   readonly status: 'draft' | 'active' | 'paused' | 'cancelled';
   readonly origin: 'resident' | 'founding-draft';
+  /** When the resident first wrote it; an occurrence whose window began earlier is not run. */
+  readonly createdAt?: number;
   readonly confirmedAt?: number;
   readonly lastOccurrence?: {
     readonly key: string;

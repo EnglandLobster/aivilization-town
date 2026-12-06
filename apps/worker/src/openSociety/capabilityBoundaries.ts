@@ -151,6 +151,12 @@ const declarations: readonly Declaration[] = [
   }),
   // [STAGE1-ROUTINES-ANCHOR] Track 3 only: declare routines.* here, with feature
   // 'resident-routines'. Wave 0 leaves this empty.
+  //
+  // Track 3 ships `ROUTINE_TOOLS_V1` but keeps the live catalog at v89, so these declarations stay
+  // out of `declarations` while `ROUTINE_TOOLS` is empty: `validateCapabilityBoundaries()` rejects
+  // a declaration with no catalogued tool as an orphan. Wave 2 spreads
+  // `ROUTINE_CAPABILITY_DECLARATIONS_V1` (below) into `declarations` in the same change that sets
+  // `ROUTINE_TOOLS = ROUTINE_TOOLS_V1` and bumps the catalog to v90.
   declare(
     'principals.list principals.read',
     query('authority/materials/premises/mobility/services/world', 'resource-principals', [
@@ -561,6 +567,37 @@ const declarations: readonly Declaration[] = [
       effects: ['worldEvents', 'residents'],
     },
   ),
+];
+/**
+ * Track 3's reviewed boundaries for the routine commands (the `[STAGE1-ROUTINES-ANCHOR]` block
+ * above explains why they are exported rather than live in Wave 1). Wave 2 spreads this exact list
+ * into `declarations` when it wires `ROUTINE_TOOLS_V1` and catalog v90.
+ */
+export type RoutineCapabilityDeclaration = Declaration;
+export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDeclaration[] = [
+  declare(
+    'routines.list',
+    query('scheduling/routines', 'resident-routines', ['authority', 'world-fact']),
+  ),
+  declare('routines.set routines.confirm routines.pause routines.resume routines.cancel', {
+    domain: 'scheduling/routines/world',
+    feature: 'resident-routines',
+    records: ['authority', 'world-fact'],
+    effects: ['residents'],
+    participation: 'personal-authorization',
+    changes:
+      'Only the authenticated resident’s own standing instructions: written terms, revision, draft/active/paused/cancelled status and the last occurrence outcome. A due occurrence later compiles an ordinary body intent under the same identity.',
+    neverImplies:
+      'A routine is not an action at the moment it is written, chooses no counterparty, price or destination beyond its written terms, grants no authority over resources, and never runs while its status is not active. Pausing or cancelling never touches an intent or activity already running.',
+  }),
+  declare('routines.reflection', {
+    ...authority('scheduling/routines', 'resident-routines', ['residents']),
+    records: ['authority', 'world-fact'],
+    changes:
+      'Only the authenticated resident’s own daily reflection minute inside the attention hook; the hook still owns deduplication and delivery.',
+    neverImplies:
+      'Setting a reflection time starts no activity, wakes nobody and grants no authority over another resident’s attention.',
+  }),
 ];
 const contracts = new Map<string, Boundary>();
 for (const { names, ...boundary } of declarations)

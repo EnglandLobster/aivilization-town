@@ -3,7 +3,7 @@ import { residentBusyUntil } from '../attention';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import type { ResidentBodyState } from './bodyTypes';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
-import type { ActivityStage, BodyIntent, BodyStopReason } from './bodyTypes';
+import type { ActivityStage, BodyIntent, BodyStartedActivity, BodyStopReason } from './bodyTypes';
 import { validateBodyIntent, type BodyIntentInput, type ValidatedBodyIntent } from './bodyIntent';
 import { checkLegTerms, type BodyRefusal, type LegCheck } from './bodyTerms';
 import { compileGo, type BodyStepPlan } from './bodyRoute';
@@ -98,6 +98,113 @@ export function stopIntent(
     stage: 'idle',
     stageSince: at,
   };
+}
+
+/** The activity or reservation this step actually started, from the post-commit world state. */
+export function startedFrom(
+  state: OpenSocietyState,
+  actorId: string,
+  pending: NonNullable<BodyIntent['pending']>,
+  now: number,
+): BodyStartedActivity | undefined {
+  const ride = state.world.publicTransit?.rides[actorId];
+  if (ride !== undefined && ride.departureAt > now && pending.request.name === 'transit.ride')
+    return {
+      kind: 'ride',
+      command: pending.request.name,
+      startedAt: ride.departureAt,
+      until: ride.arrivesAt,
+      fromStopId: ride.fromStopId,
+      toStopId: ride.toStopId,
+      bookingId: ride.id,
+    };
+  const journey = state.world.transitByAgent?.[actorId];
+  if (journey !== undefined && journey.arrivesAt > now && pending.request.name === 'world.move')
+    return {
+      kind: 'move',
+      command: pending.request.name,
+      startedAt: journey.departedAt,
+      until: journey.arrivesAt,
+      toStopId: journey.toLocationId,
+    };
+  const restId = state.world.residentRest?.activeByActor[actorId];
+  const rest = restId === undefined ? undefined : state.world.residentRest?.sessions[restId];
+  if (
+    rest !== undefined &&
+    rest.status === 'active' &&
+    rest.until > now &&
+    pending.request.name === 'world.sleep'
+  )
+    return {
+      kind: 'rest',
+      command: pending.request.name,
+      startedAt: rest.startedAt,
+      until: rest.until,
+      id: rest.id,
+    };
+  const studyId = state.world.residentStudy?.process.activeByActor[actorId];
+  const study =
+    studyId === undefined ? undefined : state.world.residentStudy?.process.sessions[studyId];
+  if (
+    study !== undefined &&
+    study.status === 'active' &&
+    study.until > now &&
+    pending.request.name === 'world.study'
+  )
+    return {
+      kind: 'study',
+      command: pending.request.name,
+      startedAt: study.startedAt,
+      until: study.until,
+      id: study.id,
+    };
+  const privateId = state.world.residentLabor?.process.activeByActor[actorId];
+  const privateSession =
+    privateId === undefined ? undefined : state.world.residentLabor?.process.sessions[privateId];
+  if (
+    privateSession !== undefined &&
+    privateSession.status === 'active' &&
+    privateSession.until > now &&
+    pending.request.name === 'world.work'
+  )
+    return {
+      kind: 'work',
+      command: pending.request.name,
+      startedAt: privateSession.startedAt,
+      until: privateSession.until,
+      id: privateSession.id,
+    };
+  const publicId = state.world.publicLabor?.process.activeByActor[actorId];
+  const publicSession =
+    publicId === undefined ? undefined : state.world.publicLabor?.process.sessions[publicId];
+  if (
+    publicSession !== undefined &&
+    publicSession.status === 'active' &&
+    publicSession.until > now &&
+    pending.request.name === 'world.work'
+  )
+    return {
+      kind: 'work',
+      command: pending.request.name,
+      startedAt: publicSession.startedAt,
+      until: publicSession.until,
+      id: publicSession.id,
+    };
+  const production = Object.values(state.world.materials?.productions ?? {}).find(
+    (job) => job.status === 'open' && job.session?.actorId === actorId,
+  );
+  if (
+    production !== undefined &&
+    (pending.request.name.startsWith('production.') || pending.request.name === 'production.gather')
+  )
+    return {
+      kind: 'production',
+      command: pending.request.name,
+      startedAt: production.session?.startedAt ?? now,
+      ...(production.session?.until === undefined ? {} : { until: production.session.until }),
+      id: production.id,
+    };
+  return undefined;
 }
 
 export function stageOf(state: OpenSocietyState, actorId: string): ActivityStageView {

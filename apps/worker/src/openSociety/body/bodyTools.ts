@@ -297,6 +297,14 @@ function bodyStop(
   // from the current leg and the activity's start boundary. This is a compatibility path, not the
   // normal identity match used for new intents.
   const legacy = (): BodyStartedActivity | undefined => {
+    // A freshly submitted intent has executed no step and owns nothing. Never infer an external
+    // booking or activity from a leg it has not run yet.
+    const executed =
+      intent.pending !== undefined ||
+      intent.step > 0 ||
+      intent.leg > 0 ||
+      intent.stage !== 'leaving';
+    if (!executed) return undefined;
     if (leg?.kind === 'go' && ride !== undefined) {
       if (
         boundStop('fromStopId') === ride.fromStopId &&
@@ -310,6 +318,7 @@ function bodyStop(
           until: ride.arrivesAt,
           fromStopId: ride.fromStopId,
           toStopId: ride.toStopId,
+          bookingId: ride.id,
         };
     }
     if (leg?.kind === 'go' && journey !== undefined && journey.departedAt === intent.stageSince)
@@ -401,10 +410,12 @@ function bodyStop(
       return stopped('idle', 'Your ride is no longer waiting; nothing is left.');
     }
     if (
-      ride.fromStopId !== started.fromStopId ||
-      ride.toStopId !== started.toStopId ||
-      ride.arrivesAt !== started.until ||
-      ride.departureAt !== started.startedAt
+      started.bookingId !== undefined
+        ? ride.id !== started.bookingId
+        : ride.fromStopId !== started.fromStopId ||
+          ride.toStopId !== started.toStopId ||
+          ride.arrivesAt !== started.until ||
+          ride.departureAt !== started.startedAt
     )
       return other();
     if (state.world.publicTransit?.policy.rideCancellation === undefined)
@@ -479,6 +490,8 @@ function bodyStop(
       return production === undefined
         ? stopped('idle', 'Your batch is no longer running; nothing is left to stop.')
         : other();
+    if (productionJob?.session?.startedAt !== started.startedAt)
+      return stopped('idle', 'That work session has already been replaced.');
     const result = invokeStop(
       invoke,
       actorId,

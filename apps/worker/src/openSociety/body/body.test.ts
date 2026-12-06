@@ -10,7 +10,7 @@ import { digest, OpenSocietyJournal } from '../journal';
 import { bindLegTerms, checkLegTerms, resolveTownTime } from './bodyTerms';
 import { runDueBody } from './bodyExecutor';
 import { fireDueRoutines } from '../routines/routineScheduler';
-import { consumeDeliveredInterrupts } from '../interrupts/interruptDelivery';
+import { consumeDeliveredInterrupts, withInterruptSignals } from '../interrupts/interruptDelivery';
 import { residentActivityStage } from './activityStage';
 import { compileGo } from './bodyRoute';
 import type { BodyIntent } from './bodyTypes';
@@ -35,6 +35,7 @@ type TownInput = {
   body?: unknown;
   routines?: boolean;
   publicServices?: boolean;
+  townFacilities?: boolean;
   market?: boolean;
   treasury?: number;
 };
@@ -49,6 +50,7 @@ function manifestFor(input: TownInput = {}): OpenSocietyManifest {
     interrupts: true,
     ...(input.routines ? { routines: true } : {}),
     ...(input.publicServices ? { publicServices: true } : {}),
+    ...(input.townFacilities ? { townFacilities: true } : {}),
     ammExecution: true,
     ...(districts >= 2 ? { transit: true, transitRideCancel: true } : {}),
     ...(input.market ? { marketStreet: true, counterSales: true, publicRegistries: true } : {}),
@@ -1893,4 +1895,257 @@ test('body.stop settles a production session started by a gather leg', () => {
     (job) => job.id === production!.id,
   );
   expect(after?.session?.actorId).not.toBe(a);
+});
+
+test('an immediate stop in the invoke commit keeps the started production generation', () => {
+  const t = open(manifestFor({ routines: true, inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  const mutable = t.r.state as unknown as {
+    world: {
+      agents: Record<string, { physiology: Record<string, number> }>;
+      materials: { productions: Record<string, unknown> };
+    };
+    residents: Record<string, { body?: { intent?: Record<string, unknown> } }>;
+    interruptClock?: unknown;
+  };
+  const beforeAgent = mutable.world.agents[a]!;
+  mutable.world.agents[a] = {
+    ...beforeAgent,
+    physiology: { ...beforeAgent.physiology, satiety: 100 },
+  };
+  mutable.residents[a]!.body = {
+    intent: {
+      version: 'resident-body-v1',
+      id: 'atomic-production',
+      origin: { kind: 'resident' },
+      note: 'x',
+      createdAt: now,
+      createdRevision: t.r.state.revision,
+      validUntil: now + 3_600_000,
+      legs: [
+        { kind: 'raw', step: { capability: 'production.create', command: 'x', arguments: {} } },
+      ],
+      bound: [null],
+      leg: 0,
+      step: 0,
+      status: 'active',
+      stage: 'producing',
+      stageSince: now,
+      pending: {
+        leg: 0,
+        step: 0,
+        request: {
+          name: 'production.create',
+          arguments: { recipeId: 'r', quantity: 1 },
+          requestId: 'atomic-production-step',
+        },
+      },
+    },
+  };
+  const after = {
+    ...t.r.state,
+    world: {
+      ...t.r.state.world,
+      agents: {
+        ...t.r.state.world.agents,
+        [a]: {
+          ...t.r.state.world.agents[a]!,
+          physiology: { ...t.r.state.world.agents[a]!.physiology, satiety: 10 },
+        },
+      },
+      materials: {
+        ...t.r.state.world.materials!,
+        productions: {
+          'flour-batch': {
+            id: 'flour-batch',
+            status: 'open',
+            session: { actorId: a, startedAt: now, until: now + 60_000 },
+          },
+        },
+      },
+    },
+  } as unknown as typeof t.r.state;
+  const out = withInterruptSignals(t.r.state, t.r.manifest.policy, {}, 'system', now, after, {});
+  const stopped = out.residents!.find((entry) => entry.actorId === a)!;
+  expect(stopped.body?.intent?.status).toBe('stopped');
+  expect(stopped.body?.intent?.stop?.reason).toBe('interrupted');
+  expect(stopped.body?.intent?.pending).toBeUndefined();
+  expect(stopped.body?.intent?.started).toMatchObject({
+    kind: 'production',
+    id: 'flour-batch',
+    startedAt: now,
+  });
+});
+
+test('townFacilities study binds the planned school, then studies there', () => {
+  const t = open(
+    manifestFor({ at: 'workshop', publicServices: true, townFacilities: true, inventory: {} }),
+  );
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  const result = t.call(a, 'body.plan', {
+    note: '去学校',
+    validUntil: now + 86_400_000,
+    legs: [
+      { kind: 'go', to: 'school', travel: { mode: 'walk' } },
+      { kind: 'study', until: now + 3_600_000 },
+    ],
+  });
+  expect(result.ok, result.error).toBe(true);
+  expect(t.body(a)?.bound[1]).toMatchObject({ exact: { locationId: 'school' } });
+  t.run(60);
+  expect(t.r.state.world.agents[a]!.locationId).toBe('school');
+  const intent = t.body(a)!;
+  expect(JSON.stringify(intent.stop ?? null)).not.toContain('terms-changed');
+});
+
+test('raw world.move advances the planned location for a following raw study', () => {
+  const t = open(
+    manifestFor({ at: 'workshop', publicServices: true, townFacilities: true, inventory: {} }),
+  );
+  const a = t.ids[0]!;
+  const result = t.call(a, 'schedule.plan', {
+    id: 'raw-study',
+    note: '走到学校再上课',
+    steps: [
+      'town travel go --target-location-id school',
+      'town education study --duration-seconds 600',
+    ],
+  });
+  expect(result.ok, result.error).toBe(true);
+  t.run(60);
+  expect(t.r.state.world.agents[a]!.locationId).toBe('school');
+  const intent = t.body(a)!;
+  expect(JSON.stringify(intent.stop ?? null)).not.toContain('terms-changed');
+});
+
+test('an auto walk does not cross districts after the start location changed', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.r.beginTurn(a);
+  const plan = t.r.invoke(a, {
+    name: 'body.plan',
+    arguments: {
+      note: '原地',
+      validUntil: now + 86_400_000,
+      legs: [
+        {
+          kind: 'go',
+          to: 'town-square',
+          travel: { mode: 'auto', walkUpToMinutes: 0, maxFare: 10, ifUnavailable: 'stop' },
+        },
+      ],
+    },
+    requestId: 'auto-origin-plan',
+  });
+  expect(plan.ok, plan.error).toBe(true);
+  const move = t.r.invoke(a, {
+    name: 'world.move',
+    arguments: { targetLocationId: 'town-square-d02' },
+    requestId: 'manual-cross-district',
+  });
+  expect(move.ok, move.error).toBe(true);
+  t.r.finishTurn(a, { summary: 'manual move before body runs' });
+  t.run(30);
+  expect(t.r.state.world.agents[a]!.locationId).toBe('town-square-d02');
+  expect(t.body(a)?.stop?.reason).toBe('state-drifted');
+});
+
+test('body.stop does not cancel an independent rebooking of the same departure', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  t.ok(a, 'body.plan', {
+    note: '坐车',
+    validUntil: t.r.state.world.clock.now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'town-square-d02',
+        travel: { mode: 'transit', maxFare: 10, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  const first = t.r.state.world.publicTransit!.rides[a]!;
+  t.ok(a, 'transit.cancel', {});
+  t.ok(a, 'transit.ride', { toStopId: 'town-square-d02' });
+  const second = t.r.state.world.publicTransit!.rides[a]!;
+  expect(second.id).not.toBe(first.id);
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect((result.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.publicTransit!.rides[a]?.id).toBe(second.id);
+});
+
+test('body.stop never claims a ride booked directly before the body ran', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.r.beginTurn(a);
+  expect(
+    t.r.invoke(a, {
+      name: 'body.plan',
+      arguments: {
+        note: '稍后坐车',
+        validUntil: now + 86_400_000,
+        legs: [
+          {
+            kind: 'go',
+            to: 'town-square-d02',
+            travel: { mode: 'transit', maxFare: 10, ifUnavailable: 'stop' },
+          },
+        ],
+      },
+      requestId: 'zero-step-plan',
+    }).ok,
+  ).toBe(true);
+  expect(
+    t.r.invoke(a, {
+      name: 'transit.ride',
+      arguments: { toStopId: 'town-square-d02' },
+      requestId: 'direct-ride',
+    }).ok,
+  ).toBe(true);
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
+  const stopped = t.r.invoke(a, {
+    name: 'body.stop',
+    arguments: {},
+    requestId: 'stop-zero-step',
+  });
+  t.r.finishTurn(a, { summary: 'stop before body ran' });
+  expect(stopped.ok, stopped.error).toBe(true);
+  expect((stopped.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.r.state.world.publicTransit!.rides[a]?.id).toBe(ride.id);
+});
+
+test('body.stop does not end a production session restarted independently on the same batch', () => {
+  const t = open(manifestFor({ inventory: {} }));
+  const a = t.ids[0]!;
+  const now = t.r.state.world.clock.now;
+  t.ok(a, 'body.plan', {
+    note: '采苹果',
+    validUntil: now + 3_600_000,
+    legs: [{ kind: 'gather', sourceId: 'source-apple', forSeconds: 120 }],
+  });
+  const batch = Object.values(t.r.state.world.materials!.productions).find(
+    (job) => job.session?.actorId === a,
+  )!;
+  const bodyStartedAt = batch.session!.startedAt;
+  t.ok(a, 'production.leave', {
+    id: batch.id,
+    expectedRevision: t.r.state.world.materials!.productions[batch.id]!.revision,
+  });
+  expect(t.r.advanceTime(1000, 'one-second-later').ok).toBe(true);
+  const revision = t.r.state.world.materials!.productions[batch.id]!.revision;
+  t.ok(a, 'production.start', {
+    id: batch.id,
+    expectedRevision: revision,
+    forSeconds: 1,
+  });
+  const restarted = t.r.state.world.materials!.productions[batch.id]!.session!;
+  expect(restarted.startedAt).not.toBe(bodyStartedAt);
+  const result = t.call(a, 'body.stop', {});
+  expect(result.ok, result.error).toBe(true);
+  expect(t.r.state.world.materials!.productions[batch.id]!.session?.actorId).toBe(a);
 });

@@ -933,3 +933,66 @@ test('one batch keeps the latest cumulative wage summary for the same session', 
   expect(notices).toHaveLength(1);
   expect(notices[0]!.summary).toContain('9 in total');
 });
+
+test('a next-day notice does not reset the current day budget before it is consumed', () => {
+  const t = town();
+  const now = 23 * HOUR + 30 * MINUTE;
+  const nextDay = 24 * HOUR + 30 * MINUTE;
+  const state = mutable(t.runtime.state);
+  state.world.clock.now = now;
+  state.world.activityTimeByAgent[t.a] = {
+    activity: 'sleep',
+    agentId: t.a,
+    startedAt: 22 * HOUR + 30 * MINUTE,
+    availableAt: 26 * HOUR,
+    settlementTiming: 'effects-during-activity',
+    commandType: 'AgentSleep',
+    durationSeconds: 3 * 3600,
+    policyVersion: 'resident-activity-progress-v1',
+    committedAt: 22 * HOUR + 30 * MINUTE,
+  } as never;
+  setResident(state, t.a, {
+    ...state.residents[t.a]!,
+    nextWakeAt: 26 * HOUR,
+    attention: {
+      pending: [],
+      suppressed: 0,
+      delivered: [],
+      deliveredToday: { day: 0, count: 12 },
+      reflection: { dayFraction: 20 / 24 },
+    },
+  });
+  const first = withInterruptSignals(
+    state,
+    t.manifest.policy,
+    { worldEvents: [arrears(t.a, 0, 0, 5)] },
+    'system',
+    now,
+    undefined,
+    t.clock(),
+  );
+  const afterFirst = first.residents!.find((entry) => entry.actorId === t.a)!;
+  expect(afterFirst.attention!.pending[0]!.deliverAt).toBe(nextDay);
+  expect(afterFirst.attention!.deliveredToday).toEqual({ day: 0, count: 12 });
+
+  // Stop resting and try another notice on the same day; today's 12/12 is still spent.
+  const applied = mutable(state);
+  for (const resident of first.residents ?? []) setResident(applied, resident.actorId, resident);
+  const { [t.a]: _removed, ...idleActivities } = applied.world.activityTimeByAgent;
+  void _removed;
+  applied.world.activityTimeByAgent = idleActivities;
+  applied.world.clock.now = 23 * HOUR + 35 * MINUTE;
+  const second = withInterruptSignals(
+    applied,
+    t.manifest.policy,
+    { worldEvents: [arrears(t.a, 1, 0, 3)] },
+    'system',
+    applied.world.clock.now,
+    undefined,
+    t.clock(),
+  );
+  const afterSecond = second.residents!.find((entry) => entry.actorId === t.a)!;
+  expect(afterSecond.attention!.suppressed).toBe(1);
+  expect(afterSecond.attention!.deliveredToday).toEqual({ day: 0, count: 12 });
+  expect(afterSecond.nextWakeAt).toBe(nextDay);
+});

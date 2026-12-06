@@ -13,7 +13,7 @@ import type {
   ResidentAttentionState,
 } from './interruptTypes';
 import { nextCheckpointAt, townDayIndex } from './checkpoints';
-import { stopIntent } from '../body/bodyContract';
+import { startedFrom, stopIntent } from '../body/bodyContract';
 
 /** How many recently delivered keys are remembered per resident (bounded deduplication). */
 const deliveredWindow = (policy: OpenAgentPolicy): number =>
@@ -52,14 +52,23 @@ function stopInterruptedIntent(
   resident: ResidentRuntimeState,
   at: number,
   signalKey: string,
+  after?: OpenSocietyState,
 ): ResidentRuntimeState {
   const intent = resident.body?.intent;
   if (intent === undefined || intent.status !== 'active') return resident;
+  const stopped = stopIntent(intent, 'interrupted', at, { signal: signalKey }, signalKey);
+  // The interrupt lands in the same durable commit as the command that caused it. Capture the
+  // activity/booking the step just started here, so a crash before `body.progressed` reopens with
+  // ownership intact instead of a terminal intent that cannot stop its own production session.
+  const started =
+    intent.pending === undefined || after === undefined
+      ? undefined
+      : startedFrom(after, resident.actorId, intent.pending, at);
   return {
     ...resident,
     body: {
       ...resident.body,
-      intent: stopIntent(intent, 'interrupted', at, { signal: signalKey }, signalKey),
+      intent: started === undefined ? stopped : { ...stopped, started },
     },
   };
 }
@@ -141,11 +150,9 @@ export function withInterruptSignals(
         ? align(base, clock.wakeGridQuantumMs)
         : (nextCheckpointAt(state, signal.residentId, base, clock) ??
           align(base, clock.wakeGridQuantumMs));
+    // `day` is the delivery day, used for reservation checks only. Never replace the persisted
+    // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
-    let deliveredToday = attention.deliveredToday;
-    if (day !== undefined) {
-      deliveredToday = deliveredToday.day === day ? deliveredToday : { day, count: 0 };
-    }
     if (attention.pending.length >= policy.interrupts.maxPendingSignals) {
       // Keep a reserved lane for immediate signals (a physiological crossing must never be
       // dropped by a queue of checkpoint notices). Only notices are capped.
@@ -173,7 +180,8 @@ export function withInterruptSignals(
           )
           .map((pending) => pending.deliverAt),
       );
-      if (deliveredToday.count + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
+      const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
+      if (used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
         throttled = true;
     }
     const persisted: InterruptSignal = {
@@ -189,10 +197,10 @@ export function withInterruptSignals(
       ...attention,
       pending: [...attention.pending, persisted],
       suppressed: attention.suppressed + (throttled ? 1 : 0),
-      deliveredToday,
+      deliveredToday: attention.deliveredToday,
     };
     let next: ResidentRuntimeState = { ...resident, attention: nextAttention };
-    if (signal.urgency === 'immediate') next = stopInterruptedIntent(next, at, key);
+    if (signal.urgency === 'immediate') next = stopInterruptedIntent(next, at, key, after);
     if (!throttled) {
       const reason = `interrupt:${signal.type}:${signal.key}`;
       if (next.wakeReason === 'turn-active') {
@@ -246,7 +254,6 @@ export function consumeDeliveredInterrupts(
   const remaining = attention.pending.filter((signal) => signal.deliverAt > at);
   const day = townDayIndex(at, clock.dayLengthMs);
   let deliveredToday = attention.deliveredToday;
-  if (day !== undefined && deliveredToday.day !== day) deliveredToday = { day, count: 0 };
   if (day !== undefined && due.length > 0) {
     // Only an opportunity actually caused by a checkpoint signal spends the daily budget. A
     // regular wake that happens to consume a suppressed notice does not become a checkpoint wake.
@@ -256,7 +263,11 @@ export function consumeDeliveredInterrupts(
         wakeReason !== undefined &&
         wakeReason.includes(`${signal.type}:${signal.key}`),
     );
-    if (caused) deliveredToday = { day, count: deliveredToday.count + 1 };
+    if (caused)
+      deliveredToday =
+        attention.deliveredToday.day === day
+          ? { day, count: attention.deliveredToday.count + 1 }
+          : { day, count: 1 };
   }
   let reflection = attention.reflection;
   if (day !== undefined && clock.dayLengthMs !== undefined) {

@@ -266,6 +266,14 @@ export function validateBodyIntent(
     };
   // Feasibility: only what is certainly impossible now, never a change to what was asked. A leg's
   // planned origin is the previous `go` destination, not the resident's current place.
+  const nextPlanned = (leg: (typeof legs)[number]): string | undefined =>
+    leg.kind === 'go'
+      ? leg.to
+      : leg.kind === 'raw' &&
+          leg.step.capability === 'world.move' &&
+          typeof leg.step.arguments.targetLocationId === 'string'
+        ? leg.step.arguments.targetLocationId
+        : undefined;
   let plannedLocationId: string | undefined = state.world.agents[actorId]?.locationId ?? undefined;
   for (const [index, leg] of legs.entries()) {
     if (leg.kind === 'go') {
@@ -360,7 +368,8 @@ export function validateBodyIntent(
         facts: { leg: index, ...terms.facts },
         data: { leg: index, ...terms.facts },
       };
-    if (leg.kind === 'go') plannedLocationId = leg.to;
+    const next = nextPlanned(leg);
+    if (next !== undefined) plannedLocationId = next;
   }
   let boundPlannedLocationId: string | undefined =
     state.world.agents[actorId]?.locationId ?? undefined;
@@ -374,7 +383,8 @@ export function validateBodyIntent(
       policy,
       boundPlannedLocationId,
     );
-    if (leg.kind === 'go') boundPlannedLocationId = leg.to;
+    const next = nextPlanned(leg);
+    if (next !== undefined) boundPlannedLocationId = next;
     return terms.ok ? terms.terms : null;
   });
   const id = input.id ?? `body-${digest([actorId, requestId ?? String(now)]).slice(0, 12)}`;

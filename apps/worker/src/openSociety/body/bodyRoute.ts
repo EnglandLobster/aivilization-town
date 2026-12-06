@@ -182,6 +182,13 @@ export function compileGo(
 ): { ok: true; plan?: BodyStepPlan; done?: true } | RouteFailure {
   const world = state.world;
   const here: string = world.agents[actorId]?.locationId ?? '';
+  const boundOrigin = typeof bound?.exact.origin === 'string' ? bound.exact.origin : undefined;
+  if (step === 0 && boundOrigin !== undefined && here !== boundOrigin)
+    return {
+      ok: false,
+      reason: 'state-drifted',
+      facts: { origin: boundOrigin, here },
+    };
   const boundMode = typeof bound?.exact.mode === 'string' ? bound.exact.mode : undefined;
   const mode =
     boundMode === 'walk' || boundMode === 'transit'

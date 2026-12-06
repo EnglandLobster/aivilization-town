@@ -174,6 +174,8 @@ export type BodyStartedActivity = {
   readonly id?: string;
   readonly fromStopId?: string;
   readonly toStopId?: string;
+  /** The transit booking ID, so a later independent booking of the same departure is distinct. */
+  readonly bookingId?: string;
 };
 
 export type BodyIntent = {

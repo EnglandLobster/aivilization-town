@@ -77,6 +77,29 @@ const productionOf = (state: OpenSocietyState, id: string) =>
 const sourceOf = (state: OpenSocietyState, id: string) =>
   state.world.materials?.extraction?.sources[id];
 
+/** Quote study and its teaching station at a planned place (a shallow agent projection). */
+function studyAt(
+  state: OpenSocietyState,
+  actorId: string,
+  durationSeconds: number,
+  locationId: string | null,
+) {
+  const world = state.world;
+  const agent = world.agents[actorId];
+  const projected =
+    locationId === null || agent === undefined
+      ? world
+      : ({
+          ...world,
+          agents: { ...world.agents, [actorId]: { ...agent, locationId } },
+        } as typeof world);
+  const quote = quoteResidentStudy(projected, actorId, durationSeconds);
+  const station = townFacilitiesOn(projected)
+    ? serviceStationUse(projected, actorId, 'teachingStations', durationSeconds)
+    : undefined;
+  return { quote, station };
+}
+
 /**
  * Bind the terms of one leg as they stand now. `null` means the leg commits no external terms
  * (a walk, eating your own food, giving something away). A failure refuses the whole intent.
@@ -96,13 +119,20 @@ export function bindLegTerms(
     case 'go': {
       const mode = travelModeAt(state, actorId, leg.to, leg.travel, plannedLocationId);
       if (typeof mode === 'object') return mode;
-      if (mode === 'walk') return { ok: true, terms: { exact: { mode: 'walk' }, bounds: {} } };
+      const origin = plannedLocationId ?? world.agents[actorId]?.locationId ?? null;
+      if (mode === 'walk')
+        return { ok: true, terms: { exact: { mode: 'walk', origin }, bounds: {} } };
       const pair = chooseTransitPair(state, actorId, leg.to, now, plannedLocationId);
       if ('ok' in pair) return pair;
       return {
         ok: true,
         terms: {
-          exact: { mode: 'transit', fromStopId: pair.fromStopId, toStopId: pair.toStopId },
+          exact: {
+            mode: 'transit',
+            origin,
+            fromStopId: pair.fromStopId,
+            toStopId: pair.toStopId,
+          },
           bounds: transitUsesFare(leg.travel) ? { maxFare: leg.travel.maxFare } : {},
         },
       };
@@ -292,12 +322,9 @@ export function bindLegTerms(
           },
         };
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
-      const quote = quoteResidentStudy(state.world, actorId, durationSeconds);
+      const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted)
         return { ok: false, reason: `refused:${quote.reason}`, facts: { reason: quote.reason } };
-      const station = townFacilitiesOn(state.world)
-        ? serviceStationUse(state.world, actorId, 'teachingStations', durationSeconds)
-        : undefined;
       if (station !== undefined && !station.accepted)
         return {
           ok: false,
@@ -390,7 +417,7 @@ export function bindLegTerms(
       };
     }
     case 'raw':
-      return rawTerms(state, actorId, leg.step, now, dayLengthMs, policy);
+      return rawTerms(state, actorId, leg.step, now, dayLengthMs, policy, plannedLocationId);
   }
 }
 
@@ -402,6 +429,7 @@ function rawTerms(
   now: number,
   dayLengthMs: number | undefined,
   policy: { readonly maxWalkLegMs: number },
+  plannedLocationId?: string,
 ): LegTerms {
   const args = step.arguments;
   const num = (key: string): number | undefined =>
@@ -509,19 +537,24 @@ function rawTerms(
         exact.enterpriseId = str('enterpriseId') ?? null;
       }
       if (step.capability === 'world.study') {
-        exact.locationId = state.world.agents[actorId]?.locationId ?? null;
+        const locationId = plannedLocationId ?? state.world.agents[actorId]?.locationId ?? null;
+        exact.locationId = locationId;
         const study = state.world.residentStudy;
         if (study === undefined || exact.locationId === null)
           return fail('state-drifted', { capability: step.capability, study: study !== undefined });
-        const quote = quoteResidentStudy(state.world, actorId, durationSeconds);
+        const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
         if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
+        if (station !== undefined && !station.accepted)
+          return fail(`refused:${station.reason}`, { reason: station.reason, locationId });
         exact.provider = study.configuration.source.sourceId;
         exact.model = quote.terms.modelVersion;
+        const charge =
+          station !== undefined && station.accepted && station.charge ? station.charge.amount : 0;
         return {
           ok: true,
           terms: {
             exact,
-            bounds: { maxTuition: quote.terms.allocation.residentMicros / 1e6 },
+            bounds: { maxTuition: quote.terms.allocation.residentMicros / 1e6 + charge },
           },
         };
       }
@@ -693,10 +726,6 @@ export function checkLegTerms(
             maxWalkLegMs: policy.maxWalkLegMs,
             to,
           });
-        if (mode === 'walk') {
-          const changed = changedFields(exact ?? {}, { mode: 'walk' });
-          if (changed.length) return termsChanged(changed);
-        }
         return { ok: true, fill: {} };
       }
       const transit = world.publicTransit;
@@ -871,11 +900,8 @@ export function checkLegTerms(
       if (study === undefined || locationId === null)
         return fail('state-drifted', { study: study !== undefined, locationId });
       const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
-      const quote = quoteResidentStudy(world, actorId, durationSeconds);
+      const { quote, station } = studyAt(state, actorId, durationSeconds, locationId);
       if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
-      const station = townFacilitiesOn(world)
-        ? serviceStationUse(world, actorId, 'teachingStations', durationSeconds)
-        : undefined;
       if (station !== undefined && !station.accepted)
         return fail(`refused:${station.reason}`, { reason: station.reason, locationId });
       const current = {

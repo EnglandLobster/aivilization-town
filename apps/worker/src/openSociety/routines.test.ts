@@ -355,7 +355,7 @@ test('eating with no own food costs nothing and produces a food-out signal', () 
   expect(foodOutInterruptSource.urgency).toBe('immediate');
   expect(signals).toHaveLength(1);
   expect(signals[0]!.residentId).toBe(t.a);
-  expect(signals[0]!.signal.key).toBe('food-out:eat');
+  expect(signals[0]!.signal.key).toBe('food-out:eat:day-0');
 });
 
 test('sleep fires at its clock time, defers while a body intent runs, and resumes next window', () => {
@@ -580,7 +580,7 @@ test('a watch routine produces a self-condition signal and never an intent', () 
     clock: { dayLengthMs: DAY },
   });
   expect(signals).toHaveLength(1);
-  expect(signals[0]!.signal).toMatchObject({ key: 'watch:watch-apple:above' });
+  expect(signals[0]!.signal).toMatchObject({ key: 'self-condition:watch-apple:above:day-0' });
   expect(signals[0]!.signal.summary).toContain('15');
 
   // The scheduler never compiles a watch occurrence into a body intent.

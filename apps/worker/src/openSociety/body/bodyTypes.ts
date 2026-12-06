@@ -115,6 +115,11 @@ export type BoundLegTerms = {
     minCurrencyOut?: number;
     maxCurrencyIn?: number;
     maxTotal?: number;
+    /** The most personal tuition this course may charge (study). */
+    maxTuition?: number;
+    /** The largest single trade spend/paper value a raw step was approved for. */
+    maxTradeCurrencyIn?: number;
+    minTradeCurrencyOut?: number;
   }>;
 };
 
@@ -159,6 +164,18 @@ export type ActivityStage =
   | 'delivering'
   | 'producing';
 
+export type BodyStartedActivity = {
+  readonly kind: 'rest' | 'study' | 'work' | 'production' | 'ride' | 'move';
+  /** The command that started it, for the hand-back facts. */
+  readonly command: string;
+  readonly startedAt: number;
+  readonly until?: number;
+  /** Production ID, or the ride's boarding stop when it helps identify the reservation. */
+  readonly id?: string;
+  readonly fromStopId?: string;
+  readonly toStopId?: string;
+};
+
 export type BodyIntent = {
   readonly version: 'resident-body-v1';
   readonly id: string;
@@ -176,6 +193,12 @@ export type BodyIntent = {
   readonly leg: number;
   /** Step index within the current leg (`go` may compile into several steps). */
   readonly step: number;
+  /**
+   * The activity/reservation this chain actually started, so `body.stop` touches only what the
+   * chain created and never a later independent booking or activity. Kept after completion while
+   * the activity it names may still be running.
+   */
+  readonly started?: BodyStartedActivity;
   /**
    * The already-compiled next step, persisted before it is invoked (roll-forward): a restart
    * replays this exact request instead of recomputing it from possibly changed state.

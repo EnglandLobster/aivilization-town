@@ -1,5 +1,6 @@
 import { effectiveController, personallyControls } from '@aivilization/authority';
 import { materialProductionWorkWindow } from '@aivilization/materials';
+import { quoteResidentStudy, serviceStationUse, townFacilitiesOn } from '@aivilization/world';
 import type {
   BodyLeg,
   BodyStopReason,
@@ -8,7 +9,7 @@ import type {
   TravelRule,
 } from './bodyTypes';
 import type { OpenSocietyState, ResidentActionPlanStep } from '../types';
-import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+import { chooseTransitPair, travelModeAt, walkMsBetween } from './bodyRoute';
 import { parseTownClock } from '@aivilization/society';
 
 /**
@@ -75,16 +76,6 @@ const productionOf = (state: OpenSocietyState, id: string) =>
 const sourceOf = (state: OpenSocietyState, id: string) =>
   state.world.materials?.extraction?.sources[id];
 
-/** The mechanical placeholder tokens an action-plan step may carry. */
-const placeholder = (key: string, value: unknown) => {
-  if ((key === 'expectedRevision' || key === 'sourceRevision') && value === 'current') return true;
-  return key === 'until' && value === 'complete';
-};
-const staticArguments = (step: ResidentActionPlanStep) =>
-  Object.fromEntries(
-    Object.entries(step.arguments).filter(([key, value]) => !placeholder(key, value)),
-  );
-
 /**
  * Bind the terms of one leg as they stand now. `null` means the leg commits no external terms
  * (a walk, eating your own food, giving something away). A failure refuses the whole intent.
@@ -95,18 +86,21 @@ export function bindLegTerms(
   leg: BodyLeg,
   now: number,
   dayLengthMs: number | undefined,
+  policy: { readonly maxWalkLegMs: number } = { maxWalkLegMs: Number.MAX_SAFE_INTEGER },
 ): LegTerms {
   const world = state.world;
   const actor = world.agents[actorId];
   switch (leg.kind) {
     case 'go': {
-      if (leg.travel.mode === 'walk') return { ok: true, terms: null };
+      const mode = travelModeAt(state, actorId, leg.to, leg.travel);
+      if (typeof mode === 'object') return mode;
+      if (mode === 'walk') return { ok: true, terms: { exact: { mode: 'walk' }, bounds: {} } };
       const pair = chooseTransitPair(state, actorId, leg.to, now);
       if ('ok' in pair) return pair;
       return {
         ok: true,
         terms: {
-          exact: { fromStopId: pair.fromStopId, toStopId: pair.toStopId },
+          exact: { mode: 'transit', fromStopId: pair.fromStopId, toStopId: pair.toStopId },
           bounds: transitUsesFare(leg.travel) ? { maxFare: leg.travel.maxFare } : {},
         },
       };
@@ -181,6 +175,16 @@ export function bindLegTerms(
           reason: 'state-drifted',
           facts: { offerId: leg.offerId, missing: true },
         };
+      if (leg.offerRevision !== offer.revision)
+        return {
+          ok: false,
+          reason: 'terms-changed',
+          facts: {
+            offerId: leg.offerId,
+            offerRevision: leg.offerRevision,
+            revision: offer.revision,
+          },
+        };
       if (!offer.active || offer.counter !== true)
         return {
           ok: false,
@@ -215,6 +219,16 @@ export function bindLegTerms(
           ok: false,
           reason: 'state-drifted',
           facts: { orderId: leg.orderId, missing: true },
+        };
+      if (leg.orderRevision !== order.revision)
+        return {
+          ok: false,
+          reason: 'terms-changed',
+          facts: {
+            orderId: leg.orderId,
+            orderRevision: leg.orderRevision,
+            revision: order.revision,
+          },
         };
       if (order.sellerId !== actorId)
         return {
@@ -251,8 +265,7 @@ export function bindLegTerms(
         ok: true,
         terms: { exact: { commodity: leg.commodity, quantity: leg.quantity }, bounds: {} },
       };
-    case 'sleep':
-    case 'study': {
+    case 'sleep': {
       const until = resolveTownTime(leg.until, now, dayLengthMs);
       if (until === undefined)
         return {
@@ -261,6 +274,48 @@ export function bindLegTerms(
           facts: { until: leg.until, unreadable: true },
         };
       return { ok: true, terms: { exact: { until }, bounds: {} } };
+    }
+    case 'study': {
+      const study = state.world.residentStudy;
+      const until = resolveTownTime(leg.until, now, dayLengthMs);
+      const locationId = actor?.locationId ?? null;
+      if (until === undefined || study === undefined || locationId === null)
+        return {
+          ok: false,
+          reason: 'state-drifted',
+          facts: {
+            until: leg.until,
+            study: study !== undefined,
+            locationId,
+          },
+        };
+      const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
+      const quote = quoteResidentStudy(state.world, actorId, durationSeconds);
+      if (!quote.accepted)
+        return { ok: false, reason: `refused:${quote.reason}`, facts: { reason: quote.reason } };
+      const station = townFacilitiesOn(state.world)
+        ? serviceStationUse(state.world, actorId, 'teachingStations', durationSeconds)
+        : undefined;
+      if (station !== undefined && !station.accepted)
+        return {
+          ok: false,
+          reason: `refused:${station.reason}`,
+          facts: { reason: station.reason, locationId },
+        };
+      const tuition = quote.terms.allocation.residentMicros / 1e6;
+      const charge = station?.accepted && station.charge ? station.charge.amount : 0;
+      return {
+        ok: true,
+        terms: {
+          exact: {
+            until,
+            locationId,
+            provider: study.configuration.source.sourceId,
+            model: quote.terms.modelVersion,
+          },
+          bounds: { maxTuition: tuition + charge },
+        },
+      };
     }
     case 'work': {
       const until = resolveTownTime(leg.until, now, dayLengthMs);
@@ -333,16 +388,222 @@ export function bindLegTerms(
       };
     }
     case 'raw':
+      return rawTerms(state, actorId, leg.step, now, dayLengthMs, policy);
+  }
+}
+
+/** The guarded substantive terms of one raw schedule-plan step, or a refusal. */
+function rawTerms(
+  state: OpenSocietyState,
+  actorId: string,
+  step: ResidentActionPlanStep,
+  now: number,
+  dayLengthMs: number | undefined,
+  policy: { readonly maxWalkLegMs: number },
+): LegTerms {
+  const args = step.arguments;
+  const num = (key: string): number | undefined =>
+    typeof args[key] === 'number' && Number.isFinite(args[key]) ? args[key] : undefined;
+  const str = (key: string): string | undefined =>
+    typeof args[key] === 'string' ? args[key] : undefined;
+  const bound = (key: string): number => {
+    const value = num(key);
+    return value === undefined ? Number.NaN : value;
+  };
+  switch (step.capability) {
+    case 'world.trade': {
+      const side = str('side');
+      const commodityName = str('commodityName');
+      const quantity = num('quantity');
+      if (
+        !commodityName ||
+        quantity === undefined ||
+        quantity <= 0 ||
+        (side !== 'buy' && side !== 'sell')
+      )
+        return fail('refused:raw-trade-incomplete', { capability: step.capability });
+      if (side === 'buy' && !Number.isFinite(bound('maxCurrencyIn')))
+        return fail('refused:raw-trade-needs-max-currency-in', { commodityName, quantity });
+      if (side === 'sell' && !Number.isFinite(bound('minCurrencyOut')))
+        return fail('refused:raw-trade-needs-min-currency-out', { commodityName, quantity });
       return {
         ok: true,
         terms: {
           exact: {
-            capability: leg.step.capability,
-            arguments: stable(staticArguments(leg.step)),
+            capability: step.capability,
+            commodityName,
+            quantity,
+            side,
+            regionId: str('regionId') ?? null,
+            enterpriseId: str('enterpriseId') ?? null,
+          },
+          bounds:
+            side === 'buy'
+              ? { maxCurrencyIn: bound('maxCurrencyIn') }
+              : { minCurrencyOut: bound('minCurrencyOut') },
+        },
+      };
+    }
+    case 'world.move': {
+      const to = str('targetLocationId');
+      if (!to) return fail('refused:raw-move-incomplete', { capability: step.capability });
+      const ms = walkMsBetween(state.world, state.world.agents[actorId]?.locationId, to);
+      if (ms === undefined) return fail('route-unavailable', { to });
+      if (ms > policy.maxWalkLegMs)
+        return fail('route-unavailable', {
+          walkLegMs: ms,
+          maxWalkLegMs: policy.maxWalkLegMs,
+          to,
+        });
+      return {
+        ok: true,
+        terms: { exact: { capability: step.capability, targetLocationId: to }, bounds: {} },
+      };
+    }
+    case 'world.eat':
+    case 'world.consume': {
+      const commodityName = str('commodityName');
+      const quantity = num('quantity');
+      if (!commodityName || quantity === undefined || quantity <= 0)
+        return fail('refused:raw-eat-incomplete', { capability: step.capability });
+      return {
+        ok: true,
+        terms: {
+          exact: { capability: step.capability, commodityName, quantity },
+          bounds: {},
+        },
+      };
+    }
+    case 'world.give': {
+      const commodityName = str('commodityName');
+      const quantity = num('quantity');
+      const targetAgentId = str('targetAgentId');
+      if (!commodityName || quantity === undefined || quantity <= 0 || !targetAgentId)
+        return fail('refused:raw-give-incomplete', { capability: step.capability });
+      return {
+        ok: true,
+        terms: {
+          exact: { capability: step.capability, commodityName, quantity, targetAgentId },
+          bounds: {},
+        },
+      };
+    }
+    case 'world.sleep':
+    case 'world.study':
+    case 'world.work': {
+      const durationSeconds = num('durationSeconds');
+      if (durationSeconds === undefined || durationSeconds <= 0)
+        return fail('refused:raw-duration-incomplete', { capability: step.capability });
+      const exact: Record<string, string | number | null> = {
+        capability: step.capability,
+        durationSeconds,
+      };
+      if (step.capability === 'world.work') {
+        exact.occupationName = str('occupationName') ?? '';
+        exact.enterpriseId = str('enterpriseId') ?? null;
+      }
+      if (step.capability === 'world.study') {
+        exact.locationId = state.world.agents[actorId]?.locationId ?? null;
+        const study = state.world.residentStudy;
+        if (study === undefined || exact.locationId === null)
+          return fail('state-drifted', { capability: step.capability, study: study !== undefined });
+        const quote = quoteResidentStudy(state.world, actorId, durationSeconds);
+        if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
+        exact.provider = study.configuration.source.sourceId;
+        exact.model = quote.terms.modelVersion;
+        return {
+          ok: true,
+          terms: {
+            exact,
+            bounds: { maxTuition: quote.terms.allocation.residentMicros / 1e6 },
+          },
+        };
+      }
+      return { ok: true, terms: { exact, bounds: {} } };
+    }
+    case 'messages.send': {
+      const recipientId = str('recipientId');
+      const content = str('content');
+      if (!recipientId || content === undefined)
+        return fail('refused:raw-message-incomplete', { capability: step.capability });
+      return {
+        ok: true,
+        terms: {
+          exact: { capability: step.capability, recipientId, content },
+          bounds: {},
+        },
+      };
+    }
+    case 'production.start': {
+      const id = str('id');
+      const production = id === undefined ? undefined : productionOf(state, id);
+      if (!production || !production.workers.includes(actorId))
+        return fail('state-drifted', {
+          productionId: id ?? null,
+          missing: production === undefined,
+        });
+      return {
+        ok: true,
+        terms: {
+          exact: {
+            capability: step.capability,
+            productionId: id!,
+            recipe: stable(production.recipe),
+            quantity: production.quantity,
+            productName: production.productName,
+            until: num('until') ?? null,
           },
           bounds: {},
         },
       };
+    }
+    case 'production.gather': {
+      const sourceId = str('sourceId');
+      const source = sourceId === undefined ? undefined : sourceOf(state, sourceId);
+      if (!source) return fail('state-drifted', { sourceId: sourceId ?? null, missing: true });
+      return {
+        ok: true,
+        terms: {
+          exact: {
+            capability: step.capability,
+            sourceId: sourceId!,
+            stockId: str('stockId') ?? null,
+            quantity: num('quantity') ?? null,
+            forSeconds: num('forSeconds') ?? null,
+          },
+          bounds: {},
+        },
+      };
+    }
+    case 'production.create':
+    case 'stocks.deposit':
+    case 'stocks.withdraw': {
+      const id = str('id') ?? str('stockId');
+      if (step.capability !== 'production.create' && id === undefined)
+        return fail('refused:raw-stock-incomplete', { capability: step.capability });
+      if (id !== undefined) {
+        const stock = stockOf(state, id);
+        if (!stock) return fail('state-drifted', { stockId: id, missing: true });
+        if (!personallyControls(stock, actorId))
+          return fail('state-drifted', { stockId: id, controller: effectiveController(stock) });
+      }
+      const items = args.items;
+      return {
+        ok: true,
+        terms: {
+          exact: {
+            capability: step.capability,
+            stockId: id ?? null,
+            items: stable(items ?? null),
+          },
+          bounds: {},
+        },
+      };
+    }
+    default:
+      return fail('refused:raw-capability-not-guarded', {
+        capability: step.capability,
+      });
   }
 }
 
@@ -392,7 +653,8 @@ export function checkLegTerms(
   const exact = bound?.exact;
   switch (leg.kind) {
     case 'go': {
-      if (bound === null) {
+      const mode = typeof exact?.mode === 'string' ? exact.mode : undefined;
+      if (bound === null || mode === 'walk') {
         const to = leg.to;
         const ms = walkMsBetween(world, actor?.locationId ?? undefined, to);
         if (ms === undefined) return fail('route-unavailable', { to });
@@ -402,6 +664,10 @@ export function checkLegTerms(
             maxWalkLegMs: policy.maxWalkLegMs,
             to,
           });
+        if (mode === 'walk') {
+          const changed = changedFields(exact ?? {}, { mode: 'walk' });
+          if (changed.length) return termsChanged(changed);
+        }
         return { ok: true, fill: {} };
       }
       const transit = world.publicTransit;
@@ -416,10 +682,16 @@ export function checkLegTerms(
         fromStopId === toStopId
       )
         return fail('state-drifted', { fromStopId, toStopId, stops: [...transit.stops] });
-      if (leg.travel.mode !== 'walk' && transit.current.terms.fare > leg.travel.maxFare)
+      const maxFare =
+        typeof bound?.bounds.maxFare === 'number'
+          ? bound.bounds.maxFare
+          : leg.travel.mode === 'walk'
+            ? undefined
+            : leg.travel.maxFare;
+      if (maxFare !== undefined && transit.current.terms.fare > maxFare)
         return fail('price-out-of-bounds', {
           fare: transit.current.terms.fare,
-          maxFare: leg.travel.maxFare,
+          maxFare,
         });
       return { ok: true, fill: {} };
     }
@@ -555,11 +827,45 @@ export function checkLegTerms(
         });
       return { ok: true, fill: {} };
     }
-    case 'sleep':
+    case 'sleep': {
+      const until = typeof exact?.until === 'number' ? exact.until : undefined;
+      if (until === undefined) return fail('terms-changed', { until: null });
+      if (now >= until) return fail('expired', { until, validUntil });
+      return { ok: true, fill: {} };
+    }
     case 'study': {
       const until = typeof exact?.until === 'number' ? exact.until : undefined;
       if (until === undefined) return fail('terms-changed', { until: null });
       if (now >= until) return fail('expired', { until, validUntil });
+      const study = world.residentStudy;
+      const locationId = actor?.locationId ?? null;
+      if (study === undefined || locationId === null)
+        return fail('state-drifted', { study: study !== undefined, locationId });
+      const durationSeconds = Math.max(1, Math.round((until - now) / 1000));
+      const quote = quoteResidentStudy(world, actorId, durationSeconds);
+      if (!quote.accepted) return fail(`refused:${quote.reason}`, { reason: quote.reason });
+      const station = townFacilitiesOn(world)
+        ? serviceStationUse(world, actorId, 'teachingStations', durationSeconds)
+        : undefined;
+      if (station !== undefined && !station.accepted)
+        return fail(`refused:${station.reason}`, { reason: station.reason, locationId });
+      const current = {
+        until,
+        locationId,
+        provider: study.configuration.source.sourceId,
+        model: quote.terms.modelVersion,
+      };
+      const changed = changedFields(exact ?? {}, current);
+      if (changed.length) return termsChanged(changed);
+      const tuition = quote.terms.allocation.residentMicros / 1e6;
+      const charge = station?.accepted && station.charge ? station.charge.amount : 0;
+      const maxTuition = bound?.bounds.maxTuition;
+      if (maxTuition !== undefined && tuition + charge > maxTuition)
+        return fail('price-out-of-bounds', {
+          tuition: tuition + charge,
+          maxTuition,
+          locationId,
+        });
       return { ok: true, fill: {} };
     }
     case 'work': {
@@ -609,9 +915,12 @@ export function checkLegTerms(
       };
     }
     case 'raw':
-      return checkRaw(state, actorId, leg.step, bound, now);
+      return checkRaw(state, actorId, leg.step, bound, now, policy);
   }
 }
+
+const needsFill = (args: Readonly<Record<string, unknown>>, key: string, token?: string): boolean =>
+  args[key] === undefined || (token !== undefined && args[key] === token);
 
 function checkRaw(
   state: OpenSocietyState,
@@ -619,12 +928,27 @@ function checkRaw(
   step: ResidentActionPlanStep,
   bound: BoundLegTerms | null,
   now: number,
+  policy: { readonly maxWalkLegMs: number },
 ): LegCheck {
-  const changed = changedFields(bound?.exact ?? {}, {
-    capability: step.capability,
-    arguments: stable(staticArguments(step)),
-  });
+  const terms = rawTerms(state, actorId, step, now, undefined, policy);
+  if (!terms.ok) return terms;
+  const boundTerms = terms.terms!;
+  const changed = changedFields(bound?.exact ?? {}, boundTerms.exact);
   if (changed.length) return termsChanged(changed);
+  const approved = bound?.bounds ?? {};
+  const current = boundTerms.bounds;
+  const boundChecks: [keyof typeof current, string][] = [
+    ['maxCurrencyIn', 'price-out-of-bounds'],
+    ['minCurrencyOut', 'price-out-of-bounds'],
+    ['maxTuition', 'price-out-of-bounds'],
+  ];
+  for (const [key, reason] of boundChecks) {
+    const value = current[key];
+    if (value === undefined) continue;
+    const approvedValue = approved[key];
+    if (approvedValue === undefined || value > approvedValue)
+      return fail(reason as BodyStopReason, { field: key, value, approved: approvedValue ?? null });
+  }
   const args = step.arguments;
   const fill: Record<string, number | string> = {};
   const id =
@@ -634,6 +958,12 @@ function checkRaw(
         ? args.stockId
         : undefined;
   switch (step.capability) {
+    case 'world.move': {
+      const to = typeof args.targetLocationId === 'string' ? args.targetLocationId : undefined;
+      if (to !== undefined && state.world.agents[actorId]?.locationId === to)
+        return { ok: true, fill: {} };
+      break;
+    }
     case 'production.start': {
       const production = id === undefined ? undefined : productionOf(state, id);
       if (!production || !production.workers.includes(actorId))
@@ -643,20 +973,31 @@ function checkRaw(
         });
       const window = materialProductionWorkWindow(state.world.materials!, production);
       if (!window) return fail('refused:production-not-startable', { productionId: id });
-      fill.expectedRevision = production.revision;
-      fill.until = now + window.maximumDurationMs;
+      if (needsFill(args, 'expectedRevision', 'current'))
+        fill.expectedRevision = production.revision;
+      const explicit = typeof args.until === 'number' ? args.until : undefined;
+      if (explicit !== undefined) {
+        if (explicit <= now || explicit > now + window.maximumDurationMs)
+          return fail('refused:production-until-outside-window', {
+            productionId: id,
+            until: explicit,
+            latest: now + window.maximumDurationMs,
+          });
+      } else if (needsFill(args, 'until', 'complete')) {
+        fill.until = now + window.maximumDurationMs;
+      }
       break;
     }
     case 'production.gather': {
       const sourceId = typeof args.sourceId === 'string' ? args.sourceId : '';
       const source = sourceOf(state, sourceId);
       if (!source) return fail('state-drifted', { sourceId, missing: true });
-      fill.sourceRevision = source.revision;
+      if (needsFill(args, 'sourceRevision', 'current')) fill.sourceRevision = source.revision;
       if (id !== undefined) {
         const stock = stockOf(state, id);
         if (!stock || !personallyControls(stock, actorId))
           return fail('state-drifted', { stockId: id, missing: stock === undefined });
-        fill.expectedRevision = stock.revision;
+        if (needsFill(args, 'expectedRevision', 'current')) fill.expectedRevision = stock.revision;
       }
       break;
     }
@@ -668,7 +1009,7 @@ function checkRaw(
       if (!stock) return fail('state-drifted', { stockId: id, missing: true });
       if (!personallyControls(stock, actorId))
         return fail('state-drifted', { stockId: id, controller: effectiveController(stock) });
-      fill.expectedRevision = stock.revision;
+      if (needsFill(args, 'expectedRevision', 'current')) fill.expectedRevision = stock.revision;
       break;
     }
     default:

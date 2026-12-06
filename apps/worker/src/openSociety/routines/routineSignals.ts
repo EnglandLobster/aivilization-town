@@ -49,6 +49,8 @@ export const foodOutInterruptSource: InterruptSource = {
   detect(input) {
     const state = input.after ?? input.state;
     const at = input.at;
+    const day =
+      input.clock.dayLengthMs === undefined ? undefined : Math.floor(at / input.clock.dayLengthMs);
     const signals: {
       residentId: string;
       signal: {
@@ -72,7 +74,7 @@ export const foodOutInterruptSource: InterruptSource = {
         signals.push({
           residentId,
           signal: {
-            key: `food-out:${routine.id}`,
+            key: `food-out:${routine.id}:day-${day ?? 'unknown'}`,
             detectedAt: at,
             summary: `Satiety is ${agent.physiology.satiety}, below the routine line ${routine.spec.whenSatietyBelow}, and none of its written food is in your inventory or your own stocks; the routine does not buy, borrow or ask for relief.`,
             sourceIds: [routine.id],
@@ -91,6 +93,8 @@ export const selfConditionInterruptSource: InterruptSource = {
   detect(input) {
     const state = input.after ?? input.state;
     const at = input.at;
+    const day =
+      input.clock.dayLengthMs === undefined ? undefined : Math.floor(at / input.clock.dayLengthMs);
     const signals: {
       residentId: string;
       signal: {
@@ -117,7 +121,7 @@ export const selfConditionInterruptSource: InterruptSource = {
         signals.push({
           residentId,
           signal: {
-            key: `watch:${routine.id}:${routine.spec.crosses}`,
+            key: `self-condition:${routine.id}:${routine.spec.crosses}:day-${day ?? 'unknown'}`,
             detectedAt: at,
             summary: `${routine.spec.commodity} is ${price}, at or ${routine.spec.crosses} your line ${routine.spec.value} for a ${routine.spec.side} decision. The routine only reports the crossing; it does not trade.`,
             sourceIds: [routine.id],

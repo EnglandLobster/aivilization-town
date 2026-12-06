@@ -110,8 +110,8 @@ export const wageVoidedSource: InterruptSource = {
           detected(
             session.actorId,
             input.at,
-            `session:${session.id}:${before}->${after}`,
-            `Public labour pay lapsed: ${after - before} more was not paid and is never owed.`,
+            `session:${session.id}`,
+            `Public labour pay for session ${session.id} has lapsed to ${after} in total; that part is never owed.`,
             [session.id],
           ),
         );

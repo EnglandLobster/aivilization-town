@@ -34,6 +34,7 @@ export type RouteFailure = {
     | 'seats-full'
     | 'service-suspended'
     | 'departure-cancelled'
+    | 'state-drifted'
   >;
   readonly facts: Readonly<Record<string, unknown>>;
 };
@@ -179,10 +180,14 @@ export function compileGo(
 ): { ok: true; plan?: BodyStepPlan; done?: true } | RouteFailure {
   const world = state.world;
   const here: string = world.agents[actorId]?.locationId ?? '';
-  const mode = travelModeAt(state, actorId, leg.to, leg.travel);
+  const boundMode = typeof bound?.exact.mode === 'string' ? bound.exact.mode : undefined;
+  const mode =
+    boundMode === 'walk' || boundMode === 'transit'
+      ? boundMode
+      : travelModeAt(state, actorId, leg.to, leg.travel);
   if (typeof mode === 'object') return mode;
   if (mode === 'walk') {
-    if (step > 0) return { ok: true, done: true };
+    if (step > 0 && here === leg.to) return { ok: true, done: true };
     const ms = walkMsBetween(world, here, leg.to);
     if (ms === undefined) return { ok: false, reason: 'route-unavailable', facts: { to: leg.to } };
     if (ms > policy.maxWalkLegMs)
@@ -196,10 +201,10 @@ export function compileGo(
       ok: true,
       plan: {
         leg: legIndex,
-        step: 0,
+        step,
         name: 'world.move',
         arguments: { targetLocationId: leg.to },
-        completesLeg: true,
+        completesLeg: false,
         stage: 'walking',
       },
     };
@@ -237,10 +242,46 @@ export function compileGo(
       },
     };
   }
-  if (leg.travel.mode === 'walk') return { ok: true, done: true };
+  if (step === 1 && here !== fromStopId) {
+    // Boarding takes its origin from where the resident actually stands. Never send a ride from a
+    // different stop: walk back to the bound boarding stop (within the same length guard) or hand it
+    // back when that is impossible.
+    const ms = walkMsBetween(world, here, fromStopId);
+    if (ms === undefined)
+      return { ok: false, reason: 'route-unavailable', facts: { fromStopId, here } };
+    if (ms > policy.maxWalkLegMs)
+      return {
+        ok: false,
+        reason: 'route-unavailable',
+        facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, fromStopId, here },
+      };
+    if (ms === 0) return compileGo(state, actorId, legIndex, leg, bound, 1, policy);
+    return {
+      ok: true,
+      plan: {
+        leg: legIndex,
+        step: 0,
+        name: 'world.move',
+        arguments: { targetLocationId: fromStopId },
+        completesLeg: false,
+        stage: 'walking',
+      },
+    };
+  }
   const unavailable = step === 1 ? transitUnavailable(state, fromStopId, leg) : undefined;
   if (unavailable) {
-    if (leg.travel.ifUnavailable === 'walk')
+    const ifUnavailable = leg.travel.mode === 'walk' ? undefined : leg.travel.ifUnavailable;
+    if (ifUnavailable === 'walk') {
+      // The authorized fallback is still a walk: it must obey the same route-duration bound.
+      const ms = walkMsBetween(world, here, leg.to);
+      if (ms === undefined)
+        return { ok: false, reason: 'route-unavailable', facts: { to: leg.to, here } };
+      if (ms > policy.maxWalkLegMs)
+        return {
+          ok: false,
+          reason: 'route-unavailable',
+          facts: { walkLegMs: ms, maxWalkLegMs: policy.maxWalkLegMs, to: leg.to },
+        };
       return {
         ok: true,
         plan: {
@@ -248,10 +289,11 @@ export function compileGo(
           step,
           name: 'world.move',
           arguments: { targetLocationId: leg.to },
-          completesLeg: true,
+          completesLeg: false,
           stage: 'walking',
         },
       };
+    }
     return unavailable;
   }
   if (step === 1)
@@ -274,6 +316,14 @@ export function compileGo(
       return {
         ok: false,
         reason: 'departure-cancelled',
+        facts: { fromStopId, toStopId, to: leg.to, here },
+      };
+    // After a booked ride the only correct place is the bound alighting stop (or the destination
+    // if it coincides with it). Anywhere else is state drift, never a silent completion.
+    if (here !== toStopId && here !== leg.to)
+      return {
+        ok: false,
+        reason: 'state-drifted',
         facts: { fromStopId, toStopId, to: leg.to, here },
       };
     const ms = walkMsBetween(world, here, leg.to);

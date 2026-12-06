@@ -10,6 +10,7 @@ import type {
 import type { CanonicalPolicyContinuation } from '../canonicalPolicyContinuation';
 import type { ResourceControlPolicy } from '@aivilization/authority';
 import type { SocietyEffectOrder } from './effectOrder';
+import type { InterruptClock } from './interrupts/interruptTypes';
 import type { ProgramConditionsPolicy, ProgramActionsPolicy } from '@aivilization/collaboration';
 import type {
   CollectivesPolicy,
@@ -208,6 +209,11 @@ export type OpenSocietyState = {
   readonly interrupts?: OpenAgentInterruptsPolicy;
   /** resident-readable-time-v1: copied from the manifest policy; absent without readable time. */
   readonly readableTime?: OpenAgentReadableTimePolicy;
+  /**
+   * resident-interrupts-v1: the authoritative calendar, wake grid and physiology facts both the
+   * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.
+   */
+  readonly interruptClock?: InterruptClock;
   /** governance-roll-call-v1: the calls made and each resident's recent ones (state record only). */
   readonly governanceRollCall?: {
     readonly policy: GovernanceRollCallPolicy;

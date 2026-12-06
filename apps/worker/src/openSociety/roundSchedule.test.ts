@@ -208,3 +208,23 @@ test('a rolling pool plans with its running turns named: they are not due and th
   exact.r.beginTurn(x);
   expect(exact.plan(10, new Set([x]))).toEqual({ kind: 'busy' });
 });
+
+test('round planning uses the same authoritative clock: 19:00 plans to the 20:00 reflection', () => {
+  const HOUR = 3_600_000;
+  const t = town({ body: true, interrupts: true, messagePacing: true, wakeGrid: true });
+  const now = 19 * HOUR;
+  const residents = Object.fromEntries(
+    Object.entries(t.r.state.residents).map(([id, resident]) => [
+      id,
+      { ...resident, nextWakeAt: 23 * HOUR },
+    ]),
+  );
+  const state: OpenSocietyState = {
+    ...t.r.state,
+    residents,
+    world: { ...t.r.state.world, clock: { ...t.r.state.world.clock, now } },
+  };
+  const plan = planResidentRound(state, t.r.manifest.policy, 10);
+  expect(plan.kind).toBe('advance');
+  if (plan.kind === 'advance') expect(plan.deltaMs).toBe(HOUR);
+});

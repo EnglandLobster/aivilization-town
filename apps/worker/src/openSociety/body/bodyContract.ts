@@ -187,6 +187,13 @@ export function nextBodyStep(
     policyBits,
   );
   if (!guard.ok) return guard;
+  if (
+    leg.kind === 'raw' &&
+    leg.step.capability === 'world.move' &&
+    typeof leg.step.arguments.targetLocationId === 'string' &&
+    state.world.agents[actorId]?.locationId === leg.step.arguments.targetLocationId
+  )
+    return { ok: true, done: true };
   const request = requestFor(state, actorId, intent, leg, guard.fill, now);
   if (!request.ok) return request;
   return {

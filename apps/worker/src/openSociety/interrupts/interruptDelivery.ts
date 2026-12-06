@@ -147,20 +147,33 @@ export function withInterruptSignals(
       deliveredToday = deliveredToday.day === day ? deliveredToday : { day, count: 0 };
     }
     if (attention.pending.length >= policy.interrupts.maxPendingSignals) {
-      updated.set(signal.residentId, {
-        ...resident,
-        attention: { ...attention, suppressed: attention.suppressed + 1 },
-      });
-      continue;
+      // Keep a reserved lane for immediate signals (a physiological crossing must never be
+      // dropped by a queue of checkpoint notices). Only notices are capped.
+      const pendingNotices = attention.pending.filter(
+        (pending) => pending.urgency !== 'immediate',
+      ).length;
+      if (signal.urgency !== 'immediate' && pendingNotices >= policy.interrupts.maxPendingSignals) {
+        updated.set(signal.residentId, {
+          ...resident,
+          attention: { ...attention, suppressed: attention.suppressed + 1 },
+        });
+        continue;
+      }
     }
     let throttled = false;
     if (signal.urgency === 'next-checkpoint' && day !== undefined) {
-      const pendingToday = attention.pending.filter(
-        (pending) =>
-          pending.urgency === 'next-checkpoint' &&
-          townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
-      ).length;
-      if (deliveredToday.count + pendingToday >= policy.interrupts.maxCheckpointWakesPerDay)
+      // The budget counts distinct wake instants, not notices: two signals delivered together are
+      // one checkpoint wake, and a queued notice is not a wake it has already used.
+      const pendingInstants = new Set(
+        attention.pending
+          .filter(
+            (pending) =>
+              pending.urgency === 'next-checkpoint' &&
+              townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+          )
+          .map((pending) => pending.deliverAt),
+      );
+      if (deliveredToday.count + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
         throttled = true;
     }
     const persisted: InterruptSignal = {
@@ -234,10 +247,10 @@ export function consumeDeliveredInterrupts(
   let deliveredToday = attention.deliveredToday;
   if (day !== undefined && deliveredToday.day !== day) deliveredToday = { day, count: 0 };
   if (day !== undefined && due.length > 0) {
+    const checkpointSignals = due.filter((signal) => signal.urgency === 'next-checkpoint').length;
     deliveredToday = {
       day,
-      count:
-        deliveredToday.count + due.filter((signal) => signal.urgency === 'next-checkpoint').length,
+      count: deliveredToday.count + (checkpointSignals > 0 ? 1 : 0),
     };
   }
   let reflection = attention.reflection;

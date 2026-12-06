@@ -355,7 +355,7 @@ export function validateBodyIntent(
           data: { leg: index, capability: leg.step.capability },
         };
     }
-    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs);
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy);
     if (!terms.ok)
       return {
         ok: false,
@@ -365,7 +365,7 @@ export function validateBodyIntent(
       };
   }
   const bound = legs.map((leg) => {
-    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs);
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy);
     return terms.ok ? terms.terms : null;
   });
   const id = input.id ?? `body-${digest([actorId, requestId ?? String(now)]).slice(0, 12)}`;

@@ -275,6 +275,9 @@ export function compileOccurrence(
   occurrenceKey: string,
   validUntil: number,
 ): BodyIntentDraft | { readonly skipped: string } {
+  // The authorized window to start/stop work and the bounded time to get home are separate: a full
+  // shift may end at `validUntil` and the return leg still has its own deadline.
+  const commuteReturnWindowMs = 2 * 60 * 60_000;
   // The iron rule lives at the compiler too: a draft, paused or cancelled routine never runs.
   if (routine.status !== 'active') return { skipped: 'routine-not-active' };
   const spec = routine.spec;
@@ -320,6 +323,13 @@ export function compileOccurrence(
   );
   if (legs.length > maxLegs) return { skipped: 'routine-too-many-legs' };
   const id = `routine-${digest([actorId, routine.id, routine.revision, occurrenceKey]).slice(0, 24)}`;
+  const intentValidUntil =
+    spec.kind === 'commute-work'
+      ? Math.min(
+          validUntil + commuteReturnWindowMs,
+          now + (state.body?.maxIntentLifetimeMs ?? commuteReturnWindowMs),
+        )
+      : validUntil;
   return {
     version: 'resident-body-v1',
     id,
@@ -332,7 +342,7 @@ export function compileOccurrence(
     note: routineNote(routine),
     createdAt: now,
     createdRevision: state.revision,
-    validUntil,
+    validUntil: intentValidUntil,
     legs,
     bound: legs.map(() => null),
     leg: 0,

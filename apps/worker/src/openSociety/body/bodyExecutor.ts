@@ -1,11 +1,6 @@
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import type {
-  OpenSocietyEffects,
-  OpenSocietyManifest,
-  OpenSocietyState,
-  ResidentRuntimeState,
-} from '../types';
-import type { BodyIntent, BodyStopReason } from './bodyTypes';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import type { BodyIntent, BodyStartedActivity, BodyStopReason } from './bodyTypes';
 import {
   bodyPolicyOf,
   bodyStateWithIntent,
@@ -32,6 +27,8 @@ export type BodyExecutionPorts = {
     request: OpenToolRequest,
     options?: { readonly body?: true },
   ) => OpenToolResult;
+  /** A result already in the journal for this request, without invoking it again. */
+  readonly receipt: (actorId: string, requestId: string) => OpenToolResult | undefined;
   readonly commit: (
     actorId: string,
     requestId: string,
@@ -65,34 +62,50 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
     const now = state.world.clock.now;
     const live =
       resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
-    if (live !== undefined && live.status === 'running') return;
-    if (residentBusyUntil(state, actorId) > now) return;
-    if (intent.stopAfterCurrent !== undefined) {
-      const next =
-        intent.stopAfterCurrent === 'cancel'
-          ? finishIntent(intent, 'cancelled', now)
-          : finishIntent(intent, 'exited', now);
-      commitProgress(
-        ports,
-        actorId,
-        next,
-        requestOf(actorId, intent, 'settle', intent.leg, intent.step),
-      );
-      return;
-    }
     if (intent.pending !== undefined) {
       const pending = intent.pending;
+      const receipt = ports.receipt(actorId, pending.request.requestId);
+      if (receipt !== undefined) {
+        // The step already committed; only its progress is missing. Busy state must not delay this
+        // receipt, because that is what leaves a prepared step unacknowledged until an activity ends.
+        if (!applyOutcome(ports, actorId, intent, pending, receipt, now)) return;
+        continue;
+      }
+      // The step was prepared but never invoked. Re-check its deadline and terms against the live
+      // state before running it; an expired or drifted pending step is handed back, never executed.
+      if (now >= intent.validUntil) {
+        commitFinal(ports, actorId, intent, pending.request.requestId, 'stopped', 'expired', now);
+        return;
+      }
+      const checked = nextBodyStep(state, actorId, intent, policy);
+      if (!checked.ok) {
+        const stopped = stopIntent(intent, checked.reason, now, checked.facts);
+        commitFinal(
+          ports,
+          actorId,
+          stopped,
+          pending.request.requestId,
+          'stopped',
+          checked.reason,
+          now,
+        );
+        return;
+      }
+      if ('done' in checked || !sameRequest(checked.plan, pending)) {
+        const reason = 'terms-changed' as const;
+        const stopped = stopIntent(intent, reason, now, {
+          step: pending.request.name,
+          pending: pending.request.arguments,
+          recomputed: 'done' in checked ? null : checked.plan.arguments,
+        });
+        commitFinal(ports, actorId, stopped, pending.request.requestId, 'stopped', reason, now);
+        return;
+      }
+      if (live !== undefined && live.status === 'running') return;
+      if (residentBusyUntil(state, actorId) > now) return;
       let result: OpenToolResult;
       try {
-        result = ports.invoke(
-          actorId,
-          {
-            name: pending.request.name,
-            arguments: pending.request.arguments,
-            requestId: pending.request.requestId,
-          },
-          { body: true },
-        );
+        result = invokeBody(ports, actorId, pending);
       } catch (error) {
         if (!(error instanceof ToolRefusal)) throw error;
         result = {
@@ -103,70 +116,51 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
           ...(error.data === undefined ? {} : { data: error.data }),
         };
       }
-      const after = ports.state.residents[actorId]!;
-      if (!result.ok) {
-        const reason = stopReason(result.error ?? 'refused');
-        const stopped = stopIntent(intent, reason, now, {
-          error: result.error ?? 'refused',
-          step: pending.request.name,
-          ...(result.data === undefined ? {} : { data: result.data }),
-        });
-        commitTerminal(
-          ports,
-          actorId,
-          after,
-          stopped,
-          pending.request.requestId,
-          'stopped',
-          reason,
-        );
-        return;
-      }
-      const completes = stepCompletesLeg(intent, pending.step, pending.request.name);
-      const done = completes && intent.leg + 1 >= intent.legs.length;
-      const stage = residentActivityStage(ports.state, actorId);
-      const { pending: _pending, ...rest } = intent;
-      void _pending;
-      const next: BodyIntent = done
-        ? finishIntent(intent, 'completed', now)
-        : {
-            ...rest,
-            leg: completes ? intent.leg + 1 : intent.leg,
-            step: completes ? 0 : pending.step + 1,
-            stage: stage.stage,
-            stageSince: stage.stage === intent.stage && !completes ? intent.stageSince : now,
-          };
-      commitProgress(ports, actorId, next, pending.request.requestId);
-      if (done) {
-        wake(ports, actorId, ports.state.residents[actorId]!, 'body-completed', now);
-        return;
-      }
+      if (!applyOutcome(ports, actorId, intent, pending, result, now)) return;
       continue;
+    }
+    if (live !== undefined && live.status === 'running') return;
+    if (residentBusyUntil(state, actorId) > now) return;
+    if (intent.stopAfterCurrent !== undefined) {
+      const status = intent.stopAfterCurrent === 'cancel' ? 'cancelled' : 'exited';
+      const next = finishIntent(intent, status, now);
+      commitFinal(
+        ports,
+        actorId,
+        next,
+        requestOf(actorId, intent, status, intent.leg, intent.step),
+        status,
+        status,
+        now,
+      );
+      return;
     }
     const next = nextBodyStep(state, actorId, intent, policy);
     if (!next.ok) {
       const stopped = stopIntent(intent, next.reason, now, next.facts);
-      commitTerminal(
+      commitFinal(
         ports,
         actorId,
-        resident,
         stopped,
         requestOf(actorId, intent, 'stop', intent.leg, intent.step),
         'stopped',
         next.reason,
+        now,
       );
       return;
     }
     if ('done' in next) {
       if (intent.leg + 1 >= intent.legs.length) {
         const completed = finishIntent(intent, 'completed', now);
-        commitProgress(
+        commitFinal(
           ports,
           actorId,
           completed,
           requestOf(actorId, intent, 'complete', intent.leg, 0),
+          'completed',
+          'completed',
+          now,
         );
-        wake(ports, actorId, ports.state.residents[actorId]!, 'body-completed', now);
         return;
       }
       // The leg is already satisfied (for example a `go` whose destination is here). Advance in
@@ -203,6 +197,151 @@ function runOne(ports: BodyExecutionPorts, actorId: string, policy: BodyExecutio
   }
 }
 
+function invokeBody(
+  ports: BodyExecutionPorts,
+  actorId: string,
+  pending: NonNullable<BodyIntent['pending']>,
+): OpenToolResult {
+  return ports.invoke(
+    actorId,
+    {
+      name: pending.request.name,
+      arguments: pending.request.arguments,
+      requestId: pending.request.requestId,
+    },
+    { body: true },
+  );
+}
+
+function sameRequest(
+  plan: { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> },
+  pending: NonNullable<BodyIntent['pending']>,
+): boolean {
+  return (
+    plan.name === pending.request.name &&
+    stable(plan.arguments) === stable(pending.request.arguments)
+  );
+}
+
+/** Record the outcome of one invoked step; returns false when the chain reached a terminal state. */
+function applyOutcome(
+  ports: BodyExecutionPorts,
+  actorId: string,
+  intent: BodyIntent,
+  pending: NonNullable<BodyIntent['pending']>,
+  result: OpenToolResult,
+  now: number,
+): boolean {
+  if (!result.ok) {
+    const reason = stopReason(result.error ?? 'refused');
+    const stopped = stopIntent(intent, reason, now, {
+      error: result.error ?? 'refused',
+      step: pending.request.name,
+      ...(result.data === undefined ? {} : { data: result.data }),
+    });
+    commitFinal(ports, actorId, stopped, pending.request.requestId, 'stopped', reason, now);
+    return false;
+  }
+  const completes = stepCompletesLeg(intent, pending.step, pending.request.name);
+  const done = completes && intent.leg + 1 >= intent.legs.length;
+  const stage = residentActivityStage(ports.state, actorId);
+  const { pending: _pending, started: _started, ...rest } = intent;
+  void _pending;
+  void _started;
+  const started = startedFrom(ports.state, actorId, pending, now);
+  const completedBase = finishIntent(intent, 'completed', now);
+  const { started: _completedStarted, ...completedRest } = completedBase;
+  void _completedStarted;
+  const next: BodyIntent = done
+    ? { ...completedRest, ...(started === undefined ? {} : { started }) }
+    : {
+        ...rest,
+        ...(started === undefined ? {} : { started }),
+        leg: completes ? intent.leg + 1 : intent.leg,
+        step: completes ? 0 : pending.step + 1,
+        stage: stage.stage,
+        stageSince: stage.stage === intent.stage && !completes ? intent.stageSince : now,
+      };
+  if (done) {
+    commitFinal(ports, actorId, next, pending.request.requestId, 'completed', 'completed', now);
+    return false;
+  }
+  commitProgress(ports, actorId, next, pending.request.requestId);
+  return true;
+}
+
+/** The activity or reservation this step actually started, from the post-commit world state. */
+function startedFrom(
+  state: OpenSocietyState,
+  actorId: string,
+  pending: NonNullable<BodyIntent['pending']>,
+  now: number,
+): BodyStartedActivity | undefined {
+  const ride = state.world.publicTransit?.rides[actorId];
+  if (ride !== undefined && ride.departureAt > now)
+    return {
+      kind: 'ride',
+      command: pending.request.name,
+      startedAt: now,
+      until: ride.arrivesAt,
+      fromStopId: ride.fromStopId,
+      toStopId: ride.toStopId,
+    };
+  const journey = state.world.transitByAgent?.[actorId];
+  if (journey !== undefined && journey.arrivesAt > now && pending.request.name === 'world.move')
+    return {
+      kind: 'move',
+      command: pending.request.name,
+      startedAt: journey.departedAt,
+      until: journey.arrivesAt,
+      toStopId: journey.toLocationId,
+    };
+  const activity = state.world.activityTimeByAgent[actorId];
+  if (activity === undefined || activity.availableAt <= now) return undefined;
+  switch (activity.commandType) {
+    case 'AgentSleep':
+      return {
+        kind: 'rest',
+        command: pending.request.name,
+        startedAt: activity.startedAt,
+        until: activity.availableAt,
+      };
+    case 'AgentStudy':
+      return {
+        kind: 'study',
+        command: pending.request.name,
+        startedAt: activity.startedAt,
+        until: activity.availableAt,
+      };
+    case 'AgentWork':
+      return {
+        kind: 'work',
+        command: pending.request.name,
+        startedAt: activity.startedAt,
+        until: activity.availableAt,
+      };
+    default:
+      break;
+  }
+  if (pending.request.name === 'production.start') {
+    const id =
+      typeof pending.request.arguments.id === 'string' ? pending.request.arguments.id : undefined;
+    if (id !== undefined)
+      return { kind: 'production', command: pending.request.name, startedAt: now, id };
+  }
+  return undefined;
+}
+
+const stable = (value: unknown): string => {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort((a, b) => a.localeCompare(b, 'en'))
+    .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
+    .join(',')}}`;
+};
+
 const requestOf = (
   actorId: string,
   intent: BodyIntent,
@@ -215,6 +354,7 @@ const requestOf = (
 function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boolean {
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return true;
+  if (leg.kind === 'raw' && name === 'world.move') return false;
   if (leg.kind !== 'go') return true;
   if (name === 'transit.ride') return false;
   if (name === 'world.move') {
@@ -283,57 +423,42 @@ function commitProgress(
   );
 }
 
-function commitTerminal(
+/**
+ * One terminal commit: the final intent state and the wake it owes are persisted together, under a
+ * request id derived from the intent generation, so a crash cannot lose the wake and reusing a
+ * resident-chosen intent id cannot collide.
+ */
+function commitFinal(
   ports: BodyExecutionPorts,
   actorId: string,
-  resident: ResidentRuntimeState,
   intent: BodyIntent,
   requestId: string,
-  kind: string,
-  reason: BodyStopReason,
+  kind: 'completed' | 'stopped' | 'cancelled' | 'exited',
+  reason: BodyStopReason | 'completed' | 'cancelled' | 'exited',
+  now: number,
 ): void {
-  const now = ports.state.world.clock.now;
+  const resident = ports.state.residents[actorId]!;
   const busyUntil = residentBusyUntil(ports.state, actorId);
   const attention = isAttentionWake(resident.wakeReason)
     ? resident.nextWakeAt
     : Number.POSITIVE_INFINITY;
   const nextWakeAt = Math.min(attention, Math.max(now, busyUntil));
+  const wakeReason = kind === 'completed' ? 'body-completed' : `body-stopped:${reason}`;
   ports.commit(
     actorId,
-    `${requestId}-progress`,
+    `${requestId}-final`,
     `body.${kind}`,
     {
       residents: [
         {
           ...resident,
           nextWakeAt,
-          wakeReason: `body-stopped:${reason}`,
+          wakeReason,
           body: bodyStateWithIntent(resident.body, intent),
         },
       ],
     },
     { intentId: intent.id, status: intent.status, reason },
-  );
-}
-
-function wake(
-  ports: BodyExecutionPorts,
-  actorId: string,
-  resident: ResidentRuntimeState,
-  reason: string,
-  now: number,
-): void {
-  const busyUntil = residentBusyUntil(ports.state, actorId);
-  const attention = isAttentionWake(resident.wakeReason)
-    ? resident.nextWakeAt
-    : Number.POSITIVE_INFINITY;
-  const nextWakeAt = Math.min(attention, Math.max(now, busyUntil));
-  ports.commit(
-    actorId,
-    `body-wake-${digest([actorId, resident.body?.intent?.id ?? '', reason]).slice(0, 24)}`,
-    'body.wake',
-    { residents: [{ ...resident, nextWakeAt, wakeReason: reason }] },
-    { reason },
   );
 }
 

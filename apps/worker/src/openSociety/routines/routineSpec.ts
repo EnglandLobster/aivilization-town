@@ -43,7 +43,11 @@ export function clockMinutesToDayFraction(minutes: number): number {
 
 /** Milliseconds into a day for a `"HH:MM"` time; day length may not divide 1,440. */
 export function clockOffsetMs(dayLengthMs: number, minutes: number): number {
-  return Math.round((minutes / MINUTES_PER_DAY) * dayLengthMs);
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const text = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const parsed = parseTownClock(text, dayLengthMs, 0);
+  return parsed === undefined ? Math.round((minutes / MINUTES_PER_DAY) * dayLengthMs) : parsed.atMs;
 }
 
 export function dayIndexAt(now: number, dayLengthMs: number): number {

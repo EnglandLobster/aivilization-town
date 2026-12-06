@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import {
   OpenSocietyRuntime,
-  TOWN_BODY_TERMS,
   createEconomicCompositionPayload,
   createTownManifest,
   townV2BodyFeatures,
@@ -47,10 +46,6 @@ const manifest = createTownManifest({
   count: 2,
   districts: 2,
   ...townV2BodyFeatures(2),
-  // The default checkpoint budget (12/day) is a real throttle. This town's public labour is
-  // unfunded, so its wage-voided source would otherwise use up the budget before the test message.
-  // The production default is untouched; this verification town asks for the policy maximum.
-  interrupts: { ...TOWN_BODY_TERMS.interrupts, maxCheckpointWakesPerDay: 96 },
 });
 const [worker, sender] = manifest.residents.map((resident) => resident.id);
 const agents = { ...manifest.initialWorld.agents };
@@ -181,6 +176,15 @@ try {
   );
   const attention = runtime.state.residents[worker].attention;
   assert.equal(attention.reflection.lastDay, 1, 'the daily reflection was not taken exactly daily');
+  const voided = attention.delivered.filter((key) => key.startsWith('wage-voided:session:'));
+  assert.ok(
+    voided.length > 0,
+    'the unfunded public shift produced no coalesced wage-voided notice to test the budget',
+  );
+  assert.ok(
+    attention.deliveredToday.count <= runtime.manifest.policy.interrupts.maxCheckpointWakesPerDay,
+    'actual checkpoint wakes exceeded the default daily budget',
+  );
   assert.ok(
     Math.abs(circulatingMoney(runtime) - runtime.state.world.moneySupply) < 1e-6,
     'domestic accounts do not add up to moneySupply',
@@ -230,6 +234,8 @@ try {
       messageDeliveredAt: deliveredAt,
       messageLatencyMs: deliveredAt - sentAt,
       reflectionLastDay: attention.reflection.lastDay,
+      coalescedWageVoided: voided.length,
+      deliveredToday: attention.deliveredToday.count,
       moneySupply: runtime.state.world.moneySupply,
       brainCallMixRequests: report.totals.requests,
     }),

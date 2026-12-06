@@ -7,7 +7,7 @@ town body plan [flags]
 Write one body intent and let your body carry it out as ordinary commands under your own identity. Each leg commits only while its material terms still match what you bound here (counterparty, good, quantity, unit price, place, order state, stop pair) and while your bounds still hold (maxFare, minCurrencyOut, maxCurrencyIn, maxTotal); a change stops the chain before the step and hands the facts back to you. Missing required leg fields are all listed together.
 --id <string> (optional) maxLength=96 Intent ID; left out: one is made
 --note <string> (required) maxLength=2000 Why you do this, in your own words
---valid-until <string> (required) maxLength=40 When this intent expires: future simulated milliseconds, or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town
+--valid-until <string> (required) maxLength=120 When this intent expires: future simulated milliseconds (a number or a quoted string like "3600000"), or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town
 --legs <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=100 Ordered legs: go {to, travel}, fetch/stash {commodity, quantity, stockId?}, sell-outside {commodity, quantity, minCurrencyOut}, buy-outside {commodity, quantity, maxCurrencyIn}, buy-counter {offerId, offerRevision, quantity, maxTotal}, deliver {orderId, orderRevision}, give {to, commodity, quantity}, eat {commodity, quantity}, sleep {until}, work {occupationName, until, enterpriseId?}, study {until}, gather {sourceId, forSeconds, stockId?}, produce {productionId}
 --replace <boolean> (optional) Replace your own active intent instead of being refused while one exists
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
@@ -21,7 +21,7 @@ town body preview [flags]
 Compile an intent without submitting it: the route and stops, the bound terms, estimated fare and arrival, and any reason it would be refused. Nothing is committed.
 --id <string> (optional) maxLength=96 Intent ID; left out: one is made
 --note <string> (required) maxLength=2000 Why you do this, in your own words
---valid-until <string> (required) maxLength=40 When this intent expires: future simulated milliseconds, or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town
+--valid-until <string> (required) maxLength=120 When this intent expires: future simulated milliseconds (a number or a quoted string like "3600000"), or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town
 --legs <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=100 Ordered legs: go {to, travel}, fetch/stash {commodity, quantity, stockId?}, sell-outside {commodity, quantity, minCurrencyOut}, buy-outside {commodity, quantity, maxCurrencyIn}, buy-counter {offerId, offerRevision, quantity, maxTotal}, deliver {orderId, orderRevision}, give {to, commodity, quantity}, eat {commodity, quantity}, sleep {until}, work {occupationName, until, enterpriseId?}, study {until}, gather {sourceId, forSeconds, stockId?}, produce {productionId}
 --replace <boolean> (optional) Replace your own active intent instead of being refused while one exists
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.

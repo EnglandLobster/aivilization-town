@@ -96,7 +96,8 @@ export function planResidentRound(
     const bodyBoundary = nextBodyBoundary(
       state,
       resident.actorId,
-      policy.wakeGrid === undefined ? {} : { wakeGridQuantumMs: policy.wakeGrid.quantumMs },
+      state.interruptClock ??
+        (policy.wakeGrid === undefined ? {} : { wakeGridQuantumMs: policy.wakeGrid.quantumMs }),
     );
     if (bodyBoundary !== undefined) consider(bodyBoundary);
   }

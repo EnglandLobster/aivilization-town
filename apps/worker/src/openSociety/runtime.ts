@@ -129,10 +129,34 @@ export function toolCallRecordSource(actorId: string, requestId: string): string
   return `tool-${digest([actorId, requestId])}`;
 }
 
+/** Whether a commit changes domain/world state (as opposed to only turn/experience bookkeeping). */
+function domainChanged(effects: OpenSocietyEffects): boolean {
+  return Boolean(
+    effects.worldEvents?.length ||
+    effects.residents?.length ||
+    effects.reminders?.length ||
+    effects.informationEvents?.length ||
+    effects.communicationEvents?.length ||
+    effects.cognitiveEvents?.length ||
+    effects.collaborationEvents?.length ||
+    effects.collectiveEvents?.length ||
+    effects.sharedRecordsEvents?.length ||
+    effects.coordinationEvents?.length ||
+    effects.arrivals?.length ||
+    effects.placeReads?.length ||
+    effects.cityApps !== undefined ||
+    effects.governanceRollCall !== undefined ||
+    effects.effectOrder !== undefined,
+  );
+}
+
 export class OpenSocietyRuntime {
   readonly journal: OpenSocietyJournal;
   /** What this town is, resolved and verified once on open. */
   readonly townDefinition: TownDefinition;
+  /** A reopened town drains prepared body work once, before it admits time or a new command. */
+  private bodyRecoveryPending = true;
+  private recoveringBody = false;
   constructor(
     rootDir: string,
     manifest?: OpenSocietyManifest,
@@ -291,6 +315,7 @@ export class OpenSocietyRuntime {
     };
   }
   beginTurn(actorId: string, reason?: string): ResidentTurn {
+    this.drainRecoveredBody();
     this.requireResident(actorId);
     const resident = this.state.residents[actorId]!;
     const previous =
@@ -574,9 +599,25 @@ export class OpenSocietyRuntime {
       },
       manifest: this.manifest,
       invoke: (actorId, request, options) => this.invoke(actorId, request, options),
+      receipt: (actorId, requestId) => this.journal.lookup(actorId, requestId)?.result,
       commit: (actorId, requestId, capability, effects, data) =>
         this.systemCommit(actorId, requestId, capability, effects, data),
     });
+  }
+  /**
+   * Recovery barrier: a reopened town may hold a step that was prepared (or even committed) before
+   * the crash. Drain it once before time advances or a fresh command is admitted, so it is never
+   * executed late and never left unacknowledged until an unrelated activity ends.
+   */
+  private drainRecoveredBody(): void {
+    if (!this.bodyRecoveryPending || this.recoveringBody || this.state.body === undefined) return;
+    this.recoveringBody = true;
+    try {
+      this.runDueBody();
+    } finally {
+      this.recoveringBody = false;
+      this.bodyRecoveryPending = false;
+    }
   }
   /**
    * Stage 1 routine hook: fire due routine occurrences. Track 3 fills
@@ -608,6 +649,7 @@ export class OpenSocietyRuntime {
      */
     options: { readonly plan?: true; readonly body?: true } = {},
   ): OpenToolResult {
+    this.drainRecoveredBody();
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
@@ -976,42 +1018,48 @@ export class OpenSocietyRuntime {
         ? undefined
         : (execution.effects.turns?.find((entry) => entry.id === turn.id) ?? turn);
     const automaticExperience = this.toolExperience(actorId, request, execution, error);
-    const effects = withInterruptSignals(
+    const baseEffects = withAddressedWakes(
       this.state,
       this.manifest.policy,
-      withAddressedWakes(
-        this.state,
-        this.manifest.policy,
-        {
-          ...execution.effects,
-          experiences: [
-            ...(execution.effects.experiences ?? []),
-            ...(execution.effects.worldEvents && !request.name.startsWith('world.')
-              ? worldExperiences(this.state, execution.effects.worldEvents).filter(
-                  (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
-                )
-              : []),
-            ...automaticExperience,
-          ],
-          ...(turn === undefined || changedTurn === undefined
-            ? execution.effects.turns
-              ? { turns: execution.effects.turns }
-              : {}
-            : {
-                turns: [
-                  ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
-                  { ...changedTurn, calls: turn.calls + 1 },
-                ],
-              }),
-        },
-        actorId,
-        this.state.world.clock.now,
-      ),
+      {
+        ...execution.effects,
+        experiences: [
+          ...(execution.effects.experiences ?? []),
+          ...(execution.effects.worldEvents && !request.name.startsWith('world.')
+            ? worldExperiences(this.state, execution.effects.worldEvents).filter(
+                (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
+              )
+            : []),
+          ...automaticExperience,
+        ],
+        ...(turn === undefined || changedTurn === undefined
+          ? execution.effects.turns
+            ? { turns: execution.effects.turns }
+            : {}
+          : {
+              turns: [
+                ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
+                { ...changedTurn, calls: turn.calls + 1 },
+              ],
+            }),
+      },
       actorId,
       this.state.world.clock.now,
-      undefined,
-      this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
     );
+    // Read-only previews and queries must not pass through the interrupt detector: it writes
+    // attention and can even stop an intent. Signals run only on a commit that changes domain
+    // state, and on the post-commit state, exactly as time advancement does.
+    const effects = domainChanged(baseEffects)
+      ? withInterruptSignals(
+          this.state,
+          this.manifest.policy,
+          baseEffects,
+          actorId,
+          this.state.world.clock.now,
+          applyOpenSocietyEffects(this.state, baseEffects),
+          this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+        )
+      : baseEffects;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
     const clock = (effects.worldEvents ?? [])
@@ -1045,6 +1093,7 @@ export class OpenSocietyRuntime {
     });
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
+    this.drainRecoveredBody();
     if (this.journal.isHistoricalRequest(requestId)) return this.failure('historical-request-id');
     if (
       !Number.isSafeInteger(deltaMs) ||
@@ -1121,6 +1170,15 @@ export class OpenSocietyRuntime {
       working = apply(working, batch);
     };
     while (working.world.clock.now < target) {
+      // A hand-back point newly discovered inside this advance (a session starting part-way can
+      // create one) ends the outer advance here, not just its internal step.
+      const handBack = nextBodyBoundary(
+        working,
+        undefined,
+        this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
+      );
+      if (handBack !== undefined && handBack > working.world.clock.now && handBack < target)
+        target = handBack;
       let until = Math.min(
         target,
         (working.world.materials
@@ -1930,6 +1988,7 @@ export class OpenSocietyRuntime {
    * uses, so a predicted crossing cannot disagree with the rates time advancement applies.
    */
   private interruptClock(): InterruptClock {
+    if (this.state.interruptClock !== undefined) return this.state.interruptClock;
     const policies = this.policies();
     const calendar = policies.calendar;
     const deprivation = policies.sleepDeprivation;

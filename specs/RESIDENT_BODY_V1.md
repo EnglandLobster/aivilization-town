@@ -94,3 +94,22 @@ resume/cancel/list/reflection`、`transit.cancel` 正式进入共享目录与命
 - 惯性模板只覆盖 `eat/sleep/commute-work/watch`；`open-shop` 是保留扩展。
 - 阈值预测不建模计时生产中的材料体力；提交边界仍能捕获其中发生的穿越。
 - 旧 `resident-action-plans-v2` 保留给未开 body 的镇；body 镇里 `schedule.plan` 走同一执行器。
+
+## 9. 崩溃恢复与审查修复（Codex Sol P1/P2）
+
+- **恢复屏障**：重新打开的镇在推进时间、开始机会或接纳新命令前先排空 `prepared` 的 `pending`
+  步。日志已有该请求回执的直接按回执落账，不受后续忙闲阻塞；未调用过的步先重检有效期与条款，
+  过期或失配立即停链，绝不在过期后执行。
+- **终态唤醒同一提交**：完成/停止的最终意图与唤醒写在一个 `body.*` 提交里，请求号包含
+  `createdRevision`；同名意图 ID 复用不再冲突，进度与唤醒之间崩溃也不会丢唤醒。
+- **本链活动引用**：意图持久化 `started`（rest/study/work/production/ride/move 及启动时刻/预留），
+  `body.stop` 只停止本链启动且仍匹配的活动；其他独立活动返回 `other-activity`，不谎报空闲，
+  也不取消后续订座。
+- **绑定与 raw 步**：`buy-counter`/`deliver` 在绑定时校验调用方读到的 revision；`schedule.plan`
+  的 raw 步按真实条款绑定（无金额边界的 `world.trade` 拒绝，显式数值参数绝不被补齐覆盖），
+  study 腿绑定地点、提供方与学费上限。
+- **公交路线**：出行模式写入绑定条款并在整条腿中保持；上车前核对实际所在站，到站后核对实际落点，
+  步行退路同样受 `maxWalkLegMs` 限制。
+- **检查点预算**：`maxPendingSignals` 只限制待看通知，immediate 信号保留独立容量；预算按实际
+  检查点唤醒/不同送达时刻计数，而不是每条通知；`wage-voided` 按会话稳定键合并累计损失。
+  默认 12 次/日足以在未拨款公共劳动班次下送达每日自省与私信。

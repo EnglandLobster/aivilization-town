@@ -382,7 +382,88 @@ describe('signal delivery', () => {
       t.clock(),
     );
     const after = voided.residents!.find((entry) => entry.actorId === t.a)!;
-    expect(after.attention!.pending.some((entry) => entry.type === 'wage-voided')).toBe(true);
+    const notice = after.attention!.pending.find((entry) => entry.type === 'wage-voided');
+    expect(notice?.key).toBe('session:session-1');
+    expect(notice?.summary).toContain('4 in total');
+
+    // A later, larger lapse of the same session is the same signal, not a new key.
+    const applied = mutable(lapsed);
+    for (const resident of voided.residents ?? []) setResident(applied, resident.actorId, resident);
+    const larger = {
+      ...publicPay,
+      payload: {
+        ...publicPay.payload,
+        events: [
+          {
+            type: 'PublicLaborSessionChanged',
+            previousRevision: 1,
+            session: { ...session, revision: 2, lapsedMicros: 9 },
+          },
+        ],
+      },
+    } as unknown as WorldEvent;
+    const again = withInterruptSignals(
+      applied,
+      t.manifest.policy,
+      { worldEvents: [larger] },
+      'system',
+      now,
+      undefined,
+      t.clock(),
+    );
+    const againResident =
+      again.residents?.find((entry) => entry.actorId === t.a) ?? applied.residents[t.a]!;
+    expect(
+      againResident.attention!.pending.filter((entry) => entry.type === 'wage-voided'),
+    ).toHaveLength(1);
+  });
+
+  test('a full notice queue still accepts an immediate signal and stops the body', () => {
+    const t = town({
+      policy: { ...TOWN_BODY_TERMS.interrupts, maxPendingSignals: 1 },
+    });
+    const now = t.now();
+    const state = mutable(t.runtime.state);
+    state.world.clock.now = now;
+    setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
+    const notice = withInterruptSignals(
+      state,
+      t.manifest.policy,
+      { worldEvents: [arrears(t.a, 0, 0, 5)] },
+      'system',
+      now,
+      undefined,
+      t.clock(),
+    );
+    const filled = mutable(state);
+    for (const resident of notice.residents ?? []) setResident(filled, resident.actorId, resident);
+    expect(filled.residents[t.a]!.attention!.pending).toHaveLength(1);
+
+    const before = mutable(filled);
+    const after = mutable(filled);
+    setAgent(before, t.a, {
+      ...before.world.agents[t.a]!,
+      physiology: { energy: 100, satiety: 100, health: 100 },
+    });
+    setAgent(after, t.a, {
+      ...after.world.agents[t.a]!,
+      physiology: { energy: 10, satiety: 10, health: 10 },
+    });
+    const out = withInterruptSignals(
+      before,
+      t.manifest.policy,
+      {},
+      'system',
+      now,
+      after,
+      t.clock(),
+    );
+    const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
+    expect(
+      resident.attention!.pending.filter((entry) => entry.urgency === 'immediate'),
+    ).toHaveLength(3);
+    expect(resident.attention!.suppressed).toBe(0);
+    expect(resident.attention!.pending.some((entry) => entry.urgency === 'immediate')).toBe(true);
   });
 
   test('the same key is delivered once; a new day of the same kind is a new signal', () => {
@@ -466,10 +547,35 @@ describe('signal delivery', () => {
       t.clock(),
     );
     const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
+    // Four notices at one instant are one checkpoint wake, not four budget units.
     expect(resident.attention!.pending).toHaveLength(4);
-    expect(resident.attention!.suppressed).toBe(2);
+    expect(resident.attention!.suppressed).toBe(0);
     expect(resident.attention!.deliveredToday.count).toBe(0);
     expect(resident.nextWakeAt).toBe(now);
+
+    // Once the day's actual checkpoint wakes are spent, further notices are held back.
+    const spent = mutable(state);
+    setResident(spent, t.a, {
+      ...spent.residents[t.a]!,
+      attention: {
+        pending: [],
+        suppressed: 0,
+        delivered: [],
+        deliveredToday: { day: 0, count: 2 },
+        reflection: { dayFraction: 20 / 24 },
+      },
+    });
+    const throttled = withInterruptSignals(
+      spent,
+      t.manifest.policy,
+      { worldEvents: [arrears(t.a, 9, 0, 1)] },
+      'system',
+      now,
+      undefined,
+      t.clock(),
+    );
+    const throttledResident = throttled.residents!.find((entry) => entry.actorId === t.a)!;
+    expect(throttledResident.attention!.suppressed).toBe(1);
 
     // An immediate signal is never throttled by the checkpoint budget.
     const before = mutable(state);

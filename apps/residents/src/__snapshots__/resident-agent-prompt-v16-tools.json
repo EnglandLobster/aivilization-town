@@ -324,8 +324,8 @@
         },
         "validUntil": {
           "type": "string",
-          "description": "When this intent expires: future simulated milliseconds, or a town clock time (\"Day N · HH:MM\" or \"HH:MM\") in a readable-time town",
-          "maxLength": 40
+          "description": "When this intent expires: future simulated milliseconds (a number or a quoted string like \"3600000\"), or a town clock time (\"Day N · HH:MM\" or \"HH:MM\") in a readable-time town",
+          "maxLength": 120
         },
         "legs": {
           "type": "array",

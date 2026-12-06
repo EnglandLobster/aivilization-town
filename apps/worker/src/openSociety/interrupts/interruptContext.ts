@@ -32,8 +32,17 @@ export function residentInterruptContext(
   if (policy === undefined) return;
   const attention = state.residents[actorId]?.attention;
   const next = nextCheckpointAt(state, actorId, state.world.clock.now, clock);
+  const pending = [...(attention?.pending ?? [])]
+    .sort(
+      (a, b) =>
+        Number(a.urgency === 'immediate' ? 0 : 1) - Number(b.urgency === 'immediate' ? 0 : 1) ||
+        a.deliverAt - b.deliverAt ||
+        a.type.localeCompare(b.type, 'en') ||
+        a.key.localeCompare(b.key, 'en'),
+    )
+    .slice(0, policy.maxPendingSignals);
   return {
-    pending: (attention?.pending ?? []).slice(0, policy.maxPendingSignals).map((signal) => ({
+    pending: pending.map((signal) => ({
       type: signal.type,
       key: signal.key,
       urgency: signal.urgency,

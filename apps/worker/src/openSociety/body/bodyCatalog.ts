@@ -21,8 +21,8 @@ const bodyPlanProperties = {
   note: text('Why you do this, in your own words', 2000),
   validUntil: {
     ...text(
-      'When this intent expires: future simulated milliseconds, or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town',
-      40,
+      'When this intent expires: future simulated milliseconds (a number or a quoted string like "3600000"), or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town',
+      120,
     ),
     acceptsNumber: true as const,
   },

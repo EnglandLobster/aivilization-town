@@ -203,6 +203,58 @@ const totalMoney = (r: OpenSocietyRuntime) => {
   );
 };
 
+/**
+ * B uses its own request ids: the world must still be the same after normalising identifiers, and
+ * the money composition must be identical. This proves body results never depend on body-only ids.
+ */
+function replayWithNewIds(b: Actor, timeline: Timeline) {
+  let n = 0;
+  for (const step of timeline) {
+    if (step.kind === 'advance') {
+      const result = b.r.advanceTime(step.deltaMs, `weak-adv-${++n}`);
+      if (!result.ok) throw new Error(result.error);
+      continue;
+    }
+    if (step.kind === 'turn') {
+      b.r.beginTurn(step.actorId);
+      b.r.finishTurn(step.actorId, { summary: 'weak empty opportunity' });
+      continue;
+    }
+    b.r.beginTurn(step.actorId);
+    const result = b.r.invoke(step.actorId, {
+      name: step.name,
+      arguments: step.arguments,
+      requestId: `weak-${++n}`,
+    });
+    b.r.finishTurn(step.actorId, { summary: 'weak equivalence brain-side' });
+    if (!result.ok) throw new Error(`${step.name}: ${result.error}`);
+  }
+}
+const DROPPED_ID_KEYS = new Set(['id', 'eventId', 'requestId', 'transactionId', 'commandId']);
+function normalizeIds(value: unknown, key?: string): unknown {
+  if (Array.isArray(value)) return value.map((entry) => normalizeIds(entry));
+  if (value !== null && typeof value === 'object') {
+    // Entries become a sorted list, so two different raw IDs never collide into one object key.
+    const entries = Object.entries(value)
+      .filter(([name]) => !DROPPED_ID_KEYS.has(name))
+      .map(
+        ([name, entry]) =>
+          [name.replace(/[0-9a-f]{8,}/giu, '<id>'), normalizeIds(entry, name)] as const,
+      )
+      .sort((a, b) =>
+        `${a[0]}|${JSON.stringify(a[1])}`.localeCompare(`${b[0]}|${JSON.stringify(b[1])}`),
+      );
+    return entries;
+  }
+  if (typeof value === 'string') return value.replace(/[0-9a-f]{12,}/giu, '<id>');
+  void key;
+  return value;
+}
+function expectWeakEquivalent(a: Actor, b: Actor) {
+  expect(normalizeIds(a.r.state.world)).toEqual(normalizeIds(b.r.state.world));
+  expect(totalMoney(a.r)).toBeCloseTo(totalMoney(b.r), 6);
+}
+
 function expectReplay(actor: Actor) {
   const copy = dir();
   cpSync(actor.r.journal.rootDir, copy, { recursive: true });
@@ -250,6 +302,13 @@ test('G1: go to the workshop, fetch, go to market, sell outside with a floor, go
   expectEquivalent(a, b);
   expectReplay(a);
   expectReplay(b);
+  // Weak: an independent set of request ids still yields the same world and money.
+  const c = open(m);
+  call(c, resident, 'stocks.create', { id: 'shed', locationId: 'workshop' });
+  call(c, resident, 'stocks.deposit', { id: 'shed', items: { Wheat: 8 } });
+  replayWithNewIds(c, timeline);
+  expectWeakEquivalent(a, c);
+  expectReplay(c);
 });
 
 test('G2: buy at a counter and deliver a paid order', () => {

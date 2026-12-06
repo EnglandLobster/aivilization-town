@@ -41,6 +41,50 @@ export function initialExperiences(manifest: OpenSocietyManifest): ResidentExper
     ...(canonicalDocuments[r.id] ?? []),
   ]);
 }
+/**
+ * The authoritative interrupt clock: the same calendar and physiology facts `advanceTime` reads,
+ * stored in the state so `planResidentRound` can never plan across a reflection or threshold with a
+ * different day length.
+ */
+function initialInterruptClock(manifest: OpenSocietyManifest) {
+  const policies = manifest.worldPolicies as {
+    calendar?: {
+      dayLengthMs: number;
+      physiologicalDecay: { energyPerHour: number; satietyPerHour: number };
+    };
+    sleepDeprivation?: {
+      energyThreshold: number;
+      healthDecayPerSecond: number;
+      minHealth: number;
+    };
+  };
+  const calendar = policies.calendar;
+  return {
+    ...(manifest.policy.wakeGrid === undefined
+      ? {}
+      : { wakeGridQuantumMs: manifest.policy.wakeGrid.quantumMs }),
+    ...(calendar === undefined
+      ? {}
+      : {
+          dayLengthMs: calendar.dayLengthMs,
+          physiology: {
+            decay: {
+              energyPerHour: calendar.physiologicalDecay.energyPerHour,
+              satietyPerHour: calendar.physiologicalDecay.satietyPerHour,
+            },
+            ...(policies.sleepDeprivation === undefined
+              ? {}
+              : {
+                  deprivation: {
+                    energyThreshold: policies.sleepDeprivation.energyThreshold,
+                    healthDecayPerSecond: policies.sleepDeprivation.healthDecayPerSecond,
+                    minHealth: policies.sleepDeprivation.minHealth,
+                  },
+                }),
+          },
+        }),
+  };
+}
 export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
   const historical = new Map<string, number>();
   for (const { ownerId } of initialExperiences(manifest))
@@ -66,6 +110,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.routines ? { routines: manifest.policy.routines } : {}),
     ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),
     ...(manifest.policy.readableTime ? { readableTime: manifest.policy.readableTime } : {}),
+    ...(manifest.policy.interrupts ? { interruptClock: initialInterruptClock(manifest) } : {}),
     ...(manifest.governanceRollCallPolicy
       ? {
           governanceRollCall: {

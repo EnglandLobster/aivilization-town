@@ -7,8 +7,11 @@ import { createTownManifest, TOWN_INTERDEPENDENT_PROFILE } from '../runProfile';
 import { serializableWorldPolicy } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { digest, OpenSocietyJournal } from '../journal';
-import { checkLegTerms } from './bodyTerms';
+import { bindLegTerms, checkLegTerms } from './bodyTerms';
+import { runDueBody } from './bodyExecutor';
+import { fireDueRoutines } from '../routines/routineScheduler';
 import { residentActivityStage } from './activityStage';
+import { compileGo } from './bodyRoute';
 import type { BodyIntent } from './bodyTypes';
 
 const clean: (() => void)[] = [];
@@ -29,6 +32,8 @@ type TownInput = {
   at?: string;
   inventory?: Record<string, number>;
   body?: unknown;
+  routines?: boolean;
+  publicServices?: boolean;
   market?: boolean;
   treasury?: number;
 };
@@ -41,6 +46,8 @@ function manifestFor(input: TownInput = {}): OpenSocietyManifest {
     districts,
     body: (input.body ?? true) as never,
     interrupts: true,
+    ...(input.routines ? { routines: true } : {}),
+    ...(input.publicServices ? { publicServices: true } : {}),
     ammExecution: true,
     ...(districts >= 2 ? { transit: true, transitRideCancel: true } : {}),
     ...(input.market ? { marketStreet: true, counterSales: true, publicRegistries: true } : {}),
@@ -1097,4 +1104,493 @@ test('body.cancel gives up the remaining legs without stopping the activity in h
   t.run();
   expect(t.body(a)?.status).toBe('cancelled');
   expect(t.r.state.world.agents[a]!.locationId).toBe('market');
+});
+
+test('reopening drains a prepared step at its own time, never at the later advance instant', () => {
+  const m = manifestFor();
+  const a = m.residents[0]!.id;
+  const root = dir('body-reopen-pending-');
+  const first = open(m, root);
+  // Crash after body.prepared, before the step's invoke.
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const realInvoke = OpenSocietyRuntime.prototype.invoke;
+  const spy = vi.spyOn(OpenSocietyRuntime.prototype, 'invoke').mockImplementation(function (
+    this: OpenSocietyRuntime,
+    actorId,
+    request,
+    options,
+  ) {
+    if (options?.body) throw new Error('crash-before-invoke');
+    return realInvoke.call(this, actorId, request, options);
+  });
+  expect(() =>
+    first.call(a, 'body.plan', {
+      note: 'x',
+      validUntil: first.r.state.world.clock.now + 10,
+      legs: [{ kind: 'go', to: 'market', travel: { mode: 'walk' } }],
+    }),
+  ).toThrow('crash-before-invoke');
+  expect(first.body(a)?.pending).toBeDefined();
+  spy.mockRestore();
+  first.r.close();
+
+  const reopened = new OpenSocietyRuntime(root);
+  clean.push(() => reopened.close());
+  // The recovery barrier drains the pending step before this advance moves the clock.
+  const advance = reopened.advanceTime(300_000, 'reopen-advance');
+  expect(advance.ok).toBe(true);
+  expect(reopened.state.residents[a]!.body?.intent?.pending).toBeUndefined();
+  expect(reopened.state.world.agents[a]!.locationId).toBe('market');
+  const started = reopened.journal.commits
+    .flatMap((commit) => commit.worldEvents ?? [])
+    .find((event) => event.type === 'AgentTravelStarted');
+  expect(started?.occurredAt).toBe(0);
+});
+
+test('an expired, never-invoked pending step is stopped without calling its command', () => {
+  const m = manifestFor();
+  const a = m.residents[0]!.id;
+  const t = open(m);
+  t.ok(a, 'body.plan', plan({ id: 'expired-pending', validUntil: 1_000 }));
+  const intent = t.body(a)!;
+  const state = {
+    ...t.r.state,
+    world: { ...t.r.state.world, clock: { ...t.r.state.world.clock, now: 100 } },
+    residents: {
+      ...t.r.state.residents,
+      [a]: {
+        ...t.r.state.residents[a]!,
+        body: {
+          ...t.r.state.residents[a]!.body,
+          intent: {
+            ...intent,
+            pending: {
+              leg: 0,
+              step: 0,
+              request: {
+                name: 'world.move',
+                arguments: { targetLocationId: 'market' },
+                requestId: 'expired-pending-step',
+              },
+            },
+            validUntil: 50,
+          },
+        },
+      },
+    },
+  };
+  const invoked: string[] = [];
+  const commits: string[] = [];
+  runDueBody({
+    get state() {
+      return state;
+    },
+    manifest: t.r.manifest,
+    invoke: (_actorId, request) => {
+      invoked.push(request.requestId);
+      return { ok: true, data: null, revision: 1, simulationTime: 100 };
+    },
+    receipt: () => undefined,
+    commit: (_actorId, requestId, capability) => {
+      commits.push(capability);
+      return { capability, requestId };
+    },
+  });
+  expect(invoked).toEqual([]);
+  expect(commits).toContain('body.stopped');
+});
+
+test('a cached receipt is acknowledged on reopen even while its activity still runs', () => {
+  const m = manifestFor();
+  const a = m.residents[0]!.id;
+  const root = dir('body-reopen-receipt-');
+  const first = open(m, root);
+  // Crash after the step's invoke committed, before body.progressed.
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const real = OpenSocietyRuntime.prototype.invoke;
+  let bodyCalls = 0;
+  const spy = vi.spyOn(OpenSocietyRuntime.prototype, 'invoke').mockImplementation(function (
+    this: OpenSocietyRuntime,
+    actorId,
+    request,
+    options,
+  ) {
+    const result = real.call(this, actorId, request, options);
+    if (options?.body && ++bodyCalls === 1) throw new Error('crash-after-invoke');
+    return result;
+  });
+  expect(() =>
+    first.call(a, 'body.plan', {
+      note: '睡一会',
+      validUntil: first.r.state.world.clock.now + 3_600_000,
+      legs: [{ kind: 'sleep', until: first.r.state.world.clock.now + 600_000 }],
+    }),
+  ).toThrow('crash-after-invoke');
+  expect(first.body(a)?.pending).toBeDefined();
+  spy.mockRestore();
+  first.r.close();
+
+  const reopened = new OpenSocietyRuntime(root);
+  clean.push(() => reopened.close());
+  // A one-millisecond advance must first consume the receipt; the sleep activity stays running.
+  expect(reopened.advanceTime(1, 'reopen-receipt-advance').ok).toBe(true);
+  const intent = reopened.state.residents[a]!.body?.intent;
+  expect(intent?.pending).toBeUndefined();
+  expect(reopened.state.world.activityTimeByAgent[a]?.commandType).toBe('AgentSleep');
+  expect(intent?.status).toBe('completed');
+  expect(intent?.started?.kind).toBe('rest');
+});
+
+test('reusing one intent id for a second completed chain has no request-id conflict', () => {
+  const t = open(manifestFor({ inventory: { Wheat: 6 } }));
+  const a = t.ids[0]!;
+  for (const note of ['first', 'second']) {
+    t.ok(a, 'body.plan', {
+      id: 'reuse-done',
+      note,
+      validUntil: t.r.state.world.clock.now + 3_600_000,
+      legs: [{ kind: 'eat', commodity: 'Wheat', quantity: 1 }],
+    });
+    t.run(4);
+    expect(t.body(a)?.status).toBe('completed');
+  }
+});
+
+test('the terminal wake is written in the same commit as the final progress', () => {
+  const t = open(manifestFor({ inventory: { Wheat: 6 } }));
+  const a = t.ids[0]!;
+  t.ok(a, 'body.plan', {
+    id: 'one-commit',
+    note: 'x',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [{ kind: 'eat', commodity: 'Wheat', quantity: 1 }],
+  });
+  t.run(4);
+  const completion = t.r.journal.commits.find(
+    (commit) => commit.capability === 'body.completed' && commit.actorId === a,
+  );
+  expect(completion).toBeDefined();
+  expect(completion!.residents?.[0]?.wakeReason).toBe('body-completed');
+  expect(t.r.journal.commits.filter((commit) => commit.capability === 'body.wake').length).toBe(0);
+});
+
+test('body.preview is side-effect free: it never writes the interrupt detector', () => {
+  const t = open(manifestFor({ routines: true, inventory: {} }));
+  const a = t.ids[0]!;
+  t.ok(a, 'routines.set', {
+    kind: 'eat',
+    whenSatietyBelow: 200,
+    foods: ['Wheat'],
+    quantityPerMeal: 1,
+  });
+  const mutable = t.r.state as unknown as {
+    world: { agents: Record<string, { physiology: Record<string, number> }> };
+    residents: Record<string, Record<string, unknown>>;
+  };
+  const agent = mutable.world.agents[a]!;
+  mutable.world.agents[a] = {
+    ...agent,
+    physiology: { ...agent.physiology, satiety: 10 },
+  };
+  // The routine itself is a real state commit and may detect the condition; clear its notice so
+  // this test observes only what the read-only preview does.
+  const { attention: _attention, ...withoutAttention } = t.r.state.residents[a]!;
+  void _attention;
+  mutable.residents[a] = withoutAttention;
+  const before = JSON.stringify(t.r.state.residents[a]!.attention ?? null);
+  const preview = t.call(a, 'body.preview', {
+    note: 'preview only',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [{ kind: 'eat', commodity: 'Wheat', quantity: 1 }],
+  });
+  expect(preview.ok, preview.error).toBe(true);
+  expect(JSON.stringify(t.r.state.residents[a]!.attention ?? null)).toBe(before);
+  expect(t.r.state.residents[a]!.attention?.pending ?? []).toEqual([]);
+});
+
+test('a counter purchase refuses an offer revision the resident did not read', () => {
+  const t = open(manifestFor({ market: true, at: 'market' }));
+  const [a, b] = t.ids as [string, string, string, string];
+  t.ok(b, 'offers.publish', {
+    id: 'counter',
+    commodity: 'Wheat',
+    description: '小麦',
+    unitPrice: 2,
+    maxQuantity: 5,
+    placeId: 'market',
+    counter: true,
+    shelf: 3,
+  });
+  const offer = t.r.state.world.residentCommerce!.offers['counter']!;
+  const result = t.call(a, 'body.plan', {
+    note: '买',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [
+      {
+        kind: 'buy-counter',
+        offerId: 'counter',
+        offerRevision: offer.revision + 5,
+        quantity: 1,
+        maxTotal: 5,
+      },
+    ],
+  });
+  expect(result.ok).toBe(false);
+  expect(result.error).toBe('terms-changed');
+  expect(t.r.state.world.residentCommerce!.offers['counter']!.shelf).toBe(3);
+});
+
+test('delivering refuses an order revision the resident did not read', () => {
+  const t = open(manifestFor({ market: true, at: 'market' }));
+  const [a, b] = t.ids as [string, string, string, string];
+  t.ok(a, 'offers.publish', {
+    id: 'offer',
+    commodity: 'Wheat',
+    description: '小麦',
+    unitPrice: 2,
+    maxQuantity: 5,
+    placeId: 'market',
+  });
+  const offer = t.r.state.world.residentCommerce!.offers['offer']!;
+  t.ok(b, 'orders.create', {
+    id: 'order',
+    offerId: 'offer',
+    offerRevision: offer.revision,
+    quantity: 1,
+  });
+  t.ok(a, 'orders.accept', {
+    id: 'order',
+    expectedRevision: t.r.state.world.residentCommerce!.orders['order']!.revision,
+  });
+  t.ok(b, 'orders.pay', {
+    id: 'order',
+    expectedRevision: t.r.state.world.residentCommerce!.orders['order']!.revision,
+  });
+  const order = t.r.state.world.residentCommerce!.orders['order']!;
+  const result = t.call(a, 'body.plan', {
+    note: '交付',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [{ kind: 'deliver', orderId: 'order', orderRevision: order.revision + 1 }],
+  });
+  expect(result.ok).toBe(false);
+  expect(result.error).toBe('terms-changed');
+  expect(t.r.state.world.residentCommerce!.orders['order']!.status).toBe('paid');
+});
+
+test('a raw trade without an amount bound is refused instead of debiting silently', () => {
+  const t = open(manifestFor());
+  const a = t.ids[0]!;
+  const result = t.call(a, 'schedule.plan', {
+    id: 'raw-trade',
+    note: '没有上限',
+    steps: ['town market trade --commodity-name Wheat --quantity 1 --side buy'],
+  });
+  expect(result.ok).toBe(false);
+  expect(result.error).toMatch(/raw-trade-needs-max-currency-in/);
+});
+
+test('a raw step keeps an explicit revision and never refills it', () => {
+  const t = open(manifestFor());
+  const a = t.ids[0]!;
+  t.ok(a, 'stocks.create', { id: 'shed', locationId: 'workshop' });
+  const stock = t.r.state.world.materials!.stocks['shed']!;
+  const leg = {
+    kind: 'raw' as const,
+    step: {
+      command: 'town stocks withdraw --id shed --items {"Wheat":1}',
+      capability: 'stocks.withdraw',
+      arguments: { id: 'shed', items: { Wheat: 1 }, expectedRevision: stock.revision + 999 },
+    },
+  };
+  const now = t.r.state.world.clock.now;
+  const bound = bindLegTerms(t.r.state, a, leg, now, undefined, { maxWalkLegMs: 3_600_000 });
+  if (!bound.ok) throw new Error(bound.reason);
+  const checked = checkLegTerms(t.r.state, a, leg, bound.terms, now, now + 3_600_000, {
+    maxWalkLegMs: 3_600_000,
+  });
+  expect(checked).toMatchObject({ ok: true, fill: {} });
+});
+
+test('an auto transit leg keeps its chosen route through arrival and takes the final walk', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  t.ok(a, 'body.plan', {
+    note: '自动去二区市场',
+    validUntil: t.r.state.world.clock.now + 86_400_000,
+    legs: [
+      {
+        kind: 'go',
+        to: 'market-d02',
+        travel: { mode: 'auto', walkUpToMinutes: 1, maxFare: 10, ifUnavailable: 'stop' },
+      },
+    ],
+  });
+  expect(t.body(a)?.bound[0]).toMatchObject({ exact: { mode: 'transit' } });
+  t.run(40);
+  const intent = t.body(a)!;
+  expect(intent.status, JSON.stringify(intent.stop ?? null)).toBe('completed');
+  expect(t.r.state.world.agents[a]!.locationId).toBe('market-d02');
+});
+
+test('a completed intent never stops a later independent booking', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  t.ok(a, 'body.plan', {
+    note: '原地不动',
+    validUntil: t.r.state.world.clock.now + 3_600_000,
+    legs: [{ kind: 'go', to: 'town-square', travel: { mode: 'walk' } }],
+  });
+  expect(t.body(a)?.status).toBe('completed');
+  t.ok(a, 'transit.ride', { toStopId: 'town-square-d02' });
+  const ride = t.r.state.world.publicTransit!.rides[a]!;
+  const stopped = t.call(a, 'body.stop', {});
+  expect(stopped.ok, stopped.error).toBe(true);
+  expect((stopped.data as { stopped: string }).stopped).toBe('other-activity');
+  expect(t.body(a)?.status).toBe('completed');
+  expect(t.r.state.world.publicTransit!.rides[a]?.departureAt).toBe(ride.departureAt);
+});
+
+function commuteManifest() {
+  const m = manifestFor({ count: 1, at: 'school', inventory: {}, routines: true });
+  const id = m.residents[0]!.id;
+  const agents = { ...m.initialWorld.agents };
+  agents[id] = {
+    ...agents[id]!,
+    job: 'Teacher',
+    residenceLocationId: 'residential-block' as never,
+  };
+  return { ...m, initialWorld: { ...m.initialWorld, agents } };
+}
+
+test('a full commute shift keeps the return leg inside its own deadline', () => {
+  const H = 3_600_000;
+  const t = open(commuteManifest());
+  const a = t.ids[0]!;
+  t.ok(a, 'routines.set', {
+    kind: 'commute-work',
+    leaveAt: '08:00',
+    workUntil: '12:00',
+    occupationName: 'Teacher',
+    placeId: 'school',
+    travelMode: 'walk',
+    returnHome: true,
+  });
+  const state = t.r.state as unknown as {
+    world: { clock: { now: number } };
+    residents: Record<string, { activeTurnId?: string }>;
+  };
+  state.world.clock.now = 8 * H;
+  const intents: { validUntil: number; legs: { kind: string; until?: unknown }[] }[] = [];
+  fireDueRoutines({
+    get state() {
+      return t.r.state;
+    },
+    manifest: t.r.manifest,
+    invoke: () => {
+      throw new Error('the scheduler never executes intents');
+    },
+    commit: (actorId, _requestId, _capability, effects) => {
+      const intent = effects.residents?.find((resident) => resident.actorId === actorId)?.body
+        ?.intent;
+      if (intent) intents.push(intent as never);
+      return { actorId };
+    },
+  });
+  expect(intents).toHaveLength(1);
+  expect(intents[0]!.legs[1]).toMatchObject({ kind: 'work', until: 12 * H });
+  expect(intents[0]!.validUntil).toBeGreaterThan(12 * H);
+});
+
+test('a deferred commute start still keeps its return deadline', () => {
+  const H = 3_600_000;
+  const t = open(commuteManifest());
+  const a = t.ids[0]!;
+  t.ok(a, 'routines.set', {
+    kind: 'commute-work',
+    leaveAt: '08:00',
+    workUntil: '12:00',
+    occupationName: 'Teacher',
+    placeId: 'school',
+    travelMode: 'walk',
+    returnHome: true,
+  });
+  const state = t.r.state as unknown as {
+    world: { clock: { now: number } };
+    residents: Record<string, { activeTurnId?: string }>;
+  };
+  t.r.beginTurn(a);
+  state.world.clock.now = 8 * H;
+  const deferred: string[] = [];
+  fireDueRoutines({
+    get state() {
+      return t.r.state;
+    },
+    manifest: t.r.manifest,
+    invoke: () => {
+      throw new Error('no execution');
+    },
+    commit: (_actorId, _requestId, capability) => {
+      deferred.push(capability);
+      return {};
+    },
+  });
+  expect(deferred).toContain('routine.deferred');
+  t.r.finishTurn(a, { summary: 'free at nine' });
+  state.world.clock.now = 9 * H;
+  const intents: { validUntil: number; legs: { kind: string; until?: unknown }[] }[] = [];
+  fireDueRoutines({
+    get state() {
+      return t.r.state;
+    },
+    manifest: t.r.manifest,
+    invoke: () => {
+      throw new Error('no execution');
+    },
+    commit: (actorId, _requestId, _capability, effects) => {
+      const intent = effects.residents?.find((resident) => resident.actorId === actorId)?.body
+        ?.intent;
+      if (intent) intents.push(intent as never);
+      return {};
+    },
+  });
+  expect(intents).toHaveLength(1);
+  expect(intents[0]!.legs[1]).toMatchObject({ kind: 'work', until: 12 * H });
+  expect(intents[0]!.validUntil).toBeGreaterThan(12 * H);
+});
+
+test('a study leg binds its place, provider and tuition ceiling', () => {
+  const t = open(manifestFor({ at: 'school', publicServices: true, inventory: {} }));
+  const a = t.ids[0]!;
+  expect(t.r.state.world.residentStudy).toBeDefined();
+  const now = t.r.state.world.clock.now;
+  const leg = { kind: 'study' as const, until: now + 3_600_000 };
+  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000, { maxWalkLegMs: 3_600_000 });
+  expect(bound.ok, bound.ok ? undefined : bound.reason).toBe(true);
+  if (!bound.ok || bound.terms === null) throw new Error('study terms not bound');
+  expect(bound.terms.exact).toMatchObject({ locationId: 'school' });
+  expect(typeof bound.terms.bounds.maxTuition).toBe('number');
+  expect(bound.terms.exact.provider).toBe(
+    t.r.state.world.residentStudy!.configuration.source.sourceId,
+  );
+});
+
+test('boarding goes back to the bound stop instead of riding from wherever the resident is', () => {
+  const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
+  const a = t.ids[0]!;
+  const leg = {
+    kind: 'go' as const,
+    to: 'market-d02',
+    travel: { mode: 'transit' as const, maxFare: 10, ifUnavailable: 'stop' as const },
+  };
+  const now = t.r.state.world.clock.now;
+  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000, { maxWalkLegMs: 86_400_000 });
+  if (!bound.ok || bound.terms === null) throw new Error('transit terms not bound');
+  const fromStopId = bound.terms.exact.fromStopId;
+  const mutable = t.r.state as unknown as {
+    world: { agents: Record<string, { locationId: string }> };
+  };
+  mutable.world.agents[a] = { ...mutable.world.agents[a]!, locationId: 'town-square-d02' };
+  const plan = compileGo(t.r.state, a, 0, leg, bound.terms, 1, { maxWalkLegMs: 86_400_000 });
+  expect('plan' in plan && plan.plan?.name).toBe('world.move');
+  if ('plan' in plan && plan.plan) expect(plan.plan.arguments.targetLocationId).toBe(fromStopId);
 });

@@ -68,8 +68,39 @@ export function residentCliContext(value: unknown, form: CommandForm) {
     for (const key of WORKER_NOTES)
       if (parts[key] !== undefined) parts[key] = functionFormNavigation(parts[key], /^note$/u);
     // A stopped plan's refusal is worker text (never the resident's): name its commands as calls too.
-    if (typeof parts.wakeReason === 'string' && parts.wakeReason.startsWith('plan-stopped:'))
+    if (
+      typeof parts.wakeReason === 'string' &&
+      (parts.wakeReason.startsWith('plan-stopped:') || parts.wakeReason.startsWith('body-stopped:'))
+    )
       parts.wakeReason = functionFormText(parts.wakeReason) ?? parts.wakeReason;
+    // body.stop's hand-back facts are worker text too (the last refused command and its error).
+    const body = parts.body;
+    if (body !== null && typeof body === 'object' && !Array.isArray(body)) {
+      const intent = (body as Record<string, unknown>).intent;
+      const stop =
+        intent !== null && typeof intent === 'object' && !Array.isArray(intent)
+          ? (intent as Record<string, unknown>).stop
+          : undefined;
+      const facts =
+        stop !== null && typeof stop === 'object' && !Array.isArray(stop)
+          ? (stop as Record<string, unknown>).facts
+          : undefined;
+      if (facts !== null && typeof facts === 'object' && !Array.isArray(facts)) {
+        const convertedFacts = Object.fromEntries(
+          Object.entries(facts as Record<string, unknown>).map(([key, value]) => [
+            key,
+            typeof value === 'string' ? (functionFormText(value) ?? value) : value,
+          ]),
+        );
+        parts.body = {
+          ...(body as Record<string, unknown>),
+          intent: {
+            ...(intent as Record<string, unknown>),
+            stop: { ...(stop as Record<string, unknown>), facts: convertedFacts },
+          },
+        };
+      }
+    }
     const plan = parts.plan;
     if (plan !== null && typeof plan === 'object' && !Array.isArray(plan)) {
       const last = (plan as Record<string, unknown>).lastResult;

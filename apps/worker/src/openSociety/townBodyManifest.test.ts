@@ -11,16 +11,17 @@ import { initialOpenSocietyState } from './state';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 
 /**
- * Stage 1 Wave 0 guards. With every new switch off, a town manifest and its world policies must
- * stay byte-for-byte as before (pinned digests below were taken on the pre-Wave-0 tree), no new
- * policy or resident key may appear, and each switch must name the exact missing dependency.
+ * Stage 1 Wave 0 guards. With every new switch off, a town manifest keeps the same shape and no new
+ * policy or resident key appears; each switch names its exact missing dependency. Wave 2 (catalog
+ * v89 -> v90) changes only the generated town reference inside the manifest, so the three manifest
+ * digests moved while every world-policy digest stayed byte-identical.
  */
 const BASELINE = {
-  townV1Manifest: 'c8363b62d31d6a90925807689ee39df873222f004d4b566b9326020808145e74',
+  townV1Manifest: 'b01e6b20ee31618f10dc9c143feaff16dfd2ce94565aaaa704a8e010197c8e7b',
   townV1WorldPolicies: 'a4bf84ed7e2112e747e9d35cfcdb4ab82852d89a64f88f34f156e56abc51efef',
-  townV2Manifest: 'f04110d4ae80f60b8aad752bc1c1f741ae046bd52e57d6dcc930193285e8f2ed',
+  townV2Manifest: '38e96356a393a389c924f95514515092a27cec747915e07c4f0f0d78e7378930',
   townV2WorldPolicies: 'faf01f3c1a2b1163da4b0b9bec516dde630ff40b1cd9f91af71e6f80080d3831',
-  townV2TwoDistrictsManifest: '816aededb714b074aa23402ad04e6bad156553fd9a3406c458b90af6506f7f6f',
+  townV2TwoDistrictsManifest: 'bdf80f1c82eaa4ae98c700e60c2095db636c43c9364188138a7d885c132b1b98',
   townV2TwoDistrictsWorldPolicies:
     'faaa1929eede4d95ddc0d9d72f4a1f157c60d0f1e2466b1f88e0717df8e7f862',
 } as const;

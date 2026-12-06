@@ -3,8 +3,10 @@ import { resolveAgentRegion, resolveMarketPool, type WorldProjection } from '@ai
 import type { OpenSocietyState } from '../types';
 import type { InterruptSource } from '../interrupts/interruptTypes';
 import { ownedFoodSource } from './routineScheduler';
-import { nextDailyAfter, parseClockMinutes, routineDayLength } from './routineSpec';
 import type { RoutineSpec } from './routineTypes';
+import { nextRoutineBoundary } from './routineBoundary';
+
+export { nextRoutineBoundary };
 
 /**
  * `resident-routines-v1` signal sources for the interrupt hook (T2).
@@ -128,42 +130,8 @@ export const selfConditionInterruptSource: InterruptSource = {
 };
 
 /**
- * The next clock-based routine boundary strictly after now: a sleep `at` time or a commute
- * `leaveAt`. Condition-triggered routines return nothing here by design.
+ * The next clock-based routine boundary lives in `routineBoundary.ts` and is re-exported above.
  */
-export function nextRoutineBoundary(
-  state: OpenSocietyState,
-  actorId?: string,
-  dayLengthMs = routineDayLength(undefined),
-): number | undefined {
-  if (state.routines === undefined) return undefined;
-  const now = state.world.clock.now;
-  const ids =
-    actorId === undefined
-      ? Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en'))
-      : [actorId];
-  let next: number | undefined;
-  const consider = (at: number) => {
-    if (at > now && (next === undefined || at < next)) next = at;
-  };
-  for (const id of ids) {
-    const resident = state.residents[id];
-    if (resident === undefined) continue;
-    for (const routine of resident.routines ?? []) {
-      if (routine.status !== 'active') continue;
-      if (!state.routines.kinds.includes(routine.spec.kind)) continue;
-      const spec = routine.spec;
-      if (spec.kind === 'commute-work') {
-        const leave = parseClockMinutes(spec.leaveAt);
-        if (leave !== undefined) consider(nextDailyAfter(now, dayLengthMs, leave).at);
-      } else if (spec.kind === 'sleep' && 'at' in spec.trigger) {
-        const at = parseClockMinutes(spec.trigger.at);
-        if (at !== undefined) consider(nextDailyAfter(now, dayLengthMs, at).at);
-      }
-    }
-  }
-  return next;
-}
 
 function routineSummary(spec: RoutineSpec): string {
   switch (spec.kind) {

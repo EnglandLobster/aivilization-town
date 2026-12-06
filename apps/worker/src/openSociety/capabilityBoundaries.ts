@@ -600,7 +600,7 @@ export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDecla
   }),
 ];
 const contracts = new Map<string, Boundary>();
-for (const { names, ...boundary } of declarations)
+for (const { names, ...boundary } of [...declarations, ...ROUTINE_CAPABILITY_DECLARATIONS_V1])
   for (const name of names) {
     if (contracts.has(name)) throw new Error(`duplicate-capability-boundary:${name}`);
     contracts.set(name, boundary);

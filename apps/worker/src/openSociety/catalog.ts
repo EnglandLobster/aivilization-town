@@ -20,7 +20,7 @@ import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v89';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v90';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';
@@ -234,23 +234,29 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
   ),
   tool(
     'schedule.wait',
-    'End this opportunity and wait until a future simulation time or an incoming event. Record a short handoff; no world clock is changed.',
+    'End this opportunity and wait until a future simulation time or an incoming event. Record a short handoff; no world clock is changed. In a readable-time town, untilTime accepts "Day N · HH:MM" or "HH:MM" instead of until.',
     true,
     {
       until: integer('Future simulation timestamp'),
+      untilTime: text(
+        'Future town clock time: "Day N · HH:MM" or "HH:MM" (readable-time towns)',
+        40,
+      ),
       summary: text('What you want to remember next time', 2000),
     },
+    ['summary'],
   ),
   tool(
     'schedule.remind',
-    'Set yourself a reminder at a future simulation timestamp.',
+    'Set yourself a reminder at a future simulation timestamp. In a readable-time town, atTime accepts "Day N · HH:MM" or "HH:MM" instead of at.',
     true,
     {
       id: text('Your reminder ID; left out: one is made', 96),
       at: integer('Future simulation timestamp'),
+      atTime: text('Future town clock time: "Day N · HH:MM" or "HH:MM" (readable-time towns)', 40),
       text: text('Reminder', 2000),
     },
-    ['at', 'text'],
+    ['text'],
   ),
   tool(
     'schedule.configure',

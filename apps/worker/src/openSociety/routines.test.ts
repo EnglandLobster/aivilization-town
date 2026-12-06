@@ -348,6 +348,8 @@ test('eating with no own food costs nothing and produces a food-out signal', () 
     effects: {},
     actorId: 'system',
     at: now,
+    policy: t.manifest.policy,
+    clock: { dayLengthMs: DAY },
   });
   expect(foodOutInterruptSource.type).toBe('food-out');
   expect(foodOutInterruptSource.urgency).toBe('immediate');
@@ -533,7 +535,7 @@ test('firing the same instant twice is idempotent and replay is identical', () =
   const fired = t.state().residents[t.a]!.body!.intent!;
   const expectedId = `routine-${digest([t.a, 'eat-own-food', 1, 'day-0']).slice(0, 24)}`;
   expect(fired.id).toBe(expectedId);
-  expect(fired.bound).toEqual([null]);
+  expect(fired.bound).toEqual([{ exact: { commodity: 'Apple', quantity: 1 }, bounds: {} }]);
   expect(fired.origin).toEqual({
     kind: 'routine',
     routineId: 'eat-own-food',
@@ -563,6 +565,8 @@ test('a watch routine produces a self-condition signal and never an intent', () 
       effects: {},
       actorId: 'system',
       at: now,
+      policy: t.manifest.policy,
+      clock: { dayLengthMs: DAY },
     }),
   ).toHaveLength(0);
 
@@ -572,6 +576,8 @@ test('a watch routine produces a self-condition signal and never an intent', () 
     effects: {},
     actorId: 'system',
     at: now,
+    policy: t.manifest.policy,
+    clock: { dayLengthMs: DAY },
   });
   expect(signals).toHaveLength(1);
   expect(signals[0]!.signal).toMatchObject({ key: 'watch:watch-apple:above' });
@@ -745,8 +751,9 @@ test('an overnight window keeps the previous day key until its wake time', () =>
 });
 
 test('the Wave 2 routine catalog slice and its declarations stay in step', () => {
-  // Wave 1 keeps the live slice empty (catalog v89 and every command-tree snapshot unchanged).
-  expect(ROUTINE_TOOLS).toHaveLength(0);
+  // Wave 2 (catalog v90) makes the reviewed slice live; the same tools and declarations remain
+  // one-to-one.
+  expect(ROUTINE_TOOLS).toEqual(ROUTINE_TOOLS_V1);
   expect(ROUTINE_TOOLS_V1).toHaveLength(7);
 
   const names = ROUTINE_TOOLS_V1.map((definition) => definition.name).sort();

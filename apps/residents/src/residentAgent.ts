@@ -193,6 +193,7 @@ function wakeStart(input: {
     simulationTime: context.simulationTime,
     revision: context.revision,
     wakeReason: context.wakeReason,
+    ...(context.clock === undefined ? {} : { clock: context.clock }),
     // Records of calls whose results the conversation holds are left out of both sides, so the
     // diff (still checked exact on what it covers) neither adds nor removes them.
     changes: renderContextDiff(

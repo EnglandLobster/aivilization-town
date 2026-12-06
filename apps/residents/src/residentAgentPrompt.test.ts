@@ -37,6 +37,7 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v13': '3c0f1a8608965e37b7ddfab54888199043d7995c18473f9f567fc10e4c229e62',
   'resident-agent-prompt-v14': '800c0e11bb6abfa358102cb3d7df6a406df1780fdc8057237c7198e62ba88624',
   'resident-agent-prompt-v15': '800c0e11bb6abfa358102cb3d7df6a406df1780fdc8057237c7198e62ba88624',
+  'resident-agent-prompt-v16': 'bc02db863bca036f24b4022f7b2d32bc1df15dc589028ca4b66e4352ef25f6a9',
 };
 
 test('the static system prompt and tools are pinned to their version and snapshotted', async () => {
@@ -78,8 +79,9 @@ test('every capability has a valid, unique function name; everyday tools carry t
   expect(new Set(toolNames).size).toBe(toolNames.length);
   for (const name of toolNames) expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   expect(toolNames.slice(-2)).toEqual([TOWN_TREE_TOOL.name, READ_GUIDE.name]);
-  // The everyday set stays about the size it was chosen at.
-  expect(JSON.stringify(RESIDENT_AGENT_TOOLS).length).toBeLessThan(25_000);
+  // The everyday set stays about the size it was chosen at. Wave 2 adds the three planned direct
+  // functions (body_plan, body_stop, routines_set), so the ceiling moves with that set.
+  expect(JSON.stringify(RESIDENT_AGENT_TOOLS).length).toBeLessThan(30_000);
   const functionText = (text: string) => functionFormText(text) ?? text;
   for (const [index, capability] of RESIDENT_AGENT_EVERYDAY_CAPABILITIES.entries()) {
     const definition = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === capability)!;
@@ -95,9 +97,11 @@ test('every capability has a valid, unique function name; everyday tools carry t
       Object.keys(definition.inputSchema.properties),
     );
     for (const [name, property] of Object.entries(definition.inputSchema.properties)) {
-      const { maximum, ...rest } = property;
+      // Only an unbounded integer maximum and the internal `acceptsNumber` hint are left out of
+      // the provider-facing schema.
+      const { maximum, acceptsNumber, ...rest } = property;
       const expected: Record<string, unknown> =
-        maximum === Number.MAX_SAFE_INTEGER ? rest : property;
+        maximum === Number.MAX_SAFE_INTEGER || acceptsNumber !== undefined ? rest : property;
       if (property.description !== undefined)
         expected.description = functionText(property.description);
       expect(parameters.properties[name]).toEqual(expected);

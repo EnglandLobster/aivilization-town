@@ -1,5 +1,5 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { tool, text, integer } from '../capabilitySchema';
+import { tool, text } from '../capabilitySchema';
 
 /**
  * Stage 1 body capabilities (`resident-body-v1`). Wave 1 ships these as `BODY_TOOLS_V1` and
@@ -20,8 +20,11 @@ const bodyPlanProperties = {
   id: text('Intent ID; left out: one is made', 96),
   note: text('Why you do this, in your own words', 2000),
   validUntil: {
-    ...integer('When this intent expires (simulated milliseconds; must be in the future)'),
-    minimum: 1,
+    ...text(
+      'When this intent expires: future simulated milliseconds, or a town clock time ("Day N · HH:MM" or "HH:MM") in a readable-time town',
+      40,
+    ),
+    acceptsNumber: true as const,
   },
   legs,
   replace: {
@@ -69,8 +72,5 @@ export const BODY_TOOLS_V1: readonly OpenToolDefinition[] = [
 export const BODY_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = new Map(
   BODY_TOOLS_V1.map((definition) => [definition.name, definition]),
 );
-/**
- * Wave 2 wires this into `OPEN_SOCIETY_TOOLS` (catalog v90). Kept empty in Wave 1 so every
- * existing capability catalog, command-tree and skill snapshot stays byte-identical.
- */
-export const BODY_TOOLS: readonly OpenToolDefinition[] = [];
+/** Wave 2 (catalog v90): the body commands are part of the shared capability catalog. */
+export const BODY_TOOLS: readonly OpenToolDefinition[] = BODY_TOOLS_V1;

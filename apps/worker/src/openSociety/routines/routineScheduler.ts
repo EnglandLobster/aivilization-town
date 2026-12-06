@@ -8,6 +8,7 @@ import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
 import { dailyAt, dayIndexAt, parseClockMinutes, routineDayLength } from './routineSpec';
+import { bodyPolicyOf, submitBodyIntent } from '../body/bodyContract';
 
 /**
  * `resident-routines-v1` occurrence compiler and scheduler.
@@ -532,16 +533,52 @@ export function fireDueRoutines(ports: RoutineSchedulingPorts): void {
         ? withOccurrence(entry, occurrence, 'fired', now, undefined, compiled.id)
         : entry,
     );
+    // Wave 2: bind the compiled legs through T1's one body contract, exactly as a resident's own
+    // intent is bound. A refusal is a skipped occurrence, never an unbound intent.
+    const bodyPolicy = bodyPolicyOf(ports.manifest);
+    if (bodyPolicy === undefined) continue;
+    const submitted = submitBodyIntent(
+      working,
+      actorId,
+      {
+        id: compiled.id,
+        note: compiled.note,
+        validUntil: compiled.validUntil,
+        legs: compiled.legs,
+        origin: compiled.origin,
+      },
+      bodyPolicy,
+      `${compiled.id}-intent`,
+    );
+    if (!submitted.ok) {
+      const reason = submitted.reason;
+      const skipped = routines.map((entry) =>
+        entry.id === routine.id ? withOccurrence(entry, occurrence, 'skipped', now, reason) : entry,
+      );
+      const effects: OpenSocietyEffects = {
+        residents: [{ ...resident, routines: skipped }],
+        experiences: [skippedExperience(actorId, routine, occurrence, reason, now)],
+      };
+      ports.commit(
+        actorId,
+        occurrenceRequestId(actorId, routine.id, occurrence.key, `skipped-${reason}`),
+        'routine.skipped',
+        effects,
+        { routineId: routine.id, occurrence: occurrence.key, reason },
+      );
+      working = mirrored(working, effects);
+      continue;
+    }
     const body = resident.body ?? {};
     const effects: OpenSocietyEffects = {
-      residents: [{ ...resident, routines: nextRoutines, body: { ...body, intent: compiled } }],
+      residents: [
+        { ...resident, routines: nextRoutines, body: { ...body, intent: submitted.intent } },
+      ],
     };
-    // Wave 2: route through bodyContract.submitBodyIntent (T1) so leg terms are bound and the one
-    // body executor can run it; keep this deterministic intent ID and `routine.fired` fact.
     ports.commit(actorId, `${compiled.id}-fired`, 'routine.fired', effects, {
       routineId: routine.id,
       occurrence: occurrence.key,
-      intentId: compiled.id,
+      intentId: submitted.intent.id,
     });
     working = mirrored(working, effects);
   }

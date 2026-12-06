@@ -41,6 +41,7 @@ function manifestFor(input: {
     districts,
     body: true,
     interrupts: true,
+    routines: true,
     ammExecution: true,
     ...(districts >= 2 ? { transit: true, transitRideCancel: true } : {}),
     ...(input.market ? { marketStreet: true, counterSales: true, publicRegistries: true } : {}),
@@ -49,6 +50,8 @@ function manifestFor(input: {
   for (const { id } of m.residents)
     agents[id] = {
       ...agents[id]!,
+      // world.work checks the command's occupation against the agent's job.
+      job: 'Cleaner',
       locationId: (input.at ?? 'workshop') as never,
       inventory: input.inventory ?? { Wheat: 8 },
       physiology: { energy: 100, satiety: 100, health: 100 },
@@ -110,14 +113,20 @@ type Step = {
   arguments: Record<string, unknown>;
   requestId: string;
 };
-type Timeline = (Step | { kind: 'advance'; deltaMs: number; requestId: string })[];
+type Timeline = (
+  | Step
+  | { kind: 'advance'; deltaMs: number; requestId: string }
+  | { kind: 'turn'; actorId: string }
+)[];
 
 /**
- * Run A once, recording every body step invocation and every advance it makes, in call order.
- * The body steps are ordinary `invoke` calls with `{ body: true }`; nothing else is recorded.
+ * Run A once, recording every body step invocation, every advance it makes and any explicitly
+ * marked empty opportunity, in call order. The body steps are ordinary `invoke` calls with
+ * `{ body: true }`; nothing else is recorded.
  */
-function record(a: Actor, action: () => void): Timeline {
+function record(a: Actor, action: (markTurn: (actorId: string) => void) => void): Timeline {
   const timeline: Timeline = [];
+  const markTurn = (actorId: string) => timeline.push({ kind: 'turn', actorId });
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const realInvoke = OpenSocietyRuntime.prototype.invoke;
   // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -145,7 +154,7 @@ function record(a: Actor, action: () => void): Timeline {
       return realAdvance.call(this, deltaMs, requestId);
     });
   try {
-    action();
+    action(markTurn);
   } finally {
     invokeSpy.mockRestore();
     advanceSpy.mockRestore();
@@ -157,6 +166,11 @@ function replay(b: Actor, timeline: Timeline) {
     if (step.kind === 'advance') {
       const result = b.r.advanceTime(step.deltaMs, step.requestId);
       if (!result.ok) throw new Error(result.error);
+      continue;
+    }
+    if (step.kind === 'turn') {
+      b.r.beginTurn(step.actorId);
+      b.r.finishTurn(step.actorId, { summary: 'equivalence empty opportunity' });
       continue;
     }
     b.r.beginTurn(step.actorId);
@@ -357,6 +371,132 @@ test('G4: cancel while waiting equals the brain calling transit.cancel at the sa
   expect(a.r.state.world.activityTimeByAgent[resident]!.availableAt).toBe(
     a.r.state.world.clock.now,
   );
+  replay(b, timeline);
+  expectEquivalent(a, b);
+  expectReplay(a);
+  expectReplay(b);
+});
+
+const HOUR = 3_600_000;
+const atDays = (days: number, hour: number) => days * 24 * HOUR + hour * HOUR;
+
+test('G5: a commute routine works through a mid-shift checkpoint message and finishes on time', () => {
+  const m = manifestFor({ at: 'workshop', inventory: { Apple: 2 } });
+  const a = open(m);
+  const b = open(m);
+  const [worker, sender] = m.residents.map((x) => x.id) as [string, string, string];
+  // Only A has the inertia: B is the brain side and has no routine at all (runtime-only difference).
+  call(a, worker, 'routines.set', {
+    kind: 'commute-work',
+    leaveAt: '08:00',
+    workUntil: '12:00',
+    occupationName: 'Cleaner',
+    placeId: 'workshop',
+    travelMode: 'walk',
+    returnHome: false,
+  });
+  const timeline = record(a, (markTurn) => {
+    // Reaches the leaveAt boundary, where the routine fires a bound intent and the one body
+    // executor starts the ordinary world.work command.
+    advanceTo(a, atDays(0, 8));
+    // A mid-shift checkpoint: a private message arrives, addressed to the worker.
+    advanceTo(a, atDays(0, 9));
+    call(a, sender, 'messages.send', { recipientId: worker, content: '午间一句私信' });
+    // The interrupt is delivered at the next checkpoint; the opportunity does nothing.
+    advanceTo(a, atDays(0, 10));
+    markTurn(worker);
+    a.r.beginTurn(worker);
+    a.r.finishTurn(worker, { summary: 'empty opportunity' });
+    // The shift still ends at its own boundary with the earned wage.
+    runToEnd(a);
+  });
+  expect(a.r.state.world.activityTimeByAgent[worker]?.availableAt ?? 0).toBeLessThanOrEqual(
+    a.r.state.world.clock.now,
+  );
+  expect(a.r.state.residents[worker]!.body?.intent?.status).toBe('completed');
+  replay(b, timeline);
+  expectEquivalent(a, b);
+  expectReplay(a);
+  expectReplay(b);
+});
+
+test('G5: a checkpoint message does not shorten the shift', () => {
+  const m = manifestFor({ at: 'workshop', inventory: { Apple: 2 } });
+  const a = open(m);
+  const b = open(m);
+  const [worker] = m.residents.map((x) => x.id) as [string, string, string];
+  call(a, worker, 'routines.set', {
+    kind: 'commute-work',
+    leaveAt: '08:00',
+    workUntil: '12:00',
+    occupationName: 'Cleaner',
+    placeId: 'workshop',
+    travelMode: 'walk',
+    returnHome: false,
+  });
+  const timeline = record(a, () => {
+    advanceTo(a, atDays(0, 8));
+    advanceTo(a, atDays(0, 9));
+    advanceTo(a, atDays(0, 10));
+    runToEnd(a);
+  });
+  expect(a.r.state.world.clock.now).toBeGreaterThanOrEqual(atDays(0, 12));
+  replay(b, timeline);
+  expectEquivalent(a, b);
+  expectReplay(a);
+});
+
+test('G6: body.stop mid-shift equals the brain calling world.stop_work at the same instant', () => {
+  const m = manifestFor({ at: 'workshop', inventory: { Apple: 2 } });
+  const a = open(m);
+  const b = open(m);
+  const [worker] = m.residents.map((x) => x.id) as [string, string, string];
+  call(a, worker, 'routines.set', {
+    kind: 'commute-work',
+    leaveAt: '08:00',
+    workUntil: '12:00',
+    occupationName: 'Cleaner',
+    placeId: 'workshop',
+    travelMode: 'walk',
+    returnHome: false,
+  });
+  const timeline = record(a, () => {
+    advanceTo(a, atDays(0, 8));
+    advanceTo(a, atDays(0, 10));
+    // The body stop maps to the existing world.stop_work command, recorded as the same step B
+    // issues by hand at the same instant and with the same request id.
+    call(a, worker, 'body.stop', {});
+    runToEnd(a);
+  });
+  expect(a.r.state.residents[worker]!.body?.intent?.status).toBe('exited');
+  replay(b, timeline);
+  expectEquivalent(a, b);
+  expectReplay(a);
+  expectReplay(b);
+});
+
+test('G7: eat and sleep inertia over a day equals the brain commands at the same instants', () => {
+  const m = manifestFor({ at: 'workshop', inventory: { Apple: 4 } });
+  const a = open(m);
+  const b = open(m);
+  const [worker] = m.residents.map((x) => x.id) as [string, string, string];
+  call(a, worker, 'routines.set', {
+    kind: 'eat',
+    whenSatietyBelow: 200,
+    foods: ['Apple'],
+    quantityPerMeal: 1,
+  });
+  call(a, worker, 'routines.set', {
+    kind: 'sleep',
+    triggerAt: '22:00',
+    until: '06:00',
+    travelMode: 'walk',
+  });
+  const timeline = record(a, () => {
+    runToEnd(a, 60);
+  });
+  expect(a.r.state.world.agents[worker]!.inventory.Apple ?? 0).toBeLessThan(4);
+  expect(a.r.state.world.residentRest?.sessions).toBeDefined();
   replay(b, timeline);
   expectEquivalent(a, b);
   expectReplay(a);

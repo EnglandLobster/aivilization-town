@@ -325,6 +325,12 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
 }
 export type OpenToolProperty = {
   readonly type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
+  /**
+   * A string-typed, resident-facing time that also accepts a raw simulated-millisecond number from
+   * typed callers (body intents' `validUntil`). The provider schema keeps `type: 'string'`; the
+   * runtime validator accepts either so command-line and numeric callers stay compatible.
+   */
+  readonly acceptsNumber?: true;
   readonly description?: string;
   readonly enum?: readonly string[];
   readonly minimum?: number;
@@ -454,7 +460,18 @@ export function validateOpenToolArguments(
         (property.maximum !== undefined && item > property.maximum)
       )
         return `invalid-number:${key}`;
-    } else if (typeof item !== type) return `invalid-${type}:${key}`;
+    } else if (typeof item !== type) {
+      // A readable-time string property may also receive raw milliseconds from typed callers.
+      if (
+        !(
+          type === 'string' &&
+          property.acceptsNumber === true &&
+          typeof item === 'number' &&
+          Number.isFinite(item)
+        )
+      )
+        return `invalid-${type}:${key}`;
+    }
     if (
       typeof item === 'string' &&
       (item.length > (property.maxLength ?? 8000) ||

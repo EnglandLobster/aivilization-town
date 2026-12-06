@@ -1,6 +1,7 @@
 import { addressedRequests } from '../attention';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
+import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
 
 const AXES = ['satiety', 'energy', 'health'] as const;
 
@@ -209,4 +210,6 @@ export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   wageVoidedSource,
   addressedSource,
   dailyReflectionSource,
+  foodOutInterruptSource,
+  selfConditionInterruptSource,
 ];

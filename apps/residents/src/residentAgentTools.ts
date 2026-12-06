@@ -50,6 +50,9 @@ export const RESIDENT_AGENT_EVERYDAY_CAPABILITIES = [
   'cognition.update',
   'schedule.wait',
   'schedule.plan',
+  'body.plan',
+  'body.stop',
+  'routines.set',
   'world.move',
   'world.eat',
   'world.sleep',
@@ -117,6 +120,8 @@ function parameters(definition: OpenToolDefinition): Record<string, unknown> {
     Object.entries(definition.inputSchema.properties).map(([name, property]) => {
       const shown: Record<string, unknown> = { ...property };
       if (property.maximum === Number.MAX_SAFE_INTEGER) delete shown.maximum;
+      // Internal validator hint only; the provider schema stays a plain JSON type.
+      delete shown.acceptsNumber;
       if (property.description !== undefined)
         shown.description = functionText(property.description);
       return [name, shown];

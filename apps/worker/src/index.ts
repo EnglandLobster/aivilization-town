@@ -18,11 +18,13 @@ export {
 } from './openSociety/capabilityRoutes';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
+export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
 export * from './openSociety/commitDelivery';
 export * from './openSociety/runtime';
 export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';
+export { createEconomicCompositionPayload } from './marketMetrics';
 export * from './openSociety/commandGrammar';
 export {
   forEachCommittedRecord,

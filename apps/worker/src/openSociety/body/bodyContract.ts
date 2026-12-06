@@ -86,6 +86,7 @@ export function stopIntent(
   reason: BodyStopReason,
   at: number,
   facts: Readonly<Record<string, unknown>>,
+  signal?: string,
 ): BodyIntent {
   const { pending: _pending, stopAfterCurrent: _stopAfter, ...rest } = intent;
   void _pending;
@@ -93,7 +94,7 @@ export function stopIntent(
   return {
     ...rest,
     status: 'stopped',
-    stop: { reason, leg: intent.leg, at, facts },
+    stop: { reason, leg: intent.leg, at, facts, ...(signal === undefined ? {} : { signal }) },
     stage: 'idle',
     stageSince: at,
   };

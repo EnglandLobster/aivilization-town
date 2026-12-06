@@ -100,8 +100,6 @@ export const ROUTINE_TOOLS_V1: readonly OpenToolDefinition[] = [
 ];
 
 /**
- * The live catalog slice. Empty in Wave 1 so `OPEN_CAPABILITY_CATALOG_VERSION` stays
- * `open-capabilities-v89` and every residents command-tree/skill snapshot keeps its bytes. Wave 2
- * sets this to `ROUTINE_TOOLS_V1` while bumping the catalog to v90.
+ * Wave 2 (catalog v90): the routine commands are part of the shared capability catalog.
  */
-export const ROUTINE_TOOLS: readonly OpenToolDefinition[] = [];
+export const ROUTINE_TOOLS: readonly OpenToolDefinition[] = ROUTINE_TOOLS_V1;

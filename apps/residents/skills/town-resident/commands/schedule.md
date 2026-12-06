@@ -4,8 +4,9 @@
 
 ```text
 town schedule wait [flags]
-End this opportunity and wait until a future simulation time or an incoming event. Record a short handoff; no world clock is changed.
---until <integer> (required) min=0 max=9007199254740991 Future simulation timestamp
+End this opportunity and wait until a future simulation time or an incoming event. Record a short handoff; no world clock is changed. In a readable-time town, untilTime accepts "Day N · HH:MM" or "HH:MM" instead of until.
+--until <integer> (optional) min=0 max=9007199254740991 Future simulation timestamp
+--until-time <string> (optional) maxLength=40 Future town clock time: "Day N · HH:MM" or "HH:MM" (readable-time towns)
 --summary <string> (required) maxLength=2000 What you want to remember next time
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
@@ -15,9 +16,10 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town schedule remind [flags]
-Set yourself a reminder at a future simulation timestamp.
+Set yourself a reminder at a future simulation timestamp. In a readable-time town, atTime accepts "Day N · HH:MM" or "HH:MM" instead of at.
 --id <string> (optional) maxLength=96 Your reminder ID; left out: one is made
---at <integer> (required) min=0 max=9007199254740991 Future simulation timestamp
+--at <integer> (optional) min=0 max=9007199254740991 Future simulation timestamp
+--at-time <string> (optional) maxLength=40 Future town clock time: "Day N · HH:MM" or "HH:MM" (readable-time towns)
 --text <string> (required) maxLength=2000 Reminder
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.

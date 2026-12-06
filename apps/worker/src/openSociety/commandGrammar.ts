@@ -94,6 +94,14 @@ function callItem(value: string, name: string): unknown {
   }
 }
 
+/** One typed array item that is a plain JSON object (for example a body leg). */
+function objectItem(value: string, name: string): unknown {
+  const parsed = callItem(value, name);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error(`invalid-object:${name}`);
+  return parsed;
+}
+
 /** CLI flag spelling of a capability argument: camelCase becomes kebab-case. */
 export const capabilityFlagName = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -151,12 +159,17 @@ export function parseCapabilityFlags(
     else if (property.type === 'array')
       args[name] = [
         ...((args[name] as unknown[] | undefined) ?? []),
-        // A tool-call item may be typed as one JSON object; anything else is a command line.
+        // A tool-call item may be typed as one JSON object; a typed leg item is one JSON object;
+        // anything else is a command line.
         property.items !== undefined &&
         'anyOf' in property.items &&
         value.trimStart().startsWith('{')
           ? callItem(value, name)
-          : value,
+          : property.items !== undefined &&
+              'type' in property.items &&
+              property.items.type === 'object'
+            ? objectItem(value, name)
+            : value,
       ];
     else if (property.type === 'boolean') {
       if (value !== 'true' && value !== 'false') throw new Error(`invalid-boolean:${flag}`);

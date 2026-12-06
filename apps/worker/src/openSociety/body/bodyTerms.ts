@@ -9,6 +9,7 @@ import type {
 } from './bodyTypes';
 import type { OpenSocietyState, ResidentActionPlanStep } from '../types';
 import { chooseTransitPair, walkMsBetween } from './bodyRoute';
+import { parseTownClock } from '@aivilization/society';
 
 /**
  * The terms guard (`resident-body-v1`). A committing leg fixes its material terms when the intent
@@ -39,12 +40,13 @@ function stable(value: unknown): string {
     .map((key) => `${JSON.stringify(key)}:${stable(record[key])}`)
     .join(',')}}`;
 }
-const minute = (h: number, m: number) => h * 60 + m;
 
 /**
  * Simulated milliseconds from a resident-facing time: a number of milliseconds, `HH:MM` (the
  * nearest such time at or after `now`), or `Day N HH:MM` / `Day N · HH:MM` with Day 1 the first
  * day. The readable forms need the town calendar's day length; without one they are unreadable.
+ * They are parsed by the same `parseTownClock` the readable-time context uses, so the two can
+ * never disagree.
  */
 export function resolveTownTime(
   input: TownTimeInput,
@@ -53,30 +55,14 @@ export function resolveTownTime(
 ): number | undefined {
   if (typeof input === 'number')
     return Number.isSafeInteger(input) && input >= 0 ? input : undefined;
-  if (typeof input !== 'string') return undefined;
+  if (typeof input !== 'string' || dayLengthMs === undefined) return undefined;
   const text = input.trim();
-  const day = /^Day\s+(\d+)(?:\s+|\s*·\s*)(\d{1,2}):(\d{2})$/.exec(text);
-  const clock = /^(\d{1,2}):(\d{2})$/.exec(text);
-  if (
-    (!day && !clock) ||
-    dayLengthMs === undefined ||
-    !Number.isSafeInteger(dayLengthMs) ||
-    dayLengthMs < 1440
-  )
-    return undefined;
-  const h = Number(day ? day[2] : clock![1]);
-  const m = Number(day ? day[3] : clock![2]);
-  if (h > 23 || m > 59) return undefined;
-  const minutes = minute(h, m);
-  const atMinute = (dayIndex: number) =>
-    dayIndex * dayLengthMs + Math.ceil((minutes * dayLengthMs) / 1440);
-  if (day) {
-    const dayIndex = Number(day[1]) - 1;
-    return dayIndex < 0 ? undefined : atMinute(dayIndex);
+  // The CLI passes flags as text: a plain integer string is still milliseconds.
+  if (/^\d+$/u.test(text)) {
+    const ms = Number(text);
+    return Number.isSafeInteger(ms) && ms >= 0 ? ms : undefined;
   }
-  let at = atMinute(Math.floor(now / dayLengthMs));
-  while (at < now) at += dayLengthMs;
-  return at;
+  return parseTownClock(text, dayLengthMs, now)?.atMs;
 }
 
 const transitUsesFare = (travel: TravelRule) => travel.mode !== 'walk';

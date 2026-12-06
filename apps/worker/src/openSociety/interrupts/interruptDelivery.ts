@@ -13,6 +13,7 @@ import type {
   ResidentAttentionState,
 } from './interruptTypes';
 import { nextCheckpointAt, townDayIndex } from './checkpoints';
+import { stopIntent } from '../body/bodyContract';
 
 /** How many recently delivered keys are remembered per resident (bounded deduplication). */
 const deliveredWindow = (policy: OpenAgentPolicy): number =>
@@ -43,10 +44,9 @@ const align = (at: number, quantumMs: number | undefined): number =>
 const keyOf = (type: string, key: string): string => `${type}:${key}`;
 
 /**
- * Wave 2: delegate to bodyContract.stopBodyIntent. Track 2 owns the interrupt hook, not the body
- * contract, so this local helper only marks the persisted intent as interrupted; it never calls a
- * stop command, moves money or edits another body file. When Wave 2 lands the shared body
- * contract, this function is replaced by its `stopIntent` call with the same result shape.
+ * Wave 2: an immediate signal hands the resident's active body intent back through T1's shared
+ * `stopIntent`, so stage, facts and the signal key have exactly the shape every other stop uses.
+ * It never calls a stop command, moves money or edits another body file.
  */
 function stopInterruptedIntent(
   resident: ResidentRuntimeState,
@@ -59,17 +59,7 @@ function stopInterruptedIntent(
     ...resident,
     body: {
       ...resident.body,
-      intent: {
-        ...intent,
-        status: 'stopped',
-        stop: {
-          reason: 'interrupted',
-          leg: intent.leg,
-          at,
-          facts: { signal: signalKey },
-          signal: signalKey,
-        },
-      },
+      intent: stopIntent(intent, 'interrupted', at, { signal: signalKey }, signalKey),
     },
   };
 }

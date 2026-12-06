@@ -414,7 +414,7 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]
-    : tool.category === 'body'
+    : tool.category === 'body' || tool.category === 'routines'
       ? ['body-time-space']
       : tool.category === 'world'
         ? Object.entries(worldGroups)

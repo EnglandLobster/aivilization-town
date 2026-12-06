@@ -17,7 +17,7 @@ const connection = { endpoint: 'http://127.0.0.1:12345', token: 'test-resident-t
 afterEach(() => vi.unstubAllGlobals());
 
 test('all registered capabilities have unique executable CLI routes with typed HTTP arguments', async () => {
-  expect(RESIDENT_COMMANDS).toHaveLength(268);
+  expect(RESIDENT_COMMANDS).toHaveLength(281);
   expect(new Set(RESIDENT_COMMANDS.map((command) => command.route)).size).toBe(
     OPEN_SOCIETY_TOOLS.length,
   );
@@ -35,16 +35,22 @@ test('all registered capabilities have unique executable CLI routes with typed H
     const flags: string[] = [];
     for (const name of definition.inputSchema.required) {
       const property = definition.inputSchema.properties[name]!;
+      const objectItems =
+        property.items !== undefined &&
+        'type' in property.items &&
+        property.items.type === 'object';
       const value =
         property.type === 'array'
-          ? ['a', 'b']
+          ? objectItems
+            ? [{ literal: '原文 $ 不执行' }]
+            : ['a', 'b']
           : property.type === 'object'
             ? { literal: '原文 $ 不执行' }
             : property.type === 'boolean'
               ? true
               : ['number', 'integer'].includes(property.type)
                 ? (property.minimum ?? 0)
-                : (property.enum?.[0] ?? 'literal');
+                : (property.enum?.[0] ?? 'literal'.slice(0, property.maxLength ?? 8000));
       args[name] = value;
       for (const item of Array.isArray(value) ? value : [value])
         flags.push(

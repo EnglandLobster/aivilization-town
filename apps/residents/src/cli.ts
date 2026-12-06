@@ -18,6 +18,7 @@ import {
   createSocietyMetrics,
   lastFinishedTurn,
   residentIds,
+  townV2BodyFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import type { OpenSocietyManifest } from '@aivilization/worker';
@@ -126,6 +127,7 @@ const { values, positionals } = parseArgs({
     'governance-roll-call': { type: 'boolean' },
     initialization: { type: 'string' },
     profile: { type: 'string' },
+    body: { type: 'boolean' },
     source: { type: 'string' },
     'material-endowment': { type: 'string' },
     'partition-config': { type: 'string' },
@@ -200,6 +202,7 @@ const HELP = `Open Agent Society — one authoritative experimental town
           [--immigration-max-per-day N --immigration-max-population N (resident-immigration-v1: newcomers arrive once a
           simulated day, at most min(N per day, vacant homes, max population - population); off unless both are given)]
           [--resident-memory (resident-memory-v1: context carries the resident's own notebook index, pages are read on demand)]
+          [--body (resident-body-v1 with routines, interrupts and readable time: one intent is carried out as ordinary commands; two or more districts also allow cancelling a waiting ride)]
           [--addressed-wake (resident-addressed-wake-v1: a request addressed to a resident personally wakes them, paced like a direct message)]
           [--resident-products (resident-products-v1: residents define new products over existing goods; effects come only from the inputs)]
           [--vitality (resident-vitality-v1: hunger costs health, exhaustion and illness can reach 0, no free food, work needs health 20,
@@ -626,6 +629,11 @@ async function main() {
           ...(values['open-residence'] ? { openResidence: true } : {}),
           ...immigrationOption(),
           ...(values['resident-memory'] ? { residentMemory: true } : {}),
+          ...(values.body
+            ? townV2BodyFeatures(
+                values.districts === undefined ? 1 : integer(values.districts, 1, 50),
+              )
+            : {}),
           ...(values['addressed-wake'] ? { addressedWake: true } : {}),
           ...(values['resident-products'] ? { residentProducts: true } : {}),
           ...(values.vitality ? { vitality: true } : {}),

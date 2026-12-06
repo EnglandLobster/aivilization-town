@@ -4,6 +4,8 @@
 
 ## 身体与日常生活
 
+- [body](commands/body.md)：写下一件要让身体按你的条款做完的事，查看或停下正在做的事。`town help body`
+- [routines](commands/routines.md)：写上自己的日常安排（吃饭、睡觉、通勤、看行情），到点由身体照做。`town help routines`
 - [city](commands/city.md)：看自己的状态、所在地点、身边的人、市场行情和规则。`town help city`
 - [rules](commands/rules.md)：查看世界规则，以及哪些能力在这里已经启用。`town help rules`
 - [travel](commands/travel.md)：去别的地方。`town help travel`
@@ -87,6 +89,9 @@
 - `town cognition list`：读回本子里的整页
 - `town schedule wait`：结束这次机会，等到某个时间或有事发生
 - `town schedule plan`：把几步自己的动作排成计划，依次执行
+- `town body plan`：写下一件要让身体按你的条款做完的事
+- `town body stop`：停下此刻正在做的事
+- `town routines set`：写上自己的日常安排
 - `town travel go`：去某个地方
 - `town life eat`：吃自己有的食物
 - `town life sleep`：睡觉

@@ -116,6 +116,8 @@ function validArguments(definition: OpenToolDefinition): Record<string, unknown>
   for (const name of definition.inputSchema.required) {
     const property = definition.inputSchema.properties[name]!;
     const callItems = property.items !== undefined && 'anyOf' in property.items;
+    const objectItems =
+      property.items !== undefined && 'type' in property.items && property.items.type === 'object';
     args[name] =
       property.type === 'string'
         ? (property.enum?.[0] ?? 'x')
@@ -126,7 +128,7 @@ function validArguments(definition: OpenToolDefinition): Record<string, unknown>
             : property.type === 'object'
               ? {}
               : Array.from({ length: Math.max(1, property.minItems ?? 0) }, () =>
-                  callItems ? { tool: 'travel_go', arguments: {} } : 'x',
+                  callItems ? { tool: 'travel_go', arguments: {} } : objectItems ? {} : 'x',
                 );
   }
   return args;
@@ -176,7 +178,7 @@ test('every spelling of a path reaches the same operation', async () => {
     'education apply_exam',
     'education_apply-exam',
     'education_apply_exam',
-    'body education apply_exam',
+    'living education apply_exam',
   ])
     expect(await town({ command, args: { targetLevel: 1 } }), command).toMatchObject({
       capability: 'world.apply_exam',
@@ -410,7 +412,8 @@ test('the tools array holds the everyday functions, town and read_guide, within 
     'town',
     'read_guide',
   ]);
-  expect(JSON.stringify(RESIDENT_AGENT_TOOLS).length).toBeLessThan(25_000);
+  // Wave 2 adds body_plan, body_stop and routines_set to the everyday set.
+  expect(JSON.stringify(RESIDENT_AGENT_TOOLS).length).toBeLessThan(30_000);
 });
 
 test('guide text for the old index commands now points at town', () => {

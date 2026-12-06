@@ -25,6 +25,41 @@ import { publicSignposts } from './publicRegistries';
 import { residentParcels } from './logisticsTools';
 import { goodUnits } from './townReference';
 import { agentsAt, pendingRemindersOf } from './contextIndexes';
+import { bodyContext } from './body/bodyContract';
+import { routinesContext } from './routines/routineSignals';
+import { residentInterruptContext } from './interrupts/interruptContext';
+import { townClock, withTimeLabels } from './readableTime';
+
+/**
+ * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
+ * sibling beside their simulated milliseconds. Body/routines/interrupt times are included so a
+ * resident never has to convert a checkpoint or a leg deadline by hand.
+ */
+const TIME_LABEL_PATHS = [
+  'clock.nowMs',
+  'action.activity.startedAt',
+  'action.activity.availableAt',
+  'action.travel.departedAt',
+  'action.travel.arrivesAt',
+  'action.ride.departureAt',
+  'action.ride.arrivesAt',
+  'action.rest.active.until',
+  'action.study.active.until',
+  'reminders[].at',
+  'body.nextAt',
+  'body.intent.validUntil',
+  'body.intent.stop.at',
+  'routines.routines[].createdAt',
+  'routines.routines[].confirmedAt',
+  'routines.routines[].lastOccurrence.at',
+  'interrupts.pending[].deliverAt',
+  'interrupts.nextCheckpointAt',
+] as const;
+
+const simulatedHours = (dayLengthMs: number): string => {
+  const hours = dayLengthMs / 3_600_000;
+  return Number.isInteger(hours) ? String(hours) : hours.toFixed(2).replace(/0+$/u, '');
+};
 
 export function residentWorldContext(
   state: OpenSocietyState,
@@ -99,7 +134,20 @@ export function buildOpenResidentContext(
   const lastTurn = lastFinishedTurn(state, actorId);
   // town-logistics-v1: parcels that wait for me and my parcels under way; absent while none.
   const parcels = state.world.residentLogistics ? residentParcels(state, actorId) : undefined;
-  return {
+  const clock = state.readableTime === undefined ? undefined : townClock(state, policies);
+  const interruptClock = {
+    ...(manifest.policy.wakeGrid === undefined
+      ? {}
+      : { wakeGridQuantumMs: manifest.policy.wakeGrid.quantumMs }),
+    ...(policies.calendar === undefined ? {} : { dayLengthMs: policies.calendar.dayLengthMs }),
+  };
+  const body = state.body === undefined ? undefined : bodyContext(state, actorId);
+  const routines = state.routines === undefined ? undefined : routinesContext(state, actorId);
+  const interrupts =
+    state.interrupts === undefined
+      ? undefined
+      : residentInterruptContext(state, actorId, interruptClock);
+  const context = {
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(parcels ? { parcels } : {}),
     ...(state.world.publicGovernance
@@ -140,7 +188,10 @@ export function buildOpenResidentContext(
       ? {
           livingRules: {
             ...manifest.rhythm,
-            note: 'One day is 24 simulated hours. Wage quotes cover wagePeriodSeconds; actual pay scales with work duration. These rates are experimental consequences, not a daily schedule. Public work is funded by treasury; market reserves/imports are external supply, not resident production.',
+            note:
+              clock === undefined
+                ? 'One day is 24 simulated hours. Wage quotes cover wagePeriodSeconds; actual pay scales with work duration. These rates are experimental consequences, not a daily schedule. Public work is funded by treasury; market reserves/imports are external supply, not resident production.'
+                : `One day is ${simulatedHours(clock.dayLengthMs)} simulated hours (${clock.dayLengthMs} ms). Wage quotes cover wagePeriodSeconds; actual pay scales with work duration. These rates are experimental consequences, not a daily schedule. Public work is funded by treasury; market reserves/imports are external supply, not resident production.`,
           },
         }
       : {}),
@@ -223,18 +274,34 @@ export function buildOpenResidentContext(
     })),
     reminderIndex: { total: reminders.length, expandedBy: 'town schedule list' },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
-    ...(state.actionPlans
-      ? {
-          plan: resident.plan
-            ? {
-                ...resident.plan,
-                steps: resident.plan.steps.map((step) => step.command),
-              }
-            : null,
-          planWith: ACTION_PLAN_HINT,
-          plannable: plannableRoutes(state.actionPlans.version),
-        }
-      : {}),
+    ...(state.body !== undefined
+      ? body === undefined
+        ? {}
+        : { body }
+      : state.actionPlans
+        ? {
+            plan: resident.plan
+              ? {
+                  ...resident.plan,
+                  steps: resident.plan.steps.map((step) => step.command),
+                }
+              : null,
+            planWith: ACTION_PLAN_HINT,
+            plannable: plannableRoutes(state.actionPlans.version),
+          }
+        : {}),
+    ...(routines === undefined ? {} : { routines }),
+    ...(interrupts === undefined ? {} : { interrupts }),
+    ...(clock === undefined
+      ? {}
+      : {
+          clock: {
+            now: clock.now,
+            nowMs: clock.nowMs,
+            dayLengthMs: clock.dayLengthMs,
+            note: 'Simulation time is also given as the town clock (Day N · HH:MM, day 1 first). Milliseconds remain authoritative.',
+          },
+        }),
     ...(policy.messageWake
       ? {
           messageWake: {
@@ -320,6 +387,11 @@ export function buildOpenResidentContext(
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
     },
   };
+  // resident-readable-time-v1: labels only in a readable-time town; every other town returns the
+  // exact same object, byte for byte.
+  return clock === undefined
+    ? context
+    : withTimeLabels(context, TIME_LABEL_PATHS, clock.dayLengthMs);
 }
 
 /**

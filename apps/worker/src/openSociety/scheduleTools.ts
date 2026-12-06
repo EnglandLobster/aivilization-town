@@ -1,15 +1,45 @@
 import { validInformationId } from '@aivilization/information';
-import type { OpenSocietyState, ResidentActionPlan } from './types';
+import type { OpenSocietyManifest, OpenSocietyState, ResidentActionPlan } from './types';
 import type { ToolExecution } from './informationTools';
 import { latestVersions, type HistoryReader } from './residentHistory';
 import { isAttentionWake } from './attention';
 import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
 import { submitBodyIntent } from './body/bodyContract';
+import { parseTownClock } from '@aivilization/society';
+import { readableRefusalData } from './readableTime';
 const requestIdOrPlan = (id: string) => `schedule-plan-${id}`;
+
+const timeRefusal = (reason: string, at: number, dayLength: number | undefined) =>
+  dayLength === undefined
+    ? new ToolRefusal(reason)
+    : new ToolRefusal(reason, readableRefusalData(at, dayLength));
+
+function scheduleTime(
+  args: Readonly<Record<string, unknown>>,
+  msKey: 'until' | 'at',
+  clockKey: 'untilTime' | 'atTime',
+  at: number,
+  dayLength: number | undefined,
+): number {
+  const supplied = args[clockKey];
+  if (supplied === undefined) {
+    if (typeof args[msKey] === 'number') return args[msKey];
+    throw new ToolRefusal(`missing-argument:${msKey}`);
+  }
+  if (dayLength === undefined) throw new ToolRefusal('readable-time-not-enabled');
+  if (args[msKey] !== undefined)
+    throw new ToolRefusal(`conflicting-argument:${msKey}-and-${clockKey}`);
+  if (typeof supplied !== 'string') throw new ToolRefusal(`invalid-string:${clockKey}`);
+  const parsed = parseTownClock(supplied, dayLength, at);
+  if (parsed === undefined)
+    throw new ToolRefusal(`invalid-time:${clockKey}`, readableRefusalData(at, dayLength));
+  return parsed.atMs;
+}
 
 export function executeScheduleTool(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   history: HistoryReader,
   actorId: string,
   name: string,
@@ -130,8 +160,9 @@ export function executeScheduleTool(
       effects: {},
     };
   if (name === 'schedule.wait') {
-    const until = numberArg(args, 'until');
-    if (until <= at) throw new ToolRefusal('wait-must-be-in-future');
+    const dayLength = state.readableTime === undefined ? undefined : manifest.rhythm?.dayLengthMs;
+    const until = scheduleTime(args, 'until', 'untilTime', at, dayLength);
+    if (until <= at) throw timeRefusal('wait-must-be-in-future', at, dayLength);
     const turn =
       resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
     if (turn === undefined) throw new ToolRefusal('no-active-turn');
@@ -172,8 +203,9 @@ export function executeScheduleTool(
     return { data: reminder, effects: { reminders: [reminder] } };
   }
   if (name !== 'schedule.remind') throw new ToolRefusal('unknown-schedule-tool');
-  const due = numberArg(args, 'at');
-  if (due <= at) throw new ToolRefusal('reminder-must-be-in-future');
+  const dayLength = state.readableTime === undefined ? undefined : manifest.rhythm?.dayLengthMs;
+  const due = scheduleTime(args, 'at', 'atTime', at, dayLength);
+  if (due <= at) throw timeRefusal('reminder-must-be-in-future', at, dayLength);
   if (existing !== undefined) throw new ToolRefusal('reminder-id-unavailable');
   if (
     Object.values(state.reminders).filter((entry) => entry.ownerId === actorId && !entry.done)

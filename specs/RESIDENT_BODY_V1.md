@@ -1,0 +1,96 @@
+# 居民身体层 v1（`resident-body-v1`）
+
+基线：Stage 1 Wave 2（`EnglandLobster/stage1-integrate`）。证据等级：**`脚本`**。本文件说明已实现的
+执行器、条款守卫、惯性、打断钩子和人读时间的契约与不变量；真实模型运行门槛由主人在合入后单独跑 A/B，
+这里不预支。
+
+## 1. 一个执行器，三种来源
+
+大脑写的意图（`body.plan`）、居民亲自写下的惯性（`routines.*` 到点时产生的出勤）、以及 body 镇里
+旧的 `schedule.plan`，都编译成同一种 `BodyIntent`：
+
+- 只有一条执行链（`apps/worker/src/openSociety/body/bodyExecutor.ts`）；
+- 每一步都是居民身份下的一次**普通** `invoke`（`{ body: true }`，不需要当次机会）；
+- 身体从不自己决定对手、价格、数量、目的地或交通方式，也不新增世界事件（唯一新增事件是候车取消的
+  `PublicTransitRideCancelled`）。
+
+因此"身体链 ≡ 大脑在同样时刻逐步发同一批命令"在构造上成立；金标准测试只证明没有旁路。
+
+## 2. 核心不变量
+
+1. **条款守卫**：提交时把每腿的实质条款拍成快照（exact：对手/报价、商品、数量、单价、地点、订单状态、
+   站点对；bounds：`maxFare`、`minCurrencyOut`、`maxCurrencyIn`、`maxTotal`、余额）。每个提交步前重算
+   比对；版本号只在核对通过后由守卫填写并显式传给命令。不同即停在提交前，附稳定拒因和现场事实
+   （`state-drifted`、`terms-changed`、`price-out-of-bounds`、`out-of-stock`、`seats-full` 等）。
+2. **先持久化再执行**：`body.prepared` 先记录完整待执行请求，再 `invoke`，再 `body.progressed`。
+   请求号只由（居民、意图 ID、`createdRevision`、腿、步、阶段）派生；三个崩溃点重开后零重复副作用、
+   零 `request-id-conflict`。
+3. **停惯性 ≠ 退出手头的事**：`routines.pause/cancel` 只改未来出勤，不碰正在跑的意图或活动；
+   `body.stop/cancel` 只退出手头的事，经既有 `world.stop_rest/stop_study/stop_work`、`production.leave`
+   或 `transit.cancel` 结算，不碰惯性。步行/乘车中退出到站才生效。有对手方的托管（已付款订单）不被
+   身体撤回。
+4. **守恒**：身体代码不写 `createMoneyTransfer`、不改余额；车费与订单托管只经所属领域事件移动。
+5. **确定性回放**：reducer 不读墙钟、随机数或外部服务；时间只来自 simulation clock；开局重放 = 实时状态。
+6. **开关默认关闭**：`body`、`routines`、`interrupts`、`readableTime`、`transitRideCancel` 全部显式启用，
+   不并入 `TOWN_V2_FEATURES`。未开启的镇 manifest、世界策略、上下文、日志与投影键集合逐字节不变。
+
+## 3. 打断钩子与检查点
+
+`resident-interrupts-v1` 是唯一能唤醒进行中活动的入口：
+
+- 信号源登记 `type + urgency(immediate | next-checkpoint)`；现有源：`body-threshold`、`wage-unpaid`、
+  `wage-voided`、`addressed`、`daily-reflection`、`food-out`、`self-condition`。
+- 钩子负责去重、节流、持久化与计算送达时刻；immediate 不受每日检查点预算限制。
+- 长活动按 `checkpointIntervalMs` 切安全点；`nextBodyBoundary` 同时包含待送达信号、自省点、阈值穿越
+  预测与惯性时刻，`advanceTime` 与 `planResidentRound` 都不会一步跨过。
+- 交接延迟上限：`checkpointIntervalMs + wakeGrid.quantumMs`；步行/乘车段为该段剩余时长 + 量子。
+
+## 4. 人读时间（`resident-readable-time-v1`）
+
+- 上下文出现 `clock: { now: "Day N · HH:MM", nowMs, dayLengthMs, note }`；`Day N` 从 1 起，按镇日历
+  `calendar.dayLengthMs` 计算，不假设 24 模拟小时。
+- `withTimeLabels` 只给 `clock`、`action.*` 的结束/到达/发车时刻、`reminders[].at` 以及 body/routines/
+  interrupts 内的时刻加 `…Label` 兄弟字段；原毫秒值不变。
+- `wait-must-be-in-future`、`reminder-must-be-in-future` 及 body 时间类拒绝附带
+  `{ now, nowMs, dayLengthMs }`。
+- `schedule.wait/remind` 接受可选 `untilTime/atTime`（与整数毫秒二选一）；未开启 readable time 的镇
+  拒绝 `readable-time-not-enabled`。`body.plan/preview` 的 `validUntil` 同样接受 `Day N · HH:MM` /
+  `HH:MM`（`parseTownClock`），旧整数毫秒仍然可用。
+
+## 5. 开关与依赖
+
+| 开关                | 版本                          | 依赖                       |
+| ------------------- | ----------------------------- | -------------------------- |
+| `body`              | `resident-body-v1`            | `interrupts`               |
+| `routines`          | `resident-routines-v1`        | `body`                     |
+| `interrupts`        | `resident-interrupts-v1`      | `messageWake` + `wakeGrid` |
+| `readableTime`      | `resident-readable-time-v1`   | 镇日历                     |
+| `transitRideCancel` | `town-transit-ride-cancel-v1` | `transit`                  |
+
+`TOWN_V2_BODY` 是四件套伞形；`townV2BodyFeatures(districts)` 在两区以上自动加 `transitRideCancel`。
+CLI：`pnpm residents init --body`（两区以上自动叠加候车取消）。
+
+## 6. 能力目录
+
+目录升到 `open-capabilities-v90`：`body.plan/preview/status/cancel/stop`、`routines.set/confirm/pause/
+resume/cancel/list/reflection`、`transit.cancel` 正式进入共享目录与命令树（`body`/`routines` 归"身体与
+日常生活"区，`transit.cancel` 归公交）。直接函数保留 `schedule_plan`，新增 `body_plan`、`body_stop`、
+`routines_set`；提示词升到 v16，WAKE 行在上下文有 `clock` 时渲染
+`WAKE: simulationTime N (Day 3 · 14:05), town revision R`。
+
+## 7. 证据
+
+- `apps/worker/src/openSociety/body/body.test.ts`：条款、崩溃点、停止、候车取消、阶段时间线。
+- `apps/worker/src/openSociety/body/equivalence.test.ts`：G1–G7，同一 manifest 与同一请求号下
+  `digest(A.world) === digest(B.world)`、世界事件序列逐字节相同、货币守恒、开局重放一致。
+- `apps/worker/src/openSociety/routines.test.ts`、`interrupts.test.ts`、`readableTime.test.ts`。
+- `apps/residents/scripts/verify-body.mjs`（`pnpm --filter @aivilization/residents verify:body`）：两区镇，
+  一人通勤+进食惯性、另一人班中发私信，跑两个模拟日；断言惯性覆盖时段零 `activity-completed` 唤醒、
+  私信在检查点送达、自省每日一次、货币守恒、重放一致、`brain-call-mix.mjs` 可解析。
+
+## 8. 已知边界
+
+- 目前只接在显式启用的开放居民实验与 worker；canonical planner、分区 authority 与跨主机迁移尚未接入。
+- 惯性模板只覆盖 `eat/sleep/commute-work/watch`；`open-shop` 是保留扩展。
+- 阈值预测不建模计时生产中的材料体力；提交边界仍能捕获其中发生的穿越。
+- 旧 `resident-action-plans-v2` 保留给未开 body 的镇；body 镇里 `schedule.plan` 走同一执行器。

@@ -1,9 +1,7 @@
 import { tool, text, page } from './capabilitySchema';
 
 /**
- * `town-transit-ride-cancel-v1` (Wave 1): kept out of `TRANSIT_TOOLS` so the shared capability
- * catalog and generated command tree stay byte-identical until Wave 2 wires it in. The runtime
- * resolves it directly when the capability is enabled.
+ * `town-transit-ride-cancel-v1` (Wave 1): a waiting rider may cancel before departure.
  */
 export const TRANSIT_CANCEL_TOOLS_V1 = [
   tool(
@@ -33,4 +31,5 @@ export const TRANSIT_TOOLS = [
     true,
     { toStopId: text('The stop to ride to', 96) },
   ),
+  ...TRANSIT_CANCEL_TOOLS_V1,
 ];

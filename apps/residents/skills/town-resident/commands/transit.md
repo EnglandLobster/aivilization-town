@@ -22,6 +22,15 @@ At a stop, book a ride to another stop: you pay the fare now (held until departu
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## transit cancel
+
+```text
+town transit cancel [flags]
+While you are waiting at the stop for your booked ride, cancel it before the departure leaves: your seat is released, the fare comes back out of escrow and you are free at once. Once the departure has left you are riding and cannot get off between stops; ride to your stop and walk from there.
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 [能力索引](../capabilities.md) · [执行规则](../execution.md)
 
 ## 公共交通（town-transit-v1）

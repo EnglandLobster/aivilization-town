@@ -1,4 +1,5 @@
 import type { OpenAgentRoutinesPolicy } from '@aivilization/agent-runtime';
+import { parseTownClock } from '@aivilization/society';
 import type { TravelRule } from '../body/bodyTypes';
 import { ToolRefusal } from '../arguments';
 import { digest } from '../journal';
@@ -11,9 +12,9 @@ import type { ResidentRoutine, RoutineSpec } from './routineTypes';
  * same routine means 08:00 on any calendar. Wave 2 replaces the local parser with T2's
  * `parseTownClock`; until then this is the one place a routine time string is interpreted.
  */
-export const MINUTES_PER_DAY = 1_440;
+export const MINUTES_PER_DAY = 1440;
 /** Repository fallback when a town has no explicit rhythm; a town's own calendar wins. */
-export const DEFAULT_ROUTINE_DAY_MS = 86_400_000;
+export const DEFAULT_ROUTINE_DAY_MS = MINUTES_PER_DAY * 60_000;
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export type RoutineFrame = { readonly rhythm?: { readonly dayLengthMs: number } };
@@ -28,8 +29,11 @@ export function routineDayLength(input: RoutineFrame | undefined): number {
 
 /** Parse `"HH:MM"` into minutes since midnight, or `undefined` when it is not a day clock time. */
 export function parseClockMinutes(text: string): number | undefined {
-  const match = CLOCK.exec(text);
-  return match === null ? undefined : Number(match[1]) * 60 + Number(match[2]);
+  const input = text.trim();
+  if (!CLOCK.test(input)) return undefined;
+  // resident-readable-time-v1: read it with the one town-clock parser. A synthetic one-minute day
+  // makes the absolute instant the minute of day; nothing here assumes a 24-hour millisecond day.
+  return parseTownClock(input, MINUTES_PER_DAY, 0)?.minuteOfDay;
 }
 
 /** Minutes since midnight as a fraction of the day in [0, 1). */

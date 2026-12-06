@@ -937,6 +937,7 @@ export class OpenSocietyRuntime {
       else if (request.name.startsWith('schedule.'))
         execution = executeScheduleTool(
           this.state,
+          this.manifest,
           this.history,
           actorId,
           request.name,
@@ -1336,8 +1337,10 @@ export class OpenSocietyRuntime {
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();
-    this.runDueBody();
+    // Fire due routine occurrences first: they only record `routine.fired` and a bound body
+    // intent, which the one body executor then carries out at this same boundary.
     this.fireDueRoutines();
+    this.runDueBody();
     return advanced;
   }
   /**

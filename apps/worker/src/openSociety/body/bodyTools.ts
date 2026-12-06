@@ -1,5 +1,5 @@
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { ToolRefusal, booleanArg, numberArg, stringArg } from '../arguments';
+import { ToolRefusal, booleanArg, stringArg } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
 import type { BodyIntent } from './bodyTypes';
@@ -16,6 +16,8 @@ import { residentActivityStage } from './activityStage';
 import { chooseTransitPair, walkMsBetween } from './bodyRoute';
 import { residentBusyUntil } from '../attention';
 import { digest } from '../journal';
+import { withTimeLabels } from '../readableTime';
+import { nextCheckpointAt } from '../interrupts/checkpoints';
 
 /**
  * The body command adapter (`resident-body-v1`). Each command is only an ordinary resident call:
@@ -25,14 +27,46 @@ import { digest } from '../journal';
  */
 const bodyInput = (args: Readonly<Record<string, unknown>>): BodyIntentInput => {
   const id = args.id === undefined ? undefined : stringArg(args, 'id');
+  const validUntil = args.validUntil;
+  if (typeof validUntil !== 'number' && typeof validUntil !== 'string')
+    throw new ToolRefusal('invalid-time:validUntil');
   return {
     note: stringArg(args, 'note'),
-    validUntil: numberArg(args, 'validUntil'),
+    validUntil,
     legs: Array.isArray(args.legs) ? args.legs : [],
     ...(id === undefined ? {} : { id }),
     ...(args.replace === undefined ? {} : { replace: booleanArg(args, 'replace') }),
   };
 };
+
+const bodyClock = (manifest: OpenSocietyManifest) => ({
+  ...(manifest.policy.wakeGrid === undefined
+    ? {}
+    : { wakeGridQuantumMs: manifest.policy.wakeGrid.quantumMs }),
+  ...(manifest.rhythm === undefined ? {} : { dayLengthMs: manifest.rhythm.dayLengthMs }),
+});
+
+/**
+ * `body.preview` / `body.status` in a readable-time town: `Day N · HH:MM` siblings and T2's next
+ * checkpoint, so a hand-back time is not a bare millisecond. Non-readable towns get the same
+ * object as before, byte for byte.
+ */
+function readableBodyTimes(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  data: unknown,
+): unknown {
+  if (state.readableTime === undefined || data === null || typeof data !== 'object') return data;
+  const next = nextCheckpointAt(state, actorId, state.world.clock.now, bodyClock(manifest));
+  const withNext =
+    next === undefined || Array.isArray(data) ? data : { ...data, nextCheckpointAt: next };
+  return withTimeLabels(
+    withNext,
+    ['nextCheckpointAt', 'nextAt', 'intent.validUntil', 'intent.stop.at'],
+    manifest.rhythm?.dayLengthMs,
+  );
+}
 
 const ownRest = (state: OpenSocietyState, actorId: string) => {
   const id = state.world.residentRest?.activeByActor[actorId];
@@ -114,14 +148,22 @@ export function executeBodyTool(
         },
         effects: {},
       };
-    return { data: preview(state, actorId, submitted.intent), effects: {} };
+    return {
+      data: readableBodyTimes(state, manifest, actorId, preview(state, actorId, submitted.intent)),
+      effects: {},
+    };
   }
   if (name === 'body.status')
     return {
-      data: bodyContext(state, actorId) ?? {
-        intent: null,
-        stage: residentActivityStage(state, actorId),
-      },
+      data: readableBodyTimes(
+        state,
+        manifest,
+        actorId,
+        bodyContext(state, actorId) ?? {
+          intent: null,
+          stage: residentActivityStage(state, actorId),
+        },
+      ),
       effects: {},
     };
   const intent = resident.body?.intent;

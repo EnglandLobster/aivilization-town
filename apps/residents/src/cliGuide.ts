@@ -20,9 +20,14 @@ export type CliGuideArea = {
  */
 export const CLI_GUIDE_AREAS: readonly CliGuideArea[] = [
   {
-    key: 'body',
+    key: 'living',
     title: '身体与日常生活',
     groups: [
+      { group: 'body', plain: '写下一件要让身体按你的条款做完的事，查看或停下正在做的事' },
+      {
+        group: 'routines',
+        plain: '写上自己的日常安排（吃饭、睡觉、通勤、看行情），到点由身体照做',
+      },
       { group: 'city', plain: '看自己的状态、所在地点、身边的人、市场行情和规则' },
       { group: 'rules', plain: '查看世界规则，以及哪些能力在这里已经启用' },
       { group: 'travel', plain: '去别的地方' },
@@ -152,6 +157,9 @@ export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plai
   { route: 'cognition list', plain: '读回本子里的整页' },
   { route: 'schedule wait', plain: '结束这次机会，等到某个时间或有事发生' },
   { route: 'schedule plan', plain: '把几步自己的动作排成计划，依次执行' },
+  { route: 'body plan', plain: '写下一件要让身体按你的条款做完的事' },
+  { route: 'body stop', plain: '停下此刻正在做的事' },
+  { route: 'routines set', plain: '写上自己的日常安排' },
   { route: 'travel go', plain: '去某个地方' },
   { route: 'life eat', plain: '吃自己有的食物' },
   { route: 'life sleep', plain: '睡觉' },

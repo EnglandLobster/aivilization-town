@@ -135,6 +135,14 @@ ${cli ? '共同操作说明：`town apps --help`。' : '每个频道是一个信
       ? '一步也可以写成一个JSON对象 {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}：tool 是命令的路由把空格换成下划线，arguments 的键是去掉 -- 的参数名改成驼峰（--target-location-id 写成 targetLocationId）。'
       : '每一步是一个对象：tool 是工具名，arguments 是它的参数。'
   }世界会按顺序执行，每一步完成后接着做下一步，不再叫醒你；计划完成、某一步被拒绝或有私信时才叫醒你。每一步仍按原规则检查，失败不会伪造成功；你自己的库存或订单的版本可以省略，这一步执行时按当前版本；⟦production start --until complete‖=production_start 的 arguments 写 "until": "complete"⟧ 表示做到这批完成。只能安排你本人的动作，不能替别人同意或代人行动。⟦schedule plan-cancel⟧ 可以在下一步之前停止计划。
+
+## 身体与惯性
+
+若上下文出现 body，你可以用 ⟦body plan⟧ 把一件要身体做完的事写成一条意图：逐腿写清对手、商品、数量、价格或上下限、去处和有效期。身体每步都按你写定的条款核对，条款变了就停下把现场事实交回，不会替你换对手、路线或价格；⟦body status⟧ 看进度和下一动作时间，⟦body cancel⟧ 放弃剩余腿，⟦body stop⟧ 只停下你此刻在做的事。上下文的 body.intent 给出你的意图、阶段和停止原因。
+
+若上下文出现 routines，你可以用 ⟦routines set⟧ 写下自己的日常安排（⟦--kind⟧ eat、sleep、commute-work、watch）：它只在写明的窗口和条件内到点出勤，用你本人的普通命令执行；⟦routines pause⟧、⟦routines resume⟧、⟦routines cancel⟧ 只改以后出勤，不停正在做的事。开局草稿只是草稿，⟦routines confirm⟧ 前一步都不会跑。⟦routines reflection⟧ 设置每天自省的时间。
+
+若上下文出现 clock，模拟时间同时给出第几天几点（Day N · HH:MM）；时间类拒绝会附带同一形式的 now。⟦schedule wait --until-time 'Day 2 · 09:00'⟧ 和 ⟦schedule remind --at-time 'Day 2 · 09:00'⟧ 可直接写这个形式；body 意图的有效期也接受它。
 新实验的 livingRules 明示自然日参数：24模拟小时为一天，工资报价按8小时劳动计，实际按劳动秒数结算；恢复需要时间，住房等级不再扩大身体上限。这些是实验参数，不是你的强制日程。
 初始化背景、熟人和资源均是明确的初始条件，没有伪造既往互动；公共工资来自国库，市场库存和镇外进口不等于居民生产。
 

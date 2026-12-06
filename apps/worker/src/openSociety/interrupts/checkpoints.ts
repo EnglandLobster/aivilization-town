@@ -3,6 +3,7 @@ import type { WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import type { InterruptClock } from './interruptTypes';
 import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
+import { nextRoutineBoundary } from '../routines/routineBoundary';
 
 /** A readable-time day is read from the town calendar; this is only a fallback horizon. */
 const LOOKAHEAD_PER_DAY = 24 * 60 * 60 * 1000;
@@ -187,6 +188,9 @@ export function nextBodyBoundary(
       consider(signal.deliverAt, false);
     consider(nextReflectionAt(state, id, now, effective));
     consider(firstBodyCrossing(state, id, effective, now));
+    // resident-routines-v1: a written sleep/commute boundary is also a point time must stop at,
+    // so a long advance cannot skip the occurrence the routine asked for.
+    consider(nextRoutineBoundary(state, id, effective.dayLengthMs));
   }
   return next === Infinity ? undefined : next;
 }

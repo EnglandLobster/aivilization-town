@@ -328,6 +328,7 @@ const KEPT: Readonly<Record<string, string>> = {
   'collectives.join expectedRevision': 'consent to the exact amendment',
   'collectives.execute expectedRevision': 'executes the exact passed decision',
   'funds.contribute expectedRevision': 'pays into an account others control',
+  'routines.confirm expectedRevision': 'confirms a founding draft on its exact version',
   'groups.accept expectedRevision': 'consent to the exact invitation or application',
   'groups.reject expectedRevision': 'answers the exact invitation or application',
   'proposals.respond expectedRevision': 'consent to the exact terms',
@@ -367,6 +368,11 @@ test('every revision is either filled for your own resource or kept, with a reas
     'construction.create expectedBuildingRevision',
     // Required by the tool when the parcel ships an order (the order's exact revision).
     'parcels.send expectedRevision',
+    // Optional for a new routine; the routine handler requires it when changing an existing one.
+    'routines.set expectedRevision',
+    'routines.pause expectedRevision',
+    'routines.resume expectedRevision',
+    'routines.cancel expectedRevision',
   ];
   for (const entry of optional) {
     const [name, argument] = entry.split(' ') as [string, string];

@@ -1,22 +1,381 @@
-import { ToolRefusal } from '../arguments';
+import { validInformationId } from '@aivilization/information';
+import type {
+  OpenAgentRoutinesPolicy,
+  OpenAgentInterruptsPolicy,
+} from '@aivilization/agent-runtime';
+import { stringArg, ToolRefusal } from '../arguments';
+import { digest } from '../journal';
 import type { ToolExecution } from '../informationTools';
-import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
+import type { ResidentAttentionState } from '../interrupts/interruptTypes';
+import type { ResidentRoutine, RoutineSpec } from './routineTypes';
+import {
+  buildRoutineSpec,
+  clockMinutesToDayFraction,
+  commuteWindowsOverlap,
+  dayIndexAt,
+  parseClockMinutes,
+  routineDayLength,
+  routineSpecProblems,
+  suppliesRoutineTerms,
+} from './routineSpec';
 
 /**
- * Stage 1 routine command adapter. Track 3 implements the `routines.*` commands here; Wave 0 only
- * wires the dispatch point, so a routine command can never be silently accepted before its
- * boundary is declared.
+ * `resident-routines-v1` command adapter.
+ *
+ * A routine is a standing instruction the authenticated resident writes for themselves. Writes are
+ * scoped to `state.residents[actorId].routines`; an ID that belongs to somebody else is simply not
+ * in that list, so every foreign write is `not-found` (existence is never leaked). The status
+ * machine is the only path to `active`, and nothing here can start an activity: an occurrence runs
+ * only after `routineScheduler.dueOccurrences` selects an `active` routine.
+ *
+ * Household rules:
+ * - A new routine is `active` at once (the resident setting it is the confirmation).
+ * - A founding `draft` only becomes `active` through `routines.confirm`.
+ * - `pause`/`resume`/`cancel` change future occurrences only; the body intent and the activity
+ *   already running are never touched (that is `body.stop`'s separate job).
+ * - Changing terms needs `expectedRevision`; the old instance of a running occurrence keeps the
+ *   revision it was compiled with.
  */
+
+const routineData = (routine: ResidentRoutine) => ({
+  id: routine.id,
+  revision: routine.revision,
+  status: routine.status,
+  kind: routine.spec.kind,
+  spec: routine.spec,
+  origin: routine.origin,
+  ...(routine.createdAt === undefined ? {} : { createdAt: routine.createdAt }),
+  ...(routine.confirmedAt === undefined ? {} : { confirmedAt: routine.confirmedAt }),
+  ...(routine.lastOccurrence === undefined ? {} : { lastOccurrence: routine.lastOccurrence }),
+});
+
+const ownRoutines = (resident: ResidentRuntimeState): readonly ResidentRoutine[] =>
+  resident.routines ?? [];
+
+function requireRoutine(
+  resident: ResidentRuntimeState,
+  actorId: string,
+  id: string,
+): ResidentRoutine {
+  const routine = ownRoutines(resident).find(
+    (entry) => entry.id === id && entry.ownerId === actorId,
+  );
+  if (routine === undefined) throw new ToolRefusal('not-found');
+  return routine;
+}
+
+function expectedRevision(
+  args: Readonly<Record<string, unknown>>,
+  required: boolean,
+): number | undefined {
+  const value = args.expectedRevision;
+  if (value === undefined) {
+    if (required) throw new ToolRefusal('routine-revision-required');
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new ToolRefusal('invalid-number:expectedRevision');
+  return value;
+}
+
+function assertRevision(routine: ResidentRoutine, expected: number): void {
+  if (routine.revision !== expected)
+    throw new ToolRefusal('routine-revision-conflict', {
+      expectedRevision: expected,
+      revision: routine.revision,
+    });
+}
+
+function assertKindEnabled(policy: OpenAgentRoutinesPolicy, kind: string): void {
+  if (!policy.kinds.includes(kind as RoutineSpec['kind']))
+    throw new ToolRefusal('routine-kind-not-enabled', { kind, enabled: policy.kinds });
+}
+
+function assertSpec(spec: RoutineSpec, policy: OpenAgentRoutinesPolicy): void {
+  assertKindEnabled(policy, spec.kind);
+  const problems = routineSpecProblems(spec, policy);
+  if (problems.length) throw new ToolRefusal('routine-spec-incomplete', { missing: problems });
+}
+
+/** A same-day `commute-work` window may not overlap another live one of the same resident. */
+function assertNoOverlap(
+  routines: readonly ResidentRoutine[],
+  spec: RoutineSpec,
+  exceptId: string | undefined,
+): void {
+  if (spec.kind !== 'commute-work') return;
+  for (const other of routines) {
+    if (other.id === exceptId || other.status === 'cancelled') continue;
+    if (other.spec.kind !== 'commute-work') continue;
+    if (commuteWindowsOverlap(spec, other.spec))
+      throw new ToolRefusal('routine-overlap', {
+        routineId: other.id,
+        other: { leaveAt: other.spec.leaveAt, workUntil: other.spec.workUntil },
+      });
+  }
+}
+
+function buildSpecFromArgs(args: Readonly<Record<string, unknown>>, kind: string): RoutineSpec {
+  const built = buildRoutineSpec(kind, args);
+  if (built.spec === undefined)
+    throw new ToolRefusal('routine-spec-incomplete', { missing: built.problems });
+  return built.spec;
+}
+
+function save(
+  resident: ResidentRuntimeState,
+  routines: readonly ResidentRoutine[],
+): ToolExecution['effects'] {
+  return { residents: [{ ...resident, routines }] };
+}
+
+function attentionFor(
+  resident: ResidentRuntimeState,
+  policy: OpenAgentInterruptsPolicy,
+  now: number,
+  dayLengthMs: number,
+): ResidentAttentionState {
+  return (
+    resident.attention ?? {
+      pending: [],
+      suppressed: 0,
+      deliveredToday: { day: dayIndexAt(now, dayLengthMs), count: 0 },
+      delivered: [],
+      reflection: { dayFraction: policy.reflectionDayFraction },
+    }
+  );
+}
+
 export function executeRoutineTool(
   state: OpenSocietyState,
-  _manifest: OpenSocietyManifest,
-  _actorId: string,
+  manifest: OpenSocietyManifest,
+  actorId: string,
   name: string,
-  _args: Readonly<Record<string, unknown>>,
-  _requestId: string,
+  args: Readonly<Record<string, unknown>>,
+  requestId: string,
 ): ToolExecution {
-  void _args;
-  void _requestId;
-  if (state.routines === undefined) throw new ToolRefusal('routines-not-enabled');
+  void requestId;
+  const policy = state.routines;
+  if (policy === undefined) throw new ToolRefusal('routines-not-enabled');
+  const resident = state.residents[actorId];
+  if (resident === undefined) throw new ToolRefusal('not-found');
+  const at = state.world.clock.now;
+  const routines = ownRoutines(resident);
+  const dayLengthMs = routineDayLength(manifest);
+
+  if (name === 'routines.list') {
+    return {
+      data: {
+        routines: routines.map(routineData),
+        count: routines.length,
+        maxRoutines: policy.maxRoutines,
+        kinds: policy.kinds,
+        listWith: 'routines.list',
+      },
+      effects: {},
+    };
+  }
+
+  if (name === 'routines.reflection') {
+    const interrupts = state.interrupts;
+    if (interrupts === undefined) throw new ToolRefusal('interrupts-not-enabled');
+    const clock = stringArg(args, 'at');
+    const minutes = parseClockMinutes(clock);
+    if (minutes === undefined)
+      throw new ToolRefusal('invalid-clock-time', { value: clock, format: 'HH:MM' });
+    const attention = attentionFor(resident, interrupts, at, dayLengthMs);
+    const dayFraction = clockMinutesToDayFraction(minutes);
+    const next: ResidentAttentionState = {
+      ...attention,
+      reflection: {
+        ...attention.reflection,
+        dayFraction,
+      },
+    };
+    return {
+      data: {
+        at: clock,
+        dayFraction,
+        previous: attention.reflection.dayFraction,
+        note: 'The daily reflection signal is delivered by the interrupt hook at this day-clock time.',
+      },
+      effects: {
+        residents: [{ ...resident, attention: next }],
+      },
+    };
+  }
+
+  if (name === 'routines.set') {
+    const id = stringArg(args, 'id');
+    const kindArg = args.kind === undefined ? undefined : stringArg(args, 'kind');
+    if (kindArg !== undefined) assertKindEnabled(policy, kindArg);
+    if (id !== '') {
+      if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+      const existing = requireRoutine(resident, actorId, id);
+      if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+      if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
+      const expected = expectedRevision(args, true)!;
+      assertRevision(existing, expected);
+      const spec =
+        kindArg !== undefined || suppliesRoutineTerms(args)
+          ? buildSpecFromArgs(args, kindArg ?? existing.spec.kind)
+          : existing.spec;
+      assertSpec(spec, policy);
+      assertNoOverlap(routines, spec, existing.id);
+      const next: ResidentRoutine = {
+        ...existing,
+        revision: existing.revision + 1,
+        spec,
+      };
+      return {
+        data: { routine: routineData(next), changed: 'terms' },
+        effects: {
+          residents: [
+            {
+              ...resident,
+              routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
+            },
+          ],
+        },
+      };
+    }
+    if (routines.length >= policy.maxRoutines)
+      throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
+    if (kindArg === undefined)
+      throw new ToolRefusal('routine-spec-incomplete', { missing: ['kind'] });
+    const spec = buildSpecFromArgs(args, kindArg);
+    assertSpec(spec, policy);
+    assertNoOverlap(routines, spec, undefined);
+    const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
+    const routineId = generated;
+    if (!validInformationId(routineId)) throw new ToolRefusal('invalid-routine-id');
+    if (routines.some((entry) => entry.id === routineId))
+      throw new ToolRefusal('routine-id-unavailable');
+    const next: ResidentRoutine = {
+      id: routineId,
+      ownerId: actorId,
+      revision: 1,
+      spec,
+      status: 'active',
+      origin: 'resident',
+      createdAt: at,
+    };
+    return {
+      data: { routine: routineData(next) },
+      effects: save(resident, [...routines, next]),
+    };
+  }
+
+  if (name === 'routines.confirm') {
+    const id = stringArg(args, 'id');
+    if (id === '') throw new ToolRefusal('routine-spec-incomplete', { missing: ['id'] });
+    if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+    const existing = requireRoutine(resident, actorId, id);
+    if (existing.status !== 'draft') throw new ToolRefusal('routine-not-draft');
+    const expected = expectedRevision(args, true)!;
+    assertRevision(existing, expected);
+    const spec =
+      args.kind !== undefined || suppliesRoutineTerms(args)
+        ? buildSpecFromArgs(
+            args,
+            args.kind === undefined ? existing.spec.kind : stringArg(args, 'kind'),
+          )
+        : existing.spec;
+    assertSpec(spec, policy);
+    assertNoOverlap(routines, spec, existing.id);
+    const next: ResidentRoutine = {
+      ...existing,
+      revision: existing.revision + 1,
+      spec,
+      status: 'active',
+      confirmedAt: at,
+    };
+    return {
+      data: { routine: routineData(next) },
+      effects: {
+        residents: [
+          {
+            ...resident,
+            routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
+          },
+        ],
+      },
+    };
+  }
+
+  const id = stringArg(args, 'id');
+  if (id === '') throw new ToolRefusal('routine-spec-incomplete', { missing: ['id'] });
+  if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
+  const existing = requireRoutine(resident, actorId, id);
+  const expected = expectedRevision(args, false);
+  if (expected !== undefined) assertRevision(existing, expected);
+
+  if (name === 'routines.pause') {
+    if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+    if (existing.status !== 'active') throw new ToolRefusal('routine-not-active');
+    const next: ResidentRoutine = {
+      ...existing,
+      revision: existing.revision + 1,
+      status: 'paused',
+    };
+    return {
+      data: {
+        routine: routineData(next),
+        note: 'Pausing affects future occurrences only; the intent and activity already running are untouched.',
+      },
+      effects: {
+        residents: [
+          {
+            ...resident,
+            routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
+          },
+        ],
+      },
+    };
+  }
+  if (name === 'routines.resume') {
+    if (existing.status === 'cancelled') throw new ToolRefusal('routine-cancelled');
+    if (existing.status === 'draft') throw new ToolRefusal('routine-not-confirmed');
+    if (existing.status !== 'paused') throw new ToolRefusal('routine-not-paused');
+    const next: ResidentRoutine = {
+      ...existing,
+      revision: existing.revision + 1,
+      status: 'active',
+    };
+    return {
+      data: { routine: routineData(next) },
+      effects: {
+        residents: [
+          {
+            ...resident,
+            routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
+          },
+        ],
+      },
+    };
+  }
+  if (name === 'routines.cancel') {
+    if (existing.status === 'cancelled') throw new ToolRefusal('routine-already-cancelled');
+    const next: ResidentRoutine = {
+      ...existing,
+      revision: existing.revision + 1,
+      status: 'cancelled',
+    };
+    return {
+      data: {
+        routine: routineData(next),
+        note: 'Cancelling is final and affects future occurrences only; the intent and activity already running are untouched.',
+      },
+      effects: {
+        residents: [
+          {
+            ...resident,
+            routines: routines.map((entry) => (entry.id === next.id ? next : entry)),
+          },
+        ],
+      },
+    };
+  }
   throw new ToolRefusal(`unknown-routine-command:${name}`);
 }

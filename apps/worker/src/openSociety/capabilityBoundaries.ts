@@ -35,7 +35,9 @@ type Feature =
   | 'public-transit'
   | 'logistics'
   | 'courts'
-  | 'town-archive';
+  | 'town-archive'
+  | 'resident-body'
+  | 'resident-routines';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -121,6 +123,11 @@ const resource = (domain: string, feature: Feature): Boundary => ({
 // Names are explicit: adding a command without a reviewed boundary fails at startup and in tests.
 // Families bound adapter writes; the owning domain still enforces event semantics and authorization.
 const declarations: readonly Declaration[] = [
+  // [STAGE1-BODY-ANCHOR] Track 1 only: declare body.* and transit.cancel here, with
+  // feature 'resident-body'. Wave 0 leaves this empty so startup validation sees no orphan.
+  //
+  // [STAGE1-ROUTINES-ANCHOR] Track 3 only: declare routines.* here, with feature
+  // 'resident-routines'. Wave 0 leaves this empty.
   declare(
     'principals.list principals.read',
     query('authority/materials/premises/mobility/services/world', 'resource-principals', [
@@ -604,6 +611,8 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     logistics: !!state.world.residentLogistics,
     courts: !!state.world.publicCourts,
     'town-archive': !!state.townArchive,
+    'resident-body': !!state.body,
+    'resident-routines': !!state.routines,
   };
   return {
     feature,

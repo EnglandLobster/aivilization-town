@@ -14,6 +14,8 @@ import { LOGISTICS_TOOLS } from './logisticsCatalog';
 import { COLLABORATION_TOOLS } from './collaborationCatalog';
 import { TRANSIT_TOOLS } from './transitCatalog';
 import { COURTS_TOOLS, HISTORY_TOOLS } from './courtsCatalog';
+import { BODY_TOOLS } from './body/bodyCatalog';
+import { ROUTINE_TOOLS } from './routines/routineCatalog';
 import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
@@ -552,6 +554,8 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
   ),
 ]);
 export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
+  ...BODY_TOOLS,
+  ...ROUTINE_TOOLS,
   ...PUBLIC_GOVERNANCE_TOOLS,
   ...COURTS_TOOLS,
   ...HISTORY_TOOLS,

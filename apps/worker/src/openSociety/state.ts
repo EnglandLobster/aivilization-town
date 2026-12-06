@@ -62,6 +62,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     throw new Error('unsupported-society-kernel-policy');
   return {
     ...(manifest.policy.actionPlans ? { actionPlans: manifest.policy.actionPlans } : {}),
+    ...(manifest.policy.body ? { body: manifest.policy.body } : {}),
+    ...(manifest.policy.routines ? { routines: manifest.policy.routines } : {}),
+    ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),
+    ...(manifest.policy.readableTime ? { readableTime: manifest.policy.readableTime } : {}),
     ...(manifest.governanceRollCallPolicy
       ? {
           governanceRollCall: {

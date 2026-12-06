@@ -143,6 +143,36 @@ export const TOWN_V2_FEATURES = {
   ...TOWN_V2_SAFEGUARDS,
   ...TOWN_V2_PHASE_B,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * Stage 1 umbrella: the body executor, routines, the interrupt hook and readable time. It is not
+ * part of `TOWN_V2_FEATURES` or any profile: a town founded without this bundle (including every
+ * town-v2 founded so far) keeps its manifest byte-for-byte. The interrupt hook requires message
+ * pacing and the wake grid, which TOWN_FEATURES already provides.
+ */
+export const TOWN_V2_BODY = {
+  body: true,
+  routines: true,
+  interrupts: true,
+  readableTime: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * The extra switch a body town with two or more districts also needs: transit exists there, and
+ * a waiting rider may cancel before departure. Kept separate so a one-district body town (no
+ * transit) never records it and never fails its dependency check.
+ */
+export const TOWN_V2_BODY_TRANSIT = {
+  transitRideCancel: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/** The body bundle for a town of `districts` districts; transit cancellation joins at two. */
+export function townV2BodyFeatures(districts = 1): {
+  readonly body: true;
+  readonly routines: true;
+  readonly interrupts: true;
+  readonly readableTime: true;
+  readonly transitRideCancel?: true;
+} {
+  return districts >= 2 ? { ...TOWN_V2_BODY, ...TOWN_V2_BODY_TRANSIT } : TOWN_V2_BODY;
+}
 export function createTownManifest(
   input: {
     readonly profile?: TownProfile;
@@ -231,6 +261,19 @@ export function createTownManifest(
     readonly liveElectorate?: boolean;
     readonly officeNotice?: boolean;
     readonly governanceRollCall?: boolean;
+    /** Stage 1 body layer; all off unless given (see `TOWN_V2_BODY`). */
+    readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;
+    readonly routines?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['routines']>;
+    readonly interrupts?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['interrupts']
+    >;
+    readonly readableTime?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['readableTime']
+    >;
+    /** Waiting-ride cancellation; requires transit (see `TOWN_V2_BODY_TRANSIT`). */
+    readonly transitRideCancel?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['transitRideCancel']
+    >;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

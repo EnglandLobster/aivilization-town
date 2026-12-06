@@ -26,6 +26,76 @@ export type OpenAgentPolicy = {
   readonly memory?: OpenAgentMemoryPolicy;
   /** Absent: of everything addressed to a resident, only direct messages wake them. */
   readonly addressedWake?: OpenAgentAddressedWakePolicy;
+  /** Absent: residents have no body executor; every action needs a live opportunity. */
+  readonly body?: OpenAgentBodyPolicy;
+  /** Absent: residents keep no routines; nothing runs on their behalf between opportunities. */
+  readonly routines?: OpenAgentRoutinesPolicy;
+  /** Absent: nothing interrupts a running activity to wake the resident early. */
+  readonly interrupts?: OpenAgentInterruptsPolicy;
+  /** Absent: times are raw simulated milliseconds only (historical behavior). */
+  readonly readableTime?: OpenAgentReadableTimePolicy;
+};
+/**
+ * `resident-body-v1`: one executor for body intents. A body intent is written once (by the
+ * resident, a routine or a schedule-plan adapter) and then carried out as ordinary admitted
+ * capability calls under the resident's own identity. The bounds below cap what one intent may
+ * hold and how long it stays valid; the terms guard still decides each step.
+ */
+export const RESIDENT_BODY_POLICY_VERSION = 'resident-body-v1';
+export type OpenAgentBodyPolicy = {
+  readonly version: typeof RESIDENT_BODY_POLICY_VERSION;
+  /** Legs in one intent, including the trailing return leg. */
+  readonly maxLegs: number;
+  /** `validUntil - createdAt`: how far ahead a submitted intent may reach. */
+  readonly maxIntentLifetimeMs: number;
+  /** A single walking leg longer than this must be split or travelled by transit. */
+  readonly maxWalkLegMs: number;
+};
+/**
+ * `resident-routines-v1`: standing instructions the resident sets for themselves. A routine only
+ * compiles an ordinary body intent when its window falls due; it never acts on its own and never
+ * chooses a counterparty, price or destination beyond what the resident wrote.
+ */
+export const RESIDENT_ROUTINES_POLICY_VERSION = 'resident-routines-v1';
+export type OpenAgentRoutineKind = 'eat' | 'sleep' | 'commute-work' | 'watch' | 'open-shop';
+export type OpenAgentRoutinesPolicy = {
+  readonly version: typeof RESIDENT_ROUTINES_POLICY_VERSION;
+  /** Routines kept per resident, counting drafts, paused and cancelled ones. */
+  readonly maxRoutines: number;
+  readonly maxLegsPerRoutine: number;
+  /** Kinds this version can run. `open-shop` is reserved and refused until a later version. */
+  readonly kinds: readonly OpenAgentRoutineKind[];
+};
+/**
+ * `resident-interrupts-v1`: the one hook that may wake a resident while an activity runs. Signals
+ * carry an urgency; `next-checkpoint` ones are delivered at a safe point and throttled per day,
+ * while `immediate` ones are not throttled (but are still deduplicated).
+ */
+export const RESIDENT_INTERRUPTS_POLICY_VERSION = 'resident-interrupts-v1';
+export type OpenAgentInterruptsPolicy = {
+  readonly version: typeof RESIDENT_INTERRUPTS_POLICY_VERSION;
+  /** Long activities are cut into safe points no longer than this. */
+  readonly checkpointIntervalMs: number;
+  /** `next-checkpoint` deliveries per resident per day; `immediate` is not counted. */
+  readonly maxCheckpointWakesPerDay: number;
+  /** Pending signals kept per resident; beyond this only the suppressed count grows. */
+  readonly maxPendingSignals: number;
+  /** Fraction of a day at which the daily reflection point falls (0..1). */
+  readonly reflectionDayFraction: number;
+  /** Downward crossings that raise a `body-threshold` signal. */
+  readonly bodyThresholds: {
+    readonly satiety: number;
+    readonly energy: number;
+    readonly health: number;
+  };
+};
+/**
+ * `resident-readable-time-v1`: a town with a calendar also shows `Day N · HH:MM` beside simulated
+ * milliseconds. It carries no rates of its own; the calendar's `dayLengthMs` is the only source.
+ */
+export const RESIDENT_READABLE_TIME_POLICY_VERSION = 'resident-readable-time-v1';
+export type OpenAgentReadableTimePolicy = {
+  readonly version: typeof RESIDENT_READABLE_TIME_POLICY_VERSION;
 };
 /**
  * How a resident's own notebook (their cognition entries) reaches a fresh opportunity. Context
@@ -147,6 +217,13 @@ export const DEFAULT_OPEN_AGENT_POLICY: OpenAgentPolicy = {
 };
 export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
   if (
+    (policy.body !== undefined && policy.interrupts === undefined) ||
+    (policy.routines !== undefined && policy.body === undefined) ||
+    (policy.interrupts !== undefined &&
+      (policy.messageWake === undefined || policy.wakeGrid === undefined))
+  )
+    throw new Error('invalid-open-agent-policy');
+  if (
     policy.version !== OPEN_AGENT_POLICY_VERSION ||
     policy.contextVersion !== OPEN_AGENT_CONTEXT_VERSION ||
     [
@@ -194,7 +271,55 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.messageWake === undefined ||
         !Number.isSafeInteger(policy.addressedWake.maxAddressees) ||
         policy.addressedWake.maxAddressees < 1 ||
-        policy.addressedWake.maxAddressees > 1000))
+        policy.addressedWake.maxAddressees > 1000)) ||
+    (policy.body !== undefined &&
+      (policy.body.version !== RESIDENT_BODY_POLICY_VERSION ||
+        !Number.isSafeInteger(policy.body.maxLegs) ||
+        policy.body.maxLegs < 1 ||
+        policy.body.maxLegs > 32 ||
+        !Number.isSafeInteger(policy.body.maxIntentLifetimeMs) ||
+        policy.body.maxIntentLifetimeMs < 1 ||
+        !Number.isSafeInteger(policy.body.maxWalkLegMs) ||
+        policy.body.maxWalkLegMs < 1)) ||
+    (policy.routines !== undefined &&
+      (policy.routines.version !== RESIDENT_ROUTINES_POLICY_VERSION ||
+        !Number.isSafeInteger(policy.routines.maxRoutines) ||
+        policy.routines.maxRoutines < 1 ||
+        policy.routines.maxRoutines > 64 ||
+        !Number.isSafeInteger(policy.routines.maxLegsPerRoutine) ||
+        policy.routines.maxLegsPerRoutine < 1 ||
+        policy.routines.maxLegsPerRoutine > 32 ||
+        !Array.isArray(policy.routines.kinds) ||
+        policy.routines.kinds.length < 1 ||
+        policy.routines.kinds.some(
+          (kind) =>
+            kind !== 'eat' &&
+            kind !== 'sleep' &&
+            kind !== 'commute-work' &&
+            kind !== 'watch' &&
+            kind !== 'open-shop',
+        ))) ||
+    (policy.interrupts !== undefined &&
+      (policy.interrupts.version !== RESIDENT_INTERRUPTS_POLICY_VERSION ||
+        !Number.isSafeInteger(policy.interrupts.checkpointIntervalMs) ||
+        policy.interrupts.checkpointIntervalMs < 1 ||
+        policy.interrupts.checkpointIntervalMs > 86_400_000 ||
+        !Number.isSafeInteger(policy.interrupts.maxCheckpointWakesPerDay) ||
+        policy.interrupts.maxCheckpointWakesPerDay < 0 ||
+        policy.interrupts.maxCheckpointWakesPerDay > 96 ||
+        !Number.isSafeInteger(policy.interrupts.maxPendingSignals) ||
+        policy.interrupts.maxPendingSignals < 1 ||
+        policy.interrupts.maxPendingSignals > 1000 ||
+        !Number.isFinite(policy.interrupts.reflectionDayFraction) ||
+        policy.interrupts.reflectionDayFraction < 0 ||
+        policy.interrupts.reflectionDayFraction > 1 ||
+        [
+          policy.interrupts.bodyThresholds.satiety,
+          policy.interrupts.bodyThresholds.energy,
+          policy.interrupts.bodyThresholds.health,
+        ].some((value) => !Number.isFinite(value) || value < 0))) ||
+    (policy.readableTime !== undefined &&
+      policy.readableTime.version !== RESIDENT_READABLE_TIME_POLICY_VERSION)
   )
     throw new Error('invalid-open-agent-policy');
 }

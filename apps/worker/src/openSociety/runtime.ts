@@ -7,6 +7,12 @@ import {
   withRollCallWakes,
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
+import { executeBodyTool } from './body/bodyTools';
+import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
+import { executeRoutineTool } from './routines/routineTools';
+import { fireDueRoutines } from './routines/routineScheduler';
+import { nextBodyBoundary } from './interrupts/checkpoints';
+import { withInterruptSignals } from './interrupts/interruptDelivery';
 import { executeResourcePrincipalTool } from './resourcePrincipalTools';
 import { executeHousingOccupancyTool } from './housingOccupancyTools';
 import { executeHousingChoiceTool } from './housingChoiceTools';
@@ -449,6 +455,7 @@ export class OpenSocietyRuntime {
       next,
     );
     this.runDuePlans();
+    this.runDueBody();
     return next;
   }
   /**
@@ -534,6 +541,34 @@ export class OpenSocietyRuntime {
       if (updated.status !== 'active' || busyUntil > now) return;
     }
   }
+  /**
+   * Stage 1 body hook: carry out due body intents. Track 1 fills `body/bodyExecutor.ts`; without
+   * the body policy it returns at once, so finishing a turn is exactly as before.
+   */
+  runDueBody(): void {
+    if (this.state.body === undefined) return;
+    runDueBody({
+      state: this.state,
+      manifest: this.manifest,
+      invoke: (actorId, request, options) => this.invoke(actorId, request, options),
+      commit: (actorId, requestId, capability, effects, data) =>
+        this.systemCommit(actorId, requestId, capability, effects, data),
+    });
+  }
+  /**
+   * Stage 1 routine hook: fire due routine occurrences. Track 3 fills
+   * `routines/routineScheduler.ts`; without the routines policy it returns at once.
+   */
+  fireDueRoutines(): void {
+    if (this.state.routines === undefined) return;
+    fireDueRoutines({
+      state: this.state,
+      manifest: this.manifest,
+      invoke: (actorId, request, options) => this.invoke(actorId, request, options),
+      commit: (actorId, requestId, capability, effects, data) =>
+        this.systemCommit(actorId, requestId, capability, effects, data),
+    });
+  }
   /** The longest-waiting due resident (optionally among `eligible`); see `planResidentRound`. */
   nextResident(eligible?: ReadonlySet<string>): string | undefined {
     return dueResidents(this.state, this.manifest.policy).find(
@@ -543,8 +578,12 @@ export class OpenSocietyRuntime {
   invoke(
     actorId: string,
     request: OpenToolRequest,
-    /** `plan`: a queued step of the resident's own action plan, run without an opportunity. */
-    options: { readonly plan?: true } = {},
+    /**
+     * `plan`: a queued step of the resident's own action plan, run without an opportunity.
+     * `body`: a step of the resident's own body intent, likewise (the allowed set is the body
+     * policy's).
+     */
+    options: { readonly plan?: true; readonly body?: true } = {},
   ): OpenToolResult {
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
@@ -565,8 +604,10 @@ export class OpenSocietyRuntime {
         !plannableCapabilities(this.state.actionPlans.version).has(request.name))
     )
       return this.failure('plan-step-not-plannable');
-    const turn = options.plan ? undefined : activeTurn;
-    if (!options.plan && (turn === undefined || turn.status !== 'running'))
+    if (options.body && this.state.body === undefined) return this.failure('body-not-enabled');
+    const unattended = options.plan === true || options.body === true;
+    const turn = unattended ? undefined : activeTurn;
+    if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
     if (turn !== undefined && turn.calls >= this.manifest.policy.maxCallsPerTurn) {
       this.systemCommit(
@@ -620,6 +661,24 @@ export class OpenSocietyRuntime {
           OPEN_SOCIETY_TOOLS,
           request.name,
           args,
+        );
+      else if (request.name.startsWith('body.'))
+        execution = executeBodyTool(
+          this.state,
+          this.manifest,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+        );
+      else if (request.name.startsWith('routines.'))
+        execution = executeRoutineTool(
+          this.state,
+          this.manifest,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
         );
       else if (request.name.startsWith('principals.'))
         execution = executeResourcePrincipalTool(
@@ -889,31 +948,37 @@ export class OpenSocietyRuntime {
         ? undefined
         : (execution.effects.turns?.find((entry) => entry.id === turn.id) ?? turn);
     const automaticExperience = this.toolExperience(actorId, request, execution, error);
-    const effects = withAddressedWakes(
+    const effects = withInterruptSignals(
       this.state,
       this.manifest.policy,
-      {
-        ...execution.effects,
-        experiences: [
-          ...(execution.effects.experiences ?? []),
-          ...(execution.effects.worldEvents && !request.name.startsWith('world.')
-            ? worldExperiences(this.state, execution.effects.worldEvents).filter(
-                (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
-              )
-            : []),
-          ...automaticExperience,
-        ],
-        ...(turn === undefined || changedTurn === undefined
-          ? execution.effects.turns
-            ? { turns: execution.effects.turns }
-            : {}
-          : {
-              turns: [
-                ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
-                { ...changedTurn, calls: turn.calls + 1 },
-              ],
-            }),
-      },
+      withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        {
+          ...execution.effects,
+          experiences: [
+            ...(execution.effects.experiences ?? []),
+            ...(execution.effects.worldEvents && !request.name.startsWith('world.')
+              ? worldExperiences(this.state, execution.effects.worldEvents).filter(
+                  (e) => !execution.effects.experiences?.some((existing) => existing.id === e.id),
+                )
+              : []),
+            ...automaticExperience,
+          ],
+          ...(turn === undefined || changedTurn === undefined
+            ? execution.effects.turns
+              ? { turns: execution.effects.turns }
+              : {}
+            : {
+                turns: [
+                  ...(execution.effects.turns ?? []).filter((entry) => entry.id !== turn.id),
+                  { ...changedTurn, calls: turn.calls + 1 },
+                ],
+              }),
+        },
+        actorId,
+        this.state.world.clock.now,
+      ),
       actorId,
       this.state.world.clock.now,
     );
@@ -1004,6 +1069,8 @@ export class OpenSocietyRuntime {
             working.governanceRollCall.policy,
           ) ?? requested)
         : requested,
+      // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
+      nextBodyBoundary(working) ?? requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -1128,6 +1195,7 @@ export class OpenSocietyRuntime {
       (advanceEffects.residents ?? []).map((r) => [r.actorId, r]),
     );
     for (const actorId of Object.keys(next.residents)) {
+      if (suppressActivityCompletedWake(next, actorId)) continue;
       const oldActivity = this.state.world.activityTimeByAgent[actorId];
       if (
         oldActivity !== undefined &&
@@ -1180,24 +1248,31 @@ export class OpenSocietyRuntime {
       fingerprint,
       capability: 'system.advance-time',
       // Scheduled programs and collective deadlines can address residents too.
-      effects: withAddressedWakes(
+      effects: withInterruptSignals(
         this.state,
         this.manifest.policy,
-        {
-          ...mergeProgramEffects(recorded, {
-            ...(next.collaboration
-              ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
-              : {}),
-          }),
-          experiences,
-          residents: [...residents.values()],
-          reminders,
-          ...(recorded.worldSequenceThrough === undefined
-            ? {}
-            : { worldSequenceThrough: recorded.worldSequenceThrough }),
-        },
+        withAddressedWakes(
+          this.state,
+          this.manifest.policy,
+          {
+            ...mergeProgramEffects(recorded, {
+              ...(next.collaboration
+                ? { collaborationEvents: expireProposals(next.collaboration, next.world.clock.now) }
+                : {}),
+            }),
+            experiences,
+            residents: [...residents.values()],
+            reminders,
+            ...(recorded.worldSequenceThrough === undefined
+              ? {}
+              : { worldSequenceThrough: recorded.worldSequenceThrough }),
+          },
+          'system',
+          next.world.clock.now,
+        ),
         'system',
         next.world.clock.now,
+        next,
       ),
       result: {
         ok: true,
@@ -1220,6 +1295,8 @@ export class OpenSocietyRuntime {
     this.settleImmigration();
     this.settleOutsideMarket();
     this.runDuePlans();
+    this.runDueBody();
+    this.fireDueRoutines();
     return advanced;
   }
   /**

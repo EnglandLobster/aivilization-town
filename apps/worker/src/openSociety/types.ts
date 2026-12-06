@@ -27,9 +27,16 @@ import type {
 } from '@aivilization/collaboration';
 import type {
   OpenAgentActionPlansPolicy,
+  OpenAgentBodyPolicy,
+  OpenAgentInterruptsPolicy,
   OpenAgentPolicy,
+  OpenAgentReadableTimePolicy,
+  OpenAgentRoutinesPolicy,
   OpenToolResult,
 } from '@aivilization/agent-runtime';
+import type { ResidentBodyState } from './body/bodyTypes';
+import type { ResidentRoutine } from './routines/routineTypes';
+import type { ResidentAttentionState } from './interrupts/interruptTypes';
 import type {
   GroupControlPolicy,
   CommunicationEvent,
@@ -170,6 +177,12 @@ export type ResidentRuntimeState = {
   readonly sessionId?: string;
   /** resident-vitality-v1: the resident died (their body left the world at that instant). */
   readonly deceased?: { readonly at: number; readonly cause: ResidentDeathCause };
+  /** resident-body-v1: at most one active intent. Absent in towns without the body policy. */
+  readonly body?: ResidentBodyState;
+  /** resident-routines-v1: the resident's own standing instructions. Absent when routines are off. */
+  readonly routines?: readonly ResidentRoutine[];
+  /** resident-interrupts-v1: pending signals, delivery counts and the reflection point. */
+  readonly attention?: ResidentAttentionState;
 };
 /**
  * What the state keeps of one resident's experiences: how many there are and the newest few the
@@ -187,6 +200,14 @@ export type ResidentMemories = {
 export type OpenSocietyState = {
   /** Copied from the manifest policy so capability availability can be read from state. */
   readonly actionPlans?: OpenAgentActionPlansPolicy;
+  /** resident-body-v1: copied from the manifest policy; absent in towns without the body layer. */
+  readonly body?: OpenAgentBodyPolicy;
+  /** resident-routines-v1: copied from the manifest policy; absent when routines are off. */
+  readonly routines?: OpenAgentRoutinesPolicy;
+  /** resident-interrupts-v1: copied from the manifest policy; absent when the hook is off. */
+  readonly interrupts?: OpenAgentInterruptsPolicy;
+  /** resident-readable-time-v1: copied from the manifest policy; absent without readable time. */
+  readonly readableTime?: OpenAgentReadableTimePolicy;
   /** governance-roll-call-v1: the calls made and each resident's recent ones (state record only). */
   readonly governanceRollCall?: {
     readonly policy: GovernanceRollCallPolicy;

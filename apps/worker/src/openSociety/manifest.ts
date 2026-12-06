@@ -10,6 +10,7 @@ import {
   createPublicTransitState,
   OPEN_LABOR_VERSION,
   PHYSICAL_HOUSING_REST_POLICY,
+  PUBLIC_TRANSIT_RIDE_CANCEL_VERSION,
   publicTransitPolicy,
 } from '@aivilization/society';
 import { enablePremisesPrincipalsEvent } from '@aivilization/world';
@@ -124,7 +125,15 @@ import {
   RESIDENT_ADDRESSED_WAKE_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
   RESIDENT_MEMORY_POLICY,
+  type RESIDENT_BODY_POLICY_VERSION,
+  type RESIDENT_INTERRUPTS_POLICY_VERSION,
+  type RESIDENT_READABLE_TIME_POLICY_VERSION,
+  type RESIDENT_ROUTINES_POLICY_VERSION,
+  type OpenAgentBodyPolicy,
+  type OpenAgentInterruptsPolicy,
   type OpenAgentPolicy,
+  type OpenAgentReadableTimePolicy,
+  type OpenAgentRoutinesPolicy,
 } from '@aivilization/agent-runtime';
 import {
   GROUP_CONTROL_POLICY,
@@ -139,6 +148,7 @@ import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
+import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { GOVERNANCE_ROLL_CALL_VERSION } from './governanceRollCall';
 import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
 import {
@@ -257,6 +267,14 @@ export function serializableWorldPolicy(
   };
   return JSON.parse(JSON.stringify(policies)) as Record<string, unknown>;
 }
+/** A switch may be `true`, a version string, or a full policy object; all but false enable it. */
+function enabledPolicy<T extends object>(
+  value: boolean | string | T | undefined,
+  fallback: T,
+): T | undefined {
+  if (value === undefined || value === false) return undefined;
+  return typeof value === 'object' ? value : fallback;
+}
 export function createOpenSocietyManifest(input: {
   /**
    * What the town is (`TownDefinition`); absent is v0. Recorded in the manifest, with
@@ -337,6 +355,37 @@ export function createOpenSocietyManifest(input: {
    * released profiles); later versions are named explicitly.
    */
   actionPlans?: boolean | 'resident-action-plans-v2';
+  /**
+   * The body executor (resident-body-v1): intents are compiled once and their steps are ordinary
+   * own calls, each guarded by the terms fixed when the intent was submitted. Requires
+   * interrupts; absent: every action still needs a live opportunity. A version string or a full
+   * policy object may replace the default calibration.
+   */
+  body?: boolean | typeof RESIDENT_BODY_POLICY_VERSION | OpenAgentBodyPolicy;
+  /**
+   * Standing instructions a resident sets for themselves (resident-routines-v1). Requires body;
+   * absent: nothing runs between opportunities.
+   */
+  routines?: boolean | typeof RESIDENT_ROUTINES_POLICY_VERSION | OpenAgentRoutinesPolicy;
+  /**
+   * The one hook that may wake a resident early (resident-interrupts-v1): deduplicated signals
+   * delivered immediately or at the next checkpoint. Requires messagePacing and wakeGrid; absent:
+   * the historical wake paths are unchanged.
+   */
+  interrupts?: boolean | typeof RESIDENT_INTERRUPTS_POLICY_VERSION | OpenAgentInterruptsPolicy;
+  /**
+   * Readable `Day N · HH:MM` beside simulated milliseconds (resident-readable-time-v1). Requires a
+   * town calendar (`continuity`); absent: timestamps stay in milliseconds only.
+   */
+  readableTime?:
+    | boolean
+    | typeof RESIDENT_READABLE_TIME_POLICY_VERSION
+    | OpenAgentReadableTimePolicy;
+  /**
+   * A waiting rider may cancel before departure and get the fare back, freeing the seat
+   * (town-transit-ride-cancel-v1). Requires transit; absent: no cancellation command.
+   */
+  transitRideCancel?: boolean | typeof PUBLIC_TRANSIT_RIDE_CANCEL_VERSION;
   /** Notebook context and bounded archive search (resident-memory-v1); absent keeps previews. */
   residentMemory?: boolean;
   /** Economy shape for interdependence experiments; omitted keeps the historical defaults. */
@@ -509,6 +558,14 @@ export function createOpenSocietyManifest(input: {
     throw Error('order-settlement-requires-commerce');
   if (input.transitDemand && !input.transit) throw Error('transit-demand-requires-transit');
   if (input.transit && !input.publicGovernance) throw Error('transit-requires-public-governance');
+  if (input.transitRideCancel && !input.transit)
+    throw Error('transit-ride-cancel-requires-transit');
+  if (input.body && !input.interrupts) throw Error('body-requires-interrupts');
+  if (input.interrupts && (!input.messagePacing || !input.wakeGrid))
+    throw Error('interrupts-requires-message-pacing-and-wake-grid');
+  if (input.routines && !input.body) throw Error('routines-requires-body');
+  if (input.readableTime && input.continuity !== true)
+    throw Error('readable-time-requires-calendar');
   if (input.courts && (!input.publicOffices || input.life === false))
     throw Error('courts-require-public-offices-and-commerce');
   if (input.townArchive && !input.publicRegistries)
@@ -737,6 +794,9 @@ export function createOpenSocietyManifest(input: {
             terms: requireInstitutionTerms(definition, 'transit'),
             ...(definition.scale?.transit ? { scale: definition.scale.transit } : {}),
             ...(input.transitDemand ? { version: PUBLIC_TRANSIT_DEMAND_VERSION } : {}),
+            ...(input.transitRideCancel
+              ? { rideCancellation: PUBLIC_TRANSIT_RIDE_CANCEL_VERSION }
+              : {}),
           }),
         }
       : {}),
@@ -1062,6 +1122,10 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
+  const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
+  const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
+  const interruptsPolicy = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
+  const readableTimePolicy = enabledPolicy(input.readableTime, TOWN_BODY_TERMS.readableTime);
   return {
     ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
     ...(input.societyKernel === false
@@ -1106,6 +1170,10 @@ export function createOpenSocietyManifest(input: {
         : input.actionPlans
           ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY }
           : {}),
+      ...(bodyPolicy ? { body: bodyPolicy } : {}),
+      ...(routinesPolicy ? { routines: routinesPolicy } : {}),
+      ...(interruptsPolicy ? { interrupts: interruptsPolicy } : {}),
+      ...(readableTimePolicy ? { readableTime: readableTimePolicy } : {}),
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,
@@ -1336,6 +1404,7 @@ export function createOpenSocietyManifest(input: {
             ).version,
           }
         : {}),
+      ...(input.transitRideCancel ? { transitRideCancel: PUBLIC_TRANSIT_RIDE_CANCEL_VERSION } : {}),
       ...(input.publicServices
         ? {
             publicServices: publicServicesPolicy(definition.scale?.publicServices).version,

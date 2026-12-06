@@ -56,12 +56,22 @@ export const PUBLIC_TRANSIT_SCALED_VERSION = 'town-transit-v2';
  * booked rider runs, is paid for and carries its riders exactly as before.
  */
 export const PUBLIC_TRANSIT_DEMAND_VERSION = 'town-transit-v3';
-export type PublicTransitPolicy =
+/**
+ * A further capability of the same network, recorded beside its policy version: a rider who is
+ * still waiting may cancel before departure. It is a separate versioned flag so a town founded
+ * without it keeps an identical `publicTransit.policy`.
+ */
+export const PUBLIC_TRANSIT_RIDE_CANCEL_VERSION = 'town-transit-ride-cancel-v1';
+export type PublicTransitPolicy = (
   | typeof PUBLIC_TRANSIT_POLICY
   | (Omit<typeof PUBLIC_TRANSIT_POLICY, 'version' | 'maxFare'> & {
       readonly version: typeof PUBLIC_TRANSIT_SCALED_VERSION | typeof PUBLIC_TRANSIT_DEMAND_VERSION;
       readonly maxFare: number;
-    });
+    })
+) & {
+  /** Absent: no waiting cancellation command in this town. */
+  readonly rideCancellation?: typeof PUBLIC_TRANSIT_RIDE_CANCEL_VERSION;
+};
 /** Throws `invalid-public-transit-scale`. */
 export function assertPublicTransitScale(scale: PublicTransitScale): void {
   if (
@@ -80,16 +90,22 @@ export function assertPublicTransitScale(scale: PublicTransitScale): void {
 export function publicTransitPolicy(
   scale?: PublicTransitScale,
   version?: typeof PUBLIC_TRANSIT_DEMAND_VERSION,
+  rideCancellation?: typeof PUBLIC_TRANSIT_RIDE_CANCEL_VERSION,
 ): PublicTransitPolicy {
   if (version !== undefined && version !== PUBLIC_TRANSIT_DEMAND_VERSION)
     throw Error('invalid-public-transit-version');
-  if (scale === undefined && version === undefined) return PUBLIC_TRANSIT_POLICY;
-  if (scale !== undefined) assertPublicTransitScale(scale);
-  return {
-    ...PUBLIC_TRANSIT_POLICY,
-    version: version ?? PUBLIC_TRANSIT_SCALED_VERSION,
-    maxFare: scale?.maxFare ?? PUBLIC_TRANSIT_POLICY.maxFare,
-  };
+  const base: PublicTransitPolicy =
+    scale === undefined && version === undefined
+      ? PUBLIC_TRANSIT_POLICY
+      : (() => {
+          if (scale !== undefined) assertPublicTransitScale(scale);
+          return {
+            ...PUBLIC_TRANSIT_POLICY,
+            version: version ?? PUBLIC_TRANSIT_SCALED_VERSION,
+            maxFare: scale?.maxFare ?? PUBLIC_TRANSIT_POLICY.maxFare,
+          };
+        })();
+  return rideCancellation === undefined ? base : { ...base, rideCancellation };
 }
 /** The scale a transit policy was made from (undefined for v1; v3 always records its bound). */
 export function publicTransitScaleOf(policy: PublicTransitPolicy): PublicTransitScale | undefined {
@@ -274,6 +290,8 @@ export function createPublicTransitState(input: {
   readonly scale?: PublicTransitScale;
   /** `town-transit-v3`: departures nobody booked do not run; absent: v1 or v2 as the scale says. */
   readonly version?: typeof PUBLIC_TRANSIT_DEMAND_VERSION;
+  /** `town-transit-ride-cancel-v1`: a waiting rider may cancel before departure. */
+  readonly rideCancellation?: typeof PUBLIC_TRANSIT_RIDE_CANCEL_VERSION;
 }): PublicTransitState {
   if (!Number.isSafeInteger(input.at) || input.at < 0)
     throw Error('invalid-public-transit-founding');
@@ -284,7 +302,7 @@ export function createPublicTransitState(input: {
   )
     throw Error('public-transit-needs-two-stops');
   const terms = { ...input.terms };
-  const policy = publicTransitPolicy(input.scale, input.version);
+  const policy = publicTransitPolicy(input.scale, input.version, input.rideCancellation);
   assertPublicTransitTerms(terms, policy);
   const base = { foundedAt: input.at };
   const nextAt = departureAfter(base, terms, input.at);

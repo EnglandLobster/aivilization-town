@@ -1,5 +1,6 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
+import { nextBodyBoundary } from './interrupts/checkpoints';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, partition execution): who
@@ -91,6 +92,9 @@ export function planResidentRound(
         ? resident.nextWakeAt
         : align(Math.max(resident.nextWakeAt, hadOpportunityNow(state, resident) ? now + 1 : now)),
     );
+    // Stage 1: a pending interrupt's delivery checkpoint or a predicted body-threshold crossing.
+    const bodyBoundary = nextBodyBoundary(state, resident.actorId);
+    if (bodyBoundary !== undefined) consider(bodyBoundary);
   }
   for (const reminder of Object.values(state.reminders))
     if (!reminder.done) consider(align(reminder.at));

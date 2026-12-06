@@ -160,6 +160,46 @@ test('C-T7: every counter refusal says what to fix', () => {
   });
 });
 
+test('a shelf without counter: true is refused, not dropped', () => {
+  // commerce-counter-v1: shelf is real escrowed stock; a publish that names it but is not a counter
+  // offer must not quietly become a plain offer with the shelf forgotten.
+  const plain = harness();
+  expect(
+    plain.call('seller', {
+      type: 'offers.publish',
+      id: 'plain',
+      kind: 'goods',
+      commodity: 'Apple',
+      description: 'apples',
+      unitPrice: 10,
+      maxQuantity: 5,
+      placeId: 'shop',
+      deliveryMode: 'in-person',
+      shelf: 4,
+    }),
+  ).toMatchObject({ accepted: false, reason: 'counter-required-for-shelf' });
+  expect(plain.stocks.seller).toBe(10);
+  expect(plain.s().offers.plain).toBeUndefined();
+  const off = harness();
+  expect(
+    off.call('seller', {
+      type: 'offers.publish',
+      id: 'off',
+      kind: 'goods',
+      commodity: 'Apple',
+      description: 'apples',
+      unitPrice: 10,
+      maxQuantity: 5,
+      placeId: 'shop',
+      deliveryMode: 'in-person',
+      counter: false,
+      shelf: 4,
+    }),
+  ).toMatchObject({ accepted: false, reason: 'counter-required-for-shelf' });
+  expect(off.stocks.seller).toBe(10);
+  expect(off.s().offers.off).toBeUndefined();
+});
+
 test('C-T8: restock and withdraw move real stock, keep the terms revision, and escrow includes shelves', () => {
   const h = harness();
   h.publish();

@@ -96,6 +96,8 @@ export function decideCommerce(
       settlement.goodsDefaultDeliveryMode === 'shipped'
         ? { ...c, deliveryMode: 'shipped' as const }
         : c;
+    // commerce-counter-v1: a shelf exists only on a counter offer; never drop it silently.
+    if (c.shelf !== undefined && c.counter !== true) return no('counter-required-for-shelf');
     if (c.counter === true) {
       const refused = counterPublishRefusal(s, p, a, pc, seller);
       if (refused) return no(refused);

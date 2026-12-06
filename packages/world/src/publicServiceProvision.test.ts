@@ -533,6 +533,21 @@ test('A-T5: staffed courses are capped at perStaff times on-duty teachers; beyon
     ),
   ).toBeUndefined();
   expect(t.study('student-a').terms.provider).toBeUndefined();
+  // public-service-provision-v1: one staffed course and one bought outside, counted as they start.
+  expect(t.w.publicServices!.provision!.served.education).toEqual({ staffed: 1, external: 1 });
+  t.replay();
+});
+
+test('A-T5: a course with nobody on duty is served from outside, and says so', () => {
+  const t = fixture();
+  expect(
+    rejected(
+      t.act('AgentStudy', { durationSeconds: 3600, educationRatePerSecond: 999 }, 'student-a'),
+    ),
+  ).toBeUndefined();
+  expect(t.study('student-a').terms.provider).toBeUndefined();
+  expect(t.w.publicServices!.provision!.served.education).toEqual({ staffed: 0, external: 1 });
+  t.replay();
 });
 
 test('A-T6: only service posts do public work, the service account pays first, lapsed pay never ends the session, the treasury is not drained', () => {

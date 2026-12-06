@@ -3,6 +3,7 @@ import {
   applyElapsedStudyEvent,
   emptyElapsedStudyState,
   elapsedStudyEffects,
+  recordProvisionService,
   recordPublicSpending,
   PUBLIC_SERVICES_POLICY,
 } from '@aivilization/society';
@@ -229,7 +230,14 @@ export function applyResidentStudyProjection(
             },
           },
         }
-      : recordedServices;
+      : recordedServices?.provision && !staffed && !previous
+        ? {
+            ...recordedServices,
+            provision: recordProvisionService(recordedServices.provision, 'education', {
+              kind: 'external',
+            }),
+          }
+        : recordedServices;
   return {
     ...funds,
     ...(services ? { publicServices: services } : {}),

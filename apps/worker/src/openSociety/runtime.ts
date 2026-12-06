@@ -759,7 +759,9 @@ export class OpenSocietyRuntime {
           args.view === 'fiscal' &&
           ['section', 'offset', 'limit'].some((key) => request.arguments[key] !== undefined)
         )
-          throw new ToolRefusal('fiscal-observation-use-cursor');
+          throw new ToolRefusal('fiscal-observation-use-cursor', {
+            hint: "The fiscal view pages by cursor only (no section, offset or limit): town city observe --view fiscal, then pass each page's nextCursor as --cursor.",
+          });
         execution = {
           data:
             args.view === 'fiscal'

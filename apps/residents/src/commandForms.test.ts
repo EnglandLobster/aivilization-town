@@ -114,6 +114,42 @@ test('results: navigation in function form, resident text untouched', () => {
  * catalog descriptions, the reference or a context, and no name of an index tool that is gone.
  */
 const OLD_INDEX = /\b(?:list_tools|describe_tools|call_tool|open_category)\b/u;
+test('a stopped plan’s refusal is named as calls, and a reminder is not', () => {
+  const error =
+    'insufficient Wheat: 0 requested (3 available: town stocks withdraw --id stock-1 --items \'{"Wheat":3}\')';
+  const context = residentCliContext(
+    { wakeReason: `plan-stopped:${error}`, plan: { lastResult: { error, ok: false } } },
+    'function',
+  );
+  expect(context).toMatchObject({
+    wakeReason: expect.stringContaining(
+      'stocks_withdraw {"id":"stock-1","items":{"Wheat":3}}',
+    ) as string,
+    plan: {
+      lastResult: {
+        error: expect.stringContaining(
+          'stocks_withdraw {"id":"stock-1","items":{"Wheat":3}}',
+        ) as string,
+      },
+    },
+  });
+  expect(JSON.stringify(context)).not.toContain('town stocks');
+  // A reminder is the resident's own text: it is never rewritten.
+  expect(
+    residentCliContext({ wakeReason: 'reminder:记得 town stocks withdraw --id x' }, 'function'),
+  ).toMatchObject({ wakeReason: 'reminder:记得 town stocks withdraw --id x' });
+  // The CLI form is the text as written.
+  expect(
+    residentCliContext(
+      { wakeReason: `plan-stopped:${error}`, plan: { lastResult: { error, ok: false } } },
+      'command-line',
+    ),
+  ).toMatchObject({
+    wakeReason: `plan-stopped:${error}`,
+    plan: { lastResult: { error } },
+  });
+});
+
 test('nothing the native agent reads names a command line, a flag or a former index tool', () => {
   const texts: [string, string][] = [
     ['system prompt', RESIDENT_AGENT_SYSTEM_PROMPT],

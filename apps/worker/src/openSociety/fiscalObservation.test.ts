@@ -164,13 +164,16 @@ test('runtime observation is authenticated, read-only for world state, replayabl
         requestId: 'wrong-view',
       }).error,
     ).toBe('cursor-only-supported-for-fiscal-observation');
-    expect(
-      runtime.invoke(actor, {
-        name: 'world.observe',
-        arguments: { view: 'fiscal', limit: 1 },
-        requestId: 'wrong-page',
-      }).error,
-    ).toBe('fiscal-observation-use-cursor');
+    const wrongPage = runtime.invoke(actor, {
+      name: 'world.observe',
+      arguments: { view: 'fiscal', limit: 1 },
+      requestId: 'wrong-page',
+    });
+    expect(wrongPage.error).toBe('fiscal-observation-use-cursor');
+    // A fiscal page is paged by cursor only; the refusal carries how to page, in function form.
+    expect(wrongPage.data).toMatchObject({
+      hint: expect.stringContaining('nextCursor') as string,
+    });
     const state = structuredClone(runtime.state);
     const bytes = readFileSync(join(root, 'journal.jsonl'));
     runtime.close();

@@ -29,6 +29,20 @@ const lastReached = (reached: readonly OpenToolRequest[]) => {
   return { name, arguments: args };
 };
 
+test('a plan step that calls town is expanded to the capability it names', async () => {
+  const { call, reached } = harness();
+  await call('schedule_plan', {
+    id: 'p',
+    note: 'n',
+    steps: [
+      { tool: 'town', arguments: { command: 'travel go', args: { targetLocationId: 'market' } } },
+    ],
+  });
+  expect(lastReached(reached).arguments.steps).toEqual([
+    { tool: 'travel_go', arguments: { targetLocationId: 'market' } },
+  ]);
+});
+
 test('every capability is at exactly one path, in catalog order, under the area of its group', () => {
   const paths = TOWN_TREE.flatMap((area) =>
     area.groups.flatMap((group) => group.operations.map((operation) => operation.path)),

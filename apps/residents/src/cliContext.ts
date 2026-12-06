@@ -1,6 +1,6 @@
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
 import { functionFormNavigation } from './cliResult';
-import { functionCommand, type CommandForm } from './commandForms';
+import { functionCommand, functionFormText, type CommandForm } from './commandForms';
 
 /**
  * Keys of the context whose string values are the worker's pointers to commands: every `…With`
@@ -67,6 +67,22 @@ export function residentCliContext(value: unknown, form: CommandForm) {
     const parts: Record<string, unknown> = converted;
     for (const key of WORKER_NOTES)
       if (parts[key] !== undefined) parts[key] = functionFormNavigation(parts[key], /^note$/u);
+    // A stopped plan's refusal is worker text (never the resident's): name its commands as calls too.
+    if (typeof parts.wakeReason === 'string' && parts.wakeReason.startsWith('plan-stopped:'))
+      parts.wakeReason = functionFormText(parts.wakeReason) ?? parts.wakeReason;
+    const plan = parts.plan;
+    if (plan !== null && typeof plan === 'object' && !Array.isArray(plan)) {
+      const last = (plan as Record<string, unknown>).lastResult;
+      if (
+        last !== null &&
+        typeof last === 'object' &&
+        !Array.isArray(last) &&
+        typeof (last as Record<string, unknown>).error === 'string'
+      ) {
+        const error = (last as Record<string, unknown>).error as string;
+        parts.plan = { ...plan, lastResult: { ...last, error: functionFormText(error) ?? error } };
+      }
+    }
     return converted;
   }
   return {

@@ -414,6 +414,34 @@ async function runTown(
 const groupOf = (operation: TreeOperation) =>
   TOWN_TREE.flatMap((area) => area.groups).find((group) => group.operations.includes(operation))!;
 
+/**
+ * A plan step written as a call of the native agent's own `town` tree names a capability: expand it
+ * to that capability's call (its command flags merged with the step's own arguments). Any other step
+ * is left exactly as written for the worker to judge.
+ */
+function expandPlanStep(step: unknown): unknown {
+  if (!isObject(step) || step.tool !== TOWN_TOOL || !isObject(step.arguments)) return step;
+  const command = commandOf(step.arguments.command);
+  if (command === undefined) return step;
+  const parsed = parseTownCommand(command);
+  if (parsed.kind !== 'operation' || parsed.help) return step;
+  let flags: Record<string, unknown>;
+  try {
+    flags = flagArguments(parsed.operation, parsed.rest);
+  } catch {
+    return step;
+  }
+  const stated = isObject(step.arguments.args)
+    ? step.arguments.args
+    : isObject(step.arguments.arguments)
+      ? step.arguments.arguments
+      : {};
+  return {
+    tool: capabilityFunctionName(parsed.operation.definition.name),
+    arguments: { ...flags, ...stated },
+  };
+}
+
 async function runCapability(
   definition: OpenToolDefinition,
   given: Record<string, unknown>,
@@ -421,8 +449,13 @@ async function runCapability(
   invoke: ResidentAgentInvoke,
   refused: (error: string) => ResidentAgentToolOutcome,
 ): Promise<ResidentAgentToolOutcome> {
+  // schedule.plan: a step that calls the `town` tree is the capability its command names.
+  const input =
+    definition.name === 'schedule.plan' && Array.isArray(given.steps)
+      ? { ...given, steps: given.steps.map(expandPlanStep) }
+      : given;
   // As the `town` CLI does: a required list that may be empty can be left out.
-  const args = withOmittedArrays(definition, given);
+  const args = withOmittedArrays(definition, input);
   const invalid = validateOpenToolArguments(definition, args);
   if (invalid !== undefined) return refused(invalid);
   const reached = { capability: definition.name, arguments: args };

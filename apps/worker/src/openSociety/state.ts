@@ -17,7 +17,8 @@ import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
-import { emptyNearbyPresenceIndex } from './nearby/nearbyTypes';
+import { emptyInPersonState } from './nearby/nearbyTypes';
+import { derivePresenceAfter, presenceIndexFromResidents } from './nearby/nearbyIndex';
 import { emptyFollowState } from './follow/followTypes';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { emptyHouseholdRegistry } from './household/householdTypes';
@@ -30,6 +31,7 @@ import type {
   ResidentIdentity,
   ResidentMemories,
   ResidentReminder,
+  ResidentRuntimeState,
   ResidentTurn,
 } from './types';
 
@@ -120,6 +122,31 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     manifest.societyKernelPolicy.version !== 'agent-driven-society-v1'
   )
     throw new Error('unsupported-society-kernel-policy');
+  // resident-nearby-v1: every resident starts at their initial place at the town's opening instant.
+  // The index is derived from these records, never stored independently, so replay reproduces it.
+  const initialResidents: Readonly<Record<string, ResidentRuntimeState>> = Object.fromEntries(
+    manifest.residents.map((resident) => {
+      const locationId = manifest.initialWorld.agents[resident.id]?.locationId;
+      return [
+        resident.id,
+        {
+          actorId: resident.id,
+          lastTurnOrdinal: 0,
+          nextWakeAt: manifest.initialWorld.clock.now,
+          wakeReason: 'free-activity',
+          unreadMessageIds: [],
+          ...(manifest.policy.nearby && locationId !== null && locationId !== undefined
+            ? {
+                presence: {
+                  locationId,
+                  arrivedAt: manifest.initialWorld.clock.now,
+                },
+              }
+            : {}),
+        } satisfies ResidentRuntimeState,
+      ];
+    }),
+  );
   return {
     ...(manifest.policy.actionPlans ? { actionPlans: manifest.policy.actionPlans } : {}),
     ...(manifest.policy.body ? { body: manifest.policy.body } : {}),
@@ -127,7 +154,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),
     ...(manifest.policy.readableTime ? { readableTime: manifest.policy.readableTime } : {}),
     ...(manifest.policy.nearby
-      ? { nearby: manifest.policy.nearby, presenceIndex: emptyNearbyPresenceIndex() }
+      ? { nearby: manifest.policy.nearby, inPerson: emptyInPersonState() }
+      : {}),
+    ...(manifest.policy.nearby
+      ? { presenceIndex: presenceIndexFromResidents(initialResidents) }
       : {}),
     ...(manifest.policy.mood ? { mood: manifest.policy.mood } : {}),
     ...(manifest.policy.cityLedgers ? { cityLedgers: manifest.policy.cityLedgers } : {}),
@@ -197,18 +227,7 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     reminders: {},
     turns: {},
     actedOpportunities: 0,
-    residents: Object.fromEntries(
-      manifest.residents.map((resident) => [
-        resident.id,
-        {
-          actorId: resident.id,
-          lastTurnOrdinal: 0,
-          nextWakeAt: manifest.initialWorld.clock.now,
-          wakeReason: 'free-activity',
-          unreadMessageIds: [],
-        },
-      ]),
-    ),
+    residents: initialResidents,
   };
 }
 export function applyOpenSocietyEffects(
@@ -319,6 +338,27 @@ function applyUnorderedSocietyEffects(
         policy: { ...sharedRecords.policy, maxRecords: population },
       };
   }
+  // resident-follow-v1: a follow change/read writes the complete edge/cursor record.
+  let followEdges = state.followEdges;
+  if (effects.followEdges !== undefined) {
+    if (state.follow === undefined) throw Error('follow-edges-require-follow');
+    followEdges = effects.followEdges;
+  }
+  // resident-nearby-v1: face-to-face statements are durable facts; their text stays in this table.
+  let inPerson = state.inPerson;
+  if (effects.inPersonStatements?.length) {
+    if (inPerson === undefined) throw Error('in-person-statements-require-nearby');
+    const statements = { ...inPerson.statements };
+    for (const statement of effects.inPersonStatements) {
+      if (statements[statement.id] !== undefined) throw Error('duplicate-in-person-statement');
+      statements[statement.id] = statement;
+    }
+    inPerson = { ...inPerson, statements };
+  }
+  // resident-nearby-v1: the stay record follows committed movement, here in the reducer so replay
+  // derives exactly the same `presence` and index as the live commit (never a runtime-only hook).
+  const presence = derivePresenceAfter({ before: state, world, residents, effects });
+  const finalResidents = presence?.residents ?? residents;
   return {
     ...state,
     ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
@@ -339,10 +379,13 @@ function applyUnorderedSocietyEffects(
     ...(coordination ? { coordination } : {}),
     cognition,
     memories,
-    residents,
+    residents: finalResidents,
+    ...(presence === undefined ? {} : { presenceIndex: presence.presenceIndex }),
+    ...(followEdges === undefined ? {} : { followEdges }),
+    ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
     reminders: pendingReminders(state.reminders, effects.reminders),
-    ...referencedTurns(state, residents, effects),
+    ...referencedTurns(state, finalResidents, effects),
   };
 }
 /**

@@ -105,7 +105,15 @@ test('TOWN_V2_LIFE plus TOWN_V2_BODY lands exactly the six policies and their sl
 
   const state = initialOpenSocietyState(town);
   expect(state.nearby).toEqual(TOWN_LIFE_TERMS.nearby);
-  expect(state.presenceIndex).toEqual({ version: 'resident-nearby-v1', byLocation: {} });
+  // T1 fills the stay records from the initial places and derives the index from them.
+  for (const resident of town.residents)
+    expect(state.residents[resident.id]!.presence).toEqual({
+      locationId: town.initialWorld.agents[resident.id]!.locationId,
+      arrivedAt: town.initialWorld.clock.now,
+    });
+  expect(state.presenceIndex?.version).toBe('resident-nearby-v1');
+  expect(Object.keys(state.presenceIndex?.byLocation ?? {}).length).toBeGreaterThan(0);
+  expect(state.inPerson).toEqual({ version: 'resident-in-person-v1', statements: {} });
   expect(state.mood).toEqual(TOWN_LIFE_TERMS.mood);
   expect(state.cityLedgers).toEqual(TOWN_LIFE_TERMS.cityLedgers);
   expect(state.attestedReviews).toEqual(TOWN_LIFE_TERMS.attestedReviews);

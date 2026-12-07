@@ -1,4 +1,5 @@
 import { addressedRequests } from '../attention';
+import { residentActivityStage } from '../body/activityStage';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
@@ -216,6 +217,39 @@ export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
 ];
 
 /**
+ * `in-person`: someone spoke face to face with this resident. Awake recipients are woken at once
+ * (`immediate`); a sleeping recipient hears it at the next checkpoint (being asleep is a body fact).
+ * Deduplication is per speaker: several statements from one speaker before delivery are one signal.
+ * The text is private to the recipient; a nearby look only shows who is speaking with whom.
+ */
+const inPersonSource = (asleep: boolean): InterruptSource => ({
+  type: 'in-person',
+  urgency: asleep ? 'next-checkpoint' : 'immediate',
+  detect: (input: InterruptDetection) => {
+    if (input.policy.nearby === undefined) return [];
+    const out = [];
+    for (const statement of input.effects.inPersonStatements ?? []) {
+      for (const recipientId of statement.recipientIds) {
+        if (input.state.residents[recipientId] === undefined) continue;
+        if (input.state.world.agents[recipientId] === undefined) continue;
+        const sleeping = residentActivityStage(input.state, recipientId).stage === 'sleeping';
+        if (sleeping !== asleep) continue;
+        out.push(
+          detected(
+            recipientId,
+            statement.at,
+            `speaker:${statement.speakerId}`,
+            `${statement.speakerId} said to you: ${statement.content}`.slice(0, 1000),
+            [statement.id],
+          ),
+        );
+      }
+    }
+    return out;
+  },
+});
+
+/**
  * Stage 2 source anchors. Track T1 inserts its `in-person` source here when `resident-nearby-v1` is
  * on; Track T2 inserts its illness/threshold source when `resident-mood-v1` is on. No stage 2
  * policy means neither list is selected, so a town founded without them behaves exactly as V1.
@@ -226,7 +260,7 @@ export type Stage2InterruptSources = {
 };
 export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   // [STAGE2-T1-ANCHOR] Track T1 only: the `in-person` source (immediate, dedup by speaker).
-  inPerson: [],
+  inPerson: [inPersonSource(false), inPersonSource(true)],
   // [STAGE2-T2-ANCHOR] Track T2 only: the illness/threshold source (immediate).
   illness: [],
 };

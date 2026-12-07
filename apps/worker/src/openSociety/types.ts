@@ -41,7 +41,12 @@ import type {
   OpenAgentRoutinesPolicy,
   OpenToolResult,
 } from '@aivilization/agent-runtime';
-import type { NearbyPresence, NearbyPresenceIndex } from './nearby/nearbyTypes';
+import type {
+  InPersonState,
+  InPersonStatement,
+  NearbyPresence,
+  NearbyPresenceIndex,
+} from './nearby/nearbyTypes';
 import type { FollowState } from './follow/followTypes';
 import type { ReviewStoreState } from './reviews/reviewTypes';
 import type { HouseholdRegistryState } from './household/householdTypes';
@@ -228,6 +233,12 @@ export type OpenSocietyState = {
   readonly nearby?: OpenAgentNearbyPolicy;
   /** resident-nearby-v1: derived from residents' `presence`; absent when presence is off. */
   readonly presenceIndex?: NearbyPresenceIndex;
+  /**
+   * resident-nearby-v1: face-to-face statements with their place and instant. Only the speaker and
+   * the named recipients may read the text; a nearby look shows only who is speaking with whom.
+   * Absent when presence is off.
+   */
+  readonly inPerson?: InPersonState;
   /** resident-mood-v1: copied from the manifest policy; absent when mood is off. */
   readonly mood?: OpenAgentMoodPolicy;
   /** city-apps-v2: copied from the manifest policy; absent while the town runs city-apps-v1. */
@@ -317,6 +328,10 @@ export type OpenSocietyEffects = {
   readonly turns?: readonly ResidentTurn[];
   /** public-registries-v1: the actor read these public places up to these counts. */
   readonly placeReads?: readonly PlaceRead[];
+  /** resident-nearby-v1: new face-to-face statements to persist (speaker and recipients only). */
+  readonly inPersonStatements?: readonly InPersonStatement[];
+  /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
+  readonly followEdges?: FollowState;
 };
 export type CityAppDirectory = {
   readonly version: string;

@@ -1,4 +1,11 @@
-import { FOLLOW_TOOLS } from './followTools';
+import type { OpenToolDefinition } from '@aivilization/agent-runtime';
+import { FOLLOW_TOOLS, FOLLOW_TOOLS_BY_NAME } from './followTools';
 
-/** The follow capability catalogue; empty in Wave 0 so the live catalog stays v90. */
-export const FOLLOW_CAPABILITY_TOOLS: readonly (typeof FOLLOW_TOOLS)[number][] = FOLLOW_TOOLS;
+/**
+ * The follow capability catalogue. `FOLLOW_CAPABILITY_TOOLS_V1` is Track T1's tool set; the live
+ * `FOLLOW_CAPABILITY_TOOLS` stays empty so the shared catalog remains `open-capabilities-v90` and
+ * every snapshot is unchanged. Wave 2 spreads the V1 array into the catalog and bumps the version.
+ */
+export const FOLLOW_CAPABILITY_TOOLS_V1: readonly OpenToolDefinition[] = FOLLOW_TOOLS;
+export const FOLLOW_CAPABILITY_TOOLS: readonly OpenToolDefinition[] = [];
+export { FOLLOW_TOOLS_BY_NAME };

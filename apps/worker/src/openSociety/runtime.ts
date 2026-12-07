@@ -9,6 +9,10 @@ import {
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
+import { executeNearbyTool } from './nearby/nearbyTools';
+import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
+import { executeFollowTool } from './follow/followTools';
+import { FOLLOW_TOOLS_BY_NAME } from './follow/followCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
 import { reconcileStartedEffects } from './body/bodyContract';
 import { executeRoutineTool } from './routines/routineTools';
@@ -146,6 +150,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.coordinationEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
+    effects.inPersonStatements?.length ||
     effects.cityApps !== undefined ||
     effects.governanceRollCall !== undefined ||
     effects.effectOrder !== undefined,
@@ -694,6 +699,8 @@ export class OpenSocietyRuntime {
       const definition =
         OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name) ??
         BODY_TOOLS_BY_NAME.get(request.name) ??
+        NEARBY_TOOLS_BY_NAME.get(request.name) ??
+        FOLLOW_TOOLS_BY_NAME.get(request.name) ??
         TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
@@ -989,6 +996,17 @@ export class OpenSocietyRuntime {
           args,
           this.manifest.policy.addressedWake !== undefined,
         );
+      // [STAGE2-T1-ANCHOR] Track T1 only: `nearby.*` / `follow.*` branch, before the information
+      // fallback because these names are not in the live v90 catalog yet.
+      else if (request.name.startsWith('nearby.') || request.name.startsWith('follow.'))
+        execution = request.name.startsWith('follow.')
+          ? executeFollowTool(this.state, actorId, request.name, args)
+          : executeNearbyTool(this.state, actorId, request.name, args, request.requestId);
+      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch.
+      // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
+      // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
+      // Each remaining track inserts its own `else if` immediately above the information fallback,
+      // so no two tracks touch the same region of the dispatch.
       else
         execution = executeInformationTool({
           state: this.state,
@@ -998,12 +1016,9 @@ export class OpenSocietyRuntime {
           name: request.name,
           args,
         });
-      // [STAGE2-T1-ANCHOR] Track T1 only: `nearby.*` / `follow.*` branch.
-      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch.
+      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch (insert above the fallback).
       // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
       // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
-      // Each track inserts its own `else if` immediately above this line, so no two tracks touch
-      // the same region of the dispatch.
       assertCapabilityEffects(definition, execution.effects);
     } catch (caught) {
       if (!(caught instanceof ToolRefusal)) throw caught;
@@ -1119,10 +1134,10 @@ export class OpenSocietyRuntime {
     return committed;
   }
   /**
-   * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. Wave 0
-   * is a strict no-op. Track T1 fills this with the presence index maintenance; because the index is
-   * a pure function of committed resident facts, its implementation belongs in the state reducer
-   * (`nearby/nearbyIndex.ts`), and this hook only delegates to it.
+   * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. T1
+   * keeps it a strict no-op: the presence record and per-location index are derived by the state
+   * reducer (`nearby/nearbyIndex.ts` through `applyUnsettled...` in `state.ts`) so a replay rebuilds
+   * exactly the same facts instead of depending on a runtime-only hook.
    */
   private afterLifeCommit(): void {
     void this.state;

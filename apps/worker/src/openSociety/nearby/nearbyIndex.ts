@@ -1,35 +1,282 @@
-import type { OpenSocietyState } from '../types';
+import type { WorldProjection } from '@aivilization/world';
+import { residentActivityStage } from '../body/activityStage';
+import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 import {
   compareNearbyPresence,
+  IN_PERSON_VISIBLE_MS,
+  type InPersonState,
+  type InPersonStatement,
+  type NearbyItem,
   type NearbyPerson,
   type NearbyPresenceIndex,
   type NearbyView,
 } from './nearbyTypes';
 
 /**
- * Stage 2 presence index (`resident-nearby-v1`). Wave 0 is a pure skeleton: the index is derived
- * from each resident's committed `presence` record, and a look reads only the IDs at one place.
- *
- * Track T1 fills only these functions; no world event, reducer or capability is added elsewhere.
- * Because the index is a pure function of committed resident facts, replay reproduces it exactly.
+ * Stage 2 presence index (`resident-nearby-v1`). The index is a pure function of each resident's
+ * committed `presence` record, and a look reads only the IDs at one place. The reducer
+ * (`state.ts`) updates `presence` from committed movement facts at commit and replay time, so the
+ * index never depends on a runtime hook and a rebuild reproduces it byte for byte.
  *
  * Evidence level: `脚本`.
  */
 
-/** Wave 0: no snapshot carries a presence record yet, so the index stays empty. */
-export function presenceIndexAfter(state: OpenSocietyState): NearbyPresenceIndex {
-  return state.presenceIndex ?? { version: 'resident-nearby-v1', byLocation: {} };
+/** Rebuild the per-location index from the residents' own presence records. */
+export function presenceIndexFromResidents(
+  residents: Readonly<Record<string, ResidentRuntimeState>>,
+): NearbyPresenceIndex {
+  const grouped = new Map<string, { residentId: string; arrivedAt: number }[]>();
+  for (const [residentId, resident] of Object.entries(residents)) {
+    const presence = resident.presence;
+    if (presence === undefined) continue;
+    const list = grouped.get(presence.locationId);
+    const entry = { residentId, arrivedAt: presence.arrivedAt };
+    if (list === undefined) grouped.set(presence.locationId, [entry]);
+    else list.push(entry);
+  }
+  const byLocation: Record<string, readonly string[]> = {};
+  for (const [locationId, entries] of grouped)
+    byLocation[locationId] = entries.sort(compareNearbyPresence).map((entry) => entry.residentId);
+  return { version: 'resident-nearby-v1', byLocation };
 }
 
 /**
- * People at one place, capped, in arrival order. Wave 0 returns nothing; T1 sorts the index's IDs
- * by `presence.arrivedAt` (ties by ID) and fills the view from derived facts.
+ * The stored index, or a fresh rebuild when an older/partial state has none. Normal commits keep
+ * the stored index current; only pure-function callers build it on demand.
  */
-export function nearbyAt(state: OpenSocietyState, locationId: string): NearbyView | undefined {
+export function presenceIndexAfter(state: OpenSocietyState): NearbyPresenceIndex {
+  return state.presenceIndex ?? presenceIndexFromResidents(state.residents);
+}
+
+export type PresenceUpdate = {
+  readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
+  readonly presenceIndex: NearbyPresenceIndex;
+};
+
+/**
+ * Derive each affected resident's current stay from committed facts. The only inputs are the world
+ * before the commit (the exact in-flight journey), the commit's own world events and their order,
+ * and the resulting world; nothing reads wall time, iteration order or a runtime hook. Returns
+ * `undefined` when the feature is off or nothing changed.
+ */
+export function derivePresenceAfter(input: {
+  readonly before: OpenSocietyState;
+  readonly world: WorldProjection;
+  readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
+  readonly effects: OpenSocietyEffects;
+}): PresenceUpdate | undefined {
+  const { before, world, residents, effects } = input;
+  if (before.nearby === undefined) return undefined;
+  // In-flight journeys at the start of the commit: an arrival event alone does not name its exact
+  // arrival instant in a multi-step advance, but the transit record does.
+  const travelArrives = new Map<string, number>();
+  for (const [agentId, transit] of Object.entries(before.world.transitByAgent ?? {}))
+    travelArrives.set(agentId, transit.arrivesAt);
+  const arrivals = new Map<string, number>();
+  const departed = new Set<string>();
+  for (const event of effects.worldEvents ?? []) {
+    switch (event.type) {
+      case 'AgentTravelStarted':
+        travelArrives.set(event.payload.agentId, event.payload.arrivesAt);
+        break;
+      case 'AgentLocationChanged': {
+        const agentId = event.payload.agentId;
+        arrivals.set(agentId, travelArrives.get(agentId) ?? event.occurredAt);
+        travelArrives.delete(agentId);
+        break;
+      }
+      case 'AgentDied':
+      case 'AgentOwnershipDeparted':
+        departed.add(event.payload.agentId);
+        break;
+      case 'AgentOwnershipArrived':
+        arrivals.set(event.payload.agentId, world.clock.now);
+        break;
+      default:
+        break;
+    }
+  }
+  // Newcomers enter their first recorded location at the commit instant.
+  for (const identity of effects.arrivals ?? []) arrivals.set(identity.id, world.clock.now);
+
+  let next: Record<string, ResidentRuntimeState> | undefined;
+  const current = (id: string): ResidentRuntimeState | undefined => next?.[id] ?? residents[id];
+  const writable = (): Record<string, ResidentRuntimeState> => next ?? (next = { ...residents });
+
+  for (const id of departed) {
+    const resident = current(id);
+    if (resident?.presence === undefined) continue;
+    const rest = { ...resident };
+    delete rest.presence;
+    writable()[id] = rest;
+  }
+  for (const [id, arrivedAt] of arrivals) {
+    const agent = world.agents[id];
+    if (agent === undefined || agent.locationId === null) continue;
+    const resident = current(id);
+    if (resident === undefined) continue;
+    const presence = resident.presence;
+    if (presence?.locationId === agent.locationId && presence.arrivedAt === arrivedAt) continue;
+    writable()[id] = {
+      ...resident,
+      presence: { locationId: agent.locationId, arrivedAt },
+    };
+  }
+  if (next === undefined) {
+    // Nothing moved; keep the stored index unless a partial state never built one.
+    if (before.presenceIndex !== undefined) return undefined;
+    return { residents, presenceIndex: presenceIndexFromResidents(residents) };
+  }
+  return { residents: next, presenceIndex: presenceIndexFromResidents(next) };
+}
+
+/** Whether the resident is physically standing at the place now (not walking, riding or gone). */
+function presentAtPlace(
+  state: OpenSocietyState,
+  residentId: string,
+  locationId: string,
+  now: number,
+): boolean {
+  const agent = state.world.agents[residentId];
+  if (agent === undefined || agent.locationId !== locationId) return false;
+  // A journey keeps the origin in `locationId` until the arrival event; its owner is not "here".
+  if (state.world.transitByAgent?.[residentId] !== undefined) return false;
+  const ride = state.world.publicTransit?.rides[residentId];
+  if (ride !== undefined && ride.departureAt <= now) return false;
+  return true;
+}
+
+/** A public document at the place: author-written text in a public space, never a private one. */
+type DocumentTable = OpenSocietyState['information']['documents'];
+type OfferTable = NonNullable<OpenSocietyState['world']['residentCommerce']>['offers'];
+type StatementTable = InPersonState['statements'];
+const documentsByPlace = new WeakMap<
+  DocumentTable,
+  ReadonlyMap<string, readonly DocumentTable[string][]>
+>();
+const offersByPlace = new WeakMap<OfferTable, ReadonlyMap<string, readonly OfferTable[string][]>>();
+const statementsByPlace = new WeakMap<
+  StatementTable,
+  ReadonlyMap<string, readonly StatementTable[string][]>
+>();
+
+function groupByPlace<T extends { readonly id: string }>(
+  table: Readonly<Record<string, T>>,
+  places: (entry: T) => readonly (string | undefined)[],
+): ReadonlyMap<string, readonly T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const entry of Object.values(table))
+    for (const place of new Set(places(entry)))
+      if (place !== undefined) {
+        const list = grouped.get(place);
+        if (list === undefined) grouped.set(place, [entry]);
+        else list.push(entry);
+      }
+  return grouped;
+}
+
+function postsIn(table: DocumentTable): ReadonlyMap<string, readonly DocumentTable[string][]> {
+  const cached = documentsByPlace.get(table);
+  if (cached !== undefined) return cached;
+  const grouped = groupByPlace(table, (document) => [document.relatedTo]);
+  documentsByPlace.set(table, grouped);
+  return grouped;
+}
+
+function countersIn(table: OfferTable): ReadonlyMap<string, readonly OfferTable[string][]> {
+  const cached = offersByPlace.get(table);
+  if (cached !== undefined) return cached;
+  const grouped = groupByPlace(table, (offer) => [offer.placeId]);
+  offersByPlace.set(table, grouped);
+  return grouped;
+}
+
+function statementsIn(
+  table: StatementTable,
+): ReadonlyMap<string, readonly StatementTable[string][]> {
+  const cached = statementsByPlace.get(table);
+  if (cached !== undefined) return cached;
+  const grouped = groupByPlace(table, (statement) => [statement.locationId]);
+  statementsByPlace.set(table, grouped);
+  return grouped;
+}
+
+function publicPostsAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
+  const posts: NearbyItem[] = [];
+  for (const document of postsIn(state.information.documents).get(locationId) ?? []) {
+    if (document.deleted) continue;
+    const space = state.information.spaces[document.spaceId];
+    if (space === undefined || space.visibility !== 'public') continue;
+    posts.push({
+      id: document.id,
+      at: document.createdAt,
+      summary: document.title ?? document.content.slice(0, 240),
+    });
+  }
+  return posts.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
+}
+
+/** Active cash counters at the place; a counter is public (goods, price, seller), not private. */
+function countersAt(state: OpenSocietyState, locationId: string): NearbyItem[] {
+  const counters: NearbyItem[] = [];
+  const offers = state.world.residentCommerce?.offers;
+  if (offers === undefined) return counters;
+  for (const offer of countersIn(offers).get(locationId) ?? []) {
+    if (!offer.active || offer.counter !== true || offer.placeId !== locationId) continue;
+    counters.push({
+      id: offer.id,
+      at: offer.at,
+      summary: `${offer.sellerId} sells ${offer.commodity} at ${offer.unitPrice}`,
+    });
+  }
+  return counters.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
+}
+
+/** The latest still-visible statement each participant is part of at this place. */
+function latestStatementsAt(
+  state: OpenSocietyState,
+  locationId: string,
+  now: number,
+): ReadonlyMap<string, InPersonStatement> {
+  const latest = new Map<string, InPersonStatement>();
+  const table = state.inPerson?.statements;
+  if (table === undefined) return latest;
+  for (const statement of statementsIn(table).get(locationId) ?? []) {
+    if (statement.at > now || now - statement.at > IN_PERSON_VISIBLE_MS) continue;
+    for (const participant of [statement.speakerId, ...statement.recipientIds]) {
+      const previous = latest.get(participant);
+      if (
+        previous === undefined ||
+        statement.at > previous.at ||
+        (statement.at === previous.at && statement.id < previous.id)
+      )
+        latest.set(participant, statement);
+    }
+  }
+  return latest;
+}
+
+/**
+ * People at one place, capped and in arrival order. `excludeResidentId` is used by a look so the
+ * viewer is not listed among the people around them; the totals then count the same filtered set.
+ * A place that does not exist is `undefined`; a known empty place is an empty view.
+ */
+export function nearbyAt(
+  state: OpenSocietyState,
+  locationId: string,
+  excludeResidentId?: string,
+): NearbyView | undefined {
+  const policy = state.nearby;
+  if (policy === undefined) return undefined;
+  const now = state.world.clock.now;
   const index = presenceIndexAfter(state);
-  const ids = index.byLocation[locationId];
-  if (ids === undefined) return undefined;
-  const people: NearbyPerson[] = ids
+  const presentIds = new Set(
+    (index.byLocation[locationId] ?? []).filter(
+      (residentId) =>
+        residentId !== excludeResidentId && presentAtPlace(state, residentId, locationId, now),
+    ),
+  );
+  const candidates = [...presentIds]
     .flatMap((residentId) => {
       const presence = state.residents[residentId]?.presence;
       return presence === undefined || presence.locationId !== locationId
@@ -37,13 +284,49 @@ export function nearbyAt(state: OpenSocietyState, locationId: string): NearbyVie
         : [{ residentId, arrivedAt: presence.arrivedAt }];
     })
     .sort(compareNearbyPresence);
+  const speaking = latestStatementsAt(state, locationId, now);
+  const people: NearbyPerson[] = candidates.slice(0, policy.maxPeople).map((person) => {
+    const statement = speaking.get(person.residentId);
+    const others =
+      statement === undefined
+        ? []
+        : (statement.speakerId === person.residentId
+            ? statement.recipientIds
+            : [statement.speakerId]
+          ).filter(
+            (other) =>
+              other !== person.residentId && other !== excludeResidentId && presentIds.has(other),
+          );
+    return {
+      residentId: person.residentId,
+      arrivedAt: person.arrivedAt,
+      activityStage: residentActivityStage(state, person.residentId).stage,
+      ...(others.length === 0 ? {} : { speakingWith: others }),
+    };
+  });
+  const posts = publicPostsAt(state, locationId);
+  const counters = countersAt(state, locationId);
   return {
     locationId,
     people,
-    totalPeople: people.length,
-    counters: [],
-    totalCounters: 0,
-    publicPosts: [],
-    totalPublicPosts: 0,
+    totalPeople: candidates.length,
+    counters: counters.slice(0, policy.maxCounters),
+    totalCounters: counters.length,
+    publicPosts: posts.slice(0, policy.maxPublicPosts),
+    totalPublicPosts: posts.length,
   };
+}
+
+/**
+ * The Wave 2 context entry point: the bounded public view of the place the resident is at now.
+ * `undefined` when the feature is off, the resident has no recorded stay, or they are travelling.
+ */
+export function nearbyContext(state: OpenSocietyState, actorId: string): NearbyView | undefined {
+  if (state.nearby === undefined) return undefined;
+  if (state.world.transitByAgent?.[actorId] !== undefined) return undefined;
+  const ride = state.world.publicTransit?.rides[actorId];
+  if (ride !== undefined && ride.departureAt <= state.world.clock.now) return undefined;
+  const presence = state.residents[actorId]?.presence;
+  if (presence === undefined) return undefined;
+  return nearbyAt(state, presence.locationId, actorId);
 }

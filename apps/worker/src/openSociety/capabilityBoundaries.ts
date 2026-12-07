@@ -4,6 +4,8 @@ import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { residentCapabilityRoute } from './capabilityRoutes';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
+import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
+import { FOLLOW_CAPABILITY_TOOLS_V1 } from './follow/followCatalog';
 
 export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -164,9 +166,51 @@ const declarations: readonly Declaration[] = [
   // `ROUTINE_CAPABILITY_DECLARATIONS_V1` (below) into `declarations` in the same change that sets
   // `ROUTINE_TOOLS = ROUTINE_TOOLS_V1` and bumps the catalog to v90.
   //
-  // [STAGE2-T1-ANCHOR] Track T1 only: declare `nearby.look`, the face-to-face statement and
-  // `follow.*` here, with features 'resident-nearby' and 'resident-follow'. Wave 0 leaves them out
-  // because their tool arrays are empty; `validateCapabilityBoundaries()` rejects an orphan.
+  // [STAGE2-T1-ANCHOR] Track T1 only: presence, face-to-face talk and following. The live catalog
+  // stays v90 (`NEARBY_CAPABILITY_TOOLS`/`FOLLOW_CAPABILITY_TOOLS` empty), so these reviewed
+  // boundaries join `all` in `validateCapabilityBoundaries` exactly as the stage 1 body tools do.
+  declare(
+    'nearby.look',
+    query('nearby/information/commerce/world', 'resident-nearby', [
+      'world-fact',
+      'attributed-claim',
+    ]),
+  ),
+  declare('nearby.speak', {
+    domain: 'nearby/information',
+    feature: 'resident-nearby',
+    records: ['attributed-claim'],
+    effects: ['inPersonStatements'],
+    participation: 'personal-authorization',
+    changes:
+      'Only your own words, at the place you are standing, to named residents who are there and not travelling, with the place and instant recorded; only the speaker and recipients may read the text.',
+    neverImplies:
+      'No agreement, no delivery to a remote person, no public content, no command over another resident, and no wake of a sleeping recipient before their next checkpoint.',
+  }),
+  declare('nearby.speech', query('nearby/information', 'resident-nearby', ['attributed-claim'])),
+  declare('follow.follow follow.unfollow', {
+    domain: 'information/social',
+    feature: 'resident-follow',
+    records: ['attributed-claim'],
+    effects: ['followEdges'],
+    participation: 'personal-authorization',
+    changes:
+      'Only the authenticated resident’s own follow edge and its cursor; the edge is a public fact.',
+    neverImplies:
+      'Following is not agreement, a recommendation, a subscription to private channels, a claim on anyone’s attention or a change to anyone’s wake time.',
+  }),
+  declare('follow.list', query('information/social', 'resident-follow', ['attributed-claim'])),
+  declare('follow.read', {
+    domain: 'information/social',
+    feature: 'resident-follow',
+    records: ['attributed-claim'],
+    effects: ['followEdges'],
+    participation: 'personal-authorization',
+    changes:
+      'Only your own read cursor, over public posts, reviews and replies by the people you follow; it wakes nobody and ranks nothing.',
+    neverImplies:
+      'No direct message, group message or face-to-face text is included, and reading is not agreement with what was said.',
+  }),
   // [STAGE2-T3-ANCHOR] Track T3 only: declare `reviews.list reviews.attach reviews.reply` here with
   // feature 'attested-reviews' when its tools land.
   // [STAGE2-T4-ANCHOR] Track T4 only: declare the six `city.*` facade entries here with feature
@@ -652,7 +696,12 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
   // Stage 1 Wave 1 body commands are invokable before Wave 2 adds them to the shared catalog;
   // validation still covers them here so a missing declaration fails at startup.
   const all = [...tools];
-  for (const extra of [...BODY_TOOLS_V1, ...TRANSIT_CANCEL_TOOLS_V1])
+  for (const extra of [
+    ...BODY_TOOLS_V1,
+    ...TRANSIT_CANCEL_TOOLS_V1,
+    ...NEARBY_CAPABILITY_TOOLS_V1,
+    ...FOLLOW_CAPABILITY_TOOLS_V1,
+  ])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
   const names = new Set(all.map((t) => t.name));
   if (names.size !== all.length) throw new Error('duplicate-capability-name');

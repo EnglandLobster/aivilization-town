@@ -123,3 +123,8 @@
 
 - **大量历史付款**：`maxDecimals` 改为普通循环计算，避免 150,000 条付款触发函数参数栈上限；`nextHouseholdDueAt` 在该规模下仍返回正确边界与 0.85 可用额。
 - **follow 末级回退预算**：引用回退与空页的所有候选（完整引用、精简外层、`{items:[id],total,start,end,revision}`、`{items:[id]}`、`{items:[]}`）都经真实 `JSON.stringify` 预算；极小预算下也返回可寻址引用或 12 字符空体，不触发 runtime 通用截断。
+
+## Codex Sol 审查修复（r9）
+
+- **follow ID-only 阶梯**：引用回退按完整引用 → 精简引用 → `{items:[{id}],total,start,end,revision}` → `{items:[{id}],nextOffset}` → `{items:[{id}]}` → `{omitted:1,...}` → `{omitted:1}` 逐级试装；350 字符下 70+230 字长 ID 仍可返回地址与分页，占用页绝不以空列表冒充。
+- **预算耗尽类型化拒绝**：所有候选（有帖与空列表）均无满足 `maxResultChars` 的对象时返回 `follow-read-budget-too-small`，不抛 TypeError、不返回 undefined、不写游标。

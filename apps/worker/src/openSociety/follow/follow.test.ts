@@ -11,6 +11,7 @@ import {
   allFollowableSpeech,
   followContext,
   followSignpostLine,
+  newFollowableSpeechCount,
   followStateOf,
   followableSpeechOf,
   followersOf,
@@ -312,7 +313,7 @@ describe('follow edges and public speech', () => {
     const tiny = town(2, 350);
     const [reader, author] = tiny.ids as [string, string];
     const spaceId = 's'.repeat(70);
-    const path = 'p'.repeat(180);
+    const path = 'p'.repeat(230);
     tiny.ok(author, 'spaces.create', {
       id: spaceId,
       title: 'Long id',
@@ -346,6 +347,47 @@ describe('follow edges and public speech', () => {
     empty.runtime.finishTurn(r2, { summary: 'empty' });
     expect((emptyResult.data as { items: unknown[] }).items).toEqual([]);
     expect(JSON.stringify(emptyResult.data).length).toBeLessThanOrEqual(60);
+  });
+
+  test('an exhausted budget returns a typed refusal instead of throwing or truncating', () => {
+    const occupied = town(2, 11);
+    const [reader, author] = occupied.ids as [string, string];
+    occupied.ok(author, 'spaces.create', {
+      id: 'space-tiny-budget',
+      title: 'Tiny budget',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    occupied.ok(reader, 'follow.follow', { subjectId: author });
+    occupied.ok(author, 'files.create', {
+      spaceId: 'space-tiny-budget',
+      path: 'posts/one',
+      content: 'x',
+    });
+    occupied.runtime.beginTurn(reader);
+    const occupiedResult = occupied.runtime.invoke(reader, {
+      name: 'follow.read',
+      arguments: { limit: 1 },
+      requestId: 'budget-11-occupied',
+    });
+    occupied.runtime.finishTurn(reader, { summary: 'budget' });
+    expect(occupiedResult).toMatchObject({
+      ok: false,
+      error: 'follow-read-budget-too-small',
+    });
+    expect(newFollowableSpeechCount(occupied.runtime.state, reader)).toBe(1);
+
+    const empty = town(2, 11);
+    const [r2, a2] = empty.ids as [string, string];
+    empty.ok(r2, 'follow.follow', { subjectId: a2 });
+    empty.runtime.beginTurn(r2);
+    const emptyResult = empty.runtime.invoke(r2, {
+      name: 'follow.read',
+      arguments: {},
+      requestId: 'budget-11-empty',
+    });
+    empty.runtime.finishTurn(r2, { summary: 'budget' });
+    expect(emptyResult).toMatchObject({ ok: false, error: 'follow-read-budget-too-small' });
   });
 
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {

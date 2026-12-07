@@ -211,14 +211,12 @@ export function executeFollowTool(
     selected = trialAck;
     page = candidate;
   }
+  const fits = (candidate: Record<string, unknown>) =>
+    JSON.stringify(candidate).length <= maxResultChars;
   if (fullItems.length === 0 && pageResult.items.length > 0) {
     const item = pageResult.items[0]!;
-    const ref = {
-      id: item.id,
-      authorId: item.authorId,
-      kind: item.kind,
-      at: item.at,
-    };
+    const ref = { id: item.id, authorId: item.authorId, kind: item.kind, at: item.at };
+    const idOnly = { id: item.id };
     const { note: _note, ...compactEnvelope } = envelope([ref], {});
     void _note;
     const tiers: Record<string, unknown>[] = [
@@ -228,26 +226,34 @@ export function executeFollowTool(
       ),
       compactEnvelope,
       {
-        items: [ref],
+        items: [idOnly],
         total: pageResult.total,
         start: pageResult.start,
         end: pageResult.start + 1,
         revision: pageResult.revision,
-        newItems,
       },
-      { items: [ref] },
-      { items: [] },
+      {
+        items: [idOnly],
+        nextOffset: pageResult.start + 1 < pageResult.total ? pageResult.start + 1 : null,
+      },
+      { items: [idOnly] },
+      { omitted: 1, total: pageResult.total, start: pageResult.start, end: pageResult.start + 1 },
+      { omitted: 1 },
     ];
-    page = tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars)!;
+    const chosen = tiers.find(fits);
+    if (chosen === undefined)
+      throw new ToolRefusal('follow-read-budget-too-small', { maxResultChars });
+    page = chosen;
     selected = acknowledge([]);
   } else if (pageResult.items.length === 0 && JSON.stringify(page).length > maxResultChars) {
     const tiers: Record<string, unknown>[] = [
       { items: [], total: pageResult.total, start: pageResult.start, end: pageResult.start },
       { items: [] },
     ];
-    page = tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars) ?? {
-      items: [],
-    };
+    const chosen = tiers.find(fits);
+    if (chosen === undefined)
+      throw new ToolRefusal('follow-read-budget-too-small', { maxResultChars });
+    page = chosen;
   }
   const changed = Object.keys(selected.readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed

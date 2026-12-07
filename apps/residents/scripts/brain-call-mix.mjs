@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 /**
- * `brain-call-mix-v1` — read-only structural statistics of resident model calls in one town.
+ * `brain-call-mix-v2` — read-only structural statistics of resident model calls in one town.
+ *
+ * v2 keeps every v1 field, its definitions and its numbers unchanged, and adds the stage 2
+ * (`RFC §3/§5`) human-life and society block: face-to-face talk versus remote direct messages,
+ * clinic charges/revenue, illness/recovery events, attested reviews by fact kind, follow edges,
+ * household registrations/settlements/succession, and the classification of the stage 2 tools
+ * (`nearby.*`, `follow.*`, `reviews.*`, `household.*`, `cityApps.*`). A town that never enabled a
+ * stage 2 mechanism reports `0` rather than guessing: the block is read from committed journal
+ * events and commits only, never from a live projection or a rebuilt runtime.
  *
  * This script never opens `OpenSocietyRuntime`, never takes the writer lock and never imports
  * `dist`. It reads the on-disk journal, manifest and provider traces as bytes. The town directory
@@ -35,8 +43,12 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const BRAIN_CALL_MIX_RULE_VERSION = 'brain-call-mix-v1';
-export const BRAIN_CALL_MIX_SCHEMA_VERSION = 'brain-call-mix-v1';
+export const BRAIN_CALL_MIX_RULE_VERSION = 'brain-call-mix-v2';
+export const BRAIN_CALL_MIX_SCHEMA_VERSION = 'brain-call-mix-v2';
+/** The frozen stage 1 report shape v2 extends; every v1 field keeps its v1 meaning. */
+export const BRAIN_CALL_MIX_STAGE1_SCHEMA_VERSION = 'brain-call-mix-v1';
+/** Roadmap observation line for face-to-face speech (`RFC §5`: ≥ 20%), not a pass/fail test. */
+export const STAGE2_IN_PERSON_OBSERVATION_THRESHOLD = 0.2;
 
 /**
  * Request labels, highest first. A model request is labelled by the highest call class it made.
@@ -251,7 +263,117 @@ const TOWN_GROUP_ALIASES = {
   travel: 'world',
   education: 'world',
   market: 'world',
+  // Stage 2 command-tree spellings; each maps to the one facade group used by the tools.
+  apps: 'cityApps',
+  cityapp: 'cityApps',
+  cityapps: 'cityApps',
+  city_app: 'cityApps',
+  city_apps: 'cityApps',
 };
+
+/**
+ * Stage 2 capability groups (RFC §3 T6). A call in one of these groups is always `known`, even
+ * when the action name is new, so no stage 2 tool inflates `unknownCapabilities`. Reads are the
+ * actions that only observe; everything else in the group is a write/choice and stays a decision.
+ */
+const STAGE2_GROUP_READ_ACTIONS = {
+  nearby: new Set([
+    'look',
+    'view',
+    'list',
+    'people',
+    'here',
+    'places',
+    'nearby',
+    'read',
+    'status',
+    'see',
+    'around',
+  ]),
+  follow: new Set([
+    'list',
+    'read',
+    'feed',
+    'timeline',
+    'followers',
+    'following',
+    'count',
+    'updates',
+    'preview',
+    'find',
+    'status',
+  ]),
+  reviews: new Set([
+    'list',
+    'read',
+    'get',
+    'by_fact',
+    'byfact',
+    'by_subject',
+    'bysubject',
+    'summary',
+    'count',
+    'facts',
+    'preview',
+    'status',
+  ]),
+  household: new Set([
+    'list',
+    'read',
+    'status',
+    'preview',
+    'find',
+    'members',
+    'agreements',
+    'agreement',
+    'get',
+  ]),
+  cityApps: new Set([
+    'query',
+    'read',
+    'list',
+    'search',
+    'status',
+    'preview',
+    'find',
+    'summary',
+    'inspect',
+    'count',
+  ]),
+};
+
+const STAGE2_GROUPS = new Set(Object.keys(STAGE2_GROUP_READ_ACTIONS));
+const STAGE2_POLICY_KEYS = [
+  'nearby',
+  'mood',
+  'cityLedgers',
+  'attestedReviews',
+  'follow',
+  'household',
+];
+const FACT_REF_KINDS = ['order', 'employment', 'medical', 'office-act', 'ruling', 'registry'];
+const FACT_REF_KIND_SET = new Set(FACT_REF_KINDS);
+
+/** Canonical stage 2 group of a capability name, or `null` for every other capability. */
+export function stage2GroupOf(capability) {
+  if (typeof capability !== 'string') return null;
+  const lower = capability.trim().toLowerCase();
+  if (lower === '') return null;
+  const rawGroup = lower.includes('.') ? lower.slice(0, lower.indexOf('.')) : lower;
+  const group = rawGroup.replaceAll('-', '_');
+  if (group === 'cityapps' || group === 'city_apps' || group === 'city_app' || group === 'apps')
+    return 'cityApps';
+  if (STAGE2_GROUPS.has(group)) return group;
+  return null;
+}
+
+function stage2ActionKind(group, capability) {
+  const lower = capability.toLowerCase();
+  const action = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : lower;
+  if (STAGE2_GROUP_READ_ACTIONS[group].has(action)) return 'lookup';
+  if (READ_OPERATIONS.has(action)) return 'lookup';
+  return 'decision';
+}
 
 const TOOL_NAME_ALIASES = {
   city_observe: 'world.observe',
@@ -316,6 +438,24 @@ function capabilityFromTownCall(args) {
   if (!operationArgs) return { capability: '', forceLookup: true };
 
   const tokens = command.split(/\s+/).filter(Boolean);
+  // A stage 2 command tree may nest the app (`apps market query`); the leading word keeps the
+  // whole path so the call is not mistaken for a different group's `query`.
+  const firstTwo = tokens
+    .slice(0, 2)
+    .map((token) => token.toLowerCase())
+    .join(' ');
+  if (firstTwo === 'city apps' || firstTwo === 'city app')
+    return {
+      capability: ['cityApps', ...tokens.slice(2).map(normalizeCapabilityName)].join('.'),
+      forceLookup: false,
+    };
+  const leadingStage2Group = stage2GroupOf(tokens[0]);
+  if (leadingStage2Group !== null && tokens.length >= 2) {
+    return {
+      capability: [leadingStage2Group, ...tokens.slice(1).map(normalizeCapabilityName)].join('.'),
+      forceLookup: false,
+    };
+  }
   let group;
   let action;
   if (tokens.length >= 2) {
@@ -336,6 +476,29 @@ function capabilityFromTownCall(args) {
   };
 }
 
+const STAGE2_TOOL_PREFIXES = [
+  ['city_apps_', 'cityApps'],
+  ['city_app_', 'cityApps'],
+  ['cityapps_', 'cityApps'],
+  ['apps_', 'cityApps'],
+  ['nearby_', 'nearby'],
+  ['follow_', 'follow'],
+  ['reviews_', 'reviews'],
+  ['household_', 'household'],
+];
+
+/** A directly-exposed `city_apps_market_query` or `nearby_speak` keeps its full capability path. */
+function capabilityFromStage2ToolPrefix(name) {
+  const lower = name.toLowerCase();
+  for (const [prefix, group] of STAGE2_TOOL_PREFIXES) {
+    if (!lower.startsWith(prefix)) continue;
+    const rest = name.slice(prefix.length);
+    if (rest === '') return group;
+    return `${group}.${rest.split(/[._]/).filter(Boolean).join('.')}`;
+  }
+  return null;
+}
+
 function capabilityFromTool(tool, args) {
   const normalized = normalizeCapabilityName(tool);
   if (TOOL_NAME_ALIASES[normalized] !== undefined) {
@@ -345,6 +508,8 @@ function capabilityFromTool(tool, args) {
       : { capability: alias, forceLookup: false };
   }
   if (normalized === 'town') return capabilityFromTownCall(args);
+  const stage2Prefixed = capabilityFromStage2ToolPrefix(normalized);
+  if (stage2Prefixed !== null) return { capability: stage2Prefixed, forceLookup: false };
   if (normalized.includes('.')) return { capability: normalized, forceLookup: false };
   if (normalized.includes('_')) {
     const split = normalized.indexOf('_');
@@ -401,6 +566,8 @@ export function classifyToolCall(capability, args, state, result = {}) {
     kind = 'delegate';
   } else if (cap.startsWith('body.') || cap.startsWith('routines.')) {
     kind = 'delegate';
+  } else if (stage2GroupOf(cap) !== null) {
+    kind = stage2ActionKind(stage2GroupOf(cap), cap);
   } else if (MOVE_CAPABILITIES.has(cap)) {
     kind = 'errand-move';
   } else if (FETCH_CAPABILITIES.has(cap)) {
@@ -623,7 +790,19 @@ function readManifest(root) {
   const dayLengthMs = dayLengthCandidates.find(
     (value) => typeof value === 'number' && Number.isFinite(value) && value > 0,
   );
+  const policy =
+    manifest.policy !== null &&
+    typeof manifest.policy === 'object' &&
+    !Array.isArray(manifest.policy)
+      ? manifest.policy
+      : {};
+  const stage2Policies = STAGE2_POLICY_KEYS.filter((key) => policy[key] !== undefined);
+  const stage2PolicyVersions = Object.fromEntries(
+    stage2Policies.map((key) => [key, policyVersionOf(policy[key])]),
+  );
   return {
+    stage2Policies,
+    stage2PolicyVersions,
     path,
     provenance,
     runProfile: typeof provenance.runProfile === 'string' ? provenance.runProfile : null,
@@ -956,6 +1135,439 @@ function delegatedSteps(records) {
   );
 }
 
+// ---------------------------------------------------------------------------------------------
+// Stage 2 human-life and society metrics (committed journal facts only)
+// ---------------------------------------------------------------------------------------------
+
+/** Every committed event family a record may carry (`worldEvents`, `informationEvents`, ...). */
+function committedEventArrays(record) {
+  const arrays = [];
+  for (const key of Object.keys(record)) {
+    if (key === 'experiences' || !key.endsWith('Events')) continue;
+    const value = record[key];
+    if (Array.isArray(value)) arrays.push(value);
+  }
+  return arrays;
+}
+
+function committedEventType(event) {
+  if (typeof event?.type === 'string') return event.type;
+  if (typeof event?.kind === 'string') return event.kind;
+  return '';
+}
+
+function committedEventPayload(event) {
+  const payload = event?.payload;
+  return payload !== null && typeof payload === 'object' ? payload : event;
+}
+
+const IN_PERSON_VALUE = /^in[-_ ]?person$/i;
+const IN_PERSON_TYPE = /in[-_ ]?person|face[-_ ]?to[-_ ]?face/i;
+
+function hasInPersonValue(object) {
+  if (object === null || typeof object !== 'object') return false;
+  for (const key of ['channel', 'delivery', 'deliveryMode', 'mode', 'medium', 'kind'])
+    if (typeof object[key] === 'string' && IN_PERSON_VALUE.test(object[key])) return true;
+  return false;
+}
+
+function isInPersonSpeech(payload) {
+  if (hasInPersonValue(payload)) return true;
+  for (const nested of [payload?.message, payload?.statement, payload?.speech, payload?.talk]) {
+    if (nested === null || typeof nested !== 'object') continue;
+    if (hasInPersonValue(nested)) return true;
+    // A statement tied to a place and explicit recipients is face to face (RFC D2); a direct
+    // message from stage 1 has neither field.
+    if (
+      nested.locationId !== undefined &&
+      (Array.isArray(nested.recipientIds) || Array.isArray(nested.recipients))
+    )
+      return true;
+  }
+  return false;
+}
+
+function isDirectMessageType(type) {
+  const lower = type.toLowerCase();
+  return /messagesent|directmessage|privatemessage/.test(lower);
+}
+
+function classifySpeechEvent(type, payload) {
+  const lower = type.toLowerCase();
+  if (/reject|refus|denied|fail|error|invalid/.test(lower)) return null;
+  if (IN_PERSON_TYPE.test(type) || isInPersonSpeech(payload)) return 'in-person';
+  if (isDirectMessageType(type)) {
+    // A stage 1 direct message has no place; a located message is the face-to-face extension.
+    const message = payload?.message;
+    if (
+      message !== null &&
+      typeof message === 'object' &&
+      (message.locationId !== undefined || message.placeId !== undefined)
+    )
+      return 'in-person';
+    return 'dm';
+  }
+  if (/speech|spoke|spoken|talk|speak/.test(lower)) return 'in-person';
+  return null;
+}
+
+function reviewFactKind(payload) {
+  const candidates = [
+    payload?.fact,
+    payload?.reviewFact,
+    payload?.review?.fact,
+    payload?.attestedReview?.fact,
+    payload?.factRef,
+  ];
+  for (const candidate of candidates) {
+    if (candidate !== null && typeof candidate === 'object')
+      if (FACT_REF_KIND_SET.has(candidate.kind)) return candidate.kind;
+  }
+  for (const value of [payload?.factKind, payload?.review?.factKind]) {
+    if (typeof value === 'string' && FACT_REF_KIND_SET.has(value)) return value;
+  }
+  const kind = payload?.kind;
+  if (typeof kind === 'string' && FACT_REF_KIND_SET.has(kind)) return kind;
+  return null;
+}
+
+function classifyReviewEvent(type, payload) {
+  const lower = type.toLowerCase();
+  if (!/review/.test(lower)) return null;
+  if (/reject|refus|denied|fail|error|invalid/.test(lower)) return null;
+  const isReply = /repl|respond/.test(lower);
+  const isAttach = /attach|record|creat|writ|publish|add|post/.test(lower);
+  if (isReply) return { review: false, reply: true };
+  if (isAttach || (payload?.review !== null && typeof payload?.review === 'object'))
+    return { review: true, reply: false, factKind: reviewFactKind(payload) };
+  return null;
+}
+
+function classifyIllnessEvent(type, payload) {
+  const lower = type.toLowerCase();
+  if (lower.includes('medicaltreatment')) return null;
+  if (/reject|refus|denied|fail|error|invalid/.test(lower)) return null;
+  const illness =
+    payload?.illness !== null && typeof payload?.illness === 'object' ? payload.illness : {};
+  const marked =
+    /illness|sickness|sick|disease|infirm/.test(lower) ||
+    payload?.illnessId !== undefined ||
+    payload?.illnessState !== undefined ||
+    (payload?.illness !== undefined && payload?.illness !== null);
+  if (!marked) return null;
+  // `PhysiologyChanged` is the stage 1 body event; stage 2 illness has its own event.
+  if (lower === 'physiologychanged' && payload?.illness === undefined) return null;
+  const status = String(
+    payload?.status ?? payload?.phase ?? payload?.state ?? illness.status ?? illness.phase ?? '',
+  ).toLowerCase();
+  if (/start|begin|onset|active|fell|contract/.test(status)) return 'started';
+  if (/start|begin|onset|fell|contract/.test(lower)) return 'started';
+  if (/end|over|recover|cure|treat|resolve|healed/.test(status)) return 'ended';
+  if (/end|over|recover|cure|treat|resolve|healed/.test(lower)) return 'ended';
+  return 'other';
+}
+
+function classifyFollowEvent(type) {
+  const lower = type.toLowerCase();
+  if (!/follow/.test(lower)) return null;
+  if (/reject|refus|denied|fail|error|invalid/.test(lower)) return null;
+  // A cursor/read count is not a new edge; only adding or removing one is an edge operation.
+  if (/cursor|read|update|advance|seen|count|notif/.test(lower)) return null;
+  if (/unfollow|remove|remov|delet|drop|cancel|stop/.test(lower)) return 'unfollow';
+  if (/add|followed|creat|new|start|link/.test(lower)) return 'follow';
+  return null;
+}
+
+function householdSuccessionMarker(payload) {
+  if (payload === null || typeof payload !== 'object') return false;
+  for (const candidate of [payload, payload.succession, payload.estate]) {
+    if (candidate === null || typeof candidate !== 'object') continue;
+    if (candidate.householdId !== undefined || candidate.householdSuccession !== undefined)
+      return true;
+    const basis =
+      candidate.successionSource ??
+      candidate.basis ??
+      candidate.successionBasis ??
+      candidate.source;
+    if (typeof basis === 'string' && /household|partner|spouse|kin|family|rank/i.test(basis))
+      return true;
+  }
+  return false;
+}
+
+function classifyHouseholdEvent(type, payload) {
+  const lower = type.toLowerCase();
+  if (/reject|refus|denied|fail|error|invalid/.test(lower)) return null;
+  const execution = /settle|execut|charge|paid|\bpay\b|apply/.test(lower);
+  if (/cost.?share|share.?settle|share.?execut|household.?charge/.test(lower))
+    return execution ? 'cost-share' : null;
+  if (payload?.kind === 'cost-share' && execution) return 'cost-share';
+  if (/succession|inherit/.test(lower) && householdSuccessionMarker(payload)) return 'succession';
+  const isHousehold = /household|partnership|(?<![a-z])kin(?![a-z])|spouse/.test(lower);
+  if (!isHousehold) return null;
+  if (/end|dissolv|terminat|break|separat|divorc/.test(lower)) return 'termination';
+  // Signing a term is not a new registration; only a partnership/kin record is.
+  if (/agreement|terms?\b/.test(lower) && !/register|registered/.test(lower)) return null;
+  if (/register|registered|accept|creat|formed|start|active|agree|sign/.test(lower))
+    return 'registration';
+  return null;
+}
+
+function capabilityAction(record) {
+  const capability = typeof record.capability === 'string' ? record.capability.toLowerCase() : '';
+  if (capability === '') return { group: null, action: '' };
+  return {
+    group: capability.includes('.') ? capability.slice(0, capability.indexOf('.')) : capability,
+    action: capability.includes('.') ? capability.slice(capability.lastIndexOf('.') + 1) : '',
+  };
+}
+
+function policyVersionOf(value) {
+  if (typeof value === 'string') return value;
+  if (value !== null && typeof value === 'object' && typeof value.policyVersion === 'string')
+    return value.policyVersion;
+  return null;
+}
+
+/**
+ * Reads the stage 2 block from committed records only. Each record prefers its committed events;
+ * a capability name is used as a fallback only when that record carried no recognised event of
+ * the same family, so one command is never counted twice. Missing mechanisms stay exactly `0`.
+ */
+export function collectStage2Metrics(records, manifest) {
+  const faceToFace = { inPerson: 0, directMessages: 0 };
+  const clinic = {
+    treatmentCharges: 0,
+    revenue: 0,
+    patients: new Set(),
+    illnessStarted: 0,
+    illnessEnded: 0,
+    otherIllnessEvents: 0,
+  };
+  const byFactKind = Object.fromEntries(FACT_REF_KINDS.map((kind) => [kind, 0]));
+  byFactKind.unknown = 0;
+  const reviews = {
+    unifiedTotal: 0,
+    replies: 0,
+    legacyMarketStreetReviews: 0,
+    legacyMarketStreetReplies: 0,
+  };
+  const follow = { follows: 0, unfollows: 0 };
+  const household = {
+    registrations: 0,
+    terminations: 0,
+    costShareSettlements: 0,
+    successionTriggers: 0,
+  };
+  let stochasticIllnessPhysiologyEvents = 0;
+
+  const followsAction = (action) => /^(add|follow|followed|create)/.test(action);
+  const unfollowsAction = (action) => /^(unfollow|remove|stop|delete|drop)/.test(action);
+  const registersHousehold = (action) => /^(accept|register|create|form|sign)/.test(action);
+  const endsHousehold = (action) => /^(end|terminate|dissolve|leave|break)/.test(action);
+  const sharesHousehold = (action) => /^(share|settle|pay|execute)/.test(action);
+  const attachesReview = (action) => /^(attach|add|record|writ|publish|create|post)/.test(action);
+  const repliesReview = (action) => /^(reply|respond)/.test(action);
+
+  for (const record of records) {
+    const events = committedEventArrays(record);
+    let sawFollowEvent = false;
+    let sawHouseholdEvent = false;
+    let sawReviewEvent = false;
+
+    for (const family of events) {
+      const seen = new Set();
+      for (const event of family) {
+        if (event === null || typeof event !== 'object') continue;
+        if (typeof event.id === 'string') {
+          if (seen.has(event.id)) continue;
+          seen.add(event.id);
+        }
+        const type = committedEventType(event);
+        if (type === '') continue;
+        const payload = committedEventPayload(event);
+
+        const speech = classifySpeechEvent(type, payload);
+        if (speech === 'in-person') faceToFace.inPerson += 1;
+        else if (speech === 'dm') faceToFace.directMessages += 1;
+
+        if (type === 'MedicalTreatmentCharged') {
+          clinic.treatmentCharges += 1;
+          if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
+          if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);
+        }
+
+        const illness = classifyIllnessEvent(type, payload);
+        if (illness === 'started') clinic.illnessStarted += 1;
+        else if (illness === 'ended') clinic.illnessEnded += 1;
+        else if (illness === 'other') clinic.otherIllnessEvents += 1;
+
+        if (
+          type === 'PhysiologyChanged' &&
+          (payload?.reason === 'stochastic-illness' || payload?.reason === 'illness')
+        )
+          stochasticIllnessPhysiologyEvents += 1;
+
+        const review = classifyReviewEvent(type, payload);
+        if (review !== null) {
+          sawReviewEvent = true;
+          if (review.review) {
+            reviews.unifiedTotal += 1;
+            const kind = review.factKind;
+            if (kind === null) byFactKind.unknown += 1;
+            else byFactKind[kind] += 1;
+          }
+          if (review.reply) reviews.replies += 1;
+        }
+
+        const followEvent = classifyFollowEvent(type);
+        if (followEvent !== null) {
+          sawFollowEvent = true;
+          if (followEvent === 'unfollow') follow.unfollows += 1;
+          else follow.follows += 1;
+        }
+
+        const householdEvent = classifyHouseholdEvent(type, payload);
+        if (householdEvent !== null) {
+          sawHouseholdEvent = true;
+          if (householdEvent === 'registration') household.registrations += 1;
+          else if (householdEvent === 'termination') household.terminations += 1;
+          else if (householdEvent === 'cost-share') household.costShareSettlements += 1;
+          else if (householdEvent === 'succession') household.successionTriggers += 1;
+        }
+      }
+    }
+
+    // Fallbacks: one committed command with no recognised event of its family.
+    const { group, action } = capabilityAction(record);
+    if (!sawFollowEvent && (group === 'follow' || group === 'following')) {
+      if (unfollowsAction(action)) follow.unfollows += 1;
+      else if (followsAction(action)) follow.follows += 1;
+    }
+    if (!sawHouseholdEvent && (group === 'household' || group === 'family')) {
+      if (sharesHousehold(action)) household.costShareSettlements += 1;
+      else if (endsHousehold(action)) household.terminations += 1;
+      else if (registersHousehold(action)) household.registrations += 1;
+    }
+    if (!sawReviewEvent && (group === 'reviews' || group === 'review')) {
+      if (repliesReview(action)) reviews.replies += 1;
+      else if (attachesReview(action)) {
+        reviews.unifiedTotal += 1;
+        byFactKind.unknown += 1;
+      }
+    }
+    if (!sawReviewEvent && group === 'orders') {
+      if (action === 'review') reviews.legacyMarketStreetReviews += 1;
+      else if (action === 'reply') reviews.legacyMarketStreetReplies += 1;
+    }
+  }
+
+  // Legacy market-street reviews are pre-attested-reviews order facts; they are listed separately
+  // so a stage 1 town keeps its one real review instead of pretending the history is empty.
+  byFactKind.order += reviews.legacyMarketStreetReviews;
+  const nonOrderFacts = FACT_REF_KINDS.filter((kind) => kind !== 'order').reduce(
+    (sum, kind) => sum + byFactKind[kind],
+    0,
+  );
+  const totalReviews = reviews.unifiedTotal + reviews.legacyMarketStreetReviews;
+  const totalReplies = reviews.replies + reviews.legacyMarketStreetReplies;
+  const totalSpeech = faceToFace.inPerson + faceToFace.directMessages;
+
+  const enabledPolicies = Array.isArray(manifest?.stage2Policies) ? manifest.stage2Policies : [];
+  const policyVersions =
+    manifest?.stage2PolicyVersions !== null &&
+    typeof manifest?.stage2PolicyVersions === 'object' &&
+    !Array.isArray(manifest.stage2PolicyVersions)
+      ? manifest.stage2PolicyVersions
+      : {};
+
+  return {
+    enabledPolicies,
+    policyVersions,
+    faceToFace: {
+      inPerson: faceToFace.inPerson,
+      directMessages: faceToFace.directMessages,
+      total: totalSpeech,
+      inPersonShare: round(share(faceToFace.inPerson, totalSpeech)),
+      observationThreshold: STAGE2_IN_PERSON_OBSERVATION_THRESHOLD,
+      thresholdMet:
+        totalSpeech > 0 &&
+        faceToFace.inPerson / totalSpeech >= STAGE2_IN_PERSON_OBSERVATION_THRESHOLD,
+    },
+    clinic: {
+      treatmentCharges: clinic.treatmentCharges,
+      revenue: round(clinic.revenue, 6),
+      patients: clinic.patients.size,
+      illnessStarted: clinic.illnessStarted,
+      illnessEnded: clinic.illnessEnded,
+      otherIllnessEvents: clinic.otherIllnessEvents,
+    },
+    reviews: {
+      total: totalReviews,
+      unifiedTotal: reviews.unifiedTotal,
+      legacyMarketStreetTotal: reviews.legacyMarketStreetReviews,
+      replies: totalReplies,
+      orderFacts: byFactKind.order,
+      nonOrderFacts,
+      unknownFactKind: byFactKind.unknown,
+      byFactKind: Object.fromEntries([
+        ...FACT_REF_KINDS.map((kind) => [kind, byFactKind[kind]]),
+        ['unknown', byFactKind.unknown],
+      ]),
+    },
+    follow: {
+      follows: follow.follows,
+      unfollows: follow.unfollows,
+      edgeOperations: follow.follows + follow.unfollows,
+    },
+    household: {
+      registrations: household.registrations,
+      terminations: household.terminations,
+      costShareSettlements: household.costShareSettlements,
+      successionTriggers: household.successionTriggers,
+    },
+    legacy: { stochasticIllnessPhysiologyEvents },
+    notes: {
+      evidence: 'script: committed journal events and commits; classification is heuristic',
+      zeroMeans:
+        'the mechanism left no committed fact in this journal (a disabled stage 2 feature reports 0)',
+      faceToFace: 'in-person statements are information facts; direct messages are MessageSent',
+      clinic: 'revenue is the sum of MedicalTreatmentCharged amounts, never a re-derived price',
+      reviews:
+        'one unified review per (fact, author); legacy market-street order reviews are listed apart',
+      follow: 'effective follow/unfollow operations; a command is not counted twice',
+      household:
+        'registrations/terminations, cost-share executions and household-rank succession triggers',
+    },
+  };
+}
+
+/** How the stage 2 tool groups were used, split into reads and writes (heuristic like the rest). */
+export function collectStage2ToolCalls(requests) {
+  const groups = Object.fromEntries(
+    ['nearby', 'follow', 'reviews', 'household', 'cityApps'].map((group) => [
+      group,
+      { calls: 0, reads: 0, writes: 0 },
+    ]),
+  );
+  for (const request of requests) {
+    for (const call of request.calls) {
+      const group = stage2GroupOf(call.capability);
+      if (group === null) continue;
+      groups[group].calls += 1;
+      if (call.kind === 'lookup') groups[group].reads += 1;
+      else groups[group].writes += 1;
+    }
+  }
+  const totalCalls = Object.values(groups).reduce((sum, entry) => sum + entry.calls, 0);
+  return {
+    groups,
+    totalCalls,
+    reads: Object.values(groups).reduce((sum, entry) => sum + entry.reads, 0),
+    writes: Object.values(groups).reduce((sum, entry) => sum + entry.writes, 0),
+  };
+}
+
 function simulationWindow(records, turns, dayLengthMs) {
   let last = 0;
   for (const record of records) {
@@ -1133,9 +1745,12 @@ export function analyzeTown(rootArg) {
         unknownCapabilities[call.capability] = (unknownCapabilities[call.capability] ?? 0) + 1;
 
   const activityCompleted = wakeReasons.find((entry) => entry.reason === 'activity-completed');
+  const stage2 = collectStage2Metrics(journal.records, manifest);
+  stage2.toolCalls = collectStage2ToolCalls(allRequests);
   const analysis = {
     schemaVersion: BRAIN_CALL_MIX_SCHEMA_VERSION,
     ruleVersion: BRAIN_CALL_MIX_RULE_VERSION,
+    stage1SchemaVersion: BRAIN_CALL_MIX_STAGE1_SCHEMA_VERSION,
     town: basename(root),
     root,
     source: {
@@ -1201,6 +1816,7 @@ export function analyzeTown(rootArg) {
     wakeReasons,
     perResidentPerDay,
     delegatedSteps: delegatedSteps(journal.records),
+    stage2,
     unknownCapabilities,
     notes: {
       classification: 'heuristic',
@@ -1225,14 +1841,86 @@ function percent(value) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+function renderStage2Markdown(stage2) {
+  const lines = [];
+  const enabled =
+    stage2.enabledPolicies.length === 0
+      ? 'none recorded in the manifest (stage 2 off, or an older manifest)'
+      : stage2.enabledPolicies
+          .map(
+            (key) =>
+              `${key}${stage2.policyVersions[key] ? ` (${stage2.policyVersions[key]})` : ''}`,
+          )
+          .join(', ');
+  const faceToFace = stage2.faceToFace;
+  const clinic = stage2.clinic;
+  const reviews = stage2.reviews;
+  const follow = stage2.follow;
+  const household = stage2.household;
+  const toolCalls = stage2.toolCalls;
+
+  lines.push('## Stage 2 — human life and society (committed facts only)');
+  lines.push('');
+  lines.push(`- Enabled policies: ${enabled}`);
+  lines.push(
+    `- Face to face vs remote DM: ${faceToFace.inPerson} in-person / ${faceToFace.directMessages} DM = **${percent(
+      faceToFace.inPersonShare,
+    )}** (roadmap observation line ≥ ${percent(faceToFace.observationThreshold)}: ${
+      faceToFace.thresholdMet ? 'met' : 'not met'
+    })`,
+  );
+  lines.push(
+    `- Clinic: ${clinic.treatmentCharges} treatment charge(s), revenue ${clinic.revenue}, ${clinic.patients} patient(s); illness started ${clinic.illnessStarted} / ended ${clinic.illnessEnded}${
+      clinic.otherIllnessEvents > 0 ? ` / other ${clinic.otherIllnessEvents}` : ''
+    }`,
+  );
+  lines.push(
+    `- Reviews: ${reviews.total} total (unified ${reviews.unifiedTotal}, legacy market-street ${reviews.legacyMarketStreetTotal}); order facts ${reviews.orderFacts}, non-order facts ${reviews.nonOrderFacts}${
+      reviews.unknownFactKind > 0 ? `, unknown fact kind ${reviews.unknownFactKind}` : ''
+    }; replies ${reviews.replies}`,
+  );
+  lines.push('');
+  lines.push('  | fact kind | reviews |');
+  lines.push('  | --- | ---: |');
+  for (const [kind, count] of Object.entries(reviews.byFactKind)) {
+    if (kind === 'unknown' && count === 0) continue;
+    lines.push(`  | ${kind} | ${count} |`);
+  }
+  lines.push(
+    `- Follow: ${follow.edgeOperations} edge operation(s) (${follow.follows} follow, ${follow.unfollows} unfollow)`,
+  );
+  lines.push(
+    `- Household: ${household.registrations} registration(s), ${household.terminations} termination(s), ${household.costShareSettlements} cost-share execution(s), ${household.successionTriggers} succession trigger(s)`,
+  );
+  if (toolCalls.totalCalls === 0) {
+    lines.push('- Stage 2 tool calls: none observed');
+  } else {
+    const groups = Object.entries(toolCalls.groups)
+      .filter(([, entry]) => entry.calls > 0)
+      .map(
+        ([group, entry]) => `${group} ${entry.calls} (${entry.reads} read, ${entry.writes} write)`,
+      );
+    lines.push(`- Stage 2 tool calls: ${toolCalls.totalCalls} total — ${groups.join('; ')}`);
+  }
+  if (stage2.legacy.stochasticIllnessPhysiologyEvents > 0)
+    lines.push(
+      `- Legacy note: ${stage2.legacy.stochasticIllnessPhysiologyEvents} stage 1 \`stochastic-illness\` physiology event(s) are not counted as the stage 2 illness lifecycle`,
+    );
+  lines.push('');
+  return lines;
+}
+
 function renderMarkdown(analysis) {
-  const { source, totals, requestClasses, strictErrand, wideErrand, wakeReasons } = analysis;
+  const { source, totals, requestClasses, strictErrand, wideErrand, wakeReasons, stage2 } =
+    analysis;
   const lines = [];
   lines.push(`# Brain call mix — ${analysis.town}`);
   lines.push('');
   lines.push('> `脚本` 统计，分类是启发式，证据等级见 `PAPER_ALIGNMENT_MATRIX`.');
   lines.push('');
-  lines.push(`- Rule: \`${analysis.ruleVersion}\``);
+  lines.push(
+    `- Rule: \`${analysis.ruleVersion}\` (stage 1 schema \`${analysis.stage1SchemaVersion}\` fields kept verbatim)`,
+  );
   lines.push(
     `- Journal: ${source.journal.records} records (seq ${source.journal.firstSequence}–${source.journal.lastSequence}), ${source.journal.segments} sealed segment(s), ${source.journal.duplicateSequences} duplicate(s) deduplicated, hash chain **ok**`,
   );
@@ -1325,6 +2013,7 @@ function renderMarkdown(analysis) {
     lines.push(`| ${row.prefix} | ${row.commits} | ${row.requests} | ${row.residents.length} |`);
   }
   lines.push('');
+  lines.push(...renderStage2Markdown(stage2));
   const unknown = Object.entries(analysis.unknownCapabilities);
   if (unknown.length > 0) {
     lines.push('## Unknown capabilities (classified as decision unless a read suffix matched)');

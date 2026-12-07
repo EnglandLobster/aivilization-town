@@ -221,7 +221,7 @@ try {
       code === 0 ? resolve(JSON.parse(out)) : reject(new Error(err || `exit ${code}`)),
     );
   });
-  assert.equal(report.ruleVersion, 'brain-call-mix-v1');
+  assert.equal(report.ruleVersion, 'brain-call-mix-v2');
 
   // Leave a copy-free directory: the assertion above proves the original bytes were not written.
   console.log(

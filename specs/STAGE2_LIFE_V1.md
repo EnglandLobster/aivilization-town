@@ -118,3 +118,8 @@
 
 - **自适应十进制指数**：每个有限 Number 解析为精确 `{mantissa, decimals}`（支持科学计数法到 5e-324），以 cap/付款的最大 decimals（至少 6）统一整数加减，仅最后除以 10^(maxDecimals-6) 向下取整一次。
 - **follow 引用回退预算**：单条超限或空页也按完整 `JSON.stringify` 预算，依次尝试完整引用、精简外层、最小 `{id,authorId,kind,at}` 可寻址引用，确保 350 字符上限下仍返回引用且不标已读。
+
+## Codex Sol 审查修复（r8）
+
+- **大量历史付款**：`maxDecimals` 改为普通循环计算，避免 150,000 条付款触发函数参数栈上限；`nextHouseholdDueAt` 在该规模下仍返回正确边界与 0.85 可用额。
+- **follow 末级回退预算**：引用回退与空页的所有候选（完整引用、精简外层、`{items:[id],total,start,end,revision}`、`{items:[id]}`、`{items:[]}`）都经真实 `JSON.stringify` 预算；极小预算下也返回可寻址引用或 12 字符空体，不触发 runtime 通用截断。

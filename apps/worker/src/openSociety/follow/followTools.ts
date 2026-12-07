@@ -235,18 +235,18 @@ export function executeFollowTool(
         revision: pageResult.revision,
         newItems,
       },
+      { items: [ref] },
+      { items: [] },
     ];
-    page =
-      tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars) ?? tiers[2]!;
+    page = tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars)!;
     selected = acknowledge([]);
   } else if (pageResult.items.length === 0 && JSON.stringify(page).length > maxResultChars) {
-    page = {
+    const tiers: Record<string, unknown>[] = [
+      { items: [], total: pageResult.total, start: pageResult.start, end: pageResult.start },
+      { items: [] },
+    ];
+    page = tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars) ?? {
       items: [],
-      total: pageResult.total,
-      start: pageResult.start,
-      end: pageResult.start,
-      revision: pageResult.revision,
-      newItems,
     };
   }
   const changed = Object.keys(selected.readThrough).length > 0;

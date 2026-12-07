@@ -19,7 +19,11 @@ import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { applyOpenSocietyCommit, initialOpenSocietyState } from './state';
 import { householdContext } from './household/householdContext';
-import { careRemaining, planHouseholdSettlements } from './household/householdSettlement';
+import {
+  careRemaining,
+  nextHouseholdDueAt,
+  planHouseholdSettlements,
+} from './household/householdSettlement';
 import {
   HOUSEHOLD_CARE_HEALTH_THRESHOLD,
   householdCareInterruptSource,
@@ -712,6 +716,54 @@ test('the shared care validator agrees on representable and unrepresentable pair
   expect(validateHouseholdCareTransfer(100, 100_000, 0.000001)).toMatchObject({ ok: true });
   expect(validateHouseholdCareTransfer(1e10, 1e10, 0.000001)).toMatchObject({ ok: false });
   expect(validateHouseholdCareTransfer(100, 1e12, 0.000001)).toMatchObject({ ok: false });
+});
+
+test('150k historical payments do not overflow the argument stack', () => {
+  const carePayments = Object.fromEntries(
+    Array.from({ length: 150_000 }, (_, i) => [
+      `p${i}`,
+      {
+        id: `p${i}`,
+        agreementId: 'big',
+        payerId: 'a',
+        patientId: 'b',
+        amount: 0.000001,
+        amountMicros: 1,
+        at: 0,
+        reason: 'voluntary' as const,
+      },
+    ]),
+  );
+  const registry = {
+    version: 'household-registry-v1' as const,
+    proposals: {},
+    partnerships: {
+      h: {
+        id: 'h',
+        memberIds: ['a', 'b'] as [string, string],
+        since: 0,
+        revision: 1,
+        status: 'active' as const,
+      },
+    },
+    kin: {},
+    agreements: {
+      big: {
+        id: 'big',
+        kind: 'payment-limit' as const,
+        memberIds: ['a', 'b'],
+        terms: { cap: 1, dueAt: 0, intervalMs: 60_000 },
+        signedAt: 0,
+        revision: 2,
+        status: 'active' as const,
+        signedBy: ['a', 'b'],
+        householdId: 'h',
+      },
+    },
+    carePayments,
+  };
+  expect(careRemaining(registry, registry.agreements.big)).toBe(0.85);
+  expect(nextHouseholdDueAt(registry, 0)).toBe(60_000);
 });
 
 test('legacy decimal remainders use exact decimal arithmetic', () => {

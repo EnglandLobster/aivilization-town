@@ -24,7 +24,7 @@ afterEach(() => {
   clean.length = 0;
 });
 
-function town(count = 4) {
+function town(count = 4, maxResultChars?: number) {
   const root = mkdtempSync(join(tmpdir(), 'resident-follow-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
@@ -44,6 +44,7 @@ function town(count = 4) {
   const initialWorld = { ...base.initialWorld, agents };
   const manifest: OpenSocietyManifest = {
     ...base,
+    ...(maxResultChars === undefined ? {} : { policy: { ...base.policy, maxResultChars } }),
     initialWorld,
     worldPolicies: serializableWorldPolicy(base.seed, initialWorld, base.rhythm),
   };
@@ -305,6 +306,46 @@ describe('follow edges and public speech', () => {
     expect(data.truncated).toBeUndefined();
     expect(data.items[0]).toMatchObject({ authorId: b, kind: 'post' });
     expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(1);
+  });
+
+  test('runtime returns a minimal reference under 350 chars and an empty body under 60', () => {
+    const tiny = town(2, 350);
+    const [reader, author] = tiny.ids as [string, string];
+    const spaceId = 's'.repeat(70);
+    const path = 'p'.repeat(180);
+    tiny.ok(author, 'spaces.create', {
+      id: spaceId,
+      title: 'Long id',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    tiny.ok(reader, 'follow.follow', { subjectId: author });
+    tiny.ok(author, 'files.create', { spaceId, path, content: 'x'.repeat(2_000) });
+    tiny.runtime.beginTurn(reader);
+    const result = tiny.runtime.invoke(reader, {
+      name: 'follow.read',
+      arguments: { limit: 1 },
+      requestId: 'tiny-read',
+    });
+    tiny.runtime.finishTurn(reader, { summary: 'tiny' });
+    const data = result.data as { items: { id?: string }[]; truncated?: boolean };
+    expect(result.ok).toBe(true);
+    expect(data.truncated).toBeUndefined();
+    expect(typeof data.items[0]?.id).toBe('string');
+    expect((tiny.ok(reader, 'follow.list', {}) as { newItems: number }).newItems).toBe(1);
+
+    const empty = town(2, 60);
+    const [r2, a2] = empty.ids as [string, string];
+    empty.ok(r2, 'follow.follow', { subjectId: a2 });
+    empty.runtime.beginTurn(r2);
+    const emptyResult = empty.runtime.invoke(r2, {
+      name: 'follow.read',
+      arguments: {},
+      requestId: 'empty-read',
+    });
+    empty.runtime.finishTurn(r2, { summary: 'empty' });
+    expect((emptyResult.data as { items: unknown[] }).items).toEqual([]);
+    expect(JSON.stringify(emptyResult.data).length).toBeLessThanOrEqual(60);
   });
 
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {

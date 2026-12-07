@@ -160,11 +160,9 @@ export function careRemaining(
       ? { mantissa: BigInt(p.amountMicros!), decimals: 6 }
       : decimalNumberLiteral(p.amount),
   );
-  const maxDecimals = Math.max(
-    6,
-    cap.decimals,
-    ...paymentLiterals.map((literal) => literal.decimals),
-  );
+  let maxDecimals = Math.max(6, cap.decimals);
+  for (const literal of paymentLiterals)
+    if (literal.decimals > maxDecimals) maxDecimals = literal.decimals;
   const align = (literal: DecimalLiteral) =>
     literal.mantissa * 10n ** BigInt(maxDecimals - literal.decimals);
   const remainder = align(cap) - paymentLiterals.reduce((sum, literal) => sum + align(literal), 0n);

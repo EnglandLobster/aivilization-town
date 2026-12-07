@@ -4,6 +4,7 @@ import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { residentCapabilityRoute } from './capabilityRoutes';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
+import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
 
 export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -167,8 +168,24 @@ const declarations: readonly Declaration[] = [
   // [STAGE2-T1-ANCHOR] Track T1 only: declare `nearby.look`, the face-to-face statement and
   // `follow.*` here, with features 'resident-nearby' and 'resident-follow'. Wave 0 leaves them out
   // because their tool arrays are empty; `validateCapabilityBoundaries()` rejects an orphan.
-  // [STAGE2-T3-ANCHOR] Track T3 only: declare `reviews.list reviews.attach reviews.reply` here with
-  // feature 'attested-reviews' when its tools land.
+  // [STAGE2-T3-ANCHOR] Track T3 only: `attested-reviews-v1`. These tools are invokable before
+  // Wave 2 spreads `REVIEW_CAPABILITY_TOOLS_V1` into the shared catalog, exactly as the stage 1
+  // body tools were; `validateCapabilityBoundaries` includes `REVIEW_TOOLS_V1` for that reason.
+  declare(
+    'reviews.list reviews.facts',
+    query('information/commerce/governance', 'attested-reviews', [
+      'world-fact',
+      'attributed-claim',
+    ]),
+  ),
+  declare('reviews.attach reviews.reply orders.review-reply', {
+    ...claim('information/commerce/governance', 'attested-reviews', ['reviewEvents']),
+    records: ['attributed-claim', 'world-fact'],
+    changes:
+      'One attributed review, in the author’s own words and with their optional 1-5 stars, attached only to a fact the one FactRef resolver says this viewer may review; or the reviewed party’s one public reply.',
+    neverImplies:
+      'No money, goods, obligation, verdict, edit or second record moves; no average, score, rank or recommendation is made; a fact’s private fields never enter the projection.',
+  }),
   // [STAGE2-T4-ANCHOR] Track T4 only: declare the six `city.*` facade entries here with feature
   // 'city-ledgers'. An act alias routes to an existing command and is not declared twice.
   // [STAGE2-T5-ANCHOR] Track T5 only: declare `household.*` here with feature 'household' when its
@@ -476,7 +493,8 @@ const declarations: readonly Declaration[] = [
     looked(query('commerce', 'market-street', ['world-fact', 'attributed-claim'])),
   ),
   declare('orders.review orders.reply', {
-    ...claim('commerce', 'market-street', ['worldEvents']),
+    // market-street-v1 writes world events; attested-reviews-v1 writes the unified review store.
+    ...claim('commerce', 'market-street', ['worldEvents', 'reviewEvents']),
     changes:
       'Your own public words about one completed order you bought (with your own stars), or your one reply to a review of your sale; it names the order and its register line.',
     neverImplies:
@@ -652,7 +670,7 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
   // Stage 1 Wave 1 body commands are invokable before Wave 2 adds them to the shared catalog;
   // validation still covers them here so a missing declaration fails at startup.
   const all = [...tools];
-  for (const extra of [...BODY_TOOLS_V1, ...TRANSIT_CANCEL_TOOLS_V1])
+  for (const extra of [...BODY_TOOLS_V1, ...TRANSIT_CANCEL_TOOLS_V1, ...REVIEW_TOOLS_V1])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
   const names = new Set(all.map((t) => t.name));
   if (names.size !== all.length) throw new Error('duplicate-capability-name');

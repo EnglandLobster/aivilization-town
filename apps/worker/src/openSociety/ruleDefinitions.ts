@@ -411,6 +411,8 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
   const added: Readonly<Record<string, readonly string[]>> = {
     courts: ['public-procedures', 'exchange'],
     history: ['public-procedures'],
+    // attested-reviews-v1: original statements under the information rule; no reputation score.
+    reviews: ['information'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]

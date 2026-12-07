@@ -76,6 +76,7 @@ import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingE
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
+import { executeReviewTool, REVIEW_TOOLS_BY_NAME_V1 } from './reviews/reviewTools';
 import { executeLogisticsTool } from './logisticsTools';
 import { expireProposals } from '@aivilization/collaboration';
 import { executeCollaborationTool } from './collaborationTools';
@@ -144,6 +145,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.collectiveEvents?.length ||
     effects.sharedRecordsEvents?.length ||
     effects.coordinationEvents?.length ||
+    effects.reviewEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
     effects.cityApps !== undefined ||
@@ -694,7 +696,10 @@ export class OpenSocietyRuntime {
       const definition =
         OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name) ??
         BODY_TOOLS_BY_NAME.get(request.name) ??
-        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name);
+        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
+        // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
+        // the shared catalog, exactly as the stage 1 body tools were.
+        REVIEW_TOOLS_BY_NAME_V1.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -989,6 +994,11 @@ export class OpenSocietyRuntime {
           args,
           this.manifest.policy.addressedWake !== undefined,
         );
+      // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
+      // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
+      // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
+      else if (request.name.startsWith('reviews.'))
+        execution = executeReviewTool(this.state, actorId, request.name, args);
       else
         execution = executeInformationTool({
           state: this.state,

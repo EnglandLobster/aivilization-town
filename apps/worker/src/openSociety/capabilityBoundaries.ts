@@ -4,6 +4,7 @@ import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
 import { residentCapabilityRoute } from './capabilityRoutes';
 import { BODY_TOOLS_V1 } from './body/bodyCatalog';
 import { TRANSIT_CANCEL_TOOLS_V1 } from './transitCatalog';
+import { CITY_APP_CAPABILITY_TOOLS_V1 } from './cityApps/cityAppTools';
 
 export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -171,6 +172,34 @@ const declarations: readonly Declaration[] = [
   // feature 'attested-reviews' when its tools land.
   // [STAGE2-T4-ANCHOR] Track T4 only: declare the six `city.*` facade entries here with feature
   // 'city-ledgers'. An act alias routes to an existing command and is not declared twice.
+  declare('city.query', {
+    ...looked(
+      query('economy/commerce/information/governance/society', 'city-ledgers', [
+        'world-fact',
+        'attributed-claim',
+        'authority',
+      ]),
+    ),
+    changes:
+      'Authorized observation of one app view: public facts and per-band review counts, newest first by time then ID, with the total and page positions counted on the committed revision.',
+    neverImplies:
+      'Reading is not agreement, does not reveal another party’s private facts, and never produces an average, score, ranking or recommendation.',
+  }),
+  declare('city.act', {
+    ...resource('economy/commerce/information/governance/society/credit', 'city-ledgers'),
+    records: ['world-fact', 'attributed-claim'],
+    changes:
+      'The exact existing capability the catalogue entry names, under the authenticated caller’s identity: the facade rewrites the request before dispatch, so checks, events and state are the same as the old path.',
+    neverImplies:
+      'No second implementation, no new money, title, permission or authority, and no operation the underlying capability would refuse.',
+  }),
+  declare('city.review', {
+    ...claim('information', 'attested-reviews', ['informationEvents']),
+    changes:
+      'One review attached to one existing verified fact, or one reply by the reviewed party, in the single shared review record; the text is the author’s own words and stars are the author’s own.',
+    neverImplies:
+      'No second copy, no fact is created or changed, no average, score, ranking or recommendation, and no eligibility the fact resolver would refuse.',
+  }),
   // [STAGE2-T5-ANCHOR] Track T5 only: declare `household.*` here with feature 'household' when its
   // tools land.
   declare(
@@ -649,10 +678,14 @@ export function capabilityBoundary(tool: OpenToolDefinition) {
   };
 }
 export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[]) {
-  // Stage 1 Wave 1 body commands are invokable before Wave 2 adds them to the shared catalog;
-  // validation still covers them here so a missing declaration fails at startup.
   const all = [...tools];
-  for (const extra of [...BODY_TOOLS_V1, ...TRANSIT_CANCEL_TOOLS_V1])
+  // Stage 1 body commands and the Stage 2 city facade are invokable before Wave 2 adds them to the
+  // shared catalog; validation still covers them here so a missing declaration fails at startup.
+  for (const extra of [
+    ...BODY_TOOLS_V1,
+    ...TRANSIT_CANCEL_TOOLS_V1,
+    ...CITY_APP_CAPABILITY_TOOLS_V1,
+  ])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
   const names = new Set(all.map((t) => t.name));
   if (names.size !== all.length) throw new Error('duplicate-capability-name');

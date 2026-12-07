@@ -9,6 +9,7 @@ import {
   openRequestsOf,
   pendingInvitations,
 } from './contextIndexes';
+import { signpostLinesFor } from './cityApps/signpostRegistry';
 export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: number) {
   const items: {
     kind: string;
@@ -111,6 +112,11 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
     version: 'resident-attention-v2',
     items: selected,
     total: items.length,
+    // city-apps-v2: the six app signposts merged with this resident's one follow line. Absent in
+    // towns that run city-apps-v1, so their wake context stays byte-for-byte unchanged.
+    ...(s.cityLedgers === undefined
+      ? {}
+      : { cityApps: { signposts: signpostLinesFor({ actorId, state: s }) } }),
     sections: sections.map((section, i) => ({
       section,
       total: queues[i]!.length,

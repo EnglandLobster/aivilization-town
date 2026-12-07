@@ -502,9 +502,94 @@ function commerceLines(r: PublicRegistriesState, numbers: readonly number[] | un
   const at = (i: number) => line(numbers ? numbers[i]! : i + 1);
   return { total, at };
 }
+
+/** Whether this line names the viewer as one of its parties. */
+function isParty(line: CommerceFact, actorId: string) {
+  return line.buyerId === actorId || line.sellerId === actorId || line.borrowerId === actorId;
+}
+const roundPrice = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * D7 (`city-apps-v2`): the public register line as a non-party sees it. Only the anonymous price
+ * of a transaction is public — the good, quantity, unit price and date; parties, the order total and
+ * refund/private details are not. A loan-default line carries no goods, so nothing but its kind and
+ * date is public. This is a whitelist construction, never a copy-then-delete of the source object.
+ */
+export function publicCommerceLine(
+  state: OpenSocietyState,
+  line: CommerceFact,
+  actorId: string,
+  /** False keeps the historical `public-registries-v1` full line byte-for-byte. */
+  anonymize: boolean,
+): Record<string, unknown> {
+  if (!anonymize || isParty(line, actorId)) return { ...line };
+  if (line.orderId === undefined)
+    return { id: line.id, n: line.n, kind: line.kind, at: line.at, revision: line.revision };
+  const order = state.world.residentCommerce?.orders[line.orderId];
+  if (order === undefined)
+    return { id: line.id, n: line.n, kind: line.kind, at: line.at, revision: line.revision };
+  const unitPrice = order.quantity > 0 ? roundPrice(order.total / order.quantity) : undefined;
+  return {
+    id: line.id,
+    n: line.n,
+    kind: line.kind,
+    at: line.at,
+    revision: line.revision,
+    commodity: order.commodity,
+    quantity: order.quantity,
+    ...(unitPrice === undefined ? {} : { unitPrice }),
+  };
+}
+
+/** Every public register line, in commit order (oldest first), projected for this viewer. */
+export function commerceRegistryLines(
+  state: OpenSocietyState,
+  actorId: string,
+  anonymize: boolean,
+): readonly Record<string, unknown>[] {
+  const r = state.publicRegistries;
+  if (!r) return [];
+  const lines: Record<string, unknown>[] = [];
+  for (let n = 1; n <= r.commerce.total; n++) {
+    const line = commerceLineById(r, `commerce-${n}`);
+    if (line !== undefined) lines.push(publicCommerceLine(state, line, actorId, anonymize));
+  }
+  return lines;
+}
+
+/**
+ * The public register as a newest-first page. `anonymize` is D7: on a `city-apps-v2` town a
+ * non-party sees the anonymous price line only, while a party still sees their own full record.
+ * O(page).
+ */
+export function commerceRegistryPage(
+  state: OpenSocietyState,
+  actorId: string,
+  options: {
+    readonly residentId?: string;
+    readonly offset?: number;
+    readonly limit?: number;
+    readonly anonymize: boolean;
+  },
+): { readonly items: readonly Record<string, unknown>[]; readonly total: number } {
+  const r = state.publicRegistries;
+  if (!r) throw new ToolRefusal('public-registries-not-enabled');
+  const offset = options.offset ?? 0;
+  const limit = options.limit ?? 10;
+  const { total, at } = commerceLines(
+    r,
+    options.residentId ? (r.commerce.byResident[options.residentId] ?? []) : undefined,
+  );
+  const items: Record<string, unknown>[] = [];
+  for (let i = total - 1 - offset; i >= 0 && items.length < limit; i--)
+    items.push(publicCommerceLine(state, at(i), actorId, options.anonymize));
+  return { items, total };
+}
+
 /**
  * `town orders registry` and `town collectives directory`: the official registers, newest first,
  * paged; each read is O(page). Reading a whole register moves the reader's signpost count to 0.
+ * Under `city-apps-v2` (D7) the commerce register is anonymous for non-parties.
  */
 export function executeRegistryTool(
   state: OpenSocietyState,
@@ -523,15 +608,27 @@ export function executeRegistryTool(
   };
   if (name === 'orders.registry') {
     const resident = stringArg(args, 'residentId');
-    const { total, at } = commerceLines(
-      r,
-      resident ? (r.commerce.byResident[resident] ?? []) : undefined,
-    );
+    const residentId = resident === '' ? undefined : resident;
+    const cityLedgers = state.cityLedgers !== undefined;
+    // D7: another resident's transactions are not a per-person public list; only your own filter is
+    // exact, and a non-party filter would turn the register into a side channel.
+    if (cityLedgers && residentId !== undefined && residentId !== actorId)
+      throw new ToolRefusal('registry-resident-filter-own-only');
+    const page = commerceRegistryPage(state, actorId, {
+      ...(residentId === undefined ? {} : { residentId }),
+      offset,
+      limit,
+      anonymize: cityLedgers,
+    });
     return {
       data: {
-        ...newestFirst(total, at),
+        items: page.items,
+        total: page.total,
+        nextOffset: offset + limit < page.total ? offset + limit : null,
         source: 'committed-commerce-and-credit-facts',
-        note: 'Facts as committed: parties, kind, amount, time. Each line keeps its id. Not a rating; what it means is for you to judge.',
+        note: cityLedgers
+          ? 'Facts as committed, public as anonymous prices: good, quantity, unit price and date. Parties are shown only to the parties themselves; order totals and private details are never in the public view. Each line keeps its id. Not a rating.'
+          : 'Facts as committed: parties, kind, amount, time. Each line keeps its id. Not a rating; what it means is for you to judge.',
       },
       effects: placeReadEffects(state, actorId, 'commerce'),
     };

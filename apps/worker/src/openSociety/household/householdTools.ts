@@ -2,6 +2,7 @@ import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  validateHouseholdCareTransfer,
   enableResidentSuccessionEvent,
   enableResidentSuccessionPersonalCashEvent,
   residentSuccessionArrangementEvent,
@@ -765,8 +766,8 @@ export function executeHouseholdTool(
     const amount = amountMicros / 1_000_000;
     const previousBalance = balance;
     const patientBalance = state.world.agents[patientId]!.balance;
-    if (patientBalance + amount === patientBalance)
-      throw new ToolRefusal('household-care-unrepresentable-amount');
+    const checked = validateHouseholdCareTransfer(previousBalance, patientBalance, amount);
+    if (!checked.ok) throw new ToolRefusal(checked.reason);
     const worldEvent = createEventEnvelope({
       id: `${requestId}:care`,
       simulationId: manifest.simulationId,
@@ -778,9 +779,9 @@ export function executeHouseholdTool(
         beneficiaryId: patientId,
         amount,
         payerPreviousBalance: previousBalance,
-        payerNextBalance: previousBalance - amount,
+        payerNextBalance: checked.payerAfter,
         beneficiaryPreviousBalance: patientBalance,
-        beneficiaryNextBalance: patientBalance + amount,
+        beneficiaryNextBalance: checked.beneficiaryAfter,
         reason: 'household-care-payment' as const,
       },
     });
@@ -790,6 +791,7 @@ export function executeHouseholdTool(
       payerId: actorId,
       patientId,
       amount,
+      amountMicros,
       at,
       reason: 'voluntary' as const,
     };

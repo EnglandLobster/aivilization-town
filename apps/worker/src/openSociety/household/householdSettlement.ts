@@ -1,5 +1,10 @@
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
-import { publicHousingSource, type WorldEvent, type WorldProjection } from '@aivilization/world';
+import {
+  publicHousingSource,
+  validateHouseholdCareTransfer,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
 import type { OpenAgentHouseholdPolicy } from '@aivilization/agent-runtime';
 import { activeKinIdsOf, activePartnersOf } from './householdRegistry';
 import type {
@@ -126,19 +131,22 @@ export function careRemaining(
 ): number {
   const capMicros = Number.isSafeInteger(agreement.terms.capMicros)
     ? agreement.terms.capMicros!
-    : Math.max(0, Math.round((agreement.terms.cap ?? 0) * HOUSEHOLD_MICROS));
-  let exactMicros = 0;
-  let legacyAmount = 0;
-  for (const p of Object.values(registry.carePayments ?? {})) {
-    if (p.agreementId !== agreement.id || !(Number.isFinite(p.amount) && p.amount > 0)) continue;
-    const scaled = p.amount * HOUSEHOLD_MICROS;
-    const rounded = Math.round(scaled);
-    if (Math.abs(scaled - rounded) < 1e-6) exactMicros += rounded;
-    else legacyAmount += p.amount;
+    : undefined;
+  const payments = Object.values(registry.carePayments ?? {}).filter(
+    (p) => p.agreementId === agreement.id && Number.isFinite(p.amount) && p.amount > 0,
+  );
+  const allExact =
+    capMicros !== undefined && payments.every((p) => Number.isSafeInteger(p.amountMicros));
+  if (allExact) {
+    const spent = payments.reduce((sum, p) => sum + p.amountMicros!, 0);
+    return fromMicros(Math.max(0, capMicros - spent));
   }
-  // A historical sub-micro payment consumes at least one micro: ceil, not round.
-  const legacyMicros = legacyAmount > 0 ? Math.ceil(legacyAmount * HOUSEHOLD_MICROS - 1e-9) : 0;
-  return fromMicros(Math.max(0, capMicros - exactMicros - legacyMicros));
+  // Historical rows were not signed with checked micro units: subtract the actual cumulative
+  // spend in currency and floor conservatively. Never round a cap up or round a fraction into a
+  // whole micro.
+  const capRaw = Number.isFinite(agreement.terms.cap ?? 0) ? (agreement.terms.cap ?? 0) : 0;
+  const spentRaw = payments.reduce((sum, p) => sum + p.amount, 0);
+  return fromMicros(Math.max(0, Math.floor(Math.max(0, capRaw - spentRaw) * HOUSEHOLD_MICROS)));
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */
@@ -375,7 +383,9 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
       const beneficiaryPrevious = balanceOf(patientId);
-      if (beneficiaryPrevious + fromMicros(paid) === beneficiaryPrevious) continue;
+      const amount = fromMicros(paid);
+      const checked = validateHouseholdCareTransfer(previousBalance, beneficiaryPrevious, amount);
+      if (!checked.ok) continue;
       worldEvents.push(
         createEventEnvelope({
           id,
@@ -386,17 +396,17 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
           payload: {
             payerId,
             beneficiaryId: patientId,
-            amount: fromMicros(paid),
+            amount,
             payerPreviousBalance: previousBalance,
-            payerNextBalance: previousBalance - fromMicros(paid),
+            payerNextBalance: checked.payerAfter,
             beneficiaryPreviousBalance: beneficiaryPrevious,
-            beneficiaryNextBalance: beneficiaryPrevious + fromMicros(paid),
+            beneficiaryNextBalance: checked.beneficiaryAfter,
             reason: 'household-care-payment' as const,
           },
         }),
       );
-      balances.set(payerId, previousBalance - fromMicros(paid));
-      balances.set(patientId, beneficiaryPrevious + fromMicros(paid));
+      balances.set(payerId, checked.payerAfter);
+      balances.set(patientId, checked.beneficiaryAfter);
       remaining -= paid;
       const payment: HouseholdCarePayment = {
         id,
@@ -404,6 +414,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
         payerId,
         patientId,
         amount: fromMicros(paid),
+        amountMicros: paid,
         at: input.at,
         reason: 'agreement',
         period: period.period,

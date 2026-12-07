@@ -1,3 +1,4 @@
+import { validateHouseholdCareTransfer } from './householdCareTransfer';
 import { applyResidentVitalityProjection } from './residentVitality';
 import type { ResidentVitalityPolicy } from '@aivilization/society';
 import { applyResidentEstateProjection } from './residentEstate';
@@ -2251,27 +2252,20 @@ function applyWorldEventUnobserved(
       const beneficiary = projection.agents[p.beneficiaryId];
       if (!payer || !beneficiary || p.payerId === p.beneficiaryId)
         throw new Error('household-care-agent-missing');
+      const checked = validateHouseholdCareTransfer(
+        p.payerPreviousBalance,
+        p.beneficiaryPreviousBalance,
+        p.amount,
+      );
       if (
-        !Number.isFinite(p.amount) ||
-        p.amount <= 0 ||
-        ![
-          p.payerPreviousBalance,
-          p.payerNextBalance,
-          p.beneficiaryPreviousBalance,
-          p.beneficiaryNextBalance,
-        ].every((n) => Number.isFinite(n) && n >= 0) ||
+        !checked.ok ||
+        ![p.payerNextBalance, p.beneficiaryNextBalance].every(
+          (n) => Number.isFinite(n) && n >= 0,
+        ) ||
         payer.balance !== p.payerPreviousBalance ||
         beneficiary.balance !== p.beneficiaryPreviousBalance ||
-        p.payerNextBalance !== p.payerPreviousBalance - p.amount ||
-        p.beneficiaryNextBalance !== p.beneficiaryPreviousBalance + p.amount ||
-        p.payerNextBalance < 0 ||
-        !(p.payerNextBalance < p.payerPreviousBalance) ||
-        !(p.beneficiaryNextBalance > p.beneficiaryPreviousBalance) ||
-        Math.abs(
-          p.payerPreviousBalance -
-            p.payerNextBalance -
-            (p.beneficiaryNextBalance - p.beneficiaryPreviousBalance),
-        ) > 1e-12
+        p.payerNextBalance !== checked.payerAfter ||
+        p.beneficiaryNextBalance !== checked.beneficiaryAfter
       )
         throw new Error('invalid-household-care-transfer');
       return {

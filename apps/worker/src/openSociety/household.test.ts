@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import { asLocationId, asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
+  validateHouseholdCareTransfer,
   createWorldProjection,
   emptyResidentExitState,
   householdEstateClaims,
@@ -495,6 +496,22 @@ test('a first will after an unrelated death can activate cash and expose full te
   ).toBe(3);
 });
 
+test('a household-only town still commits care recovery with the meal', () => {
+  const t = town({
+    count: 2,
+    bodies: { 0: { energy: 100, satiety: 13, health: 100 } },
+  });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  t.advance(1);
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 1, active: true });
+  t.ok(a, 'world.eat', { commodityName: 'Apple', quantity: 2 });
+  t.reopen();
+  expect(t.r.state.households!.careEpisodes![a]!.active).toBe(false);
+  for (let i = 0; i < 72; i += 1) t.advance(HOUR);
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 2, active: true });
+});
+
 test('a recovery is durable in the meal commit and survives an immediate reopen', () => {
   const t = town({
     count: 2,
@@ -689,6 +706,49 @@ test('a wallet just below one unit cannot pay one unit and never goes negative',
     'household-care-payment-requires-funds',
   );
   expect(t.w.agents[a]!.balance).toBe(0.9999999999999999);
+});
+
+test('the shared care validator agrees on representable and unrepresentable pairs', () => {
+  expect(validateHouseholdCareTransfer(100, 100_000, 0.000001)).toMatchObject({ ok: true });
+  expect(validateHouseholdCareTransfer(1e10, 1e10, 0.000001)).toMatchObject({ ok: false });
+  expect(validateHouseholdCareTransfer(100, 1e12, 0.000001)).toMatchObject({ ok: false });
+});
+
+test('legacy caps are floored from raw spend, never rounded up', () => {
+  const agreement = (cap: number) => ({
+    id: 'p',
+    kind: 'payment-limit' as const,
+    memberIds: ['a', 'b'],
+    terms: { cap },
+    signedAt: 0,
+    revision: 2,
+    status: 'active' as const,
+    signedBy: ['a', 'b'],
+    householdId: 'h',
+  });
+  const registry = {
+    version: 'household-registry-v1' as const,
+    proposals: {},
+    partnerships: {},
+    kin: {},
+    agreements: {},
+  };
+  expect(careRemaining(registry, agreement(0.0000006))).toBe(0);
+  const paid = {
+    ...registry,
+    carePayments: {
+      p: {
+        id: 'p',
+        agreementId: 'p',
+        payerId: 'a',
+        patientId: 'b',
+        amount: 0.0000010000005,
+        at: 0,
+        reason: 'voluntary' as const,
+      },
+    },
+  };
+  expect(careRemaining(paid, agreement(0.000002))).toBe(0);
 });
 
 test('historical sub-micro care payments consume the cap cumulatively', () => {

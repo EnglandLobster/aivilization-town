@@ -173,6 +173,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.arrivals?.length ||
     effects.placeReads?.length ||
     effects.inPersonStatements?.length ||
+    effects.householdEvents?.length ||
     effects.cityApps !== undefined ||
     effects.governanceRollCall !== undefined ||
     effects.effectOrder !== undefined,
@@ -1139,7 +1140,10 @@ export class OpenSocietyRuntime {
     // interrupt detection. It is only needed when one of those features is enabled; interrupt-only
     // towns need it too, because body-threshold compares this post-state with the previous one.
     const afterBase =
-      changed && (this.state.body !== undefined || this.state.interrupts !== undefined)
+      changed &&
+      (this.state.body !== undefined ||
+        this.state.interrupts !== undefined ||
+        this.state.household !== undefined)
         ? applyOpenSocietyEffects(this.state, baseEffects)
         : undefined;
     // A direct leave/cancel followed by an independent restart must invalidate the old `started`
@@ -1157,7 +1161,7 @@ export class OpenSocietyRuntime {
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
-    const effects =
+    let effects =
       changed &&
       this.state.interrupts !== undefined &&
       afterBase !== undefined &&
@@ -1184,6 +1188,12 @@ export class OpenSocietyRuntime {
         instruction: 'Result exceeds the configured budget. Reduce limit or read one record.',
         originalCharacters: JSON.stringify(data).length,
       };
+      // A truncated read must never acknowledge content the resident did not receive.
+      if (request.name === 'follow.read') {
+        const { followEdges: dropped, ...rest } = effects;
+        void dropped;
+        effects = rest;
+      }
     }
     const result: OpenToolResult = {
       ok: error === undefined,

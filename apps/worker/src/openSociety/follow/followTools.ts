@@ -197,7 +197,8 @@ export function executeFollowTool(
   }
   const page = { ...envelope(visible), readThrough: {} };
   const cursors = { ...(follow.cursors[actorId] ?? {}) };
-  const readThrough: Record<string, ReturnType<typeof acknowledgeFollowItems>> = {};
+  const readThrough: Record<string, { readonly acknowledged: number; readonly floorAt: number }> =
+    {};
   const speechByAuthor = new Map<string, typeof all>();
   for (const item of all) {
     const list = speechByAuthor.get(item.authorId) ?? [];
@@ -211,7 +212,10 @@ export function executeFollowTool(
     const prior = followStateOf(state).cursors[actorId]?.[id];
     const next = acknowledgeFollowItems(subjectItems, prior, onPage);
     cursors[id] = next;
-    readThrough[id] = next;
+    readThrough[id] = {
+      acknowledged: onPage.length,
+      floorAt: typeof next === 'number' ? next : 'floorAt' in next ? next.floorAt : next.at,
+    };
   }
   const changed = Object.keys(readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed

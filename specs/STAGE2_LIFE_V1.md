@@ -101,3 +101,10 @@
 - **Stage 1 结构**：`budgetSuppressed` 只在 Stage 2 社交预算策略开启时写入；Stage 1 pending 对象逐键保持旧结构。
 - **照护发作原子性**：命令提交和推进在落盘前用同一后置状态派生 episode 转移并合并进同一 `effects`，不再依赖第二个提交；崩溃后重开不会丢恢复。
 - **follow 响应预算**：`follow.read` 使用该镇真实 `maxResultChars` 对完整 JSON 外层响应逐条预算；单条装不下时返回可寻址引用且不标已读。
+
+## Codex Sol 审查修复（r5）
+
+- **共享照护转账校验**：`@aivilization/world` 的 `validateHouseholdCareTransfer` 同时用于自愿照护、定期照护和 reducer；要求双方实际变动均非零且与授权金额在 1e-9 内一致，不可表示时写入前拒绝/跳过。
+- **历史上限纯浮点保守向下**：新条款/付款持久化 `capMicros`/`amountMicros`；只要历史记录缺少任一整数微单位字段，就按 `cap - 实际累计支出` 的原始浮点结果向下取整，不把 cap 进位、不把容差内分数归整。
+- **仅 household 镇**：`afterBase` 与 `domainChanged` 都考虑 household，命令同提交落账照护恢复。
+- **follow 最终预算**：页面预算包含最终 `readThrough` 元数据；`follow.read` 的截断安全网会在 runtime 替换响应时丢弃该次游标写入。

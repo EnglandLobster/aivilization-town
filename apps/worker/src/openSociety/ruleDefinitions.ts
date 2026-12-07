@@ -411,6 +411,10 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
   const added: Readonly<Record<string, readonly string[]>> = {
     courts: ['public-procedures', 'exchange'],
     history: ['public-procedures'],
+    // Stage 2 T1: presence is a body-time fact; following reads the information rules. These map
+    // to existing reviewed rules, so the rulebook itself and its version do not change.
+    nearby: ['information', 'body-time-space'],
+    follow: ['information'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]

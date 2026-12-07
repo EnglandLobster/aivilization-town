@@ -4,8 +4,7 @@
  * persisted fact is when the resident's current stay at a place began. Everything is bounded and
  * sorted by arrival time, then ID, so a look at one place touches only the people there.
  *
- * Wave 0 fixes the shapes and leaves the index empty; Track T1 fills `nearbyIndex.ts` and its tools.
- * Evidence level: `脚本`.
+ * Track T1 fills the index and tools. Evidence level: `脚本`.
  */
 
 /** The persisted arrival fact of one resident's current stay. */
@@ -82,4 +81,24 @@ export type InPersonStatement = {
   readonly locationId: string;
   readonly at: number;
   readonly chars: number;
+  /**
+   * The speaker's own words. Only the speaker and the recipients may read this; every public
+   * projection (the nearby view, another resident's tools) omits it.
+   */
+  readonly content: string;
 };
+
+/** The durable face-to-face statements of a town with `resident-nearby-v1`. */
+export type InPersonState = {
+  readonly version: 'resident-in-person-v1';
+  /** Newest statements are found by `at`, then ID; this table is never ordered for display. */
+  readonly statements: Readonly<Record<string, InPersonStatement>>;
+};
+
+export const emptyInPersonState = (): InPersonState => ({
+  version: 'resident-in-person-v1',
+  statements: {},
+});
+
+/** How long after a statement a bystander still sees the pair as speaking (display only). */
+export const IN_PERSON_VISIBLE_MS = 5 * 60_000;

@@ -98,6 +98,8 @@ import { validInformationId } from '@aivilization/information';
 import { executeCommunicationTool } from './communicationTools';
 import { CITY_APPS_VERSION } from '@aivilization/content';
 import { prepareCityAppInstallation } from './cityApps';
+import { routeCityAppAct, CITY_APP_TOOLS_BY_NAME_V1 } from './cityApps/cityAppTools';
+import { executeCityAppTool } from './cityApps/cityAppExecute';
 import {
   OPEN_SOCIETY_TOOLS,
   OPEN_SOCIETY_TOOLS_BY_NAME,
@@ -670,6 +672,12 @@ export class OpenSocietyRuntime {
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
       return this.failure('historical-request-id');
+    // city-apps-v2 (RFC D4): an app act is an alias, not a second implementation. Rewrite it to the
+    // exact catalogued capability before the request is fingerprinted, journalled or dispatched, so
+    // the app path and the old path produce the same entry, world events and resulting state.
+    const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
+    if (routed !== undefined && 'error' in routed) return this.failure(routed.error);
+    if (routed !== undefined) request = routed.request;
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
     if (cached !== undefined)
@@ -706,6 +714,9 @@ export class OpenSocietyRuntime {
     try {
       const definition =
         OPEN_SOCIETY_TOOLS_BY_NAME.get(request.name) ??
+        // city-apps-v2 stays outside catalogue v90 until Wave 2; the facade tools are still
+        // resolvable for their own query/review dispatch (an act was already rewritten above).
+        CITY_APP_TOOLS_BY_NAME_V1.get(request.name) ??
         BODY_TOOLS_BY_NAME.get(request.name) ??
         NEARBY_TOOLS_BY_NAME.get(request.name) ??
         FOLLOW_TOOLS_BY_NAME.get(request.name) ??
@@ -1018,7 +1029,17 @@ export class OpenSocietyRuntime {
       // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
       else if (request.name.startsWith('reviews.'))
         execution = executeReviewTool(this.state, actorId, request.name, args);
-      // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
+      // [STAGE2-T4-ANCHOR] Track T4 only: six city app ledgers (query / act / review). `city.act`
+      // was rewritten to an existing capability before the request fingerprint, so it never
+      // reaches this branch.
+      else if (request.name.startsWith('city.'))
+        execution = executeCityAppTool({
+          state: this.state,
+          actorId,
+          requestId: request.requestId,
+          name: request.name,
+          args,
+        });
       // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
       // Each remaining track inserts its own `else if` immediately above the information fallback,
       // so no two tracks touch the same region of the dispatch.

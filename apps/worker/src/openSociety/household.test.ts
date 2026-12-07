@@ -746,6 +746,7 @@ test('legacy decimal remainders use exact decimal arithmetic', () => {
   });
   expect(careRemaining({ ...base, carePayments: payment(0.2) }, agreement(0.3))).toBe(0.1);
   expect(careRemaining(base, agreement(0.0000049999999999999996))).toBe(0.000004);
+  expect(careRemaining({ ...base, carePayments: payment(1e-25) }, agreement(0.000001))).toBe(0);
 });
 
 test('legacy caps are floored from raw spend, never rounded up', () => {

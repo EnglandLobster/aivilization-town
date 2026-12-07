@@ -111,10 +111,10 @@
 
 ## Codex Sol 审查修复（r6）
 
-- **照护上限 BigInt 十进制**：`decimalNumberToScaledBigInt` 直接解析数值的十进制字面量（含科学计数法）到 10^24 缩放整数；cap 与已付款（有 `capMicros`/`amountMicros` 则用整数微单位）相减后精确整除 10^18 得可付微单位。0.3−0.2 精确 0.1，`4.9999999999999996e-6` 精确 4 micros，历史 0.0000006/0.000002−0.0000010000005/0.000001−0.0000004 均为 0。
+- **照护上限 BigInt 十进制**：每个有限 Number 解析为精确十进制 `{mantissa, decimals}`，按共同最大 decimals 统一整数相减后再整除为微单位。0.3−0.2 精确 0.1，`4.9999999999999996e-6` 精确 4 micros，历史 0.0000006/0.000002−0.0000010000005/0.000001−0.0000004 均为 0。
 - **follow 完整最终预算**：逐条试装时同时构造真实最终 `readThrough` 与全部外层字段，直接以 `JSON.stringify(candidate).length` 对照该镇真实 `maxResultChars`；只确认实际装入并返回的条目，runtime 截断安全网继续丢弃游标效果。
 
-## Codex Sol 审查修复（r6）
+## Codex Sol 审查修复（r7）
 
-- **照护上限十进制 BigInt**：`decimalNumberToScaledBigInt` 解析数值十进制字面量到 10^24 缩放整数；cap/已付款若有整数微单位则直接换算，否则用精确十进制缩放后相减，再整除 10^18 向下取整。0.3−0.2 精确为 0.1；`4.9999999999999996e-6` 精确为 4 micros；历史 0.0000006、0.000002−0.0000010000005、0.000001−0.0000004 均为 0。
-- **follow 完整最终响应预算**：逐条试装时构造真实最终 `readThrough`、items、total/start/end/revision/newItems 与全部外层字段，直接对 `JSON.stringify(candidate)` 与镇真实 `maxResultChars` 比较；只确认实际装入的正文条目，runtime 截断安全网保留。
+- **自适应十进制指数**：每个有限 Number 解析为精确 `{mantissa, decimals}`（支持科学计数法到 5e-324），以 cap/付款的最大 decimals（至少 6）统一整数加减，仅最后除以 10^(maxDecimals-6) 向下取整一次。
+- **follow 引用回退预算**：单条超限或空页也按完整 `JSON.stringify` 预算，依次尝试完整引用、精简外层、最小 `{id,authorId,kind,at}` 可寻址引用，确保 350 字符上限下仍返回引用且不标已读。

@@ -53,19 +53,24 @@ const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
 /** Historical signed terms may not be micro-aligned; settle them deterministically, never throw. */
 const settlementMicros = (value: number) =>
   Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
-/** Parse a finite JS number's decimal literal (including exponent form) into a scaled BigInt. */
-export function decimalNumberToScaledBigInt(value: number, scaleDigits = 24): bigint {
-  if (!Number.isFinite(value)) return 0n;
+/** Exact decimal literal of a finite Number: value = mantissa / 10^decimals, with no truncation. */
+export type DecimalLiteral = { readonly mantissa: bigint; readonly decimals: number };
+
+export function decimalNumberLiteral(value: number): DecimalLiteral {
+  if (!Number.isFinite(value)) return { mantissa: 0n, decimals: 0 };
   const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value.toString());
-  if (!match) return 0n;
+  if (!match) return { mantissa: 0n, decimals: 0 };
   const sign = match[1] === '-' ? -1n : 1n;
   const integer = match[2]!;
   const fraction = match[3] ?? '';
   const exponent = Number(match[4] ?? 0);
-  const digits = BigInt(`${integer}${fraction}` || '0');
-  const power = scaleDigits + exponent - fraction.length;
-  if (power >= 0) return sign * digits * 10n ** BigInt(power);
-  return sign * (digits / 10n ** BigInt(-power));
+  let mantissa = sign * BigInt(`${integer}${fraction}` || '0');
+  let decimals = fraction.length - exponent;
+  if (decimals < 0) {
+    mantissa *= 10n ** BigInt(-decimals);
+    decimals = 0;
+  }
+  return { mantissa, decimals };
 }
 
 /** The micros a live balance can actually pay without inventing currency or rounding it up. */
@@ -144,20 +149,28 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
-  const microScale = 10n ** 18n;
-  const capScaled = Number.isSafeInteger(agreement.terms.capMicros)
-    ? BigInt(agreement.terms.capMicros!) * microScale
-    : decimalNumberToScaledBigInt(agreement.terms.cap ?? 0, 24);
-  let spentScaled = 0n;
-  for (const p of Object.values(registry.carePayments ?? {})) {
-    if (p.agreementId !== agreement.id) continue;
-    spentScaled += Number.isSafeInteger(p.amountMicros)
-      ? BigInt(p.amountMicros!) * microScale
-      : decimalNumberToScaledBigInt(p.amount, 24);
-  }
-  const remainder = capScaled - spentScaled;
+  const cap = Number.isSafeInteger(agreement.terms.capMicros)
+    ? { mantissa: BigInt(agreement.terms.capMicros!), decimals: 6 }
+    : decimalNumberLiteral(agreement.terms.cap ?? 0);
+  const payments = Object.values(registry.carePayments ?? {}).filter(
+    (p) => p.agreementId === agreement.id,
+  );
+  const paymentLiterals = payments.map((p) =>
+    Number.isSafeInteger(p.amountMicros)
+      ? { mantissa: BigInt(p.amountMicros!), decimals: 6 }
+      : decimalNumberLiteral(p.amount),
+  );
+  const maxDecimals = Math.max(
+    6,
+    cap.decimals,
+    ...paymentLiterals.map((literal) => literal.decimals),
+  );
+  const align = (literal: DecimalLiteral) =>
+    literal.mantissa * 10n ** BigInt(maxDecimals - literal.decimals);
+  const remainder = align(cap) - paymentLiterals.reduce((sum, literal) => sum + align(literal), 0n);
   if (remainder <= 0n) return 0;
-  return Number(remainder / microScale) / HOUSEHOLD_MICROS;
+  // One final floor from the shared decimal scale into whole micros.
+  return Number(remainder / 10n ** BigInt(maxDecimals - 6)) / HOUSEHOLD_MICROS;
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */

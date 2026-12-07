@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { createOpenSocietyManifest, serializableWorldPolicy } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
+import { executeFollowTool } from './followTools';
 import {
   acknowledgeFollowItems,
   allFollowableSpeech,
@@ -279,6 +280,31 @@ describe('follow edges and public speech', () => {
     expect((ok(reader, 'follow.list', {}) as { newItems: number }).newItems).toBe(
       30 - page.items.length,
     );
+  });
+
+  test('a tiny response budget returns an addressable reference without acknowledging it', () => {
+    const { runtime, ids, ok } = town(2);
+    const [a, b] = ids as [string, string];
+    ok(b, 'spaces.create', {
+      id: 'space-tiny',
+      title: 'Tiny',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    ok(a, 'follow.follow', { subjectId: b });
+    ok(b, 'files.create', {
+      spaceId: 'space-tiny',
+      path: 'posts/long',
+      content: 'x'.repeat(2_000),
+    });
+    const result = executeFollowTool(runtime.state, a, 'follow.read', { limit: 1 }, 350);
+    const data = result.data as {
+      items: { id: string; authorId: string; kind: string; at: number }[];
+      truncated?: boolean;
+    };
+    expect(data.truncated).toBeUndefined();
+    expect(data.items[0]).toMatchObject({ authorId: b, kind: 'post' });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(1);
   });
 
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {

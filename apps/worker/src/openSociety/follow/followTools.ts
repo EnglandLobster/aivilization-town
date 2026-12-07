@@ -201,7 +201,7 @@ export function executeFollowTool(
   });
   let fullItems: (typeof pageResult.items)[number][] = [];
   let selected = acknowledge([]);
-  let page = envelope([], selected.readThrough);
+  let page: Record<string, unknown> = envelope([], selected.readThrough);
   for (const item of pageResult.items) {
     const trial = [...fullItems, item];
     const trialAck = acknowledge(trial);
@@ -218,11 +218,36 @@ export function executeFollowTool(
       authorId: item.authorId,
       kind: item.kind,
       at: item.at,
-      omittedReason: 'response-budget-exceeded',
-      chars: JSON.stringify(item).length,
     };
-    page = envelope([ref], {});
+    const { note: _note, ...compactEnvelope } = envelope([ref], {});
+    void _note;
+    const tiers: Record<string, unknown>[] = [
+      envelope(
+        [{ ...ref, omittedReason: 'response-budget-exceeded', chars: JSON.stringify(item).length }],
+        {},
+      ),
+      compactEnvelope,
+      {
+        items: [ref],
+        total: pageResult.total,
+        start: pageResult.start,
+        end: pageResult.start + 1,
+        revision: pageResult.revision,
+        newItems,
+      },
+    ];
+    page =
+      tiers.find((candidate) => JSON.stringify(candidate).length <= maxResultChars) ?? tiers[2]!;
     selected = acknowledge([]);
+  } else if (pageResult.items.length === 0 && JSON.stringify(page).length > maxResultChars) {
+    page = {
+      items: [],
+      total: pageResult.total,
+      start: pageResult.start,
+      end: pageResult.start,
+      revision: pageResult.revision,
+      newItems,
+    };
   }
   const changed = Object.keys(selected.readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed

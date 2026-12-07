@@ -411,6 +411,9 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
   const added: Readonly<Record<string, readonly string[]>> = {
     courts: ['public-procedures', 'exchange'],
     history: ['public-procedures'],
+    // household-registry-v1: the household agreements are consent facts under the existing
+    // integrity rule; no new rulebook entry (and no version bump) is created in Wave 1.
+    household: ['integrity'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]

@@ -21,6 +21,7 @@ import { emptyNearbyPresenceIndex } from './nearby/nearbyTypes';
 import { emptyFollowState } from './follow/followTypes';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { emptyHouseholdRegistry } from './household/householdTypes';
+import { applyHouseholdEvents } from './household/householdRegistry';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -227,6 +228,7 @@ export function applyOpenSocietyEffects(
     // UI and cognitive delivery metadata follows the complete atomic domain transition.
     return applyOpenSocietyEffects(working, {
       ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
+      ...(effects.householdEvents ? { householdEvents: effects.householdEvents } : {}),
       ...(effects.experiences ? { experiences: effects.experiences } : {}),
       ...(effects.residents ? { residents: effects.residents } : {}),
       ...(effects.reminders ? { reminders: effects.reminders } : {}),
@@ -276,6 +278,11 @@ function applyUnorderedSocietyEffects(
   let communication = state.communication;
   for (const event of effects.communicationEvents ?? [])
     communication = applyCommunicationEvent(communication, event);
+  let households = state.households;
+  if (effects.householdEvents?.length) {
+    if (!households) throw new Error('household-events-without-household-state');
+    households = applyHouseholdEvents(households, effects.householdEvents);
+  }
   // Only active entries stay; every version, archived ones included, is in the history store.
   let cognition = state.cognition;
   if (effects.cognitiveEvents?.length) {
@@ -332,6 +339,7 @@ function applyUnorderedSocietyEffects(
     world,
     worldSequence,
     information,
+    ...(households ? { households } : {}),
     ...(communication ? { communication } : {}),
     ...(collaboration ? { collaboration } : {}),
     ...(collectives ? { collectives } : {}),

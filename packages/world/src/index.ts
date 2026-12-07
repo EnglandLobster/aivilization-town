@@ -87,6 +87,7 @@ export * from './residentExitCapture';
 
 export * from './residentEstateCredit';
 export * from './residentSuccession';
+export * from './residentHouseholdSuccession';
 
 export * from './residentAdmission';
 

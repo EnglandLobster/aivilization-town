@@ -70,6 +70,13 @@ import {
   evaluateRetirement,
   evaluateSafetyNetSubsidy,
   evaluateWellbeing,
+  evaluateResidentMood,
+  effectiveDietTier,
+  illnessRiskPercentForInterval,
+  evaluateIllnessOnset,
+  illnessHealthDecay,
+  illnessRecoverAt,
+  residentMoodTerms,
   calculatePensionAccrual,
   deriveAgentAgeMs,
   deriveLifecycleStage,
@@ -101,6 +108,7 @@ import {
   type TaxPolicy,
   type TownCalendarPolicy,
   type WellbeingPolicy,
+  type ResidentMoodPolicy,
 } from '@aivilization/society';
 import { assertAdvanceSimulationTimePayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -133,6 +141,12 @@ import { appendCreditAccrualEvents } from './creditLifecycle';
 import { isMatterExpiryWithoutBreach } from '../matters';
 import { resolveRegionalServiceQualitySummary } from '../serviceQuality';
 import { makeEvent, makeMemoryEvent } from './shared';
+import {
+  initialWorldMoodState,
+  sumMoodLaborBuckets,
+  updateMoodLaborBuckets,
+  type WorldMoodState,
+} from '../mood';
 import { residentStudyView, WorldEventBatch } from '../worldEventBatch';
 
 export type AdvanceSimulationTimeInput = {
@@ -220,6 +234,13 @@ export type AdvanceSimulationTimeInput = {
    * runs wellbeing-free, byte-for-byte identical to legacy runs.
    */
   readonly wellbeing?: WellbeingPolicy;
+  /**
+   * Optional resident-mood-v1 policy. When present, time advancement settles each resident's two
+   * private dimensions (mood, stress), the actual work window behind overwork, and the continuous
+   * illness (deterministic seeded onset, health decay, natural recovery). Absent keeps the town
+   * exactly as before: no mood events, no projection keys, the historical illness policy untouched.
+   */
+  readonly mood?: ResidentMoodPolicy;
   readonly timeSettlementAmortization?: { readonly buckets: number };
   readonly nextSequence: number;
 };
@@ -331,6 +352,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
     input.recruitmentCycle === undefined &&
     input.credit === undefined &&
     input.wellbeing === undefined &&
+    input.mood === undefined &&
     input.educationSystem?.enabled !== true
   ) {
     return events;
@@ -365,6 +387,9 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   const arrearsByAgent = new Map<AgentId, number>();
   const tierByAgent = new Map<AgentId, number>();
   const wellbeingByAgent = new Map<AgentId, number>();
+  // resident-mood-v1: durable private state across the catch-up intervals of one advance, seeded
+  // from the projection. The mood slice is absent in every town that did not enable the policy.
+  const moodByAgent = new Map<AgentId, WorldMoodState>();
   // Lifecycle block bookkeeping: agents that died or retired during this
   // advance. Dead agents are excluded from every later settlement of the same
   // advance (their projection entry is gone; the fallback in the interval
@@ -422,10 +447,11 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       ? [input.projection.residentStudy.configuration.source.formalPromotionCadenceMs]
       : []),
     ...(input.projection.residentRest ? [input.projection.residentRest.policy.cadenceMs] : []),
+    ...(input.mood === undefined ? [] : [residentMoodTerms(input.mood).checkCadenceMs]),
     ...(input.lifecycle === undefined ? [] : [input.lifecycle.settlementCadenceMs]),
     ...(input.migration === undefined ? [] : [input.migration.settlementCadenceMs]),
     ...(input.starvation === undefined ? [] : [input.starvation.settlementCadenceMs]),
-    ...(input.stochasticIllness?.settlementCadenceMs === undefined
+    ...(input.stochasticIllness?.settlementCadenceMs === undefined || input.mood !== undefined
       ? []
       : [input.stochasticIllness.settlementCadenceMs]),
   ];
@@ -463,7 +489,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         : [],
     ]),
   );
-  if (input.projection.residentRest) {
+  if (input.projection.residentRest || input.mood !== undefined) {
     // Every resident's intervals are also cut at every job's boundaries. Only a boundary inside the
     // advance can cut one, and cutting twice at the same moment changes nothing.
     const productionBoundaries = input.projection.productiveEmployment
@@ -479,8 +505,8 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
         )
       : [];
     for (const [actorId, intervals] of settlementIntervalsByAgent) {
-      const id = input.projection.residentRest.activeByActor[actorId];
-      const session = id ? input.projection.residentRest.sessions[id] : undefined;
+      const id = input.projection.residentRest?.activeByActor[actorId];
+      const session = id ? input.projection.residentRest?.sessions[id] : undefined;
       settlementIntervalsByAgent.set(actorId, splitRestIntervals(intervals, session?.until));
       const studyId = input.projection.residentStudy?.process.activeByActor[actorId];
       const study = studyId ? input.projection.residentStudy?.process.sessions[studyId] : undefined;
@@ -722,6 +748,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
 
     if (
       input.stochasticIllness !== undefined &&
+      input.mood === undefined &&
       isPolicySettlementDue({
         policyVersion: input.stochasticIllness.policyVersion,
         legacyPolicyVersion: undefined,
@@ -841,6 +868,23 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
           }),
         });
       }
+    }
+
+    // resident-mood-v1: mood/stress, the actual work window and the continuous illness settle in
+    // the same interval as the body's physiology, after every passive/active physiological effect
+    // (so the mood and its health decay read this tick's axes) and before wellbeing.
+    if (input.mood !== undefined) {
+      appendMoodEvents({
+        input,
+        events,
+        agents,
+        physiologyByAgent,
+        moodByAgent,
+        projection: settlementProjection,
+        intervalFor: currentInterval,
+        policy: input.mood,
+        nextSimulationTime: next.now,
+      });
     }
 
     // Automatic promotion inside the compulsory stage fires at most once per
@@ -2607,6 +2651,287 @@ function createIllnessDeathSeed(input: {
     input.handlerInput.command.simulationId,
     input.policyVersion,
     input.evaluatedAt,
+    input.agentId,
+  ].join(':');
+}
+
+/**
+ * resident-mood-v1 per-interval settlement. It is intentionally separate from wellbeing: mood and
+ * stress never collapse into one score. The block runs only when the policy is on, so a town
+ * without it produces exactly its previous event stream.
+ */
+function appendMoodEvents(input: {
+  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
+  readonly events: WorldEvent[];
+  readonly agents: readonly WorldAgentState[];
+  readonly physiologyByAgent: Map<AgentId, WorldAgentState['physiology']>;
+  readonly moodByAgent: Map<AgentId, WorldMoodState>;
+  readonly projection: WorldProjection;
+  readonly intervalFor: (agent: WorldAgentState) => {
+    readonly previousSimulationTime: number;
+    readonly currentSimulationTime: number;
+  };
+  readonly policy: ResidentMoodPolicy;
+  /** End of the whole advance, so labour in a final partial cadence is still persisted. */
+  readonly nextSimulationTime: number;
+}): void {
+  const terms = residentMoodTerms(input.policy);
+  const cadenceMs = terms.checkCadenceMs;
+  for (const agent of input.agents) {
+    const interval = input.intervalFor(agent);
+    const at = interval.currentSimulationTime;
+    const intervalMs = at - interval.previousSimulationTime;
+    if (intervalMs <= 0) continue;
+    const prior =
+      input.moodByAgent.get(agent.agentId) ??
+      input.projection.moodByAgent?.[agent.agentId] ??
+      initialWorldMoodState(input.policy, Math.max(0, at - cadenceMs));
+
+    // Health decays every interval (the body is ill continuously), while the dimensions and the
+    // risk evaluate only on the policy's fixed cadence boundaries below.
+    let illness = prior.illness;
+    if (illness !== undefined) {
+      const current = getCurrentPhysiology(input.physiologyByAgent, agent);
+      const decay = illnessHealthDecay({
+        healthDecayPerSecond: illness.healthDecayPerSecond,
+        elapsedMs: intervalMs,
+      });
+      appendPhysiologyTimeEffect({
+        input: input.input,
+        events: input.events,
+        physiologyByAgent: input.physiologyByAgent,
+        agent,
+        reason: 'illness',
+        nextPhysiology: { ...current, health: Math.max(0, current.health - decay) },
+      });
+    }
+
+    // One bucket per clock hour keeps the rolling 24h work window bounded (at most 24 entries)
+    // while still folding every short settlement interval into the hour it belongs to.
+    const hourStart = Math.floor(interval.previousSimulationTime / 3_600_000) * 3_600_000;
+    const laborBuckets = updateMoodLaborBuckets({
+      previous: prior.laborBuckets,
+      at: hourStart,
+      windowMs: input.policy.overworkWindowMs,
+      intervalLaborMs: moodIntervalLaborMs(
+        input.projection,
+        agent.agentId,
+        interval.previousSimulationTime,
+        at,
+      ),
+    });
+    const recentLaborMs = sumMoodLaborBuckets(laborBuckets);
+    const isBoundary = at % cadenceMs === 0;
+    const isAdvanceEnd = at === input.nextSimulationTime;
+    if (!isBoundary && !isAdvanceEnd) {
+      input.moodByAgent.set(agent.agentId, {
+        ...prior,
+        recentLaborMs,
+        laborBuckets,
+      });
+      continue;
+    }
+
+    const bucketsChanged =
+      prior.laborBuckets.length !== laborBuckets.length ||
+      prior.laborBuckets.some(
+        (bucket, index) =>
+          bucket.at !== laborBuckets[index]?.at || bucket.laborMs !== laborBuckets[index]?.laborMs,
+      );
+    if (!isBoundary) {
+      // A partial cadence at the end of the advance: persist the work window only; mood, risk and
+      // the settled instant wait for the fixed boundary so merged advances keep the same draws.
+      if (bucketsChanged) {
+        input.events.push(
+          makeEvent(input.input, input.events.length, 'MoodChanged', {
+            agentId: agent.agentId,
+            previous: { mood: prior.mood, stress: prior.stress },
+            next: { mood: prior.mood, stress: prior.stress },
+            target: { mood: prior.mood, stress: prior.stress },
+            recentLaborMs,
+            laborBuckets,
+            moodSettledAt: prior.moodSettledAt,
+            policyVersion: input.policy.version,
+            settledAt: at,
+            reason: 'time-settlement',
+          }),
+        );
+      }
+      input.moodByAgent.set(agent.agentId, {
+        ...prior,
+        recentLaborMs,
+        laborBuckets,
+      });
+      continue;
+    }
+
+    // The slope for this boundary is the time since the last evaluation (never a single split
+    // interval inside one advance), so stepping through the same boundaries is equivalent.
+    const elapsedMoodMs = Math.max(0, at - prior.moodSettledAt);
+    if (illness !== undefined && at >= illness.recoverAtMs) {
+      input.events.push(
+        makeEvent(input.input, input.events.length, 'ResidentIllnessChanged', {
+          agentId: agent.agentId,
+          status: 'ended',
+          previous: illness,
+          policyVersion: input.policy.version,
+          settledAt: at,
+          reason: 'recovered',
+        }),
+      );
+      illness = undefined;
+    }
+    const evaluation = evaluateResidentMood({
+      previous: { mood: prior.mood, stress: prior.stress },
+      inputs: {
+        dietTier: effectiveDietTier({
+          meal: prior.lastMeal,
+          at,
+          policy: input.policy,
+        }),
+        residentialTier: agent.residentialTier,
+        housed: resolveAgentResidenceLocationId(input.projection, agent) !== null,
+        restedSeconds: moodRestSeconds(input.projection, agent.agentId, prior.moodSettledAt, at),
+        leisureActive: agent.durableGoods?.some((lot) => lot.expiresAt > at) === true,
+        recentLaborMs,
+        ill: illness !== undefined,
+        elapsedMs: elapsedMoodMs,
+      },
+      policy: input.policy,
+    });
+    // A boundary always records the settlement, even when the values did not move: the instant
+    // and the deterministic risk draw are part of the state every replay must reproduce.
+    input.events.push(
+      makeEvent(input.input, input.events.length, 'MoodChanged', {
+        agentId: agent.agentId,
+        previous: { mood: prior.mood, stress: prior.stress },
+        next: evaluation.next,
+        target: evaluation.target,
+        factorContributions: evaluation.factorContributions,
+        recentLaborMs,
+        laborBuckets,
+        moodSettledAt: at,
+        policyVersion: input.policy.version,
+        settledAt: at,
+        reason: 'time-settlement',
+      }),
+    );
+
+    // Onset is a deterministic seeded roll — simulation id, resident, policy version and the
+    // settlement instant; never a wall clock, command id or iteration order.
+    if (illness === undefined) {
+      const probabilityPercent = illnessRiskPercentForInterval({
+        policy: input.policy,
+        stress: evaluation.next.stress,
+        recentLaborMs,
+        elapsedMs: elapsedMoodMs,
+      });
+      const roll = createSeededRandom(
+        createMoodIllnessSeed({
+          input: input.input,
+          policyVersion: input.policy.version,
+          agentId: agent.agentId,
+          at,
+        }),
+      ).nextFloat();
+      if (evaluateIllnessOnset({ probabilityPercent, roll })) {
+        illness = {
+          id: `${agent.agentId}:illness:${at}`,
+          startedAt: at,
+          trigger: recentLaborMs > input.policy.overworkLaborMs ? 'overwork' : 'stress',
+          severity: terms.illnessEffect.severity,
+          healthDecayPerSecond: terms.illnessEffect.healthDecayPerHour / 3600,
+          recoverAtMs: illnessRecoverAt({ startedAt: at, policy: input.policy }),
+        };
+        input.events.push(
+          makeEvent(input.input, input.events.length, 'ResidentIllnessChanged', {
+            agentId: agent.agentId,
+            status: 'started',
+            illness,
+            policyVersion: input.policy.version,
+            settledAt: at,
+            reason: 'onset',
+          }),
+        );
+      }
+    }
+
+    input.moodByAgent.set(agent.agentId, {
+      mood: evaluation.next.mood,
+      stress: evaluation.next.stress,
+      moodSettledAt: at,
+      recentLaborMs,
+      laborBuckets,
+      ...(illness === undefined ? {} : { illness }),
+      ...(prior.lastMeal === undefined ? {} : { lastMeal: prior.lastMeal }),
+    });
+  }
+}
+
+/** Actual labour inside one already-split interval; a body can only hold one labour session. */
+function moodIntervalLaborMs(
+  projection: WorldProjection,
+  agentId: string,
+  from: number,
+  until: number,
+): number {
+  if (until <= from) return 0;
+  const covers = (session: { readonly startedAt: number; readonly until: number } | undefined) =>
+    session !== undefined && session.startedAt <= from && session.until >= until;
+  const residentLaborId = projection.residentLabor?.process.activeByActor[agentId];
+  if (residentLaborId !== undefined) {
+    if (covers(projection.residentLabor?.process.sessions[residentLaborId])) return until - from;
+  }
+  const publicLaborId = projection.publicLabor?.process.activeByActor[agentId];
+  if (publicLaborId !== undefined) {
+    if (covers(projection.publicLabor?.process.sessions[publicLaborId])) return until - from;
+  }
+  for (const job of Object.values(projection.materials?.productions ?? {})) {
+    if (job.session?.actorId !== agentId) continue;
+    if (covers(job.session)) return until - from;
+  }
+  const activity = projection.activityTimeByAgent[agentId];
+  if (
+    activity !== undefined &&
+    (activity.commandType === 'AgentWork' || activity.commandType === 'ResidentMaterialWork') &&
+    activity.startedAt <= from &&
+    activity.availableAt >= until
+  ) {
+    return until - from;
+  }
+  return 0;
+}
+
+/** Actual sleep seconds inside the window, from the body's own rest sessions. */
+function moodRestSeconds(
+  projection: WorldProjection,
+  agentId: string,
+  from: number,
+  until: number,
+): number {
+  if (until <= from) return 0;
+  let seconds = 0;
+  for (const session of Object.values(projection.residentRest?.sessions ?? {})) {
+    if (session.actorId !== agentId) continue;
+    const start = Math.max(from, session.startedAt);
+    const end = Math.min(until, session.until);
+    if (end > start) seconds += (end - start) / 1000;
+  }
+  return seconds;
+}
+
+function createMoodIllnessSeed(input: {
+  readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
+  readonly policyVersion: string;
+  readonly agentId: AgentId;
+  readonly at: number;
+}): string {
+  return [
+    'resident-mood-illness',
+    ...(input.input.randomSeed === undefined ? [] : [input.input.randomSeed]),
+    input.input.command.simulationId,
+    input.policyVersion,
+    input.at,
     input.agentId,
   ].join(':');
 }

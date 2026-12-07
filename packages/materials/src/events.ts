@@ -13,6 +13,7 @@ import {
   recordMaterialExperience,
   validProductionExpertise,
   validProductionSkilledWork,
+  validProductionMood,
 } from './growth';
 import { assertMaterialReservationsPolicy } from './reservationModel';
 import { applyResidentProductEvent } from './products';
@@ -119,7 +120,9 @@ export function applyMaterialEvent(
           (old !== undefined && JSON.stringify(old.expertise) !== JSON.stringify(p.expertise)))) ||
       (old !== undefined && old.expertise === undefined && p.expertise !== undefined) ||
       !validProductionSkilledWork(s, p) ||
-      (old !== undefined && JSON.stringify(old.skilledWork) !== JSON.stringify(p.skilledWork))
+      (old !== undefined && JSON.stringify(old.skilledWork) !== JSON.stringify(p.skilledWork)) ||
+      !validProductionMood(p) ||
+      (old !== undefined && JSON.stringify(old.mood) !== JSON.stringify(p.mood))
     )
       throw new Error('invalid-material-production-event');
     if (!old && p.sourceId !== undefined) {
@@ -132,7 +135,7 @@ export function applyMaterialEvent(
         !matchesMaterialSourceRecipe(
           p.recipe,
           source,
-          (p.expertise || p.skilledWork) &&
+          (p.expertise || p.skilledWork || p.mood) &&
             applyMaterialExpertise(materialSourceRecipe(source), materialProductionMultiplier(p)),
         )
       )

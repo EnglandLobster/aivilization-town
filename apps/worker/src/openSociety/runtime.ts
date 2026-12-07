@@ -73,7 +73,12 @@ import {
   boundaryAvailability,
 } from './capabilityBoundaries';
 import { experiencePeople, readingExperiences, ORIGINAL_READS } from './readingExperiences';
-import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
+import type {
+  TownDefinition,
+  WorldCommandPolicies,
+  WorldEvent,
+  WorldProjection,
+} from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
 import { executeLogisticsTool } from './logisticsTools';
@@ -109,6 +114,7 @@ import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import { publicMoneyView, publicServicesView } from './publicMoney';
+import { settleMoodAfterAdvance } from './mood/moodHook';
 import type {
   OpenSocietyEffects,
   OpenSocietyManifest,
@@ -1133,7 +1139,14 @@ export class OpenSocietyRuntime {
    * `household/householdSettlement.ts`. Wave 0 is a strict no-op with every stage 2 policy off.
    */
   private settleLifeAfterAdvance(): void {
-    void this.state;
+    const policy = this.state.mood;
+    if (policy !== undefined) {
+      settleMoodAfterAdvance({
+        state: this.state,
+        policy,
+        at: this.state.world.clock.now,
+      });
+    }
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
@@ -2019,20 +2032,21 @@ export class OpenSocietyRuntime {
    * changed, and the manifest and definition are fixed for the runtime's life. Callers only read
    * them (`WorldCommandPolicies` is readonly).
    */
-  private readonly policiesByWorld = new WeakMap<
-    WorldProjection,
-    ReturnType<typeof openWorldPolicies>
-  >();
+  private readonly policiesByWorld = new WeakMap<WorldProjection, WorldCommandPolicies>();
   private policiesFor(world: WorldProjection) {
     let policies = this.policiesByWorld.get(world);
     if (policies === undefined) {
-      policies = openWorldPolicies(
+      const base = openWorldPolicies(
         this.manifest.seed,
         world,
         this.manifest.rhythm,
         this.manifest.canonicalPolicyContinuation,
         this.townDefinition,
       );
+      policies =
+        this.manifest.policy.mood === undefined
+          ? base
+          : { ...base, mood: this.manifest.policy.mood };
       this.policiesByWorld.set(world, policies);
     }
     return policies;

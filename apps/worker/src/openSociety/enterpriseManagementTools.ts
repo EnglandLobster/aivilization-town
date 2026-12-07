@@ -6,6 +6,7 @@ import type { OpenSocietyState, OpenSocietyManifest } from './types';
 import { OPEN_WORLD_TOOLS } from './catalog';
 import { executeOpenWorldTool } from './worldTools';
 import { openWorldPolicies } from './manifest';
+import { withMoodWorldPolicy } from './mood/moodPolicy';
 import { townDefinitionOf } from './townDefinition';
 import { ToolRefusal } from './arguments';
 const operations: Readonly<Record<string, string>> = {
@@ -67,12 +68,15 @@ export function executeApprovedEnterpriseManagement(
   const result = executeOpenWorldTool({
     state: s,
     manifest: m,
-    policies: openWorldPolicies(
-      m.seed,
-      s.world,
-      m.rhythm,
-      m.canonicalPolicyContinuation,
-      townDefinitionOf(m),
+    policies: withMoodWorldPolicy(
+      m,
+      openWorldPolicies(
+        m.seed,
+        s.world,
+        m.rhythm,
+        m.canonicalPolicyContinuation,
+        townDefinitionOf(m),
+      ),
     ),
     actorId: actor,
     name: p.name,

@@ -75,6 +75,8 @@ import type { ProductiveEmploymentState } from './productiveEmploymentModel';
 import { applyProductiveEmploymentProjection } from './productiveEmployment';
 import { applyResidentLaborProjection } from './projectionReducers/residentLabor';
 import { applyResidentStudyProjection } from './projectionReducers/residentStudy';
+import { applyMoodProjection } from './projectionReducers/mood';
+import { assertWorldMoodState, type WorldMoodProjection } from './mood';
 import type { PremisesState } from '@aivilization/premises';
 import { applyPremisesProjection } from './projectionReducers/premises';
 import { applyTownFacilitiesProjection } from './projectionReducers/townFacilities';
@@ -568,6 +570,11 @@ export type WorldProjection = {
   readonly housingChoice?: HousingChoiceState;
   readonly residentRest?: ResidentRestState;
   readonly residentStudy?: ResidentStudyState;
+  /**
+   * resident-mood-v1: per-resident mood, stress, work window and illness. Absent unless the town
+   * enabled the policy and at least one mood fact has been recorded.
+   */
+  readonly moodByAgent?: WorldMoodProjection;
   readonly publicLabor?: PublicLaborWorldState;
   readonly residentLabor?: ResidentLaborWorldState;
   readonly productiveEmployment?: ProductiveEmploymentState;
@@ -856,6 +863,8 @@ export function createWorldProjection(input: {
   readonly educationExamApplications?: readonly WorldEducationExamApplicationState[];
   readonly educationExamCycles?: readonly WorldEducationExamCycleState[];
   readonly physiologicalDistressByAgent?: Readonly<Record<string, PhysiologicalDistressState>>;
+  /** resident-mood-v1 snapshot hydration; omitted keeps the mood slice absent. */
+  readonly moodByAgent?: WorldMoodProjection;
   readonly locationObservations?: readonly WorldLocationObservationState[];
   readonly conversationRecords?: readonly WorldConversationRecordState[];
   readonly socialCommitments?: readonly WorldSocialCommitmentState[];
@@ -994,6 +1003,24 @@ export function createWorldProjection(input: {
     physiologicalDistressByAgent: clonePhysiologicalDistressByAgent(
       input.physiologicalDistressByAgent ?? {},
     ),
+    ...(input.moodByAgent === undefined
+      ? {}
+      : {
+          moodByAgent: Object.fromEntries(
+            Object.entries(input.moodByAgent).map(([agentId, state]) => {
+              assertWorldMoodState(state);
+              return [
+                agentId,
+                {
+                  ...state,
+                  laborBuckets: state.laborBuckets.map((bucket) => ({ ...bucket })),
+                  ...(state.illness === undefined ? {} : { illness: { ...state.illness } }),
+                  ...(state.lastMeal === undefined ? {} : { lastMeal: { ...state.lastMeal } }),
+                },
+              ];
+            }),
+          ),
+        }),
     locationObservations: (input.locationObservations ?? []).map((observation) => ({
       ...observation,
       observedAgentIds: [...observation.observedAgentIds],
@@ -1203,6 +1230,8 @@ function applyWorldEventUnobserved(
   if (succession) return succession;
   const physicalHousing = applyPhysicalHousingRestProjection(sourceProjection, event);
   if (physicalHousing) return physicalHousing;
+  const moodProjection = applyMoodProjection(sourceProjection, event);
+  if (moodProjection) return moodProjection;
   const openLabor = applyOpenLaborProjection(sourceProjection, event);
   if (openLabor) return openLabor;
   assertPhysicalHousingRestEvidence(sourceProjection, event);
@@ -3987,6 +4016,8 @@ function applyAgentDeparture(
   delete activityTimeByAgent[agentId];
   const physiologicalDistressByAgent = { ...projection.physiologicalDistressByAgent };
   delete physiologicalDistressByAgent[agentId];
+  const moodByAgent = { ...(projection.moodByAgent ?? {}) };
+  delete moodByAgent[agentId];
   const departed: WorldProjection = {
     ...projection,
     agents,
@@ -3994,6 +4025,7 @@ function applyAgentDeparture(
     timeSettlementByAgent,
     activityTimeByAgent,
     physiologicalDistressByAgent,
+    ...(projection.moodByAgent === undefined ? {} : { moodByAgent }),
     jobApplications: withoutPendingApplicationsOf(projection.jobApplications, agentId),
     educationExamApplications: withoutPendingApplicationsOf(
       projection.educationExamApplications,

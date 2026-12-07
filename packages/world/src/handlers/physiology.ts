@@ -26,11 +26,13 @@ import {
   evaluateIncomeTax,
   evaluateMedicalTreatmentCost,
   evaluateStudyCost,
+  dietTierFromSatietyPerUnit,
   isIncapacitated,
   isCompulsoryLevel,
   type EducationInvestmentPolicy,
   type EducationSystemPolicy,
   type MedicalTreatmentCostPolicy,
+  type ResidentMoodPolicy,
   type ResidentialPhysiologyCapPolicy,
   type TaxPolicy,
 } from '@aivilization/society';
@@ -45,6 +47,7 @@ import {
 import type { WorldEvent } from '../events';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
+import { agentMoodEfficiency } from '../mood';
 import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
@@ -57,6 +60,16 @@ import {
   resolveCommandAgent,
   resolveRecoveryMaximum,
 } from './shared';
+
+/** resident-mood-v1: the owner's efficiency multiplier, 1 when the policy is off. */
+function moodEfficiency(
+  input: { readonly projection: WorldProjection; readonly mood?: ResidentMoodPolicy },
+  agentId: string,
+): number {
+  return input.mood === undefined
+    ? 1
+    : agentMoodEfficiency({ projection: input.projection, agentId, policy: input.mood }).multiplier;
+}
 
 /** Satiety one eaten unit restores, or undefined when the good is not food. */
 export function commoditySatietyRecovery(
@@ -75,6 +88,8 @@ export function handleAgentEatCommand(input: {
   readonly satietyRecoveryByCommodity: Readonly<Record<string, number>>;
   readonly maxSatiety: number;
   readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
+  /** resident-mood-v1: record the actual meal (diet quality) as a private world fact. */
+  readonly mood?: ResidentMoodPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -146,6 +161,19 @@ export function handleAgentEatCommand(input: {
       status: 'succeeded',
       tags: ['eat', payload.commodityName],
     }),
+    ...(input.mood === undefined
+      ? []
+      : [
+          makeEvent(input, 3, 'ResidentMealRecorded', {
+            agentId: agent.agentId,
+            commodityName: payload.commodityName,
+            quantity: resolved.quantity,
+            satietyPerUnit: satietyRecovery,
+            dietTier: dietTierFromSatietyPerUnit(satietyRecovery),
+            at: input.projection.clock.now,
+            policyVersion: input.mood.version,
+          }),
+        ]),
   ];
 }
 
@@ -161,6 +189,8 @@ export function handleAgentStudyCommand(input: {
   readonly educationSystem?: EducationSystemPolicy;
   /** Latest settled regional education quality; absent preserves legacy 1. */
   readonly serviceQuality?: number;
+  /** resident-mood-v1: mood/stress efficiency multiplies the learning rate. */
+  readonly mood?: ResidentMoodPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -204,7 +234,7 @@ export function handleAgentStudyCommand(input: {
       : applyServiceQuality(payloadResult.payload.educationRatePerSecond, input.serviceQuality);
   const nextEducationScore = accumulateEducation({
     currentEducationScore: agent.educationScore,
-    educationRatePerSecond,
+    educationRatePerSecond: educationRatePerSecond * moodEfficiency(input, agent.agentId),
     studyDurationSeconds: payloadResult.payload.durationSeconds,
   });
 
@@ -292,9 +322,10 @@ function settleEducationSystemStudy(input: {
     policy,
   });
   const effectiveEducationRatePerSecond =
-    input.input.serviceQuality === undefined
+    (input.input.serviceQuality === undefined
       ? employmentAdjustedEducationRatePerSecond
-      : applyServiceQuality(employmentAdjustedEducationRatePerSecond, input.input.serviceQuality);
+      : applyServiceQuality(employmentAdjustedEducationRatePerSecond, input.input.serviceQuality)) *
+    moodEfficiency(input.input, agent.agentId);
   const nextEducationScore = accumulateEducation({
     currentEducationScore: agent.educationScore,
     educationRatePerSecond: effectiveEducationRatePerSecond,
@@ -467,6 +498,8 @@ export function handleAgentSeeDoctorCommand(input: {
   readonly residentialPhysiologyCaps?: ResidentialPhysiologyCapPolicy;
   /** Latest settled regional healthcare quality; absent preserves legacy 1. */
   readonly serviceQuality?: number;
+  /** resident-mood-v1: a paid consultation ends the running illness (the clinic's only extra job). */
+  readonly mood?: ResidentMoodPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
   const agent = resolveCommandAgent(input.projection, input.command);
@@ -564,6 +597,19 @@ export function handleAgentSeeDoctorCommand(input: {
       reason: 'see-doctor',
     }),
   );
+  const treatedIllness = input.projection.moodByAgent?.[agent.agentId]?.illness;
+  if (input.mood !== undefined && treatedIllness !== undefined) {
+    events.push(
+      makeEvent(input, events.length, 'ResidentIllnessChanged', {
+        agentId: agent.agentId,
+        status: 'ended',
+        previous: treatedIllness,
+        policyVersion: input.mood.version,
+        settledAt: input.projection.clock.now,
+        reason: 'treated',
+      }),
+    );
+  }
   events.push(
     makeAgentActivityTimeCommittedEvent(input, events.length, {
       agentId: agent.agentId,
@@ -601,6 +647,8 @@ export function handleAgentWorkCommand(input: {
     readonly energy: number;
     readonly health: number;
   };
+  /** resident-mood-v1: mood/stress efficiency multiplies the wage the work earns. */
+  readonly mood?: ResidentMoodPolicy;
   readonly tax?: TaxPolicy;
   readonly nextSequence: number;
 }): WorldEvent[] {
@@ -650,7 +698,8 @@ export function handleAgentWorkCommand(input: {
   // legacy members without an offer and non-enterprise work fall back to the
   // world wage regime.
   const quote =
-    enterprise?.employeeWageOffers?.[agent.agentId] ?? input.wageCalculator(payload.occupationName);
+    (enterprise?.employeeWageOffers?.[agent.agentId] ??
+      input.wageCalculator(payload.occupationName)) * moodEfficiency(input, agent.agentId);
   const wageResult = parsePayload(() =>
     input.laborPay ? calculateLaborPay(quote, payload.laborSeconds, input.laborPay) : quote,
   );

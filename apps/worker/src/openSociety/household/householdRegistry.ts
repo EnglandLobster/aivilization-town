@@ -42,11 +42,16 @@ export function activeKinOf(
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-export function activePartnersOf(state: HouseholdRegistryState, residentId: string): string[] {
+export function activePartnersOf(
+  state: HouseholdRegistryState,
+  residentId: string,
+  /** Optional current eligibility (for the living partner limit); absent keeps historical facts. */
+  eligible: (id: string) => boolean = () => true,
+): string[] {
   return [
     ...new Set(
       activePartnershipsOf(state, residentId).flatMap((p) =>
-        p.memberIds.filter((id) => id !== residentId),
+        p.memberIds.filter((id) => id !== residentId && eligible(id)),
       ),
     ),
   ].sort();
@@ -331,6 +336,7 @@ export function applyHouseholdEvent(
       if (!a || a.status !== 'active' || a.kind !== 'cost-share')
         fail('household-cost-share-not-active');
       if (a.householdId !== x.householdId) fail('household-settlement-household-mismatch');
+      if (x.kind !== undefined && x.kind !== a.kind) fail('household-settlement-kind-mismatch');
       if (x.period !== (state.settledPeriods?.[a.id] ?? 0))
         fail('household-settlement-period-conflict');
       if (state.settlements?.[x.id]) fail('household-settlement-already-recorded');
@@ -338,7 +344,12 @@ export function applyHouseholdEvent(
       if (
         lines.size !== a.memberIds.length ||
         a.memberIds.some((id) => !lines.has(id)) ||
-        x.lines.some((l) => l.due < 0 || l.paid < 0 || l.unpaid < 0)
+        x.lines.some(
+          (l) =>
+            !a.memberIds.includes(l.memberId) ||
+            ![l.due, l.paid, l.unpaid].every((n) => Number.isFinite(n) && n >= 0) ||
+            Math.abs(l.paid + l.unpaid - l.due) > 1e-9,
+        )
       )
         fail('household-settlement-lines-mismatch');
       return {

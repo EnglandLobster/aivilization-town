@@ -44,3 +44,17 @@ test('zero pay, missing tax and invalid units have explicit bounded outcomes', (
   expect(() => earnedLaborWithholding({ grossMicros: 10, taxMicros: 11 }, 1)).toThrow();
   expect(() => earnedLaborWithholding({ grossMicros: 10, taxMicros: 2 }, 11)).toThrow();
 });
+
+test('an efficiency-adjusted wage records the multiplier and its policy version', () => {
+  const terms = quoteEarnedLaborCompensation({
+    quotedWage: 550,
+    laborSeconds: 3600,
+    pay,
+    moodEfficiency: { policyVersion: 'resident-mood-v1', multiplier: 1.1 },
+  });
+  expect(terms.moodEfficiency).toEqual({
+    policyVersion: 'resident-mood-v1',
+    multiplier: 1.1,
+  });
+  expect(terms.grossMicros).toBe(Math.round(550 * (3600 / 28800) * 1e6));
+});

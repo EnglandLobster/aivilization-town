@@ -1,16 +1,19 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { page, text, tool } from '../capabilitySchema';
-import { pageItems, stringArg, ToolRefusal } from '../arguments';
+import { numberArg, pageItems, stringArg, ToolRefusal } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
 import {
   allFollowableSpeech,
+  followBoundary,
+  followCursor,
+  followSpeechPage,
   followersOf,
   followStateOf,
   follows,
-  newestFollowableSpeechAt,
   newFollowableSpeechCount,
   subjectsFollowedBy,
+  unreadFollowableSpeech,
 } from './followIndex';
 import type { FollowState } from './followTypes';
 
@@ -111,8 +114,11 @@ export function executeFollowTool(
           ...follow.cursors,
           [actorId]: {
             ...(follow.cursors[actorId] ?? {}),
-            // Existing speech is readable at once; "new" counts what appears from now on.
-            [subjectId]: newestFollowableSpeechAt(state, subjectId),
+            // Existing speech at the newest instant is already readable and is not "new"; a later
+            // post at the same instant is, because its ID is not in the boundary's ID set.
+            [subjectId]: followBoundary(
+              allFollowableSpeech(state).filter((item) => item.authorId === subjectId),
+            ) ?? { at: -1, ids: [] },
           },
         },
       };
@@ -142,18 +148,37 @@ export function executeFollowTool(
   const subjectId = stringArg(args, 'subjectId');
   const followed = subjectsFollowedBy(state, actorId);
   if (subjectId.length > 0 && !followed.includes(subjectId)) throw new ToolRefusal('not-following');
-  const wanted = new Set(subjectId.length > 0 ? [subjectId] : followed);
-  const all = allFollowableSpeech(state).filter((item) => wanted.has(item.authorId));
+  const wanted = subjectId.length > 0 ? [subjectId] : followed;
+  const all = allFollowableSpeech(state).filter((item) => wanted.includes(item.authorId));
+  const offset = numberArg(args, 'offset');
+  const limit = Math.min(numberArg(args, 'limit', 10), 50);
+  const newItems = newFollowableSpeechCount(
+    state,
+    actorId,
+    subjectId.length > 0 ? subjectId : undefined,
+  );
+  const pageResult = followSpeechPage(all, offset, limit, state.revision);
   const cursors = { ...(follow.cursors[actorId] ?? {}) };
-  const newItems = all.filter((item) => item.at > (cursors[item.authorId] ?? -1)).length;
-  const pageResult = pageItems(all, args, 50);
-  let changed = false;
-  for (const item of pageResult.items) {
-    if (item.at > (cursors[item.authorId] ?? -1)) {
-      cursors[item.authorId] = item.at;
-      changed = true;
+  const readThrough: Record<string, { readonly at: number; readonly ids: readonly string[] }> = {};
+  for (const id of wanted) {
+    const unread = unreadFollowableSpeech(state, actorId, id);
+    const onPage = unread.filter((item) => pageResult.items.some((x) => x.id === item.id));
+    // A page acknowledges a subject only when it returned every unread item of that subject. A
+    // partial newest page must not advance past older unread items that were not shown.
+    if (unread.length > 0 && onPage.length === unread.length) {
+      const boundary = followBoundary(unread);
+      if (boundary !== undefined) {
+        const prior = followCursor(state, actorId, id);
+        const merged =
+          prior !== undefined && prior.at === boundary.at
+            ? { at: boundary.at, ids: [...new Set([...prior.ids, ...boundary.ids])].sort() }
+            : boundary;
+        cursors[id] = merged;
+        readThrough[id] = merged;
+      }
     }
   }
+  const changed = Object.keys(readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed
     ? {
         followEdges: {
@@ -167,14 +192,8 @@ export function executeFollowTool(
       ...pageResult,
       subjectId: subjectId.length > 0 ? subjectId : null,
       newItems,
-      readThrough: changed
-        ? Object.fromEntries(
-            [...wanted].flatMap((id) =>
-              cursors[id] === undefined ? [] : [[id, cursors[id]] as const],
-            ),
-          )
-        : {},
-      note: 'Public posts, reviews and replies only; private channels are never included.',
+      readThrough,
+      note: 'Public posts, reviews and replies only; private channels are never included. A subject’s cursor advances only when this page showed all of its unread items.',
     },
     effects,
   };

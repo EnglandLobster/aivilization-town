@@ -110,6 +110,15 @@ export type EarnedLaborCompensation = {
   readonly taxMicros: number;
   readonly taxPolicyVersion: string;
   readonly withholdingVersion: typeof EARNED_LABOR_WITHHOLDING_VERSION;
+  /**
+   * `resident-mood-v1` applies the resident's efficiency multiplier to the quoted wage of a fixed
+   * hours contract. The recorded terms carry that multiplier and its policy version, so the paid
+   * amount is auditable against the agreed reference wage.
+   */
+  readonly moodEfficiency?: {
+    readonly policyVersion: string;
+    readonly multiplier: number;
+  };
 };
 
 /** Opted-in institution: brackets apply to the declared reference-period wage, not each clock slice. */
@@ -118,6 +127,7 @@ export function quoteEarnedLaborCompensation(input: {
   readonly laborSeconds: number;
   readonly pay: LaborPayPolicy;
   readonly tax?: TaxPolicy;
+  readonly moodEfficiency?: { readonly policyVersion: string; readonly multiplier: number };
 }): EarnedLaborCompensation {
   const grossMicros = Math.round(
     calculateLaborPay(input.quotedWage, input.laborSeconds, input.pay) * 1e6,
@@ -140,6 +150,7 @@ export function quoteEarnedLaborCompensation(input: {
         : cumulativeUnitAllocation(grossMicros, referenceTax, referenceGross),
     taxPolicyVersion: input.tax?.policyVersion ?? 'no-income-tax',
     withholdingVersion: EARNED_LABOR_WITHHOLDING_VERSION,
+    ...(input.moodEfficiency === undefined ? {} : { moodEfficiency: input.moodEfficiency }),
   };
 }
 

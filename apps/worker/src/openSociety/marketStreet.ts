@@ -1,7 +1,7 @@
 import type { MarketReview, Offer } from '@aivilization/commerce';
-import { reviewsOfSubject } from '@aivilization/information';
+import { reviewNumber, reviewsOfSubject } from '@aivilization/information';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
-import { placeReadEffects, residentCommerceLines } from './publicRegistries';
+import { commerceRegistryPage, placeReadEffects, residentCommerceLines } from './publicRegistries';
 import {
   bandCountsOf,
   marketBandCounts,
@@ -162,8 +162,18 @@ export function executeMarketRead(
     const bands =
       state.attestedReviews !== undefined ? marketBandCounts(state, sellerId) : undefined;
     const registries = state.publicRegistries;
+    // D7: the storefront is a public shopfront, never a back door into another seller's raw orders.
+    // The seller sees their own lines; everyone else sees the same authorized, anonymous register
+    // page as orders.registry, with no per-seller filter or per-seller count.
+    const d7 = state.cityLedgers !== undefined;
     const lines = registries
-      ? residentCommerceLines(registries, sellerId, MARKET_READ_LIMITS.storefrontLines)
+      ? d7
+        ? commerceRegistryPage(state, actorId, {
+            ...(sellerId === actorId ? { residentId: sellerId } : {}),
+            limit: MARKET_READ_LIMITS.storefrontLines,
+            anonymize: true,
+          })
+        : residentCommerceLines(registries, sellerId, MARKET_READ_LIMITS.storefrontLines)
       : { items: [], total: 0 };
     return {
       data: {
@@ -179,7 +189,9 @@ export function executeMarketRead(
           total: lines.total,
           more:
             lines.total > lines.items.length
-              ? `town orders registry --resident-id ${sellerId}`
+              ? d7 && sellerId !== actorId
+                ? 'town orders registry'
+                : `town orders registry --resident-id ${sellerId}`
               : null,
         },
         reviews: unified ?? { ...legacyReviews, items: legacyReviews.items.map(review) },
@@ -267,13 +279,22 @@ export function newReviewsOfMe(
       out.push(m.reviews[`review-${own[i]!}`]!);
     return out;
   }
-  const merged = [
-    ...legacy.map((review) => ({ id: review.id, at: review.at })),
-    ...reviewsOfSubject(state.reviews, actorId).map((review) => ({
+  // Unread first, in commit order (legacy records were committed before unified ones; each store
+  // numbers its records monotonically). Only after selecting the unread set do we apply the display
+  // order, so review 10 arriving at the same instant as review 9 is not skipped by a count cursor.
+  const commitOrder = [
+    ...legacy.map((review) => ({
       id: review.id,
       at: review.at,
+      order: Number.parseInt(review.id.replace(/^review-/u, ''), 10) || 0,
     })),
-  ].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en'));
+    ...reviewsOfSubject(state.reviews, actorId)
+      .map((review) => ({ id: review.id, at: review.at, order: reviewNumber(review.id) }))
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id, 'en')),
+  ];
   const seen = r.cursors[actorId]?.['reviews-of-me'] ?? 0;
-  return merged.slice(seen).reverse().slice(0, limit);
+  return commitOrder
+    .slice(seen)
+    .sort((a, b) => b.at - a.at || a.order - b.order || a.id.localeCompare(b.id, 'en'))
+    .slice(0, limit);
 }

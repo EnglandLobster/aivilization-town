@@ -168,21 +168,36 @@ export function withInterruptSignals(
       }
     }
     let throttled = false;
-    if (signal.urgency === 'next-checkpoint' && day !== undefined) {
-      // The budget counts distinct wake instants, not notices: two signals delivered together are
-      // one checkpoint wake, and a queued notice is not a wake it has already used.
-      const pendingInstants = new Set(
-        attention.pending
-          .filter(
-            (pending) =>
-              pending.urgency === 'next-checkpoint' &&
-              townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
-          )
-          .map((pending) => pending.deliverAt),
-      );
+    if (day !== undefined) {
       const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
-      if (used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
-        throttled = true;
+      const social = (pending: InterruptSignal) =>
+        pending.urgency === 'next-checkpoint' ||
+        (pending.urgency === 'immediate' && pending.type === 'in-person');
+      if (signal.urgency === 'next-checkpoint') {
+        // The budget counts distinct wake instants, not notices: two signals delivered together are
+        // one checkpoint wake. A signal at an instant already reserved is coalesced before the cap
+        // is checked, so it never increases the count or becomes a false suppression.
+        const reserved = attention.pending.filter(
+          (pending) =>
+            pending.urgency === 'next-checkpoint' &&
+            townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+        );
+        const pendingInstants = new Set(reserved.map((pending) => pending.deliverAt));
+        if (
+          !reserved.some((pending) => pending.deliverAt === deliverAt) &&
+          used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
+        )
+          throttled = true;
+      } else if (signal.type === 'in-person') {
+        // An awake face-to-face statement is still immediate, but it shares the daily social wake
+        // budget with addressed checkpoint notices; when exhausted it is only recorded as
+        // suppressed and does not interrupt. Physiological illness/threshold lanes stay separate.
+        const pendingSocial = attention.pending.filter(
+          (pending) =>
+            social(pending) && townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+        ).length;
+        if (used + pendingSocial >= policy.interrupts.maxCheckpointWakesPerDay) throttled = true;
+      }
     }
     const persisted: InterruptSignal = {
       type: signal.type,
@@ -200,7 +215,8 @@ export function withInterruptSignals(
       deliveredToday: attention.deliveredToday,
     };
     let next: ResidentRuntimeState = { ...resident, attention: nextAttention };
-    if (signal.urgency === 'immediate') next = stopInterruptedIntent(next, at, key, after);
+    if (signal.urgency === 'immediate' && !throttled)
+      next = stopInterruptedIntent(next, at, key, after);
     if (!throttled) {
       const reason = `interrupt:${signal.type}:${signal.key}`;
       if (next.wakeReason === 'turn-active') {
@@ -259,7 +275,8 @@ export function consumeDeliveredInterrupts(
     // regular wake that happens to consume a suppressed notice does not become a checkpoint wake.
     const caused = due.some(
       (signal) =>
-        signal.urgency === 'next-checkpoint' &&
+        (signal.urgency === 'next-checkpoint' ||
+          (signal.urgency === 'immediate' && signal.type === 'in-person')) &&
         wakeReason !== undefined &&
         wakeReason.includes(`${signal.type}:${signal.key}`),
     );

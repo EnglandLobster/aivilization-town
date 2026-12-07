@@ -57,3 +57,16 @@
 - 家庭继承只分现金；实物、建筑、企业控制仍走既有 custody/遗留路径。
 - 命令树和提示词 v17 目前是静态全局版本；未按镇动态双版本切换（详见 Wave 2 报告）。
 - canonical / 分区 authority 接入与跨主机部署不在本阶段。
+
+## Codex Sol 审查修复（r1）
+
+- **D7 storefront**：`offers.storefront` 在 `city-apps-v2` 镇对非卖家只返回同一授权匿名登记页；卖家本人仍看自己的完整登记行。未开 D7 的旧镇保持旧投影。
+- **家庭隐私**：`household.sign/revoke/agreements` 对非成员的有效 ID 与不存在的 ID 都返回 `household-agreement-not-found`。
+- **家庭结算**：条款金额、上限、照护支付统一为整数微单位；非法/子微单位在签约或支付入口拒绝；0 份额成员也得到 0 额结算行。居民余额不四舍五入，扣款按实际微单位从原始余额减去。到期结算在推进边界前、cached advance 重试和重启后的下一次推进幂等排空。
+- **照护不是看诊**：`household.care` 与到期代付写 `MedicalTreatmentCharged(reason: household-care-payment, beneficiaryId: 患者)`；FactRef 不把代付记为可评看诊事实，`brain-call-mix` 只统计真实看诊收费。
+- **门面开关**：`city.act` 在改写/幂等之前检查 `cityLedgers`；`city.review` 同时要求 `cityLedgers` 与 `attestedReviews`。`personal-cash` 继承资源只在显式 household 结算路径可见。
+- **劳动桶**：非整点推进的 `MoodChanged` 比较上次已持久桶，单次 2 分钟（前 1 分钟劳动）与两次 1 分钟推进得到同样的 `recentLaborMs`。有薪劳动合同在 `EarnedLaborCompensation.moodEfficiency` 记录 `resident-mood-v1` 的效率乘子与策略版本；旧 `world.work` 的既有折算只作为遗留路径。
+- **中断预算**：醒着的 `in-person` 仍即时送达，但与 `addressed` 共用每日社交唤醒预算；耗尽只计 `suppressed`，不再打断。`next-checkpoint` 先合并同一 `deliverAt` 预约再判上限，`body-threshold`/`illness`/`food-out` 应急通道独立。照护信号 key 使用家庭/患者/发作的私有哈希代际，康复后再次生病是新键。
+- **关注游标**：游标是 `{at, ids}` 复合边界；同刻新帖是新内容；只有本页返回某作者全部未读项时才推进该作者游标，部分页不会跳过更早未读。`newReviewsOfMe` 先按提交顺序选未读，再做展示排序。
+- **App 限域**：城市 App 评价读写经唯一 `filteredReviewEntries`（内部 `resolveReviewFact` + `projectFactRef`）；market 只读/写 `order`，work 只 `employment`，government 只 `office-act`/`ruling`/`registry`，reviews 为总账。分账与总账返回同一 ID 与修订号。
+- **P2**：`follow.read` 使用 `{items,total,start,end,revision}`；`city.query life follow` 复用 T1 公开话语源（含回复）；`HouseholdSettlement.kind` 可选以兼容旧日志；伴侣上限只计在世伴侣；同时死亡从同一资格快照结算。

@@ -338,6 +338,24 @@ describe('resident-mood-v1: efficiency multiplies production on top of skilled w
   });
 });
 
+describe('resident-mood-v1: work buckets survive a non-hour advance end', () => {
+  test('one two-minute advance and two one-minute advances record the same labour window', () => {
+    const one = moodTown({ count: 1, seedMood: 'healthy', job: 'Cleaner' });
+    one.invoke(one.a, 'world.work', { occupationName: 'Cleaner', laborSeconds: 60 });
+    one.advance(2 * 60_000);
+    const afterOne = one.runtime.state.world.moodByAgent![one.a]!.recentLaborMs;
+
+    const two = moodTown({ count: 1, seedMood: 'healthy', job: 'Cleaner' });
+    two.invoke(two.a, 'world.work', { occupationName: 'Cleaner', laborSeconds: 60 });
+    two.advance(60_000);
+    two.advance(60_000);
+    const afterTwo = two.runtime.state.world.moodByAgent![two.a]!.recentLaborMs;
+
+    expect(afterOne).toBe(60_000);
+    expect(afterTwo).toBe(afterOne);
+  });
+});
+
 describe('resident-mood-v1: determinism and privacy', () => {
   test('two identical runs settle the same mood, work window and illness', () => {
     const first = moodTown({ seedMood: 'stressed' });

@@ -17,12 +17,15 @@ import type { ResidentPopulationDeparture } from './residentExitCapture';
 export function residentSuccessionResourceFact(
   w: WorldProjection,
   b: SuccessionBinding,
+  /** Only an enabled household succession settlement path can actually honour a cash instruction. */
+  personalCash = false,
 ): SuccessionResourceFact | undefined {
   // household-registry-v1: the resident's own circulating cash is a real source for a cash
   // instruction. It is keyed by the resident ID and needs no resource controller; the estate
-  // settlement still moves it through its existing cash batch.
+  // settlement still moves it through its existing cash batch. It is absent unless the caller is
+  // on the household settlement path: an older succession town cannot bind cash it cannot pay.
   if (b.kind === 'personal-cash') {
-    if (!w.agents[b.id]) return undefined;
+    if (!personalCash || !w.agents[b.id]) return undefined;
     return {
       kind: 'personal-cash',
       id: b.id,
@@ -55,9 +58,10 @@ export function residentSuccessionResourceFact(
 export const residentSuccessionPorts = (
   w: WorldProjection,
   departing?: string,
+  personalCash = false,
 ): SuccessionPorts => ({
   residentAvailable: (id) => id !== departing && Object.hasOwn(w.agents, id),
-  resource: (b) => residentSuccessionResourceFact(w, b),
+  resource: (b) => residentSuccessionResourceFact(w, b, personalCash),
 });
 const populationFact = (e: ResidentPopulationDeparture) => ({
   eventId: e.id,

@@ -8,12 +8,19 @@
  * Evidence level: `脚本`.
  */
 
+/**
+ * A read boundary over public speech. Items newer than `at` are unread; at the boundary instant,
+ * every ID not listed in `ids` is unread too, so a later post at the same simulated instant cannot
+ * hide behind an earlier one. `number` is the historical Wave 1 form and is read as `{at, ids: []}`.
+ */
+export type FollowCursor = number | { readonly at: number; readonly ids: readonly string[] };
+
 /** Followers of one resident: this direction is the public fact "who follows whom". */
 export type FollowState = {
   readonly version: 'resident-follow-v1';
   readonly followers: Readonly<Record<string, readonly string[]>>;
-  /** Per follower, per followed resident: the last public record seen. */
-  readonly cursors: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** Per follower, per followed resident: the last public record boundary seen. */
+  readonly cursors: Readonly<Record<string, Readonly<Record<string, FollowCursor>>>>;
 };
 
 export const emptyFollowState = (): FollowState => ({

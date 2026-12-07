@@ -1410,7 +1410,9 @@ export function collectStage2Metrics(records, manifest) {
         if (speech === 'in-person') faceToFace.inPerson += 1;
         else if (speech === 'dm') faceToFace.directMessages += 1;
 
-        if (type === 'MedicalTreatmentCharged') {
+        if (type === 'MedicalTreatmentCharged' && payload?.reason !== 'household-care-payment') {
+          // Only a real consultation (the charged agent is the patient) is clinic revenue. A
+          // household care advance is a third-party expense and is never a visit.
           clinic.treatmentCharges += 1;
           if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
           if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);

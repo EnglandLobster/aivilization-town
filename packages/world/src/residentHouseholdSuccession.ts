@@ -18,6 +18,8 @@ export type HouseholdEstateSuccession = {
   readonly partnerIds: readonly string[];
   /** Active kin recorded at the instant of death. */
   readonly kinIds: readonly string[];
+  /** Beneficiaries who are themselves due in the same instant and must not receive first. */
+  readonly excludedIds?: readonly string[];
 };
 
 export type HouseholdEstateClaim = {

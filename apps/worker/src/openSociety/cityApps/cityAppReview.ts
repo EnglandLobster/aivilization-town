@@ -1,6 +1,7 @@
 import { ToolRefusal } from '../arguments';
 import {
   isReviewStarBand,
+  reviewById,
   type ReviewReadPort,
   type ReviewWritePort,
 } from '../reviews/reviewTypes';
@@ -30,6 +31,16 @@ function reviewAlias(app: CityAppId, operation: string): string | undefined {
   )?.aliasOf;
 }
 
+/** Each app's review surface is scoped to the facts that app owns; `reviews` is the whole ledger. */
+const REVIEW_APP_SCOPE: Readonly<Record<CityAppId, readonly string[] | undefined>> = {
+  market: ['order'],
+  work: ['employment'],
+  government: ['office-act', 'ruling', 'registry'],
+  reviews: undefined,
+  life: undefined,
+  bank: undefined,
+};
+
 /**
  * Execute one `city.review`. `attach` and `reply` are the only two review operations; both go to the
  * one shared record. A duplicate or an ineligible author is the domain's answer, not the facade's.
@@ -44,6 +55,7 @@ export function executeCityAppReview(input: {
   readonly ports?: CityAppReviewPorts;
 }): ToolExecution {
   const { state, actorId, requestId, args } = input;
+  if (state.cityLedgers === undefined) throw new ToolRefusal('city-ledgers-not-enabled');
   if (state.attestedReviews === undefined) throw new ToolRefusal('attested-reviews-not-enabled');
   const app = args.app;
   const operation = args.operation;
@@ -57,8 +69,11 @@ export function executeCityAppReview(input: {
     args.args !== null && typeof args.args === 'object' && !Array.isArray(args.args)
       ? (args.args as Readonly<Record<string, unknown>>)
       : {};
+  const scope = REVIEW_APP_SCOPE[app as CityAppId];
   if (alias === 'reviews.attach') {
     const factKind = inner.factKind;
+    if (typeof factKind === 'string' && scope !== undefined && !scope.includes(factKind))
+      throw new ToolRefusal('review-fact-outside-app');
     const sourceId = inner.sourceId;
     const text = inner.content ?? inner.text;
     const subjectId = inner.subjectId;
@@ -105,6 +120,10 @@ export function executeCityAppReview(input: {
     const text = inner.content ?? inner.text;
     if (typeof reviewId !== 'string' || typeof text !== 'string')
       throw new ToolRefusal('invalid-city-app-arguments');
+    const review = state.reviews === undefined ? undefined : reviewById(state.reviews, reviewId);
+    if (!review) throw new ToolRefusal('review-not-found');
+    if (scope !== undefined && !scope.includes(review.fact.kind))
+      throw new ToolRefusal('review-fact-outside-app');
     const decision = write.reply({
       reviewId,
       authorId: actorId,

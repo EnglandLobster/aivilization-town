@@ -1,5 +1,6 @@
 import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
-import { bandCounts, type ReviewReadPort } from '../reviews/reviewTypes';
+import { allFollowableSpeech, subjectsFollowedBy } from '../follow/followIndex';
+import { bandCountsOf, filteredReviewEntries, type ReviewEntry } from '../reviews/reviewAdapters';
 import type { OpenSocietyState } from '../types';
 import { commerceRegistryLines } from '../publicRegistries';
 import { publicMoneyView, publicServicesView } from '../publicMoney';
@@ -38,29 +39,6 @@ const str = (a: Readonly<Record<string, unknown>>, key: string): string | undefi
   const value = a[key];
   return typeof value === 'string' ? value : undefined;
 };
-
-function reviewReadPort(state: OpenSocietyState): ReviewReadPort {
-  const store = state.reviews;
-  return {
-    get: (id) => store?.reviews[id],
-    listByFact: (fact) =>
-      Object.values(store?.reviews ?? {}).filter(
-        (review) => review.fact.kind === fact.kind && review.fact.sourceId === fact.sourceId,
-      ),
-    listBySubject: (subjectId) =>
-      Object.values(store?.reviews ?? {}).filter((review) => review.subjectId === subjectId),
-    replyOf: (id) => store?.replies[id],
-  };
-}
-
-const bandsOf = (stars: readonly (1 | 2 | 3 | 4 | 5 | undefined)[]) => ({
-  1: stars.filter((star) => star === 1).length,
-  2: stars.filter((star) => star === 2).length,
-  3: stars.filter((star) => star === 3).length,
-  4: stars.filter((star) => star === 4).length,
-  5: stars.filter((star) => star === 5).length,
-  total: stars.length,
-});
 
 function marketRows(
   state: OpenSocietyState,
@@ -114,93 +92,66 @@ function marketRows(
   }
 }
 
-function marketReviewRows(state: OpenSocietyState): Row[] {
-  return Object.values(state.world.residentCommerce?.market?.reviews ?? {}).map((review) => ({
-    id: review.id,
-    at: review.at,
-    source: 'market-street',
-    orderId: review.orderId,
-    reviewerId: review.reviewerId,
-    sellerId: review.sellerId,
-    commodity: review.commodity,
-    content: review.content,
-    ...(review.stars === undefined ? {} : { stars: review.stars }),
-    ...(review.reply === undefined ? {} : { reply: review.reply }),
-  }));
-}
+const REVIEW_SCOPE: Readonly<Record<string, readonly string[] | undefined>> = {
+  market: ['order'],
+  work: ['employment'],
+  government: ['office-act', 'ruling', 'registry'],
+  reviews: undefined,
+};
 
 function reviewRows(
   state: OpenSocietyState,
+  actorId: string,
+  appId: string,
   operation: string,
   inner: Readonly<Record<string, unknown>>,
 ): { rows: Row[]; extra: Readonly<Record<string, unknown>> } | undefined {
-  const read = reviewReadPort(state);
-  if (operation === 'market') {
-    const reviews = Object.values(state.world.residentCommerce?.market?.reviews ?? {});
-    return {
-      rows: marketReviewRows(state),
-      extra: { bands: bandsOf(reviews.map((review) => review.stars)) },
-    };
-  }
-  let reviews;
-  if (operation === 'subject') {
-    const subjectId = str(inner, 'subjectId');
-    reviews =
-      subjectId === undefined
-        ? Object.values(state.reviews?.reviews ?? {})
-        : read.listBySubject(subjectId);
-  } else if (operation === 'fact') {
-    const kind = str(inner, 'factKind');
-    const sourceId = str(inner, 'factSourceId');
-    reviews =
-      kind !== undefined && sourceId !== undefined
-        ? read.listByFact({
-            kind: kind as Parameters<ReviewReadPort['listByFact']>[0]['kind'],
-            sourceId,
-          })
-        : Object.values(state.reviews?.reviews ?? {});
-  } else {
-    reviews = Object.values(state.reviews?.reviews ?? {});
-  }
-  const attested: Row[] = reviews.map((review) => {
-    const reply = read.replyOf(review.id);
-    return {
-      id: review.id,
-      at: review.at,
-      revision: review.revision,
-      factKind: review.fact.kind,
-      factSourceId: review.fact.sourceId,
-      authorId: review.authorId,
-      subjectId: review.subjectId,
-      content: review.text,
-      ...(review.stars === undefined ? {} : { stars: review.stars }),
-      ...(reply === undefined
-        ? {}
-        : {
-            reply: {
-              authorId: reply.authorId,
-              content: reply.text,
-              at: reply.at,
-              revision: reply.revision,
-            },
-          }),
-    };
+  // Every review read goes through the existing adapter: it resolves each fact through the one
+  // FactRef resolver and projects it for this viewer. No local store or fact projection is built.
+  const subjectId = str(inner, 'subjectId');
+  const factKind = str(inner, 'factKind');
+  const factSourceId = str(inner, 'factSourceId');
+  const entries = filteredReviewEntries(state, actorId, {
+    ...(operation === 'subject' && subjectId !== undefined ? { subjectId } : {}),
+    ...(operation === 'fact' && factKind !== undefined
+      ? {
+          factKind,
+          ...(factSourceId === undefined ? {} : { factSourceId }),
+        }
+      : {}),
   });
-  // market-street-v1 reviews keep their own record; the reviews app shows them through this read
-  // adapter and never copies them (D6). `recent` is the one view that shows both stores.
-  const legacy = operation === 'recent' ? marketReviewRows(state) : [];
-  const legacyStars = Object.values(state.world.residentCommerce?.market?.reviews ?? {}).map(
-    (review) => review.stars,
-  );
-  return {
-    rows: [...attested, ...legacy],
-    extra: {
-      bands:
-        operation === 'recent'
-          ? bandsOf([...reviews.map((review) => review.stars), ...legacyStars])
-          : bandCounts(reviews),
-    },
-  };
+  const scope = REVIEW_SCOPE[appId];
+  const scoped =
+    operation === 'market'
+      ? entries.filter((entry) => entry.source === 'market-street-v1')
+      : scope === undefined
+        ? entries
+        : entries.filter((entry) => scope.includes(entry.fact.kind));
+  const rows: Row[] = scoped.map((entry: ReviewEntry) => ({
+    id: entry.id,
+    at: entry.at,
+    revision: entry.revision,
+    source: entry.source,
+    fact: entry.fact,
+    factKind: entry.fact.kind,
+    factSourceId: entry.fact.sourceId,
+    authorId: entry.authorId,
+    subjectId: entry.subjectId,
+    content: entry.content,
+    ...(entry.stars === undefined ? {} : { stars: entry.stars }),
+    ...(entry.reply === null
+      ? {}
+      : {
+          reply: {
+            authorId: entry.reply.authorId,
+            content: entry.reply.content,
+            at: entry.reply.at,
+            revision: entry.reply.revision,
+          },
+        }),
+    ...(entry.legacy === true ? { legacy: true } : {}),
+  }));
+  return { rows, extra: { bands: bandCountsOf(scoped) } };
 }
 
 function workRows(state: OpenSocietyState, actorId: string, operation: string): Row[] | undefined {
@@ -249,50 +200,19 @@ function workRows(state: OpenSocietyState, actorId: string, operation: string): 
 }
 
 function lifeRows(state: OpenSocietyState, actorId: string, operation: string): Row[] | undefined {
-  const docs = Object.values(state.information.documents).filter(
-    (document) =>
-      !document.deleted &&
-      document.authorId !== CITY_SERVICES_AUTHOR &&
-      state.information.spaces[document.spaceId]?.visibility === 'public',
-  );
   if (operation === 'follow') {
-    const followed = Object.entries(state.followEdges?.followers ?? {})
-      .filter(([, followers]) => followers.includes(actorId))
-      .map(([subjectId]) => subjectId);
-    if (!followed.length) return [];
-    const speech: Row[] = [
-      ...docs
-        .filter((document) => followed.includes(document.authorId))
-        .map((document) => ({
-          id: `post:${document.id}`,
-          at: document.createdAt,
-          kind: 'post',
-          authorId: document.authorId,
-          documentId: document.id,
-          title: document.title ?? document.path,
-        })),
-      ...Object.values(state.world.residentCommerce?.market?.reviews ?? {})
-        .filter((review) => followed.includes(review.reviewerId))
-        .map((review) => ({
-          id: `review:${review.id}`,
-          at: review.at,
-          kind: 'review',
-          authorId: review.reviewerId,
-          reviewId: review.id,
-          sellerId: review.sellerId,
-        })),
-      ...Object.values(state.reviews?.reviews ?? {})
-        .filter((review) => followed.includes(review.authorId))
-        .map((review) => ({
-          id: `attested-review:${review.id}`,
-          at: review.at,
-          kind: 'review',
-          authorId: review.authorId,
-          reviewId: review.id,
-          subjectId: review.subjectId,
-        })),
-    ];
-    return speech;
+    const followed = new Set(subjectsFollowedBy(state, actorId));
+    if (followed.size === 0) return [];
+    // The one public-speech source T1 follows: posts, reviews and replies, never private channels.
+    return allFollowableSpeech(state)
+      .filter((item) => followed.has(item.authorId))
+      .map((item) => ({
+        id: `${item.kind}:${item.id}`,
+        at: item.at,
+        kind: item.kind,
+        authorId: item.authorId,
+        content: item.text,
+      }));
   }
   return undefined;
 }
@@ -512,8 +432,11 @@ export function executeCityAppQuery(input: {
   const operation = str(args, 'operation') ?? DEFAULT_VIEW[appId];
   const inner = innerArgs(args);
 
-  if ((appId === 'market' || appId === 'work') && operation === 'reviews') {
-    const result = reviewRows(state, 'reviews', inner);
+  if (
+    (appId === 'market' || appId === 'work' || appId === 'government') &&
+    operation === 'reviews'
+  ) {
+    const result = reviewRows(state, actorId, appId, 'reviews', inner);
     if (result)
       return {
         data: listPage(state, result.rows, args, operation, appId, result.extra),
@@ -524,7 +447,7 @@ export function executeCityAppQuery(input: {
     const rows = marketRows(state, actorId, operation);
     if (rows) return { data: listPage(state, rows, args, operation, appId), effects: {} };
   } else if (appId === 'reviews') {
-    const result = reviewRows(state, operation, inner);
+    const result = reviewRows(state, actorId, appId, operation, inner);
     if (result)
       return {
         data: listPage(state, result.rows, args, operation, appId, result.extra),

@@ -2732,9 +2732,13 @@ function appendMoodEvents(input: {
       continue;
     }
 
+    // Compare against what is already durable in the projection, not the in-memory intermediate
+    // bucket of an earlier sub-interval in this same advance. Otherwise work from an earlier
+    // interval is dropped when the final interval is idle.
+    const persistedBuckets = input.projection.moodByAgent?.[agent.agentId]?.laborBuckets ?? [];
     const bucketsChanged =
-      prior.laborBuckets.length !== laborBuckets.length ||
-      prior.laborBuckets.some(
+      persistedBuckets.length !== laborBuckets.length ||
+      persistedBuckets.some(
         (bucket, index) =>
           bucket.at !== laborBuckets[index]?.at || bucket.laborMs !== laborBuckets[index]?.laborMs,
       );

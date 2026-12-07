@@ -677,9 +677,12 @@ export class OpenSocietyRuntime {
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
       return this.failure('historical-request-id');
-    // city-apps-v2 (RFC D4): an app act is an alias, not a second implementation. Rewrite it to the
-    // exact catalogued capability before the request is fingerprinted, journalled or dispatched, so
-    // the app path and the old path produce the same entry, world events and resulting state.
+    // city-apps-v2 (RFC D4): the facade exists only in a town that enabled it. Gate `city.act`
+    // before rewriting or the idempotency lookup, then rewrite an enabled act before the request is
+    // fingerprinted, journalled or dispatched, so the app path and the old path produce the same
+    // entry, world events and resulting state.
+    if (request.name === 'city.act' && this.state.cityLedgers === undefined)
+      return this.failure('city-ledgers-not-enabled');
     const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
     if (routed !== undefined && 'error' in routed) return this.failure(routed.error);
     if (routed !== undefined) request = routed.request;
@@ -1252,11 +1255,15 @@ export class OpenSocietyRuntime {
       !validInformationId(requestId)
     )
       return this.failure('invalid-time-advance');
+    // A durable drain runs before the cached-advance shortcut: a crash between the advance commit
+    // and its separate household settlement, or a retry of a cached advance, must settle every due
+    // period exactly once. `settledPeriods` makes a repeated drain a no-op.
+    this.settleHouseholdSettlements();
     const cached = this.journal.lookup('system', requestId);
     const fingerprint = digest({ deltaMs });
     if (cached !== undefined)
       return cached.fingerprint === fingerprint
-        ? cached.result
+        ? { ...cached.result, revision: this.state.revision }
         : this.failure('request-id-conflict');
     // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
     // first: a home a death vacated is vacant for the arrivals.
@@ -1578,6 +1585,8 @@ export class OpenSocietyRuntime {
   private settleDeaths(): void {
     const due = residentsDueToDie(this.state.world);
     if (!due.length) return;
+    // One eligibility snapshot for the whole simultaneous batch: a beneficiary who is also due to
+    // die in this same instant does not receive assets before their own turn.
     const at = this.state.world.clock.now;
     const requestId = `death-${at}`;
     const threshold = this.policies().sleepDeprivation?.energyThreshold ?? 0;
@@ -1617,6 +1626,7 @@ export class OpenSocietyRuntime {
                 order: this.state.household.succession,
                 partnerIds: household.partnerIds,
                 kinIds: household.kinIds,
+                excludedIds: due, // all simultaneous deaths are one eligibility snapshot
               },
             }),
       })) {

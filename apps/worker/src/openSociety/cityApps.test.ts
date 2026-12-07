@@ -623,6 +623,103 @@ test('no computed score, average, ranking or recommendation leaks from any app r
   expect(JSON.stringify(signposts)).not.toMatch(/illness|diagnos|mood|wage|balance|private/i);
 });
 
+test('both city facades refuse when their own gate is off', () => {
+  const off = setup();
+  expect(
+    off.call('city.act', {
+      app: 'market',
+      operation: 'publish-offer',
+      args: {
+        id: 'off-offer',
+        kind: 'service',
+        deliveryMode: 'remote',
+        commodity: 'service',
+        description: 'x',
+        unitPrice: 1,
+        maxQuantity: 2,
+      },
+    }),
+  ).toMatchObject({ ok: false, error: 'city-ledgers-not-enabled' });
+  expect(off.runtime.state.world.residentCommerce?.offers?.['off-offer']).toBeUndefined();
+
+  const reviewsOnly = createOpenSocietyManifest({
+    count: 2,
+    publicRegistries: true,
+    marketStreet: true,
+    attestedReviews: true,
+  });
+  const root = mkdtempSync(join(tmpdir(), 'reviews-only-'));
+  roots.push(root);
+  const runtime = new OpenSocietyRuntime(root, reviewsOnly);
+  runtimes.push(runtime);
+  const a = reviewsOnly.residents[0]!.id;
+  runtime.beginTurn(a);
+  const refused = runtime.invoke(a, {
+    name: 'city.review',
+    arguments: { app: 'reviews', operation: 'attach', args: {} },
+    requestId: 'reviews-only-1',
+  });
+  runtime.finishTurn(a, { summary: 'scripted' });
+  expect(refused).toMatchObject({ ok: false, error: 'city-ledgers-not-enabled' });
+});
+
+test('app review reads and writes are scoped to the app’s fact kinds', () => {
+  const t = ledgerTown(ledgerManifest('review-scope'));
+  completedOrder(t, t.a, t.b, 'o-scope');
+  const review = t.ok(t.a, 'reviews.attach', {
+    kind: 'order',
+    sourceId: 'o-scope',
+    content: 'scoped',
+    stars: 4,
+  }).review as { id: string; revision: number };
+  const market = t.ok(t.c, 'city.query', { app: 'market', operation: 'reviews' }).items;
+  const work = t.ok(t.c, 'city.query', { app: 'work', operation: 'reviews' }).items;
+  const government = t.ok(t.c, 'city.query', {
+    app: 'government',
+    operation: 'reviews',
+  }).items;
+  const all = t.ok(t.c, 'city.query', { app: 'reviews', operation: 'recent' }).items;
+  const tool = t.ok(t.c, 'reviews.list', { reviewId: review.id }).items;
+  for (const items of [market, all, tool])
+    expect(items[0]).toMatchObject({
+      id: review.id,
+      revision: review.revision,
+    });
+  expect(work).toEqual([]);
+  expect(government).toEqual([]);
+  // The write side refuses a fact outside the named app before a second record is made.
+  expect(
+    t.call(t.a, 'city.review', {
+      app: 'market',
+      operation: 'review-order',
+      args: { factKind: 'employment', sourceId: 'x', content: 'x' },
+    }),
+  ).toMatchObject({ ok: false, error: 'review-fact-outside-app' });
+  expect(
+    t.call(t.a, 'city.review', {
+      app: 'work',
+      operation: 'review-employment',
+      args: { factKind: 'order', sourceId: 'o-scope', content: 'x' },
+    }),
+  ).toMatchObject({ ok: false, error: 'review-fact-outside-app' });
+});
+
+test('a storefront is not a back door into another seller’s raw D7 orders', () => {
+  const t = ledgerTown(ledgerManifest('storefront-d7'));
+  completedOrder(t, t.a, t.b, 'o-d7');
+  const bystander = t.ok(t.c, 'offers.storefront', { sellerId: t.b });
+  const register = bystander.commerceRegister as { items: unknown[]; total: number };
+  const publicText = JSON.stringify(register);
+  for (const leaked of ['o-d7', 'buyerId', 'sellerId', 'orderId', 'amount', 'refund'])
+    expect(publicText).not.toContain(leaked);
+  // A non-owner sees the same global authorized register, not a per-seller filtered count.
+  const global = t.ok(t.c, 'orders.registry');
+  expect(register.total).toBe(global.total);
+  // The seller still sees their own line as a party.
+  const own = t.ok(t.b, 'offers.storefront', { sellerId: t.b });
+  expect(JSON.stringify(own.commerceRegister)).toContain('o-d7');
+});
+
 test('the review facade writes and reads the one shared record through T3 ports', () => {
   const t = ledgerTown(ledgerManifest('review-port'));
   completedOrder(t, t.b, t.a, 'o-port');

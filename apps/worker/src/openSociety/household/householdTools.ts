@@ -19,6 +19,7 @@ import {
   assertCostShareTerms,
   assertPaymentLimitTerms,
   careRemaining,
+  householdMicros,
   planHouseholdSettlements,
 } from './householdSettlement';
 import type {
@@ -287,7 +288,7 @@ export function executeHouseholdTool(
       const agreement = registry.agreements[agreementId];
       // Another member's agreement is not disclosed, not even its existence.
       if (!agreement || !agreement.memberIds.includes(actorId))
-        throw new ToolRefusal('household-agreement-private');
+        throw new ToolRefusal('household-agreement-not-found');
       return { data: describeAgreement(state, agreement), effects: {} };
     }
     const all = agreementsOf(registry, actorId);
@@ -304,6 +305,28 @@ export function executeHouseholdTool(
     };
   }
 
+  const microsOrRefuse = (value: number, error: string) => {
+    try {
+      return householdMicros(value, error);
+    } catch {
+      throw new ToolRefusal(error);
+    }
+  };
+  const termsOrRefuse = (check: () => void) => {
+    try {
+      check();
+    } catch (error) {
+      throw new ToolRefusal(error instanceof Error ? error.message : 'invalid-household-terms');
+    }
+  };
+
+  const countsAgainstPartnerLimit = (id: string) =>
+    activePartnersOf(
+      registry,
+      id,
+      (other) => state.residents[other] !== undefined && state.world.agents[other] !== undefined,
+    ).length;
+
   if (name === 'household.propose') {
     const kind = stringArg(args, 'kind');
     if (kind !== 'partner' && kind !== 'kin') throw new ToolRefusal('invalid-household-kind');
@@ -312,8 +335,8 @@ export function executeHouseholdTool(
     requireActiveResident(state, counterpartId);
     if (kind === 'partner') {
       if (
-        activePartnershipsOf(registry, actorId).length >= policy.maxPartners ||
-        activePartnershipsOf(registry, counterpartId).length >= policy.maxPartners
+        countsAgainstPartnerLimit(actorId) >= policy.maxPartners ||
+        countsAgainstPartnerLimit(counterpartId) >= policy.maxPartners
       )
         throw new ToolRefusal('household-partner-limit');
       if (activePartnersOf(registry, actorId).includes(counterpartId))
@@ -364,8 +387,8 @@ export function executeHouseholdTool(
     requireActiveResident(state, proposal.proposerId);
     if (proposal.kind === 'partnership') {
       if (
-        activePartnershipsOf(registry, proposal.proposerId).length >= policy.maxPartners ||
-        activePartnershipsOf(registry, actorId).length >= policy.maxPartners
+        countsAgainstPartnerLimit(proposal.proposerId) >= policy.maxPartners ||
+        countsAgainstPartnerLimit(actorId) >= policy.maxPartners
       )
         throw new ToolRefusal('household-partner-limit');
       const partnership: HouseholdPartnership = {
@@ -459,13 +482,15 @@ export function executeHouseholdTool(
       const amount = numberArg(args, 'amount');
       const dueAt = numberArg(args, 'dueAt');
       const share = numberArg(args, 'share');
-      if (!(share >= 0 && share <= 1)) throw new ToolRefusal('invalid-household-share');
+      if (!(Number.isFinite(share) && share >= 0 && share <= 1))
+        throw new ToolRefusal('invalid-household-share');
+      microsOrRefuse(amount, 'household-cost-share-amount-not-micros');
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
       terms.amount = amount;
       terms.dueAt = dueAt;
       terms[`share:${actorId}`] = share;
       terms[`share:${other}`] = 1 - share;
-      assertCostShareTerms(terms, members);
+      termsOrRefuse(() => assertCostShareTerms(terms, members));
     } else if (kind === 'payment-limit') {
       terms.cap = numberArg(args, 'cap');
       if (args.amount !== undefined) terms.amount = numberArg(args, 'amount');
@@ -473,7 +498,7 @@ export function executeHouseholdTool(
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
       terms[`payer:${actorId}`] = 1;
       terms[`patient:${other}`] = 1;
-      assertPaymentLimitTerms(terms, members);
+      termsOrRefuse(() => assertPaymentLimitTerms(terms, members));
     } else if (args.dueAt !== undefined) terms.dueAt = numberArg(args, 'dueAt');
     const agreement: HouseholdAgreement = {
       id: `agreement-${requestId}`,
@@ -495,9 +520,8 @@ export function executeHouseholdTool(
     const agreementId = stringArg(args, 'agreementId');
     const expectedRevision = numberArg(args, 'expectedRevision');
     const agreement = registry.agreements[agreementId];
-    if (!agreement) throw new ToolRefusal('household-agreement-not-found');
-    if (!agreement.memberIds.includes(actorId))
-      throw new ToolRefusal('household-agreement-members-only');
+    if (!agreement || !agreement.memberIds.includes(actorId))
+      throw new ToolRefusal('household-agreement-not-found');
     if (agreement.status !== 'proposed' || agreement.revision !== expectedRevision)
       throw new ToolRefusal('household-agreement-revision-conflict');
     const event: HouseholdEvent = {
@@ -518,9 +542,8 @@ export function executeHouseholdTool(
     const agreementId = stringArg(args, 'agreementId');
     const expectedRevision = numberArg(args, 'expectedRevision');
     const agreement = registry.agreements[agreementId];
-    if (!agreement) throw new ToolRefusal('household-agreement-not-found');
-    if (!agreement.memberIds.includes(actorId))
-      throw new ToolRefusal('household-agreement-members-only');
+    if (!agreement || !agreement.memberIds.includes(actorId))
+      throw new ToolRefusal('household-agreement-not-found');
     if (agreement.revision !== expectedRevision)
       throw new ToolRefusal('household-agreement-revision-conflict');
     const due = planHouseholdSettlements({
@@ -550,7 +573,10 @@ export function executeHouseholdTool(
 
   if (name === 'household.care') {
     const patientId = stringArg(args, 'patientId');
-    const requested = numberArg(args, 'amount');
+    const requestedMicros = microsOrRefuse(
+      numberArg(args, 'amount'),
+      'household-care-amount-not-micros',
+    );
     if (patientId === actorId) throw new ToolRefusal('household-care-not-self');
     requireActiveResident(state, patientId);
     if (!isRegisteredFamily(registry, actorId, patientId))
@@ -567,13 +593,18 @@ export function executeHouseholdTool(
       )
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     const balance = state.world.agents[actorId]!.balance;
-    let amount = Math.min(requested, balance);
+    const balanceMicros = Math.max(0, Math.floor(balance * 1_000_000 + 1e-9));
+    let amountMicros = Math.min(requestedMicros, balanceMicros);
     if (agreement) {
-      const remaining = careRemaining(registry, agreement);
-      if (remaining <= 0) throw new ToolRefusal('household-payment-limit-exhausted');
-      amount = Math.min(amount, remaining);
+      const remainingMicros = microsOrRefuse(
+        careRemaining(registry, agreement),
+        'household-payment-limit-cap-not-micros',
+      );
+      if (remainingMicros <= 0) throw new ToolRefusal('household-payment-limit-exhausted');
+      amountMicros = Math.min(amountMicros, remainingMicros);
     }
-    if (!(amount > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
+    if (!(amountMicros > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
+    const amount = amountMicros / 1_000_000;
     const previousBalance = balance;
     const worldEvent = createEventEnvelope({
       id: `${requestId}:care`,
@@ -583,6 +614,7 @@ export function executeHouseholdTool(
       type: 'MedicalTreatmentCharged' as const,
       payload: {
         agentId: asAgentId(actorId),
+        beneficiaryId: patientId,
         amount,
         previousBalance,
         nextBalance: previousBalance - amount,

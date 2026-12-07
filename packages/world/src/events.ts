@@ -1351,6 +1351,11 @@ export type AgentTimeEffectsSettledPayload = {
 
 export type MedicalTreatmentChargedPayload = {
   readonly agentId: AgentId;
+  /**
+   * The person the charge benefited, when a third party paid for them (household care). Absent on
+   * a real consultation, where the charged agent is the patient.
+   */
+  readonly beneficiaryId?: string;
   readonly amount: number;
   readonly previousBalance: number;
   readonly nextBalance: number;

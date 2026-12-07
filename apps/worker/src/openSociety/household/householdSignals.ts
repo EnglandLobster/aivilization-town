@@ -18,6 +18,17 @@ export const HOUSEHOLD_CARE_SATIETY_THRESHOLD = 15;
 
 type Physical = { readonly energy: number; readonly satiety: number; readonly health: number };
 
+/** A private, opaque episode token: no illness ID, condition or timestamp is exposed in the key. */
+function careEpisodeToken(householdId: string, patientId: string, startedAt: number | undefined) {
+  const input = `${householdId}|${patientId}|${startedAt ?? 'distress'}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
 function needsCare(body: Physical | undefined): boolean {
   return (
     body !== undefined &&
@@ -45,8 +56,13 @@ export const householdCareInterruptSource: InterruptSource = {
       };
     }[] = [];
     const seen = new Set<string>();
-    const add = (caregiverId: string, patientId: string, householdId: string) => {
-      const key = `care:${householdId}:${patientId}`;
+    const add = (
+      caregiverId: string,
+      patientId: string,
+      householdId: string,
+      episodeStartedAt: number | undefined,
+    ) => {
+      const key = `care:${householdId}:${patientId}:${careEpisodeToken(householdId, patientId, episodeStartedAt)}`;
       const dedupe = `${caregiverId}|${key}`;
       if (seen.has(dedupe)) return;
       seen.add(dedupe);
@@ -71,11 +87,11 @@ export const householdCareInterruptSource: InterruptSource = {
         // resident-mood-v1: an active illness is a body fact of the registered member; the signal
         // still says only that a family member may need care, never a diagnosis, a value or a
         // private record. Without mood the physical thresholds alone apply.
-        const ill = world.moodByAgent?.[patientId]?.illness !== undefined;
-        if (!ill && !needsCare(identity(patientId)?.physiology)) continue;
+        const illness = world.moodByAgent?.[patientId]?.illness;
+        if (illness === undefined && !needsCare(identity(patientId)?.physiology)) continue;
         for (const caregiverId of household.memberIds) {
           if (caregiverId === patientId || identity(caregiverId) === undefined) continue;
-          add(caregiverId, patientId, household.id);
+          add(caregiverId, patientId, household.id, illness?.startedAt);
         }
       }
     }

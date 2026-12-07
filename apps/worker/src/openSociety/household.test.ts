@@ -43,16 +43,25 @@ function town(input: {
   balances?: Readonly<Record<number, number>>;
   places?: Readonly<Record<number, string>>;
   storage?: OpenSocietyJournalStorage;
+  stage2?: boolean;
 }) {
   const root = mkdtempSync(join(tmpdir(), 'household-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
-    profile: 'town-v1',
+    profile: input.stage2 ? 'town-v2' : 'town-v1',
     count: input.count,
     seed: 'household',
     initialization: 'settled',
     ...(input.household === false ? {} : { household: true }),
     ...(input.vitality ? { vitality: true } : {}),
+    ...(input.stage2
+      ? {
+          publicRegistries: true,
+          marketStreet: true,
+          attestedReviews: true,
+          cityLedgers: true,
+        }
+      : {}),
   });
   const ids = m.residents.map((r) => r.id);
   const agents = { ...m.initialWorld.agents };
@@ -211,7 +220,9 @@ test('household agreement details are private to members; registered relations s
     dueAt: t.w.clock.now + HOUR,
   });
 
-  expect(t.refused(c, 'household.agreements', { agreementId })).toBe('household-agreement-private');
+  expect(t.refused(c, 'household.agreements', { agreementId })).toBe(
+    'household-agreement-not-found',
+  );
   const relations = t.ok(c, 'household.relations', { residentId: a }).data as {
     partners: { partnerId: string }[];
   };
@@ -359,6 +370,203 @@ test('the care signal states only that a registered family member is ill, never 
   expect(signals[0]!.signal.summary).not.toMatch(/health|energy|satiety|diagnosis/i);
   expect(signals[0]!.signal.summary).not.toMatch(/\d/);
   expect(signals[0]!.signal.key).not.toContain(String(HOUSEHOLD_CARE_HEALTH_THRESHOLD - 1));
+});
+
+test('a cached advance retry drains a due settlement left in the crash gap exactly once', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.partnerships)[0]!,
+    kind: 'cost-share',
+    amount: 10,
+    share: 0.5,
+    dueAt: t.w.clock.now,
+  });
+  // A prior advance commit exists but its separate household settlement did not (crash gap).
+  t.r.journal.commit({
+    actorId: 'system',
+    requestId: 'cached-gap',
+    fingerprint: digest({ deltaMs: 1 }),
+    capability: 'system.advance-time',
+    effects: {},
+    result: { ok: true, revision: t.r.state.revision + 1, simulationTime: t.w.clock.now },
+  });
+  const before = Object.keys(t.r.state.households!.settlements ?? {}).length;
+  const retried = t.r.advanceTime(1, 'cached-gap');
+  expect(retried.ok).toBe(true);
+  expect(Object.keys(t.r.state.households!.settlements ?? {})).toHaveLength(before + 1);
+  // A second retry is a no-op: the settled period is not charged twice.
+  t.r.advanceTime(1, 'cached-gap');
+  expect(Object.keys(t.r.state.households!.settlements ?? {})).toHaveLength(before + 1);
+});
+
+test('a 0/100 cost share settles for both members and survives replay', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  const id = signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.partnerships)[0]!,
+    kind: 'cost-share',
+    amount: 10,
+    share: 0,
+    dueAt: t.w.clock.now,
+  });
+  t.advance(1);
+  const settlement = Object.values(t.r.state.households!.settlements ?? {}).find(
+    (entry) => entry.agreementId === id,
+  )!;
+  expect(settlement.lines).toHaveLength(2);
+  expect(settlement.lines.find((line) => line.memberId === a)).toMatchObject({
+    due: 0,
+    paid: 0,
+    unpaid: 0,
+  });
+  expect(settlement.lines.find((line) => line.memberId === b)!.due).toBe(10);
+  expectReplayEqualsLive(t);
+});
+
+test('a cost share preserves a sub-micro live balance instead of rounding it away', () => {
+  const t = town({ count: 2, balances: { 0: 100.0000003, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.partnerships)[0]!,
+    kind: 'cost-share',
+    amount: 1,
+    share: 1,
+    dueAt: t.w.clock.now,
+  });
+  t.advance(1);
+  expect(t.w.agents[a]!.balance).toBeCloseTo(99.0000003, 9);
+  const charge = t.r.journal.commits
+    .flatMap((commit) => commit.worldEvents ?? [])
+    .find(
+      (event) =>
+        event.type === 'ResidentialUpkeepCharged' &&
+        event.payload.agentId === a &&
+        event.payload.reason === 'household-cost-share',
+    )!;
+  expect(charge.payload).toMatchObject({ previousBalance: 100.0000003, nextBalance: 99.0000003 });
+});
+
+test('sub-micro care amounts are refused rather than bypassing a one-micro cap', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.partnerships)[0]!,
+    kind: 'payment-limit',
+    cap: 0.000001,
+  });
+  for (let i = 0; i < 3; i += 1)
+    expect(t.refused(a, 'household.care', { patientId: b, amount: 0.0000004 })).toBe(
+      'household-care-amount-not-micros',
+    );
+  // A representable one-micro payment consumes the entire cap.
+  t.ok(a, 'household.care', { patientId: b, amount: 0.000001 });
+  expect(t.refused(a, 'household.care', { patientId: b, amount: 0.000001 })).toBe(
+    'household-payment-limit-exhausted',
+  );
+});
+
+test('a healthy caregiver paying for another resident creates no reviewable clinic fact', () => {
+  const t = town({ count: 2, stage2: true });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  t.ok(a, 'household.care', { patientId: b, amount: 1 });
+  const facts = t.ok(a, 'reviews.facts', {}).data as { items: { kind: string }[] };
+  expect(facts.items.some((fact) => fact.kind === 'medical')).toBe(false);
+  const charge = t.r.journal.commits
+    .flatMap((commit) => commit.worldEvents ?? [])
+    .find((event) => event.type === 'MedicalTreatmentCharged')!;
+  expect(charge.payload).toMatchObject({
+    reason: 'household-care-payment',
+    beneficiaryId: b,
+  });
+});
+
+test('simultaneous deaths settle from one eligibility snapshot, not in loop order', () => {
+  const t = town({
+    count: 2,
+    vitality: true,
+    bodies: {
+      0: { energy: 100, satiety: 100, health: 0 },
+      1: { energy: 100, satiety: 100, health: 0 },
+    },
+  });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  t.advance(1);
+  expect(t.w.agents[a]).toBeUndefined();
+  expect(t.w.agents[b]).toBeUndefined();
+  const cash = t.r.journal.commits
+    .flatMap((commit) => commit.worldEvents ?? [])
+    .filter((event) => event.type === 'ResidentEstateSettled')
+    .flatMap((event) => (event.payload as unknown as { cash: readonly { reason: string }[] }).cash);
+  expect(cash.some((line) => line.reason === 'household-partner')).toBe(false);
+});
+
+test('the partner limit counts only living partners, not a dead registration', () => {
+  const t = town({
+    count: 3,
+    vitality: true,
+    bodies: { 1: { energy: 100, satiety: 100, health: 0 } },
+  });
+  const [a, b, c] = t.ids as [string, string, string];
+  register(t, a, b);
+  t.advance(1);
+  expect(t.w.agents[b]).toBeUndefined();
+  const proposed = t.ok(a, 'household.propose', { kind: 'partner', counterpartId: c }).data as {
+    proposal: { id: string };
+  };
+  expect(proposed.proposal.id).toBeTruthy();
+});
+
+test('a later independent illness episode produces a new private care key', () => {
+  const t = town({ count: 2, bodies: { 1: { energy: 100, satiety: 100, health: 10 } } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  const first = householdCareInterruptSource.detect({
+    state: t.r.state,
+    effects: {},
+    after: t.r.state,
+    actorId: 'system',
+    at: t.r.state.world.clock.now,
+    policy: t.r.manifest.policy,
+    clock: { dayLengthMs: 86_400_000 },
+  });
+  expect(first).toHaveLength(1);
+  // A second independent illness (different start instant) is not swallowed by the first key.
+  const after = structuredClone(t.r.state);
+  const world = after.world as typeof after.world & {
+    moodByAgent: Record<string, { illness: { id: string; startedAt: number; trigger: string } }>;
+  };
+  world.moodByAgent = {
+    ...(world.moodByAgent ?? {}),
+    [b]: {
+      mood: 50,
+      stress: 50,
+      moodSettledAt: 0,
+      recentLaborMs: 0,
+      laborBuckets: [],
+      illness: {
+        id: 'second-illness',
+        startedAt: 1,
+        trigger: 'overwork',
+      },
+    },
+  } as never;
+  const second = householdCareInterruptSource.detect({
+    state: after,
+    effects: {},
+    after,
+    actorId: 'system',
+    at: after.world.clock.now,
+    policy: t.r.manifest.policy,
+    clock: { dayLengthMs: 86_400_000 },
+  });
+  expect(second[0]!.signal.key).not.toBe(first[0]!.signal.key);
 });
 
 test('a signed payment limit caps care advances at its remainder and never overpays', () => {

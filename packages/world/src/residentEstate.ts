@@ -522,7 +522,9 @@ function settlementPayload(
       ownClaims: householdEstateClaims(w, id, populationEventId),
       partnerIds: householdSuccession.partnerIds,
       kinIds: householdSuccession.kinIds,
-      available: (residentId) => Object.hasOwn(w.agents, residentId),
+      available: (residentId) =>
+        !householdSuccession.excludedIds?.includes(residentId) &&
+        Object.hasOwn(w.agents, residentId),
     });
     // The plan splits integer micros; any sub-micro difference stays with the first beneficiary
     // (or custody) so the estate account empties to exactly zero and money is conserved.

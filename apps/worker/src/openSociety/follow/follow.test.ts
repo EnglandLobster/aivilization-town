@@ -148,6 +148,49 @@ describe('follow edges and public speech', () => {
     expect(runtime.state.residents[b]!.nextWakeAt).toBe(wakeBeforeUnfollow);
   });
 
+  test('a post at the same instant as following is new, and a partial page does not skip older unread items', () => {
+    const { ids, ok } = town(3);
+    const [a, b] = ids as [string, string, string];
+    ok(b, 'spaces.create', {
+      id: 'space-same',
+      title: 'Same instant',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    ok(b, 'files.create', {
+      spaceId: 'space-same',
+      path: 'posts/old',
+      content: 'old',
+    });
+    ok(a, 'follow.follow', { subjectId: b });
+    // No clock advance: the commit is at the same simulated instant as the cursor boundary.
+    ok(b, 'files.create', {
+      spaceId: 'space-same',
+      path: 'posts/new',
+      content: 'new',
+    });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(1);
+    const partial = ok(a, 'follow.read', { limit: 1 }) as {
+      newItems: number;
+      start: number;
+      end: number;
+      revision: number;
+    };
+    expect(partial).toMatchObject({ start: 0, end: 1 });
+    expect(typeof partial.revision).toBe('number');
+    // One unread item returned is all of them, so this page acknowledges it.
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(0);
+
+    // Two new items at once: a one-item page must not jump past the one it did not show.
+    ok(b, 'files.create', { spaceId: 'space-same', path: 'posts/x', content: 'x' });
+    ok(b, 'files.create', { spaceId: 'space-same', path: 'posts/y', content: 'y' });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(2);
+    ok(a, 'follow.read', { limit: 1 });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(2);
+    ok(a, 'follow.read', { limit: 10 });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(0);
+  });
+
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {
     const { runtime, ids, ok } = town(4);
     const [a, b, c] = ids as [string, string, string, string];

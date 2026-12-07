@@ -249,20 +249,22 @@ try {
   const viaMarket = ok(friend, 'city.query', { app: 'market', operation: 'reviews' }).items.find(
     (item) => item.id === orderReview.id,
   );
-  const viaWork = ok(friend, 'city.query', { app: 'work', operation: 'reviews' }).items.find(
-    (item) => item.id === orderReview.id,
-  );
+  const viaWork = ok(friend, 'city.query', { app: 'work', operation: 'reviews' }).items;
   const viaTool = ok(friend, 'reviews.list', { reviewId: orderReview.id }).items[0];
   for (const [label, record] of [
     ['reviews app', viaReviews],
     ['market app', viaMarket],
-    ['work app', viaWork],
     ['reviews tool', viaTool],
   ]) {
     assert.equal(record?.id, orderReview.id, `${label} returned another record`);
     assert.equal(record?.revision, orderReview.revision, `${label} returned another revision`);
   }
   assert.equal(viaReviews.reply.content, '谢谢，下次还写。');
+  assert.equal(
+    viaWork.some((item) => item.id === orderReview.id),
+    false,
+    'the work app must not carry an order review',
+  );
 
   // 9. The partner dies (health was a step from zero); the survivor inherits under the order.
   for (let hour = 0; hour < 3 && runtime.state.world.agents[partner] !== undefined; hour += 1)

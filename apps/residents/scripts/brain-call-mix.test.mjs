@@ -451,6 +451,18 @@ function writeStage2Fixture(root) {
             },
           },
           {
+            id: 'care-1',
+            type: 'MedicalTreatmentCharged',
+            payload: {
+              agentId: 'resident-a',
+              beneficiaryId: 'resident-b',
+              amount: 3,
+              previousBalance: 100,
+              nextBalance: 97,
+              reason: 'household-care-payment',
+            },
+          },
+          {
             id: 'ill-1',
             type: 'ResidentIllnessStarted',
             payload: { agentId: 'resident-a', status: 'started', reason: 'overwork' },

@@ -346,6 +346,14 @@ export function handlePublicLabor(input: {
             laborSeconds: p.laborSeconds,
             pay: c.pay,
             ...(input.policies.tax ? { tax: input.policies.tax } : {}),
+            ...(input.policies.mood === undefined
+              ? {}
+              : {
+                  moodEfficiency: {
+                    policyVersion: input.policies.mood.version,
+                    multiplier: moodMultiplier,
+                  },
+                }),
           }),
           sourceKind: c.policy.source,
           sourceId: c.sourceId,

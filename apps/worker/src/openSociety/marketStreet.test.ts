@@ -6,6 +6,7 @@ import { asLocationId } from '@aivilization/sim-core';
 import { createOpenSocietyManifest, serializableWorldPolicy } from './manifest';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { newReviewsOfMe } from './marketStreet';
 
 // Scripted mechanism evidence for market-street-v1 through the resident command surface; no model.
 const clean: (() => void)[] = [];
@@ -19,7 +20,7 @@ const HOUR = 3_600_000;
  * a keeps a restaurant at the seeded `restaurant` (a place without a building), with five bowls
  * of Beef Rice and some apples; b is hungry at the town square; c and d are at the school.
  */
-function town(marketStreet = true) {
+function town(marketStreet = true, attestedReviews = false) {
   const root = mkdtempSync(join(tmpdir(), 'market-street-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const m = createTownManifest({
@@ -29,6 +30,7 @@ function town(marketStreet = true) {
     addressedWake: true,
     publicRegistries: true,
     ...(marketStreet ? { marketStreet: true } : {}),
+    ...(attestedReviews ? { attestedReviews: true } : {}),
   });
   const [a, b, c, d] = m.residents.map((x) => x.id) as [string, string, string, string];
   const place: Record<string, string> = { [a]: 'restaurant', [b]: 'town-square' };
@@ -128,6 +130,33 @@ function completeRemote(t: Town, id: string, buyer: string, seller: string) {
   t.ok(seller, 'orders.deliver', { id, expectedRevision: 3, content: '信已寄出' });
   t.ok(buyer, 'orders.confirm', { id, expectedRevision: 4 });
 }
+
+test('a newer review at the same instant is not skipped by the unread count', () => {
+  const t = town(true, true);
+  const { a, b } = t;
+  remoteService(t, a);
+  completeRemote(t, 'letter-1', b, a);
+  completeRemote(t, 'letter-2', b, a);
+  t.ok(b, 'reviews.attach', {
+    kind: 'order',
+    sourceId: 'letter-1',
+    content: 'first',
+    stars: 4,
+  });
+  // Reading the seller's own storefront acknowledges the first review.
+  t.ok(a, 'offers.storefront', { sellerId: a });
+  expect(newReviewsOfMe(t.r.state, a, 10).map((review) => review.id)).toEqual([]);
+  // A second review about the same seller at the same instant must be the unread one.
+  t.ok(b, 'reviews.attach', {
+    kind: 'order',
+    sourceId: 'letter-2',
+    content: 'second',
+    stars: 5,
+  });
+  expect(newReviewsOfMe(t.r.state, a, 10).map((review) => review.id)).toEqual([
+    'attested-review-2',
+  ]);
+});
 
 test('a restaurant at a place, found by search; the meal is ordered, served and eaten on site, reviewed with stars and answered', () => {
   const t = town();

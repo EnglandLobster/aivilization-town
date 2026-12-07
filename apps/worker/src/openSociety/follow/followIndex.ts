@@ -136,14 +136,85 @@ export function newestFollowableSpeechAt(state: OpenSocietyState, subjectId: str
   return newest;
 }
 
-/** How many public items each followed subject has produced since the follower's cursor. */
-export function newFollowableSpeechCount(state: OpenSocietyState, followerId: string): number {
-  const followed = new Set(subjectsFollowedBy(state, followerId));
-  if (followed.size === 0) return 0;
-  const cursors = followStateOf(state).cursors[followerId] ?? {};
+export function followCursor(
+  state: OpenSocietyState,
+  followerId: string,
+  subjectId: string,
+): { readonly at: number; readonly ids: readonly string[] } | undefined {
+  const cursor = followStateOf(state).cursors[followerId]?.[subjectId];
+  if (cursor === undefined) return undefined;
+  return typeof cursor === 'number' ? { at: cursor, ids: [] } : cursor;
+}
+
+/** Newest-first display order; unread selection is separate and never changes the display order. */
+export function followSpeechPage(
+  items: readonly FollowableSpeechItem[],
+  offset: number,
+  limit: number,
+  revision: number,
+) {
+  const start = Math.max(0, offset);
+  const selected = items.slice(start, start + limit);
+  return {
+    items: selected,
+    total: items.length,
+    start,
+    end: start + selected.length,
+    revision,
+    nextOffset: start + selected.length < items.length ? start + selected.length : null,
+  };
+}
+
+/** Whether one public item is past this cursor. At the boundary, every ID not listed is unread. */
+export function isUnreadFollowableSpeech(
+  item: FollowableSpeech,
+  cursor: { readonly at: number; readonly ids: readonly string[] } | undefined,
+): boolean {
+  if (cursor === undefined) return true;
+  if (item.at > cursor.at) return true;
+  if (item.at < cursor.at) return false;
+  return !cursor.ids.includes(item.id);
+}
+
+/** Public items of one subject (or every followed subject) that are still unread. */
+export function unreadFollowableSpeech(
+  state: OpenSocietyState,
+  followerId: string,
+  subjectId?: string,
+): readonly FollowableSpeechItem[] {
+  const followed = new Set(
+    subjectId === undefined ? subjectsFollowedBy(state, followerId) : [subjectId],
+  );
+  if (followed.size === 0) return [];
   return allFollowableSpeech(state).filter(
-    (item) => followed.has(item.authorId) && item.at > (cursors[item.authorId] ?? -1),
-  ).length;
+    (item) =>
+      followed.has(item.authorId) &&
+      isUnreadFollowableSpeech(item, followCursor(state, followerId, item.authorId)),
+  );
+}
+
+/** The boundary that marks every given item read: the oldest instant, with its returned IDs. */
+export function followBoundary(
+  items: readonly FollowableSpeechItem[],
+): { readonly at: number; readonly ids: readonly string[] } | undefined {
+  if (items.length === 0) return undefined;
+  const at = items.reduce((oldest, item) => Math.min(oldest, item.at), items[0]!.at);
+  return {
+    at,
+    ids: items
+      .filter((item) => item.at === at)
+      .map((item) => item.id)
+      .sort(),
+  };
+}
+
+/** How many public items each followed subject has produced since the follower's cursor. */
+export function newFollowableSpeechCount(
+  state: OpenSocietyState,
+  followerId: string,
+  subjectId?: string,
+): number {
+  return unreadFollowableSpeech(state, followerId, subjectId).length;
 }
 
 /** One signpost line: what is new from the people this resident follows. Never a ranking. */
@@ -189,9 +260,12 @@ export function followContext(state: OpenSocietyState, actorId: string): FollowC
   if (state.follow === undefined) return undefined;
   const following = subjectsFollowedBy(state, actorId);
   const followed = new Set(following);
-  const cursor = followStateOf(state).cursors[actorId] ?? {};
   const recent = allFollowableSpeech(state)
-    .filter((item) => followed.has(item.authorId) && item.at > (cursor[item.authorId] ?? -1))
+    .filter(
+      (item) =>
+        followed.has(item.authorId) &&
+        isUnreadFollowableSpeech(item, followCursor(state, actorId, item.authorId)),
+    )
     .slice(0, 8)
     .map(({ kind, id, authorId, at }) => ({ kind, id, authorId, at }));
   return {

@@ -27,10 +27,29 @@ import type {
  * Evidence level: `脚本`.
  */
 
-const MICROS = 1_000_000;
-const toMicros = (value: number) => Math.round(value * MICROS);
-const fromMicros = (value: number) => value / MICROS;
+export const HOUSEHOLD_MICROS = 1_000_000;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * One checked monetary representation for household terms, debits and the care cap: town currency
+ * values are accepted only when they are exactly representable in integer micro units. Rounding a
+ * resident's live balance or a signed term is not allowed, and sub-micro inputs are refused at the
+ * admission and payment boundary instead of silently rounding into or past a cap.
+ */
+export function householdMicros(value: number, error: string): number {
+  if (!Number.isFinite(value) || value < 0) throw Error(error);
+  const scaled = value * HOUSEHOLD_MICROS;
+  const rounded = Math.round(scaled);
+  const tolerance = Math.max(1e-9, Math.abs(scaled) * Number.EPSILON * 8);
+  if (!Number.isSafeInteger(rounded) || Math.abs(scaled - rounded) > tolerance) throw Error(error);
+  return rounded;
+}
+const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
+/** The micros a live balance can actually pay without inventing currency or rounding it up. */
+const payableMicros = (balance: number) =>
+  Number.isFinite(balance) && balance > 0
+    ? Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS + 1e-9))
+    : 0;
 
 /** The order applied at death after the deceased's own arrangement: partner, kin equally, custody. */
 export function householdSuccessionOrder(
@@ -47,6 +66,7 @@ export function assertCostShareTerms(
   const amount = terms.amount;
   if (!(amount !== undefined && Number.isFinite(amount) && amount > 0))
     throw Error('household-cost-share-amount-required');
+  householdMicros(amount, 'household-cost-share-amount-not-micros');
   const dueAt = terms.dueAt;
   if (!(dueAt !== undefined && Number.isSafeInteger(dueAt) && dueAt >= 0))
     throw Error('household-cost-share-due-required');
@@ -72,6 +92,12 @@ export function assertPaymentLimitTerms(
 ): void {
   if (!(terms.cap !== undefined && Number.isFinite(terms.cap) && terms.cap > 0))
     throw Error('household-payment-limit-cap-required');
+  householdMicros(terms.cap, 'household-payment-limit-cap-not-micros');
+  if (terms.amount !== undefined) {
+    if (!(Number.isFinite(terms.amount) && terms.amount > 0))
+      throw Error('household-payment-limit-amount-required');
+    householdMicros(terms.amount, 'household-payment-limit-amount-not-micros');
+  }
   if (
     terms.intervalMs !== undefined &&
     (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 0)
@@ -90,10 +116,19 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
+  // Historical rows were written before the checked micro-unit admission; read them as recorded
+  // (rounded only for the cap arithmetic) rather than refusing to open an old town. New payments
+  // are always admitted as exact micros, so they never take this compatibility path.
   const used = Object.values(registry.carePayments ?? {})
     .filter((p) => p.agreementId === agreement.id)
-    .reduce((sum, p) => sum + toMicros(p.amount), 0);
-  return fromMicros(Math.max(0, toMicros(agreement.terms.cap ?? 0) - used));
+    .reduce(
+      (sum, p) =>
+        sum +
+        (Number.isFinite(p.amount) && p.amount > 0 ? Math.round(p.amount * HOUSEHOLD_MICROS) : 0),
+      0,
+    );
+  const cap = householdMicros(agreement.terms.cap ?? 0, 'household-payment-limit-cap-not-micros');
+  return fromMicros(Math.max(0, cap - used));
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */
@@ -124,7 +159,10 @@ function costSharePlan(agreement: HouseholdAgreement): readonly {
     id,
     weight: agreement.terms[`share:${id}`] ?? 0,
   }));
-  return splitMicros(toMicros(agreement.terms.amount ?? 0), weights);
+  return splitMicros(
+    householdMicros(agreement.terms.amount ?? 0, 'household-cost-share-amount-not-micros'),
+    weights,
+  );
 }
 
 function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) {
@@ -187,14 +225,14 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
   const balanceOf = (id: string) => {
     const known = balances.get(id);
     if (known !== undefined) return known;
-    const value = toMicros(agent(id)?.balance ?? 0);
+    const value = agent(id)?.balance ?? 0;
     balances.set(id, value);
     return value;
   };
   const arrearsOf = (id: string) => {
     const known = arrears.get(id);
     if (known !== undefined) return known;
-    const value = toMicros(agent(id)?.upkeepArrears ?? 0);
+    const value = agent(id)?.upkeepArrears ?? 0;
     arrears.set(id, value);
     return value;
   };
@@ -217,35 +255,37 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
         const lines: HouseholdSettlementLine[] = [];
         for (const share of [...costSharePlan(agreement)].sort((a, b) => cmp(a.id, b.id))) {
           const due = share.micros;
-          if (due <= 0) continue;
           const previousBalance = balanceOf(share.id);
-          const paid = Math.min(previousBalance, due);
+          // The balance keeps its own precision: only the actual micro debit is subtracted. A
+          // member with no money still gets a zero-valued line, so every period names every member.
+          const paid = Math.min(payableMicros(previousBalance), due);
           const unpaid = due - paid;
           const tier = agent(share.id)?.residentialTier ?? 1;
           const eventId = `${input.requestId}:cost:${agreement.id}:${period.period}:${share.id}`;
-          worldEvents.push(
-            createEventEnvelope({
-              id: eventId,
-              simulationId: input.simulationId,
-              sequence: nextWorld(),
-              occurredAt: input.at,
-              type: 'ResidentialUpkeepCharged' as const,
-              payload: {
-                ...publicHousingSource(input.world),
-                agentId: asAgentId(share.id),
-                residentialTier: tier,
-                amount: fromMicros(paid),
-                unpaidAmount: fromMicros(unpaid),
-                previousBalance: fromMicros(previousBalance),
-                nextBalance: fromMicros(previousBalance - paid),
-                reason: 'household-cost-share',
-              },
-            }),
-          );
-          balances.set(share.id, previousBalance - paid);
+          if (paid > 0 || due > 0)
+            worldEvents.push(
+              createEventEnvelope({
+                id: eventId,
+                simulationId: input.simulationId,
+                sequence: nextWorld(),
+                occurredAt: input.at,
+                type: 'ResidentialUpkeepCharged' as const,
+                payload: {
+                  ...publicHousingSource(input.world),
+                  agentId: asAgentId(share.id),
+                  residentialTier: tier,
+                  amount: fromMicros(paid),
+                  unpaidAmount: fromMicros(unpaid),
+                  previousBalance,
+                  nextBalance: previousBalance - fromMicros(paid),
+                  reason: 'household-cost-share',
+                },
+              }),
+            );
+          balances.set(share.id, previousBalance - fromMicros(paid));
           if (unpaid > 0) {
             const previousArrears = arrearsOf(share.id);
-            const nextArrears = previousArrears + unpaid;
+            const nextArrears = previousArrears + fromMicros(unpaid);
             worldEvents.push(
               createEventEnvelope({
                 id: `${eventId}:arrears`,
@@ -256,8 +296,8 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
                 payload: {
                   ...publicHousingSource(input.world),
                   agentId: asAgentId(share.id),
-                  previousArrears: fromMicros(previousArrears),
-                  nextArrears: fromMicros(nextArrears),
+                  previousArrears,
+                  nextArrears,
                   reason: 'household-cost-share',
                 },
               }),
@@ -271,7 +311,6 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
             unpaid: fromMicros(unpaid),
           });
         }
-        if (!lines.length) continue;
         const settlement: HouseholdSettlement = {
           id: `${input.requestId}:settled:${agreement.id}:${period.period}`,
           agreementId: agreement.id,
@@ -291,13 +330,19 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
     const payerId = agreement.memberIds.find((id) => agreement.terms[`payer:${id}`] === 1);
     const patientId = agreement.memberIds.find((id) => agreement.terms[`patient:${id}`] === 1);
     if (!payerId || !patientId) continue;
-    let remaining = toMicros(careRemaining(input.registry, agreement));
+    let remaining = householdMicros(
+      careRemaining(input.registry, agreement),
+      'household-payment-limit-cap-not-micros',
+    );
     for (const period of duePeriods(agreement, settled, input.at)) {
       if (remaining <= 0) break;
       const perPeriod =
-        agreement.terms.amount !== undefined ? toMicros(agreement.terms.amount) : remaining;
+        agreement.terms.amount !== undefined
+          ? householdMicros(agreement.terms.amount, 'household-payment-limit-amount-not-micros')
+          : remaining;
       const due = Math.min(perPeriod, remaining);
-      const paid = Math.min(balanceOf(payerId), due);
+      const previousBalance = balanceOf(payerId);
+      const paid = Math.min(payableMicros(previousBalance), due);
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
       worldEvents.push(
@@ -309,14 +354,15 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
           type: 'MedicalTreatmentCharged' as const,
           payload: {
             agentId: asAgentId(payerId),
+            beneficiaryId: patientId,
             amount: fromMicros(paid),
-            previousBalance: fromMicros(balanceOf(payerId)),
-            nextBalance: fromMicros(balanceOf(payerId) - paid),
+            previousBalance,
+            nextBalance: previousBalance - fromMicros(paid),
             reason: 'household-care-payment',
           },
         }),
       );
-      balances.set(payerId, balanceOf(payerId) - paid);
+      balances.set(payerId, previousBalance - fromMicros(paid));
       remaining -= paid;
       const payment: HouseholdCarePayment = {
         id,

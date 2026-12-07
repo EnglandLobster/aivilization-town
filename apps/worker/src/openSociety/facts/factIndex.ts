@@ -195,7 +195,10 @@ function factsOfCommit(
         }
         break;
       case 'MedicalTreatmentCharged':
-        // A facility care charge already describes the same visit; only fall back when there is none.
+        // A household care advance is a third-party payment, not a consultation by the payer; it
+        // never becomes the payer's reviewable medical fact. A facility care charge already
+        // describes the same visit; only fall back when there is none.
+        if (event.payload.reason === 'household-care-payment') break;
         if (careCharges.length === 0)
           add(
             records,

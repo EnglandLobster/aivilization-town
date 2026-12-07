@@ -171,11 +171,14 @@ test('one review record is the same ID and revision in the reviews, market and w
   const works = t.ok(t.c, 'city.query', { app: 'work', operation: 'reviews' }).items;
   const reviewsApp = t.ok(t.c, 'city.query', { app: 'reviews', operation: 'recent' }).items;
   const tool = t.ok(t.c, 'reviews.list', { reviewId: review.id }).items;
-  for (const items of [markets, works, reviewsApp, tool]) {
+  for (const items of [markets, reviewsApp, tool]) {
     const found = items.find((item) => item.id === review.id)!;
     expect(found, review.id).toBeDefined();
     expect(found.revision).toBe(review.revision);
   }
+  // The work app is scoped to employment facts, so the order review is absent there by design.
+  expect(works.some((item) => item.id === review.id)).toBe(false);
+  expect(works.every((item) => item.factKind === 'employment')).toBe(true);
   const bands = t.ok(t.c, 'reviews.list', {}).bandCounts as Record<string, number>;
   expect(bands).toMatchObject({ 1: 0, 2: 0, 3: 0, 4: 1, 5: 0, total: 1 });
   expect(JSON.stringify(bands)).not.toMatch(/average|score|rating|rank/i);

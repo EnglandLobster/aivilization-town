@@ -317,6 +317,14 @@ export function handleResidentLabor(input: {
         quotedWage: (offer ?? input.policies.wageCalculator(p.occupationName)) * moodMultiplier,
         wageSource: offer === undefined ? 'initial-wage-regime' : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
+        ...(input.policies.mood === undefined
+          ? {}
+          : {
+              moodEfficiency: {
+                policyVersion: input.policies.mood.version,
+                multiplier: moodMultiplier,
+              },
+            }),
       });
       if (terms.taxMicros && w.treasury === undefined) throw Error('labor-tax-treasury-required');
       const started = startResidentLabor({

@@ -119,7 +119,12 @@ export function enableResidentSuccessionEvent(input: Context) {
   });
 }
 export function residentSuccessionArrangementEvent(
-  input: Context & { readonly actorId: string; readonly command: SuccessionCommand },
+  input: Context & {
+    readonly actorId: string;
+    readonly command: SuccessionCommand;
+    /** The worker enables this only when household succession is part of the recorded policy. */
+    readonly personalCash?: boolean;
+  },
 ) {
   try {
     const state = enabled(input.projection);
@@ -128,7 +133,7 @@ export function residentSuccessionArrangementEvent(
       input.actorId,
       input.projection.clock.now,
       input.command,
-      residentSuccessionPorts(input.projection),
+      residentSuccessionPorts(input.projection, undefined, input.personalCash === true),
     );
     if (!d.accepted) return d;
     if (d.events.length !== 1) throw Error('succession-single-arrangement-event-required');

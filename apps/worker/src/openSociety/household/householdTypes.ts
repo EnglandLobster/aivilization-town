@@ -82,7 +82,8 @@ export type HouseholdSettlementLine = {
 export type HouseholdSettlement = {
   readonly id: string;
   readonly agreementId: string;
-  readonly kind: HouseholdAgreementKind;
+  /** Absent on historical rows written before the field was added; readers must accept it. */
+  readonly kind?: HouseholdAgreementKind;
   readonly householdId: string;
   readonly period: number;
   readonly dueAt: number;

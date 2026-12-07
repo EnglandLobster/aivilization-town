@@ -105,6 +105,7 @@ export const CITY_APP_ENTRIES: readonly CityAppEntry[] = [
   query('government', 'health'),
   query('government', 'employment'),
   query('government', 'housing'),
+  query('government', 'reviews'),
   act('government', 'propose', 'governance.propose'),
   act('government', 'vote', 'governance.vote'),
   act('government', 'object', 'governance.object'),

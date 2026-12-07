@@ -173,6 +173,25 @@ export function townV2BodyFeatures(districts = 1): {
 } {
   return districts >= 2 ? { ...TOWN_V2_BODY, ...TOWN_V2_BODY_TRANSIT } : TOWN_V2_BODY;
 }
+/**
+ * Stage 2 umbrella: presence and face-to-face talk, mood/stress and illness, the six city app
+ * ledgers, attested reviews, following and households. It is not part of `TOWN_V2_FEATURES` or any
+ * profile: a town founded without this bundle keeps its manifest byte-for-byte. Five of the six
+ * features need `interrupts` and/or the stage 1 registries and market street, which
+ * `townV2LifeFeatures` brings along through `TOWN_V2_BODY` and `town-v2`.
+ */
+export const TOWN_V2_LIFE = {
+  nearby: true,
+  mood: true,
+  cityLedgers: true,
+  attestedReviews: true,
+  follow: true,
+  household: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/** The stage 1 body bundle and the stage 2 life bundle together; transit cancellation joins at two districts. */
+export function townV2LifeFeatures(districts = 1) {
+  return { ...townV2BodyFeatures(districts), ...TOWN_V2_LIFE };
+}
 export function createTownManifest(
   input: {
     readonly profile?: TownProfile;
@@ -274,6 +293,20 @@ export function createTownManifest(
     readonly transitRideCancel?: NonNullable<
       Parameters<typeof createOpenSocietyManifest>[0]['transitRideCancel']
     >;
+    /**
+     * Stage 2 life layer; all off unless given (see `TOWN_V2_LIFE`). Their hard dependencies are
+     * the same as the manifest inputs of these names.
+     */
+    readonly nearby?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['nearby']>;
+    readonly mood?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['mood']>;
+    readonly cityLedgers?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['cityLedgers']
+    >;
+    readonly attestedReviews?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['attestedReviews']
+    >;
+    readonly follow?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['follow']>;
+    readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
   } = {},
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;

@@ -2,6 +2,7 @@ import { addressedRequests } from '../attention';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
+import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 const AXES = ['satiety', 'energy', 'health'] as const;
 
@@ -213,3 +214,40 @@ export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   foodOutInterruptSource,
   selfConditionInterruptSource,
 ];
+
+/**
+ * Stage 2 source anchors. Track T1 inserts its `in-person` source here when `resident-nearby-v1` is
+ * on; Track T2 inserts its illness/threshold source when `resident-mood-v1` is on. No stage 2
+ * policy means neither list is selected, so a town founded without them behaves exactly as V1.
+ */
+export type Stage2InterruptSources = {
+  readonly inPerson: readonly InterruptSource[];
+  readonly illness: readonly InterruptSource[];
+};
+export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
+  // [STAGE2-T1-ANCHOR] Track T1 only: the `in-person` source (immediate, dedup by speaker).
+  inPerson: [],
+  // [STAGE2-T2-ANCHOR] Track T2 only: the illness/threshold source (immediate).
+  illness: [],
+};
+
+/**
+ * The stage 2 selection point: `V1` plus exactly the anchors the town's policies enable. It is
+ * also exported as a whole for Wave 2's end-to-end wiring; `interruptSourcesFor` is what the
+ * delivery hook reads.
+ */
+export const INTERRUPT_SOURCES_V2: readonly InterruptSource[] = [
+  ...INTERRUPT_SOURCES_V1,
+  ...STAGE2_INTERRUPT_SOURCES.inPerson,
+  ...STAGE2_INTERRUPT_SOURCES.illness,
+];
+
+/** What the delivery hook runs: `V1` byte for byte when no stage 2 policy is on. */
+export function interruptSourcesFor(policy: OpenAgentPolicy): readonly InterruptSource[] {
+  if (policy.nearby === undefined && policy.mood === undefined) return INTERRUPT_SOURCES_V1;
+  return [
+    ...INTERRUPT_SOURCES_V1,
+    ...(policy.nearby ? STAGE2_INTERRUPT_SOURCES.inPerson : []),
+    ...(policy.mood ? STAGE2_INTERRUPT_SOURCES.illness : []),
+  ];
+}

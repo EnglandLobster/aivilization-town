@@ -1,0 +1,58 @@
+import type {
+  OpenAgentAttestedReviewsPolicy,
+  OpenAgentCityLedgersPolicy,
+  OpenAgentFollowPolicy,
+  OpenAgentHouseholdPolicy,
+  OpenAgentMoodPolicy,
+  OpenAgentNearbyPolicy,
+} from '@aivilization/agent-runtime';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/**
+ * Stage 2 defaults for the resident life layer (resident-nearby-v1, resident-mood-v1,
+ * city-apps-v2, attested-reviews-v1, resident-follow-v1 and household-registry-v1).
+ *
+ * These are repository choices, not measurements. A town definition's own values win when it has
+ * them; the values a town was founded with are recorded in its manifest policy. Keeping them here
+ * (not in `@aivilization/content`) leaves every v0 content table and digest byte-for-byte unchanged.
+ *
+ * Evidence level: `脚本` (scripted tests), like every stage 1 and 2 deliverable.
+ */
+export const TOWN_LIFE_TERMS = {
+  /** Twelve people, eight counters and eight public posts at most per look; talk to three, 500 characters. */
+  nearby: {
+    version: 'resident-nearby-v1',
+    maxPeople: 12,
+    maxCounters: 8,
+    maxPublicPosts: 8,
+    maxSpeakingTo: 3,
+    maxSpokenChars: 500,
+  } satisfies OpenAgentNearbyPolicy,
+  /** Mood and stress; efficiency in [0.75, 1.10], illness ×0.6; overwork = 10 h labour in 24 h. */
+  mood: {
+    version: 'resident-mood-v1',
+    dimensions: ['mood', 'stress'],
+    minEfficiency: 0.75,
+    maxEfficiency: 1.1,
+    illnessEfficiency: 0.6,
+    overworkLaborMs: 10 * HOUR,
+    overworkWindowMs: 24 * HOUR,
+  } satisfies OpenAgentMoodPolicy,
+  cityLedgers: {
+    version: 'city-apps-v2',
+  } satisfies OpenAgentCityLedgersPolicy,
+  attestedReviews: {
+    version: 'attested-reviews-v1',
+  } satisfies OpenAgentAttestedReviewsPolicy,
+  follow: {
+    version: 'resident-follow-v1',
+  } satisfies OpenAgentFollowPolicy,
+  /** One valid partner at a time; own arrangement, then partner, then kin equally, then custody. */
+  household: {
+    version: 'household-registry-v1',
+    maxPartners: 1,
+    succession: ['succession', 'partner', 'kin-equal', 'custody'],
+  } satisfies OpenAgentHouseholdPolicy,
+} as const;

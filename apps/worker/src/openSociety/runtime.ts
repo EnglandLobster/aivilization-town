@@ -998,6 +998,12 @@ export class OpenSocietyRuntime {
           name: request.name,
           args,
         });
+      // [STAGE2-T1-ANCHOR] Track T1 only: `nearby.*` / `follow.*` branch.
+      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch.
+      // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
+      // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
+      // Each track inserts its own `else if` immediately above this line, so no two tracks touch
+      // the same region of the dispatch.
       assertCapabilityEffects(definition, execution.effects);
     } catch (caught) {
       if (!(caught instanceof ToolRefusal)) throw caught;
@@ -1101,7 +1107,7 @@ export class OpenSocietyRuntime {
           ? clock.payload.next.now
           : this.state.world.clock.now,
     };
-    return this.journal.commit({
+    const committed = this.journal.commit({
       actorId,
       requestId: request.requestId,
       fingerprint,
@@ -1109,6 +1115,25 @@ export class OpenSocietyRuntime {
       result,
       effects,
     });
+    this.afterLifeCommit();
+    return committed;
+  }
+  /**
+   * [STAGE2-T1-ANCHOR] Stage 2 post-commit hook, called after every resident command commit. Wave 0
+   * is a strict no-op. Track T1 fills this with the presence index maintenance; because the index is
+   * a pure function of committed resident facts, its implementation belongs in the state reducer
+   * (`nearby/nearbyIndex.ts`), and this hook only delegates to it.
+   */
+  private afterLifeCommit(): void {
+    void this.state;
+  }
+  /**
+   * [STAGE2-T2-ANCHOR] [STAGE2-T5-ANCHOR] Stage 2 end-of-advance hooks: mood/stress settlement and
+   * the household agreements that fall due, delegated to `mood/moodHook.ts` and
+   * `household/householdSettlement.ts`. Wave 0 is a strict no-op with every stage 2 policy off.
+   */
+  private settleLifeAfterAdvance(): void {
+    void this.state;
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
@@ -1428,6 +1453,7 @@ export class OpenSocietyRuntime {
     // intent, which the one body executor then carries out at this same boundary.
     this.fireDueRoutines();
     this.runDueBody();
+    this.settleLifeAfterAdvance();
     return advanced;
   }
   /**
@@ -2065,7 +2091,7 @@ export class OpenSocietyRuntime {
     effects: OpenSocietyEffects,
     data: unknown,
   ) {
-    return this.journal.commit({
+    const committed = this.journal.commit({
       actorId,
       requestId,
       fingerprint: digest({ capability, effects }),
@@ -2078,6 +2104,8 @@ export class OpenSocietyRuntime {
         simulationTime: this.state.world.clock.now,
       },
     });
+    this.afterLifeCommit();
+    return committed;
   }
 }
 import { executePublicGovernanceTool } from './publicGovernanceTools';

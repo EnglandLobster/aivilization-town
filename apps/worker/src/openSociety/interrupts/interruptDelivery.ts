@@ -5,7 +5,7 @@ import type {
   ResidentExperience,
   ResidentRuntimeState,
 } from '../types';
-import { INTERRUPT_SOURCES_V1 } from './sources';
+import { interruptSourcesFor } from './sources';
 import type {
   InterruptClock,
   InterruptSignal,
@@ -103,7 +103,7 @@ export function withInterruptSignals(
 ): OpenSocietyEffects {
   if (policy.interrupts === undefined || state.interrupts === undefined) return effects;
   const detected = new Map<string, NewSignal>();
-  for (const source of INTERRUPT_SOURCES_V1) {
+  for (const source of interruptSourcesFor(policy)) {
     for (const hit of source.detect({
       state,
       effects,

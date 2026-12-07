@@ -17,6 +17,10 @@ import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
+import { emptyNearbyPresenceIndex } from './nearby/nearbyTypes';
+import { emptyFollowState } from './follow/followTypes';
+import { emptyReviewStore } from './reviews/reviewTypes';
+import { emptyHouseholdRegistry } from './household/householdTypes';
 import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
@@ -122,6 +126,20 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.policy.routines ? { routines: manifest.policy.routines } : {}),
     ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),
     ...(manifest.policy.readableTime ? { readableTime: manifest.policy.readableTime } : {}),
+    ...(manifest.policy.nearby
+      ? { nearby: manifest.policy.nearby, presenceIndex: emptyNearbyPresenceIndex() }
+      : {}),
+    ...(manifest.policy.mood ? { mood: manifest.policy.mood } : {}),
+    ...(manifest.policy.cityLedgers ? { cityLedgers: manifest.policy.cityLedgers } : {}),
+    ...(manifest.policy.attestedReviews
+      ? { attestedReviews: manifest.policy.attestedReviews, reviews: emptyReviewStore() }
+      : {}),
+    ...(manifest.policy.follow
+      ? { follow: manifest.policy.follow, followEdges: emptyFollowState() }
+      : {}),
+    ...(manifest.policy.household
+      ? { household: manifest.policy.household, households: emptyHouseholdRegistry() }
+      : {}),
     ...(manifest.policy.interrupts ? { interruptClock: initialInterruptClock(manifest) } : {}),
     ...(manifest.governanceRollCallPolicy
       ? {

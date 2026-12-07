@@ -129,11 +129,23 @@ import {
   type RESIDENT_INTERRUPTS_POLICY_VERSION,
   type RESIDENT_READABLE_TIME_POLICY_VERSION,
   type RESIDENT_ROUTINES_POLICY_VERSION,
+  type RESIDENT_NEARBY_POLICY_VERSION,
+  type RESIDENT_MOOD_POLICY_VERSION,
+  type CITY_LEDGERS_POLICY_VERSION,
+  type ATTESTED_REVIEWS_POLICY_VERSION,
+  type RESIDENT_FOLLOW_POLICY_VERSION,
+  type HOUSEHOLD_REGISTRY_POLICY_VERSION,
   type OpenAgentBodyPolicy,
   type OpenAgentInterruptsPolicy,
   type OpenAgentPolicy,
   type OpenAgentReadableTimePolicy,
   type OpenAgentRoutinesPolicy,
+  type OpenAgentNearbyPolicy,
+  type OpenAgentMoodPolicy,
+  type OpenAgentCityLedgersPolicy,
+  type OpenAgentAttestedReviewsPolicy,
+  type OpenAgentFollowPolicy,
+  type OpenAgentHouseholdPolicy,
 } from '@aivilization/agent-runtime';
 import {
   GROUP_CONTROL_POLICY,
@@ -149,6 +161,7 @@ import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
+import { TOWN_LIFE_TERMS } from './townLifeTerms';
 import { GOVERNANCE_ROLL_CALL_VERSION } from './governanceRollCall';
 import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
 import {
@@ -382,6 +395,39 @@ export function createOpenSocietyManifest(input: {
     | typeof RESIDENT_READABLE_TIME_POLICY_VERSION
     | OpenAgentReadableTimePolicy;
   /**
+   * Who is at a place, in arrival order and capped, and statements made face to face there
+   * (resident-nearby-v1). Requires interrupts; absent: no presence index and no in-person talk.
+   */
+  nearby?: boolean | typeof RESIDENT_NEARBY_POLICY_VERSION | OpenAgentNearbyPolicy;
+  /**
+   * Two private mood dimensions and the efficiency multiplier they drive, replacing the historical
+   * stochastic illness (resident-mood-v1). Requires interrupts; absent: the old illness path.
+   */
+  mood?: boolean | typeof RESIDENT_MOOD_POLICY_VERSION | OpenAgentMoodPolicy;
+  /**
+   * The six town apps as one facade over existing commands (city-apps-v2). Requires publicRegistries
+   * and attestedReviews; absent: city-apps-v1 stays exactly as it is.
+   */
+  cityLedgers?: boolean | typeof CITY_LEDGERS_POLICY_VERSION | OpenAgentCityLedgersPolicy;
+  /**
+   * One review record per (verified fact, author), with optional stars and one reply
+   * (attested-reviews-v1). Requires publicRegistries and marketStreet; absent: marketStreet only.
+   */
+  attestedReviews?:
+    | boolean
+    | typeof ATTESTED_REVIEWS_POLICY_VERSION
+    | OpenAgentAttestedReviewsPolicy;
+  /**
+   * Follow a resident's public speech by time (resident-follow-v1). Requires publicRegistries;
+   * absent: no following.
+   */
+  follow?: boolean | typeof RESIDENT_FOLLOW_POLICY_VERSION | OpenAgentFollowPolicy;
+  /**
+   * Registered partnerships, kin and their agreements, including the succession order at death
+   * (household-registry-v1). No hard dependency; the succession step needs vitality to trigger.
+   */
+  household?: boolean | typeof HOUSEHOLD_REGISTRY_POLICY_VERSION | OpenAgentHouseholdPolicy;
+  /**
    * A waiting rider may cancel before departure and get the fare back, freeing the seat
    * (town-transit-ride-cancel-v1). Requires transit; absent: no cancellation command.
    */
@@ -564,6 +610,13 @@ export function createOpenSocietyManifest(input: {
   if (input.interrupts && (!input.messagePacing || !input.wakeGrid))
     throw Error('interrupts-requires-message-pacing-and-wake-grid');
   if (input.routines && !input.body) throw Error('routines-requires-body');
+  if (input.nearby && !input.interrupts) throw Error('nearby-requires-interrupts');
+  if (input.mood && !input.interrupts) throw Error('mood-requires-interrupts');
+  if (input.attestedReviews && (!input.publicRegistries || !input.marketStreet))
+    throw Error('attested-reviews-requires-public-registries-and-market-street');
+  if (input.cityLedgers && (!input.publicRegistries || !input.attestedReviews))
+    throw Error('city-ledgers-requires-public-registries-and-attested-reviews');
+  if (input.follow && !input.publicRegistries) throw Error('follow-requires-public-registries');
   if (input.readableTime && input.continuity !== true)
     throw Error('readable-time-requires-calendar');
   if (input.courts && (!input.publicOffices || input.life === false))
@@ -1126,6 +1179,15 @@ export function createOpenSocietyManifest(input: {
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsPolicy = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
   const readableTimePolicy = enabledPolicy(input.readableTime, TOWN_BODY_TERMS.readableTime);
+  const nearbyPolicy = enabledPolicy(input.nearby, TOWN_LIFE_TERMS.nearby);
+  const moodPolicy = enabledPolicy(input.mood, TOWN_LIFE_TERMS.mood);
+  const cityLedgersPolicy = enabledPolicy(input.cityLedgers, TOWN_LIFE_TERMS.cityLedgers);
+  const attestedReviewsPolicy = enabledPolicy(
+    input.attestedReviews,
+    TOWN_LIFE_TERMS.attestedReviews,
+  );
+  const followPolicy = enabledPolicy(input.follow, TOWN_LIFE_TERMS.follow);
+  const householdPolicy = enabledPolicy(input.household, TOWN_LIFE_TERMS.household);
   return {
     ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
     ...(input.societyKernel === false
@@ -1174,6 +1236,12 @@ export function createOpenSocietyManifest(input: {
       ...(routinesPolicy ? { routines: routinesPolicy } : {}),
       ...(interruptsPolicy ? { interrupts: interruptsPolicy } : {}),
       ...(readableTimePolicy ? { readableTime: readableTimePolicy } : {}),
+      ...(nearbyPolicy ? { nearby: nearbyPolicy } : {}),
+      ...(moodPolicy ? { mood: moodPolicy } : {}),
+      ...(cityLedgersPolicy ? { cityLedgers: cityLedgersPolicy } : {}),
+      ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
+      ...(followPolicy ? { follow: followPolicy } : {}),
+      ...(householdPolicy ? { household: householdPolicy } : {}),
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,

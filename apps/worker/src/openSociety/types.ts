@@ -28,13 +28,23 @@ import type {
 } from '@aivilization/collaboration';
 import type {
   OpenAgentActionPlansPolicy,
+  OpenAgentAttestedReviewsPolicy,
   OpenAgentBodyPolicy,
+  OpenAgentCityLedgersPolicy,
+  OpenAgentFollowPolicy,
+  OpenAgentHouseholdPolicy,
   OpenAgentInterruptsPolicy,
+  OpenAgentMoodPolicy,
+  OpenAgentNearbyPolicy,
   OpenAgentPolicy,
   OpenAgentReadableTimePolicy,
   OpenAgentRoutinesPolicy,
   OpenToolResult,
 } from '@aivilization/agent-runtime';
+import type { NearbyPresence, NearbyPresenceIndex } from './nearby/nearbyTypes';
+import type { FollowState } from './follow/followTypes';
+import type { ReviewStoreState } from './reviews/reviewTypes';
+import type { HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
@@ -184,6 +194,11 @@ export type ResidentRuntimeState = {
   readonly routines?: readonly ResidentRoutine[];
   /** resident-interrupts-v1: pending signals, delivery counts and the reflection point. */
   readonly attention?: ResidentAttentionState;
+  /**
+   * resident-nearby-v1: where this resident's current stay began. Absent in towns without the
+   * nearby policy; the per-location index is derived from these records, not stored twice.
+   */
+  readonly presence?: NearbyPresence;
 };
 /**
  * What the state keeps of one resident's experiences: how many there are and the newest few the
@@ -209,6 +224,26 @@ export type OpenSocietyState = {
   readonly interrupts?: OpenAgentInterruptsPolicy;
   /** resident-readable-time-v1: copied from the manifest policy; absent without readable time. */
   readonly readableTime?: OpenAgentReadableTimePolicy;
+  /** resident-nearby-v1: copied from the manifest policy; absent when presence is off. */
+  readonly nearby?: OpenAgentNearbyPolicy;
+  /** resident-nearby-v1: derived from residents' `presence`; absent when presence is off. */
+  readonly presenceIndex?: NearbyPresenceIndex;
+  /** resident-mood-v1: copied from the manifest policy; absent when mood is off. */
+  readonly mood?: OpenAgentMoodPolicy;
+  /** city-apps-v2: copied from the manifest policy; absent while the town runs city-apps-v1. */
+  readonly cityLedgers?: OpenAgentCityLedgersPolicy;
+  /** attested-reviews-v1: copied from the manifest policy; absent without unified reviews. */
+  readonly attestedReviews?: OpenAgentAttestedReviewsPolicy;
+  /** attested-reviews-v1: the one review store; absent without unified reviews. */
+  readonly reviews?: ReviewStoreState;
+  /** resident-follow-v1: copied from the manifest policy; absent when following is off. */
+  readonly follow?: OpenAgentFollowPolicy;
+  /** resident-follow-v1: edges and cursors; absent when following is off. */
+  readonly followEdges?: FollowState;
+  /** household-registry-v1: copied from the manifest policy; absent when households are off. */
+  readonly household?: OpenAgentHouseholdPolicy;
+  /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
+  readonly households?: HouseholdRegistryState;
   /**
    * resident-interrupts-v1: the authoritative calendar, wake grid and physiology facts both the
    * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.

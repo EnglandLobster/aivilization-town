@@ -39,7 +39,13 @@ type Feature =
   | 'courts'
   | 'town-archive'
   | 'resident-body'
-  | 'resident-routines';
+  | 'resident-routines'
+  | 'resident-nearby'
+  | 'resident-mood'
+  | 'city-ledgers'
+  | 'attested-reviews'
+  | 'resident-follow'
+  | 'household';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -157,6 +163,16 @@ const declarations: readonly Declaration[] = [
   // a declaration with no catalogued tool as an orphan. Wave 2 spreads
   // `ROUTINE_CAPABILITY_DECLARATIONS_V1` (below) into `declarations` in the same change that sets
   // `ROUTINE_TOOLS = ROUTINE_TOOLS_V1` and bumps the catalog to v90.
+  //
+  // [STAGE2-T1-ANCHOR] Track T1 only: declare `nearby.look`, the face-to-face statement and
+  // `follow.*` here, with features 'resident-nearby' and 'resident-follow'. Wave 0 leaves them out
+  // because their tool arrays are empty; `validateCapabilityBoundaries()` rejects an orphan.
+  // [STAGE2-T3-ANCHOR] Track T3 only: declare `reviews.list reviews.attach reviews.reply` here with
+  // feature 'attested-reviews' when its tools land.
+  // [STAGE2-T4-ANCHOR] Track T4 only: declare the six `city.*` facade entries here with feature
+  // 'city-ledgers'. An act alias routes to an existing command and is not declared twice.
+  // [STAGE2-T5-ANCHOR] Track T5 only: declare `household.*` here with feature 'household' when its
+  // tools land.
   declare(
     'principals.list principals.read',
     query('authority/materials/premises/mobility/services/world', 'resource-principals', [
@@ -678,6 +694,12 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'town-archive': !!state.townArchive,
     'resident-body': !!state.body,
     'resident-routines': !!state.routines,
+    'resident-nearby': !!state.nearby,
+    'resident-mood': !!state.mood,
+    'city-ledgers': !!state.cityLedgers,
+    'attested-reviews': !!state.attestedReviews,
+    'resident-follow': !!state.follow,
+    household: !!state.household,
   };
   return {
     feature,

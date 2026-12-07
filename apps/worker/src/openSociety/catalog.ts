@@ -16,6 +16,11 @@ import { TRANSIT_TOOLS } from './transitCatalog';
 import { COURTS_TOOLS, HISTORY_TOOLS } from './courtsCatalog';
 import { BODY_TOOLS } from './body/bodyCatalog';
 import { ROUTINE_TOOLS } from './routines/routineCatalog';
+import { NEARBY_CAPABILITY_TOOLS } from './nearby/nearbyCatalog';
+import { FOLLOW_CAPABILITY_TOOLS } from './follow/followCatalog';
+import { REVIEW_CAPABILITY_TOOLS } from './reviews/reviewCatalog';
+import { CITY_APP_CAPABILITY_TOOLS } from './cityApps/cityAppCatalog';
+import { HOUSEHOLD_CAPABILITY_TOOLS } from './household/householdCatalog';
 import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
@@ -562,6 +567,11 @@ export const OPEN_WORLD_TOOLS: readonly WorldToolDefinition[] = withOptionalRevi
 export const OPEN_SOCIETY_TOOLS: readonly OpenToolDefinition[] = withOptionalRevisions([
   ...BODY_TOOLS,
   ...ROUTINE_TOOLS,
+  ...NEARBY_CAPABILITY_TOOLS,
+  ...FOLLOW_CAPABILITY_TOOLS,
+  ...REVIEW_CAPABILITY_TOOLS,
+  ...CITY_APP_CAPABILITY_TOOLS,
+  ...HOUSEHOLD_CAPABILITY_TOOLS,
   ...PUBLIC_GOVERNANCE_TOOLS,
   ...COURTS_TOOLS,
   ...HISTORY_TOOLS,

@@ -34,6 +34,24 @@ export type OpenAgentPolicy = {
   readonly interrupts?: OpenAgentInterruptsPolicy;
   /** Absent: times are raw simulated milliseconds only (historical behavior). */
   readonly readableTime?: OpenAgentReadableTimePolicy;
+  /**
+   * resident-nearby-v1: who is at this place, in arrival order and with totals, and what is said
+   * face to face while both are there. Requires interrupts; absent: no presence or in-person talk.
+   */
+  readonly nearby?: OpenAgentNearbyPolicy;
+  /**
+   * resident-mood-v1: two private dimensions (mood, stress) and the efficiency multiplier they
+   * drive, including illness. Requires interrupts; absent: the historical stochastic illness.
+   */
+  readonly mood?: OpenAgentMoodPolicy;
+  /** city-apps-v2: the six town apps as one facade over existing commands. Absent: city-apps-v1. */
+  readonly cityLedgers?: OpenAgentCityLedgersPolicy;
+  /** attested-reviews-v1: one review record per (fact, author). Absent: market-street reviews only. */
+  readonly attestedReviews?: OpenAgentAttestedReviewsPolicy;
+  /** resident-follow-v1: following a resident's public speech by time. Absent: no following. */
+  readonly follow?: OpenAgentFollowPolicy;
+  /** household-registry-v1: partnerships, kin and their agreements. Absent: no household records. */
+  readonly household?: OpenAgentHouseholdPolicy;
 };
 /**
  * `resident-body-v1`: one executor for body intents. A body intent is written once (by the
@@ -97,6 +115,85 @@ export const RESIDENT_READABLE_TIME_POLICY_VERSION = 'resident-readable-time-v1'
 export type OpenAgentReadableTimePolicy = {
   readonly version: typeof RESIDENT_READABLE_TIME_POLICY_VERSION;
 };
+/**
+ * `resident-nearby-v1`: a pure derivation over committed facts (location, journeys, activity
+ * sessions, counters, public posts). It adds no world event and stores only how long a resident has
+ * been at a place. Counts cap one look at a place; the totals are reported beside them.
+ */
+export const RESIDENT_NEARBY_POLICY_VERSION = 'resident-nearby-v1';
+export type OpenAgentNearbyPolicy = {
+  readonly version: typeof RESIDENT_NEARBY_POLICY_VERSION;
+  /** Residents shown at this place, newest arrival last; the total present is reported too. */
+  readonly maxPeople: number;
+  /** Cash counters shown here, with their total. */
+  readonly maxCounters: number;
+  /** Public posts shown here, with their total. */
+  readonly maxPublicPosts: number;
+  /** People one face-to-face statement may address; all must be at the same place. */
+  readonly maxSpeakingTo: number;
+  /** Characters allowed in one face-to-face statement. */
+  readonly maxSpokenChars: number;
+};
+/**
+ * `resident-mood-v1`: two private dimensions (mood, stress; energy stays the body's). The zero
+ * point is neutral; the efficiency multiplier is clamped to the window and illness scales it
+ * further. Overwork is measured over a rolling window, never from wall time.
+ */
+export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v1';
+export type OpenAgentMoodDimension = 'mood' | 'stress';
+export type OpenAgentMoodPolicy = {
+  readonly version: typeof RESIDENT_MOOD_POLICY_VERSION;
+  /** The dimensions carried by this version, in display order. */
+  readonly dimensions: readonly OpenAgentMoodDimension[];
+  /** Lowest efficiency multiplier a mood/stress state may produce. */
+  readonly minEfficiency: number;
+  /** Highest efficiency multiplier a good mood may produce. */
+  readonly maxEfficiency: number;
+  /** Extra multiplier while ill (applied after the clamp). */
+  readonly illnessEfficiency: number;
+  /** Labour inside `overworkWindowMs` above this many milliseconds counts as overwork. */
+  readonly overworkLaborMs: number;
+  readonly overworkWindowMs: number;
+};
+/** `city-apps-v2`: the six town apps (market, reviews, work, life, bank, government/registries). */
+export const CITY_LEDGERS_POLICY_VERSION = 'city-apps-v2';
+export type OpenAgentCityLedgersPolicy = {
+  readonly version: typeof CITY_LEDGERS_POLICY_VERSION;
+};
+/**
+ * `attested-reviews-v1`: one public review per (fact, author), carrying a verified fact reference.
+ * Stars are optional and author-supplied; only per-band counts are shown.
+ */
+export const ATTESTED_REVIEWS_POLICY_VERSION = 'attested-reviews-v1';
+export type OpenAgentAttestedReviewsPolicy = {
+  readonly version: typeof ATTESTED_REVIEWS_POLICY_VERSION;
+};
+/** `resident-follow-v1`: follow a resident's public speech by time; no weighting or ranking. */
+export const RESIDENT_FOLLOW_POLICY_VERSION = 'resident-follow-v1';
+export type OpenAgentFollowPolicy = {
+  readonly version: typeof RESIDENT_FOLLOW_POLICY_VERSION;
+};
+/**
+ * `household-registry-v1`: a registered partnership is a mutual agreement (one proposal, the
+ * other's acceptance of that exact revision; either side may end it alone). The succession order
+ * is applied at death over what the deceased's own arrangement did not cover.
+ */
+export const HOUSEHOLD_REGISTRY_POLICY_VERSION = 'household-registry-v1';
+export type OpenAgentHouseholdSuccessionStep = 'succession' | 'partner' | 'kin-equal' | 'custody';
+export type OpenAgentHouseholdPolicy = {
+  readonly version: typeof HOUSEHOLD_REGISTRY_POLICY_VERSION;
+  /** Simultaneously registered partners one resident may have. */
+  readonly maxPartners: number;
+  /** Succession order; each step appears once and `custody` ends it. */
+  readonly succession: readonly OpenAgentHouseholdSuccessionStep[];
+};
+const MOOD_DIMENSIONS: readonly OpenAgentMoodDimension[] = ['mood', 'stress'];
+const HOUSEHOLD_SUCCESSIONS: readonly OpenAgentHouseholdSuccessionStep[] = [
+  'succession',
+  'partner',
+  'kin-equal',
+  'custody',
+];
 /**
  * How a resident's own notebook (their cognition entries) reaches a fresh opportunity. Context
  * carries their self page, a few goals, index lines (key, kind, first line, time) of other pages
@@ -219,6 +316,8 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
   if (
     (policy.body !== undefined && policy.interrupts === undefined) ||
     (policy.routines !== undefined && policy.body === undefined) ||
+    (policy.nearby !== undefined && policy.interrupts === undefined) ||
+    (policy.mood !== undefined && policy.interrupts === undefined) ||
     (policy.interrupts !== undefined &&
       (policy.messageWake === undefined || policy.wakeGrid === undefined))
   )
@@ -319,7 +418,52 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.interrupts.bodyThresholds.health,
         ].some((value) => !Number.isFinite(value) || value < 0))) ||
     (policy.readableTime !== undefined &&
-      policy.readableTime.version !== RESIDENT_READABLE_TIME_POLICY_VERSION)
+      policy.readableTime.version !== RESIDENT_READABLE_TIME_POLICY_VERSION) ||
+    (policy.nearby !== undefined &&
+      (policy.nearby.version !== RESIDENT_NEARBY_POLICY_VERSION ||
+        ![
+          policy.nearby.maxPeople,
+          policy.nearby.maxCounters,
+          policy.nearby.maxPublicPosts,
+          policy.nearby.maxSpeakingTo,
+          policy.nearby.maxSpokenChars,
+        ].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 100_000))) ||
+    (policy.mood !== undefined &&
+      (policy.mood.version !== RESIDENT_MOOD_POLICY_VERSION ||
+        !Array.isArray(policy.mood.dimensions) ||
+        policy.mood.dimensions.length !== MOOD_DIMENSIONS.length ||
+        !MOOD_DIMENSIONS.every((dimension) => policy.mood!.dimensions.includes(dimension)) ||
+        !Number.isFinite(policy.mood.minEfficiency) ||
+        policy.mood.minEfficiency <= 0 ||
+        policy.mood.minEfficiency > 1 ||
+        !Number.isFinite(policy.mood.maxEfficiency) ||
+        policy.mood.maxEfficiency < 1 ||
+        policy.mood.maxEfficiency > 10 ||
+        !Number.isFinite(policy.mood.illnessEfficiency) ||
+        policy.mood.illnessEfficiency <= 0 ||
+        policy.mood.illnessEfficiency > 1 ||
+        !Number.isSafeInteger(policy.mood.overworkLaborMs) ||
+        policy.mood.overworkLaborMs < 0 ||
+        policy.mood.overworkLaborMs > 86_400_000 ||
+        !Number.isSafeInteger(policy.mood.overworkWindowMs) ||
+        policy.mood.overworkWindowMs < 1 ||
+        policy.mood.overworkWindowMs > 86_400_000 ||
+        policy.mood.overworkLaborMs > policy.mood.overworkWindowMs)) ||
+    (policy.cityLedgers !== undefined &&
+      policy.cityLedgers.version !== CITY_LEDGERS_POLICY_VERSION) ||
+    (policy.attestedReviews !== undefined &&
+      policy.attestedReviews.version !== ATTESTED_REVIEWS_POLICY_VERSION) ||
+    (policy.follow !== undefined && policy.follow.version !== RESIDENT_FOLLOW_POLICY_VERSION) ||
+    (policy.household !== undefined &&
+      (policy.household.version !== HOUSEHOLD_REGISTRY_POLICY_VERSION ||
+        !Number.isSafeInteger(policy.household.maxPartners) ||
+        policy.household.maxPartners < 1 ||
+        policy.household.maxPartners > 16 ||
+        !Array.isArray(policy.household.succession) ||
+        policy.household.succession.length !== HOUSEHOLD_SUCCESSIONS.length ||
+        new Set(policy.household.succession).size !== HOUSEHOLD_SUCCESSIONS.length ||
+        !HOUSEHOLD_SUCCESSIONS.every((step) => policy.household!.succession.includes(step)) ||
+        policy.household.succession.at(-1) !== 'custody'))
   )
     throw new Error('invalid-open-agent-policy');
 }

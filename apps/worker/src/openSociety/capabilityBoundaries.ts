@@ -8,6 +8,7 @@ import { NEARBY_CAPABILITY_TOOLS_V1 } from './nearby/nearbyCatalog';
 import { FOLLOW_CAPABILITY_TOOLS_V1 } from './follow/followCatalog';
 import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
 import { CITY_APP_CAPABILITY_TOOLS_V1 } from './cityApps/cityAppTools';
+import { HOUSEHOLD_CAPABILITY_TOOLS_V1 } from './household/householdCatalog';
 
 export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
@@ -706,8 +707,48 @@ export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDecla
       'Setting a reflection time starts no activity, wakes nobody and grants no authority over another resident’s attention.',
   }),
 ];
+/**
+ * Track T5's reviewed boundaries (`household-registry-v1`). Wave 1 keeps `HOUSEHOLD_TOOLS` empty,
+ * so these are exported for Wave 2 to spread into `declarations` with catalog v91. The runtime
+ * dispatch already dispatches `household.*` behind the policy, and validation includes the tools
+ * below so an unknown command or a missing boundary fails at startup, not in a live call.
+ */
+export type HouseholdCapabilityDeclaration = Declaration;
+export const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityDeclaration[] = [
+  declare('household.relations household.agreements', {
+    ...query('household/registry', 'household', ['world-fact']),
+    changes:
+      'Only the caller’s own agreement details; registered partnership and kin membership is a verifiable fact, while amounts and care details stay with the members.',
+  }),
+  declare('household.propose household.accept household.withdraw household.end', {
+    ...authority('household/registry', 'household', ['householdEvents', 'worldEvents']),
+    changes:
+      'One member’s proposal, the named counterpart’s acceptance of its exact revision, or either member’s unilateral end. An end settles any period already due first, then records which dependent agreements terminate; nothing else changes automatically.',
+    neverImplies:
+      'No automatic link, match, affection score, or consent to a later revision; a proposal alone changes no relationship.',
+  }),
+  declare('household.agree household.sign household.revoke', {
+    ...authority('household/registry', 'household', ['householdEvents', 'worldEvents']),
+    changes:
+      'The signed terms of one active cost share, care arrangement or bounded payment limit between the named members; it activates only when every member has signed. Ending an agreement settles what already fell due first and stops future periods.',
+    neverImplies:
+      'No payment beyond the written share or cap, no authority over another member’s body or choices, and no automatic household link.',
+  }),
+  declare('household.care', {
+    ...resource('household/economy/services', 'household'),
+    effects: ['worldEvents', 'householdEvents'],
+    changes:
+      'Only the caller’s own money, voluntarily advanced for a registered family member and clamped to any signed payment-limit cap; the existing medical-treatment transfer records it.',
+    neverImplies:
+      'No automatic care, no doctor or diagnosis decision by code, no payment over the cap, and no access to another resident’s account.',
+  }),
+];
 const contracts = new Map<string, Boundary>();
-for (const { names, ...boundary } of [...declarations, ...ROUTINE_CAPABILITY_DECLARATIONS_V1])
+for (const { names, ...boundary } of [
+  ...declarations,
+  ...ROUTINE_CAPABILITY_DECLARATIONS_V1,
+  ...HOUSEHOLD_CAPABILITY_DECLARATIONS_V1,
+])
   for (const name of names) {
     if (contracts.has(name)) throw new Error(`duplicate-capability-boundary:${name}`);
     contracts.set(name, boundary);
@@ -750,6 +791,7 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
     ...FOLLOW_CAPABILITY_TOOLS_V1,
     ...REVIEW_TOOLS_V1,
     ...CITY_APP_CAPABILITY_TOOLS_V1,
+    ...HOUSEHOLD_CAPABILITY_TOOLS_V1,
   ])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
   const names = new Set(all.map((t) => t.name));

@@ -115,6 +115,11 @@ import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './jo
 import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
 import { executeScheduleTool } from './scheduleTools';
+import { HOUSEHOLD_TOOLS_BY_NAME_V1, executeHouseholdTool } from './household/householdTools';
+import {
+  householdEstateSuccession,
+  planHouseholdSettlements,
+} from './household/householdSettlement';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
@@ -723,7 +728,10 @@ export class OpenSocietyRuntime {
         TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
         // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
         // the shared catalog, exactly as the stage 1 body tools were.
-        REVIEW_TOOLS_BY_NAME_V1.get(request.name);
+        REVIEW_TOOLS_BY_NAME_V1.get(request.name) ??
+        // Track T5: invokable before Wave 2 adds it to the shared catalogue; the executor refuses
+        // when the household policy is absent, and the live catalogue/snapshot stay v90.
+        HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -1041,8 +1049,15 @@ export class OpenSocietyRuntime {
           args,
         });
       // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
-      // Each remaining track inserts its own `else if` immediately above the information fallback,
-      // so no two tracks touch the same region of the dispatch.
+      else if (request.name.startsWith('household.'))
+        execution = executeHouseholdTool(
+          this.state,
+          this.manifest,
+          actorId,
+          request.name,
+          args,
+          request.requestId,
+        );
       else
         execution = executeInformationTool({
           state: this.state,
@@ -1181,6 +1196,8 @@ export class OpenSocietyRuntime {
    * `household/householdSettlement.ts`. Wave 0 is a strict no-op with every stage 2 policy off.
    */
   private settleLifeAfterAdvance(): void {
+    // [STAGE2-T2-ANCHOR] mood: the authoritative settlement lives in the world events; this hook
+    // only validates the worker-visible slice after the advance.
     const policy = this.state.mood;
     if (policy !== undefined) {
       settleMoodAfterAdvance({
@@ -1189,6 +1206,41 @@ export class OpenSocietyRuntime {
         at: this.state.world.clock.now,
       });
     }
+    this.settleHouseholdSettlements();
+  }
+  /**
+   * [STAGE2-T5-ANCHOR] Settles every written cost share and bounded care period now due. One system
+   * commit carries all of them; a member who cannot pay records only their own arrears and nobody
+   * covers it. Nothing happens when households are off or nothing is due.
+   */
+  private settleHouseholdSettlements(): void {
+    const households = this.state.households;
+    if (!this.state.household || !households) return;
+    const at = this.state.world.clock.now;
+    const requestId = `household-${at}-${this.state.revision}`;
+    const plan = planHouseholdSettlements({
+      world: this.state.world,
+      registry: households,
+      at,
+      simulationId: this.manifest.simulationId,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (!plan.worldEvents.length && !plan.householdEvents.length) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.household-settlements',
+      { worldEvents: plan.worldEvents, householdEvents: plan.householdEvents },
+      {
+        at,
+        worldEvents: plan.worldEvents.length,
+        settlements: plan.householdEvents.filter((e) => e.type === 'HouseholdAgreementSettled')
+          .length,
+        carePayments: plan.householdEvents.filter((e) => e.type === 'HouseholdCarePaymentRecorded')
+          .length,
+      },
+    );
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
@@ -1548,12 +1600,25 @@ export class OpenSocietyRuntime {
         world = applyWorldEvent(world, event);
         events.push(event);
       }
+      const household =
+        this.state.household && this.state.households
+          ? householdEstateSuccession(this.state.households, actorId)
+          : undefined;
       for (const event of prepareResidentEstateSettlement({
         projection: world,
         residentId: actorId,
         simulationId: this.manifest.simulationId,
         requestId: `${requestId}:${actorId}`,
         nextSequence: this.state.worldSequence + events.length + 1,
+        ...(household === undefined || this.state.household === undefined
+          ? {}
+          : {
+              householdSuccession: {
+                order: this.state.household.succession,
+                partnerIds: household.partnerIds,
+                kinIds: household.kinIds,
+              },
+            }),
       })) {
         world = applyWorldEvent(world, event);
         events.push(event);

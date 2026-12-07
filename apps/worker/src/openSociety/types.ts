@@ -50,7 +50,7 @@ import type {
 import type { FollowState } from './follow/followTypes';
 import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
 import type { ReviewFactIndex } from './facts/factIndex';
-import type { HouseholdRegistryState } from './household/householdTypes';
+import type { HouseholdEvent, HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
@@ -327,6 +327,8 @@ export type OpenSocietyEffects = {
   readonly cityApps?: CityAppDirectory;
   readonly worldEvents?: readonly WorldEvent[];
   readonly informationEvents?: readonly InformationEvent[];
+  /** household-registry-v1: partnership, kin and agreement facts; absent when households are off. */
+  readonly householdEvents?: readonly HouseholdEvent[];
   readonly cognitiveEvents?: readonly CognitiveEvent[];
   readonly experiences?: readonly ResidentExperience[];
   readonly residents?: readonly ResidentRuntimeState[];

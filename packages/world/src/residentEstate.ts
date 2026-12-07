@@ -53,6 +53,11 @@ import { applyWorldEvent, type WorldProjection } from './projection';
 import { settleDepartedProductiveWageEvent } from './productiveWages';
 import { applyPrincipalResourceControlEffects } from './resourcePrincipalControlEffects';
 import { residentLaborCommit } from './residentLabor';
+import {
+  householdEstateClaims,
+  planHouseholdEstateCash,
+  type HouseholdEstateSuccession,
+} from './residentHouseholdSuccession';
 
 /**
  * resident-vitality-v1: the estate of a resident who has just died is settled in the same commit
@@ -162,7 +167,11 @@ const holderKey = (h: EstateHolder) => ('id' in h ? `${h.kind}:${h.id}` : h.kind
  * Money and goods are only moved; the totals and the money supply are asserted unchanged.
  */
 export function prepareResidentEstateSettlement(
-  input: Context & { readonly residentId: string },
+  input: Context & {
+    readonly residentId: string;
+    /** household-registry-v1: present only when the town recorded the household policy. */
+    readonly householdSuccession?: HouseholdEstateSuccession;
+  },
 ): readonly WorldEvent[] {
   const id = input.residentId;
   let w = input.projection;
@@ -212,7 +221,7 @@ export function prepareResidentEstateSettlement(
       sequence: input.nextSequence + events.length,
       occurredAt: w.clock.now,
       type: 'ResidentEstateSettled' as const,
-      payload: settlementPayload(w, id, exit.populationEventId),
+      payload: settlementPayload(w, id, exit.populationEventId, input.householdSuccession),
     }),
   );
   assertEstateConserves(before, w);
@@ -223,6 +232,7 @@ function settlementPayload(
   w: WorldProjection,
   id: string,
   populationEventId: string,
+  householdSuccession?: HouseholdEstateSuccession,
 ): ResidentEstateSettledPayload {
   const at = w.clock.now;
   const exits = w.residentExits!;
@@ -504,8 +514,43 @@ function settlementPayload(
         estateGoods[commodity] = (estateGoods[commodity] ?? 0) + quantity;
       }
   }
-  // 4. The rest to the public.
-  if (estateCash > 0)
+  // 4. The rest to the public, unless the town recorded a household succession order.
+  if (estateCash > 0 && householdSuccession) {
+    const plan = planHouseholdEstateCash({
+      total: estateCash,
+      order: householdSuccession.order,
+      ownClaims: householdEstateClaims(w, id, populationEventId),
+      partnerIds: householdSuccession.partnerIds,
+      kinIds: householdSuccession.kinIds,
+      available: (residentId) => Object.hasOwn(w.agents, residentId),
+    });
+    // The plan splits integer micros; any sub-micro difference stays with the first beneficiary
+    // (or custody) so the estate account empties to exactly zero and money is conserved.
+    const planned = plan.shares.reduce((n, s) => n + s.amount, plan.custody);
+    const residual = estateCash - planned;
+    const shares = plan.shares.map((s, index) =>
+      index === 0 ? { ...s, amount: s.amount + residual } : s,
+    );
+    let custody = plan.custody;
+    if (!shares.length) custody += residual;
+    for (const share of shares) {
+      cash.push({
+        from: estate,
+        to: { kind: 'resident', id: share.beneficiaryId },
+        amount: share.amount,
+        reason: share.step === 'partner' ? 'household-partner' : 'household-succession',
+      });
+      estateCash -= share.amount;
+    }
+    if (custody > 0)
+      cash.push({
+        from: estate,
+        to: { kind: 'treasury' },
+        amount: custody,
+        reason: 'escheat',
+      });
+    estateCash = 0;
+  } else if (estateCash > 0)
     cash.push({ from: estate, to: { kind: 'treasury' }, amount: estateCash, reason: 'escheat' });
   const publicId = w.publicGovernance?.authority.grant.id ?? 'town';
   const publicPrincipal: ResourcePrincipal = { kind: 'public', id: publicId };

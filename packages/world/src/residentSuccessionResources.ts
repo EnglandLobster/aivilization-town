@@ -18,6 +18,20 @@ export function residentSuccessionResourceFact(
   w: WorldProjection,
   b: SuccessionBinding,
 ): SuccessionResourceFact | undefined {
+  // household-registry-v1: the resident's own circulating cash is a real source for a cash
+  // instruction. It is keyed by the resident ID and needs no resource controller; the estate
+  // settlement still moves it through its existing cash batch.
+  if (b.kind === 'personal-cash') {
+    if (!w.agents[b.id]) return undefined;
+    return {
+      kind: 'personal-cash',
+      id: b.id,
+      sourceRevision: 1,
+      entitlementVersion: 1,
+      ownerId: b.id,
+      available: true,
+    };
+  }
   const resource =
     b.kind === 'stock'
       ? w.materials?.stocks[b.id]

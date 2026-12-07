@@ -417,6 +417,9 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
     follow: ['information'],
     // attested-reviews-v1: original statements under the information rule; no reputation score.
     reviews: ['information'],
+    // household-registry-v1: the household agreements are consent facts under the existing
+    // integrity rule; no new rulebook entry (and no version bump) is created in Wave 1.
+    household: ['integrity'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]

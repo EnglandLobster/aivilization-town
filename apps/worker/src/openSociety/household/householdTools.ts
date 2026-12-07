@@ -1,10 +1,624 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import type { ToolExecution } from '../informationTools';
+import { ToolRefusal, numberArg, stringArg } from '../arguments';
+import { choice, integer, number, text, tool } from '../capabilitySchema';
+import type { OpenSocietyState } from '../types';
+import {
+  activeKinIdsOf,
+  activeKinOf,
+  activePartnersOf,
+  activePartnershipsOf,
+  agreementsOf,
+  applyHouseholdEvent,
+  isRegisteredFamily,
+  membersOfHousehold,
+  sortedPair,
+} from './householdRegistry';
+import {
+  assertCostShareTerms,
+  assertPaymentLimitTerms,
+  careRemaining,
+  planHouseholdSettlements,
+} from './householdSettlement';
+import type {
+  HouseholdAgreement,
+  HouseholdAgreementKind,
+  HouseholdEvent,
+  HouseholdKin,
+  HouseholdPartnership,
+  HouseholdProposal,
+} from './householdTypes';
 
 /**
- * Stage 2 household tools (`household-registry-v1`). Empty in Wave 0; Track T5 adds propose,
- * accept, end and the agreement tools here, spreading them through `householdCatalog.ts`. Every
- * membership change needs both sides (or one side ending), never an automatic link.
+ * Stage 2 household tools (`household-registry-v1`). Propose, accept, end and the signed
+ * agreements live here; every membership change needs both sides (or one side ending), never an
+ * automatic link. The live catalogue stays `open-capabilities-v90`; `HOUSEHOLD_TOOLS_V1` is
+ * exported for Wave 2 to spread into the shared catalogue and declarations. `HOUSEHOLD_TOOLS`
+ * remains empty, so no snapshot or prompt changes in Wave 1.
  *
  * Evidence level: `脚本`.
  */
+
+const KIND = ['partner', 'kin'] as const;
+const AGREEMENT_KIND = ['cost-share', 'care', 'payment-limit'] as const;
+
+export const HOUSEHOLD_TOOLS_V1: readonly OpenToolDefinition[] = [
+  tool(
+    'household.propose',
+    'Propose a partnership or kin link to one other resident. This changes nothing until that person accepts this exact proposal; no affection score, match or automatic link is created.',
+    true,
+    {
+      kind: choice(KIND),
+      counterpartId: text('The other resident', 96),
+    },
+    ['kind', 'counterpartId'],
+  ),
+  tool(
+    'household.accept',
+    'Accept one pending household proposal at its exact revision. Only the named counterpart can accept, and this is the moment the relationship becomes active (subject to the partner limit).',
+    true,
+    {
+      proposalId: text('Pending proposal ID', 200),
+      expectedRevision: integer('The proposal revision you read'),
+    },
+    ['proposalId', 'expectedRevision'],
+  ),
+  tool(
+    'household.withdraw',
+    'Withdraw your own pending household proposal. It was never active, so nothing else changes.',
+    true,
+    {
+      proposalId: text('Pending proposal ID', 200),
+      expectedRevision: integer('The proposal revision you read'),
+    },
+    ['proposalId', 'expectedRevision'],
+  ),
+  tool(
+    'household.end',
+    'End a partnership or kin relationship you belong to, immediately and alone. Agreements attached to it end at the same time; amounts already due settle first.',
+    true,
+    { householdId: text('Partnership or kin ID', 200) },
+    ['householdId'],
+  ),
+  tool(
+    'household.relations',
+    'Read the active registered partnerships and kin links of a resident (a verifiable registration fact). Agreement amounts and care details are never shown here; use household.agreements for your own.',
+    false,
+    { residentId: text('Resident to read; leave out for your own', 96) },
+    [],
+  ),
+  tool(
+    'household.agreements',
+    'Read the exact terms, signatures, settled periods and remaining cap of your own household agreements. Another resident’s agreement details are private.',
+    false,
+    {
+      agreementId: text('Optional exact agreement ID', 200),
+      offset: integer('Pagination offset'),
+      limit: integer('Page size', 30),
+    },
+    [],
+  ),
+  tool(
+    'household.agree',
+    'Propose a signed term inside an active partnership or kin link. A cost share splits a written amount by the stated share; a payment limit bounds what one member may advance for the other; a care agreement records the care arrangement itself.',
+    true,
+    {
+      householdId: text('Active partnership or kin ID', 200),
+      kind: choice(AGREEMENT_KIND),
+      amount: number(
+        'For a cost share: total of one period; for a payment limit: optional amount per period',
+      ),
+      dueAt: integer('First due simulation time (milliseconds)'),
+      intervalMs: integer('Optional period length; absent means one period'),
+      share: number('Cost share only: your fraction of the amount, from 0 to 1'),
+      cap: number('Payment limit only: the most you may advance in total'),
+    },
+    ['householdId', 'kind'],
+  ),
+  tool(
+    'household.sign',
+    'Sign a proposed household agreement at its exact revision. It becomes active only when every member has signed; a later revision needs a fresh signature.',
+    true,
+    {
+      agreementId: text('Proposed agreement ID', 200),
+      expectedRevision: integer('The agreement revision you read'),
+    },
+    ['agreementId', 'expectedRevision'],
+  ),
+  tool(
+    'household.revoke',
+    'End a household agreement you are party to. Amounts already due settle under the existing rules; future periods stop.',
+    true,
+    {
+      agreementId: text('Active agreement ID', 200),
+      expectedRevision: integer('The agreement revision you read'),
+    },
+    ['agreementId', 'expectedRevision'],
+  ),
+  tool(
+    'household.care',
+    'Voluntarily advance money for a registered family member’s medical or living cost. If you signed a payment-limit agreement with them, the payment is clamped to what remains of its cap; it never exceeds the cap.',
+    true,
+    {
+      patientId: text('The registered family member', 96),
+      amount: number('How much you choose to advance'),
+    },
+    ['patientId', 'amount'],
+  ),
+];
+
+function requireHouseholds(state: OpenSocietyState): asserts state is OpenSocietyState & {
+  readonly household: NonNullable<OpenSocietyState['household']>;
+  readonly households: NonNullable<OpenSocietyState['households']>;
+} {
+  if (!state.household || !state.households) throw new ToolRefusal('household-not-enabled');
+}
+
+function requireActiveResident(state: OpenSocietyState, id: string): void {
+  if (state.world.agents[id] === undefined)
+    throw new ToolRefusal('household-resident-not-available');
+}
+
+function proposalEvent(proposal: HouseholdProposal): HouseholdEvent {
+  return { type: 'HouseholdProposed', proposal };
+}
+
+function endEvents(
+  state: OpenSocietyState & { readonly households: NonNullable<OpenSocietyState['households']> },
+  id: string,
+  actorId: string,
+  at: number,
+): readonly HouseholdEvent[] {
+  const agreementIds = Object.values(state.households.agreements)
+    .filter((a) => a.status !== 'ended' && a.householdId === id)
+    .map((a) => a.id)
+    .sort();
+  const partnership = state.households.partnerships[id];
+  if (partnership !== undefined) {
+    if (partnership.status !== 'active' || !partnership.memberIds.includes(actorId))
+      throw new ToolRefusal('household-partnership-not-active-or-not-yours');
+    return [
+      {
+        type: 'HouseholdPartnershipEnded',
+        partnershipId: id,
+        previousRevision: partnership.revision,
+        actorId,
+        at,
+        agreementIds,
+      },
+    ];
+  }
+  const kin = state.households.kin[id];
+  if (kin === undefined) throw new ToolRefusal('household-not-found');
+  if (kin.status !== 'active' || !kin.memberIds.includes(actorId))
+    throw new ToolRefusal('household-kin-not-active-or-not-yours');
+  return [
+    {
+      type: 'HouseholdKinEnded',
+      kinId: id,
+      previousRevision: kin.revision,
+      actorId,
+      at,
+      agreementIds,
+    },
+  ];
+}
+
+function commitEvent(state: OpenSocietyState, event: HouseholdEvent): ToolExecution {
+  applyHouseholdEvent(state.households!, event);
+  return { data: { event }, effects: { householdEvents: [event] } };
+}
+
+function describeAgreement(state: OpenSocietyState, agreement: HouseholdAgreement): unknown {
+  const settlements = Object.values(state.households?.settlements ?? {})
+    .filter((s) => s.agreementId === agreement.id)
+    .sort((a, b) => a.period - b.period);
+  const payments = Object.values(state.households?.carePayments ?? {})
+    .filter((p) => p.agreementId === agreement.id)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  return {
+    agreement,
+    settledPeriods: state.households?.settledPeriods?.[agreement.id] ?? 0,
+    ...(agreement.kind === 'payment-limit'
+      ? { remainingCap: careRemaining(state.households!, agreement) }
+      : {}),
+    settlements: settlements.map((s) => ({
+      id: s.id,
+      period: s.period,
+      dueAt: s.dueAt,
+      lines: s.lines,
+    })),
+    carePayments: payments.map((p) => ({
+      id: p.id,
+      amount: p.amount,
+      at: p.at,
+      reason: p.reason,
+    })),
+  };
+}
+
+export function executeHouseholdTool(
+  state: OpenSocietyState,
+  manifest: { readonly simulationId: string },
+  actorId: string,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  requestId: string,
+): ToolExecution {
+  requireHouseholds(state);
+  const at = state.world.clock.now;
+  const registry = state.households;
+  const policy = state.household;
+
+  if (name === 'household.relations') {
+    const residentId = stringArg(args, 'residentId', actorId);
+    requireActiveResident(state, residentId);
+    const self = residentId === actorId;
+    return {
+      data: {
+        residentId,
+        partners: activePartnershipsOf(registry, residentId).map((p) => ({
+          id: p.id,
+          partnerId: p.memberIds.find((id) => id !== residentId),
+          since: p.since,
+        })),
+        kin: activeKinOf(registry, residentId).map((k) => ({
+          id: k.id,
+          memberIds: k.memberIds.filter((id) => id !== residentId),
+          registeredAt: k.registeredAt,
+        })),
+        ...(self
+          ? {
+              pendingProposals: Object.values(registry.proposals)
+                .filter((p) => p.status === 'pending' && p.counterpartId === actorId)
+                .sort((a, b) => (a.id < b.id ? -1 : 1))
+                .map((p) => ({ id: p.id, kind: p.kind, from: p.proposerId, at: p.at })),
+            }
+          : {}),
+      },
+      effects: {},
+    };
+  }
+
+  if (name === 'household.agreements') {
+    const agreementId = stringArg(args, 'agreementId');
+    if (agreementId) {
+      const agreement = registry.agreements[agreementId];
+      // Another member's agreement is not disclosed, not even its existence.
+      if (!agreement || !agreement.memberIds.includes(actorId))
+        throw new ToolRefusal('household-agreement-private');
+      return { data: describeAgreement(state, agreement), effects: {} };
+    }
+    const all = agreementsOf(registry, actorId);
+    const offset = numberArg(args, 'offset');
+    const limit = Math.min(numberArg(args, 'limit', 10), 30);
+    return {
+      data: {
+        total: all.length,
+        offset,
+        items: all.slice(offset, offset + limit).map((a) => describeAgreement(state, a)),
+        nextOffset: offset + limit < all.length ? offset + limit : null,
+      },
+      effects: {},
+    };
+  }
+
+  if (name === 'household.propose') {
+    const kind = stringArg(args, 'kind');
+    if (kind !== 'partner' && kind !== 'kin') throw new ToolRefusal('invalid-household-kind');
+    const counterpartId = stringArg(args, 'counterpartId');
+    if (counterpartId === actorId) throw new ToolRefusal('household-cannot-propose-to-self');
+    requireActiveResident(state, counterpartId);
+    if (kind === 'partner') {
+      if (
+        activePartnershipsOf(registry, actorId).length >= policy.maxPartners ||
+        activePartnershipsOf(registry, counterpartId).length >= policy.maxPartners
+      )
+        throw new ToolRefusal('household-partner-limit');
+      if (activePartnersOf(registry, actorId).includes(counterpartId))
+        throw new ToolRefusal('household-partnership-already-active');
+    } else if (activeKinIdsOf(registry, actorId).includes(counterpartId))
+      throw new ToolRefusal('household-kin-already-active');
+    const proposal: HouseholdProposal = {
+      id: `proposal-${requestId}`,
+      kind: kind === 'partner' ? 'partnership' : 'kin',
+      proposerId: actorId,
+      counterpartId,
+      revision: 1,
+      at,
+      status: 'pending',
+    };
+    const execution = commitEvent(state, proposalEvent(proposal));
+    return { data: { proposal }, effects: execution.effects };
+  }
+
+  if (name === 'household.withdraw') {
+    const proposalId = stringArg(args, 'proposalId');
+    const expectedRevision = numberArg(args, 'expectedRevision');
+    const proposal = registry.proposals[proposalId];
+    if (!proposal) throw new ToolRefusal('household-proposal-not-found');
+    if (proposal.proposerId !== actorId) throw new ToolRefusal('household-proposer-only-withdraw');
+    if (proposal.status !== 'pending' || proposal.revision !== expectedRevision)
+      throw new ToolRefusal('household-proposal-revision-conflict');
+    const event: HouseholdEvent = {
+      type: 'HouseholdProposalWithdrawn',
+      proposalId,
+      previousRevision: proposal.revision,
+      actorId,
+      at,
+    };
+    applyHouseholdEvent(registry, event);
+    return { data: { proposalId, withdrawn: true }, effects: { householdEvents: [event] } };
+  }
+
+  if (name === 'household.accept') {
+    const proposalId = stringArg(args, 'proposalId');
+    const expectedRevision = numberArg(args, 'expectedRevision');
+    const proposal = registry.proposals[proposalId];
+    if (!proposal) throw new ToolRefusal('household-proposal-not-found');
+    if (proposal.counterpartId !== actorId)
+      throw new ToolRefusal('household-counterpart-only-accepts');
+    if (proposal.status !== 'pending' || proposal.revision !== expectedRevision)
+      throw new ToolRefusal('household-proposal-revision-conflict');
+    requireActiveResident(state, proposal.proposerId);
+    if (proposal.kind === 'partnership') {
+      if (
+        activePartnershipsOf(registry, proposal.proposerId).length >= policy.maxPartners ||
+        activePartnershipsOf(registry, actorId).length >= policy.maxPartners
+      )
+        throw new ToolRefusal('household-partner-limit');
+      const partnership: HouseholdPartnership = {
+        id: `partnership-${proposal.id}`,
+        memberIds: sortedPair(proposal.proposerId, proposal.counterpartId),
+        since: at,
+        revision: 1,
+        status: 'active',
+      };
+      const event: HouseholdEvent = {
+        type: 'HouseholdPartnershipAccepted',
+        proposalId,
+        proposalRevision: proposal.revision,
+        actorId,
+        at,
+        partnership,
+      };
+      applyHouseholdEvent(registry, event);
+      return { data: { partnership }, effects: { householdEvents: [event] } };
+    }
+    const kin: HouseholdKin = {
+      id: `kin-${proposal.id}`,
+      memberIds: sortedPair(proposal.proposerId, proposal.counterpartId),
+      registeredAt: at,
+      revision: 1,
+      status: 'active',
+    };
+    const event: HouseholdEvent = {
+      type: 'HouseholdKinAccepted',
+      proposalId,
+      proposalRevision: proposal.revision,
+      actorId,
+      at,
+      kin,
+    };
+    applyHouseholdEvent(registry, event);
+    return { data: { kin }, effects: { householdEvents: [event] } };
+  }
+
+  if (name === 'household.end') {
+    const householdId = stringArg(args, 'householdId');
+    const events = endEvents(state, householdId, actorId, at);
+    const end = events[0]!;
+    const agreementIds =
+      end.type === 'HouseholdPartnershipEnded' || end.type === 'HouseholdKinEnded'
+        ? end.agreementIds
+        : [];
+    // Amounts already due under the dependent agreements settle first, in this same commit;
+    // ending never erases a debt that had already fallen due.
+    const due = agreementIds.length
+      ? planHouseholdSettlements({
+          world: state.world,
+          registry,
+          at,
+          simulationId: manifest.simulationId,
+          requestId: `${requestId}:due`,
+          nextSequence: state.worldSequence + 1,
+          agreementIds,
+        })
+      : { worldEvents: [], householdEvents: [] };
+    let working = registry;
+    for (const event of [...due.householdEvents, ...events])
+      working = applyHouseholdEvent(working, event);
+    return {
+      data: {
+        ended: householdId,
+        settledPeriods: due.householdEvents.filter((e) => e.type === 'HouseholdAgreementSettled')
+          .length,
+      },
+      effects: {
+        worldEvents: due.worldEvents,
+        householdEvents: [...due.householdEvents, ...events],
+      },
+    };
+  }
+
+  if (name === 'household.agree') {
+    const householdId = stringArg(args, 'householdId');
+    const kind = stringArg(args, 'kind') as HouseholdAgreementKind;
+    if (!AGREEMENT_KIND.includes(kind)) throw new ToolRefusal('invalid-household-agreement-kind');
+    const members = membersOfHousehold(registry, householdId);
+    const household = registry.partnerships[householdId] ?? registry.kin[householdId];
+    if (!members || !household || household.status !== 'active')
+      throw new ToolRefusal('household-agreement-needs-active-household');
+    if (!members.includes(actorId)) throw new ToolRefusal('household-agreement-members-only');
+    if (members.length !== 2) throw new ToolRefusal('household-agreement-two-members-required');
+    const other = members.find((id) => id !== actorId)!;
+    const terms: Record<string, number> = {};
+    if (kind === 'cost-share') {
+      if (args.dueAt === undefined) throw new ToolRefusal('household-cost-share-due-required');
+      const amount = numberArg(args, 'amount');
+      const dueAt = numberArg(args, 'dueAt');
+      const share = numberArg(args, 'share');
+      if (!(share >= 0 && share <= 1)) throw new ToolRefusal('invalid-household-share');
+      if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
+      terms.amount = amount;
+      terms.dueAt = dueAt;
+      terms[`share:${actorId}`] = share;
+      terms[`share:${other}`] = 1 - share;
+      assertCostShareTerms(terms, members);
+    } else if (kind === 'payment-limit') {
+      terms.cap = numberArg(args, 'cap');
+      if (args.amount !== undefined) terms.amount = numberArg(args, 'amount');
+      if (args.dueAt !== undefined) terms.dueAt = numberArg(args, 'dueAt');
+      if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
+      terms[`payer:${actorId}`] = 1;
+      terms[`patient:${other}`] = 1;
+      assertPaymentLimitTerms(terms, members);
+    } else if (args.dueAt !== undefined) terms.dueAt = numberArg(args, 'dueAt');
+    const agreement: HouseholdAgreement = {
+      id: `agreement-${requestId}`,
+      kind,
+      memberIds: members,
+      terms,
+      signedAt: at,
+      revision: 1,
+      status: 'proposed',
+      signedBy: [actorId],
+      householdId,
+    };
+    const event: HouseholdEvent = { type: 'HouseholdAgreementProposed', agreement };
+    applyHouseholdEvent(registry, event);
+    return { data: { agreement }, effects: { householdEvents: [event] } };
+  }
+
+  if (name === 'household.sign') {
+    const agreementId = stringArg(args, 'agreementId');
+    const expectedRevision = numberArg(args, 'expectedRevision');
+    const agreement = registry.agreements[agreementId];
+    if (!agreement) throw new ToolRefusal('household-agreement-not-found');
+    if (!agreement.memberIds.includes(actorId))
+      throw new ToolRefusal('household-agreement-members-only');
+    if (agreement.status !== 'proposed' || agreement.revision !== expectedRevision)
+      throw new ToolRefusal('household-agreement-revision-conflict');
+    const event: HouseholdEvent = {
+      type: 'HouseholdAgreementSigned',
+      agreementId,
+      previousRevision: agreement.revision,
+      actorId,
+      at,
+    };
+    const next = applyHouseholdEvent(registry, event);
+    return {
+      data: { agreement: next.agreements[agreementId] },
+      effects: { householdEvents: [event] },
+    };
+  }
+
+  if (name === 'household.revoke') {
+    const agreementId = stringArg(args, 'agreementId');
+    const expectedRevision = numberArg(args, 'expectedRevision');
+    const agreement = registry.agreements[agreementId];
+    if (!agreement) throw new ToolRefusal('household-agreement-not-found');
+    if (!agreement.memberIds.includes(actorId))
+      throw new ToolRefusal('household-agreement-members-only');
+    if (agreement.revision !== expectedRevision)
+      throw new ToolRefusal('household-agreement-revision-conflict');
+    const due = planHouseholdSettlements({
+      world: state.world,
+      registry,
+      at,
+      simulationId: manifest.simulationId,
+      requestId: `${requestId}:due`,
+      nextSequence: state.worldSequence + 1,
+      agreementIds: [agreementId],
+    });
+    const event: HouseholdEvent = {
+      type: 'HouseholdAgreementEnded',
+      agreementId,
+      previousRevision: agreement.revision,
+      actorId,
+      at,
+      reason: 'member-ended',
+    };
+    let working = registry;
+    for (const x of [...due.householdEvents, event]) working = applyHouseholdEvent(working, x);
+    return {
+      data: { agreementId, ended: true },
+      effects: { worldEvents: due.worldEvents, householdEvents: [...due.householdEvents, event] },
+    };
+  }
+
+  if (name === 'household.care') {
+    const patientId = stringArg(args, 'patientId');
+    const requested = numberArg(args, 'amount');
+    if (patientId === actorId) throw new ToolRefusal('household-care-not-self');
+    requireActiveResident(state, patientId);
+    if (!isRegisteredFamily(registry, actorId, patientId))
+      throw new ToolRefusal('household-care-not-family');
+    const agreement = Object.values(registry.agreements)
+      .filter(
+        (a) =>
+          a.kind === 'payment-limit' &&
+          a.status === 'active' &&
+          a.memberIds.includes(actorId) &&
+          a.memberIds.includes(patientId) &&
+          a.terms[`payer:${actorId}`] === 1 &&
+          a.terms[`patient:${patientId}`] === 1,
+      )
+      .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    const balance = state.world.agents[actorId]!.balance;
+    let amount = Math.min(requested, balance);
+    if (agreement) {
+      const remaining = careRemaining(registry, agreement);
+      if (remaining <= 0) throw new ToolRefusal('household-payment-limit-exhausted');
+      amount = Math.min(amount, remaining);
+    }
+    if (!(amount > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
+    const previousBalance = balance;
+    const worldEvent = createEventEnvelope({
+      id: `${requestId}:care`,
+      simulationId: manifest.simulationId,
+      sequence: state.worldSequence + 1,
+      occurredAt: at,
+      type: 'MedicalTreatmentCharged' as const,
+      payload: {
+        agentId: asAgentId(actorId),
+        amount,
+        previousBalance,
+        nextBalance: previousBalance - amount,
+        reason: 'household-care-payment',
+      },
+    });
+    const payment = {
+      id: `${requestId}:care`,
+      ...(agreement ? { agreementId: agreement.id } : {}),
+      payerId: actorId,
+      patientId,
+      amount,
+      at,
+      reason: 'voluntary' as const,
+    };
+    const event: HouseholdEvent = { type: 'HouseholdCarePaymentRecorded', payment };
+    const next = applyHouseholdEvent(registry, event);
+    return {
+      data: {
+        patientId,
+        paid: amount,
+        ...(agreement
+          ? { agreementId: agreement.id, remainingCap: careRemaining(next, agreement) }
+          : {}),
+      },
+      effects: { worldEvents: [worldEvent], householdEvents: [event] },
+    };
+  }
+
+  throw new ToolRefusal('unknown-household-command');
+}
+
+/** The live Wave 1 catalogue stays empty; Wave 2 spreads `HOUSEHOLD_TOOLS_V1` in. */
 export const HOUSEHOLD_TOOLS: readonly OpenToolDefinition[] = [];
+
+/** Wave 2 lookup: the exact tools this track ships without changing the live catalogue. */
+export const HOUSEHOLD_TOOLS_BY_NAME_V1: ReadonlyMap<string, OpenToolDefinition> = new Map(
+  HOUSEHOLD_TOOLS_V1.map((definition) => [definition.name, definition]),
+);

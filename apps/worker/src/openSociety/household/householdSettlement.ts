@@ -53,6 +53,21 @@ const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
 /** Historical signed terms may not be micro-aligned; settle them deterministically, never throw. */
 const settlementMicros = (value: number) =>
   Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
+/** Parse a finite JS number's decimal literal (including exponent form) into a scaled BigInt. */
+export function decimalNumberToScaledBigInt(value: number, scaleDigits = 24): bigint {
+  if (!Number.isFinite(value)) return 0n;
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value.toString());
+  if (!match) return 0n;
+  const sign = match[1] === '-' ? -1n : 1n;
+  const integer = match[2]!;
+  const fraction = match[3] ?? '';
+  const exponent = Number(match[4] ?? 0);
+  const digits = BigInt(`${integer}${fraction}` || '0');
+  const power = scaleDigits + exponent - fraction.length;
+  if (power >= 0) return sign * digits * 10n ** BigInt(power);
+  return sign * (digits / 10n ** BigInt(-power));
+}
+
 /** The micros a live balance can actually pay without inventing currency or rounding it up. */
 export function maxDebitMicros(balance: number): number {
   if (!Number.isFinite(balance) || balance <= 0) return 0;
@@ -129,24 +144,20 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
-  const capMicros = Number.isSafeInteger(agreement.terms.capMicros)
-    ? agreement.terms.capMicros!
-    : undefined;
-  const payments = Object.values(registry.carePayments ?? {}).filter(
-    (p) => p.agreementId === agreement.id && Number.isFinite(p.amount) && p.amount > 0,
-  );
-  const allExact =
-    capMicros !== undefined && payments.every((p) => Number.isSafeInteger(p.amountMicros));
-  if (allExact) {
-    const spent = payments.reduce((sum, p) => sum + p.amountMicros!, 0);
-    return fromMicros(Math.max(0, capMicros - spent));
+  const microScale = 10n ** 18n;
+  const capScaled = Number.isSafeInteger(agreement.terms.capMicros)
+    ? BigInt(agreement.terms.capMicros!) * microScale
+    : decimalNumberToScaledBigInt(agreement.terms.cap ?? 0, 24);
+  let spentScaled = 0n;
+  for (const p of Object.values(registry.carePayments ?? {})) {
+    if (p.agreementId !== agreement.id) continue;
+    spentScaled += Number.isSafeInteger(p.amountMicros)
+      ? BigInt(p.amountMicros!) * microScale
+      : decimalNumberToScaledBigInt(p.amount, 24);
   }
-  // Historical rows were not signed with checked micro units: subtract the actual cumulative
-  // spend in currency and floor conservatively. Never round a cap up or round a fraction into a
-  // whole micro.
-  const capRaw = Number.isFinite(agreement.terms.cap ?? 0) ? (agreement.terms.cap ?? 0) : 0;
-  const spentRaw = payments.reduce((sum, p) => sum + p.amount, 0);
-  return fromMicros(Math.max(0, Math.floor(Math.max(0, capRaw - spentRaw) * HOUSEHOLD_MICROS)));
+  const remainder = capScaled - spentScaled;
+  if (remainder <= 0n) return 0;
+  return Number(remainder / microScale) / HOUSEHOLD_MICROS;
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */

@@ -714,6 +714,40 @@ test('the shared care validator agrees on representable and unrepresentable pair
   expect(validateHouseholdCareTransfer(100, 1e12, 0.000001)).toMatchObject({ ok: false });
 });
 
+test('legacy decimal remainders use exact decimal arithmetic', () => {
+  const agreement = (cap: number) => ({
+    id: 'p',
+    kind: 'payment-limit' as const,
+    memberIds: ['a', 'b'],
+    terms: { cap },
+    signedAt: 0,
+    revision: 2,
+    status: 'active' as const,
+    signedBy: ['a', 'b'],
+    householdId: 'h',
+  });
+  const base = {
+    version: 'household-registry-v1' as const,
+    proposals: {},
+    partnerships: {},
+    kin: {},
+    agreements: {},
+  };
+  const payment = (amount: number) => ({
+    p: {
+      id: 'p',
+      agreementId: 'p',
+      payerId: 'a',
+      patientId: 'b',
+      amount,
+      at: 0,
+      reason: 'voluntary' as const,
+    },
+  });
+  expect(careRemaining({ ...base, carePayments: payment(0.2) }, agreement(0.3))).toBe(0.1);
+  expect(careRemaining(base, agreement(0.0000049999999999999996))).toBe(0.000004);
+});
+
 test('legacy caps are floored from raw spend, never rounded up', () => {
   const agreement = (cap: number) => ({
     id: 'p',

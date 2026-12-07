@@ -158,13 +158,37 @@ export function executeFollowTool(
     subjectId.length > 0 ? subjectId : undefined,
   );
   const pageResult = followSpeechPage(all, offset, limit, state.revision);
-  // Budget the complete JSON response (including fixed envelope and metadata) against the town's
-  // real response limit. Only items returned in full are acknowledged; an item that cannot fit is
-  // an addressable reference and stays unread.
   const note =
     'Public posts, reviews and replies only; private channels are never included. A subject’s cursor advances only for records fully returned.';
   const subjectLabel = subjectId.length > 0 ? subjectId : null;
-  const envelope = (items: readonly unknown[]) => ({
+  const speechByAuthor = new Map<string, typeof all>();
+  for (const item of all) {
+    const list = speechByAuthor.get(item.authorId) ?? [];
+    list.push(item);
+    speechByAuthor.set(item.authorId, list);
+  }
+  const acknowledge = (items: readonly (typeof pageResult.items)[number][]) => {
+    const cursors = { ...(follow.cursors[actorId] ?? {}) };
+    const readThrough: Record<string, { readonly acknowledged: number; readonly floorAt: number }> =
+      {};
+    for (const id of wanted) {
+      const onPage = items.filter((item) => item.authorId === id);
+      if (onPage.length === 0) continue;
+      const subjectItems = speechByAuthor.get(id) ?? [];
+      const prior = followStateOf(state).cursors[actorId]?.[id];
+      const next = acknowledgeFollowItems(subjectItems, prior, onPage);
+      cursors[id] = next;
+      readThrough[id] = {
+        acknowledged: onPage.length,
+        floorAt: typeof next === 'number' ? next : 'floorAt' in next ? next.floorAt : next.at,
+      };
+    }
+    return { cursors, readThrough };
+  };
+  const envelope = (
+    items: readonly unknown[],
+    readThrough: Record<string, { readonly acknowledged: number; readonly floorAt: number }>,
+  ) => ({
     ...pageResult,
     items,
     end: pageResult.start + items.length,
@@ -172,59 +196,42 @@ export function executeFollowTool(
       pageResult.start + items.length < pageResult.total ? pageResult.start + items.length : null,
     subjectId: subjectLabel,
     newItems,
-    readThrough: {},
+    readThrough,
     note,
   });
-  const budget = Math.max(1_000, maxResultChars - 512);
-  const visible: unknown[] = [];
-  const fullItems: (typeof pageResult.items)[number][] = [];
+  let fullItems: (typeof pageResult.items)[number][] = [];
+  let selected = acknowledge([]);
+  let page = envelope([], selected.readThrough);
   for (const item of pageResult.items) {
     const trial = [...fullItems, item];
-    if (JSON.stringify(envelope(trial)).length > budget) break;
-    fullItems.push(item);
-    visible.push(item);
+    const trialAck = acknowledge(trial);
+    const candidate = envelope(trial, trialAck.readThrough);
+    if (JSON.stringify(candidate).length > maxResultChars) break;
+    fullItems = trial;
+    selected = trialAck;
+    page = candidate;
   }
-  if (visible.length === 0 && pageResult.items.length > 0) {
+  if (fullItems.length === 0 && pageResult.items.length > 0) {
     const item = pageResult.items[0]!;
-    visible.push({
+    const ref = {
       id: item.id,
       authorId: item.authorId,
       kind: item.kind,
       at: item.at,
       omittedReason: 'response-budget-exceeded',
       chars: JSON.stringify(item).length,
-    });
-  }
-  const page = { ...envelope(visible), readThrough: {} };
-  const cursors = { ...(follow.cursors[actorId] ?? {}) };
-  const readThrough: Record<string, { readonly acknowledged: number; readonly floorAt: number }> =
-    {};
-  const speechByAuthor = new Map<string, typeof all>();
-  for (const item of all) {
-    const list = speechByAuthor.get(item.authorId) ?? [];
-    list.push(item);
-    speechByAuthor.set(item.authorId, list);
-  }
-  for (const id of wanted) {
-    const onPage = fullItems.filter((item) => item.authorId === id);
-    if (onPage.length === 0) continue;
-    const subjectItems = speechByAuthor.get(id) ?? [];
-    const prior = followStateOf(state).cursors[actorId]?.[id];
-    const next = acknowledgeFollowItems(subjectItems, prior, onPage);
-    cursors[id] = next;
-    readThrough[id] = {
-      acknowledged: onPage.length,
-      floorAt: typeof next === 'number' ? next : 'floorAt' in next ? next.floorAt : next.at,
     };
+    page = envelope([ref], {});
+    selected = acknowledge([]);
   }
-  const changed = Object.keys(readThrough).length > 0;
+  const changed = Object.keys(selected.readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed
     ? {
         followEdges: {
           ...follow,
-          cursors: { ...follow.cursors, [actorId]: cursors },
+          cursors: { ...follow.cursors, [actorId]: selected.cursors },
         },
       }
     : {};
-  return { data: { ...page, readThrough }, effects };
+  return { data: page, effects };
 }

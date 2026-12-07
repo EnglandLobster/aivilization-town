@@ -108,3 +108,13 @@
 - **历史上限纯浮点保守向下**：新条款/付款持久化 `capMicros`/`amountMicros`；只要历史记录缺少任一整数微单位字段，就按 `cap - 实际累计支出` 的原始浮点结果向下取整，不把 cap 进位、不把容差内分数归整。
 - **仅 household 镇**：`afterBase` 与 `domainChanged` 都考虑 household，命令同提交落账照护恢复。
 - **follow 最终预算**：页面预算包含最终 `readThrough` 元数据；`follow.read` 的截断安全网会在 runtime 替换响应时丢弃该次游标写入。
+
+## Codex Sol 审查修复（r6）
+
+- **照护上限 BigInt 十进制**：`decimalNumberToScaledBigInt` 直接解析数值的十进制字面量（含科学计数法）到 10^24 缩放整数；cap 与已付款（有 `capMicros`/`amountMicros` 则用整数微单位）相减后精确整除 10^18 得可付微单位。0.3−0.2 精确 0.1，`4.9999999999999996e-6` 精确 4 micros，历史 0.0000006/0.000002−0.0000010000005/0.000001−0.0000004 均为 0。
+- **follow 完整最终预算**：逐条试装时同时构造真实最终 `readThrough` 与全部外层字段，直接以 `JSON.stringify(candidate).length` 对照该镇真实 `maxResultChars`；只确认实际装入并返回的条目，runtime 截断安全网继续丢弃游标效果。
+
+## Codex Sol 审查修复（r6）
+
+- **照护上限十进制 BigInt**：`decimalNumberToScaledBigInt` 解析数值十进制字面量到 10^24 缩放整数；cap/已付款若有整数微单位则直接换算，否则用精确十进制缩放后相减，再整除 10^18 向下取整。0.3−0.2 精确为 0.1；`4.9999999999999996e-6` 精确为 4 micros；历史 0.0000006、0.000002−0.0000010000005、0.000001−0.0000004 均为 0。
+- **follow 完整最终响应预算**：逐条试装时构造真实最终 `readThrough`、items、total/start/end/revision/newItems 与全部外层字段，直接对 `JSON.stringify(candidate)` 与镇真实 `maxResultChars` 比较；只确认实际装入的正文条目，runtime 截断安全网保留。

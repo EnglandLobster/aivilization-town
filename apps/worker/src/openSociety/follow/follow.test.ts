@@ -251,6 +251,36 @@ describe('follow edges and public speech', () => {
     expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBeLessThan(5);
   });
 
+  test('multi-author pages are budgeted with their real per-author receipts', () => {
+    const { ids, ok } = town(31);
+    const reader = ids[0]!;
+    const authors = ids.slice(1);
+    ok(authors[0]!, 'spaces.create', {
+      id: 'space-multi',
+      title: 'Multi',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    for (const author of authors) ok(reader, 'follow.follow', { subjectId: author });
+    for (const [index, author] of authors.entries())
+      ok(author, 'files.create', {
+        spaceId: 'space-multi',
+        path: `posts/p${index}`,
+        content: 'x'.repeat(476),
+      });
+    const page = ok(reader, 'follow.read', { limit: 30 }) as {
+      items: unknown[];
+      truncated?: boolean;
+      newItems: number;
+    };
+    expect(page.truncated).toBeUndefined();
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.items.length).toBeLessThanOrEqual(30);
+    expect((ok(reader, 'follow.list', {}) as { newItems: number }).newItems).toBe(
+      30 - page.items.length,
+    );
+  });
+
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {
     const { runtime, ids, ok } = town(4);
     const [a, b, c] = ids as [string, string, string, string];

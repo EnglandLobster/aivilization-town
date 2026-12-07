@@ -680,7 +680,6 @@ export class OpenSocietyRuntime {
     options: { readonly plan?: true; readonly body?: true } = {},
   ): OpenToolResult {
     this.drainRecoveredBody();
-    this.settleCareEpisodes();
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
@@ -1041,7 +1040,13 @@ export class OpenSocietyRuntime {
       // fallback because these names are not in the live v90 catalog yet.
       else if (request.name.startsWith('nearby.') || request.name.startsWith('follow.'))
         execution = request.name.startsWith('follow.')
-          ? executeFollowTool(this.state, actorId, request.name, args)
+          ? executeFollowTool(
+              this.state,
+              actorId,
+              request.name,
+              args,
+              this.manifest.policy.maxResultChars,
+            )
           : executeNearbyTool(this.state, actorId, request.name, args, request.requestId);
       // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
       // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
@@ -1143,21 +1148,30 @@ export class OpenSocietyRuntime {
       changed && this.state.body !== undefined && afterBase !== undefined
         ? reconcileStartedEffects(this.state, baseEffects, afterBase)
         : baseEffects;
+    const withCare =
+      afterBase === undefined ? reconciled : this.withCareEpisodeEvents(afterBase, reconciled);
+    const afterForInterrupt =
+      afterBase === undefined || withCare === reconciled
+        ? afterBase
+        : applyOpenSocietyEffects(this.state, withCare);
     // Read-only previews and queries must not pass through the interrupt detector: it writes
     // attention and can even stop an intent. Signals run only on a commit that changes domain
     // state, and on the post-commit state, exactly as time advancement does.
     const effects =
-      changed && this.state.interrupts !== undefined && afterBase !== undefined
+      changed &&
+      this.state.interrupts !== undefined &&
+      afterBase !== undefined &&
+      afterForInterrupt !== undefined
         ? withInterruptSignals(
             this.state,
             this.manifest.policy,
-            reconciled,
+            withCare,
             actorId,
             this.state.world.clock.now,
-            afterBase,
+            afterForInterrupt,
             this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
           )
-        : reconciled;
+        : withCare;
     // Only a SimulationTimeAdvanced event moves the clock. The journal applies (and validates) the
     // effects when it commits; applying them here as well only to read the clock doubled the cost.
     const clock = (effects.worldEvents ?? [])
@@ -1199,9 +1213,7 @@ export class OpenSocietyRuntime {
    * exactly the same facts instead of depending on a runtime-only hook.
    */
   private afterLifeCommit(): void {
-    // Physiology-changing commands (eat, work, illness) commit their care-incident transition in
-    // the same command batch, before the next opportunity's notifications are built.
-    this.settleCareEpisodes();
+    void this.state;
   }
   /**
    * [STAGE2-T2-ANCHOR] [STAGE2-T5-ANCHOR] Stage 2 end-of-advance hooks: mood/stress settlement and
@@ -1220,46 +1232,44 @@ export class OpenSocietyRuntime {
       });
     }
     this.settleHouseholdSettlements();
-    this.settleCareEpisodes();
   }
-  /**
-   * Records a private care-incident transition for each registered member: one opaque sequence
-   * per active incident, cleared after full recovery. The signal source reads this sequence, so a
-   * later independent episode is not deduplicated by an earlier key.
-   */
-  private settleCareEpisodes(): void {
-    if (!this.state.household || !this.state.households) return;
-    const at = this.state.world.clock.now;
+  /** Care-incident transitions derived from one post-command/post-advance state. */
+  private withCareEpisodeEvents(
+    after: OpenSocietyState,
+    effects: OpenSocietyEffects,
+  ): OpenSocietyEffects {
+    const households = after.households;
+    if (!after.household || !households) return effects;
     const events: HouseholdEvent[] = [];
     const seen = new Set<string>();
     for (const household of [
-      ...Object.values(this.state.households.partnerships),
-      ...Object.values(this.state.households.kin),
+      ...Object.values(households.partnerships),
+      ...Object.values(households.kin),
     ]) {
       if (household.status !== 'active') continue;
       for (const patientId of household.memberIds) {
         if (seen.has(patientId)) continue;
         seen.add(patientId);
-        const body = this.state.world.agents[patientId]?.physiology;
+        const body = after.world.agents[patientId]?.physiology;
         const active =
-          this.state.world.moodByAgent?.[patientId]?.illness !== undefined ||
+          after.world.moodByAgent?.[patientId]?.illness !== undefined ||
           (body !== undefined &&
             (body.health <= HOUSEHOLD_CARE_HEALTH_THRESHOLD ||
               body.energy <= HOUSEHOLD_CARE_ENERGY_THRESHOLD ||
               body.satiety <= HOUSEHOLD_CARE_SATIETY_THRESHOLD));
-        const previous = this.state.households.careEpisodes?.[patientId]?.active ?? false;
+        const previous = households.careEpisodes?.[patientId]?.active ?? false;
         if (active !== previous)
-          events.push({ type: 'HouseholdCareEpisodeObserved', patientId, active, at });
+          events.push({
+            type: 'HouseholdCareEpisodeObserved',
+            patientId,
+            active,
+            at: after.world.clock.now,
+          });
       }
     }
-    if (!events.length) return;
-    this.systemCommit(
-      'system',
-      `care-episodes-${at}-${this.state.revision}`,
-      'system.household-care-episodes',
-      { householdEvents: events },
-      { at, transitions: events.length },
-    );
+    return events.length === 0
+      ? effects
+      : { ...effects, householdEvents: [...(effects.householdEvents ?? []), ...events] };
   }
   /**
    * [STAGE2-T5-ANCHOR] Settles every written cost share and bounded care period now due. One system
@@ -1353,7 +1363,11 @@ export class OpenSocietyRuntime {
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
       // household-registry-v1: a written household period is decided at its exact due instant.
       this.state.households
-        ? (nextHouseholdDueAt(this.state.households, working.world.clock.now) ?? requested)
+        ? (nextHouseholdDueAt(
+            this.state.households,
+            working.world.clock.now,
+            (id) => working.world.agents[id] !== undefined,
+          ) ?? requested)
         : requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
@@ -1595,6 +1609,9 @@ export class OpenSocietyRuntime {
       },
     };
     const reconciledAdvance = reconcileStartedEffects(this.state, advanceBase, afterAdvance);
+    const withCare = this.withCareEpisodeEvents(afterAdvance, reconciledAdvance);
+    const afterForInterrupt =
+      withCare === reconciledAdvance ? afterAdvance : applyOpenSocietyEffects(this.state, withCare);
     const advanced = this.journal.commit({
       actorId: 'system',
       requestId,
@@ -1604,10 +1621,10 @@ export class OpenSocietyRuntime {
       effects: withInterruptSignals(
         this.state,
         this.manifest.policy,
-        reconciledAdvance,
+        withCare,
         'system',
         next.world.clock.now,
-        afterAdvance,
+        afterForInterrupt,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ),
       result: {

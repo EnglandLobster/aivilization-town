@@ -548,6 +548,8 @@ describe('signal delivery', () => {
     const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
     // The pinned Stage 1 code counted the already-reserved instant and suppressed the second.
     expect(resident.attention!.suppressed).toBe(1);
+    for (const pending of resident.attention!.pending)
+      expect(Object.hasOwn(pending, 'budgetSuppressed')).toBe(false);
 
     const first = t.runtime.advanceTime(1_000, 'stage1-cached');
     const second = t.runtime.advanceTime(1_000, 'stage1-cached');

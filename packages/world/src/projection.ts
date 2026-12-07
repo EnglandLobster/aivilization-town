@@ -2264,7 +2264,14 @@ function applyWorldEventUnobserved(
         beneficiary.balance !== p.beneficiaryPreviousBalance ||
         p.payerNextBalance !== p.payerPreviousBalance - p.amount ||
         p.beneficiaryNextBalance !== p.beneficiaryPreviousBalance + p.amount ||
-        p.payerNextBalance < 0
+        p.payerNextBalance < 0 ||
+        !(p.payerNextBalance < p.payerPreviousBalance) ||
+        !(p.beneficiaryNextBalance > p.beneficiaryPreviousBalance) ||
+        Math.abs(
+          p.payerPreviousBalance -
+            p.payerNextBalance -
+            (p.beneficiaryNextBalance - p.beneficiaryPreviousBalance),
+        ) > 1e-12
       )
         throw new Error('invalid-household-care-transfer');
       return {

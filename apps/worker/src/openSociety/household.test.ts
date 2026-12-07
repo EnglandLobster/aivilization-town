@@ -495,6 +495,23 @@ test('a first will after an unrelated death can activate cash and expose full te
   ).toBe(3);
 });
 
+test('a recovery is durable in the meal commit and survives an immediate reopen', () => {
+  const t = town({
+    count: 2,
+    interrupts: true,
+    bodies: { 0: { energy: 100, satiety: 13, health: 100 } },
+  });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  t.advance(1);
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 1, active: true });
+  t.ok(a, 'world.eat', { commodityName: 'Apple', quantity: 2 });
+  t.reopen();
+  expect(t.r.state.households!.careEpisodes![a]!.active).toBe(false);
+  for (let i = 0; i < 72; i += 1) t.advance(HOUR);
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 2, active: true });
+});
+
 test('a recovery and second distress in the same instant advances the care episode', () => {
   const t = town({
     count: 2,
@@ -541,6 +558,32 @@ test('a periodic care agreement credits the beneficiary once per period without 
   expect(t.w.moneySupply).toBe(supply);
   expect(Object.keys(t.r.state.households!.carePayments ?? {})).toHaveLength(3);
   expectReplayEqualsLive(t);
+});
+
+test('a care amount that cannot be represented in the beneficiary wallet is refused', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 1_000_000_000_000 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  expect(t.refused(a, 'household.care', { patientId: b, amount: 0.000001 })).toBe(
+    'household-care-unrepresentable-amount',
+  );
+  expect(t.w.agents[a]!.balance).toBe(100);
+  expect(t.w.agents[b]!.balance).toBe(1_000_000_000_000);
+});
+
+test('an exact 0.3 cap pays 0.2 then exactly 0.1 without stranding a micro', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 0 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.kin)[0]!,
+    kind: 'payment-limit',
+    cap: 0.3,
+  });
+  t.ok(a, 'household.care', { patientId: b, amount: 0.2 });
+  t.ok(a, 'household.care', { patientId: b, amount: 0.1 });
+  expect(t.w.agents[a]!.balance).toBe(99.7);
+  expect(t.w.agents[b]!.balance).toBeCloseTo(0.3, 12);
 });
 
 test('a forged household care transfer is rejected by the reducer', () => {

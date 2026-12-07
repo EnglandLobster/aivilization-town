@@ -133,6 +133,8 @@ export function withInterruptSignals(
 
   const own = new Map((effects.residents ?? []).map((resident) => [resident.actorId, resident]));
   const updated = new Map<string, ResidentRuntimeState>();
+  const hasStage2SocialBudget =
+    policy.nearby !== undefined || policy.mood !== undefined || policy.household !== undefined;
   const current = (id: string): ResidentRuntimeState =>
     updated.get(id) ?? own.get(id) ?? state.residents[id]!;
   for (const signal of detected.values()) {
@@ -221,7 +223,7 @@ export function withInterruptSignals(
       deliverAt,
       summary: signal.summary,
       sourceIds: signal.sourceIds,
-      ...(throttled ? { budgetSuppressed: true as const } : {}),
+      ...(throttled && hasStage2SocialBudget ? { budgetSuppressed: true as const } : {}),
     };
     const nextAttention: ResidentAttentionState = {
       ...attention,

@@ -551,13 +551,20 @@ export function executeHouseholdTool(
       microsOrRefuse(amount, 'household-cost-share-amount-not-micros');
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
       terms.amount = amount;
+      terms.amountMicros = microsOrRefuse(amount, 'household-cost-share-amount-not-micros');
       terms.dueAt = dueAt;
       terms[`share:${actorId}`] = share;
       terms[`share:${other}`] = 1 - share;
       termsOrRefuse(() => assertCostShareTerms(terms, members));
     } else if (kind === 'payment-limit') {
-      terms.cap = numberArg(args, 'cap');
-      if (args.amount !== undefined) terms.amount = numberArg(args, 'amount');
+      const cap = numberArg(args, 'cap');
+      terms.cap = cap;
+      terms.capMicros = microsOrRefuse(cap, 'household-payment-limit-cap-not-micros');
+      if (args.amount !== undefined) {
+        const amount = numberArg(args, 'amount');
+        terms.amount = amount;
+        terms.amountMicros = microsOrRefuse(amount, 'household-payment-limit-amount-not-micros');
+      }
       if (args.dueAt !== undefined) terms.dueAt = numberArg(args, 'dueAt');
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
       terms[`payer:${actorId}`] = 1;
@@ -758,6 +765,8 @@ export function executeHouseholdTool(
     const amount = amountMicros / 1_000_000;
     const previousBalance = balance;
     const patientBalance = state.world.agents[patientId]!.balance;
+    if (patientBalance + amount === patientBalance)
+      throw new ToolRefusal('household-care-unrepresentable-amount');
     const worldEvent = createEventEnvelope({
       id: `${requestId}:care`,
       simulationId: manifest.simulationId,

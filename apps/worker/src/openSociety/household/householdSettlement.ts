@@ -124,14 +124,21 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
-  // Sum the actual historical debits first, then convert once: several sub-micro legacy payments
-  // can still cross a one-micro cap even though each alone rounds to zero. New payments are exact.
-  const usedRaw = Object.values(registry.carePayments ?? {})
-    .filter((p) => p.agreementId === agreement.id)
-    .reduce((sum, p) => sum + (Number.isFinite(p.amount) && p.amount > 0 ? p.amount : 0), 0);
-  const capRaw = Number.isFinite(agreement.terms.cap ?? 0) ? (agreement.terms.cap ?? 0) : 0;
-  const remainder = Math.max(0, capRaw - usedRaw);
-  return fromMicros(Math.max(0, Math.floor(remainder * HOUSEHOLD_MICROS)));
+  const capMicros = Number.isSafeInteger(agreement.terms.capMicros)
+    ? agreement.terms.capMicros!
+    : Math.max(0, Math.round((agreement.terms.cap ?? 0) * HOUSEHOLD_MICROS));
+  let exactMicros = 0;
+  let legacyAmount = 0;
+  for (const p of Object.values(registry.carePayments ?? {})) {
+    if (p.agreementId !== agreement.id || !(Number.isFinite(p.amount) && p.amount > 0)) continue;
+    const scaled = p.amount * HOUSEHOLD_MICROS;
+    const rounded = Math.round(scaled);
+    if (Math.abs(scaled - rounded) < 1e-6) exactMicros += rounded;
+    else legacyAmount += p.amount;
+  }
+  // A historical sub-micro payment consumes at least one micro: ceil, not round.
+  const legacyMicros = legacyAmount > 0 ? Math.ceil(legacyAmount * HOUSEHOLD_MICROS - 1e-9) : 0;
+  return fromMicros(Math.max(0, capMicros - exactMicros - legacyMicros));
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */
@@ -183,6 +190,7 @@ function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) 
 export function nextHouseholdDueAt(
   registry: HouseholdRegistryState,
   at: number,
+  available: (residentId: string) => boolean = () => true,
 ): number | undefined {
   let next: number | undefined;
   for (const agreement of Object.values(registry.agreements)) {
@@ -190,6 +198,8 @@ export function nextHouseholdDueAt(
     const household =
       registry.partnerships[agreement.householdId] ?? registry.kin[agreement.householdId];
     if (!household || household.status !== 'active') continue;
+    if (agreement.memberIds.some((id) => !available(id))) continue;
+    if (agreement.kind === 'payment-limit' && careRemaining(registry, agreement) <= 0) continue;
     const dueAt = agreement.terms.dueAt;
     if (dueAt === undefined || !Number.isSafeInteger(dueAt) || dueAt < 0) continue;
     const settled = registry.settledPeriods?.[agreement.id] ?? 0;
@@ -365,6 +375,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
       const beneficiaryPrevious = balanceOf(patientId);
+      if (beneficiaryPrevious + fromMicros(paid) === beneficiaryPrevious) continue;
       worldEvents.push(
         createEventEnvelope({
           id,

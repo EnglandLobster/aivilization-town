@@ -92,3 +92,12 @@
 - **照护发作**：每个改变生理/病程的命令提交与时间推进批次都会同步检测 episode 转移；同一模拟时刻恢复后再次不适产生新 sequence 与新不透明 key。
 - **关注**：兼容数字、R1 `{at,ids}`、R2 `{floorAt,acked}` 三种游标；`follow.read` 在响应预算内裁剪可见条目并只确认实际返回项。
 - **P2**：`brain-call-mix` 新增按提交/就诊去重的 `consultations`，保留收费笔数与营收。
+
+## Codex Sol 审查修复（r4）
+
+- **可表示照护转账**：提交前与 reducer 同时要求付款人余额严格下降、受益人余额严格上升、双方变动等于 amount 且在浮点可表示范围内；受益人余额过大导致 `before + amount === before` 时返回 `household-care-unrepresentable-amount`，不扣款。
+- **整数微单位上限**：新签条款同时记录 `amountMicros`/`capMicros`；剩余上限为 `capMicros - 精确付款微单位 - ceil(历史非对齐付款总和 × 1e6)`，不再用二进制浮点减法。
+- **照护边界资格**：`nextHouseholdDueAt` 跳过已耗尽 cap 的 payment-limit、成员离场或关系结束的协议，避免空转边界；与 settlement 的资格判断一致。
+- **Stage 1 结构**：`budgetSuppressed` 只在 Stage 2 社交预算策略开启时写入；Stage 1 pending 对象逐键保持旧结构。
+- **照护发作原子性**：命令提交和推进在落盘前用同一后置状态派生 episode 转移并合并进同一 `effects`，不再依赖第二个提交；崩溃后重开不会丢恢复。
+- **follow 响应预算**：`follow.read` 使用该镇真实 `maxResultChars` 对完整 JSON 外层响应逐条预算；单条装不下时返回可寻址引用且不标已读。

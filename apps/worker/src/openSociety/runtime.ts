@@ -116,6 +116,12 @@ import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from '
 import { verifiedTownDefinition } from './townDefinition';
 import { executeScheduleTool } from './scheduleTools';
 import { HOUSEHOLD_TOOLS_BY_NAME_V1, executeHouseholdTool } from './household/householdTools';
+import type { HouseholdEvent } from './household/householdTypes';
+import {
+  HOUSEHOLD_CARE_ENERGY_THRESHOLD,
+  HOUSEHOLD_CARE_HEALTH_THRESHOLD,
+  HOUSEHOLD_CARE_SATIETY_THRESHOLD,
+} from './household/householdSignals';
 import {
   householdEstateSuccession,
   planHouseholdSettlements,
@@ -1210,6 +1216,46 @@ export class OpenSocietyRuntime {
       });
     }
     this.settleHouseholdSettlements();
+    this.settleCareEpisodes();
+  }
+  /**
+   * Records a private care-incident transition for each registered member: one opaque sequence
+   * per active incident, cleared after full recovery. The signal source reads this sequence, so a
+   * later independent episode is not deduplicated by an earlier key.
+   */
+  private settleCareEpisodes(): void {
+    if (!this.state.household || !this.state.households) return;
+    const at = this.state.world.clock.now;
+    const events: HouseholdEvent[] = [];
+    const seen = new Set<string>();
+    for (const household of [
+      ...Object.values(this.state.households.partnerships),
+      ...Object.values(this.state.households.kin),
+    ]) {
+      if (household.status !== 'active') continue;
+      for (const patientId of household.memberIds) {
+        if (seen.has(patientId)) continue;
+        seen.add(patientId);
+        const body = this.state.world.agents[patientId]?.physiology;
+        const active =
+          this.state.world.moodByAgent?.[patientId]?.illness !== undefined ||
+          (body !== undefined &&
+            (body.health <= HOUSEHOLD_CARE_HEALTH_THRESHOLD ||
+              body.energy <= HOUSEHOLD_CARE_ENERGY_THRESHOLD ||
+              body.satiety <= HOUSEHOLD_CARE_SATIETY_THRESHOLD));
+        const previous = this.state.households.careEpisodes?.[patientId]?.active ?? false;
+        if (active !== previous)
+          events.push({ type: 'HouseholdCareEpisodeObserved', patientId, active, at });
+      }
+    }
+    if (!events.length) return;
+    this.systemCommit(
+      'system',
+      `care-episodes-${at}-${this.state.revision}`,
+      'system.household-care-episodes',
+      { householdEvents: events },
+      { at, transitions: events.length },
+    );
   }
   /**
    * [STAGE2-T5-ANCHOR] Settles every written cost share and bounded care period now due. One system
@@ -1220,30 +1266,37 @@ export class OpenSocietyRuntime {
     const households = this.state.households;
     if (!this.state.household || !households) return;
     const at = this.state.world.clock.now;
-    const requestId = `household-${at}-${this.state.revision}`;
-    const plan = planHouseholdSettlements({
-      world: this.state.world,
-      registry: households,
-      at,
-      simulationId: this.manifest.simulationId,
-      requestId,
-      nextSequence: this.state.worldSequence + 1,
-    });
-    if (!plan.worldEvents.length && !plan.householdEvents.length) return;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.household-settlements',
-      { worldEvents: plan.worldEvents, householdEvents: plan.householdEvents },
-      {
+    // A versioned policy bounds each plan; keep draining batches at this boundary so a long due
+    // backlog is not silently left behind after the first 1,000 periods.
+    for (let batch = 0; batch < 1_000; batch += 1) {
+      const registry = this.state.households;
+      if (!registry) return;
+      const requestId = `household-${at}-${this.state.revision}-${batch}`;
+      const plan = planHouseholdSettlements({
+        world: this.state.world,
+        registry,
         at,
-        worldEvents: plan.worldEvents.length,
-        settlements: plan.householdEvents.filter((e) => e.type === 'HouseholdAgreementSettled')
-          .length,
-        carePayments: plan.householdEvents.filter((e) => e.type === 'HouseholdCarePaymentRecorded')
-          .length,
-      },
-    );
+        simulationId: this.manifest.simulationId,
+        requestId,
+        nextSequence: this.state.worldSequence + 1,
+      });
+      if (!plan.worldEvents.length && !plan.householdEvents.length) return;
+      this.systemCommit(
+        'system',
+        requestId,
+        'system.household-settlements',
+        { worldEvents: plan.worldEvents, householdEvents: plan.householdEvents },
+        {
+          at,
+          worldEvents: plan.worldEvents.length,
+          settlements: plan.householdEvents.filter((e) => e.type === 'HouseholdAgreementSettled')
+            .length,
+          carePayments: plan.householdEvents.filter(
+            (e) => e.type === 'HouseholdCarePaymentRecorded',
+          ).length,
+        },
+      );
+    }
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
@@ -1255,16 +1308,18 @@ export class OpenSocietyRuntime {
       !validInformationId(requestId)
     )
       return this.failure('invalid-time-advance');
-    // A durable drain runs before the cached-advance shortcut: a crash between the advance commit
-    // and its separate household settlement, or a retry of a cached advance, must settle every due
-    // period exactly once. `settledPeriods` makes a repeated drain a no-op.
-    this.settleHouseholdSettlements();
     const cached = this.journal.lookup('system', requestId);
     const fingerprint = digest({ deltaMs });
-    if (cached !== undefined)
-      return cached.fingerprint === fingerprint
-        ? { ...cached.result, revision: this.state.revision }
-        : this.failure('request-id-conflict');
+    if (cached !== undefined) {
+      // Validate the request fingerprint before any recovery work; a conflicting cached request
+      // must not trigger a settlement as a side effect.
+      if (cached.fingerprint !== fingerprint) return this.failure('request-id-conflict');
+      const beforeRevision = this.state.revision;
+      this.settleHouseholdSettlements();
+      return this.state.revision === beforeRevision
+        ? cached.result
+        : { ...cached.result, revision: this.state.revision };
+    }
     // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
     // first: a home a death vacated is vacant for the arrivals.
     this.settleDeaths();

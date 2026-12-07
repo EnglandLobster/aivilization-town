@@ -358,6 +358,23 @@ export function applyHouseholdEvent(
         settlements: { ...(state.settlements ?? {}), [x.id]: x },
       };
     }
+    case 'HouseholdCareEpisodeObserved': {
+      if (!state.partnerships && !state.kin) fail('household-care-episode-state-missing');
+      const previous = state.careEpisodes?.[event.patientId];
+      if ((previous?.active ?? false) === event.active)
+        fail('household-care-episode-not-a-transition');
+      const next = {
+        sequence:
+          event.active && !(previous?.active ?? false)
+            ? (previous?.sequence ?? 0) + 1
+            : (previous?.sequence ?? 0),
+        active: event.active,
+      };
+      return {
+        ...state,
+        careEpisodes: { ...(state.careEpisodes ?? {}), [event.patientId]: next },
+      };
+    }
     case 'HouseholdCarePaymentRecorded': {
       const x = event.payment;
       if (!(x.amount > 0)) fail('invalid-household-care-payment');

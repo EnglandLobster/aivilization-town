@@ -9,11 +9,18 @@
  */
 
 /**
- * A read boundary over public speech. Items newer than `at` are unread; at the boundary instant,
- * every ID not listed in `ids` is unread too, so a later post at the same simulated instant cannot
- * hide behind an earlier one. `number` is the historical Wave 1 form and is read as `{at, ids: []}`.
+ * A read boundary over public speech. `floorAt` is the newest instant visible when following began;
+ * items older than it are historical, and an item at/after it is unread until its `{at,id}` position
+ * is acknowledged by a read page. `number` is the historical Wave 1 form and keeps its old
+ * `at > cursor` semantics.
  */
-export type FollowCursor = number | { readonly at: number; readonly ids: readonly string[] };
+export type FollowPosition = { readonly at: number; readonly id: string };
+export type FollowCursor =
+  | number
+  | {
+      readonly floorAt: number;
+      readonly acked: readonly FollowPosition[];
+    };
 
 /** Followers of one resident: this direction is the public fact "who follows whom". */
 export type FollowState = {

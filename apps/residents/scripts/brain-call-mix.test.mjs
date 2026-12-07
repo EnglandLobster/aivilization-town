@@ -463,6 +463,24 @@ function writeStage2Fixture(root) {
             },
           },
           {
+            id: 'public-care-1',
+            type: 'PublicCareCharged',
+            payload: {
+              agentId: 'resident-a',
+              quote: { totalMicros: 2_500_000 },
+              transactions: [],
+            },
+          },
+          {
+            id: 'facility-care-1',
+            type: 'PremisesFacilityUsePaid',
+            payload: {
+              userId: 'resident-a',
+              station: 'careStations',
+              amount: 1.5,
+            },
+          },
+          {
             id: 'ill-1',
             type: 'ResidentIllnessStarted',
             payload: { agentId: 'resident-a', status: 'started', reason: 'overwork' },
@@ -892,8 +910,8 @@ test('synthetic stage 2: face-to-face vs DM, clinic revenue and illness lifecycl
     thresholdMet: true,
   });
   expect(analysis.stage2.clinic).toEqual({
-    treatmentCharges: 2,
-    revenue: 20,
+    treatmentCharges: 4,
+    revenue: 24,
     patients: 2,
     illnessStarted: 2,
     illnessEnded: 1,

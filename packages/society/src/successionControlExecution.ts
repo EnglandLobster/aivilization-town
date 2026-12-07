@@ -66,7 +66,11 @@ export function assertSuccessionControlOfferRecord(r: SuccessionControlOfferReco
 }
 export function assertSuccessionControlExecutionsState(s: SuccessionControlExecutionsState) {
   check(
-    exact(s, ['policy', 'records']) &&
+    exact(
+      s,
+      s.personalCash === undefined ? ['policy', 'records'] : ['policy', 'records', 'personalCash'],
+    ) &&
+      (s.personalCash === undefined || typeof s.personalCash === 'boolean') &&
       exact(s.policy, Object.keys(POLICY)) &&
       Object.entries(POLICY).every(([k, v]) => s.policy[k as keyof typeof POLICY] === v) &&
       !!s.records &&
@@ -88,7 +92,11 @@ export function applySuccessionControlExecutionEvent(
 ): SuccessionControlExecutionsState {
   if (e.type === 'SuccessionControlExecutionsEnabled') {
     check(!s, 'succession-control-executions-already-enabled');
-    const next = { policy: structuredClone(e.policy), records: {} };
+    const next = {
+      policy: structuredClone(e.policy),
+      records: {},
+      ...(e.personalCash === undefined ? {} : { personalCash: e.personalCash }),
+    };
     assertSuccessionControlExecutionsState(next);
     return next;
   }

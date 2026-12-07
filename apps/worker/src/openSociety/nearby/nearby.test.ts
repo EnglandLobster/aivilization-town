@@ -12,6 +12,8 @@ import { executeNearbyTool } from './nearbyTools';
 import { defaultAttention, withInterruptSignals } from '../interrupts/interruptDelivery';
 import { townDayIndex } from '../interrupts/checkpoints';
 import { residentActivityStage } from '../body/activityStage';
+import { TOWN_BODY_TERMS } from '../townBodyTerms';
+import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -52,7 +54,7 @@ type MutableState = Omit<
 };
 const mutable = (state: OpenSocietyState): MutableState => structuredClone(state);
 
-function town(input: { count?: number; at?: string } = {}) {
+function town(input: { count?: number; at?: string; interrupts?: OpenAgentInterruptsPolicy } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'resident-nearby-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const base = createOpenSocietyManifest({
@@ -62,7 +64,7 @@ function town(input: { count?: number; at?: string } = {}) {
     messagePacing: true,
     wakeGrid: true,
     addressedWake: true,
-    interrupts: true,
+    interrupts: input.interrupts ?? true,
     nearby: true,
   });
   let manifest: OpenSocietyManifest = base;
@@ -425,5 +427,18 @@ describe('face-to-face talk', () => {
     expect(recipient.attention!.suppressed).toBe(1);
     expect(recipient.nextWakeAt).toBe(state.residents[b].nextWakeAt);
     expect(recipient.attention!.pending.some((signal) => signal.type === 'in-person')).toBe(true);
+  });
+
+  test('cap one: awake speech reserves the social instant and a later addressed notice is suppressed', () => {
+    const { runtime, ids, ok } = town({
+      count: 3,
+      at: 'workshop',
+      interrupts: { ...TOWN_BODY_TERMS.interrupts, maxCheckpointWakesPerDay: 1 },
+    });
+    const [a, b, c] = ids as [string, string, string];
+    ok(b, 'nearby.speak', { recipientIds: [a], content: 'hi' });
+    expect(runtime.advanceTime(5_000, 'cap-one-time').ok).toBe(true);
+    ok(c, 'messages.send', { recipientId: a, content: 'addressed' });
+    expect(runtime.state.residents[a]!.attention!.suppressed).toBe(1);
   });
 });

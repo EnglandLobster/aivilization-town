@@ -2,6 +2,8 @@ import type { OpenSocietyState } from '../types';
 import {
   compareFollowableSpeech,
   emptyFollowState,
+  type FollowCursor,
+  type FollowPosition,
   type FollowState,
   type FollowableSpeech,
   type FollowableSpeechKind,
@@ -140,10 +142,8 @@ export function followCursor(
   state: OpenSocietyState,
   followerId: string,
   subjectId: string,
-): { readonly at: number; readonly ids: readonly string[] } | undefined {
-  const cursor = followStateOf(state).cursors[followerId]?.[subjectId];
-  if (cursor === undefined) return undefined;
-  return typeof cursor === 'number' ? { at: cursor, ids: [] } : cursor;
+): FollowCursor | undefined {
+  return followStateOf(state).cursors[followerId]?.[subjectId];
 }
 
 /** Newest-first display order; unread selection is separate and never changes the display order. */
@@ -153,27 +153,42 @@ export function followSpeechPage(
   limit: number,
   revision: number,
 ) {
-  const start = Math.max(0, offset);
-  const selected = items.slice(start, start + limit);
+  const total = items.length;
+  const start = Math.min(Math.max(0, offset), total);
+  const selected = items.slice(start, Math.min(start + limit, total));
   return {
     items: selected,
-    total: items.length,
+    total,
     start,
     end: start + selected.length,
     revision,
-    nextOffset: start + selected.length < items.length ? start + selected.length : null,
+    nextOffset: start + selected.length < total ? start + selected.length : null,
   };
 }
 
-/** Whether one public item is past this cursor. At the boundary, every ID not listed is unread. */
+/** The newest public item boundary: what was already visible when following began. */
+export function followHighWater(
+  items: readonly FollowableSpeechItem[],
+): { readonly floorAt: number; readonly acked: readonly FollowPosition[] } | undefined {
+  if (items.length === 0) return undefined;
+  const floorAt = items.reduce((newest, item) => Math.max(newest, item.at), -1);
+  return {
+    floorAt,
+    acked: items
+      .filter((item) => item.at === floorAt)
+      .map((item) => ({ at: item.at, id: item.id })),
+  };
+}
+
+/** Whether one public item is still unread under this cursor. */
 export function isUnreadFollowableSpeech(
   item: FollowableSpeech,
-  cursor: { readonly at: number; readonly ids: readonly string[] } | undefined,
+  cursor: FollowCursor | undefined,
 ): boolean {
   if (cursor === undefined) return true;
-  if (item.at > cursor.at) return true;
-  if (item.at < cursor.at) return false;
-  return !cursor.ids.includes(item.id);
+  if (typeof cursor === 'number') return item.at > cursor;
+  if (item.at < cursor.floorAt) return false;
+  return !cursor.acked.some((position) => position.at === item.at && position.id === item.id);
 }
 
 /** Public items of one subject (or every followed subject) that are still unread. */
@@ -193,19 +208,31 @@ export function unreadFollowableSpeech(
   );
 }
 
-/** The boundary that marks every given item read: the oldest instant, with its returned IDs. */
-export function followBoundary(
-  items: readonly FollowableSpeechItem[],
-): { readonly at: number; readonly ids: readonly string[] } | undefined {
-  if (items.length === 0) return undefined;
-  const at = items.reduce((oldest, item) => Math.min(oldest, item.at), items[0]!.at);
-  return {
-    at,
-    ids: items
-      .filter((item) => item.at === at)
-      .map((item) => item.id)
-      .sort(),
-  };
+/** Acknowledge returned positions on a cursor; when the backlog empties, reset to high water. */
+export function acknowledgeFollowItems(
+  allSubjectItems: readonly FollowableSpeechItem[],
+  cursor: FollowCursor | undefined,
+  returned: readonly FollowableSpeechItem[],
+): FollowCursor {
+  const base =
+    cursor === undefined || typeof cursor === 'number'
+      ? {
+          floorAt:
+            typeof cursor === 'number' ? cursor : (followHighWater(allSubjectItems)?.floorAt ?? -1),
+          acked: [] as readonly FollowPosition[],
+        }
+      : cursor;
+  const acked = new Map(base.acked.map((position) => [`${position.at}|${position.id}`, position]));
+  for (const item of returned)
+    if (item.at >= base.floorAt) acked.set(`${item.at}|${item.id}`, { at: item.at, id: item.id });
+  const stillUnread = allSubjectItems.some((item) =>
+    isUnreadFollowableSpeech(item, { floorAt: base.floorAt, acked: [...acked.values()] }),
+  );
+  if (!stillUnread) {
+    const high = followHighWater(allSubjectItems);
+    if (high !== undefined) return high;
+  }
+  return { floorAt: base.floorAt, acked: [...acked.values()] };
 }
 
 /** How many public items each followed subject has produced since the follower's cursor. */

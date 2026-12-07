@@ -734,6 +734,13 @@ export const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityD
     neverImplies:
       'No payment beyond the written share or cap, no authority over another member’s body or choices, and no automatic household link.',
   }),
+  declare('household.will', {
+    ...authority('household/registry/world', 'household', ['worldEvents']),
+    changes:
+      'Only the authenticated owner’s own succession instruction: a personal-cash gift, its revise/withdraw at an exact revision, or an independent executor/beneficiary response. Cash is paid first at death up to its written maximum.',
+    neverImplies:
+      'No consent for the other parties, no transfer before death, no ownership change while alive, and no cash in a town without the household settlement path.',
+  }),
   declare('household.care', {
     ...resource('household/economy/services', 'household'),
     effects: ['worldEvents', 'householdEvents'],

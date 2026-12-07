@@ -47,10 +47,10 @@ import {
 import type { WorldEvent } from '../events';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { applyWorldEvent } from '../projection';
-import { agentMoodEfficiency } from '../mood';
 import { decideWorldPublicCare, publicCareChargedPayload } from '../publicServices';
 import { evaluateWorldRenewableResourceProduction } from '../renewableResources';
 import { facilityChargeEvent, serviceStationUse, townFacilitiesOn } from '../townFacilities';
+import { agentMoodEfficiency } from '../mood';
 import {
   makeAgentActivityTimeCommittedEvent,
   makeEvent,
@@ -697,9 +697,9 @@ export function handleAgentWorkCommand(input: {
   // Enterprise employees earn the contracted wage offer recorded at join time;
   // legacy members without an offer and non-enterprise work fall back to the
   // world wage regime.
+  // Fixed standing wage: mood efficiency affects production/study output, not this accepted pay.
   const quote =
-    (enterprise?.employeeWageOffers?.[agent.agentId] ??
-      input.wageCalculator(payload.occupationName)) * moodEfficiency(input, agent.agentId);
+    enterprise?.employeeWageOffers?.[agent.agentId] ?? input.wageCalculator(payload.occupationName);
   const wageResult = parsePayload(() =>
     input.laborPay ? calculateLaborPay(quote, payload.laborSeconds, input.laborPay) : quote,
   );

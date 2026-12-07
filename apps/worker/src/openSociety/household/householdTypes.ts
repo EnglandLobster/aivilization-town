@@ -116,6 +116,10 @@ export type HouseholdRegistryState = {
   readonly settlements?: Readonly<Record<string, HouseholdSettlement>>;
   /** Care advances, keyed by payment event ID. */
   readonly carePayments?: Readonly<Record<string, HouseholdCarePayment>>;
+  /** Private care incident generations: active flag plus a monotonic sequence per patient. */
+  readonly careEpisodes?: Readonly<
+    Record<string, { readonly sequence: number; readonly active: boolean }>
+  >;
 };
 
 export type HouseholdEvent =
@@ -177,7 +181,13 @@ export type HouseholdEvent =
       readonly reason: 'member-ended' | 'household-ended';
     }
   | { readonly type: 'HouseholdAgreementSettled'; readonly settlement: HouseholdSettlement }
-  | { readonly type: 'HouseholdCarePaymentRecorded'; readonly payment: HouseholdCarePayment };
+  | { readonly type: 'HouseholdCarePaymentRecorded'; readonly payment: HouseholdCarePayment }
+  | {
+      readonly type: 'HouseholdCareEpisodeObserved';
+      readonly patientId: string;
+      readonly active: boolean;
+      readonly at: number;
+    };
 
 export const emptyHouseholdRegistry = (): HouseholdRegistryState => ({
   version: 'household-registry-v1',

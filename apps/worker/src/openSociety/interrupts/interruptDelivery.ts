@@ -170,33 +170,42 @@ export function withInterruptSignals(
     let throttled = false;
     if (day !== undefined) {
       const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
+      const stage2 =
+        policy.nearby !== undefined || policy.mood !== undefined || policy.household !== undefined;
       const social = (pending: InterruptSignal) =>
         pending.urgency === 'next-checkpoint' ||
         (pending.urgency === 'immediate' && pending.type === 'in-person');
-      if (signal.urgency === 'next-checkpoint') {
-        // The budget counts distinct wake instants, not notices: two signals delivered together are
-        // one checkpoint wake. A signal at an instant already reserved is coalesced before the cap
-        // is checked, so it never increases the count or becomes a false suppression.
-        const reserved = attention.pending.filter(
-          (pending) =>
-            pending.urgency === 'next-checkpoint' &&
-            townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+      if (!stage2) {
+        // Stage 1 towns keep the pinned delivery semantics, including the old coalescing order.
+        const pendingInstants = new Set(
+          attention.pending
+            .filter(
+              (pending) =>
+                pending.urgency === 'next-checkpoint' &&
+                townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+            )
+            .map((pending) => pending.deliverAt),
         );
-        const pendingInstants = new Set(reserved.map((pending) => pending.deliverAt));
+        if (used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
+          throttled = true;
+      } else if (signal.urgency === 'next-checkpoint' || signal.type === 'in-person') {
+        // One set of actual reserved social wake instants for both awake in-person speech and
+        // addressed checkpoint notices. A signal that lands on an already reserved instant joins
+        // that wake; a new instant is charged to the shared cap. Queued throttled notices carry no
+        // reservation. Physiological illness/threshold lanes never enter this set.
+        const reservedInstants = new Set(
+          attention.pending
+            .filter(
+              (pending) =>
+                social(pending) && townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+            )
+            .map((pending) => pending.deliverAt),
+        );
         if (
-          !reserved.some((pending) => pending.deliverAt === deliverAt) &&
-          used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
+          !reservedInstants.has(deliverAt) &&
+          used + reservedInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
         )
           throttled = true;
-      } else if (signal.type === 'in-person') {
-        // An awake face-to-face statement is still immediate, but it shares the daily social wake
-        // budget with addressed checkpoint notices; when exhausted it is only recorded as
-        // suppressed and does not interrupt. Physiological illness/threshold lanes stay separate.
-        const pendingSocial = attention.pending.filter(
-          (pending) =>
-            social(pending) && townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
-        ).length;
-        if (used + pendingSocial >= policy.interrupts.maxCheckpointWakesPerDay) throttled = true;
       }
     }
     const persisted: InterruptSignal = {
@@ -273,10 +282,14 @@ export function consumeDeliveredInterrupts(
   if (day !== undefined && due.length > 0) {
     // Only an opportunity actually caused by a checkpoint signal spends the daily budget. A
     // regular wake that happens to consume a suppressed notice does not become a checkpoint wake.
+    const stage2 =
+      policy.nearby !== undefined || policy.mood !== undefined || policy.household !== undefined;
     const caused = due.some(
       (signal) =>
-        (signal.urgency === 'next-checkpoint' ||
-          (signal.urgency === 'immediate' && signal.type === 'in-person')) &&
+        (stage2
+          ? signal.urgency === 'next-checkpoint' ||
+            (signal.urgency === 'immediate' && signal.type === 'in-person')
+          : signal.urgency === 'next-checkpoint') &&
         wakeReason !== undefined &&
         wakeReason.includes(`${signal.type}:${signal.key}`),
     );

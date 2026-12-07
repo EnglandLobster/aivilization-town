@@ -1,5 +1,11 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
-import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  applyWorldEvent,
+  enableResidentSuccessionEvent,
+  residentSuccessionArrangementEvent,
+  type WorldEvent,
+} from '@aivilization/world';
 import type { ToolExecution } from '../informationTools';
 import { ToolRefusal, numberArg, stringArg } from '../arguments';
 import { choice, integer, number, text, tool } from '../capabilitySchema';
@@ -26,6 +32,7 @@ import type {
   HouseholdAgreement,
   HouseholdAgreementKind,
   HouseholdEvent,
+  HouseholdRegistryState,
   HouseholdKin,
   HouseholdPartnership,
   HouseholdProposal,
@@ -138,6 +145,19 @@ export const HOUSEHOLD_TOOLS_V1: readonly OpenToolDefinition[] = [
     ['agreementId', 'expectedRevision'],
   ),
   tool(
+    'household.will',
+    'Write or answer your own succession instruction: a personal-cash gift with a beneficiary and executor who must independently accept, a revise/withdraw at the exact revision, or a read of the arrangements you are party to. Cash is paid first at death up to its written maximum, then the household order. Only a town with household settlement and vitality enables it.',
+    true,
+    {
+      command: {
+        type: 'object',
+        description:
+          'SuccessionCommand JSON: {type:"create",terms:{...}} | {type:"revise",terms:{...},expectedRevision} | {type:"respond",id,expectedRevision,termsRevision,role:"executor"|"beneficiary",accept} | {type:"withdraw",id,expectedRevision}. Omit to list your arrangements.',
+      },
+    },
+    [],
+  ),
+  tool(
     'household.care',
     'Voluntarily advance money for a registered family member’s medical or living cost. If you signed a payment-limit agreement with them, the payment is clamped to what remains of its cap; it never exceeds the cap.',
     true,
@@ -237,6 +257,44 @@ function describeAgreement(state: OpenSocietyState, agreement: HouseholdAgreemen
       reason: p.reason,
     })),
   };
+}
+
+/**
+ * Drains every due period of the named agreements in one effects batch. A single plan is bounded
+ * to 1,000 periods; ending a long-running agreement must not silently drop later periods, so each
+ * batch is applied to the working world and registry before the next one.
+ */
+function drainDueAgreements(input: {
+  readonly state: OpenSocietyState;
+  readonly registry: HouseholdRegistryState;
+  readonly at: number;
+  readonly manifest: { readonly simulationId: string };
+  readonly requestId: string;
+  readonly agreementIds: readonly string[];
+}) {
+  let world = input.state.world;
+  let registry = input.registry;
+  const worldEvents: WorldEvent[] = [];
+  const householdEvents: HouseholdEvent[] = [];
+  let nextSequence = input.state.worldSequence + 1;
+  for (let batch = 0; batch < 10_000; batch += 1) {
+    const plan = planHouseholdSettlements({
+      world,
+      registry,
+      at: input.at,
+      simulationId: input.manifest.simulationId,
+      requestId: `${input.requestId}:due:${batch}`,
+      nextSequence,
+      agreementIds: input.agreementIds,
+    });
+    if (!plan.worldEvents.length && !plan.householdEvents.length) break;
+    for (const event of plan.worldEvents) world = applyWorldEvent(world, event);
+    for (const event of plan.householdEvents) registry = applyHouseholdEvent(registry, event);
+    worldEvents.push(...plan.worldEvents);
+    householdEvents.push(...plan.householdEvents);
+    nextSequence += plan.worldEvents.length;
+  }
+  return { worldEvents, householdEvents };
 }
 
 export function executeHouseholdTool(
@@ -439,13 +497,12 @@ export function executeHouseholdTool(
     // Amounts already due under the dependent agreements settle first, in this same commit;
     // ending never erases a debt that had already fallen due.
     const due = agreementIds.length
-      ? planHouseholdSettlements({
-          world: state.world,
+      ? drainDueAgreements({
+          state,
           registry,
           at,
-          simulationId: manifest.simulationId,
+          manifest,
           requestId: `${requestId}:due`,
-          nextSequence: state.worldSequence + 1,
           agreementIds,
         })
       : { worldEvents: [], householdEvents: [] };
@@ -546,13 +603,12 @@ export function executeHouseholdTool(
       throw new ToolRefusal('household-agreement-not-found');
     if (agreement.revision !== expectedRevision)
       throw new ToolRefusal('household-agreement-revision-conflict');
-    const due = planHouseholdSettlements({
-      world: state.world,
+    const due = drainDueAgreements({
+      state,
       registry,
       at,
-      simulationId: manifest.simulationId,
+      manifest,
       requestId: `${requestId}:due`,
-      nextSequence: state.worldSequence + 1,
       agreementIds: [agreementId],
     });
     const event: HouseholdEvent = {
@@ -568,6 +624,73 @@ export function executeHouseholdTool(
     return {
       data: { agreementId, ended: true },
       effects: { worldEvents: due.worldEvents, householdEvents: [...due.householdEvents, event] },
+    };
+  }
+
+  if (name === 'household.will') {
+    if (state.world.residentVitality === undefined || state.household === undefined)
+      throw new ToolRefusal('succession-household-vitality-required');
+    const command = args.command;
+    if (command === undefined) {
+      const arrangements = Object.values(
+        state.world.residentExits?.arrangements?.arrangements ?? {},
+      )
+        .filter((arrangement) =>
+          [arrangement.ownerId, arrangement.executorId, arrangement.beneficiaryId].includes(
+            actorId,
+          ),
+        )
+        .sort((a, b) => a.id.localeCompare(b.id, 'en'))
+        .map((arrangement) => ({
+          id: arrangement.id,
+          ownerId: arrangement.ownerId,
+          executorId: arrangement.executorId,
+          beneficiaryId: arrangement.beneficiaryId,
+          status: arrangement.status,
+          revision: arrangement.revision,
+          termsRevision: arrangement.termsRevision,
+          bindings: arrangement.bindings.map((binding) => ({
+            kind: binding.kind,
+            id: binding.id,
+            duty: binding.duty,
+            maximumAmountMicros: binding.maximumAmountMicros,
+          })),
+          consents: arrangement.consents,
+        }));
+      return { data: { arrangements }, effects: {} };
+    }
+    if (command === null || typeof command !== 'object' || Array.isArray(command))
+      throw new ToolRefusal('invalid-succession-command');
+    let world = state.world;
+    const worldEvents: WorldEvent[] = [];
+    if (world.successionControlExecutions === undefined) {
+      const enable = enableResidentSuccessionEvent({
+        projection: world,
+        simulationId: manifest.simulationId,
+        requestId: `${requestId}:enable`,
+        nextSequence: state.worldSequence + 1,
+        personalCash: true,
+      });
+      world = applyWorldEvent(world, enable);
+      worldEvents.push(enable);
+    }
+    const decision = residentSuccessionArrangementEvent({
+      projection: world,
+      simulationId: manifest.simulationId,
+      requestId,
+      nextSequence: state.worldSequence + 1 + worldEvents.length,
+      actorId,
+      command: command as Parameters<typeof residentSuccessionArrangementEvent>[0]['command'],
+    });
+    if (!decision.accepted) throw new ToolRefusal(decision.reason);
+    worldEvents.push(...decision.events);
+    return {
+      data: {
+        accepted: true,
+        command: (command as { type?: string }).type ?? 'unknown',
+        eventIds: decision.events.map((event) => event.id),
+      },
+      effects: { worldEvents },
     };
   }
 
@@ -593,8 +716,10 @@ export function executeHouseholdTool(
       )
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     const balance = state.world.agents[actorId]!.balance;
-    const balanceMicros = Math.max(0, Math.floor(balance * 1_000_000 + 1e-9));
-    let amountMicros = Math.min(requestedMicros, balanceMicros);
+    const balanceMicros = Math.max(0, Math.floor(balance * 1_000_000));
+    if (requestedMicros > balanceMicros)
+      throw new ToolRefusal('household-care-payment-requires-funds');
+    let amountMicros = requestedMicros;
     if (agreement) {
       const remainingMicros = microsOrRefuse(
         careRemaining(registry, agreement),
@@ -606,19 +731,22 @@ export function executeHouseholdTool(
     if (!(amountMicros > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
     const amount = amountMicros / 1_000_000;
     const previousBalance = balance;
+    const patientBalance = state.world.agents[patientId]!.balance;
     const worldEvent = createEventEnvelope({
       id: `${requestId}:care`,
       simulationId: manifest.simulationId,
       sequence: state.worldSequence + 1,
       occurredAt: at,
-      type: 'MedicalTreatmentCharged' as const,
+      type: 'HouseholdCareTransferred' as const,
       payload: {
-        agentId: asAgentId(actorId),
+        payerId: actorId,
         beneficiaryId: patientId,
         amount,
-        previousBalance,
-        nextBalance: previousBalance - amount,
-        reason: 'household-care-payment',
+        payerPreviousBalance: previousBalance,
+        payerNextBalance: previousBalance - amount,
+        beneficiaryPreviousBalance: patientBalance,
+        beneficiaryNextBalance: patientBalance + amount,
+        reason: 'household-care-payment' as const,
       },
     });
     const payment = {

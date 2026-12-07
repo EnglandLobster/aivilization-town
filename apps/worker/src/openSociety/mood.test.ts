@@ -206,7 +206,7 @@ describe('resident-mood-v1: efficiency multiplies study and labour', () => {
     expect(goodScore).toBeCloseTo(controlScore * 1.1, 6);
   });
 
-  test('a good mood earns more for the same legacy work spell', () => {
+  test('an accepted legacy wage stays fixed regardless of mood', () => {
     const good = moodTown({ count: 1, seedMood: 'healthy', job: 'Cleaner' });
     const control = moodTown({ count: 1, mood: false, job: 'Cleaner' });
     const before = new Map<string, number>();
@@ -224,7 +224,7 @@ describe('resident-mood-v1: efficiency multiplies study and labour', () => {
     const controlGain =
       control.runtime.state.world.agents[control.a]!.balance - before.get(control.a)!;
     expect(controlGain).toBeGreaterThan(0);
-    expect(goodGain / controlGain).toBeCloseTo(1.1, 6);
+    expect(goodGain / controlGain).toBeCloseTo(1, 6);
   });
 });
 

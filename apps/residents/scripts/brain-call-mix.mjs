@@ -1416,6 +1416,17 @@ export function collectStage2Metrics(records, manifest) {
           clinic.treatmentCharges += 1;
           if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
           if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);
+        } else if (type === 'PublicCareCharged') {
+          // public-services-v1: patient share, healthcare budget and treasury pay one admission.
+          clinic.treatmentCharges += 1;
+          if (Number.isFinite(payload?.quote?.totalMicros))
+            clinic.revenue += payload.quote.totalMicros / 1_000_000;
+          if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);
+        } else if (type === 'PremisesFacilityUsePaid' && payload?.station === 'careStations') {
+          // A facility fee for the same visit is revenue; the patient set deduplicates one person.
+          clinic.treatmentCharges += 1;
+          if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
+          if (typeof payload?.userId === 'string') clinic.patients.add(payload.userId);
         }
 
         const illness = classifyIllnessEvent(type, payload);
@@ -1553,7 +1564,8 @@ export function collectStage2Metrics(records, manifest) {
       zeroMeans:
         'the mechanism left no committed fact in this journal (a disabled stage 2 feature reports 0)',
       faceToFace: 'in-person statements are information facts; direct messages are MessageSent',
-      clinic: 'revenue is the sum of MedicalTreatmentCharged amounts, never a re-derived price',
+      clinic:
+        'revenue from real visit charges: MedicalTreatmentCharged, PublicCareCharged.totalMicros and care-station facility fees; patients deduplicated per person',
       reviews:
         'one unified review per (fact, author); legacy market-street order reviews are listed apart',
       follow: 'effective follow/unfollow operations; a command is not counted twice',

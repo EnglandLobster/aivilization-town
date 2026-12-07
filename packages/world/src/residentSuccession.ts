@@ -110,13 +110,23 @@ function wrap(input: Context, payload: ResidentSuccessionPayload) {
   applyResidentSuccessionProjection(input.projection, e);
   return e;
 }
-export function enableResidentSuccessionEvent(input: Context) {
+export function enableResidentSuccessionEvent(
+  input: Context & { readonly personalCash?: boolean },
+) {
   return wrap(input, {
     policyVersion: POLICY.version,
     kind: 'enable',
     actorId: 'system',
-    event: { type: 'SuccessionControlExecutionsEnabled', policy: POLICY },
+    event: {
+      type: 'SuccessionControlExecutionsEnabled',
+      policy: POLICY,
+      ...(input.personalCash === true ? { personalCash: true } : {}),
+    },
   });
+}
+/** The persisted enablement, not a caller's ad-hoc flag, decides whether cash instructions exist. */
+function personalCashEnabled(w: WorldProjection) {
+  return w.successionControlExecutions?.personalCash === true;
 }
 export function residentSuccessionArrangementEvent(
   input: Context & {
@@ -133,7 +143,7 @@ export function residentSuccessionArrangementEvent(
       input.actorId,
       input.projection.clock.now,
       input.command,
-      residentSuccessionPorts(input.projection, undefined, input.personalCash === true),
+      residentSuccessionPorts(input.projection, undefined, personalCashEnabled(input.projection)),
     );
     if (!d.accepted) return d;
     if (d.events.length !== 1) throw Error('succession-single-arrangement-event-required');
@@ -205,7 +215,7 @@ export function residentSuccessionControlOfferEvent(
         input.actorId,
         w.clock.now,
         input.offer,
-        residentSuccessionPorts(w),
+        residentSuccessionPorts(w, undefined, personalCashEnabled(w)),
       );
     if (!d.accepted) return d;
     if (d.event.type !== 'SuccessionControlOfferRecorded')
@@ -265,7 +275,7 @@ function assertArrangementSource(
 ) {
   if (!w.agents[p.actorId]) throw Error('succession-current-personal-actor-required');
   const e = p.event,
-    ports = residentSuccessionPorts(w);
+    ports = residentSuccessionPorts(w, undefined, personalCashEnabled(w));
   if (e.type === 'SuccessionArrangementCreated' || e.type === 'SuccessionArrangementRevised') {
     const terms = e.type === 'SuccessionArrangementCreated' ? e.arrangement : e.terms,
       sources =

@@ -1349,6 +1349,17 @@ export type AgentTimeEffectsSettledPayload = {
   readonly nextSettledAt: number;
 };
 
+export type HouseholdCareTransferredPayload = {
+  readonly payerId: string;
+  readonly beneficiaryId: string;
+  readonly amount: number;
+  readonly payerPreviousBalance: number;
+  readonly payerNextBalance: number;
+  readonly beneficiaryPreviousBalance: number;
+  readonly beneficiaryNextBalance: number;
+  readonly reason: 'household-care-payment';
+};
+
 export type MedicalTreatmentChargedPayload = {
   readonly agentId: AgentId;
   /**
@@ -2053,6 +2064,7 @@ export type WorldEventPayloadByType = {
   readonly RegionalServiceQualityUpdated: RegionalServiceQualityUpdatedPayload;
   readonly AgentTimeEffectsSettled: AgentTimeEffectsSettledPayload;
   readonly MedicalTreatmentCharged: MedicalTreatmentChargedPayload;
+  readonly HouseholdCareTransferred: HouseholdCareTransferredPayload;
   readonly SocialInteractionCompleted: SocialInteractionCompletedPayload;
   readonly AgentTravelStarted: AgentTravelStartedPayload;
   readonly AgentLocationChanged: AgentLocationChangedPayload;

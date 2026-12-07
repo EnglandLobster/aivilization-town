@@ -45,11 +45,12 @@ export function householdMicros(value: number, error: string): number {
   return rounded;
 }
 const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
+/** Historical signed terms may not be micro-aligned; settle them deterministically, never throw. */
+const settlementMicros = (value: number) =>
+  Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
 /** The micros a live balance can actually pay without inventing currency or rounding it up. */
 const payableMicros = (balance: number) =>
-  Number.isFinite(balance) && balance > 0
-    ? Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS + 1e-9))
-    : 0;
+  Number.isFinite(balance) && balance > 0 ? Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS)) : 0;
 
 /** The order applied at death after the deceased's own arrangement: partner, kin equally, custody. */
 export function householdSuccessionOrder(
@@ -72,7 +73,7 @@ export function assertCostShareTerms(
     throw Error('household-cost-share-due-required');
   if (
     terms.intervalMs !== undefined &&
-    (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 0)
+    (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 60_000)
   )
     throw Error('household-cost-share-interval-invalid');
   let total = 0;
@@ -100,7 +101,7 @@ export function assertPaymentLimitTerms(
   }
   if (
     terms.intervalMs !== undefined &&
-    (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 0)
+    (!Number.isSafeInteger(terms.intervalMs) || terms.intervalMs < 60_000)
   )
     throw Error('household-payment-limit-interval-invalid');
   if (terms.dueAt !== undefined && (!Number.isSafeInteger(terms.dueAt) || terms.dueAt < 0))
@@ -116,18 +117,13 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
-  // Historical rows were written before the checked micro-unit admission; read them as recorded
-  // (rounded only for the cap arithmetic) rather than refusing to open an old town. New payments
-  // are always admitted as exact micros, so they never take this compatibility path.
-  const used = Object.values(registry.carePayments ?? {})
+  // Sum the actual historical debits first, then convert once: several sub-micro legacy payments
+  // can still cross a one-micro cap even though each alone rounds to zero. New payments are exact.
+  const usedRaw = Object.values(registry.carePayments ?? {})
     .filter((p) => p.agreementId === agreement.id)
-    .reduce(
-      (sum, p) =>
-        sum +
-        (Number.isFinite(p.amount) && p.amount > 0 ? Math.round(p.amount * HOUSEHOLD_MICROS) : 0),
-      0,
-    );
-  const cap = householdMicros(agreement.terms.cap ?? 0, 'household-payment-limit-cap-not-micros');
+    .reduce((sum, p) => sum + (Number.isFinite(p.amount) && p.amount > 0 ? p.amount : 0), 0);
+  const used = settlementMicros(usedRaw);
+  const cap = settlementMicros(agreement.terms.cap ?? 0);
   return fromMicros(Math.max(0, cap - used));
 }
 
@@ -159,10 +155,7 @@ function costSharePlan(agreement: HouseholdAgreement): readonly {
     id,
     weight: agreement.terms[`share:${id}`] ?? 0,
   }));
-  return splitMicros(
-    householdMicros(agreement.terms.amount ?? 0, 'household-cost-share-amount-not-micros'),
-    weights,
-  );
+  return splitMicros(settlementMicros(agreement.terms.amount ?? 0), weights);
 }
 
 function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) {
@@ -330,39 +323,38 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
     const payerId = agreement.memberIds.find((id) => agreement.terms[`payer:${id}`] === 1);
     const patientId = agreement.memberIds.find((id) => agreement.terms[`patient:${id}`] === 1);
     if (!payerId || !patientId) continue;
-    let remaining = householdMicros(
-      careRemaining(input.registry, agreement),
-      'household-payment-limit-cap-not-micros',
-    );
+    let remaining = settlementMicros(careRemaining(input.registry, agreement));
     for (const period of duePeriods(agreement, settled, input.at)) {
       if (remaining <= 0) break;
       const perPeriod =
-        agreement.terms.amount !== undefined
-          ? householdMicros(agreement.terms.amount, 'household-payment-limit-amount-not-micros')
-          : remaining;
+        agreement.terms.amount !== undefined ? settlementMicros(agreement.terms.amount) : remaining;
       const due = Math.min(perPeriod, remaining);
       const previousBalance = balanceOf(payerId);
       const paid = Math.min(payableMicros(previousBalance), due);
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
+      const beneficiaryPrevious = agent(patientId)?.balance ?? 0;
       worldEvents.push(
         createEventEnvelope({
           id,
           simulationId: input.simulationId,
           sequence: nextWorld(),
           occurredAt: input.at,
-          type: 'MedicalTreatmentCharged' as const,
+          type: 'HouseholdCareTransferred' as const,
           payload: {
-            agentId: asAgentId(payerId),
+            payerId,
             beneficiaryId: patientId,
             amount: fromMicros(paid),
-            previousBalance,
-            nextBalance: previousBalance - fromMicros(paid),
-            reason: 'household-care-payment',
+            payerPreviousBalance: previousBalance,
+            payerNextBalance: previousBalance - fromMicros(paid),
+            beneficiaryPreviousBalance: beneficiaryPrevious,
+            beneficiaryNextBalance: beneficiaryPrevious + fromMicros(paid),
+            reason: 'household-care-payment' as const,
           },
         }),
       );
       balances.set(payerId, previousBalance - fromMicros(paid));
+      balances.set(patientId, beneficiaryPrevious + fromMicros(paid));
       remaining -= paid;
       const payment: HouseholdCarePayment = {
         id,

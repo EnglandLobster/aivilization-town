@@ -111,6 +111,7 @@ export type CoreEventType =
   | 'RegionalServiceQualityUpdated'
   | 'AgentTimeEffectsSettled'
   | 'MedicalTreatmentCharged'
+  | 'HouseholdCareTransferred'
   | 'WagePaid'
   | 'EnterpriseFounded'
   | 'EnterpriseMemberJoined'

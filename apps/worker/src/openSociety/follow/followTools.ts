@@ -4,16 +4,15 @@ import { numberArg, pageItems, stringArg, ToolRefusal } from '../arguments';
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
 import {
+  acknowledgeFollowItems,
   allFollowableSpeech,
-  followBoundary,
-  followCursor,
+  followHighWater,
   followSpeechPage,
   followersOf,
   followStateOf,
   follows,
   newFollowableSpeechCount,
   subjectsFollowedBy,
-  unreadFollowableSpeech,
 } from './followIndex';
 import type { FollowState } from './followTypes';
 
@@ -116,9 +115,9 @@ export function executeFollowTool(
             ...(follow.cursors[actorId] ?? {}),
             // Existing speech at the newest instant is already readable and is not "new"; a later
             // post at the same instant is, because its ID is not in the boundary's ID set.
-            [subjectId]: followBoundary(
+            [subjectId]: followHighWater(
               allFollowableSpeech(state).filter((item) => item.authorId === subjectId),
-            ) ?? { at: -1, ids: [] },
+            ) ?? { floorAt: -1, acked: [] },
           },
         },
       };
@@ -159,24 +158,21 @@ export function executeFollowTool(
   );
   const pageResult = followSpeechPage(all, offset, limit, state.revision);
   const cursors = { ...(follow.cursors[actorId] ?? {}) };
-  const readThrough: Record<string, { readonly at: number; readonly ids: readonly string[] }> = {};
+  const readThrough: Record<string, ReturnType<typeof acknowledgeFollowItems>> = {};
+  const speechByAuthor = new Map<string, typeof all>();
+  for (const item of all) {
+    const list = speechByAuthor.get(item.authorId) ?? [];
+    list.push(item);
+    speechByAuthor.set(item.authorId, list);
+  }
   for (const id of wanted) {
-    const unread = unreadFollowableSpeech(state, actorId, id);
-    const onPage = unread.filter((item) => pageResult.items.some((x) => x.id === item.id));
-    // A page acknowledges a subject only when it returned every unread item of that subject. A
-    // partial newest page must not advance past older unread items that were not shown.
-    if (unread.length > 0 && onPage.length === unread.length) {
-      const boundary = followBoundary(unread);
-      if (boundary !== undefined) {
-        const prior = followCursor(state, actorId, id);
-        const merged =
-          prior !== undefined && prior.at === boundary.at
-            ? { at: boundary.at, ids: [...new Set([...prior.ids, ...boundary.ids])].sort() }
-            : boundary;
-        cursors[id] = merged;
-        readThrough[id] = merged;
-      }
-    }
+    const onPage = pageResult.items.filter((item) => item.authorId === id);
+    if (onPage.length === 0) continue;
+    const subjectItems = speechByAuthor.get(id) ?? [];
+    const prior = followStateOf(state).cursors[actorId]?.[id];
+    const next = acknowledgeFollowItems(subjectItems, prior, onPage);
+    cursors[id] = next;
+    readThrough[id] = next;
   }
   const changed = Object.keys(readThrough).length > 0;
   const effects: ToolExecution['effects'] = changed

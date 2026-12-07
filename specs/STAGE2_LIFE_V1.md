@@ -63,10 +63,21 @@
 - **D7 storefront**：`offers.storefront` 在 `city-apps-v2` 镇对非卖家只返回同一授权匿名登记页；卖家本人仍看自己的完整登记行。未开 D7 的旧镇保持旧投影。
 - **家庭隐私**：`household.sign/revoke/agreements` 对非成员的有效 ID 与不存在的 ID 都返回 `household-agreement-not-found`。
 - **家庭结算**：条款金额、上限、照护支付统一为整数微单位；非法/子微单位在签约或支付入口拒绝；0 份额成员也得到 0 额结算行。居民余额不四舍五入，扣款按实际微单位从原始余额减去。到期结算在推进边界前、cached advance 重试和重启后的下一次推进幂等排空。
-- **照护不是看诊**：`household.care` 与到期代付写 `MedicalTreatmentCharged(reason: household-care-payment, beneficiaryId: 患者)`；FactRef 不把代付记为可评看诊事实，`brain-call-mix` 只统计真实看诊收费。
+- **照护不是看诊**：`household.care` 与到期代付写 `HouseholdCareTransferred`，把现金直接从照护人转给登记受益人（复式守恒）；FactRef 不把代付记为可评看诊事实，`brain-call-mix` 只统计真实看诊收费（含 `PublicCareCharged` 与设施费）。
 - **门面开关**：`city.act` 在改写/幂等之前检查 `cityLedgers`；`city.review` 同时要求 `cityLedgers` 与 `attestedReviews`。`personal-cash` 继承资源只在显式 household 结算路径可见。
-- **劳动桶**：非整点推进的 `MoodChanged` 比较上次已持久桶，单次 2 分钟（前 1 分钟劳动）与两次 1 分钟推进得到同样的 `recentLaborMs`。有薪劳动合同在 `EarnedLaborCompensation.moodEfficiency` 记录 `resident-mood-v1` 的效率乘子与策略版本；旧 `world.work` 的既有折算只作为遗留路径。
+- **劳动桶**：非整点推进的 `MoodChanged` 比较上次已持久桶，单次 2 分钟（前 1 分钟劳动）与两次 1 分钟推进得到同样的 `recentLaborMs`。有薪劳动按已接受的固定时薪/报价支付，`resident-mood-v1` 效率乘子只作用于生产与学习产出，不事后缩水工资。
 - **中断预算**：醒着的 `in-person` 仍即时送达，但与 `addressed` 共用每日社交唤醒预算；耗尽只计 `suppressed`，不再打断。`next-checkpoint` 先合并同一 `deliverAt` 预约再判上限，`body-threshold`/`illness`/`food-out` 应急通道独立。照护信号 key 使用家庭/患者/发作的私有哈希代际，康复后再次生病是新键。
-- **关注游标**：游标是 `{at, ids}` 复合边界；同刻新帖是新内容；只有本页返回某作者全部未读项时才推进该作者游标，部分页不会跳过更早未读。`newReviewsOfMe` 先按提交顺序选未读，再做展示排序。
+- **关注游标**：游标为 `floorAt` + 已确认位置集合；订阅时对齐最新一条，分页逐条确认并收敛；同刻新帖仍是新内容。`newReviewsOfMe` 先按提交顺序选未读，再做展示排序。
 - **App 限域**：城市 App 评价读写经唯一 `filteredReviewEntries`（内部 `resolveReviewFact` + `projectFactRef`）；market 只读/写 `order`，work 只 `employment`，government 只 `office-act`/`ruling`/`registry`，reviews 为总账。分账与总账返回同一 ID 与修订号。
 - **P2**：`follow.read` 使用 `{items,total,start,end,revision}`；`city.query life follow` 复用 T1 公开话语源（含回复）；`HouseholdSettlement.kind` 可选以兼容旧日志；伴侣上限只计在世伴侣；同时死亡从同一资格快照结算。
+
+## Codex Sol 审查修复（r2）
+
+- **历史家庭协议**：微单位严格准入只作用于新签约；已落盘的非微单位金额/上限在结算时确定性取整，绝不让推进抛错。新 `intervalMs` 至少 60 秒。到期结算按批次循环排空，终止协议不再丢掉 1,000 期以后的部分。缓存推进先校验请求指纹，再执行恢复排空。
+- **钱包与历史照护上限**：钱包可付额不再加 epsilon；请求超过实际可付额直接拒绝，余额不可能为负。历史照护付款先按实际金额求和，再换算已用微单位，累计可跨过子微单位上限。
+- **照护入账**：新增 `HouseholdCareTransferred` 世界事件，照护款从照护人直接转入登记受益人，双方余额与货币守恒；不再向外部医疗记一笔无看诊的费用。
+- **遗嘱**：`household.will` 通过正常居民入口创建/修订/应答/撤回/查询个人现金遗嘱；启用时把 `personalCash` 持久化在继承执行策略中，准入、核验、死亡/迁出与重放一致；未启用 household 的旧镇仍拒绝 `succession-owning-sources-required`。
+- **固定工资**：企业、公共劳动与旧式 `AgentWork` 均按事前接受的固定时薪/报价支付；效率乘子只用于生产/学习产出，不追溯扣减工资。
+- **社交预算对称**：醒着 `in-person` 与 `addressed` 共用同一个“已预约社交唤醒时刻”集合；同一时刻合并，新时刻按日上限计；Stage 1 镇保持原送达语义。照护发作改为持久化的不透明 `sequence`，康复后第二次独立不适产生新键。
+- **关注分页**：订阅高水位取最新一条；按页确认位置集合，55 条积压按 10 条/页可收敛到 0 未读；`offset > total` 的 `start/end` 钳制到 `total`。
+- **关闭态零漂移**：`advanceTime` 无恢复工作时原样返回缓存回执；检查点合并/社交分轨只在 Stage 2 策略开启时生效，Stage 1 cap=1 行为与旧版一致。

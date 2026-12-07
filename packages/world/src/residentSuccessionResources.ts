@@ -90,7 +90,11 @@ export function prepareResidentSuccessionDeparture(
   const state = w.residentExits?.arrangements;
   if (!state) throw Error('succession-real-exit-state-required');
   const fact = populationFact(e),
-    ports = residentSuccessionPorts(w, e.payload.agentId);
+    ports = residentSuccessionPorts(
+      w,
+      e.payload.agentId,
+      w.successionControlExecutions?.personalCash === true,
+    );
   const events: SuccessionEvent[] = [];
   let current = state;
   for (const a of relevant(w, e)) {
@@ -118,7 +122,11 @@ export function applyResidentSuccessionDeparture(
   }
   const expected = relevant(w, e),
     fact = populationFact(e),
-    ports = residentSuccessionPorts(w, e.payload.agentId);
+    ports = residentSuccessionPorts(
+      w,
+      e.payload.agentId,
+      w.successionControlExecutions?.personalCash === true,
+    );
   if (!events || events.length !== expected.length)
     throw Error('succession-population-trigger-coverage-mismatch');
   let current = state;

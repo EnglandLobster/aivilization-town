@@ -28,12 +28,15 @@ export type SuccessionControlOfferRecord = {
 };
 export type SuccessionControlExecutionsState = {
   readonly policy: typeof SUCCESSION_CONTROL_EXECUTION_POLICY;
+  /** Persisted enablement: only a town whose household settlement path was on accepts cash wills. */
+  readonly personalCash?: boolean;
   readonly records: Readonly<Record<string, SuccessionControlOfferRecord>>;
 };
 export type SuccessionControlExecutionEvent =
   | {
       readonly type: 'SuccessionControlExecutionsEnabled';
       readonly policy: typeof SUCCESSION_CONTROL_EXECUTION_POLICY;
+      readonly personalCash?: boolean;
     }
   | {
       readonly type: 'SuccessionControlOfferRecorded';

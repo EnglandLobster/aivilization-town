@@ -12,7 +12,6 @@ import {
 import { decideEnableEarnedPayroll, isEnterpriseOperational } from '@aivilization/enterprise';
 import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
-import { agentMoodEfficiency } from './mood';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
 import { assertAgentWorkPayload } from './commands';
@@ -303,28 +302,14 @@ export function handleResidentLabor(input: {
       )
         throw Error('insufficient-labor-effort-budget');
       const offer = enterprise.employeeWageOffers?.[actor.agentId];
-      const moodMultiplier =
-        input.policies.mood === undefined
-          ? 1
-          : agentMoodEfficiency({
-              projection: w,
-              agentId: actor.agentId,
-              policy: input.policies.mood,
-            }).multiplier;
+      // Fixed-wage contract: the offer/wage regime is paid as agreed. `resident-mood-v1`
+      // efficiency applies to production and study output, not retroactively to an accepted wage.
       const terms = quoteWorldLaborCompensation({
         configuration: state.configuration,
         durationMs: p.laborSeconds * 1000,
-        quotedWage: (offer ?? input.policies.wageCalculator(p.occupationName)) * moodMultiplier,
+        quotedWage: offer ?? input.policies.wageCalculator(p.occupationName),
         wageSource: offer === undefined ? 'initial-wage-regime' : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
-        ...(input.policies.mood === undefined
-          ? {}
-          : {
-              moodEfficiency: {
-                policyVersion: input.policies.mood.version,
-                multiplier: moodMultiplier,
-              },
-            }),
       });
       if (terms.taxMicros && w.treasury === undefined) throw Error('labor-tax-treasury-required');
       const started = startResidentLabor({

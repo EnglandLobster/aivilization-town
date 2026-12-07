@@ -528,6 +528,32 @@ describe('signal delivery', () => {
     expect(day1.map((hit) => hit.signal.key)).toContain('satiety:day-1');
   });
 
+  test('a Stage 1 town keeps the pinned cap-one checkpoint coalescing and cached revisions', () => {
+    const t = town({
+      policy: { ...TOWN_BODY_TERMS.interrupts, maxCheckpointWakesPerDay: 1 },
+    });
+    const now = 3_600_000;
+    const state = mutable(t.runtime.state);
+    state.world.clock.now = now;
+    setResident(state, t.a, { ...state.residents[t.a]!, nextWakeAt: now + 10 * HOUR });
+    const out = withInterruptSignals(
+      state,
+      t.manifest.policy,
+      { worldEvents: [arrears(t.a, 1, 0, 1), arrears(t.a, 2, 0, 1)] },
+      'system',
+      now,
+      undefined,
+      t.clock(),
+    );
+    const resident = out.residents!.find((entry) => entry.actorId === t.a)!;
+    // The pinned Stage 1 code counted the already-reserved instant and suppressed the second.
+    expect(resident.attention!.suppressed).toBe(1);
+
+    const first = t.runtime.advanceTime(1_000, 'stage1-cached');
+    const second = t.runtime.advanceTime(1_000, 'stage1-cached');
+    expect(second).toEqual(first);
+  });
+
   test('the daily checkpoint budget throttles only next-checkpoint signals', () => {
     const t = town({
       policy: { ...TOWN_BODY_TERMS.interrupts, maxCheckpointWakesPerDay: 2 },

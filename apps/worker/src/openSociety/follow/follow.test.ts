@@ -191,6 +191,28 @@ describe('follow edges and public speech', () => {
     expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(0);
   });
 
+  test('a 55-item backlog converges to zero unread across ten-item pages', () => {
+    const { ids, ok } = town(2);
+    const [a, b] = ids as [string, string];
+    ok(b, 'spaces.create', {
+      id: 'space-backlog',
+      title: 'Backlog',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    ok(b, 'files.create', { spaceId: 'space-backlog', path: 'posts/base', content: 'base' });
+    ok(a, 'follow.follow', { subjectId: b });
+    for (let i = 0; i < 55; i += 1)
+      ok(b, 'files.create', {
+        spaceId: 'space-backlog',
+        path: `posts/p${String(i).padStart(2, '0')}`,
+        content: `post ${i}`,
+      });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(55);
+    for (let page = 0; page < 6; page += 1) ok(a, 'follow.read', { offset: page * 10, limit: 10 });
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(0);
+  });
+
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {
     const { runtime, ids, ok } = town(4);
     const [a, b, c] = ids as [string, string, string, string];

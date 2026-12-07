@@ -19,8 +19,8 @@ export const HOUSEHOLD_CARE_SATIETY_THRESHOLD = 15;
 type Physical = { readonly energy: number; readonly satiety: number; readonly health: number };
 
 /** A private, opaque episode token: no illness ID, condition or timestamp is exposed in the key. */
-function careEpisodeToken(householdId: string, patientId: string, startedAt: number | undefined) {
-  const input = `${householdId}|${patientId}|${startedAt ?? 'distress'}`;
+function careEpisodeToken(householdId: string, patientId: string, sequence: number) {
+  const input = `${householdId}|${patientId}|${sequence}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -56,13 +56,12 @@ export const householdCareInterruptSource: InterruptSource = {
       };
     }[] = [];
     const seen = new Set<string>();
-    const add = (
-      caregiverId: string,
-      patientId: string,
-      householdId: string,
-      episodeStartedAt: number | undefined,
-    ) => {
-      const key = `care:${householdId}:${patientId}:${careEpisodeToken(householdId, patientId, episodeStartedAt)}`;
+    const add = (caregiverId: string, patientId: string, householdId: string) => {
+      // The opaque sequence is advanced by the reducer on the healthy→distress/illness transition
+      // and cleared on full recovery. It never contains the trigger, a timestamp or an illness ID.
+      const previous = households.careEpisodes?.[patientId];
+      const sequence = previous?.active ? previous.sequence : (previous?.sequence ?? 0) + 1;
+      const key = `care:${householdId}:${patientId}:${careEpisodeToken(householdId, patientId, sequence)}`;
       const dedupe = `${caregiverId}|${key}`;
       if (seen.has(dedupe)) return;
       seen.add(dedupe);
@@ -91,7 +90,7 @@ export const householdCareInterruptSource: InterruptSource = {
         if (illness === undefined && !needsCare(identity(patientId)?.physiology)) continue;
         for (const caregiverId of household.memberIds) {
           if (caregiverId === patientId || identity(caregiverId) === undefined) continue;
-          add(caregiverId, patientId, household.id, illness?.startedAt);
+          add(caregiverId, patientId, household.id);
         }
       }
     }

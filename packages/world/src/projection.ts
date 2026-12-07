@@ -2245,6 +2245,28 @@ function applyWorldEventUnobserved(
           balance: event.payload.nextBalance,
         }),
       );
+    case 'HouseholdCareTransferred': {
+      const p = event.payload;
+      const payer = projection.agents[p.payerId];
+      const beneficiary = projection.agents[p.beneficiaryId];
+      if (!payer || !beneficiary) throw new Error('household-care-agent-missing');
+      if (
+        ![p.amount, p.payerNextBalance, p.beneficiaryNextBalance].every(
+          (n) => Number.isFinite(n) && n >= 0,
+        ) ||
+        p.payerNextBalance > p.payerPreviousBalance ||
+        p.beneficiaryNextBalance < p.beneficiaryPreviousBalance
+      )
+        throw new Error('invalid-household-care-transfer');
+      return {
+        ...projection,
+        agents: {
+          ...projection.agents,
+          [p.payerId]: { ...payer, balance: p.payerNextBalance },
+          [p.beneficiaryId]: { ...beneficiary, balance: p.beneficiaryNextBalance },
+        },
+      };
+    }
     case 'MedicalTreatmentCharged':
       return updateAgent(
         applyMoneyTransferToSupply(projection, {

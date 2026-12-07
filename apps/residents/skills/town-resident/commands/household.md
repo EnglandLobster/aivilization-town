@@ -103,6 +103,16 @@ End a household agreement you are party to. Amounts already due settle under the
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
+## household will
+
+```text
+town household will [flags]
+Write or answer your own succession instruction: a personal-cash gift with a beneficiary and executor who must independently accept, a revise/withdraw at the exact revision, or a read of the arrangements you are party to. Cash is paid first at death up to its written maximum, then the household order. Only a town with household settlement and vitality enables it.
+--command <object> (optional) SuccessionCommand JSON: {type:"create",terms:{...}} | {type:"revise",terms:{...},expectedRevision} | {type:"respond",id,expectedRevision,termsRevision,role:"executor"|"beneficiary",accept} | {type:"withdraw",id,expectedRevision}. Omit to list your arrangements.
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## household care
 
 ```text

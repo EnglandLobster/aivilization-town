@@ -8,7 +8,6 @@ export function quoteWorldLaborCompensation(input: {
   quotedWage: number;
   wageSource: ResidentLaborTerms['wageSource'];
   tax?: TaxPolicy;
-  moodEfficiency?: { readonly policyVersion: string; readonly multiplier: number };
 }): ResidentLaborTerms {
   return {
     ...quoteEarnedLaborCompensation({
@@ -16,7 +15,6 @@ export function quoteWorldLaborCompensation(input: {
       laborSeconds: input.durationMs / 1000,
       pay: input.configuration.pay,
       ...(input.tax ? { tax: input.tax } : {}),
-      ...(input.moodEfficiency === undefined ? {} : { moodEfficiency: input.moodEfficiency }),
     }),
     wageSource: input.wageSource,
   };

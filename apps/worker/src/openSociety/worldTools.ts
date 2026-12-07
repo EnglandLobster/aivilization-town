@@ -125,6 +125,9 @@ export function worldExperiences(
       continue;
     // Body/session progress is an own bounded action query, not a per-minute memory broadcast.
     if (event.type === 'ResidentRestSessionChanged') continue;
+    // resident-mood-v1: the two private dimensions and the actual meal settle on the body's own
+    // cadence; they are current state in the owner's `self`, never a memory broadcast.
+    if (event.type === 'MoodChanged' || event.type === 'ResidentMealRecorded') continue;
     if (event.type === 'ResidentStudyCommitted' && event.payload.actorId === 'system') continue;
     // resident-public-labor-v3: work that public money could no longer pay is addressed to the
     // worker (it ended, part of it lapsed); other system progress stays an own query.

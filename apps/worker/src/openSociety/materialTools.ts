@@ -42,6 +42,7 @@ import { nearestFirst } from './nearby';
 import { digest } from './journal';
 import { worldExperiences } from './worldTools';
 import { openWorldPolicies } from './manifest';
+import { withMoodWorldPolicy } from './mood/moodPolicy';
 import { townDefinitionOf } from './townDefinition';
 import { ownLaborContext } from './laborContext';
 import { applyOpenSocietyEffects } from './state';
@@ -104,12 +105,15 @@ function execute(
     requestId: `materials-${digest([a, requestId]).slice(0, 32)}`,
     simulationId: m.simulationId,
     nextSequence: s.worldSequence + 1,
-    policies: openWorldPolicies(
-      m.seed,
-      s.world,
-      m.rhythm,
-      m.canonicalPolicyContinuation,
-      townDefinitionOf(m),
+    policies: withMoodWorldPolicy(
+      m,
+      openWorldPolicies(
+        m.seed,
+        s.world,
+        m.rhythm,
+        m.canonicalPolicyContinuation,
+        townDefinitionOf(m),
+      ),
     ),
     ...(enterpriseId ? { enterpriseId } : {}),
   });

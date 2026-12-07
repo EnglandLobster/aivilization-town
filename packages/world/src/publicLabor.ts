@@ -21,6 +21,7 @@ import {
 } from '@aivilization/society';
 import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
 import { applyWorldEvent, type WorldProjection } from './projection';
+import { agentMoodEfficiency } from './mood';
 import type { WorldEvent } from './events';
 import type { WorldCommandPolicies } from './agentActions';
 import { requireOccupationCatalog } from './townCatalogs';
@@ -318,6 +319,14 @@ export function handlePublicLabor(input: {
       )
         throw Error('public-labor-entry-window-exceeded');
       const quotedWage = publicLaborQuotedWage(w, p.occupationName)!;
+      const moodMultiplier =
+        input.policies.mood === undefined
+          ? 1
+          : agentMoodEfficiency({
+              projection: w,
+              agentId: a.agentId,
+              policy: input.policies.mood,
+            }).multiplier;
       const d = startPublicLabor({
         state: state.process,
         id: `public-work-${input.nextSequence}`,
@@ -333,7 +342,7 @@ export function handlePublicLabor(input: {
             : Math.floor((w.treasury ?? 0) * 1e6),
         terms: {
           ...quoteEarnedLaborCompensation({
-            quotedWage,
+            quotedWage: quotedWage * moodMultiplier,
             laborSeconds: p.laborSeconds,
             pay: c.pay,
             ...(input.policies.tax ? { tax: input.policies.tax } : {}),

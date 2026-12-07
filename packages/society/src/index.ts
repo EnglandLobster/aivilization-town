@@ -11,6 +11,7 @@ export * from './conditions';
 export * from './consumption';
 export * from './discourse';
 export * from './healthcare';
+export * from './moodIllness';
 export * from './governance';
 export * from './landValue';
 export * from './lifecycle';

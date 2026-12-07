@@ -3,6 +3,7 @@ import { residentActivityStage } from '../body/activityStage';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
+import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/society';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
 const AXES = ['satiety', 'energy', 'health'] as const;
@@ -202,6 +203,59 @@ export const dailyReflectionSource: InterruptSource = {
 };
 
 /**
+ * `illness`: resident-mood-v1's own `immediate` source. It reports only facts about the resident's
+ * own body: an illness starting this step, or mood/stress crossing the owner's own line. No advice,
+ * no decision, and no other resident ever sees these values. Illness dedup is per illness episode;
+ * mood/stress dedup once per dimension and day.
+ */
+export const illnessSource: InterruptSource = {
+  type: 'illness',
+  urgency: 'immediate',
+  detect: (input: InterruptDetection) => {
+    if (input.policy.mood === undefined) return [];
+    const out: {
+      residentId: string;
+      signal: Omit<InterruptSignal, 'deliverAt' | 'urgency' | 'type'>;
+    }[] = [];
+    const day = townDayIndex(input.at, input.clock.dayLengthMs);
+    for (const event of input.effects.worldEvents ?? []) {
+      if (event.type === 'ResidentIllnessChanged' && event.payload.status === 'started') {
+        const p = event.payload;
+        out.push(
+          detected(
+            p.agentId,
+            input.at,
+            `illness:${p.illness.id}`,
+            `You have fallen ill (${p.illness.trigger}). You can seek treatment at a clinic yourself; nothing was done for you automatically.`,
+            [p.illness.id],
+          ),
+        );
+      } else if (event.type === 'MoodChanged') {
+        const p = event.payload;
+        for (const crossing of moodSignalCrossings(p.previous, p.next)) {
+          const line =
+            crossing.dimension === 'mood'
+              ? RESIDENT_MOOD_V1_TERMS.signal.moodBelow
+              : RESIDENT_MOOD_V1_TERMS.signal.stressAbove;
+          out.push(
+            detected(
+              p.agentId,
+              input.at,
+              day === undefined ? crossing.dimension : `${crossing.dimension}:day-${day}`,
+              crossing.dimension === 'mood'
+                ? `Your mood is ${crossing.next} (below ${line}).`
+                : `Your stress is ${crossing.next} (above ${line}).`,
+              [`mood-threshold:${crossing.dimension}`],
+            ),
+          );
+        }
+      }
+    }
+    return out;
+  },
+};
+
+/**
  * The stage 1 interrupt sources, fixed per policy version. Track 3 registers `food-out` and
  * `self-condition` when it lands; a later policy version appends a new array rather than changing
  * this one.
@@ -262,7 +316,7 @@ export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   // [STAGE2-T1-ANCHOR] Track T1 only: the `in-person` source (immediate, dedup by speaker).
   inPerson: [inPersonSource(false), inPersonSource(true)],
   // [STAGE2-T2-ANCHOR] Track T2 only: the illness/threshold source (immediate).
-  illness: [],
+  illness: [illnessSource],
 };
 
 /**

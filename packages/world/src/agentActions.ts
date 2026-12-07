@@ -32,6 +32,7 @@ import type {
   TownDiscoursePolicy,
   TownGovernancePolicy,
   WellbeingPolicy,
+  ResidentMoodPolicy,
 } from '@aivilization/society';
 import type { TownBulletinPolicy } from './bulletin';
 import type { TownConflictPolicy } from './conflict';
@@ -385,6 +386,12 @@ export type WorldCommandPolicies = WorldEconomicPolicies & {
    * identical to legacy runs.
    */
   readonly wellbeing?: WellbeingPolicy;
+  /**
+   * resident-mood-v1: private mood/stress, the efficiency multiplier applied to labour,
+   * production and study, and the deterministic risk-driven illness. Omitted keeps every path
+   * exactly as before.
+   */
+  readonly mood?: ResidentMoodPolicy;
   readonly jobApplication?: {
     readonly populationEducationScores: readonly number[];
     readonly quotaByResidentialTier: readonly number[];
@@ -512,6 +519,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.physiologicalSafetyNet === undefined
           ? {}
           : { physiologicalSafetyNet: input.policies.physiologicalSafetyNet }),
+        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         ...(input.policies.timeSettlementAmortization === undefined
           ? {}
           : { timeSettlementAmortization: input.policies.timeSettlementAmortization }),
@@ -668,6 +676,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),
+        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         nextSequence: input.nextSequence,
       });
     case 'AgentConsume':
@@ -707,6 +716,7 @@ export function dispatchWorldCommand(input: {
         return handleElapsedStudy({
           ...input,
           command: input.command as CommandEnvelope<'AgentStudy', unknown>,
+          ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         });
       const actor = input.projection.agents[input.command.actorId ?? ''];
       const settledQuality =
@@ -726,6 +736,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.educationSystem === undefined
           ? {}
           : { educationSystem: input.policies.educationSystem }),
+        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         ...(settledQuality === undefined ? {} : { serviceQuality: settledQuality.quality }),
         nextSequence: input.nextSequence,
       });
@@ -778,6 +789,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.residentialPhysiologyCaps === undefined
           ? {}
           : { residentialPhysiologyCaps: input.policies.residentialPhysiologyCaps }),
+        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         ...(settledQuality === undefined ? {} : { serviceQuality: settledQuality.quality }),
         nextSequence: input.nextSequence,
       });
@@ -800,6 +812,7 @@ export function dispatchWorldCommand(input: {
         ...(input.policies.laborPay === undefined ? {} : { laborPay: input.policies.laborPay }),
         laborCost: input.policies.laborCost,
         criticalThresholds: input.policies.criticalThresholds,
+        ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
         ...(input.policies.tax === undefined ? {} : { tax: input.policies.tax }),
         nextSequence: input.nextSequence,
       });

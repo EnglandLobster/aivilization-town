@@ -9,6 +9,7 @@ import {
   no,
   type MaterialsState,
   type MaterialProduction,
+  type MaterialProductionMoodPace,
   type MaterialCommand,
   type MaterialDecision,
   type MaterialPorts,
@@ -76,9 +77,20 @@ export function decideMaterialProduction(
       skilledWork =
         baseRecipe &&
         materialBatchSkilledWork(s, baseRecipe, c.workers, (id) => ports.educationScore?.(id) ?? 0),
-      pace = skilledWork?.multiplier ?? expertise?.multiplier,
-      recipe =
-        baseRecipe && pace !== undefined ? applyMaterialExpertise(baseRecipe, pace) : baseRecipe;
+      // resident-mood-v1: the slowest listed worker's mood/illness time multiplier, on top.
+      mood =
+        baseRecipe && c.workers.length
+          ? c.workers
+              .map((id) => ports.moodPace?.(id))
+              .filter((pace): pace is NonNullable<typeof pace> => pace !== undefined)
+              .reduce<MaterialProductionMoodPace | undefined>(
+                (slowest, pace) =>
+                  slowest === undefined || pace.multiplier > slowest.multiplier ? pace : slowest,
+                undefined,
+              )
+          : undefined,
+      pace = (skilledWork?.multiplier ?? expertise?.multiplier ?? 1) * (mood?.multiplier ?? 1),
+      recipe = baseRecipe && pace !== 1 ? applyMaterialExpertise(baseRecipe, pace) : baseRecipe;
     if (
       c.type === 'create-extraction' &&
       (!source ||
@@ -126,6 +138,7 @@ export function decideMaterialProduction(
     const production: MaterialProduction = {
       ...(expertise ? { expertise } : {}),
       ...(skilledWork ? { skilledWork } : {}),
+      ...(mood ? { mood } : {}),
       id: c.id,
       stockId: stock.id,
       createdBy: actorId,

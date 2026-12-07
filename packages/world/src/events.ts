@@ -30,6 +30,7 @@ import type { ResidentEstateCreditPayload } from './residentEstateCredit';
 import type { ResidentSuccessionPayload } from './residentSuccession';
 import type { ResidentExitCapture } from './residentExitCapture';
 import type { PhysicalHousingRestPolicy, PhysicalHousingRestEvidence } from '@aivilization/society';
+import type { ResidentMoodState } from '@aivilization/society';
 import type { OpenLaborPolicy } from '@aivilization/society';
 import type { ResourcePrincipalPolicy, PrincipalControlChanged } from '@aivilization/authority';
 import type { HousingOccupancyState, HousingVacated } from '@aivilization/society';
@@ -316,6 +317,73 @@ export type WellbeingChangedPayload = {
   readonly policyVersion: string;
   readonly settledAt: number;
   readonly reason: 'time-settlement';
+};
+
+/**
+ * resident-mood-v1: the resident's own two private dimensions settle beside the body's physiology.
+ * `previous`/`next` are the durable values before/after this step; replay restores `next` verbatim.
+ * `recentLaborMs` and `laborBuckets` are the actual work window behind the overwork factor, kept
+ * with the event so the next advance (and every replay) sees the same workload.
+ */
+export type MoodChangedPayload = {
+  readonly agentId: AgentId;
+  readonly previous: ResidentMoodState;
+  readonly next: ResidentMoodState;
+  readonly target: ResidentMoodState;
+  /** Signed per-factor contributions for the owner's own observability; never read back. */
+  readonly factorContributions?: {
+    readonly mood: Readonly<Record<string, number>>;
+    readonly stress: Readonly<Record<string, number>>;
+  };
+  readonly recentLaborMs: number;
+  readonly laborBuckets: readonly { readonly at: number; readonly laborMs: number }[];
+  /** Last instant the dimensions/risk were evaluated; unchanged by a labour-bucket flush. */
+  readonly moodSettledAt: number;
+  readonly policyVersion: string;
+  readonly settledAt: number;
+  readonly reason: 'time-settlement';
+};
+
+/** resident-mood-v1: a running illness is a body fact, ended by recovery or by treatment. */
+export type ResidentIllnessState = {
+  readonly id: string;
+  readonly startedAt: number;
+  readonly trigger: 'overwork' | 'stress';
+  /** 0..1; fixed when the illness starts (recorded, never recomputed). */
+  readonly severity: number;
+  /** Health lost per simulated second while ill. */
+  readonly healthDecayPerSecond: number;
+  /** Natural recovery instant unless a doctor ends the illness first. */
+  readonly recoverAtMs: number;
+};
+
+export type ResidentIllnessChangedPayload =
+  | {
+      readonly agentId: AgentId;
+      readonly status: 'started';
+      readonly illness: ResidentIllnessState;
+      readonly policyVersion: string;
+      readonly settledAt: number;
+      readonly reason: 'onset';
+    }
+  | {
+      readonly agentId: AgentId;
+      readonly status: 'ended';
+      readonly previous: ResidentIllnessState;
+      readonly policyVersion: string;
+      readonly settledAt: number;
+      readonly reason: 'recovered' | 'treated';
+    };
+
+/** resident-mood-v1: the actual last meal, so diet quality is a recorded fact, not a guess. */
+export type ResidentMealRecordedPayload = {
+  readonly agentId: AgentId;
+  readonly commodityName: string;
+  readonly quantity: number;
+  readonly satietyPerUnit: number;
+  readonly dietTier: number;
+  readonly at: number;
+  readonly policyVersion: string;
 };
 
 export type EducationChangedPayload = {
@@ -1990,6 +2058,9 @@ export type WorldEventPayloadByType = {
   readonly PhysiologicalDistressChanged: PhysiologicalDistressChangedPayload;
   readonly SafetyNetGranted: SafetyNetGrantedPayload;
   readonly WellbeingChanged: WellbeingChangedPayload;
+  readonly MoodChanged: MoodChangedPayload;
+  readonly ResidentIllnessChanged: ResidentIllnessChangedPayload;
+  readonly ResidentMealRecorded: ResidentMealRecordedPayload;
   readonly EducationInvestmentPaid: EducationInvestmentPaidPayload;
   readonly EducationChanged: EducationChangedPayload;
   readonly EducationLevelChanged: EducationLevelChangedPayload;

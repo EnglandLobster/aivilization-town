@@ -84,6 +84,12 @@ export type ProductionEndReason =
   | 'effort-exhausted'
   | 'facility-unavailable'
   | 'source-expired';
+/** resident-mood-v1: the least favourable worker's mood/illness time multiplier at batch start. */
+export type MaterialProductionMoodPace = {
+  readonly version: string;
+  /** Time multiplier: >1 slower (ill), <1 faster (good mood). */
+  readonly multiplier: number;
+};
 export type MaterialProduction = {
   /** Present only when learning by doing shortened this batch's recipe snapshot. */
   readonly expertise?: MaterialProductionExpertise;
@@ -92,6 +98,8 @@ export type MaterialProduction = {
    * replaces the expertise one (it already includes practice).
    */
   readonly skilledWork?: MaterialProductionSkilledWork;
+  /** resident-mood-v1: mood/illness pace applied on top of the education/practice multiplier. */
+  readonly mood?: MaterialProductionMoodPace;
   readonly sourceId?: string;
   readonly sourceExpiresAt?: number;
   readonly lastStop?: {
@@ -292,6 +300,8 @@ export type MaterialPorts = {
   ) => { energy: number; satiety: number; residentialTier: number; capable: boolean } | undefined;
   /** The worker's education score, read only under skilled-work-v1. */
   readonly educationScore?: (actorId: string) => number;
+  /** resident-mood-v1: the worker's own pace, read only when the policy is on. */
+  readonly moodPace?: (actorId: string) => MaterialProductionMoodPace | undefined;
   readonly controlAvailable: (controller: Controller) => boolean;
   readonly authorize: ControlAuthorizationPort;
   readonly hasExternalObligation: (stockId: string) => boolean;

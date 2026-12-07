@@ -171,9 +171,21 @@ export function materialBatchSkilledWork(
 }
 /** The multiplier a batch's recipe snapshot was shortened by; 1 when it was not. */
 export function materialProductionMultiplier(
-  p: Pick<MaterialProduction, 'expertise' | 'skilledWork'>,
+  p: Pick<MaterialProduction, 'expertise' | 'skilledWork' | 'mood'>,
 ): number {
-  return p.skilledWork?.multiplier ?? p.expertise?.multiplier ?? 1;
+  return (p.skilledWork?.multiplier ?? p.expertise?.multiplier ?? 1) * (p.mood?.multiplier ?? 1);
+}
+
+/** resident-mood-v1: the recorded pace is a finite positive time multiplier with a version. */
+export function validProductionMood(p: Pick<MaterialProduction, 'mood'>): boolean {
+  const mood = p.mood;
+  return (
+    mood === undefined ||
+    (mood.version.trim().length > 0 &&
+      Number.isFinite(mood.multiplier) &&
+      mood.multiplier > 0 &&
+      Object.keys(mood).length === 2)
+  );
 }
 export function validProductionSkilledWork(
   s: MaterialsState,

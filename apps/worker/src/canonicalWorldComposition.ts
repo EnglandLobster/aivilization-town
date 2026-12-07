@@ -59,6 +59,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   educationExamApplications: 'owner-rows',
   educationExamCycles: 'agreement',
   physiologicalDistressByAgent: 'owner-map',
+  moodByAgent: 'owner-map',
   locationObservations: 'agreement',
   conversationRecords: 'agreement',
   socialCommitments: 'agreement',
@@ -194,6 +195,7 @@ export function composeCanonicalWorldBoundary(input: {
     'physiologicalDistressByAgent',
     (p) => p.physiologicalDistressByAgent,
   );
+  const moodByAgent = records('moodByAgent', (p) => p.moodByAgent);
   const timeSettlementByAgent = records('timeSettlementByAgent', (p) => p.timeSettlementByAgent);
   const jobApplications = applications('jobApplications', (p) => p.jobApplications);
   const educationExamApplications = applications(
@@ -211,6 +213,7 @@ export function composeCanonicalWorldBoundary(input: {
     ...structuredClone(world),
     activityTimeByAgent,
     physiologicalDistressByAgent,
+    ...(snapshots.some((s) => s.projection.moodByAgent !== undefined) ? { moodByAgent } : {}),
     jobApplications,
     educationExamApplications,
     ...(snapshots.some((s) => s.projection.timeSettlementByAgent !== undefined)

@@ -39,6 +39,7 @@ import {
   type WorldEvent,
 } from './events';
 import type { WorldProjection } from './projection';
+import { agentMoodTimeMultiplier } from './mood';
 import { premisesStorageCapacity, premisesWorkstationCapacity } from '@aivilization/premises';
 import {
   mayOperateWorldPremises,
@@ -123,7 +124,11 @@ export function materialSessionReserved(w: WorldProjection, job: MaterialProduct
     a.availableAt === session.until
   );
 }
-function ports(w: WorldProjection, auth: MaterialAuthorization): MaterialPorts {
+function ports(
+  w: WorldProjection,
+  auth: MaterialAuthorization,
+  policies?: WorldCommandPolicies,
+): MaterialPorts {
   return {
     ...auth,
     mayStoreAt: (actor, location) =>
@@ -155,6 +160,18 @@ function ports(w: WorldProjection, auth: MaterialAuthorization): MaterialPorts {
         : undefined;
     },
     educationScore: (id) => w.agents[id]?.educationScore ?? 0,
+    ...(policies?.mood === undefined
+      ? {}
+      : {
+          moodPace: (id: string) => {
+            const multiplier = agentMoodTimeMultiplier({
+              projection: w,
+              agentId: id,
+              policy: policies.mood,
+            });
+            return multiplier === 1 ? undefined : { version: policies.mood!.version, multiplier };
+          },
+        }),
     sessionReserved: (j) => materialSessionReserved(w, j),
   };
 }
@@ -239,7 +256,7 @@ function wrap(input: Context, d: MaterialDecision) {
 }
 function principalPorts(input: Context): MaterialPorts {
   return {
-    ...ports(input.projection, input.authorization),
+    ...ports(input.projection, input.authorization, input.policies),
     principalAvailable: (p) => worldPrincipalAvailable(input.projection, p, input.collective),
     authorizePrincipal: (principal, request) =>
       authorizeWorldPrincipalOperation(
@@ -365,7 +382,7 @@ export function settleResidentMaterialEvent(input: Context & { readonly producti
       input.requestId,
       input.actorId,
       {
-        ...ports(input.projection, input.authorization),
+        ...ports(input.projection, input.authorization, input.policies),
         ...(input.elapsedBody
           ? {
               settledWorkMs: () => input.elapsedBody!.workedMs,
@@ -418,7 +435,7 @@ export function expireResidentMaterialReservationEvent(
       input.requestId,
       r.id,
       r.revision,
-      ports(input.projection, input.authorization),
+      ports(input.projection, input.authorization, input.policies),
       true,
     ),
   );

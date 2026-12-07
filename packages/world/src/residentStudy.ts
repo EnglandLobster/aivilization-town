@@ -19,10 +19,12 @@ import {
   staffedTuitionMicros,
   type ElapsedStudyEvent,
   type StudyTerms,
+  type ResidentMoodPolicy,
 } from '@aivilization/society';
 import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
 import type { WorldCommandPolicies } from './agentActions';
 import { applyWorldEvent, type WorldProjection } from './projection';
+import { agentMoodEfficiency } from './mood';
 import type { WorldEvent } from './events';
 import { assertAgentStudyPayload } from './commands';
 import {
@@ -108,18 +110,30 @@ export function enableResidentStudyEvent(input: {
   });
 }
 
+/** resident-mood-v1: the owner's study efficiency, 1 when the policy is off. */
+function moodStudyMultiplier(
+  w: WorldProjection,
+  actorId: string,
+  mood: ResidentMoodPolicy | undefined,
+): number {
+  return mood === undefined
+    ? 1
+    : agentMoodEfficiency({ projection: w, agentId: actorId, policy: mood }).multiplier;
+}
+
 /** Quote the explicitly retained initial educational institution. Never accepts a resident-supplied rate. */
 export function quoteResidentStudy(
   w: WorldProjection,
   actorId: string,
   durationSeconds: number,
+  mood?: ResidentMoodPolicy,
 ): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
   const state = w.residentStudy,
     a = w.agents[actorId];
   if (!state || !a) return { accepted: false, reason: 'resident-study-not-enabled' };
   const policy = state.configuration.education,
     level = a.educationLevel ?? deriveEducationLevel(a.educationScore, policy);
-  if (w.publicServices) return quoteFundedStudy(w, actorId, durationSeconds, level);
+  if (w.publicServices) return quoteFundedStudy(w, actorId, durationSeconds, level, mood);
   const cost = evaluateStudyCost({
     level,
     durationSeconds,
@@ -129,11 +143,12 @@ export function quoteResidentStudy(
     policy,
   });
   if (cost.status === 'rejected') return { accepted: false, reason: cost.detail };
-  const rate = applyStudyEfficiency({
-    educationRatePerSecond: state.configuration.source.educationRatePerSecond,
-    employed: a.job !== null,
-    policy,
-  });
+  const rate =
+    applyStudyEfficiency({
+      educationRatePerSecond: state.configuration.source.educationRatePerSecond,
+      employed: a.job !== null,
+      policy,
+    }) * moodStudyMultiplier(w, actorId, mood);
   const fixed = (n: number, scale: number) => Math.round(n * scale);
   const residentMicros = fixed(cost.selfPayCost, 1e6),
     treasuryMicros = fixed(cost.treasuryCoveredCost, 1e6);
@@ -168,15 +183,17 @@ function courseTerms(
   allocation: StudyTerms['allocation'],
   funder: string,
   provider?: 'public-staffed',
+  mood?: ResidentMoodPolicy,
 ): StudyTerms {
   const state = w.residentStudy!,
     a = w.agents[actorId]!,
     policy = state.configuration.education;
-  const rate = applyStudyEfficiency({
-    educationRatePerSecond: state.configuration.source.educationRatePerSecond,
-    employed: a.job !== null,
-    policy,
-  });
+  const rate =
+    applyStudyEfficiency({
+      educationRatePerSecond: state.configuration.source.educationRatePerSecond,
+      employed: a.job !== null,
+      policy,
+    }) * moodStudyMultiplier(w, actorId, mood);
   const publicFunding =
     provider !== undefined || allocation.treasuryMicros + (allocation.budgetMicros ?? 0) > 0;
   return {
@@ -200,6 +217,7 @@ function quoteFundedStudy(
   actorId: string,
   durationSeconds: number,
   level: ReturnType<typeof deriveEducationLevel>,
+  mood?: ResidentMoodPolicy,
 ): { accepted: true; terms: StudyTerms } | { accepted: false; reason: string } {
   const policy = w.residentStudy!.configuration.education,
     a = w.agents[actorId]!,
@@ -239,6 +257,7 @@ function quoteFundedStudy(
           },
           'public-service-provision-v1:education',
           'public-staffed',
+          mood,
         ),
       };
     }
@@ -267,6 +286,8 @@ function quoteFundedStudy(
         educationNanoPoints: 0,
       },
       `${PUBLIC_SERVICES_POLICY.version}:${PUBLIC_SERVICES_POLICY.accounts.tuition}`,
+      undefined,
+      mood,
     ),
   };
 }
@@ -308,6 +329,8 @@ export function residentStudyCommit(input: Context, event: ElapsedStudyEvent): W
 type CommandContext = {
   command: CommandEnvelope<'AgentStudy' | 'AgentStopStudy', unknown>;
   projection: WorldProjection;
+  /** resident-mood-v1: private efficiency multiplies the learning rate at the session's start. */
+  mood?: ResidentMoodPolicy;
   nextSequence: number;
 };
 export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
@@ -341,7 +364,12 @@ export function handleElapsedStudy(input: CommandContext): WorldEvent[] {
     if (a.physiology.health <= 0) return reject('study-physical-unavailable');
     if (worldPremisesUseUntil(w, a.agentId, a.locationId!, 'entry') < w.clock.now + duration * 1000)
       return reject('study-entry-window-exceeded');
-    const quote = quoteResidentStudy(paid ? applyWorldEvent(w, paid) : w, a.agentId, duration);
+    const quote = quoteResidentStudy(
+      paid ? applyWorldEvent(w, paid) : w,
+      a.agentId,
+      duration,
+      input.mood,
+    );
     if (!quote.accepted) return reject(quote.reason);
     decision = startElapsedStudy({
       state: state.process,

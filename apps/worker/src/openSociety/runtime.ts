@@ -85,6 +85,7 @@ import type {
 } from '@aivilization/world';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
+import { executeReviewTool, REVIEW_TOOLS_BY_NAME_V1 } from './reviews/reviewTools';
 import { executeLogisticsTool } from './logisticsTools';
 import { expireProposals } from '@aivilization/collaboration';
 import { executeCollaborationTool } from './collaborationTools';
@@ -154,6 +155,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.collectiveEvents?.length ||
     effects.sharedRecordsEvents?.length ||
     effects.coordinationEvents?.length ||
+    effects.reviewEvents?.length ||
     effects.arrivals?.length ||
     effects.placeReads?.length ||
     effects.inPersonStatements?.length ||
@@ -707,7 +709,10 @@ export class OpenSocietyRuntime {
         BODY_TOOLS_BY_NAME.get(request.name) ??
         NEARBY_TOOLS_BY_NAME.get(request.name) ??
         FOLLOW_TOOLS_BY_NAME.get(request.name) ??
-        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name);
+        TRANSIT_CANCEL_TOOLS_BY_NAME.get(request.name) ??
+        // [STAGE2-T3-ANCHOR] attested-reviews-v1 tools are invokable before Wave 2 adds them to
+        // the shared catalog, exactly as the stage 1 body tools were.
+        REVIEW_TOOLS_BY_NAME_V1.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -1008,7 +1013,11 @@ export class OpenSocietyRuntime {
         execution = request.name.startsWith('follow.')
           ? executeFollowTool(this.state, actorId, request.name, args)
           : executeNearbyTool(this.state, actorId, request.name, args, request.requestId);
-      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch.
+      // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
+      // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
+      // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
+      else if (request.name.startsWith('reviews.'))
+        execution = executeReviewTool(this.state, actorId, request.name, args);
       // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
       // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
       // Each remaining track inserts its own `else if` immediately above the information fallback,
@@ -1022,9 +1031,6 @@ export class OpenSocietyRuntime {
           name: request.name,
           args,
         });
-      // [STAGE2-T3-ANCHOR] Track T3 only: `reviews.*` branch (insert above the fallback).
-      // [STAGE2-T4-ANCHOR] Track T4 only: `city.*` branch.
-      // [STAGE2-T5-ANCHOR] Track T5 only: `household.*` branch.
       assertCapabilityEffects(definition, execution.effects);
     } catch (caught) {
       if (!(caught instanceof ToolRefusal)) throw caught;

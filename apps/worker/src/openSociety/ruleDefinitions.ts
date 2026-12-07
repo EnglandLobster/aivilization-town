@@ -415,6 +415,8 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
     // to existing reviewed rules, so the rulebook itself and its version do not change.
     nearby: ['information', 'body-time-space'],
     follow: ['information'],
+    // attested-reviews-v1: original statements under the information rule; no reputation score.
+    reviews: ['information'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]

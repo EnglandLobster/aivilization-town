@@ -10,6 +10,7 @@ import { applyCollaborationEvent, emptyCollaborationState } from '@aivilization/
 import {
   applyInformationEvent,
   applyCommunicationEvent,
+  applyReviewEvent,
   emptyCommunicationState,
   emptyInformationState,
 } from '@aivilization/information';
@@ -21,6 +22,7 @@ import { emptyInPersonState } from './nearby/nearbyTypes';
 import { derivePresenceAfter, presenceIndexFromResidents } from './nearby/nearbyIndex';
 import { emptyFollowState } from './follow/followTypes';
 import { emptyReviewStore } from './reviews/reviewTypes';
+import { recordReviewFacts } from './facts/factIndex';
 import { emptyHouseholdRegistry } from './household/householdTypes';
 import type {
   OpenSocietyCommit,
@@ -280,6 +282,11 @@ function applyUnorderedSocietyEffects(
     applyInformationEvent,
     state.information,
   );
+  let reviews = state.reviews;
+  for (const event of effects.reviewEvents ?? []) {
+    if (!reviews) throw new Error('reviews-not-enabled');
+    reviews = applyReviewEvent(reviews, event);
+  }
   let collectives = state.collectives;
   for (const event of effects.collectiveEvents ?? [])
     collectives = applyCollectiveEvent(collectives, event);
@@ -372,6 +379,7 @@ function applyUnorderedSocietyEffects(
     world,
     worldSequence,
     information,
+    ...(reviews === state.reviews ? {} : { reviews }),
     ...(communication ? { communication } : {}),
     ...(collaboration ? { collaboration } : {}),
     ...(collectives ? { collectives } : {}),
@@ -493,8 +501,9 @@ export function applyOpenSocietyCommit(
 ): OpenSocietyState {
   if (commit.sequence !== state.revision + 1) throw new Error('journal-sequence-gap');
   const next = applyOpenSocietyEffects(state, commit);
+  const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
   return {
-    ...recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit),
+    ...recordReviewFacts(state, recorded, commit),
     revision: commit.sequence,
   };
 }

@@ -22,6 +22,7 @@ import { commerceLineById, completedOrderLine, executeRegistryTool } from './pub
 import { comparePrices } from './priceComparison';
 import { executeMarketRead, marketOfferCatalog, offerFilter } from './marketStreet';
 import { dispatchOpenWorldCommand } from './worldTools';
+import { executeUnifiedOrderReview } from './reviews/reviewBridge';
 export function executeCommerceTool(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
@@ -36,6 +37,14 @@ export function executeCommerceTool(
 ): ToolExecution {
   const s = state.world.residentCommerce;
   if (!s) throw new ToolRefusal('commerce-not-enabled');
+  // [STAGE2-T3-ANCHOR] attested-reviews-v1: the market's review commands write the one unified
+  // record; with the policy off this returns undefined and the legacy path below is byte-identical.
+  const unifiedReview = executeUnifiedOrderReview(state, actorId, name, args);
+  if (unifiedReview) return unifiedReview;
+  if (name === 'orders.review-reply')
+    throw new ToolRefusal(
+      state.attestedReviews ? 'review-not-found' : 'attested-reviews-not-enabled',
+    );
   const id = stringArg(args, 'id'),
     expectedRevision = numberArg(args, 'expectedRevision');
   const result = (data: unknown): ToolExecution => ({ data, effects: {} });

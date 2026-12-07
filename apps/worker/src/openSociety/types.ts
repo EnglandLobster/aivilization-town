@@ -48,7 +48,8 @@ import type {
   NearbyPresenceIndex,
 } from './nearby/nearbyTypes';
 import type { FollowState } from './follow/followTypes';
-import type { ReviewStoreState } from './reviews/reviewTypes';
+import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
+import type { ReviewFactIndex } from './facts/factIndex';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
 import type { ResidentRoutine } from './routines/routineTypes';
@@ -247,6 +248,11 @@ export type OpenSocietyState = {
   readonly attestedReviews?: OpenAgentAttestedReviewsPolicy;
   /** attested-reviews-v1: the one review store; absent without unified reviews. */
   readonly reviews?: ReviewStoreState;
+  /**
+   * attested-reviews-v1: derived index of authoritative facts a review may attach to. It carries
+   * only whitelisted party/date/safe fields, never money, wages, illness or private text.
+   */
+  readonly reviewFacts?: ReviewFactIndex;
   /** resident-follow-v1: copied from the manifest policy; absent when following is off. */
   readonly follow?: OpenAgentFollowPolicy;
   /** resident-follow-v1: edges and cursors; absent when following is off. */
@@ -312,6 +318,8 @@ export type OpenSocietyEffects = {
   /** governance-roll-call-v1: the next record of calls already consumed. */
   readonly governanceRollCall?: GovernanceRollCallState;
   readonly collectiveEvents?: readonly CollectiveEvent[];
+  /** attested-reviews-v1: attributed statements attached to already-resolved facts. */
+  readonly reviewEvents?: readonly ReviewEvent[];
   readonly sharedRecordsEvents?: readonly SharedRecordsEvent[];
   readonly coordinationEvents?: readonly CoordinationEvent[];
   readonly collaborationEvents?: readonly CollaborationEvent[];

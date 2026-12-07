@@ -1,6 +1,13 @@
 import type { MarketReview, Offer } from '@aivilization/commerce';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
 import { placeReadEffects, residentCommerceLines } from './publicRegistries';
+import {
+  bandCountsOf,
+  marketBandCounts,
+  marketReviewPage,
+  reviewEntries,
+  wholeTownReviewPage,
+} from './reviews/reviewAdapters';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 
 /**
@@ -142,11 +149,17 @@ export function executeMarketRead(
       const placeId = s.offers[id]!.placeId;
       if (placeId !== undefined) places.set(placeId, (places.get(placeId) ?? 0) + 1);
     }
-    const reviews = newestFirst(
+    const legacyReviews = newestFirst(
       reviewsOf(state, sellerId),
       args,
       MARKET_READ_LIMITS.storefrontReviews,
     );
+    const unified =
+      state.attestedReviews !== undefined
+        ? marketReviewPage(state, actorId, sellerId, args, MARKET_READ_LIMITS.storefrontReviews)
+        : undefined;
+    const bands =
+      state.attestedReviews !== undefined ? marketBandCounts(state, sellerId) : undefined;
     const registries = state.publicRegistries;
     const lines = registries
       ? residentCommerceLines(registries, sellerId, MARKET_READ_LIMITS.storefrontLines)
@@ -168,8 +181,9 @@ export function executeMarketRead(
               ? `town orders registry --resident-id ${sellerId}`
               : null,
         },
-        reviews: { ...reviews, items: reviews.items.map(review) },
-        stars: starCounts(state, sellerId),
+        reviews: unified ?? { ...legacyReviews, items: legacyReviews.items.map(review) },
+        stars: bands?.stars ?? starCounts(state, sellerId),
+        ...(bands ? { bandCounts: bands.bandCounts } : {}),
         note: NOTE,
       },
       effects: own,
@@ -178,15 +192,32 @@ export function executeMarketRead(
   // orders.reviews: a seller's, or the whole town's.
   if (sellerId) {
     const page = newestFirst(reviewsOf(state, sellerId), args, MARKET_READ_LIMITS.reviewsPage);
+    const unified =
+      state.attestedReviews !== undefined
+        ? marketReviewPage(state, actorId, sellerId, args, MARKET_READ_LIMITS.reviewsPage)
+        : undefined;
+    const bands =
+      state.attestedReviews !== undefined ? marketBandCounts(state, sellerId) : undefined;
     return {
       data: {
         sellerId,
-        ...page,
-        items: page.items.map(review),
-        stars: starCounts(state, sellerId),
+        ...(unified ?? { ...page, items: page.items.map(review) }),
+        stars: bands?.stars ?? starCounts(state, sellerId),
+        ...(bands ? { bandCounts: bands.bandCounts } : {}),
         note: NOTE,
       },
       effects: own,
+    };
+  }
+  if (state.attestedReviews !== undefined) {
+    const all = reviewEntries(state, actorId);
+    return {
+      data: {
+        ...wholeTownReviewPage(state, actorId, args, MARKET_READ_LIMITS.reviewsPage),
+        bandCounts: bandCountsOf(all),
+        note: NOTE,
+      },
+      effects: placeReadEffects(state, actorId, 'reviews'),
     };
   }
   const offset = numberArg(args, 'offset');

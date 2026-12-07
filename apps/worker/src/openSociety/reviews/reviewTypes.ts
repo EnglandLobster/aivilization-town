@@ -1,71 +1,56 @@
+import type {
+  AttestedReview as DomainReview,
+  AttestedReviewReply as DomainReply,
+  ReviewStarBand as DomainStarBand,
+} from '@aivilization/information';
 import type { FactRef, FactRefKind } from '../facts/factRef';
 
 /**
- * Stage 2 unified reviews (`attested-reviews-v1`). One review record per (fact, author); the fact
- * is a `FactRef` resolved by the single resolver in `facts/factRef.ts`. The review text is the
- * author's own words and is never rewritten; stars are optional and author-supplied. Only per-band
- * counts may be shown, never an average, score or ranking.
- *
- * Wave 0 fixes the store shape and the read/write port signatures; Track T3 fills the domain
- * decision in `@aivilization/information` and the tool adapters.
+ * Stage 2 unified reviews (`attested-reviews-v1`). The domain types and pure decisions live in
+ * `@aivilization/information`; this module re-exports them and keeps the worker-side read/write
+ * port signatures plus the `FactRef`-typed aliases. One review record per (fact, author); the fact
+ * is resolved by the single resolver in `facts/factRef.ts`.
  *
  * Evidence level: `脚本`.
  */
+export {
+  ATTESTED_REVIEW_LIMITS,
+  ATTESTED_REVIEWS_POLICY_VERSION,
+  REVIEW_STAR_BANDS,
+  REVIEWED_FACT_KINDS,
+  applyReviewEvent,
+  bandCounts,
+  compareReviews,
+  decideAttachReview,
+  decideReplyReview,
+  emptyReviewStore,
+  factKey,
+  isReviewStarBand,
+  replyOf,
+  reviewById,
+  reviewKey,
+  reviewNumber,
+  reviewsOfAuthor,
+  reviewsOfFact,
+  reviewsOfSubject,
+} from '@aivilization/information';
+export type {
+  AttachReviewInput,
+  AttestedReview,
+  AttestedReviewReply,
+  ReplyReviewInput,
+  ResolvedReviewFact,
+  ReviewBandCounts,
+  ReviewDecision,
+  ReviewEvent,
+  ReviewedFact,
+  ReviewedFactKind,
+  ReviewStarBand,
+  ReviewStoreState,
+} from '@aivilization/information';
 
-export const REVIEW_STAR_BANDS = [1, 2, 3, 4, 5] as const;
-export type ReviewStarBand = (typeof REVIEW_STAR_BANDS)[number];
-
-export type AttestedReview = {
-  readonly id: string;
-  readonly fact: FactRef;
-  readonly authorId: string;
-  /** The party being reviewed (never the author). */
-  readonly subjectId: string;
-  readonly at: number;
-  readonly revision: number;
-  /** The author's own words, kept verbatim. */
-  readonly text: string;
-  /** Optional, author-supplied; never aggregated into a score. */
-  readonly stars?: ReviewStarBand;
-};
-
-export type AttestedReviewReply = {
-  readonly reviewId: string;
-  /** The reviewed party (or the holder in office at the time) and nobody else. */
-  readonly authorId: string;
-  readonly at: number;
-  readonly revision: number;
-  readonly text: string;
-};
-
-/** One record per (fact, author): the domain's primary key. */
-export function reviewKey(fact: FactRef, authorId: string): string {
-  return `${fact.kind}|${fact.sourceId}|${authorId}`;
-}
-
-/** What a resident's own state keeps: every current review and every reply, keyed as above. */
-export type ReviewStoreState = {
-  readonly version: 'attested-reviews-v1';
-  readonly reviews: Readonly<Record<string, AttestedReview>>;
-  readonly replies: Readonly<Record<string, AttestedReviewReply>>;
-};
-
-export const emptyReviewStore = (): ReviewStoreState => ({
-  version: 'attested-reviews-v1',
-  reviews: {},
-  replies: {},
-});
-
-/** Per-band counts only (D5/D6): the shape any app may render; no average is computable here. */
-export type ReviewBandCounts = Readonly<Record<ReviewStarBand, number>> & {
-  readonly total: number;
-};
-
-export function bandCounts(reviews: readonly AttestedReview[]): ReviewBandCounts {
-  const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, total: reviews.length };
-  for (const review of reviews) if (review.stars !== undefined) counts[review.stars] += 1;
-  return counts;
-}
+export type ReviewFactKind = FactRefKind;
+export type ReviewFact = FactRef;
 
 /**
  * Read port: every query that renders reviews takes this port, so the market, the reviews app and
@@ -73,10 +58,10 @@ export function bandCounts(reviews: readonly AttestedReview[]): ReviewBandCounts
  * several apps show one record; `listBySubject` only lists, never ranks.
  */
 export type ReviewReadPort = {
-  readonly get: (reviewId: string) => AttestedReview | undefined;
-  readonly listByFact: (fact: FactRef) => readonly AttestedReview[];
-  readonly listBySubject: (subjectId: string) => readonly AttestedReview[];
-  readonly replyOf: (reviewId: string) => AttestedReviewReply | undefined;
+  readonly get: (reviewId: string) => DomainReview | undefined;
+  readonly listByFact: (fact: FactRef) => readonly DomainReview[];
+  readonly listBySubject: (subjectId: string) => readonly DomainReview[];
+  readonly replyOf: (reviewId: string) => DomainReply | undefined;
 };
 
 /**
@@ -90,7 +75,7 @@ export type ReviewWritePort = {
     readonly authorId: string;
     readonly subjectId: string;
     readonly text: string;
-    readonly stars?: ReviewStarBand;
+    readonly stars?: DomainStarBand;
     readonly at: number;
     readonly requestId: string;
   }) => { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
@@ -102,10 +87,3 @@ export type ReviewWritePort = {
     readonly requestId: string;
   }) => { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
 };
-
-/** The bands a review may cite; `0` or `6` are refused by the domain, not clamped here. */
-export function isReviewStarBand(value: unknown): value is ReviewStarBand {
-  return typeof value === 'number' && (REVIEW_STAR_BANDS as readonly number[]).includes(value);
-}
-
-export type ReviewFactKind = FactRefKind;

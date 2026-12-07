@@ -10,16 +10,15 @@
  * Evidence level: `脚本`.
  */
 
-/** The record families a public statement may be attached to. */
-export const FACT_REF_KINDS = [
-  'order',
-  'employment',
-  'medical',
-  'office-act',
-  'ruling',
-  'registry',
-] as const;
-export type FactRefKind = (typeof FACT_REF_KINDS)[number];
+import { REVIEWED_FACT_KINDS, type ReviewedFactKind } from '@aivilization/information';
+
+/**
+ * The record families a public statement may be attached to. The vocabulary lives in
+ * `@aivilization/information` because reviews own the attached statement; this module remains the
+ * one place that resolves and projects a reference.
+ */
+export const FACT_REF_KINDS = REVIEWED_FACT_KINDS;
+export type FactRefKind = ReviewedFactKind;
 
 export type FactRef = {
   readonly kind: FactRefKind;
@@ -49,6 +48,11 @@ export type FactRefResolution = {
   readonly viewerCanAttach: boolean;
   /** Whitelisted public fields of the fact itself. */
   readonly public: Readonly<Record<string, string | number>>;
+  /**
+   * `true` for a fact whose safe fields are public to every viewer (an office act, a ruling, a
+   * public registration). Party facts leave it absent: only their parties see even the safe fields.
+   */
+  readonly publicKind?: boolean;
 };
 
 export type FactRefResolver = (ref: FactRef, viewerId: string) => FactRefResolution | undefined;
@@ -102,7 +106,7 @@ export function projectFactRef(
     sourceId: resolution.sourceId,
     parties: resolution.parties,
     occurredAt: resolution.occurredAt,
-    fields: isParty ? { ...resolution.public } : {},
+    fields: resolution.publicKind === true || isParty ? { ...resolution.public } : {},
   };
 }
 

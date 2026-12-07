@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { asLocationId, asAgentId } from '@aivilization/sim-core';
+import { asLocationId, asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import {
+  applyWorldEvent,
   createWorldProjection,
   emptyResidentExitState,
   householdEstateClaims,
@@ -45,6 +46,8 @@ function town(input: {
   places?: Readonly<Record<number, string>>;
   storage?: OpenSocietyJournalStorage;
   stage2?: boolean;
+  interrupts?: boolean;
+  job?: string;
 }) {
   const root = mkdtempSync(join(tmpdir(), 'household-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
@@ -55,6 +58,7 @@ function town(input: {
     initialization: 'settled',
     ...(input.household === false ? {} : { household: true }),
     ...(input.vitality ? { vitality: true } : {}),
+    ...(input.interrupts ? { interrupts: true, messagePacing: true, wakeGrid: true } : {}),
     ...(input.stage2
       ? {
           publicRegistries: true,
@@ -75,6 +79,7 @@ function town(input: {
       ...previous,
       physiology: input.bodies?.[i] ?? { energy: 100, satiety: 100, health: 100 },
       locationId: asLocationId(input.places?.[i] ?? 'market'),
+      ...(input.job !== undefined && i === 0 ? { job: input.job } : {}),
       ...(balance === undefined ? {} : { balance }),
     };
   });
@@ -400,6 +405,188 @@ test('a cached advance retry drains a due settlement left in the crash gap exact
   // A second retry is a no-op: the settled period is not charged twice.
   t.r.advanceTime(1, 'cached-gap');
   expect(Object.keys(t.r.state.households!.settlements ?? {})).toHaveLength(before + 1);
+});
+
+test('a first will after an unrelated death can activate cash and expose full terms', () => {
+  const t = town({
+    count: 4,
+    vitality: true,
+    balances: { 0: 100, 1: 0, 2: 0, 3: 0 },
+    bodies: { 2: { energy: 100, satiety: 100, health: 0 } },
+  });
+  const [owner, beneficiary, unrelated, executor] = t.ids as [string, string, string, string];
+  t.advance(1);
+  expect(t.w.agents[unrelated]).toBeUndefined();
+  const now = t.w.clock.now;
+  t.ok(owner, 'household.will', {
+    command: {
+      type: 'create',
+      terms: {
+        id: 'will-after-death',
+        ownerId: owner,
+        executorId: executor,
+        beneficiaryId: beneficiary,
+        text: 'cash first after a death',
+        acceptBy: now + HOUR,
+        expiresAt: now + 24 * HOUR,
+        executionWindowMs: HOUR,
+        bindings: [
+          {
+            kind: 'personal-cash',
+            id: owner,
+            entitlementVersion: 1,
+            duty: 'cash-settlement',
+            maximumAmountMicros: 3_000_000,
+          },
+        ],
+      },
+    },
+  });
+  let view = t.ok(beneficiary, 'household.will', {}).data as {
+    arrangements: {
+      id: string;
+      revision: number;
+      termsRevision: number;
+      text: string;
+      acceptBy: number;
+      expiresAt: number;
+    }[];
+  };
+  expect(view.arrangements[0]).toMatchObject({
+    id: 'will-after-death',
+    text: 'cash first after a death',
+    acceptBy: now + HOUR,
+    expiresAt: now + 24 * HOUR,
+  });
+  t.ok(executor, 'household.will', {
+    command: {
+      type: 'respond',
+      id: 'will-after-death',
+      expectedRevision: view.arrangements[0]!.revision,
+      termsRevision: view.arrangements[0]!.termsRevision,
+      role: 'executor',
+      accept: true,
+    },
+  });
+  view = t.ok(beneficiary, 'household.will', {}).data as typeof view;
+  t.ok(beneficiary, 'household.will', {
+    command: {
+      type: 'respond',
+      id: 'will-after-death',
+      expectedRevision: view.arrangements[0]!.revision,
+      termsRevision: view.arrangements[0]!.termsRevision,
+      role: 'beneficiary',
+      accept: true,
+    },
+  });
+  (t.w.agents[owner]!.physiology as { health: number }).health = 0;
+  t.advance(1);
+  const estate = t.r.journal.commits
+    .flatMap((commit) => commit.worldEvents ?? [])
+    .find((event) => event.type === 'ResidentEstateSettled' && event.payload.residentId === owner)!;
+  const cash = (
+    estate.payload as unknown as {
+      cash: readonly { to: { id?: string }; amount: number; reason: string }[];
+    }
+  ).cash;
+  expect(
+    cash.find((line) => line.to.id === beneficiary && line.reason === 'household-succession')
+      ?.amount,
+  ).toBe(3);
+});
+
+test('a recovery and second distress in the same instant advances the care episode', () => {
+  const t = town({
+    count: 2,
+    interrupts: true,
+    job: 'Cleaner',
+    bodies: { 0: { energy: 100, satiety: 13, health: 100 } },
+  });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  t.advance(1);
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 1, active: true });
+  const firstKey = t.r.state.residents[b]!.attention!.pending.find(
+    (signal) => signal.type === 'household-care',
+  )!.key;
+  t.ok(a, 'world.eat', { commodityName: 'Apple', quantity: 2 });
+  expect(t.r.state.households!.careEpisodes![a]!.active).toBe(false);
+  (t.w.agents[a]!.physiology as { satiety: number }).satiety = 10;
+  t.ok(a, 'world.sleep', { durationSeconds: 60 });
+  expect(t.r.state.households!.careEpisodes![a]).toMatchObject({ sequence: 2, active: true });
+  const keys = t.r.state.residents[b]!.attention!.pending.filter(
+    (signal) => signal.type === 'household-care',
+  ).map((signal) => signal.key);
+  expect(keys).toContain(firstKey);
+  expect(keys.some((key) => key !== firstKey)).toBe(true);
+});
+
+test('a periodic care agreement credits the beneficiary once per period without destroying money', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b, 'kin');
+  const householdId = Object.keys(t.r.state.households!.kin)[0]!;
+  signAgreement(t, a, b, {
+    householdId,
+    kind: 'payment-limit',
+    amount: 10,
+    cap: 30,
+    dueAt: t.w.clock.now,
+    intervalMs: 60_000,
+  });
+  const supply = t.w.moneySupply;
+  while (t.w.clock.now < 180_000) t.advance(180_000 - t.w.clock.now);
+  expect(t.w.agents[a]!.balance).toBe(70);
+  expect(t.w.agents[b]!.balance).toBe(130);
+  expect(t.w.moneySupply).toBe(supply);
+  expect(Object.keys(t.r.state.households!.carePayments ?? {})).toHaveLength(3);
+  expectReplayEqualsLive(t);
+});
+
+test('a forged household care transfer is rejected by the reducer', () => {
+  const t = town({ count: 2, balances: { 0: 100, 1: 100 } });
+  const [a, b] = t.ids as [string, string];
+  const event = createEventEnvelope({
+    id: 'forged-care',
+    simulationId: t.manifest.simulationId,
+    sequence: t.r.state.worldSequence + 1,
+    occurredAt: t.w.clock.now,
+    type: 'HouseholdCareTransferred' as const,
+    payload: {
+      payerId: a,
+      beneficiaryId: b,
+      amount: 10,
+      payerPreviousBalance: 100,
+      payerNextBalance: 100,
+      beneficiaryPreviousBalance: 100,
+      beneficiaryNextBalance: 1000,
+      reason: 'household-care-payment' as const,
+    },
+  });
+  expect(() => applyWorldEvent(t.w, event)).toThrow('invalid-household-care-transfer');
+});
+
+test('a cost share due at the same instant settles before the payer dies', () => {
+  const t = town({
+    count: 2,
+    vitality: true,
+    balances: { 0: 100, 1: 100 },
+    bodies: { 0: { energy: 100, satiety: 100, health: 0 } },
+  });
+  const [a, b] = t.ids as [string, string];
+  register(t, a, b);
+  signAgreement(t, a, b, {
+    householdId: Object.keys(t.r.state.households!.partnerships)[0]!,
+    kind: 'cost-share',
+    amount: 10,
+    share: 0.5,
+    dueAt: t.w.clock.now,
+  });
+  t.advance(1);
+  expect(t.w.agents[a]).toBeUndefined();
+  const settlements = Object.values(t.r.state.households!.settlements ?? {});
+  expect(settlements).toHaveLength(1);
+  expect(settlements[0]!.lines.find((line) => line.memberId === a)!.paid).toBe(5);
 });
 
 test('a historical non-micro agreement still settles deterministically instead of throwing', () => {

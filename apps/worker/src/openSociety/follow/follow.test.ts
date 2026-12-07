@@ -6,6 +6,7 @@ import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { createOpenSocietyManifest, serializableWorldPolicy } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import {
+  acknowledgeFollowItems,
   allFollowableSpeech,
   followContext,
   followSignpostLine,
@@ -211,6 +212,43 @@ describe('follow edges and public speech', () => {
     expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(55);
     for (let page = 0; page < 6; page += 1) ok(a, 'follow.read', { offset: page * 10, limit: 10 });
     expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBe(0);
+  });
+
+  test('R1 {at,ids} cursors remain readable and acknowledged', () => {
+    const { ids, ok } = town(2);
+    const [a, b] = ids as [string, string];
+    ok(b, 'spaces.create', {
+      id: 'space-r1',
+      title: 'R1',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    ok(b, 'files.create', { spaceId: 'space-r1', path: 'posts/old', content: 'old' });
+    ok(a, 'follow.follow', { subjectId: b });
+    const r1 = { at: 0, ids: ['document-old'] } as const;
+    expect(acknowledgeFollowItems([], r1, [])).toMatchObject({ floorAt: 0 });
+  });
+
+  test('a long post page is trimmed before acknowledgement, leaving unseen items unread', () => {
+    const { ids, ok } = town(2);
+    const [a, b] = ids as [string, string];
+    ok(b, 'spaces.create', {
+      id: 'space-long',
+      title: 'Long',
+      visibility: 'public',
+      posting: 'everyone',
+    });
+    ok(b, 'files.create', { spaceId: 'space-long', path: 'posts/base', content: 'base' });
+    ok(a, 'follow.follow', { subjectId: b });
+    for (let i = 0; i < 5; i += 1)
+      ok(b, 'files.create', {
+        spaceId: 'space-long',
+        path: `posts/l${i}`,
+        content: 'x'.repeat(7_900),
+      });
+    const page = ok(a, 'follow.read', { limit: 10 }) as { items: unknown[] };
+    expect(page.items.length).toBeLessThan(5);
+    expect((ok(a, 'follow.list', {}) as { newItems: number }).newItems).toBeLessThan(5);
   });
 
   test('direct messages, group messages and face-to-face talk never appear; private posts never appear', () => {

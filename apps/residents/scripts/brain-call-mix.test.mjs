@@ -911,6 +911,7 @@ test('synthetic stage 2: face-to-face vs DM, clinic revenue and illness lifecycl
   });
   expect(analysis.stage2.clinic).toEqual({
     treatmentCharges: 4,
+    consultations: 2,
     revenue: 24,
     patients: 2,
     illnessStarted: 2,

@@ -90,6 +90,13 @@ export function applySuccessionControlExecutionEvent(
   s: SuccessionControlExecutionsState | undefined,
   e: SuccessionControlExecutionEvent,
 ): SuccessionControlExecutionsState {
+  if (e.type === 'SuccessionPersonalCashEnabled') {
+    if (!s) throw Error('succession-control-executions-not-enabled');
+    check(s.personalCash !== true, 'succession-personal-cash-already-enabled');
+    const next = { ...s, personalCash: true };
+    assertSuccessionControlExecutionsState(next);
+    return next;
+  }
   if (e.type === 'SuccessionControlExecutionsEnabled') {
     check(!s, 'succession-control-executions-already-enabled');
     const next = {

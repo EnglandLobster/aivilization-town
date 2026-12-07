@@ -186,7 +186,10 @@ export function withInterruptSignals(
             )
             .map((pending) => pending.deliverAt),
         );
-        if (used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay)
+        if (
+          signal.urgency === 'next-checkpoint' &&
+          used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
+        )
           throttled = true;
       } else if (signal.urgency === 'next-checkpoint' || signal.type === 'in-person') {
         // One set of actual reserved social wake instants for both awake in-person speech and
@@ -197,7 +200,9 @@ export function withInterruptSignals(
           attention.pending
             .filter(
               (pending) =>
-                social(pending) && townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+                social(pending) &&
+                pending.budgetSuppressed !== true &&
+                townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
             )
             .map((pending) => pending.deliverAt),
         );
@@ -216,6 +221,7 @@ export function withInterruptSignals(
       deliverAt,
       summary: signal.summary,
       sourceIds: signal.sourceIds,
+      ...(throttled ? { budgetSuppressed: true as const } : {}),
     };
     const nextAttention: ResidentAttentionState = {
       ...attention,

@@ -17,6 +17,7 @@
 export type FollowPosition = { readonly at: number; readonly id: string };
 export type FollowCursor =
   | number
+  | { readonly at: number; readonly ids: readonly string[] }
   | {
       readonly floorAt: number;
       readonly acked: readonly FollowPosition[];

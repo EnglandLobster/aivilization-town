@@ -38,6 +38,7 @@ export type SuccessionControlExecutionEvent =
       readonly policy: typeof SUCCESSION_CONTROL_EXECUTION_POLICY;
       readonly personalCash?: boolean;
     }
+  | { readonly type: 'SuccessionPersonalCashEnabled' }
   | {
       readonly type: 'SuccessionControlOfferRecorded';
       readonly record: SuccessionControlOfferRecord;

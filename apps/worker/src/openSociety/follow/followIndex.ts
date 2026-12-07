@@ -187,6 +187,8 @@ export function isUnreadFollowableSpeech(
 ): boolean {
   if (cursor === undefined) return true;
   if (typeof cursor === 'number') return item.at > cursor;
+  if ('ids' in cursor)
+    return item.at > cursor.at || (item.at === cursor.at && !cursor.ids.includes(item.id));
   if (item.at < cursor.floorAt) return false;
   return !cursor.acked.some((position) => position.at === item.at && position.id === item.id);
 }
@@ -214,14 +216,19 @@ export function acknowledgeFollowItems(
   cursor: FollowCursor | undefined,
   returned: readonly FollowableSpeechItem[],
 ): FollowCursor {
-  const base =
+  const base: { floorAt: number; acked: readonly FollowPosition[] } =
     cursor === undefined || typeof cursor === 'number'
       ? {
           floorAt:
             typeof cursor === 'number' ? cursor : (followHighWater(allSubjectItems)?.floorAt ?? -1),
           acked: [] as readonly FollowPosition[],
         }
-      : cursor;
+      : 'ids' in cursor
+        ? {
+            floorAt: cursor.at,
+            acked: cursor.ids.map((id) => ({ at: cursor.at, id })),
+          }
+        : cursor;
   const acked = new Map(base.acked.map((position) => [`${position.at}|${position.id}`, position]));
   for (const item of returned)
     if (item.at >= base.floorAt) acked.set(`${item.at}|${item.id}`, { at: item.at, id: item.id });

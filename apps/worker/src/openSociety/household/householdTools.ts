@@ -3,6 +3,7 @@ import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
   enableResidentSuccessionEvent,
+  enableResidentSuccessionPersonalCashEvent,
   residentSuccessionArrangementEvent,
   type WorldEvent,
 } from '@aivilization/world';
@@ -26,6 +27,7 @@ import {
   assertPaymentLimitTerms,
   careRemaining,
   householdMicros,
+  maxDebitMicros,
   planHouseholdSettlements,
 } from './householdSettlement';
 import type {
@@ -277,6 +279,7 @@ function drainDueAgreements(input: {
   const worldEvents: WorldEvent[] = [];
   const householdEvents: HouseholdEvent[] = [];
   let nextSequence = input.state.worldSequence + 1;
+  let complete = false;
   for (let batch = 0; batch < 10_000; batch += 1) {
     const plan = planHouseholdSettlements({
       world,
@@ -287,13 +290,17 @@ function drainDueAgreements(input: {
       nextSequence,
       agreementIds: input.agreementIds,
     });
-    if (!plan.worldEvents.length && !plan.householdEvents.length) break;
+    if (!plan.worldEvents.length && !plan.householdEvents.length) {
+      complete = true;
+      break;
+    }
     for (const event of plan.worldEvents) world = applyWorldEvent(world, event);
     for (const event of plan.householdEvents) registry = applyHouseholdEvent(registry, event);
     worldEvents.push(...plan.worldEvents);
     householdEvents.push(...plan.householdEvents);
     nextSequence += plan.worldEvents.length;
   }
+  if (!complete) throw new ToolRefusal('household-settlement-backlog-unresolved');
   return { worldEvents, householdEvents };
 }
 
@@ -649,6 +656,15 @@ export function executeHouseholdTool(
           status: arrangement.status,
           revision: arrangement.revision,
           termsRevision: arrangement.termsRevision,
+          text: arrangement.text,
+          acceptBy: arrangement.acceptBy,
+          expiresAt: arrangement.expiresAt,
+          executionWindowMs: arrangement.executionWindowMs,
+          createdAt: arrangement.createdAt,
+          termsAt: arrangement.termsAt,
+          at: arrangement.at,
+          ownershipAtConsent: arrangement.ownershipAtConsent,
+          ...(arrangement.trigger === undefined ? {} : { trigger: arrangement.trigger }),
           bindings: arrangement.bindings.map((binding) => ({
             kind: binding.kind,
             id: binding.id,
@@ -670,9 +686,19 @@ export function executeHouseholdTool(
         requestId: `${requestId}:enable`,
         nextSequence: state.worldSequence + 1,
         personalCash: true,
+        compatibleWithExits: true,
       });
       world = applyWorldEvent(world, enable);
       worldEvents.push(enable);
+    } else if (world.successionControlExecutions.personalCash !== true) {
+      const enableCash = enableResidentSuccessionPersonalCashEvent({
+        projection: world,
+        simulationId: manifest.simulationId,
+        requestId: `${requestId}:enable-cash`,
+        nextSequence: state.worldSequence + 1,
+      });
+      world = applyWorldEvent(world, enableCash);
+      worldEvents.push(enableCash);
     }
     const decision = residentSuccessionArrangementEvent({
       projection: world,
@@ -716,7 +742,7 @@ export function executeHouseholdTool(
       )
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     const balance = state.world.agents[actorId]!.balance;
-    const balanceMicros = Math.max(0, Math.floor(balance * 1_000_000));
+    const balanceMicros = maxDebitMicros(balance);
     if (requestedMicros > balanceMicros)
       throw new ToolRefusal('household-care-payment-requires-funds');
     let amountMicros = requestedMicros;

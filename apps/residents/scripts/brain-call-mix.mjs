@@ -1351,6 +1351,7 @@ export function collectStage2Metrics(records, manifest) {
   const faceToFace = { inPerson: 0, directMessages: 0 };
   const clinic = {
     treatmentCharges: 0,
+    consultations: 0,
     revenue: 0,
     patients: new Set(),
     illnessStarted: 0,
@@ -1384,6 +1385,7 @@ export function collectStage2Metrics(records, manifest) {
 
   for (const record of records) {
     const events = committedEventArrays(record);
+    const consultationPatients = new Set();
     let sawFollowEvent = false;
     let sawHouseholdEvent = false;
     let sawReviewEvent = false;
@@ -1415,18 +1417,27 @@ export function collectStage2Metrics(records, manifest) {
           // household care advance is a third-party expense and is never a visit.
           clinic.treatmentCharges += 1;
           if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
-          if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);
+          if (typeof payload?.agentId === 'string') {
+            clinic.patients.add(payload.agentId);
+            consultationPatients.add(payload.agentId);
+          }
         } else if (type === 'PublicCareCharged') {
           // public-services-v1: patient share, healthcare budget and treasury pay one admission.
           clinic.treatmentCharges += 1;
           if (Number.isFinite(payload?.quote?.totalMicros))
             clinic.revenue += payload.quote.totalMicros / 1_000_000;
-          if (typeof payload?.agentId === 'string') clinic.patients.add(payload.agentId);
+          if (typeof payload?.agentId === 'string') {
+            clinic.patients.add(payload.agentId);
+            consultationPatients.add(payload.agentId);
+          }
         } else if (type === 'PremisesFacilityUsePaid' && payload?.station === 'careStations') {
           // A facility fee for the same visit is revenue; the patient set deduplicates one person.
           clinic.treatmentCharges += 1;
           if (Number.isFinite(payload?.amount)) clinic.revenue += payload.amount;
-          if (typeof payload?.userId === 'string') clinic.patients.add(payload.userId);
+          if (typeof payload?.userId === 'string') {
+            clinic.patients.add(payload.userId);
+            consultationPatients.add(payload.userId);
+          }
         }
 
         const illness = classifyIllnessEvent(type, payload);
@@ -1470,6 +1481,7 @@ export function collectStage2Metrics(records, manifest) {
       }
     }
 
+    clinic.consultations += consultationPatients.size;
     // Fallbacks: one committed command with no recognised event of its family.
     const { group, action } = capabilityAction(record);
     if (!sawFollowEvent && (group === 'follow' || group === 'following')) {
@@ -1528,6 +1540,7 @@ export function collectStage2Metrics(records, manifest) {
     },
     clinic: {
       treatmentCharges: clinic.treatmentCharges,
+      consultations: clinic.consultations,
       revenue: round(clinic.revenue, 6),
       patients: clinic.patients.size,
       illnessStarted: clinic.illnessStarted,

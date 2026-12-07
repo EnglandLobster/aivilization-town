@@ -157,6 +157,25 @@ export function executeFollowTool(
     subjectId.length > 0 ? subjectId : undefined,
   );
   const pageResult = followSpeechPage(all, offset, limit, state.revision);
+  // Keep the page inside the runtime response budget so a read is never replaced by the generic
+  // truncation notice after its cursor has already been acknowledged.
+  const visible: typeof pageResult.items = [];
+  let visibleChars = 0;
+  for (const item of pageResult.items) {
+    const chars = JSON.stringify(item).length;
+    if (visible.length > 0 && visibleChars + chars > 12_000) break;
+    visible.push(item);
+    visibleChars += chars;
+  }
+  const page = {
+    ...pageResult,
+    items: visible,
+    end: pageResult.start + visible.length,
+    nextOffset:
+      pageResult.start + visible.length < pageResult.total
+        ? pageResult.start + visible.length
+        : null,
+  };
   const cursors = { ...(follow.cursors[actorId] ?? {}) };
   const readThrough: Record<string, ReturnType<typeof acknowledgeFollowItems>> = {};
   const speechByAuthor = new Map<string, typeof all>();
@@ -166,7 +185,7 @@ export function executeFollowTool(
     speechByAuthor.set(item.authorId, list);
   }
   for (const id of wanted) {
-    const onPage = pageResult.items.filter((item) => item.authorId === id);
+    const onPage = page.items.filter((item) => item.authorId === id);
     if (onPage.length === 0) continue;
     const subjectItems = speechByAuthor.get(id) ?? [];
     const prior = followStateOf(state).cursors[actorId]?.[id];
@@ -185,7 +204,7 @@ export function executeFollowTool(
     : {};
   return {
     data: {
-      ...pageResult,
+      ...page,
       subjectId: subjectId.length > 0 ? subjectId : null,
       newItems,
       readThrough,

@@ -124,6 +124,7 @@ import {
 } from './household/householdSignals';
 import {
   householdEstateSuccession,
+  nextHouseholdDueAt,
   planHouseholdSettlements,
 } from './household/householdSettlement';
 import { dueResidents } from './roundSchedule';
@@ -679,6 +680,7 @@ export class OpenSocietyRuntime {
     options: { readonly plan?: true; readonly body?: true } = {},
   ): OpenToolResult {
     this.drainRecoveredBody();
+    this.settleCareEpisodes();
     this.requireResident(actorId);
     if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
     if (this.journal.isHistoricalRequest(request.requestId))
@@ -1197,7 +1199,9 @@ export class OpenSocietyRuntime {
    * exactly the same facts instead of depending on a runtime-only hook.
    */
   private afterLifeCommit(): void {
-    void this.state;
+    // Physiology-changing commands (eat, work, illness) commit their care-incident transition in
+    // the same command batch, before the next opportunity's notifications are built.
+    this.settleCareEpisodes();
   }
   /**
    * [STAGE2-T2-ANCHOR] [STAGE2-T5-ANCHOR] Stage 2 end-of-advance hooks: mood/stress settlement and
@@ -1297,6 +1301,7 @@ export class OpenSocietyRuntime {
         },
       );
     }
+    throw new Error('household-settlement-backlog-unresolved');
   }
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
@@ -1320,8 +1325,12 @@ export class OpenSocietyRuntime {
         ? cached.result
         : { ...cached.result, revision: this.state.revision };
     }
+    // Household obligations due at this instant settle before any death at the same instant: the
+    // living wallet pays or records arrears, and only then does the estate process the death.
+    this.settleHouseholdSettlements();
     // Deaths, then arrivals, due at the current instant (an earlier advance stopped there) come
     // first: a home a death vacated is vacant for the arrivals.
+    this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();
@@ -1342,6 +1351,10 @@ export class OpenSocietyRuntime {
       requested,
       nextResidentImmigrationBoundary(working.world) ?? requested,
       nextPublicOfficesBoundary(working.world.publicGovernance?.authority.offices) ?? requested,
+      // household-registry-v1: a written household period is decided at its exact due instant.
+      this.state.households
+        ? (nextHouseholdDueAt(this.state.households, working.world.clock.now) ?? requested)
+        : requested,
       // resident-driven-provision-v1: enacted relief is decided on the world at its boundary.
       nextPublicReliefBoundary(working.world) ?? requested,
       // town-transit-v1: departures are decided on the world at the instant they are due.
@@ -1607,6 +1620,7 @@ export class OpenSocietyRuntime {
         simulationTime: next.world.clock.now,
       },
     });
+    this.settleHouseholdSettlements();
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();

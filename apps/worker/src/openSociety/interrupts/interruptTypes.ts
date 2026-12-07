@@ -21,6 +21,8 @@ export type InterruptSignal = {
   /** Facts only, written by code; never advice. */
   readonly summary: string;
   readonly sourceIds: readonly string[];
+  /** True when the daily social budget queued it without a real wake reservation. */
+  readonly budgetSuppressed?: true;
 };
 
 /** What a source sees: the state before, the effects of this commit and, on an advance, its end. */

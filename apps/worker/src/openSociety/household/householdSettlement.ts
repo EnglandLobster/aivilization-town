@@ -49,8 +49,15 @@ const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
 const settlementMicros = (value: number) =>
   Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
 /** The micros a live balance can actually pay without inventing currency or rounding it up. */
-const payableMicros = (balance: number) =>
-  Number.isFinite(balance) && balance > 0 ? Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS)) : 0;
+export function maxDebitMicros(balance: number): number {
+  if (!Number.isFinite(balance) || balance <= 0) return 0;
+  let micros = Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS));
+  // Floating multiplication can round up by an ulp (0.0000049999999999999996 * 1e6 === 5).
+  // Never let the converted debit exceed the original wallet, and never leave a negative balance.
+  while (micros > 0 && micros / HOUSEHOLD_MICROS > balance) micros -= 1;
+  return micros;
+}
+const payableMicros = maxDebitMicros;
 
 /** The order applied at death after the deceased's own arrangement: partner, kin equally, custody. */
 export function householdSuccessionOrder(
@@ -122,9 +129,9 @@ export function careRemaining(
   const usedRaw = Object.values(registry.carePayments ?? {})
     .filter((p) => p.agreementId === agreement.id)
     .reduce((sum, p) => sum + (Number.isFinite(p.amount) && p.amount > 0 ? p.amount : 0), 0);
-  const used = settlementMicros(usedRaw);
-  const cap = settlementMicros(agreement.terms.cap ?? 0);
-  return fromMicros(Math.max(0, cap - used));
+  const capRaw = Number.isFinite(agreement.terms.cap ?? 0) ? (agreement.terms.cap ?? 0) : 0;
+  const remainder = Math.max(0, capRaw - usedRaw);
+  return fromMicros(Math.max(0, Math.floor(remainder * HOUSEHOLD_MICROS)));
 }
 
 /** Split integer micros across members by weight, with every remainder micro to the first ID. */
@@ -170,6 +177,30 @@ function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) 
       periods.push({ period, dueAt: next });
   } else if (settled === 0 && dueAt <= at) periods.push({ period: 0, dueAt });
   return periods;
+}
+
+/** The next written due instant after `at`, or undefined when nothing is pending. */
+export function nextHouseholdDueAt(
+  registry: HouseholdRegistryState,
+  at: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const agreement of Object.values(registry.agreements)) {
+    if (agreement.status !== 'active' || agreement.kind === 'care') continue;
+    const household =
+      registry.partnerships[agreement.householdId] ?? registry.kin[agreement.householdId];
+    if (!household || household.status !== 'active') continue;
+    const dueAt = agreement.terms.dueAt;
+    if (dueAt === undefined || !Number.isSafeInteger(dueAt) || dueAt < 0) continue;
+    const settled = registry.settledPeriods?.[agreement.id] ?? 0;
+    const interval = agreement.terms.intervalMs ?? 0;
+    let candidate = dueAt + settled * interval;
+    if (interval > 0) {
+      while (candidate <= at) candidate += interval;
+    } else if (settled > 0 || dueAt <= at) continue;
+    if (next === undefined || candidate < next) next = candidate;
+  }
+  return next;
 }
 
 /** Agreements whose next written period has fallen due at `at`. */
@@ -333,7 +364,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
       const paid = Math.min(payableMicros(previousBalance), due);
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
-      const beneficiaryPrevious = agent(patientId)?.balance ?? 0;
+      const beneficiaryPrevious = balanceOf(patientId);
       worldEvents.push(
         createEventEnvelope({
           id,

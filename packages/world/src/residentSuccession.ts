@@ -36,8 +36,10 @@ export type ResidentSuccessionPayload =
       readonly actorId: 'system';
       readonly event: Extract<
         SuccessionControlExecutionEvent,
-        { type: 'SuccessionControlExecutionsEnabled' }
+        { type: 'SuccessionControlExecutionsEnabled' | 'SuccessionPersonalCashEnabled' }
       >;
+      /** Explicit compatible activation after unrelated deaths; preserves every exit record. */
+      readonly compatibleWithExits?: true;
     }
   | {
       readonly policyVersion: typeof POLICY.version;
@@ -111,7 +113,7 @@ function wrap(input: Context, payload: ResidentSuccessionPayload) {
   return e;
 }
 export function enableResidentSuccessionEvent(
-  input: Context & { readonly personalCash?: boolean },
+  input: Context & { readonly personalCash?: boolean; readonly compatibleWithExits?: boolean },
 ) {
   return wrap(input, {
     policyVersion: POLICY.version,
@@ -122,6 +124,15 @@ export function enableResidentSuccessionEvent(
       policy: POLICY,
       ...(input.personalCash === true ? { personalCash: true } : {}),
     },
+    ...(input.compatibleWithExits === true ? { compatibleWithExits: true as const } : {}),
+  });
+}
+export function enableResidentSuccessionPersonalCashEvent(input: Context) {
+  return wrap(input, {
+    policyVersion: POLICY.version,
+    kind: 'enable',
+    actorId: 'system',
+    event: { type: 'SuccessionPersonalCashEnabled' },
   });
 }
 /** The persisted enablement, not a caller's ad-hoc flag, decides whether cash instructions exist. */
@@ -321,22 +332,29 @@ export function applyResidentSuccessionProjection(
         'actorId',
         'event',
         ...(p.kind === 'control-offer' ? ['change'] : []),
+        ...(p.kind === 'enable' && p.compatibleWithExits === true ? ['compatibleWithExits'] : []),
       ].sort(),
     )
   )
     throw Error('invalid-succession-world-packet');
   if (p.kind === 'enable') {
+    const isFull = p.event.type === 'SuccessionControlExecutionsEnabled';
+    const isCash = p.event.type === 'SuccessionPersonalCashEnabled';
     if (
       p.actorId !== 'system' ||
-      p.event.type !== 'SuccessionControlExecutionsEnabled' ||
       !w.residentExits ||
-      w.successionControlExecutions ||
-      Object.keys(w.residentExits.records).length
+      (isFull &&
+        (w.successionControlExecutions ||
+          (Object.keys(w.residentExits.records).length > 0 && p.compatibleWithExits !== true))) ||
+      (isCash && !w.successionControlExecutions)
     )
       throw Error('succession-explicit-empty-activation-required');
     const next = {
       ...w,
-      successionControlExecutions: applySuccessionControlExecutionEvent(undefined, p.event),
+      successionControlExecutions: applySuccessionControlExecutionEvent(
+        isFull ? undefined : w.successionControlExecutions,
+        p.event,
+      ),
     };
     assertResidentSuccessionSnapshot(next);
     return next;

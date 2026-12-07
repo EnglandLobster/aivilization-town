@@ -2249,13 +2249,22 @@ function applyWorldEventUnobserved(
       const p = event.payload;
       const payer = projection.agents[p.payerId];
       const beneficiary = projection.agents[p.beneficiaryId];
-      if (!payer || !beneficiary) throw new Error('household-care-agent-missing');
+      if (!payer || !beneficiary || p.payerId === p.beneficiaryId)
+        throw new Error('household-care-agent-missing');
       if (
-        ![p.amount, p.payerNextBalance, p.beneficiaryNextBalance].every(
-          (n) => Number.isFinite(n) && n >= 0,
-        ) ||
-        p.payerNextBalance > p.payerPreviousBalance ||
-        p.beneficiaryNextBalance < p.beneficiaryPreviousBalance
+        !Number.isFinite(p.amount) ||
+        p.amount <= 0 ||
+        ![
+          p.payerPreviousBalance,
+          p.payerNextBalance,
+          p.beneficiaryPreviousBalance,
+          p.beneficiaryNextBalance,
+        ].every((n) => Number.isFinite(n) && n >= 0) ||
+        payer.balance !== p.payerPreviousBalance ||
+        beneficiary.balance !== p.beneficiaryPreviousBalance ||
+        p.payerNextBalance !== p.payerPreviousBalance - p.amount ||
+        p.beneficiaryNextBalance !== p.beneficiaryPreviousBalance + p.amount ||
+        p.payerNextBalance < 0
       )
         throw new Error('invalid-household-care-transfer');
       return {

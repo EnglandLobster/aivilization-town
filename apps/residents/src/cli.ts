@@ -19,6 +19,7 @@ import {
   lastFinishedTurn,
   residentIds,
   townV2BodyFeatures,
+  townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import type { OpenSocietyManifest } from '@aivilization/worker';
@@ -88,6 +89,13 @@ const { values, positionals } = parseArgs({
     'immigration-max-population': { type: 'string' },
     'resident-memory': { type: 'boolean' },
     'addressed-wake': { type: 'boolean' },
+    life: { type: 'boolean' },
+    nearby: { type: 'boolean' },
+    mood: { type: 'boolean' },
+    'city-ledgers': { type: 'boolean' },
+    'attested-reviews': { type: 'boolean' },
+    follow: { type: 'boolean' },
+    household: { type: 'boolean' },
     'resident-products': { type: 'boolean' },
     vitality: { type: 'boolean' },
     'town-facilities': { type: 'boolean' },
@@ -203,6 +211,24 @@ const HELP = `Open Agent Society — one authoritative experimental town
           simulated day, at most min(N per day, vacant homes, max population - population); off unless both are given)]
           [--resident-memory (resident-memory-v1: context carries the resident's own notebook index, pages are read on demand)]
           [--body (resident-body-v1 with routines, interrupts and readable time: one intent is carried out as ordinary commands; two or more districts also allow cancelling a waiting ride)]
+          [--life (stage 2 umbrella: --body plus --nearby --mood --city-ledgers --attested-reviews --follow --household,
+          with the public registries and market street the ledgers and reviews read; each is its own versioned policy)]
+          [--nearby (resident-nearby-v1, turns on --body: who is here, in arrival order, with their activity stage and
+          this place's counters and public posts, bounded with totals; face-to-face words only to people here, asleep
+          listeners hear them at their next checkpoint)]
+          [--mood (resident-mood-v1, turns on --body: mood and stress driven by food, housing, rest, leisure, overwork and
+          illness, multiplying real work, production and study time; overwork and stress raise deterministic illness risk,
+          and seeing a doctor ends an illness; only you see your own values)]
+          [--city-ledgers (city-apps-v2, turns on --attested-reviews: six app ledgers for market, reviews, work, life,
+          bank and government; an act routes to the same existing command, public trade lines anonymise the parties for
+          everyone else, and every list is newest first with totals)]
+          [--attested-reviews (attested-reviews-v1, turns on --public-registries and --market-street: one review record per
+          fact and author for orders, employment, medical charges, public office acts, rulings and public registrations,
+          with one reply by the reviewed party; counts by star level only, never an average or ranking)]
+          [--follow (resident-follow-v1, turns on --public-registries: follow a resident and read their public posts,
+          reviews and replies by time; who follows whom is public; a signpost count never wakes you)]
+          [--household (household-registry-v1: propose and accept a partner or kin relationship, end it unilaterally, sign
+          a cost share or bounded care arrangement, and order inheritance among partner, kin and custody)]
           [--addressed-wake (resident-addressed-wake-v1: a request addressed to a resident personally wakes them, paced like a direct message)]
           [--resident-products (resident-products-v1: residents define new products over existing goods; effects come only from the inputs)]
           [--vitality (resident-vitality-v1: hunger costs health, exhaustion and illness can reach 0, no free food, work needs health 20,
@@ -431,6 +457,13 @@ async function main() {
       'immigration-max-population',
       'resident-memory',
       'addressed-wake',
+      'life',
+      'nearby',
+      'mood',
+      'city-ledgers',
+      'attested-reviews',
+      'follow',
+      'household',
       'resident-products',
       'vitality',
       'town-facilities',
@@ -634,6 +667,41 @@ async function main() {
                 values.districts === undefined ? 1 : integer(values.districts, 1, 50),
               )
             : {}),
+          // Stage 2: the umbrella brings the body layer and every life policy, plus the stage 1
+          // registries and market street the ledgers and reviews read. Each sub-flag turns on only
+          // what it needs; none is implied by a profile.
+          ...(() => {
+            const districts = values.districts === undefined ? 1 : integer(values.districts, 1, 50);
+            const life = values.life
+              ? {
+                  ...townV2LifeFeatures(districts),
+                  publicRegistries: true as const,
+                  marketStreet: true as const,
+                }
+              : {};
+            return {
+              ...life,
+              ...(values.nearby ? { ...townV2BodyFeatures(districts), nearby: true as const } : {}),
+              ...(values.mood ? { ...townV2BodyFeatures(districts), mood: true as const } : {}),
+              ...(values['attested-reviews']
+                ? {
+                    publicRegistries: true as const,
+                    marketStreet: true as const,
+                    attestedReviews: true as const,
+                  }
+                : {}),
+              ...(values['city-ledgers']
+                ? {
+                    publicRegistries: true as const,
+                    marketStreet: true as const,
+                    attestedReviews: true as const,
+                    cityLedgers: true as const,
+                  }
+                : {}),
+              ...(values.follow ? { publicRegistries: true as const, follow: true as const } : {}),
+              ...(values.household ? { household: true as const } : {}),
+            };
+          })(),
           ...(values['addressed-wake'] ? { addressedWake: true } : {}),
           ...(values['resident-products'] ? { residentProducts: true } : {}),
           ...(values.vitality ? { vitality: true } : {}),

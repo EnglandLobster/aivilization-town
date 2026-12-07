@@ -3,6 +3,7 @@ import { residentActivityStage } from '../body/activityStage';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
+import { householdCareInterruptSource } from '../household/householdSignals';
 import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/society';
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 
@@ -311,12 +312,16 @@ const inPersonSource = (asleep: boolean): InterruptSource => ({
 export type Stage2InterruptSources = {
   readonly inPerson: readonly InterruptSource[];
   readonly illness: readonly InterruptSource[];
+  readonly care: readonly InterruptSource[];
 };
 export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   // [STAGE2-T1-ANCHOR] Track T1 only: the `in-person` source (immediate, dedup by speaker).
   inPerson: [inPersonSource(false), inPersonSource(true)],
   // [STAGE2-T2-ANCHOR] Track T2 only: the illness/threshold source (immediate).
   illness: [illnessSource],
+  // [STAGE2-T5-ANCHOR] Track T5: one next-checkpoint source saying a registered family member is
+  // ill or in physical distress and may need care; never a diagnosis, a value or private content.
+  care: [householdCareInterruptSource],
 };
 
 /**
@@ -328,14 +333,17 @@ export const INTERRUPT_SOURCES_V2: readonly InterruptSource[] = [
   ...INTERRUPT_SOURCES_V1,
   ...STAGE2_INTERRUPT_SOURCES.inPerson,
   ...STAGE2_INTERRUPT_SOURCES.illness,
+  ...STAGE2_INTERRUPT_SOURCES.care,
 ];
 
 /** What the delivery hook runs: `V1` byte for byte when no stage 2 policy is on. */
 export function interruptSourcesFor(policy: OpenAgentPolicy): readonly InterruptSource[] {
-  if (policy.nearby === undefined && policy.mood === undefined) return INTERRUPT_SOURCES_V1;
+  if (policy.nearby === undefined && policy.mood === undefined && policy.household === undefined)
+    return INTERRUPT_SOURCES_V1;
   return [
     ...INTERRUPT_SOURCES_V1,
     ...(policy.nearby ? STAGE2_INTERRUPT_SOURCES.inPerson : []),
     ...(policy.mood ? STAGE2_INTERRUPT_SOURCES.illness : []),
+    ...(policy.household ? STAGE2_INTERRUPT_SOURCES.care : []),
   ];
 }

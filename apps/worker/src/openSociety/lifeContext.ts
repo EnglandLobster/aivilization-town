@@ -59,7 +59,10 @@ export function residentLifeInbox(s: OpenSocietyState, actorId: string, limit: n
       id: r.id,
       at: r.at,
       section: 'messages',
-      readWith: `town orders reviews --seller-id ${actorId}`,
+      readWith:
+        s.reviews === undefined
+          ? `town orders reviews --seller-id ${actorId}`
+          : `town reviews list --subject-id ${actorId}`,
     });
   for (const p of openProposalsOf(s, actorId))
     if (p.consents[actorId] !== true)

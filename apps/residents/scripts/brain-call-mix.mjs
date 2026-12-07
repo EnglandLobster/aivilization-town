@@ -1143,7 +1143,11 @@ function delegatedSteps(records) {
 function committedEventArrays(record) {
   const arrays = [];
   for (const key of Object.keys(record)) {
-    if (key === 'experiences' || !key.endsWith('Events')) continue;
+    // World, information and stage 2 event families end in `Events`; Track T1 records its durable
+    // face-to-face statements in the commit's `inPersonStatements` array, which is a fact family of
+    // its own. Both are read here; neither is re-derived from the live projection.
+    if (key === 'experiences') continue;
+    if (!key.endsWith('Events') && key !== 'inPersonStatements') continue;
     const value = record[key];
     if (Array.isArray(value)) arrays.push(value);
   }
@@ -1301,8 +1305,17 @@ function classifyHouseholdEvent(type, payload) {
   const execution = /settle|execut|charge|paid|\bpay\b|apply/.test(lower);
   if (/cost.?share|share.?settle|share.?execut|household.?charge/.test(lower))
     return execution ? 'cost-share' : null;
-  if (payload?.kind === 'cost-share' && execution) return 'cost-share';
+  if ((payload?.kind === 'cost-share' || payload?.settlement?.kind === 'cost-share') && execution)
+    return 'cost-share';
   if (/succession|inherit/.test(lower) && householdSuccessionMarker(payload)) return 'succession';
+  // Track T5 writes the succession inside the existing estate batch: the cash line it produced names
+  // the registered basis (household-partner / household-succession / household-kin).
+  if (
+    type === 'ResidentEstateSettled' &&
+    Array.isArray(payload?.cash) &&
+    payload.cash.some((line) => typeof line?.reason === 'string' && /^household-/.test(line.reason))
+  )
+    return 'succession';
   const isHousehold = /household|partnership|(?<![a-z])kin(?![a-z])|spouse/.test(lower);
   if (!isHousehold) return null;
   if (/end|dissolv|terminat|break|separat|divorc/.test(lower)) return 'termination';
@@ -1379,6 +1392,12 @@ export function collectStage2Metrics(records, manifest) {
       const seen = new Set();
       for (const event of family) {
         if (event === null || typeof event !== 'object') continue;
+        // A durable in-person statement (Track T1) carries its speaker, place and recipients, not an
+        // event `type`; it is one face-to-face speech fact and never a direct message.
+        if (typeof event.speakerId === 'string' && Array.isArray(event.recipientIds)) {
+          faceToFace.inPerson += 1;
+          continue;
+        }
         if (typeof event.id === 'string') {
           if (seen.has(event.id)) continue;
           seen.add(event.id);

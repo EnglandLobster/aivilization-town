@@ -68,7 +68,11 @@ export const householdCareInterruptSource: InterruptSource = {
     ]) {
       if (household.status !== 'active') continue;
       for (const patientId of household.memberIds) {
-        if (!needsCare(identity(patientId)?.physiology)) continue;
+        // resident-mood-v1: an active illness is a body fact of the registered member; the signal
+        // still says only that a family member may need care, never a diagnosis, a value or a
+        // private record. Without mood the physical thresholds alone apply.
+        const ill = world.moodByAgent?.[patientId]?.illness !== undefined;
+        if (!ill && !needsCare(identity(patientId)?.physiology)) continue;
         for (const caregiverId of household.memberIds) {
           if (caregiverId === patientId || identity(caregiverId) === undefined) continue;
           add(caregiverId, patientId, household.id);

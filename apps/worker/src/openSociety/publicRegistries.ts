@@ -1,5 +1,5 @@
 import { CITY_DIRECTORY_SPACE, CITY_SERVICES_AUTHOR } from '@aivilization/content';
-import { canReadGroup } from '@aivilization/information';
+import { canReadGroup, reviewsOfSubject } from '@aivilization/information';
 import type { Order } from '@aivilization/commerce';
 import { numberArg, stringArg, ToolRefusal } from './arguments';
 import type { OpenSocietyCommit, OpenSocietyEffects, OpenSocietyState } from './types';
@@ -310,9 +310,16 @@ function placeTotal(
 ) {
   switch (place) {
     case 'reviews':
-      return state.world.residentCommerce?.market?.totalReviews ?? 0;
+      // attested-reviews-v1: one merged count over the legacy street reviews and the unified store.
+      return (
+        (state.world.residentCommerce?.market?.totalReviews ?? 0) +
+        (state.reviews === undefined ? 0 : Object.keys(state.reviews.reviews).length)
+      );
     case 'reviews-of-me':
-      return state.world.residentCommerce?.market?.bySeller[actorId]?.reviews.length ?? 0;
+      return (
+        (state.world.residentCommerce?.market?.bySeller[actorId]?.reviews.length ?? 0) +
+        (state.reviews === undefined ? 0 : reviewsOfSubject(state.reviews, actorId).length)
+      );
     case 'posts':
       return r.posts;
     case 'associations':
@@ -401,8 +408,12 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
         ? [
             line(
               'reviews',
-              'Residents’ reviews of orders they completed, with sellers’ replies: their own words and stars, by time',
-              'town orders reviews (a seller’s shop: town offers storefront --seller-id ID; offers: town offers list --query WORD)',
+              state.reviews === undefined
+                ? 'Residents’ reviews of orders they completed, with sellers’ replies: their own words and stars, by time'
+                : 'Residents’ reviews of orders and of their own verified facts, with replies: their own words and stars, by time',
+              state.reviews === undefined
+                ? 'town orders reviews (a seller’s shop: town offers storefront --seller-id ID; offers: town offers list --query WORD)'
+                : 'town reviews list (a seller’s shop: town offers storefront --seller-id ID)',
             ),
           ]
         : []),

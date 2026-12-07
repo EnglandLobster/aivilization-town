@@ -1,4 +1,4 @@
-import { CITY_SERVICES_AUTHOR } from '@aivilization/content';
+import { followSignpostLine } from '../follow/followIndex';
 import type { SignpostLine, SignpostProvider, SignpostQuery } from './cityAppTypes';
 
 /**
@@ -77,47 +77,14 @@ export const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
 };
 
 /**
- * Following's one per-resident line (D8). Wave 0 stores no speech index yet, so this reads the
- * follower's cursor as "how many of that subject's public records were already seen" and counts the
- * subject's public posts and reviews. It never reads direct messages, group messages or face-to-face
- * talk, and it never wakes anyone. Track T1 replaces this read with its indexed cursor in Wave 2.
+ * Following's one per-resident line (D8). It reads Track T1's own index and cursor
+ * (`followSignpostLine`): public posts, reviews and replies since the follower's cursor, never a
+ * direct message, a group message or face-to-face talk, and it wakes nobody. With following off the
+ * function returns nothing, so the line is absent rather than zero.
  */
 export const FOLLOW_SIGNPOST_PROVIDER: SignpostProvider = ({ actorId, state }) => {
-  const edges = state.followEdges;
-  if (edges === undefined) return [];
-  const followed = Object.entries(edges.followers)
-    .filter(([, followers]) => followers.includes(actorId))
-    .map(([subjectId]) => subjectId);
-  if (!followed.length) return [];
-  const speech = new Map<string, number>();
-  for (const document of Object.values(state.information.documents))
-    if (
-      !document.deleted &&
-      document.authorId !== CITY_SERVICES_AUTHOR &&
-      state.information.spaces[document.spaceId]?.visibility === 'public' &&
-      followed.includes(document.authorId)
-    )
-      speech.set(document.authorId, (speech.get(document.authorId) ?? 0) + 1);
-  for (const review of Object.values(state.world.residentCommerce?.market?.reviews ?? {}))
-    if (followed.includes(review.reviewerId))
-      speech.set(review.reviewerId, (speech.get(review.reviewerId) ?? 0) + 1);
-  for (const review of Object.values(state.reviews?.reviews ?? {}))
-    if (followed.includes(review.authorId))
-      speech.set(review.authorId, (speech.get(review.authorId) ?? 0) + 1);
-  let unread = 0;
-  for (const subjectId of followed)
-    unread += Math.max(
-      0,
-      (speech.get(subjectId) ?? 0) - (edges.cursors[actorId]?.[subjectId] ?? 0),
-    );
-  return [
-    {
-      app: 'life',
-      label: '你关注的人的新公开话语，按时间',
-      count: unread,
-      route: 'city query --app life --operation follow',
-    },
-  ];
+  const line = followSignpostLine(state, actorId);
+  return line === undefined ? [] : [line];
 };
 
 export const SIGNPOST_PROVIDERS: readonly SignpostProvider[] = [

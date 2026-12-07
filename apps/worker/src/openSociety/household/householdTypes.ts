@@ -82,6 +82,7 @@ export type HouseholdSettlementLine = {
 export type HouseholdSettlement = {
   readonly id: string;
   readonly agreementId: string;
+  readonly kind: HouseholdAgreementKind;
   readonly householdId: string;
   readonly period: number;
   readonly dueAt: number;

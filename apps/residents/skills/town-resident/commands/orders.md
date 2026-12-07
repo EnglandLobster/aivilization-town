@@ -1,5 +1,17 @@
 # orders
 
+## orders review-reply
+
+```text
+town orders review-reply [flags]
+attested-reviews-v1: alias of reviews.reply for the market app; answers exactly one review of an order, once.
+--review-id <string> (required) maxLength=120 Review ID
+--content <string> (required) maxLength=500 Your reply
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+--content-stdin Read original content from stdin instead of --content (terminal use).
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## orders buy-now
 
 ```text

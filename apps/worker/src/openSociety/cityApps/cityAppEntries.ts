@@ -31,6 +31,7 @@ export const CITY_APP_ENTRIES: readonly CityAppEntry[] = [
   query('market', 'orders'),
   query('market', 'registry'),
   query('market', 'prices'),
+  query('market', 'reviews'),
   act('market', 'publish-offer', 'offers.publish'),
   act('market', 'restock-offer', 'offers.restock'),
   act('market', 'withdraw-offer', 'offers.withdraw'),
@@ -59,6 +60,7 @@ export const CITY_APP_ENTRIES: readonly CityAppEntry[] = [
   // 职场 work: hiring, applications, who works where, shifts and wages.
   query('work', 'postings'),
   query('work', 'employment'),
+  query('work', 'reviews'),
   act('work', 'apply-job', 'world.apply_job'),
   act('work', 'join-enterprise', 'world.join_enterprise'),
   act('work', 'leave-enterprise', 'world.leave_enterprise'),

@@ -29,6 +29,11 @@ import { bodyContext } from './body/bodyContract';
 import { routinesContext } from './routines/routineSignals';
 import { residentInterruptContext } from './interrupts/interruptContext';
 import { townClock, withTimeLabels } from './readableTime';
+import { nearbyContext } from './nearby/nearbyIndex';
+import { followContext } from './follow/followIndex';
+import { householdContext } from './household/householdContext';
+import { reviewsContext } from './reviews/reviewPorts';
+import { moodSelfContext } from './mood/moodTypes';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -147,8 +152,22 @@ export function buildOpenResidentContext(
     state.interrupts === undefined
       ? undefined
       : residentInterruptContext(state, actorId, interruptClock);
+  // Stage 2 context slices: each exists only while its policy is on, so a town without it keeps
+  // exactly the keys and bytes it had. Mood is placed only inside the caller's own `self` block.
+  const nearbyView = state.nearby === undefined ? undefined : nearbyContext(state, actorId);
+  const followView = state.follow === undefined ? undefined : followContext(state, actorId);
+  const householdView =
+    state.household === undefined ? undefined : householdContext(state, actorId);
+  const reviewsView =
+    state.attestedReviews === undefined ? undefined : reviewsContext(state, actorId);
+  const moodView = state.mood === undefined ? undefined : moodSelfContext(state, actorId);
+  const self = residentPresentSelf(state, actorId, policies);
   const context = {
     ...(lifeInbox ? { lifeInbox } : {}),
+    ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
+    ...(followView === undefined ? {} : { follow: followView }),
+    ...(householdView === undefined ? {} : { household: householdView }),
+    ...(reviewsView === undefined ? {} : { reviews: reviewsView }),
     ...(parcels ? { parcels } : {}),
     ...(state.world.publicGovernance
       ? { publicGovernance: publicGovernanceContext(state.world, actorId, policy.contextMessages) }
@@ -203,7 +222,7 @@ export function buildOpenResidentContext(
       (resident.activeTurnId === undefined
         ? undefined
         : state.turns[resident.activeTurnId]?.reason) ?? resident.wakeReason,
-    self: residentPresentSelf(state, actorId, policies),
+    self: moodView === undefined ? self : { ...self, mood: moodView },
     ...unitsContext(state, actorId, policies),
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,

@@ -256,7 +256,7 @@ const declarations: readonly Declaration[] = [
       'No second implementation, no new money, title, permission or authority, and no operation the underlying capability would refuse.',
   }),
   declare('city.review', {
-    ...claim('information', 'attested-reviews', ['informationEvents']),
+    ...claim('information', 'attested-reviews', ['reviewEvents']),
     changes:
       'One review attached to one existing verified fact, or one reply by the reviewed party, in the single shared review record; the text is the author’s own words and stars are the author’s own.',
     neverImplies:

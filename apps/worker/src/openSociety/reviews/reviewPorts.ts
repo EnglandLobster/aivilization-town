@@ -1,4 +1,6 @@
 import {
+  decideAttachReview,
+  decideReplyReview,
   replyOf,
   reviewById,
   reviewsOfAuthor,
@@ -8,8 +10,8 @@ import {
 } from '@aivilization/information';
 import type { OpenSocietyState } from '../types';
 import type { FactRef } from '../facts/factRef';
-import { currentOfficeHolder } from '../facts/factResolvers';
-import type { ReviewReadPort } from './reviewTypes';
+import { currentOfficeHolder, resolveReviewFact } from '../facts/factResolvers';
+import type { ReviewReadPort, ReviewWritePort } from './reviewTypes';
 
 /**
  * The one authoritative read port over the unified review store. The reviews app, the market and
@@ -30,6 +32,72 @@ export function reviewReadPort(state: OpenSocietyState): ReviewReadPort | undefi
     listBySubject: (subjectId) => reviewsOfSubject(store, subjectId),
     replyOf: (reviewId) => replyOf(store, reviewId),
   };
+}
+
+/**
+ * The one authoritative write port over the unified review store (Wave 2 wiring). It resolves the
+ * fact through the same FactRef resolver as `reviews.attach` and applies the same domain decision,
+ * so `city.review`, `reviews.attach` and `reviews.reply` write one record with one ID and revision.
+ * The event is returned to the caller as an effect; nothing is kept in a second copy.
+ */
+export function reviewWritePort(state: OpenSocietyState): ReviewWritePort | undefined {
+  const store = state.reviews;
+  if (!store) return undefined;
+  return {
+    attach: (input) => {
+      const resolution = resolveReviewFact(state, input.fact, input.authorId);
+      if (
+        !resolution ||
+        !resolution.viewerCanAttach ||
+        resolution.reviewSubjectId === undefined ||
+        (input.subjectId !== undefined && input.subjectId !== resolution.reviewSubjectId)
+      )
+        return { accepted: false, reason: 'review-fact-not-reviewable' };
+      const decision = decideAttachReview(store, {
+        fact: input.fact,
+        authorId: input.authorId,
+        text: input.text,
+        at: input.at,
+        ...(input.stars === undefined ? {} : { stars: input.stars }),
+        resolution: {
+          fact: { kind: input.fact.kind, sourceId: input.fact.sourceId },
+          subjectId: resolution.reviewSubjectId,
+          occurredAt: resolution.occurredAt,
+          canAttach: resolution.viewerCanAttach,
+        },
+      });
+      return decision.accepted ? { accepted: true, event: decision.event } : decision;
+    },
+    reply: (input) => {
+      const review = reviewById(store, input.reviewId);
+      if (!review) return { accepted: false, reason: 'review-not-found' };
+      const additionalReplierIds: string[] = [];
+      if (review.fact.kind === 'office-act') {
+        const record = state.reviewFacts?.records[`office-act|${review.fact.sourceId}`];
+        const office = record?.publicFields.office;
+        if (typeof office === 'string') {
+          const holder = currentOfficeHolder(state, office);
+          if (holder !== undefined) additionalReplierIds.push(holder);
+        }
+      }
+      const decision = decideReplyReview(store, {
+        reviewId: input.reviewId,
+        authorId: input.authorId,
+        text: input.text,
+        at: input.at,
+        ...(additionalReplierIds.length ? { additionalReplierIds } : {}),
+      });
+      return decision.accepted ? { accepted: true, event: decision.event } : decision;
+    },
+  };
+}
+
+/**
+ * The ports a city-app call uses. They read and write the same store as the review tools: one
+ * record, one ID, one revision, and `bandCounts` with no average anywhere.
+ */
+export function cityAppReviewPorts(state: OpenSocietyState) {
+  return { read: reviewReadPort(state), write: reviewWritePort(state) };
 }
 
 /**

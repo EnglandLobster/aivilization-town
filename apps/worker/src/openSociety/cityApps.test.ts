@@ -13,7 +13,6 @@ import { CITY_APP_CAPABILITY_TOOLS_V1, CITY_APP_TOOLS } from './cityApps/cityApp
 import { CITY_APP_IDS, CITY_INFRASTRUCTURES } from './cityApps/cityAppTypes';
 import { cityAppPage } from './cityApps/paging';
 import { signpostLinesFor } from './cityApps/signpostRegistry';
-import { executeCityAppReview } from './cityApps/cityAppReview';
 import { executeCityAppQuery } from './cityApps/cityAppQuery';
 import { residentLifeInbox } from './lifeContext';
 
@@ -220,9 +219,9 @@ function completedOrder(
   t.ok(a, 'orders.confirm', { id, expectedRevision: 4 });
 }
 
-test('the catalogue covers all six apps and every §4.4 infrastructure row without adding tools to v90', () => {
-  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v90');
-  expect(CITY_APP_TOOLS).toEqual([]);
+test('the catalogue covers all six apps and every §4.4 infrastructure row, live at v91', () => {
+  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v91');
+  expect(CITY_APP_TOOLS).toEqual(CITY_APP_CAPABILITY_TOOLS_V1);
   expect(CITY_APP_CAPABILITY_TOOLS_V1.map((tool) => tool.name)).toEqual([
     'city.query',
     'city.act',
@@ -294,7 +293,11 @@ test('every app has a closed query/act loop through the facade, with paged reads
     args: { orderId: 'o-2', stars: 4, content: '信写得很认真。' },
   });
   const recent = t.ok(t.c, 'city.query', { app: 'reviews', operation: 'recent' });
-  expect(recent.items[0]).toMatchObject({ id: 'review-1', stars: 4, content: '信写得很认真。' });
+  expect(recent.items[0]).toMatchObject({
+    id: 'attested-review-1',
+    stars: 4,
+    content: '信写得很认真。',
+  });
   expect(JSON.stringify(recent)).not.toMatch(/average|rating|score|ranking|recommendation/);
 
   // work: found a firm and post a job through the app, then read the postings.
@@ -620,55 +623,45 @@ test('no computed score, average, ranking or recommendation leaks from any app r
   expect(JSON.stringify(signposts)).not.toMatch(/illness|diagnos|mood|wage|balance|private/i);
 });
 
-test('the review facade uses the shared ReviewWritePort and refuses before Track T3 wires it', () => {
+test('the review facade writes and reads the one shared record through T3 ports', () => {
   const t = ledgerTown(ledgerManifest('review-port'));
-  const writes: unknown[] = [];
-  const result = executeCityAppReview({
-    state: t.runtime.state,
-    actorId: t.a,
-    requestId: 'review-port-1',
-    args: {
-      app: 'reviews',
-      operation: 'attach',
-      args: {
-        factKind: 'order',
-        sourceId: 'commerce-1',
-        subjectId: t.b,
-        text: '我的原话。',
-        stars: 4,
-      },
-    },
-    ports: {
-      write: {
-        attach: (input) => {
-          writes.push(input);
-          return { accepted: true };
-        },
-        reply: () => ({ accepted: true }),
-      },
-    },
+  completedOrder(t, t.b, t.a, 'o-port');
+  const attached = t.ok(t.b, 'city.review', {
+    app: 'reviews',
+    operation: 'attach',
+    args: { factKind: 'order', sourceId: 'o-port', content: '我的原话。', stars: 4 },
   });
-  expect(result.effects).toEqual({});
-  expect(writes[0]).toMatchObject({
-    fact: { kind: 'order', sourceId: 'commerce-1' },
-    authorId: t.a,
-    subjectId: t.b,
-    text: '我的原话。',
+  const review = attached.review as { id: string; revision: number };
+  expect(review.id).toBe('attested-review-1');
+  // The reviews app and the tool read the same store: same ID, same revision, same words.
+  const listed = t.ok(t.a, 'reviews.list', {});
+  expect(listed.items[0]).toMatchObject({
+    id: review.id,
+    revision: review.revision,
+    content: '我的原话。',
     stars: 4,
   });
-  // Without a wired port the facade refuses instead of writing a second, private copy.
-  expect(() =>
-    executeCityAppReview({
-      state: t.runtime.state,
-      actorId: t.a,
-      requestId: 'review-port-2',
-      args: {
-        app: 'reviews',
-        operation: 'attach',
-        args: { factKind: 'order', sourceId: 'commerce-1', subjectId: t.b, text: 'x' },
-      },
+  const recent = t.ok(t.c, 'city.query', { app: 'reviews', operation: 'recent' });
+  expect(recent.items[0]).toMatchObject({ id: review.id, revision: review.revision });
+  // Exactly one record exists; a second review of the same fact by the same author is refused.
+  expect(
+    t.call(t.b, 'city.review', {
+      app: 'reviews',
+      operation: 'attach',
+      args: { factKind: 'order', sourceId: 'o-port', content: '再说一次。' },
     }),
-  ).toThrow('attested-reviews-not-wired');
+  ).toMatchObject({ ok: false, error: 'review-already-attached' });
+  // The reviewed party answers once through the facade; the reply is the same record's reply.
+  const replied = t.ok(t.a, 'city.review', {
+    app: 'reviews',
+    operation: 'reply',
+    args: { reviewId: review.id, content: '谢谢。' },
+  });
+  expect(replied).toMatchObject({ accepted: true, reviewId: review.id });
+  expect(t.ok(t.c, 'reviews.list', { reviewId: review.id }).items[0]).toMatchObject({
+    id: review.id,
+    reply: { content: '谢谢。' },
+  });
 });
 
 test('city app signposts merge into the life inbox only where city-apps-v2 runs', () => {

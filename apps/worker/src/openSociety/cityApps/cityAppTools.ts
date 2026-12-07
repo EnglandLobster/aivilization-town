@@ -71,8 +71,8 @@ export const CITY_APP_TOOLS_V1: readonly OpenToolDefinition[] = [
   ),
 ];
 
-/** Wave 1 keeps the shared catalogue slot empty; Wave 2 sets it to `CITY_APP_TOOLS_V1` at v91. */
-export const CITY_APP_TOOLS: readonly OpenToolDefinition[] = [];
+/** From catalogue v91 the shared slot is the complete Track T4 tool set. */
+export const CITY_APP_TOOLS: readonly OpenToolDefinition[] = CITY_APP_TOOLS_V1;
 
 export const CITY_APP_CAPABILITY_TOOLS_V1 = CITY_APP_TOOLS_V1;
 

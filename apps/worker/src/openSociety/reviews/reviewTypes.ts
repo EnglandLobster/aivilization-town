@@ -1,6 +1,7 @@
 import type {
   AttestedReview as DomainReview,
   AttestedReviewReply as DomainReply,
+  ReviewEvent as DomainReviewEvent,
   ReviewStarBand as DomainStarBand,
 } from '@aivilization/information';
 import type { FactRef, FactRefKind } from '../facts/factRef';
@@ -73,17 +74,22 @@ export type ReviewWritePort = {
   readonly attach: (input: {
     readonly fact: FactRef;
     readonly authorId: string;
-    readonly subjectId: string;
+    /** Derived from the fact resolver when omitted; supplied only to cross-check. */
+    readonly subjectId?: string;
     readonly text: string;
     readonly stars?: DomainStarBand;
     readonly at: number;
     readonly requestId: string;
-  }) => { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+  }) =>
+    | { readonly accepted: true; readonly event?: DomainReviewEvent }
+    | { readonly accepted: false; readonly reason: string };
   readonly reply: (input: {
     readonly reviewId: string;
     readonly authorId: string;
     readonly text: string;
     readonly at: number;
     readonly requestId: string;
-  }) => { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+  }) =>
+    | { readonly accepted: true; readonly event?: DomainReviewEvent }
+    | { readonly accepted: false; readonly reason: string };
 };

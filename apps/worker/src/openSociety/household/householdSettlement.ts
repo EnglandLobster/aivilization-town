@@ -275,6 +275,7 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
         const settlement: HouseholdSettlement = {
           id: `${input.requestId}:settled:${agreement.id}:${period.period}`,
           agreementId: agreement.id,
+          kind: agreement.kind,
           householdId: agreement.householdId,
           period: period.period,
           dueAt: period.dueAt,

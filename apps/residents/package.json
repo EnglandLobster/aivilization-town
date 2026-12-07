@@ -38,7 +38,8 @@
     "verify:facility-use": "node scripts/verify-facility-use.mjs",
     "verify:atomic-exchange": "node scripts/verify-atomic-exchange.mjs",
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
-    "verify:body": "node scripts/verify-body.mjs"
+    "verify:body": "node scripts/verify-body.mjs",
+    "verify:life": "node scripts/verify-life.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

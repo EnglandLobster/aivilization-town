@@ -17,11 +17,11 @@ import { TOWN_BODY_TERMS } from './townBodyTerms';
  * digests moved while every world-policy digest stayed byte-identical.
  */
 const BASELINE = {
-  townV1Manifest: 'b01e6b20ee31618f10dc9c143feaff16dfd2ce94565aaaa704a8e010197c8e7b',
+  townV1Manifest: '0559428a409a8770645973cae254f806bbfd0452235617b09c15ade385df0e01',
   townV1WorldPolicies: 'a4bf84ed7e2112e747e9d35cfcdb4ab82852d89a64f88f34f156e56abc51efef',
-  townV2Manifest: '38e96356a393a389c924f95514515092a27cec747915e07c4f0f0d78e7378930',
+  townV2Manifest: '721496037e9bca14a4acfadf151a2db29c8990d95ba38e0d956c08003de11a59',
   townV2WorldPolicies: 'faf01f3c1a2b1163da4b0b9bec516dde630ff40b1cd9f91af71e6f80080d3831',
-  townV2TwoDistrictsManifest: 'bdf80f1c82eaa4ae98c700e60c2095db636c43c9364188138a7d885c132b1b98',
+  townV2TwoDistrictsManifest: 'b9979cc8f6ebdbda3d7548011fd6f8bda6a9b8a3486f953e9638f39a8843fe0a',
   townV2TwoDistrictsWorldPolicies:
     'faaa1929eede4d95ddc0d9d72f4a1f157c60d0f1e2466b1f88e0717df8e7f862',
 } as const;

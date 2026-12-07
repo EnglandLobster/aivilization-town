@@ -4,6 +4,7 @@ import {
   type ReviewReadPort,
   type ReviewWritePort,
 } from '../reviews/reviewTypes';
+import { cityAppReviewPorts } from '../reviews/reviewPorts';
 import type { OpenSocietyState } from '../types';
 import type { ToolExecution } from '../informationTools';
 import { CITY_APP_ENTRIES } from './cityAppEntries';
@@ -11,10 +12,10 @@ import type { CityAppId } from './cityAppTypes';
 
 /**
  * Review side of the city apps (`city-apps-v2`, RFC D5/D6). Nothing here stores a second copy: the
- * facade calls the Wave 0 `ReviewWritePort` / `ReviewReadPort` exactly as Track T3 implements them.
- * Until T3 lands (Wave 2) the port is absent and a write is refused with a stable reason rather than
- * falling back to a private copy or to a legacy review. The text is the author's own words; stars
- * are optional and never aggregated into an average or a ranking.
+ * facade calls the one authoritative `ReviewReadPort` / `ReviewWritePort` supplied by Track T3, so
+ * `city.review`, `reviews.attach` and `reviews.reply` write and read the same record (same ID, same
+ * revision). Eligibility is decided by the same FactRef resolver the review tools use. The text is
+ * the author's own words; stars are optional and never aggregated into an average or a ranking.
  *
  * Evidence level: `脚本`.
  */
@@ -22,9 +23,6 @@ export type CityAppReviewPorts = {
   readonly read?: ReviewReadPort;
   readonly write?: ReviewWritePort;
 };
-
-/** Wave 1 default: Track T3 supplies the ports when Wave 2 wires the shared review store. */
-export const CITY_APP_REVIEW_PORTS: CityAppReviewPorts = {};
 
 function reviewAlias(app: CityAppId, operation: string): string | undefined {
   return CITY_APP_ENTRIES.find(
@@ -35,6 +33,8 @@ function reviewAlias(app: CityAppId, operation: string): string | undefined {
 /**
  * Execute one `city.review`. `attach` and `reply` are the only two review operations; both go to the
  * one shared record. A duplicate or an ineligible author is the domain's answer, not the facade's.
+ * When the write port returns the domain event it becomes the same `reviewEvents` effect the review
+ * tools emit, so the committed state is identical.
  */
 export function executeCityAppReview(input: {
   readonly state: OpenSocietyState;
@@ -50,7 +50,7 @@ export function executeCityAppReview(input: {
   if (typeof operation !== 'string') throw new ToolRefusal('unknown-city-app-operation');
   const alias = reviewAlias(app as CityAppId, operation);
   if (alias === undefined) throw new ToolRefusal('unknown-city-app-operation');
-  const ports = input.ports ?? CITY_APP_REVIEW_PORTS;
+  const ports = input.ports ?? cityAppReviewPorts(state);
   const write = ports.write;
   if (write === undefined) throw new ToolRefusal('attested-reviews-not-wired');
   const inner =
@@ -60,14 +60,9 @@ export function executeCityAppReview(input: {
   if (alias === 'reviews.attach') {
     const factKind = inner.factKind;
     const sourceId = inner.sourceId;
-    const text = inner.text;
+    const text = inner.content ?? inner.text;
     const subjectId = inner.subjectId;
-    if (
-      typeof factKind !== 'string' ||
-      typeof sourceId !== 'string' ||
-      typeof text !== 'string' ||
-      typeof subjectId !== 'string'
-    )
+    if (typeof factKind !== 'string' || typeof sourceId !== 'string' || typeof text !== 'string')
       throw new ToolRefusal('invalid-city-app-arguments');
     const stars = inner.stars;
     if (stars !== undefined && !isReviewStarBand(stars))
@@ -75,22 +70,39 @@ export function executeCityAppReview(input: {
     const decision = write.attach({
       fact: { kind: factKind as never, sourceId },
       authorId: actorId,
-      subjectId,
+      ...(typeof subjectId === 'string' ? { subjectId } : {}),
       text,
       ...(stars === undefined ? {} : { stars }),
       at: state.world.clock.now,
       requestId,
     });
-    return decision.accepted
-      ? {
-          data: { accepted: true, fact: { kind: factKind, sourceId }, authorId: actorId },
-          effects: {},
-        }
-      : { data: { accepted: false, reason: decision.reason }, effects: {} };
+    if (!decision.accepted) throw new ToolRefusal(decision.reason);
+    const event = decision.event;
+    return {
+      data: {
+        accepted: true,
+        fact: { kind: factKind, sourceId },
+        authorId: actorId,
+        ...(event?.type === 'AttestedReviewPosted'
+          ? {
+              review: {
+                id: event.review.id,
+                source: 'attested-reviews-v1',
+                authorId: event.review.authorId,
+                subjectId: event.review.subjectId,
+                at: event.review.at,
+                revision: event.review.revision,
+              },
+            }
+          : {}),
+        ...(event === undefined ? {} : { note: 'The same record every app shows.' }),
+      },
+      effects: event === undefined ? {} : { reviewEvents: [event] },
+    };
   }
   if (alias === 'reviews.reply') {
     const reviewId = inner.reviewId;
-    const text = inner.text;
+    const text = inner.content ?? inner.text;
     if (typeof reviewId !== 'string' || typeof text !== 'string')
       throw new ToolRefusal('invalid-city-app-arguments');
     const decision = write.reply({
@@ -100,9 +112,17 @@ export function executeCityAppReview(input: {
       at: state.world.clock.now,
       requestId,
     });
-    return decision.accepted
-      ? { data: { accepted: true, reviewId, authorId: actorId }, effects: {} }
-      : { data: { accepted: false, reason: decision.reason }, effects: {} };
+    if (!decision.accepted) throw new ToolRefusal(decision.reason);
+    const event = decision.event;
+    return {
+      data: {
+        accepted: true,
+        reviewId,
+        authorId: actorId,
+        ...(event?.type === 'AttestedReviewReplied' ? { reply: event.reply } : {}),
+      },
+      effects: event === undefined ? {} : { reviewEvents: [event] },
+    };
   }
   throw new ToolRefusal('unknown-city-app-operation');
 }

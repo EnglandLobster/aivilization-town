@@ -167,15 +167,23 @@ function reviewRows(
     return {
       id: review.id,
       at: review.at,
+      revision: review.revision,
       factKind: review.fact.kind,
       factSourceId: review.fact.sourceId,
       authorId: review.authorId,
       subjectId: review.subjectId,
-      text: review.text,
+      content: review.text,
       ...(review.stars === undefined ? {} : { stars: review.stars }),
       ...(reply === undefined
         ? {}
-        : { reply: { text: reply.text, at: reply.at, revision: reply.revision } }),
+        : {
+            reply: {
+              authorId: reply.authorId,
+              content: reply.text,
+              at: reply.at,
+              revision: reply.revision,
+            },
+          }),
     };
   });
   // market-street-v1 reviews keep their own record; the reviews app shows them through this read
@@ -504,6 +512,14 @@ export function executeCityAppQuery(input: {
   const operation = str(args, 'operation') ?? DEFAULT_VIEW[appId];
   const inner = innerArgs(args);
 
+  if ((appId === 'market' || appId === 'work') && operation === 'reviews') {
+    const result = reviewRows(state, 'reviews', inner);
+    if (result)
+      return {
+        data: listPage(state, result.rows, args, operation, appId, result.extra),
+        effects: {},
+      };
+  }
   if (appId === 'market') {
     const rows = marketRows(state, actorId, operation);
     if (rows) return { data: listPage(state, rows, args, operation, appId), effects: {} };

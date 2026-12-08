@@ -39,11 +39,20 @@ export function readTownDefinitionFile(path: string): TownDefinition {
 }
 
 /**
- * The definition the town in `root` records, verified the way opening it would be (a tampered or
- * unreferenced definition is refused); a town without one is v0. Reads `manifest.json` only, so it
- * takes no writer lock and is safe while the town runs.
+ * The definition and effective policy terms a town in `root` records. The definition is verified
+ * the way opening it would be; the policies are the manifest's `worldPolicies` (what the audit
+ * needs to know a reference wage exists). Reads `manifest.json` only, so it takes no writer lock
+ * and is safe while the town runs.
  */
-export function readTownDirectoryDefinition(root: string): TownDefinition {
+export function readTownDirectoryAuditInput(root: string): {
+  readonly definition: TownDefinition;
+  readonly policies: Readonly<Record<string, unknown>>;
+} {
+  const manifest = readTownDirectoryManifest(root);
+  return { definition: verifiedTownDefinition(manifest), policies: manifest.worldPolicies };
+}
+
+function readTownDirectoryManifest(root: string): OpenSocietyManifest {
   const path = join(root, 'manifest.json');
   let text: string;
   try {
@@ -53,7 +62,16 @@ export function readTownDirectoryDefinition(root: string): TownDefinition {
     if (code === 'ENOENT') throw new Error(`town-manifest-not-found:${path}`);
     throw error;
   }
-  return verifiedTownDefinition(JSON.parse(text) as OpenSocietyManifest);
+  return JSON.parse(text) as OpenSocietyManifest;
+}
+
+/**
+ * The definition the town in `root` records, verified the way opening it would be (a tampered or
+ * unreferenced definition is refused); a town without one is v0. Reads `manifest.json` only, so it
+ * takes no writer lock and is safe while the town runs.
+ */
+export function readTownDirectoryDefinition(root: string): TownDefinition {
+  return verifiedTownDefinition(readTownDirectoryManifest(root));
 }
 
 /** What `definition show` prints: the definition as JSON, or only its `<id>@<digest>`. */

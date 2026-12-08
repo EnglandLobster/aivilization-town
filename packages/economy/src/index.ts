@@ -21,6 +21,7 @@ export * from './commonAccountModel';
 export * from './commonAccounts';
 
 export * from './cumulativeAllocation';
+export * from './definitionAudit';
 
 export * from './estateCashModel';
 export * from './estateCash';

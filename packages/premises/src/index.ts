@@ -9,6 +9,7 @@ export * from './work';
 export * from './lifecycle';
 export * from './management';
 export * from './commit';
+export * from './definitionAudit';
 export * from './facilities';
 
 export * from './principal';

@@ -4,6 +4,7 @@ export * from './inventoryFlow';
 export * from './production';
 export * from './events';
 export * from './commit';
+export * from './definitionAudit';
 export * from './policy';
 export * from './reservationModel';
 export * from './reservations';

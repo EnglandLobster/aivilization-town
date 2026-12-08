@@ -25,6 +25,7 @@ import { describe, expect, test } from 'vitest';
 import {
   formatTownDefinition,
   readTownDefinitionFile,
+  readTownDirectoryAuditInput,
   readTownDirectoryDefinition,
 } from './townDefinitionFile';
 
@@ -361,13 +362,18 @@ describe('town definition files', () => {
     try {
       expect(() => readTownDirectoryDefinition(dir)).toThrow('town-manifest-not-found:');
       const path = join(dir, 'manifest.json');
-      writeFileSync(path, JSON.stringify(createTownManifest({ count: 2 })));
+      const plainManifest = createTownManifest({ count: 2 });
+      writeFileSync(path, JSON.stringify(plainManifest));
       expect(readTownDirectoryDefinition(dir)).toBe(TOWN_DEFINITION_V0);
+      const auditInput = readTownDirectoryAuditInput(dir);
+      expect(auditInput.definition).toBe(TOWN_DEFINITION_V0);
+      expect(auditInput.policies).toEqual(plainManifest.worldPolicies);
       const manifest = createTownManifest({ definition: toyNoodleTown() });
       writeFileSync(path, JSON.stringify(manifest));
       expect(formatTownDefinition(readTownDirectoryDefinition(dir), true)).toBe(
         `${townDefinitionReference(toyNoodleTown())}\n`,
       );
+      expect(readTownDirectoryAuditInput(dir).definition).toEqual(readTownDirectoryDefinition(dir));
       writeFileSync(
         path,
         JSON.stringify({

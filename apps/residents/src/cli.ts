@@ -86,6 +86,8 @@ async function main() {
     throw new Error('invalid-initialization');
   if (values.digest && command !== 'definition')
     throw new Error('digest-option-requires-definition');
+  if (values.json && command !== 'definition')
+    throw new Error('json-option-requires-definition-audit');
   if (values.profile !== undefined && (command !== 'init' || !isTownProfile(values.profile)))
     throw new Error('invalid-or-conflicting-initialization-profile');
   if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key)))

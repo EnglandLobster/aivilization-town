@@ -263,6 +263,10 @@ export function createTownManifest(
     readonly courts?: boolean;
     /** Off unless given (town-archive-v1, needs publicRegistries); no profile enables it. */
     readonly townArchive?: boolean;
+    /** Off unless given (balance-of-payments-v1); no profile enables it. */
+    readonly balanceOfPayments?: NonNullable<
+      Parameters<typeof createOpenSocietyManifest>[0]['balanceOfPayments']
+    >;
     /**
      * Phase A safeguards, each off unless given (the town-v2 profile gives them all): see the
      * manifest input of the same names.

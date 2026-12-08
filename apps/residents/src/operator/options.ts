@@ -47,6 +47,7 @@ export const OPERATOR_OPTIONS = {
   logistics: { type: 'boolean' },
   courts: { type: 'boolean' },
   'town-archive': { type: 'boolean' },
+  'balance-of-payments': { type: 'boolean' },
   infrastructure: { type: 'boolean' },
   'amm-twap': { type: 'boolean' },
   'external-trade-v2': { type: 'boolean' },

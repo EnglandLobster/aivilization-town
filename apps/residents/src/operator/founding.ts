@@ -115,6 +115,7 @@ export function foundingManifest(values: OperatorValues): OpenSocietyManifest {
     ...(values.logistics ? { logistics: true } : {}),
     ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
     ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
+    ...(values['balance-of-payments'] ? { balanceOfPayments: true } : {}),
     // The umbrella: every infrastructure policy and the flags they imply, nothing else.
     ...(values.infrastructure ? TOWN_INFRASTRUCTURE : {}),
     // Phase A safeguards: each its own versioned opt-in (the town-v2 profile gives them all).

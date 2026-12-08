@@ -22,6 +22,20 @@ export * from './openSociety/runProfile';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
 export { TOWN_LIFE_TERMS } from './openSociety/townLifeTerms';
 export * from './openSociety/commitDelivery';
+export {
+  BALANCE_OF_PAYMENTS_POLICY,
+  BALANCE_OF_PAYMENTS_VERSION,
+  applyCommittedWorldEvent,
+  balanceOfPaymentsReportOf,
+  committedWorldEventFlows,
+  initialBalanceOfPayments,
+} from './openSociety/boundary';
+export type {
+  BalanceOfPaymentsPolicy,
+  BalanceOfPaymentsState,
+  BalanceOfPaymentsView,
+} from './openSociety/boundary';
+export { balanceOfPaymentsOfTown, replayBalanceOfPayments } from './openSociety/boundary/offline';
 export * from './openSociety/runtime';
 export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';

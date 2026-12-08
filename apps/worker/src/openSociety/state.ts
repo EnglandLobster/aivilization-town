@@ -17,6 +17,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
+import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import { emptyInPersonState } from './nearby/nearbyTypes';
 import { derivePresenceAfter, presenceIndexFromResidents } from './nearby/nearbyIndex';
@@ -201,6 +202,11 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.townArchivePolicy
       ? { townArchive: emptyTownArchive(manifest.townArchivePolicy) }
       : {}),
+    ...(manifest.balanceOfPaymentsPolicy
+      ? {
+          balanceOfPayments: initialBalanceOfPayments(manifest, manifest.balanceOfPaymentsPolicy),
+        }
+      : {}),
     revision: 0,
     worldSequence: 0,
     world: structuredClone(manifest.initialWorld),
@@ -273,12 +279,20 @@ function applyUnorderedSocietyEffects(
   effects: OpenSocietyEffects,
 ): OpenSocietyState {
   let world = state.world;
+  let balanceOfPayments = state.balanceOfPayments;
   const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
   for (const event of effects.worldEvents ?? []) {
     if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
+    const before = world;
     world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
     worldSequence = event.sequence;
+    if (balanceOfPayments !== undefined)
+      balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
+        event,
+        before,
+        after: world,
+      });
   }
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
@@ -400,6 +414,7 @@ function applyUnorderedSocietyEffects(
     ...(followEdges === undefined ? {} : { followEdges }),
     ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
+    ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, finalResidents, effects),
   };

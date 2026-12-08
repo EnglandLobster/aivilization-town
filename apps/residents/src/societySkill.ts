@@ -20,6 +20,20 @@ groups中的每项amount/count只属于本页扫描范围，来源treasury与min
 
 [观察参数](../commands/city.md) · [返回](index.md)
 `,
+    'society/balance-of-payments.md': `# 国际收支账（balance-of-payments-v1）
+
+只在建镇时显式启用 balance-of-payments-v1 的镇里存在。它是从已提交分录折叠出的只读汇总，不是第二本账，也不改变任何余额、政策、产权或你的权限；没有启用时这条查询会被当作未知视图拒绝。
+
+查询：⟦town city query --app government --operation balance-of-payments⟧。
+
+返回的 report 是 bop-report-v1：window 是本镇自建镇以来的模拟时间区间；flows 按方向（in 进镇 / out 出镇）、类别（goods 商品、services 服务、transfers 转移、market-spread-and-fees 做市价差与费用、monetary-authority 货币当局、unclassified 未分类）和商品名汇总金额与笔数；totals 另列每一类的 credits、debits、net；monetaryAuthority 单列铸币/销毁的注入、撤出和净额；unclassified 给出笔数、金额和外部账户名。
+
+恒等式：窗口内流通货币变化 = 边界净流入 + 货币当局净注入；reconciliation.reconciled 为 true 且 residual 约为 0 才表示这笔账对得上。unclassified 大于 0 是数据问题（有外部账户还没有被归入闭集），不是你的行动建议，也不代表真实贸易结构；不要把它当作评分、排名或预测。
+
+该报告只包含镇级汇总，不含任何居民的私人余额、合同或消息正文。查询不改变任何政策或账户。
+
+[公共财政](finances.md) · [观察参数](../commands/city.md) · [返回](index.md)
+`,
     'society/public-procedures.md': `# 公共程序与居民自己的选择
 
 这是能力说明，不是政治任务。你可以提案、反对、弃权、交流、提出异议或不参与；制度通过不代表观点正确。
@@ -101,6 +115,7 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 - 操作边界：⟦town rules capabilities⟧ 分页查阅；⟦town rules capability --name records.put⟧ 展开单项。可区分真实效果、居民陈述、同意、权限与个人解释，并查看本人参与要求、可委托范围和参数。目录没有授予权限，仍需执行时检查。
 - [共同记录](records.md)：自己的字段、多人维护、修订历史与权限交接。名册、作品目录或账目内容始终是居民陈述。
 - [公共财政事实](finances.md)：主动查当前余额与有明确范围的历史税款/补贴，不把零余额当成没有收支。
+- [国际收支账](balance-of-payments.md)：显式启用时，按窗口读边界流与货币当局净额，并用恒等式对账。
 - [资源管理与交接](resources.md)：当前控制、实际使用权限与历史署名分开，双方独立接受，集体按精确决定操作。
 - [实物保管与生产](materials.md)：现场材料、真实工作、部分进度、实际产出与库存交接。
 - [土地与真实建设](premises.md)：有限场地、独立供料、本人施工、改造维修与拆除回收。

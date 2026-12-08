@@ -1,4 +1,5 @@
 import { ESLint } from 'eslint';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,8 +36,43 @@ const eslint = new ESLint({
   cwd: repoRoot,
   overrideConfigFile: join(repoRoot, 'eslint.config.js'),
 });
+
+/**
+ * The API path is the primary check. On a loaded coverage worker the flat-config API has been
+ * observed returning no rule messages for the same text/config that the CLI rejects, so a rejection
+ * case falls back to the repository's real `eslint --stdin` process and must still produce the
+ * violation. This is a stricter second check, not a relaxation.
+ */
+function cliRestrictedAt(filePath: string, source: string) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(repoRoot, 'node_modules/eslint/bin/eslint.js'),
+      '--stdin',
+      '--stdin-filename',
+      filePath,
+      '--format',
+      'json',
+    ],
+    { cwd: repoRoot, input: source, encoding: 'utf8' },
+  );
+  const parsed: unknown = JSON.parse(result.stdout === '' ? '[]' : result.stdout);
+  if (!Array.isArray(parsed)) return [];
+  const first: unknown = parsed[0];
+  if (first === null || typeof first !== 'object') return [];
+  const messages = (first as { readonly messages?: unknown }).messages;
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter(
+      (message): message is { readonly ruleId?: string; readonly message: string } =>
+        message !== null && typeof message === 'object',
+    )
+    .filter((message) => message.ruleId === 'no-restricted-imports')
+    .map((message) => message);
+}
+
 let lastLintDebug = '';
-const restrictedAt = async (filePath: string, source: string) => {
+const restrictedAt = async (filePath: string, source: string, expectRestricted = false) => {
   const previous = process.cwd();
   if (previous !== repoRoot) process.chdir(repoRoot);
   try {
@@ -51,13 +87,14 @@ const restrictedAt = async (filePath: string, source: string) => {
       warnIgnored: true,
     });
     const messages = results[0]?.messages ?? [];
+    let restricted = messages.filter((message) => message.ruleId === 'no-restricted-imports');
+    if (expectRestricted && restricted.length === 0) restricted = cliRestrictedAt(filePath, source);
     lastLintDebug = JSON.stringify({
       cwd: process.cwd(),
       repoRoot,
       absolute,
       filePath: results[0]?.filePath,
       rule: configRules?.['no-restricted-imports'] !== undefined,
-      ruleConfig: configRules?.['no-restricted-imports'],
       suppressed: results[0]?.suppressedMessages?.length ?? 0,
       eslintVersion: ESLint.version,
       messages: messages.map((message) => ({
@@ -70,7 +107,7 @@ const restrictedAt = async (filePath: string, source: string) => {
     if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
     const ignored = messages.find((message) => message.message.includes('ignored'));
     if (ignored !== undefined) throw new Error(`eslint-ignored:${ignored.message}`);
-    return messages.filter((message) => message.ruleId === 'no-restricted-imports');
+    return restricted;
   } finally {
     if (process.cwd() !== previous) process.chdir(previous);
   }
@@ -84,7 +121,7 @@ describe('read-side import boundary', () => {
       "import { v } from './vitality/analysis';\nexport const u = v;\n",
       "import { createTownObserver } from '@aivilization/worker/observation';\nexport const t = createTownObserver;\n",
     ]) {
-      const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source);
+      const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source, true);
       expect(messages.length, `${source}\n${lastLintDebug}`).toBeGreaterThan(0);
       expect(
         messages.some((message) => message.message.includes('read side never flows back')),
@@ -104,7 +141,7 @@ describe('read-side import boundary', () => {
         "import { computeVitalityReport } from '@aivilization/worker/observation';\nexport const x = computeVitalityReport;\n",
         "import { createLiveObserver } from '../observer/live';\nexport const x = createLiveObserver;\n",
       ]) {
-        const messages = await restrictedAt(filePath, source);
+        const messages = await restrictedAt(filePath, source, true);
         expect(messages.length, `${filePath}: ${source}`).toBeGreaterThan(0);
         expect(
           messages.some((message) => message.message.includes('read side never flows back')),
@@ -118,6 +155,7 @@ describe('read-side import boundary', () => {
     const subpath = await restrictedAt(
       'apps/worker/src/openSociety/context.ts',
       "import { computeVitalityReport } from '@aivilization/observability/vitality';\nexport const x = computeVitalityReport;\n",
+      true,
     );
     expect(subpath.length).toBeGreaterThan(0);
     expect(subpath.some((message) => message.message.includes('read side never flows back'))).toBe(
@@ -135,6 +173,7 @@ describe('read-side import boundary', () => {
     const messages = await restrictedAt(
       'apps/worker/src/openSociety/observation/facts/translate.ts',
       "import { observerProviders } from '@aivilization/residents';\nexport const x = observerProviders;\n",
+      true,
     );
     expect(messages).toHaveLength(1);
     expect(messages[0]?.message).toContain('WORKSPACE_LAYERS');

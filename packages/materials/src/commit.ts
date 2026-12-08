@@ -228,6 +228,22 @@ export function applyMaterialCommit(
         efforts.push(effort);
       }
     }
+  const processFlow = (endpoint: MaterialEndpoint, items: Inventory, sign: number): void => {
+    if (Object.keys(items).length > 0) add(endpoint, items, sign);
+  };
+  for (const e of events) {
+    if (e.type === 'ProcessSessionStarted')
+      processFlow({ kind: 'resident', id: e.session.actorId }, e.session.inputsHeld, -1);
+    else if (e.type === 'ProcessSessionInterrupted')
+      processFlow({ kind: 'resident', id: e.session.actorId }, e.session.inputsHeld, 1);
+    else if (e.type === 'ProcessSessionCompleted') {
+      processFlow({ kind: 'resident', id: e.session.actorId }, e.session.outputs ?? {}, 1);
+      processFlow({ kind: 'resident', id: e.session.actorId }, e.session.byproducts ?? {}, 1);
+    } else if (e.type === 'BatchSpoiled')
+      processFlow({ kind: 'resident', id: e.ownerId }, { [e.commodity]: e.quantity }, -1);
+    else if (e.type === 'PerishableBatchConsumed' && e.inventoryDelta)
+      processFlow({ kind: 'resident', id: e.ownerId }, { [e.commodity]: e.quantity }, -1);
+  }
   if (usedEvidence.size !== consumerEvidence.length)
     throw new Error('unused-material-allocation-evidence');
   for (const [id, source] of Object.entries(state.extraction?.sources ?? {})) {

@@ -1,4 +1,5 @@
 import { ESLint } from 'eslint';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,14 +46,33 @@ const eslint = () =>
  * the same ESLint instance; the repository's real `files` scoping then applies exactly as it does
  * for `pnpm lint`. This is a stricter second check, not a relaxation.
  */
-async function fileRestrictedAt(filePath: string, source: string) {
+function fileRestrictedAt(filePath: string, source: string) {
   const directory = mkdtempSync(join(dirname(join(repoRoot, filePath)), '__eslint-probe-'));
   const file = join(directory, 'probe.ts');
   try {
     writeFileSync(file, source);
-    const results = await eslint().lintFiles([file]);
-    return results
-      .flatMap((result) => result.messages)
+    const result = spawnSync(
+      process.execPath,
+      [
+        join(repoRoot, 'node_modules/eslint/bin/eslint.js'),
+        file,
+        '--format',
+        'json',
+        '--no-warn-ignored',
+      ],
+      { cwd: repoRoot, encoding: 'utf8' },
+    );
+    const parsed: unknown = JSON.parse(result.stdout === '' ? '[]' : result.stdout);
+    if (!Array.isArray(parsed)) return [];
+    const first: unknown = parsed[0];
+    if (first === null || typeof first !== 'object') return [];
+    const messages = (first as { readonly messages?: unknown }).messages;
+    if (!Array.isArray(messages)) return [];
+    return messages
+      .filter(
+        (message): message is { readonly ruleId?: string; readonly message: string } =>
+          message !== null && typeof message === 'object',
+      )
       .filter((message) => message.ruleId === 'no-restricted-imports');
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -77,7 +97,7 @@ const restrictedAt = async (filePath: string, source: string, expectRestricted =
     const messages = results[0]?.messages ?? [];
     let restricted = messages.filter((message) => message.ruleId === 'no-restricted-imports');
     if (expectRestricted && restricted.length === 0)
-      restricted = await fileRestrictedAt(filePath, source);
+      restricted = fileRestrictedAt(filePath, source);
     lastLintDebug = JSON.stringify({
       cwd: process.cwd(),
       repoRoot,

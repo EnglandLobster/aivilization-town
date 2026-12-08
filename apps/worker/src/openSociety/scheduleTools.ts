@@ -5,7 +5,7 @@ import { latestVersions, type HistoryReader } from './residentHistory';
 import { isAttentionWake } from './attention';
 import { numberArg, pageItems, stringArg, ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
-import { submitBodyIntent } from './body/bodyContract';
+import { bodyPolicyOf, submitBodyIntent } from './body/bodyContract';
 import { parseTownClock } from '@aivilization/society';
 import { readableRefusalData } from './readableTime';
 const requestIdOrPlan = (id: string) => `schedule-plan-${id}`;
@@ -77,6 +77,8 @@ export function executeScheduleTool(
       const replace =
         active?.status === 'active' ? active.origin.kind === 'schedule-plan' : undefined;
       if (replace === false) throw new ToolRefusal('body-intent-active');
+      const bodyPolicy = bodyPolicyOf(manifest);
+      if (bodyPolicy === undefined) throw new ToolRefusal('body-not-enabled');
       const submitted = submitBodyIntent(
         state,
         actorId,
@@ -88,7 +90,7 @@ export function executeScheduleTool(
           origin: { kind: 'schedule-plan' },
           ...(replace === undefined ? {} : { replace }),
         },
-        { body: state.body },
+        bodyPolicy,
         requestIdOrPlan(id),
       );
       if (!submitted.ok) throw new ToolRefusal(submitted.reason, submitted.data ?? submitted.facts);

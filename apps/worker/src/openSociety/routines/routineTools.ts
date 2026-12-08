@@ -9,6 +9,7 @@ import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
 import type { ResidentAttentionState } from '../interrupts/interruptTypes';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
+import { townSettlementCount } from '../townSettlements';
 import {
   buildRoutineSpec,
   clockMinutesToDayFraction,
@@ -123,14 +124,17 @@ function assertNoOverlap(
 
 function buildSpecFromArgs(
   state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
   args: Readonly<Record<string, unknown>>,
   kind: string,
 ): RoutineSpec {
-  // A one-district town with no public transport has one way to get there: walking. In a town with
-  // transit the resident still chooses the mode, so the term stays required there.
+  // A one-settlement town with no public transport has one way to get there: walking. A town
+  // that did not opt in, or has more than one settlement, still requires the resident's choice.
   const defaultsWalk =
+    state.routines?.defaultWalkInSoleSettlement === true &&
     (kind === 'sleep' || kind === 'commute-work') &&
     args.travelMode === undefined &&
+    townSettlementCount(manifest) === 1 &&
     state.world.publicTransit === undefined;
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
@@ -237,7 +241,7 @@ export function executeRoutineTool(
       assertRevision(existing, expected);
       const spec =
         kindArg !== undefined || suppliesRoutineTerms(args)
-          ? buildSpecFromArgs(state, args, kindArg ?? existing.spec.kind)
+          ? buildSpecFromArgs(state, manifest, args, kindArg ?? existing.spec.kind)
           : existing.spec;
       assertSpec(spec, policy);
       assertNoOverlap(routines, spec, existing.id);
@@ -265,7 +269,7 @@ export function executeRoutineTool(
         missing: ['kind'],
         example: routineSpecExample('sleep'),
       });
-    const spec = buildSpecFromArgs(state, args, kindArg);
+    const spec = buildSpecFromArgs(state, manifest, args, kindArg);
     assertSpec(spec, policy);
     assertNoOverlap(routines, spec, undefined);
     const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
@@ -304,6 +308,7 @@ export function executeRoutineTool(
       args.kind !== undefined || suppliesRoutineTerms(args)
         ? buildSpecFromArgs(
             state,
+            manifest,
             args,
             args.kind === undefined ? existing.spec.kind : stringArg(args, 'kind'),
           )

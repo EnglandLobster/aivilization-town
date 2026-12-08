@@ -149,6 +149,7 @@ test('incomplete intents list every missing required field at once', () => {
   expect(missing).toEqual(
     expect.arrayContaining([
       'legs[0].to',
+      'legs[0].travel',
       'legs[1].offerId',
       'legs[1].offerRevision',
       'legs[1].maxTotal',
@@ -161,8 +162,7 @@ test('every leg kind reports all of its missing required fields at once', () => 
   const t = open(manifestFor());
   const a = t.ids[0]!;
   const cases: [Record<string, unknown>, string[]][] = [
-    // A one-district town has no transit, so a go leg defaults to walking.
-    [{ kind: 'go' }, ['legs[0].to']],
+    [{ kind: 'go' }, ['legs[0].to', 'legs[0].travel']],
     [{ kind: 'fetch' }, ['legs[0].stockId', 'legs[0].commodity', 'legs[0].quantity']],
     [{ kind: 'stash' }, ['legs[0].commodity', 'legs[0].quantity']],
     [{ kind: 'sell-outside' }, ['legs[0].commodity', 'legs[0].quantity', 'legs[0].minCurrencyOut']],

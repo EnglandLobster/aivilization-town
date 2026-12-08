@@ -1,4 +1,5 @@
 import { validInformationId } from '@aivilization/information';
+import { formatTownClock } from '@aivilization/society';
 import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
@@ -79,23 +80,24 @@ function normalizeLeg(raw: unknown): unknown {
 }
 
 /**
- * A `go` leg in a one-district town with no public transport has one mode: walking. The term is
- * filled in only when it is missing; a town with transit still requires the resident to choose.
+ * A `go` leg may omit `travel` only when the town opted into the friendly tier, has exactly one
+ * settlement and no public transport: walking is then the only mode. The term is filled in only
+ * when it is missing; every other town still requires the resident to choose.
  */
-function withTownTravelDefault(leg: unknown, hasTransit: boolean): unknown {
-  if (!isRecord(leg) || legKind(leg) !== 'go' || 'travel' in leg || hasTransit) return leg;
+function withTownTravelDefault(leg: unknown, defaultWalk: boolean): unknown {
+  if (!defaultWalk || !isRecord(leg) || legKind(leg) !== 'go' || 'travel' in leg) return leg;
   return { ...leg, travel: { mode: 'walk' } };
 }
 
 /** The compact intent shape attached to `body-intent-incomplete`, which changes no term. */
-const BODY_INTENT_EXAMPLE = {
-  note: 'Why you are going',
-  validUntil: '18:00',
-  legs: [
-    { kind: 'go', to: 'workshop', travel: { mode: 'walk' } },
-    { kind: 'sleep', until: '07:00' },
-  ],
-} as const;
+const bodyIntentExample = (now: number, dayLengthMs: number | undefined) => {
+  const until = now + 3_600_000;
+  return {
+    note: 'Why you are going',
+    validUntil: dayLengthMs === undefined ? until : formatTownClock(until, dayLengthMs).label,
+    legs: [{ kind: 'go', to: 'market', travel: { mode: 'walk' } }],
+  };
+};
 
 type Structure = {
   readonly missing: string[];
@@ -252,15 +254,18 @@ export function validateBodyIntent(
   policy: OpenAgentBodyPolicy,
   dayLengthMs: number | undefined,
   requestId?: string,
+  /** The manifest's authoritative founding layout, for the friendly input tier. */
+  town?: { readonly soleSettlement: boolean },
 ): ValidatedBodyIntent {
   const now = state.world.clock.now;
+  const example = bodyIntentExample(now, dayLengthMs);
   const structure: Structure = { missing: [], invalid: [] };
   if (!Array.isArray(input.legs)) {
     return {
       ok: false,
       reason: 'body-intent-incomplete',
       facts: { missing: ['legs'] },
-      data: { missing: ['legs'], example: BODY_INTENT_EXAMPLE },
+      data: { missing: ['legs'], example },
     };
   }
   if (input.legs.length < 1 || input.legs.length > policy.maxLegs) {
@@ -271,8 +276,16 @@ export function validateBodyIntent(
       data: { legs: input.legs.length, maxLegs: policy.maxLegs },
     };
   }
-  const hasTransit = state.world.publicTransit !== undefined;
-  const legsInput = input.legs.map((raw) => withTownTravelDefault(normalizeLeg(raw), hasTransit));
+  // Friendly input is an explicit opt-in recorded by the town: a plain stage 1 town accepts
+  // exactly the strict shapes it always did.
+  const shorthand = policy.acceptShorthandLegs === true;
+  const defaultWalk =
+    policy.defaultWalkInSoleSettlement === true &&
+    town?.soleSettlement === true &&
+    state.world.publicTransit === undefined;
+  const legsInput = input.legs.map((raw) =>
+    withTownTravelDefault(shorthand ? normalizeLeg(raw) : raw, defaultWalk),
+  );
   legsInput.forEach((raw, index) => {
     if (!isRecord(raw)) {
       structure.invalid.push(`legs[${index}]`);
@@ -288,7 +301,7 @@ export function validateBodyIntent(
       data: {
         missing: structure.missing,
         invalid: structure.invalid,
-        ...(structure.missing.length ? { example: BODY_INTENT_EXAMPLE } : {}),
+        ...(structure.missing.length ? { example } : {}),
       },
     };
   const legs = legsInput as unknown as readonly BodyLeg[];

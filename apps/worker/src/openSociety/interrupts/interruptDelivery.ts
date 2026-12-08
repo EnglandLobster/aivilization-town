@@ -1,4 +1,4 @@
-import type { OpenAgentPolicy, OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
+import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type {
   OpenSocietyEffects,
   OpenSocietyState,
@@ -23,11 +23,21 @@ const isRemoteMessage = (type: string, key: string): boolean =>
 const isSocialWake = (type: string, key: string): boolean =>
   type === 'in-person' || isRemoteMessage(type, key);
 
-/** The social cap, never above the town's overall checkpoint budget. */
-const socialWakeCap = (policy: OpenAgentInterruptsPolicy): number =>
-  policy.maxSocialWakesPerDay === undefined
-    ? policy.maxCheckpointWakesPerDay
-    : Math.min(policy.maxCheckpointWakesPerDay, policy.maxSocialWakesPerDay);
+const isReflection = (type: string): boolean => type === 'daily-reflection';
+
+/** The reflection point of the day that contains `atMs`, aligned to the wake grid. */
+const reflectionPointOf = (
+  atMs: number,
+  dayLengthMs: number | undefined,
+  dayFraction: number,
+  quantumMs: number | undefined,
+): number | undefined => {
+  if (dayLengthMs === undefined) return undefined;
+  const day = Math.floor(atMs / dayLengthMs);
+  const point =
+    day * dayLengthMs + Math.min(dayLengthMs - 1, Math.round(dayFraction * dayLengthMs));
+  return align(Math.max(atMs, point), quantumMs);
+};
 
 /** How many recently delivered keys are remembered per resident (bounded deduplication). */
 const deliveredWindow = (policy: OpenAgentPolicy): number =>
@@ -149,6 +159,9 @@ export function withInterruptSignals(
   const updated = new Map<string, ResidentRuntimeState>();
   const hasStage2SocialBudget =
     policy.nearby !== undefined || policy.mood !== undefined || policy.household !== undefined;
+  // Town G hotfix tier: the social cap is tracked on its own counter and the reflection keeps its
+  // own queue slot and wake decision. Undefined is the historical single-budget town, unchanged.
+  const socialCap = policy.interrupts.maxSocialWakesPerDay;
   const current = (id: string): ResidentRuntimeState =>
     updated.get(id) ?? own.get(id) ?? state.residents[id]!;
   for (const signal of detected.values()) {
@@ -173,17 +186,32 @@ export function withInterruptSignals(
             clock.wakeGridQuantumMs,
           )
         : undefined;
+    // The daily reflection is its own wake decision: it is due at the reflection point, not at a
+    // social message's deferred instant or a later checkpoint.
+    const reflection =
+      socialCap !== undefined && isReflection(signal.type)
+        ? reflectionPointOf(
+            base,
+            clock.dayLengthMs,
+            attention.reflection.dayFraction,
+            clock.wakeGridQuantumMs,
+          )
+        : undefined;
     const deliverAt =
       signal.urgency === 'immediate'
         ? align(base, clock.wakeGridQuantumMs)
-        : (deferred ??
+        : (reflection ??
+          deferred ??
           nextCheckpointAt(state, signal.residentId, base, clock) ??
           align(base, clock.wakeGridQuantumMs));
 
     // `day` is the delivery day, used for reservation checks only. Never replace the persisted
     // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
-    if (attention.pending.length >= policy.interrupts.maxPendingSignals) {
+    // The reflection owns a reserved queue slot in the hotfix tier: a full notice queue may not
+    // drop the one daily checkpoint the resident can still take.
+    const reservedReflection = socialCap !== undefined && isReflection(signal.type);
+    if (!reservedReflection && attention.pending.length >= policy.interrupts.maxPendingSignals) {
       // Keep a reserved lane for immediate signals (a physiological crossing must never be
       // dropped by a queue of checkpoint notices). Only notices are capped.
       const pendingNotices = attention.pending.filter(
@@ -198,7 +226,42 @@ export function withInterruptSignals(
       }
     }
     let throttled = false;
-    if (day !== undefined) {
+    if (day !== undefined && socialCap !== undefined) {
+      if (isReflection(signal.type)) {
+        // Its own lane: never charged to the social cap and never held back by it.
+      } else if (isSocialWake(signal.type, signal.key)) {
+        const socialUsed =
+          attention.socialDeliveredToday?.day === day ? attention.socialDeliveredToday.count : 0;
+        const reservedSocial = new Set(
+          attention.pending
+            .filter(
+              (pending) =>
+                isSocialWake(pending.type, pending.key) &&
+                pending.budgetSuppressed !== true &&
+                townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+            )
+            .map((pending) => pending.deliverAt),
+        );
+        if (!reservedSocial.has(deliverAt) && socialUsed + reservedSocial.size >= socialCap)
+          throttled = true;
+      } else if (signal.urgency === 'next-checkpoint') {
+        const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
+        const reservedGeneral = new Set(
+          attention.pending
+            .filter(
+              (pending) =>
+                pending.urgency === 'next-checkpoint' &&
+                pending.budgetSuppressed !== true &&
+                !isSocialWake(pending.type, pending.key) &&
+                !isReflection(pending.type) &&
+                townDayIndex(pending.deliverAt, clock.dayLengthMs) === day,
+            )
+            .map((pending) => pending.deliverAt),
+        );
+        if (used + reservedGeneral.size >= policy.interrupts.maxCheckpointWakesPerDay)
+          throttled = true;
+      }
+    } else if (day !== undefined) {
       const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
       const stage2 =
         policy.nearby !== undefined || policy.mood !== undefined || policy.household !== undefined;
@@ -218,10 +281,7 @@ export function withInterruptSignals(
         );
         if (
           signal.urgency === 'next-checkpoint' &&
-          used + pendingInstants.size >=
-            (isSocialWake(signal.type, signal.key)
-              ? socialWakeCap(policy.interrupts)
-              : policy.interrupts.maxCheckpointWakesPerDay)
+          used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
         )
           throttled = true;
       } else if (signal.urgency === 'next-checkpoint' || signal.type === 'in-person') {
@@ -241,10 +301,7 @@ export function withInterruptSignals(
         );
         if (
           !reservedInstants.has(deliverAt) &&
-          used + reservedInstants.size >=
-            (isSocialWake(signal.type, signal.key)
-              ? socialWakeCap(policy.interrupts)
-              : policy.interrupts.maxCheckpointWakesPerDay)
+          used + reservedInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
         )
           throttled = true;
       }
@@ -257,7 +314,9 @@ export function withInterruptSignals(
       deliverAt,
       summary: signal.summary,
       sourceIds: signal.sourceIds,
-      ...(throttled && hasStage2SocialBudget ? { budgetSuppressed: true as const } : {}),
+      ...(throttled && (socialCap !== undefined || hasStage2SocialBudget)
+        ? { budgetSuppressed: true as const }
+        : {}),
     };
     const nextAttention: ResidentAttentionState = {
       ...attention,
@@ -320,7 +379,9 @@ export function consumeDeliveredInterrupts(
   const due = attention.pending.filter((signal) => signal.deliverAt <= at);
   const remaining = attention.pending.filter((signal) => signal.deliverAt > at);
   const day = townDayIndex(at, clock.dayLengthMs);
+  const socialCap = policy.interrupts.maxSocialWakesPerDay;
   let deliveredToday = attention.deliveredToday;
+  let socialDeliveredToday = attention.socialDeliveredToday;
   if (day !== undefined && due.length > 0) {
     // Only an opportunity actually caused by a checkpoint signal spends the daily budget. A
     // regular wake that happens to consume a suppressed notice does not become a checkpoint wake.
@@ -335,11 +396,31 @@ export function consumeDeliveredInterrupts(
         wakeReason !== undefined &&
         wakeReason.includes(`${signal.type}:${signal.key}`),
     );
-    if (caused)
-      deliveredToday =
-        attention.deliveredToday.day === day
-          ? { day, count: attention.deliveredToday.count + 1 }
-          : { day, count: 1 };
+    const bump = (counter: { readonly day: number; readonly count: number }) =>
+      counter.day === day ? { day, count: counter.count + 1 } : { day, count: 1 };
+    if (socialCap === undefined) {
+      if (caused) deliveredToday = bump(attention.deliveredToday);
+    } else {
+      // Social turns and general checkpoint/reflection turns have separate counters, so neither
+      // can spend the other's daily allowance.
+      const causedSocial = due.some(
+        (signal) =>
+          isSocialWake(signal.type, signal.key) &&
+          (signal.urgency === 'next-checkpoint' || signal.type === 'in-person') &&
+          wakeReason !== undefined &&
+          wakeReason.includes(`${signal.type}:${signal.key}`),
+      );
+      const causedGeneral = due.some(
+        (signal) =>
+          !isSocialWake(signal.type, signal.key) &&
+          signal.urgency === 'next-checkpoint' &&
+          wakeReason !== undefined &&
+          wakeReason.includes(`${signal.type}:${signal.key}`),
+      );
+      if (causedSocial)
+        socialDeliveredToday = bump(attention.socialDeliveredToday ?? { day, count: 0 });
+      if (causedGeneral) deliveredToday = bump(attention.deliveredToday);
+    }
   }
   let reflection = attention.reflection;
   if (day !== undefined && clock.dayLengthMs !== undefined) {
@@ -361,6 +442,7 @@ export function consumeDeliveredInterrupts(
     pending: remaining,
     delivered,
     deliveredToday,
+    ...(socialDeliveredToday === undefined ? {} : { socialDeliveredToday }),
     reflection,
   };
   const experiences: ResidentExperience[] =
@@ -384,6 +466,7 @@ export function consumeDeliveredInterrupts(
   const unchanged =
     due.length === 0 &&
     reflection === attention.reflection &&
+    socialDeliveredToday === attention.socialDeliveredToday &&
     deliveredToday.day === attention.deliveredToday.day &&
     deliveredToday.count === attention.deliveredToday.count;
   if (unchanged) return;

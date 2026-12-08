@@ -2,6 +2,7 @@ import { addressedRequests } from '../attention';
 import { residentActivityStage } from '../body/activityStage';
 import { residentBodyThresholds, townDayIndex } from './checkpoints';
 import type { InterruptDetection, InterruptSignal, InterruptSource } from './interruptTypes';
+import { socialWakePolicyEnabled } from './socialPolicy';
 import { foodOutInterruptSource, selfConditionInterruptSource } from '../routines/routineSignals';
 import { householdCareInterruptSource } from '../household/householdSignals';
 import { RESIDENT_MOOD_V1_TERMS, moodSignalCrossings } from '@aivilization/society';
@@ -136,16 +137,21 @@ export const addressedSource: InterruptSource = {
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
     const cap = input.policy.addressedWake?.maxAddressees;
-    if (cap === undefined) return [];
+    // Town G hotfix tier: a town with sleep deferral or a social cap routes remote private
+    // messages through this hook even without `resident-addressed-wake-v1`. Only messages are
+    // picked up here; every other addressed request keeps its historical off path.
+    const messagesOnly = cap === undefined && socialWakePolicyEnabled(input.policy);
+    if (cap === undefined && !messagesOnly) return [];
     const out = [];
     for (const request of addressedRequests(input.state, input.effects)) {
+      if (messagesOnly && request.kind !== 'message') continue;
       const to = [...new Set(request.to)].filter(
         (id) =>
           id !== input.actorId &&
           input.state.residents[id] !== undefined &&
           input.state.world.agents[id] !== undefined,
       );
-      if (to.length === 0 || to.length > cap) continue;
+      if (to.length === 0 || (cap !== undefined && to.length > cap)) continue;
       if (
         request.kind === 'message' &&
         input.state.communication?.preferences[to[0] ?? '']?.directWake === false

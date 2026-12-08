@@ -138,6 +138,7 @@ export function executeBodyTool(
       policy.body,
       policy.dayLengthMs,
       requestId,
+      { soleSettlement: policy.soleSettlement === true },
     );
     if (!submitted.ok)
       return {

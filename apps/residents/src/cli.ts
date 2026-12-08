@@ -18,8 +18,6 @@ import {
   createSocietyMetrics,
   lastFinishedTurn,
   residentIds,
-  townV2BodyFeatures,
-  townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
 import type { OpenSocietyManifest } from '@aivilization/worker';
@@ -46,6 +44,7 @@ import {
   readTownDefinitionFile,
   readTownDirectoryDefinition,
 } from './townDefinitionFile';
+import { townLayerFlags } from './townLayers';
 
 /** Phase B flags and the town-founding input each one sets (every one off unless given). */
 const PHASE_B_FLAGS = [
@@ -662,46 +661,12 @@ async function main() {
           ...(values['open-residence'] ? { openResidence: true } : {}),
           ...immigrationOption(),
           ...(values['resident-memory'] ? { residentMemory: true } : {}),
-          ...(values.body
-            ? townV2BodyFeatures(
-                values.districts === undefined ? 1 : integer(values.districts, 1, 50),
-              )
-            : {}),
-          // Stage 2: the umbrella brings the body layer and every life policy, plus the stage 1
-          // registries and market street the ledgers and reviews read. Each sub-flag turns on only
-          // what it needs; none is implied by a profile.
-          ...(() => {
-            const districts = values.districts === undefined ? 1 : integer(values.districts, 1, 50);
-            const life = values.life
-              ? {
-                  ...townV2LifeFeatures(districts),
-                  publicRegistries: true as const,
-                  marketStreet: true as const,
-                }
-              : {};
-            return {
-              ...life,
-              ...(values.nearby ? { ...townV2BodyFeatures(districts), nearby: true as const } : {}),
-              ...(values.mood ? { ...townV2BodyFeatures(districts), mood: true as const } : {}),
-              ...(values['attested-reviews']
-                ? {
-                    publicRegistries: true as const,
-                    marketStreet: true as const,
-                    attestedReviews: true as const,
-                  }
-                : {}),
-              ...(values['city-ledgers']
-                ? {
-                    publicRegistries: true as const,
-                    marketStreet: true as const,
-                    attestedReviews: true as const,
-                    cityLedgers: true as const,
-                  }
-                : {}),
-              ...(values.follow ? { publicRegistries: true as const, follow: true as const } : {}),
-              ...(values.household ? { household: true as const } : {}),
-            };
-          })(),
+          // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
+          // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
+          ...townLayerFlags(
+            values,
+            values.districts === undefined ? 1 : integer(values.districts, 1, 50),
+          ),
           ...(values['addressed-wake'] ? { addressedWake: true } : {}),
           ...(values['resident-products'] ? { residentProducts: true } : {}),
           ...(values.vitality ? { vitality: true } : {}),

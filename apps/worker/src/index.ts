@@ -19,6 +19,7 @@ export {
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
+export { TOWN_LIFE_TERMS } from './openSociety/townLifeTerms';
 export * from './openSociety/commitDelivery';
 export * from './openSociety/runtime';
 export * from './openSociety/townReference';

@@ -16,6 +16,7 @@ import type {
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { messageWakeAt } from './attention';
+import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
 import { placeReadEffects } from './publicRegistries';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
@@ -197,9 +198,12 @@ export function executeInformationTool(input: {
       // Without pacing, wakeAt === at: the historical immediate wake. With pacing, a message only
       // brings an existing wake forward, except during the recipient's own active opportunity,
       // where it marks a pending message that finishTurn schedules. With addressed wakes the
-      // runtime applies the same rule to the committed message (attention.ts) instead.
+      // runtime applies the same rule to the committed message (attention.ts) instead. A town on
+      // the Town G hotfix tier also hands the message to the interrupt hook, so sleep deferral
+      // and the social cap are never bypassed by this legacy path.
       const wakes =
         manifest.policy.addressedWake === undefined &&
+        !remoteMessagesUseInterruptHook(manifest.policy) &&
         state.communication?.preferences[message.recipientId]?.directWake !== false &&
         (manifest.policy.messageWake === undefined ||
           receiver.wakeReason === 'turn-active' ||

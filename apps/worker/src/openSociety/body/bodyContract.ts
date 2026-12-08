@@ -15,6 +15,7 @@ import { compileGo, type BodyStepPlan } from './bodyRoute';
 import { residentActivityStage, type ActivityStageView } from './activityStage';
 import { digest } from '../journal';
 import { applyOpenSocietyEffects } from '../state';
+import { townSettlementCount } from '../townSettlements';
 
 /**
  * The one body contract other tracks call (`resident-body-v1`). Wave 1 implements the pure
@@ -25,13 +26,19 @@ import { applyOpenSocietyEffects } from '../state';
 export type BodyExecutionPolicy = {
   readonly body: OpenAgentBodyPolicy;
   readonly dayLengthMs?: number;
+  /** The manifest's founding layout: one settlement makes implicit walking unambiguous. */
+  readonly soleSettlement?: boolean;
 };
 
 export function bodyPolicyOf(manifest: OpenSocietyManifest): BodyExecutionPolicy | undefined {
   const body = manifest.policy.body;
   if (body === undefined) return undefined;
   const dayLengthMs = manifest.rhythm?.dayLengthMs;
-  return { body, ...(dayLengthMs === undefined ? {} : { dayLengthMs }) };
+  return {
+    body,
+    soleSettlement: townSettlementCount(manifest) === 1,
+    ...(dayLengthMs === undefined ? {} : { dayLengthMs }),
+  };
 }
 
 /**
@@ -54,7 +61,9 @@ export function submitBodyIntent(
       status: current.status,
       hint: 'Finish or cancel it first, or submit with replace: true.',
     });
-  return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId);
+  return validateBodyIntent(state, actorId, input, policy.body, policy.dayLengthMs, requestId, {
+    soleSettlement: policy.soleSettlement === true,
+  });
 }
 
 /** The resident's body state after a new intent is accepted. */

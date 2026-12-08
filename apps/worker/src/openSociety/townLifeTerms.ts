@@ -1,11 +1,13 @@
 import type {
   OpenAgentAttestedReviewsPolicy,
+  OpenAgentBodyPolicy,
   OpenAgentCityLedgersPolicy,
   OpenAgentFollowPolicy,
   OpenAgentHouseholdPolicy,
   OpenAgentInterruptsPolicy,
   OpenAgentMoodPolicy,
   OpenAgentNearbyPolicy,
+  OpenAgentRoutinesPolicy,
 } from '@aivilization/agent-runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 
@@ -75,4 +77,21 @@ export const TOWN_LIFE_INTERRUPTS: OpenAgentInterruptsPolicy = {
   ...TOWN_BODY_TERMS.interrupts,
   deferRemoteMessagesDuringSleep: true,
   maxSocialWakesPerDay: 6,
+};
+
+/**
+ * The body/routine terms a `--life` town is founded with: the stage 1 defaults plus the friendly
+ * input tier. Only a town whose manifest records these fields accepts the single-key leg form or
+ * fills in walking for a leg in its one settlement; a plain `--body` town keeps the strict shapes.
+ * Evidence level: `脚本`.
+ */
+export const TOWN_LIFE_BODY: OpenAgentBodyPolicy = {
+  ...TOWN_BODY_TERMS.body,
+  acceptShorthandLegs: true,
+  defaultWalkInSoleSettlement: true,
+};
+
+export const TOWN_LIFE_ROUTINES: OpenAgentRoutinesPolicy = {
+  ...TOWN_BODY_TERMS.routines,
+  defaultWalkInSoleSettlement: true,
 };

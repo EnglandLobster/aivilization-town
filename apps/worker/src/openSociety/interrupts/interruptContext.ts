@@ -18,6 +18,8 @@ export type ResidentInterruptContext = {
   }[];
   readonly suppressed: number;
   readonly deliveredToday: { readonly day: number; readonly count: number };
+  /** Present only in towns with `maxSocialWakesPerDay`: social turns kept apart from general ones. */
+  readonly socialDeliveredToday?: { readonly day: number; readonly count: number };
   readonly reflection: { readonly dayFraction: number; readonly lastDay?: number };
   readonly nextCheckpointAt?: number;
 };
@@ -51,6 +53,9 @@ export function residentInterruptContext(
     })),
     suppressed: attention?.suppressed ?? 0,
     deliveredToday: attention?.deliveredToday ?? { day: 0, count: 0 },
+    ...(attention?.socialDeliveredToday === undefined
+      ? {}
+      : { socialDeliveredToday: attention.socialDeliveredToday }),
     reflection: attention?.reflection ?? { dayFraction: policy.reflectionDayFraction },
     ...(next === undefined ? {} : { nextCheckpointAt: next }),
   };

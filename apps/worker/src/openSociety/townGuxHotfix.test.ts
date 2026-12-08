@@ -8,9 +8,9 @@ import { createOpenSocietyManifest, serializableWorldPolicy } from './manifest';
 import { createTownManifest, TOWN_INTERDEPENDENT_PROFILE } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
-import { TOWN_LIFE_INTERRUPTS } from './townLifeTerms';
+import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
-import { withInterruptSignals } from './interrupts/interruptDelivery';
+import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
 import { ToolRefusal } from './arguments';
 import { parseActionPlanStep } from './actionPlans';
 
@@ -76,7 +76,7 @@ type MutableState = Omit<OpenSocietyState, 'world' | 'residents'> & {
 const mutable = (state: OpenSocietyState): MutableState => structuredClone(state);
 
 /** A `--life` town: the life interrupt terms, presence and mood on. */
-function lifeTown(count = 3) {
+function lifeTown(count = 3, options: { readonly addressedWake?: boolean } = {}) {
   const t = harness(
     createOpenSocietyManifest({
       count,
@@ -86,7 +86,7 @@ function lifeTown(count = 3) {
       elapsedRest: true,
       messagePacing: true,
       wakeGrid: true,
-      addressedWake: true,
+      ...(options.addressedWake === false ? {} : { addressedWake: true }),
       interrupts: TOWN_LIFE_INTERRUPTS,
       nearby: true,
       mood: true,
@@ -99,6 +99,11 @@ function lifeTown(count = 3) {
     const result = t.runtime.advanceTime(ms, `ux-advance-${t.runtime.state.revision}`);
     expect(result.ok, result.error).toBe(true);
   };
+  const advanceTo = (at: number) => advance(at - t.runtime.state.world.clock.now);
+  const finish = (actor: string) => {
+    t.runtime.beginTurn(actor);
+    t.runtime.finishTurn(actor, { summary: 'ux' });
+  };
   const wake = (id: string) => t.runtime.state.residents[id]!;
   const clock = () => ({
     wakeGridQuantumMs: QUANTUM,
@@ -108,7 +113,7 @@ function lifeTown(count = 3) {
       deprivation: { energyThreshold: 20, healthDecayPerSecond: 2 / 3600, minHealth: 10 },
     },
   });
-  return { ...t, a, b, c, turn, advance, wake, clock };
+  return { ...t, a, b, c, turn, advance, advanceTo, finish, wake, clock };
 }
 
 const lastMessageId = (state: OpenSocietyState) => Object.keys(state.information.messages).at(-1)!;
@@ -261,6 +266,107 @@ describe('sleep is not cut by remote private messages, but emergencies still wak
 });
 
 describe('social wake budget', () => {
+  test('five social wakes and the reflection keep separate daily counters', () => {
+    const t = lifeTown();
+    t.finish(t.b);
+    for (let index = 0; index < 5; index++) {
+      t.turn(t.a, 'messages.send', { recipientId: t.b, content: `note ${index}` });
+      expect(t.wake(t.b).wakeReason).toMatch(/^interrupt:addressed:message:/);
+      t.finish(t.b);
+    }
+    expect(t.wake(t.b).attention!.socialDeliveredToday).toEqual({ day: 0, count: 5 });
+    expect(t.wake(t.b).attention!.deliveredToday.count).toBe(0);
+
+    // The reflection turn spends its own counter, never a social slot.
+    t.advanceTo(20 * HOUR);
+    expect(t.now()).toBe(20 * HOUR);
+    const reflectionState = mutable(t.runtime.state);
+    const reflected = consumeDeliveredInterrupts(
+      reflectionState,
+      t.b,
+      20 * HOUR,
+      t.runtime.manifest.policy,
+      'turn-reflection',
+      t.clock(),
+      'interrupt:daily-reflection:day-0',
+    )!;
+    expect(reflected.attention.deliveredToday).toEqual({ day: 0, count: 1 });
+    expect(reflected.attention.socialDeliveredToday).toEqual({ day: 0, count: 5 });
+
+    // The sixth social wake is still inside the day's cap after the reflection.
+    t.advanceTo(21 * HOUR);
+    expect(t.now()).toBe(21 * HOUR);
+    t.finish(t.b);
+    t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'the sixth' });
+    const sixth = t.wake(t.b).attention!.pending.filter((entry) => entry.type === 'addressed');
+    expect(sixth).toHaveLength(1);
+    expect(sixth[0]!.budgetSuppressed).toBeUndefined();
+    const messageKey = `interrupt:addressed:${sixth[0]!.key}`;
+    const state = mutable(t.runtime.state);
+    const consumed = consumeDeliveredInterrupts(
+      state,
+      t.b,
+      21 * HOUR,
+      t.runtime.manifest.policy,
+      'turn-sixth',
+      t.clock(),
+      messageKey,
+    )!;
+    expect(consumed.attention.socialDeliveredToday).toEqual({ day: 0, count: 6 });
+  });
+
+  test('twenty messages inside a sleep do not evict the 20:00 reflection', () => {
+    const t = lifeTown();
+    t.finish(t.b);
+    t.advanceTo(18 * HOUR);
+    expect(t.now()).toBe(18 * HOUR);
+    const slept = 18 * HOUR;
+    t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
+    t.advance(15 * MINUTE);
+    for (let index = 0; index < 20; index++)
+      t.turn(t.a, 'messages.send', { recipientId: t.b, content: `note ${index}` });
+    const messages = t.wake(t.b).attention!.pending.filter((entry) => entry.type === 'addressed');
+    expect(messages).toHaveLength(20);
+    for (const message of messages) expect(message.deliverAt).toBe(slept + 8 * HOUR);
+
+    t.advanceTo(20 * HOUR);
+    expect(t.now()).toBe(20 * HOUR);
+    const attention = t.wake(t.b).attention!;
+    const reflection = attention.pending.find((entry) => entry.type === 'daily-reflection')!;
+    // Its own reserved slot: a full notice queue may not drop the day's reflection.
+    expect(reflection).toBeDefined();
+    expect(reflection.deliverAt).toBe(20 * HOUR);
+    expect(attention.pending).toHaveLength(21);
+    expect(attention.suppressed).toBe(0);
+    expect(t.wake(t.b).nextWakeAt).toBe(20 * HOUR);
+
+    t.finish(t.b);
+    expect(t.wake(t.b).attention!.deliveredToday.count).toBe(1);
+    expect(t.wake(t.b).attention!.socialDeliveredToday).toBeUndefined();
+    expect(
+      t.wake(t.b).attention!.pending.filter((entry) => entry.type === 'addressed'),
+    ).toHaveLength(20);
+  });
+
+  test('a life town without addressed-wake still defers and counts remote messages', () => {
+    const t = lifeTown(3, { addressedWake: false });
+    t.finish(t.b);
+    const started = t.now();
+    t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
+    t.advance(10 * MINUTE);
+    t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'are you awake' });
+    const signal = t
+      .wake(t.b)
+      .attention!.pending.find(
+        (entry) => entry.type === 'addressed' && entry.key.startsWith('message:'),
+      )!;
+    // The historical direct-wake path is off: the hook defers the message to the sleep end.
+    expect(signal).toBeDefined();
+    expect(signal.deliverAt).toBe(started + 8 * HOUR);
+    expect(t.wake(t.b).nextWakeAt).toBe(started + 8 * HOUR);
+    expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:addressed:message:/);
+  });
+
   test('the sixth remote message still reserves a wake, the seventh is queued, reflection is free', () => {
     const t = lifeTown();
     const now = t.now();
@@ -330,19 +436,26 @@ describe('social wake budget', () => {
   });
 });
 
-/** A settlement with the body/routine layer for the argument-shape fixes. */
-function bodyTown(districts = 1) {
+/** A settlement with the body/routine layer; the friendly input tier is an explicit option. */
+function bodyTown(
+  districts = 1,
+  options: { readonly stage1?: boolean; readonly transit?: boolean } = {},
+) {
   const t = harness(
     createTownManifest({
       profile: TOWN_INTERDEPENDENT_PROFILE,
       count: 3,
       districts,
-      seed: `town-g-ux-body-${districts}`,
-      body: true,
-      routines: true,
-      interrupts: true,
+      seed: `town-g-ux-body-${districts}-${options.stage1 === true ? 'stage1' : 'life'}-${options.transit === false ? 'walk' : 'default'}`,
+      ...(options.stage1 === true
+        ? { body: true as const, routines: true as const, interrupts: true as const }
+        : {
+            body: TOWN_LIFE_BODY,
+            routines: TOWN_LIFE_ROUTINES,
+            interrupts: TOWN_LIFE_INTERRUPTS,
+          }),
       readableTime: true,
-      ...(districts >= 2 ? { transit: true, transitRideCancel: true } : {}),
+      ...((options.transit ?? districts >= 2) ? { transit: true, transitRideCancel: true } : {}),
     }),
   );
   return { ...t, a: t.ids[0]! };
@@ -417,6 +530,74 @@ describe('mechanical argument shapes', () => {
     expect((plan.data as { missing: string[] }).missing).toContain('legs[0].travel');
     const example = (plan.data as { example: { legs: unknown[] } }).example;
     expect(example.legs.length).toBeGreaterThan(0);
+  });
+
+  test('a two-settlement town without transit still requires the travel mode', () => {
+    // Two settlements and no transit: walking is not the only way around, so nothing is assumed.
+    const t = bodyTown(2, { transit: false });
+    const sleep = t.call(t.a, 'routines.set', {
+      kind: 'sleep',
+      triggerAt: '23:00',
+      until: '07:00',
+    });
+    expect(sleep.ok).toBe(false);
+    expect(sleep.error).toBe('routine-spec-incomplete');
+    expect((sleep.data as { missing: string[] }).missing).toContain('travelMode');
+    const plan = t.call(t.a, 'body.plan', {
+      note: 'walk over',
+      validUntil: t.now() + HOUR,
+      legs: [{ go: { to: 'market' } }],
+    });
+    expect(plan.ok).toBe(false);
+    expect(plan.error).toBe('body-intent-incomplete');
+    // The shorthand is accepted, but `travel` is still the resident's term to name.
+    expect((plan.data as { missing: string[] }).missing).toEqual(['legs[0].travel']);
+  });
+
+  test('a plain stage 1 town keeps the strict leg and routine shapes', () => {
+    const t = bodyTown(1, { stage1: true, transit: false });
+    expect(t.runtime.manifest.policy.body).toEqual(TOWN_BODY_TERMS.body);
+    expect(t.runtime.manifest.policy.routines).toEqual(TOWN_BODY_TERMS.routines);
+    const sleep = t.call(t.a, 'routines.set', {
+      kind: 'sleep',
+      triggerAt: '23:00',
+      until: '07:00',
+    });
+    expect(sleep.ok).toBe(false);
+    expect((sleep.data as { missing: string[] }).missing).toContain('travelMode');
+    const shorthand = t.call(t.a, 'body.plan', {
+      note: 'walk over',
+      validUntil: t.now() + HOUR,
+      legs: [{ go: { to: 'market' } }],
+    });
+    expect(shorthand.ok).toBe(false);
+    expect(shorthand.error).toBe('body-intent-incomplete');
+    expect((shorthand.data as { missing: string[] }).missing).toContain('legs[0].kind');
+    const noTravel = t.call(t.a, 'body.plan', {
+      note: 'walk over',
+      validUntil: t.now() + HOUR,
+      legs: [{ kind: 'go', to: 'market' }],
+    });
+    expect(noTravel.error).toBe('body-intent-incomplete');
+    expect((noTravel.data as { missing: string[] }).missing).toContain('legs[0].travel');
+  });
+
+  test('the refusal example is a single always-valid go leg', () => {
+    const t = bodyTown(1, { stage1: true, transit: false });
+    const plan = t.call(t.a, 'body.plan', {
+      note: 'x',
+      validUntil: t.now() + HOUR,
+      legs: [{ kind: 'go' }],
+    });
+    const example = (
+      plan.data as {
+        example: { validUntil: unknown; legs: { kind: string; to: string }[] };
+      }
+    ).example;
+    expect(example.legs).toEqual([{ kind: 'go', to: 'market', travel: { mode: 'walk' } }]);
+    // A one-hour future deadline in the town's own clock reading, valid at any instant.
+    expect(typeof example.validUntil).toBe('string');
+    expect(example.validUntil as string).toMatch(/^Day \d+ · \d\d:\d\d$/);
   });
 
   test('an unplannable step carries a neutral hint', () => {

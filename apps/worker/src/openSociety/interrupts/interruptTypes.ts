@@ -78,6 +78,12 @@ export type ResidentAttentionState = {
   /** Signals beyond a limit that did not wake anyone (shown as a count, not text). */
   readonly suppressed: number;
   readonly deliveredToday: { readonly day: number; readonly count: number };
+  /**
+   * Social checkpoint wakes actually taken today (remote private messages and face-to-face
+   * speech). It exists only in towns that set `maxSocialWakesPerDay`, keeping them apart from the
+   * general checkpoint/reflection count; an absent field is the historical single-counter town.
+   */
+  readonly socialDeliveredToday?: { readonly day: number; readonly count: number };
   /** Recently delivered `type:key` values (bounded deduplication window). */
   readonly delivered: readonly string[];
   readonly reflection: { readonly dayFraction: number; readonly lastDay?: number };

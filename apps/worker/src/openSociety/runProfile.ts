@@ -1,5 +1,5 @@
 import { createOpenSocietyManifest } from './manifest';
-import { TOWN_LIFE_INTERRUPTS } from './townLifeTerms';
+import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -194,8 +194,11 @@ export function townV2LifeFeatures(districts = 1) {
   return {
     ...townV2BodyFeatures(districts),
     ...TOWN_V2_LIFE,
-    // `--life` towns only: remote private messages wait for sleep to end, and social wakes are
-    // capped at six a day. `TOWN_V2_BODY` and a plain `--body` town keep the stage 1 terms.
+    // `--life` towns only: remote private messages wait for sleep to end and social wakes are
+    // capped at six a day; the friendly leg/routine input tier is recorded in the body and routine
+    // policies. `TOWN_V2_BODY` and a plain `--body` town keep the stage 1 terms.
+    body: TOWN_LIFE_BODY,
+    routines: TOWN_LIFE_ROUTINES,
     interrupts: TOWN_LIFE_INTERRUPTS,
   };
 }

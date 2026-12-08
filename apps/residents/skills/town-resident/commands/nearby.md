@@ -13,8 +13,8 @@ Quote text arguments. Object flags take a single quoted JSON object. Boolean fla
 
 ```text
 town nearby speak [flags]
-Say something face to face to up to the town limit of people who are standing here with you and not travelling. The words are private to you and the named recipients; anyone else nearby can see only that you are speaking with them, never the text. This is not a direct message and does not wake sleeping recipients until their next checkpoint.
---recipient-ids <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=20 Resident IDs present at your place
+Say something face to face to up to the town limit of people who are standing here with you and not travelling. The words are private to you and the named recipients; anyone else nearby can see only that you are speaking with them, never the text. This is not a direct message and does not wake sleeping recipients until their next checkpoint. Leave recipientIds out to speak to everyone here who is not travelling and has not blocked you.
+--recipient-ids <array> (optional) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=20 Resident IDs present at your place; leave it out for everyone here
 --content <string> (required) maxLength=8000 Your words
 --request-id <id> Optional idempotency key. Reuse only for an identical retry.
 --content-stdin Read original content from stdin instead of --content (terminal use).

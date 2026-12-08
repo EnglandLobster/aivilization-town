@@ -16,6 +16,7 @@ import type { OpenSocietyManifest, OpenSocietyState, ResidentExperience } from '
 import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
 import { ToolRefusal } from './arguments';
+import { medicalReviewFact } from './facts/factIndex';
 
 export function dispatchOpenWorldCommand(input: {
   enterpriseAuthorization?: ControlAuthorizationPort;
@@ -78,6 +79,13 @@ export function executeOpenWorldTool(input: {
   });
   const rejected = events.find((event) => event.type === 'ActionRejected');
   const next = applyOpenSocietyEffects(input.state, { worldEvents: events });
+  // attested-reviews-v1: a completed consultation points its own patient at the fact they may
+  // review. A rejected visit has no charge, so this is absent; a town without the policy never
+  // gets the key at all.
+  const reviewFact =
+    input.state.attestedReviews === undefined || definition.commandType !== 'AgentSeeDoctor'
+      ? undefined
+      : medicalReviewFact(events, input.actorId);
   return {
     effects: {
       worldEvents: events,
@@ -99,6 +107,7 @@ export function executeOpenWorldTool(input: {
       ...(next.world.residentRest ? { rest: ownRestContext(next.world, input.actorId) } : {}),
       ...(next.world.residentStudy ? { study: ownStudyContext(next.world, input.actorId) } : {}),
       ...(next.world.residentLabor ? { labor: ownLaborContext(next.world, input.actorId) } : {}),
+      ...(reviewFact === undefined ? {} : { reviewFact }),
     },
   };
 }

@@ -313,11 +313,26 @@ export function executeCommerceTool(
             : name === 'payments.transfer'
               ? { transferred: true, amount: args.amount, to: args.targetId }
               : after.requests[id];
+  // attested-reviews-v1: the buyer's own completed order is a fact they may review. The receipt
+  // only points at it (no rating, no advice), and a town without the policy never sees the key.
+  const settledOrder = group === 'orders' ? after.orders[id] : undefined;
+  const reviewFact =
+    state.attestedReviews !== undefined &&
+    (name === 'orders.confirm' || name === 'orders.buy-now') &&
+    settledOrder !== undefined &&
+    settledOrder.status === 'completed' &&
+    settledOrder.buyerId === actorId
+      ? { kind: 'order' as const, sourceId: settledOrder.id, attachWith: 'reviews.attach' as const }
+      : undefined;
+  const base =
+    confirmed?.servedOnSite && confirmed.kind === 'goods'
+      ? { order: data, ate: { commodity: confirmed.commodity, quantity: confirmed.quantity } }
+      : data;
   return {
     data:
-      confirmed?.servedOnSite && confirmed.kind === 'goods'
-        ? { order: data, ate: { commodity: confirmed.commodity, quantity: confirmed.quantity } }
-        : data,
+      reviewFact === undefined
+        ? base
+        : { ...(base as Readonly<Record<string, unknown>>), reviewFact },
     effects: { worldEvents },
   };
 }

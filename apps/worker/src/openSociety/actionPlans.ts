@@ -124,6 +124,7 @@ export function parseActionPlanStep(
       `plan-step-not-plannable:${route}; plannable: ${[...PLANNABLE[version]]
         .map(typed ? capabilityFunctionName : residentCapabilityRoute)
         .join(', ')}${UNPLANNABLE_HINTS[definition.name] ?? ''}`,
+      { hint: 'Call this single-step action directly instead of placing it in a plan.' },
     );
   const supported = PLACEHOLDERS[definition.name] ?? {};
   const placeholders = Object.fromEntries(

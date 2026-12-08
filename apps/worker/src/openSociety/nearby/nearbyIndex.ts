@@ -257,6 +257,33 @@ function latestStatementsAt(
 }
 
 /**
+ * Residents physically at one place now, in the town's one arrival order (ties by ID). The
+ * viewer is left out when `excludeResidentId` is given. A look caps this at `maxPeople`; the
+ * speaker selection needs the complete list to decide whether everyone there fits.
+ */
+export function presentResidentIdsAt(
+  state: OpenSocietyState,
+  locationId: string,
+  excludeResidentId?: string,
+): readonly string[] {
+  const now = state.world.clock.now;
+  const index = presenceIndexAfter(state);
+  return (index.byLocation[locationId] ?? [])
+    .filter(
+      (residentId) =>
+        residentId !== excludeResidentId && presentAtPlace(state, residentId, locationId, now),
+    )
+    .flatMap((residentId) => {
+      const presence = state.residents[residentId]?.presence;
+      return presence === undefined || presence.locationId !== locationId
+        ? []
+        : [{ residentId, arrivedAt: presence.arrivedAt }];
+    })
+    .sort(compareNearbyPresence)
+    .map((entry) => entry.residentId);
+}
+
+/**
  * People at one place, capped and in arrival order. `excludeResidentId` is used by a look so the
  * viewer is not listed among the people around them; the totals then count the same filtered set.
  * A place that does not exist is `undefined`; a known empty place is an empty view.
@@ -269,21 +296,14 @@ export function nearbyAt(
   const policy = state.nearby;
   if (policy === undefined) return undefined;
   const now = state.world.clock.now;
-  const index = presenceIndexAfter(state);
-  const presentIds = new Set(
-    (index.byLocation[locationId] ?? []).filter(
-      (residentId) =>
-        residentId !== excludeResidentId && presentAtPlace(state, residentId, locationId, now),
-    ),
+  const candidates = presentResidentIdsAt(state, locationId, excludeResidentId).map(
+    (residentId) => ({
+      residentId,
+      arrivedAt: state.residents[residentId]!.presence!.arrivedAt,
+    }),
   );
-  const candidates = [...presentIds]
-    .flatMap((residentId) => {
-      const presence = state.residents[residentId]?.presence;
-      return presence === undefined || presence.locationId !== locationId
-        ? []
-        : [{ residentId, arrivedAt: presence.arrivedAt }];
-    })
-    .sort(compareNearbyPresence);
+  const presentIds = new Set(candidates.map((candidate) => candidate.residentId));
+
   const speaking = latestStatementsAt(state, locationId, now);
   const people: NearbyPerson[] = candidates.slice(0, policy.maxPeople).map((person) => {
     const statement = speaking.get(person.residentId);

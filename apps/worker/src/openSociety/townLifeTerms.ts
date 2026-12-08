@@ -3,9 +3,11 @@ import type {
   OpenAgentCityLedgersPolicy,
   OpenAgentFollowPolicy,
   OpenAgentHouseholdPolicy,
+  OpenAgentInterruptsPolicy,
   OpenAgentMoodPolicy,
   OpenAgentNearbyPolicy,
 } from '@aivilization/agent-runtime';
+import { TOWN_BODY_TERMS } from './townBodyTerms';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -56,3 +58,21 @@ export const TOWN_LIFE_TERMS = {
     succession: ['succession', 'partner', 'kin-equal', 'custody'],
   } satisfies OpenAgentHouseholdPolicy,
 } as const;
+
+/**
+ * The interrupt terms a `--life` town is founded with (see `townV2LifeFeatures`). They are the
+ * stage 1 defaults plus two life-layer choices, so a town founded without them (including every
+ * `--body` town, `TOWN_V2_BODY` and `TOWN_BODY_TERMS`) keeps its manifest byte-for-byte:
+ *
+ * - a remote private message waits for the natural end of the recipient's sleep; emergency
+ *   signals (body thresholds, illness, food-out) still wake at once;
+ * - social wakes (remote private messages and face-to-face speech) are capped at six a day,
+ *   below the twelve general checkpoints; overflow is queued and counted as suppressed.
+ *
+ * Evidence level: `脚本` (scripted tests), like every stage 1 and 2 deliverable.
+ */
+export const TOWN_LIFE_INTERRUPTS: OpenAgentInterruptsPolicy = {
+  ...TOWN_BODY_TERMS.interrupts,
+  deferRemoteMessagesDuringSleep: true,
+  maxSocialWakesPerDay: 6,
+};

@@ -593,9 +593,12 @@ test('routine completeness lists every missing term and refuses disabled or over
   const t = town();
   const missing = t.refusal(() => t.tool(t.a, 'routines.set', { kind: 'commute-work' }));
   expect(missing.reason).toBe('routine-spec-incomplete');
+  // A one-district town has no transit, so walking is the only mode and is filled in for the
+  // resident; every real term is still required.
   expect(new Set(missing.data!.missing as string[])).toEqual(
-    new Set(['leaveAt', 'workUntil', 'occupationName', 'placeId', 'travelMode']),
+    new Set(['leaveAt', 'workUntil', 'occupationName', 'placeId']),
   );
+  expect(missing.data!.example).toMatchObject({ kind: 'commute-work' });
 
   const disabled = t.refusal(() =>
     t.tool(t.a, 'routines.set', {

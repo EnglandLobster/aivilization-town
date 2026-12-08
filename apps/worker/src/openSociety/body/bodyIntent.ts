@@ -63,6 +63,40 @@ const legKind = (leg: Record<string, unknown>): LegKind | undefined =>
     ? (leg.kind as LegKind)
     : undefined;
 
+/**
+ * The single-key shorthand a model naturally writes (`{ go: { to: 'workshop' } }`) is the same leg
+ * as `{ kind: 'go', to: 'workshop' }`. Only an object with exactly one leg-kind key is rewritten;
+ * every other shape is left untouched for `inspect` to report. This changes the shape, never a term.
+ */
+function normalizeLeg(raw: unknown): unknown {
+  if (!isRecord(raw) || 'kind' in raw) return raw;
+  const keys = Object.keys(raw);
+  if (keys.length !== 1) return raw;
+  const kind = keys[0]!;
+  const value = raw[kind];
+  if (!(LEG_KINDS as readonly string[]).includes(kind) || !isRecord(value)) return raw;
+  return { ...value, kind };
+}
+
+/**
+ * A `go` leg in a one-district town with no public transport has one mode: walking. The term is
+ * filled in only when it is missing; a town with transit still requires the resident to choose.
+ */
+function withTownTravelDefault(leg: unknown, hasTransit: boolean): unknown {
+  if (!isRecord(leg) || legKind(leg) !== 'go' || 'travel' in leg || hasTransit) return leg;
+  return { ...leg, travel: { mode: 'walk' } };
+}
+
+/** The compact intent shape attached to `body-intent-incomplete`, which changes no term. */
+const BODY_INTENT_EXAMPLE = {
+  note: 'Why you are going',
+  validUntil: '18:00',
+  legs: [
+    { kind: 'go', to: 'workshop', travel: { mode: 'walk' } },
+    { kind: 'sleep', until: '07:00' },
+  ],
+} as const;
+
 type Structure = {
   readonly missing: string[];
   readonly invalid: string[];
@@ -226,7 +260,7 @@ export function validateBodyIntent(
       ok: false,
       reason: 'body-intent-incomplete',
       facts: { missing: ['legs'] },
-      data: { missing: ['legs'] },
+      data: { missing: ['legs'], example: BODY_INTENT_EXAMPLE },
     };
   }
   if (input.legs.length < 1 || input.legs.length > policy.maxLegs) {
@@ -237,7 +271,9 @@ export function validateBodyIntent(
       data: { legs: input.legs.length, maxLegs: policy.maxLegs },
     };
   }
-  input.legs.forEach((raw, index) => {
+  const hasTransit = state.world.publicTransit !== undefined;
+  const legsInput = input.legs.map((raw) => withTownTravelDefault(normalizeLeg(raw), hasTransit));
+  legsInput.forEach((raw, index) => {
     if (!isRecord(raw)) {
       structure.invalid.push(`legs[${index}]`);
       return;
@@ -249,9 +285,13 @@ export function validateBodyIntent(
       ok: false,
       reason: structure.missing.length ? 'body-intent-incomplete' : 'body-intent-invalid',
       facts: { missing: structure.missing, invalid: structure.invalid },
-      data: { missing: structure.missing, invalid: structure.invalid },
+      data: {
+        missing: structure.missing,
+        invalid: structure.invalid,
+        ...(structure.missing.length ? { example: BODY_INTENT_EXAMPLE } : {}),
+      },
     };
-  const legs = input.legs as unknown as readonly BodyLeg[];
+  const legs = legsInput as unknown as readonly BodyLeg[];
   const validUntil = resolveTownTime(input.validUntil, now, dayLengthMs);
   if (
     validUntil === undefined ||

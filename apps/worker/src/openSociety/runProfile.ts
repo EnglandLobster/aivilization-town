@@ -1,4 +1,5 @@
 import { createOpenSocietyManifest } from './manifest';
+import { TOWN_LIFE_INTERRUPTS } from './townLifeTerms';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -190,7 +191,13 @@ export const TOWN_V2_LIFE = {
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /** The stage 1 body bundle and the stage 2 life bundle together; transit cancellation joins at two districts. */
 export function townV2LifeFeatures(districts = 1) {
-  return { ...townV2BodyFeatures(districts), ...TOWN_V2_LIFE };
+  return {
+    ...townV2BodyFeatures(districts),
+    ...TOWN_V2_LIFE,
+    // `--life` towns only: remote private messages wait for sleep to end, and social wakes are
+    // capped at six a day. `TOWN_V2_BODY` and a plain `--body` town keep the stage 1 terms.
+    interrupts: TOWN_LIFE_INTERRUPTS,
+  };
 }
 export function createTownManifest(
   input: {

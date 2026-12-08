@@ -16,6 +16,7 @@ import {
   dayIndexAt,
   parseClockMinutes,
   routineDayLength,
+  routineSpecExample,
   routineSpecProblems,
   suppliesRoutineTerms,
 } from './routineSpec';
@@ -95,7 +96,11 @@ function assertKindEnabled(policy: OpenAgentRoutinesPolicy, kind: string): void 
 function assertSpec(spec: RoutineSpec, policy: OpenAgentRoutinesPolicy): void {
   assertKindEnabled(policy, spec.kind);
   const problems = routineSpecProblems(spec, policy);
-  if (problems.length) throw new ToolRefusal('routine-spec-incomplete', { missing: problems });
+  if (problems.length)
+    throw new ToolRefusal('routine-spec-incomplete', {
+      missing: problems,
+      example: routineSpecExample(spec.kind),
+    });
 }
 
 /** A same-day `commute-work` window may not overlap another live one of the same resident. */
@@ -116,10 +121,23 @@ function assertNoOverlap(
   }
 }
 
-function buildSpecFromArgs(args: Readonly<Record<string, unknown>>, kind: string): RoutineSpec {
-  const built = buildRoutineSpec(kind, args);
+function buildSpecFromArgs(
+  state: OpenSocietyState,
+  args: Readonly<Record<string, unknown>>,
+  kind: string,
+): RoutineSpec {
+  // A one-district town with no public transport has one way to get there: walking. In a town with
+  // transit the resident still chooses the mode, so the term stays required there.
+  const defaultsWalk =
+    (kind === 'sleep' || kind === 'commute-work') &&
+    args.travelMode === undefined &&
+    state.world.publicTransit === undefined;
+  const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
-    throw new ToolRefusal('routine-spec-incomplete', { missing: built.problems });
+    throw new ToolRefusal('routine-spec-incomplete', {
+      missing: built.problems,
+      example: routineSpecExample(kind),
+    });
   return built.spec;
 }
 
@@ -219,7 +237,7 @@ export function executeRoutineTool(
       assertRevision(existing, expected);
       const spec =
         kindArg !== undefined || suppliesRoutineTerms(args)
-          ? buildSpecFromArgs(args, kindArg ?? existing.spec.kind)
+          ? buildSpecFromArgs(state, args, kindArg ?? existing.spec.kind)
           : existing.spec;
       assertSpec(spec, policy);
       assertNoOverlap(routines, spec, existing.id);
@@ -243,8 +261,11 @@ export function executeRoutineTool(
     if (routines.length >= policy.maxRoutines)
       throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
     if (kindArg === undefined)
-      throw new ToolRefusal('routine-spec-incomplete', { missing: ['kind'] });
-    const spec = buildSpecFromArgs(args, kindArg);
+      throw new ToolRefusal('routine-spec-incomplete', {
+        missing: ['kind'],
+        example: routineSpecExample('sleep'),
+      });
+    const spec = buildSpecFromArgs(state, args, kindArg);
     assertSpec(spec, policy);
     assertNoOverlap(routines, spec, undefined);
     const generated = `routine-${digest([actorId, at, state.revision, routines.length, kindArg]).slice(0, 16)}`;
@@ -269,7 +290,11 @@ export function executeRoutineTool(
 
   if (name === 'routines.confirm') {
     const id = stringArg(args, 'id');
-    if (id === '') throw new ToolRefusal('routine-spec-incomplete', { missing: ['id'] });
+    if (id === '')
+      throw new ToolRefusal('routine-spec-incomplete', {
+        missing: ['id'],
+        example: { id: 'routine-id', expectedRevision: 1 },
+      });
     if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
     const existing = requireRoutine(resident, actorId, id);
     if (existing.status !== 'draft') throw new ToolRefusal('routine-not-draft');
@@ -278,6 +303,7 @@ export function executeRoutineTool(
     const spec =
       args.kind !== undefined || suppliesRoutineTerms(args)
         ? buildSpecFromArgs(
+            state,
             args,
             args.kind === undefined ? existing.spec.kind : stringArg(args, 'kind'),
           )
@@ -305,7 +331,11 @@ export function executeRoutineTool(
   }
 
   const id = stringArg(args, 'id');
-  if (id === '') throw new ToolRefusal('routine-spec-incomplete', { missing: ['id'] });
+  if (id === '')
+    throw new ToolRefusal('routine-spec-incomplete', {
+      missing: ['id'],
+      example: { id: 'routine-id' },
+    });
   if (!validInformationId(id)) throw new ToolRefusal('invalid-routine-id');
   const existing = requireRoutine(resident, actorId, id);
   const expected = expectedRevision(args, false);

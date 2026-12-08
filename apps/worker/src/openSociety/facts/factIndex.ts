@@ -36,6 +36,53 @@ export type ReviewFactIndex = {
 
 export const emptyReviewFactIndex = (): ReviewFactIndex => ({ records: {} });
 
+/**
+ * What a command receipt may say about a reviewable fact the caller has just created: a pointer
+ * only. It names no rating, carries no advice and is returned to nobody but the party itself.
+ */
+export type ReviewFactHint = {
+  readonly kind: ReviewedFactKind;
+  readonly sourceId: string;
+  readonly attachWith: 'reviews.attach';
+};
+
+/**
+ * The medical fact one patient's own visit recorded in a commit, read from the same event
+ * precedence the index uses, so the returned `sourceId` is exactly the one `reviews.attach`
+ * accepts. A facility care charge already describes the visit; the older charge events are only a
+ * fallback when it is absent.
+ */
+export function medicalReviewFact(
+  events: readonly WorldEvent[],
+  patientId: string,
+): ReviewFactHint | undefined {
+  const careCharges = events.filter(
+    (event): event is Extract<WorldEvent, { type: 'PremisesFacilityUsePaid' }> =>
+      event.type === 'PremisesFacilityUsePaid' && event.payload.station === 'careStations',
+  );
+  const ownCare = careCharges.find((event) => event.payload.userId === patientId);
+  if (ownCare !== undefined)
+    return { kind: 'medical', sourceId: ownCare.id, attachWith: 'reviews.attach' };
+  if (careCharges.length > 0) return undefined;
+  const treated = events.find(
+    (event): event is Extract<WorldEvent, { type: 'MedicalTreatmentCharged' }> =>
+      event.type === 'MedicalTreatmentCharged' &&
+      event.payload.agentId === patientId &&
+      event.payload.reason !== 'household-care-payment',
+  );
+  if (treated !== undefined)
+    return { kind: 'medical', sourceId: treated.id, attachWith: 'reviews.attach' };
+  // The index records a public care charge only when no treatment charge exists in the commit.
+  if (events.some((event) => event.type === 'MedicalTreatmentCharged')) return undefined;
+  const publicCare = events.find(
+    (event): event is Extract<WorldEvent, { type: 'PublicCareCharged' }> =>
+      event.type === 'PublicCareCharged' && event.payload.agentId === patientId,
+  );
+  return publicCare === undefined
+    ? undefined
+    : { kind: 'medical', sourceId: publicCare.id, attachWith: 'reviews.attach' };
+}
+
 function add(records: Map<string, ReviewFactRecord>, record: ReviewFactRecord): void {
   records.set(factKey(record), record);
 }

@@ -106,6 +106,18 @@ export type OpenAgentInterruptsPolicy = {
     readonly energy: number;
     readonly health: number;
   };
+  /**
+   * A remote private message waits for the natural end of the recipient's sleep instead of
+   * cutting it at the next checkpoint. Emergency signals (body thresholds, illness, hunger) are
+   * never deferred. Absent keeps the historical checkpoint delivery.
+   */
+  readonly deferRemoteMessagesDuringSleep?: boolean;
+  /**
+   * Social checkpoint wakes (a remote private message or face-to-face speech) per resident per
+   * day, in addition to `maxCheckpointWakesPerDay`; the effective cap is the lower of the two.
+   * Absent keeps `maxCheckpointWakesPerDay` as the only cap.
+   */
+  readonly maxSocialWakesPerDay?: number;
 };
 /**
  * `resident-readable-time-v1`: a town with a calendar also shows `Day N · HH:MM` beside simulated
@@ -416,7 +428,12 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.interrupts.bodyThresholds.satiety,
           policy.interrupts.bodyThresholds.energy,
           policy.interrupts.bodyThresholds.health,
-        ].some((value) => !Number.isFinite(value) || value < 0))) ||
+        ].some((value) => !Number.isFinite(value) || value < 0) ||
+        (policy.interrupts.deferRemoteMessagesDuringSleep !== undefined &&
+          typeof policy.interrupts.deferRemoteMessagesDuringSleep !== 'boolean') ||
+        (policy.interrupts.maxSocialWakesPerDay !== undefined &&
+          (!Number.isSafeInteger(policy.interrupts.maxSocialWakesPerDay) ||
+            policy.interrupts.maxSocialWakesPerDay < 0)))) ||
     (policy.readableTime !== undefined &&
       policy.readableTime.version !== RESIDENT_READABLE_TIME_POLICY_VERSION) ||
     (policy.nearby !== undefined &&

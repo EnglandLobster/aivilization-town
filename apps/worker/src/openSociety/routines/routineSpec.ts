@@ -168,6 +168,45 @@ export function routineSpecProblems(
   return problems;
 }
 
+/**
+ * A compact, directly usable example of the flat arguments one routine kind needs, attached to a
+ * `routine-spec-incomplete` refusal so a model can copy the shape instead of guessing field names.
+ * It is a shape sample only: destinations, prices and counterparts are still the resident's choice.
+ */
+export function routineSpecExample(kind: string): Readonly<Record<string, unknown>> {
+  switch (kind) {
+    case 'eat':
+      return {
+        kind: 'eat',
+        whenSatietyBelow: 40,
+        foods: ['Apple'],
+        quantityPerMeal: 1,
+      };
+    case 'commute-work':
+      return {
+        kind: 'commute-work',
+        leaveAt: '08:00',
+        workUntil: '17:00',
+        occupationName: 'maker',
+        placeId: 'workshop',
+        travelMode: 'walk',
+      };
+    case 'watch':
+      return { kind: 'watch', commodity: 'Apple', side: 'buy', crosses: 'below', value: 3 };
+    case 'open-shop':
+      return {
+        kind: 'open-shop',
+        offerId: 'offer-id',
+        restockFromStockId: 'stock-id',
+        quantity: 1,
+        at: '09:00',
+      };
+    case 'sleep':
+    default:
+      return { kind: 'sleep', triggerAt: '23:00', until: '07:00', travelMode: 'walk' };
+  }
+}
+
 const optionalString = (
   args: Readonly<Record<string, unknown>>,
   name: string,

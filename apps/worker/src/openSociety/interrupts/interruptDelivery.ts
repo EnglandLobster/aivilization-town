@@ -1,4 +1,4 @@
-import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
+import type { OpenAgentPolicy, OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
 import type {
   OpenSocietyEffects,
   OpenSocietyState,
@@ -12,8 +12,22 @@ import type {
   InterruptUrgency,
   ResidentAttentionState,
 } from './interruptTypes';
-import { nextCheckpointAt, townDayIndex } from './checkpoints';
+import { deferredMessageWakeAt, nextCheckpointAt, townDayIndex } from './checkpoints';
 import { startedFrom, stopIntent } from '../body/bodyContract';
+
+/** A private message from elsewhere: the only signal `deferRemoteMessagesDuringSleep` defers. */
+const isRemoteMessage = (type: string, key: string): boolean =>
+  type === 'addressed' && key.startsWith('message:');
+
+/** A remote private message or face-to-face speech: what `maxSocialWakesPerDay` counts. */
+const isSocialWake = (type: string, key: string): boolean =>
+  type === 'in-person' || isRemoteMessage(type, key);
+
+/** The social cap, never above the town's overall checkpoint budget. */
+const socialWakeCap = (policy: OpenAgentInterruptsPolicy): number =>
+  policy.maxSocialWakesPerDay === undefined
+    ? policy.maxCheckpointWakesPerDay
+    : Math.min(policy.maxCheckpointWakesPerDay, policy.maxSocialWakesPerDay);
 
 /** How many recently delivered keys are remembered per resident (bounded deduplication). */
 const deliveredWindow = (policy: OpenAgentPolicy): number =>
@@ -147,11 +161,25 @@ export function withInterruptSignals(
     )
       continue;
     const base = Math.max(at, signal.detectedAt);
+    // A remote private message does not cut a sleep short: it waits for the natural end. Emergency
+    // sources are `immediate` and never reach this branch.
+    const deferred =
+      signal.urgency === 'next-checkpoint' && isRemoteMessage(signal.type, signal.key)
+        ? deferredMessageWakeAt(
+            state,
+            policy.interrupts,
+            signal.residentId,
+            base,
+            clock.wakeGridQuantumMs,
+          )
+        : undefined;
     const deliverAt =
       signal.urgency === 'immediate'
         ? align(base, clock.wakeGridQuantumMs)
-        : (nextCheckpointAt(state, signal.residentId, base, clock) ??
+        : (deferred ??
+          nextCheckpointAt(state, signal.residentId, base, clock) ??
           align(base, clock.wakeGridQuantumMs));
+
     // `day` is the delivery day, used for reservation checks only. Never replace the persisted
     // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
@@ -190,7 +218,10 @@ export function withInterruptSignals(
         );
         if (
           signal.urgency === 'next-checkpoint' &&
-          used + pendingInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
+          used + pendingInstants.size >=
+            (isSocialWake(signal.type, signal.key)
+              ? socialWakeCap(policy.interrupts)
+              : policy.interrupts.maxCheckpointWakesPerDay)
         )
           throttled = true;
       } else if (signal.urgency === 'next-checkpoint' || signal.type === 'in-person') {
@@ -210,7 +241,10 @@ export function withInterruptSignals(
         );
         if (
           !reservedInstants.has(deliverAt) &&
-          used + reservedInstants.size >= policy.interrupts.maxCheckpointWakesPerDay
+          used + reservedInstants.size >=
+            (isSocialWake(signal.type, signal.key)
+              ? socialWakeCap(policy.interrupts)
+              : policy.interrupts.maxCheckpointWakesPerDay)
         )
           throttled = true;
       }

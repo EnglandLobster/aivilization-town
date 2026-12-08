@@ -6,7 +6,7 @@ import { pageItems, stringArg, stringArrayArg, ToolRefusal } from '../arguments'
 import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
 import { emptyInPersonState, type InPersonState, type InPersonStatement } from './nearbyTypes';
-import { nearbyAt } from './nearbyIndex';
+import { nearbyAt, presentResidentIdsAt } from './nearbyIndex';
 
 /**
  * Stage 2 presence tools (`resident-nearby-v1`): a bounded public look, a face-to-face statement
@@ -26,7 +26,7 @@ export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'nearby.speak',
-    'Say something face to face to up to the town limit of people who are standing here with you and not travelling. The words are private to you and the named recipients; anyone else nearby can see only that you are speaking with them, never the text. This is not a direct message and does not wake sleeping recipients until their next checkpoint.',
+    'Say something face to face to up to the town limit of people who are standing here with you and not travelling. The words are private to you and the named recipients; anyone else nearby can see only that you are speaking with them, never the text. This is not a direct message and does not wake sleeping recipients until their next checkpoint. Leave recipientIds out to speak to everyone here who is not travelling and has not blocked you.',
     true,
     {
       recipientIds: {
@@ -34,11 +34,11 @@ export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
         items: { type: 'string' },
         minItems: 1,
         maxItems: 20,
-        description: 'Resident IDs present at your place',
+        description: 'Resident IDs present at your place; leave it out for everyone here',
       },
       content: text('Your words'),
     },
-    ['recipientIds', 'content'],
+    ['content'],
   ),
   tool(
     'nearby.speech',
@@ -105,17 +105,32 @@ export function executeNearbyTool(
   }
   if (name !== 'nearby.speak') throw new ToolRefusal('unknown-nearby-tool');
   const policy = state.nearby;
-  const recipientIds = [...new Set(stringArrayArg(args, 'recipientIds'))];
+  // Left out means "everyone here I may speak to"; an explicit empty list stays a refusal.
+  const autoRecipients = args.recipientIds === undefined;
+  const recipientIds = autoRecipients
+    ? presentResidentIdsAt(state, locationId, actorId).filter(
+        (residentId) =>
+          state.residents[residentId]?.deceased === undefined &&
+          !communicationBlocked(state.communication, residentId, actorId),
+      )
+    : [...new Set(stringArrayArg(args, 'recipientIds'))];
+  if (autoRecipients && recipientIds.length === 0) throw new ToolRefusal('no-one-nearby');
   if (recipientIds.length === 0) throw new ToolRefusal('no-recipients');
   if (recipientIds.length > policy.maxSpeakingTo)
-    throw new ToolRefusal('too-many-recipients', {
-      maxSpeakingTo: policy.maxSpeakingTo,
-    });
+    throw new ToolRefusal(
+      autoRecipients ? 'nearby-speak-recipients-required' : 'too-many-recipients',
+      {
+        maxSpeakingTo: policy.maxSpeakingTo,
+        ...(autoRecipients ? { nearbyResidentIds: recipientIds } : {}),
+      },
+    );
   const content = stringArg(args, 'content');
   if (content.trim().length === 0) throw new ToolRefusal('empty-statement');
   if (content.length > policy.maxSpokenChars)
     throw new ToolRefusal('statement-too-long', {
+      currentChars: content.length,
       maxSpokenChars: policy.maxSpokenChars,
+      overBy: content.length - policy.maxSpokenChars,
     });
   for (const recipientId of recipientIds) {
     if (recipientId === actorId) throw new ToolRefusal('cannot-speak-to-self');

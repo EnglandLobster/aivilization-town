@@ -3,7 +3,20 @@ import { effectiveController } from '@aivilization/authority';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
 import { MENTION } from './publicRegistries';
-import { nextCheckpointAt } from './interrupts/checkpoints';
+import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
+
+/**
+ * A wake still owed to a remote private message (`message:ID`, or the interrupt hook's
+ * `interrupt:addressed:message:ID`). These are the only wakes `deferRemoteMessagesDuringSleep`
+ * moves to the end of a sleep; face-to-face speech and every other addressed request keep their
+ * own pacing.
+ */
+function isRemoteMessageWake(reason: string | undefined): boolean {
+  return (
+    reason !== undefined &&
+    (reason.startsWith('message:') || reason.startsWith('interrupt:addressed:message:'))
+  );
+}
 
 /**
  * When a direct message should wake its recipient. Without a pacing policy this is the arrival
@@ -25,13 +38,22 @@ export function messageWakeAt(
   // beginTurn names turns `turn-${ordinal}-${actorId}` with the same ordinal it records here.
   const lastTurn = state.turns[`turn-${resident.lastTurnOrdinal}-${resident.actorId}`];
   const busyUntil = pacing.deferDuringActivity
-    ? policy.interrupts === undefined
-      ? residentBusyUntil(state, resident.actorId)
-      : (nextCheckpointAt(state, resident.actorId, at, {
-          ...(policy.wakeGrid === undefined
-            ? {}
-            : { wakeGridQuantumMs: policy.wakeGrid.quantumMs }),
-        }) ?? residentBusyUntil(state, resident.actorId))
+    ? ((isRemoteMessageWake(resident.wakeReason)
+        ? deferredMessageWakeAt(
+            state,
+            policy.interrupts,
+            resident.actorId,
+            at,
+            policy.wakeGrid?.quantumMs,
+          )
+        : undefined) ??
+      (policy.interrupts === undefined
+        ? residentBusyUntil(state, resident.actorId)
+        : (nextCheckpointAt(state, resident.actorId, at, {
+            ...(policy.wakeGrid === undefined
+              ? {}
+              : { wakeGridQuantumMs: policy.wakeGrid.quantumMs }),
+          }) ?? residentBusyUntil(state, resident.actorId))))
     : 0;
   return Math.max(at, (lastTurn?.startedAt ?? -Infinity) + pacing.minIntervalMs, busyUntil);
 }

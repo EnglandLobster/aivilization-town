@@ -1,9 +1,11 @@
 import { advanceElapsedPhysiology } from '@aivilization/society';
 import type { WorldProjection } from '@aivilization/world';
+import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
 import type { OpenSocietyState } from '../types';
 import type { InterruptClock } from './interruptTypes';
 import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
 import { nextRoutineBoundary } from '../routines/routineBoundary';
+import { residentActivityStage } from '../body/activityStage';
 
 /** A readable-time day is read from the town calendar; this is only a fallback horizon. */
 const LOOKAHEAD_PER_DAY = 24 * 60 * 60 * 1000;
@@ -119,7 +121,46 @@ export function residentBodyThresholds(
 }
 
 /**
- * The next safe point at which a running activity may hand control back. With
+ * The natural end of the resident's current sleep, or `undefined` when they are not asleep now.
+ * Read only from committed facts: an explicit rest session's `until`, and the legacy body activity
+ * window. Both may exist for the same sleep; the later end wins, because the body is asleep until
+ * the last of them ends.
+ */
+export function sleepEndAt(
+  state: OpenSocietyState,
+  actorId: string,
+  now: number,
+): number | undefined {
+  if (residentActivityStage(state, actorId).stage !== 'sleeping') return undefined;
+  const restId = state.world.residentRest?.activeByActor[actorId];
+  const rest = restId === undefined ? undefined : state.world.residentRest?.sessions[restId];
+  const restEnd =
+    rest !== undefined && rest.status === 'active' && rest.until > now ? rest.until : undefined;
+  const activityEnd = state.world.activityTimeByAgent[actorId]?.availableAt;
+  const activity = activityEnd !== undefined && activityEnd > now ? activityEnd : undefined;
+  const end = Math.max(restEnd ?? 0, activity ?? 0);
+  return end > now ? end : undefined;
+}
+
+/**
+ * `deferRemoteMessagesDuringSleep`: a remote private message waits until the recipient's sleep
+ * ends naturally, aligned to the wake grid, instead of cutting the sleep at the next checkpoint.
+ * Emergency sources never consult this. `undefined` when the option is off or the recipient is
+ * awake, so every other town keeps the historical delivery instant.
+ */
+export function deferredMessageWakeAt(
+  state: OpenSocietyState,
+  policy: OpenAgentInterruptsPolicy | undefined,
+  actorId: string,
+  at: number,
+  quantumMs: number | undefined,
+): number | undefined {
+  if (policy?.deferRemoteMessagesDuringSleep !== true) return undefined;
+  const end = sleepEndAt(state, actorId, at);
+  return end === undefined ? undefined : alignTo(end, quantumMs);
+}
+
+/** The next safe point at which a running activity may hand control back. With
  * `resident-interrupts-v1`:
  *
  * - waiting for a booked transit departure: now (a waiter may cancel at any instant);

@@ -7,6 +7,7 @@ import {
   type MoneyFlowProvider,
 } from '@aivilization/worker';
 import { resolveResidentListener, type ResidentListenerOptions } from '../residentListener';
+import { observerProviders } from './providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './routes';
 
 export type ObserverAsset = {
@@ -66,17 +67,19 @@ export async function startObserverServer(options: ObserverServerOptions) {
     ...(options.host === undefined ? {} : { host: options.host }),
   });
   if (options.token === '') throw new Error('observer-token-required');
+  const provided =
+    options.moneyFlowProvider === undefined || options.brainLayerProvider === undefined
+      ? await observerProviders(options.root)
+      : undefined;
+  const moneyFlowProvider = options.moneyFlowProvider ?? provided?.moneyFlowProvider;
+  const brainLayerProvider = options.brainLayerProvider ?? provided?.brainLayerProvider;
   const observer = createTownObserver({
     root: options.root,
     ...(options.keyframeEveryCommits === undefined
       ? {}
       : { keyframeEveryCommits: options.keyframeEveryCommits }),
-    ...(options.moneyFlowProvider === undefined
-      ? {}
-      : { moneyFlowProvider: options.moneyFlowProvider }),
-    ...(options.brainLayerProvider === undefined
-      ? {}
-      : { brainLayerProvider: options.brainLayerProvider }),
+    ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
+    ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
   });
   const assets = new Map<string, ObserverAsset>();
   for (const asset of options.assets ?? []) assets.set(asset.path, asset);

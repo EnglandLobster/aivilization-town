@@ -23,7 +23,7 @@ export function createTownWebAssets(): readonly TownWebAsset[] {
   const root = fileURLToPath(directory),
     html = readFileSync(new URL('index.html', directory), 'utf8');
   return [
-    ...['/', '/ui', '/ui/'].map((path) => ({
+    ...['/', '/ui', '/ui/', '/ui/society', '/ui/society/'].map((path) => ({
       path,
       contentType: 'text/html; charset=utf-8',
       body: html,

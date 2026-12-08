@@ -34,6 +34,7 @@ import {
 } from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
+import { observerProviders } from './observer/providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './observer/routes';
 import { residentReport } from './report';
 
@@ -110,15 +111,20 @@ export async function startResidentServer(
     if (new Set(tokens).size !== tokens.length) throw Error('partition-credential-collision');
   }
   let observation: TownObserver | undefined;
+  const observerProvidersUsed =
+    options.observerProviders?.moneyFlowProvider === undefined ||
+    options.observerProviders.brainLayerProvider === undefined
+      ? await observerProviders(runtime.journal.rootDir)
+      : undefined;
+  const moneyFlowProvider =
+    options.observerProviders?.moneyFlowProvider ?? observerProvidersUsed?.moneyFlowProvider;
+  const brainLayerProvider =
+    options.observerProviders?.brainLayerProvider ?? observerProvidersUsed?.brainLayerProvider;
   const observerOf = () =>
     (observation ??= createTownObserver({
       root: runtime.journal.rootDir,
-      ...(options.observerProviders?.moneyFlowProvider === undefined
-        ? {}
-        : { moneyFlowProvider: options.observerProviders.moneyFlowProvider }),
-      ...(options.observerProviders?.brainLayerProvider === undefined
-        ? {}
-        : { brainLayerProvider: options.observerProviders.brainLayerProvider }),
+      ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
+      ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
     }));
   let report: { readonly revision: number; readonly value: unknown } | undefined;
   const handler: RequestListener = (request, response) => {

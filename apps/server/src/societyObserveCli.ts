@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createTownWebAssets } from '@aivilization/web';
-import { startObserverServer, type ObserverAsset } from '@aivilization/residents';
+import {
+  startObserverServer,
+  observerProviders,
+  type ObserverAsset,
+} from '@aivilization/residents';
 
 export const SOCIETY_OBSERVE_CLI_HELP = `society-observe --root DIR [--port 4321] [--host 127.0.0.1] [--keyframe-interval N]
 Serves the read-only society observer: GET /observer/v1/* and the /ui/society front-end entry.
@@ -69,8 +73,10 @@ export async function runSocietyObserveCli(argv: readonly string[]) {
     return;
   }
   const token = createObserverToken();
+  const providers = await observerProviders(config.options.root);
   const server = await startObserverServer({
     ...config.options,
+    ...providers,
     token,
     assets: observerAssets(),
   });

@@ -11,6 +11,7 @@ export const OBSERVER_ROUTES = [
   { method: 'GET', path: '/observer/v1/health' },
   { method: 'GET', path: '/observer/v1/timeline' },
   { method: 'GET', path: '/observer/v1/document' },
+  { method: 'GET', path: '/observer/v1/observation' },
   { method: 'GET', path: '/observer/v1/overview' },
   { method: 'GET', path: '/observer/v1/frame' },
   { method: 'GET', path: '/observer/v1/places' },
@@ -108,7 +109,16 @@ export function serveObserverRequest(input: {
     });
   else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
   else if (pathname === '/observer/v1/document') respond(200, observer.document(query));
-  else if (pathname === '/observer/v1/overview') respondWith(observer.overview(query));
+  else if (pathname === '/observer/v1/observation') {
+    // The web client's single data route: a GET-only alias of `/document`, with an explicit mode.
+    // `live` is the latest committed state; `replay` returns the keyframes for local scrubbing.
+    const requested = url.searchParams.get('mode');
+    if (requested !== null && requested !== 'live' && requested !== 'replay')
+      throw new ObserverRequestError(400, 'observer-query-invalid-mode');
+    const mode =
+      requested ?? (query.commit === undefined && query.at === undefined ? 'live' : 'replay');
+    respond(200, observer.document(query, { mode }));
+  } else if (pathname === '/observer/v1/overview') respondWith(observer.overview(query));
   else if (pathname === '/observer/v1/frame') respondWith(observer.frame(query));
   else if (pathname === '/observer/v1/places') respondWith({ places: observer.places(query) });
   else if (pathname === '/observer/v1/money-flow') respondWith(observer.moneyFlow(query));

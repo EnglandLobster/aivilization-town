@@ -13,6 +13,7 @@
  * the analysis never becomes part of a resident's decision path.
  */
 export {
+  observationFactsOfCommits,
   readObservationFacts,
   type ObservationFactsResult,
   type ObservationTownContext,

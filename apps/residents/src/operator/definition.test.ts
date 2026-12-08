@@ -17,7 +17,7 @@ async function run(
 ) {
   const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   try {
-    await definitionCommand.run({ root, positionals, values: values(overrides) });
+    await definitionCommand.run({ root, roots: [root], positionals, values: values(overrides) });
     return write.mock.calls.map((call) => String(call[0])).join('');
   } finally {
     write.mockRestore();

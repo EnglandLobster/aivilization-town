@@ -14,3 +14,4 @@ export {
 export type { ObserverResponse } from './routes';
 export { startObserverServer } from './server';
 export type { ObserverAsset, ObserverServerOptions } from './server';
+export { observerProviders, type ObserverProviderSet } from './providers';

@@ -12,7 +12,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { calculateCirculatingMoneyDelta, type EconomicAccountSector } from '@aivilization/economy';
+import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/economy';
+import { applyWorldEvent, type WorldEvent, type WorldProjection } from '@aivilization/world';
 import {
   type BopFlowCategory,
   type ObservationActivityStage,
@@ -28,6 +29,7 @@ import {
   type VitalityWealthPoint,
 } from '@aivilization/observability';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
+import { committedWorldEventFlows } from '../../moneyBoundaryFlows';
 import { residentActivityStage } from '../../body/activityStage';
 import { digest } from '../../jsonCommitments';
 import { forEachCommittedRecord } from '../../journal';
@@ -279,30 +281,6 @@ function travelModeOf(reason: string | undefined): 'walk' | 'public-transit' | '
     : 'other';
 }
 
-function boundaryCategory(
-  reason: string,
-  eventType: string,
-  sectors: ReadonlySet<string>,
-): {
-  readonly category: BopFlowCategory;
-  readonly counterparty: 'outside' | 'monetary-authority';
-} {
-  if (sectors.has('monetary-authority'))
-    return { category: 'monetary-authority', counterparty: 'monetary-authority' };
-  const lower = `${reason} ${eventType}`.toLowerCase();
-  if (/spread|fee|commission/.test(lower))
-    return { category: 'market-spread-and-fees', counterparty: 'outside' };
-  if (/medical|care|clinic|service|tuition|course|study|education/.test(lower))
-    return { category: 'services', counterparty: 'outside' };
-  if (/trade|goods|purchase|sale|order|market/.test(lower))
-    return { category: 'goods', counterparty: 'outside' };
-  if (/tax|subsid|pension|grant|relief|transfer|wage|arrival|endowment/.test(lower))
-    return { category: 'transfers', counterparty: 'outside' };
-  if (sectors.has('market') || sectors.has('external'))
-    return { category: 'goods', counterparty: 'outside' };
-  return { category: 'unclassified', counterparty: 'outside' };
-}
-
 function netBySector(entries: readonly { account: { sector: string }; amount: number }[]) {
   const net = new Map<ObservationSector, number>();
   for (const entry of entries) {
@@ -391,6 +369,20 @@ export function readObservationFacts(
   const manifest = JSON.parse(
     readFileSync(join(root, 'manifest.json'), 'utf8'),
   ) as OpenSocietyManifest;
+  const commits: OpenSocietyCommit[] = [];
+  forEachCommittedRecord(root, (commit) => commits.push(commit));
+  return observationFactsOfCommits(manifest, commits, options);
+}
+
+/**
+ * The same translation from an already-read commit list: the live observer injects the commits up
+ * to its own target, so a replay at an older commit cannot include facts committed after it.
+ */
+export function observationFactsOfCommits(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsResult {
   const manifestDigest = digest(manifest);
   const definition = str(manifest.provenance?.townDefinition);
   const definitionId = definition?.includes('@') ? definition.split('@')[0] : undefined;
@@ -428,7 +420,7 @@ export function readObservationFacts(
   const publicOccupations = publicOccupationNames(manifest);
   const lastStage = new Map<string, { stage: ObservationActivityStage; since: number }>();
 
-  forEachCommittedRecord(root, (commit) => {
+  for (const commit of commits) {
     const commitTime = commitSimulationTime(commit);
     if (commitTime < from) {
       state = applyOpenSocietyCommit(state, commit);
@@ -436,9 +428,9 @@ export function readObservationFacts(
       closingState = state;
       // Pre-window records still feed the employment/public-application indexes.
       indexPreWindow(commit, publicApplications);
-      return;
+      continue;
     }
-    if (commitTime > to) return;
+    if (commitTime > to) continue;
     const before = state;
     state = applyOpenSocietyCommit(state, commit);
     closingState = state;
@@ -461,7 +453,7 @@ export function readObservationFacts(
       publicOccupations,
       lastStage,
     });
-  });
+  }
 
   const facts = writers.flatMap((writer) => writer.facts).sort(compareObservationFacts);
   const untranslated: Bag = {};
@@ -638,22 +630,32 @@ function translateCommit(context: TranslateContext): void {
   const { writer, commit, after } = context;
   if (!writer.inWindow()) return;
   const accounted = { total: 0 };
+  let projection = context.before.world;
   for (const [index, raw] of (commit.worldEvents ?? []).entries()) {
     const event = record(raw);
     if (event === undefined) continue;
     const type = str(event.type) ?? 'unknown';
     const payload = record(event.payload) ?? {};
     translateWorldEvent(context, event, index, payload);
-    // Money is independent of whether the event maps to a fact.
-    processEventMoney(context, event, index, payload, accounted);
+    // Money is independent of whether the event maps to a fact. The pure applier gives this event
+    // its own before/after projection, so Track A's closed-set boundary classifier can attribute
+    // exactly the money this one event moved (including upkeep, which has no accounting entry).
+    let next = projection;
+    try {
+      next = applyWorldEvent(projection, raw);
+    } catch {
+      // A step the read-side replay cannot apply alone is left to the commit-level finding below.
+    }
+    processEventMoney(context, raw, index, payload, projection, next, accounted);
+    projection = next;
     if (!translatedWorldType(type)) {
       if (IGNORED_WORLD_EVENTS.has(type)) writer.ignoredType(type);
       else writer.untranslatedType(type);
     }
   }
-  // Anything the money extraction did not account for is reported as its own finding, not folded
-  // into a neighbouring category. This is what makes the reconciliation identity true by
-  // construction even when a new event changes the supply in a shape the ACL does not know.
+  // Anything this ACL still cannot attribute is reported as its own finding, not folded into a
+  // neighbouring category. On a journal whose events all apply, the closed-set extraction below
+  // leaves this at zero.
   const commitDelta = after.world.moneySupply - context.before.world.moneySupply;
   const gap = commitDelta - accounted.total;
   if (Math.abs(gap) > 1e-6) {
@@ -669,11 +671,13 @@ function translateCommit(context: TranslateContext): void {
         ? { from: 'outside', to: town, amount: gap }
         : { from: town, to: 'outside', amount: -gap },
     );
+    const classification = gapClassification(commit);
     writeBoundary(
       context,
       {
         direction: gap > 0 ? 'in' : 'out',
-        ...gapClassification(commit),
+        category: classification.category,
+        counterparty: classification.counterparty,
         amount: Math.abs(gap),
         reason: `unattributed:${commit.capability}`,
       },
@@ -733,33 +737,48 @@ function translateCommit(context: TranslateContext): void {
   }
 }
 
-/** The best closed-set category for a money change the event-level extraction left over. */
+/**
+ * The closed-set category for a money change the per-event extraction left over.
+ *
+ * The normal path leaves nothing here: each event's own projection is classified by the same
+ * `committedWorldEventFlows` the write-side BoP fold uses. This only answers "where would the
+ * closed classifier have put this?" when an event could not be applied on its own (for example a
+ * collective-authority step), so an honest finding is still a category, never a silent fold.
+ */
 function gapClassification(commit: OpenSocietyCommit): {
   readonly category: BopFlowCategory;
   readonly counterparty: 'outside' | 'monetary-authority';
 } {
   const types = new Set((commit.worldEvents ?? []).map((raw) => str(record(raw)?.type) ?? ''));
-  if (types.has('TradeExecuted') || types.has('ExternalTradeExecuted'))
-    return { category: 'goods', counterparty: 'outside' };
+  const pick = (sector: string, reason: string) => {
+    const category = classifyBoundaryAccount({
+      sector,
+      accountId: `${sector}:unrecorded`,
+      reason,
+    });
+    return {
+      category,
+      counterparty: category === 'monetary-authority' ? 'monetary-authority' : 'outside',
+    } as const;
+  };
+  if (types.has('TradeExecuted')) return pick('market', 'trade');
+  if (types.has('ExternalTradeExecuted')) return pick('external', 'external-trade');
+  if (types.has('AgentRegistered')) return pick('monetary-authority', 'runtime-agent-registration');
   if (
-    types.has('ResidentStudyCommitted') ||
-    types.has('ResidentMaterialsCommitted') ||
-    types.has('PublicCareCharged') ||
-    types.has('MedicalTreatmentCharged')
-  )
-    return { category: 'services', counterparty: 'outside' };
-  if (
-    types.has('PublicLaborCommitted') ||
     types.has('WagePaid') ||
     types.has('SubsidyPaid') ||
     types.has('SafetyNetGranted') ||
-    types.has('PensionPaid') ||
-    types.has('ResidentialUpkeepCharged')
+    types.has('PensionPaid')
   )
-    return { category: 'transfers', counterparty: 'outside' };
-  if (types.has('AgentRegistered') || types.has('ResidentArrived'))
-    return { category: 'transfers', counterparty: 'outside' };
-  return { category: 'unclassified', counterparty: 'outside' };
+    return pick('monetary-authority', 'minted-wage');
+  if (types.has('ResidentialUpkeepCharged') || types.has('ResidentTimeSettled'))
+    return pick('external', 'residential-upkeep');
+  if (types.has('ResidentStudyCommitted')) return pick('external', 'resident-study');
+  if (types.has('MedicalTreatmentCharged') || types.has('PublicCareCharged'))
+    return pick('external', 'medical-treatment');
+  if (types.has('AgentOwnershipArrived') || types.has('AgentOwnershipDeparted'))
+    return pick('external', 'partition-arrival');
+  return pick('external', `unrecorded:${[...types].sort().join(',')}`);
 }
 
 function translatedWorldType(type: string): boolean {
@@ -1243,228 +1262,97 @@ function translateReview(
   }
 }
 
-/** Money extraction, independent of the fact families. */
+/**
+ * Money extraction, independent of the fact families.
+ *
+ * One source of truth: the same `committedWorldEventFlows` the write side's balance-of-payments
+ * fold uses. It carries the closed-set classifier from `packages/economy`, so a boundary flow the
+ * observer reports and the flow the town's own BoP reports are the same fact. Replaying the event
+ * on its own projection also attributes movements that have no accounting entry (residential
+ * upkeep recorded as a map), which is what used to leave an unattributed gap.
+ */
 function processEventMoney(
   context: TranslateContext,
-  event: Record<string, unknown>,
+  event: WorldEvent,
   index: number,
   payload: Record<string, unknown>,
+  before: WorldProjection,
+  after: WorldProjection,
   accounted: { total: number },
 ): void {
-  const type = str(event.type) ?? 'unknown';
+  const type = event.type;
+  // Domestic transfers keep the observer's sector pairing for the five-sector map. Boundary
+  // movements come from the closed-set flows below, so a paired entry that touches `outside` is
+  // already represented there and is counted once.
   const transactions = accountingTransactions(payload);
-  const movementDelta = num(payload.moneySupplyDelta);
   for (const transaction of transactions) {
     if (context.seenTransactions.has(transaction.transactionId)) continue;
     context.seenTransactions.add(transaction.transactionId);
-    const net = netBySector(transaction.entries);
-    context.movements.push(...pairMovements(net));
-    const delta = calculateCirculatingMoneyDelta({
-      transactionId: transaction.transactionId,
-      reason: transaction.reason,
-      entries: transaction.entries.map((entry) => ({
-        account: {
-          accountId: entry.account.accountId,
-          sector: entry.account.sector as EconomicAccountSector,
-        },
-        amount: entry.amount,
-      })),
-    });
-    accounted.total += delta;
-    if (Math.abs(delta) > 1e-9) {
-      const sectors = new Set(net.keys());
-      const classification = boundaryCategory(transaction.reason, type, sectors);
-      writeBoundary(
-        context,
-        {
-          direction: delta > 0 ? 'in' : 'out',
-          category: classification.category,
-          counterparty: classification.counterparty,
-          amount: Math.abs(delta),
-          ...(str(payload.commodityName) === undefined
-            ? {}
-            : { commodity: str(payload.commodityName)! }),
-          ...(str(payload.agentId) === undefined
-            ? {}
-            : { accountId: `agent:${str(payload.agentId)!}` }),
-          reason: transaction.reason,
-        },
-        index,
-        type,
-      );
-    }
+    context.movements.push(...pairMovements(netBySector(transaction.entries)));
   }
-  if (Math.abs(movementDelta) > 1e-9) {
-    // TradeExecuted records the pool's share here and the outside spread as a nested transaction;
-    // both are boundary flows, so the spread is not part of this delta.
-    const movement = implicitMovementFor(type, payload, movementDelta, context);
-    context.movements.push(movement);
-    writeBoundary(
-      context,
-      boundaryForMovement(movement, movementDelta, type, payload, context),
-      index,
-      type,
-    );
-    accounted.total += movementDelta;
+  const flows = committedWorldEventFlows({ event, before, after });
+  for (const flow of flows) {
+    writeBoundary(context, flow, index, type);
+    if (!context.seenTransactions.has(flow.transactionId))
+      context.movements.push(boundaryMovementOf(context, event, payload, flow));
   }
-  if (transactions.length === 0 && Math.abs(movementDelta) <= 1e-9) {
-    const implicit = implicitEventMovement(type, payload, context);
-    if (implicit !== undefined) {
-      context.movements.push(implicit.movement);
-      if (implicit.boundary !== undefined)
-        writeBoundary(
-          context,
-          { ...implicit.boundary, amount: Math.abs(implicit.delta) },
-          index,
-          type,
-        );
-      accounted.total += implicit.delta;
-    }
-  }
+  if (transactions.length === 0 && Math.abs(after.moneySupply - before.moneySupply) <= 1e-9)
+    context.movements.push(...domesticImplicitMovements(context, type, payload));
+  accounted.total += after.moneySupply - before.moneySupply;
 }
 
-function implicitMovementFor(
-  type: string,
-  payload: Record<string, unknown>,
-  delta: number,
+/** The five-sector movement for one closed-set boundary flow. */
+function boundaryMovementOf(
   context: TranslateContext,
+  event: WorldEvent,
+  payload: Record<string, unknown>,
+  flow: BoundaryFlow,
 ): MoneyMovement {
-  if (type === 'TradeExecuted') {
-    const agentId = str(payload.agentId);
-    const town = sectorOfId(context.after, agentId);
-    return delta > 0
-      ? { from: 'outside', to: town, amount: Math.abs(delta) }
-      : { from: town, to: 'outside', amount: Math.abs(delta) };
-  }
-  const agentId = str(payload.agentId) ?? str(payload.ownerAgentId);
-  const town = agentId === undefined ? 'residual' : sectorOfId(context.after, agentId);
-  return delta > 0
-    ? { from: 'outside', to: town, amount: Math.abs(delta) }
-    : { from: town, to: 'outside', amount: Math.abs(delta) };
+  const counterparty = flow.category === 'monetary-authority' ? 'monetary-authority' : 'outside';
+  const town = boundaryCounterpartyOf(context, event, payload, flow);
+  return flow.direction === 'in'
+    ? { from: counterparty, to: town, amount: flow.amount }
+    : { from: town, to: counterparty, amount: flow.amount };
 }
 
-function boundaryForMovement(
-  movement: MoneyMovement,
-  delta: number,
-  type: string,
-  payload: Record<string, unknown>,
+/** Which domestic sector paid or received a boundary flow, from the event's own recorded facts. */
+function boundaryCounterpartyOf(
   context: TranslateContext,
-): {
-  direction: 'in' | 'out';
-  category: BopFlowCategory;
-  counterparty: 'outside' | 'monetary-authority';
-  amount: number;
-  commodity?: string;
-  accountId?: string;
-  reason?: string;
-} {
-  const sectors = new Set<string>([movement.from, movement.to]);
-  const classification = boundaryCategory(type, type, sectors);
-  const accountId =
-    str(payload.agentId) ?? str(payload.ownerAgentId) ?? str(record(payload.trader)?.agentId);
-  void context;
-  return {
-    direction: delta > 0 ? 'in' : 'out',
-    category:
-      type === 'TradeExecuted' || type === 'ExternalTradeExecuted'
-        ? 'goods'
-        : classification.category,
-    counterparty: classification.counterparty,
-    amount: Math.abs(delta),
-    ...(str(payload.commodityName) === undefined ? {} : { commodity: str(payload.commodityName)! }),
-    ...(accountId === undefined ? {} : { accountId: `agent:${accountId}` }),
-    reason: type,
-  };
+  event: WorldEvent,
+  payload: Record<string, unknown>,
+  flow: BoundaryFlow,
+): MoneyMovement['from'] {
+  const upkeepPrefix = ':upkeep:';
+  if (flow.transactionId.includes(upkeepPrefix))
+    return sectorOfId(context.after, flow.transactionId.split(upkeepPrefix).at(-1));
+  const trader = record(payload.trader) ?? {};
+  const id =
+    str(payload.agentId) ??
+    str(payload.ownerAgentId) ??
+    str(trader.agentId) ??
+    str(trader.enterpriseId) ??
+    (event.type === 'AgentRegistered' ? str(payload.agentId) : undefined);
+  if (id === undefined) return 'residual';
+  return sectorOfId(context.after, id);
 }
 
-function implicitEventMovement(
+/** Domestic-only movements with no accounting entry and no money-supply change. */
+function domesticImplicitMovements(
+  context: TranslateContext,
   type: string,
   payload: Record<string, unknown>,
-  context: TranslateContext,
-):
-  | {
-      movement: MoneyMovement;
-      boundary?: Omit<NonNullable<MoneyMovement['boundary']>, 'amount'>;
-      delta: number;
-    }
-  | undefined {
-  if (type === 'ExternalTradeExecuted') {
-    const trader = record(payload.trader) ?? {};
-    const id = str(trader.agentId) ?? str(trader.enterpriseId);
-    const town = sectorOfId(context.after, id);
-    const exportTrade = str(payload.direction) === 'export';
-    const amount = num(payload.totalCurrency);
-    if (amount <= 0) return undefined;
-    const delta = exportTrade ? amount : -amount;
-    const movement: MoneyMovement = exportTrade
-      ? { from: 'outside', to: town, amount }
-      : { from: town, to: 'outside', amount };
-    return {
-      movement,
-      boundary: {
-        direction: exportTrade ? 'in' : 'out',
-        category: 'goods',
-        counterparty: 'outside',
-        ...(str(payload.commodityName) === undefined
-          ? {}
-          : { commodity: str(payload.commodityName)! }),
-        ...(id === undefined ? {} : { accountId: `agent:${id}` }),
-        reason: 'external-trade',
-      },
-      delta,
-    };
-  }
-  if (
-    (type === 'WagePaid' ||
-      type === 'SubsidyPaid' ||
-      type === 'SafetyNetGranted' ||
-      type === 'PensionPaid') &&
-    str(payload.fundingSource) === 'mint'
-  ) {
-    const amount = num(payload.amount);
-    const recipient = str(payload.agentId);
-    const town = sectorOfId(context.after, recipient);
-    if (amount <= 0) return undefined;
-    return {
-      movement: { from: 'monetary-authority', to: town, amount },
-      boundary: {
-        direction: 'in',
-        category: 'monetary-authority',
-        counterparty: 'monetary-authority',
-        ...(recipient === undefined ? {} : { accountId: `agent:${recipient}` }),
-        reason: type,
-      },
-      delta: amount,
-    };
-  }
+): MoneyMovement[] {
   if (type === 'IncomeTaxCharged' || type === 'TradeTaxCharged') {
     const amount = num(payload.amount);
-    if (amount <= 0) return undefined;
-    return {
-      movement: { from: sectorOfId(context.after, str(payload.agentId)), to: 'treasury', amount },
-      delta: 0,
-    };
-  }
-  if (type === 'ResidentTimeSettled') {
-    const upkeep = record(payload.upkeep) ?? {};
-    const rows = Object.entries(upkeep)
-      .map(([agentId, amount]) => ({ agentId, amount: num(amount) }))
-      .filter((row) => row.amount > 0);
-    if (rows.length === 0) return undefined;
-    const [first, ...rest] = rows;
-    for (const row of rest)
-      context.movements.push({ from: 'household', to: 'treasury', amount: row.amount });
-    return {
-      movement: { from: 'household', to: 'treasury', amount: first!.amount },
-      delta: 0,
-    };
+    if (amount <= 0) return [];
+    return [{ from: sectorOfId(context.after, str(payload.agentId)), to: 'treasury', amount }];
   }
   if (type === 'PublicBudgetSpent') {
     const amount = num(payload.amount);
-    if (amount <= 0) return undefined;
-    return { movement: { from: 'treasury', to: 'residual', amount }, delta: 0 };
+    if (amount <= 0) return [];
+    return [{ from: 'treasury', to: 'residual', amount }];
   }
-  return undefined;
+  return [];
 }
 
 function writeBoundary(
@@ -1472,7 +1360,7 @@ function writeBoundary(
   boundary: {
     readonly direction: 'in' | 'out';
     readonly category: BopFlowCategory;
-    readonly counterparty: 'outside' | 'monetary-authority';
+    readonly counterparty?: 'outside' | 'monetary-authority';
     readonly amount: number;
     readonly commodity?: string;
     readonly accountId?: string;
@@ -1488,7 +1376,9 @@ function writeBoundary(
     category: boundary.category,
     amount: boundary.amount,
     currency: context.currency,
-    counterparty: boundary.counterparty,
+    counterparty:
+      boundary.counterparty ??
+      (boundary.category === 'monetary-authority' ? 'monetary-authority' : 'outside'),
     ...(boundary.commodity === undefined ? {} : { commodity: boundary.commodity }),
     ...(boundary.accountId === undefined ? {} : { accountId: boundary.accountId }),
     ...(boundary.reason === undefined ? {} : { reason: boundary.reason }),

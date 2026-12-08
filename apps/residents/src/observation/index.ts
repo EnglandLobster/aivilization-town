@@ -6,4 +6,16 @@
  * happened in the world"; the two are never merged into one table. Nothing in this directory may
  * be imported by a resident-facing module (`eslint.config.js` enforces it).
  */
-export { BRAIN_LEDGER_VERSION, readBrainLedger, type BrainLedger } from './brainLedger';
+export {
+  BRAIN_LEDGER_VERSION,
+  brainLedgerOfCommits,
+  readBrainLedger,
+  type BrainLedger,
+} from './brainLedger';
+export {
+  brainLayerOfLedger,
+  brainLayerProviderFor,
+  createObserverProviders,
+  moneyFlowProvider,
+  type ObserverProviderSet,
+} from './observerProviders';

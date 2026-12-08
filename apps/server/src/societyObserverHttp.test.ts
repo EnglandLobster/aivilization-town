@@ -64,6 +64,8 @@ test('society-observe serves the full contract-valid document over HTTP from a d
     '/observer/v1/health',
     '/observer/v1/timeline',
     '/observer/v1/frame?commit=1',
+    '/observer/v1/document',
+    '/observer/v1/observation?mode=replay',
     '/observer/v1/overview?at=' + parsed.meta.simulationTime,
     '/observer/v1/places',
     '/observer/v1/money-flow',

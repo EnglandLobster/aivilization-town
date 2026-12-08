@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
   describeResidentDriver,
   MAX_RESIDENT_CONCURRENCY,
+  observerProviders,
   resolveResidentDriver,
   startResidentSocietyDaemon,
 } from '@aivilization/residents';
@@ -87,6 +88,7 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
   );
   const application = await startResidentSocietyDaemon({
     ...options,
+    observerProviders: await observerProviders(options.root),
     driver,
     onProgress: (event) => console.log(JSON.stringify({ event: 'resident-opportunity', ...event })),
     onOutage: ({ kind, ...event }) => console.log(JSON.stringify({ event: kind, ...event })),

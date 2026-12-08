@@ -14,7 +14,11 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { forEachCommittedRecord, type OpenSocietyManifest } from '@aivilization/worker';
+import {
+  forEachCommittedRecord,
+  type OpenSocietyCommit,
+  type OpenSocietyManifest,
+} from '@aivilization/worker';
 
 export const BRAIN_LEDGER_VERSION = 'brain-ledger-v1';
 
@@ -368,6 +372,18 @@ export function readBrainLedger(
   const manifest = JSON.parse(
     readFileSync(join(root, 'manifest.json'), 'utf8'),
   ) as OpenSocietyManifest;
+  const commits: OpenSocietyCommit[] = [];
+  forEachCommittedRecord(root, (commit) => commits.push(commit));
+  return brainLedgerOfCommits(root, manifest, commits, options);
+}
+
+/** The same ledger from a commit list the caller already replayed (the live observer's target). */
+export function brainLedgerOfCommits(
+  root: string,
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: { readonly from?: number; readonly to?: number } = {},
+): BrainLedger {
   const dayLengthMs = manifest.rhythm?.dayLengthMs ?? 86_400_000;
   const reasonByTurn = new Map<string, string>();
   const startedByTurn = new Map<string, number>();
@@ -376,7 +392,7 @@ export function readBrainLedger(
   let lastAt = 0;
   let journalTurns = 0;
   let actorCount = manifest.residents.length;
-  forEachCommittedRecord(root, (commit) => {
+  for (const commit of commits) {
     let commitTime = commit.at;
     for (const event of commit.worldEvents ?? []) {
       const value = record(event);
@@ -405,7 +421,7 @@ export function readBrainLedger(
     }
     firstAt ??= commitTime;
     lastAt = Math.max(lastAt, commitTime);
-  });
+  }
   const from = options.from ?? 0;
   const to = options.to ?? lastAt;
   const traces = traceFiles(root)

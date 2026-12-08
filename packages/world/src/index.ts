@@ -105,6 +105,7 @@ export * from './publicServices';
 export * from './residentLogistics';
 export * from './publicCourts';
 export * from './townDefinition';
+export * from './definitionAudit';
 export * from './townSpatial';
 export * from './townFounding';
 export * from './townPopulation';

@@ -45,8 +45,15 @@ export { townDefinitionOf, verifiedTownDefinition } from './openSociety/townDefi
 export { TOWN_DEFINITION_V0 } from '@aivilization/content';
 export {
   assertTownDefinition,
+  auditTownDefinition,
+  formatDefinitionAuditReport,
+  DEFINITION_AUDIT_VERSION,
   townDefinitionDigest,
   townDefinitionReference,
+  type DefinitionAuditFinding,
+  type DefinitionAuditInput,
+  type DefinitionAuditReport,
+  type DefinitionAuditSeverity,
   type TownDefinition,
 } from '@aivilization/world';
 export * from './experimentalFeatures';

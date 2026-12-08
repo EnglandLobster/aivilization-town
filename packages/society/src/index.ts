@@ -10,6 +10,7 @@ export * from './collectiveAction';
 export * from './conditions';
 export * from './consumption';
 export * from './discourse';
+export * from './definitionAudit';
 export * from './healthcare';
 export * from './moodIllness';
 export * from './governance';

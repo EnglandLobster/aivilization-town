@@ -16,6 +16,7 @@ export const OPERATOR_OPTIONS = {
   definition: { type: 'string' },
   seed: { type: 'string' },
   digest: { type: 'boolean' },
+  json: { type: 'boolean' },
   districts: { type: 'string' },
   'residence-capacity': { type: 'string' },
   'open-residence': { type: 'boolean' },

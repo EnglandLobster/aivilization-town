@@ -69,6 +69,8 @@ import {
 } from '@aivilization/materials';
 import { materialsPolicyOf } from './materialPolicy';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './capabilityRoutes';
+import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
+import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
 import { RESOURCE_CONTROL_POLICY } from '@aivilization/authority';
 import {
@@ -558,6 +560,11 @@ export function createOpenSocietyManifest(input: {
    * line each, newest first, with a signpost count. Requires publicRegistries; absent: none.
    */
   townArchive?: boolean;
+  /**
+   * balance-of-payments-v1: keep an optional boundary-flow sub-projection and serve one read-only
+   * report in the government app. Off unless given; no profile enables it.
+   */
+  balanceOfPayments?: boolean | typeof BALANCE_OF_PAYMENTS_VERSION | BalanceOfPaymentsPolicy;
   /**
    * Phase A safeguards, each its own opt-in policy version (none is enabled unless given):
    * - ammTwap (amm-twap-v1): every market pool keeps a time-weighted price.
@@ -1188,6 +1195,11 @@ export function createOpenSocietyManifest(input: {
   );
   const followPolicy = enabledPolicy(input.follow, TOWN_LIFE_TERMS.follow);
   const householdPolicy = enabledPolicy(input.household, TOWN_LIFE_TERMS.household);
+  const balanceOfPaymentsPolicy = enabledPolicy(
+    input.balanceOfPayments,
+    BALANCE_OF_PAYMENTS_POLICY,
+  );
+  if (balanceOfPaymentsPolicy) assertBalanceOfPaymentsPolicy(balanceOfPaymentsPolicy);
   return {
     ...(groupControlEnabled ? { groupControlPolicy: GROUP_CONTROL_POLICY } : {}),
     ...(input.societyKernel === false
@@ -1211,6 +1223,7 @@ export function createOpenSocietyManifest(input: {
         }),
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
     ...(input.townArchive ? { townArchivePolicy: TOWN_ARCHIVE_POLICY } : {}),
+    ...(balanceOfPaymentsPolicy ? { balanceOfPaymentsPolicy } : {}),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,

@@ -1,5 +1,6 @@
 export * from './amm';
 export * from './accounting';
+export * from './boundary';
 export * from './externalTrade';
 export * from './gini';
 export * from './goods';

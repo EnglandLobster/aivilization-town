@@ -27,7 +27,7 @@ export type AccountingTransaction = {
   readonly entries: readonly AccountingEntry[];
 };
 
-const CIRCULATING_MONEY_SECTORS: ReadonlySet<EconomicAccountSector> = new Set([
+export const CIRCULATING_MONEY_SECTORS: ReadonlySet<EconomicAccountSector> = new Set([
   'agent',
   'enterprise',
   'collective',

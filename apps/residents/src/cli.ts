@@ -60,6 +60,7 @@ const INIT_ONLY_OPTIONS = [
   'logistics',
   'courts',
   'town-archive',
+  'balance-of-payments',
   'infrastructure',
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
   ...PHASE_B_FLAGS.map(([flag]) => flag),

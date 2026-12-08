@@ -99,6 +99,9 @@ export const CITY_APP_ENTRIES: readonly CityAppEntry[] = [
   query('government', 'archive'),
   query('government', 'services'),
   query('government', 'fiscal'),
+  // balance-of-payments-v1: one read-only report, refused as an unknown view when the town does
+  // not keep the sub-projection.
+  query('government', 'balance-of-payments'),
   query('government', 'courts'),
   query('government', 'transit'),
   query('government', 'education'),

@@ -5,6 +5,7 @@ import type { OpenSocietyState } from '../types';
 import { commerceRegistryLines } from '../publicRegistries';
 import { publicMoneyView, publicServicesView } from '../publicMoney';
 import { ToolRefusal } from '../arguments';
+import { balanceOfPaymentsReportOf } from '../boundary';
 import { CITY_APP_IDS, type CityAppId } from './cityAppTypes';
 import { cityAppPage, pageRequestOf, type CityAppRecord } from './paging';
 import type { ToolExecution } from '../informationTools';
@@ -361,6 +362,12 @@ function detailView(
       const money = publicMoneyView(state.world);
       return money === undefined ? undefined : { fiscal: money };
     }
+    case 'balance-of-payments': {
+      const balanceOfPayments = state.balanceOfPayments;
+      return balanceOfPayments === undefined
+        ? undefined
+        : { balanceOfPayments: balanceOfPaymentsReportOf(balanceOfPayments) };
+    }
     case 'transit': {
       const transit = state.world.publicTransit;
       if (!transit) return undefined;
@@ -472,7 +479,9 @@ export function executeCityAppQuery(input: {
   const detail =
     (appId === 'bank' && operation === 'terms') ||
     (appId === 'government' &&
-      ['services', 'fiscal', 'transit', 'employment', 'housing'].includes(operation))
+      ['services', 'fiscal', 'balance-of-payments', 'transit', 'employment', 'housing'].includes(
+        operation,
+      ))
       ? detailView(state, operation)
       : undefined;
   if (detail)

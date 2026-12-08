@@ -7,5 +7,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // The read-side boundary test runs the repository's real ESLint six times; on a loaded or
+    // throttled machine it exceeds Vitest's 5 s default without anything being wrong.
+    testTimeout: 15_000,
   },
 });

@@ -219,8 +219,8 @@ function completedOrder(
   t.ok(a, 'orders.confirm', { id, expectedRevision: 4 });
 }
 
-test('the catalogue covers all six apps and every §4.4 infrastructure row, live at v91', () => {
-  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v91');
+test('the catalogue covers all six apps and every §4.4 infrastructure row, live at v92', () => {
+  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v92');
   expect(CITY_APP_TOOLS).toEqual(CITY_APP_CAPABILITY_TOOLS_V1);
   expect(CITY_APP_CAPABILITY_TOOLS_V1.map((tool) => tool.name)).toEqual([
     'city.query',

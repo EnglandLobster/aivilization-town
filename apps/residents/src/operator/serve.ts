@@ -19,6 +19,7 @@ export const serveCommand: OperatorCommand = {
     resolveResidentListener(options);
     const { runtime, credentials } = openOperatorRuntime(root);
     try {
+      credentials.ensureObserver();
       const server = await startResidentServer(
         runtime,
         credentials,
@@ -34,7 +35,11 @@ export const serveCommand: OperatorCommand = {
             : {}),
         },
       );
-      print({ observer: server.url, credentialsFile: join(root, 'credentials.json') });
+      print({
+        observer: server.url,
+        observerApi: `${server.url}/observer/v1/`,
+        credentialsFile: join(root, 'credentials.json'),
+      });
       await new Promise<void>((done) => {
         process.once('SIGINT', done);
         process.once('SIGTERM', done);

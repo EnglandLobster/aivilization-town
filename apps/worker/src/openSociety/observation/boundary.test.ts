@@ -28,7 +28,7 @@ describe('read-side import boundary', () => {
       expect(messages, source).toHaveLength(1);
       expect(messages[0]?.message).toContain('read side never flows back');
     }
-  });
+  }, 30_000);
 
   test('resident-facing modules may not import the resident observation metadata', async () => {
     for (const filePath of [

@@ -1,0 +1,455 @@
+import type {
+  SocietyLedgerLine,
+  SocietyQuote,
+  SocietyRelationshipKind,
+} from '@aivilization/observability';
+import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
+import { residentActivityStage } from '../../body/activityStage';
+import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
+import { forEachCommittedRecord } from '../../journal';
+import { counterpartyOf } from './events';
+import { observerCurrency } from './source';
+
+type StageRecord = {
+  readonly stage: string;
+  readonly since: number;
+  readonly detail?: string;
+  readonly locationId: string;
+};
+
+export type ObservationTransition = StageRecord & {
+  readonly residentId: string;
+  readonly at: number;
+  readonly commit: number;
+};
+
+export type ObservationLedgerLine = SocietyLedgerLine & {
+  readonly residentId: string;
+};
+
+export type ObservationInteraction = {
+  readonly at: number;
+  readonly kind: SocietyRelationshipKind;
+  readonly residentId: string;
+  readonly otherId: string;
+  readonly factId: string;
+};
+
+export type ObservationKeyframe = {
+  readonly commit: number;
+  readonly at: number;
+  readonly state: OpenSocietyState;
+};
+
+export type ObservationCounters = {
+  readonly trades: { readonly total: number; readonly insideTown: number };
+  readonly speech: { readonly inPerson: number; readonly directMessages: number };
+};
+
+export const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
+
+function residentIds(state: OpenSocietyState): string[] {
+  return Object.keys(state.residents).sort((left, right) => left.localeCompare(right));
+}
+
+function locationOf(state: OpenSocietyState, residentId: string): string {
+  return state.world.agents[residentId]?.locationId ?? 'unknown';
+}
+
+function stageOf(state: OpenSocietyState, residentId: string): StageRecord {
+  const view = residentActivityStage(state, residentId);
+  return {
+    stage: view.stage,
+    since: view.since,
+    ...(view.detail === undefined ? {} : { detail: view.detail }),
+    locationId: locationOf(state, residentId),
+  };
+}
+
+function quote(
+  at: number,
+  authorId: string,
+  channel: SocietyQuote['channel'],
+  text: string,
+  factId: string,
+): SocietyQuote {
+  return { at, authorId, channel, text, factId, attribution: 'resident-original-words' };
+}
+
+function largestCommitAtOrBefore(times: readonly number[], at: number): number {
+  let low = 0;
+  let high = times.length - 1;
+  let found = 0;
+  while (low <= high) {
+    const middle = (low + high) >>> 1;
+    if ((times[middle] ?? 0) <= at) {
+      found = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return found;
+}
+
+/**
+ * The observer's in-process replay: committed records in sequence order, a pure applier and a
+ * sparse activity/ledger/quote history. It takes no lock and writes nothing; `forEachCommittedRecord`
+ * stops before an incomplete tail, so a town that is being written is read as of its last complete
+ * commit.
+ */
+export class ObservationHistory {
+  readonly root: string;
+  readonly manifest: OpenSocietyManifest;
+  readonly keyframeEveryCommits: number;
+  readonly currency: string;
+  private state: OpenSocietyState;
+  private readonly commits: OpenSocietyCommit[] = [];
+  /** `times[commit]`, where commit 0 is the founding state. */
+  private readonly times: number[] = [];
+  private readonly keyframes: ObservationKeyframe[] = [];
+  private readonly transitions: ObservationTransition[] = [];
+  private readonly ledger = new Map<string, ObservationLedgerLine[]>();
+  private readonly quotes = new Map<string, SocietyQuote[]>();
+  private readonly interactions: ObservationInteraction[] = [];
+  private readonly stages = new Map<string, StageRecord>();
+  private readonly balances = new Map<string, number>();
+  private readonly reviewAuthors = new Map<string, string>();
+  private counters: ObservationCounters = {
+    trades: { total: 0, insideTown: 0 },
+    speech: { inPerson: 0, directMessages: 0 },
+  };
+  private readonly counterHistory: ObservationCounters[] = [];
+  private readonly foundingMoneySupply: number;
+  private lastSequence = 0;
+
+  constructor(root: string, manifest: OpenSocietyManifest, keyframeEveryCommits?: number) {
+    if (
+      keyframeEveryCommits !== undefined &&
+      (!Number.isSafeInteger(keyframeEveryCommits) || keyframeEveryCommits < 1)
+    )
+      throw new Error('invalid-observer-keyframe-interval');
+    this.root = root;
+    this.manifest = manifest;
+    this.keyframeEveryCommits = keyframeEveryCommits ?? DEFAULT_KEYFRAME_EVERY_COMMITS;
+    this.currency = observerCurrency(manifest);
+    this.state = initialOpenSocietyState(manifest);
+    this.foundingMoneySupply = this.state.world.moneySupply;
+    const foundingAt = this.state.world.clock.now;
+    this.times.push(foundingAt);
+    this.keyframes.push({ commit: 0, at: foundingAt, state: this.state });
+    this.counterHistory.push(this.counters);
+    for (const residentId of residentIds(this.state)) {
+      const stage = stageOf(this.state, residentId);
+      this.stages.set(residentId, stage);
+      this.transitions.push({ residentId, at: foundingAt, commit: 0, ...stage });
+      this.balances.set(residentId, this.state.world.agents[residentId]?.balance ?? 0);
+    }
+  }
+
+  /** Reads every committed record not yet applied; returns how many were added. */
+  refresh(): number {
+    let appended = 0;
+    forEachCommittedRecord(this.root, (commit) => {
+      if (commit.sequence <= this.lastSequence) return;
+      if (commit.sequence !== this.lastSequence + 1) throw new Error('observer-journal-gap');
+      this.apply(commit);
+      appended += 1;
+    });
+    return appended;
+  }
+
+  get revision(): number {
+    return this.lastSequence;
+  }
+
+  get simulationTime(): number {
+    return this.state.world.clock.now;
+  }
+
+  get foundingTime(): number {
+    return this.times[0] ?? 0;
+  }
+
+  get currentState(): OpenSocietyState {
+    return this.state;
+  }
+
+  get counterValues(): ObservationCounters {
+    return this.counters;
+  }
+
+  countersAt(commit: number): ObservationCounters {
+    return this.counterHistory[this.clampCommit(commit)] ?? this.counters;
+  }
+
+  get openingMoneySupply(): number {
+    return this.foundingMoneySupply;
+  }
+
+  keyframesThrough(commit: number): readonly ObservationKeyframe[] {
+    const target = this.clampCommit(commit);
+    return this.keyframes.filter((keyframe) => keyframe.commit <= target);
+  }
+
+  commitsThrough(commit: number): readonly OpenSocietyCommit[] {
+    return this.commits.slice(0, this.clampCommit(commit));
+  }
+
+  /** The state after exactly `commit`, replayed from the nearest keyframe. */
+  stateAt(commit: number): OpenSocietyState {
+    const target = this.clampCommit(commit);
+    let keyframe = this.keyframes[0]!;
+    for (const candidate of this.keyframes) {
+      if (candidate.commit > target) break;
+      keyframe = candidate;
+    }
+    let state = keyframe.state;
+    for (let sequence = keyframe.commit + 1; sequence <= target; sequence += 1) {
+      const record = this.commits[sequence - 1];
+      if (record === undefined) throw new Error('observer-journal-gap');
+      state = applyOpenSocietyCommit(state, record);
+    }
+    return state;
+  }
+
+  /** The last commit whose post-commit simulation clock is at or before `at`. */
+  commitAt(at: number): number {
+    return largestCommitAtOrBefore(this.times, at);
+  }
+
+  clampCommit(commit: number): number {
+    if (!Number.isSafeInteger(commit) || commit < 0) throw new Error('invalid-observer-commit');
+    return Math.min(commit, this.lastSequence);
+  }
+
+  clampTime(at: number): number {
+    if (!Number.isSafeInteger(at) || at < 0) throw new Error('invalid-observer-time');
+    return Math.min(at, this.simulationTime);
+  }
+
+  /** Transitions that describe the resident's stage at least once inside `[from, to]`. */
+  transitionsFor(residentId: string, from: number, to: number): readonly ObservationTransition[] {
+    const all = this.transitions.filter((entry) => entry.residentId === residentId);
+    let first = 0;
+    for (const [index, entry] of all.entries()) {
+      if (entry.at <= from) first = index;
+      else break;
+    }
+    return all.slice(first).filter((entry) => entry.at <= to);
+  }
+
+  ledgerFor(residentId: string, from: number, to: number): readonly ObservationLedgerLine[] {
+    return (this.ledger.get(residentId) ?? []).filter((line) => line.at >= from && line.at <= to);
+  }
+
+  quotesFor(residentId: string, from: number, to: number): readonly SocietyQuote[] {
+    return (this.quotes.get(residentId) ?? []).filter(
+      (entry) => entry.at >= from && entry.at <= to,
+    );
+  }
+
+  interactionsFor(residentId: string, from: number, to: number): readonly ObservationInteraction[] {
+    return this.interactions.filter(
+      (entry) =>
+        entry.at >= from &&
+        entry.at <= to &&
+        (entry.residentId === residentId || entry.otherId === residentId),
+    );
+  }
+
+  private apply(commit: OpenSocietyCommit): void {
+    this.rememberReviewAuthors(commit);
+    const next = applyOpenSocietyCommit(this.state, commit);
+    const residents = residentIds(next);
+    const at = next.world.clock.now;
+    this.recordStages(next, residents, commit.sequence, at);
+    this.recordLedger(next, residents, commit, at);
+    this.recordSpeech(commit);
+    this.recordCounters(commit);
+    this.state = next;
+    this.lastSequence = commit.sequence;
+    this.commits.push(commit);
+    this.times.push(at);
+    this.counterHistory.push(this.counters);
+    if (commit.sequence % this.keyframeEveryCommits === 0)
+      this.keyframes.push({ commit: commit.sequence, at, state: next });
+  }
+
+  private recordStages(
+    state: OpenSocietyState,
+    residents: readonly string[],
+    commit: number,
+    at: number,
+  ): void {
+    for (const residentId of residents) {
+      const next = stageOf(state, residentId);
+      const previous = this.stages.get(residentId);
+      if (
+        previous !== undefined &&
+        previous.stage === next.stage &&
+        previous.since === next.since &&
+        previous.locationId === next.locationId &&
+        previous.detail === next.detail
+      )
+        continue;
+      this.stages.set(residentId, next);
+      this.transitions.push({ residentId, at, commit, ...next });
+      if (!this.balances.has(residentId))
+        this.balances.set(residentId, state.world.agents[residentId]?.balance ?? 0);
+    }
+  }
+
+  private recordLedger(
+    state: OpenSocietyState,
+    residents: readonly string[],
+    commit: OpenSocietyCommit,
+    at: number,
+  ): void {
+    for (const residentId of residents) {
+      const before = this.balances.get(residentId);
+      const after = state.world.agents[residentId]?.balance ?? before ?? 0;
+      this.balances.set(residentId, after);
+      if (before === undefined) continue;
+      const delta = after - before;
+      if (!Number.isFinite(delta) || Math.abs(delta) < 1e-9) continue;
+      const lines = this.ledger.get(residentId) ?? [];
+      lines.push({
+        residentId,
+        at,
+        direction: delta > 0 ? 'in' : 'out',
+        amount: Math.abs(delta),
+        currency: this.currency,
+        counterparty: counterpartyOf(commit, residentId),
+        description: commit.capability,
+        factId: `f-${commit.sequence}-ledger-${residentId}`,
+      });
+      this.ledger.set(residentId, lines);
+    }
+  }
+
+  private recordSpeech(commit: OpenSocietyCommit): void {
+    for (const statement of commit.inPersonStatements ?? []) {
+      const factId = `f-${commit.sequence}-inperson-${statement.id}`;
+      this.pushQuote(
+        statement.speakerId,
+        quote(statement.at, statement.speakerId, 'in-person', statement.content, factId),
+      );
+      for (const recipientId of statement.recipientIds)
+        this.pushInteraction(statement.at, 'message', statement.speakerId, recipientId, factId);
+    }
+    for (const [index, event] of (commit.informationEvents ?? []).entries()) {
+      if (event.type !== 'MessageSent') continue;
+      const message = event.message;
+      const factId = `f-${commit.sequence}-message-${index}-${message.id}`;
+      this.pushQuote(
+        message.senderId,
+        quote(message.sentAt, message.senderId, 'direct-message', message.content, factId),
+      );
+      this.pushInteraction(
+        message.sentAt,
+        'message',
+        message.senderId,
+        message.recipientId,
+        factId,
+      );
+    }
+    for (const [index, event] of (commit.reviewEvents ?? []).entries()) {
+      if (event.type === 'AttestedReviewPosted') {
+        const review = event.review;
+        const factId = `f-${commit.sequence}-review-${index}-${review.id}`;
+        this.pushQuote(
+          review.authorId,
+          quote(review.at, review.authorId, 'review', review.text, factId),
+        );
+        this.pushInteraction(review.at, 'review', review.authorId, review.subjectId, factId);
+      } else {
+        const reply = event.reply;
+        const factId = `f-${commit.sequence}-review-reply-${index}-${reply.reviewId}`;
+        this.pushQuote(
+          reply.authorId,
+          quote(reply.at, reply.authorId, 'review', reply.text, factId),
+        );
+        const authorId = this.reviewAuthors.get(reply.reviewId);
+        if (authorId !== undefined)
+          this.pushInteraction(reply.at, 'review', reply.authorId, authorId, factId);
+      }
+    }
+  }
+
+  private rememberReviewAuthors(commit: OpenSocietyCommit): void {
+    for (const event of commit.reviewEvents ?? [])
+      if (event.type === 'AttestedReviewPosted')
+        this.reviewAuthors.set(event.review.id, event.review.authorId);
+  }
+
+  private recordCounters(commit: OpenSocietyCommit): void {
+    let total = this.counters.trades.total;
+    let insideTown = this.counters.trades.insideTown;
+    for (const event of commit.worldEvents ?? []) {
+      if (event.type === 'TradeExecuted') {
+        total += 1;
+        insideTown += 1;
+      } else if (event.type === 'ExternalTradeExecuted') total += 1;
+    }
+    this.counters = {
+      trades: { total, insideTown },
+      speech: {
+        inPerson: this.counters.speech.inPerson + (commit.inPersonStatements?.length ?? 0),
+        directMessages:
+          this.counters.speech.directMessages +
+          (commit.informationEvents ?? []).filter((event) => event.type === 'MessageSent').length,
+      },
+    };
+  }
+
+  private pushQuote(residentId: string, entry: SocietyQuote): void {
+    const quotes = this.quotes.get(residentId) ?? [];
+    quotes.push(entry);
+    this.quotes.set(residentId, quotes);
+  }
+
+  private pushInteraction(
+    at: number,
+    kind: SocietyRelationshipKind,
+    residentId: string,
+    otherId: string,
+    factId: string,
+  ): void {
+    if (residentId === otherId) return;
+    this.interactions.push({ at, kind, residentId, otherId, factId });
+  }
+
+  /** The relationship edges the town currently records, independent of any window. */
+  structuralRelationships(
+    state: OpenSocietyState,
+    residentId: string,
+  ): readonly {
+    readonly otherId: string;
+    readonly kind: SocietyRelationshipKind;
+    readonly factId: string;
+  }[] {
+    const found: { otherId: string; kind: SocietyRelationshipKind; factId: string }[] = [];
+    for (const partnership of Object.values(state.households?.partnerships ?? {})) {
+      if (partnership.status !== 'active' || !partnership.memberIds.includes(residentId)) continue;
+      for (const otherId of partnership.memberIds)
+        if (otherId !== residentId)
+          found.push({ otherId, kind: 'partner', factId: `household:${partnership.id}` });
+    }
+    for (const kin of Object.values(state.households?.kin ?? {})) {
+      if (kin.status !== 'active' || !kin.memberIds.includes(residentId)) continue;
+      for (const otherId of kin.memberIds)
+        if (otherId !== residentId) found.push({ otherId, kind: 'kin', factId: `kin:${kin.id}` });
+    }
+    for (const enterprise of Object.values(state.world.enterprises ?? {})) {
+      if ((enterprise.employeeAgentIds as readonly string[]).includes(residentId))
+        found.push({
+          otherId: enterprise.enterpriseId,
+          kind: 'employer',
+          factId: `enterprise:${enterprise.enterpriseId}`,
+        });
+    }
+    for (const [followedId, followers] of Object.entries(state.followEdges?.followers ?? {}))
+      if (followers.includes(residentId))
+        found.push({ otherId: followedId, kind: 'follow', factId: `follow:${followedId}` });
+    return found;
+  }
+}

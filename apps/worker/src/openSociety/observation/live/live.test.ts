@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { asLocationId } from '@aivilization/sim-core';
+import { parseSocietyObservationDocument } from '@aivilization/observability';
+import { createOpenSocietyManifest, serializableWorldPolicy } from '../../manifest';
+import { OpenSocietyRuntime } from '../../runtime';
+import { applyOpenSocietyCommit, initialOpenSocietyState } from '../../state';
+import type { OpenSocietyManifest } from '../../types';
+import { createTownObserver } from './service';
+
+const HOUR = 3_600_000;
+const clean: (() => void)[] = [];
+afterEach(() => {
+  for (const close of clean.reverse()) close();
+  clean.length = 0;
+});
+
+function foundedTown() {
+  const root = mkdtempSync(join(tmpdir(), 'observer-live-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const base = createOpenSocietyManifest({
+    count: 3,
+    seed: 'observer-live-v1',
+    continuity: true,
+    elapsedRest: true,
+    messagePacing: true,
+    wakeGrid: true,
+    interrupts: true,
+    nearby: true,
+    mood: true,
+  });
+  const [a, b, c] = base.residents.map((resident) => resident.id) as [string, string, string];
+  const now = base.initialWorld.clock.now;
+  const initialWorld = {
+    ...base.initialWorld,
+    agents: Object.fromEntries(
+      Object.entries(base.initialWorld.agents).map(([id, agent]) => [
+        id,
+        {
+          ...agent,
+          locationId: asLocationId('workshop'),
+          residenceLocationId: asLocationId('residential-block'),
+          job: null,
+        },
+      ]),
+    ),
+    moodByAgent: Object.fromEntries(
+      base.residents.map((resident) => [
+        resident.id,
+        {
+          mood: 70,
+          stress: 10,
+          moodSettledAt: now,
+          recentLaborMs: 0,
+          laborBuckets: [],
+          lastMeal: { at: now, dietTier: 2 },
+        },
+      ]),
+    ),
+  };
+  const manifest: OpenSocietyManifest = {
+    ...base,
+    initialWorld,
+    worldPolicies: serializableWorldPolicy(base.seed, initialWorld, base.rhythm),
+  };
+  // One snapshot per commit keeps a journal-snapshots/ directory in the hash test's town.
+  const runtime = new OpenSocietyRuntime(root, manifest, { snapshotBytes: 1 });
+  clean.push(() => runtime.close());
+  let ordinal = 0;
+  const call = (actor: string, name: string, args: Record<string, unknown>) => {
+    const active = runtime.state.residents[actor]?.activeTurnId;
+    const running = active !== undefined && runtime.state.turns[active]?.status === 'running';
+    if (!running) runtime.beginTurn(actor);
+    const result = runtime.invoke(actor, { name, arguments: args, requestId: `o-${++ordinal}` });
+    if (!running) runtime.finishTurn(actor, { summary: 'observer test' });
+    assert.equal(result.ok, true, `${name}: ${result.error}`);
+    return result;
+  };
+  call(a, 'nearby.speak', { recipientIds: [b], content: '我先去市场，回来再聊。' });
+  call(b, 'messages.send', { recipientId: a, content: '晚上一起吃饭？' });
+  call(a, 'messages.send', { recipientId: b, content: '好，看完医生就过去。' });
+  runtime.advanceTime(5 * 60_000, 'tick-1');
+  call(c, 'world.move', { targetLocationId: 'market' });
+  runtime.advanceTime(30 * 60_000, 'tick-2');
+  for (let index = 0; index < 24; index += 1) runtime.advanceTime(10 * 60_000, `tick-${index + 3}`);
+  return { root, manifest, runtime, a, b, c };
+}
+
+function hashTree(root: string): string {
+  const hash = createHash('sha256');
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((left, right) =>
+      left.name.localeCompare(right.name),
+    )) {
+      const path = join(dir, entry.name);
+      hash.update(`${relative(root, path)}\0`);
+      if (entry.isDirectory()) walk(path);
+      else hash.update(readFileSync(path));
+    }
+  };
+  walk(root);
+  return hash.digest('hex');
+}
+
+describe('read-only observation of a committed town', () => {
+  test('builds a contract-valid document with quoted original words', () => {
+    const { root } = foundedTown();
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    const document = observer.document();
+    expect(() => parseSocietyObservationDocument(document)).not.toThrow();
+    expect(document.overview.population.residents).toBe(3);
+    expect(document.overview.speech.inPerson).toBeGreaterThan(0);
+    expect(document.overview.speech.directMessages).toBeGreaterThanOrEqual(2);
+    expect(document.brains.available).toBe(false);
+    const cards = document.residents;
+    expect(cards).toHaveLength(3);
+    const quotes = cards.flatMap((card) => card.day.quotes);
+    const spoken = quotes.find((entry) => entry.text === '我先去市场，回来再聊。');
+    expect(spoken?.attribution).toBe('resident-original-words');
+    expect(spoken?.factId).toMatch(/^f-\d+-inperson-/);
+    const message = quotes.find((entry) => entry.text === '晚上一起吃饭？');
+    expect(message?.channel).toBe('direct-message');
+    expect(message?.factId).toMatch(/^f-\d+-message-/);
+    // A quote is a fact entry on the author's own timeline and carries the same fact id.
+    const author = cards.find((card) => card.residentId === message?.authorId)!;
+    expect(author.day.timeline.some((entry) => entry.factId === message?.factId)).toBe(true);
+  });
+
+  test('keyframe positioning equals a replay from genesis for every chosen commit', () => {
+    const { root } = foundedTown();
+    const observer = createTownObserver({ root, keyframeEveryCommits: 7 });
+    observer.refresh();
+    expect(observer.history.revision).toBeGreaterThan(20);
+    const chosen = [1, 2, 5, 7, 8, 13, 20, observer.history.revision];
+    for (const commit of chosen) {
+      let replay = initialOpenSocietyState(observer.history.manifest);
+      for (const record of observer.history.commitsThrough(commit))
+        replay = applyOpenSocietyCommit(replay, record);
+      expect(observer.history.stateAt(commit)).toEqual(replay);
+    }
+  });
+
+  test('a simulation instant resolves to its last commit and replays the same document', () => {
+    const { root } = foundedTown();
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    const at = observer.history.simulationTime - HOUR;
+    const commit = observer.history.commitAt(at);
+    expect(commit).toBeGreaterThan(0);
+    expect(observer.document({ at }).meta.revision).toBe(commit);
+    expect(observer.document({ at })).toEqual(observer.document({ commit }));
+    expect(() => observer.document({ at, commit })).toThrow('observer-query-commit-and-at');
+  });
+
+  test('opening and reading leaves every town-directory byte unchanged', () => {
+    const { root, runtime } = foundedTown();
+    runtime.close();
+    expect(readdirSync(root)).toContain('journal-snapshots');
+    const before = hashTree(root);
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    parseSocietyObservationDocument(observer.document());
+    observer.frame();
+    observer.places();
+    observer.residents();
+    observer.resident('resident-0001');
+    observer.timeline();
+    expect(hashTree(root)).toBe(before);
+  });
+
+  test('reads a town while its writer is open and picks up later commits', () => {
+    const { root, runtime } = foundedTown();
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    const revision = observer.history.revision;
+    runtime.advanceTime(HOUR, 'more-time');
+    observer.refresh();
+    expect(observer.history.revision).toBeGreaterThan(revision);
+    const document = observer.document();
+    expect(() => parseSocietyObservationDocument(document)).not.toThrow();
+    expect(document.meta.revision).toBe(observer.history.revision);
+  });
+});

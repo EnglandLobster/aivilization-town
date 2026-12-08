@@ -12,5 +12,34 @@
  *
  * The seam is deliberately empty in W0; D1 lands its frames, routes and keyframes here without
  * editing resident context, tools or prompts.
+ *
+ * Integration: `createTownObserver({ root })` reads `manifest.json` and complete journal records
+ * with no writer lock. Track C's money-flow and brain-layer modules are injected as
+ * `moneyFlowProvider` / `brainLayerProvider`; without them the document carries the honest
+ * fallback in `fallback.ts`.
  */
-export {};
+export { TownObserver, createTownObserver } from './service';
+export type {
+  BrainLayerProvider,
+  MoneyFlowProvider,
+  ObservationQuery,
+  ObserverKeyframeMeta,
+  ObserverProviderContext,
+  ObserverTimeline,
+  TownObserverOptions,
+} from './ports';
+export {
+  observerCurrency,
+  observerDayLengthMs,
+  observerDefinition,
+  observerManifestDigest,
+  observerPolicyVersions,
+  readObserverManifest,
+} from './source';
+export type {
+  ObservationCounters,
+  ObservationInteraction,
+  ObservationKeyframe,
+  ObservationLedgerLine,
+  ObservationTransition,
+} from './history';

@@ -79,6 +79,17 @@ export type SocietyObservationMeta = {
   readonly revision: number;
   /** Replay keyframe spacing; absent for a single live frame. */
   readonly frameIntervalMs?: number;
+  /**
+   * What the replayed timeline contains: the total committed records, the simulated span and the
+   * commits whose state was kept as a keyframe. It is metadata about the replay, never a second
+   * projection.
+   */
+  readonly timeline?: {
+    readonly commits: number;
+    readonly from: number;
+    readonly to: number;
+    readonly keyframes: readonly { readonly commit: number; readonly at: number }[];
+  };
   /** Operations metadata: who drove the residents, and on which model. */
   readonly generatedWith?: {
     readonly driver?: string;
@@ -209,6 +220,11 @@ export type SocietyMoneyFlowMatrix = {
  * never 0. Numbers that were extrapolated rather than measured are marked `extrapolated`.
  */
 export type SocietyBrainLayer = {
+  /**
+   * False when no operations-metadata ACL was injected: the zeroes describe "not read", not a
+   * measured zero. Absent on documents produced by a wired layer.
+   */
+  readonly available?: boolean;
   readonly window: { readonly from: number; readonly to: number };
   readonly residentDays: number;
   readonly wakes: {
@@ -372,6 +388,17 @@ function meta(value: unknown): SocietyObservationMeta {
   expectNumber(record, 'simulationTime', path, { integer: true, minimum: 0 });
   expectNumber(record, 'revision', path, { integer: true, minimum: 0 });
   optionalNumber(record, 'frameIntervalMs', path, { integer: true, minimum: 1 });
+  if (record.timeline !== undefined) {
+    const timeline = expectRecord(record.timeline, `${path}.timeline`);
+    expectNumber(timeline, 'commits', `${path}.timeline`, { integer: true, minimum: 0 });
+    rangeOf(timeline, `${path}.timeline`);
+    expectArray(timeline, 'keyframes', `${path}.timeline`, (entry, entryPath) => {
+      const keyframe = expectRecord(entry, entryPath);
+      expectNumber(keyframe, 'commit', entryPath, { integer: true, minimum: 0 });
+      expectNumber(keyframe, 'at', entryPath, { integer: true, minimum: 0 });
+      return keyframe;
+    });
+  }
   if (record.generatedWith !== undefined) {
     const generatedWith = expectRecord(record.generatedWith, `${path}.generatedWith`);
     optionalString(generatedWith, 'driver', `${path}.generatedWith`);
@@ -511,6 +538,8 @@ function moneyFlow(value: unknown): SocietyMoneyFlowMatrix {
 function brains(value: unknown): SocietyBrainLayer {
   const path = 'society-observation.brains';
   const record = expectRecord(value, path);
+  if (record.available !== undefined && typeof record.available !== 'boolean')
+    throw new Error(`invalid-contract:${path}.available:expected-boolean`);
   windowOf(record, path);
   expectNumber(record, 'residentDays', path, { minimum: 0 });
   const wakes = expectRecord(record.wakes, `${path}.wakes`);

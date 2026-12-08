@@ -42,7 +42,14 @@ const sources = files.filter(
 );
 
 describe('the pure layer replays deterministically and does no I/O', () => {
-  const eslint = new ESLint({ cwd: repoRoot });
+  // With CI=true, typescript-eslint infers a single-run lint and reuses the on-disk program, so
+  // the first lintText of an existing path would see the file's real text, not the probe.
+  const eslint = new ESLint({
+    cwd: repoRoot,
+    overrideConfig: {
+      languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } },
+    },
+  });
   const findings = async (filePath: string, source: string) =>
     ((await eslint.lintText(source, { filePath: at(filePath) }))[0]?.messages ?? []).filter(
       (message) =>

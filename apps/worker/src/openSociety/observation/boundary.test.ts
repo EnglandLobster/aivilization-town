@@ -37,12 +37,14 @@ const eslint = new ESLint({
 });
 const restrictedAt = async (filePath: string, source: string) => {
   const results = await eslint.lintText(source, {
-    filePath: join(repoRoot, filePath),
+    filePath,
     warnIgnored: true,
   });
   const messages = results[0]?.messages ?? [];
   const fatal = messages.find((message) => message.fatal === true);
   if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
+  const ignored = messages.find((message) => message.message.includes('ignored'));
+  if (ignored !== undefined) throw new Error(`eslint-ignored:${ignored.message}`);
   return messages.filter((message) => message.ruleId === 'no-restricted-imports');
 };
 

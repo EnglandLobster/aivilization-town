@@ -31,10 +31,12 @@ function findRepoRoot(): string {
 }
 
 const repoRoot = findRepoRoot();
-const eslint = new ESLint({
-  cwd: repoRoot,
-  overrideConfigFile: join(repoRoot, 'eslint.config.js'),
-});
+let eslintInstance: ESLint | undefined;
+const eslint = () =>
+  (eslintInstance ??= new ESLint({
+    cwd: repoRoot,
+    overrideConfigFile: join(repoRoot, 'eslint.config.js'),
+  }));
 
 /**
  * The API path is the primary check. On a loaded coverage worker the flat-config `lintText` API has
@@ -48,7 +50,7 @@ async function fileRestrictedAt(filePath: string, source: string) {
   const file = join(directory, 'probe.ts');
   try {
     writeFileSync(file, source);
-    const results = await eslint.lintFiles([file]);
+    const results = await eslint().lintFiles([file]);
     return results
       .flatMap((result) => result.messages)
       .filter((message) => message.ruleId === 'no-restricted-imports');
@@ -63,12 +65,12 @@ const restrictedAt = async (filePath: string, source: string, expectRestricted =
   if (previous !== repoRoot) process.chdir(repoRoot);
   try {
     const absolute = join(repoRoot, filePath);
-    const configValue: unknown = await eslint.calculateConfigForFile(absolute);
+    const configValue: unknown = await eslint().calculateConfigForFile(absolute);
     const configRules =
       configValue !== null && typeof configValue === 'object' && !Array.isArray(configValue)
         ? (configValue as { readonly rules?: Record<string, unknown> }).rules
         : undefined;
-    const results = await eslint.lintText(source, {
+    const results = await eslint().lintText(source, {
       filePath: absolute,
       warnIgnored: true,
     });

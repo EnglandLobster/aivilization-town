@@ -105,6 +105,20 @@ export type VitalityInput = {
     readonly start: readonly VitalityWealthPoint[];
     readonly end: readonly VitalityWealthPoint[];
   };
+  /**
+   * Committed household-sector money movements and the liquid cash+deposit balance exposed to
+   * them. The report's velocity uses this, never net worth (which also includes debt).
+   */
+  readonly householdMoney?: {
+    readonly debits: number;
+    readonly averageLiquidBalance: number;
+    readonly idleBalances?: readonly VitalityWealthPoint[];
+  };
+  /** Actual local production quantities by good, when the caller has a production ledger. */
+  readonly localProduction?: readonly {
+    readonly commodity: string;
+    readonly quantity: number;
+  }[];
   readonly employment?: {
     readonly initial: readonly VitalityEmploymentPoint[];
   };
@@ -439,26 +453,21 @@ function computeEnterpriseBirthDeath(input: VitalityInput): VitalityIndicator {
 
 function computeHouseholdVelocity(input: VitalityInput): VitalityIndicator {
   const id = 'household-money-velocity-and-idle-share';
-  const wealth = input.wealth;
-  if (wealth === undefined)
+  const money = input.householdMoney;
+  if (money === undefined)
     return indicator(
       id,
       input.evidence,
       input.window,
-      insufficient('wealth-snapshot-not-supplied'),
+      insufficient('household-money-flows-not-supplied'),
     );
-  const startTotal = sum(wealth.start.map((point) => point.netWorth));
-  const endTotal = sum(wealth.end.map((point) => point.netWorth));
-  const averageBalance = (startTotal + endTotal) / 2;
+  const averageBalance = money.averageLiquidBalance;
   if (averageBalance <= EPSILON)
     return indicator(id, input.evidence, input.window, insufficient('no-household-balance'));
   if (input.simulatedDays <= EPSILON)
     return indicator(id, input.evidence, input.window, insufficient('empty-window'));
+  const velocity = money.debits / averageBalance / input.simulatedDays;
   const trades = input.facts.facts.filter(isTrade);
-  const spend = sum(
-    trades.filter((trade) => trade.buyer.sector === 'household').map((trade) => trade.total),
-  );
-  const velocity = spend / averageBalance / input.simulatedDays;
   const outflowing = new Set<string>();
   for (const trade of trades)
     if (trade.buyer.sector === 'household' && trade.buyer.id !== undefined)
@@ -466,19 +475,31 @@ function computeHouseholdVelocity(input: VitalityInput): VitalityIndicator {
   for (const fact of input.facts.facts.filter(isBoundary))
     if (fact.direction === 'out' && fact.accountId?.startsWith('agent:'))
       outflowing.add(fact.accountId.slice('agent:'.length));
-  const idle = wealth.end.filter(
+  const idle = (money.idleBalances ?? []).filter(
     (point) => point.netWorth > EPSILON && !outflowing.has(point.residentId),
   );
   const idleWealth = sum(idle.map((point) => point.netWorth));
+  const endLiquid =
+    money.idleBalances === undefined
+      ? averageBalance
+      : sum(money.idleBalances.map((point) => point.netWorth));
   return indicator(
     id,
     input.evidence,
     input.window,
     measured(round(velocity), [
-      { id: 'household-spend', value: round(spend), unit: input.currency },
-      { id: 'average-household-balance', value: round(averageBalance), unit: input.currency },
-      { id: 'idle-share', value: round(share(idleWealth, endTotal)) },
-      { id: 'idle-balance', value: round(idleWealth), unit: input.currency },
+      { id: 'household-debits', value: round(money.debits), unit: input.currency },
+      {
+        id: 'average-liquid-household-balance',
+        value: round(averageBalance),
+        unit: input.currency,
+      },
+      ...(money.idleBalances === undefined
+        ? []
+        : [
+            { id: 'idle-share', value: round(share(idleWealth, endLiquid)) },
+            { id: 'idle-balance', value: round(idleWealth), unit: input.currency },
+          ]),
     ]),
   );
 }
@@ -528,19 +549,23 @@ function computePriceDispersion(input: VitalityInput): VitalityIndicator {
 
 function computeImportSubstitution(input: VitalityInput): VitalityIndicator {
   const id = 'import-substitution';
-  const trades = input.facts.facts.filter(isTrade);
-  if (trades.length === 0)
-    return indicator(id, input.evidence, input.window, insufficient('no-trades-in-window', 0, 1));
+  if (input.localProduction === undefined)
+    return indicator(
+      id,
+      input.evidence,
+      input.window,
+      insufficient('local-production-quantities-not-supplied'),
+    );
   const imports = new Map<string, number>();
-  const local = new Map<string, number>();
-  for (const trade of trades) {
-    if (trade.seller.sector === 'outside') {
+  for (const trade of input.facts.facts.filter(isTrade))
+    if (trade.seller.sector === 'outside')
       imports.set(trade.commodity, (imports.get(trade.commodity) ?? 0) + trade.quantity);
-    } else if (trade.insideTown) {
-      local.set(trade.commodity, (local.get(trade.commodity) ?? 0) + trade.quantity);
-    }
-  }
+  const local = new Map<string, number>();
+  for (const production of input.localProduction)
+    local.set(production.commodity, (local.get(production.commodity) ?? 0) + production.quantity);
   const commodities = [...new Set([...imports.keys(), ...local.keys()])].sort();
+  if (commodities.length === 0)
+    return indicator(id, input.evidence, input.window, insufficient('no-quantity-traded'));
   const shares = commodities.map((commodity) => {
     const imported = imports.get(commodity) ?? 0;
     const produced = local.get(commodity) ?? 0;
@@ -560,7 +585,10 @@ function computeImportSubstitution(input: VitalityInput): VitalityIndicator {
       round(value),
       [
         { id: 'import-quantity', value: round(sum(substantive.map((row) => row.imported))) },
-        { id: 'local-quantity', value: round(sum(substantive.map((row) => row.produced))) },
+        {
+          id: 'local-production-quantity',
+          value: round(sum(substantive.map((row) => row.produced))),
+        },
       ],
       substantive.map((row) => ({ category: row.commodity, value: round(row.share) })),
     ),

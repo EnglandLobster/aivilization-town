@@ -481,6 +481,7 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
 export function buildTownReference(
   world: WorldProjection,
   policies: WorldCommandPolicies,
+  options: { readonly capabilityCatalog?: string } = {},
 ): TownReference {
   const employment = activeEmployment(world)?.revision;
   const housingRevision = activeHousing(world)?.revision;
@@ -494,7 +495,7 @@ export function buildTownReference(
     ...(world.publicServices ? { services: world.publicServices.current.revision } : {}),
     ...(world.residentLogistics ? { logistics: world.residentLogistics.current.revision } : {}),
     ...(world.publicCourts ? { courtTerms: world.publicCourts.terms.revision } : {}),
-    catalog: OPEN_CAPABILITY_CATALOG_VERSION,
+    catalog: options.capabilityCatalog ?? OPEN_CAPABILITY_CATALOG_VERSION,
   };
   const sections = [
     units(policies),

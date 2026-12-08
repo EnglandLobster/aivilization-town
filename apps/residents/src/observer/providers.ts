@@ -6,7 +6,7 @@
  * asks gets the analysis. The returned functions are pure reads over the commits the observer has
  * already replayed.
  */
-import type { BrainLayerProvider, MoneyFlowProvider } from '@aivilization/worker';
+import type { BrainLayerProvider, MoneyFlowProvider } from '@aivilization/worker/observation';
 
 export type ObserverProviderSet = {
   readonly moneyFlowProvider: MoneyFlowProvider;

@@ -23,10 +23,14 @@ describe('read-side import boundary', () => {
       "import { x } from './observation/facts';\nexport const y = x;\n",
       "import { z } from '../observation/live';\nexport const w = z;\n",
       "import { v } from './vitality/analysis';\nexport const u = v;\n",
+      "import { createTownObserver } from '@aivilization/worker/observation';\nexport const t = createTownObserver;\n",
     ]) {
       const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source);
-      expect(messages, source).toHaveLength(1);
-      expect(messages[0]?.message).toContain('read side never flows back');
+      expect(messages.length, source).toBeGreaterThan(0);
+      expect(
+        messages.some((message) => message.message.includes('read side never flows back')),
+        source,
+      ).toBe(true);
     }
   }, 30_000);
 
@@ -36,9 +40,27 @@ describe('read-side import boundary', () => {
       'apps/residents/src/residentAgentTools.ts',
       'apps/residents/src/residentAgentPrompt.ts',
     ]) {
-      const messages = await restrictedAt(filePath, "import { o } from './observation';\n");
-      expect(messages, filePath).toHaveLength(1);
+      for (const source of [
+        "import { o } from './observation';\nexport const x = o;\n",
+        "import { computeVitalityReport } from '@aivilization/worker/observation';\nexport const x = computeVitalityReport;\n",
+      ]) {
+        const messages = await restrictedAt(filePath, source);
+        expect(messages.length, `${filePath}: ${source}`).toBeGreaterThan(0);
+        expect(
+          messages.some((message) => message.message.includes('read side never flows back')),
+          `${filePath}: ${source}`,
+        ).toBe(true);
+      }
     }
+  });
+
+  test('the worker observation ACL still obeys the workspace layer table', async () => {
+    const messages = await restrictedAt(
+      'apps/worker/src/openSociety/observation/facts/translate.ts',
+      "import { observerProviders } from '@aivilization/residents';\nexport const x = observerProviders;\n",
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.message).toContain('WORKSPACE_LAYERS');
   });
 
   test('the read side may import itself, and the published language stays available', async () => {
@@ -52,6 +74,12 @@ describe('read-side import boundary', () => {
       await restrictedAt(
         'apps/worker/src/openSociety/observation/live/frame.ts',
         "import { x } from '../facts';\nexport const y = x;\n",
+      ),
+    ).toHaveLength(0);
+    expect(
+      await restrictedAt(
+        'apps/worker/src/openSociety/observation/facts/frame.ts',
+        "import { x } from '@aivilization/observability';\nexport const y = x;\n",
       ),
     ).toHaveLength(0);
     expect(

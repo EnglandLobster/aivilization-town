@@ -12,6 +12,6 @@ export {
   serveObserverRequest,
 } from './routes';
 export type { ObserverResponse } from './routes';
-export { startObserverServer } from './server';
+export { startObserverServer, OBSERVER_HTML_CSP } from './server';
 export type { ObserverAsset, ObserverServerOptions } from './server';
 export { observerProviders, type ObserverProviderSet } from './providers';

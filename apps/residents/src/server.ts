@@ -24,18 +24,18 @@ import {
   type RequestListener,
 } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import {
-  createTownObserver,
-  readSocietyCommitPage,
-  type BrainLayerProvider,
-  type MoneyFlowProvider,
-  type OpenSocietyRuntime,
-  type TownObserver,
-} from '@aivilization/worker';
+import { readSocietyCommitPage, type OpenSocietyRuntime } from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
+import { OBSERVER_HTML_CSP, type ObserverAsset } from './observer/server';
 import { observerProviders } from './observer/providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './observer/routes';
+import {
+  createLiveObserver,
+  type BrainLayerProvider,
+  type MoneyFlowProvider,
+  type TownObserver,
+} from './observer/live';
 import { residentReport } from './report';
 
 export function record(value: unknown): Record<string, unknown> {
@@ -93,6 +93,8 @@ export async function startResidentServer(
       readonly moneyFlowProvider?: MoneyFlowProvider;
       readonly brainLayerProvider?: BrainLayerProvider;
     };
+    /** The built `apps/web` assets, when a composition root has them. */
+    readonly webAssets?: readonly ObserverAsset[];
   } = {},
 ) {
   const listener = resolveResidentListener(options);
@@ -121,12 +123,23 @@ export async function startResidentServer(
   const brainLayerProvider =
     options.observerProviders?.brainLayerProvider ?? observerProvidersUsed?.brainLayerProvider;
   const observerOf = () =>
-    (observation ??= createTownObserver({
+    (observation ??= createLiveObserver({
       root: runtime.journal.rootDir,
       ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
       ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
     }));
   let report: { readonly revision: number; readonly value: unknown } | undefined;
+  const webAssets = new Map<string, ObserverAsset>();
+  for (const asset of options.webAssets ?? []) webAssets.set(asset.path, asset);
+  const indexAsset =
+    webAssets.get('/ui/society') ??
+    webAssets.get('/ui/society/') ??
+    webAssets.get('/ui/') ??
+    webAssets.get('/ui');
+  if (indexAsset !== undefined) {
+    webAssets.set('/ui/society', indexAsset);
+    webAssets.set('/ui/society/', indexAsset);
+  }
   const handler: RequestListener = (request, response) => {
     void (async () => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -140,6 +153,27 @@ export async function startResidentServer(
           'x-content-type-options': 'nosniff',
         });
         response.end(url.pathname === '/' ? OBSERVER_HTML : OBSERVER_JS);
+        return;
+      }
+      // The built microscope is public static content, served before the credential scope check.
+      // It is not a write route and carries the offline observer's strict CSP.
+      if (url.pathname === '/ui' || url.pathname.startsWith('/ui/')) {
+        if (request.method !== 'GET') {
+          respond(response, 405, { error: 'observer-read-only', allowed: ['GET'] });
+          return;
+        }
+        const asset = webAssets.get(url.pathname);
+        if (asset === undefined) {
+          respond(response, 404, { error: 'not-found' });
+          return;
+        }
+        response.writeHead(200, {
+          'content-type': asset.contentType,
+          'cache-control': asset.cacheControl ?? 'no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': OBSERVER_HTML_CSP,
+        });
+        response.end(asset.body);
         return;
       }
       const bearer = request.headers.authorization?.replace(/^Bearer /, '') ?? '';

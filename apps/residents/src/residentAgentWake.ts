@@ -148,6 +148,8 @@ export type WakeInput = {
   readonly hardLimitTokens: number;
   /** Called after each completed tool step the wake goes on from, so the caller can save it. */
   readonly onStep?: (step: WakeStep) => void;
+  /** The town explicitly enabled the read-only balance-of-payments view. */
+  readonly balanceOfPayments?: boolean;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -314,7 +316,9 @@ export async function runResidentAgentWake(
         }
         const from = input.now();
         answered = undefined;
-        const outcome = await executeResidentAgentTool(call, input.connection, noting);
+        const outcome = await executeResidentAgentTool(call, input.connection, noting, {
+          balanceOfPayments: input.balanceOfPayments === true,
+        });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {
           callId: call.id,

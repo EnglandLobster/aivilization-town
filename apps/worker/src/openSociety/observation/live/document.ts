@@ -194,8 +194,9 @@ function activityTimeline(
   residentId: string,
   from: number,
   to: number,
+  commit: number,
 ): SocietyTimelineEntry[] {
-  const transitions = history.transitionsFor(residentId, from, to);
+  const transitions = history.transitionsFor(residentId, from, to, commit);
   const entries: SocietyTimelineEntry[] = [];
   for (const [index, transition] of transitions.entries()) {
     const at = Math.max(transition.at, from);
@@ -217,6 +218,7 @@ function relationshipsOf(
   residentId: string,
   from: number,
   to: number,
+  commit: number,
 ): readonly SocietyRelationship[] {
   const rows = new Map<
     string,
@@ -231,7 +233,7 @@ function relationshipsOf(
   };
   for (const edge of history.structuralRelationships(state, residentId))
     add(edge.otherId, edge.kind, edge.factId);
-  for (const interaction of history.interactionsFor(residentId, from, to))
+  for (const interaction of history.interactionsFor(residentId, from, to, commit))
     add(
       interaction.residentId === residentId ? interaction.otherId : interaction.residentId,
       interaction.kind,
@@ -262,12 +264,13 @@ function cardOf(
   at: number,
   dayLengthMs: number,
   names: Map<string, string>,
+  commit: number,
 ): SocietyResidentCard {
   const from = Math.max(0, at - dayLengthMs);
   const to = at;
-  const quotes = history.quotesFor(residentId, from, to);
+  const quotes = history.quotesFor(residentId, from, to, commit);
   const timeline = [
-    ...activityTimeline(history, residentId, from, to),
+    ...activityTimeline(history, residentId, from, to, commit),
     ...quotes.map((entry) =>
       timelineEntry(entry.at, undefined, 'fact', `居民原话 · ${entry.channel}`, {
         factId: entry.factId,
@@ -286,9 +289,12 @@ function cardOf(
       from,
       to,
       timeline,
-      ledger: history.ledgerFor(residentId, from, to).map(ledgerLine),
-      relationships: relationshipsOf(history, state, residentId, from, to),
-      quotes,
+      ledger: history.ledgerFor(residentId, from, to, commit).map(ledgerLine),
+      relationships: relationshipsOf(history, state, residentId, from, to, commit),
+      quotes: quotes.map(({ seq, ...entry }) => {
+        void seq;
+        return entry;
+      }),
     },
   };
 }
@@ -366,7 +372,7 @@ export function buildObservationDocument(
     moneyFlow,
     brains,
     residents: residentIdsOf(state).map((residentId) =>
-      cardOf(history, state, residentId, at, context.dayLengthMs, names),
+      cardOf(history, state, residentId, at, context.dayLengthMs, names, commit),
     ),
   };
 }
@@ -407,7 +413,7 @@ export function observationResidentCards(
   const dayLengthMs = observerDayLengthMs(history.manifest);
   const names = displayNames(history.manifest, state);
   return residentIdsOf(state).map((residentId) =>
-    cardOf(history, state, residentId, at, dayLengthMs, names),
+    cardOf(history, state, residentId, at, dayLengthMs, names, commit),
   );
 }
 
@@ -425,6 +431,7 @@ export function observationResidentCard(
     state.world.clock.now,
     observerDayLengthMs(history.manifest),
     displayNames(history.manifest, state),
+    commit,
   );
 }
 

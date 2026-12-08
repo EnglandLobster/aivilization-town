@@ -164,6 +164,7 @@ export function buildOpenResidentContext(
   const self = residentPresentSelf(state, actorId, policies);
   const context = {
     ...(lifeInbox ? { lifeInbox } : {}),
+    ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
     ...(followView === undefined ? {} : { follow: followView }),
     ...(householdView === undefined ? {} : { household: householdView }),

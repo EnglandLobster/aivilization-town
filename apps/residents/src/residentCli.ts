@@ -9,7 +9,7 @@ import {
   commandHelp,
   commandUsage,
 } from './cliCatalog';
-import { residentCliContext } from './cliContext';
+import { residentCliContext, balanceOfPaymentsFromContext } from './cliContext';
 import { residentSkillPages } from './residentSkill';
 import { residentCliResult } from './cliResult';
 import { DISCOVERY_HELP, findResidentCapabilities } from './capabilityDiscovery';
@@ -166,6 +166,15 @@ export async function runResidentCli(
   stdin?: () => Promise<string>,
 ): Promise<CliOutput> {
   const connected = () => connection ?? townConnectionFromEnvironment();
+  const skillOptions = async () => {
+    try {
+      return {
+        balanceOfPayments: balanceOfPaymentsFromContext(await townRequest(connected(), '/context')),
+      };
+    } catch {
+      return {};
+    }
+  };
   let errorHelp = 'town help';
   // Once the command is known, a refused call shows its flags, so no second call is needed to retry.
   let usage: string | undefined;
@@ -175,14 +184,14 @@ export async function runResidentCli(
       return output(
         argv.length === 1 || (argv.length === 2 && argv[1] === '--help')
           ? DISCOVERY_HELP
-          : findResidentCapabilities(argv.slice(1)),
+          : findResidentCapabilities(argv.slice(1), await skillOptions()),
       );
     if (argv.length === 2 && argv[0] === 'help' && argv[1] === 'find')
       return output(DISCOVERY_HELP);
     if (argv[0] === 'wiki') {
       if (argv.length > 2) throw new Error('expected-one-wiki-page');
       const page = argv[1] ?? 'SKILL.md';
-      const pages = residentSkillPages();
+      const pages = residentSkillPages('command-line', await skillOptions());
       if (!Object.hasOwn(pages, page)) throw new Error('unknown-wiki-page');
       return output(pages[page]);
     }

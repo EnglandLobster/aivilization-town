@@ -11,47 +11,12 @@ export * from './aivilizationWorldPolicies';
 export * from './openSociety/types';
 export * from './openSociety/catalog';
 export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
-/**
- * The `vitality-v1` analysis is published by `@aivilization/observability`. It is re-exported here
- * for the operator CLI, which may import only this app; the read side's own modules import the
- * published package directly.
- */
-export {
-  computeVitalityComparison,
-  computeVitalityReport,
-  VITALITY_INDICATOR_IDS,
-  VITALITY_REPORT_VERSION,
-  vitalityComparisonDigest,
-  vitalityReportDigest,
-  type VitalityBrainLedgerView,
-  type VitalityComparisonReport,
-  type VitalityComponent,
-  type VitalityEmploymentPoint,
-  type VitalityEmploymentSector,
-  type VitalityEvidenceGrade,
-  type VitalityIndicator,
-  type VitalityIndicatorId,
-  type VitalityInput,
-  type VitalityMeasurement,
-  type VitalityReport,
-  type VitalityResidentDriven,
-  type VitalitySource,
-  type VitalityWealthPoint,
-} from '@aivilization/observability';
-/**
- * The read-side adapter surface (observation context): only HTTP adapters may consume it. It is
- * re-exported through the package barrel rather than a subpath so that the adapter needs no new
- * workspace edge; write-side code must not import it (AGENTS.md §2.4, §3 observation context).
- * The observer routes in `apps/residents` are its only consumer; no write-side module imports
- * `createTownObserver`, and the read side itself imports only published contracts and pure appliers.
- */
-// eslint-disable-next-line no-restricted-imports -- The package's one public adapter seam (see above).
-export * from './openSociety/observation/live';
 export {
   capabilityFunctionName,
   residentCapabilityRoute,
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
 } from './openSociety/capabilityRoutes';
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';

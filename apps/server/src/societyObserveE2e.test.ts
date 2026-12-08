@@ -153,21 +153,36 @@ describe('society observe end to end', () => {
     expect(replay.residents).toHaveLength(3);
 
     // The live listener: the same route through the resident server and its credential separation.
-    const server = await startResidentServer(town.runtime, credentials, 0);
+    const server = await startResidentServer(town.runtime, credentials, 0, {
+      webAssets: createTownWebAssets(),
+    });
     clean.push(() => server.close());
     const get = (path: string, token?: string) =>
       fetch(server.url + path, { headers: token === undefined ? {} : bearer(token) });
+    const livePage = await get('/ui/society');
+    expect(livePage.status).toBe(200);
+    expect(livePage.headers.get('content-security-policy')).toContain("script-src 'self'");
+    const liveHtml = await livePage.text();
+    expect(liveHtml).toContain('id="root"');
+    const liveAssetPath = liveHtml.match(/\/ui\/assets\/[^"]+\.js/)?.[0];
+    expect(liveAssetPath).toBeDefined();
+    expect((await get(liveAssetPath!)).status).toBe(200);
+    expect((await get('/ui/society/')).status).toBe(200);
     expect((await get('/observer/v1/observation?mode=live', observerToken)).status).toBe(200);
     expect((await get('/observer/v1/observation?mode=live')).status).toBe(401);
     expect((await get('/observer/v1/observation?mode=live', credentials.admin)).status).toBe(403);
     expect(
       (await get('/observer/v1/observation?mode=live', credentials.residents[town.speaker])).status,
     ).toBe(403);
+    for (const path of ['/admin/health', '/invoke', '/partition/identity'])
+      expect((await get(path, observerToken)).status, path).toBe(403);
     const post = await fetch(`${server.url}/observer/v1/observation?mode=live`, {
       method: 'POST',
       headers: bearer(observerToken),
     });
     expect(post.status).toBe(405);
+    const postPage = await fetch(`${server.url}/ui/society`, { method: 'POST' });
+    expect(postPage.status).toBe(405);
     const live = parseSocietyObservationDocument(
       await (await get('/observer/v1/observation?mode=live', observerToken)).json(),
     );

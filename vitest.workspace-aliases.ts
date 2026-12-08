@@ -40,7 +40,7 @@ export const workspaceAliases = {
   '@aivilization/sim-core': fileURLToPath(new URL('packages/sim-core/src/index.ts', workspaceRoot)),
   '@aivilization/society': fileURLToPath(new URL('packages/society/src/index.ts', workspaceRoot)),
   '@aivilization/worker/observation': fileURLToPath(
-    new URL('apps/worker/src/openSociety/observation/facts/index.ts', workspaceRoot),
+    new URL('apps/worker/src/openSociety/observation/index.ts', workspaceRoot),
   ),
   '@aivilization/worker': fileURLToPath(new URL('apps/worker/src/index.ts', workspaceRoot)),
   '@aivilization/web': fileURLToPath(new URL('apps/web/src/index.ts', workspaceRoot)),

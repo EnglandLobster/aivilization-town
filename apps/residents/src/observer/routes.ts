@@ -1,4 +1,4 @@
-import type { TownObserver, ObservationQuery } from '@aivilization/worker';
+import type { TownObserver, ObservationQuery } from '@aivilization/worker/observation';
 
 /** The one prefix the observer credential may read. */
 export const OBSERVER_PREFIX = '/observer/v1/';

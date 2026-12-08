@@ -225,6 +225,17 @@ function input(overrides: Partial<VitalityInput> = {}): VitalityInput {
         { residentId: 'r4', netWorth: 30 },
       ],
     },
+    householdMoney: {
+      debits: 350,
+      averageLiquidBalance: 60,
+      idleBalances: [
+        { residentId: 'r1', netWorth: 0 },
+        { residentId: 'r2', netWorth: 10 },
+        { residentId: 'r3', netWorth: 20 },
+        { residentId: 'r4', netWorth: 30 },
+      ],
+    },
+    localProduction: [{ commodity: 'A', quantity: 30 }],
     employment: {
       initial: [
         { residentId: 'r1', sector: 'public' },
@@ -346,7 +357,7 @@ describe('vitality-v1 fourteen signs', () => {
             residentDays: 30,
           },
         }),
-        ['wealth', 'employment', 'brain', 'residentDriven'],
+        ['wealth', 'employment', 'brain', 'residentDriven', 'householdMoney', 'localProduction'],
       ),
     );
     expect(measurement(short, 'intra-town-trade-share').status).toBe('insufficient-data');
@@ -361,6 +372,25 @@ describe('vitality-v1 fourteen signs', () => {
       if (entry.measurement.status === 'insufficient-data')
         expect(entry.measurement.reason.length).toBeGreaterThan(0);
     }
+  });
+
+  test('import substitution needs production, not domestic resales, and velocity needs money flows', () => {
+    const noProduction = computeVitalityReport(omit(input(), ['localProduction']));
+    const importWithoutProduction = measurement(noProduction, 'import-substitution');
+    expect(importWithoutProduction.status).toBe('insufficient-data');
+    if (importWithoutProduction.status === 'insufficient-data')
+      expect(importWithoutProduction.reason).toBe('local-production-quantities-not-supplied');
+
+    // The three inside trades are resales; with an explicit empty production ledger the import
+    // share is 1, not 5/35.
+    const noLocalProduction = computeVitalityReport(input({ localProduction: [] }));
+    expect(value(noLocalProduction, 'import-substitution')).toBeCloseTo(1, 6);
+
+    const noMoney = computeVitalityReport(omit(input(), ['householdMoney']));
+    const velocity = measurement(noMoney, 'household-money-velocity-and-idle-share');
+    expect(velocity.status).toBe('insufficient-data');
+    if (velocity.status === 'insufficient-data')
+      expect(velocity.reason).toBe('household-money-flows-not-supplied');
   });
 
   test('a town with no traces does not report zero requests', () => {

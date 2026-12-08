@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
-import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
-import { residentCliContext } from './cliContext';
+import { RESIDENT_CLI_VERSION } from './cliCatalog';
+import {
+  balanceOfPaymentsFromContext,
+  residentCliContext,
+  residentSkillVersionForContext,
+} from './cliContext';
 import { diffContext, renderContextDiff } from './contextDiff';
 import {
   heldCallsIn,
@@ -350,6 +354,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             maxSteps,
             compactTokens,
             hardLimitTokens,
+            balanceOfPayments: balanceOfPaymentsFromContext(context),
             // Each completed step is saved, so a runner killed mid-wake leaves it in the
             // conversation too.
             onStep: (step) => {
@@ -469,7 +474,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         promptVersion: RESIDENT_AGENT_PROMPT_VERSION,
         promptSha256: RESIDENT_AGENT_PROMPT_SHA256,
         transport: RESIDENT_CLI_VERSION,
-        skillVersion: RESIDENT_SKILL_VERSION,
+        skillVersion: residentSkillVersionForContext(context),
         townReference,
         model: options.model,
         endpointHost: new URL(options.client.url).host,

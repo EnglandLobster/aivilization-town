@@ -21,7 +21,7 @@
 - 职场：city query --app work --operation postings 公开招聘，city query --app work --operation employment 我的雇佣；办是 business 的同一批命令。
 - 生活圈：city query --app life --operation posts 公开帖子，city query --app life --operation follow 你关注的人的新公开话语。
 - 银行：city query --app bank --operation account 只看自己的存款与贷款，city query --app bank --operation terms 看公开条款。
-- 政务：city query --app government --operation decisions 等公开决定、公职行为、登记、裁决、公共账目和服务条款；启用 balance-of-payments-v1 的镇还可用 city query --app government --operation balance-of-payments 读国际收支账。
+- 政务：city query --app government --operation decisions 等公开决定、公职行为、登记、裁决、公共账目和服务条款。
 
 ## 身边、口碑、关注与家庭（各自显式启用时）
 

@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  computeVitalityReport,
   createOpenSocietyManifest,
   OpenSocietyRuntime,
   townV2LifeFeatures,
 } from '@aivilization/worker';
+import { computeVitalityReport } from '@aivilization/worker/observation';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readBrainLedger } from './brainLedger';
 import { buildVitalityInput } from './vitality';

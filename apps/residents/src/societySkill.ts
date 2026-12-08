@@ -2,7 +2,9 @@
  * Platform reference, never a proposed resident institution or mandatory scenario. Commands are
  * marked for rendering per driver (`renderGuide`, applied by `residentSkillPages`).
  */
-export function societySkillPages(): Readonly<Record<string, string>> {
+export function societySkillPages(
+  options: { readonly balanceOfPayments?: boolean } = {},
+): Readonly<Record<string, string>> {
   return {
     'society/finances.md': `# 公共财政事实
 
@@ -20,7 +22,9 @@ groups中的每项amount/count只属于本页扫描范围，来源treasury与min
 
 [观察参数](../commands/city.md) · [返回](index.md)
 `,
-    'society/balance-of-payments.md': `# 国际收支账（balance-of-payments-v1）
+    ...(options.balanceOfPayments === true
+      ? {
+          'society/balance-of-payments.md': `# 国际收支账（balance-of-payments-v1）
 
 只在建镇时显式启用 balance-of-payments-v1 的镇里存在。它是从已提交分录折叠出的只读汇总，不是第二本账，也不改变任何余额、政策、产权或你的权限；没有启用时这条查询会被当作未知视图拒绝。
 
@@ -34,6 +38,8 @@ groups中的每项amount/count只属于本页扫描范围，来源treasury与min
 
 [公共财政](finances.md) · [观察参数](../commands/city.md) · [返回](index.md)
 `,
+        }
+      : {}),
     'society/public-procedures.md': `# 公共程序与居民自己的选择
 
 这是能力说明，不是政治任务。你可以提案、反对、弃权、交流、提出异议或不参与；制度通过不代表观点正确。
@@ -115,8 +121,7 @@ object只保存署名异议，不自动裁决、扣款或暂停世界。若想�
 - 操作边界：⟦town rules capabilities⟧ 分页查阅；⟦town rules capability --name records.put⟧ 展开单项。可区分真实效果、居民陈述、同意、权限与个人解释，并查看本人参与要求、可委托范围和参数。目录没有授予权限，仍需执行时检查。
 - [共同记录](records.md)：自己的字段、多人维护、修订历史与权限交接。名册、作品目录或账目内容始终是居民陈述。
 - [公共财政事实](finances.md)：主动查当前余额与有明确范围的历史税款/补贴，不把零余额当成没有收支。
-- [国际收支账](balance-of-payments.md)：显式启用时，按窗口读边界流与货币当局净额，并用恒等式对账。
-- [资源管理与交接](resources.md)：当前控制、实际使用权限与历史署名分开，双方独立接受，集体按精确决定操作。
+${options.balanceOfPayments === true ? '- [国际收支账](balance-of-payments.md)：显式启用时，按窗口读边界流与货币当局净额，并用恒等式对账。\n' : ''}- [资源管理与交接](resources.md)：当前控制、实际使用权限与历史署名分开，双方独立接受，集体按精确决定操作。
 - [实物保管与生产](materials.md)：现场材料、真实工作、部分进度、实际产出与库存交接。
 - [土地与真实建设](premises.md)：有限场地、独立供料、本人施工、改造维修与拆除回收。
 - [真实共同账户](funds.md)：本人自愿出资、集体精确决定支出，实际余额与普通共享账本分开。

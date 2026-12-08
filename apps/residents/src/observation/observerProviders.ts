@@ -13,7 +13,7 @@ import type {
   BrainLayerProvider,
   MoneyFlowProvider,
   ObserverProviderContext,
-} from '@aivilization/worker';
+} from '@aivilization/worker/observation';
 import { observationFactsOfCommits } from '@aivilization/worker/observation';
 import { brainLedgerOfCommits, type BrainLedger } from './brainLedger';
 

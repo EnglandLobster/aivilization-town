@@ -9,6 +9,7 @@ import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '.
 import { forEachCommittedRecord } from '../../journal';
 import { counterpartyOf } from './events';
 import { observerCurrency } from './source';
+import { committedTradeRecords } from './trades';
 
 type StageRecord = {
   readonly stage: string;
@@ -25,10 +26,17 @@ export type ObservationTransition = StageRecord & {
 
 export type ObservationLedgerLine = SocietyLedgerLine & {
   readonly residentId: string;
+  readonly seq: number;
+};
+
+/** A spoken/reviewed original with the commit that recorded it, so replay can cut by sequence. */
+export type ObservationQuote = SocietyQuote & {
+  readonly seq: number;
 };
 
 export type ObservationInteraction = {
   readonly at: number;
+  readonly seq: number;
   readonly kind: SocietyRelationshipKind;
   readonly residentId: string;
   readonly otherId: string;
@@ -67,13 +75,22 @@ function stageOf(state: OpenSocietyState, residentId: string): StageRecord {
 }
 
 function quote(
+  seq: number,
   at: number,
   authorId: string,
   channel: SocietyQuote['channel'],
   text: string,
   factId: string,
-): SocietyQuote {
-  return { at, authorId, channel, text, factId, attribution: 'resident-original-words' };
+): ObservationQuote {
+  return {
+    seq,
+    at,
+    authorId,
+    channel,
+    text,
+    factId,
+    attribution: 'resident-original-words',
+  };
 }
 
 function largestCommitAtOrBefore(times: readonly number[], at: number): number {
@@ -108,7 +125,7 @@ export class ObservationHistory {
   private readonly keyframes: ObservationKeyframe[] = [];
   private readonly transitions: ObservationTransition[] = [];
   private readonly ledger = new Map<string, ObservationLedgerLine[]>();
-  private readonly quotes = new Map<string, SocietyQuote[]>();
+  private readonly quotes = new Map<string, ObservationQuote[]>();
   private readonly interactions: ObservationInteraction[] = [];
   private readonly stages = new Map<string, StageRecord>();
   private readonly balances = new Map<string, number>();
@@ -117,6 +134,7 @@ export class ObservationHistory {
     trades: { total: 0, insideTown: 0 },
     speech: { inPerson: 0, directMessages: 0 },
   };
+  private readonly countedOrders = new Set<string>();
   private readonly counterHistory: ObservationCounters[] = [];
   private readonly foundingMoneySupply: number;
   private lastSequence = 0;
@@ -226,9 +244,16 @@ export class ObservationHistory {
     return Math.min(at, this.simulationTime);
   }
 
-  /** Transitions that describe the resident's stage at least once inside `[from, to]`. */
-  transitionsFor(residentId: string, from: number, to: number): readonly ObservationTransition[] {
-    const all = this.transitions.filter((entry) => entry.residentId === residentId);
+  /** Transitions that describe the resident's stage at least once inside `[from, to]`, up to `seq`. */
+  transitionsFor(
+    residentId: string,
+    from: number,
+    to: number,
+    seq: number,
+  ): readonly ObservationTransition[] {
+    const all = this.transitions.filter(
+      (entry) => entry.residentId === residentId && entry.commit <= seq,
+    );
     let first = 0;
     for (const [index, entry] of all.entries()) {
       if (entry.at <= from) first = index;
@@ -237,19 +262,37 @@ export class ObservationHistory {
     return all.slice(first).filter((entry) => entry.at <= to);
   }
 
-  ledgerFor(residentId: string, from: number, to: number): readonly ObservationLedgerLine[] {
-    return (this.ledger.get(residentId) ?? []).filter((line) => line.at >= from && line.at <= to);
-  }
-
-  quotesFor(residentId: string, from: number, to: number): readonly SocietyQuote[] {
-    return (this.quotes.get(residentId) ?? []).filter(
-      (entry) => entry.at >= from && entry.at <= to,
+  ledgerFor(
+    residentId: string,
+    from: number,
+    to: number,
+    seq: number,
+  ): readonly ObservationLedgerLine[] {
+    return (this.ledger.get(residentId) ?? []).filter(
+      (line) => line.seq <= seq && line.at >= from && line.at <= to,
     );
   }
 
-  interactionsFor(residentId: string, from: number, to: number): readonly ObservationInteraction[] {
+  quotesFor(
+    residentId: string,
+    from: number,
+    to: number,
+    seq: number,
+  ): readonly ObservationQuote[] {
+    return (this.quotes.get(residentId) ?? []).filter(
+      (entry) => entry.seq <= seq && entry.at >= from && entry.at <= to,
+    );
+  }
+
+  interactionsFor(
+    residentId: string,
+    from: number,
+    to: number,
+    seq: number,
+  ): readonly ObservationInteraction[] {
     return this.interactions.filter(
       (entry) =>
+        entry.seq <= seq &&
         entry.at >= from &&
         entry.at <= to &&
         (entry.residentId === residentId || entry.otherId === residentId),
@@ -264,7 +307,7 @@ export class ObservationHistory {
     this.recordStages(next, residents, commit.sequence, at);
     this.recordLedger(next, residents, commit, at);
     this.recordSpeech(commit);
-    this.recordCounters(commit);
+    this.recordCounters(commit, next);
     this.state = next;
     this.lastSequence = commit.sequence;
     this.commits.push(commit);
@@ -314,6 +357,7 @@ export class ObservationHistory {
       const lines = this.ledger.get(residentId) ?? [];
       lines.push({
         residentId,
+        seq: commit.sequence,
         at,
         direction: delta > 0 ? 'in' : 'out',
         amount: Math.abs(delta),
@@ -327,24 +371,33 @@ export class ObservationHistory {
   }
 
   private recordSpeech(commit: OpenSocietyCommit): void {
+    const seq = commit.sequence;
     for (const statement of commit.inPersonStatements ?? []) {
-      const factId = `f-${commit.sequence}-inperson-${statement.id}`;
+      const factId = `f-${seq}-inperson-${statement.id}`;
       this.pushQuote(
         statement.speakerId,
-        quote(statement.at, statement.speakerId, 'in-person', statement.content, factId),
+        quote(seq, statement.at, statement.speakerId, 'in-person', statement.content, factId),
       );
       for (const recipientId of statement.recipientIds)
-        this.pushInteraction(statement.at, 'message', statement.speakerId, recipientId, factId);
+        this.pushInteraction(
+          seq,
+          statement.at,
+          'message',
+          statement.speakerId,
+          recipientId,
+          factId,
+        );
     }
     for (const [index, event] of (commit.informationEvents ?? []).entries()) {
       if (event.type !== 'MessageSent') continue;
       const message = event.message;
-      const factId = `f-${commit.sequence}-message-${index}-${message.id}`;
+      const factId = `f-${seq}-message-${index}-${message.id}`;
       this.pushQuote(
         message.senderId,
-        quote(message.sentAt, message.senderId, 'direct-message', message.content, factId),
+        quote(seq, message.sentAt, message.senderId, 'direct-message', message.content, factId),
       );
       this.pushInteraction(
+        seq,
         message.sentAt,
         'message',
         message.senderId,
@@ -355,22 +408,22 @@ export class ObservationHistory {
     for (const [index, event] of (commit.reviewEvents ?? []).entries()) {
       if (event.type === 'AttestedReviewPosted') {
         const review = event.review;
-        const factId = `f-${commit.sequence}-review-${index}-${review.id}`;
+        const factId = `f-${seq}-review-${index}-${review.id}`;
         this.pushQuote(
           review.authorId,
-          quote(review.at, review.authorId, 'review', review.text, factId),
+          quote(seq, review.at, review.authorId, 'review', review.text, factId),
         );
-        this.pushInteraction(review.at, 'review', review.authorId, review.subjectId, factId);
+        this.pushInteraction(seq, review.at, 'review', review.authorId, review.subjectId, factId);
       } else {
         const reply = event.reply;
-        const factId = `f-${commit.sequence}-review-reply-${index}-${reply.reviewId}`;
+        const factId = `f-${seq}-review-reply-${index}-${reply.reviewId}`;
         this.pushQuote(
           reply.authorId,
-          quote(reply.at, reply.authorId, 'review', reply.text, factId),
+          quote(seq, reply.at, reply.authorId, 'review', reply.text, factId),
         );
         const authorId = this.reviewAuthors.get(reply.reviewId);
         if (authorId !== undefined)
-          this.pushInteraction(reply.at, 'review', reply.authorId, authorId, factId);
+          this.pushInteraction(seq, reply.at, 'review', reply.authorId, authorId, factId);
       }
     }
   }
@@ -381,14 +434,16 @@ export class ObservationHistory {
         this.reviewAuthors.set(event.review.id, event.review.authorId);
   }
 
-  private recordCounters(commit: OpenSocietyCommit): void {
+  private recordCounters(commit: OpenSocietyCommit, state: OpenSocietyState): void {
     let total = this.counters.trades.total;
     let insideTown = this.counters.trades.insideTown;
-    for (const event of commit.worldEvents ?? []) {
-      if (event.type === 'TradeExecuted') {
-        total += 1;
-        insideTown += 1;
-      } else if (event.type === 'ExternalTradeExecuted') total += 1;
+    for (const trade of committedTradeRecords(commit, state)) {
+      if (trade.orderId !== undefined) {
+        if (this.countedOrders.has(trade.orderId)) continue;
+        this.countedOrders.add(trade.orderId);
+      }
+      total += 1;
+      if (trade.insideTown) insideTown += 1;
     }
     this.counters = {
       trades: { total, insideTown },
@@ -401,13 +456,14 @@ export class ObservationHistory {
     };
   }
 
-  private pushQuote(residentId: string, entry: SocietyQuote): void {
+  private pushQuote(residentId: string, entry: ObservationQuote): void {
     const quotes = this.quotes.get(residentId) ?? [];
     quotes.push(entry);
     this.quotes.set(residentId, quotes);
   }
 
   private pushInteraction(
+    seq: number,
     at: number,
     kind: SocietyRelationshipKind,
     residentId: string,
@@ -415,7 +471,7 @@ export class ObservationHistory {
     factId: string,
   ): void {
     if (residentId === otherId) return;
-    this.interactions.push({ at, kind, residentId, otherId, factId });
+    this.interactions.push({ at, seq, kind, residentId, otherId, factId });
   }
 
   /** The relationship edges the town currently records, independent of any window. */

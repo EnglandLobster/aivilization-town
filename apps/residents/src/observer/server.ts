@@ -5,7 +5,7 @@ import {
   createTownObserver,
   type BrainLayerProvider,
   type MoneyFlowProvider,
-} from '@aivilization/worker';
+} from '@aivilization/worker/observation';
 import { resolveResidentListener, type ResidentListenerOptions } from '../residentListener';
 import { observerProviders } from './providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './routes';
@@ -42,6 +42,9 @@ function bearerOf(request: IncomingMessage): string {
 
 const HTML_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+/** The one strict CSP shared by the offline observer and the live daemon's static page. */
+export const OBSERVER_HTML_CSP = HTML_CSP;
 
 function respondJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, {

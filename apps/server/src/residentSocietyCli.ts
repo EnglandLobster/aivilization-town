@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
+import { createTownWebAssets } from '@aivilization/web';
 import {
   describeResidentDriver,
   MAX_RESIDENT_CONCURRENCY,
@@ -89,6 +90,7 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
   const application = await startResidentSocietyDaemon({
     ...options,
     observerProviders: await observerProviders(options.root),
+    webAssets: createTownWebAssets(),
     driver,
     onProgress: (event) => console.log(JSON.stringify({ event: 'resident-opportunity', ...event })),
     onOutage: ({ kind, ...event }) => console.log(JSON.stringify({ event: kind, ...event })),

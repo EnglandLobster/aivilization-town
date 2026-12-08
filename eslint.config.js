@@ -105,6 +105,7 @@ const READ_SIDE_IMPORT_PATTERNS = [
     group: [
       '**/observation',
       '**/observation/**',
+      '@aivilization/worker/observation',
       '**/vitality',
       '**/vitality/**',
       '@aivilization/observability/vitality',
@@ -118,7 +119,7 @@ const READ_SIDE_IMPORT_PATTERNS = [
 /** @type {Record<string, readonly string[] | undefined>} */
 const READ_SIDE_DIRECTORIES = {
   'apps/worker': ['apps/worker/src/openSociety/observation/**'],
-  'apps/residents': ['apps/residents/src/observation/**'],
+  'apps/residents': ['apps/residents/src/observation/**', 'apps/residents/src/observer/**'],
 };
 
 /**
@@ -167,7 +168,11 @@ function workspaceLayerRules() {
       patterns: [
         ...extra,
         {
-          group: ['@aivilization/*', ...allowed.map((name) => `!@aivilization/${name}`)],
+          group: [
+            '@aivilization/*',
+            ...allowed.map((name) => `!@aivilization/${name}`),
+            '!@aivilization/worker/observation',
+          ],
           message: `${dir} may import only ${
             allowed.length === 0
               ? 'no workspace package'
@@ -175,8 +180,9 @@ function workspaceLayerRules() {
           } (WORKSPACE_LAYERS in eslint.config.js, AGENTS.md §4; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
         },
         {
-          group: ['@aivilization/*/*'],
-          message: 'Import a workspace package through its public `src/index.ts` barrel.',
+          group: ['@aivilization/*/*', '!@aivilization/worker/observation'],
+          message:
+            'Import a workspace package through its public `src/index.ts` barrel, or the declared restricted read-side entry `@aivilization/worker/observation`.',
         },
         {
           group: ['**/apps/**', '**/packages/**'],
@@ -186,28 +192,40 @@ function workspaceLayerRules() {
       ],
     },
   ];
-  return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => [
-    {
-      files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
-      ignores: [...TEST_FILES, ...(READ_SIDE_DIRECTORIES[dir] ?? [])],
-      rules: {
-        'no-restricted-imports': restriction(
-          dir,
-          allowed,
-          READ_SIDE_DIRECTORIES[dir] === undefined ? [] : READ_SIDE_IMPORT_PATTERNS,
-        ),
+  return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => {
+    const readSideDirs = READ_SIDE_DIRECTORIES[dir] ?? [];
+    return [
+      {
+        // Every source file keeps the workspace layer table. Only non-read-side files also get the
+        // read-side ban, so the ACLs cannot reach upward while still being able to read themselves.
+        files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
+        ignores: [...TEST_FILES, ...readSideDirs],
+        rules: {
+          'no-restricted-imports': restriction(
+            dir,
+            allowed,
+            readSideDirs.length === 0 ? [] : READ_SIDE_IMPORT_PATTERNS,
+          ),
+        },
       },
-    },
-    {
-      files: TEST_FILES.map((glob) => `${dir}/{src,client}/${glob}`),
-      rules: {
-        'no-restricted-imports': restriction(dir, [
-          ...allowed,
-          ...TESTS_MAY_IMPORT.filter((name) => !allowed.includes(name)),
-        ]),
+      ...readSideDirs.map((glob) => ({
+        files: [glob],
+        ignores: [...TEST_FILES],
+        rules: {
+          'no-restricted-imports': restriction(dir, allowed),
+        },
+      })),
+      {
+        files: TEST_FILES.map((glob) => `${dir}/{src,client}/${glob}`),
+        rules: {
+          'no-restricted-imports': restriction(dir, [
+            ...allowed,
+            ...TESTS_MAY_IMPORT.filter((name) => !allowed.includes(name)),
+          ]),
+        },
       },
-    },
-  ]);
+    ];
+  });
 }
 
 export default tseslint.config(

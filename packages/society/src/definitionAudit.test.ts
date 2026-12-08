@@ -74,6 +74,21 @@ describe('auditSocietyDemand', () => {
     expect(audit(goods, terms({}))).toEqual([]);
   });
 
+  test('accepts a terminal demand whose local recipe consumes a marketable import', () => {
+    const goods: GoodsCatalog = {
+      goods: [
+        good('ImportedOil', { marketed: true }),
+        good('Cake', {
+          tier: 'SecondaryProcessedFood',
+          satiety: 50,
+          marketed: false,
+        }),
+      ],
+      recipes: [recipe('Cake', { ImportedOil: 1 })],
+    };
+    expect(audit(goods, terms({}))).toEqual([]);
+  });
+
   test('accepts a terminal demand that only the outside market supplies', () => {
     const goods: GoodsCatalog = {
       goods: [good('Fish', { satiety: 50 })],

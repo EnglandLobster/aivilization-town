@@ -20,7 +20,10 @@ type SearchEntry = {
 };
 
 /** Adapter-only discovery: one index from existing command schemas and maintained guides. */
-export function findResidentCapabilities(argv: readonly string[]) {
+export function findResidentCapabilities(
+  argv: readonly string[],
+  options: { readonly balanceOfPayments?: boolean } = {},
+) {
   const query = argv[0]?.trim() ?? '';
   const terms = [...new Set(normalize(query).split(/\s+/u).filter(Boolean))];
   if (!query || query.startsWith('--') || query.length > 160 || terms.length > 8)
@@ -54,7 +57,7 @@ export function findResidentCapabilities(argv: readonly string[]) {
       boundaryWith: `town rules capability --name ${command.definition.name}`,
       mutating: command.definition.mutates,
     })),
-    ...Object.entries(residentSkillPages())
+    ...Object.entries(residentSkillPages('command-line', options))
       // Generated per-group references duplicate command schemas. Keep authored guide pages.
       .filter(([path]) => !path.startsWith('commands/'))
       .map(([path, text]) => ({

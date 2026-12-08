@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { createOpenSocietyManifest } from '../../manifest';
 import { townV2LifeFeatures } from '../../runProfile';
 import { OpenSocietyRuntime } from '../../runtime';
-import { readObservationFacts } from './translate';
+import { readObservationFacts, taxDebitSectorOf } from './translate';
 
 const HOUR = 3_600_000;
 const roots: string[] = [];
@@ -185,6 +185,19 @@ describe('observation facts ACL', () => {
     expect(facts.context.moneyFlow.conservation.reconciled).toBe(true);
     expect(facts.context.moneyFlow.monetaryAuthority.net).toBe(0);
     t.runtime.close();
+  });
+
+  test('a trade tax with an enterprise payer debits the enterprise sector', () => {
+    const state = {
+      world: {
+        agents: { 'resident-1': {} },
+        enterprises: { 'enterprise-1': {} },
+      },
+    } as never;
+    expect(
+      taxDebitSectorOf(state, { agentId: 'resident-1', enterpriseId: 'enterprise-1', amount: 5 }),
+    ).toBe('enterprise');
+    expect(taxDebitSectorOf(state, { agentId: 'resident-1', amount: 5 })).toBe('household');
   });
 
   test('the same journal produces byte-identical facts', () => {

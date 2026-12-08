@@ -68,7 +68,11 @@ import {
   SKILLED_WORK_POLICY,
 } from '@aivilization/materials';
 import { materialsPolicyOf } from './materialPolicy';
-import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './capabilityRoutes';
+import {
+  RESIDENT_CLI_VERSION,
+  RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+} from './capabilityRoutes';
 import { BALANCE_OF_PAYMENTS_POLICY, assertBalanceOfPaymentsPolicy } from './boundary/policy';
 import type { BALANCE_OF_PAYMENTS_VERSION, BalanceOfPaymentsPolicy } from './boundary/policy';
 import { SOCIETY_RULEBOOK_VERSION } from './ruleDefinitions';
@@ -159,7 +163,10 @@ import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aiviliz
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
-import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import {
+  OPEN_CAPABILITY_CATALOG_VERSION,
+  OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
+} from './catalog';
 import { stableJson } from './jsonCommitments';
 import { TOWN_PHASE_B_TERMS } from './townPhaseBTerms';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
@@ -1515,7 +1522,10 @@ export function createOpenSocietyManifest(input: {
       reading: 'resident-original-reading-v2',
       settlement: input.orderSettlement ? ORDER_SETTLEMENT_POLICY.version : 'order-settlement-v1',
       context: 'open-agent-context-v1',
-      capabilityCatalog: OPEN_CAPABILITY_CATALOG_VERSION,
+      capabilityCatalog:
+        balanceOfPaymentsPolicy === undefined
+          ? OPEN_CAPABILITY_CATALOG_VERSION
+          : OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
       cognition: cognitionVersion,
       information: DEFAULT_INFORMATION_POLICY.version,
       ...(input.life === false
@@ -1537,7 +1547,10 @@ export function createOpenSocietyManifest(input: {
             ? RESIDENT_INITIALIZATION_VERSION
             : 'explicit-template-v1-not-lived-memory',
       transport: RESIDENT_CLI_VERSION,
-      residentSkill: RESIDENT_SKILL_VERSION,
+      residentSkill:
+        balanceOfPaymentsPolicy === undefined
+          ? RESIDENT_SKILL_VERSION
+          : RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
       ...(input.societyKernel === false || input.programConditions === false
         ? {}
         : { programConditions: PROGRAM_CONDITIONS_POLICY.version }),

@@ -5,6 +5,7 @@ import {
   createOpenSocietyManifest,
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
 } from '@aivilization/worker';
 import { RESIDENT_COMMANDS, flagName, commandHelp, commandUsage } from './cliCatalog';
 import { parseResidentCommand } from './commandLine';
@@ -267,6 +268,21 @@ test('new manifest and generated Skill share the actual adapter version contract
   expect(manifest.provenance.residentSkill).toBe(RESIDENT_SKILL_VERSION);
   expect(manifest.provenance.transport).toBe(RESIDENT_CLI_VERSION);
   expect(residentSkillPages()['SKILL.md']).toContain(RESIDENT_SKILL_VERSION);
+});
+
+test('balance-of-payments availability is the only switch for Skill metadata and discoverability', () => {
+  const off = residentCliContext({}, 'command-line');
+  const on = residentCliContext({ balanceOfPayments: true }, 'command-line');
+  expect('interface' in off ? off.interface.skillVersion : undefined).toBe(RESIDENT_SKILL_VERSION);
+  expect('interface' in on ? on.interface.skillVersion : undefined).toBe(
+    RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+  );
+  const offPages = residentSkillPages();
+  const onPages = residentSkillPages('command-line', { balanceOfPayments: true });
+  expect(offPages['society/balance-of-payments.md']).toBeUndefined();
+  expect(offPages['society/index.md']).not.toContain('国际收支账');
+  expect(onPages['society/balance-of-payments.md']).toContain('balance-of-payments-v1');
+  expect(onPages['society/index.md']).toContain('国际收支账');
 });
 
 test('array help explains omission while CLI preserves an explicitly empty string as an item', async () => {

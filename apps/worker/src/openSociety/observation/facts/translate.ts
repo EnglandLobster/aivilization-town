@@ -42,6 +42,7 @@ import {
   observationSectorOf,
   type MoneyMovement,
 } from './moneyFlow';
+import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
 
@@ -54,6 +55,11 @@ export type ObservationTownContext = {
   readonly finalMoneySupply: number;
   readonly moneyFlow: SocietyMoneyFlowMatrix;
   readonly wealth: {
+    readonly start: readonly VitalityWealthPoint[];
+    readonly end: readonly VitalityWealthPoint[];
+  };
+  /** Cash + bank deposits by resident; the liquid denominator, separate from net worth. */
+  readonly liquidity: {
     readonly start: readonly VitalityWealthPoint[];
     readonly end: readonly VitalityWealthPoint[];
   };
@@ -499,6 +505,10 @@ export function observationFactsOfCommits(
         start: wealthOf(openingState),
         end: wealthOf(closingState),
       },
+      liquidity: {
+        start: liquidityOf(openingState),
+        end: liquidityOf(closingState),
+      },
       employment: {
         initial: employmentOf(openingState, publicOccupations),
       },
@@ -581,6 +591,16 @@ function wealthOf(state: OpenSocietyState): VitalityWealthPoint[] {
     .map((agent) => ({
       residentId: agent.agentId,
       netWorth: agent.balance + (deposits[agent.agentId] ?? 0) - (debt.get(agent.agentId) ?? 0),
+    }))
+    .sort((a, b) => a.residentId.localeCompare(b.residentId));
+}
+
+function liquidityOf(state: OpenSocietyState): VitalityWealthPoint[] {
+  const deposits = state.world.bank?.deposits ?? {};
+  return Object.values(state.world.agents)
+    .map((agent) => ({
+      residentId: agent.agentId,
+      netWorth: agent.balance + (deposits[agent.agentId] ?? 0),
     }))
     .sort((a, b) => a.residentId.localeCompare(b.residentId));
 }
@@ -1088,11 +1108,7 @@ function translateCommerce(
       context.seenOrders.add(id);
       const buyerId = str(order.buyerId);
       const sellerId = str(order.sellerId);
-      const insideTown =
-        buyerId !== undefined &&
-        sellerId !== undefined &&
-        sectorOfId(context.after, buyerId) !== 'outside' &&
-        sectorOfId(context.after, sellerId) !== 'outside';
+      const insideTown = orderTradeInsideTown(context.after, order);
       context.writer.emit({
         kind: 'trade',
         buyer: partyOf(context.after, buyerId),
@@ -1336,6 +1352,15 @@ function boundaryCounterpartyOf(
   return sectorOfId(context.after, id);
 }
 
+/** Which sector a committed tax debit actually comes from, mirroring the world reducer. */
+export function taxDebitSectorOf(
+  state: OpenSocietyState,
+  payload: Record<string, unknown>,
+): MoneyMovement['from'] {
+  const enterpriseId = str(payload.enterpriseId);
+  return sectorOfId(state, enterpriseId === undefined ? str(payload.agentId) : enterpriseId);
+}
+
 /** Domestic-only movements with no accounting entry and no money-supply change. */
 function domesticImplicitMovements(
   context: TranslateContext,
@@ -1345,7 +1370,7 @@ function domesticImplicitMovements(
   if (type === 'IncomeTaxCharged' || type === 'TradeTaxCharged') {
     const amount = num(payload.amount);
     if (amount <= 0) return [];
-    return [{ from: sectorOfId(context.after, str(payload.agentId)), to: 'treasury', amount }];
+    return [{ from: taxDebitSectorOf(context.after, payload), to: 'treasury', amount }];
   }
   if (type === 'PublicBudgetSpent') {
     const amount = num(payload.amount);

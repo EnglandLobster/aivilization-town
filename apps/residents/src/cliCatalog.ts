@@ -1,7 +1,11 @@
 import { OPEN_SOCIETY_TOOLS, residentCapabilityRoute } from '@aivilization/worker';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 
-export { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from '@aivilization/worker';
+export {
+  RESIDENT_CLI_VERSION,
+  RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+} from '@aivilization/worker';
 
 import { capabilityFlagName } from '@aivilization/worker';
 export const flagName = capabilityFlagName;

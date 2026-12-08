@@ -1,4 +1,10 @@
-import { CLI_GROUPS, RESIDENT_COMMANDS, RESIDENT_SKILL_VERSION, commandHelp } from './cliCatalog';
+import {
+  CLI_GROUPS,
+  RESIDENT_COMMANDS,
+  RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+  commandHelp,
+} from './cliCatalog';
 import { capabilityIndexPage } from './cliGuide';
 import { functionHelp, renderGuide, type CommandForm } from './commandForms';
 import { societySkillPages } from './societySkill';
@@ -12,15 +18,20 @@ import { societySkillPages } from './societySkill';
  */
 export function residentSkillPages(
   form: CommandForm = 'command-line',
+  options: { readonly balanceOfPayments?: boolean } = {},
 ): Readonly<Record<string, string>> {
   const cli = form === 'command-line';
+  const balanceOfPayments = options.balanceOfPayments === true;
+  const skillVersion = balanceOfPayments
+    ? RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS
+    : RESIDENT_SKILL_VERSION;
   const pages: Record<string, string> = {
-    ...societySkillPages(),
+    ...societySkillPages(options),
     'SKILL.md': `---
 name: town-resident
 description: 使用城市${cli ? ' CLI ' : '工具'}查询环境和记忆、交流、发布原文，以及执行生活与经济行动。按需查阅能力和应用索引。
 metadata:
-  version: ${RESIDENT_SKILL_VERSION}
+  version: ${skillVersion}
 ---
 
 # 城市居民使用指南
@@ -113,7 +124,7 @@ ${cli ? '共同操作说明：`town apps --help`。' : '每个频道是一个信
 - 职场：⟦city query --app work --operation postings⟧ 公开招聘，⟦city query --app work --operation employment⟧ 我的雇佣；办是 business 的同一批命令。
 - 生活圈：⟦city query --app life --operation posts⟧ 公开帖子，⟦city query --app life --operation follow⟧ 你关注的人的新公开话语。
 - 银行：⟦city query --app bank --operation account⟧ 只看自己的存款与贷款，⟦city query --app bank --operation terms⟧ 看公开条款。
-- 政务：⟦city query --app government --operation decisions⟧ 等公开决定、公职行为、登记、裁决、公共账目和服务条款；启用 balance-of-payments-v1 的镇还可用 ⟦city query --app government --operation balance-of-payments⟧ 读国际收支账。
+- 政务：⟦city query --app government --operation decisions⟧ 等公开决定、公职行为、登记、裁决、公共账目和服务条款${balanceOfPayments ? '；本镇已启用 balance-of-payments-v1，还可用 ⟦city query --app government --operation balance-of-payments⟧ 读国际收支账' : ''}。
 
 ## 身边、口碑、关注与家庭（各自显式启用时）
 

@@ -1,6 +1,8 @@
 /** Version of the resident CLI contract and generated on-demand Skill, shared with manifest provenance. */
 export const RESIDENT_CLI_VERSION = 'resident-cli-v4';
-export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v106';
+export const RESIDENT_SKILL_VERSION = 'town-resident-skill-v105';
+/** The Skill version a town records when it explicitly enables `balance-of-payments-v1`. */
+export const RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS = 'town-resident-skill-v106';
 const worldRoutes: Readonly<Record<string, string>> = {
   observe: 'city observe',
   move: 'travel go',

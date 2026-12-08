@@ -1,6 +1,27 @@
-import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './cliCatalog';
+import {
+  RESIDENT_CLI_VERSION,
+  RESIDENT_SKILL_VERSION,
+  RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS,
+} from './cliCatalog';
 import { functionFormNavigation } from './cliResult';
 import { functionCommand, functionFormText, type CommandForm } from './commandForms';
+
+/** The town explicitly enabled the read-only balance-of-payments view. */
+export function balanceOfPaymentsFromContext(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).balanceOfPayments === true
+  );
+}
+
+/** The Skill version the resident's own context actually exposes. */
+export function residentSkillVersionForContext(value: unknown): string {
+  return balanceOfPaymentsFromContext(value)
+    ? RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS
+    : RESIDENT_SKILL_VERSION;
+}
 
 /**
  * Keys of the context whose string values are the worker's pointers to commands: every `…With`
@@ -120,7 +141,7 @@ export function residentCliContext(value: unknown, form: CommandForm) {
     ...adapted,
     interface: {
       version: RESIDENT_CLI_VERSION,
-      skillVersion: RESIDENT_SKILL_VERSION,
+      skillVersion: residentSkillVersionForContext(context),
       entry: 'town wiki',
       help: 'town help',
       find: "town find '<keywords>'",

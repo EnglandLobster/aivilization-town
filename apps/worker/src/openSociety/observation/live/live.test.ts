@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -87,7 +87,7 @@ function foundedTown() {
   call(c, 'world.move', { targetLocationId: 'market' });
   runtime.advanceTime(30 * 60_000, 'tick-2');
   for (let index = 0; index < 24; index += 1) runtime.advanceTime(10 * 60_000, `tick-${index + 3}`);
-  return { root, manifest, runtime, a, b, c };
+  return { root, manifest, runtime, a, b, c, call };
 }
 
 function hashTree(root: string): string {
@@ -155,6 +155,73 @@ describe('read-only observation of a committed town', () => {
     expect(observer.document({ at }).meta.revision).toBe(commit);
     expect(observer.document({ at })).toEqual(observer.document({ commit }));
     expect(() => observer.document({ at, commit })).toThrow('observer-query-commit-and-at');
+  });
+
+  test('a same-time later commit cannot leak into an earlier revision document', () => {
+    const root = mkdtempSync(join(tmpdir(), 'observer-same-time-'));
+    clean.push(() => rmSync(root, { recursive: true, force: true }));
+    const base = createOpenSocietyManifest({
+      count: 2,
+      seed: 'observer-same-time-v1',
+      continuity: true,
+      messagePacing: true,
+      wakeGrid: true,
+    });
+    const runtime = new OpenSocietyRuntime(root, base);
+    clean.push(() => runtime.close());
+    const [a, b] = base.residents.map((resident) => resident.id) as [string, string];
+    const send = (actor: string, recipientId: string, content: string, ordinal: number) => {
+      runtime.beginTurn(actor);
+      const result = runtime.invoke(actor, {
+        name: 'messages.send',
+        arguments: { recipientId, content },
+        requestId: `same-time-${ordinal}`,
+      });
+      runtime.finishTurn(actor, { summary: 'same-time replay test' });
+      expect(result.ok, result.error).toBe(true);
+    };
+    send(a, b, '第一封：只应在第一修订里。', 1);
+    send(b, a, '第二封：同一时刻的后续提交。', 2);
+
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    const lines = readFileSync(join(root, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean);
+    const firstMessageCommit = lines.findIndex((line) => line.includes('第一封')) + 1;
+    expect(firstMessageCommit).toBeGreaterThan(0);
+    const later = lines.slice(firstMessageCommit).join('\n');
+    expect(later).toContain('第二封');
+    // Both commits settle at the same simulation time; only their sequence is different.
+    const target = firstMessageCommit;
+    expect(observer.history.stateAt(target).world.clock.now).toBe(
+      observer.history.stateAt(target + 1).world.clock.now,
+    );
+
+    const prefix = mkdtempSync(join(tmpdir(), 'observer-same-time-prefix-'));
+    clean.push(() => rmSync(prefix, { recursive: true, force: true }));
+    writeFileSync(join(prefix, 'manifest.json'), readFileSync(join(root, 'manifest.json')));
+    writeFileSync(join(prefix, 'journal.jsonl'), `${lines.slice(0, target).join('\n')}\n`);
+    const prefixObserver = createTownObserver({ root: prefix });
+    prefixObserver.refresh();
+
+    const atTarget = observer.document({ commit: target }, { mode: 'replay' });
+    const fromPrefix = prefixObserver.document({}, { mode: 'replay' });
+    expect(atTarget.meta.revision).toBe(target);
+    expect(fromPrefix.meta.revision).toBe(target);
+    expect(JSON.stringify(atTarget)).toBe(JSON.stringify(fromPrefix));
+    expect(JSON.stringify(atTarget)).not.toContain('第二封');
+    expect(JSON.stringify(observer.document())).toContain('第二封');
+  });
+
+  test('an AMM crossing is an outside trade in the overview, never a domestic one', () => {
+    const { root, runtime, a, call } = foundedTown();
+    const commodity = Object.values(runtime.state.world.marketPools)[0]?.commodity;
+    if (commodity === undefined) return;
+    call(a, 'world.import', { commodityName: commodity, quantity: 1 });
+    const observer = createTownObserver({ root });
+    observer.refresh();
+    const document = observer.document();
+    expect(document.overview.trades.total).toBe(1);
+    expect(document.overview.trades.insideTown).toBe(0);
   });
 
   test('opening and reading leaves every town-directory byte unchanged', () => {

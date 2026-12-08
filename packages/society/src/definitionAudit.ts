@@ -115,7 +115,9 @@ function analyzeReachability(goods: GoodsCatalog): Reachability {
   const marketable = new Set(
     goods.goods.filter((good) => good.marketed !== false).map((good) => good.name),
   );
-  const local = new Set<string>();
+  // The outside market is an obtainable source before recipe closure: a local recipe may consume
+  // an imported/marketable input. Extraction (empty-input) recipes close in the loop below.
+  const local = new Set(marketable);
   let changed = true;
   while (changed) {
     changed = false;
@@ -128,7 +130,7 @@ function analyzeReachability(goods: GoodsCatalog): Reachability {
       }
     }
   }
-  const sourced = new Set([...local, ...marketable]);
+  const sourced = local;
   const blockedChain = (good: string): readonly string[] => {
     const path: string[] = [];
     const seen = new Set<string>();

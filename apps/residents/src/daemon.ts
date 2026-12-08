@@ -1,9 +1,5 @@
-import {
-  OpenSocietyRuntime,
-  residentIds,
-  type BrainLayerProvider,
-  type MoneyFlowProvider,
-} from '@aivilization/worker';
+import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
+import type { BrainLayerProvider, MoneyFlowProvider } from './observer/live';
 import { loadResidentCredentials } from './credentials';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
@@ -46,6 +42,13 @@ export type ResidentSocietyDaemonOptions = {
     readonly moneyFlowProvider?: MoneyFlowProvider;
     readonly brainLayerProvider?: BrainLayerProvider;
   };
+  /** The built `apps/web` assets, supplied by the composition root for `/ui/society`. */
+  readonly webAssets?: readonly {
+    readonly path: string;
+    readonly contentType: string;
+    readonly body: string | Uint8Array;
+    readonly cacheControl?: string;
+  }[];
   readonly createDriver?: ResidentDriverFactory;
   readonly onProgress?: (event: {
     actorId: string;
@@ -104,6 +107,7 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
       ...(options.observerProviders === undefined
         ? {}
         : { observerProviders: options.observerProviders }),
+      ...(options.webAssets === undefined ? {} : { webAssets: options.webAssets }),
     });
   } catch (error) {
     runtime.close();

@@ -17,17 +17,19 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  computeVitalityComparison,
-  computeVitalityReport,
   createSocietyMetrics,
   forEachCommittedRecord,
+  type OpenSocietyManifest,
+} from '@aivilization/worker';
+import {
+  computeVitalityComparison,
+  computeVitalityReport,
+  readObservationFacts,
   vitalityComparisonDigest,
   vitalityReportDigest,
-  type OpenSocietyManifest,
   type VitalityInput,
   type VitalityReport,
-} from '@aivilization/worker';
-import { readObservationFacts } from '@aivilization/worker/observation';
+} from '@aivilization/worker/observation';
 import type { OperatorCommandContext } from '../operator/command';
 import { readBrainLedger } from './brainLedger';
 
@@ -88,6 +90,16 @@ export function buildVitalityInput(root: string): VitalityInput {
         }
       : {}),
     wealth: facts.context.wealth,
+    householdMoney: {
+      debits:
+        facts.context.moneyFlow.sectors.find((sector) => sector.sector === 'household')?.outflow ??
+        0,
+      averageLiquidBalance:
+        (facts.context.liquidity.start.reduce((total, point) => total + point.netWorth, 0) +
+          facts.context.liquidity.end.reduce((total, point) => total + point.netWorth, 0)) /
+        2,
+      idleBalances: facts.context.liquidity.end,
+    },
     employment: facts.context.employment,
     residentialLocationIds: facts.context.residentialLocationIds,
   };

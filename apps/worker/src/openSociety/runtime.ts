@@ -104,6 +104,7 @@ import {
   OPEN_SOCIETY_TOOLS,
   OPEN_SOCIETY_TOOLS_BY_NAME,
   OPEN_CAPABILITY_CATALOG_VERSION,
+  OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
 } from './catalog';
 import { withFilled, withMechanicalArguments } from './mechanicalArguments';
 import { buildOpenResidentContext, observeResidentWorld } from './context';
@@ -317,12 +318,19 @@ export class OpenSocietyRuntime {
     return buildOpenResidentContext(this.state, this.manifest, actorId, this.policies());
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
+  private get capabilityCatalogVersion(): string {
+    return this.manifest.balanceOfPaymentsPolicy === undefined
+      ? OPEN_CAPABILITY_CATALOG_VERSION
+      : OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
+  }
   /** The town's stable facts, rebuilt only when something it reads has changed. */
   townReference(): TownReference {
     const inputs = townReferenceInputs(this.state.world);
     const last = this.reference;
     if (last && inputs.every((input, index) => input === last.inputs[index])) return last.value;
-    const built = buildTownReference(this.state.world, this.policies());
+    const built = buildTownReference(this.state.world, this.policies(), {
+      capabilityCatalog: this.capabilityCatalogVersion,
+    });
     const value = last?.value.digest === built.digest ? last.value : built;
     this.reference = { inputs, value };
     return value;
@@ -335,7 +343,7 @@ export class OpenSocietyRuntime {
       ),
     );
     return {
-      catalogVersion: OPEN_CAPABILITY_CATALOG_VERSION,
+      catalogVersion: this.capabilityCatalogVersion,
       total: matching.length,
       tools: matching.map((tool) => ({
         ...tool,

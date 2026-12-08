@@ -151,8 +151,15 @@ export function toolAreas(): string {
 }
 
 let guidePages: Readonly<Record<string, string>> | undefined;
+let guidePagesBalanceOfPayments: Readonly<Record<string, string>> | undefined;
 /** The guide as the native agent reads it: every command in function form. */
-export function residentAgentGuidePages(): Readonly<Record<string, string>> {
+export function residentAgentGuidePages(
+  balanceOfPayments = false,
+): Readonly<Record<string, string>> {
+  if (balanceOfPayments) {
+    guidePagesBalanceOfPayments ??= residentSkillPages('function', { balanceOfPayments: true });
+    return guidePagesBalanceOfPayments;
+  }
   guidePages ??= residentSkillPages('function');
   return guidePages;
 }
@@ -311,6 +318,7 @@ export async function executeResidentAgentTool(
   call: { readonly name: string; readonly arguments: string },
   connection: TownConnection,
   invoke: ResidentAgentInvoke = invokeTown,
+  options: { readonly balanceOfPayments?: boolean } = {},
 ): Promise<ResidentAgentToolOutcome> {
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
@@ -318,7 +326,7 @@ export async function executeResidentAgentTool(
   if (call.name === TOWN_TOOL) return runTown(args, connection, invoke);
   if (call.name === READ_GUIDE_TOOL) {
     const page = args.page ?? 'SKILL.md';
-    const pages = residentAgentGuidePages();
+    const pages = residentAgentGuidePages(options.balanceOfPayments === true);
     if (typeof page !== 'string' || !Object.hasOwn(pages, page))
       return refusal('unknown-guide-page', { index: 'read_guide without page' });
     return answer({ ok: true, page, text: pages[page] });

@@ -1,0 +1,110 @@
+import type { parseArgs } from 'node:util';
+
+/**
+ * Every flag the operator CLI parses, in one place.
+ *
+ * The option table is the CLI's outer contract: it is parsed once, before any command runs, so
+ * usage errors ("this option belongs to another command") are the same for every subcommand. A new
+ * subcommand adds its own file and one registry line; it adds a flag here only when the flag is
+ * genuinely new, and records which command owns it in `town-shape-options-require-init` or its
+ * command module.
+ */
+export const OPERATOR_OPTIONS = {
+  root: { type: 'string', default: '.local/open-residents' },
+  // Defaults applied by init: with --definition, absent means "what the definition says".
+  count: { type: 'string' },
+  definition: { type: 'string' },
+  seed: { type: 'string' },
+  digest: { type: 'boolean' },
+  districts: { type: 'string' },
+  'residence-capacity': { type: 'string' },
+  'open-residence': { type: 'boolean' },
+  'immigration-max-per-day': { type: 'string' },
+  'immigration-max-population': { type: 'string' },
+  'resident-memory': { type: 'boolean' },
+  'addressed-wake': { type: 'boolean' },
+  life: { type: 'boolean' },
+  nearby: { type: 'boolean' },
+  mood: { type: 'boolean' },
+  'city-ledgers': { type: 'boolean' },
+  'attested-reviews': { type: 'boolean' },
+  follow: { type: 'boolean' },
+  household: { type: 'boolean' },
+  'resident-products': { type: 'boolean' },
+  vitality: { type: 'boolean' },
+  'town-facilities': { type: 'boolean' },
+  'public-payments': { type: 'boolean' },
+  'public-offices': { type: 'boolean' },
+  'open-labor': { type: 'boolean' },
+  'outside-trader': { type: 'boolean' },
+  'public-registries': { type: 'boolean' },
+  'skilled-work': { type: 'boolean' },
+  'market-street': { type: 'boolean' },
+  'resident-provision': { type: 'boolean' },
+  'resident-spending': { type: 'boolean' },
+  transit: { type: 'boolean' },
+  'public-services': { type: 'boolean' },
+  logistics: { type: 'boolean' },
+  courts: { type: 'boolean' },
+  'town-archive': { type: 'boolean' },
+  infrastructure: { type: 'boolean' },
+  'amm-twap': { type: 'boolean' },
+  'external-trade-v2': { type: 'boolean' },
+  'amm-execution': { type: 'boolean' },
+  'price-index-winsor': { type: 'boolean' },
+  'enterprise-closure-tax': { type: 'boolean' },
+  'liquid-assets': { type: 'boolean' },
+  'outside-trader-v2': { type: 'boolean' },
+  'credit-v2': { type: 'boolean' },
+  'office-checks': { type: 'boolean' },
+  'court-checks': { type: 'boolean' },
+  'order-settlement': { type: 'boolean' },
+  'transit-demand': { type: 'boolean' },
+  'public-service-provision': { type: 'boolean' },
+  'outside-directional-fee': { type: 'boolean' },
+  'enterprise-sellers': { type: 'boolean' },
+  'counter-sales': { type: 'boolean' },
+  'live-electorate': { type: 'boolean' },
+  'office-notice': { type: 'boolean' },
+  'governance-roll-call': { type: 'boolean' },
+  initialization: { type: 'string' },
+  profile: { type: 'string' },
+  body: { type: 'boolean' },
+  source: { type: 'string' },
+  'material-endowment': { type: 'string' },
+  'partition-config': { type: 'string' },
+  'source-credentials': { type: 'string' },
+  pages: { type: 'string', default: '16' },
+  'claim-id': { type: 'string' },
+  'max-opportunities': { type: 'string' },
+  'poll-ms': { type: 'string', default: '1000' },
+  port: { type: 'string', default: '4320' },
+  host: { type: 'string' },
+  'advertise-host': { type: 'string' },
+  'tls-key': { type: 'string' },
+  'tls-cert': { type: 'string' },
+  // Default: AIVILIZATION_LLM_MODEL for the agent driver, the pinned OpenCode model otherwise.
+  model: { type: 'string' },
+  driver: { type: 'string', default: 'agent' },
+  endpoint: { type: 'string' },
+  'town-reference': { type: 'string' },
+  turns: { type: 'string', default: '4' },
+  'target-opportunities': { type: 'string' },
+  'max-outage-minutes': { type: 'string', default: '180' },
+  'outage-backoff-ms': { type: 'string', default: '60000' },
+  concurrency: { type: 'string', default: '1' },
+  mode: { type: 'string', default: 'free' },
+  actor: { type: 'string' },
+  args: { type: 'string', default: '{}' },
+  delta: { type: 'string', default: '300000' },
+  timeout: { type: 'string', default: '180000' },
+  // Default: the OpenCode release pinned by this package (see openCodeExecutable.ts).
+  opencode: { type: 'string' },
+  file: { type: 'string' },
+  help: { type: 'boolean' },
+} as const;
+
+/** The parsed values type `parseArgs` infers from `OPERATOR_OPTIONS`; commands share it. */
+export type OperatorValues = ReturnType<
+  typeof parseArgs<{ options: typeof OPERATOR_OPTIONS; allowPositionals: true }>
+>['values'];

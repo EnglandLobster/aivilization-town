@@ -10,6 +10,7 @@ export * from './agentStateSummary';
 export * from './aivilizationWorldPolicies';
 export * from './openSociety/types';
 export * from './openSociety/catalog';
+export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
 export {
   capabilityFunctionName,
   residentCapabilityRoute,

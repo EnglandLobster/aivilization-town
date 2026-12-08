@@ -93,6 +93,35 @@ const TESTS_MAY_IMPORT = ['content'];
 const TEST_FILES = ['**/*.test.ts', '**/*.test.tsx'];
 
 /**
+ * The read side never flows back (AGENTS.md §2.4 item 3, §3 observation context). The observer
+ * ACLs (`observation/`) and the vitality analysis (`vitality/`) only read committed facts; a
+ * write-side or resident-side module that imported them could act on an observer's analysis, and a
+ * resident-facing module could leak it into a context, a tool result, a signpost or "who is here".
+ * The published language (`@aivilization/observability`) stays importable where the layer table
+ * allows it: it is types and structure checks only.
+ */
+const READ_SIDE_IMPORT_PATTERNS = [
+  {
+    group: [
+      '**/observation',
+      '**/observation/**',
+      '**/vitality',
+      '**/vitality/**',
+      '@aivilization/observability/vitality',
+      '@aivilization/observability/vitality/*',
+    ],
+    message:
+      'The read side never flows back (AGENTS.md §2.4): write-side and resident-side modules may not import observation/ or vitality/. Read the published contracts from @aivilization/observability instead.',
+  },
+];
+/** Directories whose own files may import the read side. Excluded from the rule above. */
+/** @type {Record<string, readonly string[] | undefined>} */
+const READ_SIDE_DIRECTORIES = {
+  'apps/worker': ['apps/worker/src/openSociety/observation/**'],
+  'apps/residents': ['apps/residents/src/observation/**'],
+};
+
+/**
  * One `no-restricted-imports` entry per workspace directory (source, then tests), and a check at
  * load time that every workspace dependency a package.json declares is an edge of the table, so a
  * new upward dependency fails lint before any import uses it.
@@ -130,11 +159,13 @@ function workspaceLayerRules() {
   /**
    * @param {string} dir
    * @param {readonly string[]} allowed
+   * @param {Array<{group: string[], message: string}>} extra
    */
-  const restriction = (dir, allowed) => [
+  const restriction = (dir, allowed, extra = []) => [
     'error',
     {
       patterns: [
+        ...extra,
         {
           group: ['@aivilization/*', ...allowed.map((name) => `!@aivilization/${name}`)],
           message: `${dir} may import only ${
@@ -158,8 +189,14 @@ function workspaceLayerRules() {
   return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => [
     {
       files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
-      ignores: TEST_FILES,
-      rules: { 'no-restricted-imports': restriction(dir, allowed) },
+      ignores: [...TEST_FILES, ...(READ_SIDE_DIRECTORIES[dir] ?? [])],
+      rules: {
+        'no-restricted-imports': restriction(
+          dir,
+          allowed,
+          READ_SIDE_DIRECTORIES[dir] === undefined ? [] : READ_SIDE_IMPORT_PATTERNS,
+        ),
+      },
     },
     {
       files: TEST_FILES.map((glob) => `${dir}/{src,client}/${glob}`),

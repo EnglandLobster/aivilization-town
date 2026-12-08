@@ -1,0 +1,238 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { lastFinishedTurn, residentIds, type OpenSocietyRuntime } from '@aivilization/worker';
+import { cityAppsVerificationTask, verifyCityAppsChain } from '../cityAppsVerification';
+import { MAX_RUN_CONCURRENCY } from '../experiment';
+import { preflightOpenCode } from '../openCodeExecutable';
+import {
+  DEFAULT_PROVIDER_OUTAGE_POLICY,
+  residentDriverFactory,
+  runResidentOpportunities,
+  type OpportunityEvent,
+} from '../opportunityRunner';
+import {
+  describeResidentDriver,
+  residentDriverDirectory,
+  resolveResidentDriver,
+} from '../residentDriver';
+import { residentReport, verifyResidentChain } from '../report';
+import { startResidentServer } from '../server';
+import { integer, print, type OperatorCommand } from './command';
+import { openOperatorRuntime } from './runtime';
+
+function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
+  if (lastFinishedTurn(runtime.state, actorId) !== undefined)
+    return '链路验收模式（不是自然涌现研究）：这是再次唤醒。请查询实际地点/活动，检索自己的经历和认知，读取收到的消息或已知公共文档，依据真实证据更新一条自己的认知，并向另一位居民发送简短真实反馈。可继续自己想做的事，最后使用等待工具交接。不得声称没有工具证据的结果。';
+  const others = residentIds(runtime.state).filter((id) => id !== actorId);
+  return `链路验收模式（不是自然涌现研究）：请用真实工具验证完整链路。先自主发现所需能力并观察世界；检索个人经历；创建一条自己的目标或认识；查询已有公共信息空间，若没有合适空间可创建允许大家投稿的公共空间，并写一篇你自己的文档（内容由你决定）；通过消息告知一位居民 ${others.join(' / ')} 这份文档的位置；发起前往一个可达地点的真实移动并确认工具返回的行程状态；最后使用等待工具等待到达并留下摘要。已有消息可阅读、回应。具体想法、地点和文字由你决定。动作失败时根据实际错误修正，不伪造成功。`;
+}
+
+/** The run's JSON lines; scripts and experiments read `status`, `simulationTime` and the ordinals. */
+function printOpportunityEvent(
+  event: OpportunityEvent,
+  run: { readonly model: string; readonly concurrency: number; readonly mode: string },
+) {
+  switch (event.kind) {
+    case 'started':
+      print({
+        opportunity: event.opportunity,
+        actorId: event.actorId,
+        turnId: event.turnId,
+        model: run.model,
+        mode: run.mode,
+        concurrency: run.concurrency,
+        due: event.due,
+        simulationTime: event.simulationTime,
+        status: 'running',
+      });
+      return;
+    case 'finished':
+      print({
+        actorId: event.actorId,
+        turnId: event.turnId,
+        calls: event.calls,
+        status: event.status,
+        ...(event.requeued ? { requeued: true } : {}),
+        ...(event.requestRejected === undefined ? {} : { requestRejected: event.requestRejected }),
+        summary: event.summary,
+      });
+      return;
+    case 'resident-isolated':
+      print({
+        status: 'resident-isolated',
+        actorId: event.actorId,
+        turnId: event.turnId,
+        reason: event.reason,
+      });
+      return;
+    case 'idle':
+      print({ status: 'idle', simulationTime: event.simulationTime });
+      return;
+    case 'provider-unavailable':
+      print({
+        status: 'provider-unavailable',
+        retryInMs: event.retryInMs,
+        failedRounds: event.failedRounds,
+      });
+      return;
+    case 'provider-outage':
+      print({ status: 'provider-outage', since: event.since });
+      return;
+    case 'provider-rejected':
+      print({ status: 'provider-rejected', error: event.error });
+      return;
+  }
+}
+
+/** `run` — drives residents' wakes (free, verification or apps-verification). */
+export const runCommand: OperatorCommand = {
+  name: 'run',
+  help: [
+    '  run     --root DIR --turns 4 --mode free|verification|apps-verification [--driver agent|opencode] [--model MODEL] [--concurrency N]',
+    '          --driver agent (default): the native resident agent calls an OpenAI-compatible endpoint in this process;',
+    '          needs --model or AIVILIZATION_LLM_MODEL, --endpoint URL or AIVILIZATION_LLM_ENDPOINT, and AIVILIZATION_LLM_API_KEY',
+    "          (optional AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, AIVILIZATION_LLM_MAX_RPM and AIVILIZATION_LLM_MAX_CONCURRENCY to keep every resident's requests together under the provider's limits, and AIVILIZATION_LLM_SESSION_HEADER for a gateway that wants a session header such as x-opencode-session); each resident keeps one continuing",
+    '          conversation (agent/<id>/conversation.json); a wake adds only the time, why, and what changed; past',
+    '          AIVILIZATION_RESIDENT_COMPACT_TOKENS (default 160000) prompt tokens the resident writes a handoff and the next',
+    '          wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 220000; set both lower for a model with a window under 256k) is closed',
+    '          AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished',
+    '          wakes out of the saved conversation',
+    '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
+    "          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's",
+    '          stable facts (town-reference-v1); off only to compare runs without it',
+    '          --driver opencode: one OpenCode process per resident slot (about 550 MB each) [--opencode EXECUTABLE]',
+    `          free mode: --concurrency N (default 1, at most ${MAX_RUN_CONCURRENCY}): up to N residents due at the same simulated`,
+    '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
+    '          rounds of N); the clock moves only when nobody is running and nobody is due',
+    '          free mode: [--target-opportunities N (run until the town has N opportunities in which a resident acted; resumable)]',
+    '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
+    '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
+    '          verification modes: one resident at a time; the first provider failure ends the run',
+    '          SIGINT/SIGTERM: running wakes are aborted, their turns finished (or handed back), the report written',
+  ],
+  async run({ root, values }) {
+    // Resolved before the town is opened or anyone's opportunity is taken.
+    const config = resolveResidentDriver({
+      driver: values.driver,
+      model: values.model,
+      endpoint: values.endpoint,
+      opencode: values.opencode,
+      townReference: values['town-reference'],
+    });
+    print({
+      ...describeResidentDriver(config),
+      ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
+    });
+    const { runtime, credentials } = openOperatorRuntime(root);
+    const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
+      runtime.close();
+      throw error;
+    });
+    const controller = new AbortController();
+    const stop = () => controller.abort('run-stopped');
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    try {
+      const turnCount = integer(values.turns, 1, 1000);
+      const timeout = integer(values.timeout, 1000, 600_000);
+      const concurrency = integer(values.concurrency, 1, MAX_RUN_CONCURRENCY);
+      if (concurrency > 1 && values.mode !== 'free')
+        throw new Error('concurrency-is-only-for-free-mode');
+      if (values['target-opportunities'] !== undefined && values.mode !== 'free')
+        throw new Error('target-opportunities-is-only-for-free-mode');
+      const outcome = await runResidentOpportunities({
+        runtime,
+        endpoint: server.url,
+        token: (actorId) => credentials.issue(actorId),
+        directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
+        createDriver: residentDriverFactory(config),
+        concurrency,
+        limit:
+          values['target-opportunities'] === undefined
+            ? { turns: turnCount }
+            : {
+                // A town-wide target: resuming with the same target does nothing more.
+                acted: Math.max(
+                  0,
+                  integer(values['target-opportunities'], 1, 1_000_000) -
+                    runtime.state.actedOpportunities,
+                ),
+              },
+        timeoutMs: timeout,
+        // Verification modes stop at the first provider failure, for inspection.
+        failure:
+          values.mode === 'free'
+            ? {
+                kind: 'hand-back',
+                outage: {
+                  ...DEFAULT_PROVIDER_OUTAGE_POLICY,
+                  backoffBaseMs: integer(values['outage-backoff-ms'], 1, 900_000),
+                  maxOutageMs: integer(values['max-outage-minutes'], 0, 10_080) * 60_000,
+                },
+              }
+            : { kind: 'stop' },
+        ...(values.mode === 'verification'
+          ? {
+              task: (actorId: string) => verificationTask(runtime, actorId),
+              advanceToPendingArrival: true,
+            }
+          : {}),
+        ...(values.mode === 'apps-verification'
+          ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
+          : {}),
+        signal: controller.signal,
+        onEvent: (event) =>
+          printOpportunityEvent(event, {
+            model: config.model,
+            concurrency,
+            mode: values.mode,
+          }),
+      });
+      if (outcome.status === 'stopped') print({ status: 'stopped' });
+      if (
+        outcome.status === 'provider-error' ||
+        outcome.status === 'provider-outage' ||
+        outcome.status === 'provider-rejected'
+      )
+        process.exitCode = 1;
+    } finally {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+      try {
+        await server.close();
+        mkdirSync(root, { recursive: true, mode: 0o700 });
+        const report = residentReport(runtime);
+        if (values.mode === 'verification' || values.mode === 'apps-verification') {
+          const verification =
+            values.mode === 'verification'
+              ? verifyResidentChain(runtime)
+              : verifyCityAppsChain(runtime);
+          writeFileSync(join(root, 'verification.json'), JSON.stringify(verification, null, 2), {
+            mode: 0o600,
+          });
+          print(verification);
+          if (!verification.passed) process.exitCode = 1;
+        }
+        writeFileSync(join(root, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
+        writeFileSync(
+          join(root, 'report.md'),
+          `# Resident experiment\n\nMode: ${values.mode}\n\nModel: ${config.model} (driver ${config.kind})\n\nSimulation time: ${report.simulationTime}\n\nJournal commits: ${report.revision}\n\n` +
+            report.turns
+              .map(
+                (turn) =>
+                  `## ${turn.actorId} / ${turn.id}\n\n${turn.status}; ${turn.calls} capability calls.\n\n${turn.summary}\n`,
+              )
+              .join('\n') +
+            `\nDetailed authority evidence: report.json and journal.jsonl. Provider evidence: ${config.kind}/<resident>/<turn>.json. Verification mode is prompted integration testing, not evidence of spontaneous emergence.\n`,
+          { mode: 0o600 },
+        );
+        print({
+          report: join(root, 'report.json'),
+          observerCommand: `pnpm residents serve --root ${root}`,
+        });
+      } finally {
+        runtime.close();
+      }
+    }
+  },
+};

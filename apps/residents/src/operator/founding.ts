@@ -1,0 +1,131 @@
+import type { OpenSocietyManifest } from '@aivilization/worker';
+import {
+  createTownManifest,
+  isTownProfile,
+  OPEN_SOCIETY_MAX_RESIDENTS,
+  TOWN_INFRASTRUCTURE,
+} from '@aivilization/worker';
+import { integer } from './command';
+import type { OperatorValues } from './options';
+import { townLayerFlags } from '../townLayers';
+import { townSeedOption } from '../seedOption';
+import { readTownDefinitionFile } from '../townDefinitionFile';
+import { resolve } from 'node:path';
+
+/** Phase B flags and the town-founding input each one sets (every one off unless given). */
+export const PHASE_B_FLAGS = [
+  ['public-service-provision', 'publicServiceProvision'],
+  ['outside-directional-fee', 'outsideDirectionalFee'],
+  ['enterprise-sellers', 'enterpriseSellers'],
+  ['counter-sales', 'counterSales'],
+  ['live-electorate', 'liveElectorate'],
+  ['office-notice', 'officeNotice'],
+  ['governance-roll-call', 'governanceRollCall'],
+] as const;
+
+/** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */
+export const SAFEGUARD_FLAGS = [
+  ['amm-twap', 'ammTwap'],
+  ['external-trade-v2', 'externalTradeV2'],
+  ['amm-execution', 'ammExecution'],
+  ['price-index-winsor', 'priceIndexWinsor'],
+  ['enterprise-closure-tax', 'enterpriseClosureTax'],
+  ['liquid-assets', 'liquidAssets'],
+  ['outside-trader-v2', 'outsideTraderV2'],
+  ['credit-v2', 'creditV2'],
+  ['office-checks', 'officeChecks'],
+  ['court-checks', 'courtChecks'],
+  ['order-settlement', 'orderSettlement'],
+  ['transit-demand', 'transitDemand'],
+] as const;
+
+/** Both immigration limits or neither: immigration is off unless the operator names its caps. */
+export function immigrationOption(values: OperatorValues) {
+  const perDay = values['immigration-max-per-day'];
+  const population = values['immigration-max-population'];
+  if (perDay === undefined && population === undefined) return {};
+  if (perDay === undefined || population === undefined)
+    throw new Error('immigration-requires-max-per-day-and-max-population');
+  return {
+    immigration: {
+      maxArrivalsPerInterval: integer(perDay, 0, 9999),
+      maxPopulation: integer(population, 1, 9999),
+    },
+  };
+}
+
+/**
+ * The manifest `init` founds, from the flags and (optionally) a definition file.
+ *
+ * Parsed before founding; founding refuses flags that contradict the definition. Absent `--seed`
+ * keeps the manifest's own default, so founding without it is unchanged.
+ */
+export function foundingManifest(values: OperatorValues): OpenSocietyManifest {
+  const definition =
+    values.definition !== undefined
+      ? readTownDefinitionFile(resolve(values.definition))
+      : undefined;
+  return createTownManifest({
+    ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
+    ...(definition === undefined
+      ? {
+          count: integer(values.count ?? '3', 1, OPEN_SOCIETY_MAX_RESIDENTS),
+          initialization: (values.initialization ?? 'settled') as 'settled' | 'newcomers',
+        }
+      : {
+          definition,
+          ...(values.count === undefined
+            ? {}
+            : { count: integer(values.count, 1, OPEN_SOCIETY_MAX_RESIDENTS) }),
+          ...(values.initialization === undefined
+            ? {}
+            : { initialization: values.initialization as 'settled' | 'newcomers' }),
+        }),
+    ...(values.districts === undefined ? {} : { districts: integer(values.districts, 1, 50) }),
+    ...(values['residence-capacity'] === undefined
+      ? {}
+      : { residenceCapacity: integer(values['residence-capacity'], 1, 9999) }),
+    // Absent keeps the manifest's own default seed: a town founded without --seed is
+    // byte-identical to one founded before the option existed.
+    ...townSeedOption(values.seed),
+    ...(values['open-residence'] ? { openResidence: true } : {}),
+    ...immigrationOption(values),
+    ...(values['resident-memory'] ? { residentMemory: true } : {}),
+    // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
+    // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
+    ...townLayerFlags(
+      values,
+      values.districts === undefined ? 1 : integer(values.districts, 1, 50),
+    ),
+    ...(values['addressed-wake'] ? { addressedWake: true } : {}),
+    ...(values['resident-products'] ? { residentProducts: true } : {}),
+    ...(values.vitality ? { vitality: true } : {}),
+    ...(values['town-facilities'] ? { townFacilities: true } : {}),
+    ...(values['public-payments'] ? { publicPayments: true } : {}),
+    ...(values['public-offices'] ? { publicPayments: true, publicOffices: true } : {}),
+    ...(values['open-labor'] ? { openLabor: true } : {}),
+    ...(values['outside-trader'] ? { outsideTrader: true } : {}),
+    ...(values['public-registries'] ? { publicRegistries: true } : {}),
+    ...(values['skilled-work'] ? { skilledWork: true } : {}),
+    ...(values['market-street'] ? { publicRegistries: true, marketStreet: true } : {}),
+    ...(values['resident-provision'] ? { residentProvision: true } : {}),
+    ...(values['resident-spending'] ? { residentSpending: true } : {}),
+    ...(values.transit ? { transit: true } : {}),
+    ...(values['public-services'] ? { publicServices: true } : {}),
+    ...(values.logistics ? { logistics: true } : {}),
+    ...(values.courts ? { publicPayments: true, publicOffices: true, courts: true } : {}),
+    ...(values['town-archive'] ? { publicRegistries: true, townArchive: true } : {}),
+    // The umbrella: every infrastructure policy and the flags they imply, nothing else.
+    ...(values.infrastructure ? TOWN_INFRASTRUCTURE : {}),
+    // Phase A safeguards: each its own versioned opt-in (the town-v2 profile gives them all).
+    ...(Object.fromEntries(
+      SAFEGUARD_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
+    ) as Partial<Record<(typeof SAFEGUARD_FLAGS)[number][1], true>>),
+    // Phase B: each its own versioned opt-in (the town-v2 profile gives them all).
+    ...(Object.fromEntries(
+      PHASE_B_FLAGS.filter(([flag]) => values[flag]).map(([, key]) => [key, true]),
+    ) as Partial<Record<(typeof PHASE_B_FLAGS)[number][1], true>>),
+    ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
+    ...(values['court-checks'] ? { publicPayments: true, publicOffices: true, courts: true } : {}),
+  });
+}

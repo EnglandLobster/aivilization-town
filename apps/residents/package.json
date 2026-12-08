@@ -18,6 +18,7 @@
     "town": "node dist/town.js",
     "skill:generate": "node dist/writeSkill.js",
     "bench:scale": "node scripts/bench-scale.mjs",
+    "golden:sample": "node scripts/golden-sample-town.mjs --force --out ../../.local/golden-sample-town --fixture ../../apps/web/test/fixtures/society-observation-v1.json",
     "measure:brain-calls": "node scripts/brain-call-mix.mjs",
     "verify:offline": "node scripts/verify-resident-agent.mjs && node scripts/verify-town-definition.mjs && node scripts/verify-provider-outage.mjs && node scripts/verify-cli.mjs && node scripts/verify-experiment.mjs && node scripts/verify-continuity.mjs",
     "verify:cli": "node scripts/verify-cli.mjs",

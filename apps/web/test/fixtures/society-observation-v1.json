@@ -1,0 +1,1476 @@
+{
+  "version": {
+    "contract": "society-observation-v1",
+    "facts": "observation-facts-v1",
+    "schema": 1
+  },
+  "meta": {
+    "townId": "golden-sample-town",
+    "seed": "golden-sample-town-v1",
+    "manifestDigest": "aa5dcf718a256d58c86efb1ee958a0906feb57e089b74314cc715dca6ebd9ef9",
+    "definitionId": "aivilization-v0",
+    "definitionDigest": "8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019",
+    "policyVersions": {
+      "resident-body-v1": "resident-body-v1",
+      "resident-nearby-v1": "resident-nearby-v1",
+      "resident-mood-v1": "resident-mood-v1",
+      "public-governance-v1": "resident-public-governance-v1"
+    },
+    "evidence": "scripted-fixture",
+    "mode": "replay",
+    "simulationTime": 24661000,
+    "revision": 83,
+    "frameIntervalMs": 3600000,
+    "generatedWith": {
+      "driver": "scripted-golden-sample"
+    }
+  },
+  "overview": {
+    "population": {
+      "residents": 3,
+      "visitors": 0
+    },
+    "enterprises": {
+      "open": 0,
+      "founded": 0,
+      "closed": 0,
+      "bankrupt": 0
+    },
+    "moneySupply": 251598.66666666666,
+    "currency": "unit",
+    "trades": {
+      "total": 1,
+      "insideTown": 0
+    },
+    "speech": {
+      "inPerson": 1,
+      "directMessages": 2
+    }
+  },
+  "frames": [
+    {
+      "at": 0,
+      "commit": 1,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          },
+          "physiology": {
+            "energy": 100,
+            "satiety": 100,
+            "health": 100
+          },
+          "mood": {
+            "mood": 20,
+            "stress": 100
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          },
+          "physiology": {
+            "energy": 100,
+            "satiety": 100,
+            "health": 100
+          },
+          "mood": {
+            "mood": 80,
+            "stress": 10
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          },
+          "physiology": {
+            "energy": 100,
+            "satiety": 100,
+            "health": 100
+          },
+          "mood": {
+            "mood": 80,
+            "stress": 10
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "workshop",
+          "present": 3,
+          "arrivals": 3
+        }
+      ]
+    },
+    {
+      "at": 300000,
+      "commit": 8,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 300000
+          },
+          "physiology": {
+            "energy": 99.91666666666667,
+            "satiety": 99.83333333333334,
+            "health": 100
+          },
+          "mood": {
+            "mood": 20,
+            "stress": 100
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 300000
+          },
+          "physiology": {
+            "energy": 99.91666666666667,
+            "satiety": 99.83333333333334,
+            "health": 100
+          },
+          "mood": {
+            "mood": 80,
+            "stress": 10
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 300000
+          },
+          "physiology": {
+            "energy": 99.91666666666667,
+            "satiety": 99.83333333333334,
+            "health": 100
+          },
+          "mood": {
+            "mood": 80,
+            "stress": 10
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "workshop",
+          "present": 3,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 4500000,
+      "commit": 23,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 4500000
+          },
+          "physiology": {
+            "energy": 98.75000000000007,
+            "satiety": 97.50000000000014,
+            "health": 100
+          },
+          "mood": {
+            "mood": 26,
+            "stress": 90
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 4500000
+          },
+          "physiology": {
+            "energy": 98.75000000000007,
+            "satiety": 97.50000000000014,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 4500000
+          },
+          "physiology": {
+            "energy": 98.75000000000007,
+            "satiety": 97.50000000000014,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "workshop",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 5400000,
+      "commit": 27,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 5400000
+          },
+          "physiology": {
+            "energy": 98.50000000000009,
+            "satiety": 97.00000000000017,
+            "health": 100
+          },
+          "mood": {
+            "mood": 26,
+            "stress": 90
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 5400000
+          },
+          "physiology": {
+            "energy": 98.50000000000009,
+            "satiety": 97.00000000000017,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 5400000
+          },
+          "physiology": {
+            "energy": 98.50000000000009,
+            "satiety": 97.00000000000017,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "workshop",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 6600000,
+      "commit": 52,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 6600000
+          },
+          "physiology": {
+            "energy": 98.16666666666677,
+            "satiety": 96.33333333333354,
+            "health": 100
+          },
+          "mood": {
+            "mood": 26,
+            "stress": 90
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 6600000
+          },
+          "physiology": {
+            "energy": 98.16666666666677,
+            "satiety": 96.33333333333354,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 6600000
+          },
+          "physiology": {
+            "energy": 98.16666666666677,
+            "satiety": 96.33333333333354,
+            "health": 100
+          },
+          "mood": {
+            "mood": 74,
+            "stress": 20
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "workshop",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 12000000,
+      "commit": 57,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 12000000
+          },
+          "physiology": {
+            "energy": 96.66666666666686,
+            "satiety": 93.33333333333371,
+            "health": 99.7999999999999
+          },
+          "mood": {
+            "mood": 38,
+            "stress": 70
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 12000000
+          },
+          "physiology": {
+            "energy": 96.66666666666686,
+            "satiety": 93.33333333333371,
+            "health": 100
+          },
+          "mood": {
+            "mood": 62,
+            "stress": 40
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "idle",
+            "since": 12000000
+          },
+          "physiology": {
+            "energy": 96.66666666666686,
+            "satiety": 93.33333333333371,
+            "health": 100
+          },
+          "mood": {
+            "mood": 62,
+            "stress": 40
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "workshop",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 22861000,
+      "commit": 81,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 22861000
+          },
+          "physiology": {
+            "energy": 93.64972222222258,
+            "satiety": 87.29944444444517,
+            "health": 97.9898333333323
+          },
+          "mood": {
+            "mood": 33,
+            "stress": 75
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 22861000
+          },
+          "physiology": {
+            "energy": 93.64972222222258,
+            "satiety": 87.29944444444517,
+            "health": 100
+          },
+          "mood": {
+            "mood": 56,
+            "stress": 47
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "workshop",
+          "activity": {
+            "stage": "walking",
+            "since": 22801000,
+            "detail": "workshop → town-square"
+          },
+          "physiology": {
+            "energy": 93.64972222222258,
+            "satiety": 87.29944444444517,
+            "health": 100
+          },
+          "mood": {
+            "mood": 56,
+            "stress": 47
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "workshop",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    },
+    {
+      "at": 24661000,
+      "commit": 83,
+      "people": [
+        {
+          "residentId": "resident-0001",
+          "category": "resident",
+          "locationId": "clinic",
+          "activity": {
+            "stage": "idle",
+            "since": 24661000
+          },
+          "physiology": {
+            "energy": 93.14972222222261,
+            "satiety": 86.29944444444523,
+            "health": 97.68983333333215
+          },
+          "mood": {
+            "mood": 33,
+            "stress": 75
+          }
+        },
+        {
+          "residentId": "resident-0002",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 24661000
+          },
+          "physiology": {
+            "energy": 93.14972222222261,
+            "satiety": 86.29944444444523,
+            "health": 100
+          },
+          "mood": {
+            "mood": 56,
+            "stress": 47
+          }
+        },
+        {
+          "residentId": "resident-0003",
+          "category": "resident",
+          "locationId": "town-square",
+          "activity": {
+            "stage": "idle",
+            "since": 24661000
+          },
+          "physiology": {
+            "energy": 93.14972222222261,
+            "satiety": 86.29944444444523,
+            "health": 100
+          },
+          "mood": {
+            "mood": 56,
+            "stress": 47
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "clinic",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "town-square",
+          "present": 1,
+          "arrivals": 1
+        }
+      ]
+    }
+  ],
+  "places": [
+    {
+      "locationId": "clinic",
+      "displayName": "Clinic",
+      "kind": "healthcare",
+      "mapPosition": {
+        "height": 0.39,
+        "width": 0.25,
+        "x": 0.14,
+        "y": 0.66
+      },
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 1,
+          "present": 1
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "market",
+      "displayName": "Market",
+      "kind": "market",
+      "mapPosition": {
+        "height": 0.4,
+        "width": 0.25,
+        "x": 0.63,
+        "y": 0.68
+      },
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 1,
+          "present": 1
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "residential-block",
+      "displayName": "Residential Block",
+      "kind": "residence",
+      "mapPosition": {
+        "height": 0.37,
+        "width": 0.28,
+        "x": 0.5,
+        "y": 0.22
+      },
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": true
+    },
+    {
+      "locationId": "restaurant",
+      "displayName": "Restaurant",
+      "kind": "food",
+      "mapPosition": {
+        "height": 0.41,
+        "width": 0.26,
+        "x": 0.4,
+        "y": 0.68
+      },
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "school",
+      "displayName": "School",
+      "kind": "education",
+      "mapPosition": {
+        "height": 0.38,
+        "width": 0.28,
+        "x": 0.82,
+        "y": 0.22
+      },
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "town-square",
+      "displayName": "Town Square",
+      "kind": "social",
+      "mapPosition": {
+        "height": 0.35,
+        "width": 0.28,
+        "x": 0.16,
+        "y": 0.22
+      },
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 4500000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 24661000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "workshop",
+      "displayName": "Workshop",
+      "kind": "production",
+      "mapPosition": {
+        "height": 0.4,
+        "width": 0.25,
+        "x": 0.86,
+        "y": 0.68
+      },
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 3,
+          "present": 3
+        },
+        {
+          "at": 300000,
+          "arrivals": 0,
+          "present": 3
+        },
+        {
+          "at": 4500000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 5400000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 6600000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 12000000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 22861000,
+          "arrivals": 0,
+          "present": 1
+        },
+        {
+          "at": 24661000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": false
+    }
+  ],
+  "moneyFlow": {
+    "currency": "unit",
+    "window": {
+      "from": 0,
+      "to": 24661000
+    },
+    "sectors": [
+      {
+        "sector": "household",
+        "balance": 1598.6666666666667,
+        "inflow": 10,
+        "outflow": 23.333333333333332
+      },
+      {
+        "sector": "enterprise",
+        "balance": 0,
+        "inflow": 0,
+        "outflow": 0
+      },
+      {
+        "sector": "treasury",
+        "balance": 49820,
+        "inflow": 0,
+        "outflow": 180
+      },
+      {
+        "sector": "bank",
+        "balance": 200000,
+        "inflow": 0,
+        "outflow": 0
+      },
+      {
+        "sector": "outside",
+        "balance": 24000,
+        "inflow": 13.333333333333334,
+        "outflow": 0
+      }
+    ],
+    "flows": [
+      {
+        "from": "household",
+        "to": "outside",
+        "amount": 13.333333333333334,
+        "count": 2
+      },
+      {
+        "from": "household",
+        "to": "residual",
+        "amount": 10,
+        "count": 1
+      },
+      {
+        "from": "residual",
+        "to": "household",
+        "amount": 10,
+        "count": 1
+      },
+      {
+        "from": "treasury",
+        "to": "residual",
+        "amount": 180,
+        "count": 18
+      }
+    ],
+    "monetaryAuthority": {
+      "injections": 0,
+      "withdrawals": 0,
+      "net": 0
+    },
+    "residual": {
+      "amount": 180,
+      "accounts": [
+        {
+          "sector": "collective",
+          "accountId": "collective:*",
+          "balance": 0
+        },
+        {
+          "sector": "estate",
+          "accountId": "estate:*",
+          "balance": 0
+        },
+        {
+          "sector": "public-service",
+          "accountId": "public-service:*",
+          "balance": 180
+        }
+      ]
+    },
+    "conservation": {
+      "moneySupply": 251598.66666666666,
+      "circulatingAccounts": 251598.66666666666,
+      "boundaryNet": -13.333333333333334,
+      "monetaryAuthorityNet": 0,
+      "reconciled": true
+    }
+  },
+  "brains": {
+    "window": {
+      "from": 0,
+      "to": 24661000
+    },
+    "residentDays": 0.28542824074074075,
+    "wakes": {
+      "total": 0,
+      "byReason": [],
+      "perResidentDay": 0
+    },
+    "requests": {
+      "total": 0,
+      "perResidentDay": 0,
+      "rejected": 0,
+      "rejectionReasons": []
+    },
+    "byCategory": [
+      {
+        "category": "resident",
+        "residentDays": 0.28542824074074075,
+        "wakes": 0,
+        "requests": 0
+      }
+    ],
+    "extrapolated": false
+  },
+  "residents": [
+    {
+      "residentId": "resident-0001",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 24661000,
+        "timeline": [
+          {
+            "at": 0,
+            "kind": "fact",
+            "label": "nearby.look",
+            "factId": "fact-1",
+            "locationId": "workshop"
+          },
+          {
+            "at": 0,
+            "kind": "fact",
+            "label": "nearby.speak",
+            "factId": "fact-2",
+            "locationId": "workshop"
+          },
+          {
+            "at": 300000,
+            "kind": "fact",
+            "label": "messages.send",
+            "factId": "fact-4",
+            "locationId": "workshop"
+          },
+          {
+            "at": 2700000,
+            "kind": "fact",
+            "label": "world.move",
+            "factId": "fact-6",
+            "locationId": "workshop"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "orders.create",
+            "factId": "fact-9",
+            "locationId": "clinic"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "orders.pay",
+            "factId": "fact-11",
+            "locationId": "clinic"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "orders.confirm",
+            "factId": "fact-13",
+            "locationId": "clinic"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "reviews.attach",
+            "factId": "fact-14",
+            "locationId": "clinic"
+          },
+          {
+            "at": 10200000,
+            "kind": "fact",
+            "label": "world.doctor",
+            "factId": "fact-16",
+            "locationId": "clinic"
+          },
+          {
+            "at": 12000000,
+            "kind": "fact",
+            "label": "governance.propose",
+            "factId": "fact-17",
+            "locationId": "clinic"
+          },
+          {
+            "at": 12000000,
+            "kind": "fact",
+            "label": "governance.vote",
+            "factId": "fact-18",
+            "locationId": "clinic"
+          }
+        ],
+        "ledger": [
+          {
+            "at": 5400000,
+            "direction": "out",
+            "amount": 10,
+            "currency": "unit",
+            "counterparty": {
+              "sector": "household",
+              "id": "resident-0002"
+            },
+            "description": "orders.pay",
+            "factId": "fact-11"
+          },
+          {
+            "at": 10200000,
+            "direction": "out",
+            "amount": 3.3333333333333144,
+            "currency": "unit",
+            "counterparty": {
+              "sector": "unknown"
+            },
+            "description": "world.doctor",
+            "factId": "fact-16"
+          }
+        ],
+        "relationships": [
+          {
+            "otherId": "resident-0002",
+            "kind": "message",
+            "count": 1,
+            "factIds": [
+              "fact-4"
+            ]
+          },
+          {
+            "otherId": "resident-0002",
+            "kind": "counterparty",
+            "count": 2,
+            "factIds": [
+              "fact-9",
+              "fact-11"
+            ]
+          },
+          {
+            "otherId": "resident-0002",
+            "kind": "review",
+            "count": 1,
+            "factIds": [
+              "fact-14"
+            ]
+          }
+        ],
+        "quotes": [
+          {
+            "at": 0,
+            "authorId": "resident-0001",
+            "channel": "in-person",
+            "text": "我先去趟诊所，回来再聊。",
+            "factId": "fact-2",
+            "attribution": "resident-original-words"
+          },
+          {
+            "at": 300000,
+            "authorId": "resident-0001",
+            "channel": "direct-message",
+            "text": "好，看完医生就过去。",
+            "factId": "fact-4",
+            "attribution": "resident-original-words"
+          },
+          {
+            "at": 5400000,
+            "authorId": "resident-0001",
+            "channel": "review",
+            "text": "信写得认真，交付也准时。",
+            "factId": "fact-14",
+            "attribution": "resident-original-words"
+          }
+        ]
+      }
+    },
+    {
+      "residentId": "resident-0002",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 24661000,
+        "timeline": [
+          {
+            "at": 300000,
+            "kind": "fact",
+            "label": "messages.send",
+            "factId": "fact-3",
+            "locationId": "workshop"
+          },
+          {
+            "at": 900000,
+            "kind": "fact",
+            "label": "world.move",
+            "factId": "fact-5",
+            "locationId": "workshop"
+          },
+          {
+            "at": 4500000,
+            "kind": "fact",
+            "label": "world.import",
+            "factId": "fact-7",
+            "locationId": "market"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "offers.publish",
+            "factId": "fact-8",
+            "locationId": "market"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "orders.accept",
+            "factId": "fact-10",
+            "locationId": "market"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "orders.deliver",
+            "factId": "fact-12",
+            "locationId": "market"
+          },
+          {
+            "at": 5400000,
+            "kind": "fact",
+            "label": "reviews.reply",
+            "factId": "fact-15",
+            "locationId": "market"
+          },
+          {
+            "at": 12000000,
+            "kind": "fact",
+            "label": "governance.vote",
+            "factId": "fact-19",
+            "locationId": "market"
+          },
+          {
+            "at": 19201000,
+            "kind": "fact",
+            "label": "governance.execute",
+            "factId": "fact-21",
+            "locationId": "market"
+          }
+        ],
+        "ledger": [
+          {
+            "at": 4500000,
+            "direction": "out",
+            "amount": 10,
+            "currency": "unit",
+            "counterparty": {
+              "sector": "outside"
+            },
+            "description": "world.import",
+            "factId": "fact-7"
+          }
+        ],
+        "relationships": [
+          {
+            "otherId": "resident-0001",
+            "kind": "message",
+            "count": 1,
+            "factIds": [
+              "fact-3"
+            ]
+          },
+          {
+            "otherId": "resident-0001",
+            "kind": "review",
+            "count": 1,
+            "factIds": [
+              "fact-15"
+            ]
+          }
+        ],
+        "quotes": [
+          {
+            "at": 300000,
+            "authorId": "resident-0002",
+            "channel": "direct-message",
+            "text": "晚上一起吃饭？",
+            "factId": "fact-3",
+            "attribution": "resident-original-words"
+          },
+          {
+            "at": 5400000,
+            "authorId": "resident-0002",
+            "channel": "review",
+            "text": "谢谢，下次还写。",
+            "factId": "fact-15",
+            "attribution": "resident-original-words"
+          }
+        ]
+      }
+    },
+    {
+      "residentId": "resident-0003",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 24661000,
+        "timeline": [
+          {
+            "at": 19201000,
+            "kind": "fact",
+            "label": "governance.close",
+            "factId": "fact-20",
+            "locationId": "workshop"
+          },
+          {
+            "at": 22801000,
+            "kind": "fact",
+            "label": "body.plan",
+            "factId": "fact-22",
+            "locationId": "workshop"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    }
+  ]
+}

@@ -25,9 +25,11 @@ import {
   type ObservationSector,
   OBSERVATION_FACTS_VERSION,
   type SocietyMoneyFlowMatrix,
-  type VitalityEmploymentPoint,
-  type VitalityWealthPoint,
 } from '@aivilization/observability';
+import type {
+  VitalityEmploymentPoint,
+  VitalityWealthPoint,
+} from '@aivilization/observability/vitality';
 import { createEconomicCompositionPayload } from '../../../marketMetrics';
 import { committedWorldEventFlows } from '../../moneyBoundaryFlows';
 import { residentActivityStage } from '../../body/activityStage';
@@ -268,9 +270,11 @@ type FactInput = DistributiveOmit<ObservationFact, 'factId' | 'simulationTime' |
 
 function sectorOfId(state: OpenSocietyState, id: string | undefined): ObservationSector {
   if (id === undefined) return 'unknown';
+  // An explicit enterprise record wins over the id prefix: enterprise ids are legal resident-*
+  // strings too (for example a resident-found enterprise named resident-audit-enterprise).
+  if (state.world.enterprises[id] !== undefined || id.startsWith('enterprise-'))
+    return 'enterprise';
   if (state.world.agents[id] !== undefined || id.startsWith('resident-')) return 'household';
-  if (state.world.enterprises[id] !== undefined) return 'enterprise';
-  if (id.startsWith('enterprise-')) return 'enterprise';
   return 'unknown';
 }
 
@@ -965,11 +969,15 @@ function translateAmmTrade(
 ): void {
   const agentId = str(payload.agentId);
   if (agentId === undefined) return;
+  const enterpriseId = str(payload.enterpriseId);
   const side = str(payload.side);
   const commodity = str(payload.commodityName) ?? 'unknown';
   const quantity = num(payload.commodityQuantity);
   const total = num(payload.currencyQuantity);
-  const town = partyOf(context.after, agentId);
+  const town =
+    enterpriseId === undefined
+      ? partyOf(context.after, agentId)
+      : { sector: 'enterprise' as const, id: enterpriseId };
   const buyer = side === 'sell' ? { sector: 'outside' as const } : town;
   const seller = side === 'sell' ? town : { sector: 'outside' as const };
   const locationId = context.after.world.agents[agentId]?.locationId;
@@ -1341,6 +1349,8 @@ function boundaryCounterpartyOf(
   const upkeepPrefix = ':upkeep:';
   if (flow.transactionId.includes(upkeepPrefix))
     return sectorOfId(context.after, flow.transactionId.split(upkeepPrefix).at(-1));
+  const enterpriseId = str(payload.enterpriseId);
+  if (enterpriseId !== undefined) return 'enterprise';
   const trader = record(payload.trader) ?? {};
   const id =
     str(payload.agentId) ??
@@ -1358,7 +1368,8 @@ export function taxDebitSectorOf(
   payload: Record<string, unknown>,
 ): MoneyMovement['from'] {
   const enterpriseId = str(payload.enterpriseId);
-  return sectorOfId(state, enterpriseId === undefined ? str(payload.agentId) : enterpriseId);
+  if (enterpriseId !== undefined) return 'enterprise';
+  return sectorOfId(state, str(payload.agentId));
 }
 
 /** Domestic-only movements with no accounting entry and no money-supply change. */

@@ -33,6 +33,9 @@ export const workspaceAliases = {
   ),
   '@aivilization/llm': fileURLToPath(new URL('packages/llm/src/index.ts', workspaceRoot)),
   '@aivilization/memory': fileURLToPath(new URL('packages/memory/src/index.ts', workspaceRoot)),
+  '@aivilization/observability/vitality': fileURLToPath(
+    new URL('packages/observability/src/vitality/index.ts', workspaceRoot),
+  ),
   '@aivilization/observability': fileURLToPath(
     new URL('packages/observability/src/index.ts', workspaceRoot),
   ),

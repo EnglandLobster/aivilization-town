@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 import { resolveResidentListener } from '../residentListener';
 import type { ResidentPartitionConfiguration } from '../partitionExecution';
 import { startResidentServer } from '../server';
-import { observerProviders } from '../observer/providers';
 import { integer, print, type OperatorCommand } from './command';
 import { listenerOptions } from './listener';
 import { openOperatorRuntime } from './runtime';
@@ -21,14 +20,12 @@ export const serveCommand: OperatorCommand = {
     const { runtime, credentials } = openOperatorRuntime(root);
     try {
       credentials.ensureObserver();
-      const providers = await observerProviders(root);
       const server = await startResidentServer(
         runtime,
         credentials,
         integer(values.port, 0, 65535),
         {
           ...options,
-          observerProviders: providers,
           ...(values['partition-config']
             ? {
                 partitions: JSON.parse(

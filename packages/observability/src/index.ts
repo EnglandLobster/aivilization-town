@@ -1,7 +1,6 @@
 export * from './agentCycleTrace';
 export * from './agentCycleTraceRepository';
 export * from './society';
-export * from './vitality';
 export * from './dailyPlanRenewalTraceRepository';
 export * from './experimentValidation';
 export * from './experimentValidationReportRepository';

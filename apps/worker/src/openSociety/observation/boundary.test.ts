@@ -34,7 +34,7 @@ describe('read-side import boundary', () => {
     }
   }, 30_000);
 
-  test('resident-facing modules may not import the resident observation metadata', async () => {
+  test('a resident-facing module may not import the resident observation metadata', async () => {
     for (const filePath of [
       'apps/residents/src/residentAgent.ts',
       'apps/residents/src/residentAgentTools.ts',
@@ -43,6 +43,7 @@ describe('read-side import boundary', () => {
       for (const source of [
         "import { o } from './observation';\nexport const x = o;\n",
         "import { computeVitalityReport } from '@aivilization/worker/observation';\nexport const x = computeVitalityReport;\n",
+        "import { createLiveObserver } from '../observer/live';\nexport const x = createLiveObserver;\n",
       ]) {
         const messages = await restrictedAt(filePath, source);
         expect(messages.length, `${filePath}: ${source}`).toBeGreaterThan(0);
@@ -52,6 +53,23 @@ describe('read-side import boundary', () => {
         ).toBe(true);
       }
     }
+  });
+
+  test('the vitality implementation is only on the restricted subpath', async () => {
+    const subpath = await restrictedAt(
+      'apps/worker/src/openSociety/context.ts',
+      "import { computeVitalityReport } from '@aivilization/observability/vitality';\nexport const x = computeVitalityReport;\n",
+    );
+    expect(subpath.length).toBeGreaterThan(0);
+    expect(subpath.some((message) => message.message.includes('read side never flows back'))).toBe(
+      true,
+    );
+    expect(
+      await restrictedAt(
+        'apps/worker/src/openSociety/observation/index.ts',
+        "import { computeVitalityReport } from '@aivilization/observability/vitality';\nexport const x = computeVitalityReport;\n",
+      ),
+    ).toHaveLength(0);
   });
 
   test('the worker observation ACL still obeys the workspace layer table', async () => {

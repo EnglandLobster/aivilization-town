@@ -110,10 +110,21 @@ const READ_SIDE_IMPORT_PATTERNS = [
       '**/vitality/**',
       '@aivilization/observability/vitality',
       '@aivilization/observability/vitality/*',
+      '**/observer/**',
     ],
     message:
-      'The read side never flows back (AGENTS.md §2.4): write-side and resident-side modules may not import observation/ or vitality/. Read the published contracts from @aivilization/observability instead.',
+      'The read side never flows back (AGENTS.md §2.4): write-side and resident-side modules may not import observation/, vitality/ or the observer bridge. Read the published contracts from @aivilization/observability instead.',
   },
+];
+/** The adapter/composition seams allowed to reach the observer bridge, but not observation/vitality. */
+const RESIDENT_ADAPTER_IMPORT_PATTERNS = READ_SIDE_IMPORT_PATTERNS.map((pattern) => ({
+  ...pattern,
+  group: pattern.group.filter((glob) => !glob.includes('observer')),
+}));
+const RESIDENT_ADAPTER_FILES = [
+  'apps/residents/src/server.ts',
+  'apps/residents/src/daemon.ts',
+  'apps/residents/src/index.ts',
 ];
 /** Directories whose own files may import the read side. Excluded from the rule above. */
 /** @type {Record<string, readonly string[] | undefined>} */
@@ -172,6 +183,7 @@ function workspaceLayerRules() {
             '@aivilization/*',
             ...allowed.map((name) => `!@aivilization/${name}`),
             '!@aivilization/worker/observation',
+            '!@aivilization/observability/vitality',
           ],
           message: `${dir} may import only ${
             allowed.length === 0
@@ -180,9 +192,13 @@ function workspaceLayerRules() {
           } (WORKSPACE_LAYERS in eslint.config.js, AGENTS.md §4; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
         },
         {
-          group: ['@aivilization/*/*', '!@aivilization/worker/observation'],
+          group: [
+            '@aivilization/*/*',
+            '!@aivilization/worker/observation',
+            '!@aivilization/observability/vitality',
+          ],
           message:
-            'Import a workspace package through its public `src/index.ts` barrel, or the declared restricted read-side entry `@aivilization/worker/observation`.',
+            'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side entry (`@aivilization/worker/observation`, `@aivilization/observability/vitality`).',
         },
         {
           group: ['**/apps/**', '**/packages/**'],
@@ -215,6 +231,20 @@ function workspaceLayerRules() {
           'no-restricted-imports': restriction(dir, allowed),
         },
       })),
+      ...(dir === 'apps/residents'
+        ? [
+            {
+              files: RESIDENT_ADAPTER_FILES,
+              rules: {
+                'no-restricted-imports': restriction(
+                  dir,
+                  allowed,
+                  RESIDENT_ADAPTER_IMPORT_PATTERNS,
+                ),
+              },
+            },
+          ]
+        : []),
       {
         files: TEST_FILES.map((glob) => `${dir}/{src,client}/${glob}`),
         rules: {

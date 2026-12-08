@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { expect, test } from 'vitest';
 import {
   OPEN_CAPABILITY_CATALOG_VERSION,
@@ -15,29 +16,85 @@ import {
  */
 const PINNED: Record<string, string> = {
   'open-capabilities-v91+open-capabilities-v92':
-    'daa82ee4e9f26cd5c95c63add20953cf928f04fd32aed8b39029d4aceb3c41d2',
+    'ec97879dd7e69dba1e2cea1f68646004bffed241c9bf7979b7d3385d20ee2d8e',
 };
 
-const withoutDescriptions = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(withoutDescriptions)
-    : value !== null && typeof value === 'object'
-      ? Object.fromEntries(
-          Object.entries(value)
-            .filter(([key]) => key !== 'description')
-            .map(([key, inner]) => [key, withoutDescriptions(inner)]),
-        )
-      : value;
+/**
+ * A schema node without its annotations: `description` is wording, so it is dropped where it
+ * annotates a schema. Under `properties` the keys are argument names (a capability may take an
+ * argument called `description`), so they are kept and each value is read as a schema again.
+ */
+const schemaShape = (schema: unknown): unknown => {
+  if (Array.isArray(schema)) return schema.map(schemaShape);
+  if (schema === null || typeof schema !== 'object') return schema;
+  return Object.fromEntries(
+    Object.entries(schema as Readonly<Record<string, unknown>>)
+      .filter(([key]) => key !== 'description')
+      .map(([key, inner]) => [
+        key,
+        key === 'properties' && inner !== null && typeof inner === 'object'
+          ? Object.fromEntries(
+              Object.entries(inner as Readonly<Record<string, unknown>>).map(([name, property]) => [
+                name,
+                schemaShape(property),
+              ]),
+            )
+          : schemaShape(inner),
+      ]),
+  );
+};
+
+const surfaceDigest = (tools: readonly OpenToolDefinition[]): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        tools.map((tool) => ({
+          name: tool.name,
+          mutates: tool.mutates,
+          inputSchema: schemaShape(tool.inputSchema),
+        })),
+      ),
+    )
+    .digest('hex');
 
 test('the capability surface is pinned to the catalog version', () => {
-  const surface = OPEN_SOCIETY_TOOLS.map((tool) => ({
-    name: tool.name,
-    mutates: tool.mutates,
-    inputSchema: withoutDescriptions(tool.inputSchema),
-  }));
   const version = `${OPEN_CAPABILITY_CATALOG_VERSION}+${OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS}`;
-  expect({
+  expect({ version, sha256: surfaceDigest(OPEN_SOCIETY_TOOLS) }).toEqual({
     version,
-    sha256: createHash('sha256').update(JSON.stringify(surface)).digest('hex'),
-  }).toEqual({ version, sha256: PINNED[version] });
+    sha256: PINNED[version],
+  });
+});
+
+test('an argument named description is part of the surface; wording is not', () => {
+  const gather = OPEN_SOCIETY_TOOLS.find((tool) => tool.name === 'production.gather');
+  const argument = gather?.inputSchema.properties['description'];
+  expect(argument).toMatchObject({ type: 'string', maxLength: 2000 });
+  const replace = (changed: OpenToolDefinition) =>
+    OPEN_SOCIETY_TOOLS.map((tool) => (tool === gather ? changed : tool));
+  const withProperties = (properties: OpenToolDefinition['inputSchema']['properties']) =>
+    replace({ ...gather!, inputSchema: { ...gather!.inputSchema, properties } });
+  const base = surfaceDigest(OPEN_SOCIETY_TOOLS);
+  expect(
+    surfaceDigest(
+      withProperties({
+        ...gather!.inputSchema.properties,
+        description: { ...argument!, maxLength: 1 },
+      }),
+    ),
+  ).not.toBe(base);
+  const withoutArgument = Object.fromEntries(
+    Object.entries(gather!.inputSchema.properties).filter(([name]) => name !== 'description'),
+  );
+  expect(surfaceDigest(withProperties(withoutArgument))).not.toBe(base);
+  expect(
+    surfaceDigest(replace({ ...gather!, description: `${gather!.description} (reworded)` })),
+  ).toBe(base);
+  expect(
+    surfaceDigest(
+      withProperties({
+        ...gather!.inputSchema.properties,
+        description: { ...argument!, description: 'Reworded annotation' },
+      }),
+    ),
+  ).toBe(base);
 });

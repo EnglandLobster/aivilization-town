@@ -176,6 +176,13 @@ const PURE_LAYER_IO_MODULES = [
   'readline',
   'worker_threads',
   'cluster',
+  'process',
+  'vm',
+  'v8',
+  'inspector',
+  'perf_hooks',
+  'timers',
+  'timers/promises',
 ].flatMap((name) => [name, `node:${name}`]);
 const PURE_LAYER_IMPORT_PATHS = [
   ...PURE_LAYER_IO_MODULES.map((name) => ({ name, message: PURE_LAYER_MESSAGE })),
@@ -193,6 +200,7 @@ const pureLayerRules = () => ({
       'error',
       ...[
         'process',
+        'require',
         'setTimeout',
         'setInterval',
         'setImmediate',
@@ -213,6 +221,11 @@ const pureLayerRules = () => ({
       'error',
       {
         selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+        message: PURE_LAYER_MESSAGE,
+      },
+      {
+        // A dynamic import loads code at run time and slips past the static import ban.
+        selector: 'ImportExpression',
         message: PURE_LAYER_MESSAGE,
       },
       {

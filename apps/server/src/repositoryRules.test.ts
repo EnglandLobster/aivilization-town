@@ -59,6 +59,9 @@ describe('the pure layer replays deterministically and does no I/O', () => {
     'current date': 'export const t = new Date();\n',
     randomness: 'export const r = Math.random();\n',
     environment: "export const e = process.env['X'];\n",
+    'process module': "import { env } from 'node:process';\nexport const mode = env['NODE_ENV'];\n",
+    'dynamic import':
+      "export const read = async (path: string) =>\n  (await import('node:fs/promises')).readFile(path, 'utf8');\n",
     timers: 'export const h = setTimeout(() => undefined, 1);\n',
     logging: "console.log('x');\nexport {};\n",
     'file system': "import { readFileSync } from 'node:fs';\nexport const f = readFileSync;\n",
@@ -74,9 +77,11 @@ describe('the pure layer replays deterministically and does no I/O', () => {
     ])
       for (const [probe, source] of Object.entries(PROBES))
         expect(
-          (await findings(filePath, source)).length,
+          (await findings(filePath, source)).some(
+            ({ message }) => message.includes('pure layer') || message.includes('`as unknown as`'),
+          ),
           `${filePath} accepted ${probe}`,
-        ).toBeGreaterThan(0);
+        ).toBe(true);
   }, 120_000);
 
   test('apps, deterministic hashing and the named I/O adapter stay allowed', async () => {
@@ -128,11 +133,17 @@ describe('workspace packages', () => {
 describe('documentation stays true to the repository', () => {
   const exists = (path: string) => existsSync(at(path));
   const isGlob = (path: string) => /[*?{]/.test(path);
+  /** Repository documents a bare upper-case, underscored document name may refer to (not in-town pages). */
+  const docBasenames = new Set(
+    markdown.filter((file) => !file.startsWith('apps/')).map((file) => basename(file)),
+  );
 
-  test('relative links and backticked repository paths in Markdown resolve', () => {
+  test('relative links, backticked repository paths and named documents in Markdown resolve', () => {
     const broken: string[] = [];
     for (const file of markdown) {
       const text = readFileSync(at(file), 'utf8');
+      for (const [name] of text.matchAll(/\b[A-Z][A-Z0-9]*_[A-Z0-9_-]*\.md\b/g))
+        if (!docBasenames.has(name)) broken.push(`${file} -> ${name}`);
       for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
         const path = target!.split('#')[0]!;
         if (path === '' || /^[a-z][a-z0-9+.-]*:/i.test(path)) continue;
@@ -148,9 +159,6 @@ describe('documentation stays true to the repository', () => {
   });
 
   test('documents named in source comments exist', () => {
-    const docBasenames = new Set(
-      markdown.filter((file) => !file.startsWith('apps/')).map((file) => basename(file)),
-    );
     const broken: string[] = [];
     for (const file of [...sources, 'eslint.config.js']) {
       const text = readFileSync(at(file), 'utf8');

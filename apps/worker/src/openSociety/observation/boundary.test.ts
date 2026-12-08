@@ -79,6 +79,11 @@ function fileRestrictedAt(filePath: string, source: string) {
   }
 }
 
+/**
+ * Type-aware linting builds a TypeScript program on first use; under V8 coverage instrumentation
+ * on a shared machine that can take well over the default timeout.
+ */
+const ESLINT_TIMEOUT_MS = 120_000;
 let lastLintDebug = '';
 const restrictedAt = async (filePath: string, source: string, expectRestricted = false) => {
   const previous = process.cwd();
@@ -122,7 +127,7 @@ const restrictedAt = async (filePath: string, source: string, expectRestricted =
   }
 };
 
-describe('read-side import boundary', () => {
+describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
   test('a write-side module may not import the observation ACL or the vitality analysis', async () => {
     for (const source of [
       "import { x } from './observation/facts';\nexport const y = x;\n",
@@ -137,7 +142,7 @@ describe('read-side import boundary', () => {
         `${source}\n${lastLintDebug}`,
       ).toBe(true);
     }
-  }, 120_000);
+  });
 
   test('a resident-facing module may not import the resident observation metadata', async () => {
     for (const filePath of [

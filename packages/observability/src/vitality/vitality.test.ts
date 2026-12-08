@@ -504,3 +504,77 @@ describe('vitality-v1 cross-seed comparison', () => {
     expect(() => computeVitalityComparison([first, first])).toThrow('duplicate-seed');
   });
 });
+
+describe('vitality-v1 edges', () => {
+  const town = (
+    seed: string,
+    facts: ObservationFact[],
+    extra: Record<string, unknown> = {},
+    overrides: Partial<VitalityInput> = {},
+  ) =>
+    computeVitalityReport(
+      omit(
+        input({
+          ...overrides,
+          facts: stream(facts),
+          source: {
+            townId: `town-${seed}`,
+            seed,
+            manifestDigest: `digest-${seed}`,
+            simulationTime: TO,
+            residentDays: 300,
+            ...extra,
+          },
+        }),
+        ['wealth', 'employment', 'brain', 'residentDriven', 'householdMoney', 'localProduction'],
+      ),
+    );
+
+  test('political competition counts each decided proposal once, by its last decision', () => {
+    const proposal = (
+      proposalId: string,
+      outcome: string,
+      counts: Record<string, number>,
+      index: number,
+    ) => fact({ kind: 'proposal', proposalId, phase: 'decided', outcome, ...counts }, index);
+    const report = town('politics', [
+      fact({ kind: 'proposal', proposalId: 'p0', phase: 'opened', topic: 'tax' }, 0),
+      proposal('p1', 'passed', { forVotes: 3, againstVotes: 1, abstentions: 1 }, 1),
+      proposal('p1', 'executed', { forVotes: 3, againstVotes: 1 }, 2),
+      proposal('p2', 'rejected', { forVotes: 0, againstVotes: 2 }, 3),
+      proposal('p3', 'lapsed', {}, 4),
+    ]);
+    expect(value(report, 'political-competition')).toBeCloseTo(1 / 3, 6);
+    const none = town('quiet', [
+      fact({ kind: 'proposal', proposalId: 'p0', phase: 'opened', topic: 'tax' }, 0),
+    ]);
+    expect(measurement(none, 'political-competition')).toMatchObject({
+      status: 'insufficient-data',
+      reason: 'no-decided-proposal',
+    });
+  });
+
+  test('two short towns with nothing comparable report no cross-seed distance', () => {
+    const short = { simulatedDays: 3, window: { from: 0, to: 3 * DAY } };
+    const comparison = computeVitalityComparison([
+      town(
+        'a',
+        [],
+        { definitionId: 'county-2024', definitionDigest: 'd1', sourceRevision: 'r1' },
+        short,
+      ),
+      town('b', [], {}, short),
+    ]);
+    expect(comparison.definition).toEqual({
+      definitionId: 'county-2024',
+      definitionDigest: 'd1',
+      sourceRevision: 'r1',
+    });
+    const cross = comparison.divergence.find((entry) => entry.id === 'cross-seed-divergence');
+    expect(cross).toMatchObject({
+      status: 'insufficient-data',
+      reason: 'no-comparable-indicator-across-seeds',
+    });
+    expect(cross?.distance).toBeUndefined();
+  });
+});

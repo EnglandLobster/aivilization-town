@@ -339,7 +339,7 @@ resident-society-daemon-v1复用原runtime.context、认证town CLI及OpenCode�
 
 ## 显式组合配置的交付
 
-`society-integrated-v1`仅在运行者初始化新目录时选择。`manifest.provenance.runProfile`和原各领域策略来源通过既有`town rules capability --name NAME`/规则查询按需展开；不新增每轮上下文段、排名、社会任务或居民工具。旧目录重开不推断启用此配置，受控能力仍逐项校验本人同意和资源权限。详见`SOCIETY_INTEGRATED_PROFILE_V1.md`。
+开镇运行配置（`town-v1`、`town-interdependent-v1`、`town-v2`，见 `apps/worker/src/openSociety/runProfile.ts`）仅在运行者初始化新目录时选择。`manifest.provenance.runProfile`和原各领域策略来源通过既有规则查询按需展开；不新增每轮上下文段、排名、社会任务或居民工具。旧目录重开不推断启用任何配置，受控能力仍逐项校验本人同意和资源权限。早期的`society-integrated-v1`已删除。
 
 ## 基础设施提交投递不是居民上下文
 

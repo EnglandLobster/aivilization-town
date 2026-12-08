@@ -4,7 +4,16 @@
 // measures the engine, the journal and the schedule, not cognition. It is an executable pipeline
 // for mechanism work; its numbers say nothing about what a real society does.
 //
-//   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--profile town-interdependent-v1]
+// Output: `scale-bench-v2` JSON with three ledgers (see `scaleBenchLedger.mjs`):
+//   brain   — wakes per resident per simulated day and their reason families, measured by the
+//             real scheduler under the `--life` interrupt policy and a scripted social load; the
+//             request count is the one field no script can measure, so it is wakes × a
+//             requests-per-wake divisor measured on a real run and is labelled `extrapolated`.
+//   events  — commits, durable events, journal bytes and commit size per resident-day.
+//   compute — step/commit latency percentiles, founding time, genesis replay and snapshot replay,
+//             and memory peaks.
+//
+//   node --expose-gc scripts/bench-scale.mjs --count 50 --days 1 [--life] [--profile town-v2]
 //     [--breakdown] [--concurrency N (default: everyone due at once)]
 //     [--wake-grid off|QUANTUM_MS (default: profile)] [--verify (time verify-journal on the town)]
 //     [--resident-memory (resident-memory-v1 context; residents also write notes)]
@@ -12,13 +21,24 @@
 //     [--grow-to N --arrivals-per-day K [--districts D]] (resident-immigration-v1: start with --count,
 //     newcomers arrive once a simulated day up to N residents; D districts of room, default enough for N)
 //     [--vitality (resident-vitality-v1: bodies can die; residents then also eat, buying Apples when out)]
+//     [--messages-per-day R] [--face-to-face-per-day R] [--orders-per-day R] (scripted social load)
+//     [--requests-per-wake N] (default: the Town G measured divisor; requests stay `extrapolated`)
+//     [--no-genesis] (skip the full replay from genesis) [--out FILE] [--label TEXT]
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
-// (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection,
-// and how many opportunities each wake reason produced.
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+// (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection.
+import { execSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { cpus, release, tmpdir, totalmem } from 'node:os';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
@@ -29,14 +49,27 @@ import {
   planResidentRound,
   postRoundAdvanceMs,
   residentIds,
+  townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
+import {
+  buildBrainLedger,
+  buildComputeLedger,
+  buildEventLedger,
+  eventCount,
+  eventFamilies,
+  SCALE_BENCH_EVIDENCE,
+  SCALE_BENCH_SCHEMA_VERSION,
+  TOWN_G_REQUESTS_PER_WAKE,
+  TOWN_G_REQUESTS_PER_WAKE_SOURCE,
+} from './scaleBenchLedger.mjs';
 
 const { values } = parseArgs({
   options: {
     count: { type: 'string', default: '8' },
     days: { type: 'string', default: '1' },
     profile: { type: 'string', default: 'town-interdependent-v1' },
+    life: { type: 'boolean', default: false },
     breakdown: { type: 'boolean', default: false },
     concurrency: { type: 'string' },
     'wake-grid': { type: 'string' },
@@ -47,6 +80,13 @@ const { values } = parseArgs({
     'arrivals-per-day': { type: 'string' },
     districts: { type: 'string' },
     vitality: { type: 'boolean', default: false },
+    'messages-per-day': { type: 'string', default: '2' },
+    'face-to-face-per-day': { type: 'string' },
+    'orders-per-day': { type: 'string', default: '0.5' },
+    'requests-per-wake': { type: 'string' },
+    'no-genesis': { type: 'boolean', default: false },
+    out: { type: 'string' },
+    label: { type: 'string' },
   },
 });
 const count = Number(values.count);
@@ -60,6 +100,14 @@ const districts =
       ? undefined
       : Math.max(Math.ceil(count / 40), Math.ceil(growTo / 100));
 const concurrency = Number(values.concurrency ?? growTo ?? count);
+const messagesPerDay = Number(values['messages-per-day']);
+const faceToFacePerDay = Number(values['face-to-face-per-day'] ?? (values.life ? '2' : '0'));
+const ordersPerDay = Number(values['orders-per-day']);
+const requestsPerWake = Number(values['requests-per-wake'] ?? TOWN_G_REQUESTS_PER_WAKE);
+const requestsPerWakeSource =
+  values['requests-per-wake'] === undefined
+    ? TOWN_G_REQUESTS_PER_WAKE_SOURCE
+    : 'operator-supplied divisor (--requests-per-wake)';
 const root = mkdtempSync(join(tmpdir(), `town-bench-${count}-`));
 const dirBytes = (dir) =>
   readdirSync(dir, { withFileTypes: true }).reduce(
@@ -70,6 +118,17 @@ const dirBytes = (dir) =>
         : statSync(join(dir, entry.name)).size),
     0,
   );
+const journalBytes = (dir) => {
+  const active = join(dir, 'journal.jsonl');
+  let total = existsSync(active) ? statSync(active).size : 0;
+  const segments = join(dir, 'journal-segments');
+  if (existsSync(segments))
+    total += readdirSync(segments).reduce(
+      (sum, name) => sum + statSync(join(segments, name)).size,
+      0,
+    );
+  return total;
+};
 const round = (value) => Math.round(value * 10) / 10;
 const newestSnapshotBytes = (dir) => {
   try {
@@ -79,11 +138,30 @@ const newestSnapshotBytes = (dir) => {
     return 0;
   }
 };
+const gitCommit = () => {
+  try {
+    return execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+  } catch {
+    return undefined;
+  }
+};
+const machine = () => ({
+  cpu: cpus()[0]?.model ?? 'unknown',
+  cores: cpus().length,
+  memoryGB: Math.round(totalmem() / 1e9),
+  node: process.version,
+  platform: `${process.platform}-${process.arch}`,
+  os: release(),
+});
 try {
+  const foundingStart = performance.now();
   const created = createTownManifest({
     profile: values.profile,
     count,
     initialization: 'settled',
+    ...(values.life
+      ? { ...townV2LifeFeatures(districts ?? 1), publicRegistries: true, marketStreet: true }
+      : {}),
     ...(districts === undefined ? {} : { districts }),
     ...(values.vitality ? { vitality: true } : {}),
     ...(growTo === undefined
@@ -95,6 +173,7 @@ try {
           },
         }),
   });
+  const manifestMs = performance.now() - foundingStart;
   // Compare schedules on the same town: without the grid (historical) or with another quantum.
   const grid = values['wake-grid'];
   const policy = { ...created.policy };
@@ -106,7 +185,9 @@ try {
   if (values['addressed-wake'])
     policy.addressedWake = { version: 'resident-addressed-wake-v1', maxAddressees: 8 };
   const manifest = { ...created, policy };
+  const openStart = performance.now();
   let runtime = new OpenSocietyRuntime(root, manifest);
+  const openMs = performance.now() - openStart;
   // Everyone in town now; newcomers join when they arrive.
   let ids = residentIds(runtime.state);
   const locations = Object.keys(manifest.initialWorld.locations);
@@ -124,6 +205,36 @@ try {
   const spent = { invoke: 0, advance: 0, begin: 0, finish: 0, context: 0 };
   const calls = { invoke: 0, advance: 0, contextBytes: 0 };
   const refusals = {};
+  // Every latency sample is kept: the ledgers report nearest-rank percentiles, not just means.
+  const samples = {
+    invoke: [],
+    advance: [],
+    beginTurn: [],
+    finishTurn: [],
+    context: [],
+    commit: [],
+  };
+  // Commits are counted from the journal itself (the wrapper below), so the event ledger does not
+  // depend on a second full read of a large journal. Capabilities and event families come from the
+  // effects the commit carried.
+  const commitStats = { commits: 0, events: 0, capabilities: {}, eventTypes: {} };
+  const journal = runtime.journal;
+  const originalCommit = journal.commit;
+  journal.commit = function commit(input) {
+    const from = performance.now();
+    const result = originalCommit.call(this, input);
+    samples.commit.push(performance.now() - from);
+    commitStats.commits++;
+    commitStats.events += eventCount(input.effects);
+    commitStats.capabilities[input.capability] =
+      (commitStats.capabilities[input.capability] ?? 0) + 1;
+    for (const family of eventFamilies(input.effects))
+      commitStats.eventTypes[family] = (commitStats.eventTypes[family] ?? 0) + 1;
+    for (const event of input.effects.worldEvents ?? [])
+      commitStats.eventTypes[`world:${event.type}`] =
+        (commitStats.eventTypes[`world:${event.type}`] ?? 0) + 1;
+    return result;
+  };
   const timed = (key, action) => {
     const from = performance.now();
     const result = action();
@@ -133,10 +244,17 @@ try {
   // Turn bookkeeping (beginTurn + finishTurn), invoke cost and state size per simulated day, to see
   // whether any of them grows with the town's age.
   const byDay = [];
+  const peak = { heapMB: 0, rssMB: 0 };
+  const sampleMemory = () => {
+    const usage = process.memoryUsage();
+    peak.heapMB = Math.max(peak.heapMB, usage.heapUsed / 1e6);
+    peak.rssMB = Math.max(peak.rssMB, usage.rss / 1e6);
+  };
   const dayOf = (now) => {
     const index = Math.floor((now - start) / 86_400_000);
     if (byDay[index] === undefined) {
       globalThis.gc?.();
+      sampleMemory();
       byDay[index] = {
         ms: 0,
         turns: 0,
@@ -158,11 +276,13 @@ try {
     const result = timed('invoke', () =>
       runtime.invoke(actorId, { name, arguments: args, requestId: randomUUID() }),
     );
+    samples.invoke.push(performance.now() - from);
     const day = dayOf(runtime.state.world.clock.now);
     day.invokeMs += performance.now() - from;
     day.invokes++;
     if (!result.ok)
       refusals[`${name}:${result.error}`] = (refusals[`${name}:${result.error}`] ?? 0) + 1;
+    return result;
   };
   const revisions = new Map();
   const note = (actorId, key, kind, statement, people) => {
@@ -180,17 +300,99 @@ try {
     });
     revisions.set(id, expectedRevision + 1);
   };
+  // Scripted social load. Rates are per resident per simulated day and scheduled at a quarter of
+  // the first interval, so a 1-day run at rate 2 sends two messages, not a burst at midnight. Each
+  // kind is attempted at most once per turn.
+  const loadState = new Map();
+  const loadOf = (actorId) => {
+    let state = loadState.get(actorId);
+    if (state === undefined) {
+      state = {
+        messageAt: messagesPerDay > 0 ? start + 86_400_000 / (4 * messagesPerDay) : Infinity,
+        faceAt: faceToFacePerDay > 0 ? start + 86_400_000 / (4 * faceToFacePerDay) : Infinity,
+        orderAt: ordersPerDay > 0 ? start + 86_400_000 / (4 * ordersPerDay) : Infinity,
+      };
+      loadState.set(actorId, state);
+    }
+    return state;
+  };
+  const socialLoad = {
+    rates: {
+      messagesPerResidentDay: messagesPerDay,
+      faceToFacePerResidentDay: faceToFacePerDay,
+      marketOrdersPerResidentDay: ordersPerDay,
+    },
+    attempts: { messages: 0, faceToFace: 0, marketOrders: 0 },
+    sent: { messages: 0, faceToFace: 0, marketOrders: 0 },
+    skippedNoOneNearby: 0,
+    refusals: {},
+  };
+  const loadRefusal = (kind, error) =>
+    (socialLoad.refusals[`${kind}:${error}`] = (socialLoad.refusals[`${kind}:${error}`] ?? 0) + 1);
+  const runSocialLoad = (actorId, turn) => {
+    const body = runtime.state.world.agents[actorId];
+    if (body === undefined) return;
+    const now = runtime.state.world.clock.now;
+    const load = loadOf(actorId);
+    const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
+    if (load.messageAt <= now) {
+      load.messageAt += 86_400_000 / messagesPerDay;
+      socialLoad.attempts.messages++;
+      const result = call(actorId, 'messages.send', {
+        recipientId,
+        content: 'How is the harvest going today? '.repeat(4),
+      });
+      if (result.ok) socialLoad.sent.messages++;
+      else loadRefusal('message', result.error);
+    }
+    if (load.faceAt <= now) {
+      load.faceAt += 86_400_000 / faceToFacePerDay;
+      socialLoad.attempts.faceToFace++;
+      const here = Object.values(runtime.state.world.agents)
+        .filter(
+          (other) =>
+            other.agentId !== actorId &&
+            other.locationId !== null &&
+            other.locationId === body.locationId &&
+            runtime.state.world.transitByAgent?.[other.agentId] === undefined,
+        )
+        .map((other) => other.agentId)
+        .sort();
+      if (here.length === 0) socialLoad.skippedNoOneNearby++;
+      else {
+        const result = call(actorId, 'nearby.speak', {
+          recipientIds: [here[turn % here.length]],
+          content: 'Do you have a moment to talk about the harvest?',
+        });
+        if (result.ok) socialLoad.sent.faceToFace++;
+        else loadRefusal('face-to-face', result.error);
+      }
+    }
+    if (load.orderAt <= now) {
+      load.orderAt += 86_400_000 / ordersPerDay;
+      socialLoad.attempts.marketOrders++;
+      const result = call(actorId, 'world.trade', {
+        commodityName: 'Apple',
+        quantity: 1,
+        side: 'buy',
+      });
+      if (result.ok) socialLoad.sent.marketOrders++;
+      else loadRefusal('market-order', result.error);
+    }
+  };
   let residentDays = 0;
   const advance = (deltaMs) => {
     calls.advance++;
     const from = runtime.state.world.clock.now;
     const people = Object.keys(runtime.state.world.agents).length;
+    const advanceFrom = performance.now();
     const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
+    samples.advance.push(performance.now() - advanceFrom);
     residentDays += (people * (runtime.state.world.clock.now - from)) / 86_400_000;
     if (!advanced.ok) throw new Error(advanced.error);
   };
   let turns = 0;
-  const wakeReasons = {};
+  const wakeReasons = [];
   const rounds = { count: 0, due: 0, maxDue: 0 };
   const wallStart = performance.now();
   while (runtime.state.world.clock.now < end) {
@@ -215,10 +417,14 @@ try {
     // Everyone in the round begins on the same world, then acts, then finishes (as in `run`).
     for (const actorId of plan.actorIds) {
       bookkeeping(() => {
-        const reason = timed('begin', () => runtime.beginTurn(actorId)).reason.split(':')[0];
-        wakeReasons[reason] = (wakeReasons[reason] ?? 0) + 1;
+        const from = performance.now();
+        const turn = timed('begin', () => runtime.beginTurn(actorId));
+        samples.beginTurn.push(performance.now() - from);
+        wakeReasons.push(turn.reason);
       });
+      const contextFrom = performance.now();
       calls.contextBytes += JSON.stringify(timed('context', () => runtime.context(actorId))).length;
+      samples.context.push(performance.now() - contextFrom);
     }
     const hour = Math.floor(((now - start) / 3_600_000) % 24);
     for (const actorId of plan.actorIds) {
@@ -226,13 +432,9 @@ try {
       day.turns++;
       call(actorId, 'world.observe', { view: 'self' });
       call(actorId, 'world.observe', { view: 'location' });
-      const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
-      if (turn % 5 === 0)
-        call(actorId, 'messages.send', {
-          recipientId,
-          content: 'How is the harvest going today? '.repeat(4),
-        });
+      runSocialLoad(actorId, turn);
       // With resident memory, a note about whoever they wrote to, and now and then the self page.
+      const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
       if (values['resident-memory'] && turn % 5 === 0) {
         note(
           actorId,
@@ -265,22 +467,25 @@ try {
       else call(actorId, 'world.move', { targetLocationId: local.find(isSchool) });
     }
     for (const actorId of plan.actorIds)
-      bookkeeping(() =>
-        timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' })),
-      );
+      bookkeeping(() => {
+        const from = performance.now();
+        timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' }));
+        samples.finishTurn.push(performance.now() - from);
+      });
+    sampleMemory();
     const cadence = postRoundAdvanceMs(runtime.manifest.policy);
     if (cadence !== undefined) advance(cadence);
   }
   const wallMs = performance.now() - wallStart;
   ids = residentIds(runtime.state);
-  const commits = runtime.state.revision;
   const simulated = (runtime.state.world.clock.now - start) / 86_400_000;
   globalThis.gc?.();
+  sampleMemory();
   const heapMB = Math.round(process.memoryUsage().heapUsed / 1e6);
   const stateMB = round(JSON.stringify(runtime.state).length / 1e6);
   const breakdown = {};
   if (values.breakdown)
-    for (let sequence = 1; sequence <= commits; sequence += 500)
+    for (let sequence = 1; sequence <= commitStats.commits; sequence += 500)
       for (const commit of runtime.journal.readCommits(sequence, 500)) {
         const bytes = JSON.stringify(commit).length;
         (breakdown[commit.capability] ??= { commits: 0, bytes: 0 }).commits++;
@@ -303,107 +508,219 @@ try {
     ? { ...sizes(runtime.state), world: sizes(runtime.state.world) }
     : undefined;
   runtime.close();
-  const bytes = dirBytes(root);
+  const townBytes = dirBytes(root);
+  const journalizedBytes = journalBytes(root);
   const historyBytes = ['resident-history.jsonl', 'resident-history-index.bin'].reduce(
     (sum, name) => sum + (existsSync(join(root, name)) ? statSync(join(root, name)).size : 0),
     0,
   );
-  const openStart = performance.now();
+  // The population that ever lived (immigration can have grown it), and the resident-days the
+  // ledgers divide by: measured from the clock, not assumed from --count.
+  const everLived = ids.length;
+  const populationForRates = Object.keys(runtime.state.world.agents).length || count;
+  const snapshotStart = performance.now();
   runtime = new OpenSocietyRuntime(root);
-  const reopenMs = performance.now() - openStart;
+  const reopenMs = performance.now() - snapshotStart;
   // Commits replayed after the newest snapshot: what the reopen time is mostly made of.
-  const reopenReplayedCommits = runtime.state.revision - runtime.journal.openedFromSnapshot;
+  const openedFromSnapshot = runtime.journal.openedFromSnapshot;
+  const reopenReplayedCommits = runtime.state.revision - openedFromSnapshot;
+  const reopenedRevision = runtime.state.revision;
   runtime.close();
+  // Genesis replay: remove the snapshots and open the same journal from sequence 1. This is the
+  // measurement the N = 10,000 extrapolation needs (opening time must not grow with town age only
+  // because snapshots are missing), and the replay must reach the same revision.
+  let genesisReplay;
+  if (!values['no-genesis']) {
+    rmSync(join(root, 'journal-snapshots'), { recursive: true, force: true });
+    const genesisStart = performance.now();
+    runtime = new OpenSocietyRuntime(root);
+    const genesisMs = performance.now() - genesisStart;
+    genesisReplay = {
+      ms: round(genesisMs),
+      commits: runtime.state.revision,
+      equalsCommitted: runtime.state.revision === reopenedRevision,
+    };
+    runtime.close();
+  }
   let verifyMs;
   if (values.verify) {
     const verifyStart = performance.now();
     verifyOpenSocietyJournal(root);
     verifyMs = performance.now() - verifyStart;
   }
-  console.log(
-    JSON.stringify(
-      {
-        count,
-        ...(growTo === undefined
-          ? {}
-          : {
-              growTo,
-              arrivalsPerDay: Number(values['arrivals-per-day'] ?? growTo),
-              districts,
-              finalPopulation: Object.keys(runtime.state.world.agents).length,
-              everLived: ids.length,
-              populationByDay: byDay.map((day) => day.population),
-            }),
-        profile: values.profile,
-        wakeGrid: runtime.manifest.policy.wakeGrid ?? null,
-        residentMemory: runtime.manifest.policy.memory?.version ?? null,
-        addressedWake: runtime.manifest.policy.addressedWake ?? null,
-        vitality: runtime.manifest.provenance.vitality ?? null,
-        ...(values.vitality
-          ? {
-              deaths: Object.values(runtime.state.residents)
-                .filter((r) => r.deceased)
-                .map((r) => ({ residentId: r.actorId, ...r.deceased })),
-              lowestHealth: Math.round(
-                Math.min(
-                  ...Object.values(runtime.state.world.agents).map((a) => a.physiology.health),
-                ),
-              ),
-            }
-          : {}),
-        concurrency,
-        simulatedDays: round(simulated),
-        turns,
-        opportunitiesPerResidentDay: round(turns / count / simulated),
-        wakeReasons,
-        commits,
-        engineSeconds: round(wallMs / 1000),
-        townMB: round(bytes / 1e6),
-        // Every experience and reminder/cognition version, on disk (derived from the journal).
-        historyMB: round(historyBytes / 1e6),
-        mbPerResidentDay: round(bytes / 1e6 / residentDays),
-        bytesPerCommit: Math.round(bytes / commits),
-        msPerInvoke: round(spent.invoke / calls.invoke),
-        msPerAdvance: round(spent.advance / calls.advance),
-        msPerTurnBookkeeping: round((spent.begin + spent.finish) / turns),
-        msPerTurnBookkeepingByDay: byDay.map((day) => round(day.ms / day.turns)),
-        msPerInvokeByDay: byDay.map((day) => round(day.invokeMs / day.invokes)),
-        stateMBByDay: byDay.map((day) => day.stateMB),
-        snapshotMBByDay: byDay.map((day) => day.snapshotMB),
-        heapMBByDay: byDay.map((day) => day.heapMB),
-        rounds: rounds.count,
-        roundsPerDay: round(rounds.count / simulated),
-        avgDuePerRound: round(rounds.due / rounds.count),
-        maxDuePerRound: rounds.maxDue,
-        advanceCommitsPerDay: round(calls.advance / simulated),
-        contextKB: round(calls.contextBytes / turns / 1024),
-        msPerContext: round(spent.context / turns),
-        heapMB,
-        stateMB,
-        snapshotMB: round(newestSnapshotBytes(root) / 1e6),
-        reopenSeconds: round(reopenMs / 1000),
-        reopenReplayedCommits,
-        ...(verifyMs === undefined ? {} : { verifyJournalSeconds: round(verifyMs / 1000) }),
-        refusals,
-        ...(values.breakdown
-          ? {
-              breakdown: Object.fromEntries(
-                Object.entries(breakdown)
-                  .sort(([, a], [, b]) => b.bytes - a.bytes)
-                  .slice(0, 10)
-                  .map(([key, value]) => [
-                    key,
-                    { count: value.commits, mb: round(value.bytes / 1e6) },
-                  ]),
-              ),
-              stateBreakdown,
-            }
-          : {}),
-      },
-      null,
-      2,
-    ),
-  );
+  const memory = {
+    heapUsedPeakMB: round(peak.heapMB),
+    rssPeakMB: round(peak.rssMB),
+    maxRssMB: round(process.resourceUsage().maxRSS / 1024),
+    heapMBAtEnd: heapMB,
+    stateMB,
+    townMB: round(townBytes / 1e6),
+    snapshotMB: round(newestSnapshotBytes(root) / 1e6),
+  };
+  const brain = buildBrainLedger({
+    population: populationForRates,
+    simulatedDays: simulated,
+    residentDays,
+    turns,
+    wakeReasons,
+    requestsPerWake,
+    requestsPerWakeSource,
+    socialLoad: {
+      ...socialLoad,
+      realizedPerResidentDay: Object.fromEntries(
+        Object.entries(socialLoad.attempts).map(([kind, attempts]) => [
+          kind,
+          residentDays === 0 ? 0 : round(attempts / residentDays, 2),
+        ]),
+      ),
+    },
+  });
+  const events = buildEventLedger({
+    commits: commitStats.commits,
+    events: commitStats.events,
+    population: populationForRates,
+    simulatedDays: simulated,
+    residentDays,
+    journalBytes: journalizedBytes,
+    townBytes,
+    historyBytes,
+    commitSamples: samples.commit,
+  });
+  const compute = buildComputeLedger({
+    population: populationForRates,
+    simulatedDays: simulated,
+    engineSeconds: wallMs / 1000,
+    steps: {
+      invoke: samples.invoke,
+      advance: samples.advance,
+      beginTurn: samples.beginTurn,
+      finishTurn: samples.finishTurn,
+      context: samples.context,
+    },
+    founding: { manifestMs: round(manifestMs), openMs: round(openMs) },
+    ...(genesisReplay === undefined
+      ? {}
+      : { genesisReplay: { ...genesisReplay, evidence: 'script' } }),
+    snapshotReplay: {
+      ms: round(reopenMs),
+      replayedCommits: reopenReplayedCommits,
+      openedFromSnapshot,
+      evidence: 'script',
+    },
+    memory,
+    residentDays,
+  });
+  const report = {
+    schemaVersion: SCALE_BENCH_SCHEMA_VERSION,
+    evidence: SCALE_BENCH_EVIDENCE,
+    ...(values.label === undefined ? {} : { label: values.label }),
+    run: {
+      commit: gitCommit(),
+      profile: values.profile,
+      life: values.life,
+      count,
+      everLived,
+      simulatedDays: round(simulated),
+      residentDays: round(residentDays),
+      concurrency,
+      machine: machine(),
+      generatedBy: 'apps/residents/scripts/bench-scale.mjs',
+      evidence: SCALE_BENCH_EVIDENCE,
+    },
+    brain,
+    events,
+    compute,
+    ...(verifyMs === undefined ? {} : { verifyJournalSeconds: round(verifyMs / 1000) }),
+    breakdown: {
+      capabilities: Object.fromEntries(
+        Object.entries(commitStats.capabilities)
+          .sort(([, a], [, b]) => b - a)
+          .slice(0, 15),
+      ),
+      eventTypes: Object.fromEntries(
+        Object.entries(commitStats.eventTypes)
+          .sort(([, a], [, b]) => b - a)
+          .slice(0, 15),
+      ),
+      ...(values.breakdown
+        ? {
+            commits: Object.fromEntries(
+              Object.entries(breakdown)
+                .sort(([, a], [, b]) => b.bytes - a.bytes)
+                .slice(0, 10)
+                .map(([key, value]) => [
+                  key,
+                  { count: value.commits, mb: round(value.bytes / 1e6) },
+                ]),
+            ),
+            state: stateBreakdown,
+          }
+        : {}),
+    },
+    // Prior `scale-bench-v1` fields, unchanged in meaning, for readers written before v2.
+    legacy: {
+      count,
+      ...(growTo === undefined
+        ? {}
+        : {
+            growTo,
+            arrivalsPerDay: Number(values['arrivals-per-day'] ?? growTo),
+            districts,
+            finalPopulation: Object.keys(runtime?.state?.world?.agents ?? {}).length,
+            everLived,
+            populationByDay: byDay.map((day) => day.population),
+          }),
+      profile: values.profile,
+      wakeGrid: manifest.policy.wakeGrid ?? null,
+      residentMemory: manifest.policy.memory?.version ?? null,
+      addressedWake: manifest.policy.addressedWake ?? null,
+      vitality: manifest.provenance.vitality ?? null,
+      concurrency,
+      simulatedDays: round(simulated),
+      turns,
+      opportunitiesPerResidentDay: round(turns / count / simulated),
+      wakeReasons: Object.fromEntries(
+        Object.entries(
+          brain.categories.resident.wakeReasons.reduce(
+            (bag, entry) => ({ ...bag, [entry.reason]: entry.wakes }),
+            {},
+          ),
+        ),
+      ),
+      commits: commitStats.commits,
+      engineSeconds: round(wallMs / 1000),
+      townMB: round(townBytes / 1e6),
+      historyMB: round(historyBytes / 1e6),
+      mbPerResidentDay: round(townBytes / 1e6 / residentDays),
+      bytesPerCommit: commitStats.commits === 0 ? 0 : Math.round(townBytes / commitStats.commits),
+      msPerInvoke: round(spent.invoke / calls.invoke),
+      msPerAdvance: round(spent.advance / calls.advance),
+      msPerTurnBookkeeping: round((spent.begin + spent.finish) / turns),
+      msPerTurnBookkeepingByDay: byDay.map((day) => round(day.ms / day.turns)),
+      msPerInvokeByDay: byDay.map((day) => round(day.invokeMs / day.invokes)),
+      stateMBByDay: byDay.map((day) => day.stateMB),
+      snapshotMBByDay: byDay.map((day) => day.snapshotMB),
+      heapMBByDay: byDay.map((day) => day.heapMB),
+      rounds: rounds.count,
+      roundsPerDay: round(rounds.count / simulated),
+      avgDuePerRound: round(rounds.due / rounds.count),
+      maxDuePerRound: rounds.maxDue,
+      advanceCommitsPerDay: round(calls.advance / simulated),
+      contextKB: round(calls.contextBytes / turns / 1024),
+      msPerContext: round(spent.context / turns),
+      heapMB,
+      stateMB,
+      reopenSeconds: round(reopenMs / 1000),
+      reopenReplayedCommits,
+      refusals,
+    },
+  };
+  const text = JSON.stringify(report, null, 2);
+  if (values.out !== undefined) {
+    mkdirSync(dirname(values.out), { recursive: true });
+    writeFileSync(values.out, `${text}\n`);
+  }
+  console.log(text);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

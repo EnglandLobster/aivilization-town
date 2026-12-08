@@ -1,6 +1,5 @@
 import { ESLint } from 'eslint';
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -38,37 +37,24 @@ const eslint = new ESLint({
 });
 
 /**
- * The API path is the primary check. On a loaded coverage worker the flat-config API has been
- * observed returning no rule messages for the same text/config that the CLI rejects, so a rejection
- * case falls back to the repository's real `eslint --stdin` process and must still produce the
- * violation. This is a stricter second check, not a relaxation.
+ * The API path is the primary check. On a loaded coverage worker the flat-config `lintText` API has
+ * been observed returning no rule messages for the same text/config that the real filesystem run
+ * rejects. Write the sample as a temporary file in the target source directory and lint it with
+ * the same ESLint instance; the repository's real `files` scoping then applies exactly as it does
+ * for `pnpm lint`. This is a stricter second check, not a relaxation.
  */
-function cliRestrictedAt(filePath: string, source: string) {
-  const result = spawnSync(
-    process.execPath,
-    [
-      join(repoRoot, 'node_modules/eslint/bin/eslint.js'),
-      '--stdin',
-      '--stdin-filename',
-      filePath,
-      '--format',
-      'json',
-    ],
-    { cwd: repoRoot, input: source, encoding: 'utf8' },
-  );
-  const parsed: unknown = JSON.parse(result.stdout === '' ? '[]' : result.stdout);
-  if (!Array.isArray(parsed)) return [];
-  const first: unknown = parsed[0];
-  if (first === null || typeof first !== 'object') return [];
-  const messages = (first as { readonly messages?: unknown }).messages;
-  if (!Array.isArray(messages)) return [];
-  return messages
-    .filter(
-      (message): message is { readonly ruleId?: string; readonly message: string } =>
-        message !== null && typeof message === 'object',
-    )
-    .filter((message) => message.ruleId === 'no-restricted-imports')
-    .map((message) => message);
+async function fileRestrictedAt(filePath: string, source: string) {
+  const directory = mkdtempSync(join(dirname(join(repoRoot, filePath)), '__eslint-probe-'));
+  const file = join(directory, 'probe.ts');
+  try {
+    writeFileSync(file, source);
+    const results = await eslint.lintFiles([file]);
+    return results
+      .flatMap((result) => result.messages)
+      .filter((message) => message.ruleId === 'no-restricted-imports');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 let lastLintDebug = '';
@@ -88,7 +74,8 @@ const restrictedAt = async (filePath: string, source: string, expectRestricted =
     });
     const messages = results[0]?.messages ?? [];
     let restricted = messages.filter((message) => message.ruleId === 'no-restricted-imports');
-    if (expectRestricted && restricted.length === 0) restricted = cliRestrictedAt(filePath, source);
+    if (expectRestricted && restricted.length === 0)
+      restricted = await fileRestrictedAt(filePath, source);
     lastLintDebug = JSON.stringify({
       cwd: process.cwd(),
       repoRoot,

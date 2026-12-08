@@ -9,7 +9,7 @@ import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyManifest, OpenSocietyState, ResidentRuntimeState } from '../types';
 import type { ResidentAttentionState } from '../interrupts/interruptTypes';
 import type { ResidentRoutine, RoutineSpec } from './routineTypes';
-import { townSettlementCount } from '../townSettlements';
+import { soleSettlementWithoutTransit } from '../townSettlements';
 import {
   buildRoutineSpec,
   clockMinutesToDayFraction,
@@ -134,8 +134,7 @@ function buildSpecFromArgs(
     state.routines?.defaultWalkInSoleSettlement === true &&
     (kind === 'sleep' || kind === 'commute-work') &&
     args.travelMode === undefined &&
-    townSettlementCount(manifest) === 1 &&
-    state.world.publicTransit === undefined;
+    soleSettlementWithoutTransit(manifest, state.world);
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
     throw new ToolRefusal('routine-spec-incomplete', {

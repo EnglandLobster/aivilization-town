@@ -76,7 +76,13 @@ type MutableState = Omit<OpenSocietyState, 'world' | 'residents'> & {
 const mutable = (state: OpenSocietyState): MutableState => structuredClone(state);
 
 /** A `--life` town: the life interrupt terms, presence and mood on. */
-function lifeTown(count = 3, options: { readonly addressedWake?: boolean } = {}) {
+function lifeTown(
+  count = 3,
+  options: {
+    readonly addressedWake?: boolean;
+    readonly interrupts?: typeof TOWN_LIFE_INTERRUPTS;
+  } = {},
+) {
   const t = harness(
     createOpenSocietyManifest({
       count,
@@ -87,7 +93,7 @@ function lifeTown(count = 3, options: { readonly addressedWake?: boolean } = {})
       messagePacing: true,
       wakeGrid: true,
       ...(options.addressedWake === false ? {} : { addressedWake: true }),
-      interrupts: TOWN_LIFE_INTERRUPTS,
+      interrupts: options.interrupts ?? TOWN_LIFE_INTERRUPTS,
       nearby: true,
       mood: true,
     }),
@@ -365,6 +371,73 @@ describe('social wake budget', () => {
     expect(signal.deliverAt).toBe(started + 8 * HOUR);
     expect(t.wake(t.b).nextWakeAt).toBe(started + 8 * HOUR);
     expect(t.wake(t.b).wakeReason).not.toMatch(/^interrupt:addressed:message:/);
+  });
+
+  test('suppressed messages do not starve a wake-eligible order checkpoint', () => {
+    const t = lifeTown();
+    // A remote service the buyer can order while the seller sleeps.
+    t.ok(t.b, 'offers.publish', {
+      id: 'service-offer',
+      kind: 'service',
+      deliveryMode: 'remote',
+      commodity: 'service',
+      description: 'A plain service.',
+      unitPrice: 1,
+      maxQuantity: 5,
+    });
+    t.finish(t.b);
+    // Spend the whole social allowance before the sleep.
+    for (let index = 0; index < 6; index++) {
+      t.turn(t.a, 'messages.send', { recipientId: t.b, content: `note ${index}` });
+      expect(t.wake(t.b).wakeReason).toMatch(/^interrupt:addressed:message:/);
+      t.finish(t.b);
+    }
+    expect(t.wake(t.b).attention!.socialDeliveredToday).toEqual({ day: 0, count: 6 });
+
+    // Sleep 14:00-22:00 so the deferred delivery day is still today: the social allowance is spent.
+    t.advanceTo(14 * HOUR);
+    t.turn(t.b, 'world.sleep', { durationSeconds: 8 * 3600 });
+    t.advance(15 * MINUTE);
+    for (let index = 0; index < 20; index++)
+      t.turn(t.a, 'messages.send', { recipientId: t.b, content: `sleep ${index}` });
+    const suppressed = t.wake(t.b).attention!.pending.filter((entry) => entry.type === 'addressed');
+    expect(suppressed).toHaveLength(20);
+    expect(suppressed.every((entry) => entry.budgetSuppressed === true)).toBe(true);
+
+    // An ordinary order notice is wake-eligible; it takes the slot of an evicted suppressed DM.
+    t.turn(t.a, 'orders.create', {
+      id: 'order-1',
+      offerId: 'service-offer',
+      offerRevision: 1,
+      quantity: 1,
+    });
+    const pending = t.wake(t.b).attention!.pending;
+    const order = pending.find((entry) => entry.key.startsWith('addressed-order:'))!;
+    expect(order).toBeDefined();
+    expect(order.budgetSuppressed).toBeUndefined();
+    expect(pending.filter((entry) => entry.budgetSuppressed === true)).toHaveLength(19);
+    // It brings the wake to the next safe point instead of being dropped.
+    expect(t.wake(t.b).nextWakeAt).toBe(14 * HOUR + HOUR);
+    expect(t.wake(t.b).wakeReason).toMatch(/^interrupt:addressed:addressed-order:/);
+  });
+
+  test('a lower maxCheckpointWakesPerDay also bounds the social counter', () => {
+    const t = lifeTown(3, {
+      interrupts: { ...TOWN_LIFE_INTERRUPTS, maxCheckpointWakesPerDay: 2 },
+    });
+    t.finish(t.b);
+    for (let index = 0; index < 2; index++) {
+      t.turn(t.a, 'messages.send', { recipientId: t.b, content: `note ${index}` });
+      expect(t.wake(t.b).wakeReason).toMatch(/^interrupt:addressed:message:/);
+      t.finish(t.b);
+    }
+    expect(t.wake(t.b).attention!.socialDeliveredToday).toEqual({ day: 0, count: 2 });
+    // The third social wake of the day is over the lower checkpoint allowance (min(2, 6)).
+    t.turn(t.a, 'messages.send', { recipientId: t.b, content: 'third' });
+    const third = t.wake(t.b).attention!.pending.find((entry) => entry.type === 'addressed')!;
+    expect(third.budgetSuppressed).toBe(true);
+    expect(t.wake(t.b).attention!.suppressed).toBe(1);
+    expect(t.wake(t.b).attention!.socialDeliveredToday).toEqual({ day: 0, count: 2 });
   });
 
   test('the sixth remote message still reserves a wake, the seventh is queued, reflection is free', () => {

@@ -13,6 +13,7 @@ import type {
   ResidentAttentionState,
 } from './interruptTypes';
 import { deferredMessageWakeAt, nextCheckpointAt, townDayIndex } from './checkpoints';
+import { socialWakePolicyEnabled } from './socialPolicy';
 import { startedFrom, stopIntent } from '../body/bodyContract';
 
 /** A private message from elsewhere: the only signal `deferRemoteMessagesDuringSleep` defers. */
@@ -162,6 +163,7 @@ export function withInterruptSignals(
   // Town G hotfix tier: the social cap is tracked on its own counter and the reflection keeps its
   // own queue slot and wake decision. Undefined is the historical single-budget town, unchanged.
   const socialCap = policy.interrupts.maxSocialWakesPerDay;
+  const hotfixTier = socialWakePolicyEnabled(policy);
   const current = (id: string): ResidentRuntimeState =>
     updated.get(id) ?? own.get(id) ?? state.residents[id]!;
   for (const signal of detected.values()) {
@@ -208,25 +210,10 @@ export function withInterruptSignals(
     // `day` is the delivery day, used for reservation checks only. Never replace the persisted
     // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
-    // The reflection owns a reserved queue slot in the hotfix tier: a full notice queue may not
-    // drop the one daily checkpoint the resident can still take.
-    const reservedReflection = socialCap !== undefined && isReflection(signal.type);
-    if (!reservedReflection && attention.pending.length >= policy.interrupts.maxPendingSignals) {
-      // Keep a reserved lane for immediate signals (a physiological crossing must never be
-      // dropped by a queue of checkpoint notices). Only notices are capped.
-      const pendingNotices = attention.pending.filter(
-        (pending) => pending.urgency !== 'immediate',
-      ).length;
-      if (signal.urgency !== 'immediate' && pendingNotices >= policy.interrupts.maxPendingSignals) {
-        updated.set(signal.residentId, {
-          ...resident,
-          attention: { ...attention, suppressed: attention.suppressed + 1 },
-        });
-        continue;
-      }
-    }
     let throttled = false;
     if (day !== undefined && socialCap !== undefined) {
+      // The day's social allowance never exceeds the town's overall checkpoint allowance.
+      const effectiveSocialCap = Math.min(policy.interrupts.maxCheckpointWakesPerDay, socialCap);
       if (isReflection(signal.type)) {
         // Its own lane: never charged to the social cap and never held back by it.
       } else if (isSocialWake(signal.type, signal.key)) {
@@ -242,7 +229,10 @@ export function withInterruptSignals(
             )
             .map((pending) => pending.deliverAt),
         );
-        if (!reservedSocial.has(deliverAt) && socialUsed + reservedSocial.size >= socialCap)
+        if (
+          !reservedSocial.has(deliverAt) &&
+          socialUsed + reservedSocial.size >= effectiveSocialCap
+        )
           throttled = true;
       } else if (signal.urgency === 'next-checkpoint') {
         const used = attention.deliveredToday.day === day ? attention.deliveredToday.count : 0;
@@ -306,6 +296,35 @@ export function withInterruptSignals(
           throttled = true;
       }
     }
+    // The reflection owns a reserved queue slot in the hotfix tier: a full notice queue may not
+    // drop the one daily checkpoint the resident can still take.
+    const reservedReflection = socialCap !== undefined && isReflection(signal.type);
+    let pendingBefore: readonly InterruptSignal[] = attention.pending;
+    if (!reservedReflection && attention.pending.length >= policy.interrupts.maxPendingSignals) {
+      // Keep a reserved lane for immediate signals (a physiological crossing must never be
+      // dropped by a queue of checkpoint notices). Only notices are capped.
+      const pendingNotices = attention.pending.filter(
+        (pending) => pending.urgency !== 'immediate',
+      ).length;
+      if (signal.urgency !== 'immediate' && pendingNotices >= policy.interrupts.maxPendingSignals) {
+        // A suppressed notice holds no wake. In the hotfix tier it must not take the slot a
+        // wake-eligible checkpoint needs: evict the oldest suppressed notice instead. Towns
+        // without the new policy keep the historical drop path exactly.
+        const evictable =
+          hotfixTier && !throttled
+            ? attention.pending.findIndex((pending) => pending.budgetSuppressed === true)
+            : -1;
+        if (evictable >= 0) {
+          pendingBefore = attention.pending.filter((_, index) => index !== evictable);
+        } else {
+          updated.set(signal.residentId, {
+            ...resident,
+            attention: { ...attention, suppressed: attention.suppressed + 1 },
+          });
+          continue;
+        }
+      }
+    }
     const persisted: InterruptSignal = {
       type: signal.type,
       key: signal.key,
@@ -320,7 +339,7 @@ export function withInterruptSignals(
     };
     const nextAttention: ResidentAttentionState = {
       ...attention,
-      pending: [...attention.pending, persisted],
+      pending: [...pendingBefore, persisted],
       suppressed: attention.suppressed + (throttled ? 1 : 0),
       deliveredToday: attention.deliveredToday,
     };

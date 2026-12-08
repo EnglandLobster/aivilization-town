@@ -22,4 +22,5 @@ export * from './estateCustody';
 export * from './interruption';
 
 export * from './products';
+export * from './processV2';
 export * from './townTerms';

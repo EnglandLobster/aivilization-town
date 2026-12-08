@@ -1,3 +1,4 @@
+export * from './agreementTerms';
 export * from './boundControl';
 export * from './principal';
 export * from './control';

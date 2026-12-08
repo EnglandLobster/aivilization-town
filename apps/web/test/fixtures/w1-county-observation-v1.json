@@ -1,0 +1,930 @@
+{
+  "version": {
+    "contract": "society-observation-v1",
+    "facts": "observation-facts-v1",
+    "schema": 1
+  },
+  "meta": {
+    "townId": "w1-county-fixture",
+    "seed": "county-2024-seed-1",
+    "manifestDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "definitionId": "county-town-2024-v1",
+    "definitionDigest": "2222222222222222222222222222222222222222222222222222222222222222",
+    "policyVersions": {
+      "production-process-v2": "production-process-v2",
+      "outside-port-v3": "outside-port-v3",
+      "standing-orders-v1": "standing-orders-v1",
+      "secured-credit-v1": "secured-credit-v1"
+    },
+    "evidence": "scripted-fixture",
+    "mode": "replay",
+    "simulationTime": 1209600000,
+    "revision": 14,
+    "generatedWith": {
+      "driver": "deterministic-fixture-generator"
+    }
+  },
+  "overview": {
+    "population": {
+      "residents": 12,
+      "visitors": 0
+    },
+    "enterprises": {
+      "open": 4,
+      "founded": 4,
+      "closed": 0,
+      "bankrupt": 0
+    },
+    "moneySupply": 30000,
+    "currency": "CNY",
+    "trades": {
+      "total": 8,
+      "insideTown": 6
+    },
+    "speech": {
+      "inPerson": 2,
+      "directMessages": 0
+    }
+  },
+  "frames": [
+    {
+      "at": 1209600000,
+      "commit": 14,
+      "people": [
+        {
+          "residentId": "r-farmer",
+          "displayName": "陈谷生",
+          "category": "resident",
+          "locationId": "field-north",
+          "activity": {
+            "stage": "working",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-miller",
+          "displayName": "周面香",
+          "category": "resident",
+          "locationId": "mill",
+          "activity": {
+            "stage": "producing",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-noodle",
+          "displayName": "吴汤",
+          "category": "resident",
+          "locationId": "noodle-shop",
+          "activity": {
+            "stage": "producing",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-grocer",
+          "displayName": "郑小铺",
+          "category": "resident",
+          "locationId": "grocery",
+          "activity": {
+            "stage": "trading",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-brick",
+          "displayName": "王窑",
+          "category": "resident",
+          "locationId": "kiln",
+          "activity": {
+            "stage": "working",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-house-a1",
+          "displayName": "陈家人",
+          "category": "resident",
+          "locationId": "home-chen",
+          "activity": {
+            "stage": "eating",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-house-a2",
+          "displayName": "陈小禾",
+          "category": "resident",
+          "locationId": "noodle-shop",
+          "activity": {
+            "stage": "eating",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-house-b1",
+          "displayName": "周家人",
+          "category": "resident",
+          "locationId": "home-zhou",
+          "activity": {
+            "stage": "idle",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-house-b2",
+          "displayName": "周小满",
+          "category": "resident",
+          "locationId": "grocery",
+          "activity": {
+            "stage": "trading",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-mason",
+          "displayName": "李砌",
+          "category": "resident",
+          "locationId": "kiln",
+          "activity": {
+            "stage": "working",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-clerk",
+          "displayName": "赵公职",
+          "category": "resident",
+          "locationId": "town-hall",
+          "activity": {
+            "stage": "working",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        },
+        {
+          "residentId": "r-porter",
+          "displayName": "孙脚力",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "delivering",
+            "since": 1209600000
+          },
+          "physiology": {
+            "energy": 70,
+            "satiety": 60,
+            "health": 100
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "town-hall",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "market",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "field-north",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "mill",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "noodle-shop",
+          "present": 2,
+          "arrivals": 1
+        },
+        {
+          "locationId": "grocery",
+          "present": 2,
+          "arrivals": 1
+        },
+        {
+          "locationId": "kiln",
+          "present": 2,
+          "arrivals": 1
+        },
+        {
+          "locationId": "home-chen",
+          "present": 1,
+          "arrivals": 1
+        },
+        {
+          "locationId": "home-zhou",
+          "present": 1,
+          "arrivals": 1
+        }
+      ]
+    }
+  ],
+  "places": [
+    {
+      "locationId": "town-hall",
+      "displayName": "镇政府",
+      "kind": "social",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "market",
+      "displayName": "集市",
+      "kind": "market",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "field-north",
+      "displayName": "北田",
+      "kind": "production",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "mill",
+      "displayName": "磨坊",
+      "kind": "production",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "noodle-shop",
+      "displayName": "面馆",
+      "kind": "food",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "grocery",
+      "displayName": "小卖部",
+      "kind": "market",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "kiln",
+      "displayName": "砖瓦作坊",
+      "kind": "production",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "home-chen",
+      "displayName": "陈家",
+      "kind": "residence",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": true
+    },
+    {
+      "locationId": "home-zhou",
+      "displayName": "周家",
+      "kind": "residence",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 1209600000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": true
+    }
+  ],
+  "moneyFlow": {
+    "currency": "CNY",
+    "window": {
+      "from": 0,
+      "to": 1209600000
+    },
+    "sectors": [
+      {
+        "sector": "household",
+        "balance": 12000,
+        "inflow": 2000,
+        "outflow": 1000
+      },
+      {
+        "sector": "enterprise",
+        "balance": 9000,
+        "inflow": 1000,
+        "outflow": 800
+      },
+      {
+        "sector": "treasury",
+        "balance": 8000,
+        "inflow": 2000,
+        "outflow": 0
+      },
+      {
+        "sector": "bank",
+        "balance": 1000,
+        "inflow": 200,
+        "outflow": 0
+      },
+      {
+        "sector": "outside",
+        "balance": 0,
+        "inflow": 52,
+        "outflow": 75
+      }
+    ],
+    "flows": [],
+    "monetaryAuthority": {
+      "injections": 0,
+      "withdrawals": 0,
+      "net": 0
+    },
+    "residual": {
+      "amount": 0,
+      "accounts": []
+    },
+    "conservation": {
+      "moneySupply": 30000,
+      "circulatingAccounts": 30000,
+      "boundaryNet": 0,
+      "monetaryAuthorityNet": 0,
+      "reconciled": true
+    }
+  },
+  "brains": {
+    "available": false,
+    "window": {
+      "from": 0,
+      "to": 1209600000
+    },
+    "residentDays": 0,
+    "wakes": {
+      "total": 0,
+      "byReason": [],
+      "perResidentDay": null
+    },
+    "requests": {
+      "total": 0,
+      "perResidentDay": null,
+      "rejected": 0,
+      "rejectionReasons": []
+    },
+    "byCategory": []
+  },
+  "residents": [
+    {
+      "residentId": "r-farmer",
+      "displayName": "陈谷生",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "field-north"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "农户",
+            "locationId": "field-north"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-miller",
+      "displayName": "周面香",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "mill"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "磨坊主",
+            "locationId": "mill"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-noodle",
+      "displayName": "吴汤",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "noodle-shop"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "面馆老板",
+            "locationId": "noodle-shop"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [
+          {
+            "at": 43200000,
+            "direction": "out",
+            "amount": 12,
+            "currency": "CNY",
+            "counterparty": {
+              "sector": "enterprise",
+              "id": "e-noodle"
+            },
+            "description": "一碗面",
+            "factId": "county-fact-007"
+          }
+        ],
+        "relationships": [
+          {
+            "otherId": "r-miller",
+            "kind": "counterparty",
+            "count": 1,
+            "factIds": ["county-fact-007"]
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-grocer",
+      "displayName": "郑小铺",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "grocery"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "小卖部",
+            "locationId": "grocery"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-brick",
+      "displayName": "王窑",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "kiln"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "砖瓦作坊",
+            "locationId": "kiln"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-house-a1",
+      "displayName": "陈家人",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "home-chen"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "家庭",
+            "locationId": "home-chen"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-house-a2",
+      "displayName": "陈小禾",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "noodle-shop"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "家庭",
+            "locationId": "noodle-shop"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-house-b1",
+      "displayName": "周家人",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "home-zhou"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "家庭",
+            "locationId": "home-zhou"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-house-b2",
+      "displayName": "周小满",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "grocery"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "家庭",
+            "locationId": "grocery"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-mason",
+      "displayName": "李砌",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "kiln"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "泥瓦匠",
+            "locationId": "kiln"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-clerk",
+      "displayName": "赵公职",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "town-hall"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "公职",
+            "locationId": "town-hall"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-porter",
+      "displayName": "孙脚力",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [
+          {
+            "at": 0,
+            "until": 28800000,
+            "kind": "activity",
+            "label": "睡觉",
+            "locationId": "market"
+          },
+          {
+            "at": 28800000,
+            "until": 43200000,
+            "kind": "activity",
+            "label": "搬运",
+            "locationId": "market"
+          },
+          {
+            "at": 43200000,
+            "kind": "fact",
+            "label": "午饭",
+            "locationId": "noodle-shop",
+            "factId": "county-fact-003"
+          }
+        ],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    }
+  ]
+}

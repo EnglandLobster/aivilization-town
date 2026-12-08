@@ -1,0 +1,203 @@
+{
+  "version": "w1-county-fixture-v1",
+  "evidence": "scripted-fixture",
+  "chains": [
+    {
+      "id": "field-to-noodle",
+      "flows": [
+        {
+          "from": "r-farmer",
+          "to": "r-miller",
+          "commodity": "grain",
+          "quantity": 40
+        },
+        {
+          "from": "r-miller",
+          "to": "r-noodle",
+          "commodity": "flour",
+          "quantity": 30
+        },
+        {
+          "from": "r-noodle",
+          "to": "r-house-a2",
+          "commodity": "noodles",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "forest-to-house",
+      "flows": [
+        {
+          "from": "r-brick",
+          "to": "r-mason",
+          "commodity": "bricks",
+          "quantity": 100
+        },
+        {
+          "from": "r-brick",
+          "to": "r-mason",
+          "commodity": "planks",
+          "quantity": 20
+        },
+        {
+          "from": "r-mason",
+          "to": "r-house-a1",
+          "commodity": "repair",
+          "quantity": 1
+        }
+      ]
+    }
+  ],
+  "enterprisePnl": [
+    {
+      "contract": "enterprise-pnl-v1",
+      "convention": "tool wear is amortised at purchase cost; spoilage is a loss; tax is the amount recorded as paid",
+      "enterpriseId": "e-mill",
+      "from": 0,
+      "to": 2592000000,
+      "currency": "CNY",
+      "revenue": 1800,
+      "inputCost": [
+        {
+          "commodity": "grain",
+          "amount": 600
+        }
+      ],
+      "wages": 300,
+      "rent": 100,
+      "interest": 0,
+      "tax": 54,
+      "toolWear": 20,
+      "spoilage": 12,
+      "net": 714
+    },
+    {
+      "contract": "enterprise-pnl-v1",
+      "convention": "tool wear is amortised at purchase cost; spoilage is a loss; tax is the amount recorded as paid",
+      "enterpriseId": "e-noodle",
+      "from": 0,
+      "to": 2592000000,
+      "currency": "CNY",
+      "revenue": 3000,
+      "inputCost": [
+        {
+          "commodity": "flour",
+          "amount": 900
+        },
+        {
+          "commodity": "fuel",
+          "amount": 200
+        }
+      ],
+      "wages": 600,
+      "rent": 300,
+      "interest": 40,
+      "tax": 90,
+      "toolWear": 30,
+      "spoilage": 10,
+      "net": 830
+    }
+  ],
+  "householdLedger": [
+    {
+      "contract": "household-ledger-v1",
+      "convention": "the ledger folds only this household's committed entries; transfers between members are shown, not netted away",
+      "householdId": "household-chen",
+      "from": 0,
+      "to": 2592000000,
+      "currency": "CNY",
+      "income": [
+        {
+          "category": "wages",
+          "amount": 1200
+        },
+        {
+          "category": "remittance",
+          "amount": 800
+        }
+      ],
+      "expense": [
+        {
+          "category": "consumption",
+          "amount": 700
+        },
+        {
+          "category": "rent",
+          "amount": 300
+        }
+      ],
+      "net": 1000
+    }
+  ],
+  "standingOrders": [
+    {
+      "orderId": "order-flour",
+      "buyerId": "r-noodle",
+      "sellerId": "r-miller",
+      "commodity": "flour",
+      "status": "executed",
+      "lastExecution": {
+        "quantity": 5,
+        "unitPrice": 6,
+        "total": 30
+      }
+    },
+    {
+      "orderId": "order-grain",
+      "buyerId": "r-miller",
+      "sellerId": "r-grocer",
+      "commodity": "grain",
+      "status": "stopped",
+      "stopReason": "price-above-limit"
+    }
+  ],
+  "importSubstitution": [
+    {
+      "commodity": "flour",
+      "windows": [
+        {
+          "period": "2026-10",
+          "imported": 60,
+          "domestic": 20,
+          "importShare": 0.75
+        },
+        {
+          "period": "2026-11",
+          "imported": 45,
+          "domestic": 40,
+          "importShare": 0.529
+        },
+        {
+          "period": "2026-12",
+          "imported": 20,
+          "domestic": 70,
+          "importShare": 0.222
+        }
+      ]
+    },
+    {
+      "commodity": "bricks",
+      "windows": [
+        {
+          "period": "2026-10",
+          "imported": 0,
+          "domestic": 80,
+          "importShare": 0
+        },
+        {
+          "period": "2026-11",
+          "imported": 0,
+          "domestic": 90,
+          "importShare": 0
+        },
+        {
+          "period": "2026-12",
+          "imported": 0,
+          "domestic": 100,
+          "importShare": 0
+        }
+      ]
+    }
+  ]
+}

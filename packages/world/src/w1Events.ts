@@ -1,0 +1,132 @@
+/**
+ * The W1 event payloads, frozen in Wave 0 (RFC §3, §6 W1.1).
+ *
+ * These are the facts a later track commits; the appliers and command handlers that produce them
+ * arrive with their tracks. Every field a replay can derive from an earlier fact is optional, and
+ * every new field is optional with an explicit normalization default, so an old snapshot reading a
+ * newer journal never has to guess (AGENTS.md §4). Nothing here is added to the `WorldEvent` union
+ * yet: a type alone cannot change a town's bytes, and the union is extended per track with its
+ * applier.
+ */
+
+/** A process session started, interrupted, resumed or completed (production-process-v2). */
+export type ProcessSessionEventPayload = {
+  readonly sessionId: string;
+  readonly processId: string;
+  readonly actorId: string;
+  readonly stationId: string;
+  readonly startedAt: number;
+  readonly skillTier?: 'general' | 'skilled' | 'professional';
+  readonly siteSlot?: number;
+  readonly toolBatchIds?: readonly string[];
+  /** Set on completion or interruption; the final facts a replay needs. */
+  readonly endedAt?: number;
+  readonly outputs?: Readonly<Record<string, number>>;
+  readonly byproducts?: Readonly<Record<string, number>>;
+  readonly wearByBatch?: Readonly<Record<string, number>>;
+  readonly reason?: string;
+};
+
+/** A batch spoiled at a touch or the daily checkpoint (production-process-v2). */
+export type BatchSpoiledEventPayload = {
+  readonly batchId: string;
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly at: number;
+  readonly processId?: string;
+};
+
+/** A standing order executed one purchase or stopped for one closed-set reason. */
+export type StandingOrderEventPayload = {
+  readonly orderId: string;
+  readonly at: number;
+  readonly executed?: {
+    readonly quantity: number;
+    readonly unitPrice: number;
+    readonly total: number;
+  };
+  readonly stoppedBecause?: string;
+  readonly detail?: string;
+};
+
+/** A lease signed, transferred, subleased, charged rent or breached (land-tenure-v1). */
+export type LeaseEventPayload = {
+  readonly leaseId: string;
+  readonly parcelId: string;
+  readonly lessorId: string;
+  readonly lesseeId: string;
+  readonly use: string;
+  readonly from: number;
+  readonly to: number;
+  readonly rentPerPeriod?: number;
+  readonly parentLeaseId?: string;
+  readonly at?: number;
+  readonly because?: string;
+};
+
+/** A pledge registered, released, or transferred because its contract defaulted. */
+export type PledgeEventPayload = {
+  readonly pledgeId: string;
+  readonly assetId: string;
+  readonly assetKind: 'durable-batch' | 'inventory-batch' | 'lease';
+  readonly debtorId: string;
+  readonly lenderId: string;
+  readonly value?: number;
+  readonly contractId?: string;
+  readonly at: number;
+  readonly releasedAt?: number;
+};
+
+/** A port v3 trade settled (outside-port-v3). */
+export type PortTradeSettledV3Payload = {
+  readonly commodity: string;
+  readonly direction: 'import' | 'export';
+  readonly quantity: number;
+  readonly referencePrice: number;
+  readonly unitPrice: number;
+  readonly freight: number;
+  readonly total: number;
+  readonly at: number;
+  readonly counterparty: 'outside';
+};
+
+/** A definition transfer posted (definition-transfers-v1). */
+export type DefinitionTransferPostedPayload = {
+  readonly ruleId: string;
+  readonly kind: 'superior-grant' | 'remittance';
+  readonly period: string;
+  readonly amount: number;
+  readonly accountId: string;
+  readonly householdId?: string;
+  readonly at: number;
+};
+
+/** A reporting period closed: the enterprise PnL and household ledger are facts from here. */
+export type ReportPeriodClosedPayload = {
+  readonly period: string;
+  readonly from: number;
+  readonly to: number;
+  readonly enterpriseIds?: readonly string[];
+  readonly householdIds?: readonly string[];
+};
+
+/** The W1 event vocabulary a track may extend the world union with. */
+export const W1_EVENT_TYPES = [
+  'ProcessSessionStarted',
+  'ProcessSessionInterrupted',
+  'ProcessSessionCompleted',
+  'BatchSpoiled',
+  'StandingOrderExecuted',
+  'StandingOrderStopped',
+  'LeaseSigned',
+  'LeaseTransferred',
+  'LeaseRentDue',
+  'LeaseBreached',
+  'PledgeRegistered',
+  'PledgeReleased',
+  'PledgeDefaultTransferred',
+  'PortTradeSettledV3',
+  'DefinitionTransferPosted',
+  'ReportPeriodClosed',
+] as const;
+export type W1EventType = (typeof W1_EVENT_TYPES)[number];

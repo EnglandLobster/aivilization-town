@@ -65,6 +65,7 @@ import { assertSpatialTerms, type SpatialTerms } from './townSpatial';
 import { assertInstitutionTerms, type InstitutionTerms } from './townInstitutions';
 import { assertFeatureTerms, type FeatureTerms } from './townFeatures';
 import { assertScaleTerms, type ScaleTerms } from './townScale';
+import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -84,6 +85,13 @@ export type TownDefinition = {
   readonly features: FeatureTerms;
   /** Absent in every definition written before it (v0 included): every bound as in code. */
   readonly scale?: ScaleTerms;
+  /**
+   * The W1 clauses (Wave 0): process v2, capacity v2, land tenure, skill tiers, standing orders,
+   * secured credit, the port v3, definition transfers, sector tax and the opening balance sheet.
+   * Optional and absent from every pre-W1 definition; a town that carries it records the version
+   * of each mechanism in its manifest.
+   */
+  readonly w1?: W1Terms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -160,6 +168,10 @@ export function assertTownDefinition(definition: TownDefinition): void {
   }
   part('institutions', () => assertInstitutionTerms(definition.institutions, definition.scale));
   part('features', () => assertFeatureTerms(definition.features));
+  if (definition.w1 !== undefined) {
+    const w1 = definition.w1;
+    part('w1', () => assertW1Terms(w1));
+  }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -189,9 +201,19 @@ export function assertTownDefinition(definition: TownDefinition): void {
       'renewable-resources',
       (definition.features.townCarryingCapacity?.resources ?? []).map((r) => r.commodityName),
     ],
+    ['w1', definition.w1 === undefined ? [] : w1NamedGoods(definition.w1)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
+
+  if (definition.w1 !== undefined) {
+    const tags = new Set(definition.w1.skills.industryTags);
+    for (const recipe of definition.w1.production.recipes)
+      if (!tags.has(recipe.industryTag))
+        fail(`unknown-industry-tag:production:${recipe.industryTag}`);
+    for (const item of definition.w1.sectorTax.items)
+      if (!tags.has(item.industryTag)) fail(`unknown-industry-tag:sector-tax:${item.industryTag}`);
+  }
 
   if (definition.institutions.publicServiceProvision !== undefined)
     part('institutions:publicServiceProvision', () =>

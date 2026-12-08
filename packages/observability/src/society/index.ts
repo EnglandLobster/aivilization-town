@@ -18,6 +18,9 @@
  */
 export * from './sectors';
 export * from './observationFacts';
+export * from './observationFactsV2';
+export * from './reports';
+export * from './definitionAuditV2';
 export * from './societyObservation';
 export * from './bopReport';
 export * from './vitalityReport';

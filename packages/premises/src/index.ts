@@ -17,4 +17,6 @@ export * from './principal';
 export * from './principalControl';
 
 export * from './constructionFacts';
+export * from './landTenure';
+export * from './premisesCapacityV2';
 export * from './townTerms';

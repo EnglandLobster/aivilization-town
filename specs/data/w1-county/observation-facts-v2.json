@@ -1,0 +1,285 @@
+{
+  "contract": "observation-facts-v2",
+  "source": {
+    "simulationId": "w1-county-fixture",
+    "seed": "county-2024-seed-1",
+    "manifestDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "definitionId": "county-town-2024-v1",
+    "definitionDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "window": {
+    "from": 0,
+    "to": 2592000000
+  },
+  "facts": [
+    {
+      "factId": "county-fact-001",
+      "simulationTime": 600000,
+      "origin": {
+        "commit": 1,
+        "eventIndex": 0,
+        "eventType": "ProcessSessionCompleted"
+      },
+      "kind": "process-output",
+      "processId": "grow-grain",
+      "actorId": "r-farmer",
+      "locationId": "field-north",
+      "outputs": {
+        "grain": 40
+      }
+    },
+    {
+      "factId": "county-fact-002",
+      "simulationTime": 1200000,
+      "origin": {
+        "commit": 2,
+        "eventIndex": 0,
+        "eventType": "ProcessSessionCompleted"
+      },
+      "kind": "process-output",
+      "processId": "mill-flour",
+      "actorId": "r-miller",
+      "locationId": "mill",
+      "outputs": {
+        "flour": 30
+      },
+      "byproducts": {
+        "bran": 6
+      }
+    },
+    {
+      "factId": "county-fact-003",
+      "simulationTime": 1800000,
+      "origin": {
+        "commit": 3,
+        "eventIndex": 0,
+        "eventType": "ProcessSessionCompleted"
+      },
+      "kind": "process-output",
+      "processId": "cook-noodles",
+      "actorId": "r-noodle",
+      "locationId": "noodle-shop",
+      "outputs": {
+        "noodles": 20
+      }
+    },
+    {
+      "factId": "county-fact-004",
+      "simulationTime": 2400000,
+      "origin": {
+        "commit": 4,
+        "eventIndex": 0,
+        "eventType": "ProcessSessionCompleted"
+      },
+      "kind": "process-output",
+      "processId": "fire-bricks",
+      "actorId": "r-brick",
+      "locationId": "kiln",
+      "outputs": {
+        "bricks": 100
+      },
+      "byproducts": {
+        "ash": 5
+      }
+    },
+    {
+      "factId": "county-fact-005",
+      "simulationTime": 2400000,
+      "origin": {
+        "commit": 4,
+        "eventIndex": 0,
+        "eventType": "ProcessSessionCompleted"
+      },
+      "kind": "process-output",
+      "processId": "mill-lumber",
+      "actorId": "r-brick",
+      "locationId": "kiln",
+      "outputs": {
+        "planks": 20
+      }
+    },
+    {
+      "factId": "county-fact-006",
+      "simulationTime": 3000000,
+      "origin": {
+        "commit": 5,
+        "eventIndex": 0,
+        "eventType": "BatchSpoiled"
+      },
+      "kind": "spoilage",
+      "commodity": "flour",
+      "quantity": 1,
+      "batchId": "batch-flour-1",
+      "processId": "mill-flour"
+    },
+    {
+      "factId": "county-fact-007",
+      "simulationTime": 3600000,
+      "origin": {
+        "commit": 6,
+        "eventIndex": 0,
+        "eventType": "StandingOrderExecuted"
+      },
+      "kind": "standing-order",
+      "orderId": "order-flour",
+      "buyerId": "r-noodle",
+      "sellerId": "r-miller",
+      "change": "executed",
+      "commodity": "flour",
+      "quantity": 5,
+      "unitPrice": 6,
+      "total": 30
+    },
+    {
+      "factId": "county-fact-008",
+      "simulationTime": 4200000,
+      "origin": {
+        "commit": 7,
+        "eventIndex": 0,
+        "eventType": "StandingOrderStopped"
+      },
+      "kind": "standing-order",
+      "orderId": "order-grain",
+      "buyerId": "r-miller",
+      "sellerId": "r-grocer",
+      "change": "stopped",
+      "commodity": "grain",
+      "reason": "price-above-limit"
+    },
+    {
+      "factId": "county-fact-009",
+      "simulationTime": 4800000,
+      "origin": {
+        "commit": 8,
+        "eventIndex": 0,
+        "eventType": "LeaseSigned"
+      },
+      "kind": "lease",
+      "leaseId": "lease-noodle",
+      "parcelId": "parcel-market-1",
+      "change": "signed",
+      "lessorId": "town",
+      "lesseeId": "r-noodle",
+      "use": "food",
+      "rent": 300
+    },
+    {
+      "factId": "county-fact-010",
+      "simulationTime": 5400000,
+      "origin": {
+        "commit": 9,
+        "eventIndex": 0,
+        "eventType": "PledgeRegistered"
+      },
+      "kind": "pledge",
+      "pledgeId": "pledge-oven",
+      "assetId": "batch-oven-1",
+      "assetKind": "durable-batch",
+      "debtorId": "r-noodle",
+      "lenderId": "bank",
+      "change": "registered",
+      "value": 2000
+    },
+    {
+      "factId": "county-fact-011",
+      "simulationTime": 6000000,
+      "origin": {
+        "commit": 10,
+        "eventIndex": 0,
+        "eventType": "PledgeDefaultTransferred"
+      },
+      "kind": "default-transfer",
+      "contractId": "loan-oven",
+      "pledgeId": "pledge-oven",
+      "assetId": "batch-oven-1",
+      "fromId": "r-noodle",
+      "toId": "bank"
+    },
+    {
+      "factId": "county-fact-012",
+      "simulationTime": 6600000,
+      "origin": {
+        "commit": 11,
+        "eventIndex": 0,
+        "eventType": "PortTradeSettledV3"
+      },
+      "kind": "port-trade-v3",
+      "commodity": "flour",
+      "direction": "import",
+      "quantity": 10,
+      "referencePrice": 6,
+      "unitPrice": 7.5,
+      "freight": 0.5,
+      "total": 75,
+      "insideTown": false
+    },
+    {
+      "factId": "county-fact-013",
+      "simulationTime": 7200000,
+      "origin": {
+        "commit": 12,
+        "eventIndex": 0,
+        "eventType": "PortTradeSettledV3"
+      },
+      "kind": "port-trade-v3",
+      "commodity": "bricks",
+      "direction": "export",
+      "quantity": 20,
+      "referencePrice": 3,
+      "unitPrice": 2.6,
+      "freight": 0.2,
+      "total": 52,
+      "insideTown": false
+    },
+    {
+      "factId": "county-fact-014",
+      "simulationTime": 7800000,
+      "origin": {
+        "commit": 13,
+        "eventIndex": 0,
+        "eventType": "DefinitionTransferPosted"
+      },
+      "kind": "transfer-posting",
+      "ruleId": "grant-per-capita",
+      "transferKind": "superior-grant",
+      "period": "2026-12",
+      "amount": 2000,
+      "accountId": "treasury"
+    },
+    {
+      "factId": "county-fact-015",
+      "simulationTime": 7800000,
+      "origin": {
+        "commit": 13,
+        "eventIndex": 0,
+        "eventType": "DefinitionTransferPosted"
+      },
+      "kind": "transfer-posting",
+      "ruleId": "remittance-chen",
+      "transferKind": "remittance",
+      "period": "2026-12",
+      "amount": 800,
+      "accountId": "household-chen-cash",
+      "householdId": "household-chen"
+    },
+    {
+      "factId": "county-fact-016",
+      "simulationTime": 8400000,
+      "origin": {
+        "commit": 14,
+        "eventIndex": 0,
+        "eventType": "ReportPeriodClosed"
+      },
+      "kind": "report-period",
+      "period": "2026-12",
+      "from": 0,
+      "to": 2592000000,
+      "enterpriseIds": ["e-mill", "e-noodle", "e-kiln", "e-grocery"],
+      "householdIds": ["household-chen", "household-zhou"]
+    }
+  ],
+  "untranslated": {
+    "total": 0,
+    "byEventType": {}
+  }
+}

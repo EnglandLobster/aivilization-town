@@ -317,7 +317,7 @@ function base(record: Record<string, unknown>, path: string): void {
   origin(record.origin, `${path}.origin`);
 }
 
-function fact(value: unknown, path: string): ObservationFact {
+export function parseObservationFact(value: unknown, path = 'observation-fact'): ObservationFact {
   const record = expectRecord(value, path);
   base(record, path);
   const kind = expectEnum(record, 'kind', path, OBSERVATION_FACT_KINDS);
@@ -448,7 +448,7 @@ export function parseObservationFactStream(value: unknown): ObservationFactStrea
   const to = expectNumber(window, 'to', 'observation-facts.window', { minimum: 0 });
   if (to < from)
     throw new Error('invalid-contract:observation-facts.window:expected-to-at-or-after-from');
-  const facts = expectArray(record, 'facts', 'observation-facts', fact);
+  const facts = expectArray(record, 'facts', 'observation-facts', parseObservationFact);
   const untranslated = expectRecord(record.untranslated, 'observation-facts.untranslated');
   const total = expectNumber(untranslated, 'total', 'observation-facts.untranslated', {
     integer: true,

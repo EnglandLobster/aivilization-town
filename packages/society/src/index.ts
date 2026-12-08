@@ -33,6 +33,7 @@ export * from './residence';
 export * from './housingConstruction';
 export * from './serviceQuality';
 export * from './social';
+export * from './skillTiers';
 export * from './tax';
 export * from './wage';
 export * from './welfare';

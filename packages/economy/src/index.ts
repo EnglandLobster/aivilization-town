@@ -20,6 +20,7 @@ export type EconomyModuleStatus = {
 };
 export * from './commonAccountModel';
 export * from './commonAccounts';
+export * from './definitionTransfers';
 
 export * from './cumulativeAllocation';
 export * from './definitionAudit';
@@ -28,4 +29,6 @@ export * from './estateCashModel';
 export * from './estateCash';
 export * from './outsideTrader';
 export * from './outsideFees';
+export * from './outsidePortV3';
+export * from './sectorTax';
 export * from './townTerms';

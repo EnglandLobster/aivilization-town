@@ -31,6 +31,15 @@ import {
 } from '@aivilization/society';
 import { assertMaterialsScale, type MaterialsScale } from '@aivilization/materials';
 
+/** How many residents a district and the whole town may hold (D15). */
+export type PopulationCapacity = {
+  readonly districtMaxResidents: number;
+  readonly townMaxResidents: number;
+};
+
+/** The v1 resident bound every definition without a `capacity` entry keeps. */
+export const DEFAULT_TOWN_MAX_RESIDENTS = 2_000;
+
 export type ScaleTerms = {
   /** The largest payment one court ruling may order (town-courts-v2). */
   readonly courts?: CourtScale;
@@ -53,6 +62,12 @@ export type ScaleTerms = {
    * holder wait before taking effect. Absent there, no act is published.
    */
   readonly officeNotice?: OfficeNotice;
+  /**
+   * How many residents a district and the whole town may hold. Absent: the v0 bound of 2,000
+   * (DEFAULT_TOWN_MAX_RESIDENTS). A town that declares it runs the same mechanism with its own
+   * bound; no existing town is upgraded implicitly.
+   */
+  readonly capacity?: PopulationCapacity;
 };
 
 export const SCALE_ENTRIES = [
@@ -63,6 +78,7 @@ export const SCALE_ENTRIES = [
   'materials',
   'officeChecks',
   'officeNotice',
+  'capacity',
 ] as const satisfies readonly (keyof ScaleTerms)[];
 
 /** Each present entry by its owner's validator; no other keys. Throws `<entry>:<detail>`. */
@@ -85,4 +101,18 @@ export function assertScaleTerms(terms: ScaleTerms): void {
   entry('materials', terms.materials, assertMaterialsScale);
   entry('officeChecks', terms.officeChecks, assertOfficeChecks);
   entry('officeNotice', terms.officeNotice, assertOfficeNotice);
+  entry('capacity', terms.capacity, (value) => {
+    if (
+      !Number.isSafeInteger(value.districtMaxResidents) ||
+      value.districtMaxResidents < 1 ||
+      !Number.isSafeInteger(value.townMaxResidents) ||
+      value.townMaxResidents < value.districtMaxResidents
+    )
+      throw Error('invalid-capacity');
+  });
+}
+
+/** The town-wide resident bound a definition declares, or the v1 bound when absent. */
+export function townMaxResidents(definition: { readonly scale?: ScaleTerms }): number {
+  return definition.scale?.capacity?.townMaxResidents ?? DEFAULT_TOWN_MAX_RESIDENTS;
 }

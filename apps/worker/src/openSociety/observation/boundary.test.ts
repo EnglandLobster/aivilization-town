@@ -35,15 +35,30 @@ const eslint = new ESLint({
   cwd: repoRoot,
   overrideConfigFile: join(repoRoot, 'eslint.config.js'),
 });
+let lastLintDebug = '';
 const restrictedAt = async (filePath: string, source: string) => {
   const previous = process.cwd();
   if (previous !== repoRoot) process.chdir(repoRoot);
   try {
+    const absolute = join(repoRoot, filePath);
+    const config = await eslint.calculateConfigForFile(absolute);
     const results = await eslint.lintText(source, {
-      filePath: join(repoRoot, filePath),
+      filePath: absolute,
       warnIgnored: true,
     });
     const messages = results[0]?.messages ?? [];
+    lastLintDebug = JSON.stringify({
+      cwd: process.cwd(),
+      repoRoot,
+      absolute,
+      filePath: results[0]?.filePath,
+      rule: config?.rules?.['no-restricted-imports'] !== undefined,
+      messages: messages.map((message) => ({
+        rule: message.ruleId,
+        fatal: message.fatal,
+        message: message.message,
+      })),
+    });
     const fatal = messages.find((message) => message.fatal === true);
     if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
     const ignored = messages.find((message) => message.message.includes('ignored'));
@@ -63,10 +78,10 @@ describe('read-side import boundary', () => {
       "import { createTownObserver } from '@aivilization/worker/observation';\nexport const t = createTownObserver;\n",
     ]) {
       const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source);
-      expect(messages.length, source).toBeGreaterThan(0);
+      expect(messages.length, `${source}\n${lastLintDebug}`).toBeGreaterThan(0);
       expect(
         messages.some((message) => message.message.includes('read side never flows back')),
-        source,
+        `${source}\n${lastLintDebug}`,
       ).toBe(true);
     }
   }, 120_000);

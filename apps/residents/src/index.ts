@@ -1,5 +1,6 @@
 export * from './credentials';
 export * from './server';
+export * from './observer/index';
 export * from './townConnection';
 export * from './residentCli';
 export * from './cliCatalog';

@@ -38,6 +38,15 @@ export {
   type VitalitySource,
   type VitalityWealthPoint,
 } from '@aivilization/observability';
+/**
+ * The read-side adapter surface (observation context): only HTTP adapters may consume it. It is
+ * re-exported through the package barrel rather than a subpath so that the adapter needs no new
+ * workspace edge; write-side code must not import it (AGENTS.md §2.4, §3 observation context).
+ * The observer routes in `apps/residents` are its only consumer; no write-side module imports
+ * `createTownObserver`, and the read side itself imports only published contracts and pure appliers.
+ */
+// eslint-disable-next-line no-restricted-imports -- The package's one public adapter seam (see above).
+export * from './openSociety/observation/live';
 export {
   capabilityFunctionName,
   residentCapabilityRoute,

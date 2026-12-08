@@ -24,9 +24,17 @@ import {
   type RequestListener,
 } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { readSocietyCommitPage, type OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  createTownObserver,
+  readSocietyCommitPage,
+  type BrainLayerProvider,
+  type MoneyFlowProvider,
+  type OpenSocietyRuntime,
+  type TownObserver,
+} from '@aivilization/worker';
 import type { ResidentCredentials } from './credentials';
 import { OBSERVER_HTML, OBSERVER_JS } from './observer';
+import { isObserverPath, ObserverRequestError, serveObserverRequest } from './observer/routes';
 import { residentReport } from './report';
 
 export function record(value: unknown): Record<string, unknown> {
@@ -75,6 +83,15 @@ export async function startResidentServer(
   options: ResidentListenerOptions & {
     readonly ownsScheduling?: boolean;
     readonly partitions?: ResidentPartitionConfiguration;
+    /**
+     * Track C integration: its money-flow and brain-layer read modules. Absent, the observer
+     * document carries the honest fallback; wiring them is one assignment at this composition
+     * point.
+     */
+    readonly observerProviders?: {
+      readonly moneyFlowProvider?: MoneyFlowProvider;
+      readonly brainLayerProvider?: BrainLayerProvider;
+    };
   } = {},
 ) {
   const listener = resolveResidentListener(options);
@@ -86,11 +103,23 @@ export async function startResidentServer(
   if (options.partitions) {
     const tokens = [
       credentials.admin,
+      ...(credentials.observer === undefined ? [] : [credentials.observer]),
       ...Object.values(credentials.residents),
       ...options.partitions.partitions.map((p) => p.token),
     ];
     if (new Set(tokens).size !== tokens.length) throw Error('partition-credential-collision');
   }
+  let observation: TownObserver | undefined;
+  const observerOf = () =>
+    (observation ??= createTownObserver({
+      root: runtime.journal.rootDir,
+      ...(options.observerProviders?.moneyFlowProvider === undefined
+        ? {}
+        : { moneyFlowProvider: options.observerProviders.moneyFlowProvider }),
+      ...(options.observerProviders?.brainLayerProvider === undefined
+        ? {}
+        : { brainLayerProvider: options.observerProviders.brainLayerProvider }),
+    }));
   let report: { readonly revision: number; readonly value: unknown } | undefined;
   const handler: RequestListener = (request, response) => {
     void (async () => {
@@ -111,6 +140,37 @@ export async function startResidentServer(
       const admin = equal(bearer, credentials.admin);
       const partition = partitions?.partition(bearer);
       const actor = partitions ? partitions.actor(bearer) : credentials.actor(bearer);
+      const observer = credentials.observer !== undefined && equal(bearer, credentials.observer);
+      if (isObserverPath(url.pathname)) {
+        if (!observer) {
+          respond(response, admin || actor !== undefined || partition !== undefined ? 403 : 401, {
+            error:
+              admin || actor !== undefined || partition !== undefined
+                ? 'observer-required'
+                : 'unauthorized',
+          });
+          return;
+        }
+        try {
+          serveObserverRequest({
+            observer: observerOf(),
+            method: request.method ?? 'GET',
+            url,
+            respond: (status, value) => respond(response, status, value),
+          });
+        } catch (error) {
+          if (error instanceof ObserverRequestError) {
+            respond(response, error.status, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (observer) {
+        respond(response, 403, { error: 'observer-scope' });
+        return;
+      }
       if (!admin && actor === undefined && partition === undefined) {
         respond(response, 401, { error: 'unauthorized' });
         return;

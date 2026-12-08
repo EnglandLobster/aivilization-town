@@ -7,6 +7,7 @@ import {
   CANONICAL_SOCIETY_ARCHIVE_HELP,
 } from './canonicalSocietyArchiveCli';
 import { runResidentSocietyCli, RESIDENT_SOCIETY_CLI_HELP } from './residentSocietyCli';
+import { runSocietyObserveCli, SOCIETY_OBSERVE_CLI_HELP } from './societyObserveCli';
 import {
   createLocalRuntimeTownCliHelp,
   hasLocalRuntimeTownCliHelpFlag,
@@ -29,9 +30,14 @@ async function main(): Promise<void> {
     await runResidentSocietyCli(argv.slice(1));
     return;
   }
+  if (argv[0] === 'society-observe') {
+    await runSocietyObserveCli(argv.slice(1));
+    return;
+  }
   if (hasLocalRuntimeTownCliHelpFlag(argv)) {
     console.log(createLocalRuntimeTownCliHelp());
     console.log(RESIDENT_SOCIETY_CLI_HELP);
+    console.log(SOCIETY_OBSERVE_CLI_HELP);
     console.log(CANONICAL_SOCIETY_ARCHIVE_HELP);
     console.log(CANONICAL_SOCIETY_CUTOVER_HELP);
     return;

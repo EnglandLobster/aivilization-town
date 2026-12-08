@@ -1,4 +1,9 @@
-import { OpenSocietyRuntime, residentIds } from '@aivilization/worker';
+import {
+  OpenSocietyRuntime,
+  residentIds,
+  type BrainLayerProvider,
+  type MoneyFlowProvider,
+} from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
@@ -36,6 +41,11 @@ export type ResidentSocietyDaemonOptions = {
    */
   readonly providerOutage?: Partial<ProviderOutagePolicy>;
   readonly stopOnProviderError?: boolean;
+  /** Track C read modules for the mounted `/observer/v1/` routes; absent uses the fallback. */
+  readonly observerProviders?: {
+    readonly moneyFlowProvider?: MoneyFlowProvider;
+    readonly brainLayerProvider?: BrainLayerProvider;
+  };
   readonly createDriver?: ResidentDriverFactory;
   readonly onProgress?: (event: {
     actorId: string;
@@ -86,8 +96,14 @@ export async function startResidentSocietyDaemon(options: ResidentSocietyDaemonO
   let credentials: ReturnType<typeof loadResidentCredentials>;
   try {
     credentials = loadResidentCredentials(options.root, residentIds(runtime.state));
+    // The observer's own read-only token: separate from admin and every resident token. A live
+    // daemon persists it once; nothing else uses it.
+    credentials.ensureObserver();
     server = await startResidentServer(runtime, credentials, options.port ?? 0, {
       ownsScheduling: true,
+      ...(options.observerProviders === undefined
+        ? {}
+        : { observerProviders: options.observerProviders }),
     });
   } catch (error) {
     runtime.close();

@@ -18,6 +18,8 @@ No task/story is injected. A provider failure before the resident made any call 
 running wake fails, the daemon waits (--outage-backoff-ms, doubling up to 15 minutes) and retries, and it stops after
 --max-outage-minutes. --stop-on-provider-error stops at the first provider failure for inspection instead.
 SIGINT/SIGTERM stops the provider before releasing the writer.
+The same listener also serves the read-only observer API at /observer/v1/ (its own token is the
+observer field of credentials.json; admin, resident and observer tokens are mutually refused).
 The existing canonical planner remains the default without the resident-society subcommand.
 This is single-writer daemon integration, not multi-host partition support.
 `;
@@ -103,6 +105,8 @@ export async function runResidentSocietyCli(argv: readonly string[]) {
         event: 'resident-society-started',
         version: application.version,
         url: application.url,
+        observer: `${application.url}/observer/v1/`,
+        observerTokenSource: `${config.options.root}/credentials.json#observer`,
         root: config.options.root,
       }),
     );

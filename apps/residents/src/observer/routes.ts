@@ -1,0 +1,143 @@
+import type { TownObserver, ObservationQuery } from '@aivilization/worker';
+
+/** The one prefix the observer credential may read. */
+export const OBSERVER_PREFIX = '/observer/v1/';
+
+/**
+ * Every observer endpoint is a GET. This table is the public route list: a test enumerates it and
+ * proves that no write verb and no `/invoke`, `/admin` or `/partition` path is reachable from it.
+ */
+export const OBSERVER_ROUTES = [
+  { method: 'GET', path: '/observer/v1/health' },
+  { method: 'GET', path: '/observer/v1/timeline' },
+  { method: 'GET', path: '/observer/v1/document' },
+  { method: 'GET', path: '/observer/v1/overview' },
+  { method: 'GET', path: '/observer/v1/frame' },
+  { method: 'GET', path: '/observer/v1/places' },
+  { method: 'GET', path: '/observer/v1/money-flow' },
+  { method: 'GET', path: '/observer/v1/brains' },
+  { method: 'GET', path: '/observer/v1/residents' },
+  { method: 'GET', path: '/observer/v1/residents/:residentId' },
+  { method: 'GET', path: '/observer/v1/resident/:residentId' },
+] as const;
+
+export const OBSERVER_WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+export type ObserverResponse = (status: number, body: unknown) => void;
+
+export class ObserverRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function queryOf(url: URL): ObservationQuery {
+  const commit = url.searchParams.get('commit');
+  const at = url.searchParams.get('at');
+  if (commit !== null && at !== null)
+    throw new ObserverRequestError(400, 'observer-query-commit-and-at');
+  const integer = (value: string, name: string) => {
+    if (!/^\d+$/.test(value)) throw new ObserverRequestError(400, `observer-query-invalid-${name}`);
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed))
+      throw new ObserverRequestError(400, `observer-query-invalid-${name}`);
+    return parsed;
+  };
+  return {
+    ...(commit === null ? {} : { commit: integer(commit, 'commit') }),
+    ...(at === null ? {} : { at: integer(at, 'at') }),
+  };
+}
+
+function residentIdOf(pathname: string): string | undefined {
+  const prefix = pathname.startsWith('/observer/v1/residents/')
+    ? '/observer/v1/residents/'
+    : pathname.startsWith('/observer/v1/resident/')
+      ? '/observer/v1/resident/'
+      : undefined;
+  if (prefix === undefined) return undefined;
+  const raw = pathname.slice(prefix.length);
+  if (raw === '' || raw.includes('/')) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new ObserverRequestError(400, 'observer-resident-id-invalid');
+  }
+}
+
+/**
+ * Serves one authenticated observer request. Authentication (the observer token and its
+ * three-way separation) happens in the HTTP adapters; this function only dispatches GET reads and
+ * rejects every other verb.
+ */
+export function serveObserverRequest(input: {
+  readonly observer: TownObserver;
+  readonly method: string;
+  readonly url: URL;
+  readonly respond: ObserverResponse;
+}): void {
+  const { observer, method, url, respond } = input;
+  if (method !== 'GET') {
+    respond(405, {
+      error: 'observer-read-only',
+      method,
+      allowed: ['GET'],
+    });
+    return;
+  }
+  const query = queryOf(url);
+  observer.refresh();
+  if (query.commit !== undefined && query.commit > observer.status.commits)
+    throw new ObserverRequestError(400, 'observer-query-commit-out-of-range');
+  const pathname = url.pathname;
+  const respondWith = (body: unknown) =>
+    respond(200, {
+      ...(typeof body === 'object' && body !== null && !Array.isArray(body)
+        ? body
+        : { value: body }),
+      revision: observer.status.commits,
+      simulationTime: observer.status.simulationTime,
+    });
+  if (pathname === '/observer/v1/health')
+    respond(200, {
+      readOnly: true,
+      ...observer.status,
+    });
+  else if (pathname === '/observer/v1/timeline') respond(200, observer.timeline());
+  else if (pathname === '/observer/v1/document') respond(200, observer.document(query));
+  else if (pathname === '/observer/v1/overview') respondWith(observer.overview(query));
+  else if (pathname === '/observer/v1/frame') respondWith(observer.frame(query));
+  else if (pathname === '/observer/v1/places') respondWith({ places: observer.places(query) });
+  else if (pathname === '/observer/v1/money-flow') respondWith(observer.moneyFlow(query));
+  else if (pathname === '/observer/v1/brains') respondWith(observer.brains(query));
+  else if (pathname === '/observer/v1/residents') {
+    const residents = observer.residents(query);
+    respond(200, {
+      revision: observer.status.commits,
+      simulationTime: observer.status.simulationTime,
+      residents,
+    });
+  } else {
+    const residentId = residentIdOf(pathname);
+    if (residentId !== undefined) {
+      const resident = observer.resident(residentId, query);
+      if (resident === undefined) respond(404, { error: 'observer-resident-not-found' });
+      else
+        respond(200, {
+          revision: observer.status.commits,
+          simulationTime: observer.status.simulationTime,
+          resident,
+        });
+      return;
+    }
+    respond(404, { error: 'observer-not-found' });
+  }
+}
+
+/** Small helper for the standalone adapter: does this path belong to the observer surface? */
+export function isObserverPath(pathname: string): boolean {
+  return pathname.startsWith(OBSERVER_PREFIX);
+}

@@ -8,8 +8,21 @@
  * or be imported by write-side and resident-facing modules (`eslint.config.js` enforces the last
  * one).
  *
- * The seam is deliberately empty in W0: the contract and the directory boundary are frozen so the
- * facts track can land without touching `cli.ts`, the manifest or any resident surface. The first
- * translator adds its own files here and one registration line beside them.
+ * The package exposes this directory through the read-only `@aivilization/worker/observation`
+ * subpath. A consumer that is not itself on the read side (the operator CLI) loads it lazily, so
+ * the analysis never becomes part of a resident's decision path.
  */
-export {};
+export {
+  readObservationFacts,
+  type ObservationFactsResult,
+  type ObservationTownContext,
+  type ReadObservationFactsOptions,
+} from './translate';
+export {
+  compositionOf,
+  createMoneyFlowMatrix,
+  observationSectorOf,
+  type MoneyComposition,
+  type MoneyFlowInput,
+  type MoneyMovement,
+} from './moneyFlow';

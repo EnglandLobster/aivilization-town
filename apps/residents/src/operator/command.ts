@@ -21,8 +21,10 @@ export type OperatorCommandContext = {
   readonly values: OperatorValues;
   /** Positional arguments after the command name. */
   readonly positionals: readonly string[];
-  /** Absolute path of `--root`, resolved once. */
+  /** Absolute path of the first `--root`, resolved once. */
   readonly root: string;
+  /** Every `--root`, in argument order (only `vitality` accepts more than one). */
+  readonly roots: readonly string[];
 };
 
 /** What every command prints: one JSON document, two-space indented, one trailing newline. */

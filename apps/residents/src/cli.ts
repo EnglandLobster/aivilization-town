@@ -21,7 +21,9 @@ const { values, positionals } = parseArgs({
   options: OPERATOR_OPTIONS,
 });
 
-const root = resolve(values.root);
+const roots = values.root;
+if (roots.length === 0) throw new Error('root-required');
+const root = resolve(roots[0]!);
 
 /** Town-founding options: meaningful only for `init`, refused (never ignored) elsewhere. */
 const INIT_ONLY_OPTIONS = [
@@ -98,7 +100,10 @@ async function main() {
   if (!!values['tls-key'] !== !!values['tls-cert']) throw Error('tls-key-and-cert-required');
   if (values['partition-config'] && command !== 'serve')
     throw Error('partition-config-requires-serve');
-  await entry.run({ values, positionals: positionals.slice(1), root });
+  if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
+  if (values.out !== undefined && command !== 'vitality')
+    throw new Error('out-option-requires-vitality');
+  await entry.run({ values, positionals: positionals.slice(1), root, roots });
 }
 
 main().catch((error: unknown) => {

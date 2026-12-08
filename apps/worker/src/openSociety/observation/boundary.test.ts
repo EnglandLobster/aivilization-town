@@ -57,6 +57,9 @@ const restrictedAt = async (filePath: string, source: string) => {
       absolute,
       filePath: results[0]?.filePath,
       rule: configRules?.['no-restricted-imports'] !== undefined,
+      ruleConfig: configRules?.['no-restricted-imports'],
+      suppressed: results[0]?.suppressedMessages?.length ?? 0,
+      eslintVersion: ESLint.version,
       messages: messages.map((message) => ({
         rule: message.ruleId,
         fatal: message.fatal,

@@ -41,7 +41,11 @@ const restrictedAt = async (filePath: string, source: string) => {
   if (previous !== repoRoot) process.chdir(repoRoot);
   try {
     const absolute = join(repoRoot, filePath);
-    const config = await eslint.calculateConfigForFile(absolute);
+    const configValue: unknown = await eslint.calculateConfigForFile(absolute);
+    const configRules =
+      configValue !== null && typeof configValue === 'object' && !Array.isArray(configValue)
+        ? (configValue as { readonly rules?: Record<string, unknown> }).rules
+        : undefined;
     const results = await eslint.lintText(source, {
       filePath: absolute,
       warnIgnored: true,
@@ -52,7 +56,7 @@ const restrictedAt = async (filePath: string, source: string) => {
       repoRoot,
       absolute,
       filePath: results[0]?.filePath,
-      rule: config?.rules?.['no-restricted-imports'] !== undefined,
+      rule: configRules?.['no-restricted-imports'] !== undefined,
       messages: messages.map((message) => ({
         rule: message.ruleId,
         fatal: message.fatal,

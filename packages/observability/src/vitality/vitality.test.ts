@@ -393,6 +393,51 @@ describe('vitality-v1 fourteen signs', () => {
       expect(velocity.reason).toBe('household-money-flows-not-supplied');
   });
 
+  test('optional reference prices and missing snapshots stay report-only branches', () => {
+    const withReferences = computeVitalityReport(
+      input({ externalReferencePrices: { A: 4, B: 0 } }),
+    );
+    const prices = measurement(withReferences, 'same-good-price-dispersion');
+    expect(prices.status).toBe('measured');
+    if (prices.status === 'measured')
+      expect(
+        prices.components?.some((component) => component.id.startsWith('distance-from-reference:')),
+      ).toBe(true);
+
+    const noPopulation = computeVitalityReport(input({ population: 0 }));
+    expect(measurement(noPopulation, 'enterprise-birth-death-rate').status).toBe(
+      'insufficient-data',
+    );
+
+    const noEmployment = computeVitalityReport(omit(input(), ['employment']));
+    expect(measurement(noEmployment, 'public-employment-share').status).toBe('insufficient-data');
+
+    const oneResident = computeVitalityReport(
+      input({
+        wealth: {
+          start: [{ residentId: 'r1', netWorth: 1 }],
+          end: [{ residentId: 'r1', netWorth: 1 }],
+        },
+      }),
+    );
+    expect(measurement(oneResident, 'inequality-and-mobility').status).toBe('insufficient-data');
+
+    const noBrainUsage = computeVitalityReport(
+      input({
+        brain: {
+          available: true,
+          window: { from: 0, to: TO },
+          residentDays: 300,
+          wakes: { total: 0, byReason: [] },
+          requests: { total: 0, rejected: 0 },
+          requestsMeasured: false,
+          byCategory: [],
+        },
+      }),
+    );
+    expect(measurement(noBrainUsage, 'brain-cost').status).toBe('insufficient-data');
+  });
+
   test('a town with no traces does not report zero requests', () => {
     const noTraces = computeVitalityReport(
       input({

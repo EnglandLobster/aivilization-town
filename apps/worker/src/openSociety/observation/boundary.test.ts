@@ -1,5 +1,6 @@
 import { ESLint } from 'eslint';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
@@ -7,14 +8,42 @@ import { describe, expect, test } from 'vitest';
  * The read side never flows back (AGENTS.md §2.4 item 3). These are real ESLint runs against the
  * repository's own config, at paths that config actually covers: a rule that only looks right in
  * the config but never fires would pass a config-shape assertion and fail the town.
+ * The repository root is found from the process working directory first (CI and coverage may run
+ * the test from a project directory), then from this module's URL. The config file is passed
+ * explicitly so a different working directory or config discovery cannot silently disable the
+ * rules being tested.
  */
-const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
-const eslint = new ESLint({ cwd: repoRoot });
+function findRepoRoot(): string {
+  for (const start of [process.cwd(), dirname(fileURLToPath(import.meta.url))]) {
+    let current = resolve(start);
+    for (;;) {
+      if (
+        existsSync(join(current, 'eslint.config.js')) &&
+        existsSync(join(current, 'pnpm-workspace.yaml'))
+      )
+        return current;
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  throw new Error('repository-root-not-found');
+}
+
+const repoRoot = findRepoRoot();
+const eslint = new ESLint({
+  cwd: repoRoot,
+  overrideConfigFile: join(repoRoot, 'eslint.config.js'),
+});
 const restrictedAt = async (filePath: string, source: string) => {
-  const results = await eslint.lintText(source, { filePath: join(repoRoot, filePath) });
-  return (results[0]?.messages ?? []).filter(
-    (message) => message.ruleId === 'no-restricted-imports',
-  );
+  const results = await eslint.lintText(source, {
+    filePath: join(repoRoot, filePath),
+    warnIgnored: true,
+  });
+  const messages = results[0]?.messages ?? [];
+  const fatal = messages.find((message) => message.fatal === true);
+  if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
+  return messages.filter((message) => message.ruleId === 'no-restricted-imports');
 };
 
 describe('read-side import boundary', () => {
@@ -32,7 +61,7 @@ describe('read-side import boundary', () => {
         source,
       ).toBe(true);
     }
-  }, 30_000);
+  }, 120_000);
 
   test('a resident-facing module may not import the resident observation metadata', async () => {
     for (const filePath of [
@@ -84,19 +113,19 @@ describe('read-side import boundary', () => {
   test('the read side may import itself, and the published language stays available', async () => {
     expect(
       await restrictedAt(
-        'apps/worker/src/openSociety/observation/facts/trade.ts',
+        'apps/worker/src/openSociety/observation/facts/index.ts',
         "import { p } from './party';\nexport const q = p;\n",
       ),
     ).toHaveLength(0);
     expect(
       await restrictedAt(
-        'apps/worker/src/openSociety/observation/live/frame.ts',
+        'apps/worker/src/openSociety/observation/live/index.ts',
         "import { x } from '../facts';\nexport const y = x;\n",
       ),
     ).toHaveLength(0);
     expect(
       await restrictedAt(
-        'apps/worker/src/openSociety/observation/facts/frame.ts',
+        'apps/worker/src/openSociety/observation/facts/moneyFlow.ts',
         "import { x } from '@aivilization/observability';\nexport const y = x;\n",
       ),
     ).toHaveLength(0);

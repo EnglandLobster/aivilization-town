@@ -268,6 +268,39 @@ describe('observation facts ACL', () => {
     t.runtime.close();
   });
 
+  test('translates enterprise, employment, outside and medical events together', () => {
+    const t = town();
+    const [owner, worker, patient] = t.ids;
+    const commodity = Object.values(t.runtime.state.world.marketPools)[0]?.commodity;
+    t.ok(owner!, 'world.found_enterprise', {
+      enterpriseId: 'audit-firm',
+      name: 'Audit firm',
+      occupationName: 'Trader',
+      initialCapital: 100,
+      maxEmployees: 2,
+    });
+    t.ok(owner!, 'world.post_job', { enterpriseId: 'audit-firm', wageOffer: 5, openSlots: 1 });
+    t.ok(worker!, 'world.join_enterprise', { enterpriseId: 'audit-firm' });
+    t.ok(owner!, 'world.layoff_employee', {
+      enterpriseId: 'audit-firm',
+      employeeAgentId: worker!,
+    });
+    if (commodity !== undefined) {
+      t.ok(worker!, 'world.export', { commodityName: commodity, quantity: 1 });
+      t.ok(worker!, 'world.import', { commodityName: commodity, quantity: 1 });
+    }
+    t.ok(patient!, 'world.doctor', { durationSeconds: 600 });
+    t.runtime.advanceTime(60 * 60_000, t.request());
+
+    const facts = readObservationFacts(t.root);
+    const kinds = new Set(facts.stream.facts.map((fact) => fact.kind));
+    expect(kinds.has('enterprise-lifecycle')).toBe(true);
+    expect(kinds.has('employment-change')).toBe(true);
+    expect(kinds.has('boundary-flow')).toBe(true);
+    expect(facts.context.moneyFlow.conservation.reconciled).toBe(true);
+    t.runtime.close();
+  });
+
   test('the same journal produces byte-identical facts', () => {
     const t = town();
     t.ok(t.ids[0]!, 'messages.send', { recipientId: t.ids[1]!, content: '你好。' });

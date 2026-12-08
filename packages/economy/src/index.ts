@@ -31,4 +31,5 @@ export * from './outsideTrader';
 export * from './outsideFees';
 export * from './outsidePortV3';
 export * from './sectorTax';
+export * from './sectorTaxV1';
 export * from './townTerms';

@@ -37,6 +37,8 @@ export type LeaseTerms = {
   readonly due: DueSchedule;
   readonly transferable: boolean;
   readonly subleaseAllowed: boolean;
+  /** Present on a sublease: the lease it must stay inside. Absent on a root use right. */
+  readonly parentLeaseId?: string;
 };
 
 /** A parent lease and a proposed sublease against it. */
@@ -91,6 +93,8 @@ export function assertLeaseTerms(lease: LeaseTerms): void {
   }
   if (typeof lease.transferable !== 'boolean') throw new Error('invalid-lease:transferable');
   if (typeof lease.subleaseAllowed !== 'boolean') throw new Error('invalid-lease:sublease');
+  if (lease.parentLeaseId !== undefined && !isName(lease.parentLeaseId))
+    throw new Error('invalid-lease:parent');
 }
 
 /**

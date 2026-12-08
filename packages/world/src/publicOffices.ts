@@ -13,6 +13,8 @@ import {
   applyPublicOfficesSettlement,
   decidePublicOfficesSettlement,
   publicEqual,
+  publicParameterRevision,
+  standingPublicParameterAction,
   type PublicAction,
   type PublicOfficeAct,
   type PublicOfficesSettlement,
@@ -290,6 +292,12 @@ export function standingSetting(
         maxPopulation: s.policy.maxPopulation,
       };
       return { revision: r, action: { kind, expectedRevision: r, terms: { ...terms } } };
+    }
+    case 'set-sector-tax':
+    case 'set-land-tenure': {
+      const proposals = w.publicGovernance?.authority.proposals ?? {};
+      const action = standingPublicParameterAction(proposals, kind);
+      return action && { revision: publicParameterRevision(proposals, kind), action };
     }
     default:
       return undefined;

@@ -45,6 +45,8 @@ export * from './w1Terms';
 export * from './ports';
 export * from './projectionReducers/registry';
 export * from './handlers/w1Slots';
+export * from './handlers/landTenure';
+export * from './handlers/sectorTax';
 export * from './residentStudy';
 export * from './residentStudyModel';
 export * from './residentLabor';

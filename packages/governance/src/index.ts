@@ -3,6 +3,7 @@ export * from './housing';
 export * from './electorate';
 export * from './officeNotice';
 export * from './model';
+export * from './publicParameters';
 export * from './validation';
 export * from './decisions';
 export * from './events';

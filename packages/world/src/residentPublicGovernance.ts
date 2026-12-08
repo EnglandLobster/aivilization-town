@@ -71,6 +71,8 @@ import type {
   PublicTransitChanged,
 } from '@aivilization/society';
 import { decideTransitAction } from './publicTransit';
+import { decideLandTenureAction } from './handlers/landTenure';
+import { decideSectorTaxAction } from './handlers/sectorTax';
 import { decideServicesAction } from './publicServices';
 import { decideLogisticsAction } from './residentLogistics';
 import {
@@ -321,6 +323,14 @@ function decidePublicEffects(
     const d = decideCourtRulingEffect(input.projection, proposal, input.actorId, eventId);
     if (!d.accepted) return d;
     effects.courtRuling = d.commit;
+  }
+  if (action.kind === 'set-sector-tax') {
+    const d = decideSectorTaxAction(input.projection, proposal);
+    if (!d.accepted) return { accepted: false, reason: d.reason };
+  }
+  if (action.kind === 'set-land-tenure') {
+    const d = decideLandTenureAction(input.projection, proposal);
+    if (!d.accepted) return { accepted: false, reason: d.reason };
   }
   const command = publicPolicyCommand(state.authority.grant.id, proposal, input.actorId);
   if (command) {

@@ -34,6 +34,12 @@ export const W1_HANDLER_SLOTS = [
     track: 'E',
   },
   {
+    family: 'sector-tax',
+    module: 'sectorTax',
+    eventTypes: ['SectorTaxCharged'],
+    track: 'E',
+  },
+  {
     family: 'pledge',
     module: 'securedCredit',
     eventTypes: ['PledgeRegistered', 'PledgeReleased', 'PledgeDefaultTransferred'],

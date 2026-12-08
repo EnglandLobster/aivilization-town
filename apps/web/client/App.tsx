@@ -10,6 +10,8 @@ import { MapView } from './components/MapView';
 import { Panels } from './components/Panels';
 import type { MapHandle } from './map/renderer';
 import { describePulseRecord } from './map/logic/ambient.js';
+import { SocietyApp } from './society/SocietyApp';
+import { isSocietyPath } from './society/route';
 const views: { id: View; name: string; icon: IconName }[] = [
   { id: 'map', name: 'Explore', icon: 'town' },
   { id: 'town', name: 'Citizens', icon: 'people' },
@@ -17,7 +19,19 @@ const views: { id: View; name: string; icon: IconName }[] = [
   { id: 'cognition', name: 'Minds', icon: 'mind' },
   { id: 'steering', name: 'Participate', icon: 'leaf' },
 ];
+/**
+ * Route entry only: `/ui/society` (or `#society`) renders the read-only society microscope.
+ * Everything else is the canonical town view, unchanged below.
+ */
 export function App({ client }: { client: TownClient }) {
+  return isSocietyPath(window.location.pathname, window.location.hash) ? (
+    <SocietyApp />
+  ) : (
+    <TownApp client={client} />
+  );
+}
+
+function TownApp({ client }: { client: TownClient }) {
   const state = useSyncExternalStore(client.subscribe, client.getSnapshot),
     map = useRef<MapHandle | null>(null);
   const places = Object.values(state.town.locations),

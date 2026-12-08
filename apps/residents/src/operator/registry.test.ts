@@ -38,6 +38,7 @@ describe('operator command registry', () => {
         'serve',
         'verify',
         'verify-journal',
+        'vitality',
       ].sort(),
     );
     expect(operatorCommand('not-a-command')).toBeUndefined();

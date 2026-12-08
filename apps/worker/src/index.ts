@@ -11,6 +11,33 @@ export * from './aivilizationWorldPolicies';
 export * from './openSociety/types';
 export * from './openSociety/catalog';
 export { residentActivityStage, type ActivityStageView } from './openSociety/body/activityStage';
+/**
+ * The `vitality-v1` analysis is published by `@aivilization/observability`. It is re-exported here
+ * for the operator CLI, which may import only this app; the read side's own modules import the
+ * published package directly.
+ */
+export {
+  computeVitalityComparison,
+  computeVitalityReport,
+  VITALITY_INDICATOR_IDS,
+  VITALITY_REPORT_VERSION,
+  vitalityComparisonDigest,
+  vitalityReportDigest,
+  type VitalityBrainLedgerView,
+  type VitalityComparisonReport,
+  type VitalityComponent,
+  type VitalityEmploymentPoint,
+  type VitalityEmploymentSector,
+  type VitalityEvidenceGrade,
+  type VitalityIndicator,
+  type VitalityIndicatorId,
+  type VitalityInput,
+  type VitalityMeasurement,
+  type VitalityReport,
+  type VitalityResidentDriven,
+  type VitalitySource,
+  type VitalityWealthPoint,
+} from '@aivilization/observability';
 export {
   capabilityFunctionName,
   residentCapabilityRoute,

@@ -10,7 +10,13 @@ import type { parseArgs } from 'node:util';
  * command module.
  */
 export const OPERATOR_OPTIONS = {
-  root: { type: 'string', default: '.local/open-residents' },
+  // `vitality` compares several towns; every other command refuses a repeated `--root`.
+  root: {
+    type: 'string',
+    multiple: true,
+    default: ['.local/open-residents'] as string[],
+  },
+  out: { type: 'string' },
   // Defaults applied by init: with --definition, absent means "what the definition says".
   count: { type: 'string' },
   definition: { type: 'string' },

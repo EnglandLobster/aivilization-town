@@ -14,6 +14,7 @@ import { runCommand } from './run';
 import { serveCommand } from './serve';
 import { verifyCommand } from './verify';
 import { verifyJournalCommand } from './verifyJournal';
+import { vitalityCommand } from './vitalityCommand';
 
 /**
  * `--help`: every command's own help block, in reading order, between one header and one footer.
@@ -37,6 +38,7 @@ export const OPERATOR_HELP =
     ...reportCommand.help,
     ...definitionCommand.help,
     ...metricsCommand.help,
+    ...vitalityCommand.help,
     ...experimentCommand.help,
     ...verifyCommand.help,
     ...registerConstructionSiteCommand.help,

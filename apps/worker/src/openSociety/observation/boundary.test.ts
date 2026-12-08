@@ -36,16 +36,22 @@ const eslint = new ESLint({
   overrideConfigFile: join(repoRoot, 'eslint.config.js'),
 });
 const restrictedAt = async (filePath: string, source: string) => {
-  const results = await eslint.lintText(source, {
-    filePath,
-    warnIgnored: true,
-  });
-  const messages = results[0]?.messages ?? [];
-  const fatal = messages.find((message) => message.fatal === true);
-  if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
-  const ignored = messages.find((message) => message.message.includes('ignored'));
-  if (ignored !== undefined) throw new Error(`eslint-ignored:${ignored.message}`);
-  return messages.filter((message) => message.ruleId === 'no-restricted-imports');
+  const previous = process.cwd();
+  if (previous !== repoRoot) process.chdir(repoRoot);
+  try {
+    const results = await eslint.lintText(source, {
+      filePath: join(repoRoot, filePath),
+      warnIgnored: true,
+    });
+    const messages = results[0]?.messages ?? [];
+    const fatal = messages.find((message) => message.fatal === true);
+    if (fatal !== undefined) throw new Error(`eslint-fatal:${fatal.message}`);
+    const ignored = messages.find((message) => message.message.includes('ignored'));
+    if (ignored !== undefined) throw new Error(`eslint-ignored:${ignored.message}`);
+    return messages.filter((message) => message.ruleId === 'no-restricted-imports');
+  } finally {
+    if (process.cwd() !== previous) process.chdir(previous);
+  }
 };
 
 describe('read-side import boundary', () => {

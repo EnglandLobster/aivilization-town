@@ -39,26 +39,14 @@ started with `--llm-mode deterministic`.
 
 ## How to change things safely
 
-- The test suite (1200+ tests) is the specification of the canonical
-  behavior. If your change turns tests red, either the old behavior was a
-  bug (say so in the PR and update the tests deliberately) or your change
-  is wrong. Never weaken an assertion just to go green.
-- **Coverage gate.** CI runs `pnpm test:coverage` and fails below 80% on
-  lines, statements, functions, and branches (workspace-wide, measured by
-  `@vitest/coverage-v8`). Thresholds are a ratchet: they may only move up.
-  Coverage is a floor for "untested code", not a quality proof — weak
-  assertions with high line coverage are still reviewable defects. Keep
-  `pnpm test` (fast, no instrumentation) for the local dev loop.
-- World-authoritative commands live in `packages/world/src/handlers/` (one module per domain area,
-  never in the `agentActions.ts` dispatch seam); cognition lives in `packages/agent-runtime`;
-  social/institution models live in `packages/society`. Domain packages contain pure types and pure
-  functions only — side effects belong to the application layer (handlers, authority, materializers).
-  Keep that DDD layering.
-- Experimental features ship behind a single registration in
-  `apps/worker/src/experimentalFeatures.ts` (drives CLI flag, env var, manifest declaration, and the
-  policies factory) and default to off.
-- Durable payloads and events are append-compatible only: add optional
-  fields, never repurpose or remove existing ones without a migration plan.
+- The test suite is the specification of the canonical behavior. If your change turns tests red,
+  either the old behavior was a bug (say so in the PR and update the tests deliberately) or your
+  change is wrong. Never weaken an assertion just to go green.
+- CI also runs `pnpm test:coverage`; its thresholds in `vitest.config.ts` are a ratchet that may only
+  move up. Coverage is a floor, not a quality proof.
+- Architecture, layering, determinism and accounting rules are enforced by `pnpm check` where they
+  can be; the judgment rules that checks cannot catch are in `AGENTS.md`. Read it before adding a
+  domain concept.
 - Commit messages follow the repo's conventional style
   (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`).
 

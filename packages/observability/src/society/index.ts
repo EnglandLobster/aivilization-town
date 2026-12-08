@@ -14,7 +14,7 @@
  * - `vitality-v1` — the fourteen vitality signs, with evidence grades and cross-seed comparison.
  *
  * Contracts version by adding a new name, never by changing this one's meaning
- * (`AGENTS.md` §2.4).
+ * (`AGENTS.md` §6).
  */
 export * from './sectors';
 export * from './observationFacts';

@@ -2190,7 +2190,7 @@ function appendLifecycleSettlementEvents(input: {
   // book operations), void open social matters with the neutral closure, and
   // report the estate summary for the terminal event. The circulating
   // balance burns with the terminal event's reducer (out of the town
-  // economy, AGENTS.md §7 category 3).
+  // economy, AGENTS.md §5 category 3).
   const emitDepartureLiquidation = (
     agent: WorldAgentState,
     job: string | null,
@@ -3649,7 +3649,7 @@ function createWeatherTransitionSeed(input: {
 
 /**
  * Emits one TownDayPhaseChanged per phase start crossed by this advance,
- * never merging multiple crossed phases into one event (AGENTS.md §6: a
+ * never merging multiple crossed phases into one event (AGENTS.md §4: a
  * stateful cadence effect replays boundary by boundary). The phase timeline
  * is a pure function of the simulation clock and the calendar policy table —
  * no RNG, no carried state — so every partition advancing the same clock with

@@ -154,7 +154,7 @@ export function createWorldDecisionContextFromProjection(input: {
   if (agent === undefined) {
     throw new Error(`cannot create world decision context for unknown agent ${input.agentId}`);
   }
-  // Identity view (AGENT_CONTEXT_DESIGN.md §4 right 1): the citizen's own
+  // Identity view: the citizen's own
   // name, sanitized at this boundary — the society directory has always
   // exposed other agents' names while the agent itself stayed anonymous.
   const displayName = sanitizeDecisionDisplayName(agent.registration?.displayName);

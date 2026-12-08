@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 /**
- * The canary (AGENTS.md §2.4 item 3, RFC D5): analysis is shown to people, never fed back into a
+ * The canary (AGENTS.md §3, RFC D5): analysis is shown to people, never fed back into a
  * resident's world. A unique marker is injected through the real production provider seam on a
  * live resident server; `/observer/v1/*` must show it, while the same running town's wake context,
  * tool table, guide/signposts and nearby view must not.

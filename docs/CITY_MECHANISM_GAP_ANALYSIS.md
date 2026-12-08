@@ -67,7 +67,7 @@
 - 仍缺：出生/家庭/household（S4 缓做）、殡葬/丧亲、迁入家庭/教育层结构，
   以及病死率对医疗服务质量的连续联动。
   （2026-08-14 更新：CS2 拆包证实幸福感是其社会模拟总线——驱动迁出/犯罪/毕业，
-  见 `docs/reports/CS2_SOCIAL_AND_GAMEPLAY_GAP_ANALYSIS.md` P1/P3。）
+  见 CS2 社会与玩法差距分析（报告未入库） P1/P3。）
 
 ### E. 宏观治理与财政（最小玩法闭环已落地）
 
@@ -108,9 +108,8 @@
 
 ## 经济系统改造进展（2026-08-13，已落地）
 
-对标 Cities: Skylines II 反编译分析（`docs/reports/CS2_ECONOMY_SYSTEM_ANALYSIS.md`、
-`docs/reports/CS2_VS_OUR_ECONOMY_COMPARISON.md`），E 节（宏观治理与财政）已从零推进到基本闭环，
-全部按 `docs/ECONOMY_DDD_ARCHITECTURE.md` 的 DDD 边界落地：
+对标 Cities: Skylines II 反编译分析（CS2 经济系统分析与对比报告，未入库），E 节（宏观治理与财政）已从零推进到基本闭环，
+全部按 `AGENTS.md` 的 DDD 边界落地：
 
 - **货币会计闭环**：mint/burn/transfer 三分类不变量（`packages/world/src/moneyAccounting.test.ts`），
   工资/住宅升级/维护/医疗/教育全部归入口径；`packages/economy/src/accounting.ts` 复式记账。
@@ -221,7 +220,7 @@ E 的税率/预算/补贴已经是参与者和合资格 Agent 可调的权威命
 
 ### 社会模拟总线进展（2026-08-15，P1–P3 已落地）
 
-对标 `CS2_SOCIAL_AND_GAMEPLAY_GAP_ANALYSIS.md` §4 的 P1–P3，三阶段全部按
+对标 CS2 社会与玩法差距分析 §4 的 P1–P3，三阶段全部按
 "flag 先行 → 确定性/replay/幂等三关 → authority 结算"落地，默认全关：
 
 - **P1 幸福感权威状态变量**（`--town-wellbeing`）：`society/wellbeing.ts` 纯决策函数
@@ -237,13 +236,13 @@ E 的税率/预算/补贴已经是参与者和合资格 Agent 可调的权威命
   （credit 领域新增 `decideLiquidateDeceasedCustomer`：贷款冲销/存款没收均为
   纯账面操作、moneySupply 不变；流通余额销毁入 external/death-estate、
   moneySupply 等额下降；未决求职/考试申请与未决事项随死亡取消）。
-  账本冲击论证：死亡是 AGENTS.md §7 第 3 类"移出流通"；跨分区所有权转移
+  账本冲击论证：死亡是 AGENTS.md §5 第 3 类"移出流通"；跨分区所有权转移
   携带 lifeStage/retiredAtMs。
 
 ### CS2 社会/游戏机制拆包对比（2026-08-14，新增）
 
 基于 `tools/cs2/decomp` 全量反编译，经济/教育之外的两块——**市民社会模拟**与**城市游戏机制**——
-已逐项对比并给出落地方案，详见 `docs/reports/CS2_SOCIAL_AND_GAMEPLAY_GAP_ANALYSIS.md`：
+已逐项对比并给出落地方案，详见 CS2 社会与玩法差距分析（报告未入库）：
 
 - CS2 社会模拟的枢纽是**幸福感/福祉权威状态变量**（26 因子目标值收敛），驱动迁出/犯罪/毕业；
   我们目前只有派生条件标签（`society/conditions.ts`），这是下一步第一优先级（新文档 P1）。
@@ -256,7 +255,7 @@ E 的税率/预算/补贴已经是参与者和合资格 Agent 可调的权威命
 
 ## 推进顺序建议（按 ROI，尊重确定性 event-sourcing + authority 三关：确定性/replay/幂等）
 
-> 2026-08-14 起以 `CS2_SOCIAL_AND_GAMEPLAY_GAP_ANALYSIS.md` §4 的 P1–P8 为准
+> 2026-08-14 起以 CS2 社会与玩法差距分析 §4 的 P1–P8 为准
 > （P1 幸福感 / P2 昼夜日历 / P3 生命周期 / P4 公共话语 / P5 服务短缺 / P6 治理命令面 /
 > P7 需求与人口流动 / P8 空间建造物流）。
 > **2026-08-31 进度（按 ROI 重排）：P1–P3、P4a/P4c、P4b-1（请愿）、P4d（自主冲突）、S5 双向人口流动、

@@ -7,7 +7,7 @@ import { createBranchPlan, type PrioritizedSubtask } from './planner';
 import type { WorldDecisionContext } from './worldDecisionContext';
 
 /**
- * Persona-framing drift measurement (AGENT_CONTEXT_DESIGN.md §6.5b).
+ * Persona-framing drift measurement.
  *
  * Runs the action-sequence stage against a real provider in two arms —
  * identical payloads except the persona arm's worldDecisionContext carries

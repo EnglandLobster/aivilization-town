@@ -292,6 +292,7 @@ export function makeEvent<TType extends WorldEvent['type']>(
   type: TType,
   payload: Extract<WorldEvent, { readonly type: TType }>['payload'],
 ): Extract<WorldEvent, { readonly type: TType }> {
+  // eslint-disable-next-line no-restricted-syntax -- validated envelope boundary: `type` and `payload` are tied by the signature, the generic envelope loses the link.
   return createEventEnvelope({
     id: `${input.command.id}:event:${offset}`,
     simulationId: input.command.simulationId,

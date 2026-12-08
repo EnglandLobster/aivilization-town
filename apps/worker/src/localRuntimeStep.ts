@@ -284,7 +284,7 @@ function createTickAmbientObservationMemoryInput(input: LocalWorldRuntimeStepInp
 } {
   return {
     // Explicit canonical default: ambient visibility must never fall back to
-    // an unconfigured list (fail-closed since AGENT_CONTEXT_DESIGN.md step 3).
+    // an unconfigured list (fail-closed).
     ambientObservationMemory:
       input.ambientObservationMemory ?? createCanonicalAmbientObservationMemoryRuntimeInput(),
   };

@@ -7,7 +7,7 @@ export const SOCIAL_MATTERS_POLICY_VERSION = 'social-matters-v1';
  * Opt-in via the social-matters switch: without the policy every matter
  * command is rejected and no matter state or events exist.
  *
- * ACTIVE WHEN OPTED IN (per docs/AGENT_CONTEXT_DESIGN.md §5): routing,
+ * ACTIVE WHEN OPTED IN: routing,
  * adjudication, the agent-relevant decision-context view, obligation salience,
  * autonomous objective candidates, and canonical social-matter proposals are
  * wired end to end. Without this policy the context and proposer stay absent.

@@ -256,6 +256,7 @@ export function emptyBoundaryFlowFold(): BoundaryFlowFold {
     flows: {},
     credits: 0,
     debits: 0,
+    // eslint-disable-next-line no-restricted-syntax -- Object.fromEntries cannot type a key-complete record; the map covers every category.
     byCategory: Object.fromEntries(
       BOUNDARY_FLOW_CATEGORIES.map((category) => [
         category,

@@ -96,7 +96,7 @@ export function deriveAgentAgeMs(input: {
 /**
  * Pension accrued over one settlement interval: linear in elapsed time at the
  * policy's hourly rate. Strictly additive, so merged and interval-by-interval
- * settlement agree exactly (AGENTS.md §6).
+ * settlement agree exactly (AGENTS.md §4).
  */
 export function calculatePensionAccrual(input: {
   readonly elapsedMs: number;

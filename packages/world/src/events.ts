@@ -1561,7 +1561,7 @@ export type PensionPaidPayload = {
  * A death settled at the END of a settlement interval (the agent was alive for
  * the interval's other settlements). The reducer removes the agent from the
  * projection and burns the estate's circulating currency — a destruction out
- * of circulation (AGENTS.md §7 category 3), reducing moneySupply by
+ * of circulation (AGENTS.md §5 category 3), reducing moneySupply by
  * `estate.burnedCurrency` with the death estate as the counterpart record.
  * Inventory items perish with the holder (recorded for observability, no
  * currency effect). Bank positions settle through the companion
@@ -1595,7 +1595,7 @@ export type AgentDiedPayload = {
  * A happiness-driven departure settled at the END of a settlement interval
  * (town-migration-v2+, CS2 NotHappy): the agent was alive for the interval's
  * other settlements, then left town. The reducer removes the agent exactly
- * like a death — the estate accounting is shared (AGENTS.md §7 category 3:
+ * like a death — the estate accounting is shared (AGENTS.md §5 category 3:
  * the departing agent's circulating currency moves out of the town economy,
  * moneySupply falls by estate.burnedCurrency with the out-migration
  * counterpart recorded).

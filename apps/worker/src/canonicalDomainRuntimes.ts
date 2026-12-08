@@ -1335,8 +1335,8 @@ export type CanonicalActionProposal =
  * Runtime mirror of the canonical proposal command types. `satisfies` pins it
  * to the union (no invented types); the exhaustive flag below fails to compile
  * when a new union member is not mirrored here. The reactive-correction
- * whitelist must cover every entry (AGENT_CONTEXT_DESIGN.md §5 whitelist
- * reconciliation) — enforced by test in canonicalDomainRuntimes.test.ts.
+ * whitelist must cover every entry — enforced by test in
+ * canonicalDomainRuntimes.test.ts.
  */
 export const CANONICAL_ACTION_PROPOSAL_COMMAND_TYPES = [
   'AgentEat',
@@ -1403,7 +1403,7 @@ export function createLocationAwareActionProposerPolicyManifest() {
 
 /**
  * Versioned gates for the banking domain's deterministic loan proposal
- * (AGENT_CONTEXT_DESIGN.md §5: rigid conditions — never "has credit, takes
+ * (rigid conditions — never "has credit, takes
  * credit"). The macro backstop is the credit domain's reserve-ratio
  * constraint; this policy only governs when the proposer nominates a loan.
  */

@@ -97,8 +97,8 @@ export function createAmbientObservationMemoryRecords(input: {
       (event) =>
         // Fail-closed: an unconfigured visibility list observes nothing. The
         // previous default-allow behavior let non-canonical runtimes fan out
-        // every convertible event type (AGENT_CONTEXT_DESIGN.md §4 right 3
-        // precondition fix); composition roots must pass the list explicitly.
+        // every convertible event type; composition roots must pass the list
+        // explicitly.
         input.visibleEventTypes !== undefined && input.visibleEventTypes.includes(event.type),
     );
   const records = visibleEvents.flatMap((event) =>

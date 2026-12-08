@@ -2,8 +2,8 @@ import type { AgentId } from '@aivilization/sim-core';
 import type { WorldEvent } from './events';
 
 /**
- * Town pulse ring (AGENT_CONTEXT_DESIGN.md §4 right 3, independent-section
- * path): a bounded, deterministic read-model of recent town-wide occurrences
+ * Town pulse ring (independent-section path): a bounded, deterministic
+ * read-model of recent town-wide occurrences
  * — deaths, departures, arrivals, petition thresholds, weather shifts,
  * enterprise openings and closures — maintained by the projection reducer
  * purely for the per-agent "town news" context section. It is deliberately

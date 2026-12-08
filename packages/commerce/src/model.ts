@@ -640,8 +640,8 @@ function sameOfferTerms(a: Offer, b: Offer): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   keys.delete('shelf');
   for (const key of keys) {
-    const x = (a as unknown as Record<string, unknown>)[key];
-    const y = (b as unknown as Record<string, unknown>)[key];
+    const x = (a as Readonly<Record<string, unknown>>)[key];
+    const y = (b as Readonly<Record<string, unknown>>)[key];
     if ((typeof x === 'object' && x !== null) || (typeof y === 'object' && y !== null)) {
       if (JSON.stringify(x) !== JSON.stringify(y)) return false;
     } else if (x !== y) return false;

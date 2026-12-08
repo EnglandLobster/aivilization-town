@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 /**
- * The read side never flows back (AGENTS.md §2.4 item 3). These are real ESLint runs against the
+ * The read side never flows back (AGENTS.md §3). These are real ESLint runs against the
  * repository's own config, at paths that config actually covers: a rule that only looks right in
  * the config but never fires would pass a config-shape assertion and fail the town.
  * The repository root is found from the process working directory first (CI and coverage may run

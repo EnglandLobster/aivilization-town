@@ -4025,7 +4025,7 @@ export function resolveAgentAgeAnchorMs(agent: WorldAgentState): number {
 /**
  * Shared reducer effect of a permanent departure (death or out-migration):
  * remove the agent, cancel their pending applications, and move the estate's
- * circulating currency out of the town economy (AGENTS.md §7 category 3;
+ * circulating currency out of the town economy (AGENTS.md §5 category 3;
  * inventory perishes/travels with the holder, no currency effect).
  */
 function applyAgentDeparture(

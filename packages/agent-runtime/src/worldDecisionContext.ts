@@ -17,8 +17,7 @@ export type WorldDecisionAgentContext = {
    * {@link sanitizeDecisionDisplayName} (control characters stripped,
    * whitespace collapsed, hard length cap) so free-text registration data can
    * never become a prompt-injection surface. The agent previously saw every
-   * other citizen's name in the society directory but never its own —
-   * docs/AGENT_CONTEXT_DESIGN.md §3 problem 1.
+   * other citizen's name in the society directory but never its own.
    */
   readonly displayName?: string;
   readonly physiology: {
@@ -147,8 +146,7 @@ export type WorldDecisionAgentContext = {
    * separate entries ('outgoing' = my disposition toward them, 'incoming' =
    * theirs toward me) so no aggregation semantics are invented; narrative
    * interaction summaries deliberately stay out (they live in memory) to
-   * avoid triple-representing the same relation —
-   * docs/AGENT_CONTEXT_DESIGN.md §4 right 2.
+   * avoid triple-representing the same relation.
    */
   readonly relations?: readonly WorldDecisionRelationContext[];
   readonly job: string | null;
@@ -704,8 +702,7 @@ export type WorldDecisionContext = {
    * bounded pulse ring, newest first, capped at
    * {@link DECISION_TOWN_PULSE_MAX_COUNT} within a
    * {@link DECISION_TOWN_PULSE_WINDOW_DAYS}-day window. Hearsay by nature —
-   * citizens learn town news by hearing it, not by omniscience
-   * (docs/AGENT_CONTEXT_DESIGN.md §4 right 3).
+   * citizens learn town news by hearing it, not by omniscience.
    */
   readonly townPulse?: readonly WorldDecisionTownPulseEntry[];
   readonly society?: WorldDecisionSocietyContext;
@@ -916,8 +913,7 @@ export function createWorldDecisionContextTrace(
  * Version of the read-path context view (identity hygiene rules, section
  * caps, framing composition). It changes LLM inputs and therefore behavior
  * trajectories, but never settlement or event replay, so it deliberately
- * does NOT occupy a domain policyVersion slot —
- * docs/AGENT_CONTEXT_DESIGN.md §4 right 5.
+ * does NOT occupy a domain policyVersion slot.
  */
 export const WORLD_DECISION_CONTEXT_VIEW_VERSION = 'world-decision-context-view-v18';
 
@@ -927,8 +923,7 @@ export const DECISION_FREE_TEXT_MAX_LENGTH = 64;
 /**
  * Cap for the agent's own relations section. Deliberately aligned with the
  * agent-cycle memory retrieval limit (8): relations carry the structured
- * facts, memory retrieval keeps the narratives — one quota each, no overlap
- * (docs/AGENT_CONTEXT_DESIGN.md §4 right 2 dedup rule).
+ * facts, memory retrieval keeps the narratives — one quota each, no overlap.
  */
 export const DECISION_RELATIONS_MAX_COUNT = 8;
 
@@ -937,7 +932,7 @@ export const DECISION_RELATIONS_MAX_COUNT = 8;
  * Local-partition entries stay uncapped (they are the agent's actual
  * neighbors); foreign matter counterparts enter first, then relation-backed
  * counterparts strongest first. The exported name is retained for public API
- * compatibility (docs/AGENT_CONTEXT_DESIGN.md §7 step 2, K=16).
+ * compatibility (K=16).
  */
 export const DECISION_SOCIETY_FOREIGN_RELATED_MAX_COUNT = 16;
 
@@ -1042,9 +1037,8 @@ export function describeCitizenFraming(agent: WorldDecisionAgentContext): string
 
 /**
  * Wrap a stage's neutral module system prompt with the citizen framing for
- * persona-style stages (action sequence, social dialogue, daily planning —
- * docs/AGENT_CONTEXT_DESIGN.md §6.1). Without a framing the module prompt is
- * returned untouched, so non-persona runs and legacy contexts are unaffected.
+ * persona-style stages (action sequence, social dialogue, daily planning).
+ * Without a framing the module prompt is returned untouched, so non-persona runs and legacy contexts are unaffected.
  */
 export function composePersonaSystemPrompt(input: {
   readonly framing: string | null;

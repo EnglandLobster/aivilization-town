@@ -3,14 +3,14 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 /**
- * The workspace dependency graph (AGENTS.md §4): for each package and app, the workspace packages
- * its source may import. Dependencies point downward; an import of anything else is an error, so a
- * domain package cannot reach `world`, `content`, the cognitive layer or an app, and no package can
- * reach an app. Adding an edge is a decision: change this table and AGENTS.md §4 together.
+ * The workspace dependency graph: for each package and app, the workspace packages its source may
+ * import. Dependencies point downward; an import of anything else is an error, so a domain package
+ * cannot reach `world`, `content`, the cognitive layer or an app, and no package can reach an app.
+ * Adding an edge is a decision: say why in the commit.
  *
- * Town-definition refactor (specs/TOWN_DEFINITION_REFACTOR.md): "what this town is" reaches domain
- * code as arguments, never as a module-global import of the content tables. Only `content`'s
- * consumers above the domain layer list it; tests anywhere may import it (`TESTS_MAY_IMPORT`).
+ * "What this town is" reaches domain code as arguments, never as a module-global import of the
+ * content tables (specs/TOWN_DEFINITION_REFACTOR.md). Only `content`'s consumers above the domain
+ * layer list it; tests anywhere may import it (`TESTS_MAY_IMPORT`).
  */
 /** @type {Record<string, readonly string[]>} */
 const WORKSPACE_LAYERS = {
@@ -93,7 +93,7 @@ const TESTS_MAY_IMPORT = ['content'];
 const TEST_FILES = ['**/*.test.ts', '**/*.test.tsx'];
 
 /**
- * The read side never flows back (AGENTS.md §2.4 item 3, §3 observation context). The observer
+ * The read side never flows back (AGENTS.md §3). The observer
  * ACLs (`observation/`) and the vitality analysis (`vitality/`) only read committed facts; a
  * write-side or resident-side module that imported them could act on an observer's analysis, and a
  * resident-facing module could leak it into a context, a tool result, a signpost or "who is here".
@@ -113,7 +113,7 @@ const READ_SIDE_IMPORT_PATTERNS = [
       '**/observer/**',
     ],
     message:
-      'The read side never flows back (AGENTS.md §2.4): write-side and resident-side modules may not import observation/, vitality/ or the observer bridge. Read the published contracts from @aivilization/observability instead.',
+      'The read side never flows back (AGENTS.md §3): write-side and resident-side modules may not import observation/, vitality/ or the observer bridge. Read the published contracts from @aivilization/observability instead.',
   },
 ];
 /** The adapter/composition seams allowed to reach the observer bridge, but not observation/vitality. */
@@ -132,6 +132,98 @@ const READ_SIDE_DIRECTORIES = {
   'apps/worker': ['apps/worker/src/openSociety/observation/**'],
   'apps/residents': ['apps/residents/src/observation/**', 'apps/residents/src/observer/**'],
 };
+
+/**
+ * The pure layer: domain packages, the authority primitives, `world` and the `content` data. Their
+ * decisions and appliers must give the same result on replay, so their source may not read the
+ * wall clock, draw randomness, read the environment, schedule timers, log, or reach the network or
+ * the file system. Time comes from the simulation clock and randomness from seeded RNG, both as
+ * arguments; I/O belongs to the apps. `as unknown as` hides a domain type error: the few validated
+ * envelope boundaries carry an `eslint-disable-next-line ... -- reason`.
+ */
+const PURE_LAYER = [
+  'packages/authority',
+  'packages/economy',
+  'packages/credit',
+  'packages/society',
+  'packages/enterprise',
+  'packages/commerce',
+  'packages/collaboration',
+  'packages/information',
+  'packages/materials',
+  'packages/premises',
+  'packages/governance',
+  'packages/memory',
+  'packages/world',
+  'packages/content',
+];
+/** Adapter files inside a pure package that own its file I/O (named here, nowhere else). */
+const PURE_LAYER_IO_ADAPTERS = ['packages/memory/src/fileRepositories.ts'];
+const PURE_LAYER_MESSAGE =
+  'The pure layer (domain packages, authority, world, content) must replay deterministically and do no I/O (AGENTS.md §4): take time, randomness and configuration as arguments; I/O belongs to the apps.';
+const PURE_LAYER_IO_MODULES = [
+  'fs',
+  'fs/promises',
+  'child_process',
+  'http',
+  'https',
+  'http2',
+  'net',
+  'tls',
+  'dgram',
+  'dns',
+  'os',
+  'readline',
+  'worker_threads',
+  'cluster',
+].flatMap((name) => [name, `node:${name}`]);
+const PURE_LAYER_IMPORT_PATHS = [
+  ...PURE_LAYER_IO_MODULES.map((name) => ({ name, message: PURE_LAYER_MESSAGE })),
+  ...['crypto', 'node:crypto'].map((name) => ({
+    name,
+    importNames: ['randomUUID', 'randomBytes', 'randomInt', 'getRandomValues'],
+    message: PURE_LAYER_MESSAGE,
+  })),
+];
+const pureLayerRules = () => ({
+  files: PURE_LAYER.map((dir) => `${dir}/src/**/*.ts`),
+  ignores: TEST_FILES,
+  rules: {
+    'no-restricted-globals': [
+      'error',
+      ...[
+        'process',
+        'setTimeout',
+        'setInterval',
+        'setImmediate',
+        'queueMicrotask',
+        'fetch',
+        'performance',
+        'console',
+      ].map((name) => ({ name, message: PURE_LAYER_MESSAGE })),
+    ],
+    'no-restricted-properties': [
+      'error',
+      { object: 'Date', property: 'now', message: PURE_LAYER_MESSAGE },
+      { object: 'Math', property: 'random', message: PURE_LAYER_MESSAGE },
+      { object: 'crypto', property: 'randomUUID', message: PURE_LAYER_MESSAGE },
+      { object: 'crypto', property: 'getRandomValues', message: PURE_LAYER_MESSAGE },
+    ],
+    'no-restricted-syntax': [
+      'error',
+      {
+        selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+        message: PURE_LAYER_MESSAGE,
+      },
+      {
+        selector:
+          "TSAsExpression[expression.type='TSAsExpression'][expression.typeAnnotation.type='TSUnknownKeyword']",
+        message:
+          '`as unknown as` hides a domain type error. Fix the type, or mark a validated envelope boundary with `// eslint-disable-next-line no-restricted-syntax -- reason`.',
+      },
+    ],
+  },
+});
 
 /**
  * One `no-restricted-imports` entry per workspace directory (source, then tests), and a check at
@@ -165,17 +257,19 @@ function workspaceLayerRules() {
     const outside = declared.filter((name) => !allowed.includes(name));
     if (outside.length > 0)
       throw new Error(
-        `${dir}/package.json declares @aivilization/{${outside.join(',')}}, which WORKSPACE_LAYERS in eslint.config.js does not allow (AGENTS.md §4).`,
+        `${dir}/package.json declares @aivilization/{${outside.join(',')}}, which WORKSPACE_LAYERS in eslint.config.js does not allow.`,
       );
   }
   /**
    * @param {string} dir
    * @param {readonly string[]} allowed
    * @param {Array<{group: string[], message: string}>} extra
+   * @param {Array<{name: string, message: string, importNames?: string[]}>} paths
    */
-  const restriction = (dir, allowed, extra = []) => [
+  const restriction = (dir, allowed, extra = [], paths = []) => [
     'error',
     {
+      paths,
       patterns: [
         ...extra,
         {
@@ -189,7 +283,7 @@ function workspaceLayerRules() {
             allowed.length === 0
               ? 'no workspace package'
               : allowed.map((n) => `@aivilization/${n}`).join(', ')
-          } (WORKSPACE_LAYERS in eslint.config.js, AGENTS.md §4; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
+          } (WORKSPACE_LAYERS in eslint.config.js; content reaches domain code as arguments, specs/TOWN_DEFINITION_REFACTOR.md).`,
         },
         {
           group: [
@@ -210,20 +304,27 @@ function workspaceLayerRules() {
   ];
   return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => {
     const readSideDirs = READ_SIDE_DIRECTORIES[dir] ?? [];
+    const pure = PURE_LAYER.includes(dir);
+    const ioAdapters = PURE_LAYER_IO_ADAPTERS.filter((file) => file.startsWith(`${dir}/`));
     return [
       {
         // Every source file keeps the workspace layer table. Only non-read-side files also get the
         // read-side ban, so the ACLs cannot reach upward while still being able to read themselves.
         files: [`${dir}/{src,client}/**/*.{ts,tsx}`],
-        ignores: [...TEST_FILES, ...readSideDirs],
+        ignores: [...TEST_FILES, ...readSideDirs, ...ioAdapters],
         rules: {
           'no-restricted-imports': restriction(
             dir,
             allowed,
             readSideDirs.length === 0 ? [] : READ_SIDE_IMPORT_PATTERNS,
+            pure ? PURE_LAYER_IMPORT_PATHS : [],
           ),
         },
       },
+      ...ioAdapters.map((file) => ({
+        files: [file],
+        rules: { 'no-restricted-imports': restriction(dir, allowed) },
+      })),
       ...readSideDirs.map((glob) => ({
         files: [glob],
         ignores: [...TEST_FILES],
@@ -271,6 +372,8 @@ export default tseslint.config(
       '.claude/**',
     ],
   },
+  // A disable comment that no longer suppresses anything is dead text: remove it.
+  { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -289,6 +392,7 @@ export default tseslint.config(
     },
   },
   ...workspaceLayerRules(),
+  pureLayerRules(),
   {
     files: [
       'scripts/**/*.mjs',

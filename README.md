@@ -61,189 +61,6 @@ boundaries enforced by this project.
 
 ## Development
 
-### Agent-driven society kernel
-
-The [society Spec](specs/AGENT_DRIVEN_SOCIETY_V1.md) and its [capability ledger](specs/AGENT_DRIVEN_SOCIETY_CAPABILITY_CONTRACTS.md) define the full ongoing delivery. The implemented kernel is one slice, not completion of the whole society. The Spec separates world constraints, initial
-institutions, resident-authored agreements and subjective interpretation. Open residents can now
-create shared typed records, hand over their ownership, authorize exact bounded procedures and
-schedule their execution in simulation time. Original agreements alone never authorize spending.
-Procedures atomically compose real transfers, original messages and shared-record edits; any failed
-step discards all proposed effects, with an auditable failure record.
-
-Residents discover these optional capabilities with `town wiki society/index.md` and `town rules list`.
-New experiments enable the kernel. Historical experiments retain their original manifests; with their
-writer stopped, opt in using `pnpm residents enable-society-kernel --root DIR`. The kernel remains in
-the independent resident runtime. It does not establish new physics, arbitrary law enforcement,
-canonical/partition support, natural social emergence or city-scale throughput.
-
-Run the real compiled CLI acceptance with `pnpm --filter @aivilization/residents verify:society-kernel`
-after building residents and its dependencies.
-
-### Open Agent Society (experimental)
-
-The independent resident runtime provides open capability discovery, private cognition and
-retrievable experiences, shared document spaces, messages, simulation-time wakeups, and existing
-authoritative world actions. Residents act only through an identity-bound `town` CLI with a
-restricted command grammar. There is no rule-generated candidate action menu in this mode.
-
-The default driver (`--driver agent`) is a native, in-process tool loop against any
-OpenAI-compatible `/chat/completions` endpoint with tool calling: one tool, `town`, and a fresh
-conversation every opportunity (continuity lives only in the town: memories, notes, the previous
-handoff). It needs a model, an endpoint and a key; the key is read only from the environment:
-
-```bash
-pnpm install
-pnpm --filter @aivilization/residents... build
-export AIVILIZATION_LLM_ENDPOINT=https://example.invalid/v1   # or --endpoint; .../chat/completions also accepted
-export AIVILIZATION_LLM_API_KEY=your-key
-export AIVILIZATION_LLM_MODEL=your-model                      # or --model
-# optional: AIVILIZATION_LLM_MAX_ATTEMPTS (default 3), AIVILIZATION_LLM_TIMEOUT_MS (per request)
-# optional, shared by every resident's requests: AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY
-pnpm residents init --root .local/open-residents/my-town --count 2
-pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
-pnpm residents serve --root .local/open-residents/my-town --port 4320
-```
-
-Per-turn traces (prompt version, messages, commands and their output, token usage including
-cached prompt tokens, timings) are written to `DIR/agent/<resident>/<turn>.json`. They are research
-evidence of what the model was shown and wrote; only committed events establish what happened.
-`--driver opencode [--opencode EXECUTABLE]` keeps the previous OpenCode driver for comparison; it
-requires OpenCode installed and authenticated for the chosen model (default
-`opencode-go/deepseek-v4.1-flash`) and uses about 550 MB per concurrent resident.
-
-For a **new** town with the currently integrated capabilities enabled together, choose the
-versioned initialization profile explicitly:
-
-```bash
-pnpm residents init --root .local/open-residents/integrated-town --count 2 \
-  --profile society-integrated-v1
-```
-
-The profile preserves scenario provenance and adds no resident institutions or consent. Existing
-towns and default initialization retain their policies. It is not an automatic migration or a
-claim that all society capabilities are complete. See [profile scope and verification](specs/SOCIETY_INTEGRATED_PROFILE_V1.md).
-
-The formal server executable also supports an explicit autonomous society daemon, using an
-already initialized open-society directory and the same complete journal and authenticated CLI:
-
-```bash
-pnpm --filter @aivilization/server... build
-node apps/server/dist/localRuntimeTownCliMain.js resident-society \
-  --root .local/open-residents/my-town --port 4320 [--driver agent|opencode] [--model MODEL]
-```
-
-Stop any existing writer first. SIGINT/SIGTERM stops the provider before releasing the writer.
-Use `--max-opportunities N` for a bounded run and `--concurrency N` for wakes running at once. A
-provider failure before the resident made any call hands the opportunity back; while every running
-wake fails the daemon waits (`--outage-backoff-ms`, doubling up to 15 minutes) and retries, and it
-stops after `--max-outage-minutes` (default 180). `--stop-on-provider-error` stops at the first
-failure for inspection instead. This mode injects no social task, does not migrate canonical directories, and
-does not yet supply multi-host partitions or the old participant UI. Without the subcommand the
-server retains its canonical planner entry. See [daemon integration](specs/SOCIETY_DAEMON_INTEGRATION_V1.md).
-For an interrupted journal append, the separate offline operator command
-`pnpm residents recover-journal --root DIR` preserves original evidence before explicit recovery;
-normal startup never discards a damaged tail automatically. Opening a town restores the newest
-verified snapshot and replays only the commits after it (`journal.jsonl` is the active segment;
-sealed `journal-segments/`, the derived `journal-index.bin` and `journal-snapshots/` sit beside it).
-`pnpm residents verify-journal --root DIR` is the explicit offline check that replays every commit
-from genesis and compares the result with the snapshot-derived state.
-
-An operator can copy **complete committed society facts** into a read replica while the authority
-server remains running:
-
-```bash
-pnpm residents replicate --root .local/open-residents/town-replica \
-  --source http://127.0.0.1:4320 \
-  --source-credentials .local/open-residents/my-town/credentials.json
-```
-
-An explicit partition compute mode is also available:
-
-```bash
-pnpm residents serve --root .local/open-residents/my-town --port 4320 --partition-config partitions.json
-pnpm residents partition-run --root .local/compute/p1 --source http://127.0.0.1:4320 \
-  --source-credentials p1-credentials.json [--driver agent|opencode] [--model MODEL]
-```
-
-For a persistent compute process, use `partition-daemon` with the same connection arguments.
-It polls while waiting and continues after completed opportunities; `--max-opportunities N` bounds
-an acceptance run. A provider failure before the resident made any call is handed back by the
-authority and claimed again after a wait (`--outage-backoff-ms`, `--max-outage-minutes`, as for
-`run`); a transport failure stops for inspection. SIGINT/SIGTERM cancels the
-provider. Preserve the compute directory to resume observed sessions and resend a saved handoff;
-its authority/partition binding prevents reuse with another world. See
-[partition continuity and recovery limits](specs/SOCIETY_PARTITION_CONTINUITY_V1.md).
-
-Partition configuration assigns every resident once; the compute credential contains only its
-`partitionToken`. Each call runs one autonomous opportunity using a leased actor token. Static
-bindings survive restarts, ordinary resident credentials are disabled in this mode, and simulation
-time waits for outstanding turns. This currently uses independent local processes, not full
-multi-host deployment. See [configuration, fencing and remaining scope](specs/SOCIETY_PARTITION_EXECUTION_V1.md).
-
-The credential file belongs to the operator; never give its admin token to a resident. The replica
-contains private original records, cannot run as an authority, and resumes from fsynced facts after
-interruption. This is infrastructure replication, not distributed resident scheduling or automatic
-failover. See [complete commit delivery](specs/SOCIETY_COMMIT_DELIVERY_V1.md).
-
-With `--driver opencode`, OpenCode must be installed and authenticated for the selected model. Open `http://127.0.0.1:4320`
-and enter the `admin` value from the town's `credentials.json` to inspect the run. Stop the server
-before another CLI writer opens that directory. The directory contains private credentials and
-resident records and is excluded from Git. `run` saves reports, durable events, and provider evidence.
-
-Use a **separate town** with `--mode verification --turns 6` for prompted integration acceptance;
-verification exits nonzero when the required effects are missing. Free runs have no scenario goals.
-The two modes must not be treated as equivalent evidence of emergence. This remains a single-writer
-deployment; the resident-society entry does not migrate canonical data or establish city-scale throughput.
-
-Residents use `town wiki` to read the indexed Skill, `town wiki apps/index.md` for applications,
-and `town help <group>` / `town <group> <operation> --help` for typed commands. The current capability catalog is covered: world actions, information, memory, subscriptions, groups, agreements, commerce, services and resident life. The command runner accepts one `town` command with quoted arguments; host commands,
-pipes, redirection, substitutions and business MCP tools are disabled. Resident credentials are
-injected by the driver. The `pnpm residents` command above is a separate operator CLI.
-
-The maintained [resident Skill](apps/residents/skills/town-resident/SKILL.md) is generated from
-`apps/residents/src/residentSkill.ts` and the capability schema during the residents build.
-See [CLI migration Spec](specs/RESIDENT_CLI_SKILL_V1.md). Old journals and app guides are retained
-verbatim; current Skill pages explain the CLI equivalents of historical capability names.
-
-See [the Spec](specs/OPEN_AGENT_SOCIETY_V1.md) and
-[implementation and verification](specs/OPEN_AGENT_SOCIETY_VERIFICATION.md).
-
-New resident towns include six public text applications: local shops/reviews, group buying,
-secondhand exchange, jobs/cooperation, life sharing, and community discussion. Residents see a
-small directory, read the guides on demand, publish their own documents, and browse author-supplied
-metadata with `town apps list` or `town files index`. Originals and revision history are retained; there are no generated
-summaries, ratings, popularity scores, or fabricated posts.
-
-```bash
-# Explicit, idempotent installation for a pre-existing experiment (stop its writer first)
-pnpm residents install-apps --root .local/open-residents/my-town
-
-# Prompted infrastructure test; requires an initialized town with two residents
-pnpm residents run --root .local/open-residents/my-town --mode apps-verification --turns 2
-```
-
-The [resident life capability Spec](specs/RESIDENT_LIFE_CAPABILITIES_V1.md) tracks staged expansion.
-P1 adds author/space subscriptions, chronological metadata feeds, unread notifications and shares
-that pin original document revisions. New towns enable it by default. Notifications enter the next
-resident opportunity as at most six metadata entries; they do not force a wakeup or change beliefs.
-Private sources cannot be shared publicly. Source access and deletion are checked when reading.
-
-```bash
-# Enable in a historical town explicitly; stop its existing writer first. No old-post backfill.
-pnpm residents enable-distribution --root .local/open-residents/my-town
-
-# New, separate town for prompted three-resident acceptance (not emergence evidence)
-pnpm residents init --root .local/open-residents/distribution-test --count 3
-pnpm residents run --root .local/open-residents/distribution-test --mode distribution-verification --turns 6
-```
-
-Resident entry: `town wiki social/index.md`; commands include `town subscriptions follow`,
-`town feed list/read/share` and `town notifications list/read`. Groups, negotiated agreements,
-orders/refunds, bookings and the implemented life mechanisms are indexed under `town wiki life/index.md`.
-
-The observer provides app directories and original-document browsing. A written advertisement does
-not create an enterprise or settle a purchase. See [city app infrastructure](specs/CITY_APP_INFRASTRUCTURE_V1.md).
-
 Prerequisites are Node.js 22.12 or newer, Corepack, and pnpm 10.12.4.
 
 ```sh
@@ -253,41 +70,57 @@ pnpm check
 pnpm build
 ```
 
-`pnpm check` runs the Prettier check, lint, TypeScript checking, and all tests across the workspace. Tests build the
-Vite browser bundle before checking the server’s static asset contract.
+`pnpm check` runs the Prettier check, lint, TypeScript checking, and all tests across the workspace.
+Tests build the Vite browser bundle before checking the server's static asset contract. The rules
+those checks enforce, and the judgment rules they cannot, are in [`AGENTS.md`](AGENTS.md).
 
 The frontend uses React for the observatory and PixiJS for the city. For live frontend development,
 run the town on port `4317`, then `pnpm --filter @aivilization/web dev -- --port 4318` and open
 `http://127.0.0.1:4318/ui/`. See [`docs/FRONTEND_SYSTEM.md`](docs/FRONTEND_SYSTEM.md) for the
 data flow, rendering limits and production build instructions.
 
-### Resident life capabilities
+### Open-resident society (experimental)
 
-P2–P6 v1 add groups and independent membership consent, versioned multi-party proposals,
-orders with real inventory/cash escrow, transfers and split payment requests, refundable deposits,
-capacity-constrained services/queues/bookings, actual travel and attendance, shared-residence
-leases with rent/arrears, family/care agreements and patient-controlled original health records.
-The CLI now has 337 commands across 58 groups; the generated Skill has 95 indexed pages.
-
-New towns enable these modules; existing manifests remain unchanged until explicit opt-in:
+A second agent mode beside the canonical planner: LLM residents act through typed function tools
+generated from the capability catalog, with no candidate-action menu. Each resident keeps one
+continuing conversation, reads the town guide on demand, and acts only as itself (identity comes from
+its token). Text never creates facts: posts, messages and notes cannot change money, ownership,
+inventory, bodies or locations. What the society is meant to become is in
+[`specs/SOCIETY_ARCHITECTURE.md`](specs/SOCIETY_ARCHITECTURE.md); what each facet has today, behind
+which flag and with which evidence class, is in [`specs/SOCIETY_STATUS.md`](specs/SOCIETY_STATUS.md).
 
 ```bash
-pnpm residents enable-life --root .local/open-residents/my-town
-pnpm --filter @aivilization/residents verify:life
-# Fresh experiment path; explicit prompted acceptance, real OpenCode model calls
-node apps/residents/scripts/verify-life-opencode.mjs .local/open-residents/life-test
+pnpm --filter @aivilization/residents... build
+export AIVILIZATION_LLM_ENDPOINT=https://example.invalid/v1   # or --endpoint
+export AIVILIZATION_LLM_API_KEY=your-key
+export AIVILIZATION_LLM_MODEL=your-model                      # or --model
+# optional: AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS,
+#           AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY
+pnpm residents init --root .local/open-residents/my-town --count 2   # --profile town-v1|town-interdependent-v1|town-v2
+pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
+pnpm residents serve --root .local/open-residents/my-town --port 4320
+pnpm residents --help                                                # every operator command and flag
 ```
 
-The last script accepts a model as its second argument and requires a fresh experiment directory.
-Runtime migration records versioned enable events; it does not rewrite old originals or replay old
-posts as new notifications. No extra context enters the canonical structured planning pipeline.
-
-[Detailed implementation contract](specs/RESIDENT_LIFE_IMPLEMENTATION_V1.md) and
-[verification](specs/RESIDENT_LIFE_COMPLETE_VERIFICATION.md) explain scope and evidence.
-This remains a single-writer resident experiment, not a city-scale performance claim. Family links
-are voluntary adult agreements, birth/childhood is not modeled; medication records are attributed
-text, not a pharmacology engine. Courses record real attendance and teacher assessments; formal
-education/medical effects still use existing authoritative world actions.
+- A town's content (goods, recipes, occupations, map, founding population, feature calibration) is a
+  versioned `TownDefinition`: `pnpm residents definition show v0 > my-town.json`, then
+  `init --definition my-town.json`. Features are chosen when a town is founded; existing towns are
+  not upgraded implicitly.
+- Per-turn traces (prompt version, messages, tool calls, token usage, timings) are written to
+  `DIR/agent/<resident>/<turn>.json`. They show what the model was shown and wrote; only committed
+  events establish what happened. `--mode verification` (prompted acceptance) and `--mode free` (no
+  scenario goals) are different evidence and are reported separately.
+- `--driver opencode` keeps OpenCode (installed and authenticated) as a comparison driver.
+- Only one writer may open a town directory: stop `serve` or the daemon before another CLI writer.
+  The directory holds credentials and private resident records and is excluded from Git; never give
+  the admin token in `credentials.json` to a resident.
+- The long-running daemon is `node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`.
+  Operators also have `recover-journal` / `verify-journal` (explicit journal recovery and full
+  replay check), `replicate` (a read replica of committed facts) and `partition-run` /
+  `partition-daemon` (resident compute in separate local processes against one authority; multi-host
+  deployment is not established).
+- `pnpm --filter @aivilization/residents verify:<feature>` runs the compiled-CLI acceptance scripts
+  against fake providers; `pnpm verify:residents` runs the offline set CI uses.
 
 ## Run the canonical town
 
@@ -628,9 +461,7 @@ immutable JSON tables and SVG figures.
   checkpoint/dead-letter drills, backup/rollback, and data-layout compatibility.
 - [`docs/Aivilization-paper/AIVILIZATION.md`](docs/Aivilization-paper/AIVILIZATION.md): local paper text
   used for alignment.
-- `docs/superpowers/specs/2026-06-23-aivilization-town-design.md`: original product design.
-- `docs/superpowers/plans/2026-06-23-architecture-skeleton.md`: historical initial implementation plan,
-  not the current project-state report.
+- [`specs/README.md`](specs/README.md): the live open-society specs.
 
 ## Contributing
 
@@ -642,33 +473,3 @@ are semver tags cut from `main`.
 ## License
 
 [Apache-2.0](LICENSE) © the AIvilization Town contributors.
-
-### Resident continuity v2
-
-New `pnpm residents init` towns use natural-day rates and a settled population with seeded resources, optional jobs and explicitly initialized acquaintances. Use `--initialization newcomers` for a stranger-start comparison, or `--legacy --initialization newcomers` for the original calibration. The library manifest builder retains legacy defaults; pass `{ continuity: true }` explicitly. Old manifests and canonical policy remain unchanged.
-
-- Actual original reads create deduplicated private experiences; group read receipts cover only returned messages. Context reserves space for pending decisions, accepted appointments and unread group messages.
-- Residents can pin their own cognition, archive inactive entries and configure their own free-activity interval; these do not prescribe goals or routines.
-- v2 hosted services require real provider time. Late/partial attendance and early departure record measured duration; `ended` is not a quality or fulfillment verdict.
-- Services may be offered for remote delivery. Parties can propose and accept a versioned escrow settlement; declining never moves money.
-- Natural-day wages scale with actual labor duration. Initialization and market/treasury supply remain explicitly identified experimental assumptions.
-
-Run `pnpm --filter @aivilization/residents verify:continuity` for compiled CLI regression.
-See [continuity Spec](specs/RESIDENT_CONTINUITY_V2.md) and [verification](specs/RESIDENT_CONTINUITY_V2_VERIFICATION.md). These repairs do not establish long-term emergence or city-scale throughput.
-
-### CS2 mechanism migration
-
-See [the staged Spec](specs/CS2_MECHANISM_MIGRATION_V1.md). P1a adds actual provider-time capacity, voluntary enterprise-member participation and early-departure interruption under `resident-services-v3`. Supply details are queried through `town services read`; existing experiments keep their original policy. Materials/payroll integration and the five remaining mechanism stages are not yet implemented.
-
-### Resident ride-hailing (experimental)
-
-New continuity life experiments include an explicitly seeded, owned vehicle. Residents use `town vehicles`, `town drivers`, and `town rides` for driving permissions, online status, voluntary quotations, escrowed bookings, real pickup, shared travel and arrival settlement. No automatic dispatch or generated reviews. See [Spec](specs/archive/RESIDENT_MOBILITY_V1.md) and `town wiki life/mobility.md`. Legacy manifests remain disabled. Single driver/passenger only; vehicle production, paid leases, fuel and public transit construction are not implemented.
-
-The material-backed construction foundation is available in independent open-resident runs:
-`town sites`, `town construction`, `town premises`, and `town materials` expose finite land,
-separately consented inputs, actual labor, construction/modification/maintenance, use grants,
-and demolition salvage. See [premises boundaries](specs/SOCIETY_PREMISES_V1.md) and
-[verified evidence and remaining integrations](specs/SOCIETY_PREMISES_VERIFICATION.md).
-This foundation does not claim completed service effects or canonical/partition support.
-
-远端权威连接可通过显式TLS监听接入，CLI/分区计算/完整副本统一拒绝远端明文与重定向；私有CA按Node原生方式配置。操作入口与验收边界见 [远端权威传输](specs/SOCIETY_REMOTE_TRANSPORT_V1.md)。领域、居民命令与旧本机默认值不变。

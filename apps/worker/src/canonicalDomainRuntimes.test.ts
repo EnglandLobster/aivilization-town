@@ -283,7 +283,7 @@ describe('canonical domain runtimes', () => {
   });
 
   test('every canonical action proposal command type is whitelisted for reactive correction', () => {
-    // AGENT_CONTEXT_DESIGN.md §5 whitelist reconciliation: the canonical set
+    // Whitelist reconciliation: the canonical set
     // and the repair whitelist drifted independently (AgentGiveResource was
     // proposed but not whitelisted). This guards canonical ⊆ whitelist.
     const whitelist: readonly string[] = AGENT_ACTION_COMMAND_TYPES;

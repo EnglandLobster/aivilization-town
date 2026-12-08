@@ -482,7 +482,7 @@ function scoreObjectiveCandidates(
     });
   }
 
-  // Banking candidate (AGENT_CONTEXT_DESIGN.md §7 step 4): fires only under
+  // Banking candidate: fires only under
   // the same rigid gates as the banking domain proposer — physiological need
   // plus a balance gap the credit limit can cover. Never "borrow because
   // credit exists".

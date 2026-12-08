@@ -5,6 +5,7 @@ import { createTownManifest } from '@aivilization/worker';
 import { describe, expect, test, vi } from 'vitest';
 import { definitionCommand } from './definition';
 import type { OperatorValues } from './options';
+import { failingDefinition, gatedDefinition } from '../testFixtures/w1GatedDefinition';
 
 function values(overrides: Partial<OperatorValues> = {}): OperatorValues {
   return { root: '.', ...overrides } as OperatorValues;
@@ -47,6 +48,24 @@ describe('definition audit command', () => {
       const output = await run(['audit'], {}, dir);
       expect(output).toContain('reference wage: 31.250000 per hour');
       expect(output).toContain('findings:');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a definition that declares the gate is audited with definition-audit-v2', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'definition-audit-v2-'));
+    try {
+      const file = join(dir, 'gated.json');
+      writeFileSync(file, JSON.stringify(gatedDefinition()));
+      const output = await run(['audit', file]);
+      expect(output).toContain('definition-audit-v2');
+      expect(output).toContain('gate: declared (zero errors required)');
+      const failFile = join(dir, 'failing.json');
+      writeFileSync(failFile, JSON.stringify(failingDefinition()));
+      const failing = await run(['audit', failFile]);
+      expect(failing).toContain('recipe-cost-covering');
+      expect(failing).toContain('[ERROR]');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

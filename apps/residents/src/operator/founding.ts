@@ -10,6 +10,7 @@ import type { OperatorValues } from './options';
 import { townLayerFlags } from '../townLayers';
 import { townSeedOption } from '../seedOption';
 import { readTownDefinitionFile } from '../townDefinitionFile';
+import { assertDefinitionAuditGate } from '../definitionAuditGate';
 import { resolve } from 'node:path';
 
 /** Phase B flags and the town-founding input each one sets (every one off unless given). */
@@ -65,6 +66,8 @@ export function foundingManifest(values: OperatorValues): OpenSocietyManifest {
     values.definition !== undefined
       ? readTownDefinitionFile(resolve(values.definition))
       : undefined;
+  // Only a definition that declares `w1.auditGate` is gated; v0 and old profiles pass through.
+  if (definition !== undefined) assertDefinitionAuditGate(definition);
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
     ...(definition === undefined

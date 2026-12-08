@@ -20,14 +20,26 @@ import {
   type BoundaryFlowCategory,
   type BoundaryFlowDirection,
 } from '@aivilization/economy';
-import type { WorldEvent, WorldProjection } from '@aivilization/world';
+import type { WorldProjection } from '@aivilization/world';
 import { accountingTransactions } from './moneyTrace';
 
 const EPSILON = 1e-9;
 
+/**
+ * The structural event fields this classifier reads. It is deliberately wider than `WorldEvent`
+ * so a W1 event a track has implemented but not yet dispatched through the projection core can be
+ * classified before integration, against the same closed set.
+ */
+export type BoundaryEvent = {
+  readonly id: string;
+  readonly type: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly occurredAt: number;
+};
+
 type Payload = Readonly<Record<string, unknown>>;
 
-const payloadOf = (event: WorldEvent): Payload => event.payload;
+const payloadOf = (event: BoundaryEvent): Payload => event.payload;
 const stringOf = (payload: Payload, key: string): string | undefined => {
   const value = payload[key];
   return typeof value === 'string' ? value : undefined;
@@ -39,7 +51,7 @@ const stringOf = (payload: Payload, key: string): string | undefined => {
  * reconciles, but as an explicitly named `unclassified` flow so a real finding cannot hide.
  */
 function residualFlow(input: {
-  readonly event: WorldEvent;
+  readonly event: BoundaryEvent;
   readonly remaining: number;
   readonly reason: string;
 }): BoundaryFlow {
@@ -158,7 +170,7 @@ function residualFlow(input: {
  * transaction is reconstructed from the event's own recorded facts and is zero when the two agree.
  */
 export function committedWorldEventFlows(input: {
-  readonly event: WorldEvent;
+  readonly event: BoundaryEvent;
   readonly before: WorldProjection;
   readonly after: WorldProjection;
 }): BoundaryFlow[] {

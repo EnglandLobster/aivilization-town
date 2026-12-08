@@ -155,7 +155,14 @@ export function classifyBoundaryAccount(input: {
   // Money destroyed on departure or on an ownerless closure is a burn, not a trade.
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
-  if (reason.includes('immigration')) return 'transfers';
+  // Definition transfers (RFC §4 D12): a superior grant or a migrant remittance is a transfer.
+  if (
+    reason.includes('transfer') ||
+    reason.includes('immigration') ||
+    reason.includes('superior-grant') ||
+    reason.includes('remittance')
+  )
+    return 'transfers';
   if (
     reason.includes('medical') ||
     reason.includes('care') ||

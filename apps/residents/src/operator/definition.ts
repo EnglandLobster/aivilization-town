@@ -1,7 +1,9 @@
 import { resolve } from 'node:path';
 import {
   auditTownDefinition,
+  auditTownDefinitionV2,
   formatDefinitionAuditReport,
+  formatDefinitionAuditV2Report,
   TOWN_DEFINITION_V0,
 } from '@aivilization/worker';
 import {
@@ -21,7 +23,8 @@ export const definitionCommand: OperatorCommand = {
     '                                      none; reads manifest.json only, safe while the town runs)',
     '  definition check FILE               (validate a definition file without founding a town)',
     '  definition audit v0 | FILE [--json] (static findings only: process graph, units, no-arbitrage, demand reachability,',
-    '                                      materials and premises references; never blocks loading)',
+    '                                      materials and premises references; never blocks loading; a definition that',
+    '                                      declares w1.auditGate is audited with definition-audit-v2 instead)',
     '  definition audit --root DIR [--json] (audit the definition plus the effective terms a founded town records;',
     '                                      reads manifest.json only, safe while the town runs)',
     "          --digest, and check, print id@digest (sha256 of the definition's canonical JSON) instead of the JSON",
@@ -42,16 +45,23 @@ export const definitionCommand: OperatorCommand = {
     if (action === 'audit' && extra === undefined) {
       if (values.digest === true)
         throw new Error('definition-audit-usage: --digest is for show/check');
-      const report =
+      const auditInput =
         argument === 'v0'
-          ? auditTownDefinition({ definition: TOWN_DEFINITION_V0 })
+          ? { definition: TOWN_DEFINITION_V0 }
           : argument !== undefined
-            ? auditTownDefinition({ definition: readTownDefinitionFile(resolve(argument)) })
-            : auditTownDefinition(readTownDirectoryAuditInput(root));
+            ? { definition: readTownDefinitionFile(resolve(argument)) }
+            : readTownDirectoryAuditInput(root);
+      // A definition that declares the gate is audited with the rules the gate enforces.
+      const report =
+        auditInput.definition.w1?.auditGate === undefined
+          ? auditTownDefinition(auditInput)
+          : auditTownDefinitionV2(auditInput);
       process.stdout.write(
         values.json === true
           ? `${JSON.stringify(report, null, 2)}\n`
-          : formatDefinitionAuditReport(report),
+          : report.version === 'definition-audit-v2'
+            ? formatDefinitionAuditV2Report(report)
+            : formatDefinitionAuditReport(report),
       );
       return;
     }

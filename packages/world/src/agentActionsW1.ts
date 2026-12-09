@@ -45,6 +45,20 @@ export const W1_AGENT_ACTION_SLOTS = [
     track: 'C',
   },
   {
+    command: 'earn-qualification',
+    handler: 'handleAgentEarnQualificationCommand',
+    module: 'skillTiers',
+    toolGroup: 'world',
+    track: 'C',
+  },
+  {
+    command: 'borrow-bilateral',
+    handler: 'handleAgentIssueBilateralLoanCommand',
+    module: 'securedCredit',
+    toolGroup: 'credit',
+    track: 'C',
+  },
+  {
     command: 'trade-port',
     handler: 'handleAgentTradePortCommand',
     module: 'outsidePort',

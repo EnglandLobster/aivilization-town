@@ -34,6 +34,7 @@ export * from './housingConstruction';
 export * from './serviceQuality';
 export * from './social';
 export * from './skillTiers';
+export * from './skillTier';
 export * from './tax';
 export * from './wage';
 export * from './welfare';

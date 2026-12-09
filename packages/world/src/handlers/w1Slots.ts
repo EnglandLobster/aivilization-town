@@ -46,6 +46,27 @@ export const W1_HANDLER_SLOTS = [
     track: 'C',
   },
   {
+    family: 'skill-tier',
+    module: 'skillTiers',
+    eventTypes: [
+      'SkillTierPracticeRecorded',
+      'SkillTierQualificationGranted',
+      'SkillTierQualificationRevoked',
+    ],
+    track: 'C',
+  },
+  {
+    family: 'bilateral-loan',
+    module: 'securedCredit',
+    eventTypes: [
+      'BilateralLoanIssued',
+      'BilateralLoanPaid',
+      'BilateralLoanBreached',
+      'BilateralLoanDefaulted',
+    ],
+    track: 'C',
+  },
+  {
     family: 'port-v3',
     module: 'outsidePort',
     eventTypes: ['PortTradeSettledV3'],

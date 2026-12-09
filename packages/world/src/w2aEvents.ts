@@ -9,6 +9,7 @@
  * same rule; a Wave 0 fact without them still validates and replays unchanged.
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
+import type { AccountingTransaction } from '@aivilization/economy';
 import type { CharterGrant, SubjectHolding } from '@aivilization/authority';
 import type { DirectiveScope } from '@aivilization/authority';
 import type { QuantifiedAttributeBatchKey } from '@aivilization/materials';
@@ -163,6 +164,51 @@ export type VisitorEventPayload = {
   readonly change: 'arrived' | 'departed';
   readonly walletId?: string;
   readonly leftover?: number;
+  /**
+   * Track V's non-breaking additions: the boundary balance a visitor arrives with and the balance
+   * left after a purchase. They let a replay check the wallet without a second ledger; a Wave 0
+   * fact without them still validates (the wallet then starts at zero).
+   */
+  readonly initialBalance?: number;
+  readonly walletBalanceAfter?: number;
+};
+
+/** A visitor bought a service or a good inside town: a boundary export paid from the wallet. */
+export type VisitorSpentEventPayload = {
+  readonly visitorId: string;
+  readonly at: number;
+  /** Positive magnitude credited to the seller and added to circulating money. */
+  readonly amount: number;
+  readonly sellerId: string;
+  readonly sellerKind?: 'agent' | 'enterprise';
+  readonly period: string;
+  /** The boundary balance after the purchase; absent on an event that predates the field. */
+  readonly walletBalanceAfter?: number;
+  /** The balanced outside-wallet -> seller transaction; required by the Track V applier. */
+  readonly transaction?: AccountingTransaction;
+};
+
+/** A scheduled external transfer (a pension benefit) paid to a town account. */
+export type TransferSchedulePostedEventPayload = {
+  readonly scheduleId: string;
+  readonly kind: 'pension';
+  readonly beneficiaryId: string;
+  readonly period: string;
+  readonly amount: number;
+  readonly at: number;
+  readonly transaction?: AccountingTransaction;
+};
+
+/** A classified subsidy was refused because its named budget account could not cover it. */
+export type SectorSubsidyRefusedEventPayload = {
+  readonly industryTag: string;
+  readonly period: string;
+  readonly budgetAccountId: string;
+  readonly recipientId: string;
+  readonly requestedAmount: number;
+  readonly available: number;
+  readonly reason: string;
+  readonly at: number;
 };
 
 /** A network connection opened, a bill settled, or short supply rationed by a published rule. */
@@ -204,6 +250,8 @@ export type SectorSubsidyPaidPayload = {
   readonly budgetAccountId: string;
   readonly recipientId: string;
   readonly at: number;
+  /** Track V: the balanced budget -> recipient transfer; the applier refuses a supply change. */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A sleep window batched non-exception messages, or an exception/emergency woke the sleeper. */
@@ -267,12 +315,15 @@ export const W2A_EVENT_TYPES = [
   'PresenceServiceReleased',
   'VisitorArrived',
   'VisitorDeparted',
+  'VisitorSpent',
+  'TransferSchedulePosted',
   'NetworkConnectionOpened',
   'NetworkUsageBilled',
   'NetworkRationed',
   'WasteCollected',
   'EnvironmentFieldSettled',
   'SectorSubsidyPaid',
+  'SectorSubsidyRefused',
   'InterruptBatchDelivered',
   'InterruptExceptionWoken',
   'LowCashReminded',
@@ -304,12 +355,15 @@ export type W2AEventPayloadByType = {
   readonly PresenceServiceReleased: PresenceServiceEventPayload;
   readonly VisitorArrived: VisitorEventPayload;
   readonly VisitorDeparted: VisitorEventPayload;
+  readonly VisitorSpent: VisitorSpentEventPayload;
+  readonly TransferSchedulePosted: TransferSchedulePostedEventPayload;
   readonly NetworkConnectionOpened: NetworkEventPayload;
   readonly NetworkUsageBilled: NetworkEventPayload;
   readonly NetworkRationed: NetworkEventPayload;
   readonly WasteCollected: WasteEventPayload;
   readonly EnvironmentFieldSettled: EnvironmentFieldEventPayload;
   readonly SectorSubsidyPaid: SectorSubsidyPaidPayload;
+  readonly SectorSubsidyRefused: SectorSubsidyRefusedEventPayload;
   readonly InterruptBatchDelivered: InterruptFilterEventPayload;
   readonly InterruptExceptionWoken: InterruptFilterEventPayload;
   readonly LowCashReminded: LowCashReminderEventPayload;

@@ -72,6 +72,10 @@ export * from './residentFacilityUse';
 export * from './townFacilities';
 export * from './handlers/builtStock';
 export * from './bApplier';
+export * from './vApplier';
+export * from './handlers/visitors';
+export * from './handlers/pensionTransfers';
+export * from './handlers/sectorSubsidy';
 
 export * from './residentPublicGovernance';
 

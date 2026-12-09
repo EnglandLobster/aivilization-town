@@ -9,13 +9,13 @@ import { decideProcessV2 } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
-import type { LienPort, ProcessSessionPort } from '../ports';
+import { lienAllowsQuantityMove, type LienPort, type ProcessSessionPort } from '../ports';
 
 export type ProcessQualificationPort = {
   tierFor(actorId: string, industryTag: string): ProcessSkillTier | undefined;
 };
 
-export type ProcessLienPort = Pick<LienPort, 'mayMove'>;
+export type ProcessLienPort = Pick<LienPort, 'activeLien' | 'mayMove'>;
 
 export type ProductionProcessHandlerInput = {
   readonly projection: WorldProjection;
@@ -109,8 +109,8 @@ export function handleAgentStartProcessCommand(
     ...(input.lien === undefined
       ? {}
       : {
-          mayConsume: (assetId: string, remainingValue?: number) =>
-            input.lien!.mayMove(assetId, remainingValue).allowed,
+          mayConsume: (assetId: string, remainingQuantity: number, wholeQuantity: number) =>
+            lienAllowsQuantityMove(input.lien!, assetId, remainingQuantity, wholeQuantity),
         }),
   });
   if (!decision.accepted) return decision;

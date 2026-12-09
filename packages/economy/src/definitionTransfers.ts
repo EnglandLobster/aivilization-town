@@ -30,6 +30,12 @@ export type DefinitionTransferRule = {
   readonly fixedAmount?: number;
   /** A resident household id for a remittance; absent for a grant. */
   readonly householdId?: string;
+  /**
+   * The founding resident whose own account receives a remittance. A town that founds its
+   * households without common accounts names the household member the money reaches; absent, the
+   * remittance credits the household's common account, which the town must have founded.
+   */
+  readonly recipientResidentId?: string;
 };
 
 export type DefinitionTransferSchedule = {
@@ -74,6 +80,10 @@ export function assertDefinitionTransferRule(rule: DefinitionTransferRule): void
     throw new Error('invalid-definition-transfer:remittance-household');
   if (rule.kind === 'superior-grant' && rule.householdId !== undefined)
     throw new Error('invalid-definition-transfer:grant-household');
+  if (rule.recipientResidentId !== undefined && !isName(rule.recipientResidentId))
+    throw new Error('invalid-definition-transfer:recipient');
+  if (rule.kind === 'superior-grant' && rule.recipientResidentId !== undefined)
+    throw new Error('invalid-definition-transfer:grant-recipient');
 }
 
 /** Throws `invalid-definition-transfers:<detail>`. */

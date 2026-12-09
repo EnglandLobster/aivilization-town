@@ -43,6 +43,38 @@ export function definitionTransferDueAt(cadence: TransferCadence, at: number): b
   return at % (TRANSFER_PERIOD_DAYS[cadence] * DAY_MS) === 0;
 }
 
+/**
+ * Every whole-period boundary in `(from, to]`, ascending. A clock that steps over a boundary
+ * still owes that period: the schedule is enumerated, never sampled at the step's end.
+ */
+export function definitionTransferBoundariesBetween(
+  cadence: TransferCadence,
+  from: number,
+  to: number,
+): readonly number[] {
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0)
+    throw new Error('invalid-transfer-interval');
+  const length = TRANSFER_PERIOD_DAYS[cadence] * DAY_MS;
+  const boundaries: number[] = [];
+  for (let at = (Math.floor(from / length) + 1) * length; at <= to; at += length)
+    boundaries.push(at);
+  return boundaries;
+}
+
+/** The first whole-period boundary of any rule strictly after `at`, or `undefined` for no rule. */
+export function nextDefinitionTransferBoundary(
+  schedule: DefinitionTransferSchedule,
+  at: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const rule of schedule.rules) {
+    const length = TRANSFER_PERIOD_DAYS[rule.cadence] * DAY_MS;
+    const boundary = (Math.floor(at / length) + 1) * length;
+    if (next === undefined || boundary < next) next = boundary;
+  }
+  return next;
+}
+
 /** One period's posting. The transaction is what the event payload carries. */
 export type DefinitionTransferPosting = {
   readonly ruleId: string;
@@ -59,11 +91,13 @@ export type DefinitionTransferPosting = {
 
 /**
  * The account a rule credits, by convention: a superior grant enters the public treasury, a
- * remittance enters the household's collective account. The convention is data the event records,
+ * remittance enters the household's collective account, or the named recipient resident's own
+ * account when the rule names one. The convention is data the event records,
  * so a reader never has to guess where the money landed.
  */
 export function definitionTransferAccountId(rule: DefinitionTransferRule): string {
   if (rule.kind === 'superior-grant') return 'treasury:public-treasury';
+  if (rule.recipientResidentId !== undefined) return `agent:${rule.recipientResidentId}`;
   if (rule.householdId === undefined)
     throw new Error('invalid-definition-transfer:remittance-household');
   return `collective:${rule.householdId}`;
@@ -79,6 +113,8 @@ function transferSourceAccount(rule: DefinitionTransferRule) {
 
 function transferTargetAccount(rule: DefinitionTransferRule) {
   if (rule.kind === 'superior-grant') return economicAccount('treasury', 'public-treasury');
+  if (rule.recipientResidentId !== undefined)
+    return economicAccount('agent', rule.recipientResidentId);
   if (rule.householdId === undefined)
     throw new Error('invalid-definition-transfer:remittance-household');
   return economicAccount('collective', rule.householdId);

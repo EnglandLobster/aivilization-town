@@ -13,6 +13,7 @@ import { TOWN_BANK_ACCOUNT_OWNER_ID, type BankState } from '../model';
 import type { CreditPolicy } from '../policy';
 import type { BilateralLoanContract } from '../securedCredit';
 import {
+  applyPledgeEvent,
   bindContractPledges,
   decidePledgeSecurity,
   decideReleasePledge,
@@ -26,8 +27,14 @@ export type SecuredBankLoanAcceptance = {
   readonly accepted: true;
   /** The existing bank facts (`LoanIssued`); no cash is created by this adapter. */
   readonly events: readonly CreditDomainEvent[];
+  /**
+   * The pledge facts the caller commits in the same batch as `events`: the contract binding. The
+   * bank's `LoanIssued` does not name pledges, so this fact is what a replay rebuilds the binding
+   * from; `nextPledges` is exactly `pledgeEvents` applied to the input ledger.
+   */
+  readonly pledgeEvents: readonly PledgeEvent[];
   /** The pledge ledger with the contract's bindings established. */
-  readonly nextPledges?: PledgeLedger;
+  readonly nextPledges: PledgeLedger;
 };
 
 export type SecuredBankLoanRefusal = { readonly accepted: false; readonly reason: string };
@@ -69,6 +76,17 @@ export function decideIssueSecuredBankLoan(input: {
     pledgeIds: input.contract.pledgeIds,
   });
   if (!bound.ok) return { accepted: false, reason: bound.reason };
+  const pledgeEvents: PledgeEvent[] =
+    input.contract.pledgeIds.length === 0
+      ? []
+      : [
+          {
+            type: 'PledgeContractBound',
+            contractId: input.contract.contractId,
+            pledgeIds: [...input.contract.pledgeIds],
+            at: input.issuedAt,
+          },
+        ];
   const decision = decideIssueLoan({
     bank: input.bank,
     loanId: input.loanId,
@@ -78,7 +96,12 @@ export function decideIssueSecuredBankLoan(input: {
     policy: input.policy,
   });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
-  return { accepted: true, events: decision.events, nextPledges: bound.next };
+  return {
+    accepted: true,
+    events: decision.events,
+    pledgeEvents,
+    nextPledges: pledgeEvents.reduce(applyPledgeEvent, input.pledges),
+  };
 }
 
 /**

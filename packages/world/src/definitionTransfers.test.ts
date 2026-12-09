@@ -257,3 +257,82 @@ describe('definition-transfer applier', () => {
     );
   });
 });
+
+describe('definition-transfer boundaries are enumerated, never sampled', () => {
+  test('a step that jumps over a boundary still posts it, exactly once', () => {
+    const over = planDefinitionTransferEvents({
+      command: command('jump'),
+      schedule,
+      from: 30 * DAY - 1_000,
+      at: 30 * DAY + 1,
+      eligiblePeople: 4,
+      filledOffices: 2,
+      nextSequence: 1,
+    });
+    expect(over.map((event) => [event.payload.ruleId, event.payload.at])).toEqual([
+      ['grant', 30 * DAY],
+      ['remit', 30 * DAY],
+    ]);
+    // The next step starts at the previous end; the paid boundary is not inside it.
+    expect(
+      planDefinitionTransferEvents({
+        command: command('after'),
+        schedule,
+        from: 30 * DAY + 1,
+        at: 31 * DAY,
+        eligiblePeople: 4,
+        filledOffices: 2,
+        nextSequence: 1,
+      }),
+    ).toEqual([]);
+  });
+
+  test('a long step posts every boundary it covers, in order', () => {
+    const events = planDefinitionTransferEvents({
+      command: command('long'),
+      schedule,
+      from: 0,
+      at: 61 * DAY,
+      eligiblePeople: 4,
+      filledOffices: 2,
+      nextSequence: 3,
+    });
+    expect(events.map((event) => [event.payload.period, event.payload.ruleId])).toEqual([
+      ['monthly:1', 'grant'],
+      ['monthly:1', 'remit'],
+      ['monthly:2', 'grant'],
+      ['monthly:2', 'remit'],
+    ]);
+    expect(events.map((event) => event.sequence)).toEqual([3, 4, 5, 6]);
+    expect(new Set(events.map((event) => event.id)).size).toBe(4);
+  });
+
+  test('a remittance that names its recipient credits that resident', () => {
+    const [remit] = planDefinitionTransferEvents({
+      command: command('to-resident'),
+      schedule: {
+        ...schedule,
+        rules: [
+          {
+            ruleId: 'remit-r1',
+            kind: 'remittance',
+            cadence: 'monthly',
+            fixedAmount: 30,
+            householdId: 'house-1',
+            recipientResidentId: 'r1',
+          },
+        ],
+      },
+      from: 0,
+      at: 30 * DAY,
+      eligiblePeople: 1,
+      filledOffices: 0,
+      nextSequence: 1,
+    });
+    if (remit === undefined) throw new Error('expected a posting');
+    expect(remit.payload.accountId).toBe('agent:r1');
+    const after = applyDefinitionTransferPosted(world(), remit);
+    expect(after.agents.r1?.balance).toBe(130);
+    expect(after.moneySupply).toBe(130);
+  });
+});

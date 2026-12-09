@@ -7,6 +7,9 @@ import {
   decidePledgeSecurity,
   decideRegisterPledge,
   decideReleaseBankLoanPledges,
+  decideReleasePledge,
+  applyPledgeEvent,
+  type PledgeEvent,
   type PledgeLedger,
 } from '../index';
 import { createBankState, TOWN_BANK_ACCOUNT_OWNER_ID } from '../model';
@@ -240,5 +243,104 @@ describe('secured bank loan', () => {
       }),
     ).toEqual({ accepted: false, reason: 'secured-bank-loan:repayment-borrower-mismatch' });
     expect(createBilateralLoanLedger().loans).toEqual({});
+  });
+
+  test('a replay of the committed facts keeps the binding until the loan is repaid', () => {
+    const registered = decideRegisterPledge({
+      ledger: createPledgeLedger(),
+      pledge: {
+        version: 'secured-credit-v1',
+        pledgeId: 'p1',
+        assetId: 'asset-1',
+        assetKind: 'inventory-batch',
+        debtorId: 'r1',
+        lenderId: TOWN_BANK_ACCOUNT_OWNER_ID,
+        value: 100,
+        registeredAt: 0,
+        status: 'active',
+      },
+    });
+    if (!registered.accepted) throw new Error(registered.reason);
+    const first = issue();
+    if (!first.accepted) throw new Error(first.reason);
+    expect(first.pledgeEvents).toEqual([
+      { type: 'PledgeContractBound', contractId: 'bank-loan-1', pledgeIds: ['p1'], at: 0 },
+    ]);
+    // Rebuild only from committed facts: the registration and the binding fact.
+    const committed: PledgeEvent[] = [...registered.events, ...first.pledgeEvents];
+    const rebuilt = committed.reduce(applyPledgeEvent, createPledgeLedger());
+    expect(rebuilt.bindings).toEqual({ p1: 'bank-loan-1' });
+    expect(rebuilt).toEqual(first.nextPledges);
+    // A second loan naming the same pledge is refused on the rebuilt register.
+    expect(
+      decideIssueSecuredBankLoan({
+        bank: createBankState({ reserves: 1_000 }),
+        loanId: asLoanId('bank-loan-2'),
+        borrowerAgentId: asAgentId('r1'),
+        amount: 100,
+        issuedAt: 1,
+        policy,
+        securityPolicy,
+        pledges: rebuilt,
+        contract: { ...contract, contractId: 'bank-loan-2' },
+      }),
+    ).toEqual({ accepted: false, reason: 'pledge:already-bound:p1:bank-loan-1' });
+    // A manual release is refused while the loan is open.
+    expect(
+      decideReleasePledge({ ledger: rebuilt, pledgeId: 'p1', at: 2, reason: 'manual' }),
+    ).toEqual({ accepted: false, reason: 'pledge:bound-to-other-contract:p1:bank-loan-1' });
+    // The full repayment releases the lien; its facts replay to an unbound register.
+    const repaid = decideReleaseBankLoanPledges({
+      pledges: rebuilt,
+      contract,
+      repayment: {
+        type: 'LoanRepaid',
+        loanId: asLoanId('bank-loan-1'),
+        borrowerAgentId: asAgentId('r1'),
+        settledAt: 20,
+        interestAccrued: 0,
+        paidAmount: 100,
+        interestPaid: 0,
+        principalPaid: 100,
+        missedPayments: 0,
+        status: 'repaid',
+      },
+    });
+    if (!repaid.accepted) throw new Error(repaid.reason);
+    const afterRepay = [...committed, ...repaid.events].reduce(
+      applyPledgeEvent,
+      createPledgeLedger(),
+    );
+    expect(afterRepay.bindings).toEqual({});
+    expect(afterRepay.pledges.p1?.status).toBe('released');
+  });
+
+  test('a binding fact naming an already bound pledge does not replay', () => {
+    const base = issue();
+    if (!base.accepted) throw new Error(base.reason);
+    expect(() =>
+      applyPledgeEvent(base.nextPledges, {
+        type: 'PledgeContractBound',
+        contractId: 'bank-loan-2',
+        pledgeIds: ['p1'],
+        at: 1,
+      }),
+    ).toThrow('invalid-pledge-event:pledge:already-bound:p1:bank-loan-1');
+    expect(() =>
+      applyPledgeEvent(base.nextPledges, {
+        type: 'PledgeContractBound',
+        contractId: '',
+        pledgeIds: ['p1'],
+        at: 1,
+      }),
+    ).toThrow('invalid-pledge-event:binding-contract');
+    expect(() =>
+      applyPledgeEvent(base.nextPledges, {
+        type: 'PledgeContractBound',
+        contractId: 'bank-loan-1',
+        pledgeIds: ['p1'],
+        at: -1,
+      }),
+    ).toThrow('invalid-pledge-event:binding-time');
   });
 });

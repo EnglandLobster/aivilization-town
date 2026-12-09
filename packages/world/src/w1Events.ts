@@ -81,6 +81,13 @@ export type StandingOrderEventPayload = {
     readonly quantity: number;
     readonly sellerId: string;
     readonly buyerId: string;
+    /**
+     * The seller's tracked batches the delivery moved, FIFO, in the same commit: each consumed
+     * batch names the batch the buyer receives with the same dates, and a batch that spoiled at
+     * the touch is the seller's loss. Absent on a delivery of untracked stock and on an execution
+     * committed before batch-aware delivery; replay then moves only the commodity totals.
+     */
+    readonly batchMovements?: readonly StandingOrderBatchMovement[];
   };
   /** The balanced buyer-to-seller movement; replay reads the same amounts from the payload. */
   readonly transaction?: AccountingTransaction;
@@ -242,6 +249,15 @@ export type PortBatchMovement = {
   readonly quantity: number;
   readonly at: number;
   readonly ownerId: string;
+};
+
+/** One seller batch a standing-order delivery moved; a consumed batch reappears with the buyer. */
+export type StandingOrderBatchMovement = PortBatchMovement & {
+  readonly received?: {
+    readonly batchId: string;
+    readonly producedAt: number;
+    readonly expiresAt?: number;
+  };
 };
 
 /** A port v3 trade settled (outside-port-v3). */

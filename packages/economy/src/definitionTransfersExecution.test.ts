@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
+  assertDefinitionTransferRule,
+  definitionTransferBoundariesBetween,
+  nextDefinitionTransferBoundary,
   definitionTransferAccountId,
   definitionTransferDueAt,
   definitionTransferPeriod,
@@ -99,5 +102,61 @@ describe('definition transfer schedule', () => {
     expect(() =>
       definitionTransferAccountId({ ruleId: 'r', kind: 'remittance', cadence: 'monthly' }),
     ).toThrow('remittance-household');
+  });
+});
+
+describe('definition transfer boundaries', () => {
+  test('every boundary in (from, to] is listed once, ascending', () => {
+    expect(definitionTransferBoundariesBetween('monthly', 0, 30 * DAY - 1)).toEqual([]);
+    expect(definitionTransferBoundariesBetween('monthly', 30 * DAY - 1, 30 * DAY + 1)).toEqual([
+      30 * DAY,
+    ]);
+    expect(definitionTransferBoundariesBetween('monthly', 30 * DAY, 60 * DAY)).toEqual([60 * DAY]);
+    expect(definitionTransferBoundariesBetween('monthly', 0, 90 * DAY)).toEqual([
+      30 * DAY,
+      60 * DAY,
+      90 * DAY,
+    ]);
+    expect(() => definitionTransferBoundariesBetween('monthly', -1, 1)).toThrow(
+      'invalid-transfer-interval',
+    );
+  });
+
+  test('the next boundary is the earliest of any rule', () => {
+    expect(nextDefinitionTransferBoundary(schedule, 0)).toBe(30 * DAY);
+    expect(nextDefinitionTransferBoundary(schedule, 30 * DAY)).toBe(60 * DAY);
+    expect(nextDefinitionTransferBoundary({ ...schedule, rules: [] }, 0)).toBeUndefined();
+  });
+
+  test('a remittance names its recipient resident or a household account', () => {
+    expect(
+      definitionTransferAccountId({
+        ruleId: 'r',
+        kind: 'remittance',
+        cadence: 'monthly',
+        fixedAmount: 1,
+        householdId: 'h',
+        recipientResidentId: 'r1',
+      }),
+    ).toBe('agent:r1');
+    expect(() =>
+      assertDefinitionTransferRule({
+        ruleId: 'g',
+        kind: 'superior-grant',
+        cadence: 'monthly',
+        fixedAmount: 1,
+        recipientResidentId: 'r1',
+      }),
+    ).toThrow('invalid-definition-transfer:grant-recipient');
+    expect(() =>
+      assertDefinitionTransferRule({
+        ruleId: 'r',
+        kind: 'remittance',
+        cadence: 'monthly',
+        fixedAmount: 1,
+        householdId: 'h',
+        recipientResidentId: ' r1',
+      }),
+    ).toThrow('invalid-definition-transfer:recipient');
   });
 });

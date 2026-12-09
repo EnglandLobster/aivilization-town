@@ -8,6 +8,7 @@
  */
 import {
   assertMoneySupplyDelta,
+  definitionTransferBoundariesBetween,
   dueDefinitionTransferRules,
   postDefinitionTransfers,
   type DefinitionTransferSchedule,
@@ -34,6 +35,12 @@ export type DefinitionTransferHandlerInput = {
   /** Explicit period override for replay; absent derives it from `at`. */
   readonly period?: string;
   readonly periodIndex?: number;
+  /**
+   * The instant already settled. Present, every period boundary in `(from, at]` is posted in
+   * order, so a step that jumps over a boundary still pays it, and a boundary at or before `from`
+   * is never paid twice. Absent, only a boundary exactly at `at` is due.
+   */
+  readonly from?: number;
 };
 
 /**
@@ -44,23 +51,35 @@ export type DefinitionTransferHandlerInput = {
 export function planDefinitionTransferEvents(
   input: DefinitionTransferHandlerInput,
 ): W1EventOf<'DefinitionTransferPosted'>[] {
-  const due = dueDefinitionTransferRules(input.schedule, input.at);
-  if (due.length === 0) return [];
-  const postings = postDefinitionTransfers({
-    schedule: input.schedule,
-    at: input.at,
-    eligiblePeople: input.eligiblePeople,
-    filledOffices: input.filledOffices,
-    ...(input.period === undefined ? {} : { period: input.period }),
-    ...(input.periodIndex === undefined ? {} : { periodIndex: input.periodIndex }),
-  });
+  const boundaries =
+    input.from === undefined
+      ? dueDefinitionTransferRules(input.schedule, input.at).length === 0
+        ? []
+        : [input.at]
+      : [
+          ...new Set(
+            input.schedule.rules.flatMap((rule) =>
+              definitionTransferBoundariesBetween(rule.cadence, input.from!, input.at),
+            ),
+          ),
+        ].sort((left, right) => left - right);
+  const postings = boundaries.flatMap((at) =>
+    postDefinitionTransfers({
+      schedule: input.schedule,
+      at,
+      eligiblePeople: input.eligiblePeople,
+      filledOffices: input.filledOffices,
+      ...(input.period === undefined ? {} : { period: input.period }),
+      ...(input.periodIndex === undefined ? {} : { periodIndex: input.periodIndex }),
+    }),
+  );
   return postings.map((posting, offset) =>
     createEventEnvelope({
       id: `${input.command.id}:event:${offset}`,
       simulationId: input.command.simulationId,
       commandId: input.command.id,
       type: 'DefinitionTransferPosted',
-      occurredAt: input.at,
+      occurredAt: posting.at,
       sequence: input.nextSequence + offset,
       payload: {
         ruleId: posting.ruleId,
@@ -69,7 +88,7 @@ export function planDefinitionTransferEvents(
         amount: posting.amount,
         accountId: posting.accountId,
         ...(posting.householdId === undefined ? {} : { householdId: posting.householdId }),
-        at: input.at,
+        at: posting.at,
         transaction: posting.transaction,
       },
     }),

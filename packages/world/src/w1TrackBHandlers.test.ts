@@ -22,10 +22,15 @@ import {
   reportVisibleTo,
   applyWorldEvent,
   processSessionPortForWorld,
+  createInMemoryLienPort,
   type ReportAuthorization,
+  type StandingOrderChangedPayload,
   type StandingOrderCommand,
+  type WorldEvent,
+  type WorldProjection,
 } from './index';
-import { asAgentId } from '@aivilization/sim-core';
+import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { applyProcessV2Event, perishableSpoilageAt } from '@aivilization/materials';
 
 const terms = (patch: Partial<StandingOrderTerms> = {}): StandingOrderTerms => ({
   version: 'standing-orders-v1',
@@ -537,7 +542,251 @@ describe('standing-order delivery and sequential checkpoint decisions', () => {
   });
 });
 
+describe('standing-order wallet and batch-aware checkpoint decisions', () => {
+  const order = (orderId: string, patch: Partial<StandingOrderTerms>) =>
+    createActiveStandingOrder(
+      terms({
+        orderId,
+        buyerId: 'buyer',
+        sellerId: 'seller',
+        targetQuantity: 2,
+        triggerStockBelow: 5,
+        maxUnitPrice: 10,
+        ...patch,
+      }),
+      0,
+    );
+  const people = (
+    rows: Record<string, { balance: number; inventory: Record<string, number> }>,
+  ): WorldProjection =>
+    createWorldProjection({
+      agents: Object.entries(rows).map(([id, row]) => ({
+        agentId: asAgentId(id),
+        physiology: { energy: 100, satiety: 100, health: 100 },
+        educationScore: 0,
+        balance: row.balance,
+        residentialTier: 1,
+        job: null,
+        inventory: row.inventory,
+      })),
+      moneySupply: Object.values(rows).reduce((sum, row) => sum + row.balance, 0),
+      clock: { now: 0, tickDurationMs: 1_000 },
+    });
+  const checkpoint = (
+    projection: WorldProjection,
+    orders: Record<string, ReturnType<typeof order>>,
+    extra: Partial<Parameters<typeof handleStandingOrderCheckpoint>[0]> = {},
+  ) =>
+    handleStandingOrderCheckpoint({
+      ledger: { version: 'standing-orders-v1', orders },
+      at: 10,
+      simulationId: 'sim-1',
+      requestId: 'wallet',
+      nextSequence: 1,
+      projection,
+      accountOf: () => 'agent',
+      unitPriceOf: () => 4,
+      ...extra,
+    });
+  const replay = (projection: WorldProjection, events: readonly WorldEvent[]) =>
+    events.reduce((world, event) => applyWorldEvent(world, event), projection);
+
+  test('two orders on different commodities cannot spend the same wallet', () => {
+    // 12 covers one purchase of 8, not two: the second must stop instead of overdrawing.
+    const projection = people({
+      buyer: { balance: 12, inventory: {} },
+      seller: { balance: 0, inventory: { Rice: 2, Flour: 2 } },
+    });
+    const result = checkpoint(projection, {
+      a: order('a', { commodity: 'Rice' }),
+      b: order('b', { commodity: 'Flour' }),
+    });
+    expect(result.events.map((event) => event.type)).toEqual([
+      'StandingOrderExecuted',
+      'StandingOrderStopped',
+    ]);
+    expect(result.events[1]).toMatchObject({
+      payload: { stoppedBecause: 'budget-exhausted', detail: 'buyer-cash' },
+    });
+    const after = replay(projection, result.events);
+    expect(after.agents.buyer?.balance).toBe(4);
+  });
+
+  test("a sale earlier in the checkpoint funds the same party's later purchase", () => {
+    // `middle` has 0 cash: it first sells Rice to `buyer` (order a), then buys Flour (order b).
+    const projection = people({
+      buyer: { balance: 8, inventory: {} },
+      middle: { balance: 0, inventory: { Rice: 2 } },
+      seller: { balance: 0, inventory: { Flour: 2 } },
+    });
+    const result = checkpoint(projection, {
+      a: order('a', { commodity: 'Rice', sellerId: 'middle' }),
+      b: order('b', { commodity: 'Flour', buyerId: 'middle' }),
+    });
+    expect(result.events.map((event) => event.type)).toEqual([
+      'StandingOrderExecuted',
+      'StandingOrderExecuted',
+    ]);
+    const after = replay(projection, result.events);
+    expect(after.agents.middle).toMatchObject({ balance: 0, inventory: { Flour: 2 } });
+  });
+
+  test('the daily budget resets on the next simulated day', () => {
+    const DAY = 86_400_000;
+    const record = order('a', {
+      commodity: 'Rice',
+      dailyBudget: 8,
+      totalBudget: 100,
+      expiresAt: 10 * DAY,
+      triggerStockBelow: 10,
+    });
+    const projection = people({
+      buyer: { balance: 100, inventory: {} },
+      seller: { balance: 0, inventory: { Rice: 10 } },
+    });
+    const first = checkpoint(projection, { a: record }, { at: 1_000 });
+    expect(first.events[0]).toMatchObject({
+      type: 'StandingOrderExecuted',
+      payload: { dayIndex: 0 },
+    });
+    const sameDay = checkpoint(replay(projection, first.events), first.next.orders, { at: 2_000 });
+    expect(sameDay.events[0]).toMatchObject({ payload: { stoppedBecause: 'budget-exhausted' } });
+    const nextDay = checkpoint(replay(projection, first.events), first.next.orders, {
+      at: DAY + 1_000,
+    });
+    expect(nextDay.events[0]).toMatchObject({
+      type: 'StandingOrderExecuted',
+      payload: { dayIndex: 1 },
+    });
+    expect(nextDay.next.orders.a).toMatchObject({ spentToday: 8, spentDayIndex: 1 });
+  });
+
+  describe('perishable deliveries move the seller batches', () => {
+    const policy = {
+      version: 'production-process-v2' as const,
+      recipes: { version: 'production-process-v2' as const, recipes: [] },
+      maxOpenSessions: 8,
+      spoilageCheckpointMs: 1_000,
+    };
+    const withBatch = (expiresAt: number): WorldProjection => {
+      const enabled = applyProcessV2Event(undefined, {
+        type: 'MaterialProcessV2Enabled',
+        policy,
+      });
+      const processV2 = applyProcessV2Event(enabled, {
+        type: 'PerishableBatchAdded',
+        batch: {
+          batchId: 'tofu-batch',
+          commodity: 'Tofu',
+          quantity: 2,
+          producedAt: 0,
+          expiresAt,
+          ownerId: 'seller',
+        },
+      });
+      const base = people({
+        buyer: { balance: 30, inventory: {} },
+        seller: { balance: 0, inventory: { Tofu: 2 } },
+      });
+      return {
+        ...base,
+        materials: { processV2 } as unknown as NonNullable<WorldProjection['materials']>,
+      };
+    };
+
+    test('a delivered batch becomes the buyer batch and spoils with the buyer, once', () => {
+      const projection = withBatch(5_000);
+      const result = checkpoint(projection, { a: order('a', { commodity: 'Tofu' }) });
+      const event = result.events[0];
+      if (event?.type !== 'StandingOrderExecuted') throw new Error(JSON.stringify(result.events));
+      expect(event.payload.delivery?.batchMovements).toHaveLength(1);
+      expect(event.payload.delivery?.batchMovements?.[0]).toMatchObject({
+        type: 'PerishableBatchConsumed',
+        batchId: 'tofu-batch',
+        quantity: 2,
+        received: { producedAt: 0, expiresAt: 5_000 },
+      });
+      const after = replay(projection, result.events);
+      const batches = Object.values(after.materials!.processV2!.perishableBatches);
+      expect(batches).toEqual([expect.objectContaining({ ownerId: 'buyer', quantity: 2 })]);
+      expect(after.agents.seller?.inventory.Tofu).toBeUndefined();
+      expect(after.agents.buyer?.inventory.Tofu).toBe(2);
+      // The next spoilage settles the buyer's batch against the buyer's own stock.
+      expect(perishableSpoilageAt(after.materials!.processV2!, 0, 10_000)).toEqual([
+        expect.objectContaining({ ownerId: 'buyer', quantity: 2 }),
+      ]);
+    });
+
+    test('a pledged seller batch stops the order instead of moving', () => {
+      const projection = withBatch(5_000);
+      const lien = createInMemoryLienPort([
+        {
+          pledgeId: 'p-tofu',
+          assetId: 'tofu-batch',
+          debtorId: 'seller',
+          lenderId: 'bank',
+          value: 1,
+        },
+      ]);
+      const result = checkpoint(projection, { a: order('a', { commodity: 'Tofu' }) }, { lien });
+      expect(result.events).toHaveLength(1);
+      expect(result.events[0]).toMatchObject({
+        type: 'StandingOrderStopped',
+        payload: { stoppedBecause: 'out-of-stock', detail: 'pledged:tofu-batch' },
+      });
+    });
+
+    test('a batch expired at the touch is the seller loss, and the order finds no stock', () => {
+      const projection = withBatch(5);
+      const result = checkpoint(projection, { a: order('a', { commodity: 'Tofu' }) });
+      expect(result.events[0]).toMatchObject({
+        type: 'StandingOrderStopped',
+        payload: { stoppedBecause: 'out-of-stock' },
+      });
+    });
+  });
+});
+
 describe('standing-order consent state machine', () => {
+  test('a historical resident set fact without confirmedAt still replays', () => {
+    // The first standing-orders-v1 writer emitted this shape for a resident's own `set`.
+    const payload: StandingOrderChangedPayload = {
+      orderId: 'o1',
+      at: 7,
+      status: 'active',
+      revision: 1,
+      origin: 'resident',
+      terms: terms(),
+    };
+    const legacy = createEventEnvelope({
+      id: 'old',
+      simulationId: 'sim-1',
+      type: 'StandingOrderChanged' as const,
+      occurredAt: 7,
+      sequence: 1,
+      payload,
+    });
+    const replayed = applyStandingOrderChanged(createStandingOrderLedger(), legacy);
+    expect(replayed.orders.o1).toMatchObject({ status: 'active', confirmedAt: 7 });
+    // A founding draft never gains consent from the same fallback.
+    expect(() =>
+      applyStandingOrderChanged(createStandingOrderLedger(), {
+        ...legacy,
+        payload: { ...legacy.payload, origin: 'founding-draft' as const },
+      }),
+    ).toThrow('standing-order-change-active-without-consent');
+    const draft = createStandingOrderDraft(terms(), 5);
+    expect(() =>
+      applyStandingOrderChanged(
+        { version: 'standing-orders-v1', orders: { o1: draft } },
+        {
+          ...legacy,
+          payload: { ...legacy.payload, origin: 'founding-draft' as const, revision: 2 },
+        },
+      ),
+    ).toThrow('standing-order-change-active-without-consent');
+  });
+
   test('a founding draft cannot be resumed into active', () => {
     const draft = createStandingOrderDraft(terms(), 5);
     const result = handleAgentSetStandingOrderCommand({

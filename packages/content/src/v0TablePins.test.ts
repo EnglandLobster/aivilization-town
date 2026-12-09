@@ -164,9 +164,12 @@ const TABLES: Record<string, string> = {
   // version moved to world, townPopulation.ts)
   V0_RESIDENT_POPULATION: '4cf4284a4532aa2a031400afacf474a9b167b813277034d725f652aafae420b7',
   // W1 Track F: the county slice exposes exactly its canonical definition and process catalog.
-  // Both are new exports; no v0 value moved.
-  COUNTY_TOWN_2024_DEFINITION: 'c15b89eb1b0fce7c0c19e7ef796c9eeaad45e13675a7d503e43580978ae1871e',
-  COUNTY_PROCESS_RECIPES: 'ce449b9333b8dc9680caec5029aca42f3a4026fe7c2712193b5f0b22727bb84d',
+  // Both are new exports; no v0 value moved. W1 round 2 (unreleased slice): each remittance names
+  // the founded resident it reaches, because founding creates no household common account, and
+  // the process solver credits byproducts at their export value so the joint-flow audit finds no
+  // pump at the payroll anchors.
+  COUNTY_TOWN_2024_DEFINITION: '885f12b5114d6b14eab598e08f8b53425b68f6ba718ea438ced85de4b4bd0f44',
+  COUNTY_PROCESS_RECIPES: '0ba2594a24b00c84ac2654139bb58c187dba95e56483b1e216b84e752dee987c',
 };
 
 describe('v0 content tables are byte-stable', () => {

@@ -21,6 +21,7 @@ import {
   createStandingOrderLedger,
   setStandingOrderStatus,
   settleStandingOrders,
+  standingOrderDayIndex,
   standingOrderProgressKey,
   type StandingOrderCheckpointProgress,
   type StandingOrderContext,
@@ -28,9 +29,16 @@ import {
   type StandingOrderRecord,
   type StandingOrderTerms,
 } from '@aivilization/commerce';
+import {
+  applyProcessV2Event,
+  planPerishableExport,
+  type ProcessV2Event,
+  type ProcessV2State,
+} from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import type { W1EventOf } from '../w1Events';
+import type { StandingOrderBatchMovement, W1EventOf } from '../w1Events';
 import type { WorldProjection } from '../projection';
+import { lienAllowsQuantityMove, type LienPort } from '../ports';
 
 export type StandingOrderCommand = {
   readonly id: string;
@@ -278,49 +286,125 @@ export function handleStandingOrderCheckpoint(input: {
   readonly accountOf: StandingOrderAccountOf;
   /**
    * The committed projection, when the caller has it. The handler then reads each party's stock
-   * and cash itself and subtracts what earlier orders in this checkpoint already moved, so two
-   * orders cannot both buy the last batch or spend the same cash.
+   * and cash itself and adds what earlier orders in this checkpoint already moved (cash per wallet,
+   * stock per owner and commodity), so two orders cannot both buy the last batch or spend the same
+   * balance, whatever their commodities.
    */
   readonly projection?: WorldProjection;
   /** The named seller's current unit price, from the market the caller owns. */
   readonly unitPriceOf?: (record: StandingOrderRecord, projection: WorldProjection) => number;
+  /**
+   * The owning context's lien port. With process-v2 batches in the projection a delivery moves
+   * the seller's tracked batches FIFO; a batch a lien holds stops the order instead of moving.
+   */
+  readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
 }): StandingOrderCheckpointResult {
   assertStandingOrderLedger(input.ledger);
+  const projection = input.projection;
+  // The batch store as earlier deliveries in this checkpoint left it, and the stock those
+  // deliveries lost to spoilage at the touch (a loss the inventory totals still hold).
+  let processState: ProcessV2State | undefined = projection?.materials?.processV2;
+  const spoiledAtTouch: Record<string, number> = {};
+  const plans = new Map<string, readonly StandingOrderBatchMovement[]>();
+  const dayIndex = standingOrderDayIndex(input.at);
   const contexts =
     input.contexts ??
-    (input.projection === undefined
+    (projection === undefined
       ? undefined
       : (record: StandingOrderRecord, progress: StandingOrderCheckpointProgress) => {
-          const buyer = standingOrderParty(input.projection!, record.terms.buyerId);
-          const seller = standingOrderParty(input.projection!, record.terms.sellerId);
+          const { buyerId, sellerId, commodity } = record.terms;
+          const buyer = standingOrderParty(projection, buyerId);
+          const seller = standingOrderParty(projection, sellerId);
           if (buyer === undefined || seller === undefined)
             return {
               at: input.at,
-              dayIndex: 0,
+              dayIndex,
               buyerStock: 0,
               sellerOpen: false,
               sellerStock: 0,
               unitPrice: Number.NaN,
             };
-          const buyerKey = standingOrderProgressKey(record.terms.buyerId, record.terms.commodity);
-          const sellerKey = standingOrderProgressKey(record.terms.sellerId, record.terms.commodity);
+          const buyerKey = standingOrderProgressKey(buyerId, commodity);
+          const sellerKey = standingOrderProgressKey(sellerId, commodity);
+          let heldBy: string | undefined;
+          let spoiledNow = 0;
+          if (processState !== undefined) {
+            const plan = planPerishableExport(
+              processState,
+              sellerId,
+              commodity,
+              record.terms.targetQuantity,
+              input.at,
+              input.lien === undefined
+                ? undefined
+                : (batchId, remainingQuantity, wholeQuantity) =>
+                    lienAllowsQuantityMove(input.lien!, batchId, remainingQuantity, wholeQuantity),
+            );
+            if (plan.blockedBatchId !== undefined) heldBy = `pledged:${plan.blockedBatchId}`;
+            const movements: StandingOrderBatchMovement[] = [];
+            for (const event of plan.events) {
+              if (event.type === 'BatchSpoiled') {
+                spoiledNow += event.quantity;
+                movements.push(batchMovement(event));
+              } else if (event.type === 'PerishableBatchConsumed') {
+                const source = processState.perishableBatches[event.batchId]!;
+                movements.push({
+                  ...batchMovement(event),
+                  received: {
+                    batchId: `${input.requestId}:${record.terms.orderId}:${event.batchId}`,
+                    producedAt: source.producedAt,
+                    ...(source.expiresAt === undefined ? {} : { expiresAt: source.expiresAt }),
+                  },
+                });
+              }
+            }
+            plans.set(record.terms.orderId, movements);
+          }
+          const sellerStock =
+            getInventoryQuantity(seller.inventory, commodity) +
+            (progress.stockByPartyCommodity[sellerKey] ?? 0) -
+            (spoiledAtTouch[sellerKey] ?? 0) -
+            spoiledNow;
           return {
             at: input.at,
-            dayIndex: 0,
+            dayIndex,
             buyerStock:
-              getInventoryQuantity(buyer.inventory, record.terms.commodity) +
-              (progress.boughtByBuyer[buyerKey] ?? 0),
-            buyerCash: buyer.balance - (progress.spentByBuyer[buyerKey] ?? 0),
+              getInventoryQuantity(buyer.inventory, commodity) +
+              (progress.stockByPartyCommodity[buyerKey] ?? 0) -
+              (spoiledAtTouch[buyerKey] ?? 0),
+            buyerCash: buyer.balance + (progress.cashByParty[buyerId] ?? 0),
             sellerOpen: seller.open,
-            sellerStock:
-              getInventoryQuantity(seller.inventory, record.terms.commodity) -
-              (progress.soldBySeller[sellerKey] ?? 0),
-            unitPrice: input.unitPriceOf?.(record, input.projection!) ?? record.terms.maxUnitPrice,
+            sellerStock,
+            ...(heldBy === undefined ? {} : { sellerStockHeldBy: heldBy }),
+            unitPrice: input.unitPriceOf?.(record, projection) ?? record.terms.maxUnitPrice,
           };
         });
   if (contexts === undefined)
     throw new Error('standing-order-checkpoint-needs-contexts-or-projection');
-  const settled = settleStandingOrders({ ledger: input.ledger, contexts });
+  const settled = settleStandingOrders({
+    ledger: input.ledger,
+    contexts,
+    onDecision: (record, decision) => {
+      const movements = plans.get(record.terms.orderId);
+      plans.delete(record.terms.orderId);
+      if (decision.kind !== 'execute' || movements === undefined || processState === undefined)
+        return;
+      // Keep the plan only for the executed order and advance the batch store, so the next order
+      // plans against what this delivery left behind.
+      plans.set(`executed:${record.terms.orderId}`, movements);
+      processState = applyDeliveryBatches(
+        processState,
+        movements,
+        record.terms.buyerId,
+        record.terms.commodity,
+      );
+      for (const movement of movements)
+        if (movement.type === 'BatchSpoiled') {
+          const key = standingOrderProgressKey(movement.ownerId, movement.commodity);
+          spoiledAtTouch[key] = (spoiledAtTouch[key] ?? 0) + movement.quantity;
+        }
+    },
+  });
   const events: (W1EventOf<'StandingOrderExecuted'> | W1EventOf<'StandingOrderStopped'>)[] = [];
   const transactions: AccountingTransaction[] = [];
   let sequence = input.nextSequence;
@@ -330,6 +414,7 @@ export function handleStandingOrderCheckpoint(input: {
       const sellerId = record?.terms.sellerId ?? '';
       const buyerId = record?.terms.buyerId ?? '';
       const commodity = record?.terms.commodity ?? '';
+      const movements = plans.get(`executed:${decision.orderId}`) ?? [];
       const transaction = createMoneyTransfer({
         transactionId: `${input.requestId}:${decision.orderId}`,
         reason: 'standing-order.purchase',
@@ -348,7 +433,7 @@ export function handleStandingOrderCheckpoint(input: {
           payload: {
             orderId: decision.orderId,
             at: input.at,
-            dayIndex: record?.spentDayIndex ?? 0,
+            dayIndex: record?.spentDayIndex ?? dayIndex,
             buyerId,
             sellerId,
             commodity,
@@ -362,6 +447,7 @@ export function handleStandingOrderCheckpoint(input: {
               quantity: decision.quantity,
               sellerId,
               buyerId,
+              ...(movements.length === 0 ? {} : { batchMovements: movements }),
             },
             transaction,
           },
@@ -391,6 +477,73 @@ export function handleStandingOrderCheckpoint(input: {
   return { events, transactions, next: settled.next };
 }
 
+function batchMovement(
+  event: Extract<ProcessV2Event, { type: 'PerishableBatchConsumed' | 'BatchSpoiled' }>,
+): StandingOrderBatchMovement {
+  return {
+    type: event.type,
+    batchId: event.batchId,
+    commodity: event.commodity,
+    quantity: event.quantity,
+    at: event.at,
+    ownerId: event.ownerId,
+  };
+}
+
+/**
+ * The batch facts one standing-order delivery records, applied to the process-v2 store: a batch
+ * spoiled at the touch, a seller batch consumed and the same quantity added to the buyer with the
+ * source batch's production and expiry dates. The handler and the applier both use this, so a
+ * replay rebuilds exactly the batches the decision planned against.
+ */
+export function applyDeliveryBatches(
+  state: ProcessV2State,
+  movements: readonly StandingOrderBatchMovement[],
+  buyerId: string,
+  commodity: string,
+): ProcessV2State {
+  let next = state;
+  for (const movement of movements) {
+    if (movement.commodity !== commodity)
+      throw new Error('standing-order-batch-commodity-mismatch');
+    if (movement.type === 'BatchSpoiled') {
+      next = applyProcessV2Event(next, {
+        type: 'BatchSpoiled',
+        batchId: movement.batchId,
+        commodity: movement.commodity,
+        quantity: movement.quantity,
+        at: movement.at,
+        ownerId: movement.ownerId,
+      });
+      continue;
+    }
+    if (movement.received === undefined) throw new Error('standing-order-batch-received-missing');
+    next = applyProcessV2Event(next, {
+      type: 'PerishableBatchConsumed',
+      batchId: movement.batchId,
+      commodity: movement.commodity,
+      quantity: movement.quantity,
+      at: movement.at,
+      ownerId: movement.ownerId,
+      inventoryDelta: false,
+    });
+    next = applyProcessV2Event(next, {
+      type: 'PerishableBatchAdded',
+      batch: {
+        batchId: movement.received.batchId,
+        commodity: movement.commodity,
+        quantity: movement.quantity,
+        producedAt: movement.received.producedAt,
+        ...(movement.received.expiresAt === undefined
+          ? {}
+          : { expiresAt: movement.received.expiresAt }),
+        ownerId: buyerId,
+      },
+    });
+  }
+  return next;
+}
+
 /** A fresh ledger the application can persist before the first order. */
 export function emptyStandingOrderLedger(): StandingOrderLedger {
   return createStandingOrderLedger();
@@ -408,7 +561,19 @@ export function applyStandingOrderChanged(
   const existing = ledger.orders[payload.orderId];
   const terms = payload.terms ?? existing?.terms;
   if (terms === undefined) throw new Error('standing-order-change-missing-terms');
-  const confirmedAt = payload.confirmedAt ?? existing?.confirmedAt;
+  // A fact written before events carried `confirmedAt` (the first standing-orders-v1 reader): a
+  // resident's own `set` was its consent and the old reader took the event time as the
+  // confirmation. That branch is kept for exactly that historical shape, an explicit
+  // `origin: 'resident'` fact without `confirmedAt`; a founding draft never gains consent here, and
+  // every fact the current handler writes carries the exact confirmation it decided.
+  const legacyResidentConsent =
+    payload.status === 'active' &&
+    payload.confirmedAt === undefined &&
+    existing?.confirmedAt === undefined &&
+    payload.origin === 'resident'
+      ? payload.at
+      : undefined;
+  const confirmedAt = payload.confirmedAt ?? existing?.confirmedAt ?? legacyResidentConsent;
   if (payload.status === 'active' && confirmedAt === undefined)
     throw new Error(`standing-order-change-active-without-consent:${payload.orderId}`);
   if (existing !== undefined) {

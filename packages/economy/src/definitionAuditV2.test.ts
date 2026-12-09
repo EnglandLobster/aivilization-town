@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { auditEconomyTermsV2, type AuditProcessRecipe, type DefinitionAuditV2Input } from './index';
 import type { CommodityConfig } from './goods';
+import { solveLinearProgram } from './linearProgram';
 
 function good(name: string, overrides: Partial<CommodityConfig> = {}): CommodityConfig {
   return {
@@ -346,5 +347,96 @@ describe('joint-production quantity paths', () => {
     const backward = rules(reversed).sort();
     expect(backward).toEqual(forward);
     expect(forward).toContain('quantity-path-no-arbitrage');
+  });
+});
+
+describe('a downstream recipe that needs both outputs of one joint session', () => {
+  const coGoods = {
+    goods: [
+      good('Seed'),
+      good('a', { marketed: false }),
+      good('b', { marketed: false }),
+      good('Finished', { satiety: 5 }),
+    ],
+    recipes: [],
+  };
+  const fast = {
+    skillRequirements: [{ tier: 'general' as const, workMs: 3_600_000 }],
+    siteCapacity: { semantics: 'time-slot' as const, slots: 1, msPerSlot: 1 },
+  };
+  const coInput = (finishInputs: Record<string, number>) =>
+    input({
+      goods: coGoods,
+      recipes: [
+        process('split', { Seed: 1 }, 'a', { ...fast, outputs: { a: 1, b: 1 } }),
+        process('finish', finishInputs, 'Finished', fast),
+      ],
+      port: {
+        version: 'outside-port-v3',
+        currency: 'CNY',
+        portDistanceKm: 0,
+        freightPerKgKm: 0,
+        // Seed lands at 12 and Finished sells at 15.2: one flow clears 15.2 − 12 − 0.002.
+        goods: [
+          { ...portGood('Seed', 10), importMarkup: 0.2 },
+          { ...portGood('Finished', 16), exportDiscount: 0.05 },
+        ],
+      },
+      referenceWagePerHour: 0.001,
+      premisesCostPerSecond: 0,
+    });
+
+  test('the shared Seed is counted once and the 3.198 pump is reported', () => {
+    const findings = auditEconomyTermsV2(coInput({ a: 1, b: 1 }));
+    const path = findings.find((finding) => finding.rule === 'quantity-path-no-arbitrage');
+    expect(path?.severity).toBe('error');
+    expect(path?.path).toBe('w1.production.recipes[finish]');
+    expect(path?.witness).toContain('finish × 1.000000 + split × 1.000000');
+    expect(path?.witness).toContain('imports Seed × 1.000000 and exports Finished × 1.000000');
+    expect(path?.witness).toContain('profit 3.198000 per run of the flow');
+    expect(path?.witness).toContain('daily depth allows 1000.000000 run(s)');
+  });
+
+  test('the control that needs only one output reports the same pump', () => {
+    const findings = auditEconomyTermsV2(coInput({ b: 1 }));
+    const path = findings.find((finding) => finding.rule === 'quantity-path-no-arbitrage');
+    expect(path?.witness).toContain('profit 3.198000 per run of the flow');
+  });
+
+  test('a downstream that needs two units of each output halves the flow, still once per Seed', () => {
+    // finish now needs 2 a + 2 b: two split sessions per finish, so 15.2 − 24 − 0.003 < 0.
+    expect(rules(coInput({ a: 2, b: 2 }))).not.toContain('quantity-path-no-arbitrage');
+  });
+});
+
+describe('the flow linear program', () => {
+  test('finds the optimum, reports an unbounded program and refuses a malformed one', () => {
+    const optimal = solveLinearProgram({
+      objective: [3, 2],
+      rows: [
+        [1, 1],
+        [1, 0],
+      ],
+      bounds: [4, 2],
+    });
+    expect(optimal).toEqual({ status: 'optimal', value: 10, solution: [2, 2] });
+    expect(solveLinearProgram({ objective: [1], rows: [[-1]], bounds: [0] })).toEqual({
+      status: 'unbounded',
+    });
+    expect(solveLinearProgram({ objective: [1, 1], rows: [[1, 1]], bounds: [1] }, 0)).toEqual({
+      status: 'iteration-limit',
+    });
+    expect(() => solveLinearProgram({ objective: [1], rows: [[1]], bounds: [] })).toThrow(
+      'invalid-linear-program:bounds',
+    );
+    expect(() => solveLinearProgram({ objective: [1], rows: [[1, 1]], bounds: [1] })).toThrow(
+      'invalid-linear-program:row-width',
+    );
+    expect(() => solveLinearProgram({ objective: [1], rows: [[1]], bounds: [-1] })).toThrow(
+      'invalid-linear-program:bound',
+    );
+    expect(() => solveLinearProgram({ objective: [Number.NaN], rows: [[1]], bounds: [1] })).toThrow(
+      'invalid-linear-program:coefficient',
+    );
   });
 });

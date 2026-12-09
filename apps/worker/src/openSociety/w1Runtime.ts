@@ -9,7 +9,7 @@
  * Nothing here decides a rule; it only reads a committed fact back into the owner's ledger.
  */
 import { createPledgeLedger, type PledgeLedger } from '@aivilization/credit';
-import { addPortDepthUsage } from '@aivilization/economy';
+import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivilization/economy';
 import {
   applyBilateralLoanEvent,
   applyBilateralLoanPledgeBindings,
@@ -75,7 +75,7 @@ export function initialW1State(manifest: OpenSocietyManifest): OpenSocietyW1Stat
   const ledgers = initialLedgers(manifest);
   return {
     ...ledgers,
-    portUsage: {},
+    portDay: initialPortDayState(0),
     lastSpoilageCheckpointAt: 0,
     lastOrderCheckpointAt: 0,
     lastRentCheckpointAt: 0,
@@ -294,14 +294,20 @@ export function applyW1StateEvent(
       next = { ...next, leases: next.leases };
     }
   } else if (event.type === 'PortTradeSettledV3') {
+    // The economy's own day roll: a trade on a later simulated day starts from empty depth, and a
+    // replay folds the same days in the same order.
+    const day = rollPortDayState(next.portDay, event.payload.at);
     next = {
       ...next,
-      portUsage: addPortDepthUsage(
-        next.portUsage,
-        event.payload.commodity,
-        event.payload.direction,
-        event.payload.quantity,
-      ),
+      portDay: {
+        day: day.day,
+        usage: addPortDepthUsage(
+          day.usage,
+          event.payload.commodity,
+          event.payload.direction,
+          event.payload.quantity,
+        ),
+      },
     };
   } else if (event.type === 'ResidentMaterialsCommitted') {
     const checkpoint = event.payload.events.reduce(

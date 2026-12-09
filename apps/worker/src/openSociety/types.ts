@@ -71,7 +71,7 @@ import type { BilateralLoanLedger, PledgeLedger } from '@aivilization/credit';
 import type { StandingOrderLedger } from '@aivilization/commerce';
 import type { LandTenureLedger } from '@aivilization/premises';
 import type { SkillTierLedger } from '@aivilization/society';
-import type { PortDepthUsage } from '@aivilization/economy';
+import type { PortDayState } from '@aivilization/economy';
 import type { W1FeatureKey } from './w1FeatureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
@@ -245,7 +245,8 @@ export type OpenSocietyW1State = {
   readonly loans: BilateralLoanLedger;
   readonly standingOrders: StandingOrderLedger;
   readonly leases: LandTenureLedger;
-  readonly portUsage: PortDepthUsage;
+  /** The port depth used on the simulated day the last trade fell in; a later day starts empty. */
+  readonly portDay: PortDayState;
   readonly lastSpoilageCheckpointAt: number;
   readonly lastOrderCheckpointAt: number;
   readonly lastRentCheckpointAt: number;

@@ -1006,7 +1006,9 @@ export function countyTown2024Transfers(opening: CountyOpening) {
     currency: 'CNY',
     rules: [
       COUNTY_SUPERIOR_GRANT,
-      ...opening.households.map((household) => countyRemittanceRule(household.householdId)),
+      ...opening.households.map((household) =>
+        countyRemittanceRule(household.householdId, household.memberIds[0]!),
+      ),
     ],
   };
 }

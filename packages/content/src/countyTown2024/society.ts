@@ -247,12 +247,20 @@ export const COUNTY_SUPERIOR_GRANT = deepFreeze({
   perCapita: 100,
 });
 
-/** A remittance rule for one household: a family member working outside sends money home. */
-export function countyRemittanceRule(householdId: string): {
+/**
+ * A remittance rule for one household: a family member working outside sends money home. The
+ * slice founds no household common accounts yet, so the money reaches the household's first
+ * member (the head the opening generator lists first).
+ */
+export function countyRemittanceRule(
+  householdId: string,
+  recipientResidentId: string,
+): {
   readonly ruleId: string;
   readonly kind: 'remittance';
   readonly cadence: 'monthly';
   readonly householdId: string;
+  readonly recipientResidentId: string;
   readonly fixedAmount: number;
 } {
   return {
@@ -260,6 +268,7 @@ export function countyRemittanceRule(householdId: string): {
     kind: 'remittance',
     cadence: 'monthly',
     householdId,
+    recipientResidentId,
     fixedAmount: 800,
   };
 }

@@ -8,7 +8,9 @@ import {
 import { describe, expect, test } from 'vitest';
 import {
   applyPortTradeSettledV3,
+  createInMemoryLienPort,
   createWorldProjection,
+  lienAllowsQuantityMove,
   handleAgentTradePortCommand,
   portTradeRemaining,
 } from './index';
@@ -198,6 +200,59 @@ describe('outside-port-v3 handler', () => {
       usage: {},
     });
     expect(missing.status).toBe('rejected');
+
+    // An open enterprise is not an account anyone may trade from: the caller must control it.
+    const stranger = handleAgentTradePortCommand({
+      command: {
+        ...command,
+        actorId: 'r2',
+        payload: { commodity: 'Apple', direction: 'import', quantity: 1, asEnterpriseId: 'e1' },
+      },
+      projection: withEnterprise,
+      nextSequence: 1,
+      terms,
+      seed: 'port-seed',
+      usage: {},
+    });
+    expect(stranger).toEqual({
+      status: 'rejected',
+      reason: 'port-trade-not-authorized:e1',
+      remaining: 0,
+    });
+    // A collective controller's approved decision, supplied by the authenticated edge, admits a
+    // named manager for exactly this operation.
+    const collective = {
+      ...withEnterprise,
+      enterprises: {
+        e1: {
+          ...enterprise,
+          control: {
+            policyVersion: 'resource-control-v1' as const,
+            version: 1,
+            at: 0,
+            changedBy: 'r1',
+            controller: { kind: 'collective' as const, id: 'coop' },
+          },
+        },
+      },
+    };
+    const managed = handleAgentTradePortCommand({
+      command: {
+        ...command,
+        actorId: 'r2',
+        payload: { commodity: 'Apple', direction: 'export', quantity: 1, asEnterpriseId: 'e1' },
+      },
+      projection: collective,
+      nextSequence: 1,
+      terms,
+      seed: 'port-seed',
+      usage: {},
+      authorize: (subject) =>
+        subject.kind === 'collective' && subject.id === 'coop'
+          ? { actorId: 'r2', decisionId: 'decision-1' }
+          : undefined,
+    });
+    expect(managed.status).toBe('accepted');
   });
 
   test('insufficient balance and inventory are refused before any event', () => {
@@ -431,10 +486,126 @@ describe('batch-aware port exports', () => {
       terms,
       seed: 'port-seed',
       usage: {},
-      lien: { mayMove: () => ({ allowed: false, reason: 'pledged', pledgeId: 'p1' }) },
+      lien: {
+        activeLien: () => undefined,
+        mayMove: () => ({ allowed: false, reason: 'pledged', pledgeId: 'p1' }),
+      },
     });
     expect(rejected.status).toBe('rejected');
     if (rejected.status !== 'rejected') throw new Error('expected rejection');
     expect(rejected.reason).toContain('port-export-batch-pledged');
+  });
+
+  describe('a partial export asks the lien in money, never in units', () => {
+    const deepTerms: OutsidePortV3Terms = {
+      ...terms,
+      goods: terms.goods.map((good) => ({
+        ...good,
+        dailyImportDepth: 10_000,
+        dailyExportDepth: 10_000,
+      })),
+    };
+    const lienOn = (assetId: string, value: number) =>
+      createInMemoryLienPort([
+        { pledgeId: 'p-veg', assetId, debtorId: 'r1', lenderId: 'r2', value },
+      ]);
+    // 1,000 units pledged at a registered value of 500, beside an unpledged older batch of 400.
+    const pledgedFixture = (withOlderFreeBatch: boolean) => {
+      let state = applyProcessV2Event(undefined, {
+        type: 'MaterialProcessV2Enabled',
+        policy: processPolicy,
+      });
+      if (withOlderFreeBatch)
+        state = applyProcessV2Event(state, {
+          type: 'PerishableBatchAdded',
+          batch: {
+            batchId: 'free-batch',
+            commodity: 'Apple',
+            quantity: 400,
+            producedAt: 0,
+            expiresAt: 10_000_000,
+            ownerId: 'r1',
+          },
+        });
+      state = applyProcessV2Event(state, {
+        type: 'PerishableBatchAdded',
+        batch: {
+          batchId: 'pledged-batch',
+          commodity: 'Apple',
+          quantity: 1_000,
+          producedAt: 1,
+          expiresAt: 10_000_000,
+          ownerId: 'r1',
+        },
+      });
+      const base = withProcess(state);
+      const agent = base.agents.r1!;
+      return {
+        ...base,
+        agents: {
+          ...base.agents,
+          r1: {
+            ...agent,
+            inventory: { ...agent.inventory, Apple: withOlderFreeBatch ? 1_400 : 1_000 },
+          },
+        },
+      };
+    };
+    const exportOf = (projection: ReturnType<typeof pledgedFixture>, quantity: number) =>
+      handleAgentTradePortCommand({
+        command: { ...command, payload: { commodity: 'Apple', direction: 'export', quantity } },
+        projection,
+        nextSequence: 1,
+        terms: deepTerms,
+        seed: 'port-seed',
+        usage: {},
+        lien: lienOn('pledged-batch', 500),
+      });
+
+    test('400 of 1,000 units pledged at 500 keeps 300 of value: refused', () => {
+      const rejected = exportOf(pledgedFixture(false), 400);
+      expect(rejected).toMatchObject({
+        status: 'rejected',
+        reason: 'port-export-batch-pledged:pledged-batch',
+      });
+    });
+
+    test('the whole pledged batch is refused as well', () => {
+      expect(exportOf(pledgedFixture(false), 1_000)).toMatchObject({ status: 'rejected' });
+    });
+
+    test('an export the older unpledged batch covers leaves the pledged batch whole: accepted', () => {
+      const accepted = exportOf(pledgedFixture(true), 400);
+      if (accepted.status !== 'accepted') throw new Error(JSON.stringify(accepted));
+      expect(accepted.event.payload.batchMovements).toEqual([
+        expect.objectContaining({ batchId: 'free-batch', quantity: 400 }),
+      ]);
+      const after = applyPortTradeSettledV3(pledgedFixture(true), accepted.event);
+      expect(after.materials?.processV2?.perishableBatches['pledged-batch']?.quantity).toBe(1_000);
+    });
+
+    test('the same partial export of an unpledged batch is accepted', () => {
+      const accepted = handleAgentTradePortCommand({
+        command: {
+          ...command,
+          payload: { commodity: 'Apple', direction: 'export', quantity: 400 },
+        },
+        projection: pledgedFixture(false),
+        nextSequence: 1,
+        terms: deepTerms,
+        seed: 'port-seed',
+        usage: {},
+        lien: lienOn('another-asset', 500),
+      });
+      expect(accepted.status).toBe('accepted');
+    });
+
+    test('the lien adapter converts the kept share of the registered value', () => {
+      const lien = lienOn('pledged-batch', 500);
+      expect(lienAllowsQuantityMove(lien, 'pledged-batch', 600, 1_000)).toBe(false);
+      expect(lienAllowsQuantityMove(lien, 'pledged-batch', 1_000, 1_000)).toBe(true);
+      expect(lienAllowsQuantityMove(lien, 'pledged-batch', 0, 1_000)).toBe(false);
+      expect(lienAllowsQuantityMove(lien, 'free', 0, 1_000)).toBe(true);
+    });
   });
 });

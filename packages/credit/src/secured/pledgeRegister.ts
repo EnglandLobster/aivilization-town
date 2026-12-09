@@ -73,6 +73,17 @@ export type PledgeEvent =
       readonly type: 'PledgeDefaultTransferred';
       readonly transfer: PledgeDefaultTransfer;
       readonly assetKind: PledgeableAssetKind;
+    }
+  | {
+      /**
+       * A loan contract took exactly these pledges as its security. A loan whose own issuance fact
+       * does not name its pledges (a bank `LoanIssued`) commits this fact in the same batch, so a
+       * replay rebuilds the binding instead of only the decision's return value holding it.
+       */
+      readonly type: 'PledgeContractBound';
+      readonly contractId: string;
+      readonly pledgeIds: readonly string[];
+      readonly at: number;
     };
 
 export type PledgeAcceptance = {
@@ -304,6 +315,19 @@ export function decidePledgeSecurity(input: {
 
 /** Apply one pledge fact. The applier folds recorded facts and validates them; it never decides. */
 export function applyPledgeEvent(ledger: PledgeLedger, event: PledgeEvent): PledgeLedger {
+  if (event.type === 'PledgeContractBound') {
+    if (typeof event.contractId !== 'string' || event.contractId.length === 0)
+      throw new Error('invalid-pledge-event:binding-contract');
+    if (!Number.isSafeInteger(event.at) || event.at < 0)
+      throw new Error('invalid-pledge-event:binding-time');
+    const bound = bindContractPledges({
+      ledger: { ...ledger, bindings: { ...(ledger.bindings ?? {}) } },
+      contractId: event.contractId,
+      pledgeIds: event.pledgeIds,
+    });
+    if (!bound.ok) throw new Error(`invalid-pledge-event:${bound.reason}`);
+    return bound.next;
+  }
   if (event.type === 'PledgeRegistered') {
     try {
       assertPledgeRegistration(event.pledge);

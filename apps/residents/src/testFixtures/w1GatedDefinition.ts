@@ -124,6 +124,8 @@ export function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
           cadence: 'monthly',
           fixedAmount: 5,
           householdId: 'h1',
+          // Founding creates no household common account; the remittance names its resident.
+          recipientResidentId: 'resident-1',
         },
       ],
     },

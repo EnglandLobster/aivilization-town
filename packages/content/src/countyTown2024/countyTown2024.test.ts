@@ -108,6 +108,30 @@ describe('county-town-2024-v1 definition', () => {
   });
 });
 
+describe('county-town-2024-v1 transfer recipients', () => {
+  test('every remittance reaches a founded resident, and an unfounded one is refused', () => {
+    const definition = COUNTY_TOWN_2024_DEFINITION;
+    const population = definition.founding.population;
+    if (population.kind !== 'explicit') throw new Error('expected an explicit population');
+    const founded = new Set(population.residents.map((resident) => resident.id));
+    const remittances = definition.w1!.transfers.rules.filter((rule) => rule.kind === 'remittance');
+    expect(remittances.length).toBeGreaterThan(0);
+    for (const rule of remittances) expect(founded.has(rule.recipientResidentId!)).toBe(true);
+    const withRules = (rules: typeof remittances) => ({
+      ...definition,
+      w1: { ...definition.w1!, transfers: { ...definition.w1!.transfers, rules } },
+    });
+    const { recipientResidentId: _dropped, ...household } = remittances[0]!;
+    void _dropped;
+    expect(() => assertTownDefinition(withRules([household]))).toThrow(
+      'transfer-recipient-not-founded',
+    );
+    expect(() =>
+      assertTownDefinition(withRules([{ ...remittances[0]!, recipientResidentId: 'nobody' }])),
+    ).toThrow('unknown-resident:transfer');
+  });
+});
+
 describe('county-town-2024-v1 opening', () => {
   test('is byte-identical for the same seed and changes with the seed', () => {
     const first = countyTown2024Opening(120, 'same-seed');

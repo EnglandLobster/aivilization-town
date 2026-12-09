@@ -304,7 +304,10 @@ describe('production-process-v2 handler edges', () => {
     expect(empty).toEqual({ accepted: true, events: [] });
     const blocked = handleAgentStartProcessCommand({
       ...f.context(),
-      lien: { mayMove: () => ({ allowed: false, reason: 'pledged', pledgeId: 'p' }) },
+      lien: {
+        activeLien: () => undefined,
+        mayMove: () => ({ allowed: false, reason: 'pledged', pledgeId: 'p' }),
+      },
       request: {
         type: 'start-process',
         sessionId: 's1',

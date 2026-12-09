@@ -251,4 +251,20 @@ export function assertTownDefinition(definition: TownDefinition): void {
       for (const at of [r.locationId, r.residenceLocationId])
         if (at !== null && !places.has(at)) fail(`unknown-place:population:${r.id}:${at}`);
   }
+  // A remittance must land in an account the founding creates. Founding does not create household
+  // common accounts, so the rule names the resident it reaches; with an explicit population that
+  // resident must be founded. Otherwise the first period boundary would credit no account.
+  if (definition.w1 !== undefined) {
+    const founded =
+      population.kind === 'explicit'
+        ? new Set(population.residents.map((resident) => resident.id))
+        : undefined;
+    for (const rule of definition.w1.transfers.rules) {
+      if (rule.kind !== 'remittance') continue;
+      if (rule.recipientResidentId === undefined)
+        fail(`transfer-recipient-not-founded:${rule.ruleId}`);
+      else if (founded !== undefined && !founded.has(rule.recipientResidentId))
+        fail(`unknown-resident:transfer:${rule.ruleId}:${rule.recipientResidentId}`);
+    }
+  }
 }

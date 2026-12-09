@@ -38,6 +38,33 @@ export interface LienPort {
   mayMove(assetId: string, remainingValue?: number): LienDecision;
 }
 
+/**
+ * The lien question an asset's owning context asks when it only knows quantities. The register
+ * holds a money value; the owning context holds a quantity (units, durability). The only
+ * verifiable valuation of the part the asset keeps is the registered value in proportion to the
+ * quantity it keeps, so the port is asked with money, never with a raw quantity. A move that keeps
+ * the whole quantity is always allowed; any other move of a pledged asset keeps less than the
+ * pledged value and is refused, a full move included.
+ */
+export function lienAllowsQuantityMove(
+  lien: Pick<LienPort, 'activeLien' | 'mayMove'>,
+  assetId: string,
+  remainingQuantity: number,
+  wholeQuantity: number,
+): boolean {
+  const active = lien.activeLien(assetId);
+  if (active === undefined) return lien.mayMove(assetId, Number.POSITIVE_INFINITY).allowed;
+  if (
+    !Number.isFinite(remainingQuantity) ||
+    !Number.isFinite(wholeQuantity) ||
+    wholeQuantity <= 0 ||
+    remainingQuantity <= 0
+  )
+    return lien.mayMove(assetId).allowed;
+  const kept = Math.min(1, remainingQuantity / wholeQuantity);
+  return lien.mayMove(assetId, active.value * kept).allowed;
+}
+
 /** A process session's capacity request: site slot, worker and optional tools. */
 export type ProcessSessionRequest = {
   readonly sessionId: string;

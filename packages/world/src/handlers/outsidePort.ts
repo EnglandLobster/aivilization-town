@@ -30,7 +30,9 @@ import {
 } from '@aivilization/materials';
 import { createEventEnvelope, type SimulationClock } from '@aivilization/sim-core';
 import type { W1EventOf, PortBatchMovement } from '../w1Events';
-import type { LienPort } from '../ports';
+import { lienAllowsQuantityMove, type LienPort } from '../ports';
+import type { ControlAuthorizationPort } from '@aivilization/authority';
+import { enterpriseManagementAuthority } from '@aivilization/enterprise';
 import type { WorldAgentState, WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 
@@ -101,11 +103,20 @@ function resolveActor(
   projection: WorldProjection,
   command: PortTradeCommand,
   payload: PortTradeCommandPayload,
+  authorize?: ControlAuthorizationPort,
 ): TradeActor | string {
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
     if (enterprise === undefined) return `unknown enterprise ${payload.asEnterpriseId}`;
     if (enterprise.status === 'closed') return `enterprise ${payload.asEnterpriseId} is closed`;
+    // The caller must hold the enterprise's management authority for this exact operation: its
+    // resident controller, or a collective's approved decision the authenticated edge supplies.
+    // An open enterprise is not an account anyone may trade from.
+    if (
+      enterpriseManagementAuthority(enterprise, command.actorId, payload.direction, authorize) ===
+      undefined
+    )
+      return `port-trade-not-authorized:${payload.asEnterpriseId}`;
     return {
       kind: 'enterprise',
       accountSector: 'enterprise',
@@ -139,7 +150,9 @@ export function handleAgentTradePortCommand(input: {
   /** Explicit reference price for replay; absent derives it from the seed and the day. */
   readonly referencePrice?: number;
   /** The owning context's lien verdict for tracked batches an export would remove. */
-  readonly lien?: Pick<LienPort, 'mayMove'>;
+  readonly lien?: Pick<LienPort, 'activeLien' | 'mayMove'>;
+  /** A collective controller's approved decision for the actor, when the enterprise has one. */
+  readonly authorize?: ControlAuthorizationPort;
 }): PortTradeHandlerResult {
   let payload: PortTradeCommandPayload;
   try {
@@ -173,7 +186,7 @@ export function handleAgentTradePortCommand(input: {
   if (!decision.accepted)
     return { status: 'rejected', reason: decision.detail, remaining: decision.remaining };
 
-  const actor = resolveActor(input.projection, input.command, payload);
+  const actor = resolveActor(input.projection, input.command, payload, input.authorize);
   if (typeof actor === 'string') return { status: 'rejected', reason: actor, remaining: 0 };
 
   const quote = decision.quote;
@@ -198,7 +211,10 @@ export function handleAgentTradePortCommand(input: {
         at,
         input.lien === undefined
           ? undefined
-          : (batchId, remainingValue) => input.lien!.mayMove(batchId, remainingValue).allowed,
+          : // The batch keeps a quantity; the register holds money. The adapter asks with the
+            // registered value in proportion to what the batch keeps (see lienAllowsQuantityMove).
+            (batchId, remainingQuantity, wholeQuantity) =>
+              lienAllowsQuantityMove(input.lien!, batchId, remainingQuantity, wholeQuantity),
       );
       if (plan.blockedBatchId !== undefined)
         return {

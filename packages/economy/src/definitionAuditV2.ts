@@ -8,12 +8,13 @@
  * bounds how many units can actually cross. It also checks that every output has an outlet, every
  * input has a source, sector tax is non-negative and the opening balance sheet closes.
  *
- * Arbitrage is checked twice: per recipe (a single session must not be profitable against the
- * port) and as an arbitrary chain of recipes (`quantity-path-no-arbitrage`). The chain check is a
- * monotone fixed point over `cheapest cost to obtain one unit`, which is the standard negative
- * cycle test: if exporting a good pays more than obtaining it through any number of production
- * steps, there is a money pump. Daily depth turns the pump's per-unit profit into a bounded daily
- * profit and is reported in the witness; it never makes an unprofitable path profitable.
+ * Arbitrage is checked per recipe (a single session must not be profitable against the port), per
+ * recipe cycle, and as an arbitrary flow of recipes (`quantity-path-no-arbitrage`). The flow check
+ * is a linear program over session counts, imports and exports (`linearProgram.ts`): a joint
+ * session is one variable with all its inputs and outputs, so a shared input is never priced once
+ * per output and outputs a downstream recipe needs together come from the same sessions. A
+ * positive optimum is a money pump. Daily depth turns the pump's per-run profit into a bounded
+ * daily profit and is reported in the witness; it never makes an unprofitable flow profitable.
  *
  * This file only reports. The gate belongs to the application layer (`init`).
  */
@@ -21,6 +22,7 @@ import { portFreightPerUnit, portUnitPrice, type OutsidePortV3Terms } from './ou
 import type { GoodsCatalog, ProductionRecipe } from './goods';
 import type { DefinitionAuditFinding, DefinitionAuditSeverity } from './definitionAudit';
 import type { SectorTaxSchedule } from './sectorTax';
+import { solveLinearProgram } from './linearProgram';
 
 export const SKILL_TIER_WAGE_MULTIPLIERS = {
   general: 1,
@@ -305,31 +307,46 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
     });
   }
 
-  // 3. Arbitrary quantity paths: the cheapest way to obtain one unit, by production or import.
-  const cheapest = cheapestObtainCosts(recipes, importPrice, exportPrice, {
+  // 3. Arbitrary quantity paths: the most profitable joint flow of sessions, imports and exports.
+  // A session is one variable with all of its inputs and outputs, so a joint recipe's single
+  // input is never counted once per output, and two outputs a downstream recipe needs together
+  // come from the same sessions.
+  const flow = mostProfitableFlow(recipes, importPrice, exportPrice, {
     laborCost,
     capacityCost,
     toolCost,
   });
-  for (const [commodity, path] of [...cheapest.entries()].sort((left, right) =>
-    compareText(left[0], right[0]),
-  )) {
-    if (path.steps <= 1) continue;
-    const sale = exportPrice(commodity);
-    if (sale === undefined) continue;
-    const profit = sale - path.cost;
-    if (profit <= EPSILON) continue;
-    const bounded = maxDailyPathQuantity(path, input.port, commodity);
+  if (flow !== undefined && flow.runs.length >= 2) {
+    const smallest = Math.min(...flow.runs.map((run) => run.sessions));
+    const scale = 1 / smallest;
+    const list = (entries: Readonly<Record<string, number>>) =>
+      Object.entries(entries)
+        .sort((left, right) => compareText(left[0], right[0]))
+        .map(([commodity, quantity]) => `${commodity} × ${formatNumber(quantity * scale)}`)
+        .join(', ') || 'nothing';
+    const bounded = maxDailyFlowRuns(flow, scale, input.port);
+    const sold = Object.entries(flow.exports).sort(
+      (left, right) =>
+        right[1] * (exportPrice(right[0]) ?? 0) - left[1] * (exportPrice(left[0]) ?? 0) ||
+        compareText(left[0], right[0]),
+    )[0]?.[0];
+    const anchor =
+      flow.runs.find((run) => sold !== undefined && run.recipe.outputs[sold] !== undefined) ??
+      flow.runs[flow.runs.length - 1]!;
+    const profit = flow.profit * scale;
     findings.push({
       rule: 'quantity-path-no-arbitrage',
       severity: profitSeverity,
-      path: `w1.production.recipes[${path.route[path.route.length - 1] ?? commodity}]`,
+      path: `w1.production.recipes[${anchor.recipe.id}]`,
       witness:
-        `obtain ${commodity} through ${path.route.join(' -> ')} at ${formatNumber(path.cost)}/unit, ` +
-        `export at ${formatNumber(sale)}/unit, profit ${formatNumber(profit)}/unit; ` +
+        `the flow ${flow.runs
+          .map((run) => `${run.recipe.id} × ${formatNumber(run.sessions * scale)}`)
+          .join(' + ')} imports ${list(flow.imports)} and exports ${list(flow.exports)}: ` +
+        `export ${formatNumber(flow.revenue * scale)}, imports and sessions ` +
+        `${formatNumber(flow.cost * scale)}, profit ${formatNumber(profit)} per run of the flow; ` +
         (bounded === undefined
           ? 'no daily depth bounds the path'
-          : `daily depth allows ${formatNumber(bounded)} unit(s), profit up to ${formatNumber(profit * bounded)}/day`),
+          : `daily depth allows ${formatNumber(bounded)} run(s), profit up to ${formatNumber(profit * bounded)}/day`),
     });
   }
 
@@ -694,22 +711,27 @@ function evaluateRecipeCycle(
   return best;
 }
 
-type CheapestPath = {
+/** The most profitable joint flow, normalized to one session in total. */
+type ProductionFlow = {
+  readonly runs: readonly { readonly recipe: AuditProcessRecipe; readonly sessions: number }[];
+  readonly imports: Readonly<Record<string, number>>;
+  readonly exports: Readonly<Record<string, number>>;
+  readonly revenue: number;
   readonly cost: number;
-  readonly steps: number;
-  readonly route: readonly string[];
-  /** Quantities of each imported seed per obtained unit, for the depth bound. */
-  readonly seeds: Readonly<Record<string, number>>;
+  readonly profit: number;
 };
 
+const FLOW_EPSILON = 1e-7;
+
 /**
- * Monotone fixed point: `cost[g]` is the cheapest of importing g and making g. Every `(recipe,
- * output)` pair relaxes its own output, so a joint recipe that emits a sellable good and an
- * otherwise unpriced intermediate gives the intermediate its true share of the session cost: the
- * co-outputs are credited at their export price, never at a guessed cost. `recipes.length + 1`
- * rounds are enough for a monotone graph; the guard keeps a malformed graph from looping.
+ * The linear program over every runnable recipe: choose session counts `x`, imports `i` and
+ * exports `e` to maximize `exports − imports − session costs`, subject to
+ * - per good, what is consumed and exported never exceeds what is produced and imported;
+ * - a good is imported only to feed a recipe, never to be re-exported as is;
+ * - the sessions total at most one (the flow is a per-session witness, so the program is bounded).
+ * A positive optimum is a money pump that any number of steps, joint outputs included, can run.
  */
-function cheapestObtainCosts(
+function mostProfitableFlow(
   recipes: readonly AuditProcessRecipe[],
   importPrice: (commodity: string) => Priced,
   exportPrice: (commodity: string) => Priced,
@@ -718,99 +740,113 @@ function cheapestObtainCosts(
     readonly capacityCost: (recipe: AuditProcessRecipe) => number;
     readonly toolCost: (recipe: AuditProcessRecipe) => { cost: number; missing: string[] };
   },
-): Map<string, CheapestPath> {
-  const best = new Map<string, CheapestPath>();
-  const names = new Set<string>();
-  for (const recipe of recipes) {
-    for (const output of Object.keys(recipe.outputs)) names.add(output);
-    for (const input of Object.keys(recipe.inputs)) names.add(input);
+): ProductionFlow | undefined {
+  const runnable = [...recipes]
+    .sort((left, right) => compareText(left.id, right.id))
+    .flatMap((recipe) => {
+      const tools = costs.toolCost(recipe);
+      if (tools.missing.length > 0) return [];
+      const net: Record<string, number> = {};
+      for (const [commodity, quantity] of Object.entries(recipe.outputs))
+        net[commodity] = (net[commodity] ?? 0) + quantity;
+      for (const [commodity, quantity] of Object.entries(recipe.byproducts ?? {}))
+        net[commodity] = (net[commodity] ?? 0) + quantity;
+      for (const [commodity, quantity] of Object.entries(recipe.inputs))
+        net[commodity] = (net[commodity] ?? 0) - quantity;
+      const sessionCost = costs.laborCost(recipe) + costs.capacityCost(recipe) + tools.cost;
+      return [{ recipe, net, sessionCost }];
+    });
+  if (runnable.length === 0) return undefined;
+  const goods = [...new Set(runnable.flatMap((entry) => Object.keys(entry.net)))].sort(compareText);
+  const importable = goods.filter((good) => importPrice(good) !== undefined);
+  const exportable = goods.filter((good) => exportPrice(good) !== undefined);
+  const r = runnable.length;
+  const width = r + importable.length + exportable.length;
+  const importColumn = (good: string) => r + importable.indexOf(good);
+  const exportColumn = (good: string) => r + importable.length + exportable.indexOf(good);
+  const objective = new Array<number>(width).fill(0);
+  runnable.forEach((entry, column) => {
+    objective[column] = -entry.sessionCost;
+  });
+  for (const good of importable) objective[importColumn(good)] = -importPrice(good)!;
+  for (const good of exportable) objective[exportColumn(good)] = exportPrice(good)!;
+  const rows: number[][] = [];
+  const bounds: number[] = [];
+  for (const good of goods) {
+    const row = new Array<number>(width).fill(0);
+    runnable.forEach((entry, column) => {
+      row[column] = -(entry.net[good] ?? 0);
+    });
+    if (importable.includes(good)) row[importColumn(good)] = -1;
+    if (exportable.includes(good)) row[exportColumn(good)] = 1;
+    rows.push(row);
+    bounds.push(0);
   }
-  for (const commodity of names) {
-    const price = importPrice(commodity);
-    if (price !== undefined)
-      best.set(commodity, { cost: price, steps: 0, route: [commodity], seeds: { [commodity]: 1 } });
+  for (const good of importable) {
+    const row = new Array<number>(width).fill(0);
+    runnable.forEach((entry, column) => {
+      row[column] = -(entry.recipe.inputs[good] ?? 0);
+    });
+    row[importColumn(good)] = 1;
+    rows.push(row);
+    bounds.push(0);
   }
-  const ordered = [...recipes].sort((left, right) => compareText(left.id, right.id));
-  const rounds = recipes.length + 1;
-  for (let round = 0; round < rounds; round += 1) {
-    let changed = false;
-    for (const recipe of ordered) {
-      const outputEntries = Object.entries(recipe.outputs).sort((left, right) =>
-        compareText(left[0], right[0]),
-      );
-      for (const [outputName, outputQuantity] of outputEntries) {
-        if (!(outputQuantity > 0)) continue;
-        let sessionCost = costs.laborCost(recipe) + costs.capacityCost(recipe);
-        const tools = costs.toolCost(recipe);
-        if (tools.missing.length > 0) continue;
-        sessionCost += tools.cost;
-        const seeds: Record<string, number> = {};
-        let priced = true;
-        let route: string[] = [];
-        let inputSteps = 0;
-        for (const [inputCommodity, quantity] of Object.entries(recipe.inputs).sort((left, right) =>
-          compareText(left[0], right[0]),
-        )) {
-          const source = best.get(inputCommodity);
-          if (source === undefined) {
-            priced = false;
-            break;
-          }
-          sessionCost += quantity * source.cost;
-          inputSteps = Math.max(inputSteps, source.steps);
-          for (const [seed, seedQuantity] of Object.entries(source.seeds))
-            seeds[seed] = (seeds[seed] ?? 0) + quantity * seedQuantity;
-          route = [...route, ...source.route];
-        }
-        if (!priced) continue;
-        // The same session produces the other outputs; their export value is a real credit to the
-        // cost of obtaining this one. An unpriced co-output is not credited (its own path is what
-        // the audit is looking for).
-        let coProductCredit = 0;
-        for (const [otherName, otherQuantity] of outputEntries) {
-          if (otherName === outputName || !(otherQuantity > 0)) continue;
-          const otherPrice = exportPrice(otherName);
-          if (otherPrice !== undefined) coProductCredit += otherQuantity * otherPrice;
-        }
-        const unitCost = (sessionCost - coProductCredit) / outputQuantity;
-        const candidate: CheapestPath = {
-          cost: unitCost,
-          // Number of production steps on the cheapest route; a direct import is 0.
-          steps: inputSteps + 1,
-          route: [...route, outputName],
-          seeds: Object.fromEntries(
-            Object.entries(seeds).map(([seed, quantity]) => [seed, quantity / outputQuantity]),
-          ),
-        };
-        const current = best.get(outputName);
-        if (current === undefined || candidate.cost < current.cost - EPSILON) {
-          best.set(outputName, candidate);
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
+  const sessions = new Array<number>(width).fill(0);
+  for (let column = 0; column < r; column += 1) sessions[column] = 1;
+  rows.push(sessions);
+  bounds.push(1);
+  const result = solveLinearProgram({ objective, rows, bounds });
+  if (result.status !== 'optimal' || result.value <= FLOW_EPSILON) return undefined;
+  const runs = runnable.flatMap((entry, column) =>
+    result.solution[column]! > FLOW_EPSILON
+      ? [{ recipe: entry.recipe, sessions: result.solution[column]! }]
+      : [],
+  );
+  const imports: Record<string, number> = {};
+  for (const good of importable) {
+    const quantity = result.solution[importColumn(good)]!;
+    if (quantity > FLOW_EPSILON) imports[good] = quantity;
   }
-  return best;
+  const exports: Record<string, number> = {};
+  for (const good of exportable) {
+    const quantity = result.solution[exportColumn(good)]!;
+    if (quantity > FLOW_EPSILON) exports[good] = quantity;
+  }
+  const revenue = Object.entries(exports).reduce(
+    (sum, [good, quantity]) => sum + quantity * exportPrice(good)!,
+    0,
+  );
+  const cost =
+    Object.entries(imports).reduce(
+      (sum, [good, quantity]) => sum + quantity * importPrice(good)!,
+      0,
+    ) +
+    runs.reduce(
+      (sum, run) =>
+        sum + run.sessions * runnable.find((entry) => entry.recipe === run.recipe)!.sessionCost,
+      0,
+    );
+  return { runs, imports, exports, revenue, cost, profit: result.value };
 }
 
 /**
- * The largest quantity a path can move in one day under both import depth (for its seeds) and
- * export depth (for the good sold). `undefined` means the port does not bound it.
+ * How many runs of a flow fit in one day under import depth (for what it buys) and export depth
+ * (for what it sells). `undefined` means the port does not bound it.
  */
-function maxDailyPathQuantity(
-  path: CheapestPath,
+function maxDailyFlowRuns(
+  flow: ProductionFlow,
+  scale: number,
   port: OutsidePortV3Terms | undefined,
-  commodity: string,
 ): number | undefined {
   if (port === undefined) return undefined;
   let bound = Number.POSITIVE_INFINITY;
-  for (const [seed, quantity] of Object.entries(path.seeds)) {
-    const good = port.goods.find((candidate) => candidate.commodity === seed);
-    if (good === undefined || quantity <= 0) continue;
-    bound = Math.min(bound, good.dailyImportDepth / quantity);
+  for (const [commodity, quantity] of Object.entries(flow.imports)) {
+    const good = port.goods.find((candidate) => candidate.commodity === commodity);
+    if (good !== undefined) bound = Math.min(bound, good.dailyImportDepth / (quantity * scale));
   }
-  const sold = port.goods.find((candidate) => candidate.commodity === commodity);
-  if (sold !== undefined) bound = Math.min(bound, sold.dailyExportDepth);
+  for (const [commodity, quantity] of Object.entries(flow.exports)) {
+    const good = port.goods.find((candidate) => candidate.commodity === commodity);
+    if (good !== undefined) bound = Math.min(bound, good.dailyExportDepth / (quantity * scale));
+  }
   return Number.isFinite(bound) ? bound : undefined;
 }

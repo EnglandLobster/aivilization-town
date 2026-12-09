@@ -200,10 +200,16 @@ export type ProcessV2Ports = {
     readonly toolBatchIds: readonly string[];
   }) => string | undefined;
   /**
-   * The lien port adapter (W1.2 `LienPort`): false means a pledge forbids the move. The value is
-   * the durability the batch would keep after the session's wear.
+   * The lien port adapter (W1.2 `LienPort`): false means a pledge forbids the move. It is asked in
+   * the batch's own quantity: what the batch would keep (durability after wear, or units after a
+   * consumption) out of what it holds now. The adapter converts that share to money before it asks
+   * the register; a quantity is never compared with a pledged value.
    */
-  readonly mayConsume?: (assetId: string, remainingValue?: number) => boolean;
+  readonly mayConsume?: (
+    assetId: string,
+    remainingQuantity: number,
+    wholeQuantity: number,
+  ) => boolean;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

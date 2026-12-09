@@ -168,7 +168,7 @@ function startProcess(
       return noProcess(`process-tool-not-in-place:${batch.batchId}`);
     const remaining = batch.durability - tool.wearPerSession;
     if (remaining < 0) return noProcess(`process-tool-exhausted:${batch.batchId}`);
-    if (ports.mayConsume?.(batch.batchId, remaining) === false)
+    if (ports.mayConsume?.(batch.batchId, remaining, batch.durability) === false)
       return noProcess(`process-tool-pledged:${batch.batchId}`);
     selectedTools.push(batch);
   }

@@ -282,8 +282,15 @@ function sumCost(
 function solveRecipes(): CountyProcessRecipe[] {
   const unitCost = new Map<string, number>();
   const recipes: CountyProcessRecipe[] = [];
+  // A good some session yields as a byproduct can reach a downstream recipe at the export value it
+  // was credited at, so that is the most it may cost an input. Otherwise the byproduct's spread
+  // between its credit and its import or local cost is a joint-flow pump.
+  const byproductGoods = new Set(SPECS.flatMap((spec) => Object.keys(spec.byproducts ?? {})));
   for (const spec of SPECS) {
-    const priceOf = (name: string) => unitCost.get(name) ?? importPrice(name);
+    const priceOf = (name: string) => {
+      const sourced = unitCost.get(name) ?? importPrice(name);
+      return byproductGoods.has(name) ? Math.min(sourced, exportPrice(name)) : sourced;
+    };
     const inputCost = sumCost(spec.inputs, priceOf);
     const toolCost = sumCost(
       Object.fromEntries((spec.tools ?? []).map((tool) => [tool.commodity, tool.wearPerSession])),
@@ -302,7 +309,12 @@ function solveRecipes(): CountyProcessRecipe[] {
         ? Math.max(1_000, Math.ceil((requiredLabour / wage) * 3_600_000))
         : 1_000);
     const cost = inputCost + (workMs / 3_600_000) * wage + toolCost;
-    if (spec.outputQuantity > 0) unitCost.set(spec.output, cost / spec.outputQuantity);
+    // A joint session's byproducts carry their export value, so the main output costs the session
+    // minus that credit: a downstream recipe priced at the uncredited cost would leave the
+    // byproduct's value as a pump the joint-flow audit finds.
+    const byproductCredit = sumCost(spec.byproducts ?? {}, exportPrice);
+    if (spec.outputQuantity > 0)
+      unitCost.set(spec.output, (cost - byproductCredit) / spec.outputQuantity);
     recipes.push({
       version: PROCESS_RECIPE_VERSION,
       id: spec.id,

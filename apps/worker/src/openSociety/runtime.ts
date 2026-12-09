@@ -89,9 +89,14 @@ import {
   handleAgentStartProcessCommand,
   handleAgentTradePortCommand,
   handleStandingOrderCheckpoint,
+  lienAllowsQuantityMove,
   planDefinitionTransferEvents,
   w1RealPorts,
+  w1StationSlotsOf,
+  withoutProjectionDraft,
 } from '@aivilization/world';
+import { rollPortDayState } from '@aivilization/economy';
+import type { StandingOrderLedger } from '@aivilization/commerce';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
 import { createEventEnvelope } from '@aivilization/sim-core';
@@ -288,18 +293,14 @@ export class OpenSocietyRuntime {
       { enabled: true, policy: policy.version },
     );
   }
-  /** The station lane count a W1 definition gives a facility kind, when it names one. */
-  private w1StationSlots(): (stationId: string) => number | undefined {
-    const facilities = this.townDefinition.w1?.capacity.facilities ?? [];
-    return (stationId) => {
-      const facility = facilities.find((entry) => entry.kind === stationId);
-      return facility?.capacity.semantics === 'time-slot' ? facility.capacity.slots : undefined;
-    };
-  }
   /**
    * The real W1 resident command entry. It dispatches the same handler family the W1 agent-action
    * slot names and commits its facts through the ordinary journal, so a resident turn, an operator
    * script and a replay take one path.
+   *
+   * `actorId` is the authenticated caller; every command acts as that caller and nobody else. A
+   * payload naming another person (a process worker, a pledge debtor) is refused, never obeyed,
+   * and an enterprise account is used only with the caller's management authority over it.
    */
   w1Command(input: {
     readonly actorId: string;
@@ -311,12 +312,16 @@ export class OpenSocietyRuntime {
     if (w1 === undefined) return this.failure('w1-not-enabled');
     if (this.journal.isHistoricalRequest(input.requestId))
       return this.failure('historical-request-id');
-    const cached = this.journal.lookup(input.actorId, input.requestId);
+    // One request fingerprint for the lookup and the commit: an identical retry returns the
+    // committed result, the same request id with other arguments is a conflict.
     const fingerprint = digest({ command: input.command, payload: input.payload });
+    const cached = this.journal.lookup(input.actorId, input.requestId);
     if (cached !== undefined)
       return cached.fingerprint === fingerprint
         ? cached.result
         : this.failure('request-id-conflict');
+    const commit = (capability: string, effects: OpenSocietyEffects, data: unknown) =>
+      this.systemCommit(input.actorId, input.requestId, capability, effects, data, fingerprint);
     try {
       const at = this.state.world.clock.now;
       const ports = w1RealPorts({
@@ -328,6 +333,7 @@ export class OpenSocietyRuntime {
         const request = input.payload as ProcessV2Command;
         if (request === null || typeof request !== 'object' || request.type !== 'start-process')
           return this.failure('w1-invalid-process-command');
+        if (request.actorId !== input.actorId) return this.failure('w1-actor-mismatch');
         const result = handleAgentStartProcessCommand({
           projection: this.state.world,
           request,
@@ -337,15 +343,13 @@ export class OpenSocietyRuntime {
           at,
           qualifications: ports.qualifications,
           lien: ports.lien,
-          stationSlots: this.w1StationSlots(),
+          stationSlots: w1StationSlotsOf(this.townDefinition),
           ...(ports.processSessions === undefined
             ? {}
             : { processSessions: ports.processSessions }),
         });
         if (!result.accepted) return this.failure(result.reason);
-        return this.systemCommit(
-          input.actorId,
-          input.requestId,
+        return commit(
           'w1.start-process',
           { worldEvents: result.events },
           { events: result.events.map((event) => event.type) },
@@ -364,20 +368,22 @@ export class OpenSocietyRuntime {
           nextSequence: this.state.worldSequence + 1,
         });
         if (!result.accepted) return this.failure(result.reason);
-        return this.systemCommit(
-          input.actorId,
-          input.requestId,
+        return commit(
           'w1.set-standing-order',
           { worldEvents: result.events },
-          {
-            status:
-              result.next.orders[
-                (input.payload as { terms?: { orderId?: string } })?.terms?.orderId ?? ''
-              ]?.status,
-          },
+          // The changed order, whichever action wrote it (a `set` names it in its terms).
+          Object.fromEntries(
+            result.events.map((event) => [event.payload.orderId, event.payload.status]),
+          ),
         );
       }
       if (input.command === 'register-pledge') {
+        const claimed = input.payload as { debtorId?: unknown; assetId?: unknown } | null;
+        // The caller pledges their own asset; a lien on someone else's asset is theirs to grant.
+        if (claimed === null || typeof claimed !== 'object' || claimed.debtorId !== input.actorId)
+          return this.failure('w1-actor-mismatch');
+        const assetOwnerId = this.w1AssetOwner(w1, claimed.assetId);
+        if (assetOwnerId === undefined) return this.failure('w1-pledge-asset-unknown');
         const result = handleAgentRegisterPledgeCommand({
           command: {
             id: input.requestId,
@@ -385,37 +391,33 @@ export class OpenSocietyRuntime {
             payload: input.payload,
           },
           ledger: w1.pledges,
+          assetOwnerId,
+          minPledgeValue: this.townDefinition.w1?.credit.minPledgeValue ?? 0,
         });
         if (!result.accepted) return this.failure(result.reason);
-        const events = result.events.flatMap((event) =>
-          event.type === 'PledgeRegistered'
-            ? [
-                createEventEnvelope({
-                  id: `${input.requestId}:pledge`,
-                  simulationId: this.manifest.simulationId,
-                  type: 'PledgeRegistered' as const,
-                  occurredAt: at,
-                  sequence: this.state.worldSequence + 1,
-                  payload: {
-                    pledgeId: event.pledge.pledgeId,
-                    assetId: event.pledge.assetId,
-                    assetKind: event.pledge.assetKind,
-                    debtorId: event.pledge.debtorId,
-                    lenderId: event.pledge.lenderId,
-                    value: event.pledge.value,
-                    at: event.pledge.registeredAt,
-                  },
-                }),
-              ]
-            : [],
+        const registered = result.events.flatMap((event) =>
+          event.type === 'PledgeRegistered' ? [event.pledge] : [],
         );
-        return this.systemCommit(
-          input.actorId,
-          input.requestId,
-          'w1.register-pledge',
-          { worldEvents: events },
-          { pledges: result.next.pledges },
+        const events = registered.map((pledge) =>
+          createEventEnvelope({
+            id: `${input.requestId}:pledge`,
+            simulationId: this.manifest.simulationId,
+            type: 'PledgeRegistered' as const,
+            occurredAt: at,
+            sequence: this.state.worldSequence + 1,
+            payload: {
+              pledgeId: pledge.pledgeId,
+              assetId: pledge.assetId,
+              assetKind: pledge.assetKind,
+              debtorId: pledge.debtorId,
+              lenderId: pledge.lenderId,
+              value: pledge.value,
+              at: pledge.registeredAt,
+            },
+          }),
         );
+        // The receipt is this registration only: the town's other liens are not the caller's.
+        return commit('w1.register-pledge', { worldEvents: events }, { pledges: registered });
       }
       const payload = input.payload as {
         commodity?: unknown;
@@ -450,13 +452,12 @@ export class OpenSocietyRuntime {
         nextSequence: this.state.worldSequence + 1,
         terms,
         seed: this.manifest.seed,
-        usage: w1.portUsage,
+        // The day's depth: usage folded on an earlier simulated day is not today's.
+        usage: rollPortDayState(w1.portDay, at).usage,
         lien: ports.lien,
       });
       if (decision.status !== 'accepted') return this.failure(decision.reason);
-      return this.systemCommit(
-        input.actorId,
-        input.requestId,
+      return commit(
         'w1.trade-port',
         { worldEvents: [decision.event] },
         { total: decision.event.payload.total, direction: decision.event.payload.direction },
@@ -465,91 +466,141 @@ export class OpenSocietyRuntime {
       return this.failure(error instanceof Error ? error.message : 'w1-command-failed');
     }
   }
+  /** Who holds a pledgeable asset now, from the context that owns it; `undefined` if none does. */
+  private w1AssetOwner(w1: OpenSocietyW1State, assetId: unknown): string | undefined {
+    if (typeof assetId !== 'string') return undefined;
+    const processV2 = this.state.world.materials?.processV2;
+    return (
+      processV2?.durableBatches[assetId]?.ownerId ??
+      processV2?.perishableBatches[assetId]?.ownerId ??
+      w1.leases.leases[assetId]?.lesseeId
+    );
+  }
   /**
-   * Every W1 cadence due by the step's end: spoilage checkpoints, standing-order checkpoints,
-   * lease rent due and definition transfers. Called from inside `advanceTime` after each time
-   * step, so the events sit at the committed instant and a replay folds the same ledgers.
+   * The W1 process checkpoint due at the step's end: process completion and the daily spoilage
+   * checkpoint. Committed first, so the order checkpoint after it reads the batches and stock it
+   * left (the advance loop applies each batch before building the next).
    */
-  private w1AdvanceEffects(
+  private w1ProcessEffects(
     working: OpenSocietyState,
     requestId: string,
     ordinal: number,
   ): OpenSocietyEffects {
     const w1 = working.w1;
-    if (w1 === undefined) return {};
-    const at = working.world.clock.now;
-    const events: WorldEvent[] = [];
-    let sequence = working.worldSequence + 1;
-    const ports = w1RealPorts({ skills: w1.skills, pledges: w1.pledges, world: working.world });
     const processState = working.world.materials?.processV2;
-    if (processState !== undefined && at > w1.lastSpoilageCheckpointAt) {
-      const decision = decideProcessV2(processState, { type: 'advance-processes', at }, at, {
-        inventoryOf: (actorId) => working.world.agents[actorId]?.inventory ?? {},
-        present: (actorId, stationId) => working.world.agents[actorId]?.locationId === stationId,
-        skillTier: (actorId, industryTag) => ports.qualifications.tierFor(actorId, industryTag),
-        toolInPlace: (batchId, stationId, actorId) => {
-          const batch = processState.durableBatches[batchId];
-          return (
-            batch !== undefined &&
-            (batch.stationId === undefined || batch.stationId === stationId) &&
-            (batch.ownerId === actorId || (batch.leasedTo ?? []).includes(actorId))
-          );
-        },
-        mayConsume: (assetId, remaining) => ports.lien.mayMove(assetId, remaining).allowed,
-      });
-      if (decision.accepted && decision.events.length > 0)
-        events.push(
-          createEventEnvelope({
-            id: `${requestId}:process-checkpoint-${ordinal}`,
-            simulationId: this.manifest.simulationId,
-            type: 'ResidentMaterialsCommitted',
-            occurredAt: at,
-            sequence: sequence++,
-            payload: {
-              policyVersion: 'resident-materials-v2' as const,
-              events: [...decision.events],
-            },
-          }),
+    if (w1 === undefined || processState === undefined) return {};
+    const at = working.world.clock.now;
+    if (at <= w1.lastSpoilageCheckpointAt) return {};
+    const ports = w1RealPorts({ skills: w1.skills, pledges: w1.pledges, world: working.world });
+    const decision = decideProcessV2(processState, { type: 'advance-processes', at }, at, {
+      inventoryOf: (actorId) => working.world.agents[actorId]?.inventory ?? {},
+      present: (actorId, stationId) => working.world.agents[actorId]?.locationId === stationId,
+      skillTier: (actorId, industryTag) => ports.qualifications.tierFor(actorId, industryTag),
+      toolInPlace: (batchId, stationId, actorId) => {
+        const batch = processState.durableBatches[batchId];
+        return (
+          batch !== undefined &&
+          (batch.stationId === undefined || batch.stationId === stationId) &&
+          (batch.ownerId === actorId || (batch.leasedTo ?? []).includes(actorId))
         );
-    }
-    if (at > w1.lastOrderCheckpointAt) {
+      },
+      mayConsume: (assetId, remainingQuantity, wholeQuantity) =>
+        lienAllowsQuantityMove(ports.lien, assetId, remainingQuantity, wholeQuantity),
+    });
+    if (!decision.accepted || decision.events.length === 0) return {};
+    return {
+      worldEvents: [
+        createEventEnvelope({
+          id: `${requestId}:process-checkpoint-${ordinal}`,
+          simulationId: this.manifest.simulationId,
+          type: 'ResidentMaterialsCommitted',
+          occurredAt: at,
+          sequence: working.worldSequence + 1,
+          payload: {
+            policyVersion: 'resident-materials-v2' as const,
+            events: [...decision.events],
+          },
+        }),
+      ],
+    };
+  }
+  /**
+   * Every standing-order checkpoint the definition's cadence puts in `(from, now]`, in order. Each
+   * checkpoint decides on the projection the previous checkpoint's deliveries left, and the daily
+   * budget follows the checkpoint's own simulated day. Only active orders are visited: a draft,
+   * paused or cancelled order cannot act.
+   */
+  private w1OrderEffects(
+    working: OpenSocietyState,
+    requestId: string,
+    ordinal: number,
+    from: number,
+  ): OpenSocietyEffects {
+    const w1 = working.w1;
+    const cadence = this.townDefinition.w1?.orders.executionCadenceMs;
+    if (w1 === undefined || cadence === undefined || !(cadence > 0)) return {};
+    const active = Object.fromEntries(
+      Object.entries(w1.standingOrders.orders).filter(([, record]) => record.status === 'active'),
+    );
+    if (Object.keys(active).length === 0) return {};
+    const now = working.world.clock.now;
+    const start = Math.max(from, w1.lastOrderCheckpointAt);
+    const ports = w1RealPorts({ skills: w1.skills, pledges: w1.pledges, world: working.world });
+    let ledger: StandingOrderLedger = { version: w1.standingOrders.version, orders: active };
+    let projection = working.world;
+    let sequence = working.worldSequence + 1;
+    const events: WorldEvent[] = [];
+    for (let at = (Math.floor(start / cadence) + 1) * cadence; at <= now; at += cadence) {
       const settled = handleStandingOrderCheckpoint({
-        ledger: w1.standingOrders,
+        ledger,
         at,
         simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:orders-${ordinal}`,
+        requestId: `${requestId}:orders-${ordinal}-${at}`,
         nextSequence: sequence,
-        projection: working.world,
+        projection,
         accountOf: (partyId) =>
-          working.world.enterprises[partyId] !== undefined ? 'enterprise' : 'agent',
+          projection.enterprises[partyId] !== undefined ? 'enterprise' : 'agent',
         unitPriceOf: (record) => record.terms.maxUnitPrice,
+        lien: ports.lien,
       });
-      if (settled.events.length > 0) {
-        events.push(...settled.events);
-        sequence += settled.events.length;
+      for (const event of settled.events) {
+        // A scratch fold outside any commit draft: the committed tables are never written here.
+        projection = withoutProjectionDraft(() => applyWorldEvent(projection, event));
+        events.push(event);
+        sequence += 1;
       }
-    }
-    const transfers = this.townDefinition.w1?.transfers;
-    if (transfers !== undefined && at > w1.lastTransferAt) {
-      const planned = planDefinitionTransferEvents({
-        command: {
-          id: `${requestId}:transfer-${ordinal}`,
-          simulationId: this.manifest.simulationId,
-          issuedAt: at,
-          actorId: 'system',
-        },
-        schedule: transfers,
-        at,
-        eligiblePeople: Object.keys(working.world.agents).length,
-        filledOffices: Object.keys(working.world.publicGovernance?.authority.offices ?? {}).length,
-        nextSequence: sequence,
-      });
-      if (planned.length > 0) {
-        events.push(...planned);
-        sequence += planned.length;
-      }
+      ledger = settled.next;
     }
     return events.length === 0 ? {} : { worldEvents: events };
+  }
+  /** Every definition-transfer boundary in `(from, now]`, each paid once, in order. */
+  private w1TransferEffects(
+    working: OpenSocietyState,
+    requestId: string,
+    ordinal: number,
+    from: number,
+  ): OpenSocietyEffects {
+    const w1 = working.w1;
+    const transfers = this.townDefinition.w1?.transfers;
+    if (w1 === undefined || transfers === undefined) return {};
+    const now = working.world.clock.now;
+    const start = Math.max(from, w1.lastTransferAt);
+    if (now <= start) return {};
+    const planned = planDefinitionTransferEvents({
+      command: {
+        id: `${requestId}:transfer-${ordinal}`,
+        simulationId: this.manifest.simulationId,
+        issuedAt: now,
+        actorId: 'system',
+      },
+      schedule: transfers,
+      from: start,
+      at: now,
+      eligiblePeople: Object.keys(working.world.agents).length,
+      filledOffices: Object.keys(working.world.publicGovernance?.authority.offices ?? {}).length,
+      nextSequence: working.worldSequence + 1,
+    });
+    return planned.length === 0 ? {} : { worldEvents: planned };
   }
   /** The resident history store: experiences, reminder and cognition versions, read from disk. */
   get history() {
@@ -1747,6 +1798,9 @@ export class OpenSocietyRuntime {
       working = apply(working, batch);
     };
     while (working.world.clock.now < target) {
+      // The instant this iteration's cadences have already settled; W1 checkpoints enumerate the
+      // boundaries in `(stepFrom, now]` so a step that jumps over one still runs it, once.
+      const stepFrom = working.world.clock.now;
       // A hand-back point newly discovered inside this advance (a session starting part-way can
       // create one) ends the outer advance here, not just its internal step.
       const handBack = nextBodyBoundary(
@@ -1853,7 +1907,11 @@ export class OpenSocietyRuntime {
         `${requestId}-premises-${events.length}`,
       );
       appendEffects({ worldEvents: premisesEvents });
-      appendEffects(this.w1AdvanceEffects(working, requestId, events.length));
+      // W1 cadences, each built on the state the previous one committed: process completion and
+      // spoilage first, then the standing-order checkpoints, then the definition transfers.
+      appendEffects(this.w1ProcessEffects(working, requestId, events.length));
+      appendEffects(this.w1OrderEffects(working, requestId, events.length, stepFrom));
+      appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
@@ -2646,11 +2704,13 @@ export class OpenSocietyRuntime {
     capability: string,
     effects: OpenSocietyEffects,
     data: unknown,
+    /** The request fingerprint an idempotent entry looks up; absent, the effects' own digest. */
+    fingerprint: string = digest({ capability, effects }),
   ) {
     const committed = this.journal.commit({
       actorId,
       requestId,
-      fingerprint: digest({ capability, effects }),
+      fingerprint,
       capability,
       effects,
       result: {

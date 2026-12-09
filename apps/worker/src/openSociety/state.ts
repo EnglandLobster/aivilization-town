@@ -21,6 +21,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
+import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
@@ -36,6 +37,7 @@ import type {
   OpenSocietyManifest,
   OpenSocietyState,
   OpenSocietyEffects,
+  OpenSocietyW1State,
   ResidentExperience,
   ResidentIdentity,
   ResidentMemories,
@@ -120,6 +122,15 @@ export function normalizeOpenSocietyState(
     next.w1 === undefined
   )
     next = { ...next, w1: initialW1State(manifest) };
+  // A W1 snapshot written before the port's day roll kept a bare `portUsage`: it is the usage of
+  // the snapshot's own simulated day, and the next trade's day roll decides from there.
+  if (next.w1 !== undefined && (next.w1 as Partial<OpenSocietyW1State>).portDay === undefined) {
+    const { portUsage, ...w1 } = next.w1 as OpenSocietyW1State & { portUsage?: PortDepthUsage };
+    next = {
+      ...next,
+      w1: { ...w1, portDay: { day: portDayOf(next.world.clock.now), usage: portUsage ?? {} } },
+    };
+  }
   return next === state ? state : next;
 }
 export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {

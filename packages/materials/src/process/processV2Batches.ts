@@ -40,7 +40,7 @@ export function consumePerishableBatches(
   quantity: number,
   at: number,
   inventoryDelta: boolean,
-  mayConsume?: (batchId: string, remainingQuantity?: number) => boolean,
+  mayConsume?: (batchId: string, remainingQuantity: number, wholeQuantity: number) => boolean,
 ): PerishableConsumption {
   const events: ProcessV2Event[] = [];
   let remaining = quantity;
@@ -60,7 +60,10 @@ export function consumePerishableBatches(
     if (remaining <= 0) continue;
     const taken = Math.min(batch.quantity, remaining);
     if (taken <= 0) continue;
-    if (mayConsume !== undefined && !mayConsume(batch.batchId, batch.quantity - taken))
+    if (
+      mayConsume !== undefined &&
+      !mayConsume(batch.batchId, batch.quantity - taken, batch.quantity)
+    )
       return { events, fromBatches, blockedBatchId: batch.batchId };
     events.push({
       type: 'PerishableBatchConsumed',
@@ -98,7 +101,7 @@ export function planPerishableExport(
   commodity: string,
   quantity: number,
   at: number,
-  mayConsume?: (batchId: string, remainingQuantity?: number) => boolean,
+  mayConsume?: (batchId: string, remainingQuantity: number, wholeQuantity: number) => boolean,
 ): PerishableExportPlan {
   const consumption = consumePerishableBatches(
     state,

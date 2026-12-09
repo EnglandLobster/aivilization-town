@@ -62,6 +62,11 @@ export type StandingOrderContext = {
   readonly sellerOpen: boolean;
   /** The quantity the named seller currently has for sale. */
   readonly sellerStock: number;
+  /**
+   * Set when the seller's stock of the commodity is held by an active lien the delivery would
+   * break: the order stops `out-of-stock` with this detail instead of moving pledged goods.
+   */
+  readonly sellerStockHeldBy?: string;
   /** The named seller's current unit price. */
   readonly unitPrice: number;
   /** Absent means the order did not require it. */
@@ -256,6 +261,8 @@ export function decideStandingOrder(
   if (context.toolPresent === false)
     return { kind: 'stop', orderId, reason: 'tool-missing', detail: record.terms.commodity };
   const quantity = record.terms.targetQuantity;
+  if (context.sellerStockHeldBy !== undefined)
+    return { kind: 'stop', orderId, reason: 'out-of-stock', detail: context.sellerStockHeldBy };
   if (context.sellerStock < quantity)
     return { kind: 'stop', orderId, reason: 'out-of-stock', detail: record.terms.sellerId };
   if (context.unitPrice > record.terms.maxUnitPrice)
@@ -285,26 +292,37 @@ export function applyStandingOrderExecution(
 }
 
 /**
- * What earlier executions in the same checkpoint already moved, by party and commodity. A caller
- * that reads stock and cash from a projection can subtract these to decide each order on the
- * inventory and balance the previous decisions left behind.
+ * What earlier executions in the same checkpoint already moved. Cash is netted per wallet: a
+ * party's purchases of any commodity and its sales on another order both count, so two orders on
+ * different commodities can never spend the same balance. Stock is netted per owner and commodity:
+ * a seller's sale lowers it, a buyer's purchase raises it. A caller that reads stock and cash from a
+ * projection adds these deltas to decide each order on the position the previous decisions left.
  */
 export type StandingOrderCheckpointProgress = {
-  readonly spentByBuyer: Readonly<Record<string, number>>;
-  readonly boughtByBuyer: Readonly<Record<string, number>>;
-  readonly soldBySeller: Readonly<Record<string, number>>;
+  /** Net cash change by party id: negative after a purchase, positive after a sale. */
+  readonly cashByParty: Readonly<Record<string, number>>;
+  /** Net stock change by `standingOrderProgressKey(owner, commodity)`. */
+  readonly stockByPartyCommodity: Readonly<Record<string, number>>;
 };
 
-/** The key a progress map uses: one party's position in one commodity. */
+/** The key a stock progress map uses: one owner's position in one commodity. */
 export function standingOrderProgressKey(partyId: string, commodity: string): string {
   return `${partyId}\u0000${commodity}`;
+}
+
+/** The day index a checkpoint instant falls in; budgets reset when it changes. */
+export const STANDING_ORDER_DAY_MS = 86_400_000;
+export function standingOrderDayIndex(at: number): number {
+  if (!Number.isSafeInteger(at) || at < 0) throw new Error('invalid-standing-order-instant');
+  return Math.floor(at / STANDING_ORDER_DAY_MS);
 }
 
 /**
  * Settle every order at one checkpoint in deterministic id order. Each active order is decided at
  * most once; an execution is applied to the next ledger. The progress object is updated after each
- * execution so a later order on the same seller's stock or the same buyer's cash sees the updated
- * position.
+ * execution so a later order on the same seller's stock or the same wallet sees the updated
+ * position, and `onDecision` lets the caller advance any state it owns (a batch store) before the
+ * next order's context is read.
  */
 export function settleStandingOrders(input: {
   readonly ledger: StandingOrderLedger;
@@ -312,31 +330,31 @@ export function settleStandingOrders(input: {
     record: StandingOrderRecord,
     progress: StandingOrderCheckpointProgress,
   ) => StandingOrderContext;
+  readonly onDecision?: (record: StandingOrderRecord, decision: StandingOrderDecision) => void;
 }): StandingOrderCheckpointResult {
   assertStandingOrderLedger(input.ledger);
   const orders: Record<string, StandingOrderRecord> = { ...input.ledger.orders };
   const decisions: StandingOrderDecision[] = [];
-  const spentByBuyer: Record<string, number> = {};
-  const boughtByBuyer: Record<string, number> = {};
-  const soldBySeller: Record<string, number> = {};
+  const cashByParty: Record<string, number> = {};
+  const stockByPartyCommodity: Record<string, number> = {};
   for (const id of Object.keys(orders).sort((a, b) => a.localeCompare(b, 'en'))) {
     const record = orders[id];
     if (record === undefined) continue;
-    const context = input.contexts(record, {
-      spentByBuyer,
-      boughtByBuyer,
-      soldBySeller,
-    });
+    const context = input.contexts(record, { cashByParty, stockByPartyCommodity });
     const decision = decideStandingOrder(record, context);
     decisions.push(decision);
     if (decision.kind === 'execute') {
       orders[id] = applyStandingOrderExecution(record, decision, context.dayIndex);
-      const buyerKey = standingOrderProgressKey(record.terms.buyerId, record.terms.commodity);
-      const sellerKey = standingOrderProgressKey(record.terms.sellerId, record.terms.commodity);
-      spentByBuyer[buyerKey] = (spentByBuyer[buyerKey] ?? 0) + decision.total;
-      boughtByBuyer[buyerKey] = (boughtByBuyer[buyerKey] ?? 0) + decision.quantity;
-      soldBySeller[sellerKey] = (soldBySeller[sellerKey] ?? 0) + decision.quantity;
+      const { buyerId, sellerId, commodity } = record.terms;
+      cashByParty[buyerId] = (cashByParty[buyerId] ?? 0) - decision.total;
+      cashByParty[sellerId] = (cashByParty[sellerId] ?? 0) + decision.total;
+      const buyerKey = standingOrderProgressKey(buyerId, commodity);
+      const sellerKey = standingOrderProgressKey(sellerId, commodity);
+      stockByPartyCommodity[buyerKey] = (stockByPartyCommodity[buyerKey] ?? 0) + decision.quantity;
+      stockByPartyCommodity[sellerKey] =
+        (stockByPartyCommodity[sellerKey] ?? 0) - decision.quantity;
     }
+    input.onDecision?.(record, decision);
   }
   return {
     decisions,

@@ -32,6 +32,7 @@ import type { WorldProjection, W1DiningReservation } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
 import { applyPortTradeSettledV3 } from './handlers/outsidePort';
+import { applyDeliveryBatches } from './handlers/standingOrders';
 import { applyReportPeriodClosed } from './handlers/reports';
 import type { WorldEvent } from './events';
 
@@ -177,12 +178,50 @@ function applyStandingOrderDelivery(
   const { commodity, quantity, sellerId, buyerId } = delivery;
   if (!nonEmpty(commodity) || !Number.isFinite(quantity) || quantity <= 0)
     throw new Error('w1-standing-order-delivery-invalid');
-  const seller = inventoryPartyOf(projection, sellerId, 'StandingOrderExecuted');
+  let next = projection;
+  const movements = delivery.batchMovements ?? [];
+  if (movements.length > 0) {
+    // The seller's tracked batches move with the goods in the same event: a consumed batch
+    // becomes the buyer's batch, a batch spoiled at the touch is the seller's extra loss. The
+    // batch store and the inventory totals therefore never disagree after a delivery.
+    const materials = next.materials;
+    const state = materials?.processV2;
+    if (materials === undefined || state === undefined)
+      throw new Error('w1-standing-order-batches-without-process-state');
+    let delivered = 0;
+    let spoiled = 0;
+    for (const movement of movements) {
+      if (movement.ownerId !== sellerId) throw new Error('w1-standing-order-batch-owner-mismatch');
+      if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
+        throw new Error('w1-standing-order-batch-quantity-invalid');
+      if (movement.type === 'BatchSpoiled') spoiled += movement.quantity;
+      else delivered += movement.quantity;
+    }
+    if (delivered > quantity + 1e-9) throw new Error('w1-standing-order-batches-exceed-delivery');
+    next = {
+      ...next,
+      materials: {
+        ...materials,
+        processV2: applyDeliveryBatches(state, movements, buyerId, commodity),
+      },
+    };
+    if (spoiled > 0) {
+      const loser = inventoryPartyOf(next, sellerId, 'StandingOrderExecuted');
+      if (loser === undefined) throw new Error(`w1-unknown-inventory-party:${sellerId}`);
+      next = setInventoryParty(
+        next,
+        loser,
+        sellerId,
+        removeInventory(loser.inventory, commodity, spoiled),
+      );
+    }
+  }
+  const seller = inventoryPartyOf(next, sellerId, 'StandingOrderExecuted');
   if (seller === undefined) throw new Error(`w1-unknown-inventory-party:${sellerId}`);
   if ((seller.inventory[commodity] ?? 0) < quantity - 1e-9)
     throw new Error(`w1-standing-order-seller-out-of-stock:${commodity}`);
-  let next = setInventoryParty(
-    projection,
+  next = setInventoryParty(
+    next,
     seller,
     sellerId,
     removeInventory(seller.inventory, commodity, quantity),

@@ -1,4 +1,5 @@
 import type { OpenAgentInterruptsPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
+import type { EmergencyCategory } from '@aivilization/society';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 /**
@@ -23,6 +24,13 @@ export type InterruptSignal = {
   readonly sourceIds: readonly string[];
   /** True when the daily social budget queued it without a real wake reservation. */
   readonly budgetSuppressed?: true;
+  /**
+   * Track C's sleep filter: the sender when the source committed one, the closed emergency
+   * category the source declares, and whether this signal joined the natural-wake batch.
+   */
+  readonly senderId?: string;
+  readonly category?: EmergencyCategory;
+  readonly filterBatch?: true;
 };
 
 /** What a source sees: the state before, the effects of this commit and, on an advance, its end. */

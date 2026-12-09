@@ -149,3 +149,6 @@ export * from './handlers/charter';
 export * from './handlers/charterCommonAccounts';
 export * from './handlers/charterPorts';
 export * from './handlers/directive';
+export * from './cApplier';
+export * from './handlers/presenceServiceV2';
+export * from './handlers/householdDurables';

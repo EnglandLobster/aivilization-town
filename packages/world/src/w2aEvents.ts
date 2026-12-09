@@ -154,6 +154,34 @@ export type PresenceServiceEventPayload = {
   readonly change: 'reserved' | 'released';
   readonly slotIndex?: number;
   readonly releasedBecause?: string;
+  /**
+   * Track C's replay hints (optional, so a Wave 0 fact stays valid): the exact interval, the
+   * service capacity, the process and price, and the companion sessions freed with the slot.
+   * Without them an old fact still replays as one opaque reservation.
+   */
+  readonly processId?: string;
+  readonly capacity?: number;
+  readonly from?: number;
+  readonly to?: number;
+  readonly price?: number;
+  readonly companionSessionIds?: readonly string[];
+};
+
+/** A household durable was acquired, wore by real use, was repaired, or needs replacing. */
+export type HouseholdDurableEventPayload = {
+  readonly durableId: string;
+  readonly ownerId: string;
+  readonly at: number;
+  readonly commodity?: string;
+  readonly attributes?: Readonly<Record<string, number>>;
+  readonly qualityTier?: number;
+  readonly initialDurability?: number;
+  readonly uses?: number;
+  readonly elapsedMs?: number;
+  readonly wear?: number;
+  readonly remainingDurability?: number;
+  readonly repaired?: number;
+  readonly threshold?: number;
 };
 
 /** A visitor arrived in town or left; the boundary wallet stays outside domestic circulation. */
@@ -265,6 +293,10 @@ export const W2A_EVENT_TYPES = [
   'GuaranteeRecourseTaken',
   'PresenceServiceReserved',
   'PresenceServiceReleased',
+  'HouseholdDurableAcquired',
+  'HouseholdDurableWorn',
+  'HouseholdDurableRepaired',
+  'HouseholdDurableReplacementNeeded',
   'VisitorArrived',
   'VisitorDeparted',
   'NetworkConnectionOpened',
@@ -302,6 +334,10 @@ export type W2AEventPayloadByType = {
   readonly GuaranteeRecourseTaken: GuaranteeEventPayload;
   readonly PresenceServiceReserved: PresenceServiceEventPayload;
   readonly PresenceServiceReleased: PresenceServiceEventPayload;
+  readonly HouseholdDurableAcquired: HouseholdDurableEventPayload;
+  readonly HouseholdDurableWorn: HouseholdDurableEventPayload;
+  readonly HouseholdDurableRepaired: HouseholdDurableEventPayload;
+  readonly HouseholdDurableReplacementNeeded: HouseholdDurableEventPayload;
   readonly VisitorArrived: VisitorEventPayload;
   readonly VisitorDeparted: VisitorEventPayload;
   readonly NetworkConnectionOpened: NetworkEventPayload;

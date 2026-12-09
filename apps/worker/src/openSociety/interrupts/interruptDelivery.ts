@@ -12,8 +12,15 @@ import type {
   InterruptUrgency,
   ResidentAttentionState,
 } from './interruptTypes';
-import { deferredMessageWakeAt, nextCheckpointAt, townDayIndex } from './checkpoints';
+import { deferredMessageWakeAt, nextCheckpointAt, sleepEndAt, townDayIndex } from './checkpoints';
 import { socialWakePolicyEnabled } from './socialPolicy';
+import {
+  decideSleepFilter,
+  interruptCategoryOf,
+  interruptPreferencesOf,
+  interruptSenderOf,
+  type SleepFilterDecision,
+} from './interruptFilter';
 import { startedFrom, stopIntent } from '../body/bodyContract';
 
 /** A private message from elsewhere: the only signal `deferRemoteMessagesDuringSleep` defers. */
@@ -176,10 +183,32 @@ export function withInterruptSignals(
     )
       continue;
     const base = Math.max(at, signal.detectedAt);
+    // Track C: while the person sleeps only their own exception list and the closed emergency
+    // categories may wake them. Everything else is held for one natural-wake batch. With the
+    // filter policy absent, `sleepFilter` stays undefined and every later branch is historical.
+    let sleepFilter: SleepFilterDecision | undefined;
+    let filterWake = false;
+    if (policy.interrupts.interruptFilter !== undefined) {
+      const sleepEnd = sleepEndAt(state, signal.residentId, base);
+      if (sleepEnd !== undefined) {
+        sleepFilter = decideSleepFilter({
+          preferences: interruptPreferencesOf(policy.interrupts, signal.residentId),
+          senderId: interruptSenderOf(state, signal, effects),
+          category: interruptCategoryOf(policy.interrupts, signal),
+          asleep: true,
+          at: base,
+          sleepEnd,
+          wakeGridQuantumMs: clock.wakeGridQuantumMs,
+        });
+        filterWake = sleepFilter.action === 'wake';
+      }
+    }
     // A remote private message does not cut a sleep short: it waits for the natural end. Emergency
     // sources are `immediate` and never reach this branch.
     const deferred =
-      signal.urgency === 'next-checkpoint' && isRemoteMessage(signal.type, signal.key)
+      sleepFilter === undefined &&
+      signal.urgency === 'next-checkpoint' &&
+      isRemoteMessage(signal.type, signal.key)
         ? deferredMessageWakeAt(
             state,
             policy.interrupts,
@@ -191,7 +220,7 @@ export function withInterruptSignals(
     // The daily reflection is its own wake decision: it is due at the reflection point, not at a
     // social message's deferred instant or a later checkpoint.
     const reflection =
-      socialCap !== undefined && isReflection(signal.type)
+      sleepFilter === undefined && socialCap !== undefined && isReflection(signal.type)
         ? reflectionPointOf(
             base,
             clock.dayLengthMs,
@@ -200,18 +229,24 @@ export function withInterruptSignals(
           )
         : undefined;
     const deliverAt =
-      signal.urgency === 'immediate'
-        ? align(base, clock.wakeGridQuantumMs)
-        : (reflection ??
-          deferred ??
-          nextCheckpointAt(state, signal.residentId, base, clock) ??
-          align(base, clock.wakeGridQuantumMs));
+      sleepFilter?.action === 'hold'
+        ? sleepFilter.deliverAt
+        : filterWake
+          ? align(base, clock.wakeGridQuantumMs)
+          : signal.urgency === 'immediate'
+            ? align(base, clock.wakeGridQuantumMs)
+            : (reflection ??
+              deferred ??
+              nextCheckpointAt(state, signal.residentId, base, clock) ??
+              align(base, clock.wakeGridQuantumMs));
 
     // `day` is the delivery day, used for reservation checks only. Never replace the persisted
     // counter here: a notice scheduled for tomorrow must not zero today's used budget early.
     const day = townDayIndex(deliverAt, clock.dayLengthMs);
     let throttled = false;
-    if (day !== undefined && socialCap !== undefined) {
+    if (sleepFilter !== undefined) {
+      // A held batch reserves no wake and a person's own exception wakes without a social charge.
+    } else if (day !== undefined && socialCap !== undefined) {
       // The day's social allowance never exceeds the town's overall checkpoint allowance.
       const effectiveSocialCap = Math.min(policy.interrupts.maxCheckpointWakesPerDay, socialCap);
       if (isReflection(signal.type)) {
@@ -300,7 +335,13 @@ export function withInterruptSignals(
     // drop the one daily checkpoint the resident can still take.
     const reservedReflection = socialCap !== undefined && isReflection(signal.type);
     let pendingBefore: readonly InterruptSignal[] = attention.pending;
-    if (!reservedReflection && attention.pending.length >= policy.interrupts.maxPendingSignals) {
+    // A held sleep batch is never dropped for queue size: the task guarantees every message is
+    // delivered once at natural wake (the cap may still bound ordinary notices).
+    if (
+      sleepFilter?.action !== 'hold' &&
+      !reservedReflection &&
+      attention.pending.length >= policy.interrupts.maxPendingSignals
+    ) {
       // Keep a reserved lane for immediate signals (a physiological crossing must never be
       // dropped by a queue of checkpoint notices). Only notices are capped.
       const pendingNotices = attention.pending.filter(
@@ -325,6 +366,8 @@ export function withInterruptSignals(
         }
       }
     }
+    const senderId = interruptSenderOf(state, signal, effects);
+    const category = interruptCategoryOf(policy.interrupts, signal);
     const persisted: InterruptSignal = {
       type: signal.type,
       key: signal.key,
@@ -336,6 +379,13 @@ export function withInterruptSignals(
       ...(throttled && (socialCap !== undefined || hasStage2SocialBudget)
         ? { budgetSuppressed: true as const }
         : {}),
+      ...(sleepFilter?.action === 'hold' ? { filterBatch: true as const } : {}),
+      ...(policy.interrupts.interruptFilter === undefined || senderId === undefined
+        ? {}
+        : { senderId }),
+      ...(policy.interrupts.interruptFilter === undefined || category === undefined
+        ? {}
+        : { category }),
     };
     const nextAttention: ResidentAttentionState = {
       ...attention,

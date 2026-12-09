@@ -22,3 +22,6 @@ export * from './landTenureV1';
 export * from './premisesCapacityV2';
 export * from './capacity/capacitySemantics';
 export * from './townTerms';
+export * from './builtStock';
+export * from './utilityNetwork';
+export * from './environmentField';

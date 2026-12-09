@@ -35,6 +35,7 @@ import { applyPortTradeSettledV3 } from './handlers/outsidePort';
 import { applyDeliveryBatches } from './handlers/standingOrders';
 import { applyReportPeriodClosed } from './handlers/reports';
 import type { WorldEvent } from './events';
+import { registerWorldEventApplier } from './applierRegistry';
 
 const nonEmpty = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
@@ -335,3 +336,7 @@ export function applyW1ProjectionEvent(
       return undefined;
   }
 }
+
+// W1 is the first registered family. Registration is a side effect of importing this module;
+// `worldAppliers.ts` guarantees it is imported before the projection dispatches.
+registerWorldEventApplier(applyW1ProjectionEvent);

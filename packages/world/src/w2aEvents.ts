@@ -1,0 +1,258 @@
+/**
+ * The W2a event payloads, frozen in Wave 0 (RFC §7 W2a.1).
+ *
+ * These are the facts later tracks commit. The appliers and command handlers arrive with their
+ * tracks; W2a.2 joins this map into `WorldEventPayloadByType` through the central applier registry,
+ * so a track only adds its registration row. Every field a replay can derive from an earlier fact
+ * is optional, with an explicit normalization default, so an old snapshot reading a newer journal
+ * never has to guess (AGENTS.md §4).
+ */
+import type { EventEnvelope } from '@aivilization/sim-core';
+import type { CharterGrant, SubjectHolding } from '@aivilization/authority';
+import type { DirectiveScope } from '@aivilization/authority';
+import type { QuantifiedAttributeBatchKey } from '@aivilization/materials';
+import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
+import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
+import type { LifeStage } from '@aivilization/society';
+import type { EmergencyCategory } from '@aivilization/society';
+import type { PartnershipMember } from '@aivilization/enterprise';
+import type { GuaranteeTerms } from '@aivilization/credit';
+import type { PresenceSlotKind } from '@aivilization/commerce';
+
+/** A charter grant was issued, suspended or amended (charter-kernel-v1). */
+export type CharterEventPayload = {
+  readonly grantId: string;
+  readonly revision: number;
+  readonly at: number;
+  readonly grant?: CharterGrant;
+  readonly holdings?: readonly SubjectHolding[];
+  readonly reason?: string;
+};
+
+/** A manager issued one directive, or a directive outside the agreed scope returned to the person. */
+export type DirectiveEventPayload = {
+  readonly directiveId: string;
+  readonly managerId: string;
+  readonly workerId: string;
+  readonly agreementId: string;
+  readonly at: number;
+  readonly scope?: DirectiveScope;
+  readonly withinScope?: boolean;
+  readonly reason?: string;
+};
+
+/** The built stock changed: completed, renovated, an extra floor, a use change, or demolition. */
+export type BuiltStockEventPayload = {
+  readonly buildingId: string;
+  readonly parcelId: string;
+  readonly at: number;
+  readonly change: 'completed' | 'renovated' | 'added-floor' | 'use-changed' | 'demolished';
+  readonly floors?: readonly BuiltFloor[];
+  readonly condition?: number;
+  readonly use?: BuiltFloorUse;
+  readonly recoveredGoods?: Readonly<Record<string, number>>;
+  readonly wasteGoods?: Readonly<Record<string, number>>;
+};
+
+/** A birth, a stage change, a brain threshold, a retirement, or guardianship established. */
+export type LifeCourseEventPayload = {
+  readonly residentId: string;
+  readonly at: number;
+  readonly change:
+    | 'born'
+    | 'stage-changed'
+    | 'brain-threshold'
+    | 'retired'
+    | 'guardianship-established';
+  readonly stage?: LifeStage;
+  readonly guardianId?: string;
+  readonly wardId?: string;
+  readonly pensionScheduleId?: string;
+  /** The two partners whose consent produced a birth. */
+  readonly partnerIds?: readonly string[];
+};
+
+/** A partnership formed from a charter and member contributions. */
+export type PartnershipFormedEventPayload = {
+  readonly enterpriseId: string;
+  readonly partnershipId: string;
+  readonly at: number;
+  readonly members: readonly PartnershipMember[];
+};
+
+/** A guarantee given or recourse taken against the guarantor's existing balance. */
+export type GuaranteeEventPayload = {
+  readonly guaranteeId: string;
+  readonly contractId: string;
+  readonly at: number;
+  readonly change: 'given' | 'recourse';
+  readonly terms?: GuaranteeTerms;
+  readonly amount?: number;
+};
+
+/** A presence service slot reserved or released; a failed step releases atomically. */
+export type PresenceServiceEventPayload = {
+  readonly reservationId: string;
+  readonly serviceId: string;
+  readonly slotKind: PresenceSlotKind;
+  readonly customerId: string;
+  readonly at: number;
+  readonly change: 'reserved' | 'released';
+  readonly slotIndex?: number;
+  readonly releasedBecause?: string;
+};
+
+/** A visitor arrived in town or left; the boundary wallet stays outside domestic circulation. */
+export type VisitorEventPayload = {
+  readonly visitorId: string;
+  readonly at: number;
+  readonly change: 'arrived' | 'departed';
+  readonly walletId?: string;
+  readonly leftover?: number;
+};
+
+/** A network connection opened, a bill settled, or short supply rationed by a published rule. */
+export type NetworkEventPayload = {
+  readonly connectionId: string;
+  readonly at: number;
+  readonly change: 'connection-opened' | 'billed' | 'rationed';
+  readonly carrier?: string;
+  readonly mode?: NetworkConnectionMode;
+  readonly quantity?: number;
+  readonly amount?: number;
+  readonly ruleId?: string;
+};
+
+/** Waste was collected into a stock or processed. */
+export type WasteEventPayload = {
+  readonly locationId: string;
+  readonly at: number;
+  readonly change: 'collected' | 'processed';
+  readonly commodity?: string;
+  readonly quantity?: number;
+};
+
+/** A place-level field settled a reading or an exposure effect. */
+export type EnvironmentFieldEventPayload = {
+  readonly locationId: string;
+  readonly at: number;
+  readonly kind: EnvironmentFieldKind;
+  readonly reading: number;
+  readonly exposedResidentId?: string;
+  readonly effect?: number;
+};
+
+/** A classified subsidy was paid from a named budget account with a balance. */
+export type SectorSubsidyPaidPayload = {
+  readonly industryTag: string;
+  readonly period: string;
+  readonly amount: number;
+  readonly budgetAccountId: string;
+  readonly recipientId: string;
+  readonly at: number;
+};
+
+/** A sleep window batched non-exception messages, or an exception/emergency woke the sleeper. */
+export type InterruptFilterEventPayload = {
+  readonly residentId: string;
+  readonly at: number;
+  readonly change: 'batched' | 'woken';
+  readonly messageIds?: readonly string[];
+  readonly category?: EmergencyCategory;
+  readonly senderId?: string;
+};
+
+/** A low-cash reminder was written for the owner only; nothing follows from it. */
+export type LowCashReminderEventPayload = {
+  readonly enterpriseId: string;
+  readonly at: number;
+  readonly balance: number;
+  readonly threshold: number;
+};
+
+/** A combination law produced a quantified attribute batch, or a hidden value was revealed. */
+export type AttributeEventPayload = {
+  readonly batchId: string;
+  readonly commodity: string;
+  readonly at: number;
+  readonly key?: QuantifiedAttributeBatchKey;
+  readonly processId?: string;
+  readonly revealedTiming?: 'on-use' | 'on-inspection';
+  readonly revealedToId?: string;
+};
+
+export const W2A_EVENT_TYPES = [
+  'CharterGrantIssued',
+  'CharterGrantSuspended',
+  'CharterAmended',
+  'DirectiveIssued',
+  'DirectiveReturned',
+  'BuiltStockCompleted',
+  'BuiltStockRenovated',
+  'BuiltStockDemolished',
+  'ResidentBorn',
+  'ResidentReachedBrainThreshold',
+  'ResidentRetired',
+  'GuardianshipEstablished',
+  'PartnershipFormed',
+  'GuaranteeGiven',
+  'GuaranteeRecourseTaken',
+  'PresenceServiceReserved',
+  'PresenceServiceReleased',
+  'VisitorArrived',
+  'VisitorDeparted',
+  'NetworkConnectionOpened',
+  'NetworkUsageBilled',
+  'NetworkRationed',
+  'WasteCollected',
+  'EnvironmentFieldSettled',
+  'SectorSubsidyPaid',
+  'InterruptBatchDelivered',
+  'InterruptExceptionWoken',
+  'LowCashReminded',
+  'AttributeBatchProduced',
+  'AttributeRevealed',
+] as const;
+export type W2aEventType = (typeof W2A_EVENT_TYPES)[number];
+
+export type W2AEventPayloadByType = {
+  readonly CharterGrantIssued: CharterEventPayload;
+  readonly CharterGrantSuspended: CharterEventPayload;
+  readonly CharterAmended: CharterEventPayload;
+  readonly DirectiveIssued: DirectiveEventPayload;
+  readonly DirectiveReturned: DirectiveEventPayload;
+  readonly BuiltStockCompleted: BuiltStockEventPayload;
+  readonly BuiltStockRenovated: BuiltStockEventPayload;
+  readonly BuiltStockDemolished: BuiltStockEventPayload;
+  readonly ResidentBorn: LifeCourseEventPayload;
+  readonly ResidentReachedBrainThreshold: LifeCourseEventPayload;
+  readonly ResidentRetired: LifeCourseEventPayload;
+  readonly GuardianshipEstablished: LifeCourseEventPayload;
+  readonly PartnershipFormed: PartnershipFormedEventPayload;
+  readonly GuaranteeGiven: GuaranteeEventPayload;
+  readonly GuaranteeRecourseTaken: GuaranteeEventPayload;
+  readonly PresenceServiceReserved: PresenceServiceEventPayload;
+  readonly PresenceServiceReleased: PresenceServiceEventPayload;
+  readonly VisitorArrived: VisitorEventPayload;
+  readonly VisitorDeparted: VisitorEventPayload;
+  readonly NetworkConnectionOpened: NetworkEventPayload;
+  readonly NetworkUsageBilled: NetworkEventPayload;
+  readonly NetworkRationed: NetworkEventPayload;
+  readonly WasteCollected: WasteEventPayload;
+  readonly EnvironmentFieldSettled: EnvironmentFieldEventPayload;
+  readonly SectorSubsidyPaid: SectorSubsidyPaidPayload;
+  readonly InterruptBatchDelivered: InterruptFilterEventPayload;
+  readonly InterruptExceptionWoken: InterruptFilterEventPayload;
+  readonly LowCashReminded: LowCashReminderEventPayload;
+  readonly AttributeBatchProduced: AttributeEventPayload;
+  readonly AttributeRevealed: AttributeEventPayload;
+};
+
+export type W2AEventOf<TType extends W2aEventType> = EventEnvelope<
+  TType,
+  W2AEventPayloadByType[TType]
+>;
+
+export type W2AEvent = {
+  readonly [TType in W2aEventType]: W2AEventOf<TType>;
+}[W2aEventType];

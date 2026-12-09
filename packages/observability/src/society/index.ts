@@ -24,3 +24,5 @@ export * from './definitionAuditV2';
 export * from './societyObservation';
 export * from './bopReport';
 export * from './vitalityReport';
+export * from './observationFactsV3';
+export * from './definitionAuditV3';

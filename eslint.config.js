@@ -20,8 +20,10 @@ const WORKSPACE_LAYERS = {
   'packages/llm': ['sim-core'],
   // Domain packages: pure decisions and appliers.
   'packages/economy': ['sim-core'],
-  'packages/credit': ['sim-core'],
-  'packages/society': ['sim-core', 'economy'],
+  // W2a: credit and society reuse the authority agreement/charter kernel instead of mirroring its
+  // shape. Both edges point at the dependency-free foundation, so they cannot form a cycle.
+  'packages/credit': ['sim-core', 'authority'],
+  'packages/society': ['sim-core', 'economy', 'authority'],
   'packages/enterprise': ['sim-core', 'authority', 'economy'],
   'packages/commerce': ['authority', 'economy'],
   'packages/collaboration': ['authority'],

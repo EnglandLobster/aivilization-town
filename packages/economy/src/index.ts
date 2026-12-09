@@ -36,3 +36,6 @@ export * from './definitionAuditV2';
 export * from './sectorTax';
 export * from './sectorTaxV1';
 export * from './townTerms';
+export * from './attributeSpace';
+export * from './sectorTaxV2';
+export * from './balanceOfPaymentsV2';

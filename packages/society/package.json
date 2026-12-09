@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aivilization/sim-core": "workspace:*",
-    "@aivilization/economy": "workspace:*"
+    "@aivilization/authority": "workspace:*",
+    "@aivilization/economy": "workspace:*",
+    "@aivilization/sim-core": "workspace:*"
   }
 }

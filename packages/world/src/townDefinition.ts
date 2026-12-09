@@ -66,6 +66,7 @@ import { assertInstitutionTerms, type InstitutionTerms } from './townInstitution
 import { assertFeatureTerms, type FeatureTerms } from './townFeatures';
 import { assertScaleTerms, type ScaleTerms } from './townScale';
 import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
+import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -92,6 +93,14 @@ export type TownDefinition = {
    * of each mechanism in its manifest.
    */
   readonly w1?: W1Terms;
+  /**
+   * The W2a clauses (Wave 0): the attribute space and hedonic pricing, the combination laws, the
+   * charter kernel and directive scope, built stock, life course, five skill tiers, partnership,
+   * guarantee, presence services, visitors, utility network, environment fields, sector tax v2,
+   * the interrupt filter and the low-cash reminder. Optional and absent from every earlier
+   * definition; a town that carries it records each mechanism's version in its manifest.
+   */
+  readonly w2?: W2Terms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -172,6 +181,10 @@ export function assertTownDefinition(definition: TownDefinition): void {
     const w1 = definition.w1;
     part('w1', () => assertW1Terms(w1));
   }
+  if (definition.w2 !== undefined) {
+    const w2 = definition.w2;
+    part('w2', () => assertW2Terms(w2));
+  }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -202,6 +215,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
       (definition.features.townCarryingCapacity?.resources ?? []).map((r) => r.commodityName),
     ],
     ['w1', definition.w1 === undefined ? [] : w1NamedGoods(definition.w1)],
+    ['w2', definition.w2 === undefined ? [] : w2NamedGoods(definition.w2)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
@@ -213,6 +227,13 @@ export function assertTownDefinition(definition: TownDefinition): void {
         fail(`unknown-industry-tag:production:${recipe.industryTag}`);
     for (const item of definition.w1.sectorTax.items)
       if (!tags.has(item.industryTag)) fail(`unknown-industry-tag:sector-tax:${item.industryTag}`);
+  }
+  if (definition.w2 !== undefined) {
+    const tags = new Set(
+      definition.w1?.skills.industryTags ?? definition.w2.directiveScope.industryTags,
+    );
+    for (const tag of w2IndustryTags(definition.w2))
+      if (!tags.has(tag)) fail(`unknown-industry-tag:w2:${tag}`);
   }
 
   if (definition.institutions.publicServiceProvision !== undefined)

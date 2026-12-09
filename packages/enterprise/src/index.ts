@@ -16,3 +16,5 @@ export * from './insiders';
 export * from './liquidation';
 export * from './closureTax';
 export * from './enterprisePnl';
+export * from './partnership';
+export * from './lifecycleReminder';

@@ -249,6 +249,9 @@ importers:
 
   packages/credit:
     dependencies:
+      '@aivilization/authority':
+        specifier: workspace:*
+        version: link:../authority
       '@aivilization/sim-core':
         specifier: workspace:*
         version: link:../sim-core
@@ -335,6 +338,9 @@ importers:
 
   packages/society:
     dependencies:
+      '@aivilization/authority':
+        specifier: workspace:*
+        version: link:../authority
       '@aivilization/economy':
         specifier: workspace:*
         version: link:../economy

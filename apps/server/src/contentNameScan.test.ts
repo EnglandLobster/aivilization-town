@@ -1,4 +1,5 @@
 import { commodities, jobTiers, occupations, townLocations } from '@aivilization/content';
+import { W2A_DEFINITION_NAME_TABLES } from '@aivilization/worker';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,11 @@ const names = [
   ...occupations.map((occupation) => occupation.name),
   ...townLocations.map((location) => location.name),
   ...jobTiers.map((tier) => tier.tierName),
+  // W2a.2: the county-v2 name tables the golden-town fixture plans. New W2 code gets no allowance
+  // either; a name is definition data here exactly as it is in v0.
+  ...W2A_DEFINITION_NAME_TABLES.goods,
+  ...W2A_DEFINITION_NAME_TABLES.occupations,
+  ...W2A_DEFINITION_NAME_TABLES.places,
 ]
   .filter((name) => name.trim().length > 0)
   .filter((name, index, all) => all.indexOf(name) === index)

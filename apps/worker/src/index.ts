@@ -190,3 +190,34 @@ export * from './canonicalSocietyCandidate';
 export * from './canonicalRequestHistory';
 export * from './openSociety/residentIdentity';
 export * from './openSociety/residentTurns';
+
+export {
+  w2aCountyFixture,
+  W2A_COUNTY_FIXTURE_VERSION,
+  W2A_DEFINITION_NAME_TABLES,
+} from './openSociety/goldenTown/w2aCountyFixture';
+export {
+  W1_FEATURE_REGISTRY,
+  W1_FEATURE_KEYS,
+  w1Feature,
+  type W1FeatureKey,
+  type W1FeatureRegistration,
+} from './openSociety/w1FeatureRegistry';
+export {
+  FEATURE_REGISTRY,
+  W2A_FEATURE_KEYS,
+  W2A_FEATURE_REGISTRY,
+  assertFeatureRegistry,
+  enabledFeatures,
+  featureRegistration,
+  type FeatureRegistration,
+  type W2aFeatureKey,
+} from './openSociety/featureRegistry';
+export {
+  ALL_FEATURE_CATALOG_FRAGMENTS,
+  W2A_CATALOG_FRAGMENTS,
+  W2A_RESERVED_CATALOG_VERSION,
+  W2A_RESERVED_SKILL_VERSION,
+  assembleFeatureCapabilityCatalog,
+  enabledFeatureCatalogFragments,
+} from './openSociety/featureCatalogFragments';

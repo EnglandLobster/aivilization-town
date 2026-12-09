@@ -75,3 +75,7 @@ export * from './publicServices';
 export * from './publicServiceProvision';
 export * from './townLogistics';
 export * from './townTerms';
+export * from './lifeCourse';
+export * from './skillTiersV2';
+export * from './visitors';
+export * from './interruptPreferences';

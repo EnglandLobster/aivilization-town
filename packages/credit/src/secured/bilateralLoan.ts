@@ -11,6 +11,18 @@
  * No I/O, no wall clock, no randomness.
  */
 import {
+  AGREEMENT_CADENCES,
+  AGREEMENT_STOP_REASONS,
+  assertAgreementBreachFact,
+  assertDueSchedule,
+  assertExactRevisionConsent,
+  type AgreementBreachFact,
+  type AgreementCadence,
+  type AgreementStopReason,
+  type DueSchedule,
+  type ExactRevisionConsent,
+} from '@aivilization/authority';
+import {
   SECURED_CREDIT_VERSION,
   assertBilateralLoanContract,
   type BilateralLoanContract,
@@ -26,55 +38,18 @@ import {
   type PledgeLedger,
 } from './pledgeRegister';
 
-/** How often a loan movement falls due; mirrors the shared agreement kernel's closed set. */
-export const BILATERAL_LOAN_CADENCES = ['one-off', 'daily', 'monthly', 'on-event'] as const;
-export type BilateralLoanCadence = (typeof BILATERAL_LOAN_CADENCES)[number];
-
-/** The closed set of reasons a loan clause records; the same meanings as the agreement kernel. */
-export const BILATERAL_LOAN_STOP_REASONS = [
-  'out-of-stock',
-  'price-above-limit',
-  'seller-closed',
-  'budget-exhausted',
-  'qualification-missing',
-  'tool-missing',
-  'expired',
-  'cancelled',
-  'breached',
-] as const;
-export type BilateralLoanStopReason = (typeof BILATERAL_LOAN_STOP_REASONS)[number];
-
 /**
- * The shared due clause, mirrored here because `credit` may not import `authority`
- * (WORKSPACE_LAYERS). The world handler validates the resident's clause against the authority
- * kernel before it reaches this aggregate, so both sides still mean exactly one thing.
+ * The shared agreement clauses come from `@aivilization/authority` (W2a edge `credit → authority`).
+ * These aliases keep the aggregate's public names while removing the mirrored shape: a due date,
+ * a consent and a breach mean exactly one thing across leases, standing orders and loans.
  */
-export type BilateralLoanDueSchedule = {
-  readonly version: 'due-schedule-v1';
-  readonly cadence: BilateralLoanCadence;
-  readonly firstDueAt: number;
-  readonly graceMs: number;
-};
-
-/** The exact revision consent, mirrored for the same dependency direction. */
-export type BilateralLoanConsent = {
-  readonly version: 'exact-revision-consent-v1';
-  readonly agreementId: string;
-  readonly revision: number;
-  readonly partyIds: readonly string[];
-  readonly consentedAt: readonly number[];
-};
-
-/** A breach fact, mirrored for the same dependency direction. */
-export type BilateralLoanBreachFact = {
-  readonly version: 'agreement-breach-fact-v1';
-  readonly agreementId: string;
-  readonly revision: number;
-  readonly partyId: string;
-  readonly reason: BilateralLoanStopReason;
-  readonly at: number;
-  readonly amount?: number;
-};
+export const BILATERAL_LOAN_CADENCES = AGREEMENT_CADENCES;
+export type BilateralLoanCadence = AgreementCadence;
+export const BILATERAL_LOAN_STOP_REASONS = AGREEMENT_STOP_REASONS;
+export type BilateralLoanStopReason = AgreementStopReason;
+export type BilateralLoanDueSchedule = DueSchedule;
+export type BilateralLoanConsent = ExactRevisionConsent;
+export type BilateralLoanBreachFact = AgreementBreachFact;
 
 /** The mechanism's town-wide calibration. `yearMs` turns an annualised rate into elapsed interest. */
 export type BilateralLoanPolicy = {
@@ -224,54 +199,38 @@ export function assertBilateralLoanPolicy(policy: BilateralLoanPolicy): void {
     throw new Error('invalid-bilateral-loan-policy:year');
 }
 
-/** Throws `invalid-bilateral-loan-due:<detail>`. */
+/** The kernel's stable detail after its own prefix, so this aggregate keeps its error names. */
+function kernelDetail(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const separator = message.indexOf(':');
+  return separator < 0 ? message : message.slice(separator + 1);
+}
+
+/** Throws `invalid-bilateral-loan-due:<detail>`. Delegates the shape to the authority kernel. */
 export function assertBilateralLoanDueSchedule(due: BilateralLoanDueSchedule): void {
-  if (!isRecord(due)) throw new Error('invalid-bilateral-loan-due:shape');
-  if (due.version !== 'due-schedule-v1')
-    throw new Error(`invalid-bilateral-loan-due:version:${String(due.version)}`);
-  if (!(BILATERAL_LOAN_CADENCES as readonly unknown[]).includes(due.cadence))
-    throw new Error(`invalid-bilateral-loan-due:cadence:${String(due.cadence)}`);
-  if (!isTime(due.firstDueAt)) throw new Error('invalid-bilateral-loan-due:first-due-at');
-  if (!isTime(due.graceMs)) throw new Error('invalid-bilateral-loan-due:grace');
+  try {
+    assertDueSchedule(due);
+  } catch (error) {
+    throw new Error(`invalid-bilateral-loan-due:${kernelDetail(error)}`);
+  }
 }
 
-/** Throws `invalid-bilateral-loan-consent:<detail>`. */
+/** Throws `invalid-bilateral-loan-consent:<detail>`. Delegates the shape to the authority kernel. */
 export function assertBilateralLoanConsent(consent: BilateralLoanConsent): void {
-  if (!isRecord(consent)) throw new Error('invalid-bilateral-loan-consent:shape');
-  if (consent.version !== 'exact-revision-consent-v1')
-    throw new Error(`invalid-bilateral-loan-consent:version:${String(consent.version)}`);
-  if (typeof consent.agreementId !== 'string' || consent.agreementId.trim() === '')
-    throw new Error('invalid-bilateral-loan-consent:agreement');
-  if (!Number.isSafeInteger(consent.revision) || consent.revision < 1)
-    throw new Error('invalid-bilateral-loan-consent:revision');
-  if (!Array.isArray(consent.partyIds) || consent.partyIds.length === 0)
-    throw new Error('invalid-bilateral-loan-consent:parties');
-  if (new Set(consent.partyIds).size !== consent.partyIds.length)
-    throw new Error('invalid-bilateral-loan-consent:duplicate-party');
-  if (!consent.partyIds.every((party) => typeof party === 'string' && party.trim() !== ''))
-    throw new Error('invalid-bilateral-loan-consent:party');
-  if (!Array.isArray(consent.consentedAt) || consent.consentedAt.length !== consent.partyIds.length)
-    throw new Error('invalid-bilateral-loan-consent:consent-times');
-  if (!consent.consentedAt.every(isTime))
-    throw new Error('invalid-bilateral-loan-consent:consent-time');
+  try {
+    assertExactRevisionConsent(consent);
+  } catch (error) {
+    throw new Error(`invalid-bilateral-loan-consent:${kernelDetail(error)}`);
+  }
 }
 
-/** Throws `invalid-bilateral-loan-breach:<detail>`. */
+/** Throws `invalid-bilateral-loan-breach:<detail>`. Delegates the shape to the authority kernel. */
 export function assertBilateralLoanBreachFact(breach: BilateralLoanBreachFact): void {
-  if (!isRecord(breach)) throw new Error('invalid-bilateral-loan-breach:shape');
-  if (breach.version !== 'agreement-breach-fact-v1')
-    throw new Error(`invalid-bilateral-loan-breach:version:${String(breach.version)}`);
-  if (typeof breach.agreementId !== 'string' || breach.agreementId.trim() === '')
-    throw new Error('invalid-bilateral-loan-breach:agreement');
-  if (!Number.isSafeInteger(breach.revision) || breach.revision < 1)
-    throw new Error('invalid-bilateral-loan-breach:revision');
-  if (typeof breach.partyId !== 'string' || breach.partyId.trim() === '')
-    throw new Error('invalid-bilateral-loan-breach:party');
-  if (!(BILATERAL_LOAN_STOP_REASONS as readonly unknown[]).includes(breach.reason))
-    throw new Error(`invalid-bilateral-loan-breach:reason:${String(breach.reason)}`);
-  if (!isTime(breach.at)) throw new Error('invalid-bilateral-loan-breach:at');
-  if (breach.amount !== undefined && (!Number.isFinite(breach.amount) || breach.amount < 0))
-    throw new Error('invalid-bilateral-loan-breach:amount');
+  try {
+    assertAgreementBreachFact(breach);
+  } catch (error) {
+    throw new Error(`invalid-bilateral-loan-breach:${kernelDetail(error)}`);
+  }
 }
 
 /** Throws `invalid-bilateral-loan-terms:<detail>`. */

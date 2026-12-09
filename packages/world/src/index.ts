@@ -133,3 +133,8 @@ export * from './townPopulation';
 export * from './townInstitutions';
 export * from './townFeatures';
 export * from './townScale';
+export * from './w2aEvents';
+export * from './w2Terms';
+export * from './w2aPorts';
+export * from './applierRegistry';
+export * from './worldAppliers';

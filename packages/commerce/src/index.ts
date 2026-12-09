@@ -10,3 +10,4 @@ export * from './diningService';
 export * from './courtDivision';
 export * from './orderSettlement';
 export * from './counter';
+export * from './presenceServiceV2';

@@ -15,3 +15,4 @@ export * from './creditV2';
 export * from './liquidAssets';
 export * from './securedCredit';
 export * from './secured';
+export * from './guarantee';

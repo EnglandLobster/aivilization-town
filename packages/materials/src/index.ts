@@ -29,3 +29,6 @@ export * from './process/processV2Session';
 export * from './process/processV2Applier';
 export * from './process/processV2Conservation';
 export * from './townTerms';
+export * from './combinationLaws';
+
+export * from './wasteStock';

@@ -5,3 +5,5 @@ export * from './control';
 export * from './controlFacts';
 export * from './principalSnapshot';
 export * from './principalOperation';
+export * from './charterKernel';
+export * from './directiveScope';

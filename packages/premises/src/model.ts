@@ -23,6 +23,9 @@ import type {
   MaterialAllocation,
 } from '@aivilization/materials';
 import type { BuiltStockLedger } from './builtStock/aggregate';
+import type { UtilityNetworkLedger } from './network/state';
+import type { EnvironmentFieldLedger } from './environment/field';
+import type { WasteStockLedger } from './environment/waste';
 export type PremisesUse =
   | 'residence'
   | 'production'
@@ -195,6 +198,21 @@ export type PremisesState = {
    * touched by this slice.
    */
   readonly builtStock?: BuiltStockLedger;
+  /**
+   * utility-network-v1 (W2a Track U): network assets, connections, meters, bills and period facts.
+   * Absent on every town that has not enabled the feature, so legacy bytes are unchanged.
+   */
+  readonly utilityNetwork?: UtilityNetworkLedger;
+  /**
+   * waste-stock-v1 (W2a Track U): the place waste ledger. Absent when the feature is off; the same
+   * committed stocks are the waste-pile field source.
+   */
+  readonly wasteStock?: WasteStockLedger;
+  /**
+   * environment-field-v1 (W2a Track U): place-level field readings, committed sources and exposure
+   * facts. Absent when the feature is off; never read by another place.
+   */
+  readonly environmentFields?: EnvironmentFieldLedger;
 };
 export type PremisesPrincipalReceipt = {
   readonly id: string;

@@ -289,6 +289,83 @@ export type WasteEventPayload = {
   readonly quantity?: number;
 };
 
+/** Track U: one period's network supply identity `produced + purchased === used + loss`. */
+export type NetworkPeriodSettledPayload = {
+  readonly carrier: string;
+  readonly periodStart: number;
+  readonly periodEnd: number;
+  readonly produced: number;
+  readonly purchased: number;
+  readonly used: number;
+  readonly loss: number;
+  readonly outsideCost: number;
+  readonly ruleId?: string;
+};
+
+/** Track U: the town bought a network good from the outside as a boundary outflow. */
+export type NetworkOutsidePurchasedPayload = {
+  readonly carrier: string;
+  readonly at: number;
+  readonly quantity: number;
+  readonly amount: number;
+  readonly counterpartyId: string;
+  readonly period: string;
+};
+
+/** Track U: a network asset was maintained or expanded through a process fact. */
+export type NetworkAssetChangedPayload = {
+  readonly assetId: string;
+  readonly at: number;
+  readonly change: 'maintained' | 'expanded';
+  readonly condition?: number;
+  readonly capacity?: number;
+  readonly connectionPoints?: number;
+  readonly processId?: string;
+};
+
+/** Track U: a meter was read by a worker; the reading is the fact, not a guess from the clock. */
+export type MeterReadingRecordedPayload = {
+  readonly meterId: string;
+  readonly connectionId: string;
+  readonly at: number;
+  readonly reading: number;
+  readonly readById: string;
+  readonly laborMs: number;
+};
+
+/** Track U: waste was produced at a place by consumption or a process. */
+export type WasteGeneratedPayload = {
+  readonly locationId: string;
+  readonly at: number;
+  readonly change: 'generated';
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly source: 'consumption' | 'process';
+  readonly processId?: string;
+};
+
+/** Track U: a committed byproduct or waste pile became a place-level field source. */
+export type EnvironmentFieldSourcePayload = {
+  readonly locationId: string;
+  readonly at: number;
+  readonly kind: EnvironmentFieldKind;
+  readonly magnitude: number;
+  readonly source: 'byproduct' | 'waste-pile';
+};
+
+/** Track U: a body stayed at a place and received a bounded dose-response effect. */
+export type EnvironmentExposurePayload = {
+  readonly residentId: string;
+  readonly locationId: string;
+  readonly at: number;
+  readonly kind: EnvironmentFieldKind;
+  readonly dwellMs: number;
+  readonly reading: number;
+  readonly effect: number;
+  readonly healthDelta: number;
+  readonly sleepQualityDelta: number;
+};
+
 /** A place-level field settled a reading or an exposure effect. */
 export type EnvironmentFieldEventPayload = {
   readonly locationId: string;
@@ -383,8 +460,16 @@ export const W2A_EVENT_TYPES = [
   'NetworkConnectionOpened',
   'NetworkUsageBilled',
   'NetworkRationed',
+  'NetworkPeriodSettled',
+  'NetworkOutsidePurchased',
+  'NetworkAssetChanged',
+  'MeterReadingRecorded',
+  'WasteGenerated',
   'WasteCollected',
+  'WasteProcessed',
+  'EnvironmentFieldSourceRecorded',
   'EnvironmentFieldSettled',
+  'EnvironmentExposureRecorded',
   'SectorSubsidyPaid',
   'InterruptBatchDelivered',
   'InterruptExceptionWoken',
@@ -430,8 +515,16 @@ export type W2AEventPayloadByType = {
   readonly NetworkConnectionOpened: NetworkEventPayload;
   readonly NetworkUsageBilled: NetworkEventPayload;
   readonly NetworkRationed: NetworkEventPayload;
+  readonly NetworkPeriodSettled: NetworkPeriodSettledPayload;
+  readonly NetworkOutsidePurchased: NetworkOutsidePurchasedPayload;
+  readonly NetworkAssetChanged: NetworkAssetChangedPayload;
+  readonly MeterReadingRecorded: MeterReadingRecordedPayload;
+  readonly WasteGenerated: WasteGeneratedPayload;
   readonly WasteCollected: WasteEventPayload;
+  readonly WasteProcessed: WasteEventPayload;
+  readonly EnvironmentFieldSourceRecorded: EnvironmentFieldSourcePayload;
   readonly EnvironmentFieldSettled: EnvironmentFieldEventPayload;
+  readonly EnvironmentExposureRecorded: EnvironmentExposurePayload;
   readonly SectorSubsidyPaid: SectorSubsidyPaidPayload;
   readonly InterruptBatchDelivered: InterruptFilterEventPayload;
   readonly InterruptExceptionWoken: InterruptFilterEventPayload;

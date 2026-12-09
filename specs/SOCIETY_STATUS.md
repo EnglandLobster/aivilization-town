@@ -351,27 +351,28 @@ Round 3 审查修复（2 项 P1）：体检的联合流量线性规划不再按�
 
 ## 18. W2a Wave 0 预置
 
-W2a Wave 0 只冻结契约、接缝、事件注册表与金样镇 v2 夹具，不实现任何特性。下表 18 个特性键各预置
-一行，状态一律 `○`：契约在，机制未落地，证据未产生。Wave 1a/1b 各线合入时由集成者逐行改写。
-全部默认关闭；未显式启用的镇，目录、Skill、manifest 与 v0 / 县城 v1 回放字节不变。
+W2a Wave 0 只冻结契约、接缝、事件注册表与金样镇 v2 夹具，不实现任何特性。Wave 1a（Track K/G/B/P）
+已在 `EnglandLobster/w2a-integrate` 合入，下表改为这四条线的实现状态；Wave 1b（H/C/U/V/F/O）仍未
+合入，保持 `○`。全部特性默认关闭；未显式启用的镇，目录、Skill、manifest 与 v0 / 县城 v1 回放字节
+不变。Wave 1a 的证据一律是 `脚本`（机制测试与夹具），没有 `真实运行`。
 
-| 特性                               | 状态 | 开关                    | 证据 | 说明                                         |
-| ---------------------------------- | ---- | ----------------------- | ---- | -------------------------------------------- |
-| `attribute-space-v1` 属性空间      | ○    | `w2.attributeSpace`     | —    | 只冻结维度、具名点、量化批次键与揭晓时机     |
-| `definition-audit-v3` 定律体检     | ○    | `w2.auditGate`          | —    | 只冻结 T1–T4、T10 规则 id；证明器未实现      |
-| `charter-kernel-v1` 章程内核       | ○    | `w2.charter`            | —    | 只冻结角色、授权来源闭集、暂停位与修章形状   |
-| `employment-directive-v1` 指挥范围 | ○    | `w2.directiveScope`     | —    | 只冻结范围值对象与端口；下达、编译惯性未实现 |
-| `built-stock-v1` 建成存量          | ○    | `w2.builtStock`         | —    | 只冻结按层面积用途、结构规格、状态与折旧形状 |
-| `life-course-v2` 人口代谢          | ○    | `w2.lifeCourse`         | —    | 只冻结年龄阶段、生育程序、监护与门槛形状     |
-| `skill-tiers-v2` 五档资格          | ○    | `w2.skillTiers`         | —    | 只冻结五档与学徒条款；取得路径未实现         |
-| `partnership-v1` 合伙              | ○    | `w2.partnership`        | —    | 只冻结出资、分配与连带形式                   |
-| `credit-guarantee-v1` 连带担保     | ○    | `w2.guarantee`          | —    | 只冻结担保条款与当事方可见性                 |
-| `presence-service-v2` 在场服务     | ○    | `w2.presenceService`    | —    | 只冻结座位时段、床位夜与个人服务形状         |
-| `household-durables-v1` 家用耐用品 | ○    | `w2.householdDurables`  | —    | 依赖属性空间；磨损执行未实现                 |
-| `visitors-v1` 在镇非居民           | ○    | `w2.visitors`           | —    | 只冻结身份与边界钱包形状                     |
-| `utility-network-v1` 公用网        | ○    | `w2.utilityNetwork`     | —    | 只冻结网络品、资产、装表/包月与配给规则      |
-| `waste-stock-v1` 坏东西存量        | ○    | `w2.wasteStock`         | —    | 只冻结垃圾存量与收运事实形状                 |
-| `environment-field-v1` 地点级场    | ○    | `w2.environmentField`   | —    | 只冻结场读数与有界剂量反应；不扩散           |
-| `sector-tax-v2` 分类税 v2          | ○    | `w2.sectorTax`          | —    | 只冻结负税与预算科目约束                     |
-| `interrupt-filter-v1` 唤醒过滤     | ○    | `w2.interruptFilter`    | —    | 只冻结例外名单与紧急类别闭集；投递未接入     |
-| `journal-group-commit-v1` 组提交   | ○    | `w2.journalGroupCommit` | —    | 引擎键；S2 实测达标后才可能成为新镇默认      |
+| 特性                               | 状态 | 开关                    | 证据 | 说明                                                                                                                                                                            |
+| ---------------------------------- | ---- | ----------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attribute-space-v1` 属性空间      | ◐    | `w2.attributeSpace`     | 脚本 | 维度/具名点/量化批次键/揭晓时机；属性点与批次实价差、组合定律产出与揭晓事实经 applier 入 materials 批次台账；工具表零增长，关闭时商品仍是旧的无属性点                           |
+| `definition-audit-v3` 定律体检     | ◐    | `w2.auditGate`          | 脚本 | T1–T4、T10 证明器已实现并接入居民定义体检门禁；县城 v2 定义 0 error；未开启时旧定义审计与建镇字节不变                                                                           |
+| `charter-kernel-v1` 章程内核       | ◐    | `w2.charter`            | 脚本 | 授予/暂停/修章与任职事实经 applier 重建章程投影；主体持有关系拒绝成环；公共账户授权端口只认已提交章程；关闭时不构造章程状态                                                     |
+| `employment-directive-v1` 指挥范围 | ◐    | `w2.directiveScope`     | 脚本 | 下达/撤回事实与范围值对象经 applier 重建；经营范围受章程与持有关系约束；惯性只在已下达且到点后运行；关闭时居民工具表与基线相同                                                  |
+| `built-stock-v1` 建成存量          | ◐    | `w2.builtStock`         | 脚本 | 按层面积与用途、结构规格、惰性折旧整数与条件余量；建造工序产出完成/翻新/拆除事实，重复完成同一工序被拒；关闭时旧镇投影字节不变                                                  |
+| `life-course-v2` 人口代谢          | ◐    | `w2.lifeCourse`         | 脚本 | 年龄阶段与脑档、生育程序、监护与未成年遗产代管、退休与养老金、死亡率与人口容量；新事实经 applier 重建生活史投影，只有已提交的遗产与养老金事实能动人钱；金样镇重放一致；默认关闭 |
+| `skill-tiers-v2` 五档资格          | ○    | `w2.skillTiers`         | —    | 只冻结五档与学徒条款；取得路径未实现                                                                                                                                            |
+| `partnership-v1` 合伙              | ○    | `w2.partnership`        | —    | 只冻结出资、分配与连带形式                                                                                                                                                      |
+| `credit-guarantee-v1` 连带担保     | ○    | `w2.guarantee`          | —    | 只冻结担保条款与当事方可见性                                                                                                                                                    |
+| `presence-service-v2` 在场服务     | ○    | `w2.presenceService`    | —    | 只冻结座位时段、床位夜与个人服务形状                                                                                                                                            |
+| `household-durables-v1` 家用耐用品 | ○    | `w2.householdDurables`  | —    | 依赖属性空间；磨损执行未实现                                                                                                                                                    |
+| `visitors-v1` 在镇非居民           | ○    | `w2.visitors`           | —    | 只冻结身份与边界钱包形状                                                                                                                                                        |
+| `utility-network-v1` 公用网        | ○    | `w2.utilityNetwork`     | —    | 只冻结网络品、资产、装表/包月与配给规则                                                                                                                                         |
+| `waste-stock-v1` 坏东西存量        | ○    | `w2.wasteStock`         | —    | 只冻结垃圾存量与收运事实形状                                                                                                                                                    |
+| `environment-field-v1` 地点级场    | ○    | `w2.environmentField`   | —    | 只冻结场读数与有界剂量反应；不扩散                                                                                                                                              |
+| `sector-tax-v2` 分类税 v2          | ○    | `w2.sectorTax`          | —    | 只冻结负税与预算科目约束                                                                                                                                                        |
+| `interrupt-filter-v1` 唤醒过滤     | ○    | `w2.interruptFilter`    | —    | 只冻结例外名单与紧急类别闭集；投递未接入                                                                                                                                        |
+| `journal-group-commit-v1` 组提交   | ○    | `w2.journalGroupCommit` | —    | 引擎键；S2 实测达标后才可能成为新镇默认                                                                                                                                         |

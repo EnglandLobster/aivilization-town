@@ -7,6 +7,7 @@
  */
 import './w1Applier';
 import './kApplier';
+import './gApplier';
 
 export {
   applyRegisteredWorldEvent,

@@ -18,3 +18,5 @@ export * from './closureTax';
 export * from './enterprisePnl';
 export * from './partnership';
 export * from './lifecycleReminder';
+export * from './charterMapping';
+export * from './employmentDirective';

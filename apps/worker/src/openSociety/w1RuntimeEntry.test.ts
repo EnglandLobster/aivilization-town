@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_DEFINITION } from '@aivilization/content';
 import type { ProcessV2Event } from '@aivilization/materials';
-import { w1StationSlotsOf, type WorldEvent } from '@aivilization/world';
+import { w1StationSlotsOf, type TownDefinition, type WorldEvent } from '@aivilization/world';
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { definitionTransferAmount } from '@aivilization/economy';
 import { createTownManifest } from './runProfile';
@@ -671,15 +671,96 @@ describe('definition transfers at the county month boundary', () => {
   });
 });
 
+/**
+ * The county definition cut down to the founding households of `heads` (every member of each, as
+ * founded), with the transfer rules, leases and founding qualifications of the residents it keeps:
+ * the same data and the same founding path, at the size of a few households.
+ */
+function countyHouseholds(heads: readonly string[]): TownDefinition {
+  const definition = COUNTY_TOWN_2024_DEFINITION;
+  const population = definition.founding.population;
+  if (population.kind !== 'explicit') throw Error('county-population-not-explicit');
+  const kept = new Set(
+    population.residents
+      .filter((resident) => heads.includes(resident.id))
+      .flatMap((resident): string[] => [resident.id, ...(resident.acquaintances ?? [])]),
+  );
+  const removed = new Set(population.residents.map((r) => r.id).filter((id) => !kept.has(id)));
+  const w1 = definition.w1!;
+  const leases = w1.land.leases.filter(
+    (lease) => !removed.has(lease.lessorId) && !removed.has(lease.lesseeId),
+  );
+  const leaseIds = new Set(leases.map((lease) => lease.leaseId));
+  return {
+    ...definition,
+    id: `${definition.id}:households:${heads.join('+')}`,
+    founding: {
+      ...definition.founding,
+      population: {
+        ...population,
+        residents: population.residents
+          .filter((resident) => kept.has(resident.id))
+          .map((resident) => ({
+            ...resident,
+            acquaintances: (resident.acquaintances ?? []).filter((id) => kept.has(id)),
+          })),
+      },
+    },
+    w1: {
+      ...w1,
+      land: {
+        ...w1.land,
+        leases: leases.filter(
+          (lease) => lease.parentLeaseId === undefined || leaseIds.has(lease.parentLeaseId),
+        ),
+      },
+      skills: {
+        ...w1.skills,
+        foundingQualifications: w1.skills.foundingQualifications.filter((fact) =>
+          kept.has(fact.residentId),
+        ),
+      },
+      transfers: {
+        ...w1.transfers,
+        rules: w1.transfers.rules.filter(
+          (rule) => rule.recipientResidentId === undefined || kept.has(rule.recipientResidentId),
+        ),
+      },
+    },
+  };
+}
+
 describe('definition transfers when a recipient has died (resident-vitality-v1)', () => {
-  test('the month closes, live recipients are paid once and the dead one is skipped', () => {
-    const root = mkdtempSync(join(tmpdir(), 'w1-r3-transfer-vitality-'));
-    roots.push(root);
+  test('every county month rule names a founded account', () => {
+    const population = COUNTY_TOWN_2024_DEFINITION.founding.population;
+    if (population.kind !== 'explicit') throw Error('county-population-not-explicit');
+    const founded = new Set(population.residents.map((resident) => resident.id));
+    const rules = COUNTY_TOWN_2024_DEFINITION.w1!.transfers.rules;
+    expect(founded.size).toBe(120);
+    expect(rules.filter((rule) => rule.kind === 'superior-grant')).toHaveLength(1);
+    for (const rule of rules)
+      if (rule.kind === 'superior-grant') expect(rule.recipientResidentId).toBeUndefined();
+      else expect(founded.has(rule.recipientResidentId!), rule.ruleId).toBe(true);
+    // The full county founds under vitality with an account for every one of them.
     const manifest = createTownManifest({
       definition: COUNTY_TOWN_2024_DEFINITION,
       vitality: true,
     });
-    const rules = COUNTY_TOWN_2024_DEFINITION.w1!.transfers.rules;
+    expect(manifest.residents.map((resident) => resident.id).sort()).toEqual([...founded].sort());
+  });
+
+  test('the month closes, live recipients are paid once and the dead one is skipped', () => {
+    const root = mkdtempSync(join(tmpdir(), 'w1-r3-transfer-vitality-'));
+    roots.push(root);
+    // The founding household of the first remittance recipient (h001, three residents).
+    const definition = countyHouseholds([
+      COUNTY_TOWN_2024_DEFINITION.w1!.transfers.rules.find((rule) => rule.kind === 'remittance')!
+        .recipientResidentId!,
+    ]);
+    const manifest = createTownManifest({ definition, vitality: true });
+    const rules = definition.w1!.transfers.rules;
+    expect(rules.map((rule) => rule.kind)).toEqual(['superior-grant', 'remittance']);
+    expect(manifest.residents).toHaveLength(3);
     const runtime = new OpenSocietyRuntime(root, manifest);
     let state: unknown;
     try {
@@ -736,5 +817,5 @@ describe('definition transfers when a recipient has died (resident-vitality-v1)'
     } finally {
       reopened.close();
     }
-  }, 240_000);
+  });
 });

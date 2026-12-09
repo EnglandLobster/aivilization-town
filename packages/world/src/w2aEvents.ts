@@ -5,7 +5,8 @@
  * tracks; W2a.2 joins this map into `WorldEventPayloadByType` through the central applier registry,
  * so a track only adds its registration row. Every field a replay can derive from an earlier fact
  * is optional, with an explicit normalization default, so an old snapshot reading a newer journal
- * never has to guess (AGENTS.md §4).
+ * never has to guess (AGENTS.md §4). Track B's built-stock hints are optional additions under the
+ * same rule; a Wave 0 fact without them still validates and replays unchanged.
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { CharterGrant, SubjectHolding } from '@aivilization/authority';
@@ -52,6 +53,13 @@ export type BuiltStockEventPayload = {
   readonly use?: BuiltFloorUse;
   readonly recoveredGoods?: Readonly<Record<string, number>>;
   readonly wasteGoods?: Readonly<Record<string, number>>;
+  /**
+   * Track B's non-breaking replay hints (optional, so a Wave 0 fact remains valid): the structural
+   * law the building was built to and the process whose completion produced this fact. They let a
+   * replay recompute the exact condition remainder and refuse a second completion of one process.
+   */
+  readonly specId?: string;
+  readonly processId?: string;
 };
 
 /** A birth, a stage change, a brain threshold, a retirement, or guardianship established. */

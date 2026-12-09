@@ -22,6 +22,7 @@ import type {
   ProductionEndReason,
   MaterialAllocation,
 } from '@aivilization/materials';
+import type { BuiltStockLedger } from './builtStock/aggregate';
 export type PremisesUse =
   | 'residence'
   | 'production'
@@ -187,6 +188,13 @@ export type PremisesState = {
   readonly sites: Readonly<Record<string, ConstructionSite>>;
   readonly buildings: Readonly<Record<string, PremisesBuilding>>;
   readonly projects: Readonly<Record<string, ConstructionProject>>;
+  /**
+   * built-stock-v1 (W2a Track B): the durable building ledger, its definition law, and demolition
+   * salvage/waste. Absent on every town that has not enabled the feature, so legacy bytes are
+   * unchanged; the Wave 0 `buildings` map above is the older `town-construction` path and is not
+   * touched by this slice.
+   */
+  readonly builtStock?: BuiltStockLedger;
 };
 export type PremisesPrincipalReceipt = {
   readonly id: string;

@@ -23,5 +23,6 @@ export * from './premisesCapacityV2';
 export * from './capacity/capacitySemantics';
 export * from './townTerms';
 export * from './builtStock';
+export * from './builtStock/index';
 export * from './utilityNetwork';
 export * from './environmentField';

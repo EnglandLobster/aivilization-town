@@ -1,4 +1,9 @@
-import { addInventory, removeInventory, type Inventory } from '@aivilization/economy';
+import {
+  addInventory,
+  removeInventory,
+  resolveInventoryRequest,
+  type Inventory,
+} from '@aivilization/economy';
 import { validInventory, type MaterialsState } from './model';
 export const scaleInventory = (v: Inventory, n: number): Inventory =>
   Object.fromEntries(
@@ -15,6 +20,28 @@ export function moveInventory(
   for (const [k, q] of Object.entries(items))
     result = direction === 'add' ? addInventory(result, k, q) : removeInventory(result, k, q);
   return result;
+}
+/**
+ * A batch draws each unit's inputs from what it reserved (inputs × quantity). Repeated float
+ * subtraction can leave the reservation an ulp short of the last unit (0.24 − 0.08 − 0.08 =
+ * 0.07999999999999997), so a draw within inventory-request-precision-v1 takes exactly what is
+ * held; the final unit also takes any ulp residue, so a finished batch holds nothing. A real
+ * shortfall returns undefined. What is drawn is what the receipt records: no material appears or
+ * disappears.
+ */
+export function drawHeldInventory(
+  held: Inventory,
+  wanted: Inventory,
+  final: boolean,
+): Inventory | undefined {
+  const drawn: Record<string, number> = {};
+  for (const [k, q] of Object.entries(wanted)) {
+    const have = held[k] ?? 0,
+      resolved = resolveInventoryRequest(have, q);
+    if (!resolved) return undefined;
+    drawn[k] = final && resolveInventoryRequest(q, have) ? have : resolved.quantity;
+  }
+  return drawn;
 }
 export const containsInventory = (v: Inventory, items: Inventory) =>
   Object.entries(items).every(([k, q]) => Number.isFinite(v[k] ?? 0) && (v[k] ?? 0) >= q);

@@ -583,3 +583,86 @@ test('finished batches and closed stocks stay readable but stop counting; the ca
   }
   t.replay();
 });
+test('a batch whose reservation drifts an ulp below the last unit settles instead of crashing the tick', () => {
+  // County soak P0: a 3-bowl noodle batch reserves 0.24 蔬菜; two per-unit draws of 0.08 leave
+  // 0.07999999999999997, and the strict draw for the third bowl threw out of the system tick.
+  const noodle: MaterialsPolicy = {
+    ...policy,
+    recipes: [
+      {
+        id: 'noodle',
+        version: 'noodle-v1',
+        inputs: { 挂面: 0.12, 蔬菜: 0.08, 食用油: 0.01 },
+        outputs: { 一碗面: 1 },
+        workMs: 1000,
+        energyCost: 0,
+        satietyCost: 0,
+        minResidentialTier: 1,
+      },
+    ],
+  };
+  const t = setup(noodle);
+  t.inventories.a = { 挂面: 1, 蔬菜: 1, 食用油: 1 };
+  t.ok('a', {
+    type: 'deposit',
+    id: 's',
+    expectedRevision: t.stock().revision,
+    items: { 挂面: 0.36, 蔬菜: 0.24, 食用油: 0.03 },
+  });
+  t.ok('a', {
+    type: 'create-production',
+    id: 'j',
+    stockId: 's',
+    expectedRevision: t.stock().revision,
+    recipeId: 'noodle',
+    quantity: 3,
+    workers: ['a'],
+    productName: '一碗面',
+    description: '',
+  });
+  t.ok('a', { type: 'start-production', id: 'j', expectedRevision: 1, until: 3000 });
+  t.tick(1000);
+  t.tick(2000);
+  expect(t.job().held.蔬菜).toBe(0.07999999999999997);
+  expect(t.job().held.食用油).toBe(0.009999999999999997);
+  const last = t.tick(3000);
+  expect(last.accepted, last.accepted ? '' : last.reason).toBe(true);
+  expect(t.job()).toMatchObject({ status: 'completed', completed: 3, held: {} });
+  expect(t.stock().inventory).toEqual({ 一碗面: 3 });
+  // The receipt records exactly what was drawn, so the material balance closes to the bit.
+  const drawn = (last.accepted ? last.events : []).flatMap((e) =>
+    e.type === 'MaterialReceiptRecorded' ? e.receipt.conversions : [],
+  );
+  expect(drawn).toMatchObject([{ units: 1, consumed: { 蔬菜: 0.07999999999999997 } }]);
+  t.replay();
+});
+test('a held draw still refuses a real shortfall and sweeps only ulp residue on the final unit', async () => {
+  const { drawHeldInventory } = await import('./inventoryFlow');
+  expect(drawHeldInventory({ 蔬菜: 0.07999999999999997 }, { 蔬菜: 0.08 }, false)).toEqual({
+    蔬菜: 0.07999999999999997,
+  });
+  expect(drawHeldInventory({ 蔬菜: 0.07 }, { 蔬菜: 0.08 }, true)).toBeUndefined();
+  expect(drawHeldInventory({}, { 蔬菜: 0.08 }, true)).toBeUndefined();
+  expect(drawHeldInventory({ 蔬菜: 0.08000000000000002 }, { 蔬菜: 0.08 }, true)).toEqual({
+    蔬菜: 0.08000000000000002,
+  });
+  expect(drawHeldInventory({ 蔬菜: 0.08000000000000002 }, { 蔬菜: 0.08 }, false)).toEqual({
+    蔬菜: 0.08,
+  });
+  expect(drawHeldInventory({ 蔬菜: 0.16 }, { 蔬菜: 0.08 }, true)).toEqual({ 蔬菜: 0.08 });
+});
+test('a corrupted reservation is a structured refusal of the tick, not a thrown error', () => {
+  const t = setup();
+  t.seed();
+  t.create();
+  t.ok('a', { type: 'start-production', id: 'j', expectedRevision: 1, until: 3000 });
+  const s = t.state;
+  const corrupted = {
+    ...s,
+    productions: { ...s.productions, j: { ...s.productions.j!, held: { Wood: 1 } } },
+  };
+  expect(settleMaterialProduction(corrupted, 'j', 1000, 'rx', 'system', t.ports)).toEqual({
+    accepted: false,
+    reason: 'production-held-materials-insufficient',
+  });
+});

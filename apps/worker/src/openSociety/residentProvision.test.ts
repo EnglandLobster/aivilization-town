@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,7 +159,7 @@ function metricsOf(r: OpenSocietyRuntime) {
   return result;
 }
 function expectReplayExact(t: ReturnType<typeof town>) {
-  const live = JSON.stringify(t.r.state);
+  const live = stableJson(t.r.state);
   const state = digest(t.r.state);
   t.r.close();
   const copy = directory();
@@ -168,7 +169,7 @@ function expectReplayExact(t: ReturnType<typeof town>) {
   const replayed = new OpenSocietyJournal(copy);
   clean.push(() => replayed.close());
   expect(replayed.openedFromSnapshot).toBe(0);
-  expect(JSON.stringify(replayed.state)).toBe(live);
+  expect(stableJson(replayed.state)).toBe(live);
   expect(digest(replayed.state)).toBe(state);
 }
 const relieve = { kind: 'set-relief', terms: { axis: 'health', below: 50, amount: 20 } };

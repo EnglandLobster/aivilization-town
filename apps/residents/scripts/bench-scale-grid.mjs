@@ -11,7 +11,7 @@
  *
  *   node scripts/bench-scale-grid.mjs --out-dir /tmp/w0-bench [--counts 10,100,300,1000]
  *     [--single 3000] [--days 1] [--profile town-v2] [--no-life] [--extrapolate 10000]
- *     [--heap-mb 6144] [--force]
+ *     [--heap-mb 6144] [--group-commit] [--force]
  *
  * The grid JSON is `scale-bench-v2-grid`; its `extrapolation` block is labelled `extrapolated` and
  * its `fits` carry the power-law exponent and log-scale r², so the report can say how far the
@@ -46,6 +46,7 @@ const options = {
   heapMb: 6144,
   outDir: '.local/scale-bench-w0',
   capacity: undefined,
+  groupCommit: false,
   force: false,
 };
 const argv = process.argv.slice(2);
@@ -85,6 +86,9 @@ for (let index = 0; index < argv.length; index += 1) {
     case '--capacity':
       options.capacity = Number(next());
       break;
+    case '--group-commit':
+      options.groupCommit = true;
+      break;
     case '--force':
       options.force = true;
       break;
@@ -122,6 +126,7 @@ const runOne = (count, { single = false } = {}) => {
     options.profile,
     ...(options.life ? ['--life'] : []),
     ...(options.capacity === undefined ? [] : ['--capacity', String(options.capacity)]),
+    ...(options.groupCommit ? ['--group-commit'] : []),
     '--out',
     file,
     '--label',
@@ -157,6 +162,7 @@ const grid = {
   runInput: {
     profile: options.profile,
     life: options.life,
+    groupCommit: options.groupCommit,
     days: options.days,
     socialLoad: {
       messagesPerResidentDay: 2,

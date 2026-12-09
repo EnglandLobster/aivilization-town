@@ -34,6 +34,7 @@ import {
   type HistoryLines,
 } from './residentHistory';
 import {
+  JOURNAL_GROUP_COMMIT_VERSION,
   OPEN_SOCIETY_SCHEMA_VERSION,
   type OpenSocietyCommit,
   type OpenSocietyEffects,
@@ -58,8 +59,8 @@ import {
   writeSnapshotFile,
 } from './journalStorage';
 
-export { stableJson, digest } from './jsonCommitments';
-import { stableJson, digest } from './jsonCommitments';
+export { stableJson, digest, sealCommit } from './jsonCommitments';
+import { stableJson, digest, sealCommit } from './jsonCommitments';
 import { preserveAndReplaceJournal, type JournalRecoveryReport } from './journalRecovery';
 
 function acquireWriterLock(path: string): void {
@@ -102,6 +103,8 @@ function acquireWriterLock(path: string): void {
 
 /** What an idempotent retry needs from an earlier commit with the same request ID. */
 export type JournalRequestRecord = Pick<OpenSocietyCommit, 'fingerprint' | 'result'>;
+
+export { JOURNAL_GROUP_COMMIT_VERSION } from './types';
 
 export type OpenSocietyJournalStorage = {
   /** Seal the active segment before an append once it holds this many bytes (default 64 MiB). */
@@ -213,6 +216,17 @@ export class OpenSocietyJournal {
   private readonly replica: boolean;
   private lockReleased = false;
   private historicalRequests: ReadonlySet<string> = new Set();
+  /**
+   * `journal-group-commit-v1` (RFC W2a D15(d)): commits made inside an open group are appended at
+   * once and synced with the group's single fsync. A town without the manifest field keeps the
+   * per-commit fsync exactly as before, so its bytes, call pattern and crash window are unchanged.
+   */
+  private readonly groupCommitEnabled: boolean;
+  private groupDepth = 0;
+  private groupDirty = false;
+  private groupSnapshot = false;
+  /** Journal fsyncs performed by appends and groups; a benchmark counter, never persisted. */
+  private journalFsyncs = 0;
   constructor(
     readonly rootDir: string,
     seed?: OpenSocietyManifest,
@@ -253,6 +267,8 @@ export class OpenSocietyJournal {
       this.manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as OpenSocietyManifest;
       if (this.manifest.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION)
         throw new Error('unsupported-open-society-schema');
+      this.groupCommitEnabled =
+        this.manifest.journalPolicy?.version === JOURNAL_GROUP_COMMIT_VERSION;
       this.historicalRequests = canonicalHistoricalRequestIds(
         this.manifest.canonicalRequestHistory,
         this.manifest.simulationId,
@@ -360,6 +376,48 @@ export class OpenSocietyJournal {
   get commitCount(): number {
     return this.index.length;
   }
+  /** Journal fsyncs so far: one per commit, or one per commit group. Benchmark metadata. */
+  get fsyncCount(): number {
+    return this.journalFsyncs;
+  }
+  /** Whether this town records commit groups (`journal-group-commit-v1` in its manifest). */
+  get groupCommit(): boolean {
+    return this.groupCommitEnabled;
+  }
+  /**
+   * Runs `work` as one durability group (RFC W2a D15(d)). On a town that recorded
+   * `journal-group-commit-v1`, every commit inside is appended at once and the whole group is synced
+   * with a single fsync when `work` returns. A town without the policy runs `work` unchanged and
+   * syncs every commit.
+   *
+   * The caller must not acknowledge a commit to a resident, deliver a message, or send a context
+   * built from the new state until this returns: inside the group a result is provisional, exactly
+   * as if the process had appended the record but not yet synced it. A nested group joins the outer
+   * one (the outermost return is the durable boundary). If `work` throws after some commits, the
+   * group is still synced before the error propagates, so a caught error never leaves acknowledged
+   * state only in memory.
+   */
+  runInCommitGroup<T>(work: () => T): T {
+    if (!this.groupCommitEnabled) return work();
+    const outer = this.groupDepth === 0;
+    this.groupDepth++;
+    try {
+      const value = work();
+      this.groupDepth--;
+      if (outer) this.syncGroup();
+      return value;
+    } catch (error) {
+      this.groupDepth--;
+      if (outer) {
+        try {
+          this.syncGroup();
+        } catch {
+          // The original error is the one the caller can act on; the journal stays closed.
+        }
+      }
+      throw error;
+    }
+  }
   /** Hash of commit `sequence` (1-based). */
   hashAt(sequence: number): string {
     if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > this.index.length)
@@ -445,8 +503,9 @@ export class OpenSocietyJournal {
       ...input.effects,
       previousHash: this.lastHash,
     };
-    const record: OpenSocietyCommit = { ...body, hash: digest(body) };
-    return this.appendRecord(record, key);
+    const sealed = sealCommit(body);
+    const record: OpenSocietyCommit = { ...body, hash: sealed.hash };
+    return this.appendSealed(record, key, sealed.text, sealed.resultText);
   }
   /** Trusted authority delivery only; never accepts resident-authored effects. */
   receive(input: OpenSocietyCommit): void {
@@ -455,7 +514,8 @@ export class OpenSocietyJournal {
     if (this.closed) throw new Error('journal-closed');
     if (!this.replica) throw new Error('authority-cannot-receive-replica-record');
     const { hash, ...body } = record;
-    if (record.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION || hash !== digest(body))
+    const sealed = sealCommit(body);
+    if (record.schemaVersion !== OPEN_SOCIETY_SCHEMA_VERSION || sealed.hash !== hash)
       throw new Error('invalid-open-society-journal-hash');
     if (
       Number.isSafeInteger(record.sequence) &&
@@ -469,7 +529,7 @@ export class OpenSocietyJournal {
     const key = requestKeyHash(record.actorId, record.requestId);
     if (this.findRequest(key, record.actorId, record.requestId))
       throw new Error('duplicate-journal-request');
-    this.appendRecord(record, key);
+    this.appendSealed(record, key, sealed.text, sealed.resultText);
   }
   /**
    * Explicit operator check: replays every commit from genesis without snapshots or the index,
@@ -685,23 +745,32 @@ export class OpenSocietyJournal {
     }
     return undefined;
   }
-  private appendRecord(record: OpenSocietyCommit, key: Buffer): OpenToolResult {
-    // The state advances by the journaled form of the commit, exactly what a replay reads back, so
-    // the live state is the replayed state, field order included. Reducers compare some records by
-    // their JSON text; a state holding records in the order the code built them, restored from a
-    // snapshot and then given journaled events, failed those comparisons and could not be opened.
-    const text = stableJson(record);
+  private appendSealed(
+    record: OpenSocietyCommit,
+    key: Buffer,
+    text: string,
+    resultText: string,
+  ): OpenToolResult {
+    // The journaled text is the one form of the commit: the same bytes a replay reads back are
+    // applied here, so the live state is the replayed state field order included, and the receipt
+    // is parsed from the same `result` text. Reducers never compare records by their JSON text any
+    // more (they compare canonically, RFC W2a D15(b)), but iteration order still reaches arithmetic
+    // and quoted-event text, so the canonical form — not the caller's insertion order — is applied.
     const next = applyOpenSocietyCommit(this.current, JSON.parse(text) as OpenSocietyCommit);
     this.history.assertNewExperiences(record.experiences ?? []);
     const bytes = Buffer.from(`${text}\n`);
     try {
-      if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first)
+      if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first) {
+        // Sealing renames the file away: its bytes must be durable before the rename is.
+        if (this.groupDepth > 0) this.syncActive();
         this.rotate();
+      }
       const active = this.active;
       const fd = (this.activeFd ??= this.openActive());
       for (let written = 0; written < bytes.length; )
         written += writeSync(fd, bytes, written, bytes.length - written);
-      fsyncSync(fd);
+      if (this.groupDepth > 0) this.groupDirty = true;
+      else this.syncActive();
       const offset = active.start + active.size;
       active.size += bytes.length;
       this.current = next;
@@ -714,10 +783,38 @@ export class OpenSocietyJournal {
       throw error;
     }
     this.bytesSinceSnapshot += bytes.length;
-    this.maybeSnapshot();
+    if (this.groupDepth > 0) this.groupSnapshot = true;
+    else this.maybeSnapshot();
     // Acknowledge the journaled form: a retry reads the result back from disk, and must return the
-    // identical value, key order included.
-    return JSON.parse(stableJson(record.result)) as OpenToolResult;
+    // identical value, key order included. `resultText` is that same canonical text.
+    return JSON.parse(resultText) as OpenToolResult;
+  }
+  /** fsyncs the active segment and counts it as this journal's durability sync. */
+  private syncActive(): void {
+    if (this.activeFd === undefined) return;
+    fsyncSync(this.activeFd);
+    this.journalFsyncs++;
+  }
+  /**
+   * The durable boundary of one commit group: the group's lines, the index entries that name them
+   * and the resident history prefix, then any snapshot that fell due. Only after this returns may
+   * the group's receipts be acknowledged or its messages delivered.
+   */
+  private syncGroup(): void {
+    if (!this.groupDirty) return;
+    this.groupDirty = false;
+    try {
+      this.syncActive();
+      if (this.indexFd !== undefined) fsyncSync(this.indexFd);
+      this.history.sync();
+    } catch (error) {
+      this.closed = true;
+      throw error;
+    }
+    if (this.groupSnapshot) {
+      this.groupSnapshot = false;
+      this.maybeSnapshot();
+    }
   }
   private openActive(): number {
     const created = !existsSync(this.journalPath);

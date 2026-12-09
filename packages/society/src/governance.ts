@@ -101,6 +101,25 @@ export type GovernanceChangeDecision =
       readonly detail: string;
     };
 
+/**
+ * Canonical equality of two JSON records: object keys in sorted order, arrays in order. A record a
+ * commit built and the same record read back from the journal carry the same values in different
+ * insertion orders; live execution and replay must judge them equal (RFC W2a D15(b)).
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown) =>
+    JSON.stringify(value, (_key, entry: unknown) =>
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? Object.fromEntries(
+            Object.entries(entry as Record<string, unknown>).sort(([x], [y]) =>
+              x < y ? -1 : x > y ? 1 : 0,
+            ),
+          )
+        : entry,
+    );
+  return canonical(a) === canonical(b);
+}
+
 export function createInitialTownGovernanceState(): TownGovernanceState {
   return { revision: 0, consumedPetitionIds: [] };
 }
@@ -142,7 +161,7 @@ export function decideGovernanceChange(input: {
 
   const current = currentPolicyForCommand(input.state, input.command.type);
   const proposed = proposedPolicyForCommand(input.command);
-  if (JSON.stringify(current) === JSON.stringify(proposed)) {
+  if (sameJson(current, proposed)) {
     return {
       status: 'rejected',
       reason: 'policy-unchanged',

@@ -55,6 +55,25 @@ function workFact(
       job.session.startedAt !== record.startedAt,
   };
 }
+/**
+ * Canonical equality of two JSON records: object keys in sorted order, arrays in order. A record a
+ * commit built and the same record read back from the journal carry the same values in different
+ * insertion orders; live execution and replay must judge them equal (RFC W2a D15(b)).
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown) =>
+    JSON.stringify(value, (_key, entry: unknown) =>
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? Object.fromEntries(
+            Object.entries(entry as Record<string, unknown>).sort(([x], [y]) =>
+              x < y ? -1 : x > y ? 1 : 0,
+            ),
+          )
+        : entry,
+    );
+  return canonical(a) === canonical(b);
+}
+
 export function prepareProductiveCompensation(input: {
   readonly authorize?: ControlAuthorizationPort;
   readonly projection: WorldProjection;
@@ -264,7 +283,7 @@ export function applyProductiveMaterialCompensation(input: {
       ['actorId', 'enterpriseId', 'productionId', 'startedAt', 'until'].some(
         (k) => old[k as keyof ProductiveClaimContext] !== c[k as keyof ProductiveClaimContext],
       ) ||
-      JSON.stringify(old.terms) !== JSON.stringify(c.terms)
+      !sameJson(old.terms, c.terms)
     )
       throw Error('productive-claim-immutable-source-mismatch');
   }

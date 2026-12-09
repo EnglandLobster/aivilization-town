@@ -166,7 +166,7 @@ export const W2A_FEATURE_REGISTRY = [
     catalogFragment: 'interruptFilter',
     skillPages: ['social'],
   }),
-  w2a('journal-group-commit-v1', 'journal-group-commit-v1', 'journal.groupCommit', {
+  w2a('journal-group-commit-v1', 'journal-group-commit-v1', 'journalPolicy', {
     skillPages: [],
   }),
 ] as const satisfies readonly FeatureRegistration[];

@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -210,11 +211,11 @@ test('an outside event fires at its seeded day, holds its price while it lasts, 
   if (after.shock?.commodity !== shock.commodity)
     expect(t.spot(shock.commodity)).toBeCloseTo(reference(shock.commodity), 9);
   // The journal replays to exactly the live town.
-  const live = JSON.stringify(t.r.state);
+  const live = stableJson(t.r.state);
   t.r.close();
   const reopened = new OpenSocietyRuntime(t.root);
   clean.push(() => reopened.close());
-  expect(JSON.stringify(reopened.state)).toBe(live);
+  expect(stableJson(reopened.state)).toBe(live);
 });
 
 test('processed goods are priced above their raw inputs, outside and in the view', () => {

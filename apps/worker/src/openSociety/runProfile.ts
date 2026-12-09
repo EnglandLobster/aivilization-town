@@ -294,6 +294,8 @@ export function createTownManifest(
     readonly liveElectorate?: boolean;
     readonly officeNotice?: boolean;
     readonly governanceRollCall?: boolean;
+    /** Off unless given (journal-group-commit-v1); no profile enables it yet. */
+    readonly journalGroupCommit?: boolean;
     /** Stage 1 body layer; all off unless given (see `TOWN_V2_BODY`). */
     readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;
     readonly routines?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['routines']>;

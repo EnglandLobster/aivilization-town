@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -287,11 +288,11 @@ test('phase B runs in the default one-district town-v2 through resident commands
   ).toBe(true);
 
   // G. Reopening the town directory replays to the same state.
-  const before = JSON.stringify(t.r.state);
+  const before = stableJson(t.r.state);
   t.r.close();
   const reopened = new OpenSocietyRuntime(t.root, undefined, STORAGE);
   clean.push(() => reopened.close());
-  expect(JSON.stringify(reopened.state)).toBe(before);
+  expect(stableJson(reopened.state)).toBe(before);
 });
 
 test('phase B also runs in a two-district town-v2, and the directory replays', () => {
@@ -301,11 +302,11 @@ test('phase B also runs in a two-district town-v2, and the directory replays', (
   const [a, b] = t.ids;
   gather(t, [a, b], 'town-square-d02');
   t.ok(a, 'world.trade', { side: 'buy', commodityName: 'Apple', quantity: 1 });
-  const before = JSON.stringify(t.r.state);
+  const before = stableJson(t.r.state);
   t.r.close();
   const reopened = new OpenSocietyRuntime(t.root, undefined, STORAGE);
   clean.push(() => reopened.close());
-  expect(JSON.stringify(reopened.state)).toBe(before);
+  expect(stableJson(reopened.state)).toBe(before);
 });
 
 test('P1-6: an enterprise return is collected by the current manager, then the order can cancel', () => {

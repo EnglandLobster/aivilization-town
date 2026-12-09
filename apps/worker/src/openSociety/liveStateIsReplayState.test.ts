@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { OpenSocietyRuntime } from './runtime';
 import { createTownManifest } from './runProfile';
+import { digest } from './journal';
+import { snapshotJson } from './journalStorage';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -70,10 +72,61 @@ test('a live town is, field order included, the town a replay of its journal bui
   ok(b, 'cognition.update', { key: 'self', kind: 'self', statement: '我是谁', evidenceIds: [] });
   expect(r.advanceTime(3_600_000, 'hour').ok).toBe(true);
 
-  const live = JSON.stringify(r.state);
+  const live = digest(r.state);
   r.close();
   const reopened = new OpenSocietyRuntime(root);
   clean.push(() => reopened.close());
-  // Plain JSON, not a sorted digest: the order of every field and every table entry is the same.
-  expect(JSON.stringify(reopened.state)).toBe(live);
+  // Canonical equality (RFC W2a D15(b)): every value, including every record read back from the
+  // journal and applied without a text round trip, is the same town. Snapshots are canonical JSON,
+  // so the bytes a snapshot of either state would carry are identical too.
+  expect(digest(reopened.state)).toBe(live);
+  expect(snapshotJson(reopened.state)).toBe(snapshotJson(r.state));
+});
+
+/**
+ * The same invariant across a snapshot restore: state records restored from a snapshot and records
+ * a later commit built in memory carry the same values in different insertion orders, so a reducer
+ * that compared them by `JSON.stringify` rejected a valid event. Canonical comparators (D15(b))
+ * make the restored town and a full genesis replay the same town again.
+ */
+test('a town reopened from a snapshot stays the town its genesis replay builds', () => {
+  const root = mkdtempSync(join(tmpdir(), 'live-is-replay-snapshot-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const m = createTownManifest({
+    profile: 'town-interdependent-v1',
+    count: 3,
+    initialization: 'settled',
+  });
+  const r = new OpenSocietyRuntime(root, m, { snapshotBytes: 1 });
+  clean.push(() => r.close());
+  const [a, b] = m.residents.map((x) => x.id) as [string, string];
+  let n = 0;
+  const ok = (
+    runtime: OpenSocietyRuntime,
+    actor: string,
+    name: string,
+    args: Record<string, unknown>,
+  ) => {
+    runtime.beginTurn(actor);
+    const result = runtime.invoke(actor, { name, arguments: args, requestId: `snap-${++n}` });
+    runtime.finishTurn(actor, { summary: 'test' });
+    expect(result.ok, `${name}: ${result.error}`).toBe(true);
+  };
+  ok(r, a, 'messages.send', { recipientId: b, content: '你好' });
+  ok(r, b, 'messages.send', { recipientId: a, content: '收到' });
+  expect(r.advanceTime(3_600_000, 'snap-hour').ok).toBe(true);
+  r.close();
+  // Reopen from a snapshot (the restore point never moves forward by itself: write one first).
+  const restored = new OpenSocietyRuntime(root, undefined, { snapshotBytes: 1 });
+  clean.push(() => restored.close());
+  expect(restored.journal.openedFromSnapshot).toBeGreaterThan(0);
+  // More commits on the restored (canonically ordered) state exercise the comparators.
+  ok(restored, a, 'messages.send', { recipientId: b, content: '再来一次' });
+  expect(restored.advanceTime(3_600_000, 'snap-hour-2').ok).toBe(true);
+  const live = digest(restored.state);
+  restored.close();
+  const replayed = new OpenSocietyRuntime(root);
+  clean.push(() => replayed.close());
+  expect(digest(replayed.state)).toBe(live);
+  expect(snapshotJson(replayed.state)).toBe(snapshotJson(restored.state));
 });

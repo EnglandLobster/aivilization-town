@@ -81,3 +81,5 @@ export * from './visitors';
 export * from './interruptPreferences';
 export * from './attributes/attributeReveal';
 export * from './attributes/attributeExperience';
+
+export * from './exposure';

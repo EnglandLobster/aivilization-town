@@ -71,7 +71,11 @@ export * from './premisesAccess';
 export * from './residentFacilityUse';
 export * from './townFacilities';
 export * from './handlers/builtStock';
+export * from './handlers/utilityNetwork';
+export * from './handlers/wasteStock';
+export * from './handlers/environmentField';
 export * from './bApplier';
+export * from './uApplier';
 
 export * from './residentPublicGovernance';
 

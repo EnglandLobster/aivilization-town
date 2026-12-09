@@ -26,3 +26,6 @@ export * from './builtStock';
 export * from './builtStock/index';
 export * from './utilityNetwork';
 export * from './environmentField';
+
+export * from './network/index';
+export * from './environment/index';

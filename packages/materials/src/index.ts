@@ -34,3 +34,5 @@ export * from './attributeLaw';
 export * from './attributeBatches';
 
 export * from './wasteStock';
+
+export * from './wasteStockFlow';

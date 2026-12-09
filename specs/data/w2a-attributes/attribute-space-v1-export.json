@@ -127,23 +127,12 @@
         "primitives": [
           {
             "kind": "weighted",
-            "inputIds": [
-              "grain"
-            ],
-            "weights": [
-              1
-            ]
+            "inputIds": ["grain"],
+            "weights": [1]
           }
         ],
-        "extensiveAttributeIds": [
-          "mass"
-        ],
-        "intensiveAttributeIds": [
-          "nutrition",
-          "freshness",
-          "flavour",
-          "quality"
-        ],
+        "extensiveAttributeIds": ["mass"],
+        "intensiveAttributeIds": ["nutrition", "freshness", "flavour", "quality"],
         "technique": {
           "knobId": "mill-setting",
           "value": 0.5,
@@ -160,25 +149,12 @@
         "primitives": [
           {
             "kind": "weighted",
-            "inputIds": [
-              "flour",
-              "water"
-            ],
-            "weights": [
-              0.9,
-              0.1
-            ]
+            "inputIds": ["flour", "water"],
+            "weights": [0.9, 0.1]
           }
         ],
-        "extensiveAttributeIds": [
-          "mass"
-        ],
-        "intensiveAttributeIds": [
-          "nutrition",
-          "freshness",
-          "flavour",
-          "quality"
-        ],
+        "extensiveAttributeIds": ["mass"],
+        "intensiveAttributeIds": ["nutrition", "freshness", "flavour", "quality"],
         "technique": {
           "knobId": "heat-setting",
           "value": 0.5,
@@ -195,12 +171,8 @@
         "primitives": [
           {
             "kind": "weighted",
-            "inputIds": [
-              "noodles"
-            ],
-            "weights": [
-              1
-            ]
+            "inputIds": ["noodles"],
+            "weights": [1]
           },
           {
             "kind": "saturate",
@@ -209,15 +181,8 @@
             "halfSaturation": 0.4
           }
         ],
-        "extensiveAttributeIds": [
-          "mass"
-        ],
-        "intensiveAttributeIds": [
-          "nutrition",
-          "freshness",
-          "flavour",
-          "quality"
-        ],
+        "extensiveAttributeIds": ["mass"],
+        "intensiveAttributeIds": ["nutrition", "freshness", "flavour", "quality"],
         "technique": {
           "knobId": "plating-setting",
           "value": 0.5,
@@ -259,11 +224,7 @@
         }
       }
     ],
-    "independentDemandCommodities": [
-      "flour",
-      "noodles",
-      "meal"
-    ],
+    "independentDemandCommodities": ["flour", "noodles", "meal"],
     "renewalDemand": {
       "grain": 1,
       "water": 1,

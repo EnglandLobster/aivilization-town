@@ -1,4 +1,19 @@
 import type { AccountingTransaction } from '@aivilization/economy';
+import type {
+  AgreementBreachFact,
+  DueSchedule,
+  ExactRevisionConsent,
+} from '@aivilization/authority';
+import type {
+  BilateralLoanContract,
+  PledgeDefaultTransfer,
+  PledgeableAssetKind,
+} from '@aivilization/credit';
+import type {
+  QualificationRevocationFact,
+  SkillTierEvidence,
+  SkillTierQualificationFact,
+} from '@aivilization/society';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
 /**
@@ -96,6 +111,66 @@ export type PledgeEventPayload = {
   readonly releasedAt?: number;
 };
 
+/** A pledged asset moved to the lender because its contract defaulted (secured-credit-v1). */
+export type PledgeDefaultTransferredPayload = PledgeDefaultTransfer & {
+  readonly assetKind: PledgeableAssetKind;
+};
+
+/** Practice hours accumulated toward a qualification (skill-tiers-v1). */
+export type SkillTierPracticeRecordedPayload = {
+  readonly residentId: string;
+  readonly industryTag: string;
+  readonly hours: number;
+  readonly accumulatedHours: number;
+  readonly at: number;
+};
+
+/** An earned tier and the evidence it was earned on (skill-tiers-v1). */
+export type SkillTierQualificationGrantedPayload = {
+  readonly qualification: SkillTierQualificationFact;
+  readonly evidence: SkillTierEvidence;
+};
+
+/** An explicit revocation, the only way a tier goes down (skill-tiers-v1). */
+export type SkillTierQualificationRevokedPayload = {
+  readonly revocation: QualificationRevocationFact;
+};
+
+/** A bilateral loan issued between two named parties (secured-credit-v1). */
+export type BilateralLoanIssuedPayload = {
+  readonly contract: BilateralLoanContract;
+  readonly due: DueSchedule;
+  readonly consent: ExactRevisionConsent;
+  readonly issuedAt: number;
+};
+
+/** A bilateral loan payment: interest first, then principal (secured-credit-v1). */
+export type BilateralLoanPaidPayload = {
+  readonly contractId: string;
+  readonly at: number;
+  readonly amount: number;
+  readonly interestPaid: number;
+  readonly principalPaid: number;
+  readonly status: 'active' | 'repaid';
+  readonly releasedPledgeIds: readonly string[];
+};
+
+/** One missed due movement recorded as an agreement breach fact (secured-credit-v1). */
+export type BilateralLoanBreachedPayload = {
+  readonly contractId: string;
+  readonly breach: AgreementBreachFact;
+  readonly missedMovements: number;
+  readonly accruedInterest: number;
+};
+
+/** The contract's default clause ran; only its pledged assets moved (secured-credit-v1). */
+export type BilateralLoanDefaultedPayload = {
+  readonly contractId: string;
+  readonly at: number;
+  readonly missedMovements: number;
+  readonly transfers: readonly PledgeDefaultTransfer[];
+};
+
 /** A port v3 trade settled (outside-port-v3). */
 export type PortTradeSettledV3Payload = {
   /** The resident or enterprise whose balance and inventory moved. */
@@ -152,6 +227,13 @@ export const W1_EVENT_TYPES = [
   'PledgeRegistered',
   'PledgeReleased',
   'PledgeDefaultTransferred',
+  'SkillTierPracticeRecorded',
+  'SkillTierQualificationGranted',
+  'SkillTierQualificationRevoked',
+  'BilateralLoanIssued',
+  'BilateralLoanPaid',
+  'BilateralLoanBreached',
+  'BilateralLoanDefaulted',
   'PortTradeSettledV3',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -166,6 +248,16 @@ export type W1EventType = (typeof W1_EVENT_TYPES)[number];
 export type W1EventPayloadByType = {
   readonly PortTradeSettledV3: PortTradeSettledV3Payload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
+  readonly PledgeRegistered: PledgeEventPayload;
+  readonly PledgeReleased: PledgeEventPayload;
+  readonly PledgeDefaultTransferred: PledgeDefaultTransferredPayload;
+  readonly SkillTierPracticeRecorded: SkillTierPracticeRecordedPayload;
+  readonly SkillTierQualificationGranted: SkillTierQualificationGrantedPayload;
+  readonly SkillTierQualificationRevoked: SkillTierQualificationRevokedPayload;
+  readonly BilateralLoanIssued: BilateralLoanIssuedPayload;
+  readonly BilateralLoanPaid: BilateralLoanPaidPayload;
+  readonly BilateralLoanBreached: BilateralLoanBreachedPayload;
+  readonly BilateralLoanDefaulted: BilateralLoanDefaultedPayload;
 };
 
 export type W1EventOf<TType extends keyof W1EventPayloadByType> = EventEnvelope<

@@ -14,3 +14,4 @@ export * from './publicBank';
 export * from './creditV2';
 export * from './liquidAssets';
 export * from './securedCredit';
+export * from './secured';

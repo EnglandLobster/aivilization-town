@@ -1,0 +1,111 @@
+/**
+ * A bank loan that names pledges (W1 Track C). The town bank's own aggregate still owns the loan
+ * book; this adapter asks the pledge register whether the named assets secure the advance, then
+ * delegates issuance to the existing decision. It never changes the bank's reserve rule or creates
+ * money, and it releases the liens when the loan is fully repaid.
+ *
+ * `credit` may not import `authority`, so the security check runs against the mirrored contract
+ * shape the world handler already validated (see `bilateralLoan.ts`).
+ */
+import type { AgentId, LoanId } from '@aivilization/sim-core';
+import { decideIssueLoan, type CreditDomainEvent } from '../aggregate';
+import { TOWN_BANK_ACCOUNT_OWNER_ID, type BankState } from '../model';
+import type { CreditPolicy } from '../policy';
+import type { BilateralLoanContract } from '../securedCredit';
+import {
+  decidePledgeSecurity,
+  decideReleasePledge,
+  type PledgeEvent,
+  type PledgeLedger,
+  type PledgeSecurityPolicy,
+} from './pledgeRegister';
+
+export type SecuredBankLoanAcceptance = {
+  readonly accepted: true;
+  /** The existing bank facts (`LoanIssued`); no cash is created by this adapter. */
+  readonly events: readonly CreditDomainEvent[];
+};
+
+export type SecuredBankLoanRefusal = { readonly accepted: false; readonly reason: string };
+
+export type SecuredBankLoanDecision = SecuredBankLoanAcceptance | SecuredBankLoanRefusal;
+
+/**
+ * Issue a bank loan against named pledges. The contract must describe this exact loan: the bank is
+ * the lender, the borrower and principal match, and every pledge is active and clears the LTV cap.
+ */
+export function decideIssueSecuredBankLoan(input: {
+  readonly bank: BankState | undefined;
+  readonly loanId: LoanId;
+  readonly borrowerAgentId: AgentId;
+  readonly amount: number;
+  readonly issuedAt: number;
+  readonly policy: CreditPolicy;
+  readonly securityPolicy: PledgeSecurityPolicy;
+  readonly pledges: PledgeLedger;
+  readonly contract: BilateralLoanContract;
+}): SecuredBankLoanDecision {
+  if (input.contract.contractId !== input.loanId)
+    return { accepted: false, reason: 'secured-bank-loan:contract-id-mismatch' };
+  if (input.contract.borrowerId !== input.borrowerAgentId)
+    return { accepted: false, reason: 'secured-bank-loan:borrower-mismatch' };
+  if (input.contract.lenderId !== TOWN_BANK_ACCOUNT_OWNER_ID)
+    return { accepted: false, reason: 'secured-bank-loan:lender-not-bank' };
+  if (input.contract.principal !== input.amount)
+    return { accepted: false, reason: 'secured-bank-loan:principal-mismatch' };
+  const security = decidePledgeSecurity({
+    pledges: input.pledges,
+    contract: input.contract,
+    policy: input.securityPolicy,
+  });
+  if (!security.accepted) return security;
+  const decision = decideIssueLoan({
+    bank: input.bank,
+    loanId: input.loanId,
+    borrowerAgentId: input.borrowerAgentId,
+    amount: input.amount,
+    issuedAt: input.issuedAt,
+    policy: input.policy,
+  });
+  if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
+  return { accepted: true, events: decision.events };
+}
+
+/**
+ * Release every lien on a bank loan when a full repayment fact closes it. A partial repayment
+ * leaves the liens in place; the caller reuses this on each settlement.
+ */
+export function decideReleaseBankLoanPledges(input: {
+  readonly pledges: PledgeLedger;
+  readonly contract: BilateralLoanContract;
+  readonly repayment: Extract<CreditDomainEvent, { readonly type: 'LoanRepaid' }>;
+}):
+  | {
+      readonly accepted: true;
+      readonly events: readonly PledgeEvent[];
+      readonly next: PledgeLedger;
+    }
+  | SecuredBankLoanRefusal {
+  if (input.repayment.loanId !== input.contract.contractId)
+    return { accepted: false, reason: 'secured-bank-loan:repayment-contract-mismatch' };
+  if (input.repayment.borrowerAgentId !== input.contract.borrowerId)
+    return { accepted: false, reason: 'secured-bank-loan:repayment-borrower-mismatch' };
+  if (input.repayment.status !== 'repaid')
+    return { accepted: true, events: [], next: input.pledges };
+  let next = input.pledges;
+  const events: PledgeEvent[] = [];
+  for (const pledgeId of input.contract.pledgeIds) {
+    const pledge = next.pledges[pledgeId];
+    if (pledge === undefined || pledge.status !== 'active') continue;
+    const released = decideReleasePledge({
+      ledger: next,
+      pledgeId,
+      at: input.repayment.settledAt,
+      reason: 'repaid',
+    });
+    if (!released.accepted) return released;
+    next = released.next;
+    events.push(...released.events);
+  }
+  return { accepted: true, events, next };
+}

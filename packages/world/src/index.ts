@@ -138,3 +138,6 @@ export * from './w2Terms';
 export * from './w2aPorts';
 export * from './applierRegistry';
 export * from './worldAppliers';
+export * from './kApplier';
+export * from './handlers/attributes';
+export * from './definitionAuditV3';

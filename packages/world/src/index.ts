@@ -154,3 +154,6 @@ export * from './handlers/skillTiersV2';
 export * from './handlers/partnership';
 export * from './handlers/guarantee';
 export * from './handlers/lowCashReminder';
+export * from './cApplier';
+export * from './handlers/presenceServiceV2';
+export * from './handlers/householdDurables';

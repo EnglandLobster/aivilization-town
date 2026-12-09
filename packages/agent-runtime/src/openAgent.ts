@@ -1,3 +1,6 @@
+import type { EmergencyCategory, InterruptFilterPreferences } from '@aivilization/society';
+import { isEmergencyCategory } from '@aivilization/society';
+
 export const OPEN_AGENT_POLICY_VERSION = 'open-agent-runtime-v1';
 export const OPEN_AGENT_CONTEXT_VERSION = 'open-agent-context-v1';
 export type OpenAgentPolicy = {
@@ -106,6 +109,23 @@ export type OpenAgentRoutinesPolicy = {
  * while `immediate` ones are not throttled (but are still deduplicated).
  */
 export const RESIDENT_INTERRUPTS_POLICY_VERSION = 'resident-interrupts-v1';
+
+/**
+ * `interrupt-filter-v1` (Track C): the person's own wake exceptions and the closed emergency
+ * categories. This is optional on the interrupt policy; absent keeps every signal's historical
+ * delivery. The preferences are the person's facts (seeded from family relations), not a score
+ * the code computes.
+ */
+export const INTERRUPT_FILTER_POLICY_VERSION = 'interrupt-filter-v1';
+export type OpenAgentInterruptFilterPolicy = {
+  readonly version: typeof INTERRUPT_FILTER_POLICY_VERSION;
+  readonly preferences: readonly InterruptFilterPreferences[];
+  /**
+   * The explicit emergency category of a signal source (for example a body-threshold source is
+   * `medical-emergency`). Absent means that source has no category and is ordinary while asleep.
+   */
+  readonly sourceCategories?: Readonly<Record<string, EmergencyCategory>>;
+};
 export type OpenAgentInterruptsPolicy = {
   readonly version: typeof RESIDENT_INTERRUPTS_POLICY_VERSION;
   /** Long activities are cut into safe points no longer than this. */
@@ -134,6 +154,8 @@ export type OpenAgentInterruptsPolicy = {
    * Absent keeps `maxCheckpointWakesPerDay` as the only cap.
    */
   readonly maxSocialWakesPerDay?: number;
+  /** Track C's sleep-integrity filter; absent keeps the historical wake schedule. */
+  readonly interruptFilter?: OpenAgentInterruptFilterPolicy;
 };
 /**
  * `resident-readable-time-v1`: a town with a calendar also shows `Day N · HH:MM` beside simulated
@@ -455,7 +477,26 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           typeof policy.interrupts.deferRemoteMessagesDuringSleep !== 'boolean') ||
         (policy.interrupts.maxSocialWakesPerDay !== undefined &&
           (!Number.isSafeInteger(policy.interrupts.maxSocialWakesPerDay) ||
-            policy.interrupts.maxSocialWakesPerDay < 0)))) ||
+            policy.interrupts.maxSocialWakesPerDay < 0)) ||
+        (policy.interrupts.interruptFilter !== undefined &&
+          (policy.interrupts.interruptFilter.version !== INTERRUPT_FILTER_POLICY_VERSION ||
+            !Array.isArray(policy.interrupts.interruptFilter.preferences) ||
+            policy.interrupts.interruptFilter.preferences.some(
+              (preference: {
+                readonly version: string;
+                readonly residentId: string;
+                readonly exceptionIds: readonly string[];
+                readonly emergencyCategories: readonly string[];
+              }) =>
+                preference.version !== INTERRUPT_FILTER_POLICY_VERSION ||
+                typeof preference.residentId !== 'string' ||
+                !Array.isArray(preference.exceptionIds) ||
+                !Array.isArray(preference.emergencyCategories) ||
+                preference.emergencyCategories.some((category) => !isEmergencyCategory(category)),
+            ) ||
+            Object.values(policy.interrupts.interruptFilter.sourceCategories ?? {}).some(
+              (category) => !isEmergencyCategory(category),
+            ))))) ||
     (policy.readableTime !== undefined &&
       policy.readableTime.version !== RESIDENT_READABLE_TIME_POLICY_VERSION) ||
     (policy.nearby !== undefined &&

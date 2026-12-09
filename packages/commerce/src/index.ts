@@ -11,3 +11,5 @@ export * from './courtDivision';
 export * from './orderSettlement';
 export * from './counter';
 export * from './presenceServiceV2';
+export * from './presence/presenceLedger';
+export * from './presence/presenceDecision';

@@ -17,6 +17,8 @@ import { formatAmount, formatNumber, simClock } from './../logic/format';
 import { LivingMap } from './LivingMap';
 import { FlowDiagram } from './FlowDiagram';
 import { BrainLayer } from './BrainLayer';
+import { IndustryLayer } from './IndustryLayer';
+import { EnterpriseLayer } from './EnterpriseLayer';
 import { Timeline } from './Timeline';
 import { ResidentPanel } from './ResidentPanel';
 import { ResidentIndex } from './ResidentIndex';
@@ -28,7 +30,7 @@ export type SocietyScreenProps = {
   readonly actions: SocietyActions;
 };
 
-const LAYERS: { id: SocietyLayer; label: string; hint: string }[] = [
+const LAYERS: { id: SocietyLayer; label: string; hint: string; w1?: true }[] = [
   {
     id: 'life',
     label: '人流与活动',
@@ -36,6 +38,18 @@ const LAYERS: { id: SocietyLayer; label: string; hint: string }[] = [
   },
   { id: 'flows', label: '五部门资金流', hint: '家庭 · 企业 · 国库 · 银行 · 外部，货币当局单列' },
   { id: 'brains', label: '大脑唤醒与请求', hint: '运维元数据：唤醒原因、请求、居民类别' },
+  {
+    id: 'industry',
+    label: '产业链与口岸',
+    hint: '两条链的本地流向、口岸进出、按商品的进口份额与转移入账',
+    w1: true,
+  },
+  {
+    id: 'enterprises',
+    label: '企业损益',
+    hint: '点开企业查看损益收支、存货、常备单停下原因与在职雇员',
+    w1: true,
+  },
 ];
 
 export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
@@ -54,6 +68,7 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
       ? buildResidentView(document, snapshot.selectedResidentId, frame ?? undefined, placeLabels)
       : null;
   const overview = document?.overview;
+  const availableLayers = LAYERS.filter((entry) => entry.w1 !== true || document?.w1 !== undefined);
   const layer = LAYERS.find((entry) => entry.id === snapshot.layer) ?? LAYERS[0]!;
   const simLabel = simClock(snapshot.cursorAt);
   return (
@@ -126,7 +141,7 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
             <section className="soc-stage-panel" aria-label="图层">
               <div className="soc-stage-head">
                 <div className="soc-tabs" role="tablist" aria-label="图层切换">
-                  {LAYERS.map((entry) => (
+                  {availableLayers.map((entry) => (
                     <button
                       key={entry.id}
                       type="button"
@@ -169,6 +184,25 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
                 {snapshot.layer === 'flows' ? <FlowDiagram matrix={document.moneyFlow} /> : null}
                 {snapshot.layer === 'brains' ? (
                   <BrainLayer brains={document.brains} meta={document.meta} />
+                ) : null}
+                {snapshot.layer === 'industry' ? (
+                  document.w1 ? (
+                    <IndustryLayer layer={document.w1} currency={document.moneyFlow.currency} />
+                  ) : (
+                    <EmptyNote>此镇没有 W1 观察数据，产业链面板已隐藏。</EmptyNote>
+                  )
+                ) : null}
+                {snapshot.layer === 'enterprises' ? (
+                  document.w1 ? (
+                    <EnterpriseLayer
+                      layer={document.w1}
+                      currency={document.moneyFlow.currency}
+                      selectedEnterpriseId={snapshot.selectedEnterpriseId}
+                      onSelectEnterprise={(enterpriseId) => actions.selectEnterprise(enterpriseId)}
+                    />
+                  ) : (
+                    <EmptyNote>此镇没有 W1 观察数据，企业损益面板已隐藏。</EmptyNote>
+                  )
                 ) : null}
               </div>
               <footer className="soc-stage-foot">

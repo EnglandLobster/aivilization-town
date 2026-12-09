@@ -10,6 +10,9 @@ import type {
   ObservationFactStreamV2,
   ObservationFactV2,
   SocietyObservationDocument,
+  SocietyW1Enterprise,
+  SocietyW1Flow,
+  SocietyW1Layer,
 } from '@aivilization/observability';
 
 export const W1_COUNTY_FIXTURE_VERSION = 'w1-county-fixture-v1' as const;
@@ -291,9 +294,121 @@ const cards = () =>
     },
   }));
 
+/** The W1 section of the observation document: the scripted fixture's own recorded values. */
+const w1Section = (): SocietyW1Layer => {
+  const extension = countyW1Fixture();
+  const stream = countyFactsFixture();
+  const facts = stream.facts;
+  const localProduction = new Map<string, number>();
+  const flows: SocietyW1Flow[] = extension.chains.flatMap((chain) =>
+    chain.flows.map((flow) => ({
+      from: flow.from,
+      to: flow.to,
+      commodity: flow.commodity,
+      quantity: flow.quantity,
+      direction: 'local' as const,
+    })),
+  );
+  for (const fact of facts) {
+    if (fact.kind === 'process-output') {
+      for (const [commodity, quantity] of Object.entries(fact.outputs))
+        localProduction.set(commodity, (localProduction.get(commodity) ?? 0) + quantity);
+    } else if (fact.kind === 'port-trade-v3') {
+      flows.push({
+        from: fact.direction === 'import' ? 'outside' : 'town-port',
+        to: fact.direction === 'import' ? 'town-port' : 'outside',
+        commodity: fact.commodity,
+        quantity: fact.quantity,
+        direction: fact.direction,
+      });
+    }
+  }
+  const pnlById = new Map(extension.enterprisePnl.map((pnl) => [pnl.enterpriseId, pnl]));
+  const members: Record<string, readonly string[]> = {
+    'e-mill': ['r-miller'],
+    'e-noodle': ['r-noodle'],
+    'e-kiln': ['r-brick'],
+    'e-grocery': ['r-grocer'],
+  };
+  const enterprises: SocietyW1Enterprise[] = ['e-mill', 'e-noodle', 'e-kiln', 'e-grocery'].map(
+    (enterpriseId) => {
+      const pnl = pnlById.get(enterpriseId) as SocietyW1Enterprise['pnl'];
+      return {
+        enterpriseId,
+        status: 'active' as const,
+        memberIds: members[enterpriseId] ?? [],
+        ...(pnl === undefined ? {} : { pnl }),
+        standingOrderIds: extension.standingOrders
+          .filter(
+            (order) =>
+              order.buyerId === enterpriseId ||
+              order.sellerId === enterpriseId ||
+              (members[enterpriseId] ?? []).includes(order.buyerId) ||
+              (members[enterpriseId] ?? []).includes(order.sellerId),
+          )
+          .map((order) => order.orderId),
+      };
+    },
+  );
+  return {
+    chains: extension.chains.map((chain) => ({
+      id: chain.id,
+      commodities: chain.flows.map((flow) => flow.commodity),
+    })),
+    flows,
+    enterprises,
+    standingOrders: extension.standingOrders.map((order) => ({
+      orderId: order.orderId,
+      buyerId: order.buyerId,
+      sellerId: order.sellerId,
+      ...(order.commodity === undefined ? {} : { commodity: order.commodity }),
+      status: order.status,
+      ...('stopReason' in order && order.stopReason !== undefined
+        ? { stopReason: order.stopReason }
+        : {}),
+      ...('lastExecution' in order && order.lastExecution !== undefined
+        ? { lastExecution: order.lastExecution }
+        : {}),
+    })),
+    importSubstitution: extension.importSubstitution,
+    transfers: facts
+      .filter(
+        (fact): fact is Extract<ObservationFactV2, { kind: 'transfer-posting' }> =>
+          fact.kind === 'transfer-posting',
+      )
+      .map((fact) => ({
+        ruleId: fact.ruleId,
+        transferKind: fact.transferKind,
+        period: fact.period,
+        amount: fact.amount,
+        accountId: fact.accountId,
+        ...(fact.householdId === undefined ? {} : { householdId: fact.householdId }),
+      })),
+    reportPeriods: facts
+      .filter(
+        (fact): fact is Extract<ObservationFactV2, { kind: 'report-period' }> =>
+          fact.kind === 'report-period',
+      )
+      .map((fact) => ({
+        period: fact.period,
+        from: fact.from,
+        to: fact.to,
+        ...(fact.enterpriseIds === undefined ? {} : { enterpriseIds: fact.enterpriseIds }),
+        ...(fact.householdIds === undefined ? {} : { householdIds: fact.householdIds }),
+      })),
+    localProduction: [...localProduction.entries()]
+      .map(([commodity, quantity]) => ({ commodity, quantity }))
+      .sort((a, b) => a.commodity.localeCompare(b.commodity)),
+  };
+};
+
 /** The `society-observation-v1` document the front-end renders. */
 export const countyObservationFixture = (): SocietyObservationDocument => ({
-  version: { contract: 'society-observation-v1', facts: 'observation-facts-v1', schema: 1 },
+  version: {
+    contract: 'society-observation-v1',
+    facts: 'observation-facts-v2',
+    schema: 1,
+  },
   meta: {
     townId: 'w1-county-fixture',
     seed: SEED,
@@ -377,6 +492,7 @@ export const countyObservationFixture = (): SocietyObservationDocument => ({
     byCategory: [],
   },
   residents: cards(),
+  w1: w1Section(),
 });
 
 /** The W1-only fields the observer contract does not carry yet (Track O reads them). */

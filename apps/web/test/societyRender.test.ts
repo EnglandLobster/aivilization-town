@@ -28,6 +28,7 @@ function snapshotWith(patch: Partial<SocietySnapshot> = {}): SocietySnapshot {
     loop: false,
     layer: 'life',
     selectedResidentId: 'resident-0001',
+    selectedEnterpriseId: null,
     drawerOpen: false,
     theme: 'light',
     sourceLabel: '提交序回放',

@@ -21,6 +21,7 @@ import type {
   SocietyQuote,
   SocietyRelationship,
   SocietyResidentCard,
+  SocietyW1Layer,
 } from '@aivilization/observability';
 
 export type SocietyDocument = SocietyObservationDocument;
@@ -34,13 +35,17 @@ export type SocietyRelationshipView = SocietyRelationship;
 export type SocietyLedgerLineView = SocietyLedgerLine;
 export type SocietyMoneyMatrix = SocietyMoneyFlowMatrix;
 export type SocietyBrains = SocietyBrainLayer;
+export type SocietyW1 = SocietyW1Layer;
 export type ActivityStage = ObservationActivityStage;
 export type FlowSector = ObservationFlowSector;
 export type Sector = ObservationSector;
 
-/** The three read-only layers the microscope can show. */
-export const SOCIETY_LAYERS = ['life', 'flows', 'brains'] as const;
+/** The read-only layers the microscope can show. The two W1 layers appear only when the town records W1 facts. */
+export const SOCIETY_LAYERS = ['life', 'flows', 'brains', 'industry', 'enterprises'] as const;
 export type SocietyLayer = (typeof SOCIETY_LAYERS)[number];
+
+/** Layers a document without a W1 section can render. */
+export const SOCIETY_BASE_LAYERS: readonly SocietyLayer[] = ['life', 'flows', 'brains'];
 
 /** Where a document came from. A fixture is never presented as a live town. */
 export const SOCIETY_SOURCE_MODES = ['live', 'replay', 'fixture'] as const;

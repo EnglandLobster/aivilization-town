@@ -12,9 +12,12 @@ import type {
   SocietyRelationship,
   SocietyResidentCard,
   SocietyTimelineEntry,
+  ObservationFactV2,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { residentActivityStage } from '../../body/activityStage';
+import { buildW1Layer, observationFactsV2OfCommits } from '../facts';
+import type { W1EnterpriseSnapshot } from '../facts';
 import type { ObservationHistory } from './history';
 import { fallbackBrainLayer, fallbackMoneyFlow } from './fallback';
 import {
@@ -142,6 +145,20 @@ function placesOf(
       residential: location.kind === 'residence',
     };
   });
+}
+
+function enterpriseSnapshots(state: OpenSocietyState): W1EnterpriseSnapshot[] {
+  return Object.values(state.world.enterprises)
+    .map((enterprise) => ({
+      enterpriseId: enterprise.enterpriseId,
+      displayName: enterprise.name,
+      status: enterprise.status,
+      cash: enterprise.balance,
+      inventory: enterprise.inventory,
+      employees: enterprise.employeeAgentIds,
+      memberIds: [enterprise.ownerAgentId, ...enterprise.employeeAgentIds],
+    }))
+    .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId));
 }
 
 function overviewOf(
@@ -310,6 +327,29 @@ export type BuildDocumentOptions = {
   readonly frameIntervalMs?: number;
 };
 
+/** One history's translated W1 facts, cached per commit: a live poll must not replay twice. */
+const w1FactsCache = new WeakMap<ObservationHistory, Map<string, readonly ObservationFactV2[]>>();
+
+function w1FactsThrough(
+  history: ObservationHistory,
+  commit: number,
+  from: number,
+): readonly ObservationFactV2[] {
+  let cache = w1FactsCache.get(history);
+  if (cache === undefined) {
+    cache = new Map();
+    w1FactsCache.set(history, cache);
+  }
+  const key = `${commit}:${from}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const facts = observationFactsV2OfCommits(history.manifest, history.commitsThrough(commit), {
+    from,
+  }).stream.facts;
+  cache.set(key, facts);
+  return facts;
+}
+
 /** The complete `society-observation-v1` document for one commit. */
 export function buildObservationDocument(
   options: BuildDocumentOptions,
@@ -341,8 +381,16 @@ export function buildObservationDocument(
   const moneyFlow = (options.moneyFlowProvider ?? fallbackMoneyFlow)(context);
   const brains = (options.brainLayerProvider ?? fallbackBrainLayer)(context);
   const definition = observerDefinition(history.manifest);
+  // The W1 layer reads the same committed records through the v2 ACL; a town that recorded no W1
+  // fact yields `undefined` and the document keeps its v1 shape byte-for-byte.
+  const w1Facts = w1FactsThrough(history, commit, history.foundingTime);
+  const w1 = buildW1Layer({ facts: w1Facts, window, enterprises: enterpriseSnapshots(state) });
   return {
-    version: { contract: 'society-observation-v1', facts: 'observation-facts-v1', schema: 1 },
+    version: {
+      contract: 'society-observation-v1',
+      facts: w1 === undefined ? 'observation-facts-v1' : 'observation-facts-v2',
+      schema: 1,
+    },
     meta: {
       townId: history.manifest.simulationId,
       seed: history.manifest.seed,
@@ -374,6 +422,7 @@ export function buildObservationDocument(
     residents: residentIdsOf(state).map((residentId) =>
       cardOf(history, state, residentId, at, context.dayLengthMs, names, commit),
     ),
+    ...(w1 === undefined ? {} : { w1 }),
   };
 }
 

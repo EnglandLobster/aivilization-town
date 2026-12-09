@@ -94,6 +94,8 @@ describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
       "import { x } from './observation/facts';\nexport const y = x;\n",
       "import { z } from '../observation/live';\nexport const w = z;\n",
       "import { v } from './vitality/analysis';\nexport const u = v;\n",
+      "import { translateW1Event } from './observation/facts/w1';\nexport const t = translateW1Event;\n",
+      "import { buildW1Layer } from './observation/facts/w1View';\nexport const s = buildW1Layer;\n",
       "import { createTownObserver } from '@aivilization/worker/observation';\nexport const t = createTownObserver;\n",
     ]) {
       const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source);
@@ -150,6 +152,14 @@ describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
     );
     expect(messages).toHaveLength(1);
     expect(messages[0]?.message).toContain('WORKSPACE_LAYERS');
+    for (const file of ['w1.ts', 'w1View.ts', 'parties.ts']) {
+      const w1 = await restrictedAt(
+        `apps/worker/src/openSociety/observation/facts/${file}`,
+        "import { observerProviders } from '@aivilization/residents';\nexport const x = observerProviders;\n",
+      );
+      expect(w1, file).toHaveLength(1);
+      expect(w1[0]?.message, file).toContain('WORKSPACE_LAYERS');
+    }
   });
 
   test('the read side may import itself, and the published language stays available', async () => {

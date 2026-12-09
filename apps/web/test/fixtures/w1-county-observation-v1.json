@@ -1,7 +1,7 @@
 {
   "version": {
     "contract": "society-observation-v1",
-    "facts": "observation-facts-v1",
+    "facts": "observation-facts-v2",
     "schema": 1
   },
   "meta": {
@@ -926,5 +926,267 @@
         "quotes": []
       }
     }
-  ]
+  ],
+  "w1": {
+    "chains": [
+      {
+        "id": "field-to-noodle",
+        "commodities": ["grain", "flour", "noodles"]
+      },
+      {
+        "id": "forest-to-house",
+        "commodities": ["bricks", "planks", "repair"]
+      }
+    ],
+    "flows": [
+      {
+        "from": "r-farmer",
+        "to": "r-miller",
+        "commodity": "grain",
+        "quantity": 40,
+        "direction": "local"
+      },
+      {
+        "from": "r-miller",
+        "to": "r-noodle",
+        "commodity": "flour",
+        "quantity": 30,
+        "direction": "local"
+      },
+      {
+        "from": "r-noodle",
+        "to": "r-house-a2",
+        "commodity": "noodles",
+        "quantity": 1,
+        "direction": "local"
+      },
+      {
+        "from": "r-brick",
+        "to": "r-mason",
+        "commodity": "bricks",
+        "quantity": 100,
+        "direction": "local"
+      },
+      {
+        "from": "r-brick",
+        "to": "r-mason",
+        "commodity": "planks",
+        "quantity": 20,
+        "direction": "local"
+      },
+      {
+        "from": "r-mason",
+        "to": "r-house-a1",
+        "commodity": "repair",
+        "quantity": 1,
+        "direction": "local"
+      },
+      {
+        "from": "outside",
+        "to": "town-port",
+        "commodity": "flour",
+        "quantity": 10,
+        "direction": "import"
+      },
+      {
+        "from": "town-port",
+        "to": "outside",
+        "commodity": "bricks",
+        "quantity": 20,
+        "direction": "export"
+      }
+    ],
+    "enterprises": [
+      {
+        "enterpriseId": "e-mill",
+        "status": "active",
+        "memberIds": ["r-miller"],
+        "pnl": {
+          "contract": "enterprise-pnl-v1",
+          "convention": "tool wear is amortised at purchase cost; spoilage is a loss; tax is the amount recorded as paid",
+          "enterpriseId": "e-mill",
+          "from": 0,
+          "to": 2592000000,
+          "currency": "CNY",
+          "revenue": 1800,
+          "inputCost": [
+            {
+              "commodity": "grain",
+              "amount": 600
+            }
+          ],
+          "wages": 300,
+          "rent": 100,
+          "interest": 0,
+          "tax": 54,
+          "toolWear": 20,
+          "spoilage": 12,
+          "net": 714
+        },
+        "standingOrderIds": ["order-flour", "order-grain"]
+      },
+      {
+        "enterpriseId": "e-noodle",
+        "status": "active",
+        "memberIds": ["r-noodle"],
+        "pnl": {
+          "contract": "enterprise-pnl-v1",
+          "convention": "tool wear is amortised at purchase cost; spoilage is a loss; tax is the amount recorded as paid",
+          "enterpriseId": "e-noodle",
+          "from": 0,
+          "to": 2592000000,
+          "currency": "CNY",
+          "revenue": 3000,
+          "inputCost": [
+            {
+              "commodity": "flour",
+              "amount": 900
+            },
+            {
+              "commodity": "fuel",
+              "amount": 200
+            }
+          ],
+          "wages": 600,
+          "rent": 300,
+          "interest": 40,
+          "tax": 90,
+          "toolWear": 30,
+          "spoilage": 10,
+          "net": 830
+        },
+        "standingOrderIds": ["order-flour"]
+      },
+      {
+        "enterpriseId": "e-kiln",
+        "status": "active",
+        "memberIds": ["r-brick"],
+        "standingOrderIds": []
+      },
+      {
+        "enterpriseId": "e-grocery",
+        "status": "active",
+        "memberIds": ["r-grocer"],
+        "standingOrderIds": ["order-grain"]
+      }
+    ],
+    "standingOrders": [
+      {
+        "orderId": "order-flour",
+        "buyerId": "r-noodle",
+        "sellerId": "r-miller",
+        "commodity": "flour",
+        "status": "executed",
+        "lastExecution": {
+          "quantity": 5,
+          "unitPrice": 6,
+          "total": 30
+        }
+      },
+      {
+        "orderId": "order-grain",
+        "buyerId": "r-miller",
+        "sellerId": "r-grocer",
+        "commodity": "grain",
+        "status": "stopped",
+        "stopReason": "price-above-limit"
+      }
+    ],
+    "importSubstitution": [
+      {
+        "commodity": "flour",
+        "windows": [
+          {
+            "period": "2026-10",
+            "imported": 60,
+            "domestic": 20,
+            "importShare": 0.75
+          },
+          {
+            "period": "2026-11",
+            "imported": 45,
+            "domestic": 40,
+            "importShare": 0.529
+          },
+          {
+            "period": "2026-12",
+            "imported": 20,
+            "domestic": 70,
+            "importShare": 0.222
+          }
+        ]
+      },
+      {
+        "commodity": "bricks",
+        "windows": [
+          {
+            "period": "2026-10",
+            "imported": 0,
+            "domestic": 80,
+            "importShare": 0
+          },
+          {
+            "period": "2026-11",
+            "imported": 0,
+            "domestic": 90,
+            "importShare": 0
+          },
+          {
+            "period": "2026-12",
+            "imported": 0,
+            "domestic": 100,
+            "importShare": 0
+          }
+        ]
+      }
+    ],
+    "transfers": [
+      {
+        "ruleId": "grant-per-capita",
+        "transferKind": "superior-grant",
+        "period": "2026-12",
+        "amount": 2000,
+        "accountId": "treasury"
+      },
+      {
+        "ruleId": "remittance-chen",
+        "transferKind": "remittance",
+        "period": "2026-12",
+        "amount": 800,
+        "accountId": "household-chen-cash",
+        "householdId": "household-chen"
+      }
+    ],
+    "reportPeriods": [
+      {
+        "period": "2026-12",
+        "from": 0,
+        "to": 2592000000,
+        "enterpriseIds": ["e-mill", "e-noodle", "e-kiln", "e-grocery"],
+        "householdIds": ["household-chen", "household-zhou"]
+      }
+    ],
+    "localProduction": [
+      {
+        "commodity": "bricks",
+        "quantity": 100
+      },
+      {
+        "commodity": "flour",
+        "quantity": 30
+      },
+      {
+        "commodity": "grain",
+        "quantity": 40
+      },
+      {
+        "commodity": "noodles",
+        "quantity": 20
+      },
+      {
+        "commodity": "planks",
+        "quantity": 20
+      }
+    ]
+  }
 }

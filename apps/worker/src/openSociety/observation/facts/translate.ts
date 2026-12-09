@@ -16,14 +16,16 @@ import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/econom
 import { applyWorldEvent, type WorldEvent, type WorldProjection } from '@aivilization/world';
 import {
   type BopFlowCategory,
+  OBSERVATION_FACTS_VERSION,
+  OBSERVATION_FACTS_VERSION_V2,
   type ObservationActivityStage,
   type ObservationFact,
   type ObservationFactSource,
   type ObservationFactStream,
-  type ObservationParty,
+  type ObservationFactStreamV2,
+  type ObservationFactV2,
   type ObservationReviewedFactKind,
   type ObservationSector,
-  OBSERVATION_FACTS_VERSION,
   type SocietyMoneyFlowMatrix,
 } from '@aivilization/observability';
 import type {
@@ -44,6 +46,8 @@ import {
   observationSectorOf,
   type MoneyMovement,
 } from './moneyFlow';
+import { partyOf, sectorOfId } from './parties';
+import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
@@ -81,10 +85,24 @@ export type ObservationTownContext = {
     readonly amount: number;
     readonly eventTypes: readonly string[];
   }[];
+  /**
+   * Actual local production by good, folded from committed process-output facts. Absent when the
+   * journal records no process output: a town without production data must not report "0 produced".
+   */
+  readonly localProduction?: readonly {
+    readonly commodity: string;
+    readonly quantity: number;
+  }[];
 };
 
 export type ObservationFactsResult = {
   readonly stream: ObservationFactStream;
+  readonly context: ObservationTownContext;
+};
+
+/** The same snapshot and context under the W1 fact contract, which also accepts every v1 fact. */
+export type ObservationFactsV2Result = {
+  readonly stream: ObservationFactStreamV2;
   readonly context: ObservationTownContext;
 };
 
@@ -268,21 +286,6 @@ type FactInput = DistributiveOmit<ObservationFact, 'factId' | 'simulationTime' |
   readonly origin?: { readonly eventIndex?: number; readonly eventType?: string };
 };
 
-function sectorOfId(state: OpenSocietyState, id: string | undefined): ObservationSector {
-  if (id === undefined) return 'unknown';
-  // An explicit enterprise record wins over the id prefix: enterprise ids are legal resident-*
-  // strings too (for example a resident-found enterprise named resident-audit-enterprise).
-  if (state.world.enterprises[id] !== undefined || id.startsWith('enterprise-'))
-    return 'enterprise';
-  if (state.world.agents[id] !== undefined || id.startsWith('resident-')) return 'household';
-  return 'unknown';
-}
-
-function partyOf(state: OpenSocietyState, id: string | undefined): ObservationParty {
-  const sector = sectorOfId(state, id);
-  return { sector, ...(id === undefined ? {} : { id }) };
-}
-
 function travelModeOf(reason: string | undefined): 'walk' | 'public-transit' | 'other' {
   if (reason === 'public-transit') return 'public-transit';
   if (reason === undefined) return 'other';
@@ -325,7 +328,7 @@ function pairMovements(net: ReadonlyMap<ObservationSector, number>): MoneyMoveme
 }
 
 class FactWriter {
-  readonly facts: ObservationFact[] = [];
+  readonly facts: ObservationFactV2[] = [];
   readonly untranslated: Bag = {};
   readonly ignored: Bag = {};
   private ordinal = 0;
@@ -335,6 +338,7 @@ class FactWriter {
     readonly time: number,
     private readonly window: { readonly from: number; readonly to: number },
     private readonly state: OpenSocietyState,
+    readonly format: ObservationFactsFormat,
   ) {}
 
   inWindow(at = this.time): boolean {
@@ -346,7 +350,7 @@ class FactWriter {
     return `fact-${String(this.commit.sequence).padStart(12, '0')}-${prefix}${String(this.ordinal).padStart(6, '0')}`;
   }
 
-  emit(fact: FactInput, at?: number): void {
+  emit(fact: FactInput | W1FactInput, at?: number): void {
     const base = {
       factId: this.id(),
       simulationTime: at ?? this.time,
@@ -368,6 +372,8 @@ class FactWriter {
   }
 }
 
+export type ObservationFactsFormat = 'observation-facts-v1' | 'observation-facts-v2';
+
 /**
  * Read one town's committed journal and translate it. Read-only: no lock, no snapshot, no write.
  * A live writer's incomplete tail is not a fact and is left out by `forEachCommittedRecord`.
@@ -376,12 +382,29 @@ export function readObservationFacts(
   root: string,
   options: ReadObservationFactsOptions = {},
 ): ObservationFactsResult {
+  const { manifest, commits } = readTownJournal(root);
+  return observationFactsOfCommits(manifest, commits, options);
+}
+
+/** The same read under `observation-facts-v2`; v1 readers are untouched. */
+export function readObservationFactsV2(
+  root: string,
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV2Result {
+  const { manifest, commits } = readTownJournal(root);
+  return observationFactsV2OfCommits(manifest, commits, options);
+}
+
+function readTownJournal(root: string): {
+  readonly manifest: OpenSocietyManifest;
+  readonly commits: OpenSocietyCommit[];
+} {
   const manifest = JSON.parse(
     readFileSync(join(root, 'manifest.json'), 'utf8'),
   ) as OpenSocietyManifest;
   const commits: OpenSocietyCommit[] = [];
   forEachCommittedRecord(root, (commit) => commits.push(commit));
-  return observationFactsOfCommits(manifest, commits, options);
+  return { manifest, commits };
 }
 
 /**
@@ -393,6 +416,28 @@ export function observationFactsOfCommits(
   commits: readonly OpenSocietyCommit[],
   options: ReadObservationFactsOptions = {},
 ): ObservationFactsResult {
+  const result = translateJournal(manifest, commits, options, OBSERVATION_FACTS_VERSION);
+  return { stream: result.stream as ObservationFactStream, context: result.context };
+}
+
+/**
+ * The v2 translation: every v1 fact is still produced unchanged, and the W1 event vocabulary is
+ * translated instead of counted as untranslated.
+ */
+export function observationFactsV2OfCommits(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV2Result {
+  return translateJournal(manifest, commits, options, OBSERVATION_FACTS_VERSION_V2);
+}
+
+function translateJournal(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions,
+  format: ObservationFactsFormat,
+): ObservationFactsV2Result {
   const manifestDigest = digest(manifest);
   const definition = str(manifest.provenance?.townDefinition);
   const definitionId = definition?.includes('@') ? definition.split('@')[0] : undefined;
@@ -429,6 +474,7 @@ export function observationFactsOfCommits(
   const publicApplications = new Set<string>();
   const publicOccupations = publicOccupationNames(manifest);
   const lastStage = new Map<string, { stage: ObservationActivityStage; since: number }>();
+  const localProduction = new Map<string, number>();
 
   for (const commit of commits) {
     const commitTime = commitSimulationTime(commit);
@@ -445,7 +491,7 @@ export function observationFactsOfCommits(
     state = applyOpenSocietyCommit(state, commit);
     closingState = state;
     window = { from, to: Math.max(window.to, commitTime) };
-    const writer = new FactWriter(commit, commitTime, { from, to }, state);
+    const writer = new FactWriter(commit, commitTime, { from, to }, state, format);
     writers.push(writer);
     translateCommit({
       writer,
@@ -454,6 +500,7 @@ export function observationFactsOfCommits(
       after: state,
       manifest,
       currency,
+      format,
       movements,
       unattributed,
       seenTransactions,
@@ -462,6 +509,7 @@ export function observationFactsOfCommits(
       publicApplications,
       publicOccupations,
       lastStage,
+      localProduction,
     });
   }
 
@@ -474,6 +522,12 @@ export function observationFactsOfCommits(
     for (const [type, count] of Object.entries(writer.ignored))
       ignored[type] = (ignored[type] ?? 0) + count;
   }
+  const production =
+    localProduction.size === 0
+      ? undefined
+      : [...localProduction.entries()]
+          .map(([commodity, quantity]) => ({ commodity, quantity }))
+          .sort((a, b) => a.commodity.localeCompare(b.commodity));
   const popEnd = Object.keys(closingState.residents).length;
   const composition = createEconomicCompositionPayload({
     projection: closingState.world,
@@ -489,7 +543,7 @@ export function observationFactsOfCommits(
   });
   return {
     stream: {
-      contract: OBSERVATION_FACTS_VERSION,
+      contract: format,
       source,
       window,
       facts,
@@ -521,6 +575,7 @@ export function observationFactsOfCommits(
         .map((location) => location.locationId)
         .sort(),
       publicOccupationNames: publicOccupations,
+      ...(production === undefined ? {} : { localProduction: production }),
       ignored: {
         total: Object.values(ignored).reduce((total, count) => total + count, 0),
         byEventType: ignored,
@@ -551,7 +606,7 @@ function commitSimulationTime(commit: OpenSocietyCommit): number {
   return at;
 }
 
-function compareObservationFacts(a: ObservationFact, b: ObservationFact): number {
+function compareObservationFacts(a: ObservationFactV2, b: ObservationFactV2): number {
   if (a.origin.commit !== b.origin.commit) return a.origin.commit - b.origin.commit;
   const ai = a.origin.eventIndex ?? 0;
   const bi = b.origin.eventIndex ?? 0;
@@ -632,6 +687,7 @@ type TranslateContext = {
   readonly after: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly currency: string;
+  readonly format: ObservationFactsFormat;
   readonly movements: MoneyMovement[];
   readonly unattributed: {
     commit: number;
@@ -648,6 +704,7 @@ type TranslateContext = {
   readonly publicApplications: Set<string>;
   readonly publicOccupations: readonly string[];
   readonly lastStage: Map<string, { stage: ObservationActivityStage; since: number }>;
+  readonly localProduction: Map<string, number>;
 };
 
 function translateCommit(context: TranslateContext): void {
@@ -660,7 +717,7 @@ function translateCommit(context: TranslateContext): void {
     if (event === undefined) continue;
     const type = str(event.type) ?? 'unknown';
     const payload = record(event.payload) ?? {};
-    translateWorldEvent(context, event, index, payload);
+    const w1 = translateWorldEvent(context, event, index, payload);
     // Money is independent of whether the event maps to a fact. The pure applier gives this event
     // its own before/after projection, so Track A's closed-set boundary classifier can attribute
     // exactly the money this one event moved (including upkeep, which has no accounting entry).
@@ -672,7 +729,9 @@ function translateCommit(context: TranslateContext): void {
     }
     processEventMoney(context, raw, index, payload, projection, next, accounted);
     projection = next;
-    if (!translatedWorldType(type)) {
+    if (w1 !== undefined) {
+      if (w1.untranslated === true) writer.untranslatedType(type);
+    } else if (!translatedWorldType(type, context.format)) {
       if (IGNORED_WORLD_EVENTS.has(type)) writer.ignoredType(type);
       else writer.untranslatedType(type);
     }
@@ -805,7 +864,8 @@ function gapClassification(commit: OpenSocietyCommit): {
   return pick('external', `unrecorded:${[...types].sort().join(',')}`);
 }
 
-function translatedWorldType(type: string): boolean {
+function translatedWorldType(type: string, format: ObservationFactsFormat): boolean {
+  if (format === 'observation-facts-v2' && isW1ObservedType(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
     case 'EnterpriseMemberJoined':
@@ -834,10 +894,30 @@ function translateWorldEvent(
   event: Record<string, unknown>,
   index: number,
   payload: Record<string, unknown>,
-): void {
+): { readonly untranslated?: true } | undefined {
   const { writer, after } = context;
   const type = str(event.type) ?? 'unknown';
   const origin = { eventIndex: index, eventType: type };
+  if (context.format === 'observation-facts-v2' && isW1ObservedType(type)) {
+    const translated = translateW1Event({
+      type,
+      payload,
+      at: writer.time,
+      state: after,
+      currency: context.currency,
+      eventIndex: index,
+    });
+    for (const fact of translated.facts) {
+      writer.emit({ ...fact, origin });
+      if (fact.kind === 'process-output')
+        for (const [commodity, quantity] of Object.entries(fact.outputs))
+          context.localProduction.set(
+            commodity,
+            (context.localProduction.get(commodity) ?? 0) + quantity,
+          );
+    }
+    return translated.untranslated === true ? { untranslated: true } : {};
+  }
   switch (type) {
     case 'EnterpriseFounded':
       writer.emit({
@@ -960,6 +1040,7 @@ function translateWorldEvent(
     default:
       break;
   }
+  return undefined;
 }
 
 function translateAmmTrade(

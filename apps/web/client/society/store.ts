@@ -42,6 +42,7 @@ export type SocietySnapshot = {
   readonly loop: boolean;
   readonly layer: SocietyLayer;
   readonly selectedResidentId: string | null;
+  readonly selectedEnterpriseId: string | null;
   readonly drawerOpen: boolean;
   readonly theme: SocietyTheme;
   readonly sourceLabel: string;
@@ -58,6 +59,7 @@ export type SocietyActions = {
   refresh(): Promise<void>;
   setLayer(layer: SocietyLayer): void;
   selectResident(residentId: string | null): void;
+  selectEnterprise(enterpriseId: string | null): void;
   setDrawer(open: boolean): void;
   setCursorIndex(index: number): void;
   setPlaying(playing: boolean): void;
@@ -133,6 +135,7 @@ export function createSocietyClient(deps: SocietyClientDeps = {}): SocietyClient
     loop: false,
     layer: 'life',
     selectedResidentId: null,
+    selectedEnterpriseId: null,
     drawerOpen: false,
     theme: currentTheme(),
     sourceLabel: source.describe().label,
@@ -198,6 +201,14 @@ export function createSocietyClient(deps: SocietyClientDeps = {}): SocietyClient
     const firstResident =
       document.residents[0]?.residentId ?? frames[0]?.people[0]?.residentId ?? null;
     const selected = stillPresent ? snapshot.selectedResidentId : firstLoad ? firstResident : null;
+    const enterpriseStillPresent =
+      snapshot.selectedEnterpriseId !== null &&
+      document.w1?.enterprises.some(
+        (enterprise) => enterprise.enterpriseId === snapshot.selectedEnterpriseId,
+      ) === true;
+    const selectedEnterprise = enterpriseStillPresent
+      ? snapshot.selectedEnterpriseId
+      : (document.w1?.enterprises[0]?.enterpriseId ?? null);
     publish({
       status: 'ready',
       loading: false,
@@ -205,6 +216,7 @@ export function createSocietyClient(deps: SocietyClientDeps = {}): SocietyClient
       frames,
       cursorAt: at,
       selectedResidentId: selected,
+      selectedEnterpriseId: selectedEnterprise,
       errors: [],
       lastLoadedAt: now(),
     });
@@ -320,6 +332,9 @@ export function createSocietyClient(deps: SocietyClientDeps = {}): SocietyClient
     selectResident(residentId) {
       publish({ selectedResidentId: residentId, drawerOpen: residentId !== null });
     },
+    selectEnterprise(enterpriseId) {
+      publish({ selectedEnterpriseId: enterpriseId });
+    },
     setDrawer(open) {
       publish({ drawerOpen: open });
     },
@@ -346,6 +361,7 @@ export function createSocietyClient(deps: SocietyClientDeps = {}): SocietyClient
       publish({
         playing: false,
         selectedResidentId: null,
+        selectedEnterpriseId: null,
         drawerOpen: false,
         errors: [],
       });

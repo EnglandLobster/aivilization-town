@@ -92,6 +92,108 @@ export function assertEnterprisePnl(statement: EnterprisePnl): void {
   if (!isAmount(statement.net)) throw new Error('invalid-enterprise-pnl:net');
 }
 
+/** One committed enterprise entry the statement folds. Amounts are positive magnitudes. */
+export type EnterpriseLedgerEntry = {
+  readonly entryId: string;
+  readonly enterpriseId: string;
+  readonly at: number;
+  readonly account: EnterprisePnlAccount;
+  readonly amount: number;
+  /** Present exactly for `inputCost`; a cost line names the good it bought. */
+  readonly commodity?: string;
+};
+
+/** The period and identity a fold runs over. */
+export type EnterprisePnlPeriod = {
+  readonly enterpriseId: string;
+  readonly from: number;
+  readonly to: number;
+  readonly currency: string;
+};
+
+const isLedgerEntryRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Throws `invalid-enterprise-entry:<detail>`. */
+export function assertEnterpriseLedgerEntry(entry: EnterpriseLedgerEntry): void {
+  if (!isLedgerEntryRecord(entry)) throw new Error('invalid-enterprise-entry:shape');
+  if (!isName(entry.entryId)) throw new Error('invalid-enterprise-entry:id');
+  if (!isName(entry.enterpriseId)) throw new Error('invalid-enterprise-entry:enterprise');
+  if (!isTime(entry.at)) throw new Error('invalid-enterprise-entry:at');
+  if (!(ENTERPRISE_PNL_ACCOUNTS as readonly string[]).includes(entry.account))
+    throw new Error(`invalid-enterprise-entry:account:${String(entry.account)}`);
+  if (!isNonNegative(entry.amount)) throw new Error('invalid-enterprise-entry:amount');
+  if (entry.account === 'inputCost') {
+    if (!isName(entry.commodity)) throw new Error('invalid-enterprise-entry:input-commodity');
+  } else if (entry.commodity !== undefined) {
+    throw new Error('invalid-enterprise-entry:commodity-on-non-input');
+  }
+}
+
+/**
+ * The deterministic fold over one enterprise's committed entries inside `[from, to]`. It reads
+ * nothing but the entries and the period: no clock, no advice, no second ledger. Input costs are
+ * grouped per good (a good appears at most once); every other account is summed.
+ */
+export function foldEnterprisePnl(
+  entries: readonly EnterpriseLedgerEntry[],
+  period: EnterprisePnlPeriod,
+): EnterprisePnl {
+  if (!isName(period.enterpriseId)) throw new Error('invalid-enterprise-pnl:enterprise');
+  if (!isTime(period.from) || !isTime(period.to) || period.to < period.from)
+    throw new Error('invalid-enterprise-pnl:period');
+  if (!isName(period.currency)) throw new Error('invalid-enterprise-pnl:currency');
+  const totals: Record<Exclude<EnterprisePnlAccount, 'inputCost'>, number> = {
+    revenue: 0,
+    wages: 0,
+    rent: 0,
+    interest: 0,
+    tax: 0,
+    toolWear: 0,
+    spoilage: 0,
+  };
+  const inputCost = new Map<string, number>();
+  for (const entry of entries) {
+    assertEnterpriseLedgerEntry(entry);
+    if (entry.enterpriseId !== period.enterpriseId) continue;
+    if (entry.at < period.from || entry.at > period.to) continue;
+    if (entry.account === 'inputCost') {
+      const commodity = entry.commodity!;
+      inputCost.set(commodity, (inputCost.get(commodity) ?? 0) + entry.amount);
+    } else {
+      totals[entry.account] += entry.amount;
+    }
+  }
+  const inputLines = [...inputCost.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([commodity, amount]) => ({ commodity, amount }));
+  const cost =
+    inputLines.reduce((sum, line) => sum + line.amount, 0) +
+    totals.wages +
+    totals.rent +
+    totals.interest +
+    totals.tax +
+    totals.toolWear +
+    totals.spoilage;
+  return {
+    contract: ENTERPRISE_PNL_VERSION,
+    convention: ENTERPRISE_PNL_CONVENTION,
+    enterpriseId: period.enterpriseId,
+    from: period.from,
+    to: period.to,
+    currency: period.currency,
+    revenue: totals.revenue,
+    inputCost: inputLines,
+    wages: totals.wages,
+    rent: totals.rent,
+    interest: totals.interest,
+    tax: totals.tax,
+    toolWear: totals.toolWear,
+    spoilage: totals.spoilage,
+    net: totals.revenue - cost,
+  };
+}
+
 /** The sum of every cost line plus input cost; a negative `net` means the period lost money. */
 export function enterprisePnlCostTotal(statement: EnterprisePnl): number {
   return (

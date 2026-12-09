@@ -5,6 +5,8 @@ export * from './estate';
 export * from './marketStreet';
 export * from './shipping';
 export * from './standingOrders';
+export * from './standingOrders/executor';
+export * from './diningService';
 export * from './courtDivision';
 export * from './orderSettlement';
 export * from './counter';

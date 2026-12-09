@@ -14,6 +14,7 @@ import type {
   SkillTierEvidence,
   SkillTierQualificationFact,
 } from '@aivilization/society';
+import type { StandingOrderTerms } from '@aivilization/commerce';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
 /**
@@ -58,6 +59,11 @@ export type BatchSpoiledEventPayload = {
 export type StandingOrderEventPayload = {
   readonly orderId: string;
   readonly at: number;
+  /** The checkpoint that decided this fact; the applier uses it to keep the daily spend bucket. */
+  readonly dayIndex?: number;
+  readonly buyerId?: string;
+  readonly sellerId?: string;
+  readonly commodity?: string;
   readonly executed?: {
     readonly quantity: number;
     readonly unitPrice: number;
@@ -65,6 +71,41 @@ export type StandingOrderEventPayload = {
   };
   readonly stoppedBecause?: string;
   readonly detail?: string;
+  /** The balanced buyer-to-seller movement; replay reads the same amounts from the payload. */
+  readonly transaction?: AccountingTransaction;
+};
+
+/** A standing order written, confirmed, paused or cancelled by its buyer. */
+export type StandingOrderChangedPayload = {
+  readonly orderId: string;
+  readonly at: number;
+  readonly status: 'draft' | 'active' | 'paused' | 'cancelled';
+  readonly revision: number;
+  readonly origin?: 'resident' | 'founding-draft';
+  readonly terms?: StandingOrderTerms;
+};
+
+/** A served meal consumed on the spot (dining is a process with a customer present). */
+export type DiningServiceServedPayload = {
+  readonly orderId: string;
+  readonly sellerId: string;
+  readonly customerId: string;
+  readonly chefId: string;
+  readonly processId: string;
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly unitPrice: number;
+  readonly total: number;
+  readonly at: number;
+  readonly seatStationId: string;
+  readonly seatSlot: number;
+  readonly kitchenStationId: string;
+  readonly kitchenSlot: number;
+  readonly experience: {
+    readonly hot: boolean;
+    readonly freshlyMade: boolean;
+    readonly seated: boolean;
+  };
 };
 
 /** A lease signed, transferred, subleased, charged rent or breached (land-tenure-v1). */
@@ -219,6 +260,8 @@ export const W1_EVENT_TYPES = [
   'BatchSpoiled',
   'StandingOrderExecuted',
   'StandingOrderStopped',
+  'StandingOrderChanged',
+  'DiningServiceServed',
   'LeaseSigned',
   'LeaseTransferred',
   'LeaseRentDue',
@@ -258,6 +301,11 @@ export type W1EventPayloadByType = {
   readonly BilateralLoanPaid: BilateralLoanPaidPayload;
   readonly BilateralLoanBreached: BilateralLoanBreachedPayload;
   readonly BilateralLoanDefaulted: BilateralLoanDefaultedPayload;
+  readonly StandingOrderExecuted: StandingOrderEventPayload;
+  readonly StandingOrderStopped: StandingOrderEventPayload;
+  readonly StandingOrderChanged: StandingOrderChangedPayload;
+  readonly DiningServiceServed: DiningServiceServedPayload;
+  readonly ReportPeriodClosed: ReportPeriodClosedPayload;
 };
 
 export type W1EventOf<TType extends keyof W1EventPayloadByType> = EventEnvelope<

@@ -22,6 +22,7 @@ export const W1_FEATURE_KEYS = [
   'outside-port-v3',
   'sector-tax-v1',
   'enterprise-pnl-v1',
+  'household-ledger-v1',
 ] as const;
 export type W1FeatureKey = (typeof W1_FEATURE_KEYS)[number];
 
@@ -127,9 +128,19 @@ export const W1_FEATURE_REGISTRY = [
     key: 'enterprise-pnl-v1',
     policyVersion: 'enterprise-pnl-v1',
     manifestParameter: 'w1.reports',
-    projectionReducers: ['enterprisePnl', 'householdLedger'],
+    projectionReducers: ['enterprisePnl'],
     catalogFragment: 'reports',
     skillPages: ['enterprise'],
+    dependsOn: [],
+    enabledByDefault: false,
+  },
+  {
+    key: 'household-ledger-v1',
+    policyVersion: 'household-ledger-v1',
+    manifestParameter: 'w1.reports',
+    projectionReducers: ['householdLedger'],
+    catalogFragment: 'householdLedger',
+    skillPages: ['household'],
     dependsOn: [],
     enabledByDefault: false,
   },

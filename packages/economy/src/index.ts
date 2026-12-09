@@ -37,5 +37,6 @@ export * from './sectorTax';
 export * from './sectorTaxV1';
 export * from './townTerms';
 export * from './attributeSpace';
+export * from './attributes';
 export * from './sectorTaxV2';
 export * from './balanceOfPaymentsV2';

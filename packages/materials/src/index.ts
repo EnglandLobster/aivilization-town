@@ -30,5 +30,7 @@ export * from './process/processV2Applier';
 export * from './process/processV2Conservation';
 export * from './townTerms';
 export * from './combinationLaws';
+export * from './attributeLaw';
+export * from './attributeBatches';
 
 export * from './wasteStock';

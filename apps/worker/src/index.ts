@@ -196,6 +196,7 @@ export {
   W2A_COUNTY_FIXTURE_VERSION,
   W2A_DEFINITION_NAME_TABLES,
 } from './openSociety/goldenTown/w2aCountyFixture';
+export * from './openSociety/attributeSpaceV1';
 export {
   W1_FEATURE_REGISTRY,
   W1_FEATURE_KEYS,

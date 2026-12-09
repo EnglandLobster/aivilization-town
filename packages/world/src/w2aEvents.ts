@@ -177,6 +177,15 @@ export type AttributeEventPayload = {
   readonly at: number;
   readonly key?: QuantifiedAttributeBatchKey;
   readonly processId?: string;
+  /**
+   * Who owns the batch and how much it holds. Optional so the Wave 0 envelope stays readable; the
+   * `attribute-space-v1` producer always records both, and the applier requires them for a produced
+   * fact (the ledger is keyed by owner + commodity + quantized key).
+   */
+  readonly ownerId?: string;
+  readonly quantity?: number;
+  /** Where the batch sits; an on-site inspection needs it to prove presence. */
+  readonly placeId?: string;
   readonly revealedTiming?: 'on-use' | 'on-inspection';
   readonly revealedToId?: string;
 };

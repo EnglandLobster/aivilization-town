@@ -14,6 +14,7 @@ import type {
 } from './reservationModel';
 import type { ResidentProductEvent, ResidentProductsState } from './products';
 import type { ProcessV2Event, ProcessV2State } from './process/processV2Model';
+import type { AttributeBatchLedger } from './attributeBatches';
 import type { Inventory } from '@aivilization/economy';
 import {
   assertResourceControlPolicy,
@@ -169,6 +170,12 @@ export type MaterialReceipt = {
 export type MaterialsState = {
   /** `production-process-v2`: process sessions, batches and the byproduct ledger; absent when off. */
   readonly processV2?: ProcessV2State;
+  /**
+   * `attribute-space-v1`: quantified attribute batch keys and reveals. Optional and absent on every
+   * pre-W2a snapshot; totals stay in the process/inventory tables, this slice only answers what the
+   * batch's attributes are and who has learned them.
+   */
+  readonly attributeBatches?: AttributeBatchLedger;
   /** Resident-defined products (resident-products-v1); absent when the policy is off. */
   readonly products?: ResidentProductsState;
   readonly expertise?: MaterialExpertiseState;

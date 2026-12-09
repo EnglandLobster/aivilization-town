@@ -1,0 +1,387 @@
+{
+  "version": "w2a-track-k-export-v1",
+  "evidence": "scripted-fixture",
+  "definition": {
+    "version": "county-v2-attributes-v1",
+    "definitionId": "county-town-2024-v2",
+    "attributeSpace": {
+      "version": "attribute-space-v1",
+      "dimensions": [
+        {
+          "id": "mass",
+          "kind": "extensive",
+          "min": 0,
+          "max": 12,
+          "unit": "unit"
+        },
+        {
+          "id": "nutrition",
+          "kind": "intensive",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "freshness",
+          "kind": "intensive",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "flavour",
+          "kind": "intensive",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "id": "quality",
+          "kind": "intensive",
+          "min": 0,
+          "max": 1
+        }
+      ],
+      "points": [
+        {
+          "commodity": "grain",
+          "coordinates": {
+            "mass": 10,
+            "nutrition": 0.55,
+            "freshness": 0.9,
+            "flavour": 0.2,
+            "quality": 0.5
+          }
+        },
+        {
+          "commodity": "water",
+          "coordinates": {
+            "mass": 1,
+            "nutrition": 0,
+            "freshness": 1,
+            "flavour": 0,
+            "quality": 0.5
+          }
+        },
+        {
+          "commodity": "flour",
+          "coordinates": {
+            "mass": 8,
+            "nutrition": 0.6,
+            "freshness": 0.75,
+            "flavour": 0.3,
+            "quality": 0.5
+          }
+        },
+        {
+          "commodity": "noodles",
+          "coordinates": {
+            "mass": 6,
+            "nutrition": 0.7,
+            "freshness": 0.65,
+            "flavour": 0.55,
+            "quality": 0.5
+          }
+        },
+        {
+          "commodity": "meal",
+          "coordinates": {
+            "mass": 5,
+            "nutrition": 0.8,
+            "freshness": 0.55,
+            "flavour": 0.85,
+            "quality": 0.5
+          }
+        }
+      ]
+    },
+    "hedonicPricing": {
+      "version": "hedonic-pricing-v1",
+      "base": 2,
+      "terms": [
+        {
+          "dimensionId": "mass",
+          "weight": 1
+        },
+        {
+          "dimensionId": "nutrition",
+          "weight": 10
+        },
+        {
+          "dimensionId": "freshness",
+          "weight": 4
+        },
+        {
+          "dimensionId": "flavour",
+          "weight": 6
+        },
+        {
+          "dimensionId": "quality",
+          "weight": 2
+        }
+      ],
+      "saturation": 12
+    },
+    "combinationLaws": [
+      {
+        "version": "combination-law-v1",
+        "lawId": "mill-grain",
+        "outputCommodity": "flour",
+        "primitives": [
+          {
+            "kind": "weighted",
+            "inputIds": [
+              "grain"
+            ],
+            "weights": [
+              1
+            ]
+          }
+        ],
+        "extensiveAttributeIds": [
+          "mass"
+        ],
+        "intensiveAttributeIds": [
+          "nutrition",
+          "freshness",
+          "flavour",
+          "quality"
+        ],
+        "technique": {
+          "knobId": "mill-setting",
+          "value": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        "hiddenParameterSlot": "definition-seed-v1",
+        "masterySlot": "tier-nominal-v1"
+      },
+      {
+        "version": "combination-law-v1",
+        "lawId": "cook-noodles",
+        "outputCommodity": "noodles",
+        "primitives": [
+          {
+            "kind": "weighted",
+            "inputIds": [
+              "flour",
+              "water"
+            ],
+            "weights": [
+              0.9,
+              0.1
+            ]
+          }
+        ],
+        "extensiveAttributeIds": [
+          "mass"
+        ],
+        "intensiveAttributeIds": [
+          "nutrition",
+          "freshness",
+          "flavour",
+          "quality"
+        ],
+        "technique": {
+          "knobId": "heat-setting",
+          "value": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        "hiddenParameterSlot": "definition-seed-v1",
+        "masterySlot": "tier-nominal-v1"
+      },
+      {
+        "version": "combination-law-v1",
+        "lawId": "serve-meal",
+        "outputCommodity": "meal",
+        "primitives": [
+          {
+            "kind": "weighted",
+            "inputIds": [
+              "noodles"
+            ],
+            "weights": [
+              1
+            ]
+          },
+          {
+            "kind": "saturate",
+            "inputId": "noodles",
+            "cap": 1,
+            "halfSaturation": 0.4
+          }
+        ],
+        "extensiveAttributeIds": [
+          "mass"
+        ],
+        "intensiveAttributeIds": [
+          "nutrition",
+          "freshness",
+          "flavour",
+          "quality"
+        ],
+        "technique": {
+          "knobId": "plating-setting",
+          "value": 0.5,
+          "min": 0,
+          "max": 1
+        },
+        "hiddenParameterSlot": "definition-seed-v1",
+        "masterySlot": "tier-nominal-v1"
+      }
+    ],
+    "inputPrices": {
+      "grain": 35,
+      "water": 10,
+      "flour": 45,
+      "noodles": 60,
+      "meal": 80
+    },
+    "consumerTypes": [
+      {
+        "consumerTypeId": "bulk-buyer",
+        "weights": {
+          "mass": 1,
+          "nutrition": 2
+        }
+      },
+      {
+        "consumerTypeId": "gourmet",
+        "weights": {
+          "flavour": 5,
+          "freshness": 3
+        }
+      },
+      {
+        "consumerTypeId": "family",
+        "weights": {
+          "nutrition": 4,
+          "freshness": 2,
+          "mass": 0.5
+        }
+      }
+    ],
+    "independentDemandCommodities": [
+      "flour",
+      "noodles",
+      "meal"
+    ],
+    "renewalDemand": {
+      "grain": 1,
+      "water": 1,
+      "flour": 1,
+      "noodles": 1,
+      "meal": 1
+    },
+    "qualityTiers": 5
+  },
+  "audit": {
+    "version": "definition-audit-v3",
+    "definition": {
+      "commodities": 5,
+      "dimensions": 5,
+      "laws": 3,
+      "digest": "b7d20e06a5505a25dcb2cd52a969eb7ec210a9ed2e8b75ac22c64caa9e0f54bb"
+    },
+    "counts": {
+      "error": 0,
+      "warn": 0,
+      "info": 0
+    },
+    "findings": [],
+    "digest": "d6986863718e066d5f579a0495aaa0055a058911c9811995de327d96cd3e3aba"
+  },
+  "scenario": {
+    "eventCount": 6,
+    "eventTypes": [
+      "AttributeBatchProduced",
+      "AttributeBatchProduced",
+      "AttributeBatchProduced",
+      "AttributeRevealed",
+      "AttributeRevealed",
+      "PortTradeSettledV3"
+    ],
+    "byteIdentical": true,
+    "liveDigest": "b0d52e9c2d5df186737ec4bf07d99ee674e34933d497d27e7f020bfe5d986cb4",
+    "replayDigest": "b0d52e9c2d5df186737ec4bf07d99ee674e34933d497d27e7f020bfe5d986cb4",
+    "mergedNoodleQuantity": 11,
+    "ledgerCardinality": 2,
+    "hiddenTierCount": 5,
+    "inspectionRevealedTo": "r-wu-tang",
+    "useRevealedTo": "v-traveler-a",
+    "remoteInspectionRejected": "remote-order-cannot-inspect",
+    "exportQuote": {
+      "commodity": "noodles",
+      "quantity": 11,
+      "direction": "export",
+      "realUnitValue": 21.866666666666667,
+      "nominalUnitValue": 21.900000000000002,
+      "realTotal": 240.53333333333333,
+      "nominalTotal": 240.90000000000003,
+      "attributePremium": -0.3666666666666849,
+      "unitPrice": 21.866666666666667,
+      "total": 240.53333333333333
+    },
+    "nominalExportQuote": {
+      "commodity": "noodles",
+      "quantity": 11,
+      "direction": "export",
+      "realUnitValue": 21.900000000000002,
+      "nominalUnitValue": 21.900000000000002,
+      "realTotal": 240.90000000000003,
+      "nominalTotal": 240.90000000000003,
+      "attributePremium": 0,
+      "unitPrice": 21.900000000000002,
+      "total": 240.90000000000003
+    },
+    "trace": [
+      {
+        "type": "AttributeBatchProduced",
+        "id": "cmd-produce-a:attribute-batch",
+        "at": 518400000,
+        "sequence": 1,
+        "commodity": "noodles",
+        "batchId": "r-zhou-mianxiang|noodles|flavour=0.26666666666666666,freshness=0.8,mass=8,nutrition=0.6,quality=0.5333333333333333#1"
+      },
+      {
+        "type": "AttributeBatchProduced",
+        "id": "cmd-produce-b:attribute-batch",
+        "at": 518400001,
+        "sequence": 2,
+        "commodity": "noodles",
+        "batchId": "r-zhou-mianxiang|noodles|flavour=0.26666666666666666,freshness=0.8,mass=8,nutrition=0.6,quality=0.5333333333333333#4"
+      },
+      {
+        "type": "AttributeBatchProduced",
+        "id": "cmd-produce-c:attribute-batch",
+        "at": 518400002,
+        "sequence": 3,
+        "commodity": "noodles",
+        "batchId": "r-zhou-mianxiang|noodles|flavour=0.26666666666666666,freshness=0.8,mass=8,nutrition=0.6,quality=0.5333333333333333#1"
+      },
+      {
+        "type": "AttributeRevealed",
+        "id": "cmd-inspect:attribute-reveal",
+        "at": 520200000,
+        "sequence": 4,
+        "commodity": "noodles",
+        "batchId": "r-zhou-mianxiang|noodles|flavour=0.26666666666666666,freshness=0.8,mass=8,nutrition=0.6,quality=0.5333333333333333#1",
+        "timing": "on-inspection"
+      },
+      {
+        "type": "AttributeRevealed",
+        "id": "cmd-use:attribute-reveal",
+        "at": 520400000,
+        "sequence": 5,
+        "commodity": "noodles",
+        "batchId": "r-zhou-mianxiang|noodles|flavour=0.26666666666666666,freshness=0.8,mass=8,nutrition=0.6,quality=0.5333333333333333#1",
+        "timing": "on-use"
+      },
+      {
+        "type": "PortTradeSettledV3",
+        "id": "cmd-export:noodles:event:0",
+        "at": 604800000,
+        "sequence": 6,
+        "commodity": "noodles"
+      }
+    ]
+  }
+}

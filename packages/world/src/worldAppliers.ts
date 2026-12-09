@@ -6,6 +6,7 @@
  * projection core. W1 is the first family (RFC §8).
  */
 import './w1Applier';
+import './kApplier';
 
 export {
   applyRegisteredWorldEvent,

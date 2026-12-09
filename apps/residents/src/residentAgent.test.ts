@@ -17,6 +17,7 @@ import {
   OpenSocietyRuntime,
   toolCallRecordSource,
 } from '@aivilization/worker';
+import { stableJson } from '@aivilization/worker';
 import { loadResidentCredentials } from './credentials';
 import { residentCliContext } from './cliContext';
 import {
@@ -1160,11 +1161,11 @@ test('against the real authority: typed calls commit as the credential’s resid
   );
   expect(handedBack.finished).toMatchObject({ status: 'provider-error', requeued: true, calls: 0 });
   // Live state is the state a replay of the journal builds.
-  const live = JSON.stringify(town.runtime.state);
+  const live = stableJson(town.runtime.state);
   await town.stop();
   const reopened = new OpenSocietyRuntime(town.root);
   cleanup.push(() => reopened.close());
-  expect(JSON.stringify(reopened.state)).toBe(live);
+  expect(stableJson(reopened.state)).toBe(live);
 });
 
 test('the town reference leads a conversation’s first message, byte-identical for two residents at two times', async () => {

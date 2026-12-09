@@ -86,6 +86,8 @@ const { values } = parseArgs({
     'orders-per-day': { type: 'string', default: '0.5' },
     'requests-per-wake': { type: 'string' },
     'no-genesis': { type: 'boolean', default: false },
+    // journal-group-commit-v1: one fsync per round window instead of one per commit.
+    'group-commit': { type: 'boolean', default: false },
     out: { type: 'string' },
     label: { type: 'string' },
     // A definition-declared town bound (scale.capacity); absent keeps the v0 bound of 2,000.
@@ -184,6 +186,7 @@ try {
       : {}),
     ...(districts === undefined ? {} : { districts }),
     ...(values.vitality ? { vitality: true } : {}),
+    ...(values['group-commit'] ? { journalGroupCommit: true } : {}),
     ...(growTo === undefined
       ? {}
       : {
@@ -434,64 +437,72 @@ try {
       action();
       day.ms += performance.now() - from;
     };
-    // Everyone in the round begins on the same world, then acts, then finishes (as in `run`).
-    for (const actorId of plan.actorIds) {
-      bookkeeping(() => {
-        const from = performance.now();
-        const turn = timed('begin', () => runtime.beginTurn(actorId));
-        samples.beginTurn.push(performance.now() - from);
-        wakeReasons.push(turn.reason);
-      });
-      const contextFrom = performance.now();
-      calls.contextBytes += JSON.stringify(timed('context', () => runtime.context(actorId))).length;
-      samples.context.push(performance.now() - contextFrom);
-    }
-    const hour = Math.floor(((now - start) / 3_600_000) % 24);
-    for (const actorId of plan.actorIds) {
-      const turn = turns++;
-      day.turns++;
-      call(actorId, 'world.observe', { view: 'self' });
-      call(actorId, 'world.observe', { view: 'location' });
-      runSocialLoad(actorId, turn);
-      // With resident memory, a note about whoever they wrote to, and now and then the self page.
-      const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
-      if (values['resident-memory'] && turn % 5 === 0) {
-        note(
-          actorId,
-          `about-${recipientId}`,
-          'note',
-          `${recipientId} and the harvest\n${'Asked how the harvest goes. '.repeat(8)}`,
-          [recipientId],
-        );
-        if (turn % 20 === 0)
+    // One round is the tool-call window: everyone due begins, acts and finishes before the script
+    // uses any of it, so journal-group-commit-v1 can sync the whole window with one fsync.
+    const actRound = () => {
+      // Everyone in the round begins on the same world, then acts, then finishes (as in `run`).
+      for (const actorId of plan.actorIds) {
+        bookkeeping(() => {
+          const from = performance.now();
+          const turn = timed('begin', () => runtime.beginTurn(actorId));
+          samples.beginTurn.push(performance.now() - from);
+          wakeReasons.push(turn.reason);
+        });
+        const contextFrom = performance.now();
+        calls.contextBytes += JSON.stringify(
+          timed('context', () => runtime.context(actorId)),
+        ).length;
+        samples.context.push(performance.now() - contextFrom);
+      }
+      const hour = Math.floor(((now - start) / 3_600_000) % 24);
+      for (const actorId of plan.actorIds) {
+        const turn = turns++;
+        day.turns++;
+        call(actorId, 'world.observe', { view: 'self' });
+        call(actorId, 'world.observe', { view: 'location' });
+        runSocialLoad(actorId, turn);
+        // With resident memory, a note about whoever they wrote to, and now and then the self page.
+        const recipientId = ids[(ids.indexOf(actorId) + 1 + (turn % 7)) % ids.length];
+        if (values['resident-memory'] && turn % 5 === 0) {
           note(
             actorId,
-            'self',
-            'self',
-            `Who I am\n${'I farm, I study, I ask my neighbours. '.repeat(10)}`,
+            `about-${recipientId}`,
+            'note',
+            `${recipientId} and the harvest\n${'Asked how the harvest goes. '.repeat(8)}`,
+            [recipientId],
           );
+          if (turn % 20 === 0)
+            note(
+              actorId,
+              'self',
+              'self',
+              `Who I am\n${'I farm, I study, I ask my neighbours. '.repeat(10)}`,
+            );
+        }
+        const body = runtime.state.world.agents[actorId];
+        const here = body.locationId;
+        const local = localPlaces(actorId).filter((id) => id !== here);
+        // With vitality a body that never eats dies; these residents eat when hungry.
+        if (values.vitality && body.physiology.satiety < 60) {
+          if ((body.inventory.Apple ?? 0) >= 1)
+            call(actorId, 'world.eat', { commodityName: 'Apple', quantity: 1 });
+          else call(actorId, 'world.trade', { commodityName: 'Apple', quantity: 4, side: 'buy' });
+        } else if (hour >= 22 || hour < 6)
+          call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
+        else if (turn % 2 === 0)
+          call(actorId, 'world.move', { targetLocationId: local[turn % local.length] });
+        else if (isSchool(here)) call(actorId, 'world.study', { durationSeconds: 3600 });
+        else call(actorId, 'world.move', { targetLocationId: local.find(isSchool) });
       }
-      const body = runtime.state.world.agents[actorId];
-      const here = body.locationId;
-      const local = localPlaces(actorId).filter((id) => id !== here);
-      // With vitality a body that never eats dies; these residents eat when hungry.
-      if (values.vitality && body.physiology.satiety < 60) {
-        if ((body.inventory.Apple ?? 0) >= 1)
-          call(actorId, 'world.eat', { commodityName: 'Apple', quantity: 1 });
-        else call(actorId, 'world.trade', { commodityName: 'Apple', quantity: 4, side: 'buy' });
-      } else if (hour >= 22 || hour < 6)
-        call(actorId, 'world.sleep', { durationSeconds: 6 * 3600 });
-      else if (turn % 2 === 0)
-        call(actorId, 'world.move', { targetLocationId: local[turn % local.length] });
-      else if (isSchool(here)) call(actorId, 'world.study', { durationSeconds: 3600 });
-      else call(actorId, 'world.move', { targetLocationId: local.find(isSchool) });
-    }
-    for (const actorId of plan.actorIds)
-      bookkeeping(() => {
-        const from = performance.now();
-        timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' }));
-        samples.finishTurn.push(performance.now() - from);
-      });
+      for (const actorId of plan.actorIds)
+        bookkeeping(() => {
+          const from = performance.now();
+          timed('finish', () => runtime.finishTurn(actorId, { summary: 'scripted' }));
+          samples.finishTurn.push(performance.now() - from);
+        });
+    };
+    if (values['group-commit']) runtime.runInCommitGroup(actRound);
+    else actRound();
     sampleMemory();
     const cadence = postRoundAdvanceMs(runtime.manifest.policy);
     if (cadence !== undefined) advance(cadence);
@@ -527,6 +538,8 @@ try {
   const stateBreakdown = values.breakdown
     ? { ...sizes(runtime.state), world: sizes(runtime.state.world) }
     : undefined;
+  const journalFsyncs = runtime.journal.fsyncCount;
+  const groupCommit = runtime.journal.groupCommit;
   runtime.close();
   const townBytes = dirBytes(root);
   const journalizedBytes = journalBytes(root);
@@ -650,6 +663,14 @@ try {
     brain,
     events,
     compute,
+    journal: {
+      groupCommit,
+      fsyncs: journalFsyncs,
+      fsyncsPerSimulatedDay: simulated === 0 ? 0 : round(journalFsyncs / simulated, 2),
+      commitsPerFsync: journalFsyncs === 0 ? 0 : round(commitStats.commits / journalFsyncs, 2),
+      // One fsync per commit is the pre-policy baseline for the same commit stream.
+      fsyncReduction: journalFsyncs === 0 ? 0 : round(commitStats.commits / journalFsyncs, 2),
+    },
     ...(verifyMs === undefined ? {} : { verifyJournalSeconds: round(verifyMs / 1000) }),
     breakdown: {
       capabilities: Object.fromEntries(

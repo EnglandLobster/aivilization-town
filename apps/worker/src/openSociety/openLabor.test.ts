@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,12 +69,12 @@ function town(openLabor: boolean, offices = false) {
     return v.error ?? '';
   };
   const replay = () => {
-    const state = JSON.stringify(r.state),
+    const state = stableJson(r.state),
       bytes = readFileSync(join(root, 'journal.jsonl'));
     r.close();
     const reopened = new OpenSocietyRuntime(root);
     clean.push(() => reopened.close());
-    expect(JSON.stringify(reopened.state)).toBe(state);
+    expect(stableJson(reopened.state)).toBe(state);
     expect(readFileSync(join(root, 'journal.jsonl'))).toEqual(bytes);
   };
   const agent = (id: string) => r.state.world.agents[id]!;

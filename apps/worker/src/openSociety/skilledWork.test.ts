@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { asLocationId } from '@aivilization/sim-core';
 import {
   materialExpertiseMultiplier,
@@ -109,12 +110,12 @@ function town(input: { skilledWork: boolean; profile?: TownProfile }) {
     });
   };
   const replay = () => {
-    const live = JSON.stringify(r.state),
+    const live = stableJson(r.state),
       bytes = readFileSync(join(root, 'journal.jsonl'));
     r.close();
     const next = new OpenSocietyRuntime(root);
     clean.push(() => next.close());
-    expect(JSON.stringify(next.state)).toBe(live);
+    expect(stableJson(next.state)).toBe(live);
     expect(readFileSync(join(root, 'journal.jsonl'))).toEqual(bytes);
   };
   return { r, ids, ok, materials, bake, time, replay };

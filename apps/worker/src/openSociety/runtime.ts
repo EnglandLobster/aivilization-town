@@ -785,6 +785,11 @@ export class OpenSocietyRuntime {
     );
     return turn;
   }
+  /**
+   * Finishes a turn as one durability group (RFC W2a D15(d)): the `turn.finished` commit and every
+   * plan, body and routine step it triggers share one fsync on a `journal-group-commit-v1` town,
+   * and the caller gets the turn back only after that group is durable.
+   */
   finishTurn(
     actorId: string,
     input: {
@@ -796,6 +801,17 @@ export class OpenSocietyRuntime {
        * the same opportunity is retried, instead of pushing them a whole interval later. Callers
        * that pass this must back off between retries themselves.
        */
+      requeue?: true;
+    },
+  ): ResidentTurn {
+    return this.journal.runInCommitGroup(() => this.finishTurnGrouped(actorId, input));
+  }
+  private finishTurnGrouped(
+    actorId: string,
+    input: {
+      summary: string;
+      status?: 'completed' | 'provider-error';
+      sessionId?: string;
       requeue?: true;
     },
   ): ResidentTurn {
@@ -1045,6 +1061,16 @@ export class OpenSocietyRuntime {
     return dueResidents(this.state, this.manifest.policy).find(
       (actorId) => eligible === undefined || eligible.has(actorId),
     );
+  }
+  /**
+   * Runs a window of tool calls as one durability group (RFC W2a D15(d)). A caller that collects
+   * several receipts before acting on any of them (a model turn's parallel calls, a scripted burst)
+   * passes the whole window here: on a `journal-group-commit-v1` town they share one fsync and the
+   * receipts are durable when it returns. Callers must not deliver a receipt or a message from
+   * inside the window; a town without the policy runs the window with one fsync per commit.
+   */
+  runInCommitGroup<T>(work: () => T): T {
+    return this.journal.runInCommitGroup(work);
   }
   invoke(
     actorId: string,
@@ -1699,7 +1725,16 @@ export class OpenSocietyRuntime {
     }
     throw new Error('household-settlement-backlog-unresolved');
   }
+  /**
+   * Advances the clock as one durability group (RFC W2a D15(d)): on a `journal-group-commit-v1`
+   * town the advance's own commit plus every settlement, plan and body step it triggers share one
+   * fsync, and the caller gets the receipt only after that group is durable. A town without the
+   * policy runs exactly the per-commit path it always did.
+   */
   advanceTime(deltaMs: number, requestId: string): OpenToolResult {
+    return this.journal.runInCommitGroup(() => this.advanceTimeGrouped(deltaMs, requestId));
+  }
+  private advanceTimeGrouped(deltaMs: number, requestId: string): OpenToolResult {
     this.drainRecoveredBody();
     if (this.journal.isHistoricalRequest(requestId)) return this.failure('historical-request-id');
     if (

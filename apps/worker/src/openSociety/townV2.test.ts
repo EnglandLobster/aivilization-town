@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,21 +102,21 @@ function town(count = 8, districts?: number) {
   return { root, manifest, r, ids, call, ok, refused, advance, advanceTo };
 }
 function expectReplayExact(t: ReturnType<typeof town>) {
-  const live = JSON.stringify(t.r.state);
+  const live = stableJson(t.r.state);
   const state = digest(t.r.state);
   t.r.close();
   const copy = directory();
   cpSync(t.root, copy, { recursive: true });
   const reopened = new OpenSocietyRuntime(t.root);
   clean.push(() => reopened.close());
-  expect(JSON.stringify(reopened.state)).toBe(live);
+  expect(stableJson(reopened.state)).toBe(live);
   // From genesis, with no snapshot: every phase A fact folds back to the same state.
   rmSync(join(copy, 'journal-snapshots'), { recursive: true, force: true });
   rmSync(join(copy, 'journal-index.bin'), { force: true });
   const replayed = new OpenSocietyJournal(copy);
   clean.push(() => replayed.close());
   expect(replayed.openedFromSnapshot).toBe(0);
-  expect(JSON.stringify(replayed.state)).toBe(live);
+  expect(stableJson(replayed.state)).toBe(live);
   expect(digest(replayed.state)).toBe(state);
 }
 

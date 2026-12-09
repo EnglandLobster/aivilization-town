@@ -1,3 +1,4 @@
+import { stableJson } from './journal';
 import { asLocationId } from '@aivilization/sim-core';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -343,12 +344,12 @@ test('typed {tool, arguments} steps run like command lines, mixed with them; liv
     'town travel go --target-location-id workshop',
   ]);
 
-  const before = JSON.stringify(t.r.state),
+  const before = stableJson(t.r.state),
     bytes = readFileSync(join(t.root, 'journal.jsonl'));
   t.r.close();
   const next = new OpenSocietyRuntime(t.root);
   clean.push(() => next.close());
-  expect(JSON.stringify(next.state)).toBe(before);
+  expect(stableJson(next.state)).toBe(before);
   expect(readFileSync(join(t.root, 'journal.jsonl'))).toEqual(bytes);
 });
 

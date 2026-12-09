@@ -64,6 +64,8 @@ export {
   forEachCommittedRecord,
   recoverOpenSocietyJournal,
   verifyOpenSocietyJournal,
+  stableJson,
+  digest,
 } from './openSociety/journal';
 export type { JournalVerificationReport, OpenSocietyJournalStorage } from './openSociety/journal';
 export {

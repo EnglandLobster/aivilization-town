@@ -52,6 +52,25 @@ export function validConstructionSite(s: ConstructionSite) {
     s.sourceId.trim().length > 0
   );
 }
+/**
+ * Canonical equality of two JSON records: object keys in sorted order, arrays in order. A record a
+ * commit built and the same record read back from the journal carry the same values in different
+ * insertion orders; live execution and replay must judge them equal (RFC W2a D15(b)).
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown) =>
+    JSON.stringify(value, (_key, entry: unknown) =>
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? Object.fromEntries(
+            Object.entries(entry as Record<string, unknown>).sort(([x], [y]) =>
+              x < y ? -1 : x > y ? 1 : 0,
+            ),
+          )
+        : entry,
+    );
+  return canonical(a) === canonical(b);
+}
+
 export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEvent): PremisesState {
   if (e.type === 'PremisesEnabled') {
     if (s) throw new Error('premises-already-enabled');
@@ -242,9 +261,9 @@ export function applyPremisesEvent(s: PremisesState | undefined, e: PremisesEven
           old.plan.satietyCost !== e.project.plan.satietyCost ||
           old.plan.addedFloorArea !== e.project.plan.addedFloorArea ||
           old.plan.repairPoints !== e.project.plan.repairPoints ||
-          JSON.stringify(old.reservations) !== JSON.stringify(e.project.reservations) ||
-          JSON.stringify(old.workers) !== JSON.stringify(e.project.workers) ||
-          JSON.stringify(old.landUse) !== JSON.stringify(e.project.landUse) ||
+          !sameJson(old.reservations, e.project.reservations) ||
+          !sameJson(old.workers, e.project.workers) ||
+          !sameJson(old.landUse, e.project.landUse) ||
           old.at > e.project.at ||
           old.progressMs > e.project.progressMs)) ||
       !(e.project.principalAuthorization

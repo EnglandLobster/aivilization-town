@@ -25,6 +25,24 @@ import {
   type MaterialsState,
   type MaterialEvent,
 } from './model';
+/**
+ * Canonical equality of two JSON records: object keys in sorted order, arrays in order. A record a
+ * commit built and the same record read back from the journal carry the same values in different
+ * insertion orders; replay and live execution must judge them equal (RFC W2a D15(b)).
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown) =>
+    JSON.stringify(value, (_key, entry: unknown) =>
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? Object.fromEntries(
+            Object.entries(entry as Record<string, unknown>).sort(([x], [y]) =>
+              x < y ? -1 : x > y ? 1 : 0,
+            ),
+          )
+        : entry,
+    );
+  return canonical(a) === canonical(b);
+}
 export function applyMaterialEvent(
   s: MaterialsState | undefined,
   e: MaterialEvent,
@@ -81,9 +99,9 @@ export function applyMaterialEvent(
       (old &&
         (r.principalVersion !== old.principalVersion ||
           r.stockId !== old.stockId ||
-          JSON.stringify(r.original) !== JSON.stringify(old.original) ||
-          JSON.stringify(r.consumer) !== JSON.stringify(old.consumer) ||
-          JSON.stringify(r.beneficiary) !== JSON.stringify(old.beneficiary)))
+          !sameJson(r.original, old.original) ||
+          !sameJson(r.consumer, old.consumer) ||
+          !sameJson(r.beneficiary, old.beneficiary)))
     )
       throw new Error('invalid-material-reservation-event');
     return {
@@ -98,7 +116,7 @@ export function applyMaterialEvent(
       old?.status === 'closed' ||
       (old && old.locationId !== e.stock.locationId) ||
       (e.stock.control.policyVersion === 'resource-principals-v2' &&
-        (!old || JSON.stringify(old.control) !== JSON.stringify(e.stock.control))) ||
+        (!old || !sameJson(old.control, e.stock.control))) ||
       (old?.control.policyVersion === 'resource-principals-v2' &&
         e.stock.control.policyVersion !== 'resource-principals-v2') ||
       !validInventory(e.stock.inventory, s.policy.maxKinds, s.policy.maxQuantity, true)
@@ -119,7 +137,7 @@ export function applyMaterialEvent(
           p.sourceId !== old.sourceId ||
           p.sourceExpiresAt !== old.sourceExpiresAt ||
           p.quantity !== old.quantity ||
-          JSON.stringify(p.recipe) !== JSON.stringify(old.recipe))) ||
+          !sameJson(p.recipe, old.recipe))) ||
       !Number.isSafeInteger(p.progressMs) ||
       p.progressMs < 0 ||
       p.progressMs > p.recipe.workMs * p.quantity ||
@@ -127,12 +145,12 @@ export function applyMaterialEvent(
       !validInventory(p.held, s.policy.maxKinds, s.policy.maxQuantity, true) ||
       (p.expertise !== undefined &&
         (!validProductionExpertise(s, p.expertise) ||
-          (old !== undefined && JSON.stringify(old.expertise) !== JSON.stringify(p.expertise)))) ||
+          (old !== undefined && !sameJson(old.expertise, p.expertise)))) ||
       (old !== undefined && old.expertise === undefined && p.expertise !== undefined) ||
       !validProductionSkilledWork(s, p) ||
-      (old !== undefined && JSON.stringify(old.skilledWork) !== JSON.stringify(p.skilledWork)) ||
+      (old !== undefined && !sameJson(old.skilledWork, p.skilledWork)) ||
       !validProductionMood(p) ||
-      (old !== undefined && JSON.stringify(old.mood) !== JSON.stringify(p.mood))
+      (old !== undefined && !sameJson(old.mood, p.mood))
     )
       throw new Error('invalid-material-production-event');
     if (!old && p.sourceId !== undefined) {

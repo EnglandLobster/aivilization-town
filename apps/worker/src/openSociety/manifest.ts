@@ -165,7 +165,11 @@ import {
 import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
 import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
-import { OPEN_SOCIETY_SCHEMA_VERSION, type OpenSocietyManifest } from './types';
+import {
+  JOURNAL_GROUP_COMMIT_VERSION,
+  OPEN_SOCIETY_SCHEMA_VERSION,
+  type OpenSocietyManifest,
+} from './types';
 import {
   OPEN_CAPABILITY_CATALOG_VERSION,
   OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS,
@@ -317,6 +321,11 @@ export function createOpenSocietyManifest(input: {
   policy?: OpenAgentPolicy;
   cityApps?: boolean;
   life?: boolean;
+  /**
+   * Commit groups (`journal-group-commit-v1`): commits inside one time advance or one tool-call
+   * window share a single fsync; receipts wait for the group. Absent keeps one fsync per commit.
+   */
+  journalGroupCommit?: boolean;
   continuity?: boolean;
   societyKernel?: boolean;
   collectives?: boolean;
@@ -1252,6 +1261,9 @@ export function createOpenSocietyManifest(input: {
     ...(definition.w1 === undefined
       ? {}
       : { enabledW1Features: enabledW1FeaturesOfDefinition(definition) }),
+    ...(input.journalGroupCommit === true
+      ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
+      : {}),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,

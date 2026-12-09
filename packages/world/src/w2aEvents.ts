@@ -16,9 +16,16 @@ import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
 import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
 import type { LifeStage } from '@aivilization/society';
 import type { EmergencyCategory } from '@aivilization/society';
-import type { PartnershipMember } from '@aivilization/enterprise';
+import type {
+  ApprenticeshipTerms,
+  SkillTierV2,
+  SkillTierV2Evidence,
+  SkillTierV2QualificationFact,
+} from '@aivilization/society';
+import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 import type { GuaranteeTerms } from '@aivilization/credit';
 import type { PresenceSlotKind } from '@aivilization/commerce';
+import type { AccountingTransaction } from '@aivilization/economy';
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
 export type CharterEventPayload = {
@@ -132,6 +139,74 @@ export type PartnershipFormedEventPayload = {
   readonly partnershipId: string;
   readonly at: number;
   readonly members: readonly PartnershipMember[];
+  /**
+   * Track H addition (optional so a Wave 0 fact stays valid): the full charter clauses the
+   * formation agreed to. A formation without it still records the member list.
+   */
+  readonly terms?: PartnershipTerms;
+};
+
+/** A partnership's committed contributions moved real balances into the firm (money conserved). */
+export type PartnershipContributionTransferredPayload = {
+  readonly enterpriseId: string;
+  readonly partnershipId: string;
+  readonly at: number;
+  /** A balanced domestic transaction: every entry is a real account and the sum is zero. */
+  readonly transaction: AccountingTransaction;
+};
+
+/** A partnership distributed surplus by its charter shares (money conserved). */
+export type PartnershipProfitDistributedPayload = {
+  readonly enterpriseId: string;
+  readonly partnershipId: string;
+  readonly at: number;
+  readonly total: number;
+  readonly shares: readonly { readonly memberId: string; readonly amount: number }[];
+  /** A balanced domestic transaction from the firm's account to each member. */
+  readonly transaction: AccountingTransaction;
+};
+
+/** An apprenticeship agreement was formed: a job agreement carrying a training obligation. */
+export type ApprenticeshipAgreedEventPayload = {
+  readonly apprenticeshipId: string;
+  readonly terms: ApprenticeshipTerms;
+  readonly at: number;
+};
+
+/** Practice hours were recorded; supervised hours also count toward the training obligation. */
+export type SkillTierPracticeV2RecordedPayload = {
+  readonly residentId: string;
+  readonly industryTag: string;
+  readonly hours: number;
+  readonly accumulatedHours: number;
+  readonly at: number;
+  readonly apprenticeshipId?: string;
+  readonly masterPresent?: boolean;
+  /** Supervised practice converted to training hours by the definition's factor (0 when absent). */
+  readonly countedTrainingHours?: number;
+  readonly accumulatedTrainingHours?: number;
+};
+
+/** A five-tier certificate was granted; certificates never decay. */
+export type SkillTierCertificateV2GrantedPayload = {
+  readonly qualification: SkillTierV2QualificationFact;
+  readonly evidence: SkillTierV2Evidence;
+};
+
+/** A vocational-training process consumed classroom capacity, work hours and a fee. */
+export type VocationalTrainingCompletedPayload = {
+  readonly sessionId: string;
+  readonly classroomId: string;
+  readonly traineeId: string;
+  readonly industryTag: string;
+  readonly tier: SkillTierV2;
+  readonly hours: number;
+  readonly fee: number;
+  readonly at: number;
+  /** The balanced fee transfer from the trainee to the classroom's account, when one is charged. */
+  readonly transaction?: AccountingTransaction;
+  /** Present when the process also awarded the target certificate. */
+  readonly qualification?: SkillTierV2QualificationFact;
 };
 
 /** A guarantee given or recourse taken against the guarantor's existing balance. */
@@ -261,8 +336,14 @@ export const W2A_EVENT_TYPES = [
   'GuardianshipCustodyRecorded',
   'PregnancyStarted',
   'PartnershipFormed',
+  'PartnershipContributionTransferred',
+  'PartnershipProfitDistributed',
   'GuaranteeGiven',
   'GuaranteeRecourseTaken',
+  'ApprenticeshipAgreed',
+  'SkillTierPracticeV2Recorded',
+  'SkillTierCertificateV2Granted',
+  'VocationalTrainingCompleted',
   'PresenceServiceReserved',
   'PresenceServiceReleased',
   'VisitorArrived',
@@ -298,8 +379,14 @@ export type W2AEventPayloadByType = {
   readonly GuardianshipCustodyRecorded: GuardianshipCustodyEventPayload;
   readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly PartnershipFormed: PartnershipFormedEventPayload;
+  readonly PartnershipContributionTransferred: PartnershipContributionTransferredPayload;
+  readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;
   readonly GuaranteeGiven: GuaranteeEventPayload;
   readonly GuaranteeRecourseTaken: GuaranteeEventPayload;
+  readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
+  readonly SkillTierPracticeV2Recorded: SkillTierPracticeV2RecordedPayload;
+  readonly SkillTierCertificateV2Granted: SkillTierCertificateV2GrantedPayload;
+  readonly VocationalTrainingCompleted: VocationalTrainingCompletedPayload;
   readonly PresenceServiceReserved: PresenceServiceEventPayload;
   readonly PresenceServiceReleased: PresenceServiceEventPayload;
   readonly VisitorArrived: VisitorEventPayload;

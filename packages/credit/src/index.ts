@@ -16,3 +16,4 @@ export * from './liquidAssets';
 export * from './securedCredit';
 export * from './secured';
 export * from './guarantee';
+export * from './guarantee/guaranteeRegister';

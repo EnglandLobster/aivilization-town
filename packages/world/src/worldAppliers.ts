@@ -9,6 +9,7 @@ import './w1Applier';
 import './kApplier';
 import './gApplier';
 import './bApplier';
+import './handlers/lifeCourse';
 
 export {
   applyRegisteredWorldEvent,

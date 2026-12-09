@@ -1,0 +1,255 @@
+/**
+ * The `life-course-v2` decision service (Track P).
+ *
+ * Two commands and one checkpoint. `startPregnancy` can only pass through the domain's
+ * both-partner consent decision; `checkpoint` derives the deterministic age laws (stage, brain
+ * threshold, retirement) and returns the world events a commit must journal. The service never
+ * decides a birth, a death or an inheritance — it turns an already-decided fact into the next
+ * event. No clock, no randomness, no I/O.
+ */
+import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  applyLifeCourseFact,
+  birthResidentId,
+  decidePregnancy,
+  decideRetirement,
+  pensionScheduleTriggeredAt,
+  residentAgeDays,
+  residentBrainProfile,
+  residentStage,
+  retirementDue,
+  stageForAge,
+  type BirthConsent,
+  type LifeCourseState,
+} from '@aivilization/society';
+import type { WorldEvent, WorldProjection } from '@aivilization/world';
+import { activePartnersOf } from '../household/householdRegistry';
+import type { HouseholdRegistryState } from '../household/householdTypes';
+import { applyLifeCourseWorldEvent } from './ledger';
+import type { PensionSchedulePort, PensionTransfer } from './pensionPort';
+import type { LifeCourseV2Policy } from './policy';
+
+export type StartPregnancyCommand = {
+  readonly householdId: string;
+  readonly partnerIds: readonly [string, string];
+  readonly carryingPartnerId: string;
+  readonly consents: readonly BirthConsent[];
+  readonly at: number;
+  readonly pregnancyId: string;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+};
+
+export type PregnancyDecision =
+  | {
+      readonly accepted: true;
+      readonly event: WorldEvent;
+      readonly state: LifeCourseState;
+    }
+  | { readonly accepted: false; readonly reason: string };
+
+/** Starts a pregnancy only when both registered partners consented to the same proposal. */
+export function startPregnancy(input: {
+  readonly policy: LifeCourseV2Policy;
+  readonly state: LifeCourseState;
+  readonly registry: HouseholdRegistryState;
+  readonly command: StartPregnancyCommand;
+}): PregnancyDecision {
+  const decision = decidePregnancy({
+    terms: input.policy.terms,
+    policy: input.policy.birth,
+    intent: {
+      householdId: input.command.householdId,
+      partnerIds: input.command.partnerIds,
+      carryingPartnerId: input.command.carryingPartnerId,
+      consents: input.command.consents,
+      at: input.command.at,
+    },
+    pregnancyId: input.command.pregnancyId,
+    dayLengthMs: input.policy.aging.dayLengthMs,
+    registeredPartners: (a, b) => activePartnersOf(input.registry, a).includes(b),
+  });
+  if (!decision.accepted) return decision;
+  for (const partnerId of input.command.partnerIds)
+    if (input.state.residents[partnerId] === undefined)
+      return { accepted: false, reason: `birth-unknown-partner:${partnerId}` };
+  const pregnancy = decision.pregnancy;
+  const event = createEventEnvelope({
+    id: input.command.requestId,
+    simulationId: input.command.simulationId,
+    sequence: input.command.nextSequence,
+    occurredAt: input.command.at,
+    type: 'PregnancyStarted' as const,
+    payload: {
+      pregnancyId: pregnancy.pregnancyId,
+      householdId: pregnancy.householdId,
+      partnerIds: pregnancy.partnerIds,
+      carryingPartnerId: pregnancy.carryingPartnerId,
+      at: pregnancy.startedAt,
+      dueAt: pregnancy.dueAt,
+      gestationDays: pregnancy.gestationDays,
+      dailyCost: pregnancy.dailyCost,
+      laborCapacityMultiplier: pregnancy.laborCapacityMultiplier,
+    },
+  });
+  return {
+    accepted: true,
+    event,
+    state: applyLifeCourseWorldEvent(input.state, event),
+  };
+}
+
+export type LifeCourseCheckpointInput = {
+  readonly policy: LifeCourseV2Policy;
+  readonly state: LifeCourseState;
+  readonly world: WorldProjection;
+  readonly now: number;
+  readonly simulationId: string;
+  readonly requestId: string;
+  readonly nextSequence: number;
+  readonly pension: PensionSchedulePort;
+};
+
+export type LifeCourseCheckpointOutcome = {
+  readonly state: LifeCourseState;
+  readonly events: readonly WorldEvent[];
+  readonly pensionDue: readonly PensionTransfer[];
+  readonly birthsDue: readonly {
+    readonly pregnancyId: string;
+    readonly residentId: string;
+    readonly householdId: string;
+    readonly partnerIds: readonly [string, string];
+    readonly at: number;
+  }[];
+};
+
+/**
+ * Settles age laws at one instant. A resident is only processed while alive in the world; the
+ * brain threshold and stage are emitted in law order, and retirement emits once. Pregnancies that
+ * reached their due instant are reported so the birth procedure can complete them with the
+ * guardian the family register names.
+ */
+export function checkpointLifeCourse(
+  input: LifeCourseCheckpointInput,
+): LifeCourseCheckpointOutcome {
+  let state = input.state;
+  const events: WorldEvent[] = [];
+  const pensionDue: PensionTransfer[] = [];
+  const append = (event: WorldEvent) => {
+    events.push(event);
+    state = applyLifeCourseWorldEvent(state, event);
+  };
+  const living = (residentId: string) => input.world.agents[residentId] !== undefined;
+  for (const residentId of Object.keys(state.residents).sort()) {
+    if (!living(residentId)) continue;
+    const ageDays = residentAgeDays(state, residentId, input.now);
+    const currentStage = residentStage(state, residentId);
+    const lawStage = stageForAge(state.terms, ageDays);
+    if (residentBrainProfile(state, residentId) === 'none') {
+      const threshold = state.terms.brainThreshold.ageDays;
+      if (ageDays >= threshold && ageDays < adultAge(state)) {
+        append(
+          createEventEnvelope({
+            id: `${input.requestId}:brain:${residentId}`,
+            simulationId: input.simulationId,
+            sequence: input.nextSequence + events.length,
+            occurredAt: input.now,
+            type: 'ResidentReachedBrainThreshold' as const,
+            payload: {
+              residentId,
+              at: input.now,
+              change: 'brain-threshold' as const,
+              profile: 'light' as const,
+            },
+          }),
+        );
+      }
+    }
+    if (lawStage !== currentStage) {
+      append(
+        createEventEnvelope({
+          id: `${input.requestId}:stage:${residentId}`,
+          simulationId: input.simulationId,
+          sequence: input.nextSequence + events.length,
+          occurredAt: input.now,
+          type: 'ResidentLifeStageChanged' as const,
+          payload: {
+            residentId,
+            at: input.now,
+            change: 'stage-changed' as const,
+            stage: lawStage,
+          },
+        }),
+      );
+    }
+    if (retirementDue(state.terms, ageDays) && state.retirements[residentId] === undefined) {
+      const retirement = decideRetirement({
+        terms: state.terms,
+        residentId,
+        ageDays,
+        at: input.now,
+        alreadyRetired: false,
+      });
+      if (retirement.accepted) {
+        append(
+          createEventEnvelope({
+            id: `${input.requestId}:retire:${residentId}`,
+            simulationId: input.simulationId,
+            sequence: input.nextSequence + events.length,
+            occurredAt: input.now,
+            type: 'ResidentRetired' as const,
+            payload: {
+              residentId,
+              at: input.now,
+              change: 'retired' as const,
+              pensionScheduleId: retirement.record.pensionScheduleId,
+            },
+          }),
+        );
+        pensionDue.push(
+          ...input.pension.dueTransfers(
+            state.retirements[residentId]!,
+            pensionScheduleTriggeredAt(state.retirements[residentId]!),
+          ),
+        );
+      }
+    }
+  }
+  const birthsDue = Object.values(state.pregnancies)
+    .filter((pregnancy) => pregnancy.status === 'expecting' && input.now >= pregnancy.dueAt)
+    .sort((a, b) => (a.pregnancyId < b.pregnancyId ? -1 : a.pregnancyId > b.pregnancyId ? 1 : 0))
+    .map((pregnancy) => ({
+      pregnancyId: pregnancy.pregnancyId,
+      residentId: birthResidentId(pregnancy.pregnancyId),
+      householdId: pregnancy.householdId,
+      partnerIds: pregnancy.partnerIds,
+      at: pregnancy.dueAt,
+    }));
+  return { state, events, pensionDue, birthsDue };
+}
+
+function adultAge(state: LifeCourseState): number {
+  const adult = state.terms.stages.find((stage) => stage.stage === 'adult');
+  if (adult === undefined) throw Error('invalid-life-course:missing-adult-stage');
+  return adult.minAgeDays;
+}
+
+/** Records a committed death in the population ledger; the death itself is the vitality fact. */
+export function recordLifeCoursePopulationExit(input: {
+  readonly state: LifeCourseState;
+  readonly residentId: string;
+  readonly at: number;
+  readonly eventId: string;
+  readonly kind: 'death' | 'emigration';
+}): LifeCourseState {
+  return applyLifeCourseFact(input.state, {
+    type: 'population',
+    entry: {
+      kind: input.kind,
+      residentId: input.residentId,
+      at: input.at,
+      eventId: input.eventId,
+    },
+  });
+}

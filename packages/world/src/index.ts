@@ -128,6 +128,7 @@ export * from './townDefinition';
 export * from './definitionAudit';
 export * from './definitionAuditV2';
 export * from './handlers/outsidePort';
+export * from './handlers/lifeCourse';
 export * from './handlers/definitionTransfers';
 export * from './townSpatial';
 export * from './townFounding';

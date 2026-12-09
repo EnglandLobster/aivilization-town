@@ -76,6 +76,10 @@ export * from './handlers/wasteStock';
 export * from './handlers/environmentField';
 export * from './bApplier';
 export * from './uApplier';
+export * from './vApplier';
+export * from './handlers/visitors';
+export * from './handlers/pensionTransfers';
+export * from './handlers/sectorSubsidy';
 
 export * from './residentPublicGovernance';
 

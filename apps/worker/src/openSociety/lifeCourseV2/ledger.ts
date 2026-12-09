@@ -1,0 +1,218 @@
+/**
+ * The `life-course-v2` ledger fold (Track P).
+ *
+ * The world projection writes only the fields it owns (a newborn body, a stage, a retirement).
+ * Pregnancies, brain profiles, guardianships, custody and the population ledger are this context's
+ * aggregate, so the worker folds the same committed events into `LifeCourseState`. The fold is
+ * pure and validates every fact: replay from the same journal rebuilds the same bytes.
+ */
+import {
+  GUARDIANSHIP_OPERATIONS,
+  applyLifeCourseFact,
+  birthResidentId,
+  brainProfileForAge,
+  type BirthRegistration,
+  type GuardianshipOperation,
+  type LifeCourseFact,
+  type LifeCourseState,
+  type PregnancyRecord,
+  type RetirementRecord,
+} from '@aivilization/society';
+import type { WorldEvent } from '@aivilization/world';
+
+const STATUTORY_OPERATIONS: readonly GuardianshipOperation[] = GUARDIANSHIP_OPERATIONS.filter(
+  (operation) => operation !== 'inherit-cash',
+);
+
+/** Fold one committed world event into the life-course ledger; unrelated facts change nothing. */
+export function applyLifeCourseWorldEvent(
+  state: LifeCourseState,
+  event: WorldEvent,
+): LifeCourseState {
+  switch (event.type) {
+    case 'PregnancyStarted': {
+      const payload = event.payload;
+      const pregnancy: PregnancyRecord = {
+        version: 'birth-policy-v1',
+        pregnancyId: payload.pregnancyId,
+        householdId: payload.householdId,
+        partnerIds: [payload.partnerIds[0]!, payload.partnerIds[1]!],
+        carryingPartnerId: payload.carryingPartnerId,
+        startedAt: payload.at,
+        dueAt: payload.dueAt,
+        gestationDays: payload.gestationDays,
+        dailyCost: payload.dailyCost,
+        laborCapacityMultiplier: payload.laborCapacityMultiplier,
+        status: 'expecting',
+      };
+      return applyLifeCourseFact(state, { type: 'pregnancy-started', pregnancy });
+    }
+    case 'ResidentBorn': {
+      const payload = event.payload;
+      const newborn = payload.newResident;
+      if (newborn === undefined) throw Error('life-course-born-without-body');
+      const birthId = payload.birthId ?? `birth:${event.id}`;
+      const partnerIds = payload.partnerIds;
+      if (partnerIds?.length !== 2) throw Error('life-course-born-without-partners');
+      const registration: BirthRegistration = {
+        version: 'birth-policy-v1',
+        birthId,
+        pregnancyId: payload.pregnancyId ?? `pregnancy:${birthId}`,
+        residentId: payload.residentId,
+        householdId: newborn.householdId,
+        partnerIds: [partnerIds[0]!, partnerIds[1]!],
+        bornAt: payload.at,
+        stage: 'infant',
+        brain: 'none',
+        guardianId: payload.guardianId ?? partnerIds[0]!,
+        source: 'birth-registration',
+      };
+      return applyLifeCourseFact(state, { type: 'born', registration });
+    }
+    case 'ResidentLifeStageChanged': {
+      const payload = event.payload;
+      if (payload.stage === undefined) throw Error('life-course-stage-without-stage');
+      return applyLifeCourseFact(state, {
+        type: 'life-stage-changed',
+        residentId: payload.residentId,
+        stage: payload.stage,
+        at: payload.at,
+      });
+    }
+    case 'ResidentReachedBrainThreshold':
+      return applyLifeCourseFact(state, {
+        type: 'brain-threshold',
+        residentId: event.payload.residentId,
+        at: event.payload.at,
+        profile: 'light',
+      });
+    case 'ResidentRetired': {
+      const payload = event.payload;
+      if (payload.pensionScheduleId === undefined)
+        throw Error('life-course-retirement-without-schedule');
+      const resident = state.residents[payload.residentId];
+      if (resident === undefined) throw Error(`life-course-unknown-resident:${payload.residentId}`);
+      const record: RetirementRecord = {
+        version: 'retirement-v1',
+        residentId: payload.residentId,
+        retiredAt: payload.at,
+        ageDays: (payload.at - resident.bornAtMs) / state.aging.dayLengthMs,
+        pensionScheduleId: payload.pensionScheduleId,
+        status: 'retired',
+      };
+      return applyLifeCourseFact(state, { type: 'retired', record });
+    }
+    case 'GuardianshipEstablished': {
+      const payload = event.payload;
+      const guardianId = payload.guardianId;
+      const wardId = payload.wardId ?? payload.residentId;
+      if (guardianId === undefined) throw Error('life-course-guardianship-without-guardian');
+      return applyLifeCourseFact(state, {
+        type: 'guardianship',
+        fact: {
+          type: 'established',
+          record: {
+            version: 'guardianship-v1',
+            recordId: `guardianship:${wardId}`,
+            guardianId,
+            wardId,
+            source: 'statutory',
+            from: payload.at,
+            operations: STATUTORY_OPERATIONS,
+            status: 'active',
+          },
+        },
+      });
+    }
+    case 'GuardianshipCustodyRecorded':
+      return applyLifeCourseFact(state, {
+        type: 'guardianship',
+        fact: {
+          type: 'custody-recorded',
+          wardId: event.payload.wardId,
+          amount: event.payload.amount,
+          at: event.payload.at,
+          sourceEventId: event.payload.sourceEventId,
+        },
+      });
+    case 'HouseholdCareTransferred': {
+      const payload = event.payload;
+      if (payload.wardId === undefined || payload.careKind === undefined) return state;
+      return applyLifeCourseFact(state, {
+        type: 'ward-care',
+        experience: {
+          id: event.id,
+          wardId: payload.wardId,
+          guardianId: payload.payerId,
+          kind: payload.careKind,
+          at: event.occurredAt,
+          amount: payload.amount,
+        },
+      });
+    }
+    case 'AgentDied':
+      return state.residents[event.payload.agentId] === undefined
+        ? state
+        : applyLifeCourseFact(state, {
+            type: 'population',
+            entry: {
+              kind: 'death',
+              residentId: event.payload.agentId,
+              at: event.payload.diedAt,
+              eventId: event.id,
+            },
+          });
+    case 'AgentEmigrated':
+      return state.residents[event.payload.agentId] === undefined
+        ? state
+        : applyLifeCourseFact(state, {
+            type: 'population',
+            entry: {
+              kind: 'emigration',
+              residentId: event.payload.agentId,
+              at: event.payload.emigratedAt,
+              eventId: event.id,
+            },
+          });
+    default:
+      return state;
+  }
+}
+
+export function applyLifeCourseWorldEvents(
+  state: LifeCourseState,
+  events: readonly WorldEvent[],
+): LifeCourseState {
+  return events.reduce(applyLifeCourseWorldEvent, state);
+}
+
+/**
+ * Seeds an opening resident from the town's birth anchor. The caller supplies the stage and, when
+ * omitted, the brain profile the age law grants; the seed validates both so a scripted town cannot
+ * start a child with a full brain or an adult with none.
+ */
+export function seedLifeCourseResident(input: {
+  readonly state: LifeCourseState;
+  readonly residentId: string;
+  readonly bornAtMs: number;
+  readonly at: number;
+  readonly stage: LifeCourseState['residents'][string]['stage'];
+}): LifeCourseState {
+  const ageDays = (input.at - input.bornAtMs) / input.state.aging.dayLengthMs;
+  return applyLifeCourseFact(input.state, {
+    type: 'seeded',
+    residentId: input.residentId,
+    bornAtMs: input.bornAtMs,
+    at: input.at,
+    stage: input.stage,
+    brain: brainProfileForAge(input.state.terms, ageDays),
+    populationEventId: `opening:${input.residentId}`,
+  });
+}
+
+/** The deterministic newborn ID a pregnancy registers; the family name is a separate fact. */
+export function newbornIdFor(pregnancyId: string): string {
+  return birthResidentId(pregnancyId);
+}
+
+export type { LifeCourseFact };

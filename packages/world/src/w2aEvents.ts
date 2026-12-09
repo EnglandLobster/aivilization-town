@@ -54,6 +54,21 @@ export type BuiltStockEventPayload = {
   readonly wasteGoods?: Readonly<Record<string, number>>;
 };
 
+/** The body of a newborn, as the birth registration records it. */
+export type NewResidentFact = {
+  readonly residentId: string;
+  readonly displayName: string;
+  readonly householdId: string;
+  readonly locationId?: string | null;
+  readonly residenceLocationId?: string | null;
+  readonly physiology?: {
+    readonly energy: number;
+    readonly satiety: number;
+    readonly health: number;
+  };
+  readonly inventory?: Readonly<Record<string, number>>;
+};
+
 /** A birth, a stage change, a brain threshold, a retirement, or guardianship established. */
 export type LifeCourseEventPayload = {
   readonly residentId: string;
@@ -70,6 +85,37 @@ export type LifeCourseEventPayload = {
   readonly pensionScheduleId?: string;
   /** The two partners whose consent produced a birth. */
   readonly partnerIds?: readonly string[];
+  /** The pregnancy the birth completes; absent on non-birth life-course facts. */
+  readonly pregnancyId?: string;
+  /** The birth registration; absent on non-birth life-course facts. */
+  readonly birthId?: string;
+  /** The brain profile the age law grants at the threshold (`light`). */
+  readonly profile?: 'light';
+  /** The newborn's body, carried by the birth so replay adds no resident by guessing. */
+  readonly newResident?: NewResidentFact;
+};
+
+/** Both registered partners consented and the gestation period started. */
+export type PregnancyStartedEventPayload = {
+  readonly pregnancyId: string;
+  readonly householdId: string;
+  readonly partnerIds: readonly string[];
+  readonly carryingPartnerId: string;
+  readonly at: number;
+  readonly dueAt: number;
+  readonly gestationDays: number;
+  readonly dailyCost: number;
+  readonly laborCapacityMultiplier: number;
+};
+
+/** A ward's inherited amount passed into statutory guardianship custody. */
+export type GuardianshipCustodyEventPayload = {
+  readonly wardId: string;
+  readonly guardianId: string;
+  readonly at: number;
+  readonly amount: number;
+  readonly sourceEventId: string;
+  readonly source: 'statutory';
 };
 
 /** A partnership formed from a charter and member contributions. */
@@ -192,8 +238,11 @@ export const W2A_EVENT_TYPES = [
   'BuiltStockDemolished',
   'ResidentBorn',
   'ResidentReachedBrainThreshold',
+  'ResidentLifeStageChanged',
   'ResidentRetired',
   'GuardianshipEstablished',
+  'GuardianshipCustodyRecorded',
+  'PregnancyStarted',
   'PartnershipFormed',
   'GuaranteeGiven',
   'GuaranteeRecourseTaken',
@@ -226,8 +275,11 @@ export type W2AEventPayloadByType = {
   readonly BuiltStockDemolished: BuiltStockEventPayload;
   readonly ResidentBorn: LifeCourseEventPayload;
   readonly ResidentReachedBrainThreshold: LifeCourseEventPayload;
+  readonly ResidentLifeStageChanged: LifeCourseEventPayload;
   readonly ResidentRetired: LifeCourseEventPayload;
   readonly GuardianshipEstablished: LifeCourseEventPayload;
+  readonly GuardianshipCustodyRecorded: GuardianshipCustodyEventPayload;
+  readonly PregnancyStarted: PregnancyStartedEventPayload;
   readonly PartnershipFormed: PartnershipFormedEventPayload;
   readonly GuaranteeGiven: GuaranteeEventPayload;
   readonly GuaranteeRecourseTaken: GuaranteeEventPayload;

@@ -1360,6 +1360,9 @@ export type HouseholdCareTransferredPayload = {
   readonly beneficiaryPreviousBalance: number;
   readonly beneficiaryNextBalance: number;
   readonly reason: 'household-care-payment';
+  /** life-course-v2: the ward this payment cared for, when a guardian paid it. */
+  readonly wardId?: string;
+  readonly careKind?: 'eat' | 'wear' | 'care' | 'schooling';
 };
 
 export type MedicalTreatmentChargedPayload = {

@@ -17,6 +17,7 @@ import { COUNTY_TOWN_2024_DEFINITION } from '@aivilization/content';
 import type { ProcessV2Event } from '@aivilization/materials';
 import { w1StationSlotsOf, type WorldEvent } from '@aivilization/world';
 import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
+import { definitionTransferAmount } from '@aivilization/economy';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 import { normalizeOpenSocietyState } from './state';
@@ -668,4 +669,72 @@ describe('definition transfers at the county month boundary', () => {
       }
     }
   });
+});
+
+describe('definition transfers when a recipient has died (resident-vitality-v1)', () => {
+  test('the month closes, live recipients are paid once and the dead one is skipped', () => {
+    const root = mkdtempSync(join(tmpdir(), 'w1-r3-transfer-vitality-'));
+    roots.push(root);
+    const manifest = createTownManifest({
+      definition: COUNTY_TOWN_2024_DEFINITION,
+      vitality: true,
+    });
+    const rules = COUNTY_TOWN_2024_DEFINITION.w1!.transfers.rules;
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    let state: unknown;
+    try {
+      // Only the runtime's own day steps: deaths happen where the bodies put them, and an advance
+      // ends at a death instant, so it is repeated until the clock is past the month boundary.
+      for (let step = 0; runtime.state.world.clock.now <= 30 * DAY && step < 200; step += 1) {
+        const advanced = runtime.advanceTime(DAY, `vitality-step-${step}`);
+        expect(advanced.ok, JSON.stringify(advanced)).toBe(true);
+      }
+      expect(runtime.state.world.clock.now).toBeGreaterThan(30 * DAY);
+      // The loop stops after the step that crossed the boundary, so this is the world the
+      // month's transfers were planned against: a rule is paid exactly when its amount is positive
+      // and its recipient is still in the town.
+      const world = runtime.state.world;
+      const alive = (residentId: string) => world.agents[residentId] !== undefined;
+      const dead = rules.filter(
+        (rule) => rule.recipientResidentId !== undefined && !alive(rule.recipientResidentId),
+      );
+      // The reproduction needs the first remittance recipient to have died before the month.
+      expect(alive(rules.find((rule) => rule.kind === 'remittance')!.recipientResidentId!)).toBe(
+        false,
+      );
+      expect(dead.length).toBeGreaterThan(0);
+      const due = rules
+        .filter((rule) => !dead.includes(rule))
+        .filter(
+          (rule) =>
+            definitionTransferAmount(
+              rule,
+              Object.keys(world.agents).length,
+              Object.keys(world.publicGovernance?.authority.offices ?? {}).length,
+            ) > 0,
+        )
+        .map((rule) => rule.ruleId);
+      const posted = worldEvents(runtime).filter(
+        (event) => event.type === 'DefinitionTransferPosted',
+      );
+      expect(posted.map((event) => event.payload.ruleId).sort()).toEqual(due.sort());
+      for (const event of posted) expect(event.payload.at).toBe(30 * DAY);
+      expect(runtime.state.w1!.lastTransferAt).toBe(due.length === 0 ? 0 : 30 * DAY);
+      // The next day does not pay the closed month again.
+      expect(runtime.advanceTime(DAY, 'vitality-after').ok).toBe(true);
+      expect(
+        worldEvents(runtime).filter((event) => event.type === 'DefinitionTransferPosted'),
+      ).toHaveLength(posted.length);
+      state = runtime.state.world;
+    } finally {
+      runtime.close();
+    }
+    const reopened = new OpenSocietyRuntime(root, manifest);
+    try {
+      expect(reopened.journal.verifyFromGenesis().commits).toBe(reopened.state.revision);
+      expect(reopened.state.world).toEqual(state);
+    } finally {
+      reopened.close();
+    }
+  }, 240_000);
 });

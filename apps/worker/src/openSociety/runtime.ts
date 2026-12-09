@@ -599,6 +599,8 @@ export class OpenSocietyRuntime {
       eligiblePeople: Object.keys(working.world.agents).length,
       filledOffices: Object.keys(working.world.publicGovernance?.authority.offices ?? {}).length,
       nextSequence: working.worldSequence + 1,
+      // A recipient who has died since founding is skipped, not credited into a missing account.
+      projection: working.world,
     });
     return planned.length === 0 ? {} : { worldEvents: planned };
   }

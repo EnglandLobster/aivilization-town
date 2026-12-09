@@ -215,7 +215,9 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
   const wageKnown = input.referenceWagePerHour !== null;
   const profitSeverity: DefinitionAuditSeverity = wageKnown ? 'error' : 'warn';
 
-  // 1. Each recipe session must not clear a profit against the port.
+  // 1. Each recipe session must not clear a profit against the port. A recipe reported here is
+  // the only witness the flow check below may treat as already reported.
+  const profitableAlone = new Set<string>();
   for (const recipe of recipes) {
     const pricedInputs = inputCost(recipe, importPrice);
     const pricedTools = toolCost(recipe);
@@ -245,6 +247,7 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
     const cost = pricedInputs.cost + labour + capacity + pricedTools.cost;
     const profit = pricedRevenue.revenue - cost;
     if (profit > EPSILON) {
+      profitableAlone.add(recipe.id);
       findings.push({
         rule: 'recipe-cost-covering',
         severity: profitSeverity,
@@ -311,12 +314,26 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
   // A session is one variable with all of its inputs and outputs, so a joint recipe's single
   // input is never counted once per output, and two outputs a downstream recipe needs together
   // come from the same sessions.
-  const flow = mostProfitableFlow(recipes, importPrice, exportPrice, {
-    laborCost,
-    capacityCost,
-    toolCost,
-  });
-  if (flow !== undefined && flow.runs.length >= 2) {
+  //
+  // The program returns one optimum, so it is re-solved without a recipe each time: a lone
+  // recipe already reported by rule 1 is dropped silently (and only then), and after any other
+  // positive flow is reported its anchor is dropped, so a smaller pump cannot hide behind a
+  // larger one. A lone recipe whose byproduct has no outside price is not reported by rule 1
+  // (it values the byproduct at nothing here, so a positive flow is a real pump) and is reported
+  // here. At most one solve per recipe.
+  const withoutRecipes = new Set<string>();
+  while (withoutRecipes.size < recipes.length) {
+    const flow = mostProfitableFlow(
+      recipes.filter((recipe) => !withoutRecipes.has(recipe.id)),
+      importPrice,
+      exportPrice,
+      { laborCost, capacityCost, toolCost },
+    );
+    if (flow === undefined) break;
+    if (flow.runs.length === 1 && profitableAlone.has(flow.runs[0]!.recipe.id)) {
+      withoutRecipes.add(flow.runs[0]!.recipe.id);
+      continue;
+    }
     const smallest = Math.min(...flow.runs.map((run) => run.sessions));
     const scale = 1 / smallest;
     const list = (entries: Readonly<Record<string, number>>) =>
@@ -348,6 +365,7 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
           ? 'no daily depth bounds the path'
           : `daily depth allows ${formatNumber(bounded)} run(s), profit up to ${formatNumber(profit * bounded)}/day`),
     });
+    withoutRecipes.add(anchor.recipe.id);
   }
 
   // 4. Freight and daily depth are part of the port's terms, not optional extras.

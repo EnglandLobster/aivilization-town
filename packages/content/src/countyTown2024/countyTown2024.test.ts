@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { assertTownDefinition, auditTownDefinitionV2 } from '@aivilization/world';
+import {
+  assertTownDefinition,
+  auditTownDefinitionV2,
+  type TownDefinition,
+} from '@aivilization/world';
 import {
   COUNTY_PROCESS_RECIPES,
   COUNTY_LEGACY_RECIPES,
@@ -105,6 +109,104 @@ describe('county-town-2024-v1 definition', () => {
       'treasury',
       'bank',
     ]);
+  });
+});
+
+describe('county-town-2024-v1 with injected arbitrage recipes', () => {
+  // Three recipes that each pass the structural check. `review-split` turns one imported seed into
+  // two intermediates that `review-finish` needs together; `review-prize` turns one seed into an
+  // exported good plus a byproduct with no outside price, so the single-session check can only say
+  // `info` for it. The prize is the program's global optimum on its own and must not hide either
+  // itself or the co-production pump behind it.
+  const definition = COUNTY_TOWN_2024_DEFINITION;
+  const base = definition.w1!.production.recipes[0]!;
+  const recipe = (
+    id: string,
+    inputs: Record<string, number>,
+    outputs: Record<string, number>,
+    byproducts: Record<string, number> = {},
+  ) => ({
+    ...base,
+    id,
+    inputs,
+    outputs,
+    byproducts,
+    skillRequirements: [{ tier: 'general' as const, workMs: 1_000 }],
+    siteCapacity: { semantics: 'time-slot' as const, slots: 1, msPerSlot: 60_000 },
+    tools: [],
+  });
+  const local = (name: string, eaten: boolean) => ({
+    name,
+    unit: '份',
+    tier: 'Primary' as const,
+    minResidentialTier: null,
+    role: 'test-good',
+    source: 'test',
+    marketed: false,
+    ...(eaten ? { satiety: 1 } : {}),
+  });
+  const injected = (recipes: ReturnType<typeof recipe>[]) => ({
+    ...definition,
+    economy: {
+      ...definition.economy,
+      goods: {
+        ...definition.economy.goods,
+        goods: [
+          ...definition.economy.goods.goods,
+          local('review-a', true),
+          local('review-b', false),
+          local('review-scrap', true),
+        ],
+      },
+    },
+    w1: {
+      ...definition.w1!,
+      production: {
+        ...definition.w1!.production,
+        recipes: [...definition.w1!.production.recipes, ...recipes],
+      },
+    },
+  });
+  const split = recipe('review-split', { 种子: 1 }, { 'review-a': 1, 'review-b': 1 });
+  const finish = recipe('review-finish', { 'review-a': 1, 'review-b': 1 }, { 砖: 1 });
+  const prize = recipe('review-prize', { 种子: 1 }, { 板材: 1 }, { 'review-scrap': 1 });
+  const errors = (candidate: TownDefinition) =>
+    auditTownDefinitionV2({ definition: candidate }).findings.filter(
+      (finding) => finding.severity === 'error',
+    );
+
+  test('the co-production pump alone is reported', () => {
+    const candidate = injected([split, finish]);
+    expect(() => assertTownDefinition(candidate)).not.toThrow();
+    expect(errors(candidate).map((finding) => finding.subject)).toEqual([
+      'w1.production.recipes[review-finish]',
+    ]);
+  });
+
+  test('a lone pump with an unpriced byproduct is reported and does not hide the joint one', () => {
+    const candidate = injected([split, finish, prize]);
+    expect(() => assertTownDefinition(candidate)).not.toThrow();
+    const found = errors(candidate);
+    expect(found.map((finding) => `${finding.ruleId} ${finding.subject}`).sort()).toEqual([
+      'quantity-path-no-arbitrage w1.production.recipes[review-finish]',
+      'quantity-path-no-arbitrage w1.production.recipes[review-prize]',
+    ]);
+    expect(found.find((finding) => finding.subject.includes('review-prize'))?.detail).toContain(
+      'the flow review-prize × 1.000000 imports 种子 × 1.000000 and exports 板材 × 1.000000',
+    );
+  });
+
+  test('a lone pump already reported per session is not reported twice', () => {
+    const priced = recipe('review-prize', { 种子: 1 }, { 板材: 1 });
+    const found = errors(injected([split, finish, priced]));
+    expect(found.map((finding) => `${finding.ruleId} ${finding.subject}`).sort()).toEqual([
+      'quantity-path-no-arbitrage w1.production.recipes[review-finish]',
+      'recipe-cost-covering w1.production.recipes[review-prize]',
+    ]);
+  });
+
+  test('the unmodified definition still has zero errors', () => {
+    expect(errors(definition)).toEqual([]);
   });
 });
 

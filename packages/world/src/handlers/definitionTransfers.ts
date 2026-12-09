@@ -41,6 +41,12 @@ export type DefinitionTransferHandlerInput = {
    * is never paid twice. Absent, only a boundary exactly at `at` is due.
    */
   readonly from?: number;
+  /**
+   * The projection the period is posted onto. Present, a rule whose account is not in it (a
+   * remittance recipient who has died, a closed household account) is not paid this period
+   * instead of producing an event the applier must refuse; the rest of the period still posts.
+   */
+  readonly projection?: WorldProjection;
 };
 
 /**
@@ -71,6 +77,12 @@ export function planDefinitionTransferEvents(
       filledOffices: input.filledOffices,
       ...(input.period === undefined ? {} : { period: input.period }),
       ...(input.periodIndex === undefined ? {} : { periodIndex: input.periodIndex }),
+      ...(input.projection === undefined
+        ? {}
+        : {
+            accountOpen: (accountId: string) =>
+              definitionTransferAccountOpen(input.projection!, accountId),
+          }),
     }),
   );
   return postings.map((posting, offset) =>
@@ -95,13 +107,32 @@ export function planDefinitionTransferEvents(
   );
 }
 
+function splitAccountId(accountId: string): { sector: string; id: string } {
+  const separator = accountId.indexOf(':');
+  return {
+    sector: separator < 0 ? accountId : accountId.slice(0, separator),
+    id: separator < 0 ? '' : accountId.slice(separator + 1),
+  };
+}
+
+/** True when the projection holds the account a posting would credit (what `credit` accepts). */
+export function definitionTransferAccountOpen(
+  projection: WorldProjection,
+  accountId: string,
+): boolean {
+  const { sector, id } = splitAccountId(accountId);
+  if (sector === 'treasury') return true;
+  if (sector === 'agent') return projection.agents[id] !== undefined;
+  if (sector === 'enterprise') return projection.enterprises[id] !== undefined;
+  if (sector === 'collective') return projection.commonAccounts?.accounts[id] !== undefined;
+  return false;
+}
+
 function credit(
   projection: WorldProjection,
   payload: DefinitionTransferPostedPayload,
 ): WorldProjection {
-  const separator = payload.accountId.indexOf(':');
-  const sector = separator < 0 ? payload.accountId : payload.accountId.slice(0, separator);
-  const id = separator < 0 ? '' : payload.accountId.slice(separator + 1);
+  const { sector, id } = splitAccountId(payload.accountId);
   if (sector === 'treasury')
     return { ...projection, treasury: (projection.treasury ?? 0) + payload.amount };
   if (sector === 'agent') {

@@ -10,6 +10,7 @@ import {
   applyDefinitionTransferPosted,
   createWorldProjection,
   planDefinitionTransferEvents,
+  type WorldProjection,
 } from './index';
 
 const DAY = 86_400_000;
@@ -334,5 +335,70 @@ describe('definition-transfer boundaries are enumerated, never sampled', () => {
     const after = applyDefinitionTransferPosted(world(), remit);
     expect(after.agents.r1?.balance).toBe(130);
     expect(after.moneySupply).toBe(130);
+  });
+
+  test('a recipient who has left the town is skipped and the rest of the period still posts', () => {
+    const rules: DefinitionTransferSchedule['rules'] = [
+      ...schedule.rules,
+      ...['r1', 'gone'].map((recipient) => ({
+        ruleId: `remit-${recipient}`,
+        kind: 'remittance' as const,
+        cadence: 'monthly' as const,
+        fixedAmount: 40,
+        householdId: 'house-1',
+        recipientResidentId: recipient,
+      })),
+      // A household account that was never opened (or was closed) is skipped the same way.
+      {
+        ruleId: 'remit-closed',
+        kind: 'remittance',
+        cadence: 'monthly',
+        fixedAmount: 5,
+        householdId: 'house-closed',
+      },
+    ];
+    const before: WorldProjection = worldWithHousehold();
+    const plan = (projection?: WorldProjection) =>
+      planDefinitionTransferEvents({
+        command: command('dead-recipient'),
+        schedule: { ...schedule, rules },
+        from: 0,
+        at: 30 * DAY,
+        eligiblePeople: 1,
+        filledOffices: 0,
+        nextSequence: 1,
+        ...(projection === undefined ? {} : { projection }),
+      });
+    // Without the projection the dead recipient's posting is built and its applier refuses it.
+    const blind = plan();
+    expect(blind.map((event) => event.payload.ruleId)).toContain('remit-gone');
+    expect(() =>
+      blind.reduce((projection, event) => applyDefinitionTransferPosted(projection, event), before),
+    ).toThrow('definition-transfer-unknown-account');
+
+    const events = plan(before);
+    expect(events.map((event) => event.payload.ruleId)).toEqual(['grant', 'remit', 'remit-r1']);
+    expect(events.map((event) => event.sequence)).toEqual([1, 2, 3]);
+    const after = events.reduce(
+      (projection, event) => applyDefinitionTransferPosted(projection, event),
+      before,
+    );
+    expect(after.treasury).toBe(2);
+    expect(after.commonAccounts?.accounts['house-1']?.balance).toBe(35);
+    expect(after.agents.r1?.balance).toBe(140);
+    const paid = events.reduce((sum, event) => sum + event.payload.amount, 0);
+    expect(paid).toBe(72);
+    expect(after.moneySupply - before.moneySupply).toBe(paid);
+    const report = balanceOfPaymentsReport({
+      flows: events.flatMap((event) =>
+        boundaryFlowsOfTransaction(event.payload.transaction!, { at: event.payload.at }),
+      ),
+      source: { simulationId: 'sim-transfer', seed: 's', manifestDigest: 'd' },
+      evidence: 'scripted-town',
+      window: { from: 0, to: 30 * DAY },
+      currency: 'CNY',
+      moneySupplyChange: after.moneySupply - before.moneySupply,
+    });
+    expect(report.reconciliation.reconciled).toBe(true);
   });
 });

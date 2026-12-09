@@ -124,6 +124,12 @@ function transferTargetAccount(rule: DefinitionTransferRule) {
  * Every posting due at `at` for the schedule, in schedule order. Rules whose amount is zero this
  * period produce no posting (there is nothing to post), but a malformed rule still throws before
  * any posting is built.
+ *
+ * `accountOpen`, when given, says whether the account a rule credits still exists at `at`. A rule
+ * whose recipient has left the town (a remittance to a resident who has died, a household account
+ * that was closed) is not paid this period: the money never leaves the outside, so no posting, no
+ * money-supply change and no ledger entry exist for it, and the rest of the period posts as usual.
+ * The rule itself is unchanged; a later period pays again if the account exists then.
  */
 export function postDefinitionTransfers(input: {
   readonly schedule: DefinitionTransferSchedule;
@@ -133,6 +139,7 @@ export function postDefinitionTransfers(input: {
   /** Override the period used in the trace; defaults to the period `at` falls in. */
   readonly period?: string;
   readonly periodIndex?: number;
+  readonly accountOpen?: (accountId: string) => boolean;
 }): DefinitionTransferPosting[] {
   const postings: DefinitionTransferPosting[] = [];
   const explicitPeriod = input.period !== undefined || input.periodIndex !== undefined;
@@ -141,6 +148,8 @@ export function postDefinitionTransfers(input: {
     const amount = definitionTransferAmount(rule, input.eligiblePeople, input.filledOffices);
     if (!Number.isFinite(amount) || amount < 0) throw new Error('invalid-transfer-amount');
     if (amount === 0) continue;
+    if (input.accountOpen !== undefined && !input.accountOpen(definitionTransferAccountId(rule)))
+      continue;
     const periodIndex = input.periodIndex ?? definitionTransferPeriodIndex(rule.cadence, input.at);
     const period = input.period ?? definitionTransferPeriod(rule.cadence, input.at);
     const transaction = createMoneyTransfer({

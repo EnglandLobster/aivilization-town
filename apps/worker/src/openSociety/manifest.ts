@@ -107,6 +107,7 @@ import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
 import { CITY_APPS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertTownDefinition,
+  DEFAULT_TOWN_MAX_RESIDENTS,
   foundingAccounts,
   foundingMarketPools,
   foundTownLayout,
@@ -115,6 +116,7 @@ import {
   RESIDENT_INITIALIZATION_VERSION,
   townDefinitionDigest,
   townDefinitionReference,
+  townMaxResidents,
 } from '@aivilization/world';
 import { processedGoods } from '@aivilization/economy';
 import {
@@ -180,8 +182,12 @@ import {
 import { LIVE_ELECTORATE_VERSION, PUBLIC_OFFICES_NOTICE_VERSION } from '@aivilization/governance';
 
 export const OPEN_SOCIETY_ECONOMY_SHAPE_VERSION = 'open-society-economy-shape-v1';
-/** Upper bound on residents at creation: 50 districts of the town-districts-v1 grid. */
-export const OPEN_SOCIETY_MAX_RESIDENTS = 2_000;
+/**
+ * The v0 resident bound (kept for every definition without `scale.capacity`, and as the default
+ * for callers that have no definition). A definition may declare its own town and district bound;
+ * `openSocietyMaxResidents` resolves it (RFC W1 D15).
+ */
+export const OPEN_SOCIETY_MAX_RESIDENTS = DEFAULT_TOWN_MAX_RESIDENTS;
 /**
  * Explicit economy shape for experiments about interdependence, a founding input on top of the
  * town's definition. `raw-materials-only` keeps the outside market for extractable raw goods but
@@ -682,6 +688,18 @@ export function createOpenSocietyManifest(input: {
   if (recordsDefinition) assertTownDefinition(definition);
   assertDefinitionCovers(definition, input);
   const population = definition.founding.population;
+  // A definition may size its own town (scale.capacity). Every definition without it keeps the
+  // v0 bound, so an old town cannot be founded or grown beyond 2,000 implicitly (RFC W1 D15).
+  const maxResidents = townMaxResidents(definition);
+  const districtMaxResidents = definition.scale?.capacity?.districtMaxResidents;
+  const spatial = definition.spatial;
+  const neededDistricts = (residents: number) =>
+    districtMaxResidents === undefined
+      ? minimumTownSettlements(spatial, residents)
+      : Math.max(
+          minimumTownSettlements(spatial, residents),
+          Math.ceil(residents / districtMaxResidents),
+        );
   if (
     population.kind === 'explicit' &&
     input.count !== undefined &&
@@ -692,18 +710,17 @@ export function createOpenSocietyManifest(input: {
   if (population.kind === 'explicit' && input.initialization === 'newcomers')
     throw new Error('explicit-population-cannot-found-as-newcomers');
   const count = population.kind === 'explicit' ? population.residents.length : (input.count ?? 3);
-  if (!Number.isSafeInteger(count) || count < 1 || count > OPEN_SOCIETY_MAX_RESIDENTS)
-    throw new Error(`open-experiment-count-must-be-1-to-${OPEN_SOCIETY_MAX_RESIDENTS}`);
+  if (!Number.isSafeInteger(count) || count < 1 || count > maxResidents)
+    throw new Error(`open-experiment-count-must-be-1-to-${maxResidents}`);
   if (input.immigration && newcomerGenerator(population) === undefined)
     throw Error('immigration-requires-a-newcomer-generator');
-  const spatial = definition.spatial;
   if (spatial.layout === 'replicated-districts') {
-    const needed = minimumTownSettlements(spatial, count);
+    const needed = neededDistricts(count);
     const districts = input.districts ?? needed;
     if (
       !Number.isSafeInteger(districts) ||
       districts < needed ||
-      districts > minimumTownSettlements(spatial, OPEN_SOCIETY_MAX_RESIDENTS)
+      districts > neededDistricts(maxResidents)
     )
       throw new Error('invalid-town-district-count');
     if (input.transit && districts < 2) throw Error('transit-requires-two-districts');

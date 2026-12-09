@@ -1,4 +1,5 @@
 import type { WorldProjection } from '../projection';
+import { cowSet } from '../projectionDraft';
 import { activityDurationMatches, type WorldEvent } from '../events';
 export function applyResidentParticipationEnded(
   w: WorldProjection,
@@ -20,9 +21,10 @@ export function applyResidentParticipationEnded(
     throw new Error('invalid-participation-ended-event');
   return {
     ...w,
-    activityTimeByAgent: {
-      ...w.activityTimeByAgent,
-      [p.agentId]: { ...previous, availableAt: p.endedAt, durationSeconds: p.durationSeconds },
-    },
+    activityTimeByAgent: cowSet('activityTimeByAgent', w.activityTimeByAgent, p.agentId, {
+      ...previous,
+      availableAt: p.endedAt,
+      durationSeconds: p.durationSeconds,
+    }),
   };
 }

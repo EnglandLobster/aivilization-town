@@ -1,6 +1,7 @@
 import type { WorldEvent } from './events';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
 import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './projection';
+import { cowRecord, hasProjectionDraft, withoutProjectionDraft } from './projectionDraft';
 import { isPassiveResidentTimeEvent } from './residentTimeSettlement';
 
 /**
@@ -155,11 +156,24 @@ function mergeable(tables: Tables, view: Plain, next: unknown): boolean {
  */
 export class WorldEventBatch {
   #current: WorldProjection;
-  #owned = new WeakSet<object>();
+  #owned: WeakSet<object>;
+  readonly #sharedOwned: boolean;
   readonly #collective: PrincipalCollectivePort | undefined;
-  constructor(projection: WorldProjection, collective?: PrincipalCollectivePort) {
+  /**
+   * `owned` lets one time advance share the full-table copies across its steps: every batch keeps
+   * its own projection and authority, while a table copied once stays writable in place for the
+   * later steps that start from the previous step's result. Absent, the batch owns its copies and
+   * drops them in `done`.
+   */
+  constructor(
+    projection: WorldProjection,
+    collective?: PrincipalCollectivePort,
+    owned?: WeakSet<object>,
+  ) {
     this.#current = projection;
     this.#collective = collective;
+    this.#owned = owned ?? new WeakSet<object>();
+    this.#sharedOwned = owned !== undefined;
   }
   get projection(): WorldProjection {
     return this.#current;
@@ -176,7 +190,7 @@ export class WorldEventBatch {
   }
   /** The resulting projection; this batch never changes anything reachable from it. */
   done(): WorldProjection {
-    this.#owned = new WeakSet();
+    if (!this.#sharedOwned) this.#owned = new WeakSet();
     return this.#current;
   }
   #applyNarrowed(event: WorldEvent): boolean {
@@ -185,7 +199,11 @@ export class WorldEventBatch {
     const view = narrowProjection(this.#current, passive.tables, passive.keys);
     let next: WorldProjection;
     try {
-      next = applyWorldEventWithPrincipalAuthority(view, event, this.#collective);
+      // The view holds one resident's entries. A commit's full-table draft must not answer for
+      // them, or the reducer would update the wrong object.
+      next = withoutProjectionDraft(() =>
+        applyWorldEventWithPrincipalAuthority(view, event, this.#collective),
+      );
     } catch {
       return false;
     }
@@ -197,7 +215,7 @@ export class WorldEventBatch {
    * `next` with the full tables put back: unchanged parts are the current ones, changed parts are
    * the reducer's fresh objects holding the current tables with the changed entries written in.
    */
-  #restore(tables: Tables, current: Plain, view: Plain, next: Plain): Plain {
+  #restore(tables: Tables, current: Plain, view: Plain, next: Plain, prefix = ''): Plain {
     if (next === view) return current;
     for (const [key, inner] of tables) {
       const narrowed = view[key];
@@ -208,15 +226,16 @@ export class WorldEventBatch {
         changed === narrowed
           ? full
           : typeof inner === 'string'
-            ? this.#write(full, narrowed, changed)
-            : this.#restore(inner, full, narrowed, changed);
+            ? this.#write(full, narrowed, changed, `${prefix}${key}`)
+            : this.#restore(inner, full, narrowed, changed, `${prefix}${key}.`);
     }
     return next;
   }
   /** The full table with the entries that changed from `narrowed` to `changed`. */
-  #write(full: Plain, narrowed: Plain, changed: Plain): Plain {
+  #write(full: Plain, narrowed: Plain, changed: Plain, key: string): Plain {
     let table = full;
-    if (!this.#owned.has(table)) {
+    if (hasProjectionDraft()) table = cowRecord(key, full);
+    else if (!this.#owned.has(table)) {
       table = { ...full };
       this.#owned.add(table);
     }

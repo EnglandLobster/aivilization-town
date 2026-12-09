@@ -1,5 +1,6 @@
 import { tradeFactsEqual as equal } from '@aivilization/commerce';
 import { assertResidentEstateCreditSnapshot } from '../residentEstateCredit';
+import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
   createMoneyTransfer,
@@ -365,7 +366,7 @@ function updateAgent(
   }
   return {
     ...projection,
-    agents: { ...projection.agents, [agentId]: update(current) },
+    agents: cowSet('agents', projection.agents, agentId, update(current)),
   };
 }
 

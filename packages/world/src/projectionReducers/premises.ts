@@ -1,4 +1,5 @@
 import { assertResidentDepartureActivitySource } from '../residentDepartureActivitySource';
+import { cowRecord } from '../projectionDraft';
 import { tradeFactsEqual } from '@aivilization/commerce';
 import { applyPremisesPrincipalActivation } from '../premisesPrincipals';
 import {
@@ -83,8 +84,8 @@ export function applyPremisesProjection(
   assertMaterialConsumerEnvelope(w.materials, e.payload.materialEvents, 'premises');
   const result = applyPremisesCommit(w.premises, e.payload.events, e.payload.efforts),
     material = applyMaterialCommit(w.materials, e.payload.materialEvents, result.allocations),
-    agents = { ...w.agents },
-    activityTimeByAgent = { ...w.activityTimeByAgent },
+    agents = cowRecord('agents', w.agents),
+    activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent),
     locations = { ...w.locations };
   if (Object.keys(material.residentDeltas).length || material.efforts.length)
     throw Error('unrelated-construction-material-effects');

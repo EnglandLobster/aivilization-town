@@ -6,6 +6,7 @@ import {
   type CommercePorts,
   type CommerceState,
 } from '@aivilization/commerce';
+import { cowRecord } from '../projectionDraft';
 import { addInventory, removeInventory, assertMoneySupplyDelta } from '@aivilization/economy';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
@@ -261,8 +262,8 @@ export function applyResidentCommerceProjection(
     state = applyCommerceEvent(state, event);
   }
   if (!state) throw new Error('missing-commerce-state');
-  const agents = { ...w.agents };
-  const enterprises = { ...w.enterprises };
+  const agents = cowRecord('agents', w.agents);
+  const enterprises = cowRecord('enterprises', w.enterprises);
   let enterprisesChanged = false;
   let escrowDelta = 0;
   for (const t of e.payload.transactions) {

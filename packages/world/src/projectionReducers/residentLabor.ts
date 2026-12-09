@@ -5,6 +5,7 @@ import {
   earnedLaborWithholding,
   EARNED_LABOR_WITHHOLDING_VERSION,
 } from '@aivilization/society';
+import { cowRecord, cowSet } from '../projectionDraft';
 import { applyEnterpriseDomainEvent } from '@aivilization/enterprise';
 import { asAgentId } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
@@ -29,7 +30,7 @@ export function applyResidentLaborProjection(
     )
       throw Error('invalid-labor-activation');
     assertResidentLaborConfiguration(w, e.payload.configuration);
-    const enterprises = { ...w.enterprises };
+    const enterprises = cowRecord('enterprises', w.enterprises);
     const expectedIds = Object.values(enterprises)
       .filter((v) => v.status !== 'closed')
       .map((v) => v.enterpriseId)
@@ -182,7 +183,7 @@ export function applyResidentLaborProjection(
         p.estatePayment,
       )
     : undefined;
-  const activityTimeByAgent = { ...w.activityTimeByAgent };
+  const activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent);
   if (!old)
     activityTimeByAgent[s.actorId] = {
       agentId: asAgentId(s.actorId),
@@ -201,7 +202,7 @@ export function applyResidentLaborProjection(
       availableAt: s.settledAt,
       durationSeconds: s.elapsedMs / 1000,
     };
-  const enterprises = { ...w.enterprises, [p.enterpriseId]: enterprise };
+  const enterprises = cowSet('enterprises', w.enterprises, p.enterpriseId, enterprise);
   // A start retires the worker's finished sessions whose wages are fully paid; a session with an
   // unpaid claim stays so the worker can still claim it. The claim itself stays with the employer.
   const retired = old
@@ -228,7 +229,10 @@ export function applyResidentLaborProjection(
     ...w,
     enterprises,
     agents: a
-      ? { ...w.agents, [s.actorId]: { ...a, balance: a.balance + (paidMicros - tax) / 1e6 } }
+      ? cowSet('agents', w.agents, s.actorId, {
+          ...a,
+          balance: a.balance + (paidMicros - tax) / 1e6,
+        })
       : w.agents,
     ...(residentExits ? { residentExits } : {}),
     ...(tax ? { treasury: w.treasury! + tax / 1e6 } : {}),

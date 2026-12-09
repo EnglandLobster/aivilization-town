@@ -45,6 +45,7 @@ const options = {
   extrapolate: 10_000,
   heapMb: 6144,
   outDir: '.local/scale-bench-w0',
+  capacity: undefined,
   force: false,
 };
 const argv = process.argv.slice(2);
@@ -81,6 +82,9 @@ for (let index = 0; index < argv.length; index += 1) {
     case '--out-dir':
       options.outDir = next();
       break;
+    case '--capacity':
+      options.capacity = Number(next());
+      break;
     case '--force':
       options.force = true;
       break;
@@ -97,9 +101,9 @@ if (options.life && options.profile !== 'town-v2') {
 
 const outDir = resolve(options.outDir);
 mkdirSync(join(outDir, 'runs'), { recursive: true });
-if (options.single > OPEN_SOCIETY_MAX_RESIDENTS)
+if (options.single > (options.capacity ?? OPEN_SOCIETY_MAX_RESIDENTS))
   throw new Error(
-    `single run ${options.single} exceeds OPEN_SOCIETY_MAX_RESIDENTS=${OPEN_SOCIETY_MAX_RESIDENTS}; ` +
+    `single run ${options.single} exceeds the town capacity=${options.capacity ?? OPEN_SOCIETY_MAX_RESIDENTS}; ` +
       'the manifest refuses it at founding (report the ceiling instead of bypassing it)',
   );
 const runOne = (count, { single = false } = {}) => {
@@ -117,6 +121,7 @@ const runOne = (count, { single = false } = {}) => {
     '--profile',
     options.profile,
     ...(options.life ? ['--life'] : []),
+    ...(options.capacity === undefined ? [] : ['--capacity', String(options.capacity)]),
     '--out',
     file,
     '--label',
@@ -162,11 +167,11 @@ const grid = {
     command: 'node scripts/bench-scale-grid.mjs',
   },
   limits: {
-    manifestMaxResidents: OPEN_SOCIETY_MAX_RESIDENTS,
+    manifestMaxResidents: options.capacity ?? OPEN_SOCIETY_MAX_RESIDENTS,
     requestedSingle: options.single,
     note:
-      options.single === OPEN_SOCIETY_MAX_RESIDENTS
-        ? 'the single controlled run sits at the manifest ceiling, not above it'
+      options.single === (options.capacity ?? OPEN_SOCIETY_MAX_RESIDENTS)
+        ? 'the single controlled run sits at the definition ceiling, not above it'
         : undefined,
   },
   runs,

@@ -1,4 +1,5 @@
 import { assertResidentDepartureActivitySource } from '../residentDepartureActivitySource';
+import { cowRecord, cowSet } from '../projectionDraft';
 import {
   applyElapsedStudyEvent,
   emptyElapsedStudyState,
@@ -176,7 +177,7 @@ export function applyResidentStudyProjection(
   const budgetDelta = ((fx.refund.budgetMicros ?? 0) - (fx.reserve.budgetMicros ?? 0)) / 1e6;
   if (budgetDelta < 0 && publicServiceBalance(w, 'education') + budgetDelta < -1e-9)
     throw Error('study-insufficient-original-funding');
-  const activityTimeByAgent = { ...w.activityTimeByAgent };
+  const activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent);
   if (fx.reserveTime)
     activityTimeByAgent[s.actorId] = {
       agentId: asAgentId(s.actorId),
@@ -243,7 +244,11 @@ export function applyResidentStudyProjection(
     ...(services ? { publicServices: services } : {}),
     residentStudy: { ...state, process },
     activityTimeByAgent,
-    agents: { ...w.agents, [s.actorId]: { ...a, balance, educationScore: p.educationAfter } },
+    agents: cowSet('agents', w.agents, s.actorId, {
+      ...a,
+      balance,
+      educationScore: p.educationAfter,
+    }),
     ...(w.treasury === undefined ? {} : { treasury }),
     moneySupply:
       w.moneySupply + p.transactions.reduce((sum, t) => sum + calculateCirculatingMoneyDelta(t), 0),

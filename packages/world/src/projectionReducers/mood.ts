@@ -2,6 +2,7 @@ import { initialResidentMoodState } from '@aivilization/society';
 import type { WorldEvent } from '../events';
 import { assertWorldMoodState, type WorldMoodState } from '../mood';
 import type { WorldProjection } from '../projection';
+import { cowSet } from '../projectionDraft';
 
 /**
  * resident-mood-v1 projection. It only stores what the events already decided; it never recomputes
@@ -38,7 +39,7 @@ export function applyMoodProjection(
       assertWorldMoodState(next);
       return {
         ...projection,
-        moodByAgent: { ...(projection.moodByAgent ?? {}), [payload.agentId]: next },
+        moodByAgent: cowSet('moodByAgent', projection.moodByAgent ?? {}, payload.agentId, next),
       };
     }
     case 'ResidentIllnessChanged': {
@@ -60,7 +61,7 @@ export function applyMoodProjection(
         assertWorldMoodState(next);
         return {
           ...projection,
-          moodByAgent: { ...(projection.moodByAgent ?? {}), [payload.agentId]: next },
+          moodByAgent: cowSet('moodByAgent', projection.moodByAgent ?? {}, payload.agentId, next),
         };
       }
       if (existing?.illness === undefined) {
@@ -73,7 +74,12 @@ export function applyMoodProjection(
       void _ended;
       return {
         ...projection,
-        moodByAgent: { ...(projection.moodByAgent ?? {}), [payload.agentId]: withoutIllness },
+        moodByAgent: cowSet(
+          'moodByAgent',
+          projection.moodByAgent ?? {},
+          payload.agentId,
+          withoutIllness,
+        ),
       };
     }
     case 'ResidentMealRecorded': {
@@ -91,7 +97,7 @@ export function applyMoodProjection(
       assertWorldMoodState(next);
       return {
         ...projection,
-        moodByAgent: { ...(projection.moodByAgent ?? {}), [payload.agentId]: next },
+        moodByAgent: cowSet('moodByAgent', projection.moodByAgent ?? {}, payload.agentId, next),
       };
     }
     default:

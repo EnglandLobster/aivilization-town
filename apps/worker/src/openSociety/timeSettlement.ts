@@ -1,8 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   applyWorldEvent,
+  beginProjectionDraft,
+  endProjectionDraft,
   isPassiveResidentTimeEvent,
   residentTimeSettledEvent,
+  withWritableTables,
   WorldEventBatch,
   type WorldEvent,
   type WorldProjection,
@@ -16,7 +19,11 @@ import type { OpenSocietyEffects, OpenSocietyState } from './types';
  * `applyOpenSocietyEffects(state, { worldEvents })` for the world events of one time step, applied
  * as one batch: a step holds several events for every resident and cadence it spans.
  */
-export function applyTimeStep(state: OpenSocietyState, effects: OpenSocietyEffects) {
+export function applyTimeStep(
+  state: OpenSocietyState,
+  effects: OpenSocietyEffects,
+  owned?: WeakSet<object>,
+) {
   const { worldEvents = [], ...others } = effects;
   if (Object.keys(others).length) throw Error('time-step-holds-only-world-events');
   let worldSequence = state.worldSequence;
@@ -24,10 +31,21 @@ export function applyTimeStep(state: OpenSocietyState, effects: OpenSocietyEffec
     if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
     worldSequence = event.sequence;
   }
-  const world = new WorldEventBatch(state.world, principalReplayAuthority(state, effects))
-    .apply(worldEvents)
-    .done();
-  return { ...state, world, worldSequence };
+  const draft = beginProjectionDraft();
+  try {
+    return withWritableTables(owned, () => {
+      const world = new WorldEventBatch(
+        state.world,
+        principalReplayAuthority(state, effects),
+        owned,
+      )
+        .apply(worldEvents)
+        .done();
+      return { ...state, world, worldSequence };
+    });
+  } finally {
+    endProjectionDraft(draft);
+  }
 }
 
 /** Structural equality that skips shared subtrees, as undefined-valued keys are absent in JSON. */

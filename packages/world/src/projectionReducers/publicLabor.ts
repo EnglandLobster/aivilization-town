@@ -8,6 +8,7 @@ import {
   servicePosts,
   spendableMicros,
 } from '@aivilization/society';
+import { cowRecord, cowSet } from '../projectionDraft';
 import { asAgentId } from '@aivilization/sim-core';
 import { assertMoneySupplyDelta } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
@@ -273,7 +274,7 @@ export function applyPublicLaborProjection(
   }
   if (![treasury, balance].every((n) => Number.isFinite(n) && n >= 0))
     throw Error('invalid-public-labor-money-state');
-  const activityTimeByAgent = { ...w.activityTimeByAgent };
+  const activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent);
   if (!old && a)
     activityTimeByAgent[a.agentId] = {
       agentId: asAgentId(a.agentId),
@@ -296,10 +297,11 @@ export function applyPublicLaborProjection(
     ...w,
     treasury,
     agents: a
-      ? {
-          ...w.agents,
-          [a.agentId]: { ...a, balance, ...(p.body ? { physiology: { ...p.body.after } } : {}) },
-        }
+      ? cowSet('agents', w.agents, a.agentId, {
+          ...a,
+          balance,
+          ...(p.body ? { physiology: { ...p.body.after } } : {}),
+        })
       : w.agents,
     activityTimeByAgent,
     publicLabor: { ...state, process },

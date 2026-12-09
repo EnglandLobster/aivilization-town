@@ -7,3 +7,5 @@ export * from './principalSnapshot';
 export * from './principalOperation';
 export * from './charterKernel';
 export * from './directiveScope';
+export * from './charter/decision';
+export * from './charter/directiveDecision';

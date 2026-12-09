@@ -101,6 +101,15 @@ export type BodyIntentOrigin =
       readonly routineRevision: number;
       /** Occurrence key, for example `day-4`. */
       readonly occurrence: string;
+    }
+  /**
+   * W2a Track G: a manager's in-scope directive compiled into inertia. The body executes it at a
+   * checkpoint the worker already had; it never wakes the worker.
+   */
+  | {
+      readonly kind: 'directive';
+      readonly directiveId: string;
+      readonly managerId: string;
     };
 
 /**

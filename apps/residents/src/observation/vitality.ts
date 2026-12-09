@@ -24,7 +24,7 @@ import {
 import {
   computeVitalityComparison,
   computeVitalityReport,
-  readObservationFacts,
+  readObservationFactsV2,
   vitalityComparisonDigest,
   vitalityReportDigest,
   type VitalityInput,
@@ -42,7 +42,9 @@ function readManifest(root: string): OpenSocietyManifest {
 /** The read-only inputs one root produces; exported for the integration test and D1 reuse. */
 export function buildVitalityInput(root: string): VitalityInput {
   const manifest = readManifest(root);
-  const facts = readObservationFacts(root);
+  // v2 carries every v1 fact unchanged plus the W1 families and the folded process output; a town
+  // with no process-output fact still has no `localProduction`, so sign 7 stays honest.
+  const facts = readObservationFactsV2(root);
   const brain = readBrainLedger(root);
   const dayLengthMs = manifest.rhythm?.dayLengthMs ?? 86_400_000;
   const span = facts.stream.window.to - facts.stream.window.from;
@@ -102,6 +104,9 @@ export function buildVitalityInput(root: string): VitalityInput {
     },
     employment: facts.context.employment,
     residentialLocationIds: facts.context.residentialLocationIds,
+    ...(facts.context.localProduction === undefined
+      ? {}
+      : { localProduction: facts.context.localProduction }),
   };
 }
 

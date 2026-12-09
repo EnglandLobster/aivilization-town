@@ -1,12 +1,16 @@
 /**
- * Track C — the anti-corruption layer between the write side and `observation-facts-v1`.
+ * Track C — the anti-corruption layer between the write side and the neutral fact stream.
  *
  * This directory is the read side's only code that knows how world events are shaped. Its job is
  * one-way translation: a committed journal record in, a neutral fact
- * (`@aivilization/observability`'s `observation-facts-v1`) out. It may read committed records and
- * the published contract; it may not decide anything, write anything, open the town for writing,
- * or be imported by write-side and resident-facing modules (`eslint.config.js` enforces the last
- * one).
+ * (`@aivilization/observability`'s `observation-facts-v1`/`v2`) out. It may read committed records
+ * and the published contract; it may not decide anything, write anything, open the town for
+ * writing, or be imported by write-side and resident-facing modules (`eslint.config.js` enforces
+ * the last one).
+ *
+ * `readObservationFacts` keeps the v1 contract byte-for-byte. `readObservationFactsV2` produces the
+ * W1 contract, which accepts every v1 fact unchanged and adds the W1 families, the folded
+ * `localProduction` the vitality analysis needs, and translates the W1 event vocabulary.
  *
  * The package exposes this directory through the read-only `@aivilization/worker/observation`
  * subpath. A consumer that is not itself on the read side (the operator CLI) loads it lazily, so
@@ -14,8 +18,12 @@
  */
 export {
   observationFactsOfCommits,
+  observationFactsV2OfCommits,
   readObservationFacts,
+  readObservationFactsV2,
+  type ObservationFactsFormat,
   type ObservationFactsResult,
+  type ObservationFactsV2Result,
   type ObservationTownContext,
   type ReadObservationFactsOptions,
 } from './translate';
@@ -27,3 +35,14 @@ export {
   type MoneyFlowInput,
   type MoneyMovement,
 } from './moneyFlow';
+export { partyOf, sectorOfId } from './parties';
+export {
+  isW1ObservedType,
+  translateW1Event,
+  W1_OBSERVED_EVENT_TYPES,
+  W1_WRAPPER_EVENT_TYPES,
+  type W1FactInput,
+  type W1TranslateInput,
+  type W1TranslateResult,
+} from './w1';
+export { buildW1Layer, type BuildW1LayerInput, type W1EnterpriseSnapshot } from './w1View';

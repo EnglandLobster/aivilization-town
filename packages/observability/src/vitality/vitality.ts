@@ -13,7 +13,17 @@
  * `insufficient-data` rather than a guess. The household money-velocity sign uses the supplied
  * wealth snapshots as an average-balance approximation; the report's components say so.
  */
-import type { ObservationFact, ObservationFactStream } from '../society/observationFacts';
+import type {
+  ObservationBoundaryFlowFact,
+  ObservationEmploymentChangeFact,
+  ObservationEnterpriseLifecycleFact,
+  ObservationFact,
+  ObservationFactStream,
+  ObservationMovementArrivalFact,
+  ObservationSpeechFact,
+  ObservationTradeFact,
+} from '../society/observationFacts';
+import type { ObservationFactStreamV2, ObservationFactV2 } from '../society/observationFactsV2';
 import type {
   VitalityComparisonReport,
   VitalityComponent,
@@ -93,7 +103,8 @@ export type VitalityResidentDriven = {
 export type VitalityInput = {
   readonly source: VitalitySource;
   readonly window: { readonly from: number; readonly to: number };
-  readonly facts: ObservationFactStream;
+  /** A v1 stream, or a v2 stream which still carries every v1 fact unchanged. */
+  readonly facts: ObservationFactStream | ObservationFactStreamV2;
   readonly currency: string;
   readonly population: number;
   readonly dayLengthMs: number;
@@ -132,15 +143,23 @@ const EPSILON = 1e-9;
 const MIN_PRICE_TRADES = 3;
 const MIN_RATE_WINDOW_DAYS = 30;
 
-const isTrade = (fact: ObservationFact) => fact.kind === 'trade';
-const isEmployment = (fact: ObservationFact) => fact.kind === 'employment-change';
-const isEnterprise = (fact: ObservationFact) => fact.kind === 'enterprise-lifecycle';
-const isArrival = (fact: ObservationFact) => fact.kind === 'movement-arrival';
-const isReview = (fact: ObservationFact) => fact.kind === 'attested-review';
-const isProposal = (fact: ObservationFact) => fact.kind === 'proposal';
-const isSpeech = (fact: ObservationFact) =>
+type AnyObservationFact = ObservationFactV2;
+/**
+ * A v1 stream and a v2 stream are read through one array type: v2 is a superset of v1's facts, so
+ * every v1 fold here is unchanged when the caller supplies the W1 contract.
+ */
+const factsOf = (input: VitalityInput): readonly ObservationFactV2[] => input.facts.facts;
+const isTrade = (fact: AnyObservationFact): fact is ObservationTradeFact => fact.kind === 'trade';
+const isEmployment = (fact: AnyObservationFact): fact is ObservationEmploymentChangeFact =>
+  fact.kind === 'employment-change';
+const isEnterprise = (fact: AnyObservationFact): fact is ObservationEnterpriseLifecycleFact =>
+  fact.kind === 'enterprise-lifecycle';
+const isArrival = (fact: AnyObservationFact): fact is ObservationMovementArrivalFact =>
+  fact.kind === 'movement-arrival';
+const isSpeech = (fact: AnyObservationFact): fact is ObservationSpeechFact =>
   fact.kind === 'in-person-speech' || fact.kind === 'direct-message';
-const isBoundary = (fact: ObservationFact) => fact.kind === 'boundary-flow';
+const isBoundary = (fact: AnyObservationFact): fact is ObservationBoundaryFlowFact =>
+  fact.kind === 'boundary-flow';
 
 function measured(
   value: number,
@@ -191,7 +210,7 @@ function sum(values: readonly number[]): number {
   return values.reduce((total, value) => total + value, 0);
 }
 
-function compareFacts(a: ObservationFact, b: ObservationFact): number {
+function compareFacts(a: AnyObservationFact, b: AnyObservationFact): number {
   if (a.origin.commit !== b.origin.commit) return a.origin.commit - b.origin.commit;
   const ai = a.origin.eventIndex ?? 0;
   const bi = b.origin.eventIndex ?? 0;
@@ -319,7 +338,7 @@ function computeResidentDriven(input: VitalityInput): VitalityIndicator {
 
 function computeIntraTownTradeShare(input: VitalityInput): VitalityIndicator {
   const id = 'intra-town-trade-share';
-  const trades = input.facts.facts.filter(isTrade);
+  const trades = factsOf(input).filter(isTrade);
   const totalValue = sum(trades.map((trade) => trade.total));
   const insideValue = sum(trades.filter((trade) => trade.insideTown).map((trade) => trade.total));
   if (trades.length === 0)
@@ -364,7 +383,7 @@ function computePublicEmploymentShare(input: VitalityInput): VitalityIndicator {
     }
   };
   let cursor = input.window.from;
-  const changes = input.facts.facts
+  const changes = factsOf(input)
     .filter(isEmployment)
     .sort(compareFacts)
     .filter((fact) => fact.simulationTime <= input.window.to);
@@ -416,7 +435,7 @@ function applyEmploymentChange(
 
 function computeEnterpriseBirthDeath(input: VitalityInput): VitalityIndicator {
   const id = 'enterprise-birth-death-rate';
-  const facts = input.facts.facts.filter(isEnterprise);
+  const facts = factsOf(input).filter(isEnterprise);
   const births = facts.filter((fact) => fact.change === 'founded');
   const deaths = new Map<string, string>();
   for (const fact of facts)
@@ -467,12 +486,12 @@ function computeHouseholdVelocity(input: VitalityInput): VitalityIndicator {
   if (input.simulatedDays <= EPSILON)
     return indicator(id, input.evidence, input.window, insufficient('empty-window'));
   const velocity = money.debits / averageBalance / input.simulatedDays;
-  const trades = input.facts.facts.filter(isTrade);
+  const trades = factsOf(input).filter(isTrade);
   const outflowing = new Set<string>();
   for (const trade of trades)
     if (trade.buyer.sector === 'household' && trade.buyer.id !== undefined)
       outflowing.add(trade.buyer.id);
-  for (const fact of input.facts.facts.filter(isBoundary))
+  for (const fact of factsOf(input).filter(isBoundary))
     if (fact.direction === 'out' && fact.accountId?.startsWith('agent:'))
       outflowing.add(fact.accountId.slice('agent:'.length));
   const idle = (money.idleBalances ?? []).filter(
@@ -506,7 +525,9 @@ function computeHouseholdVelocity(input: VitalityInput): VitalityIndicator {
 
 function computePriceDispersion(input: VitalityInput): VitalityIndicator {
   const id = 'same-good-price-dispersion';
-  const inside = input.facts.facts.filter(isTrade).filter((trade) => trade.insideTown);
+  const inside = factsOf(input)
+    .filter(isTrade)
+    .filter((trade) => trade.insideTown);
   const byCommodity = new Map<string, typeof inside>();
   for (const trade of inside) {
     const row = byCommodity.get(trade.commodity) ?? [];
@@ -557,9 +578,12 @@ function computeImportSubstitution(input: VitalityInput): VitalityIndicator {
       insufficient('local-production-quantities-not-supplied'),
     );
   const imports = new Map<string, number>();
-  for (const trade of input.facts.facts.filter(isTrade))
-    if (trade.seller.sector === 'outside')
-      imports.set(trade.commodity, (imports.get(trade.commodity) ?? 0) + trade.quantity);
+  for (const fact of factsOf(input)) {
+    if (fact.kind === 'trade' && fact.seller.sector === 'outside')
+      imports.set(fact.commodity, (imports.get(fact.commodity) ?? 0) + fact.quantity);
+    else if (fact.kind === 'port-trade-v3' && fact.direction === 'import')
+      imports.set(fact.commodity, (imports.get(fact.commodity) ?? 0) + fact.quantity);
+  }
   const local = new Map<string, number>();
   for (const production of input.localProduction)
     local.set(production.commodity, (local.get(production.commodity) ?? 0) + production.quantity);
@@ -597,7 +621,7 @@ function computeImportSubstitution(input: VitalityInput): VitalityIndicator {
 
 function computeSpeech(input: VitalityInput): VitalityIndicator {
   const id = 'in-person-versus-direct-message';
-  const speech = input.facts.facts.filter(isSpeech);
+  const speech = factsOf(input).filter(isSpeech);
   const inPerson = speech.filter((fact) => fact.kind === 'in-person-speech').length;
   const direct = speech.filter((fact) => fact.kind === 'direct-message').length;
   if (inPerson + direct === 0)
@@ -618,7 +642,7 @@ function computeFootfallConcentration(input: VitalityInput): VitalityIndicator {
   const residential = new Set(input.residentialLocationIds ?? []);
   const arrivals = new Map<string, number>();
   let total = 0;
-  for (const fact of input.facts.facts.filter(isArrival)) {
+  for (const fact of factsOf(input).filter(isArrival)) {
     if (residential.has(fact.toLocationId)) continue;
     arrivals.set(fact.toLocationId, (arrivals.get(fact.toLocationId) ?? 0) + 1);
     total++;
@@ -652,9 +676,13 @@ function computeFootfallConcentration(input: VitalityInput): VitalityIndicator {
 
 function computeReviewsAndRepeat(input: VitalityInput): VitalityIndicator {
   const id = 'attested-reviews-and-repeat-customers';
-  const trades = input.facts.facts.filter(isTrade);
+  const trades = factsOf(input).filter(isTrade);
   const reviews = new Map<string, Extract<ObservationFact, { kind: 'attested-review' }>>();
-  for (const fact of input.facts.facts.filter(isReview)) reviews.set(fact.reviewId, fact);
+  for (const fact of factsOf(input).filter(
+    (entry): entry is Extract<ObservationFact, { kind: 'attested-review' }> =>
+      entry.kind === 'attested-review',
+  ))
+    reviews.set(fact.reviewId, fact);
   const pairs = new Map<string, number>();
   for (const trade of trades) {
     if (!trade.insideTown || trade.buyer.id === undefined || trade.seller.id === undefined)
@@ -683,8 +711,10 @@ function computeReviewsAndRepeat(input: VitalityInput): VitalityIndicator {
 function computePoliticalCompetition(input: VitalityInput): VitalityIndicator {
   const id = 'political-competition';
   const proposals = new Map<string, Extract<ObservationFact, { kind: 'proposal' }>>();
-  for (const fact of input.facts.facts.filter(isProposal))
-    if (fact.phase === 'decided') proposals.set(fact.proposalId, fact);
+  for (const entry of factsOf(input)) {
+    if (entry.kind !== 'proposal') continue;
+    if (entry.phase === 'decided') proposals.set(entry.proposalId, entry);
+  }
   const decided = [...proposals.values()];
   if (decided.length === 0)
     return indicator(id, input.evidence, input.window, insufficient('no-decided-proposal', 0, 1));

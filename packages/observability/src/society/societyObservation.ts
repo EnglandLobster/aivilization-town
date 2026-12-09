@@ -19,6 +19,8 @@
  */
 import { OBSERVATION_ACTIVITY_STAGES, OBSERVATION_FACTS_VERSION } from './observationFacts';
 import type { ObservationActivityStage, ObservationParty } from './observationFacts';
+import type { EnterprisePnlView } from './reports';
+import { parseEnterprisePnlView } from './reports';
 import {
   OBSERVATION_FLOW_SECTORS,
   OBSERVATION_SECTORS,
@@ -59,8 +61,8 @@ export const SOCIETY_QUOTE_ATTRIBUTION = 'resident-original-words' as const;
 
 export type SocietyObservationVersionInfo = {
   readonly contract: SocietyObservationVersion;
-  /** Which fact contract fed this document. */
-  readonly facts: typeof OBSERVATION_FACTS_VERSION;
+  /** Which fact contract fed this document; v2 documents still carry every v1 fact unchanged. */
+  readonly facts: typeof OBSERVATION_FACTS_VERSION | 'observation-facts-v2';
   readonly schema: 1;
 };
 
@@ -339,6 +341,109 @@ export type SocietyObservationDocument = {
   readonly moneyFlow: SocietyMoneyFlowMatrix;
   readonly brains: SocietyBrainLayer;
   readonly residents: readonly SocietyResidentCard[];
+  /**
+   * The W1 production/commerce layer, when the town records W1 facts. Absent on a historical town:
+   * the viewer hides the W1 panels rather than showing zeros for data that was never recorded.
+   */
+  readonly w1?: SocietyW1Layer;
+};
+
+/** One directed movement of one good between two parties (a resident, enterprise or outside). */
+export type SocietyW1Flow = {
+  readonly from: string;
+  readonly to: string;
+  readonly commodity: string;
+  readonly quantity: number;
+  /** `local` stays inside town; `import`/`export` crosses the port. */
+  readonly direction: 'local' | 'import' | 'export';
+};
+
+/**
+ * A named production chain. The chain id and label are data (the definition's own names); the
+ * observer never hardcodes a good, an industry or a facility (AGENTS.md §8).
+ */
+export type SocietyW1Chain = {
+  readonly id: string;
+  readonly label?: string;
+  /** Commodities in upstream-to-downstream order. */
+  readonly commodities: readonly string[];
+};
+
+export type SocietyW1InventoryLine = {
+  readonly commodity: string;
+  readonly quantity: number;
+};
+
+export type SocietyW1StandingOrder = {
+  readonly orderId: string;
+  readonly buyerId: string;
+  readonly sellerId: string;
+  readonly commodity?: string;
+  readonly status: 'executed' | 'stopped';
+  /** The closed-set stop reason, exactly as the mechanism recorded it. */
+  readonly stopReason?: string;
+  readonly lastExecution?: {
+    readonly quantity: number;
+    readonly unitPrice: number;
+    readonly total: number;
+  };
+};
+
+/** One enterprise's operating card: the recorded PnL fold plus what the projection holds. */
+export type SocietyW1Enterprise = {
+  readonly enterpriseId: string;
+  readonly displayName?: string;
+  readonly status: 'active' | 'insolvent' | 'closed' | 'bankrupt' | 'unknown';
+  readonly cash?: number;
+  readonly inventory?: readonly SocietyW1InventoryLine[];
+  readonly employees?: readonly string[];
+  /** Owner and employees: a standing order naming any of them belongs to this enterprise card. */
+  readonly memberIds?: readonly string[];
+  readonly standingOrderIds?: readonly string[];
+  /** A report period's fold; absent means no report was recorded, not a zero statement. */
+  readonly pnl?: EnterprisePnlView;
+};
+
+export type SocietyW1ImportWindow = {
+  readonly period: string;
+  readonly imported: number;
+  readonly domestic: number;
+  readonly importShare: number;
+};
+
+export type SocietyW1ImportShare = {
+  readonly commodity: string;
+  readonly windows: readonly SocietyW1ImportWindow[];
+};
+
+export type SocietyW1Transfer = {
+  readonly ruleId: string;
+  readonly transferKind: 'superior-grant' | 'remittance';
+  readonly period: string;
+  readonly amount: number;
+  readonly accountId: string;
+  readonly householdId?: string;
+};
+
+export type SocietyW1ReportPeriod = {
+  readonly period: string;
+  readonly from: number;
+  readonly to: number;
+  readonly enterpriseIds?: readonly string[];
+  readonly householdIds?: readonly string[];
+};
+
+/** The W1 layer of the observation document: all values are recorded folds, never estimates. */
+export type SocietyW1Layer = {
+  readonly chains: readonly SocietyW1Chain[];
+  readonly flows: readonly SocietyW1Flow[];
+  readonly enterprises: readonly SocietyW1Enterprise[];
+  readonly standingOrders: readonly SocietyW1StandingOrder[];
+  readonly importSubstitution: readonly SocietyW1ImportShare[];
+  readonly transfers: readonly SocietyW1Transfer[];
+  readonly reportPeriods: readonly SocietyW1ReportPeriod[];
+  /** Folded process outputs; present only when at least one process-output fact exists. */
+  readonly localProduction?: readonly SocietyW1InventoryLine[];
 };
 
 type Record_ = Record<string, unknown>;
@@ -363,9 +468,9 @@ function version(value: unknown): SocietyObservationVersionInfo {
       `invalid-contract:society-observation.version.contract:expected-${SOCIETY_OBSERVATION_VERSION}`,
     );
   const facts = expectString(record, 'facts', 'society-observation.version');
-  if (facts !== OBSERVATION_FACTS_VERSION)
+  if (facts !== OBSERVATION_FACTS_VERSION && facts !== 'observation-facts-v2')
     throw new Error(
-      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}`,
+      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}-or-observation-facts-v2`,
     );
   expectNumber(record, 'schema', 'society-observation.version', { integer: true, minimum: 1 });
   return checked<SocietyObservationVersionInfo>(record);
@@ -645,6 +750,121 @@ function card(value: unknown, path: string): SocietyResidentCard {
   return checked<SocietyResidentCard>(record);
 }
 
+function w1Layer(value: unknown): SocietyW1Layer {
+  const path = 'society-observation.w1';
+  const record = expectRecord(value, path);
+  expectArray(record, 'chains', path, (entry, entryPath) => {
+    const chain = expectRecord(entry, entryPath);
+    expectString(chain, 'id', entryPath, { nonEmpty: true });
+    optionalString(chain, 'label', entryPath);
+    expectArray(chain, 'commodities', entryPath, (commodity, commodityPath) => {
+      if (typeof commodity !== 'string' || commodity === '')
+        throw new Error(`invalid-contract:${commodityPath}:expected-non-empty-good`);
+      return commodity;
+    });
+    return chain;
+  });
+  expectArray(record, 'flows', path, (entry, entryPath) => {
+    const flow = expectRecord(entry, entryPath);
+    for (const key of ['from', 'to', 'commodity'] as const)
+      expectString(flow, key, entryPath, { nonEmpty: true });
+    expectNumber(flow, 'quantity', entryPath, { minimum: 0 });
+    expectEnum(flow, 'direction', entryPath, ['local', 'import', 'export'] as const);
+    return flow;
+  });
+  expectArray(record, 'enterprises', path, (entry, entryPath) => {
+    const enterprise = expectRecord(entry, entryPath);
+    expectString(enterprise, 'enterpriseId', entryPath, { nonEmpty: true });
+    optionalString(enterprise, 'displayName', entryPath);
+    expectEnum(enterprise, 'status', entryPath, [
+      'active',
+      'insolvent',
+      'closed',
+      'bankrupt',
+      'unknown',
+    ] as const);
+    optionalNumber(enterprise, 'cash', entryPath);
+    if (enterprise.inventory !== undefined)
+      expectArray(enterprise, 'inventory', entryPath, (line, linePath) => {
+        const row = expectRecord(line, linePath);
+        expectString(row, 'commodity', linePath, { nonEmpty: true });
+        expectNumber(row, 'quantity', linePath, { minimum: 0 });
+        return row;
+      });
+    for (const key of ['employees', 'memberIds', 'standingOrderIds'] as const) {
+      const list = enterprise[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list))
+        throw new Error(`invalid-contract:${entryPath}.${key}:expected-array`);
+      for (const [index, item] of list.entries())
+        if (typeof item !== 'string' || item === '')
+          throw new Error(`invalid-contract:${entryPath}.${key}[${index}]:expected-string`);
+    }
+    if (enterprise.pnl !== undefined) parseEnterprisePnlView(enterprise.pnl);
+    return enterprise;
+  });
+  expectArray(record, 'standingOrders', path, (entry, entryPath) => {
+    const order = expectRecord(entry, entryPath);
+    for (const key of ['orderId', 'buyerId', 'sellerId'] as const)
+      expectString(order, key, entryPath, { nonEmpty: true });
+    optionalString(order, 'commodity', entryPath, { nonEmpty: true });
+    expectEnum(order, 'status', entryPath, ['executed', 'stopped'] as const);
+    optionalString(order, 'stopReason', entryPath);
+    if (order.lastExecution !== undefined) {
+      const execution = expectRecord(order.lastExecution, `${entryPath}.lastExecution`);
+      for (const key of ['quantity', 'unitPrice', 'total'] as const)
+        expectNumber(execution, key, `${entryPath}.lastExecution`, { minimum: 0 });
+    }
+    return order;
+  });
+  expectArray(record, 'importSubstitution', path, (entry, entryPath) => {
+    const share = expectRecord(entry, entryPath);
+    expectString(share, 'commodity', entryPath, { nonEmpty: true });
+    expectArray(share, 'windows', entryPath, (window, windowPath) => {
+      const row = expectRecord(window, windowPath);
+      expectString(row, 'period', windowPath, { nonEmpty: true });
+      expectNumber(row, 'imported', windowPath, { minimum: 0 });
+      expectNumber(row, 'domestic', windowPath, { minimum: 0 });
+      expectNumber(row, 'importShare', windowPath, { minimum: 0, maximum: 1 });
+      return row;
+    });
+    return share;
+  });
+  expectArray(record, 'transfers', path, (entry, entryPath) => {
+    const transfer = expectRecord(entry, entryPath);
+    expectString(transfer, 'ruleId', entryPath, { nonEmpty: true });
+    expectEnum(transfer, 'transferKind', entryPath, ['superior-grant', 'remittance'] as const);
+    expectString(transfer, 'period', entryPath, { nonEmpty: true });
+    expectNumber(transfer, 'amount', entryPath, { minimum: 0 });
+    expectString(transfer, 'accountId', entryPath, { nonEmpty: true });
+    optionalString(transfer, 'householdId', entryPath, { nonEmpty: true });
+    return transfer;
+  });
+  expectArray(record, 'reportPeriods', path, (entry, entryPath) => {
+    const period = expectRecord(entry, entryPath);
+    expectString(period, 'period', entryPath, { nonEmpty: true });
+    rangeOf(period, entryPath);
+    for (const key of ['enterpriseIds', 'householdIds'] as const) {
+      const list = period[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list))
+        throw new Error(`invalid-contract:${entryPath}.${key}:expected-array`);
+      for (const [index, item] of list.entries())
+        if (typeof item !== 'string' || item === '')
+          throw new Error(`invalid-contract:${entryPath}.${key}[${index}]:expected-string`);
+    }
+    return period;
+  });
+  if (record.localProduction !== undefined)
+    expectArray(record, 'localProduction', path, (line, linePath) => {
+      const row = expectRecord(line, linePath);
+      expectString(row, 'commodity', linePath, { nonEmpty: true });
+      expectNumber(row, 'quantity', linePath, { minimum: 0 });
+      return row;
+    });
+  return checked<SocietyW1Layer>(record);
+}
+
 /**
  * Structural validation for an observation document. Throws `invalid-contract:<path>:<what>` on
  * the first problem; unknown properties are accepted.
@@ -659,6 +879,7 @@ export function parseSocietyObservationDocument(value: unknown): SocietyObservat
   moneyFlow(record.moneyFlow);
   brains(record.brains);
   const residents = expectArray(record, 'residents', 'society-observation', card);
+  if (record.w1 !== undefined) w1Layer(record.w1);
   const seen = new Set<string>();
   for (const [index, resident] of residents.entries()) {
     if (seen.has(resident.residentId))

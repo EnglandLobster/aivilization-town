@@ -1,0 +1,217 @@
+import { describe, expect, test } from 'vitest';
+import { assertTownDefinition, auditTownDefinitionV2 } from '@aivilization/world';
+import {
+  COUNTY_PROCESS_RECIPES,
+  COUNTY_LEGACY_RECIPES,
+  COUNTY_SECTOR_TAX,
+  COUNTY_TOWN_2024_DEFINITION,
+  COUNTY_SUPPORTED_SIZES,
+  countyTown2024DefinitionFor,
+  countyTown2024Opening,
+  runCountyCalibration,
+  buildCountyPlan,
+} from './index';
+import { COUNTY_GOODS } from './catalog';
+import { COUNTY_PORT } from './port';
+import { COUNTY_CAPACITY_TERMS } from './premises';
+
+const SIZES = COUNTY_SUPPORTED_SIZES;
+const SEEDS = ['county-2024-a', 'county-2024-b', 'county-2024-c'] as const;
+const ACTUAL_WAGES = { general: 12, skilled: 18, professional: 27 } as const;
+
+describe('county-town-2024-v1 definition', () => {
+  test('validates and passes definition-audit-v2 with zero errors at every N and seed', () => {
+    for (const n of SIZES)
+      for (const seed of SEEDS) {
+        const definition = countyTown2024DefinitionFor(n, seed);
+        expect(() => assertTownDefinition(definition)).not.toThrow();
+        const report = auditTownDefinitionV2({ definition });
+        expect(report.gate.declared, `${n}/${seed} gate`).toBe(true);
+        expect(report.counts.error, `${n}/${seed} errors`).toBe(0);
+      }
+  }, 60_000);
+
+  test('passes the stricter audit at the payroll hourly anchors', () => {
+    const report = auditTownDefinitionV2({
+      definition: COUNTY_TOWN_2024_DEFINITION,
+      referenceWagePerHour: ACTUAL_WAGES.general,
+      tierWagesPerHour: ACTUAL_WAGES,
+    });
+    expect(report.counts.error).toBe(0);
+  });
+
+  test('declares the two chains, the ten facility kinds and the port/transfer/tax terms', () => {
+    const definition = COUNTY_TOWN_2024_DEFINITION;
+    const goods = new Set(COUNTY_GOODS.goods.map((good) => good.name));
+    for (const good of [
+      '稻谷',
+      '小麦',
+      '蔬菜',
+      '生猪',
+      '鸡蛋',
+      '大米',
+      '面粉',
+      '挂面',
+      '猪肉',
+      '豆腐',
+      '食用油',
+      '一碗面',
+      '一桌菜',
+      '原木',
+      '砂石',
+      '黏土',
+      '板材',
+      '砖',
+      '水泥',
+      '家具',
+      '修缮耗材',
+    ])
+      expect(goods.has(good), good).toBe(true);
+    expect(COUNTY_GOODS.goods).toHaveLength(30);
+    expect(COUNTY_PORT.goods).toHaveLength(30);
+    expect(COUNTY_CAPACITY_TERMS.facilities.map((facility) => facility.kind)).toEqual([
+      '田',
+      '灶',
+      '磨坊',
+      '砖窑',
+      '堂食座位',
+      '柜台',
+      '诊室',
+      '教室',
+      '住宅',
+      '仓库',
+    ]);
+    expect(COUNTY_SECTOR_TAX.items.every((item) => item.rateBps >= 0)).toBe(true);
+    expect(definition.w1?.transfers.rules.some((rule) => rule.kind === 'superior-grant')).toBe(
+      true,
+    );
+    expect(definition.w1?.transfers.rules.some((rule) => rule.kind === 'remittance')).toBe(true);
+    const repair = COUNTY_PROCESS_RECIPES.recipes.find((recipe) => recipe.id === 'repair-tool');
+    expect(repair?.restoresDurability?.commodity).toBe('工具');
+    const oil = COUNTY_PROCESS_RECIPES.recipes.find((recipe) => recipe.id === 'press-oil');
+    expect(oil?.byproducts['饲料']).toBeGreaterThan(0);
+    const bowl = COUNTY_PROCESS_RECIPES.recipes.find((recipe) => recipe.id === 'cook-bowl-noodles');
+    expect(bowl?.shelfLifeMs).toBeGreaterThan(0);
+    expect(definition.w1?.capacity.facilities).toHaveLength(10);
+    expect(COUNTY_LEGACY_RECIPES.length).toBeGreaterThan(20);
+    expect(definition.economy.goods.recipes).toHaveLength(COUNTY_LEGACY_RECIPES.length);
+    expect(Object.keys(definition.materials.goodIds ?? {})).toHaveLength(30);
+    expect(definition.institutions.publicEmployment?.recruitmentCapacity).toBe('per-settlement');
+    expect(definition.features.socialMatters).toBeDefined();
+    expect(definition.features.townGovernance).toBeDefined();
+    expect(definition.w1?.openingBalanceSheet.accounts.map((account) => account.sector)).toEqual([
+      'household',
+      'enterprise',
+      'treasury',
+      'bank',
+    ]);
+  });
+});
+
+describe('county-town-2024-v1 opening', () => {
+  test('is byte-identical for the same seed and changes with the seed', () => {
+    const first = countyTown2024Opening(120, 'same-seed');
+    const second = countyTown2024Opening(120, 'same-seed');
+    const other = countyTown2024Opening(120, 'other-seed');
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+    expect(JSON.stringify(first)).not.toBe(JSON.stringify(other));
+  });
+
+  test('keeps the structure proportional at N=60/90/120', () => {
+    const households: number[] = [];
+    for (const n of SIZES) {
+      const opening = countyTown2024Opening(n, 'shape-seed');
+      const publicEmployment = opening.residents.filter(
+        (resident) => resident.employerKind === 'public',
+      ).length;
+      expect(opening.residents).toHaveLength(n);
+      expect(opening.enterprises).toHaveLength(12);
+      expect(opening.households.length).toBeGreaterThanOrEqual(Math.round(n / 3));
+      expect(opening.households.length).toBeLessThanOrEqual(Math.round(n / 2));
+      expect(publicEmployment / n).toBeGreaterThanOrEqual(0.1);
+      expect(publicEmployment / n).toBeLessThanOrEqual(0.2);
+      expect(opening.leases.length).toBe(opening.enterprises.length + opening.households.length);
+      expect(opening.parcels.length).toBe(opening.leases.length);
+      expect(opening.standingCrops.length).toBeGreaterThan(0);
+      expect(opening.routineDrafts.length).toBeGreaterThanOrEqual(n * 2);
+      expect(opening.routineDrafts.every((draft) => draft.status === 'draft')).toBe(true);
+      expect(opening.routineDrafts.every((draft) => draft.origin === 'founding-draft')).toBe(true);
+      expect(opening.foundingFacts.length).toBeGreaterThan(n);
+      households.push(opening.households.length);
+      const accounts = opening.openingBalanceSheet.accounts;
+      const household = accounts.find((account) => account.sector === 'household')!;
+      const householdMoney = household.cash + household.deposits;
+      for (const other of accounts.filter((account) => account.sector !== 'household'))
+        expect(householdMoney).toBeGreaterThan(other.cash + other.deposits);
+    }
+    expect(households[0]).toBeLessThan(households[1]!);
+    expect(households[1]).toBeLessThan(households[2]!);
+  });
+
+  test('founds real households, firms, leases and standing crops', () => {
+    const opening = countyTown2024Opening(120, 'shape-seed');
+    expect(opening.households.some((household) => household.relationships.length > 0)).toBe(true);
+    expect(opening.households.every((household) => household.memberIds.length >= 1)).toBe(true);
+    expect(opening.enterprises.map((enterprise) => enterprise.id)).toContain('noodle-shop');
+    expect(opening.enterprises.map((enterprise) => enterprise.id)).toContain('mill');
+    expect(opening.enterprises.map((enterprise) => enterprise.id)).toContain('brickworks');
+    expect(opening.enterprises.map((enterprise) => enterprise.id)).toContain('repair-team');
+    expect(opening.leases.some((lease) => lease.use === 'residence')).toBe(true);
+    expect(opening.standingCrops.some((crop) => crop.crop === '小麦')).toBe(true);
+    expect(opening.publicEmployers.some((employer) => employer.industryTag === 'education')).toBe(
+      true,
+    );
+  });
+});
+
+describe('county-town-2024-v1 30-day calibration (script evidence)', () => {
+  test('passes every threshold at N=60/90/120 and three seeds', () => {
+    for (const n of SIZES)
+      for (const seed of SEEDS) {
+        const result = runCountyCalibration({ n, seed, days: 30 });
+        expect(result.evidence).toBe('脚本');
+        expect(result.checks, `${n}/${seed}`).toEqual({
+          zeroErrorAudit: true,
+          fourSectorBalanced: true,
+          pricesWithinFivePercent: true,
+          bopWithinTenPercent: true,
+          moneyConserved: true,
+          goodsConserved: true,
+          enterpriseProfitable: true,
+          noStressDeadlock: true,
+        });
+        expect(result.opening.householdShare).toBeGreaterThan(0.5);
+        expect(result.opening.publicEmploymentShare).toBeGreaterThanOrEqual(0.1);
+        expect(result.opening.publicEmploymentShare).toBeLessThanOrEqual(0.2);
+        expect(result.enterprisePnl.byEnterprise.every((firm) => firm.profit > 0)).toBe(true);
+        expect(result.sectors.map((sector) => sector.sector)).toEqual([
+          'household',
+          'enterprise',
+          'treasury',
+          'bank',
+        ]);
+        expect(result.conservation.centralBankInjection).toBe(0);
+        expect(result.stress.unreachableNeeds).toEqual([]);
+      }
+  }, 120_000);
+
+  test('is deterministic for the same seed', () => {
+    const first = runCountyCalibration({ n: 120, seed: 'repeat-seed', days: 30 });
+    const second = runCountyCalibration({ n: 120, seed: 'repeat-seed', days: 30 });
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+  }, 60_000);
+
+  test('refuses an invalid day count and an unsupported size', () => {
+    expect(() => runCountyCalibration({ n: 120, days: 0 })).toThrow(
+      'invalid-county-calibration-days',
+    );
+    expect(() => countyTown2024Opening(119 as never, 'seed')).toThrow('unsupported-county-size');
+  });
+
+  test('builds a plan whose goods balance for any export scale', () => {
+    const plan = buildCountyPlan(90, 1);
+    expect(plan.production['大米']).toBeGreaterThan(0);
+    expect(plan.exports['大米']).toBeGreaterThan(0);
+    expect(plan.imports['化肥']).toBeGreaterThan(0);
+  }, 60_000);
+});

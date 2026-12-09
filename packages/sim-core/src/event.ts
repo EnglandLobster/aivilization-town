@@ -182,7 +182,7 @@ export type CoreEventType =
   | 'AgentOwnershipDeparted'
   | 'AgentOwnershipArrived';
 
-export type EventEnvelope<TType extends string = CoreEventType, TPayload = unknown> = {
+export type EventEnvelope<TType extends string = string, TPayload = unknown> = {
   readonly id: EventId;
   readonly simulationId: SimulationId;
   readonly partitionKey?: PartitionKey;

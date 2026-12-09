@@ -163,6 +163,10 @@ const TABLES: Record<string, string> = {
   // step 6a: the resident generator's parameters as data (new export; the generator and its
   // version moved to world, townPopulation.ts)
   V0_RESIDENT_POPULATION: '4cf4284a4532aa2a031400afacf474a9b167b813277034d725f652aafae420b7',
+  // W1 Track F: the county slice exposes exactly its canonical definition and process catalog.
+  // Both are new exports; no v0 value moved.
+  COUNTY_TOWN_2024_DEFINITION: 'c15b89eb1b0fce7c0c19e7ef796c9eeaad45e13675a7d503e43580978ae1871e',
+  COUNTY_PROCESS_RECIPES: 'ce449b9333b8dc9680caec5029aca42f3a4026fe7c2712193b5f0b22727bb84d',
 };
 
 describe('v0 content tables are byte-stable', () => {

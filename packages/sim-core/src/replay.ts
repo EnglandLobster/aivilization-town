@@ -1,6 +1,4 @@
-import type { EventEnvelope } from './event';
-
-export function replayEvents<TProjection, TEvent extends EventEnvelope>(
+export function replayEvents<TProjection, TEvent extends { readonly sequence: number }>(
   initialProjection: TProjection,
   events: readonly TEvent[],
   apply: (projection: TProjection, event: TEvent) => TProjection,

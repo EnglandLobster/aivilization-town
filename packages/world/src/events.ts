@@ -110,6 +110,7 @@ import type { TownBulletin } from './bulletin';
 import type { WorldSocialMatterState } from './matters';
 import type { WorldPetitionState } from './petition';
 import type { ConflictGrievance, WorldConflictRecord } from './conflict';
+import type { W1EventPayloadByType } from './w1Events';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
 export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
@@ -2151,7 +2152,7 @@ export type WorldEventPayloadByType = {
   readonly InterventionRecorded: InterventionRecordedPayload;
   readonly AgentOwnershipDeparted: AgentOwnershipDepartedPayload;
   readonly AgentOwnershipArrived: AgentOwnershipArrivedPayload;
-};
+} & W1EventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

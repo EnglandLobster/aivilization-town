@@ -18,6 +18,7 @@ import type {
   ObservationPledgeFact,
 } from '@aivilization/observability';
 import type { OpenSocietyState } from '../../types';
+import { partyOf } from './parties';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -54,6 +55,8 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'BatchSpoiled',
   'StandingOrderExecuted',
   'StandingOrderStopped',
+  'StandingOrderChanged',
+  'DiningServiceServed',
   'LeaseSigned',
   'LeaseTransferred',
   'LeaseRentDue',
@@ -61,6 +64,13 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'PledgeRegistered',
   'PledgeReleased',
   'PledgeDefaultTransferred',
+  'SkillTierPracticeRecorded',
+  'SkillTierQualificationGranted',
+  'SkillTierQualificationRevoked',
+  'BilateralLoanIssued',
+  'BilateralLoanPaid',
+  'BilateralLoanBreached',
+  'BilateralLoanDefaulted',
   'PortTradeSettledV3',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -166,6 +176,29 @@ function batchSpoiled(input: W1TranslateInput): W1TranslateResult {
     quantity: quantity > 0 ? quantity : 0,
     ...(batchId === undefined ? {} : { batchId }),
     ...(processId === undefined ? {} : { processId }),
+  };
+  return { recognized: true, facts: [fact] };
+}
+
+/** A served meal is a domestic sale consumed on the spot; it is one `trade` fact. */
+function diningService(input: W1TranslateInput): W1TranslateResult {
+  const sellerId = str(input.payload.sellerId);
+  const customerId = str(input.payload.customerId);
+  const commodity = str(input.payload.commodity);
+  if (sellerId === undefined || customerId === undefined || commodity === undefined)
+    return missing(true);
+  const locationId = str(input.payload.seatStationId);
+  const fact: W1FactInput = {
+    kind: 'trade',
+    buyer: partyOf(input.state, customerId),
+    seller: partyOf(input.state, sellerId),
+    commodity,
+    quantity: num(input.payload.quantity),
+    total: num(input.payload.total),
+    currency: input.currency,
+    insideTown: true,
+    venue: 'other',
+    ...(locationId === undefined ? {} : { locationId }),
   };
   return { recognized: true, facts: [fact] };
 }
@@ -360,6 +393,12 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
     case 'StandingOrderExecuted':
     case 'StandingOrderStopped':
       return standingOrder(input, type);
+    case 'StandingOrderChanged':
+      // The written status/revision is order state, not an observation fact; executions and stops
+      // carry the facts the viewer shows.
+      return empty(true);
+    case 'DiningServiceServed':
+      return diningService(input);
     case 'LeaseSigned':
     case 'LeaseTransferred':
     case 'LeaseRentDue':
@@ -370,6 +409,17 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
       return pledge(input, type);
     case 'PledgeDefaultTransferred':
       return defaultTransfer(input);
+    case 'SkillTierPracticeRecorded':
+    case 'SkillTierQualificationGranted':
+    case 'SkillTierQualificationRevoked':
+    case 'BilateralLoanIssued':
+    case 'BilateralLoanPaid':
+    case 'BilateralLoanBreached':
+    case 'BilateralLoanDefaulted':
+      // Qualifications and loans have no neutral observation fact family yet. They are understood
+      // (and therefore not reported as an ACL gap); their money movement is a domestic transfer
+      // carried by the accounting stream, and their pledge default is `PledgeDefaultTransferred`.
+      return empty(true);
     case 'PortTradeSettledV3':
       return portTrade(input);
     case 'DefinitionTransferPosted':

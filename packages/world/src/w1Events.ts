@@ -306,6 +306,11 @@ export type W1EventPayloadByType = {
   readonly StandingOrderChanged: StandingOrderChangedPayload;
   readonly DiningServiceServed: DiningServiceServedPayload;
   readonly ReportPeriodClosed: ReportPeriodClosedPayload;
+  readonly LeaseSigned: LeaseEventPayload;
+  readonly LeaseTransferred: LeaseEventPayload;
+  readonly LeaseRentDue: LeaseEventPayload;
+  readonly LeaseBreached: LeaseEventPayload;
+  readonly SectorTaxCharged: SectorTaxChargedPayload;
 };
 
 export type W1EventOf<TType extends keyof W1EventPayloadByType> = EventEnvelope<

@@ -166,6 +166,7 @@ import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regi
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
 import { cowRecord, cowSet } from './projectionDraft';
+import { applyW1ProjectionEvent } from './w1Applier';
 
 export type WorldRegionalServiceQualityState = {
   readonly service: 'education' | 'healthcare';
@@ -1208,6 +1209,10 @@ export function applyWorldEventWithPrincipalAuthority(
   event: WorldEvent,
   collective?: PrincipalCollectivePort,
 ): WorldProjection {
+  // W1 facts (RFC §7): an event no town recorded before W1 can never appear in a legacy replay,
+  // so joining the union and dispatching here leaves every pre-W1 state and journal byte identical.
+  const w1 = applyW1ProjectionEvent(sourceProjection, event);
+  if (w1 !== undefined) return w1;
   const safeguards = applyTownSafeguardsProjection(sourceProjection, event);
   if (safeguards) return safeguards;
   const autoConfirmed = applyResidentOrdersAutoConfirmedProjection(sourceProjection, event);

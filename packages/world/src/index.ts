@@ -41,6 +41,8 @@ export * from './residentRest';
 export * from './residentTimeSettlement';
 export * from './worldEventBatch';
 export * from './w1Events';
+export * from './w1Ports';
+export * from './w1Applier';
 export * from './w1Terms';
 export * from './ports';
 export * from './processSessionPort';

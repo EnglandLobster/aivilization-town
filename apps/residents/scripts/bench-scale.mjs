@@ -49,6 +49,7 @@ import {
   planResidentRound,
   postRoundAdvanceMs,
   residentIds,
+  TOWN_DEFINITION_V0,
   townV2LifeFeatures,
   verifyOpenSocietyJournal,
 } from '@aivilization/worker';
@@ -87,10 +88,28 @@ const { values } = parseArgs({
     'no-genesis': { type: 'boolean', default: false },
     out: { type: 'string' },
     label: { type: 'string' },
+    // A definition-declared town bound (scale.capacity); absent keeps the v0 bound of 2,000.
+    capacity: { type: 'string' },
   },
 });
 const count = Number(values.count);
 const simDays = Number(values.days);
+// A controlled run above the v0 bound must come from a definition that declares the capacity:
+// the manifest refuses the count otherwise (RFC W1 D15).
+const capacity = values.capacity === undefined ? undefined : Number(values.capacity);
+const definition =
+  capacity === undefined
+    ? undefined
+    : {
+        ...TOWN_DEFINITION_V0,
+        scale: {
+          ...(TOWN_DEFINITION_V0.scale ?? {}),
+          capacity: {
+            districtMaxResidents: Math.min(capacity, 200),
+            townMaxResidents: capacity,
+          },
+        },
+      };
 const growTo = values['grow-to'] === undefined ? undefined : Number(values['grow-to']);
 // Room to grow: town-districts-v1 has 100 homes per district.
 const districts =
@@ -159,6 +178,7 @@ try {
     profile: values.profile,
     count,
     initialization: 'settled',
+    ...(definition === undefined ? {} : { definition }),
     ...(values.life
       ? { ...townV2LifeFeatures(districts ?? 1), publicRegistries: true, marketStreet: true }
       : {}),

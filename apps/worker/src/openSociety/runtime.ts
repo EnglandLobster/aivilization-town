@@ -1371,6 +1371,11 @@ export class OpenSocietyRuntime {
     this.settleOutsideMarket();
     const events: WorldEvent[] = [];
     let working = this.state;
+    // One advance's time steps share the full-table copies: a table copied for the first step is
+    // the one later steps write into. A body's death probes different end instants from the same
+    // pre-step state (see `firstDeathInstant`), so a town with vitality keeps per-step copies.
+    const stepTables =
+      this.state.world.residentVitality === undefined ? new WeakSet<object>() : undefined;
     const requested = working.world.clock.now + deltaMs;
     if (!Number.isSafeInteger(requested)) return this.failure('invalid-time-target');
     // An advance ends at the next arrival boundary, so arrivals are decided on the world at it.
@@ -1487,7 +1492,7 @@ export class OpenSocietyRuntime {
             commandType: 'AdvanceSimulationTime',
             payload: { deltaMs: to - before.world.clock.now },
           });
-          return { step, after: applyTimeStep(before, { worldEvents: step }) };
+          return { step, after: applyTimeStep(before, { worldEvents: step }, stepTables) };
         };
         let stepped = stepTo(until);
         // resident-vitality-v1: a body dies at the first millisecond its health is 0. Health only

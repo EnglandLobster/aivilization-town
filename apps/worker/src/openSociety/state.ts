@@ -1,7 +1,11 @@
 import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
 import { principalReplayAuthority } from './principalCollectiveAuthority';
-import { applyWorldEventWithPrincipalAuthority } from '@aivilization/world';
+import {
+  applyWorldEventWithPrincipalAuthority,
+  beginProjectionDraft,
+  endProjectionDraft,
+} from '@aivilization/world';
 import { assertResourceControlPolicy } from '@aivilization/authority';
 import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
 import { applySharedRecordsEvent, emptySharedRecordsState } from '@aivilization/information';
@@ -282,17 +286,25 @@ function applyUnorderedSocietyEffects(
   let balanceOfPayments = state.balanceOfPayments;
   const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
-  for (const event of effects.worldEvents ?? []) {
-    if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
-    const before = world;
-    world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
-    worldSequence = event.sequence;
-    if (balanceOfPayments !== undefined)
-      balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
-        event,
-        before,
-        after: world,
-      });
+  // One copy-on-write draft for every world event in this commit: the first touch of a table
+  // copies it, later events write into that copy, and the draft is dropped here. A rejection
+  // discards it without touching the committed state or a snapshot (RFC W1 D15).
+  const worldDraft = beginProjectionDraft();
+  try {
+    for (const event of effects.worldEvents ?? []) {
+      if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
+      const before = world;
+      world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
+      worldSequence = event.sequence;
+      if (balanceOfPayments !== undefined)
+        balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
+          event,
+          before,
+          after: world,
+        });
+    }
+  } finally {
+    endProjectionDraft(worldDraft);
   }
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
@@ -449,10 +461,28 @@ function pendingReminders(
 }
 const acted = (turn: ResidentTurn | undefined) =>
   turn !== undefined && turn.status !== 'running' && !turn.requeued ? 1 : 0;
+/** The turn ids a table holds for one resident; built once per table object. */
+const turnsByActor = new WeakMap<object, ReadonlyMap<string, readonly string[]>>();
+function turnIdsOf(
+  turns: Readonly<Record<string, ResidentTurn>>,
+  actorId: string,
+): readonly string[] {
+  const cached = turnsByActor.get(turns);
+  if (cached !== undefined) return cached.get(actorId) ?? [];
+  const grouped = new Map<string, string[]>();
+  for (const [id, turn] of Object.entries(turns)) {
+    const ids = grouped.get(turn.actorId);
+    if (ids === undefined) grouped.set(turn.actorId, [id]);
+    else ids.push(id);
+  }
+  turnsByActor.set(turns, grouped);
+  return grouped.get(actorId) ?? [];
+}
 /**
  * Merges changed turns, counts acted opportunities, and drops every turn its resident no longer
  * refers to (as `activeTurnId` or `lastFinishedTurnId`), so the table holds at most two turns per
  * resident. Only a resident's active turn is ever changed, so a dropped turn never comes back.
+ * A changed resident's own ids come from the per-resident index, never a scan of the whole table.
  */
 function referencedTurns(
   state: OpenSocietyState,
@@ -468,12 +498,10 @@ function referencedTurns(
     actedOpportunities += acted(turn) - acted(turns[turn.id]);
     writable()[turn.id] = turn;
   }
+  const changedActors = new Set((effects.residents ?? []).map(({ actorId }) => actorId));
   const candidates = [
     ...(effects.turns ?? []).map((turn) => turn.id),
-    ...(effects.residents ?? []).flatMap(({ actorId }) => [
-      state.residents[actorId]?.activeTurnId,
-      state.residents[actorId]?.lastFinishedTurnId,
-    ]),
+    ...[...changedActors].flatMap((actorId) => turnIdsOf(state.turns, actorId)),
   ];
   for (const id of candidates) {
     const turn = id === undefined ? undefined : turns[id];

@@ -165,6 +165,7 @@ import { applyPublicCourtsSettledProjection, applyResidentCourtProjection } from
 import { applyRegionalLandValueProjectionEvent } from './projectionReducers/regionalLandValue';
 import { applyRegionalServiceQualityProjectionEvent } from './projectionReducers/serviceQuality';
 import { applyGovernanceProjectionEvent } from './projectionReducers/governance';
+import { cowRecord, cowSet } from './projectionDraft';
 
 export type WorldRegionalServiceQualityState = {
   readonly service: 'education' | 'healthcare';
@@ -1374,38 +1375,37 @@ function applyWorldEventUnobserved(
           );
         }
       }
+      const agents = cowRecord('agents', projection.agents);
+      agents[event.payload.agentId] = {
+        agentId: event.payload.agentId,
+        ...initialState,
+        physiology: { ...initialState.physiology },
+        inventory: { ...initialState.inventory },
+        registration: {
+          registrationId: event.payload.registrationId,
+          policyVersion: event.payload.policyVersion,
+          creatorId: event.payload.creatorId,
+          source: event.payload.source,
+          displayName: event.payload.displayName,
+          registeredAt: event.occurredAt,
+          provenance: 'post-bootstrap-command',
+          ...(event.payload.migrationArrival === undefined
+            ? {}
+            : { migrationArrival: { ...event.payload.migrationArrival } }),
+          ...(event.payload.humanAttribution === undefined
+            ? {}
+            : {
+                humanAttribution: {
+                  ...event.payload.humanAttribution,
+                  principalRoles: [...event.payload.humanAttribution.principalRoles],
+                },
+              }),
+        },
+      };
       return applyMoneyTransferToSupply(
         {
           ...projection,
-          agents: {
-            ...projection.agents,
-            [event.payload.agentId]: {
-              agentId: event.payload.agentId,
-              ...initialState,
-              physiology: { ...initialState.physiology },
-              inventory: { ...initialState.inventory },
-              registration: {
-                registrationId: event.payload.registrationId,
-                policyVersion: event.payload.policyVersion,
-                creatorId: event.payload.creatorId,
-                source: event.payload.source,
-                displayName: event.payload.displayName,
-                registeredAt: event.occurredAt,
-                provenance: 'post-bootstrap-command',
-                ...(event.payload.migrationArrival === undefined
-                  ? {}
-                  : { migrationArrival: { ...event.payload.migrationArrival } }),
-                ...(event.payload.humanAttribution === undefined
-                  ? {}
-                  : {
-                      humanAttribution: {
-                        ...event.payload.humanAttribution,
-                        principalRoles: [...event.payload.humanAttribution.principalRoles],
-                      },
-                    }),
-              },
-            },
-          },
+          agents,
         },
         {
           transactionId: event.id,
@@ -2268,14 +2268,10 @@ function applyWorldEventUnobserved(
         p.beneficiaryNextBalance !== checked.beneficiaryAfter
       )
         throw new Error('invalid-household-care-transfer');
-      return {
-        ...projection,
-        agents: {
-          ...projection.agents,
-          [p.payerId]: { ...payer, balance: p.payerNextBalance },
-          [p.beneficiaryId]: { ...beneficiary, balance: p.beneficiaryNextBalance },
-        },
-      };
+      const agents = cowRecord('agents', projection.agents);
+      agents[p.payerId] = { ...payer, balance: p.payerNextBalance };
+      agents[p.beneficiaryId] = { ...beneficiary, balance: p.beneficiaryNextBalance };
+      return { ...projection, agents };
     }
     case 'MedicalTreatmentCharged':
       return updateAgent(
@@ -3193,15 +3189,18 @@ function applyWorldEventUnobserved(
           `cannot replay ownership departure for unknown agent ${event.payload.agentId}`,
         );
       }
-      const agents = { ...projection.agents };
+      const agents = cowRecord('agents', projection.agents);
       delete agents[event.payload.agentId];
       const transitByAgent = { ...(projection.transitByAgent ?? {}) };
       delete transitByAgent[event.payload.agentId];
-      const activityTimeByAgent = { ...projection.activityTimeByAgent };
+      const activityTimeByAgent = cowRecord('activityTimeByAgent', projection.activityTimeByAgent);
       delete activityTimeByAgent[event.payload.agentId];
       const timeSettlementByAgent = { ...(projection.timeSettlementByAgent ?? {}) };
       delete timeSettlementByAgent[event.payload.agentId];
-      const physiologicalDistressByAgent = { ...projection.physiologicalDistressByAgent };
+      const physiologicalDistressByAgent = cowRecord(
+        'physiologicalDistressByAgent',
+        projection.physiologicalDistressByAgent,
+      );
       delete physiologicalDistressByAgent[event.payload.agentId];
       const circulatingBalanceTransferred = event.payload.circulatingBalanceTransferred ?? 0;
       assertOwnershipCirculatingBalance({
@@ -3281,55 +3280,54 @@ function applyWorldEventUnobserved(
         ...(projection.conflictRecords === undefined && event.payload.conflictRecords === undefined
           ? {}
           : { conflictRecords }),
-        agents: {
-          ...projection.agents,
-          [event.payload.agentId]: {
-            agentId: event.payload.agentId,
-            locationId: state.locationId,
-            ...(state.residenceLocationId === undefined
-              ? {}
-              : { residenceLocationId: state.residenceLocationId }),
-            physiology: { ...state.physiology },
-            educationScore: state.educationScore,
-            balance: state.balance,
-            residentialTier: state.residentialTier,
-            job: state.job,
-            inventory: { ...state.inventory },
-            ...(state.durableGoods === undefined
-              ? {}
-              : { durableGoods: state.durableGoods.map((lot) => ({ ...lot })) }),
-            ...(state.upkeepArrears === undefined ? {} : { upkeepArrears: state.upkeepArrears }),
-            ...(state.wellbeing === undefined ? {} : { wellbeing: state.wellbeing }),
-            ...(state.lifeStage === undefined ? {} : { lifeStage: state.lifeStage }),
-            ...(state.retiredAtMs === undefined ? {} : { retiredAtMs: state.retiredAtMs }),
-            ...(state.registeredAtMs === undefined ? {} : { registeredAtMs: state.registeredAtMs }),
-            ...(state.educationLevel === undefined ? {} : { educationLevel: state.educationLevel }),
-            ...(state.educationTrack === undefined ? {} : { educationTrack: state.educationTrack }),
-            ...(state.examAttempts === undefined ? {} : { examAttempts: state.examAttempts }),
-            ...(state.registration === undefined
-              ? {}
-              : {
-                  registration: {
-                    ...state.registration,
-                    ...(state.registration.humanAttribution === undefined
-                      ? {}
-                      : {
-                          humanAttribution: {
-                            ...state.registration.humanAttribution,
-                            principalRoles: [...state.registration.humanAttribution.principalRoles],
-                          },
-                        }),
-                  },
-                }),
-          },
-        },
+        agents: cowSet('agents', projection.agents, event.payload.agentId, {
+          agentId: event.payload.agentId,
+          locationId: state.locationId,
+          ...(state.residenceLocationId === undefined
+            ? {}
+            : { residenceLocationId: state.residenceLocationId }),
+          physiology: { ...state.physiology },
+          educationScore: state.educationScore,
+          balance: state.balance,
+          residentialTier: state.residentialTier,
+          job: state.job,
+          inventory: { ...state.inventory },
+          ...(state.durableGoods === undefined
+            ? {}
+            : { durableGoods: state.durableGoods.map((lot) => ({ ...lot })) }),
+          ...(state.upkeepArrears === undefined ? {} : { upkeepArrears: state.upkeepArrears }),
+          ...(state.wellbeing === undefined ? {} : { wellbeing: state.wellbeing }),
+          ...(state.lifeStage === undefined ? {} : { lifeStage: state.lifeStage }),
+          ...(state.retiredAtMs === undefined ? {} : { retiredAtMs: state.retiredAtMs }),
+          ...(state.registeredAtMs === undefined ? {} : { registeredAtMs: state.registeredAtMs }),
+          ...(state.educationLevel === undefined ? {} : { educationLevel: state.educationLevel }),
+          ...(state.educationTrack === undefined ? {} : { educationTrack: state.educationTrack }),
+          ...(state.examAttempts === undefined ? {} : { examAttempts: state.examAttempts }),
+          ...(state.registration === undefined
+            ? {}
+            : {
+                registration: {
+                  ...state.registration,
+                  ...(state.registration.humanAttribution === undefined
+                    ? {}
+                    : {
+                        humanAttribution: {
+                          ...state.registration.humanAttribution,
+                          principalRoles: [...state.registration.humanAttribution.principalRoles],
+                        },
+                      }),
+                },
+              }),
+        }),
         ...(event.payload.activityTime === undefined
           ? {}
           : {
-              activityTimeByAgent: {
-                ...projection.activityTimeByAgent,
-                [event.payload.agentId]: { ...event.payload.activityTime },
-              },
+              activityTimeByAgent: cowSet(
+                'activityTimeByAgent',
+                projection.activityTimeByAgent,
+                event.payload.agentId,
+                { ...event.payload.activityTime },
+              ),
             }),
         ...(event.payload.lastTimeSettledAt === undefined
           ? {}
@@ -3342,13 +3340,15 @@ function applyWorldEventUnobserved(
         ...(event.payload.physiologicalDistress === undefined
           ? {}
           : {
-              physiologicalDistressByAgent: {
-                ...projection.physiologicalDistressByAgent,
-                [event.payload.agentId]: {
+              physiologicalDistressByAgent: cowSet(
+                'physiologicalDistressByAgent',
+                projection.physiologicalDistressByAgent,
+                event.payload.agentId,
+                {
                   ...event.payload.physiologicalDistress,
                   lowAxes: [...event.payload.physiologicalDistress.lowAxes],
                 },
-              },
+              ),
             }),
       };
     }
@@ -3509,13 +3509,15 @@ function applyAgentActivityTimeCommitment(
   }
   return {
     ...projection,
-    activityTimeByAgent: {
-      ...projection.activityTimeByAgent,
-      [payload.agentId]: {
+    activityTimeByAgent: cowSet(
+      'activityTimeByAgent',
+      projection.activityTimeByAgent,
+      payload.agentId,
+      {
         ...payload,
         committedAt: event.occurredAt,
       },
-    },
+    ),
   };
 }
 
@@ -3939,10 +3941,7 @@ function updateAgent(
 
   return {
     ...projection,
-    agents: {
-      ...projection.agents,
-      [agentId]: update(current),
-    },
+    agents: cowSet('agents', projection.agents, agentId, update(current)),
   };
 }
 
@@ -3957,10 +3956,7 @@ function updateEnterprise(
   }
   return {
     ...projection,
-    enterprises: {
-      ...projection.enterprises,
-      [enterpriseId]: update(current),
-    },
+    enterprises: cowSet('enterprises', projection.enterprises, enterpriseId, update(current)),
   };
 }
 
@@ -4038,17 +4034,20 @@ function applyAgentDeparture(
   if (agent === undefined) {
     throw new Error(`cannot replay departure of unknown agent ${agentId}`);
   }
-  const agents = { ...projection.agents };
+  const agents = cowRecord('agents', projection.agents);
   delete agents[agentId];
   const transitByAgent = { ...(projection.transitByAgent ?? {}) };
   delete transitByAgent[agentId];
   const timeSettlementByAgent = { ...(projection.timeSettlementByAgent ?? {}) };
   delete timeSettlementByAgent[agentId];
-  const activityTimeByAgent = { ...projection.activityTimeByAgent };
+  const activityTimeByAgent = cowRecord('activityTimeByAgent', projection.activityTimeByAgent);
   delete activityTimeByAgent[agentId];
-  const physiologicalDistressByAgent = { ...projection.physiologicalDistressByAgent };
+  const physiologicalDistressByAgent = cowRecord(
+    'physiologicalDistressByAgent',
+    projection.physiologicalDistressByAgent,
+  );
   delete physiologicalDistressByAgent[agentId];
-  const moodByAgent = { ...(projection.moodByAgent ?? {}) };
+  const moodByAgent = cowRecord('moodByAgent', projection.moodByAgent ?? {});
   delete moodByAgent[agentId];
   const departed: WorldProjection = {
     ...projection,

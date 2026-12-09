@@ -1,4 +1,5 @@
 import { assertResidentMaterialInterruption } from '../residentMaterials';
+import { cowRecord } from '../projectionDraft';
 import { decodePrincipalMaterialOperation } from '../materialCommandCodec';
 import { worldPrincipalAvailable } from '../resourcePrincipalAuthority';
 import type { PrincipalCollectivePort } from '../principalCollectivePort';
@@ -74,8 +75,8 @@ export function applyMaterialsProjection(
       throw Error('principal-reservation-beneficiary-unavailable');
   }
   const result = applyMaterialCommit(w.materials, e.payload.events),
-    agents = { ...w.agents },
-    activityTimeByAgent = { ...w.activityTimeByAgent };
+    agents = cowRecord('agents', w.agents),
+    activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent);
   const body = e.payload.elapsedBody;
   if (w.productiveEmployment && !body && result.efforts.some((v) => v.workMs > 0))
     throw Error('productive-work-needs-body-proof');

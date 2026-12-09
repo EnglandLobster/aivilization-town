@@ -1,4 +1,5 @@
 import { effectiveController, sameController } from '@aivilization/authority';
+import { cowSet } from '../projectionDraft';
 import {
   calculateCirculatingMoneyDelta,
   createMoneyTransfer,
@@ -57,7 +58,10 @@ export function applyTownFacilitiesProjection(
     )
   )
     throw Error('facility-use-payment-proof-mismatch');
-  const agents = { ...w.agents, [p.userId]: { ...user, balance: user.balance - p.amount } };
+  const agents = cowSet('agents', w.agents, p.userId, {
+    ...user,
+    balance: user.balance - p.amount,
+  });
   let { enterprises, treasury } = w;
   if (p.payee.kind === 'resident') {
     const payee = agents[p.payee.id];
@@ -71,10 +75,12 @@ export function applyTownFacilitiesProjection(
       p.enterprise.amount !== p.amount
     )
       throw Error('facility-use-payee-missing');
-    enterprises = {
-      ...w.enterprises,
-      [p.payee.id]: applyEnterpriseDomainEvent(enterprise, p.enterprise),
-    };
+    enterprises = cowSet(
+      'enterprises',
+      w.enterprises,
+      p.payee.id,
+      applyEnterpriseDomainEvent(enterprise, p.enterprise),
+    );
   } else {
     if (treasury === undefined || p.enterprise) throw Error('facility-use-payee-missing');
     treasury += p.amount;

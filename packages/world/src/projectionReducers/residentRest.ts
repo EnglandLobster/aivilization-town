@@ -1,4 +1,5 @@
 import { assertResidentDepartureActivitySource } from '../residentDepartureActivitySource';
+import { cowSet } from '../projectionDraft';
 import { applyResidentRestEvent, emptyResidentRestState } from '@aivilization/society';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
@@ -50,13 +51,10 @@ export function applyResidentRestProjection(
   return {
     ...w,
     residentRest,
-    activityTimeByAgent: {
-      ...w.activityTimeByAgent,
-      [s.actorId]: {
-        ...reservation,
-        availableAt: s.settledAt,
-        durationSeconds: s.elapsedMs / 1000,
-      },
-    },
+    activityTimeByAgent: cowSet('activityTimeByAgent', w.activityTimeByAgent, s.actorId, {
+      ...reservation,
+      availableAt: s.settledAt,
+      durationSeconds: s.elapsedMs / 1000,
+    }),
   };
 }

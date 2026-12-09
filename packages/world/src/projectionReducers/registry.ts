@@ -8,6 +8,8 @@
  * (copy-on-write within the commit). No I/O, no clock, no randomness.
  */
 
+import { cowRecord } from '../projectionDraft';
+
 /** A slice of state keyed by entity id. */
 export type EntitySlice<State> = Readonly<Record<string, State>>;
 
@@ -52,7 +54,7 @@ export function createReducerRegistry<Slice, Event>(options: {
         for (const id of touched) {
           const value = reducer.apply(slice[id], event);
           if (value === undefined) continue;
-          next ??= { ...slice };
+          next ??= cowRecord(`registry:${reducer.key}`, slice);
           next[id] = value;
         }
         if (next !== undefined) current = options.replaceState(current, next);

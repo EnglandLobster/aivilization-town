@@ -4,6 +4,7 @@ import {
   commonAccountNextBalance,
   type CommonAccountsState,
 } from '@aivilization/economy';
+import { cowRecord } from '../projectionDraft';
 import { applyEnterpriseDomainEvent } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
 import type { WorldEvent } from '../events';
@@ -17,8 +18,8 @@ export function applyCommonAccountsProjection(
   let state: CommonAccountsState | undefined = w.commonAccounts;
   for (const event of e.payload.events) state = applyCommonAccountEvent(state, event);
   if (!state) throw new Error('missing-common-accounts-state');
-  const agents = { ...w.agents },
-    enterprises = { ...w.enterprises };
+  const agents = cowRecord('agents', w.agents),
+    enterprises = cowRecord('enterprises', w.enterprises);
   let treasury = w.treasury;
   const commonDelta: Record<string, number> = {},
     enterpriseDelta: Record<string, number> = {};

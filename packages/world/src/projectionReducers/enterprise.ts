@@ -1,4 +1,5 @@
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
+import { cowSet } from '../projectionDraft';
 import {
   assertMoneySupplyDelta,
   createAccountingTransaction,
@@ -43,9 +44,11 @@ export function applyEnterpriseProjectionEvent(
       return updateAgent(
         {
           ...projection,
-          enterprises: {
-            ...projection.enterprises,
-            [event.payload.enterpriseId]: applyEnterpriseDomainEvent(undefined, {
+          enterprises: cowSet(
+            'enterprises',
+            projection.enterprises,
+            event.payload.enterpriseId,
+            applyEnterpriseDomainEvent(undefined, {
               type: 'EnterpriseFounded',
               enterpriseId: event.payload.enterpriseId,
               name: event.payload.name,
@@ -55,7 +58,7 @@ export function applyEnterpriseProjectionEvent(
               maxEmployees: event.payload.maxEmployees,
               occurredAt: event.occurredAt,
             }),
-          },
+          ),
         },
         event.payload.ownerAgentId,
         (agent) => ({ ...agent, balance: event.payload.ownerNextBalance }),
@@ -297,7 +300,7 @@ function updateAgent(
   }
   return {
     ...projection,
-    agents: { ...projection.agents, [agentId]: update(current) },
+    agents: cowSet('agents', projection.agents, agentId, update(current)),
   };
 }
 
@@ -312,7 +315,7 @@ function updateEnterprise(
   }
   return {
     ...projection,
-    enterprises: { ...projection.enterprises, [enterpriseId]: update(current) },
+    enterprises: cowSet('enterprises', projection.enterprises, enterpriseId, update(current)),
   };
 }
 
@@ -353,7 +356,10 @@ function applyControlledEnterpriseClosure(
     closedAt: event.occurredAt,
     ...(p.managementAuthority ? { authority: p.managementAuthority } : {}),
   });
-  let next: WorldProjection = { ...w, enterprises: { ...w.enterprises, [e.enterpriseId]: closed } };
+  let next: WorldProjection = {
+    ...w,
+    enterprises: cowSet('enterprises', w.enterprises, e.enterpriseId, closed),
+  };
   for (const d of actual) {
     if (d.balance > 0)
       assertDomesticTransfer({

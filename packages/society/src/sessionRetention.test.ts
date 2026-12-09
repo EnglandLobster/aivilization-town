@@ -30,6 +30,7 @@ import {
   type ResidentLaborState,
 } from './residentLabor';
 import { quoteEarnedLaborCompensation } from './wage';
+import { retireFinishedSessions, sessionIdsOf } from './sessionRetention';
 
 type Decision<E> = { accepted: true; events: readonly E[] } | { accepted: false; reason: string };
 const commit = <S, E>(state: S, d: Decision<E>, apply: (s: S, e: E) => S) => {
@@ -179,4 +180,23 @@ test('enterprise labor: the adapter keeps finished sessions that still carry unp
   const retired = retireResidentLaborSessions(state, 'alice', (id) => id === 'work-1');
   expect(Object.keys(retired.sessions)).toEqual(['work-1']);
   expect(retireResidentLaborSessions(retired, 'bob', () => false)).toBe(retired);
+});
+
+test('session retirement looks up one resident, and a copied table is indexed afresh', () => {
+  const sessions: Record<string, { actorId: string; status: string }> = {
+    'a-rest': { actorId: 'a', status: 'completed' },
+    'a-work': { actorId: 'a', status: 'active' },
+    'b-rest': { actorId: 'b', status: 'completed' },
+  };
+  const a = sessionIdsOf(sessions, 'a');
+  expect([...a].sort()).toEqual(['a-rest', 'a-work']);
+  expect(sessionIdsOf(sessions, 'missing')).toEqual([]);
+  const retired = retireFinishedSessions(sessions, 'a');
+  expect(Object.keys(retired).sort()).toEqual(['a-work', 'b-rest']);
+  // A table built from the retired one is a new object; its index reflects its own entries.
+  const copied = { ...retired };
+  expect(sessionIdsOf(copied, 'b')).toEqual(['b-rest']);
+  const aCopied = sessionIdsOf(copied, 'a');
+  expect([...aCopied].sort()).toEqual(['a-work']);
+  expect(sessions['a-rest']).toBeDefined();
 });

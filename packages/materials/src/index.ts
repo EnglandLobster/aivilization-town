@@ -23,4 +23,9 @@ export * from './interruption';
 
 export * from './products';
 export * from './processV2';
+export * from './process/processV2Model';
+export * from './process/processV2Batches';
+export * from './process/processV2Session';
+export * from './process/processV2Applier';
+export * from './process/processV2Conservation';
 export * from './townTerms';

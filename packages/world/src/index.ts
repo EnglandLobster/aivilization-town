@@ -43,6 +43,8 @@ export * from './worldEventBatch';
 export * from './w1Events';
 export * from './w1Terms';
 export * from './ports';
+export * from './processSessionPort';
+export * from './handlers/productionProcess';
 export * from './projectionReducers/registry';
 export * from './projectionDraft';
 export * from './handlers/w1Slots';

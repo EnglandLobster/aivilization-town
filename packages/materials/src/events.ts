@@ -17,6 +17,8 @@ import {
 } from './growth';
 import { assertMaterialReservationsPolicy } from './reservationModel';
 import { applyResidentProductEvent } from './products';
+import { applyProcessV2Event } from './process/processV2Applier';
+import { isProcessV2Event } from './process/processV2Model';
 import {
   emptyMaterialsState,
   validInventory,
@@ -32,6 +34,14 @@ export function applyMaterialEvent(
     return emptyMaterialsState(e.policy);
   }
   if (!s) throw new Error('materials-not-enabled');
+  if (isProcessV2Event(e)) {
+    if (e.type === 'MaterialProcessV2Enabled') {
+      if (s.processV2 !== undefined) throw new Error('process-v2-already-enabled');
+      return { ...s, processV2: applyProcessV2Event(undefined, e) };
+    }
+    if (s.processV2 === undefined) throw new Error('process-v2-not-enabled');
+    return { ...s, processV2: applyProcessV2Event(s.processV2, e) };
+  }
   if (
     e.type === 'MaterialResourcePrincipalsEnabled' ||
     e.type === 'MaterialPrincipalControlChanged'

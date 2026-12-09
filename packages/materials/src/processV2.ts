@@ -51,6 +51,14 @@ export type ProcessRecipeV2 = {
   readonly industryTag: string;
   /** Milliseconds after production at which the output spoils; absent means it does not. */
   readonly shelfLifeMs?: number;
+  /**
+   * A repair process restores durability to one durable batch of this commodity instead of
+   * producing a fresh one. Repair is ordinary process data, not a separate mechanism (RFC §4 D4).
+   */
+  readonly restoresDurability?: {
+    readonly commodity: string;
+    readonly amount: number;
+  };
 };
 
 /** A group of recipes a town's definition may carry; absent from every pre-W1 definition. */
@@ -158,6 +166,14 @@ export function assertProcessRecipeV2(recipe: ProcessRecipeV2): void {
   if (!isName(recipe.industryTag)) throw new Error('invalid-process-recipe:industry-tag');
   if (recipe.shelfLifeMs !== undefined && !isAmount(recipe.shelfLifeMs))
     throw new Error('invalid-process-recipe:shelf-life');
+  if (recipe.restoresDurability !== undefined) {
+    if (!isRecord(recipe.restoresDurability))
+      throw new Error('invalid-process-recipe:restores-durability');
+    if (!isName(recipe.restoresDurability.commodity))
+      throw new Error('invalid-process-recipe:restores-durability:commodity');
+    if (!isAmount(recipe.restoresDurability.amount))
+      throw new Error('invalid-process-recipe:restores-durability:amount');
+  }
 }
 
 /** Throws `invalid-process-catalog:<detail>`. */

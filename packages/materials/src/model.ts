@@ -13,6 +13,7 @@ import type {
   MaterialAllocation,
 } from './reservationModel';
 import type { ResidentProductEvent, ResidentProductsState } from './products';
+import type { ProcessV2Event, ProcessV2State } from './process/processV2Model';
 import type { Inventory } from '@aivilization/economy';
 import {
   assertResourceControlPolicy,
@@ -166,6 +167,8 @@ export type MaterialReceipt = {
   readonly efforts: readonly MaterialEffort[];
 };
 export type MaterialsState = {
+  /** `production-process-v2`: process sessions, batches and the byproduct ledger; absent when off. */
+  readonly processV2?: ProcessV2State;
   /** Resident-defined products (resident-products-v1); absent when the policy is off. */
   readonly products?: ResidentProductsState;
   readonly expertise?: MaterialExpertiseState;
@@ -188,6 +191,7 @@ export type MaterialEvent =
   | ResidentProductEvent
   | MaterialReservationEvent
   | { readonly type: 'MaterialsEnabled'; readonly policy: MaterialsPolicy }
+  | ProcessV2Event
   | { readonly type: 'MaterialStockChanged'; readonly stock: MaterialStock }
   | { readonly type: 'MaterialProductionChanged'; readonly production: MaterialProduction }
   | { readonly type: 'MaterialReceiptRecorded'; readonly receipt: MaterialReceipt };

@@ -104,6 +104,7 @@ function validateStarted(state: ProcessV2State, session: ProcessSessionRecord): 
   if (session.endsAt !== session.startedAt + session.workMs) invalid('session-end');
   if (!Number.isSafeInteger(session.siteSlot) || session.siteSlot < 0) invalid('site-slot');
   if (!Number.isSafeInteger(session.slots) || session.slots < 1) invalid('slots');
+  if (!Number.isSafeInteger(session.siteSlot + session.slots)) invalid('site-slot-range');
   if (!validName(session.actorId) || !validName(session.stationId)) invalid('session-identity');
   if (new Set(session.toolBatchIds).size !== session.toolBatchIds.length) invalid('tool-duplicate');
   for (const batchId of session.toolBatchIds)

@@ -9,7 +9,7 @@ import { decideProcessV2 } from '@aivilization/materials';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
-import type { LienPort } from '../ports';
+import type { LienPort, ProcessSessionPort } from '../ports';
 
 export type ProcessQualificationPort = {
   tierFor(actorId: string, industryTag: string): ProcessSkillTier | undefined;
@@ -27,6 +27,8 @@ export type ProductionProcessHandlerInput = {
   readonly qualifications: ProcessQualificationPort;
   readonly lien?: ProcessLienPort;
   readonly stationSlots?: (stationId: string) => number | undefined;
+  /** Committed occupancy outside process-v2 (a served meal), so a new session cannot overlap it. */
+  readonly processSessions?: ProcessSessionPort;
 };
 
 export type ProductionProcessHandlerResult =
@@ -73,6 +75,37 @@ export function handleAgentStartProcessCommand(
       );
     },
     ...(input.stationSlots === undefined ? {} : { stationSlots: input.stationSlots }),
+    ...(input.processSessions === undefined
+      ? {}
+      : {
+          reservationConflict: (request: {
+            readonly actorId: string;
+            readonly stationId: string;
+            readonly siteSlot: number;
+            readonly slots: number;
+            readonly from: number;
+            readonly to: number;
+            readonly toolBatchIds: readonly string[];
+          }) => {
+            for (const active of input.processSessions!.activeSessions()) {
+              if (!(active.from < request.to && request.from < active.to)) continue;
+              if (active.actorId === request.actorId) return 'process-actor-busy';
+              if (
+                active.stationId === request.stationId &&
+                active.slot >= request.siteSlot &&
+                active.slot < request.siteSlot + request.slots
+              )
+                return 'process-station-slot-taken';
+              if (
+                request.toolBatchIds.length > 0 &&
+                active.toolBatchIds !== undefined &&
+                active.toolBatchIds.some((id) => request.toolBatchIds.includes(id))
+              )
+                return 'process-tool-busy';
+            }
+            return undefined;
+          },
+        }),
     ...(input.lien === undefined
       ? {}
       : {

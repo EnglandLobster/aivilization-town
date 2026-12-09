@@ -17,14 +17,19 @@
  * of a ledger it does not own. A domestic balanced transaction carried by such an event (a
  * standing-order purchase or a sector-tax assessment) is applied to the named accounts so a later
  * event in the same journal sees the same balances.
+ *
+ * Every resident/enterprise table write goes through `cowSet`: a payload spread here would break
+ * the commit draft's table identity and roll an earlier event's debit back (RFC W1 D15).
  */
 import {
+  addInventory,
   calculateCirculatingMoneyDelta,
+  removeInventory,
   type AccountingTransaction,
   type EconomicAccountSector,
 } from '@aivilization/economy';
-import type { WorldProjection } from './projection';
-import { cowRecord } from './projectionDraft';
+import type { WorldProjection, W1DiningReservation } from './projection';
+import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
 import { applyPortTradeSettledV3 } from './handlers/outsidePort';
 import { applyReportPeriodClosed } from './handlers/reports';
@@ -70,10 +75,10 @@ function creditAccount(
       throw new Error(`w1-agent-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      agents: {
-        ...cowRecord('agents', projection.agents),
-        [ownerId]: { ...agent, balance: agent.balance + amount },
-      },
+      agents: cowSet('agents', projection.agents, ownerId, {
+        ...agent,
+        balance: agent.balance + amount,
+      }),
     };
   }
   if (sector === 'enterprise') {
@@ -83,10 +88,10 @@ function creditAccount(
       throw new Error(`w1-enterprise-overdrawn:${eventType}:${ownerId}`);
     return {
       ...projection,
-      enterprises: {
-        ...projection.enterprises,
-        [ownerId]: { ...enterprise, balance: enterprise.balance + amount },
-      },
+      enterprises: cowSet('enterprises', projection.enterprises, ownerId, {
+        ...enterprise,
+        balance: enterprise.balance + amount,
+      }),
     };
   }
   if (sector === 'collective') {
@@ -118,6 +123,129 @@ function requireName(value: unknown, field: string, eventType: string): void {
   if (!nonEmpty(value)) throw new Error(`w1-event-field-missing:${eventType}:${field}`);
 }
 
+/** The stock owner a standing-order delivery names: an enterprise when one exists, else an agent. */
+type InventoryParty = {
+  readonly kind: 'agent' | 'enterprise';
+  readonly inventory: Readonly<Record<string, number>>;
+};
+
+function inventoryPartyOf(
+  projection: WorldProjection,
+  id: string,
+  eventType: string,
+): InventoryParty | undefined {
+  const enterprise = projection.enterprises[id];
+  if (enterprise !== undefined) return { kind: 'enterprise', inventory: enterprise.inventory };
+  const agent = projection.agents[id];
+  if (agent !== undefined) return { kind: 'agent', inventory: agent.inventory };
+  throw new Error(`w1-unknown-inventory-party:${eventType}:${id}`);
+}
+
+function setInventoryParty(
+  projection: WorldProjection,
+  party: InventoryParty,
+  id: string,
+  inventory: Readonly<Record<string, number>>,
+): WorldProjection {
+  if (party.kind === 'enterprise') {
+    const enterprise = projection.enterprises[id];
+    if (enterprise === undefined) throw new Error(`w1-unknown-enterprise:inventory:${id}`);
+    return {
+      ...projection,
+      enterprises: cowSet('enterprises', projection.enterprises, id, { ...enterprise, inventory }),
+    };
+  }
+  const agent = projection.agents[id];
+  if (agent === undefined) throw new Error(`w1-unknown-agent:inventory:${id}`);
+  return {
+    ...projection,
+    agents: cowSet('agents', projection.agents, id, { ...agent, inventory }),
+  };
+}
+
+/**
+ * Move exactly the delivered quantity from the seller to the buyer in the same event as the cash.
+ * A seller that never held the stock fails the replay instead of silently delivering goods it did
+ * not have.
+ */
+function applyStandingOrderDelivery(
+  projection: WorldProjection,
+  delivery: NonNullable<
+    Extract<WorldEvent, { type: 'StandingOrderExecuted' }>['payload']['delivery']
+  >,
+): WorldProjection {
+  const { commodity, quantity, sellerId, buyerId } = delivery;
+  if (!nonEmpty(commodity) || !Number.isFinite(quantity) || quantity <= 0)
+    throw new Error('w1-standing-order-delivery-invalid');
+  const seller = inventoryPartyOf(projection, sellerId, 'StandingOrderExecuted');
+  if (seller === undefined) throw new Error(`w1-unknown-inventory-party:${sellerId}`);
+  if ((seller.inventory[commodity] ?? 0) < quantity - 1e-9)
+    throw new Error(`w1-standing-order-seller-out-of-stock:${commodity}`);
+  let next = setInventoryParty(
+    projection,
+    seller,
+    sellerId,
+    removeInventory(seller.inventory, commodity, quantity),
+  );
+  const buyer = inventoryPartyOf(next, buyerId, 'StandingOrderExecuted');
+  if (buyer === undefined) throw new Error(`w1-unknown-inventory-party:${buyerId}`);
+  next = setInventoryParty(
+    next,
+    buyer,
+    buyerId,
+    addInventory(buyer.inventory, commodity, quantity),
+  );
+  return next;
+}
+
+/** Apply one served-meal fact's seat and kitchen reservations to the committed calendar. */
+function applyDiningReservation(
+  projection: WorldProjection,
+  event: Extract<WorldEvent, { type: 'DiningServiceServed' }>,
+): WorldProjection {
+  const payload = event.payload;
+  requireName(payload.orderId, 'orderId', event.type);
+  requireName(payload.customerId, 'customerId', event.type);
+  requireName(payload.chefId, 'chefId', event.type);
+  requireName(payload.seatStationId, 'seatStationId', event.type);
+  requireName(payload.kitchenStationId, 'kitchenStationId', event.type);
+  if (
+    payload.from === undefined ||
+    payload.to === undefined ||
+    !Number.isSafeInteger(payload.from) ||
+    !Number.isSafeInteger(payload.to) ||
+    payload.from < 0 ||
+    payload.to <= payload.from
+  )
+    // An old fact did not record its interval; nothing can be reconstructed from it, and replaying
+    // it must not invent occupancy.
+    return projection;
+  if (!Number.isSafeInteger(payload.seatSlot) || payload.seatSlot < 0)
+    throw new Error('w1-dining-seat-slot-invalid');
+  if (!Number.isSafeInteger(payload.kitchenSlot) || payload.kitchenSlot < 0)
+    throw new Error('w1-dining-kitchen-slot-invalid');
+  const reservations: Record<string, W1DiningReservation> = {
+    ...(projection.w1Dining?.reservations ?? {}),
+  };
+  const add = (lane: 'seat' | 'kitchen') => {
+    const sessionId = `${payload.orderId}:${lane}`;
+    if (reservations[sessionId] !== undefined)
+      throw new Error(`w1-dining-duplicate-reservation:${sessionId}`);
+    reservations[sessionId] = {
+      sessionId,
+      processId: payload.processId,
+      stationId: lane === 'seat' ? payload.seatStationId : payload.kitchenStationId,
+      actorId: lane === 'seat' ? payload.customerId : payload.chefId,
+      slot: lane === 'seat' ? payload.seatSlot : payload.kitchenSlot,
+      from: payload.from!,
+      to: payload.to!,
+    };
+  };
+  add('seat');
+  add('kitchen');
+  return { ...projection, w1Dining: { reservations } };
+}
+
 /** One W1 event applied to the projection; `undefined` means "not a W1 event". */
 export function applyW1ProjectionEvent(
   projection: WorldProjection,
@@ -134,11 +262,15 @@ export function applyW1ProjectionEvent(
       const payload = event.payload;
       requireName(payload.orderId, 'orderId', event.type);
       if (payload.transaction === undefined) throw new Error('w1-event-field-missing:order-txn');
-      return applyDomesticTransaction(projection, payload.transaction, event.type);
+      const paid = applyDomesticTransaction(projection, payload.transaction, event.type);
+      return payload.delivery === undefined
+        ? paid
+        : applyStandingOrderDelivery(paid, payload.delivery);
     }
+    case 'DiningServiceServed':
+      return applyDiningReservation(projection, event);
     case 'StandingOrderStopped':
     case 'StandingOrderChanged':
-    case 'DiningServiceServed':
     case 'LeaseSigned':
     case 'LeaseTransferred':
     case 'LeaseRentDue':

@@ -296,3 +296,55 @@ describe('definition audit v2 economy rules', () => {
     );
   });
 });
+
+describe('joint-production quantity paths', () => {
+  const jointGoods = {
+    goods: [
+      good('Seed', { marketed: true }),
+      good('a', { satiety: 1, marketed: false }),
+      good('b', { marketed: false }),
+      good('Finished', { satiety: 5 }),
+    ],
+    recipes: [],
+  };
+  const jointRecipes: AuditProcessRecipe[] = [
+    {
+      ...process('joint', { Seed: 1 }, 'a', {
+        outputs: { a: 1, b: 1 },
+      }),
+      skillRequirements: [{ tier: 'general', workMs: 3_600_000 }],
+    },
+    process('finish', { b: 1 }, 'Finished'),
+  ];
+  const jointInput = (overrides: Partial<DefinitionAuditV2Input> = {}) =>
+    input({
+      goods: jointGoods,
+      recipes: jointRecipes,
+      port: {
+        version: 'outside-port-v3',
+        currency: 'CNY',
+        portDistanceKm: 0,
+        freightPerKgKm: 0,
+        goods: [portGood('Seed', 10), portGood('Finished', 30)],
+      },
+      referenceWagePerHour: 0.001,
+      premisesCostPerSecond: 0,
+      ...overrides,
+    });
+
+  test('an intermediate produced beside a consumable still has its true path cost', () => {
+    expect(rules(jointInput())).toContain('quantity-path-no-arbitrage');
+  });
+
+  test('recipe and output order permutations produce the same findings', () => {
+    const reversed = jointInput({
+      recipes: [...jointRecipes]
+        .reverse()
+        .map((recipe) => (recipe.id === 'joint' ? { ...recipe, outputs: { b: 1, a: 1 } } : recipe)),
+    });
+    const forward = rules(jointInput()).sort();
+    const backward = rules(reversed).sort();
+    expect(backward).toEqual(forward);
+    expect(forward).toContain('quantity-path-no-arbitrage');
+  });
+});

@@ -13,8 +13,10 @@ import { TOWN_BANK_ACCOUNT_OWNER_ID, type BankState } from '../model';
 import type { CreditPolicy } from '../policy';
 import type { BilateralLoanContract } from '../securedCredit';
 import {
+  bindContractPledges,
   decidePledgeSecurity,
   decideReleasePledge,
+  releaseContractBindings,
   type PledgeEvent,
   type PledgeLedger,
   type PledgeSecurityPolicy,
@@ -24,6 +26,8 @@ export type SecuredBankLoanAcceptance = {
   readonly accepted: true;
   /** The existing bank facts (`LoanIssued`); no cash is created by this adapter. */
   readonly events: readonly CreditDomainEvent[];
+  /** The pledge ledger with the contract's bindings established. */
+  readonly nextPledges?: PledgeLedger;
 };
 
 export type SecuredBankLoanRefusal = { readonly accepted: false; readonly reason: string };
@@ -59,6 +63,12 @@ export function decideIssueSecuredBankLoan(input: {
     policy: input.securityPolicy,
   });
   if (!security.accepted) return security;
+  const bound = bindContractPledges({
+    ledger: input.pledges,
+    contractId: input.contract.contractId,
+    pledgeIds: input.contract.pledgeIds,
+  });
+  if (!bound.ok) return { accepted: false, reason: bound.reason };
   const decision = decideIssueLoan({
     bank: input.bank,
     loanId: input.loanId,
@@ -68,7 +78,7 @@ export function decideIssueSecuredBankLoan(input: {
     policy: input.policy,
   });
   if (decision.status === 'rejected') return { accepted: false, reason: decision.reason };
-  return { accepted: true, events: decision.events };
+  return { accepted: true, events: decision.events, nextPledges: bound.next };
 }
 
 /**
@@ -102,10 +112,11 @@ export function decideReleaseBankLoanPledges(input: {
       pledgeId,
       at: input.repayment.settledAt,
       reason: 'repaid',
+      contractId: input.contract.contractId,
     });
     if (!released.accepted) return released;
     next = released.next;
     events.push(...released.events);
   }
-  return { accepted: true, events, next };
+  return { accepted: true, events, next: releaseContractBindings(next, input.contract.contractId) };
 }

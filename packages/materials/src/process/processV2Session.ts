@@ -126,8 +126,16 @@ function startProcess(
   if (!ports.present(command.actorId, command.stationId))
     return noProcess('process-worker-not-present');
   const stationSlots = ports.stationSlots?.(command.stationId);
-  if (stationSlots !== undefined && stationSlots < slots)
-    return noProcess('process-station-capacity-insufficient');
+  if (!Number.isSafeInteger(command.siteSlot + slots))
+    return noProcess('process-site-slot-invalid');
+  if (stationSlots !== undefined) {
+    if (!Number.isSafeInteger(stationSlots)) return noProcess('process-station-capacity-invalid');
+    // The whole lane range must fit: a 1-slot station refuses `siteSlot=1` just as it refuses
+    // `siteSlot=0` with two lanes. Comparing only the requested lane count let a session occupy a
+    // slot the station does not have.
+    if (stationSlots < 1 || command.siteSlot + slots > stationSlots)
+      return noProcess('process-station-capacity-insufficient');
+  }
 
   const requestedTools = command.toolBatchIds;
   if (requestedTools !== undefined) {
@@ -227,6 +235,17 @@ function startProcess(
     until,
   );
   if (conflict !== undefined) return noProcess(conflict);
+  const external =
+    ports.reservationConflict?.({
+      actorId: command.actorId,
+      stationId: command.stationId,
+      siteSlot: command.siteSlot,
+      slots,
+      from: at,
+      to: until,
+      toolBatchIds: selectedTools.map((batch) => batch.batchId),
+    }) ?? undefined;
+  if (external !== undefined) return noProcess(external);
 
   const session: ProcessSessionRecord = {
     sessionId: command.sessionId,

@@ -31,6 +31,8 @@ export type PledgeReleaseFact = {
   readonly assetId: string;
   readonly releasedAt: number;
   readonly reason: PledgeReleaseReason;
+  /** The contract that released its own lien, when one was bound. */
+  readonly contractId?: string;
 };
 
 /** A default transfer with the asset kind the contract named, for the owning context. */
@@ -49,6 +51,12 @@ export type PledgeLedger = {
   readonly pledges: Readonly<Record<string, PledgeRegistration>>;
   readonly releases: readonly PledgeReleaseFact[];
   readonly defaultTransfers: readonly PledgeDefaultTransferRecord[];
+  /**
+   * The one active loan contract each active lien secures, by pledge id. A pledge may be bound to
+   * at most one contract at a time; a release or default by any other contract is refused. Absent
+   * on a ledger written before bindings existed, and normalized to `{}`.
+   */
+  readonly bindings: Readonly<Record<string, string>>;
 };
 
 /** A pledge fact a handler can commit without re-deciding anything. */
@@ -59,6 +67,7 @@ export type PledgeEvent =
       readonly pledge: PledgeRegistration;
       readonly at: number;
       readonly reason: PledgeReleaseReason;
+      readonly contractId?: string;
     }
   | {
       readonly type: 'PledgeDefaultTransferred';
@@ -83,7 +92,44 @@ const invalid = (error: unknown): PledgeRefusal =>
 
 /** The empty register. */
 export function createPledgeLedger(): PledgeLedger {
-  return { pledges: {}, releases: [], defaultTransfers: [] };
+  return { pledges: {}, releases: [], defaultTransfers: [], bindings: {} };
+}
+
+/**
+ * Bind every pledge a loan contract names to that contract, atomically. A pledge already bound to
+ * another contract is refused; re-binding to the same contract is idempotent.
+ */
+export function bindContractPledges(input: {
+  readonly ledger: PledgeLedger;
+  readonly contractId: string;
+  readonly pledgeIds: readonly string[];
+}):
+  | { readonly ok: true; readonly next: PledgeLedger }
+  | { readonly ok: false; readonly reason: string } {
+  const bindings: Record<string, string> = { ...input.ledger.bindings };
+  for (const pledgeId of input.pledgeIds) {
+    const pledge = input.ledger.pledges[pledgeId];
+    if (pledge === undefined) return { ok: false, reason: `pledge:unknown:${pledgeId}` };
+    if (pledge.status !== 'active') return { ok: false, reason: `pledge:not-active:${pledgeId}` };
+    const bound = bindings[pledgeId];
+    if (bound !== undefined && bound !== input.contractId)
+      return { ok: false, reason: `pledge:already-bound:${pledgeId}:${bound}` };
+    bindings[pledgeId] = input.contractId;
+  }
+  return { ok: true, next: { ...input.ledger, bindings } };
+}
+
+/** Remove every binding a contract held, after its repayment or default was committed. */
+export function releaseContractBindings(ledger: PledgeLedger, contractId: string): PledgeLedger {
+  const bindings = Object.fromEntries(
+    Object.entries(ledger.bindings ?? {}).filter(([, bound]) => bound !== contractId),
+  );
+  return { ...ledger, bindings };
+}
+
+/** The active contract a pledge secures, if one is bound. */
+export function contractOfPledge(ledger: PledgeLedger, pledgeId: string): string | undefined {
+  return ledger.bindings[pledgeId];
 }
 
 /** The active lien on one asset, if any. */
@@ -135,6 +181,8 @@ export function decideReleasePledge(input: {
   readonly pledgeId: string;
   readonly at: number;
   readonly reason: PledgeReleaseReason;
+  /** The contract that claims the release; a bound pledge may only be released by it. */
+  readonly contractId?: string;
 }): PledgeDecision {
   const pledge = input.ledger.pledges[input.pledgeId];
   if (pledge === undefined) return refuse(`pledge:unknown:${input.pledgeId}`);
@@ -143,11 +191,15 @@ export function decideReleasePledge(input: {
     return refuse('pledge:invalid-release-time');
   if (!(PLEDGE_RELEASE_REASONS as readonly unknown[]).includes(input.reason))
     return refuse(`pledge:invalid-release-reason:${String(input.reason)}`);
+  const bound = (input.ledger.bindings ?? {})[input.pledgeId];
+  if (bound !== undefined && input.contractId !== bound)
+    return refuse(`pledge:bound-to-other-contract:${input.pledgeId}:${bound}`);
   const event: PledgeEvent = {
     type: 'PledgeReleased',
     pledge: { ...pledge, status: 'released' },
     at: input.at,
     reason: input.reason,
+    ...(input.contractId === undefined ? {} : { contractId: input.contractId }),
   };
   return { accepted: true, events: [event], next: applyPledgeEvent(input.ledger, event) };
 }
@@ -178,6 +230,9 @@ export function decidePledgeDefault(input: {
       return refuse(`pledge:debtor-mismatch:${pledgeId}`);
     if (pledge.lenderId !== input.contract.lenderId)
       return refuse(`pledge:lender-mismatch:${pledgeId}`);
+    const bound = (next.bindings ?? {})[pledgeId];
+    if (bound !== undefined && bound !== input.contract.contractId)
+      return refuse(`pledge:bound-to-other-contract:${pledgeId}:${bound}`);
     const assetKind = input.assetKindOf?.(pledge.assetId) ?? pledge.assetKind;
     const transfer: PledgeDefaultTransfer = {
       version: SECURED_CREDIT_VERSION,
@@ -232,6 +287,9 @@ export function decidePledgeSecurity(input: {
       return refuse(`pledge:debtor-mismatch:${pledgeId}`);
     if (pledge.lenderId !== input.contract.lenderId)
       return refuse(`pledge:lender-mismatch:${pledgeId}`);
+    const bound = (input.pledges.bindings ?? {})[pledgeId];
+    if (bound !== undefined && bound !== input.contract.contractId)
+      return refuse(`pledge:already-bound:${pledgeId}:${bound}`);
     if (pledge.value < input.policy.minPledgeValue)
       return refuse(`pledge:value-below-minimum:${pledgeId}`);
     totalValue += pledge.value;
@@ -262,6 +320,7 @@ export function applyPledgeEvent(ledger: PledgeLedger, event: PledgeEvent): Pled
     return {
       ...ledger,
       pledges: { ...ledger.pledges, [event.pledge.pledgeId]: structuredClone(event.pledge) },
+      bindings: { ...(ledger.bindings ?? {}) },
     };
   }
   if (event.type === 'PledgeReleased') {
@@ -278,12 +337,20 @@ export function applyPledgeEvent(ledger: PledgeLedger, event: PledgeEvent): Pled
     if (current.status !== 'active')
       throw new Error(`invalid-pledge-event:not-active:${event.pledge.pledgeId}`);
     if (event.pledge.status !== 'released') throw new Error('invalid-pledge-event:release-status');
+    const bindings = { ...(ledger.bindings ?? {}) };
+    const bound = bindings[event.pledge.pledgeId];
+    if (bound !== undefined && event.contractId !== bound)
+      throw new Error(
+        `invalid-pledge-event:bound-to-other-contract:${event.pledge.pledgeId}:${bound}`,
+      );
+    delete bindings[event.pledge.pledgeId];
     return {
       ...ledger,
       pledges: {
         ...ledger.pledges,
         [event.pledge.pledgeId]: structuredClone(event.pledge),
       },
+      bindings,
       releases: [
         ...ledger.releases,
         {
@@ -291,6 +358,7 @@ export function applyPledgeEvent(ledger: PledgeLedger, event: PledgeEvent): Pled
           assetId: event.pledge.assetId,
           releasedAt: event.at,
           reason: event.reason,
+          ...(event.contractId === undefined ? {} : { contractId: event.contractId }),
         },
       ],
     };
@@ -313,12 +381,20 @@ export function applyPledgeEvent(ledger: PledgeLedger, event: PledgeEvent): Pled
     throw new Error('invalid-pledge-event:asset-mismatch');
   if (current.debtorId !== event.transfer.fromId || current.lenderId !== event.transfer.toId)
     throw new Error('invalid-pledge-event:party-mismatch');
+  const bindings = { ...(ledger.bindings ?? {}) };
+  const bound = bindings[event.transfer.pledgeId];
+  if (bound !== undefined && bound !== event.transfer.contractId)
+    throw new Error(
+      `invalid-pledge-event:bound-to-other-contract:${event.transfer.pledgeId}:${bound}`,
+    );
+  delete bindings[event.transfer.pledgeId];
   return {
     ...ledger,
     pledges: {
       ...ledger.pledges,
       [event.transfer.pledgeId]: { ...current, status: 'defaulted' },
     },
+    bindings,
     defaultTransfers: [
       ...ledger.defaultTransfers,
       { ...structuredClone(event.transfer), assetKind: event.assetKind },

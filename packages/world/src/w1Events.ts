@@ -71,6 +71,17 @@ export type StandingOrderEventPayload = {
   };
   readonly stoppedBecause?: string;
   readonly detail?: string;
+  /**
+   * The goods the execution delivered in the same commit as the money. Absent on an execution
+   * committed before a handler delivered stock: replay keeps the historical meaning (money only)
+   * instead of inventing a delivery.
+   */
+  readonly delivery?: {
+    readonly commodity: string;
+    readonly quantity: number;
+    readonly sellerId: string;
+    readonly buyerId: string;
+  };
   /** The balanced buyer-to-seller movement; replay reads the same amounts from the payload. */
   readonly transaction?: AccountingTransaction;
 };
@@ -83,6 +94,8 @@ export type StandingOrderChangedPayload = {
   readonly revision: number;
   readonly origin?: 'resident' | 'founding-draft';
   readonly terms?: StandingOrderTerms;
+  /** The instant the resident confirmed the exact revision; absent only for an unconfirmed draft. */
+  readonly confirmedAt?: number;
 };
 
 /** A served meal consumed on the spot (dining is a process with a customer present). */
@@ -97,6 +110,9 @@ export type DiningServiceServedPayload = {
   readonly unitPrice: number;
   readonly total: number;
   readonly at: number;
+  /** The reserved interval; absent on an old fact whose occupancy cannot be reconstructed. */
+  readonly from?: number;
+  readonly to?: number;
   readonly seatStationId: string;
   readonly seatSlot: number;
   readonly kitchenStationId: string;
@@ -150,6 +166,8 @@ export type PledgeEventPayload = {
   readonly contractId?: string;
   readonly at: number;
   readonly releasedAt?: number;
+  /** Why the lien ended, when the release fact carried it; absent on older facts. */
+  readonly reason?: 'repaid' | 'manual' | 'cancelled';
 };
 
 /** A pledged asset moved to the lender because its contract defaulted (secured-credit-v1). */
@@ -212,6 +230,20 @@ export type BilateralLoanDefaultedPayload = {
   readonly transfers: readonly PledgeDefaultTransfer[];
 };
 
+/**
+ * One tracked batch a port export moved: a consumed tracked batch or a batch that spoiled at the
+ * touch. The quantity a trade moves beyond these is untracked inventory. Absent on an old trade
+ * fact, which moved only the commodity total.
+ */
+export type PortBatchMovement = {
+  readonly type: 'PerishableBatchConsumed' | 'BatchSpoiled';
+  readonly batchId: string;
+  readonly commodity: string;
+  readonly quantity: number;
+  readonly at: number;
+  readonly ownerId: string;
+};
+
 /** A port v3 trade settled (outside-port-v3). */
 export type PortTradeSettledV3Payload = {
   /** The resident or enterprise whose balance and inventory moved. */
@@ -226,6 +258,11 @@ export type PortTradeSettledV3Payload = {
   readonly total: number;
   readonly at: number;
   readonly counterparty: 'outside';
+  /**
+   * The tracked batches an export moved in the same atomic commit. Absent for imports and for an
+   * export committed before batch-aware delivery; replay then moves only the commodity total.
+   */
+  readonly batchMovements?: readonly PortBatchMovement[];
   /** The balanced transfer of cash across the boundary; the BoP classifier reads it. */
   readonly transaction?: AccountingTransaction;
 };

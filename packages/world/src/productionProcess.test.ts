@@ -311,7 +311,7 @@ describe('production-process-v2 handler edges', () => {
         processId: 'mill',
         actorId: 'a',
         stationId: 'station',
-        siteSlot: 1,
+        siteSlot: 0,
       },
     });
     expect(blocked).toEqual({
@@ -319,4 +319,20 @@ describe('production-process-v2 handler edges', () => {
       reason: 'process-tool-pledged:tool-1',
     });
   });
+});
+
+test('a session cannot occupy a station lane the station does not have', () => {
+  const f = fixture();
+  const result = handleAgentStartProcessCommand({
+    ...f.context(),
+    request: {
+      type: 'start-process',
+      sessionId: 'overflow',
+      processId: 'mill',
+      actorId: 'a',
+      stationId: 'station',
+      siteSlot: 1,
+    },
+  });
+  expect(result).toEqual({ accepted: false, reason: 'process-station-capacity-insufficient' });
 });

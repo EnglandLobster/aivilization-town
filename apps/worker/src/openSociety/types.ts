@@ -67,6 +67,12 @@ import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { TownArchivePolicy, TownArchiveState } from './townArchive';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
+import type { BilateralLoanLedger, PledgeLedger } from '@aivilization/credit';
+import type { StandingOrderLedger } from '@aivilization/commerce';
+import type { LandTenureLedger } from '@aivilization/premises';
+import type { SkillTierLedger } from '@aivilization/society';
+import type { PortDepthUsage } from '@aivilization/economy';
+import type { W1FeatureKey } from './w1FeatureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 
@@ -95,6 +101,11 @@ export type OpenSocietyManifest = {
   readonly townArchivePolicy?: TownArchivePolicy;
   /** balance-of-payments-v1: the optional boundary-flow sub-projection; absent keeps old bytes. */
   readonly balanceOfPaymentsPolicy?: BalanceOfPaymentsPolicy;
+  /**
+   * The W1 features this town explicitly enabled. Present only when its definition carries `w1`:
+   * absent keeps every pre-W1 manifest byte identical, and the runtime runs no W1 cadence.
+   */
+  readonly enabledW1Features?: readonly W1FeatureKey[];
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
@@ -223,6 +234,24 @@ export type ResidentMemories = {
   /** The newest experiences that are not historical records, oldest first (`memoryWindow` at most). */
   readonly recent: readonly ResidentExperience[];
 };
+/**
+ * The W1 application-layer ledgers and checkpoint cursors a town with `enabledW1Features` keeps. The
+ * ledgers are folded from committed W1 events, so a reopen reproduces them exactly and the world
+ * projection never carries a second copy. Absent on every town without W1 features.
+ */
+export type OpenSocietyW1State = {
+  readonly skills: SkillTierLedger;
+  readonly pledges: PledgeLedger;
+  readonly loans: BilateralLoanLedger;
+  readonly standingOrders: StandingOrderLedger;
+  readonly leases: LandTenureLedger;
+  readonly portUsage: PortDepthUsage;
+  readonly lastSpoilageCheckpointAt: number;
+  readonly lastOrderCheckpointAt: number;
+  readonly lastRentCheckpointAt: number;
+  readonly lastTransferAt: number;
+};
+
 export type OpenSocietyState = {
   /** Copied from the manifest policy so capability availability can be read from state. */
   readonly actionPlans?: OpenAgentActionPlansPolicy;
@@ -288,6 +317,8 @@ export type OpenSocietyState = {
   readonly townArchive?: TownArchiveState;
   /** balance-of-payments-v1: present exactly when the manifest enables the policy. */
   readonly balanceOfPayments?: BalanceOfPaymentsState;
+  /** W1 application ledgers; present exactly when the manifest explicitly enables W1 features. */
+  readonly w1?: OpenSocietyW1State;
   readonly revision: number;
   readonly worldSequence: number;
   readonly world: WorldProjection;

@@ -17,9 +17,10 @@ import type { ProcessV2State } from '@aivilization/materials';
 import type { SkillTierLedger } from '@aivilization/society';
 import { qualificationPortForLedger } from './handlers/skillTiers';
 import { lienPortForPledgeLedger } from './handlers/securedCredit';
-import { processSessionPortForState } from './processSessionPort';
+import { processSessionPortForState, processSessionPortForWorld } from './processSessionPort';
 import type { ProcessQualificationPort } from './handlers/productionProcess';
 import type { LienPort, ProcessSessionPort } from './ports';
+import type { WorldProjection } from './projection';
 
 export type W1RealPorts = {
   /** Track C's qualification register, as Track A's process executor asks it. */
@@ -35,12 +36,16 @@ export function w1RealPorts(input: {
   readonly skills: SkillTierLedger;
   readonly pledges: PledgeLedger;
   readonly processState?: ProcessV2State;
+  /** The committed projection, when the caller has one: sessions and dining occupancy together. */
+  readonly world?: WorldProjection;
 }): W1RealPorts {
   return {
     qualifications: qualificationPortForLedger(input.skills),
     lien: lienPortForPledgeLedger(input.pledges),
-    ...(input.processState === undefined
-      ? {}
-      : { processSessions: processSessionPortForState(input.processState) }),
+    ...(input.world !== undefined
+      ? { processSessions: processSessionPortForWorld(input.world) }
+      : input.processState === undefined
+        ? {}
+        : { processSessions: processSessionPortForState(input.processState) }),
   };
 }

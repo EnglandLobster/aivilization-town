@@ -8,6 +8,7 @@
 import {
   createMoneyTransfer,
   economicAccount,
+  getInventoryQuantity,
   type AccountingTransaction,
   type EconomicAccountSector,
 } from '@aivilization/economy';
@@ -20,6 +21,8 @@ import {
   createStandingOrderLedger,
   setStandingOrderStatus,
   settleStandingOrders,
+  standingOrderProgressKey,
+  type StandingOrderCheckpointProgress,
   type StandingOrderContext,
   type StandingOrderLedger,
   type StandingOrderRecord,
@@ -27,6 +30,7 @@ import {
 } from '@aivilization/commerce';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { W1EventOf } from '../w1Events';
+import type { WorldProjection } from '../projection';
 
 export type StandingOrderCommand = {
   readonly id: string;
@@ -91,6 +95,7 @@ function changedEvent(input: {
   readonly revision: number;
   readonly origin: 'resident' | 'founding-draft';
   readonly terms: StandingOrderRecord['terms'];
+  readonly confirmedAt?: number;
   readonly sequence: number;
 }): W1EventOf<'StandingOrderChanged'> {
   return createEventEnvelope({
@@ -107,6 +112,7 @@ function changedEvent(input: {
       revision: input.revision,
       origin: input.origin,
       terms: input.terms,
+      ...(input.confirmedAt === undefined ? {} : { confirmedAt: input.confirmedAt }),
     },
   });
 }
@@ -131,8 +137,9 @@ export function handleAgentSetStandingOrderCommand(input: {
     if (action === 'set') {
       const terms = parseTerms(input.command.payload, input.command.actorId);
       const existing = orders[terms.orderId];
-      if (existing !== undefined && existing.status !== 'draft')
-        return { accepted: false, reason: 'standing-order-exists' };
+      // A founding draft is only confirmed or cancelled; rewriting it through `set` would be a
+      // second path to `active` that skips the exact-revision consent.
+      if (existing !== undefined) return { accepted: false, reason: 'standing-order-exists' };
       const record = createActiveStandingOrder(terms, input.command.issuedAt);
       orders[terms.orderId] = record;
       return {
@@ -145,6 +152,7 @@ export function handleAgentSetStandingOrderCommand(input: {
             revision: record.revision,
             origin: record.origin,
             terms: record.terms,
+            ...(record.confirmedAt === undefined ? {} : { confirmedAt: record.confirmedAt }),
             sequence: input.nextSequence,
           }),
         ],
@@ -165,6 +173,7 @@ export function handleAgentSetStandingOrderCommand(input: {
             revision: record.revision,
             origin: record.origin,
             terms: record.terms,
+            ...(record.confirmedAt === undefined ? {} : { confirmedAt: record.confirmedAt }),
             sequence: input.nextSequence,
           }),
         ],
@@ -192,6 +201,7 @@ export function handleAgentSetStandingOrderCommand(input: {
             revision: record.revision,
             origin: record.origin,
             terms: record.terms,
+            ...(record.confirmedAt === undefined ? {} : { confirmedAt: record.confirmedAt }),
             sequence: input.nextSequence,
           }),
         ],
@@ -212,6 +222,7 @@ export function handleAgentSetStandingOrderCommand(input: {
             revision: record.revision,
             origin: record.origin,
             terms: record.terms,
+            ...(record.confirmedAt === undefined ? {} : { confirmedAt: record.confirmedAt }),
             sequence: input.nextSequence,
           }),
         ],
@@ -231,17 +242,85 @@ export type StandingOrderAccountOf = (partyId: string) => EconomicAccountSector;
  * Merge all due orders at one checkpoint. Decisions run in deterministic id order; each execution
  * carries one balanced buyer-to-seller transaction. Nothing here creates or destroys money.
  */
+type StandingOrderParty = {
+  readonly balance: number;
+  readonly inventory: Readonly<Record<string, number>>;
+  readonly open: boolean;
+};
+
+function standingOrderParty(
+  projection: WorldProjection,
+  partyId: string,
+): StandingOrderParty | undefined {
+  const enterprise = projection.enterprises[partyId];
+  if (enterprise !== undefined)
+    return {
+      balance: enterprise.balance,
+      inventory: enterprise.inventory,
+      open: enterprise.status !== 'closed',
+    };
+  const agent = projection.agents[partyId];
+  if (agent !== undefined)
+    return { balance: agent.balance, inventory: agent.inventory, open: true };
+  return undefined;
+}
+
 export function handleStandingOrderCheckpoint(input: {
   readonly ledger: StandingOrderLedger;
   readonly at: number;
   readonly simulationId: string;
   readonly requestId: string;
   readonly nextSequence: number;
-  readonly contexts: (record: StandingOrderRecord) => StandingOrderContext;
+  readonly contexts?: (
+    record: StandingOrderRecord,
+    progress: StandingOrderCheckpointProgress,
+  ) => StandingOrderContext;
   readonly accountOf: StandingOrderAccountOf;
+  /**
+   * The committed projection, when the caller has it. The handler then reads each party's stock
+   * and cash itself and subtracts what earlier orders in this checkpoint already moved, so two
+   * orders cannot both buy the last batch or spend the same cash.
+   */
+  readonly projection?: WorldProjection;
+  /** The named seller's current unit price, from the market the caller owns. */
+  readonly unitPriceOf?: (record: StandingOrderRecord, projection: WorldProjection) => number;
 }): StandingOrderCheckpointResult {
   assertStandingOrderLedger(input.ledger);
-  const settled = settleStandingOrders({ ledger: input.ledger, contexts: input.contexts });
+  const contexts =
+    input.contexts ??
+    (input.projection === undefined
+      ? undefined
+      : (record: StandingOrderRecord, progress: StandingOrderCheckpointProgress) => {
+          const buyer = standingOrderParty(input.projection!, record.terms.buyerId);
+          const seller = standingOrderParty(input.projection!, record.terms.sellerId);
+          if (buyer === undefined || seller === undefined)
+            return {
+              at: input.at,
+              dayIndex: 0,
+              buyerStock: 0,
+              sellerOpen: false,
+              sellerStock: 0,
+              unitPrice: Number.NaN,
+            };
+          const buyerKey = standingOrderProgressKey(record.terms.buyerId, record.terms.commodity);
+          const sellerKey = standingOrderProgressKey(record.terms.sellerId, record.terms.commodity);
+          return {
+            at: input.at,
+            dayIndex: 0,
+            buyerStock:
+              getInventoryQuantity(buyer.inventory, record.terms.commodity) +
+              (progress.boughtByBuyer[buyerKey] ?? 0),
+            buyerCash: buyer.balance - (progress.spentByBuyer[buyerKey] ?? 0),
+            sellerOpen: seller.open,
+            sellerStock:
+              getInventoryQuantity(seller.inventory, record.terms.commodity) -
+              (progress.soldBySeller[sellerKey] ?? 0),
+            unitPrice: input.unitPriceOf?.(record, input.projection!) ?? record.terms.maxUnitPrice,
+          };
+        });
+  if (contexts === undefined)
+    throw new Error('standing-order-checkpoint-needs-contexts-or-projection');
+  const settled = settleStandingOrders({ ledger: input.ledger, contexts });
   const events: (W1EventOf<'StandingOrderExecuted'> | W1EventOf<'StandingOrderStopped'>)[] = [];
   const transactions: AccountingTransaction[] = [];
   let sequence = input.nextSequence;
@@ -277,6 +356,12 @@ export function handleStandingOrderCheckpoint(input: {
               quantity: decision.quantity,
               unitPrice: decision.unitPrice,
               total: decision.total,
+            },
+            delivery: {
+              commodity,
+              quantity: decision.quantity,
+              sellerId,
+              buyerId,
             },
             transaction,
           },
@@ -323,6 +408,18 @@ export function applyStandingOrderChanged(
   const existing = ledger.orders[payload.orderId];
   const terms = payload.terms ?? existing?.terms;
   if (terms === undefined) throw new Error('standing-order-change-missing-terms');
+  const confirmedAt = payload.confirmedAt ?? existing?.confirmedAt;
+  if (payload.status === 'active' && confirmedAt === undefined)
+    throw new Error(`standing-order-change-active-without-consent:${payload.orderId}`);
+  if (existing !== undefined) {
+    const from = existing.status;
+    const to = payload.status;
+    const allowed =
+      (from === 'active' && (to === 'paused' || to === 'cancelled')) ||
+      (from === 'paused' && (to === 'active' || to === 'cancelled')) ||
+      (from === 'draft' && (to === 'active' || to === 'cancelled'));
+    if (!allowed) throw new Error(`standing-order-invalid-transition:${from}->${to}`);
+  }
   const record: StandingOrderRecord = {
     terms,
     status: payload.status,
@@ -331,11 +428,7 @@ export function applyStandingOrderChanged(
     ...(existing?.createdAt === undefined
       ? { createdAt: payload.at }
       : { createdAt: existing.createdAt }),
-    ...(payload.status === 'active'
-      ? { confirmedAt: existing?.confirmedAt ?? payload.at }
-      : existing?.confirmedAt === undefined
-        ? {}
-        : { confirmedAt: existing.confirmedAt }),
+    ...(confirmedAt === undefined ? {} : { confirmedAt }),
     spentToday: existing?.spentToday ?? 0,
     spentTotal: existing?.spentTotal ?? 0,
     spentDayIndex: existing?.spentDayIndex ?? 0,

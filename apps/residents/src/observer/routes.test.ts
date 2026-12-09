@@ -29,6 +29,7 @@ describe('standalone observer adapter edge paths', () => {
       expect(page.status).toBe(200);
       expect(await page.text()).toContain('前端静态入口尚未构建');
       expect((await fetch(`${server.url}/ui/society/`)).status).toBe(200);
+      expect((await fetch(`${server.url}/ui/society`, { method: 'POST' })).status).toBe(405);
       expect((await fetch(`${server.url}/ui/missing.js`)).status).toBe(404);
       expect((await fetch(`${server.url}/observer/v1/document`)).status).toBe(401);
       expect(

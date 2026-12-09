@@ -23,9 +23,16 @@ import {
   type OutsidePortV3Terms,
   type PortDepthUsage,
 } from '@aivilization/economy';
+import {
+  applyProcessV2Event,
+  planPerishableExport,
+  type ProcessV2Event,
+} from '@aivilization/materials';
 import { createEventEnvelope, type SimulationClock } from '@aivilization/sim-core';
-import type { W1EventOf } from '../w1Events';
+import type { W1EventOf, PortBatchMovement } from '../w1Events';
+import type { LienPort } from '../ports';
 import type { WorldAgentState, WorldProjection } from '../projection';
+import { cowSet } from '../projectionDraft';
 
 export type PortTradeCommandPayload = {
   readonly commodity: string;
@@ -131,6 +138,8 @@ export function handleAgentTradePortCommand(input: {
   readonly clock?: SimulationClock;
   /** Explicit reference price for replay; absent derives it from the seed and the day. */
   readonly referencePrice?: number;
+  /** The owning context's lien verdict for tracked batches an export would remove. */
+  readonly lien?: Pick<LienPort, 'mayMove'>;
 }): PortTradeHandlerResult {
   let payload: PortTradeCommandPayload;
   try {
@@ -168,6 +177,9 @@ export function handleAgentTradePortCommand(input: {
   if (typeof actor === 'string') return { status: 'rejected', reason: actor, remaining: 0 };
 
   const quote = decision.quote;
+  const ownerId = payload.asEnterpriseId ?? input.command.actorId;
+  let batchMovements: readonly PortBatchMovement[] = [];
+  let spoiled = 0;
   if (payload.direction === 'import') {
     if (actor.balance < quote.total)
       return {
@@ -176,11 +188,48 @@ export function handleAgentTradePortCommand(input: {
         remaining: quote.depthRemaining,
       };
   } else {
+    const processState = input.projection.materials?.processV2;
+    if (processState !== undefined) {
+      const plan = planPerishableExport(
+        processState,
+        ownerId,
+        payload.commodity,
+        payload.quantity,
+        at,
+        input.lien === undefined
+          ? undefined
+          : (batchId, remainingValue) => input.lien!.mayMove(batchId, remainingValue).allowed,
+      );
+      if (plan.blockedBatchId !== undefined)
+        return {
+          status: 'rejected',
+          reason: `port-export-batch-pledged:${plan.blockedBatchId}`,
+          remaining: quote.depthRemaining,
+        };
+      batchMovements = plan.events.flatMap((event) =>
+        event.type === 'PerishableBatchConsumed' || event.type === 'BatchSpoiled'
+          ? [
+              {
+                type: event.type,
+                batchId: event.batchId,
+                commodity: event.commodity,
+                quantity: event.quantity,
+                at: event.at,
+                ownerId: event.ownerId,
+              } satisfies PortBatchMovement,
+            ]
+          : [],
+      );
+      spoiled = plan.events.reduce(
+        (sum, event) => (event.type === 'BatchSpoiled' ? sum + event.quantity : sum),
+        0,
+      );
+    }
     const available = getInventoryQuantity(actor.inventory, payload.commodity);
-    if (available < payload.quantity)
+    if (available - spoiled < payload.quantity - 1e-9)
       return {
         status: 'rejected',
-        reason: `insufficient ${payload.commodity}: required ${payload.quantity}, available ${available}`,
+        reason: `insufficient ${payload.commodity}: required ${payload.quantity}, available ${available - spoiled}`,
         remaining: quote.depthRemaining,
       };
   }
@@ -219,6 +268,7 @@ export function handleAgentTradePortCommand(input: {
       total: quote.total,
       at,
       counterparty: 'outside',
+      ...(batchMovements.length === 0 ? {} : { batchMovements }),
       transaction,
     },
   });
@@ -241,6 +291,71 @@ export function portTradeRemaining(input: {
 }
 
 /**
+ * Apply the tracked batches an export moved. A consumed batch is already counted in the commodity
+ * total the trade removes, so it carries `inventoryDelta: false`; a batch that spoiled at the touch
+ * is an extra physical loss and is removed from the resident's inventory here as well.
+ */
+function applyPortBatchMovements(
+  projection: WorldProjection,
+  ownerId: string,
+  movements: readonly PortBatchMovement[],
+): WorldProjection {
+  const materials = projection.materials;
+  const state = materials?.processV2;
+  if (materials === undefined || state === undefined)
+    throw new Error('port-trade-batches-without-process-state');
+  let processV2 = state;
+  let next = projection;
+  for (const movement of movements) {
+    if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
+      throw new Error('port-trade-batch-quantity-invalid');
+    if (movement.ownerId !== ownerId) throw new Error('port-trade-batch-owner-mismatch');
+    const event: ProcessV2Event =
+      movement.type === 'PerishableBatchConsumed'
+        ? {
+            type: 'PerishableBatchConsumed',
+            batchId: movement.batchId,
+            commodity: movement.commodity,
+            quantity: movement.quantity,
+            at: movement.at,
+            ownerId: movement.ownerId,
+            inventoryDelta: false,
+          }
+        : {
+            type: 'BatchSpoiled',
+            batchId: movement.batchId,
+            commodity: movement.commodity,
+            quantity: movement.quantity,
+            at: movement.at,
+            ownerId: movement.ownerId,
+          };
+    processV2 = applyProcessV2Event(processV2, event);
+    if (movement.type === 'BatchSpoiled') {
+      const agent = next.agents[ownerId];
+      const enterprise = next.enterprises[ownerId];
+      if (agent !== undefined)
+        next = {
+          ...next,
+          agents: cowSet('agents', next.agents, ownerId, {
+            ...agent,
+            inventory: removeInventory(agent.inventory, movement.commodity, movement.quantity),
+          }),
+        };
+      else if (enterprise !== undefined)
+        next = {
+          ...next,
+          enterprises: cowSet('enterprises', next.enterprises, ownerId, {
+            ...enterprise,
+            inventory: removeInventory(enterprise.inventory, movement.commodity, movement.quantity),
+          }),
+        };
+      else throw new Error('port-trade-batch-owner-missing');
+    }
+  }
+  return { ...next, materials: { ...materials, processV2 } };
+}
+
+/**
  * Applies one `PortTradeSettledV3` event. Inventory, balance and the money supply move by exactly
  * the event's recorded transaction: an import burns cash into the outside and adds goods, an
  * export removes goods and receives outside cash. Replays derive the same numbers from the payload.
@@ -257,6 +372,8 @@ export function applyPortTradeSettledV3(
   const sign = payload.direction === 'import' ? -1 : 1;
   const delta = sign * payload.total;
   assertMoneySupplyDelta({ transaction, moneySupplyDelta: delta });
+  if (payload.direction === 'import' && payload.batchMovements !== undefined)
+    throw new Error('port-trade-import-with-batch-movements');
 
   if (payload.asEnterpriseId !== undefined) {
     const enterprise = projection.enterprises[payload.asEnterpriseId];
@@ -267,14 +384,18 @@ export function applyPortTradeSettledV3(
       payload.direction === 'import'
         ? addInventory(enterprise.inventory, payload.commodity, payload.quantity)
         : removeInventory(enterprise.inventory, payload.commodity, payload.quantity);
-    return {
+    const moved = {
       ...projection,
       moneySupply: projection.moneySupply + delta,
-      enterprises: {
-        ...projection.enterprises,
-        [payload.asEnterpriseId]: { ...enterprise, balance, inventory },
-      },
+      enterprises: cowSet('enterprises', projection.enterprises, payload.asEnterpriseId, {
+        ...enterprise,
+        balance,
+        inventory,
+      }),
     };
+    return payload.batchMovements === undefined || payload.batchMovements.length === 0
+      ? moved
+      : applyPortBatchMovements(moved, payload.asEnterpriseId, payload.batchMovements);
   }
 
   const agent = projection.agents[actorId];
@@ -285,9 +406,12 @@ export function applyPortTradeSettledV3(
     payload.direction === 'import'
       ? addInventory(agent.inventory, payload.commodity, payload.quantity)
       : removeInventory(agent.inventory, payload.commodity, payload.quantity);
-  return {
+  const moved = {
     ...projection,
     moneySupply: projection.moneySupply + delta,
-    agents: { ...projection.agents, [actorId]: { ...agent, balance, inventory } },
+    agents: cowSet('agents', projection.agents, actorId, { ...agent, balance, inventory }),
   };
+  return payload.batchMovements === undefined || payload.batchMovements.length === 0
+    ? moved
+    : applyPortBatchMovements(moved, actorId, payload.batchMovements);
 }

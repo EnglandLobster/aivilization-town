@@ -57,6 +57,8 @@ export type StandingOrderContext = {
   readonly dayIndex: number;
   /** The buyer's own stock of the order's commodity. */
   readonly buyerStock: number;
+  /** The buyer's spendable balance; absent means the caller does not bound the purchase by cash. */
+  readonly buyerCash?: number;
   readonly sellerOpen: boolean;
   /** The quantity the named seller currently has for sale. */
   readonly sellerStock: number;
@@ -160,12 +162,28 @@ export function confirmStandingOrder(
   return { ...record, status: 'active', revision: record.revision + 1, confirmedAt: at };
 }
 
-/** Pausing and cancelling only change future checkpoints. */
+/**
+ * Pause, resume or cancel. The state machine is explicit: only an already confirmed order can be
+ * paused, only a paused order can be resumed, and a founding draft has no path to `active` except
+ * the resident's exact-revision `confirm`. This is what keeps a consent bypass from producing an
+ * `active` record with no `confirmedAt`.
+ */
 export function setStandingOrderStatus(
   record: StandingOrderRecord,
   status: Exclude<StandingOrderStatus, 'draft'>,
 ): StandingOrderRecord {
   if (record.status === 'cancelled') throw new Error('standing-order-already-cancelled');
+  if (status === 'paused') {
+    if (record.status !== 'active') throw new Error('standing-order-not-active');
+    if (record.confirmedAt === undefined) throw new Error('standing-order-not-confirmed');
+    return { ...record, status, revision: record.revision + 1 };
+  }
+  if (status === 'active') {
+    if (record.status !== 'paused') throw new Error('standing-order-not-paused');
+    if (record.confirmedAt === undefined) throw new Error('standing-order-not-confirmed');
+    return { ...record, status, revision: record.revision + 1 };
+  }
+  // Cancelling is always allowed before a terminal state; a draft is cancelled, never activated.
   return { ...record, status, revision: record.revision + 1 };
 }
 
@@ -246,6 +264,8 @@ export function decideStandingOrder(
   const remaining = standingOrderRemainingBudget(record, context);
   if (total > remaining.daily || total > remaining.total)
     return { kind: 'stop', orderId, reason: 'budget-exhausted', detail: record.terms.orderId };
+  if (context.buyerCash !== undefined && total > context.buyerCash + 1e-9)
+    return { kind: 'stop', orderId, reason: 'budget-exhausted', detail: 'buyer-cash' };
   return { kind: 'execute', orderId, quantity, unitPrice: context.unitPrice, total };
 }
 
@@ -265,24 +285,58 @@ export function applyStandingOrderExecution(
 }
 
 /**
+ * What earlier executions in the same checkpoint already moved, by party and commodity. A caller
+ * that reads stock and cash from a projection can subtract these to decide each order on the
+ * inventory and balance the previous decisions left behind.
+ */
+export type StandingOrderCheckpointProgress = {
+  readonly spentByBuyer: Readonly<Record<string, number>>;
+  readonly boughtByBuyer: Readonly<Record<string, number>>;
+  readonly soldBySeller: Readonly<Record<string, number>>;
+};
+
+/** The key a progress map uses: one party's position in one commodity. */
+export function standingOrderProgressKey(partyId: string, commodity: string): string {
+  return `${partyId}\u0000${commodity}`;
+}
+
+/**
  * Settle every order at one checkpoint in deterministic id order. Each active order is decided at
- * most once; an execution is applied to the next ledger through `transaction` when supplied.
+ * most once; an execution is applied to the next ledger. The progress object is updated after each
+ * execution so a later order on the same seller's stock or the same buyer's cash sees the updated
+ * position.
  */
 export function settleStandingOrders(input: {
   readonly ledger: StandingOrderLedger;
-  readonly contexts: (record: StandingOrderRecord) => StandingOrderContext;
+  readonly contexts: (
+    record: StandingOrderRecord,
+    progress: StandingOrderCheckpointProgress,
+  ) => StandingOrderContext;
 }): StandingOrderCheckpointResult {
   assertStandingOrderLedger(input.ledger);
   const orders: Record<string, StandingOrderRecord> = { ...input.ledger.orders };
   const decisions: StandingOrderDecision[] = [];
+  const spentByBuyer: Record<string, number> = {};
+  const boughtByBuyer: Record<string, number> = {};
+  const soldBySeller: Record<string, number> = {};
   for (const id of Object.keys(orders).sort((a, b) => a.localeCompare(b, 'en'))) {
     const record = orders[id];
     if (record === undefined) continue;
-    const context = input.contexts(record);
+    const context = input.contexts(record, {
+      spentByBuyer,
+      boughtByBuyer,
+      soldBySeller,
+    });
     const decision = decideStandingOrder(record, context);
     decisions.push(decision);
-    if (decision.kind === 'execute')
+    if (decision.kind === 'execute') {
       orders[id] = applyStandingOrderExecution(record, decision, context.dayIndex);
+      const buyerKey = standingOrderProgressKey(record.terms.buyerId, record.terms.commodity);
+      const sellerKey = standingOrderProgressKey(record.terms.sellerId, record.terms.commodity);
+      spentByBuyer[buyerKey] = (spentByBuyer[buyerKey] ?? 0) + decision.total;
+      boughtByBuyer[buyerKey] = (boughtByBuyer[buyerKey] ?? 0) + decision.quantity;
+      soldBySeller[sellerKey] = (soldBySeller[sellerKey] ?? 0) + decision.quantity;
+    }
   }
   return {
     decisions,

@@ -36,6 +36,7 @@ export const CANONICAL_WORLD_FIELD_SOURCES = {
   publicEmployment: 'agreement',
   publicGovernance: 'agreement',
   materials: 'agreement',
+  w1Dining: 'agreement',
   premises: 'agreement',
   commonAccounts: 'agreement',
   residentCommerce: 'agreement',

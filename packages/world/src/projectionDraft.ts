@@ -11,18 +11,35 @@
  * The draft lives beside the state, never inside it: no field is added to a projection or to a
  * snapshot, and reads keep using the ordinary tables.
  *
+ * Ownership is tracked by table identity, not only by a slice name. A reducer that replaces a
+ * whole table with a fresh object (a spread of the previous table, an import, a normalization)
+ * hands the draft a new identity; the next write must copy that object, never write back into the
+ * earlier copy the draft still remembered. Keying by identity keeps both the batch amortisation
+ * (one clone per table per commit) and the "other reducer replaced the table" case correct.
+ *
  * No I/O, no clock, no randomness: the draft is a plain in-memory map scoped to one synchronous
  * commit.
  */
 
-export type ProjectionDraft = { readonly tables: Map<string, Record<string, unknown>> };
+export type ProjectionDraft = {
+  /** The table object this draft currently owns for a slice name, for diagnostics and reads. */
+  readonly tables: Map<string, Record<string, unknown>>;
+  /** The copy made for one source table, so a later writer of the same source reuses it. */
+  readonly copies: WeakMap<object, Record<string, unknown>>;
+  /** Every table object this draft made writable. */
+  readonly owned: WeakSet<object>;
+};
 
 const stack: ProjectionDraft[] = [];
 const writableStack: WeakSet<object>[] = [];
 
 /** Opens a commit's draft. Nested commits (none today) get their own draft and restore the outer. */
 export function beginProjectionDraft(): ProjectionDraft {
-  const draft: ProjectionDraft = { tables: new Map() };
+  const draft: ProjectionDraft = {
+    tables: new Map(),
+    copies: new WeakMap(),
+    owned: new WeakSet(),
+  };
   stack.push(draft);
   return draft;
 }
@@ -66,17 +83,30 @@ export function withWritableTables<T>(owned: WeakSet<object> | undefined, run: (
   }
 }
 
-/** The commit's copy of one table, cloned from `source` on first touch and reused after that. */
+/**
+ * The commit's writable copy of one table.
+ *
+ * - a table an outer advance already owns is returned as is;
+ * - a source this draft already copied returns the same copy, so two writers that both read the
+ *   pre-event table share one table;
+ * - any other source (a first touch, or a table another reducer replaced wholesale) is copied
+ *   from *that* source, so no earlier copy is written back over the new identity.
+ */
 export function cowRecord<T>(key: string, source: Readonly<Record<string, T>>): Record<string, T> {
   const owned = writableStack.at(-1);
   if (owned?.has(source)) return source;
   const draft = stack.at(-1);
   if (draft === undefined) return { ...source };
-  const current = draft.tables.get(key) as Record<string, T> | undefined;
-  if (current !== undefined) return current;
+  if (draft.owned.has(source)) return source;
+  const cached = draft.copies.get(source) as Record<string, T> | undefined;
+  if (cached !== undefined) {
+    draft.tables.set(key, cached);
+    return cached;
+  }
   const copy: Record<string, T> = { ...source };
+  draft.copies.set(source, copy);
+  draft.owned.add(copy);
   draft.tables.set(key, copy);
-  owned?.add(copy);
   return copy;
 }
 

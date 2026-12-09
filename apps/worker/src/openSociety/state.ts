@@ -20,6 +20,7 @@ import {
 } from '@aivilization/information';
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
+import { applyW1StateEvent, initialW1State } from './w1Runtime';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
@@ -108,8 +109,18 @@ export function normalizeOpenSocietyState(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
 ): OpenSocietyState {
-  if (manifest.policy.interrupts === undefined || state.interruptClock !== undefined) return state;
-  return { ...state, interruptClock: initialInterruptClock(manifest) };
+  let next = state;
+  if (manifest.policy.interrupts !== undefined && state.interruptClock === undefined)
+    next = { ...next, interruptClock: initialInterruptClock(manifest) };
+  // A W1 town's application ledgers are a fold of its journal; a snapshot from before they were
+  // stored starts at the manifest's founding facts and the replay tail fills the rest.
+  if (
+    manifest.enabledW1Features !== undefined &&
+    manifest.enabledW1Features.length > 0 &&
+    next.w1 === undefined
+  )
+    next = { ...next, w1: initialW1State(manifest) };
+  return next === state ? state : next;
 }
 export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSocietyState {
   const historical = new Map<string, number>();
@@ -211,6 +222,9 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
           balanceOfPayments: initialBalanceOfPayments(manifest, manifest.balanceOfPaymentsPolicy),
         }
       : {}),
+    ...(manifest.enabledW1Features === undefined || manifest.enabledW1Features.length === 0
+      ? {}
+      : { w1: initialW1State(manifest) }),
     revision: 0,
     worldSequence: 0,
     world: structuredClone(manifest.initialWorld),
@@ -306,6 +320,11 @@ function applyUnorderedSocietyEffects(
   } finally {
     endProjectionDraft(worldDraft);
   }
+  // The W1 application ledgers are folds of the same committed facts the projection just applied.
+  // A town without W1 features keeps `w1` absent and this loop changes nothing.
+  let w1 = state.w1;
+  if (w1 !== undefined)
+    for (const event of effects.worldEvents ?? []) w1 = applyW1StateEvent(w1, event);
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
     state.information,
@@ -427,6 +446,7 @@ function applyUnorderedSocietyEffects(
     ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
+    ...(w1 === undefined ? {} : { w1 }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, finalResidents, effects),
   };

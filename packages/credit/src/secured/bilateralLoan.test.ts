@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   AGREEMENT_CADENCE_MS,
   applyBilateralLoanEvent,
+  applyBilateralLoanPledgeBindings,
   applyPledgeEvents,
   createBilateralLoanLedger,
   createPledgeLedger,
@@ -113,7 +114,7 @@ describe('issuing a bilateral loan', () => {
       accruedInterest: 0,
       lastSettledAt: 0,
     });
-    expect(decision.nextPledges).toEqual(pledges());
+    expect(decision.nextPledges).toEqual({ ...pledges(), bindings: { p1: 'loan-1' } });
   });
 
   test('an unsecured bilateral loan needs no pledge, and an empty default clause moves nothing', () => {
@@ -723,6 +724,110 @@ describe('the loan applier validates recorded facts', () => {
         transfers: [],
       }),
     ).toThrow('invalid-bilateral-loan-event:unknown:missing');
+  });
+
+  test('one pledge cannot secure two active loans and its release frees it only after repayment', () => {
+    const first = decideIssueBilateralLoan({
+      ledger: createBilateralLoanLedger(),
+      pledges: pledges(),
+      terms,
+      policy,
+      lenderBalance: 1_000,
+      at: 0,
+    });
+    expect(first.accepted).toBe(true);
+    if (!first.accepted) return;
+    const secondTerms: BilateralLoanTerms = {
+      ...terms,
+      contract: { ...contract, contractId: 'loan-2' },
+      consent: { ...terms.consent, agreementId: 'loan-2' },
+    };
+    const second = decideIssueBilateralLoan({
+      ledger: first.next,
+      pledges: first.nextPledges,
+      terms: secondTerms,
+      policy,
+      lenderBalance: 1_000,
+      at: 0,
+    });
+    expect(second.accepted).toBe(false);
+    if (second.accepted) return;
+    expect(second.reason).toContain('pledge:already-bound:p1:loan-1');
+    // A release that names no contract cannot free a bound lien.
+    const wrongRelease = decideIssueBilateralLoan({
+      ledger: first.next,
+      pledges: first.nextPledges,
+      terms: { ...secondTerms, contract: { ...secondTerms.contract, pledgeIds: ['p1'] } },
+      policy,
+      lenderBalance: 1_000,
+      at: 0,
+    });
+    expect(wrongRelease.accepted).toBe(false);
+
+    const repaid = decideBilateralLoanRepay({
+      ledger: first.next,
+      pledges: first.nextPledges,
+      contractId: 'loan-1',
+      at: DAY,
+      amount: 110,
+      payerBalance: 1_000,
+      policy,
+    });
+    expect(repaid.accepted).toBe(true);
+    if (!repaid.accepted) return;
+    expect(repaid.nextPledges.bindings).toEqual({});
+    const repledged = decideRegisterPledge({
+      ledger: repaid.nextPledges,
+      pledge: {
+        version: 'secured-credit-v1',
+        pledgeId: 'p2',
+        assetId: 'asset-1',
+        assetKind: 'inventory-batch',
+        debtorId: 'r1',
+        lenderId: 'bank',
+        value: 100,
+        registeredAt: DAY,
+        status: 'active',
+      },
+    });
+    expect(repledged.accepted).toBe(true);
+    if (!repledged.accepted) return;
+    const third = decideIssueBilateralLoan({
+      ledger: first.next,
+      pledges: repledged.next,
+      terms: { ...secondTerms, contract: { ...secondTerms.contract, pledgeIds: ['p2'] } },
+      policy,
+      lenderBalance: 1_000,
+      at: DAY,
+    });
+    expect(third.accepted).toBe(true);
+  });
+
+  test('replaying the loan facts restores the same pledge bindings', () => {
+    const first = decideIssueBilateralLoan({
+      ledger: createBilateralLoanLedger(),
+      pledges: pledges(),
+      terms,
+      policy,
+      lenderBalance: 1_000,
+      at: 0,
+    });
+    expect(first.accepted).toBe(true);
+    if (!first.accepted) return;
+    const issued = first.events[0]!;
+    const bound = applyBilateralLoanPledgeBindings(pledges(), issued);
+    expect(bound.bindings).toEqual({ p1: 'loan-1' });
+    const repaid: Parameters<typeof applyBilateralLoanPledgeBindings>[1] = {
+      type: 'BilateralLoanPaid',
+      contractId: 'loan-1',
+      at: DAY,
+      amount: 110,
+      interestPaid: 10,
+      principalPaid: 100,
+      status: 'repaid',
+      releasedPledgeIds: ['p1'],
+    };
+    expect(applyBilateralLoanPledgeBindings(bound, repaid).bindings).toEqual({});
   });
 
   test('isBilateralLoanEvent names the four facts and applyPledgeEvents folds in order', () => {

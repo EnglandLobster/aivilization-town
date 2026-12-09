@@ -17,9 +17,11 @@ import {
 } from '../securedCredit';
 import {
   applyPledgeEvent,
+  bindContractPledges,
   decidePledgeDefault,
   decidePledgeSecurity,
   decideReleasePledge,
+  releaseContractBindings,
   type PledgeEvent,
   type PledgeLedger,
 } from './pledgeRegister';
@@ -346,6 +348,12 @@ export function decideIssueBilateralLoan(input: {
     policy: input.policy,
   });
   if (!security.accepted) return refuse(security.reason);
+  const bound = bindContractPledges({
+    ledger: input.pledges,
+    contractId: contract.contractId,
+    pledgeIds: contract.pledgeIds,
+  });
+  if (!bound.ok) return refuse(bound.reason);
   const record: BilateralLoanRecord = {
     terms: structuredClone(input.terms),
     status: 'active',
@@ -363,7 +371,7 @@ export function decideIssueBilateralLoan(input: {
     events: [event],
     pledgeEvents: [],
     next: applyBilateralLoanEvent(input.ledger, event),
-    nextPledges: input.pledges,
+    nextPledges: bound.next,
     money: {
       direction: 'lender-to-borrower',
       kind: 'principal',
@@ -398,7 +406,13 @@ function releaseContractPledges(
   for (const pledgeId of contract.pledgeIds) {
     const pledge = next.pledges[pledgeId];
     if (pledge === undefined || pledge.status !== 'active') continue;
-    const released = decideReleasePledge({ ledger: next, pledgeId, at, reason: 'repaid' });
+    const released = decideReleasePledge({
+      ledger: next,
+      pledgeId,
+      at,
+      reason: 'repaid',
+      contractId: contract.contractId,
+    });
     if (!released.accepted) return { ok: false, reason: released.reason };
     next = released.next;
     events.push(...released.events);
@@ -794,4 +808,28 @@ export function applyPledgeEvents(
   events: readonly PledgeEvent[],
 ): PledgeLedger {
   return events.reduce(applyPledgeEvent, ledger);
+}
+
+/**
+ * Restore the pledge↔contract binding a loan fact establishes or ends. Replaying loan events
+ * therefore yields the same binding relations the decisions created, without a second ledger.
+ */
+export function applyBilateralLoanPledgeBindings(
+  ledger: PledgeLedger,
+  event: BilateralLoanEvent,
+): PledgeLedger {
+  if (event.type === 'BilateralLoanIssued') {
+    const bound = bindContractPledges({
+      ledger,
+      contractId: event.loan.terms.contract.contractId,
+      pledgeIds: event.loan.terms.contract.pledgeIds,
+    });
+    if (!bound.ok) throw new Error(`invalid-bilateral-loan-binding:${bound.reason}`);
+    return bound.next;
+  }
+  if (event.type === 'BilateralLoanPaid' && event.status === 'repaid')
+    return releaseContractBindings(ledger, event.contractId);
+  if (event.type === 'BilateralLoanDefaulted')
+    return releaseContractBindings(ledger, event.contractId);
+  return ledger;
 }

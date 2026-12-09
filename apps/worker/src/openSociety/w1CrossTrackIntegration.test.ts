@@ -94,7 +94,10 @@ describe('county-town-2024-v1 through audit and init', () => {
     try {
       expect(runtime.manifest.provenance.townDefinition).toContain('county-town-2024-v1@');
       expect(Object.keys(runtime.state.world.agents)).toHaveLength(120);
-      expect(runtime.state.world.materials?.processV2).toBeUndefined();
+      // A W1 definition explicitly enables process-v2, so the founded town carries its state and
+      // the enabling fact is in the journal (a pre-W1 town still has none).
+      expect(runtime.state.world.materials?.processV2).toBeDefined();
+      expect(runtime.state.w1).toBeDefined();
     } finally {
       runtime.close();
     }
@@ -614,7 +617,6 @@ describe('the complete cross-track chain reads back through Track O', () => {
         payload: {
           policyVersion: 'resident-materials-v2' as const,
           events: [
-            { type: 'MaterialProcessV2Enabled' as const, policy },
             ...start.events,
             ...done.events,
             {
@@ -655,7 +657,20 @@ describe('the complete cross-track chain reads back through Track O', () => {
           },
         }),
       );
-      commitEvents([...inputEvents, processWrapper], 0);
+      const sellerStockEvent = createEventEnvelope({
+        id: 'seller-stock',
+        simulationId: manifest.simulationId,
+        type: 'InventoryChanged',
+        occurredAt: 0,
+        sequence: runtime.state.worldSequence + 2 + Object.keys(inputs).length,
+        payload: {
+          agentId: asAgentId(sellerId),
+          itemName: '面粉',
+          delta: 10,
+          reason: 'w1-integration-fixture-seller-stock',
+        },
+      });
+      commitEvents([...inputEvents, processWrapper, sellerStockEvent], 0);
 
       // Track B: a standing-order execution with its balanced buyer->seller transfer.
       const orderId = 'order-chain';
@@ -979,6 +994,120 @@ describe('copy-on-write keeps the projection bytes identical', () => {
       const cow = replayEvents(initial, events, applyWorldEvent);
       endProjectionDraft(draft);
       expect(digest(cow)).toBe(digest(clone));
+    } finally {
+      runtime.close();
+    }
+  });
+});
+
+describe('the W1 production entry and simulated-clock cadence', () => {
+  test('a county town starts a process through the real command entry, advances it and reopens', () => {
+    const root = tempRoot('w1-runtime-chain-');
+    const manifest = createTownManifest({ definition: COUNTY_TOWN_2024_DEFINITION });
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    const buyerId = manifest.residents[0]!.id;
+    try {
+      expect(runtime.w1).toBeDefined();
+      const processV2 = runtime.state.world.materials?.processV2;
+      expect(processV2).toBeDefined();
+      const recipe = processV2!.policy.recipes.recipes.find(
+        (entry: ProcessRecipeV2) => entry.id === 'grow-rice',
+      )!;
+      let request = 0;
+      const give = Object.entries(recipe.inputs).map(([itemName, delta]) =>
+        createEventEnvelope({
+          id: `w1-input-${itemName}`,
+          simulationId: manifest.simulationId,
+          type: 'InventoryChanged',
+          occurredAt: runtime.state.world.clock.now,
+          sequence: runtime.state.worldSequence + 1 + request++,
+          payload: {
+            agentId: asAgentId(buyerId),
+            itemName,
+            delta,
+            reason: 'w1-runtime-chain-input',
+          },
+        }),
+      );
+      runtime.journal.commit({
+        actorId: 'operator',
+        requestId: 'w1-runtime-chain-inputs',
+        fingerprint: digest({ give }),
+        capability: 'w1-runtime-chain-inputs',
+        result: { ok: true, revision: runtime.state.revision + 1, simulationTime: 0 },
+        effects: { worldEvents: give },
+      });
+      const stationId = runtime.state.world.agents[buyerId]!.locationId ?? 'field';
+      const started = runtime.w1Command({
+        actorId: buyerId,
+        requestId: 'w1-runtime-start',
+        command: 'start-process',
+        payload: {
+          type: 'start-process',
+          sessionId: 'w1-session',
+          processId: 'grow-rice',
+          actorId: buyerId,
+          stationId,
+          siteSlot: 0,
+        },
+      });
+      expect(started.ok, JSON.stringify(started)).toBe(true);
+      const session = runtime.state.world.materials!.processV2!.sessions['w1-session']!;
+      expect(session.status).toBe('active');
+      let n = 0;
+      while (runtime.state.world.clock.now < session.endsAt && n < 10) {
+        const delta = Math.min(DAY, session.endsAt - runtime.state.world.clock.now);
+        expect(runtime.advanceTime(delta, `w1-advance-${++n}`).ok).toBe(true);
+      }
+      expect(runtime.state.world.materials!.processV2!.sessions['w1-session']!.status).toBe(
+        'completed',
+      );
+      // Cross the daily spoilage checkpoint through the simulated clock.
+      expect(runtime.advanceTime(DAY, 'w1-spoilage').ok).toBe(true);
+      expect(runtime.state.w1!.lastSpoilageCheckpointAt).toBeGreaterThanOrEqual(DAY);
+      const committedSessions = runtime.state.world.materials!.processV2!.sessions;
+      const before = {
+        sessions: committedSessions,
+        orders: runtime.state.w1!.standingOrders,
+        pledges: runtime.state.w1!.pledges,
+      };
+      // The live committed state and a fresh genesis replay are the same state; the check throws
+      // on any mismatch, and the commit count must match the live revision.
+      expect(runtime.journal.verifyFromGenesis().commits).toBe(runtime.state.revision);
+      runtime.close();
+
+      const reopened = new OpenSocietyRuntime(root, manifest);
+      try {
+        expect(reopened.state.world.materials!.processV2!.sessions).toEqual(before.sessions);
+        expect(reopened.state.w1!.standingOrders).toEqual(before.orders);
+        expect(reopened.state.w1!.pledges).toEqual(before.pledges);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      try {
+        runtime.close();
+      } catch {
+        // already closed above
+      }
+    }
+  });
+
+  test('a default v0 town keeps no W1 state and refuses the W1 command entry', () => {
+    const root = tempRoot('w1-v0-zero-');
+    const manifest = createTownManifest({ count: 2 });
+    const runtime = new OpenSocietyRuntime(root, manifest);
+    try {
+      expect(runtime.state.w1).toBeUndefined();
+      expect(runtime.state.world.materials?.processV2).toBeUndefined();
+      expect(
+        runtime.w1Command({
+          actorId: manifest.residents[0]!.id,
+          requestId: 'v0-w1',
+          command: 'start-process',
+          payload: {},
+        }),
+      ).toMatchObject({ ok: false, error: 'w1-not-enabled' });
     } finally {
       runtime.close();
     }

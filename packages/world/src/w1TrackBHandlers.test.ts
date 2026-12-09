@@ -3,6 +3,7 @@ import {
   createStandingOrderDraft,
   createStandingOrderLedger,
   type StandingOrderContext,
+  type StandingOrderLedger,
   type StandingOrderTerms,
 } from '@aivilization/commerce';
 import type { EnterpriseLedgerEntry } from '@aivilization/enterprise';
@@ -19,9 +20,12 @@ import {
   handleDiningServiceCommand,
   handleStandingOrderCheckpoint,
   reportVisibleTo,
+  applyWorldEvent,
+  processSessionPortForWorld,
   type ReportAuthorization,
   type StandingOrderCommand,
 } from './index';
+import { asAgentId } from '@aivilization/sim-core';
 
 const terms = (patch: Partial<StandingOrderTerms> = {}): StandingOrderTerms => ({
   version: 'standing-orders-v1',
@@ -419,5 +423,233 @@ describe('dining world handler', () => {
       nextSequence: 1,
     });
     expect(result).toEqual({ accepted: false, reason: 'dining:customer-identity-mismatch' });
+  });
+});
+
+describe('standing-order delivery and sequential checkpoint decisions', () => {
+  const order = (orderId: string, buyerId: string, sellerId = 'seller') =>
+    createActiveStandingOrder(
+      terms({
+        orderId,
+        buyerId,
+        sellerId,
+        commodity: 'Widget',
+        targetQuantity: 2,
+        triggerStockBelow: 5,
+        maxUnitPrice: 10,
+      }),
+      0,
+    );
+
+  const world = (balances: Record<string, number>, stock: Record<string, number>) =>
+    createWorldProjection({
+      agents: ['buyer', 'buyer-2', 'seller'].map((id) => ({
+        agentId: asAgentId(id),
+        physiology: { energy: 100, satiety: 100, health: 100 },
+        educationScore: 0,
+        balance: balances[id] ?? 0,
+        residentialTier: 1,
+        job: null,
+        inventory: id === 'seller' ? { Widget: stock.Widget ?? 0 } : {},
+      })),
+      moneySupply: Object.values(balances).reduce((sum, value) => sum + value, 0),
+      clock: { now: 0, tickDurationMs: 1_000 },
+    });
+
+  test('an execution moves money and the goods in one fact', () => {
+    const projection = world({ buyer: 30, seller: 10 }, { Widget: 2 });
+    const result = handleStandingOrderCheckpoint({
+      ledger: {
+        version: 'standing-orders-v1',
+        orders: { o1: order('o1', 'buyer') },
+      },
+      at: 10,
+      simulationId: 'sim-1',
+      requestId: 'delivery-1',
+      nextSequence: 1,
+      projection,
+      accountOf: () => 'agent',
+      unitPriceOf: () => 4,
+    });
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0];
+    if (event?.type !== 'StandingOrderExecuted') throw new Error('expected-execution');
+    expect(event.payload.delivery).toEqual({
+      commodity: 'Widget',
+      quantity: 2,
+      sellerId: 'seller',
+      buyerId: 'buyer',
+    });
+    const after = applyWorldEvent(projection, event);
+    expect(after.agents.buyer?.balance).toBe(22);
+    expect(after.agents.seller?.balance).toBe(18);
+    expect(after.agents.buyer?.inventory.Widget).toBe(2);
+    expect(after.agents.seller?.inventory.Widget).toBeUndefined();
+  });
+
+  test('the buyer cash bound stops an execution it cannot pay for', () => {
+    const projection = world({ buyer: 3, seller: 10 }, { Widget: 2 });
+    const result = handleStandingOrderCheckpoint({
+      ledger: {
+        version: 'standing-orders-v1',
+        orders: { o1: order('o1', 'buyer') },
+      },
+      at: 10,
+      simulationId: 'sim-1',
+      requestId: 'delivery-2',
+      nextSequence: 1,
+      projection,
+      accountOf: () => 'agent',
+      unitPriceOf: () => 4,
+    });
+    expect(result.events[0]).toMatchObject({
+      type: 'StandingOrderStopped',
+      payload: { stoppedBecause: 'budget-exhausted', detail: 'buyer-cash' },
+    });
+  });
+
+  test('two orders cannot buy the last stock in the same checkpoint', () => {
+    const projection = world({ buyer: 30, 'buyer-2': 30, seller: 10 }, { Widget: 2 });
+    const result = handleStandingOrderCheckpoint({
+      ledger: {
+        version: 'standing-orders-v1',
+        orders: {
+          o1: order('o1', 'buyer'),
+          o2: order('o2', 'buyer-2'),
+        },
+      },
+      at: 10,
+      simulationId: 'sim-1',
+      requestId: 'delivery-3',
+      nextSequence: 1,
+      projection,
+      accountOf: () => 'agent',
+      unitPriceOf: () => 4,
+    });
+    expect(result.events.map((event) => event.type)).toEqual([
+      'StandingOrderExecuted',
+      'StandingOrderStopped',
+    ]);
+    expect(result.events[1]).toMatchObject({
+      type: 'StandingOrderStopped',
+      payload: { stoppedBecause: 'out-of-stock', detail: 'seller' },
+    });
+  });
+});
+
+describe('standing-order consent state machine', () => {
+  test('a founding draft cannot be resumed into active', () => {
+    const draft = createStandingOrderDraft(terms(), 5);
+    const result = handleAgentSetStandingOrderCommand({
+      command: command({ action: 'resume', orderId: 'o1' }),
+      ledger: { version: 'standing-orders-v1', orders: { o1: draft } },
+      nextSequence: 1,
+    });
+    expect(result).toEqual({ accepted: false, reason: 'standing-order-not-paused' });
+  });
+
+  test('confirm, pause and resume agree with the replay of their facts', () => {
+    const draft = createStandingOrderDraft(terms(), 5);
+    let ledger: StandingOrderLedger = { version: 'standing-orders-v1', orders: { o1: draft } };
+    const confirmed = handleAgentSetStandingOrderCommand({
+      command: {
+        ...command({ action: 'confirm', orderId: 'o1', expectedRevision: 1 }),
+        issuedAt: 10,
+      },
+      ledger,
+      nextSequence: 1,
+    });
+    expect(confirmed.accepted).toBe(true);
+    if (!confirmed.accepted) return;
+    ledger = confirmed.next;
+    const paused = handleAgentSetStandingOrderCommand({
+      command: { ...command({ action: 'pause', orderId: 'o1' }), issuedAt: 20 },
+      ledger,
+      nextSequence: 2,
+    });
+    expect(paused.accepted).toBe(true);
+    if (!paused.accepted) return;
+    ledger = paused.next;
+    const resumed = handleAgentSetStandingOrderCommand({
+      command: { ...command({ action: 'resume', orderId: 'o1' }), issuedAt: 30 },
+      ledger,
+      nextSequence: 3,
+    });
+    expect(resumed.accepted).toBe(true);
+    if (!resumed.accepted) return;
+    expect(resumed.next.orders.o1).toMatchObject({ status: 'active', confirmedAt: 10 });
+    const initial: StandingOrderLedger = {
+      version: 'standing-orders-v1',
+      orders: { o1: draft },
+    };
+    const replayed = [...confirmed.events, ...paused.events, ...resumed.events].reduce(
+      applyStandingOrderChanged,
+      initial,
+    );
+    expect(replayed.orders.o1).toEqual(resumed.next.orders.o1);
+  });
+});
+
+describe('served-meal occupancy survives a port rebuild', () => {
+  test('a rebuilt calendar sees the seat and the kitchen lane a committed meal holds', () => {
+    const served = handleDiningServiceCommand({
+      command: {
+        id: 'meal-1',
+        simulationId: 'sim-1',
+        issuedAt: 1_000,
+        actorId: 'customer',
+        terms: {
+          version: 'dining-service-v1',
+          orderId: 'meal-1',
+          sellerId: 'shop',
+          customerId: 'customer',
+          chefId: 'chef',
+          processId: 'cook',
+          outputCommodity: 'Meal',
+          quantity: 1,
+          unitPrice: 10,
+          seatStationId: 'seat-1',
+          seatSlot: 0,
+          kitchenStationId: 'kitchen-1',
+          stoveSlot: 0,
+          from: 1_000,
+          to: 2_000,
+          experience: { hot: true, freshlyMade: true, seated: true },
+        },
+      },
+      port: createInMemoryProcessSessionPort(),
+      nextSequence: 1,
+    });
+    expect(served.accepted).toBe(true);
+    if (!served.accepted) return;
+    const projection = createWorldProjection({
+      agents: [],
+      clock: { now: 1_000, tickDurationMs: 1_000 },
+      moneySupply: 0,
+    });
+    const after = applyWorldEvent(projection, served.event);
+    const rebuilt = processSessionPortForWorld(after);
+    expect(
+      rebuilt.request({
+        sessionId: 'process-1',
+        processId: 'cook',
+        stationId: 'seat-1',
+        actorId: 'other',
+        slot: 0,
+        from: 1_500,
+        to: 1_800,
+      }),
+    ).toEqual({ accepted: false, reason: 'station-slot-taken' });
+    expect(
+      rebuilt.request({
+        sessionId: 'process-2',
+        processId: 'cook',
+        stationId: 'kitchen-1',
+        actorId: 'other-chef',
+        slot: 0,
+        from: 1_500,
+        to: 1_800,
+      }),
+    ).toEqual({ accepted: false, reason: 'station-slot-taken' });
   });
 });

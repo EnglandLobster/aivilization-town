@@ -123,6 +123,10 @@ export async function startObserverServer(options: ObserverServerOptions) {
         return;
       }
       if (url.pathname === '/ui/society' || url.pathname === '/ui/society/') {
+        if (request.method !== 'GET') {
+          respondJson(response, 405, { error: 'observer-read-only', allowed: ['GET'] });
+          return;
+        }
         const asset = indexAsset ?? fallbackIndex;
         response.writeHead(200, {
           'content-type': asset.contentType,

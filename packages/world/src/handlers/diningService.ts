@@ -57,6 +57,8 @@ export function handleDiningServiceCommand(input: {
       unitPrice: fact.unitPrice,
       total: fact.total,
       at: fact.consumedAt,
+      from: input.command.terms.from,
+      to: input.command.terms.to,
       seatStationId: fact.seatStationId,
       seatSlot: fact.seatSlot,
       kitchenStationId: fact.kitchenStationId,

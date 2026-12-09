@@ -107,10 +107,15 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
   const findings: DefinitionAuditFinding[] = [];
   const goodByName = new Map(input.goods.goods.map((good) => [good.name, good]));
   const recipes = input.recipes ?? legacyRecipesAsV2(input.goods.recipes);
-  const recipeByOutput = new Map<string, AuditProcessRecipe>();
-  for (const recipe of recipes)
-    for (const output of Object.keys(recipe.outputs))
-      if (!recipeByOutput.has(output)) recipeByOutput.set(output, recipe);
+  // Every recipe that produces a commodity, not only the first one: a later recipe may be the
+  // only one that can actually run, and a joint recipe produces several outputs at once.
+  const recipesByOutput = new Map<string, AuditProcessRecipe[]>();
+  for (const recipe of [...recipes].sort((left, right) => compareText(left.id, right.id)))
+    for (const output of Object.keys(recipe.outputs)) {
+      const list = recipesByOutput.get(output) ?? [];
+      list.push(recipe);
+      recipesByOutput.set(output, list);
+    }
 
   const portGood = (commodity: string) =>
     input.port?.goods.find((good) => good.commodity === commodity);
@@ -278,8 +283,8 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
   }
 
   // 2. A recipe cycle must not be profitable.
-  for (const cycle of simpleCycles(recipeByOutput, recipes)) {
-    const evaluated = evaluateRecipeCycle(cycle, recipeByOutput, {
+  for (const cycle of simpleCycles(recipesByOutput, recipes)) {
+    const evaluated = evaluateRecipeCycle(cycle, {
       importPrice,
       exportPrice,
       laborCost,
@@ -301,7 +306,7 @@ export function auditEconomyTermsV2(input: DefinitionAuditV2Input): DefinitionAu
   }
 
   // 3. Arbitrary quantity paths: the cheapest way to obtain one unit, by production or import.
-  const cheapest = cheapestObtainCosts(recipes, importPrice, {
+  const cheapest = cheapestObtainCosts(recipes, importPrice, exportPrice, {
     laborCost,
     capacityCost,
     toolCost,
@@ -505,35 +510,74 @@ function legacyRecipesAsV2(recipes: readonly ProductionRecipe[]): AuditProcessRe
   }));
 }
 
-type RecipeMap = ReadonlyMap<string, AuditProcessRecipe>;
+type RecipeMap = ReadonlyMap<string, readonly AuditProcessRecipe[]>;
 
-/** Every simple cycle of the recipe graph, each once, deterministic order. */
+type CycleCandidate = {
+  /** The outputs in cycle order; `recipes[i]` produces `outputs[i]`. */
+  readonly outputs: readonly string[];
+  readonly recipes: readonly AuditProcessRecipe[];
+};
+
+/** Rotate a cycle to its lexicographically smallest output and key it, so re-discovery is stable. */
+function canonicalCycleKey(outputs: readonly string[], recipeIds: readonly string[]): string {
+  let best = 0;
+  for (let index = 1; index < outputs.length; index += 1) {
+    const candidate = outputs[index]!;
+    const current = outputs[best]!;
+    if (candidate < current || (candidate === current && recipeIds[index]! < recipeIds[best]!))
+      best = index;
+  }
+  const rotatedOutputs = [...outputs.slice(best), ...outputs.slice(0, best)];
+  const rotatedRecipes = [...recipeIds.slice(best), ...recipeIds.slice(0, best)];
+  return `${rotatedOutputs.join('>')}|${rotatedRecipes.join(',')}`;
+}
+
+/**
+ * Every simple cycle of the recipe graph, each once, deterministic order. An edge is
+ * `(recipe, one of its outputs) -> one of the recipe's inputs`, so a joint recipe contributes an
+ * edge for each output and every recipe that produces a commodity contributes its own edges.
+ */
 function simpleCycles(
-  recipeByOutput: RecipeMap,
+  recipesByOutput: RecipeMap,
   recipes: readonly AuditProcessRecipe[],
-): readonly (readonly string[])[] {
+): readonly CycleCandidate[] {
   const maxDepth = Math.max(1, recipes.length);
-  const names = [...recipeByOutput.keys()].sort(compareText);
+  const names = [...recipesByOutput.keys()].sort(compareText);
   const index = new Map(names.map((name, position) => [name, position]));
-  const cycles: string[][] = [];
+  const cycles: CycleCandidate[] = [];
+  const seen = new Set<string>();
   for (const start of names) {
     const startIndex = index.get(start)!;
-    const path: string[] = [start];
+    const outputs: string[] = [start];
+    const chosen: AuditProcessRecipe[] = [];
     const visit = (node: string): void => {
-      const recipe = recipeByOutput.get(node);
-      if (recipe === undefined) return;
-      for (const input of Object.keys(recipe.inputs).sort(compareText)) {
-        if (!recipeByOutput.has(input)) continue;
-        if (input === start) {
-          cycles.push([...path]);
-          continue;
+      for (const recipe of recipesByOutput.get(node) ?? []) {
+        for (const input of Object.keys(recipe.inputs).sort(compareText)) {
+          if (!recipesByOutput.has(input)) continue;
+          if (input === start) {
+            const candidate: CycleCandidate = {
+              outputs: [...outputs],
+              recipes: [...chosen, recipe],
+            };
+            const key = canonicalCycleKey(
+              candidate.outputs,
+              candidate.recipes.map((entry) => entry.id),
+            );
+            if (!seen.has(key)) {
+              seen.add(key);
+              cycles.push(candidate);
+            }
+            continue;
+          }
+          if (index.get(input)! < startIndex) continue;
+          if (outputs.includes(input)) continue;
+          if (outputs.length >= maxDepth) continue;
+          outputs.push(input);
+          chosen.push(recipe);
+          visit(input);
+          chosen.pop();
+          outputs.pop();
         }
-        if (index.get(input)! < startIndex) continue;
-        if (path.includes(input)) continue;
-        if (path.length >= maxDepth) continue;
-        path.push(input);
-        visit(input);
-        path.pop();
       }
     };
     visit(start);
@@ -555,8 +599,7 @@ type CycleCosts = {
 };
 
 function evaluateRecipeCycle(
-  cycle: readonly string[],
-  recipeByOutput: RecipeMap,
+  candidate: CycleCandidate,
   costs: {
     readonly importPrice: (commodity: string) => Priced;
     readonly exportPrice: (commodity: string) => Priced;
@@ -565,14 +608,12 @@ function evaluateRecipeCycle(
     readonly toolCost: (recipe: AuditProcessRecipe) => { cost: number; missing: string[] };
   },
 ): CycleCosts | undefined {
-  const count = cycle.length;
+  const count = candidate.outputs.length;
+  if (count === 0 || candidate.recipes.length !== count) return undefined;
   const quantities: number[] = [];
   for (let index = 0; index < count; index += 1) {
-    const output = cycle[index]!;
-    const next = cycle[(index + 1) % count]!;
-    const recipe = recipeByOutput.get(output);
-    if (recipe === undefined) return undefined;
-    const quantity = recipe.inputs[next];
+    const next = candidate.outputs[(index + 1) % count]!;
+    const quantity = candidate.recipes[index]!.inputs[next];
     if (quantity === undefined || !Number.isFinite(quantity) || quantity <= 0) return undefined;
     quantities.push(quantity);
   }
@@ -582,13 +623,19 @@ function evaluateRecipeCycle(
 
   let best: CycleCosts | undefined;
   for (let anchorIndex = 0; anchorIndex < count; anchorIndex += 1) {
-    const anchor = cycle[anchorIndex]!;
-    const anchorRecipe = recipeByOutput.get(anchor);
-    if (anchorRecipe === undefined) continue;
+    const anchor = candidate.outputs[anchorIndex]!;
+    const anchorRecipe = candidate.recipes[anchorIndex]!;
     const sale = costs.exportPrice(anchor);
     const seed = costs.importPrice(anchor);
     if (sale === undefined || seed === undefined) continue;
-    const rotated = [...cycle.slice(anchorIndex), ...cycle.slice(0, anchorIndex)];
+    const rotated = [
+      ...candidate.outputs.slice(anchorIndex),
+      ...candidate.outputs.slice(0, anchorIndex),
+    ];
+    const rotatedRecipes = [
+      ...candidate.recipes.slice(anchorIndex),
+      ...candidate.recipes.slice(0, anchorIndex),
+    ];
     const rotatedQuantities = [
       ...quantities.slice(anchorIndex),
       ...quantities.slice(0, anchorIndex),
@@ -604,11 +651,7 @@ function evaluateRecipeCycle(
     let toolCost = 0;
     let priced = true;
     for (let index = 0; index < count; index += 1) {
-      const recipe = recipeByOutput.get(rotated[index]!);
-      if (recipe === undefined) {
-        priced = false;
-        break;
-      }
+      const recipe = rotatedRecipes[index]!;
       const cyclicInput = rotated[(index + 1) % count]!;
       for (const [commodity, quantity] of Object.entries(recipe.inputs)) {
         if (commodity === cyclicInput) continue;
@@ -634,7 +677,7 @@ function evaluateRecipeCycle(
     const cost = seedCost + inputCost + laborCost + capacityCost + toolCost;
     const outputQuantity = anchorRecipe.outputs[anchor] ?? 1;
     const revenue = sale * outputQuantity;
-    const candidate: CycleCosts = {
+    const value: CycleCosts = {
       anchor,
       cycle: rotated,
       seedCost,
@@ -646,7 +689,7 @@ function evaluateRecipeCycle(
       revenue,
       profit: revenue - cost,
     };
-    if (best === undefined || candidate.profit > best.profit) best = candidate;
+    if (best === undefined || value.profit > best.profit) best = value;
   }
   return best;
 }
@@ -660,13 +703,16 @@ type CheapestPath = {
 };
 
 /**
- * Monotone fixed point: `cost[g]` is the cheapest of importing g and making g. A relaxation that
- * lowers a cost can only be followed by finitely many further relaxations (each step is a recipe),
- * so `recipes.length + 1` rounds are enough; the guard keeps a malformed graph from looping.
+ * Monotone fixed point: `cost[g]` is the cheapest of importing g and making g. Every `(recipe,
+ * output)` pair relaxes its own output, so a joint recipe that emits a sellable good and an
+ * otherwise unpriced intermediate gives the intermediate its true share of the session cost: the
+ * co-outputs are credited at their export price, never at a guessed cost. `recipes.length + 1`
+ * rounds are enough for a monotone graph; the guard keeps a malformed graph from looping.
  */
 function cheapestObtainCosts(
   recipes: readonly AuditProcessRecipe[],
   importPrice: (commodity: string) => Priced,
+  exportPrice: (commodity: string) => Priced,
   costs: {
     readonly laborCost: (recipe: AuditProcessRecipe) => number;
     readonly capacityCost: (recipe: AuditProcessRecipe) => number;
@@ -684,54 +730,63 @@ function cheapestObtainCosts(
     if (price !== undefined)
       best.set(commodity, { cost: price, steps: 0, route: [commodity], seeds: { [commodity]: 1 } });
   }
+  const ordered = [...recipes].sort((left, right) => compareText(left.id, right.id));
   const rounds = recipes.length + 1;
   for (let round = 0; round < rounds; round += 1) {
     let changed = false;
-    for (const recipe of recipes) {
+    for (const recipe of ordered) {
       const outputEntries = Object.entries(recipe.outputs).sort((left, right) =>
         compareText(left[0], right[0]),
       );
-      const primary = outputEntries[0];
-      if (primary === undefined) continue;
-      const [outputName, outputQuantity] = primary;
-      if (!(outputQuantity > 0)) continue;
-      let sessionCost = costs.laborCost(recipe) + costs.capacityCost(recipe);
-      const tools = costs.toolCost(recipe);
-      if (tools.missing.length > 0) continue;
-      sessionCost += tools.cost;
-      const seeds: Record<string, number> = {};
-      let priced = true;
-      let route: string[] = [];
-      let inputSteps = 0;
-      for (const [inputCommodity, quantity] of Object.entries(recipe.inputs).sort((left, right) =>
-        compareText(left[0], right[0]),
-      )) {
-        const source = best.get(inputCommodity);
-        if (source === undefined) {
-          priced = false;
-          break;
+      for (const [outputName, outputQuantity] of outputEntries) {
+        if (!(outputQuantity > 0)) continue;
+        let sessionCost = costs.laborCost(recipe) + costs.capacityCost(recipe);
+        const tools = costs.toolCost(recipe);
+        if (tools.missing.length > 0) continue;
+        sessionCost += tools.cost;
+        const seeds: Record<string, number> = {};
+        let priced = true;
+        let route: string[] = [];
+        let inputSteps = 0;
+        for (const [inputCommodity, quantity] of Object.entries(recipe.inputs).sort((left, right) =>
+          compareText(left[0], right[0]),
+        )) {
+          const source = best.get(inputCommodity);
+          if (source === undefined) {
+            priced = false;
+            break;
+          }
+          sessionCost += quantity * source.cost;
+          inputSteps = Math.max(inputSteps, source.steps);
+          for (const [seed, seedQuantity] of Object.entries(source.seeds))
+            seeds[seed] = (seeds[seed] ?? 0) + quantity * seedQuantity;
+          route = [...route, ...source.route];
         }
-        sessionCost += quantity * source.cost;
-        inputSteps = Math.max(inputSteps, source.steps);
-        for (const [seed, seedQuantity] of Object.entries(source.seeds))
-          seeds[seed] = (seeds[seed] ?? 0) + quantity * seedQuantity;
-        route = [...route, ...source.route];
-      }
-      if (!priced) continue;
-      const unitCost = sessionCost / outputQuantity;
-      const candidate: CheapestPath = {
-        cost: unitCost,
-        // Number of production steps on the cheapest route; a direct import is 0.
-        steps: inputSteps + 1,
-        route: [...route, outputName],
-        seeds: Object.fromEntries(
-          Object.entries(seeds).map(([seed, quantity]) => [seed, quantity / outputQuantity]),
-        ),
-      };
-      const current = best.get(outputName);
-      if (current === undefined || candidate.cost < current.cost - EPSILON) {
-        best.set(outputName, candidate);
-        changed = true;
+        if (!priced) continue;
+        // The same session produces the other outputs; their export value is a real credit to the
+        // cost of obtaining this one. An unpriced co-output is not credited (its own path is what
+        // the audit is looking for).
+        let coProductCredit = 0;
+        for (const [otherName, otherQuantity] of outputEntries) {
+          if (otherName === outputName || !(otherQuantity > 0)) continue;
+          const otherPrice = exportPrice(otherName);
+          if (otherPrice !== undefined) coProductCredit += otherQuantity * otherPrice;
+        }
+        const unitCost = (sessionCost - coProductCredit) / outputQuantity;
+        const candidate: CheapestPath = {
+          cost: unitCost,
+          // Number of production steps on the cheapest route; a direct import is 0.
+          steps: inputSteps + 1,
+          route: [...route, outputName],
+          seeds: Object.fromEntries(
+            Object.entries(seeds).map(([seed, quantity]) => [seed, quantity / outputQuantity]),
+          ),
+        };
+        const current = best.get(outputName);
+        if (current === undefined || candidate.cost < current.cost - EPSILON) {
+          best.set(outputName, candidate);
+          changed = true;
+        }
       }
     }
     if (!changed) break;

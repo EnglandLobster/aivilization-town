@@ -187,6 +187,19 @@ export type ProcessV2Ports = {
   /** The station's lane count; absent means the caller performs no extra station bound. */
   readonly stationSlots?: (stationId: string) => number | undefined;
   /**
+   * Occupancy committed outside this process aggregate (a served meal's seat or kitchen lane).
+   * Returns a refusal reason when the interval/lane/actor/tool is already taken.
+   */
+  readonly reservationConflict?: (request: {
+    readonly actorId: string;
+    readonly stationId: string;
+    readonly siteSlot: number;
+    readonly slots: number;
+    readonly from: number;
+    readonly to: number;
+    readonly toolBatchIds: readonly string[];
+  }) => string | undefined;
+  /**
    * The lien port adapter (W1.2 `LienPort`): false means a pledge forbids the move. The value is
    * the durability the batch would keep after the session's wear.
    */

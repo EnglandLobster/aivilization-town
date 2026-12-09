@@ -68,6 +68,7 @@ import {
   SKILLED_WORK_POLICY,
 } from '@aivilization/materials';
 import { materialsPolicyOf } from './materialPolicy';
+import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import {
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
@@ -1248,6 +1249,9 @@ export function createOpenSocietyManifest(input: {
     ...(input.publicRegistries ? { publicRegistriesPolicy: PUBLIC_REGISTRIES_POLICY } : {}),
     ...(input.townArchive ? { townArchivePolicy: TOWN_ARCHIVE_POLICY } : {}),
     ...(balanceOfPaymentsPolicy ? { balanceOfPaymentsPolicy } : {}),
+    ...(definition.w1 === undefined
+      ? {}
+      : { enabledW1Features: enabledW1FeaturesOfDefinition(definition) }),
     schemaVersion: OPEN_SOCIETY_SCHEMA_VERSION,
     simulationId: input.simulationId ?? 'open-town',
     seed,

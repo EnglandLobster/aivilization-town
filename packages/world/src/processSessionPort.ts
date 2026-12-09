@@ -2,11 +2,16 @@
  * The real `ProcessSessionPort` implementation (W1 Track A).
  *
  * `createInMemoryProcessSessionPort` in `ports.ts` is the test double. This module builds the same
- * calendar from committed process sessions and exposes it to another context (dining, Track B)
- * without that context importing the process aggregate. A session that occupies several station
- * lanes appears as one request per lane; releasing the session id releases all its lanes.
+ * calendar from committed process sessions and committed dining reservations, and exposes it to
+ * another context (dining, Track B) without that context importing the process aggregate. A
+ * session that occupies several station lanes appears as one request per lane; releasing the
+ * session id releases all its lanes.
+ *
+ * Every occupancy is rebuilt from the committed projection: a port created after a reopen sees
+ * exactly the sessions and meals the journal holds, never a handler-local `Map`.
  */
 import type { ProcessV2State } from '@aivilization/materials';
+import type { WorldProjection } from './projection';
 import type { ProcessSessionPort, ProcessSessionRequest } from './ports';
 
 const overlaps = (a: { from: number; to: number }, b: { from: number; to: number }): boolean =>
@@ -30,7 +35,22 @@ export function processSessionRequests(state: ProcessV2State): readonly ProcessS
     );
 }
 
-/** A deterministic calendar pre-loaded with committed sessions. */
+/** The seat and kitchen lanes a committed served meal holds for its interval. */
+export function diningReservationRequests(
+  projection: WorldProjection,
+): readonly ProcessSessionRequest[] {
+  return Object.values(projection.w1Dining?.reservations ?? {}).map((reservation) => ({
+    sessionId: reservation.sessionId,
+    processId: reservation.processId,
+    stationId: reservation.stationId,
+    actorId: reservation.actorId,
+    slot: reservation.slot,
+    from: reservation.from,
+    to: reservation.to,
+  }));
+}
+
+/** A deterministic calendar pre-loaded with committed sessions and dining reservations. */
 export function createProjectedProcessSessionPort(
   initial: readonly ProcessSessionRequest[] = [],
 ): ProcessSessionPort & {
@@ -77,4 +97,14 @@ export function createProjectedProcessSessionPort(
 /** The port a world handler gives another context for the current committed state. */
 export function processSessionPortForState(state: ProcessV2State): ProcessSessionPort {
   return createProjectedProcessSessionPort(processSessionRequests(state));
+}
+
+/** Both kinds of committed occupancy: process sessions and served-meal reservations. */
+export function processSessionPortForWorld(world: WorldProjection): ProcessSessionPort {
+  return createProjectedProcessSessionPort([
+    ...(world.materials?.processV2 === undefined
+      ? []
+      : processSessionRequests(world.materials.processV2)),
+    ...diningReservationRequests(world),
+  ]);
 }

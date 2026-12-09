@@ -77,6 +77,52 @@ export function consumePerishableBatches(
   return { events, fromBatches };
 }
 
+export type PerishableExportPlan = {
+  readonly events: readonly ProcessV2Event[];
+  /** How much the tracked batches supplied; the rest is untracked inventory. */
+  readonly fromBatches: number;
+  readonly untracked: number;
+  /** The first batch a lien refused; the export must reject. */
+  readonly blockedBatchId?: string;
+};
+
+/**
+ * The port-export path: settle expired batches at the touch, then take the requested quantity
+ * FIFO from the tracked batches. The remainder is untracked inventory. The caller applies the
+ * returned facts in the same atomic commit that moves the commodity total, so a sold batch can
+ * never be spoiled again later.
+ */
+export function planPerishableExport(
+  state: ProcessV2State,
+  ownerId: string,
+  commodity: string,
+  quantity: number,
+  at: number,
+  mayConsume?: (batchId: string, remainingQuantity?: number) => boolean,
+): PerishableExportPlan {
+  const consumption = consumePerishableBatches(
+    state,
+    ownerId,
+    commodity,
+    quantity,
+    at,
+    false,
+    mayConsume,
+  );
+  if (consumption.blockedBatchId !== undefined)
+    return {
+      events: consumption.events,
+      fromBatches: consumption.fromBatches,
+      untracked: 0,
+      blockedBatchId: consumption.blockedBatchId,
+    };
+  return {
+    events: consumption.events,
+    fromBatches: consumption.fromBatches,
+    untracked: Math.max(0, quantity - consumption.fromBatches),
+  };
+}
+
 /**
  * The daily checkpoint: settle every expired batch once. `from` is the last settled checkpoint, so
  * a long advance visits each daily boundary instead of scanning the store every tick.

@@ -1,4 +1,5 @@
 import { asAgentId } from '@aivilization/sim-core';
+import { applyProcessV2Event, perishableSpoilageAt } from '@aivilization/materials';
 import {
   balanceOfPaymentsReport,
   boundaryFlowsOfTransaction,
@@ -296,5 +297,144 @@ describe('port v3 boundary classification', () => {
     expect(report.monetaryAuthority.net).toBe(0);
     expect(report.reconciliation.reconciled).toBe(true);
     expect(report.totals.byCategory.find((line) => line.category === 'goods')?.net).toBe(-32 + 8);
+  });
+});
+
+describe('batch-aware port exports', () => {
+  const processPolicy = {
+    version: 'production-process-v2' as const,
+    recipes: {
+      version: 'production-process-v2' as const,
+      recipes: [
+        {
+          version: 'production-process-v2' as const,
+          id: 'grow-apple',
+          inputs: {},
+          outputs: { Apple: 1 },
+          byproducts: {},
+          skillRequirements: [{ tier: 'general' as const, workMs: 1_000 }],
+          siteCapacity: { semantics: 'time-slot' as const, slots: 1, msPerSlot: 1_000 },
+          tools: [],
+          industryTag: 'agriculture',
+        },
+      ],
+    },
+    maxOpenSessions: 8,
+    spoilageCheckpointMs: 1_000,
+  };
+  const batchState = (quantity: number, expiresAt: number) => {
+    const enabled = applyProcessV2Event(undefined, {
+      type: 'MaterialProcessV2Enabled',
+      policy: processPolicy,
+    });
+    return applyProcessV2Event(enabled, {
+      type: 'PerishableBatchAdded',
+      batch: {
+        batchId: 'apple-batch',
+        commodity: 'Apple',
+        quantity,
+        producedAt: 0,
+        expiresAt,
+        ownerId: 'r1',
+      },
+    });
+  };
+  const withProcess = (processV2: ReturnType<typeof batchState>) => {
+    const base = world();
+    return {
+      ...base,
+      materials: {
+        policy: {
+          version: 'resident-materials-v2' as const,
+          control: {
+            version: 'resource-control-v1' as const,
+            maxOfferHorizonMs: 1,
+            maxTermsChars: 1,
+          },
+          maxStocksPerController: 1,
+          maxStocks: 1,
+          maxJobsPerStock: 1,
+          maxJobs: 1,
+          maxKinds: 10,
+          maxQuantity: 1_000,
+          maxBatch: 1_000,
+          maxWorkers: 10,
+          maxShiftMs: 1_000,
+          settlementIntervalMs: 1_000,
+          recipes: [
+            {
+              id: 'legacy',
+              version: '1',
+              inputs: {},
+              outputs: { Apple: 1 },
+              workMs: 1_000,
+              energyCost: 0,
+              satietyCost: 0,
+              minResidentialTier: 1,
+            },
+          ],
+        },
+        stocks: {},
+        productions: {},
+        receipts: {},
+        processV2,
+      },
+    };
+  };
+
+  test('a sold perishable batch is gone, so the next spoilage checkpoint does not debit it again', () => {
+    const before = withProcess(batchState(2, 1_000));
+    const exported = handleAgentTradePortCommand({
+      command: { ...command, payload: { commodity: 'Apple', direction: 'export', quantity: 2 } },
+      projection: before,
+      nextSequence: 1,
+      terms,
+      seed: 'port-seed',
+      usage: {},
+    });
+    if (exported.status !== 'accepted') throw new Error('expected acceptance');
+    expect(exported.event.payload.batchMovements).toEqual([
+      expect.objectContaining({
+        type: 'PerishableBatchConsumed',
+        batchId: 'apple-batch',
+        quantity: 2,
+      }),
+    ]);
+    const after = applyPortTradeSettledV3(before, exported.event);
+    expect(after.agents.r1?.inventory.Apple).toBe(8);
+    expect(after.materials?.processV2?.perishableBatches['apple-batch']).toBeUndefined();
+    expect(perishableSpoilageAt(after.materials!.processV2!, 0, 2_000)).toEqual([]);
+  });
+
+  test('a mixed tracked and untracked export removes exactly the sold quantity', () => {
+    const before = withProcess(batchState(1, 1_000));
+    const exported = handleAgentTradePortCommand({
+      command: { ...command, payload: { commodity: 'Apple', direction: 'export', quantity: 2 } },
+      projection: before,
+      nextSequence: 1,
+      terms,
+      seed: 'port-seed',
+      usage: {},
+    });
+    if (exported.status !== 'accepted') throw new Error('expected acceptance');
+    const after = applyPortTradeSettledV3(before, exported.event);
+    expect(after.agents.r1?.inventory.Apple).toBe(8);
+    expect(after.materials?.processV2?.perishableBatches['apple-batch']).toBeUndefined();
+  });
+
+  test('a pledged batch cannot be exported below its lien', () => {
+    const before = withProcess(batchState(2, 1_000));
+    const rejected = handleAgentTradePortCommand({
+      command: { ...command, payload: { commodity: 'Apple', direction: 'export', quantity: 2 } },
+      projection: before,
+      nextSequence: 1,
+      terms,
+      seed: 'port-seed',
+      usage: {},
+      lien: { mayMove: () => ({ allowed: false, reason: 'pledged', pledgeId: 'p1' }) },
+    });
+    expect(rejected.status).toBe('rejected');
+    if (rejected.status !== 'rejected') throw new Error('expected rejection');
+    expect(rejected.reason).toContain('port-export-batch-pledged');
   });
 });

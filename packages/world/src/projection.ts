@@ -528,6 +528,22 @@ export type WorldResourceFlowMetricsState = {
   readonly scarcityRejectionsByCommodity: Readonly<Record<string, number>>;
 };
 
+/**
+ * One reservation a served meal keeps on the shared process calendar. Dining is a process with a
+ * customer present, so the seat and the kitchen lane must survive a port rebuild exactly like a
+ * committed process session does (RFC W1 D6). The fact is part of the projection, not of a
+ * handler-local map.
+ */
+export type W1DiningReservation = {
+  readonly sessionId: string;
+  readonly processId: string;
+  readonly stationId: string;
+  readonly actorId: string;
+  readonly slot: number;
+  readonly from: number;
+  readonly to: number;
+};
+
 export type WorldProjection = {
   readonly residentExits?: ResidentExitState;
   readonly residentAdmissionPolicy?: typeof RESIDENT_ADMISSION_POLICY;
@@ -588,6 +604,14 @@ export type WorldProjection = {
     readonly institutionPolicy: TownGovernancePolicy;
   };
   readonly materials?: MaterialsState;
+  /**
+   * W1 dining occupancy on the shared process calendar (seat, kitchen lane and chef). Absent on
+   * every pre-W1 town, so its bytes are unchanged; kept beside `materials.processV2` so a port
+   * rebuilt from committed facts sees both kinds of reservation.
+   */
+  readonly w1Dining?: {
+    readonly reservations: Readonly<Record<string, W1DiningReservation>>;
+  };
   readonly premises?: PremisesState;
   readonly commonAccounts?: CommonAccountsState;
   readonly residentCommerce?: CommerceState;

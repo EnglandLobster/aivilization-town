@@ -15,6 +15,7 @@ import {
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { DefinitionTransferPostedPayload, W1EventOf } from '../w1Events';
 import type { WorldProjection } from '../projection';
+import { cowSet } from '../projectionDraft';
 
 export type DefinitionTransferCommand = {
   readonly id: string;
@@ -89,7 +90,10 @@ function credit(
     if (agent === undefined) throw new Error('definition-transfer-unknown-account');
     return {
       ...projection,
-      agents: { ...projection.agents, [id]: { ...agent, balance: agent.balance + payload.amount } },
+      agents: cowSet('agents', projection.agents, id, {
+        ...agent,
+        balance: agent.balance + payload.amount,
+      }),
     };
   }
   if (sector === 'enterprise') {
@@ -97,10 +101,10 @@ function credit(
     if (enterprise === undefined) throw new Error('definition-transfer-unknown-account');
     return {
       ...projection,
-      enterprises: {
-        ...projection.enterprises,
-        [id]: { ...enterprise, balance: enterprise.balance + payload.amount },
-      },
+      enterprises: cowSet('enterprises', projection.enterprises, id, {
+        ...enterprise,
+        balance: enterprise.balance + payload.amount,
+      }),
     };
   }
   if (sector === 'collective') {

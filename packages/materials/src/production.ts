@@ -3,7 +3,13 @@ import { applyMaterialExpertise, materialBatchExpertise, materialBatchSkilledWor
 import { materialEffortCost, affordableWorkMs } from './work';
 import { materialAdministration } from './administration';
 import { residentProduct } from './products';
-import { containsInventory, fitsStock, moveInventory, scaleInventory } from './inventoryFlow';
+import {
+  containsInventory,
+  drawHeldInventory,
+  fitsStock,
+  moveInventory,
+  scaleInventory,
+} from './inventoryFlow';
 import {
   materialId,
   no,
@@ -370,8 +376,13 @@ export function settleMaterialProduction(
   const progressMs = job.progressMs + workMs,
     completed = Math.floor(progressMs / job.recipe.workMs),
     units = completed - job.completed;
-  const consumed = scaleInventory(job.recipe.inputs, units),
+  const consumed = drawHeldInventory(
+      job.held,
+      scaleInventory(job.recipe.inputs, units),
+      completed === job.quantity,
+    ),
     produced = scaleInventory(job.recipe.outputs, units);
+  if (!consumed) return no('production-held-materials-insufficient');
   let held = moveInventory(job.held, consumed, 'remove'),
     inventory = moveInventory(stock.inventory, produced, 'add');
   const efforts: MaterialEffort[] =

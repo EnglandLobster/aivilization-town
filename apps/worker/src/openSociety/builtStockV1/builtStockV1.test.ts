@@ -143,6 +143,8 @@ describe('removal drill: built-stock off leaves the legacy town untouched', () =
     const families = registeredWorldEventAppliers();
     expect(families[0]).toBe(applyW1ProjectionEvent);
     expect(families).toContain(applyBuiltStockProjectionEvent);
-    expect(families.indexOf(applyBuiltStockProjectionEvent)).toBe(1);
+    // Other domain tracks append their own families between W1 and built stock, so this checks the
+    // ordering rule ("after W1") rather than a fixed position.
+    expect(families.indexOf(applyBuiltStockProjectionEvent)).toBeGreaterThan(0);
   });
 });

@@ -84,6 +84,15 @@ export type OpeningBalanceSheet = {
   readonly accounts: readonly OpeningBalanceAccount[];
 };
 
+/**
+ * A definition may declare that `init` must refuse it unless `definition-audit-v2` reports zero
+ * errors. Absent means the audit only reports, so v0 and every old profile are never blocked.
+ */
+export type DefinitionAuditGate = {
+  readonly version: 'definition-audit-v2';
+  readonly requireZeroErrors: true;
+};
+
 /** Every W1 clause a definition may carry. */
 export type W1Terms = {
   readonly production: ProcessRecipeCatalogV2;
@@ -96,6 +105,7 @@ export type W1Terms = {
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
   readonly openingBalanceSheet: OpeningBalanceSheet;
+  readonly auditGate?: DefinitionAuditGate;
 };
 
 const W1_KEYS = [
@@ -109,6 +119,7 @@ const W1_KEYS = [
   'transfers',
   'sectorTax',
   'openingBalanceSheet',
+  'auditGate',
 ] as const satisfies readonly (keyof W1Terms)[];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -234,6 +245,17 @@ export function assertW1Terms(terms: W1Terms): void {
   part('transfers', () => assertDefinitionTransferSchedule(terms.transfers));
   part('sectorTax', () => assertSectorTaxSchedule(terms.sectorTax));
   part('openingBalanceSheet', () => assertOpeningBalanceSheet(terms.openingBalanceSheet));
+  if (terms.auditGate !== undefined)
+    part('auditGate', () => {
+      const gate = terms.auditGate;
+      if (!isRecord(gate) || gate.version !== 'definition-audit-v2') throw new Error('version');
+      if (gate.requireZeroErrors !== true) throw new Error('require-zero-errors');
+    });
+}
+
+/** True when the definition asks `init` to refuse a non-zero-error audit. */
+export function definitionDeclaresAuditGate(terms: W1Terms | undefined): boolean {
+  return terms?.auditGate !== undefined;
 }
 
 /** Every good the W1 clauses name (for the town definition's cross-part check). */

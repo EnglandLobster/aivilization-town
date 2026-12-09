@@ -37,6 +37,23 @@ export type {
   BalanceOfPaymentsView,
 } from './openSociety/boundary';
 export { balanceOfPaymentsOfTown, replayBalanceOfPayments } from './openSociety/boundary/offline';
+export {
+  OUTSIDE_PORT_V3_POLICY,
+  OUTSIDE_PORT_V3_POLICY_VERSION,
+  applyPortTradeToMonthlyImports,
+  assertOutsidePortV3Policy,
+  importMonthIndex,
+  importMonthKey,
+  initialMonthlyImports,
+  monthlyImportPeriod,
+  queryMonthlyImports,
+} from './openSociety/boundary/outsidePortV3';
+export type {
+  MonthlyImportLine,
+  MonthlyImportPeriod,
+  MonthlyImportTable,
+  OutsidePortV3Policy,
+} from './openSociety/boundary/outsidePortV3';
 export * from './openSociety/runtime';
 export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';
@@ -61,15 +78,23 @@ export { TOWN_DEFINITION_V0 } from '@aivilization/content';
 export {
   assertTownDefinition,
   auditTownDefinition,
+  auditTownDefinitionV2,
   formatDefinitionAuditReport,
+  formatDefinitionAuditV2Report,
   DEFINITION_AUDIT_VERSION,
+  DEFINITION_AUDIT_V2_REPORT_VERSION,
   townDefinitionDigest,
   townDefinitionReference,
   type DefinitionAuditFinding,
   type DefinitionAuditInput,
   type DefinitionAuditReport,
   type DefinitionAuditSeverity,
+  type DefinitionAuditV2Input,
+  type DefinitionAuditV2Report,
+  type DefinitionAuditV2ReportFinding,
+  type DefinitionAuditGate,
   type TownDefinition,
+  type W1Terms,
 } from '@aivilization/world';
 export * from './experimentalFeatures';
 export * from './agentScheduling';

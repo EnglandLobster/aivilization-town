@@ -1,3 +1,6 @@
+import type { AccountingTransaction } from '@aivilization/economy';
+import type { EventEnvelope } from '@aivilization/sim-core';
+
 /**
  * The W1 event payloads, frozen in Wave 0 (RFC §3, §6 W1.1).
  *
@@ -79,6 +82,9 @@ export type PledgeEventPayload = {
 
 /** A port v3 trade settled (outside-port-v3). */
 export type PortTradeSettledV3Payload = {
+  /** The resident or enterprise whose balance and inventory moved. */
+  readonly actorId?: string;
+  readonly asEnterpriseId?: string;
   readonly commodity: string;
   readonly direction: 'import' | 'export';
   readonly quantity: number;
@@ -88,6 +94,8 @@ export type PortTradeSettledV3Payload = {
   readonly total: number;
   readonly at: number;
   readonly counterparty: 'outside';
+  /** The balanced transfer of cash across the boundary; the BoP classifier reads it. */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A definition transfer posted (definition-transfers-v1). */
@@ -99,6 +107,8 @@ export type DefinitionTransferPostedPayload = {
   readonly accountId: string;
   readonly householdId?: string;
   readonly at: number;
+  /** The balanced transfer of cash from outside into the town account; the BoP classifier reads it. */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A reporting period closed: the enterprise PnL and household ledger are facts from here. */
@@ -130,3 +140,22 @@ export const W1_EVENT_TYPES = [
   'ReportPeriodClosed',
 ] as const;
 export type W1EventType = (typeof W1_EVENT_TYPES)[number];
+
+/**
+ * The payload map for the W1 events a track has actually implemented. They stay outside the
+ * `WorldEvent` union until the track's applier is dispatched (RFC §7: the projection core belongs
+ * to Track S), so an unhandled event can never silently enter a legacy town's replay.
+ */
+export type W1EventPayloadByType = {
+  readonly PortTradeSettledV3: PortTradeSettledV3Payload;
+  readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
+};
+
+export type W1EventOf<TType extends keyof W1EventPayloadByType> = EventEnvelope<
+  TType,
+  W1EventPayloadByType[TType]
+>;
+
+export type W1Event = {
+  readonly [TType in keyof W1EventPayloadByType]: W1EventOf<TType>;
+}[keyof W1EventPayloadByType];

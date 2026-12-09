@@ -5,6 +5,7 @@ import { createTownManifest, TOWN_DEFINITION_V0, TOWN_INFRASTRUCTURE } from '@ai
 import { describe, expect, test } from 'vitest';
 import { foundingManifest, immigrationOption, PHASE_B_FLAGS, SAFEGUARD_FLAGS } from './founding';
 import type { OperatorValues } from './options';
+import { failingDefinition, gatedDefinition } from '../testFixtures/w1GatedDefinition';
 
 type TownInput = Parameters<typeof createTownManifest>[0];
 const values = (overrides: Record<string, unknown> = {}): OperatorValues =>
@@ -102,6 +103,23 @@ describe('the operator flags found the town they name', () => {
       expect(() => immigrationOption(values(half))).toThrow(
         'immigration-requires-max-per-day-and-max-population',
       );
+  });
+
+  test('a definition that declares the audit gate must pass it before founding', () => {
+    const root = mkdtempSync(join(tmpdir(), 'founding-gate-'));
+    try {
+      const pass = join(root, 'pass.json');
+      writeFileSync(pass, JSON.stringify(gatedDefinition()));
+      expect(() => foundingManifest(values({ definition: pass }))).not.toThrow();
+
+      const fail = join(root, 'fail.json');
+      writeFileSync(fail, JSON.stringify(failingDefinition()));
+      expect(() => foundingManifest(values({ definition: fail }))).toThrow(
+        /definition-audit-gate-failed/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('with a definition file, count and initialization default to what it says', () => {

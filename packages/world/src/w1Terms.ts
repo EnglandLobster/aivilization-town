@@ -14,6 +14,7 @@ import {
   type OutsidePortV3Terms,
   type SectorTaxSchedule,
 } from '@aivilization/economy';
+import { assertDiningServiceCatalog, type DiningServiceCatalog } from '@aivilization/commerce';
 import {
   assertProcessRecipeCatalogV2,
   type ProcessRecipeCatalogV2,
@@ -104,6 +105,8 @@ export type W1Terms = {
   readonly port: OutsidePortV3Terms;
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
+  /** The meals the town serves and the experience attributes each one carries (Track B). */
+  readonly dining?: DiningServiceCatalog;
   readonly openingBalanceSheet: OpeningBalanceSheet;
   readonly auditGate?: DefinitionAuditGate;
 };
@@ -118,6 +121,7 @@ const W1_KEYS = [
   'port',
   'transfers',
   'sectorTax',
+  'dining',
   'openingBalanceSheet',
   'auditGate',
 ] as const satisfies readonly (keyof W1Terms)[];
@@ -244,6 +248,14 @@ export function assertW1Terms(terms: W1Terms): void {
   part('port', () => assertOutsidePortV3Terms(terms.port));
   part('transfers', () => assertDefinitionTransferSchedule(terms.transfers));
   part('sectorTax', () => assertSectorTaxSchedule(terms.sectorTax));
+  if (terms.dining !== undefined)
+    part('dining', () => {
+      assertDiningServiceCatalog(terms.dining!);
+      const processIds = new Set(terms.production.recipes.map((recipe) => recipe.id));
+      for (const meal of terms.dining!.meals) {
+        if (!processIds.has(meal.processId)) throw new Error(`unknown-process:${meal.processId}`);
+      }
+    });
   part('openingBalanceSheet', () => assertOpeningBalanceSheet(terms.openingBalanceSheet));
   if (terms.auditGate !== undefined)
     part('auditGate', () => {
@@ -269,6 +281,7 @@ export function w1NamedGoods(terms: W1Terms): string[] {
         ...recipe.tools.map((tool) => tool.commodity),
       ]),
       ...terms.port.goods.map((good) => good.commodity),
+      ...(terms.dining?.meals.map((meal) => meal.outputCommodity) ?? []),
     ]),
   ];
 }

@@ -149,6 +149,41 @@ describe('W1 town-definition part', () => {
     ).toBe(500);
   });
 
+  test('accepts a dining clause whose meals name a real process and refuses a missing one', () => {
+    const dining = {
+      version: 'dining-service-v1' as const,
+      meals: [
+        {
+          mealId: 'meal-1',
+          processId: 'process-1',
+          outputCommodity: 'Bread',
+          experience: { hot: true, freshlyMade: true, seated: true },
+        },
+      ],
+    };
+    expect(() => assertW1Terms({ ...w1, dining })).not.toThrow();
+    expect(() =>
+      assertW1Terms({
+        ...w1,
+        dining: { ...dining, meals: [{ ...dining.meals[0]!, processId: 'missing' }] },
+      }),
+    ).toThrow('invalid-w1-terms:dining:unknown-process:missing');
+    expect(() =>
+      assertW1Terms({
+        ...w1,
+        dining: {
+          ...dining,
+          meals: [
+            {
+              ...dining.meals[0]!,
+              experience: { hot: true, freshlyMade: true } as never,
+            },
+          ],
+        },
+      }),
+    ).toThrow('invalid-w1-terms:dining:invalid-dining-meal:experience');
+  });
+
   test('cross-checks goods and industry tags against the definition', () => {
     expect(() =>
       assertTownDefinition(

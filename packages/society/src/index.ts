@@ -13,6 +13,8 @@ export * from './discourse';
 export * from './definitionAudit';
 export * from './healthcare';
 export * from './moodIllness';
+export * from './mealExperienceV2';
+export * from './householdLedger';
 export * from './governance';
 export * from './landValue';
 export * from './lifecycle';

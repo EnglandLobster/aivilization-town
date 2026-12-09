@@ -12,8 +12,6 @@ import type { EventEnvelope } from '@aivilization/sim-core';
  * applier.
  */
 
-import type { AccountingTransaction } from '@aivilization/economy';
-
 /** A process session started, interrupted, resumed or completed (production-process-v2). */
 export type ProcessSessionEventPayload = {
   readonly sessionId: string;

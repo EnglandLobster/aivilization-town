@@ -34,4 +34,5 @@ export * from './outsidePortV3Execution';
 export * from './definitionTransfersExecution';
 export * from './definitionAuditV2';
 export * from './sectorTax';
+export * from './sectorTaxV1';
 export * from './townTerms';

@@ -18,6 +18,7 @@ import type { CourtScale } from './courts';
 import type { LiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import type { OfficeChecks, OfficeScale } from './offices';
+import type { PublicLandTenureTerms, PublicSectorTaxTerms } from './publicParameters';
 
 /** Authorization and attributed procedure facts only. Money and enacted policy remain in their owning domains. */
 /**
@@ -174,6 +175,25 @@ export type PublicAction =
       readonly kind: 'set-subsidy';
       readonly expectedRevision: number;
       readonly terms: SafetyNetSubsidyPolicy;
+    }
+  | {
+      /**
+       * `land-tenure-v1`: the public land-grant policy — term, least premium and use a parcel's
+       * use right may be granted under. The decision names no parcel and no beneficiary; the grant
+       * itself is a separate public act against a bidder.
+       */
+      readonly kind: 'set-land-tenure';
+      readonly expectedRevision: number;
+      readonly terms: PublicLandTenureTerms;
+    }
+  | {
+      /**
+       * `sector-tax-v1`: the industry-tag schedule a town collects. W1 refuses a negative rate
+       * (a subsidy is a W2 feature); the threshold and basis-point range are code bounds.
+       */
+      readonly kind: 'set-sector-tax';
+      readonly expectedRevision: number;
+      readonly terms: PublicSectorTaxTerms;
     }
   | {
       readonly kind: 'set-procedure';

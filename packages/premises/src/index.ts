@@ -18,6 +18,7 @@ export * from './principalControl';
 
 export * from './constructionFacts';
 export * from './landTenure';
+export * from './landTenureV1';
 export * from './premisesCapacityV2';
 export * from './capacity/capacitySemantics';
 export * from './townTerms';

@@ -51,6 +51,8 @@ export const OFFICE_NOTICE_SETTING_KINDS = [
   'set-subsidy',
   'set-tax',
   'set-transit',
+  'set-sector-tax',
+  'set-land-tenure',
 ] as const;
 /**
  * How long this act must be announced first; undefined means it takes effect at once (rulings,

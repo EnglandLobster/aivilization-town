@@ -12,6 +12,8 @@ import type { EventEnvelope } from '@aivilization/sim-core';
  * applier.
  */
 
+import type { AccountingTransaction } from '@aivilization/economy';
+
 /** A process session started, interrupted, resumed or completed (production-process-v2). */
 export type ProcessSessionEventPayload = {
   readonly sessionId: string;
@@ -65,6 +67,22 @@ export type LeaseEventPayload = {
   readonly parentLeaseId?: string;
   readonly at?: number;
   readonly because?: string;
+};
+
+/** A sector-tax assessment collected into the treasury (sector-tax-v1). */
+export type SectorTaxChargedPayload = {
+  readonly assessmentId: string;
+  readonly industryTag: string;
+  readonly base: number;
+  readonly threshold: number;
+  readonly rateBps: number;
+  readonly amount: number;
+  readonly payerKind: 'agent' | 'enterprise';
+  readonly payerId: string;
+  readonly treasuryAccountId: string;
+  readonly at: number;
+  /** Absent for a zero assessment, which moves no money and records no entry. */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A pledge registered, released, or transferred because its contract defaulted. */
@@ -132,6 +150,7 @@ export const W1_EVENT_TYPES = [
   'LeaseTransferred',
   'LeaseRentDue',
   'LeaseBreached',
+  'SectorTaxCharged',
   'PledgeRegistered',
   'PledgeReleased',
   'PledgeDefaultTransferred',

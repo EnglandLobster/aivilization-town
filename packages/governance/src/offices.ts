@@ -248,6 +248,8 @@ export const OFFICE_ACTION_KINDS = [
   'set-services',
   'set-logistics',
   'set-courts',
+  'set-sector-tax',
+  'set-land-tenure',
   'rule-case',
 ] as const satisfies readonly PublicAction['kind'][];
 export type PublicOffice = {

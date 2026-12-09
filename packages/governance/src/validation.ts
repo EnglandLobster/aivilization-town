@@ -21,6 +21,7 @@ import {
 import { assertLiveElectorateRule } from './electorate';
 import type { OfficeNotice } from './officeNotice';
 import { publicServicesGrant, publicTransitGrant } from './housing';
+import { assertPublicLandTenureTerms, assertPublicSectorTaxTerms } from './publicParameters';
 import {
   assertValidTaxPolicy,
   assertValidPublicBudgetPolicy,
@@ -254,6 +255,8 @@ export function assertPublicGrant(grant: PublicJurisdictionGrant) {
           'fund-goods',
           'set-courts',
           'rule-case',
+          'set-sector-tax',
+          'set-land-tenure',
         ].includes(a),
       ),
   );
@@ -497,6 +500,26 @@ export function assertPublicAction(a: PublicAction, grant: PublicJurisdictionGra
       require(publicId(b.service));
     }
     assertValidPublicBudgetPolicy({ ...a.terms, policyVersion: 'public-budget-v1' });
+    return;
+  }
+  if (a.kind === 'set-sector-tax') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      assertPublicSectorTaxTerms(a.terms);
+    } catch {
+      require(false);
+    }
+    return;
+  }
+  if (a.kind === 'set-land-tenure') {
+    keys(a, ['kind', 'expectedRevision', 'terms']);
+    require(a.expectedRevision >= 1);
+    try {
+      assertPublicLandTenureTerms(a.terms);
+    } catch {
+      require(false);
+    }
     return;
   }
   require(a.kind === 'set-subsidy');

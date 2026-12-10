@@ -57,6 +57,13 @@ export type DevelopmentPermitTerms = {
   readonly maximumFloorAreaRatio: number;
   readonly maximumHeightM: number;
   readonly changeOfUseFee: number;
+  /**
+   * The public offices whose holder decides an application (block Ⅱ, additive). Absent: no office
+   * is competent and an application lapses undecided.
+   */
+  readonly authorityOfficeIds?: readonly string[];
+  /** How long a granted permit may wait for its construction to complete (additive). */
+  readonly permitValidityMs?: number;
 };
 
 export const LAND_GRANT_VERSION = 'land-grant-v1' as const;
@@ -161,8 +168,8 @@ export function assertDevelopmentPermit(
   if (permit.decidedAt !== undefined && !isTime(permit.decidedAt))
     throw new Error('invalid-development-permit:decided-at');
   if (terms !== undefined) {
-    if (permit.floorAreaSqm > terms.maximumFloorAreaRatio)
-      throw new Error('invalid-development-permit:floor-area-above-cap');
+    // The floor-area ceiling is a ratio of the parcel area, which only the decision knows
+    // (`permits/decisions.ts`); the contract checks the ceilings it can see on its own.
     if (permit.heightM > terms.maximumHeightM)
       throw new Error('invalid-development-permit:height-above-cap');
   }

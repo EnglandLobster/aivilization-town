@@ -11,6 +11,8 @@
  * newly founded county-v3 town replay byte-for-byte as before. A block fills its entry and its
  * decision; it does not add a second registry or a second runtime call point.
  */
+import type { WorldEvent } from '@aivilization/world';
+import { advanceBlockIICadences } from './property/cadences';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
 
 /** The period a cadence settles on. */
@@ -35,7 +37,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Settle the committed hazard inputs once per day (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'statistics-month-end',
@@ -51,7 +53,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Settle mastery decay and promotions once per month (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'encounter-realtime',
@@ -83,15 +85,16 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Collect each due instalment and record a default fact when it cannot be paid.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'patent-expiry',
     feature: 'patents-v1',
     period: 'day',
     boundary: 'midnight',
-    description: 'Move an expired patent to the public domain.',
-    implemented: false,
+    description:
+      'Move an expired patent to the public domain; take down an expired franchise sign.',
+    implemented: true,
   },
   {
     id: 'diffusion-day-end',
@@ -138,8 +141,11 @@ export type W3CadenceAdvanceInput = {
  * per implemented id. It never edits `state.ts` or `runtime.ts` again.
  */
 export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffects | undefined {
-  void input;
-  return undefined;
+  if (!liveCadencesEnabled(input.manifest)) return undefined;
+  const events: WorldEvent[] = [];
+  // Block Ⅱ: hazard day-end, mastery month-end, mortgage instalments, patent and sign expiry.
+  events.push(...advanceBlockIICadences(input).events);
+  return events.length === 0 ? undefined : { worldEvents: events };
 }
 
 /** The entries a manifest may run; an off scheduler runs none. */

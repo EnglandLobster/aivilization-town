@@ -60,3 +60,4 @@ export * from './regeneratingStockV1';
 export * from './custody';
 export * from './districtSeries';
 export * from './compositePricing';
+export * from './compositePricingAudit';

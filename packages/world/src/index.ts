@@ -194,4 +194,15 @@ export * from './w3Terms';
 export * from './w3Ports';
 export { applyW3InstitutionEvent } from './w3InstitutionApplier';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
+// W3 block Ⅱ: its slice, additive events, handlers and port bindings.
+export * from './w3PropertyApplierState';
+export * from './w3PropertyEvents';
+export * from './w3PropertyPortBindings';
+export * from './handlers/property';
+export * from './handlers/landGrant';
+export * from './handlers/permits';
+export * from './handlers/composite';
+export * from './handlers/patents';
+export * from './handlers/franchise';
+export * from './handlers/mortgage';
 export { applyW3CityEvent } from './w3CityApplier';

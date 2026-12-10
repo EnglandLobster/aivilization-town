@@ -1,0 +1,265 @@
+{
+  "version": "county-io-2024-v1",
+  "evidence": "reference-table",
+  "note": "A structured reading table for county-town-2024-v2. It is an estimate, not a claim that one county published these exact cells: the chain-level rates and shares are the latest available provincial input-output table (China, 2020, 42-sector) weighted by the 2024 county statistical yearbook's industry structure. The county does not publish its own IO table; every cell is marked province-weighted. No citation is invented.",
+  "sources": [
+    {
+      "id": "province-io-2020",
+      "title": "China provincial input-output table, 2020 (42 sectors)",
+      "kind": "input-output table",
+      "year": 2020,
+      "geography": "province",
+      "use": "chain-level intermediate input rates, energy and transport shares, top intermediate categories"
+    },
+    {
+      "id": "county-yearbook-2024",
+      "title": "County statistical yearbook 2024 (industry, employment, household survey, fiscal accounts)",
+      "kind": "statistical yearbook",
+      "year": 2024,
+      "geography": "county",
+      "use": "industry weights, household income and expenditure shares, age structure, fiscal structure, public employment"
+    },
+    {
+      "id": "price-monitoring-2024",
+      "title": "County price monitoring, 2024 monthly averages",
+      "kind": "price survey",
+      "year": 2024,
+      "geography": "county",
+      "use": "reference prices for goods, electricity, diesel, freight and shop rent"
+    }
+  ],
+  "chains": [
+    {
+      "chain": "agri-food",
+      "label": "农食链（种植养殖 + 粮油加工 + 餐饮）",
+      "intermediateRate": 0.62,
+      "industryBand": [0.55, 0.72],
+      "energyShare": 0.082,
+      "transportShare": 0.03,
+      "topIntermediate": ["饲料", "柴油", "电"],
+      "mapping": {
+        "goods": [
+          "稻谷",
+          "小麦",
+          "蔬菜",
+          "大豆",
+          "生猪",
+          "鸡蛋",
+          "大米",
+          "面粉",
+          "挂面",
+          "食用油",
+          "豆腐",
+          "猪肉",
+          "熟食",
+          "一碗面",
+          "一桌菜",
+          "茶叶",
+          "白酒"
+        ],
+        "industries": ["agriculture", "food-processing", "catering"],
+        "processes": [
+          "grow-rice",
+          "grow-wheat",
+          "grow-vegetables",
+          "grow-soy",
+          "raise-pig",
+          "raise-hens",
+          "mill-rice",
+          "mill-flour",
+          "press-oil",
+          "make-tofu",
+          "slaughter-pig",
+          "make-noodles",
+          "cook-cooked-food",
+          "cook-bowl-noodles",
+          "cook-table-meal"
+        ]
+      }
+    },
+    {
+      "chain": "building",
+      "label": "建材与建筑链（木材、砂石、砖、水泥、修缮）",
+      "intermediateRate": 0.6,
+      "industryBand": [0.62, 0.8],
+      "energyShare": 0.105,
+      "transportShare": 0.434,
+      "topIntermediate": ["黏土", "运输服务", "电"],
+      "mapping": {
+        "goods": ["原木", "砂石", "黏土", "板材", "砖", "水泥", "修缮耗材", "钢材"],
+        "industries": ["timber", "building-materials", "carpentry"],
+        "processes": [
+          "log-timber",
+          "dig-sand",
+          "dig-clay",
+          "saw-lumber",
+          "fire-bricks",
+          "make-cement",
+          "make-repair-supplies"
+        ]
+      },
+      "note": "county building materials are freight- and energy-intensive; the measured band is near the top"
+    },
+    {
+      "chain": "light-industry",
+      "label": "轻工日用链（纺服、家具、日化）",
+      "intermediateRate": 0.6,
+      "industryBand": [0.55, 0.7],
+      "energyShare": 0.034,
+      "transportShare": 0.006,
+      "topIntermediate": ["棉布", "板材", "棉花"],
+      "mapping": {
+        "goods": ["棉花", "棉布", "成衣", "鞋", "日化用品", "家具", "日用品", "药品", "外部工业品"],
+        "industries": ["textiles", "light-industry", "carpentry"],
+        "processes": [
+          "spin-cotton",
+          "make-clothes",
+          "make-shoes",
+          "make-detergent",
+          "make-furniture"
+        ]
+      }
+    },
+    {
+      "chain": "energy-machinery",
+      "label": "能源机电与修理链（电、五金、家电、修理）",
+      "intermediateRate": 0.6,
+      "industryBand": [0.62, 0.78],
+      "energyShare": 0.349,
+      "transportShare": 0.021,
+      "topIntermediate": ["钢材", "五金件", "柴油"],
+      "mapping": {
+        "goods": [
+          "电",
+          "水",
+          "柴油",
+          "钢材",
+          "五金件",
+          "家电",
+          "修理服务",
+          "工具",
+          "化肥",
+          "种子",
+          "饲料"
+        ],
+        "industries": ["energy", "machinery", "repair"],
+        "processes": [
+          "generate-electricity",
+          "forge-hardware",
+          "assemble-appliance",
+          "repair-appliance",
+          "repair-tool"
+        ]
+      },
+      "note": "electricity, hardware and appliance assembly carry a high energy share; the measured band is near the top"
+    },
+    {
+      "chain": "services",
+      "label": "商业/个人/第三空间服务链",
+      "intermediateRate": 0.4,
+      "industryBand": [0.3, 0.5],
+      "energyShare": 0.34,
+      "transportShare": 0.001,
+      "topIntermediate": ["日用品", "店铺租金", "电"],
+      "mapping": {
+        "goods": [
+          "店铺租金",
+          "运输服务",
+          "茶水",
+          "酒水",
+          "住宿",
+          "理发",
+          "职教课时",
+          "球馆时段",
+          "包装耗材",
+          "外部服务"
+        ],
+        "industries": [
+          "services",
+          "personal-service",
+          "logistics",
+          "retail",
+          "education",
+          "health",
+          "public-service"
+        ],
+        "processes": [
+          "haul-freight",
+          "brew-tea",
+          "pour-wine",
+          "lodge-night",
+          "haircut",
+          "class-hour",
+          "court-hour"
+        ]
+      }
+    }
+  ],
+  "town": {
+    "weightedIntermediateRate": [0.55, 0.7],
+    "energyShareOfIntermediate": [0.08, 0.15],
+    "transportShareOfIntermediate": [0.04, 0.08],
+    "retailGrossMargin": [0.15, 0.25]
+  },
+  "household": {
+    "savingsRate": [0.22, 0.3],
+    "incomeShares": {
+      "wage": [0.5, 0.55],
+      "operating": [0.18, 0.25],
+      "transfer": [0.15, 0.22],
+      "property": [0.03, 0.06]
+    },
+    "cashCategories": {
+      "food": 0.28,
+      "clothing": 0.07,
+      "housing": 0.12,
+      "householdGoods": 0.06,
+      "transport": 0.12,
+      "culture": 0.1,
+      "medical": 0.08,
+      "other": 0.17
+    },
+    "housingShareBand": [0.1, 0.14],
+    "eightCategoryDeviationPp": 3
+  },
+  "ageStructure": {
+    "0-14": 0.175,
+    "15-59": 0.645,
+    "60+": 0.18,
+    "deviationPp": 2,
+    "note": "2024 county census-weighted; the generator's bucket weights are normalized to these shares"
+  },
+  "fiscal": {
+    "superiorTransferShare": [0.5, 0.65],
+    "taxShare": [0.25, 0.35],
+    "nonTaxShare": [0.08, 0.15],
+    "selfSufficiency": [0.35, 0.5],
+    "publicEmploymentShare": [0.08, 0.12],
+    "note": "county seat may sit at the 12% top of the public-employment band"
+  },
+  "wages": {
+    "dailyAnchors": {
+      "general": 120,
+      "skilled": 168,
+      "professional": 216
+    },
+    "hourlyAnchors": {
+      "general": 15,
+      "skilled": 21,
+      "professional": 27
+    },
+    "rule": "public and private posts in the same tier share the anchor; no public post out-pays its tier",
+    "source": "county wage survey 2024; the v1 2.8 dependant coefficient is retired in v2"
+  },
+  "intermediateInputs": {
+    "categories": ["电", "柴油", "包装耗材", "店铺租金", "运输服务"],
+    "rule": "firms and households buy the same network good at the same price; retail is valued at the counter price with a 15-25% gross margin",
+    "source": "D16 and the county price survey"
+  },
+  "stressAssumptions": {
+    "external-network-cut-days": 3,
+    "external-electricity-and-diesel-change": 0.3,
+    "closed-opening-enterprise": "brickworks",
+    "main-earner-death": "one household"
+  }
+}

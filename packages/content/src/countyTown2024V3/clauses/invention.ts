@@ -22,7 +22,7 @@ export const COUNTY_V3_PATENTS = deepFreeze({
   version: 'patents-v1',
   maximumTermMs: 365 * DAY,
   filingFee: 100,
-  courtOfficeIds: ['judge'],
+  courtOfficeIds: ['judge', 'office-judge'],
 } satisfies NonNullable<W3Terms['patents']>);
 
 export const COUNTY_V3_FRANCHISE = deepFreeze({

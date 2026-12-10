@@ -5,7 +5,12 @@
  * context are read here from committed state and the town definition only. No clock beyond the
  * world's own `clock.now`, no randomness, no I/O.
  */
-import type { CompositeContext, W3PropertyFact, WorldProjection } from '@aivilization/world';
+import {
+  readW3InstitutionState,
+  type CompositeContext,
+  type W3PropertyFact,
+  type WorldProjection,
+} from '@aivilization/world';
 import {
   envelopes,
   type FeatureOperationContext,
@@ -68,15 +73,32 @@ export function partyExists(world: WorldProjection, partyId: unknown): partyId i
   );
 }
 
+/**
+ * The current holder of one named office: the base town's elected seat, else (W3.F) the seated
+ * holder of the constitution's office component of that id while its term runs. The definition
+ * names both forms (`mayor` and `office-mayor`), so a county-v3 town without base offices still has
+ * a competent office once the constitution's procedure seats one.
+ */
+function holderOfOffice(world: WorldProjection, officeId: string): string | undefined {
+  const seat = world.publicGovernance?.authority.offices?.seats[officeId]?.holder?.residentId;
+  if (seat !== undefined) return seat;
+  const constitution = readW3InstitutionState(world)?.constitution;
+  const component = constitution?.components[officeId];
+  if (component?.kind !== 'office' || component.holderId === undefined) return undefined;
+  const since = constitution?.effectiveAt[officeId] ?? 0;
+  if (component.termMs !== undefined && world.clock.now >= since + component.termMs)
+    return undefined;
+  return world.agents[component.holderId] === undefined ? undefined : component.holderId;
+}
+
 /** True when the actor holds one of the named public offices right now. */
 export function holdsOffice(
   world: WorldProjection,
   actorId: string,
   officeIds: readonly string[] | undefined,
 ): boolean {
-  const offices = world.publicGovernance?.authority.offices;
-  if (offices === undefined || officeIds === undefined) return false;
-  return officeIds.some((officeId) => offices.seats[officeId]?.holder?.residentId === actorId);
+  if (officeIds === undefined) return false;
+  return officeIds.some((officeId) => holderOfOffice(world, officeId) === actorId);
 }
 
 /** The holder of the first named office that has one, if any. */
@@ -84,10 +106,9 @@ export function officeHolder(
   world: WorldProjection,
   officeIds: readonly string[] | undefined,
 ): string | undefined {
-  const offices = world.publicGovernance?.authority.offices;
-  if (offices === undefined || officeIds === undefined) return undefined;
+  if (officeIds === undefined) return undefined;
   for (const officeId of officeIds) {
-    const holder = offices.seats[officeId]?.holder?.residentId;
+    const holder = holderOfOffice(world, officeId);
     if (holder !== undefined) return holder;
   }
   return undefined;

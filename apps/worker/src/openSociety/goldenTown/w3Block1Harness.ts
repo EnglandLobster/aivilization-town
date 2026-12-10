@@ -23,7 +23,7 @@ import {
   type OpenSocietyState,
 } from '../types';
 import type { FeatureOperationOutcome } from '../featureOperations';
-import { runW3InstitutionFeatureOperation } from '../w3InstitutionOperations';
+import { runW3FeatureOperation } from '../w3FeatureOperations';
 import { runW2bFeatureOperation, isW2bFeatureOperation } from '../w2bFeatureOperations';
 import { isBatch4FeatureOperation, runBatch4FeatureOperation } from '../featureOperations';
 import { advanceW3Cadences } from '../w3Cadences';
@@ -153,7 +153,8 @@ export function scriptRunner(manifest: OpenSocietyManifest) {
     requestId: string,
   ) => {
     const context = { state, manifest, definition, actorId, requestId, payload };
-    const w3 = runW3InstitutionFeatureOperation(operation, context);
+    // Every W3 block's operation (W3.F): the same unified dispatch the runtime uses.
+    const w3 = runW3FeatureOperation(operation, context);
     if (w3 !== undefined) return w3;
     if (isW2bFeatureOperation(operation)) return runW2bFeatureOperation(operation, context);
     if (isBatch4FeatureOperation(operation)) return runBatch4FeatureOperation(operation, context);

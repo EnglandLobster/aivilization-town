@@ -159,9 +159,14 @@ export function isSittingJudge(projection: WorldProjection, actorId: string, at:
   return sittingHoldersOf(projection, 'rule-case', at).includes(actorId);
 }
 
-/** The electorate: the public grant's residents still in town, else every agent. */
+/**
+ * The electorate: under a live electorate rule every resident still in town (so a naturalized
+ * migrant votes, W3 §4 D13), else the public grant's residents still in town, else every agent.
+ */
 export function electorateOf(projection: WorldProjection): ReadonlySet<string> {
-  const listed = projection.publicGovernance?.authority.grant.residents;
+  const authority = projection.publicGovernance?.authority;
+  const listed =
+    authority?.procedure.electorateRule === undefined ? authority?.grant.residents : undefined;
   const ids = listed ?? Object.keys(projection.agents);
   return new Set(ids.filter((id) => projection.agents[id] !== undefined));
 }

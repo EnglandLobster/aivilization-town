@@ -3,7 +3,8 @@
  *
  * - Permits: mixed use by default; industrial use only in the east industrial-logistics district;
  *   a floor-area ratio of 6 and 40 m of height, the county's ordinary mid-rise ceiling. The mayor's
- *   office decides applications (the same office that holds `control-resource`), and a granted
+ *   office decides applications (the base town's elected seat, or the constitution's seated
+ *   `office-mayor` in a town without base offices), and a granted
  *   permit stays good for 180 days.
  * - Land grants: three public parcels on offer, one per closed method, one in each district. The
  *   prices are published parcel data (yuan), calibrated to the county's own ground: the east plot is
@@ -25,7 +26,7 @@ export const COUNTY_V3_PERMITS = deepFreeze({
   maximumFloorAreaRatio: 6,
   maximumHeightM: 40,
   changeOfUseFee: 50,
-  authorityOfficeIds: ['mayor'],
+  authorityOfficeIds: ['mayor', 'office-mayor'],
   permitValidityMs: 180 * DAY,
 } satisfies NonNullable<W3Terms['permits']>);
 
@@ -64,7 +65,7 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
       useRightTermMs: 70 * YEAR,
     },
   ],
-  grantOfficeIds: ['mayor'],
+  grantOfficeIds: ['mayor', 'office-mayor'],
   auctionStepBps: 1_000,
   listingWindowMs: 7 * DAY,
 } satisfies NonNullable<W3Terms['landGrant']>);

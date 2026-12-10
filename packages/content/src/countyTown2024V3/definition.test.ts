@@ -16,7 +16,7 @@ import {
 import { countyV3OpeningOfDefinition } from './opening';
 
 /** The published snapshot. */
-const COUNTY_V3_DIGEST = '37c3b85aa0c864104341628c352fcd6ce5e2294be9936232e4f57816227df860';
+const COUNTY_V3_DIGEST = '988ae6c1594639d4c9dd2bb4128020f982c5876d2c22806d9b5c04e895d8b1c0';
 /** county-town-2024-v2b as main published it (unchanged by W3). */
 const COUNTY_V2B_DIGEST = 'a17f367b20514666298598a2294668645c13ac319850e34e02740c7dd1d45347';
 

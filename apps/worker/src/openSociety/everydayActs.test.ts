@@ -184,7 +184,7 @@ test('create, deposit, start and stocks create in their short forms', () => {
   const t = fixture();
   // No stock of yours here: create says what to do first.
   expect(t.call(t.a, 'production.create', { recipeId: 'flour', quantity: 1 }).error).toBe(
-    'no-own-stock-here: deposit the inputs into your stock at workshop first (town stocks deposit without id makes it)',
+    'no-own-stock-here: deposit the inputs into your stock at workshop first; stocks.deposit without an id makes it (the deposit operation of the stocks group)',
   );
   const deposit = t.ok(t.a, 'stocks.deposit', { items: { Wheat: 3 } });
   const stockId = deposit.filled.createdStock as string;

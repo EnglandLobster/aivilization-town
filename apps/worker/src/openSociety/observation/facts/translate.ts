@@ -746,17 +746,37 @@ function liquidityOf(state: OpenSocietyState): VitalityWealthPoint[] {
     .sort((a, b) => a.residentId.localeCompare(b.residentId));
 }
 
+/**
+ * Residents who own or work for an open enterprise. Membership is the employment contract itself,
+ * so it decides the sector before any occupation name does: a county may list a private trade
+ * (noodle cook, shopkeeper) in its public recruitment table, and the name alone says nothing
+ * about who pays the wage (W2a county soak §6.1).
+ */
+function privateEnterpriseMembers(state: OpenSocietyState): ReadonlySet<string> {
+  const members = new Set<string>();
+  for (const enterprise of Object.values(state.world.enterprises)) {
+    if (enterprise.status === 'closed') continue;
+    members.add(enterprise.ownerAgentId);
+    for (const id of enterprise.employeeAgentIds) members.add(id);
+  }
+  return members;
+}
+
 function employmentOf(
   state: OpenSocietyState,
   publicOccupations: readonly string[],
 ): VitalityEmploymentPoint[] {
   const known = new Set(publicOccupations);
+  const privateMembers = privateEnterpriseMembers(state);
   return Object.values(state.world.agents)
     .filter((agent) => agent.job !== null)
     .map(
       (agent): VitalityEmploymentPoint => ({
         residentId: agent.agentId,
-        sector: agent.job !== null && known.has(agent.job) ? 'public' : 'private',
+        sector:
+          !privateMembers.has(agent.agentId) && agent.job !== null && known.has(agent.job)
+            ? 'public'
+            : 'private',
       }),
     )
     .sort((a, b) => a.residentId.localeCompare(b.residentId));
@@ -1004,6 +1024,9 @@ function translateWorldEvent(
             (context.localProduction.get(commodity) ?? 0) + quantity,
           );
     }
+    // A commerce commit is a W1 wrapper (it may carry nested W1 facts) and also the carrier of the
+    // town's own counter orders and reviews: both readings apply, so an order is never dropped.
+    if (type === 'ResidentCommerceCommitted') translateCommerce(context, payload, index);
     return translated.untranslated === true ? { untranslated: true } : {};
   }
   if (
@@ -1125,8 +1148,12 @@ function translateWorldEvent(
       const publicJob =
         applicationId !== undefined && context.publicApplications.has(applicationId);
       const occupation = str(payload.occupationName);
+      const agentId = str(payload.agentId);
+      // An occupation name decides only for a resident no enterprise employs (§6.1).
       const publicByName =
-        occupation !== undefined && context.publicOccupations.includes(occupation);
+        occupation !== undefined &&
+        context.publicOccupations.includes(occupation) &&
+        (agentId === undefined || !privateEnterpriseMembers(context.after).has(agentId));
       writer.emit({
         kind: 'employment-change',
         change: 'joined',

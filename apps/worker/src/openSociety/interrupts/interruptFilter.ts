@@ -10,9 +10,10 @@
  * This module is pure. The single call site is `interruptDelivery.ts`; with the filter policy
  * absent, delivery is the historical path byte for byte.
  */
-import type {
-  OpenAgentInterruptFilterPolicy,
-  OpenAgentInterruptsPolicy,
+import {
+  INTERRUPT_FILTER_POLICY_VERSION,
+  type OpenAgentInterruptFilterPolicy,
+  type OpenAgentInterruptsPolicy,
 } from '@aivilization/agent-runtime';
 import {
   EMERGENCY_CATEGORIES,
@@ -94,6 +95,41 @@ export function editInterruptFilterPreferences(
     exceptionIds: [...exceptions].sort((left, right) => left.localeCompare(right, 'en')),
     emergencyCategories: EMERGENCY_CATEGORIES.filter((category) => categories.has(category)),
     revision: preferences.revision + 1,
+  };
+}
+
+/**
+ * The sources that are an emergency by their own nature: the sleeper's own body crossing a
+ * threshold, and a ward in their care. Every other source is ordinary while asleep.
+ */
+export const INTERRUPT_FILTER_SOURCE_CATEGORIES: Readonly<Record<string, EmergencyCategory>> = {
+  'body-threshold': 'medical-emergency',
+  'household-care': 'ward-in-danger',
+};
+
+/**
+ * The town's filter policy from its definition (`w2.interruptFilter`, W2a soak §6.2): the seeded
+ * person keeps the definition's list; everyone else starts from their founding family
+ * (`acquaintances` are household members) with every emergency category accepted. Each person
+ * edits their own list later through `interrupt.preferences`.
+ */
+export function interruptFilterPolicyForTown(
+  seed: InterruptFilterPreferences,
+  residents: readonly { readonly id: string; readonly acquaintances?: readonly string[] }[],
+): OpenAgentInterruptFilterPolicy {
+  return {
+    version: INTERRUPT_FILTER_POLICY_VERSION,
+    preferences: residents.map((resident) =>
+      resident.id === seed.residentId
+        ? seed
+        : {
+            ...emptyInterruptFilterPreferences(resident.id),
+            exceptionIds: [...new Set(resident.acquaintances ?? [])]
+              .filter((id) => id !== resident.id)
+              .sort((left, right) => left.localeCompare(right, 'en')),
+          },
+    ),
+    sourceCategories: { ...INTERRUPT_FILTER_SOURCE_CATEGORIES },
   };
 }
 

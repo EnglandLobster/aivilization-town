@@ -156,9 +156,10 @@ export const TOWN_V2_PHASE_B = {
  * definition's opening firms do: places of sale with service on site (a meal eaten there) and
  * order reviews (market-street-v1, which needs public-registries-v1), offers published by an
  * enterprise's management (commerce-enterprise-sellers-v1), goods on a shelf taken in one step
- * (commerce-counter-v1), hiring without tier gates (open-labor-v1) and order settlement v2. The
- * public institutions, outside trader and safeguards of town-v2 need terms the county definition
- * does not carry, so they stay off. Every other profile is unchanged.
+ * (commerce-counter-v1), hiring without tier gates (open-labor-v1), order settlement v2 and
+ * price-limited outside trades (amm-execution-v1, which needs no terms). The public institutions,
+ * outside trader and other safeguards of town-v2 need terms the county definition does not carry,
+ * so they stay off. Every other profile is unchanged.
  */
 export const COUNTY_V2_COMMERCE = {
   publicRegistries: true,
@@ -167,6 +168,9 @@ export const COUNTY_V2_COMMERCE = {
   counterSales: true,
   openLabor: true,
   orderSettlement: true,
+  // amm-execution-v1: a resident's outside-market trade honours its own price limit
+  // (`maxCurrencyIn`/`minCurrencyOut`), so no buy pays past what it stated (W2a soak §6.10).
+  ammExecution: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,

@@ -70,6 +70,7 @@ import {
 import { materialsPolicyOf } from './materialPolicy';
 import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
+import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
 import {
@@ -1225,7 +1226,20 @@ export function createOpenSocietyManifest(input: {
   world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
-  const interruptsPolicy = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
+  const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
+  // interrupt-filter-v1: the definition's filter becomes the sleep-delivery policy (W2a soak §6.2).
+  const interruptFilterSeed = enabledW2aFeaturesOfDefinition(definition).includes(
+    'interrupt-filter-v1',
+  )
+    ? definition.w2?.interruptFilter
+    : undefined;
+  const interruptsPolicy =
+    interruptsBase === undefined || interruptFilterSeed === undefined
+      ? interruptsBase
+      : {
+          ...interruptsBase,
+          interruptFilter: interruptFilterPolicyForTown(interruptFilterSeed, founders),
+        };
   const readableTimePolicy = enabledPolicy(input.readableTime, TOWN_BODY_TERMS.readableTime);
   const nearbyPolicy = enabledPolicy(input.nearby, TOWN_LIFE_TERMS.nearby);
   const moodPolicy = enabledPolicy(input.mood, TOWN_LIFE_TERMS.mood);

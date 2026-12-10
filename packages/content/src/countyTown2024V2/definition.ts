@@ -141,6 +141,20 @@ function institutions(): InstitutionTerms {
 }
 
 /** The full definition for one opening. */
+
+/** Goods per outside-market pool: a county wholesale depth (W2a soak §6.10). */
+export const COUNTY_V2_MARKET_POOL_DEPTH = 400;
+
+/** The occupations public employers hire (school, clinic, office, sanitation, vocational centre). */
+export const COUNTY_V2_PUBLIC_OCCUPATIONS: readonly string[] = [
+  '教师',
+  '医生',
+  '护士',
+  '公务员',
+  '环卫工',
+  '职教教师',
+];
+
 export function countyTownV2DefinitionFor(
   n: CountyV2Size,
   seed: string = COUNTY_V2_DEFAULT_SEED,
@@ -191,6 +205,19 @@ export function countyTownV2DefinitionFor(
     society: {
       ...v0.society,
       occupations: COUNTY_V2_OCCUPATIONS,
+      // Public recruitment hires only public posts: a private trade keeps its name in the terms
+      // (the terms list every occupation of the town) with no public seat (W2a soak §6.1).
+      jobApplication: {
+        ...v0.society.jobApplication,
+        recruitmentCycle: {
+          ...v0.society.jobApplication.recruitmentCycle,
+          occupationCapacityOverrides: Object.fromEntries(
+            COUNTY_V2_OCCUPATIONS.occupations
+              .filter((occupation) => !COUNTY_V2_PUBLIC_OCCUPATIONS.includes(occupation.name))
+              .map((occupation) => [occupation.name, 0]),
+          ),
+        },
+      },
       healthcare: {
         ...v0.society.healthcare,
         // Basic public health is nearly free: 1.2 yuan per thousand seconds of consultation.
@@ -220,12 +247,17 @@ export function countyTownV2DefinitionFor(
         bankReserves: Math.round(n * 2_400),
         marketCommodityReserve: 80,
         marketCurrencyReserve: 500,
-        // The audit and the outside market read a reference price from each pool; one unit per
-        // good at the definition's own reference price keeps every good's implied price right.
+        // The audit and the outside market read a reference price from each pool. Each pool holds
+        // a county wholesale depth of goods at the definition's own reference price, so every
+        // good's implied price stays right and a household-size purchase moves it by well under
+        // one percent (a one-unit pool made 2 kg of noodles cost 268 yuan: W2a soak §6.10).
         marketReservesByGood: Object.fromEntries(
           COUNTY_V2_GOOD_SPECS.map((good) => [
             good.name,
-            { commodityReserve: 1, currencyReserve: good.referencePrice },
+            {
+              commodityReserve: COUNTY_V2_MARKET_POOL_DEPTH,
+              currencyReserve: COUNTY_V2_MARKET_POOL_DEPTH * good.referencePrice,
+            },
           ]),
         ),
       },

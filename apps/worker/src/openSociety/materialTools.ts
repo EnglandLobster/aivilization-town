@@ -553,7 +553,7 @@ function ownSteps(
         'stockId',
         ownStock(
           here,
-          `no-own-stock-here: deposit the inputs into your stock at ${here} first (town stocks deposit without id makes it)`,
+          `no-own-stock-here: deposit the inputs into your stock at ${here} first; stocks.deposit without an id makes it (the deposit operation of the stocks group)`,
         ),
       ),
       workers: fill('workers', () => [actorId]),

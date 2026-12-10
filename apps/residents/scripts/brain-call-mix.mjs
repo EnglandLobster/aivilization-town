@@ -1635,6 +1635,16 @@ function simulationWindow(records, turns, dayLengthMs) {
   };
 }
 
+/**
+ * Model requests per resident per simulated day, or null when the window has no residents or no
+ * simulated time: a window of zero length has no rate (it used to divide by 1e-9 and report
+ * billions, W2a soak §6.5), matching `vitality`'s insufficient-data for the same window.
+ */
+export function requestsPerResidentPerDay(totalRequests, residents, simulatedDays) {
+  if (residents === 0 || !(simulatedDays > 0)) return null;
+  return round(totalRequests / residents / simulatedDays);
+}
+
 export function analyzeTown(rootArg) {
   const root = resolve(rootArg);
   if (!existsSync(root) || !statSync(root).isDirectory())
@@ -1845,10 +1855,11 @@ export function analyzeTown(rootArg) {
       noDecisionWakes: allWakes.filter((wakeEntry) => !wakeEntry.hasDecision).length,
       activityCompletedWakes: activityCompleted?.wakes ?? 0,
       activityCompletedWakeShare: activityCompleted?.wakeShare ?? 0,
-      requestsPerResidentPerDay:
-        residents.length === 0
-          ? null
-          : round(totalRequests / residents.length / Math.max(simulatedDays, 1e-9)),
+      requestsPerResidentPerDay: requestsPerResidentPerDay(
+        totalRequests,
+        residents.length,
+        simulatedDays,
+      ),
     },
     requestClasses: requestClassTable,
     strictErrand: {

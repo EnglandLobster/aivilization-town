@@ -11,6 +11,7 @@ import {
   BRAIN_CALL_MIX_RULE_VERSION,
   analyzeTown,
   readAndVerifyJournal,
+  requestsPerResidentPerDay,
   stableJson,
   digest,
 } from './brain-call-mix.mjs';
@@ -998,4 +999,10 @@ test('synthetic stage 2: a stage 1 town reports zeros without error', () => {
   const run = spawnSync(process.execPath, [scriptPath, root, '--json'], { encoding: 'utf8' });
   expect(run.status).toBe(0);
   expect(JSON.parse(run.stdout).stage2.reviews.total).toBe(0);
+});
+
+test('a zero-length window has no per-resident-day rate (W2a soak §6.5)', () => {
+  expect(requestsPerResidentPerDay(1_362, 150, 0)).toBeNull();
+  expect(requestsPerResidentPerDay(1_362, 0, 1)).toBeNull();
+  expect(requestsPerResidentPerDay(2_837, 150, 1)).toBeCloseTo(18.91, 2);
 });

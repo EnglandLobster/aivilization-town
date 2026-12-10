@@ -865,13 +865,14 @@ function chosenPregnancy(
   const result: CountyV2Pregnancy[] = [];
   for (const household of households) {
     if (result.length >= count) break;
-    const adultsInHouse = household.memberIds
+    // Only the household's registered couple can be expecting: two adults of the house who are
+    // not partners (a parent and a grown child) never are.
+    if (household.partnerIds === undefined) continue;
+    const couple = household.partnerIds
       .map((id) => byId.get(id)!)
       .filter((person) => person.ageDays >= 22 * 365 && person.ageDays < 40 * 365);
-    const mother = adultsInHouse.find((person) => person.gender === 'female');
-    const partner = adultsInHouse.find(
-      (person) => person.gender === 'male' && person.id !== mother?.id,
-    );
+    const mother = couple.find((person) => person.gender === 'female');
+    const partner = couple.find((person) => person.gender === 'male');
     if (mother !== undefined && partner !== undefined)
       result.push({
         householdId: household.householdId,

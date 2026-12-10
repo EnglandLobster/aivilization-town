@@ -120,6 +120,15 @@ describe('county-town-2024-v2 opening', () => {
       for (const stage of ['infant', 'child', 'adolescent', 'adult', 'elder'])
         expect(stages.has(stage as never), stage).toBe(true);
       expect(first.pregnancies.length).toBeGreaterThan(0);
+      // Every expecting pair is its household's registered couple.
+      for (const pregnancy of first.pregnancies) {
+        const household = first.households.find(
+          (entry) => entry.householdId === pregnancy.householdId,
+        );
+        expect(new Set(household?.partnerIds)).toEqual(
+          new Set([pregnancy.motherId, pregnancy.partnerId]),
+        );
+      }
       expect(
         first.residents.some(
           (resident) => resident.ageDays < 6 * 365 && resident.ageDays + 365 >= 6 * 365,

@@ -57,6 +57,13 @@ export type LossFactsTerms = {
   /** Ash and scrap commodities the ledger receives; definition data, never a code name. */
   readonly ashCommodity: string;
   readonly scrapCommodity: string;
+  /**
+   * Optional override of the share of a subject's replacement value a severity band destroys.
+   * Absent keeps `LOSS_SEVERITY_SHARE_PPM` from `lossFactsBook.ts` (additive field, Wave 0 shape).
+   */
+  readonly severitySharePpm?: Readonly<Record<string, number>>;
+  /** Optional ash share of destroyed inventory, in ppm; absent keeps the versioned default. */
+  readonly ashSharePpm?: number;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -117,6 +124,24 @@ export function assertLossFactsTerms(terms: LossFactsTerms): void {
   }
   if (!isName(terms.ashCommodity)) throw new Error('invalid-loss-facts-terms:ash');
   if (!isName(terms.scrapCommodity)) throw new Error('invalid-loss-facts-terms:scrap');
+  if (terms.severitySharePpm !== undefined) {
+    if (!isRecord(terms.severitySharePpm))
+      throw new Error('invalid-loss-facts-terms:severity-shares');
+    for (const [band, share] of Object.entries(terms.severitySharePpm)) {
+      if (!['minor', 'moderate', 'severe', 'catastrophic'].includes(band))
+        throw new Error(`invalid-loss-facts-terms:severity-band:${band}`);
+      if (!Number.isSafeInteger(share) || share < 0 || share > 1_000_000)
+        throw new Error(`invalid-loss-facts-terms:severity-share:${band}`);
+    }
+  }
+  if (terms.ashSharePpm !== undefined) {
+    if (
+      !Number.isSafeInteger(terms.ashSharePpm) ||
+      terms.ashSharePpm < 0 ||
+      terms.ashSharePpm > 1_000_000
+    )
+      throw new Error('invalid-loss-facts-terms:ash-share');
+  }
 }
 
 /** Runtime defence keeps a typed array typed: `Array.isArray` alone widens to `any[]`. */

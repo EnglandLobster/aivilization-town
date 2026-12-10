@@ -2210,7 +2210,15 @@ export class OpenSocietyRuntime {
       pension: createDefinitionPensionPort({
         schedule: (this.pensionSchedule ??= pensionScheduleForTerms(policy.terms)),
       }),
-      measuredAgeDaysOf: (residentId) => ages[residentId],
+      // A founding resident's measured age is their opening age plus the whole days since the
+      // opening: without the elapsed days nobody founded with the town would ever cross a stage,
+      // brain or retirement threshold.
+      measuredAgeDaysOf: (residentId) => {
+        const opening = ages[residentId];
+        if (opening === undefined) return undefined;
+        const elapsed = at - this.manifest.initialWorld.clock.now;
+        return opening + Math.max(0, Math.floor(elapsed / policy.aging.dayLengthMs));
+      },
     });
     const events: WorldEvent[] = [...checkpoint.events];
     const newResidents: ResidentRuntimeState[] = [];

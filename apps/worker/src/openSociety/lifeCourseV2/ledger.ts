@@ -54,14 +54,20 @@ export function applyLifeCourseWorldEvent(
       const birthId = payload.birthId ?? `birth:${event.id}`;
       const partnerIds = payload.partnerIds;
       if (partnerIds?.length !== 2) throw Error('life-course-born-without-partners');
+      const pregnancyId = payload.pregnancyId ?? `pregnancy:${birthId}`;
+      // A child is born on its due date. The checkpoint that registers the birth may run later
+      // (a time step that does not end exactly on the due instant), and the fact carries that
+      // registration instant; the registered birth instant is still the due date.
+      const dueAt = state.pregnancies[pregnancyId]?.dueAt;
+      if (dueAt !== undefined && payload.at < dueAt) throw Error('life-course-birth-before-due');
       const registration: BirthRegistration = {
         version: 'birth-policy-v1',
         birthId,
-        pregnancyId: payload.pregnancyId ?? `pregnancy:${birthId}`,
+        pregnancyId,
         residentId: payload.residentId,
         householdId: newborn.householdId,
         partnerIds: [partnerIds[0]!, partnerIds[1]!],
-        bornAt: payload.at,
+        bornAt: dueAt ?? payload.at,
         stage: 'infant',
         brain: 'none',
         guardianId: payload.guardianId ?? partnerIds[0]!,

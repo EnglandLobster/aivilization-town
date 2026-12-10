@@ -14,6 +14,18 @@ import './hApplier';
 import './cApplier';
 import './uApplier';
 import './vApplier';
+// W2b.2 seam: ten empty family modules. A Wave 2 track fills only its own module; no legacy
+// replay changes because every one of these returns `undefined` until then.
+import './w2bStatisticsApplier';
+import './w2bHazardApplier';
+import './w2bLossApplier';
+import './w2bInsuranceApplier';
+import './w2bAdjudicationApplier';
+import './w2bResearchApplier';
+import './w2bRegistryApplier';
+import './w2bMasteryApplier';
+import './w2bTransferApplier';
+import './w2bCommonsApplier';
 
 export {
   applyRegisteredWorldEvent,

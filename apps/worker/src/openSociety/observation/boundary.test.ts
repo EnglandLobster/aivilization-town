@@ -107,6 +107,18 @@ describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
     }
   });
 
+  test('the statistics module may not import the observation side', async () => {
+    const messages = await restrictedAt(
+      'packages/economy/src/statistics/publicStatistics.ts',
+      "import { x } from '@aivilization/worker/observation';\nexport const y = x;\n",
+    );
+    expect(messages.length, lastLintDebug).toBeGreaterThan(0);
+    expect(
+      messages.some((message) => message.message.includes('read side never flows back')),
+      lastLintDebug,
+    ).toBe(true);
+  });
+
   test('a resident-facing module may not import the resident observation metadata', async () => {
     for (const filePath of [
       'apps/residents/src/residentAgent.ts',

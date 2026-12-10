@@ -112,6 +112,7 @@ import type { WorldPetitionState } from './petition';
 import type { ConflictGrievance, WorldConflictRecord } from './conflict';
 import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
+import type { W2BEventPayloadByType } from './w2bEvents';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
 export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
@@ -2157,7 +2158,8 @@ export type WorldEventPayloadByType = {
   readonly AgentOwnershipDeparted: AgentOwnershipDepartedPayload;
   readonly AgentOwnershipArrived: AgentOwnershipArrivedPayload;
 } & W1EventPayloadByType &
-  W2AEventPayloadByType;
+  W2AEventPayloadByType &
+  W2BEventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

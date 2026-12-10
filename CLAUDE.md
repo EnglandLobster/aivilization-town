@@ -78,7 +78,7 @@ Dependencies point downward; `WORKSPACE_LAYERS` in `eslint.config.js` is the exa
   partitions, deterministic RNG, replay, content-addressed IDs, source fingerprinting).
 - `packages/authority`: principals and resource-control handover primitives.
 - Domain packages (pure decisions + appliers): `economy`, `enterprise`, `credit`, `society`,
-  `commerce`, `collaboration`, `information`, `governance`, `materials`, `premises`.
+  `commerce`, `collaboration`, `information`, `governance`, `materials`, `premises`, `knowledge`.
 - `packages/content`: data, not logic: the frozen v0 `TownDefinition` and its tables.
 - `packages/world`: commands → events → projection; cross-aggregate orchestration
   (`handlers/` by domain area; `agentActions.ts` is only the dispatch seam).

@@ -30,6 +30,7 @@
       "@aivilization/commerce": ["packages/commerce/src/index.ts"],
       "@aivilization/authority": ["packages/authority/src/index.ts"],
       "@aivilization/materials": ["packages/materials/src/index.ts"],
+      "@aivilization/knowledge": ["packages/knowledge/src/index.ts"],
       "@aivilization/premises": ["packages/premises/src/index.ts"],
       "@aivilization/governance": ["packages/governance/src/index.ts"]
     },

@@ -26,6 +26,7 @@
     "@aivilization/materials": "workspace:*",
     "@aivilization/premises": "workspace:*",
     "@aivilization/governance": "workspace:*",
-    "@aivilization/authority": "workspace:*"
+    "@aivilization/authority": "workspace:*",
+    "@aivilization/knowledge": "workspace:*"
   }
 }

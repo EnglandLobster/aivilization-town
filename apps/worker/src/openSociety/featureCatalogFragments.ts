@@ -14,7 +14,12 @@ import {
 } from './catalog';
 import { RESIDENT_CLI_VERSION, RESIDENT_SKILL_VERSION } from './capabilityRoutes';
 import { W1_CATALOG_FRAGMENTS } from './w1CatalogFragments';
-import { W2A_FEATURE_KEYS, type W2aFeatureKey } from './featureRegistry';
+import {
+  W2A_FEATURE_KEYS,
+  W2B_FEATURE_KEYS,
+  type W2aFeatureKey,
+  type W2bFeatureKey,
+} from './featureRegistry';
 
 export type FeatureCatalogFragment = {
   readonly feature: string;
@@ -37,10 +42,23 @@ export const W2A_CATALOG_FRAGMENTS: readonly FeatureCatalogFragment[] = W2A_FEAT
   (feature: W2aFeatureKey) => ({ feature, tools: [], skillPages: [] }),
 );
 
-/** Every fragment (W1 then W2a); still empty in Wave 0. */
+/** The versions reserved for the first W2b track that adds a tool or a Skill page. */
+export const W2B_RESERVED_CATALOG_VERSION = OPEN_CAPABILITY_CATALOG_VERSION;
+export const W2B_RESERVED_CATALOG_VERSION_BALANCE_OF_PAYMENTS =
+  OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS;
+export const W2B_RESERVED_SKILL_VERSION = RESIDENT_SKILL_VERSION;
+export const W2B_RESERVED_CLI_VERSION = RESIDENT_CLI_VERSION;
+
+/** Every W2b feature's fragment; empty in Wave 0, in registry order. */
+export const W2B_CATALOG_FRAGMENTS: readonly FeatureCatalogFragment[] = W2B_FEATURE_KEYS.map(
+  (feature: W2bFeatureKey) => ({ feature, tools: [], skillPages: [] }),
+);
+
+/** Every fragment (W1 then W2a then W2b); still empty in Wave 0. */
 export const ALL_FEATURE_CATALOG_FRAGMENTS: readonly FeatureCatalogFragment[] = [
   ...W1_CATALOG_FRAGMENTS,
   ...W2A_CATALOG_FRAGMENTS,
+  ...W2B_CATALOG_FRAGMENTS,
 ];
 
 /** The fragments of explicitly enabled features only. Off (the default) yields none. */

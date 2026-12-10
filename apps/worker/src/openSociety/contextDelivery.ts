@@ -10,6 +10,26 @@ export const RESIDENT_CONTEXT_DELIVERY = {
   handoffChars: 4000,
 } as const;
 
+/**
+ * W2b.2 hook: one self-only fragment a feature may show its own resident (`encounter-recall-v1`
+ * is the first). Wave 0 returns none, so a legacy context is byte-identical; L2 fills only this
+ * hook and its own module. It is never a town-wide view and never enters the canonical planner.
+ */
+export type ResidentSelfContextFragment = {
+  readonly feature: string;
+  readonly values: Readonly<Record<string, string | number>>;
+};
+
+/** The fragments a resident may see about themselves; empty until a W2b track registers one. */
+export function residentSelfContextFragments(
+  _state: OpenSocietyState,
+  _actorId: string,
+): readonly ResidentSelfContextFragment[] {
+  void _state;
+  void _actorId;
+  return [];
+}
+
 /** Explicit allowlist: additions to the canonical planner must not silently enter every prompt. */
 export function residentPresentSelf(
   state: OpenSocietyState,

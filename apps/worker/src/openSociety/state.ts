@@ -22,6 +22,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
+import { applyW2bStateEvent } from './w2bStateAppliers';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
@@ -485,6 +486,11 @@ function applyUnorderedSocietyEffects(
   if (lifeCourse !== undefined)
     for (const event of effects.worldEvents ?? [])
       lifeCourse = applyLifeCourseWorldEvent(lifeCourse, event);
+  // W2b.2 seam: the information-side families fold the same committed events here, never in the
+  // world projection. A town without these features keeps `w2b` absent and this loop does nothing.
+  let w2b = state.w2b;
+  if (w2b !== undefined)
+    for (const event of effects.worldEvents ?? []) w2b = applyW2bStateEvent(w2b, event);
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
     state.information,
@@ -631,6 +637,7 @@ function applyUnorderedSocietyEffects(
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
+    ...(w2b === undefined ? {} : { w2b }),
     ...(featureConsents === undefined ? {} : { featureConsents }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),

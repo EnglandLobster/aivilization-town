@@ -1,0 +1,647 @@
+{
+  "version": "w2b-county-fixture-v1",
+  "evidence": "scripted-fixture",
+  "seed": "county-2024-v2b-seed-1",
+  "definitionId": "county-town-2024-v2b",
+  "base": {
+    "fixtureVersion": "w2a-county-fixture-v1",
+    "digest": "d6f871dbfda6d464b7aae75083911e90a07b755a4d28f0443915b3d819ee3008",
+    "people": 24,
+    "visitors": 2
+  },
+  "people": [
+    {
+      "id": "r-chen-gusheng",
+      "displayName": "陈谷生",
+      "householdId": "hh-chen",
+      "ageDays": 26280,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休农户",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-men",
+      "displayName": "陈门氏",
+      "householdId": "hh-chen",
+      "ageDays": 25185,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休家务",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-dashan",
+      "displayName": "陈大山",
+      "householdId": "hh-chen",
+      "ageDays": 16425,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "农户",
+      "placeId": "field-north"
+    },
+    {
+      "id": "r-lin-xiu",
+      "displayName": "林秀",
+      "householdId": "hh-chen",
+      "ageDays": 15695,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "教师",
+      "placeId": "school",
+      "employerId": "e-school"
+    },
+    {
+      "id": "r-chen-xiaohe",
+      "displayName": "陈小禾",
+      "householdId": "hh-chen",
+      "ageDays": 5110,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学生",
+      "placeId": "school"
+    },
+    {
+      "id": "r-chen-xiaoman",
+      "displayName": "陈小满",
+      "householdId": "hh-chen",
+      "ageDays": 2900,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-ya",
+      "displayName": "陈芽",
+      "householdId": "hh-chen",
+      "ageDays": 0,
+      "lifeStage": "unborn",
+      "brain": "none",
+      "retired": false,
+      "role": "在孕",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-zhou-mianxiang",
+      "displayName": "周面香",
+      "householdId": "hh-zhou",
+      "ageDays": 18250,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "面馆经理",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-wu-tang",
+      "displayName": "吴汤",
+      "householdId": "hh-zhou",
+      "ageDays": 16790,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "厨师",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-zhou-xiaoman",
+      "displayName": "周小满",
+      "householdId": "hh-zhou",
+      "ageDays": 6205,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学徒",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-li-qi",
+      "displayName": "李砌",
+      "householdId": "hh-li",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "泥瓦匠",
+      "placeId": "kiln"
+    },
+    {
+      "id": "r-wang-yao",
+      "displayName": "王窑",
+      "householdId": "hh-li",
+      "ageDays": 13140,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "窑工",
+      "placeId": "kiln",
+      "employerId": "e-kiln"
+    },
+    {
+      "id": "r-li-guo",
+      "displayName": "李果",
+      "householdId": "hh-li",
+      "ageDays": 1825,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-li"
+    },
+    {
+      "id": "r-zhao-gongzhi",
+      "displayName": "赵公职",
+      "householdId": "hh-zhao",
+      "ageDays": 14965,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "公职",
+      "placeId": "town-hall"
+    },
+    {
+      "id": "r-sun-jiaoli",
+      "displayName": "孙脚力",
+      "householdId": "hh-zhao",
+      "ageDays": 14235,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "搬运",
+      "placeId": "market"
+    },
+    {
+      "id": "r-zhao-miao",
+      "displayName": "赵苗",
+      "householdId": "hh-zhao",
+      "ageDays": 3650,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "school"
+    },
+    {
+      "id": "r-zheng-xiaopu",
+      "displayName": "郑小铺",
+      "householdId": "hh-zheng",
+      "ageDays": 16060,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "小卖部老板",
+      "placeId": "grocery",
+      "employerId": "e-grocery"
+    },
+    {
+      "id": "r-qian-zhanggui",
+      "displayName": "钱掌柜",
+      "householdId": "hh-zheng",
+      "ageDays": 18980,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "茶馆老板",
+      "placeId": "tea-house",
+      "employerId": "e-tea"
+    },
+    {
+      "id": "r-sun-lv",
+      "displayName": "孙旅",
+      "householdId": "hh-sun",
+      "ageDays": 17520,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "旅馆老板",
+      "placeId": "inn",
+      "employerId": "e-inn"
+    },
+    {
+      "id": "r-sun-chengyi",
+      "displayName": "孙成衣",
+      "householdId": "hh-sun",
+      "ageDays": 12775,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "成衣匠",
+      "placeId": "tailor-shop",
+      "employerId": "e-tailor"
+    },
+    {
+      "id": "r-wang-xiu",
+      "displayName": "王修",
+      "householdId": "hh-wang",
+      "ageDays": 14600,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "修理匠",
+      "placeId": "repair-shop",
+      "employerId": "e-repair"
+    },
+    {
+      "id": "r-wang-qi",
+      "displayName": "王妻",
+      "householdId": "hh-wang",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "家务",
+      "placeId": "home-wang"
+    },
+    {
+      "id": "v-traveler-a",
+      "displayName": "过客甲",
+      "householdId": "outside",
+      "ageDays": 10950,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "inn",
+      "visitor": true
+    },
+    {
+      "id": "v-traveler-b",
+      "displayName": "过客乙",
+      "householdId": "outside",
+      "ageDays": 9855,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "tea-house",
+      "visitor": true
+    }
+  ],
+  "clauses": [
+    {
+      "key": "public-statistics-v1",
+      "present": true
+    },
+    {
+      "key": "society-report-v1",
+      "present": true
+    },
+    {
+      "key": "hazard-physics-v1",
+      "present": true
+    },
+    {
+      "key": "loss-facts-v1",
+      "present": true
+    },
+    {
+      "key": "outside-insurance-v1",
+      "present": true
+    },
+    {
+      "key": "escrow-adjudicator-v1",
+      "present": true
+    },
+    {
+      "key": "attestations-v1",
+      "present": true
+    },
+    {
+      "key": "condition-sources-v2",
+      "present": true
+    },
+    {
+      "key": "scoped-visibility-v1",
+      "present": true
+    },
+    {
+      "key": "research-trials-v1",
+      "present": true
+    },
+    {
+      "key": "invention-registry-v1",
+      "present": true
+    },
+    {
+      "key": "craft-mastery-v1",
+      "present": true
+    },
+    {
+      "key": "knowledge-transfer-v1",
+      "present": true
+    },
+    {
+      "key": "regenerating-stock-v1",
+      "present": true
+    },
+    {
+      "key": "metered-access-v1",
+      "present": true
+    },
+    {
+      "key": "contact-book-v1",
+      "present": true
+    },
+    {
+      "key": "introductions-v1",
+      "present": true
+    },
+    {
+      "key": "place-notices-v1",
+      "present": true
+    },
+    {
+      "key": "encounter-recall-v1",
+      "present": true
+    }
+  ],
+  "scenario": [
+    {
+      "beat": "direct-insurance-claim",
+      "feature": "outside-insurance-v1",
+      "summary": "一栋建筑按最差状态投保火灾，损失事实附理赔经 BoP v3 赔付。",
+      "trace": {
+        "policyKind": "direct",
+        "claimVia": "bop-v3"
+      },
+      "at": 86400000
+    },
+    {
+      "beat": "stop-loss-layer-claim",
+      "feature": "outside-insurance-v1",
+      "summary": "共同账户互助会申报敞口清单，损失越过起赔点后按超赔层理赔。",
+      "trace": {
+        "layerKind": "stop-loss",
+        "attachment": 500,
+        "limit": 5000
+      },
+      "at": 172800000
+    },
+    {
+      "beat": "work-injury",
+      "feature": "loss-facts-v1",
+      "summary": "一段超过定义加班时长的工段发生工伤，伤情进身体台账。",
+      "trace": {
+        "cause": "work-injury",
+        "severity": "moderate"
+      },
+      "at": 259200000
+    },
+    {
+      "beat": "hazard-rates-and-draw",
+      "feature": "hazard-physics-v1",
+      "summary": "一栋建筑按建成状态与防护投入算出有界火灾率，并按日序确定性抽签。",
+      "trace": {
+        "rateBounded": true,
+        "drawIndependentOfOrder": true
+      },
+      "at": 345600000
+    },
+    {
+      "beat": "monthly-statistics-publication",
+      "feature": "public-statistics-v1",
+      "summary": "月度发布五部门两套账、一格抑制并追加抑制次小格，物价指数一并发布。",
+      "trace": {
+        "suppressedCells": 2,
+        "statementErrors": 0
+      },
+      "at": 432000000
+    },
+    {
+      "beat": "monthly-society-report",
+      "feature": "society-report-v1",
+      "summary": "读侧按 observation-facts-v4 生成七节月报，特性关闭的节如实写明。",
+      "trace": {
+        "sections": 7,
+        "entersResidentContext": false
+      },
+      "at": 518400000
+    },
+    {
+      "beat": "attestation-positive",
+      "feature": "attestations-v1",
+      "summary": "一次附带事实的正面证明。",
+      "trace": {
+        "polarity": "positive",
+        "factRefs": 1
+      },
+      "at": 604800000
+    },
+    {
+      "beat": "attestation-negative-rejected",
+      "feature": "attestations-v1",
+      "summary": "一次没有事实或裁决编号的负面证明被拒。",
+      "trace": {
+        "polarity": "negative",
+        "factRefs": 0,
+        "outcome": "rejected"
+      },
+      "at": 691200000
+    },
+    {
+      "beat": "attestation-revoked-and-replied",
+      "feature": "attestations-v1",
+      "summary": "签发人撤销一次证明并留痕，主体对另一份证明回复。",
+      "trace": {
+        "revoked": true,
+        "replied": true
+      },
+      "at": 777600000
+    },
+    {
+      "beat": "member-scope-notice",
+      "feature": "scoped-visibility-v1",
+      "summary": "一份只对某主体成员可见的告示；离开成员后不再可读。",
+      "trace": {
+        "scope": "member-scope"
+      },
+      "at": 864000000
+    },
+    {
+      "beat": "adjudication-enforced",
+      "feature": "escrow-adjudicator-v1",
+      "summary": "私人裁决在上限内分配托管并执行，分配和等于托管额。",
+      "trace": {
+        "withinCap": true,
+        "appealWindowOpen": false
+      },
+      "at": 950400000
+    },
+    {
+      "beat": "adjudication-court-takeover",
+      "feature": "escrow-adjudicator-v1",
+      "summary": "上诉窗内公共法院受理并冻结托管，判决覆盖私人裁决。",
+      "trace": {
+        "status": "superseded",
+        "frozen": true
+      },
+      "at": 1036800000
+    },
+    {
+      "beat": "condition-cites-statistics-and-attestation",
+      "feature": "condition-sources-v2",
+      "summary": "一个条件同时引用已发布统计的一格与一份未撤销证明。",
+      "trace": {
+        "sources": 2,
+        "hasScore": false
+      },
+      "at": 1123200000
+    },
+    {
+      "beat": "research-trial-and-registration",
+      "feature": "invention-registry-v1",
+      "summary": "一次同族配方变体试验完成并登记，谱系引用父工件。",
+      "trace": {
+        "kind": "recipe-variant",
+        "secrecy": "public"
+      },
+      "at": 1209600000
+    },
+    {
+      "beat": "duplicate-registration-rejected",
+      "feature": "invention-registry-v1",
+      "summary": "同一内容哈希再次登记被拒，后到者得到既有引用。",
+      "trace": {
+        "duplicate": true,
+        "outcome": "rejected"
+      },
+      "at": 1296000000
+    },
+    {
+      "beat": "registration-audit-rejected",
+      "feature": "research-trials-v1",
+      "summary": "一次试验设定未通过 T1/T2 复核，登记被拒且不收费。",
+      "trace": {
+        "auditRule": "T1",
+        "outcome": "rejected",
+        "feeCharged": false
+      },
+      "at": 1382400000
+    },
+    {
+      "beat": "knowledge-transfer-replay",
+      "feature": "knowledge-transfer-v1",
+      "summary": "一次传授写下副本的技法偏差，回放读回同一副本不重抽。",
+      "trace": {
+        "channel": "teaching",
+        "replayIdentical": true
+      },
+      "at": 1468800000
+    },
+    {
+      "beat": "mastery-month-end",
+      "feature": "craft-mastery-v1",
+      "summary": "无练习的月末结算把熟练度降到档底；晋档时熟练度沿用并夹到新档底。",
+      "trace": {
+        "floorKept": true,
+        "tierNeverFalls": true
+      },
+      "at": 1555200000
+    },
+    {
+      "beat": "commons-collapse-and-metered-quota",
+      "feature": "regenerating-stock-v1",
+      "summary": "鱼塘在开放进入下跌破临界存量而崩溃；计量许可下超额被测量并对控制者可见。",
+      "trace": {
+        "openAccessCollapsed": true,
+        "overQuotaMeasured": true
+      },
+      "at": 1641600000
+    },
+    {
+      "beat": "metered-deposit-adjudicated",
+      "feature": "metered-access-v1",
+      "summary": "一份准入保证金的裁决方在本人同意上限内裁量，不自动处罚。",
+      "trace": {
+        "depositAdjudicated": true,
+        "automaticPenalty": false
+      },
+      "at": 1728000000
+    },
+    {
+      "beat": "contact-required-and-fallbacks",
+      "feature": "contact-book-v1",
+      "summary": "无联系方式的私信被拒；柜台、回复权、当面与公开路径不受影响。",
+      "trace": {
+        "directRejected": true,
+        "counterReached": true,
+        "replyRight": true
+      },
+      "at": 1814400000
+    },
+    {
+      "beat": "introduction-accepted",
+      "feature": "introductions-v1",
+      "summary": "持有双方联系方式的人引荐，双方都接受后才互相入册。",
+      "trace": {
+        "bothAccepted": true
+      },
+      "at": 1900800000
+    },
+    {
+      "beat": "notice-with-contact",
+      "feature": "place-notices-v1",
+      "summary": "在场者发布一份带联系方式的告示，读后取得回复权。",
+      "trace": {
+        "contactAttached": true
+      },
+      "at": 1987200000
+    },
+    {
+      "beat": "encounter-recall",
+      "feature": "encounter-recall-v1",
+      "summary": "同处留下的本人相遇片段只含次数与上次日期，不给分数。",
+      "trace": {
+        "fields": 2,
+        "score": false
+      },
+      "at": 2073600000
+    }
+  ],
+  "nameTables": {
+    "goods": ["noodles", "flour", "grain", "bricks", "water", "electricity"],
+    "occupations": [
+      "农户",
+      "面馆经理",
+      "厨师",
+      "学徒",
+      "泥瓦匠",
+      "窑工",
+      "公职",
+      "搬运",
+      "教师",
+      "小卖部老板",
+      "茶馆老板",
+      "旅馆老板",
+      "成衣匠",
+      "修理匠",
+      "过客"
+    ],
+    "places": [
+      "home-chen",
+      "noodle-shop",
+      "tea-house",
+      "inn",
+      "tailor-shop",
+      "repair-shop",
+      "grocery",
+      "field-north",
+      "kiln",
+      "school",
+      "town-hall",
+      "home-li",
+      "home-zhao",
+      "home-wang"
+    ]
+  }
+}

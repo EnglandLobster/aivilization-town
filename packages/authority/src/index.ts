@@ -9,3 +9,6 @@ export * from './charterKernel';
 export * from './directiveScope';
 export * from './charter/decision';
 export * from './charter/directiveDecision';
+
+// W2b Wave 0 contract: private adjudication over escrow.
+export * from './adjudication';

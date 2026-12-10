@@ -27,3 +27,7 @@ export * from './vitalityReport';
 export * from './observationFactsV3';
 export * from './definitionAuditV3';
 export * from './societyW2a';
+
+// W2b Wave 0 read-side contracts: the monthly report and the v4 neutral fact skeleton.
+export * from './societyReport';
+export * from './observationFactsV4';

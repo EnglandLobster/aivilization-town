@@ -198,6 +198,12 @@ export {
   W2A_COUNTY_FIXTURE_VERSION,
   W2A_DEFINITION_NAME_TABLES,
 } from './openSociety/goldenTown/w2aCountyFixture';
+export {
+  w2bCountyFixture,
+  W2B_COUNTY_FIXTURE_VERSION,
+  W2B_DEFINITION_NAME_TABLES,
+  type W2bCountyFixture,
+} from './openSociety/goldenTown/w2bCountyFixture';
 export * from './openSociety/attributeSpaceV1';
 export {
   W1_FEATURE_REGISTRY,
@@ -210,17 +216,33 @@ export {
   FEATURE_REGISTRY,
   W2A_FEATURE_KEYS,
   W2A_FEATURE_REGISTRY,
+  W2B_FEATURE_KEYS,
+  W2B_FEATURE_REGISTRY,
   assertFeatureRegistry,
   enabledFeatures,
   featureRegistration,
   type FeatureRegistration,
   type W2aFeatureKey,
+  type W2bFeatureKey,
 } from './openSociety/featureRegistry';
 export {
   ALL_FEATURE_CATALOG_FRAGMENTS,
   W2A_CATALOG_FRAGMENTS,
   W2A_RESERVED_CATALOG_VERSION,
   W2A_RESERVED_SKILL_VERSION,
+  W2B_CATALOG_FRAGMENTS,
+  W2B_RESERVED_CATALOG_VERSION,
+  W2B_RESERVED_SKILL_VERSION,
   assembleFeatureCapabilityCatalog,
   enabledFeatureCatalogFragments,
 } from './openSociety/featureCatalogFragments';
+export {
+  W2B_STATE_FAMILIES,
+  applyW2bStateEvent,
+  registerW2bStateApplier,
+  registeredW2bStateFamilies,
+  type OpenSocietyW2bState,
+  type W2bFamilyState,
+  type W2bStateEventApplier,
+} from './openSociety/w2bStateAppliers';
+export type { ResidentSelfContextFragment } from './openSociety/contextDelivery';

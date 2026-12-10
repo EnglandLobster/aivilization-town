@@ -412,3 +412,33 @@ v0 / 县城 v1 回放字节不变。本表证据一律是 `脚本`（机制测�
 | `sector-tax-v2` 分类税 v2          | ◐    | `w2.sectorTax`         | 脚本 | 负税率即补贴，只能从有名目且有余额的预算账户支付；余额不足则拒绝且不生成交易；补贴是平衡的国内转移，不铸币、不透支                                                                                                                                                                                                                                     |
 | `interrupt-filter-v1` 唤醒过滤     | ◐    | `w2.interruptFilter`   | 脚本 | 睡眠期间只有本人例外名单与封闭紧急类别可唤醒，其余消息不丢、醒后成批投递；例外名单从既往家庭关系起步，代码不读正文分类；策略缺省时投递路径逐字节不变                                                                                                                                                                                                   |
 | `journal-group-commit-v1` 组提交   | ◐    | `w2.journalPolicy`     | 脚本 | 组提交已落地：一次时间推进或一个工具调用窗口内的提交共用一次 fsync，回执在组落盘后返回；新镇在 manifest 记 `journalPolicy`，旧镇逐提交字节与崩溃窗口不变。实测 N=1000 的 fsync 从 149,810 降到 474（316×）；S2-Part2 合入后引擎 4.06×、推进 7.34×、创世重放 7.80×，规模门槛达成；大镇指数 1.35（目标 1.3）与 N=3000 全日 57.4 min（目标 45 min）未达成 |
+
+## 19. W2b Wave 0 预置
+
+W2b Wave 0 只冻结 19 键的契约、事件、端口、接缝、`packages/knowledge` 骨架与金样镇 v3 夹具，不实现
+任何特性。全部键默认关闭；未显式启用的镇，v0、县城 v1/v2、镇 F/G、金样镇 v2 的回放/工具表/manifest
+字节不变。本表证据列一律为 `—`，没有 `脚本` 或 `真实运行`。
+
+| 特性                                    | 状态 | 开关                   | 证据 | 说明                                         |
+| --------------------------------------- | ---- | ---------------------- | ---- | -------------------------------------------- |
+| `public-statistics-v1` 公共统计发布     | ○    | `w2b.statistics`       | —    | 仅冻结发布契约、五部门两套账、抑制与价格篮子 |
+| `society-report-v1` 月度社会报告        | ○    | `w2b.societyReport`    | —    | 仅冻结七节 id；读侧不回流                    |
+| `hazard-physics-v1` 危险物理            | ○    | `w2b.hazard`           | —    | 仅冻结危险率定律族、严重度分档与外部冲击声明 |
+| `loss-facts-v1` 损失事实                | ○    | `w2b.loss`             | —    | 仅冻结损失原因闭集与守恒分录形状             |
+| `outside-insurance-v1` 外部保险口岸     | ○    | `w2b.insurance`        | —    | 仅冻结直保/超赔报价、敞口、理赔与 IN1–IN3    |
+| `escrow-adjudicator-v1` 托管裁决        | ○    | `w2b.adjudication`     | —    | 仅冻结条款与流程状态；执行器留给 E1          |
+| `attestations-v1` 证明                  | ○    | `w2b.attestations`     | —    | 仅冻结极性、事实引用、撤销与回复形状         |
+| `condition-sources-v2` 条件来源 v2      | ○    | `w2b.conditionSources` | —    | 仅冻结来源闭集；v1 不动                      |
+| `scoped-visibility-v1` 成员作用域可见性 | ○    | `w2b.visibility`       | —    | 仅冻结第三种可见性与读取时刻判定             |
+| `research-trials-v1` 研发试验           | ○    | `w2b.research`         | —    | 仅冻结试验设定与 T5–T9 规则 id               |
+| `invention-registry-v1` 发明登记        | ○    | `w2b.invention`        | —    | `packages/knowledge` 契约；首期只开配方变体  |
+| `craft-mastery-v1` 手艺熟练度           | ○    | `w2b.mastery`          | —    | 仅冻结读数、档底与月定律参数                 |
+| `knowledge-transfer-v1` 知识传递        | ○    | `w2b.transfer`         | —    | 仅冻结副本与保真度参数                       |
+| `regenerating-stock-v1` 再生公地        | ○    | `w2b.commons`          | —    | 仅冻结再生定律、自然存量与勘测               |
+| `metered-access-v1` 计量准入            | ○    | `w2b.meteredAccess`    | —    | 仅冻结许可、配额、费用与保证金               |
+| `contact-book-v1` 通讯录                | ○    | `w2b.contacts`         | —    | 仅冻结来路闭集与柜台入口                     |
+| `introductions-v1` 引荐                 | ○    | `w2b.introductions`    | —    | 仅冻结引荐与双方接受                         |
+| `place-notices-v1` 场所告示             | ○    | `w2b.notices`          | —    | 仅冻结在场发读、到期与撤下留痕               |
+| `encounter-recall-v1` 相遇记忆          | ○    | `w2b.encounters`       | —    | 仅冻结本人片段；只含次数与日期               |
+
+W2b-1 收口时另记 `county-town-2024-v2b1` 快照行，W2b-2 收口时记 `county-town-2024-v2b`；两者都只由集成者发布。

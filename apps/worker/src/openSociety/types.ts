@@ -78,6 +78,7 @@ import type { W1FeatureKey } from './w1FeatureRegistry';
 import type { W2aFeatureKey } from './featureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
+import type { OpenSocietyW2bState } from './w2bStateAppliers';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 /**
@@ -351,6 +352,12 @@ export type OpenSocietyState = {
   readonly balanceOfPayments?: BalanceOfPaymentsState;
   /** W1 application ledgers; present exactly when the manifest explicitly enables W1 features. */
   readonly w1?: OpenSocietyW1State;
+  /**
+   * W2b information-side family folds (attestations, visibility, contacts, introductions,
+   * notices); present exactly when a W2b information feature is enabled, so an older town keeps
+   * its snapshot bytes unchanged.
+   */
+  readonly w2b?: OpenSocietyW2bState;
   /**
    * `life-course-v2` ledger (Track P), folded from the same committed facts the projection applies.
    * Present exactly when the manifest's definition enables the feature.

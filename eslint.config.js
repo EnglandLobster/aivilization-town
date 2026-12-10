@@ -32,6 +32,10 @@ const WORKSPACE_LAYERS = {
   'packages/premises': ['authority', 'economy', 'materials'],
   'packages/governance': ['authority', 'credit', 'society'],
   'packages/memory': ['sim-core', 'llm'],
+  // W2b: a new language (non-rival, copyable, secretable knowledge) that depends only on the two
+  // dependency-free foundation packages. The edges world -> knowledge and apps/worker -> knowledge
+  // point down into a leaf, so they cannot form a cycle (RFC W2b §3).
+  'packages/knowledge': ['sim-core', 'authority'],
   'packages/observability': ['sim-core'],
   // Integration boundary over the domains.
   'packages/world': [
@@ -46,6 +50,7 @@ const WORKSPACE_LAYERS = {
     'premises',
     'governance',
     'memory',
+    'knowledge',
   ],
   // Data above the domains: the v0 definition and its tables (type imports from the domains).
   'packages/content': ['sim-core', 'economy', 'credit', 'enterprise', 'society', 'world'],
@@ -72,6 +77,7 @@ const WORKSPACE_LAYERS = {
     'world',
     'content',
     'agent-runtime',
+    'knowledge',
     'api',
   ],
   'apps/residents': ['sim-core', 'llm', 'memory', 'world', 'agent-runtime', 'worker'],
@@ -158,6 +164,7 @@ const PURE_LAYER = [
   'packages/memory',
   'packages/world',
   'packages/content',
+  'packages/knowledge',
 ];
 /** Adapter files inside a pure package that own its file I/O (named here, nowhere else). */
 const PURE_LAYER_IO_ADAPTERS = ['packages/memory/src/fileRepositories.ts'];
@@ -319,7 +326,7 @@ function workspaceLayerRules() {
       ],
     },
   ];
-  return Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => {
+  const layers = Object.entries(WORKSPACE_LAYERS).flatMap(([dir, allowed]) => {
     const readSideDirs = READ_SIDE_DIRECTORIES[dir] ?? [];
     const pure = PURE_LAYER.includes(dir);
     const ioAdapters = PURE_LAYER_IO_ADAPTERS.filter((file) => file.startsWith(`${dir}/`));
@@ -374,6 +381,24 @@ function workspaceLayerRules() {
       },
     ];
   });
+  return [
+    ...layers,
+    {
+      // W2b §4 D3: the statistics accumulator may never read the observer side. This explicit
+      // block carries the read-side ban to the file family even though `economy` already cannot
+      // import the worker: the rule must be visible where a future statistics module is written.
+      files: ['packages/economy/src/statistics/**/*.ts'],
+      ignores: TEST_FILES,
+      rules: {
+        'no-restricted-imports': restriction(
+          'packages/economy/src/statistics',
+          WORKSPACE_LAYERS['packages/economy'],
+          READ_SIDE_IMPORT_PATTERNS,
+          PURE_LAYER_IMPORT_PATHS,
+        ),
+      },
+    },
+  ];
 }
 
 export default tseslint.config(

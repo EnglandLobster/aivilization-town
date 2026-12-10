@@ -29,3 +29,8 @@ export * from './environmentField';
 
 export * from './network/index';
 export * from './environment/index';
+
+// W2b Wave 0 contracts: hazard physics, natural stock, metered access.
+export * from './hazard';
+export * from './naturalStock';
+export * from './meteredAccess';

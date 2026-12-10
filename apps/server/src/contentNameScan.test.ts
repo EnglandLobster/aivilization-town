@@ -1,5 +1,5 @@
 import { commodities, jobTiers, occupations, townLocations } from '@aivilization/content';
-import { W2A_DEFINITION_NAME_TABLES } from '@aivilization/worker';
+import { W2A_DEFINITION_NAME_TABLES, W2B_DEFINITION_NAME_TABLES } from '@aivilization/worker';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,8 @@ const DOMAIN_DIRECTORIES = [
   'packages/society/src',
   'packages/enterprise/src',
   'packages/world/src',
+  // W2b: the new knowledge package owns artifacts and lineage and names no content either.
+  'packages/knowledge/src',
 ];
 
 /** Pre-W1 occurrences only: a source fixture that names goods directly. */
@@ -44,6 +46,10 @@ const names = [
   ...W2A_DEFINITION_NAME_TABLES.goods,
   ...W2A_DEFINITION_NAME_TABLES.occupations,
   ...W2A_DEFINITION_NAME_TABLES.places,
+  // W2b.3: the golden-town v3 name tables. The v3 fixture reuses the v2 names by construction.
+  ...W2B_DEFINITION_NAME_TABLES.goods,
+  ...W2B_DEFINITION_NAME_TABLES.occupations,
+  ...W2B_DEFINITION_NAME_TABLES.places,
 ]
   .filter((name) => name.trim().length > 0)
   .filter((name, index, all) => all.indexOf(name) === index)

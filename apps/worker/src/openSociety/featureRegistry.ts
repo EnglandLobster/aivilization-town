@@ -19,7 +19,7 @@ import {
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a';
+  readonly wave: 'w1' | 'w2a' | 'w2b';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -171,6 +171,105 @@ export const W2A_FEATURE_REGISTRY = [
   }),
 ] as const satisfies readonly FeatureRegistration[];
 
+/** The 19 W2b keys: 9 in W2b-1 and 10 in W2b-2 (RFC W2b §5). */
+export const W2B_FEATURE_KEYS = [
+  'public-statistics-v1',
+  'society-report-v1',
+  'hazard-physics-v1',
+  'loss-facts-v1',
+  'outside-insurance-v1',
+  'escrow-adjudicator-v1',
+  'attestations-v1',
+  'condition-sources-v2',
+  'scoped-visibility-v1',
+  'research-trials-v1',
+  'invention-registry-v1',
+  'craft-mastery-v1',
+  'knowledge-transfer-v1',
+  'regenerating-stock-v1',
+  'metered-access-v1',
+  'contact-book-v1',
+  'introductions-v1',
+  'place-notices-v1',
+  'encounter-recall-v1',
+] as const;
+export type W2bFeatureKey = (typeof W2B_FEATURE_KEYS)[number];
+
+const w2b = (
+  key: W2bFeatureKey,
+  manifestParameter: string,
+  options: {
+    readonly catalogFragment?: string;
+    readonly skillPages?: readonly string[];
+    readonly dependsOn?: readonly string[];
+  } = {},
+): FeatureRegistration => ({
+  key,
+  wave: 'w2b',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers: [],
+  ...(options.catalogFragment === undefined ? {} : { catalogFragment: options.catalogFragment }),
+  skillPages: options.skillPages ?? [],
+  dependsOn: options.dependsOn ?? [],
+  enabledByDefault: false,
+});
+
+/** Every W2b row, in RFC §5 order, all off. */
+export const W2B_FEATURE_REGISTRY = [
+  w2b('public-statistics-v1', 'w2b.statistics', { catalogFragment: 'publicStatistics' }),
+  w2b('society-report-v1', 'w2b.societyReport', { catalogFragment: 'societyReport' }),
+  w2b('hazard-physics-v1', 'w2b.hazard', {
+    catalogFragment: 'hazardPhysics',
+    dependsOn: ['built-stock-v1'],
+  }),
+  w2b('loss-facts-v1', 'w2b.loss', {
+    catalogFragment: 'lossFacts',
+    dependsOn: ['hazard-physics-v1', 'waste-stock-v1'],
+  }),
+  w2b('outside-insurance-v1', 'w2b.insurance', {
+    catalogFragment: 'outsideInsurance',
+    dependsOn: ['loss-facts-v1'],
+  }),
+  w2b('escrow-adjudicator-v1', 'w2b.adjudication', { catalogFragment: 'escrowAdjudicator' }),
+  w2b('attestations-v1', 'w2b.attestations', { catalogFragment: 'attestations' }),
+  // `resident-program-conditions-v1` is a W0 base policy, not a registry key, so this row depends
+  // on no registry key; the founding check still requires the base policy to be present.
+  w2b('condition-sources-v2', 'w2b.conditionSources', { catalogFragment: 'conditionSourcesV2' }),
+  w2b('scoped-visibility-v1', 'w2b.visibility', { catalogFragment: 'scopedVisibility' }),
+  w2b('research-trials-v1', 'w2b.research', {
+    catalogFragment: 'researchTrials',
+    dependsOn: ['attribute-space-v1', 'definition-audit-v3'],
+  }),
+  w2b('invention-registry-v1', 'w2b.invention', {
+    catalogFragment: 'inventionRegistry',
+    dependsOn: ['research-trials-v1'],
+  }),
+  w2b('craft-mastery-v1', 'w2b.mastery', {
+    catalogFragment: 'craftMastery',
+    dependsOn: ['skill-tiers-v2', 'attribute-space-v1'],
+  }),
+  w2b('knowledge-transfer-v1', 'w2b.transfer', {
+    catalogFragment: 'knowledgeTransfer',
+    dependsOn: ['invention-registry-v1'],
+  }),
+  w2b('regenerating-stock-v1', 'w2b.commons', {
+    catalogFragment: 'regeneratingStock',
+    dependsOn: ['land-tenure-v1', 'production-process-v2'],
+  }),
+  w2b('metered-access-v1', 'w2b.meteredAccess', {
+    catalogFragment: 'meteredAccess',
+    dependsOn: ['regenerating-stock-v1', 'escrow-adjudicator-v1'],
+  }),
+  w2b('contact-book-v1', 'w2b.contacts', { catalogFragment: 'contactBook' }),
+  w2b('introductions-v1', 'w2b.introductions', {
+    catalogFragment: 'introductions',
+    dependsOn: ['contact-book-v1'],
+  }),
+  w2b('place-notices-v1', 'w2b.notices', { catalogFragment: 'placeNotices' }),
+  w2b('encounter-recall-v1', 'w2b.encounters', { catalogFragment: 'encounterRecall' }),
+] as const satisfies readonly FeatureRegistration[];
+
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
 export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
   W1_FEATURE_REGISTRY.map((feature: W1FeatureRegistration) => ({
@@ -185,10 +284,11 @@ export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
     enabledByDefault: false,
   }));
 
-/** Every feature row, W1 first, then W2a. Registration order is stable. */
+/** Every feature row, W1 first, then W2a, then W2b. Registration order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...GENERALIZED_W1_FEATURE_REGISTRY,
   ...W2A_FEATURE_REGISTRY,
+  ...W2B_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

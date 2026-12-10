@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createOpenSocietyManifest, type OpenSocietyCommit } from '@aivilization/worker';
 import { afterAll, describe, expect, test } from 'vitest';
 import { brainLedgerOfCommits } from './brainLedger';
+import { brainLayerOfLedger } from './observerProviders';
 
 const DAY = 86_400_000;
 const roots: string[] = [];
@@ -106,7 +107,7 @@ describe('the brain ledger', () => {
       byReason: [
         { reason: 'message', count: 1 },
         { reason: 'schedule', count: 1 },
-        { reason: 'unknown', count: 1 },
+        { reason: 'unrecorded-wake', count: 1 },
       ],
       perResidentDay: 0.375,
     });
@@ -142,5 +143,34 @@ describe('the brain ledger', () => {
     const ledger = brainLedgerOfCommits(root, manifest, COMMITS, { from: DAY, to: 2 * DAY });
     expect(ledger.sources.traces).toBe(0);
     expect(ledger.wakes.total).toBe(0);
+  });
+
+  test('one model call is counted once in the ledger and the published brain layer', () => {
+    // The accumulated `conversation.json` repeats the turn's assistant message. It is a transcript,
+    // not a request record: counting it made brain-cost read exactly twice the completions and
+    // added one extra "wake" per resident (the old `unknown` bucket).
+    const root = town({
+      [`${r1}/t1.json`]: {
+        actorId: r1,
+        turnId: 't1',
+        usage: { completions: 1, promptTokens: 100, completionTokens: 9 },
+        messages: [assistant(call('c1', 'world_trade', {}))],
+      },
+      [`${r1}/conversation.json`]: {
+        actorId: r1,
+        wakes: 1,
+        messages: [assistant(call('c1', 'world_trade', {}))],
+      },
+    });
+    const ledger = brainLedgerOfCommits(root, manifest, COMMITS, { from: 0, to: 2 * DAY });
+    expect(ledger.wakes.total).toBe(1);
+    expect(ledger.requests.total).toBe(1);
+    expect(ledger.wakes.byReason).toEqual([{ reason: 'schedule', count: 1 }]);
+    const layer = brainLayerOfLedger(ledger);
+    expect(layer.wakes.total).toBe(1);
+    expect(layer.requests.total).toBe(1);
+    expect(layer.perResident).toEqual([
+      { residentId: r1, category: 'resident', wakes: 1, requests: 1 },
+    ]);
   });
 });

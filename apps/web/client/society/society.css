@@ -3244,3 +3244,108 @@ html[data-theme='dark'] .soc-drop > button {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* W2a observation cards (Track O). Read-only folds, no score or ranking. */
+.soc-w2a {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.soc-w2a-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 14px;
+}
+
+.soc-w2a-income,
+.soc-w2a-org,
+.soc-w2a-waste,
+.soc-w2a-built,
+.soc-w2a-pyramid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.soc-w2a-income li,
+.soc-w2a-org li,
+.soc-w2a-waste li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--soc-line);
+}
+
+.soc-w2a-income small,
+.soc-w2a-org small {
+  color: var(--soc-muted);
+  min-width: 72px;
+  text-align: right;
+}
+
+.soc-w2a-built li {
+  border: 1px solid var(--soc-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.soc-w2a-built header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.soc-w2a-built p,
+.soc-w2a-built small {
+  margin: 0;
+  color: var(--soc-muted);
+}
+
+.soc-w2a-pyramid li {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.soc-w2a-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.soc-w2a-table th,
+.soc-w2a-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--soc-line);
+  vertical-align: top;
+}
+
+.soc-w2a-table thead th {
+  color: var(--soc-muted);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.soc-w2a-table tbody th {
+  font-weight: 600;
+}
+
+.soc-w2a-domains {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 14px;
+}

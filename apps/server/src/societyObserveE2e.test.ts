@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { parseSocietyObservationDocument } from '@aivilization/observability';
 import { createTownWebAssets } from '@aivilization/web';
@@ -12,6 +13,7 @@ import {
   residentIds,
   townV2LifeFeatures,
 } from '@aivilization/worker';
+import { readObservationFactsV3 } from '@aivilization/worker/observation';
 import {
   loadResidentCredentials,
   startResidentServer,
@@ -27,6 +29,23 @@ afterEach(async () => {
 
 function bearer(token: string) {
   return { Authorization: `Bearer ${token}` };
+}
+
+/** A deterministic digest of every file's relative path and bytes under one directory. */
+function directoryDigest(root: string): string {
+  const hash = createHash('sha256');
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const path = join(directory, entry.name);
+      hash.update(`${relative(root, path)}\0`);
+      if (entry.isDirectory()) walk(path);
+      else if (statSync(path).isFile()) hash.update(readFileSync(path));
+    }
+  };
+  walk(root);
+  return hash.digest('hex');
 }
 
 /**
@@ -105,6 +124,9 @@ describe('society observe end to end', () => {
   test('serves the built microscope page and a real five-sector replay document', async () => {
     const town = goldenTown();
     writeTrace(town.root);
+    // The observer's v3 ACL must know the whole journal vocabulary; a hidden gap is a failure.
+    const factsV3 = readObservationFactsV3(town.root);
+    expect(factsV3.stream.untranslated.total).toBe(0);
     const credentials = loadResidentCredentials(town.root, residentIds(town.runtime.state));
     const observerToken = credentials.ensureObserver();
 
@@ -115,6 +137,8 @@ describe('society observe end to end', () => {
       assets: createTownWebAssets(),
     });
     clean.push(() => offline.close());
+    // From here on every request is a read: the page, its assets and the observer documents.
+    const beforeOffline = directoryDigest(town.root);
     const page = await fetch(`${offline.url}/ui/society`);
     expect(page.status).toBe(200);
     expect(page.headers.get('content-security-policy')).toContain("script-src 'self'");
@@ -151,12 +175,14 @@ describe('society observe end to end', () => {
     expect(replay.brains.available).toBe(true);
     expect(replay.brains.wakes.total).toBeGreaterThan(0);
     expect(replay.residents).toHaveLength(3);
+    expect(directoryDigest(town.root)).toBe(beforeOffline);
 
     // The live listener: the same route through the resident server and its credential separation.
     const server = await startResidentServer(town.runtime, credentials, 0, {
       webAssets: createTownWebAssets(),
     });
     clean.push(() => server.close());
+    const beforeLive = directoryDigest(town.root);
     const get = (path: string, token?: string) =>
       fetch(server.url + path, { headers: token === undefined ? {} : bearer(token) });
     const livePage = await get('/ui/society');
@@ -189,5 +215,8 @@ describe('society observe end to end', () => {
     expect(live.meta.mode).toBe('live');
     expect(live.moneyFlow.conservation.reconciled).toBe(true);
     expect(live.brains.available).toBe(true);
+    // The full read-only pass (page, assets, replay/live documents, rejected writes) leaves the
+    // town directory byte-identical.
+    expect(directoryDigest(town.root)).toBe(beforeLive);
   }, 120_000);
 });

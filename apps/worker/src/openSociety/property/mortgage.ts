@@ -3,19 +3,21 @@
  *
  * An issue is agreed by the right holder and the lender with the same terms (consent gate); the
  * daily cadence collects instalments (`cadences.ts`); after a default the lender asks for
- * enforcement, and anyone may then buy the property at the judicial auction's current ask. The
- * auction is block Ⅰ's port; until the merge binds block Ⅰ's real auction, the ladder stand-in in
- * `@aivilization/world` answers it from the custody clause's step and listing window.
+ * enforcement, and anyone may then buy the property at the judicial auction's current ask. Since
+ * W3.F the auction is block Ⅰ's real ladder: the enforcement opens the auction's custody account
+ * and lists the property, the ladder steps down on block Ⅰ's cadence, and a sale pays the ask into
+ * custody and splits it between lender and owner in the same commit (`judicialPropertySale.ts`).
  */
 import {
-  createMortgageLadderAuctionPort,
-  handleMortgageAuctionSale,
-  handleMortgageEnforce,
+  createW3InstitutionPorts,
+  handleJudicialAuctionBuy,
   handleMortgageIssue,
+  handleMortgageJudicialEnforce,
   mortgagesOf,
   propertyRegistryOf,
   type CourtCustodyTerms,
 } from '@aivilization/world';
+import { outcomeOf, w3Command } from '../institutions/context';
 import { mortgageSchedule } from '@aivilization/credit';
 import {
   consentGate,
@@ -123,39 +125,53 @@ export function mortgageEnforce(context: FeatureOperationContext): FeatureOperat
     record !== undefined && actsFor(context, record.terms.lenderId)
       ? record.terms.lenderId
       : context.actorId;
-  const handled = handleMortgageEnforce({
-    projection: context.state.world,
-    mortgageId,
-    lenderId,
-    auctionId: mortgageAuctionId(mortgageId),
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.mortgage-enforce', handled.facts, handled.data);
+  return outcomeOf(
+    context,
+    'feature.mortgage-enforce',
+    handleMortgageJudicialEnforce({
+      command: w3Command(context),
+      projection: context.state.world,
+      mortgageId,
+      lenderId,
+      auctionId: mortgageAuctionId(mortgageId),
+      custody: auctionSettings(context),
+    }),
+  );
 }
 
+/** Buy an enforced property at its judicial auction's current ask (block Ⅰ's real ladder). */
 export function mortgageBuy(context: FeatureOperationContext): FeatureOperationOutcome {
   if (context.definition.w3?.mortgage === undefined) return refuse('feature-not-defined');
   const mortgageId = context.payload['mortgageId'];
   if (!isName(mortgageId)) return refuse('mortgage:mortgageId');
   const world = context.state.world;
-  const handled = handleMortgageAuctionSale({
-    projection: world,
-    mortgageId,
-    buyerId: context.actorId,
-    auction: createMortgageLadderAuctionPort(world, auctionSettings(context), nowOf(context)),
-    transferId: `auction-sale:${context.requestId}`,
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.mortgage-buy', handled.facts, handled.data);
+  const record = mortgagesOf(world).mortgages[mortgageId];
+  if (record === undefined) return refuse('mortgage:unknown-mortgage');
+  if (record.status !== 'enforced' || record.enforcement === undefined)
+    return refuse('mortgage:not-enforced');
+  const reading = createW3InstitutionPorts(world, {}).auction.readingFor(
+    record.enforcement.auctionId,
+  );
+  if (reading === undefined) return refuse('mortgage:auction-not-listed');
+  if (reading.status === 'sold' || reading.status === 'withdrawn')
+    return refuse(`mortgage:auction-${reading.status}`);
+  return outcomeOf(
+    context,
+    'feature.mortgage-buy',
+    handleJudicialAuctionBuy({
+      command: w3Command(context),
+      projection: world,
+      auctionId: record.enforcement.auctionId,
+      bid: reading.askPrice,
+    }),
+  );
 }
 
 /** The caller's own mortgages, as lender or borrower, with their schedules. */
 export function mortgageRead(context: FeatureOperationContext): FeatureOperationOutcome {
   if (context.definition.w3?.mortgage === undefined) return refuse('feature-not-defined');
   const world = context.state.world;
-  const auction = createMortgageLadderAuctionPort(world, auctionSettings(context), nowOf(context));
+  const auction = createW3InstitutionPorts(world, {}).auction;
   return read({
     mortgages: Object.values(mortgagesOf(world).mortgages)
       .filter(

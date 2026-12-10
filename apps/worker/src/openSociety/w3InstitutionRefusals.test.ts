@@ -8,6 +8,7 @@
  *   reaches a commit.
  */
 import { describe, expect, test } from 'vitest';
+import { W3_INSTITUTION_EVENT_TYPES } from '@aivilization/world';
 import { createTownManifest } from './runProfile';
 import { initialOpenSocietyState } from './state';
 import { verifiedTownDefinition } from './townDefinition';
@@ -63,15 +64,19 @@ describe('W3 block Ⅰ removal drill', () => {
       runW3InstitutionFeatureOperation('mortgage.issue', contextFor(v3, actor, {})),
     ).toBeUndefined();
     const state = initialOpenSocietyState(unplugged);
-    expect(
+    // The other blocks' cadences still run in the unplugged town (they are merged into one
+    // scheduler since W3.F); not one of them is a block Ⅰ fact.
+    const unpluggedEvents =
       advanceW3Cadences({
         state,
         manifest: unplugged,
         requestId: 'r',
         from: 0,
         now: 400 * 86_400_000,
-      }),
-    ).toBeUndefined();
+      })?.worldEvents ?? [];
+    expect(unpluggedEvents.filter((event) => W3_INSTITUTION_EVENT_TYPES.has(event.type))).toEqual(
+      [],
+    );
     expect(
       advanceW3Cadences({
         state: initialOpenSocietyState(v2b),

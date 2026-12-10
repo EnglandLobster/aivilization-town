@@ -57,6 +57,7 @@ import {
   type InsolvencyVotedFact,
 } from '../w3InstitutionSidecar';
 import type { CourtCustodyTerms } from '../w3Terms';
+import { propertyRegistryOf } from './property';
 import {
   auctionListFact,
   custodyOpenFacts,
@@ -496,12 +497,19 @@ export function handleInsolvencyTallyCommand(input: {
   };
 }
 
-export type LiquidationLotRequest = {
-  readonly commodity: string;
-  readonly quantity: number;
-  readonly startingPrice: number;
-  readonly floorPrice: number;
-};
+export type LiquidationLotRequest =
+  | {
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly startingPrice: number;
+      readonly floorPrice: number;
+    }
+  | {
+      /** A registered, lien-free property the debtor holds (W3.F: block Ⅱ's registry). */
+      readonly propertyId: string;
+      readonly startingPrice: number;
+      readonly floorPrice: number;
+    };
 
 /** Start liquidation and list every requested lot of the debtor's goods on the ladder. */
 export function handleInsolvencyLiquidateCommand(input: {
@@ -526,34 +534,51 @@ export function handleInsolvencyLiquidateCommand(input: {
   const debtorId = decided.value.record.debtorId;
   const holder = input.projection.enterprises[debtorId] ?? input.projection.agents[debtorId];
   const requested = new Map<string, number>();
-  for (const lot of input.lots)
+  const properties = new Set<string>();
+  const registry = propertyRegistryOf(input.projection);
+  for (const lot of input.lots) {
+    if ('propertyId' in lot) {
+      // A property lot: the debtor is its recorded holder, it carries no lien, it is listed once.
+      const record = registry.records[lot.propertyId];
+      if (record === undefined || record.holderId !== debtorId || properties.has(lot.propertyId))
+        return rejected(`insolvency:lot-not-held:${lot.propertyId}`);
+      if (record.liens.length > 0)
+        return rejected(`insolvency:property-lien-outstanding:${lot.propertyId}`);
+      properties.add(lot.propertyId);
+      continue;
+    }
     requested.set(lot.commodity, (requested.get(lot.commodity) ?? 0) + lot.quantity);
+  }
   for (const [commodity, quantity] of requested)
     if (!(quantity > 0) || (holder?.inventory[commodity] ?? 0) + 1e-9 < quantity)
       return rejected(`insolvency:lot-not-held:${commodity}`);
   const builder = eventBuilder(input.command);
   for (const [index, request] of input.lots.entries()) {
     const lotId = `${input.caseId}:lot:${entry!.auctionIds.length + index + 1}`;
-    const lot: AuctionLot = {
-      lotId,
-      holderId: debtorId,
-      commodity: request.commodity,
-      quantity: request.quantity,
-    };
+    const isProperty = 'propertyId' in request;
+    const lot: AuctionLot | undefined = isProperty
+      ? undefined
+      : {
+          lotId,
+          holderId: debtorId,
+          commodity: request.commodity,
+          quantity: request.quantity,
+        };
     const listed = auctionListFact(builder, {
       terms: {
         version: 'court-custody-v1',
         auctionId: `auction:${lotId}`,
         custodyId: decided.value.custodyId!,
-        assetKind: 'goods',
-        assetId: lotId,
+        // A property's asset id is the property itself, so a secured claim names it as its lot.
+        assetKind: isProperty ? 'property' : 'goods',
+        assetId: isProperty ? request.propertyId : lotId,
         startingPrice: request.startingPrice,
         floorPrice: request.floorPrice,
         stepBps: input.custodyTerms.auctionStepBps,
         listingWindowMs: input.custodyTerms.minimumListingWindowMs,
       },
       at: input.command.issuedAt,
-      lot,
+      ...(lot === undefined ? {} : { lot }),
       caseId: input.caseId,
       ...(index === 0
         ? { startsLiquidation: { smallEstate: decided.value.smallEstate === true } }
@@ -583,8 +608,11 @@ function lotRecoveries(
   const out = new Map<string, number>();
   for (const auctionId of entry.auctionIds) {
     const auction = auctions[auctionId];
-    if (auction?.lot !== undefined && auction.reading.status === 'sold')
-      out.set(auction.lot.lotId, auction.reading.soldPrice ?? 0);
+    if (auction === undefined || auction.reading.status !== 'sold') continue;
+    // A goods lot is named by its lot id; a property lot by the property it sold.
+    if (auction.lot !== undefined) out.set(auction.lot.lotId, auction.reading.soldPrice ?? 0);
+    else if (auction.terms.assetKind === 'property')
+      out.set(auction.terms.assetId, auction.reading.soldPrice ?? 0);
   }
   return out;
 }

@@ -208,6 +208,8 @@ export { applyW3PropertyEvent } from './w3PropertyApplier';
 export * from './w3PropertyApplierState';
 export * from './w3PropertyEvents';
 export * from './w3PropertyPortBindings';
+// W3.F: every block's real port bindings composed over one projection and definition.
+export * from './w3PortBindings';
 export * from './handlers/property';
 export * from './handlers/landGrant';
 export * from './handlers/permits';
@@ -215,6 +217,8 @@ export * from './handlers/composite';
 export * from './handlers/patents';
 export * from './handlers/franchise';
 export * from './handlers/mortgage';
+// W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
+export * from './handlers/judicialPropertySale';
 export { applyW3CityEvent } from './w3CityApplier';
 // W3 block Ⅲ (city): districts, transit, diffusion, carriage, migrants, naturalization.
 export * from './handlers/districts';

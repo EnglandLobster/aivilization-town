@@ -18,7 +18,7 @@ import {
   type RestrictiveCovenantKind,
 } from '@aivilization/authority';
 import {
-  handleAuctionBuyCommand,
+  handleJudicialAuctionBuy,
   handleClaimAssignCommand,
   handleCovenantBreachCommand,
   handleCovenantEnforceCommand,
@@ -115,7 +115,7 @@ export function auctionBuy(context: FeatureOperationContext): FeatureOperationOu
   return outcomeOf(
     context,
     'feature.auction-buy',
-    handleAuctionBuyCommand({
+    handleJudicialAuctionBuy({
       command: w3Command(context),
       projection: context.state.world,
       auctionId: p['auctionId'],

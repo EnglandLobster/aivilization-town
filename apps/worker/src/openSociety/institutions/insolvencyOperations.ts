@@ -282,6 +282,21 @@ export function insolvencyLiquidate(context: FeatureOperationContext): FeatureOp
   if (!Array.isArray(raw)) return refuse('insolvency:lots');
   const lots: LiquidationLotRequest[] = [];
   for (const line of raw as unknown[]) {
+    // A property lot (W3.F): a registered property the debtor holds, sold on the same ladder.
+    if (isRecord(line) && line['propertyId'] !== undefined) {
+      if (
+        !isName(line['propertyId']) ||
+        !isPositive(line['startingPrice']) ||
+        !isPositive(line['floorPrice'])
+      )
+        return refuse('insolvency:lot');
+      lots.push({
+        propertyId: line['propertyId'],
+        startingPrice: line['startingPrice'],
+        floorPrice: line['floorPrice'],
+      });
+      continue;
+    }
     if (
       !isRecord(line) ||
       !isName(line['commodity']) ||

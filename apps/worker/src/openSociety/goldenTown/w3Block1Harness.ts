@@ -9,7 +9,7 @@
  * cadence call point. Every commit is kept, so the test replays the whole script from genesis.
  */
 import { createEventEnvelope, canonicalJsonDigest } from '@aivilization/sim-core';
-import { readW3InstitutionState, type WorldEvent } from '@aivilization/world';
+import type { WorldEvent } from '@aivilization/world';
 import type { EnterpriseState } from '@aivilization/enterprise';
 import { createEconomicCompositionPayload } from '../../marketMetrics';
 import { createTownManifest } from '../runProfile';
@@ -41,16 +41,12 @@ export type OpeningEnterprise = Pick<
   | 'employeeAgentIds'
 > & { readonly wageArrears?: number };
 
-/** Money every domestic account holds (residents, firms, treasury, bank, collectives, estates, public services, custody). */
+/** Money every domestic account holds (residents, firms, treasury, bank, collectives, estates, public services; custody and land funds are in the public-services composition). */
 export function moneyHeld(state: OpenSocietyState): number {
   const composition = createEconomicCompositionPayload({
     projection: state.world,
     recordedAt: state.world.clock.now,
   }).composition;
-  const custody = Object.values(readW3InstitutionState(state.world)?.custody ?? {}).reduce(
-    (sum, record) => sum + record.balance,
-    0,
-  );
   return (
     composition.agents +
     composition.enterprises +
@@ -58,8 +54,7 @@ export function moneyHeld(state: OpenSocietyState): number {
     composition.bank +
     (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
-    (composition.publicServices ?? 0) +
-    custody
+    (composition.publicServices ?? 0)
   );
 }
 

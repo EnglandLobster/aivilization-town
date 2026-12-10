@@ -56,24 +56,32 @@ export function advanceDebtServiceCadence(
   return count === 0 ? undefined : { worldEvents: builder.events };
 }
 
-/** `insolvency-deadline`: procedure limits and auction windows up to the last midnight reached. */
+/**
+ * `insolvency-deadline`: procedure limits up to the last midnight reached, and auction windows up to
+ * now. A ladder steps at its own window boundaries (each fact at its boundary instant), so a buyer
+ * arriving after a window ended always meets the stepped ask, never a closed step; settling in one
+ * call or in segments yields the same facts at the same instants.
+ */
 export function advanceInsolvencyDeadlineCadence(
   input: InstitutionCadenceInput,
 ): OpenSocietyEffects | undefined {
   const enabled = manifestEnabledFeatures(input.manifest);
   const w3 = input.manifest.townDefinition?.w3;
   const cutoff = Math.floor(input.now / DAY_MS) * DAY_MS;
-  if (cutoff <= Math.floor(input.from / DAY_MS) * DAY_MS) return undefined;
   const state = readW3InstitutionState(input.state.world);
   if (state === undefined) return undefined;
   const builder = builderFor(input, 'insolvency-deadline');
   let count = 0;
-  if (w3?.insolvency !== undefined && enabled.includes('insolvency-procedure-v1'))
+  if (
+    w3?.insolvency !== undefined &&
+    enabled.includes('insolvency-procedure-v1') &&
+    cutoff > Math.floor(input.from / DAY_MS) * DAY_MS
+  )
     count += insolvencyDeadlineFacts(input.state.world, builder, {
       now: cutoff,
       terms: w3.insolvency,
     });
-  if (w3?.custody !== undefined && enabled.includes('court-custody-v1'))
-    count += auctionLadderFacts(input.state.world, builder, cutoff);
+  if (w3?.custody !== undefined && enabled.includes('court-custody-v1') && input.now > input.from)
+    count += auctionLadderFacts(input.state.world, builder, input.now);
   return count === 0 ? undefined : { worldEvents: builder.events };
 }

@@ -31,6 +31,7 @@ import {
 import { constructionLedgerConserves } from '@aivilization/materials';
 import { createPremisesPolicy, emptyPremisesState } from '@aivilization/premises';
 import { hedonicPointValue } from '@aivilization/economy';
+import { moneyHeldWithCustody, custodyMoneyReadings } from '@aivilization/economy';
 import {
   applyWorldEvent,
   auditCompositeFounding,
@@ -39,13 +40,14 @@ import {
   createW3PropertyPort,
   createWorldProjection,
   readW3PropertyProjection,
+  readW3InstitutionState,
   w3PropertyHeldMoney,
   type TownDefinition,
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
 import type { FeatureOperationOutcome } from '../featureOperations';
-import { advanceBlockIICadences } from '../property/cadences';
+import { advanceW3Cadences } from '../w3Cadences';
 import { compositeContextOf } from '../property/context';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import {
@@ -62,6 +64,9 @@ const w3 = definition.w3!;
 
 const BLOCK_II_KEYS = [
   'live-cadences-v1',
+  // property-transfer-v1 depends on court-custody-v1: since W3.F a mortgage auction is block Ⅰ's
+  // real ladder with its own custody account.
+  'court-custody-v1',
   'composite-invention-v1',
   'patents-v1',
   'franchise-v1',
@@ -272,18 +277,21 @@ const ok = (outcome: FeatureOperationOutcome): Record<string, unknown> => {
 /** Advance the clock to `to`, running the block Ⅱ cadences over the elapsed window. */
 function advance(run: Run, to: number): readonly WorldEvent[] {
   const from = run.state.world.clock.now;
-  const result = advanceBlockIICadences({
+  // Every W3 cadence (block Ⅰ's auction ladder included), relayed in the merged order.
+  const result = advanceW3Cadences({
     state: run.state,
     manifest: run.manifest,
+    requestId: `advance-${to}`,
     from,
     now: to,
   });
-  applyEvents(run, result.events);
+  const events = result?.worldEvents ?? [];
+  applyEvents(run, events);
   run.state = {
     ...run.state,
     world: { ...run.state.world, clock: { ...run.state.world.clock, now: to } },
   };
-  return result.events;
+  return events;
 }
 
 /** Every unit of money the script can see: balances, treasury, enterprises and the land fund. */
@@ -291,8 +299,24 @@ function heldMoney(world: WorldProjection): number {
   const agents = Object.values(world.agents).reduce((sum, agent) => sum + agent.balance, 0);
   const enterprises = Object.values(world.enterprises).reduce((sum, e) => sum + e.balance, 0);
   return (
-    Math.round((agents + enterprises + (world.treasury ?? 0) + w3PropertyHeldMoney(world)) * 100) /
-    100
+    Math.round(
+      (agents +
+        enterprises +
+        (world.treasury ?? 0) +
+        w3PropertyHeldMoney(world) +
+        moneyHeldWithCustody({
+          domesticHeld: 0,
+          custody: custodyMoneyReadings(
+            Object.fromEntries(
+              Object.entries(readW3InstitutionState(world)?.custody ?? {}).map(([id, r]) => [
+                id,
+                r.balance,
+              ]),
+            ),
+          ),
+        })) *
+        100,
+    ) / 100
   );
 }
 

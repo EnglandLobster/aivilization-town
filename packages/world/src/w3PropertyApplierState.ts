@@ -86,6 +86,8 @@ export function applyW3PropertyTransfer(
   transaction: AccountingTransaction,
   eventType: string,
 ): WorldProjection {
+  // A judicial sale's title fact moves no money: the price already went into custody (W3.F).
+  if (transaction.entries.length === 0) return projection;
   const delta = calculateCirculatingMoneyDelta(transaction);
   if (Math.abs(delta) > 1e-9) throw new Error(`w3-property-transfer-moves-supply:${eventType}`);
   let next = projection;

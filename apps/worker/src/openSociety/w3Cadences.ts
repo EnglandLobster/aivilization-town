@@ -82,7 +82,8 @@ export const W3_CADENCE_REGISTRY = [
     feature: 'insolvency-procedure-v1',
     period: 'day',
     boundary: 'midnight',
-    description: 'Expire filing, voting and plan windows; close a stale case by the court limit.',
+    description:
+      'Expire filing, voting and plan windows by midnight; step judicial auction ladders at their window ends.',
     implemented: true,
   },
   {

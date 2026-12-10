@@ -27,6 +27,7 @@ import {
   type ObservationFlowSector,
   type ObservationSector,
 } from './sectors';
+import { parseSocietyW2aLayer, type SocietyW2aLayer } from './societyW2a';
 import {
   checked,
   expectArray,
@@ -62,7 +63,10 @@ export const SOCIETY_QUOTE_ATTRIBUTION = 'resident-original-words' as const;
 export type SocietyObservationVersionInfo = {
   readonly contract: SocietyObservationVersion;
   /** Which fact contract fed this document; v2 documents still carry every v1 fact unchanged. */
-  readonly facts: typeof OBSERVATION_FACTS_VERSION | 'observation-facts-v2';
+  readonly facts:
+    | typeof OBSERVATION_FACTS_VERSION
+    | 'observation-facts-v2'
+    | 'observation-facts-v3';
   readonly schema: 1;
 };
 
@@ -255,6 +259,13 @@ export type SocietyBrainLayer = {
     readonly cacheHit?: number;
   };
   readonly extrapolated?: boolean;
+  /** Per-person operations rows, when the ledger recorded them. Used for organisation elasticity. */
+  readonly perResident?: readonly {
+    readonly residentId: string;
+    readonly category: SocietyResidentCategory;
+    readonly wakes: number;
+    readonly requests: number;
+  }[];
 };
 
 export type SocietyTimelineEntry = {
@@ -346,6 +357,12 @@ export type SocietyObservationDocument = {
    * the viewer hides the W1 panels rather than showing zeros for data that was never recorded.
    */
   readonly w1?: SocietyW1Layer;
+  /**
+   * The W2a observation layer: six cards plus the observer-only metrics. Absent on a historical
+   * town or a town whose journal recorded no W2a fact; the viewer hides the W2a tabs instead of
+   * drawing zeros the town never recorded.
+   */
+  readonly w2a?: SocietyW2aLayer;
 };
 
 /** One directed movement of one good between two parties (a resident, enterprise or outside). */
@@ -468,9 +485,13 @@ function version(value: unknown): SocietyObservationVersionInfo {
       `invalid-contract:society-observation.version.contract:expected-${SOCIETY_OBSERVATION_VERSION}`,
     );
   const facts = expectString(record, 'facts', 'society-observation.version');
-  if (facts !== OBSERVATION_FACTS_VERSION && facts !== 'observation-facts-v2')
+  if (
+    facts !== OBSERVATION_FACTS_VERSION &&
+    facts !== 'observation-facts-v2' &&
+    facts !== 'observation-facts-v3'
+  )
     throw new Error(
-      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}-or-observation-facts-v2`,
+      `invalid-contract:society-observation.version.facts:expected-${OBSERVATION_FACTS_VERSION}-observation-facts-v2-or-observation-facts-v3`,
     );
   expectNumber(record, 'schema', 'society-observation.version', { integer: true, minimum: 1 });
   return checked<SocietyObservationVersionInfo>(record);
@@ -682,6 +703,20 @@ function brains(value: unknown): SocietyBrainLayer {
   }
   if (record.extrapolated !== undefined && typeof record.extrapolated !== 'boolean')
     throw new Error(`invalid-contract:${path}.extrapolated:expected-boolean`);
+  if (record.perResident !== undefined)
+    expectArray(record, 'perResident', path, (entry, entryPath) => {
+      const row = expectRecord(entry, entryPath);
+      expectString(row, 'residentId', entryPath, { nonEmpty: true });
+      expectEnum(row, 'category', entryPath, SOCIETY_RESIDENT_CATEGORIES);
+      expectNumber(row, 'wakes', entryPath, { integer: true, minimum: 0 });
+      expectNumber(row, 'requests', entryPath, { integer: true, minimum: 0 });
+      return checked<{
+        residentId: string;
+        category: SocietyResidentCategory;
+        wakes: number;
+        requests: number;
+      }>(row);
+    });
   return checked<SocietyBrainLayer>(record);
 }
 
@@ -880,6 +915,7 @@ export function parseSocietyObservationDocument(value: unknown): SocietyObservat
   brains(record.brains);
   const residents = expectArray(record, 'residents', 'society-observation', card);
   if (record.w1 !== undefined) w1Layer(record.w1);
+  if (record.w2a !== undefined) parseSocietyW2aLayer(record.w2a);
   const seen = new Set<string>();
   for (const [index, resident] of residents.entries()) {
     if (seen.has(resident.residentId))

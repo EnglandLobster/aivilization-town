@@ -19,6 +19,7 @@ import { FlowDiagram } from './FlowDiagram';
 import { BrainLayer } from './BrainLayer';
 import { IndustryLayer } from './IndustryLayer';
 import { EnterpriseLayer } from './EnterpriseLayer';
+import { W2aLayer } from './W2aLayer';
 import { Timeline } from './Timeline';
 import { ResidentPanel } from './ResidentPanel';
 import { ResidentIndex } from './ResidentIndex';
@@ -30,7 +31,7 @@ export type SocietyScreenProps = {
   readonly actions: SocietyActions;
 };
 
-const LAYERS: { id: SocietyLayer; label: string; hint: string; w1?: true }[] = [
+const LAYERS: { id: SocietyLayer; label: string; hint: string; w1?: true; w2a?: true }[] = [
   {
     id: 'life',
     label: '人流与活动',
@@ -50,6 +51,42 @@ const LAYERS: { id: SocietyLayer; label: string; hint: string; w1?: true }[] = [
     hint: '点开企业查看损益收支、存货、常备单停下原因与在职雇员',
     w1: true,
   },
+  {
+    id: 'districts',
+    label: '街区与人流',
+    hint: '到场人次与第三空间标记，并列出有机成熟度与六源五指标',
+    w2a: true,
+  },
+  {
+    id: 'builtStock',
+    label: '建成存量',
+    hint: '建筑用途、面积、折旧条件与翻修 / 加层 / 改用途历史',
+    w2a: true,
+  },
+  {
+    id: 'population',
+    label: '人口金字塔',
+    hint: '阶段人数与出生、门槛激活、退休、继承托管流量',
+    w2a: true,
+  },
+  {
+    id: 'utilities',
+    label: '公用网负荷',
+    hint: '装表与包月接入、用量、账单与配给次数',
+    w2a: true,
+  },
+  {
+    id: 'environment',
+    label: '环境场与垃圾',
+    hint: '地点级污染 / 噪声 / 垃圾堆积读数与收运，不合成评分',
+    w2a: true,
+  },
+  {
+    id: 'visitors',
+    label: '过客流动',
+    hint: '在镇非居民的到访、镇内消费与离镇余款',
+    w2a: true,
+  },
 ];
 
 export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
@@ -68,7 +105,11 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
       ? buildResidentView(document, snapshot.selectedResidentId, frame ?? undefined, placeLabels)
       : null;
   const overview = document?.overview;
-  const availableLayers = LAYERS.filter((entry) => entry.w1 !== true || document?.w1 !== undefined);
+  const availableLayers = LAYERS.filter(
+    (entry) =>
+      (entry.w1 !== true || document?.w1 !== undefined) &&
+      (entry.w2a !== true || document?.w2a !== undefined),
+  );
   const layer = LAYERS.find((entry) => entry.id === snapshot.layer) ?? LAYERS[0]!;
   const simLabel = simClock(snapshot.cursorAt);
   return (
@@ -202,6 +243,22 @@ export function SocietyScreen({ snapshot, actions }: SocietyScreenProps) {
                     />
                   ) : (
                     <EmptyNote>此镇没有 W1 观察数据，企业损益面板已隐藏。</EmptyNote>
+                  )
+                ) : null}
+                {snapshot.layer === 'districts' ||
+                snapshot.layer === 'builtStock' ||
+                snapshot.layer === 'population' ||
+                snapshot.layer === 'utilities' ||
+                snapshot.layer === 'environment' ||
+                snapshot.layer === 'visitors' ? (
+                  document.w2a ? (
+                    <W2aLayer
+                      layer={snapshot.layer}
+                      w2a={document.w2a}
+                      currency={document.moneyFlow.currency}
+                    />
+                  ) : (
+                    <EmptyNote>此镇没有 W2a 观察数据，该面板已隐藏。</EmptyNote>
                   )
                 ) : null}
               </div>

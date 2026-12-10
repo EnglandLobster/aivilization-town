@@ -54,6 +54,12 @@ export function brainLayerOfLedger(ledger: BrainLedger): ReturnType<BrainLayerPr
     })),
     ...(ledger.tokens === undefined ? {} : { tokens: { ...ledger.tokens } }),
     extrapolated: false,
+    perResident: ledger.perResident.map((row) => ({
+      residentId: row.residentId,
+      category: row.category,
+      wakes: row.wakes,
+      requests: row.requests,
+    })),
   };
 }
 

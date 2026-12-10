@@ -1,0 +1,1387 @@
+{
+  "version": {
+    "contract": "society-observation-v1",
+    "facts": "observation-facts-v3",
+    "schema": 1
+  },
+  "meta": {
+    "townId": "w2a-county-fixture",
+    "seed": "county-2024-v2-seed-1",
+    "manifestDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "definitionId": "county-town-2024-v2",
+    "definitionDigest": "2222222222222222222222222222222222222222222222222222222222222222",
+    "policyVersions": {
+      "built-stock-v1": "built-stock-v1",
+      "life-course-v2": "life-course-v2"
+    },
+    "evidence": "scripted-fixture",
+    "mode": "replay",
+    "simulationTime": 86400000,
+    "revision": 1,
+    "generatedWith": {
+      "driver": "deterministic-fixture-generator"
+    }
+  },
+  "overview": {
+    "population": {
+      "residents": 22,
+      "visitors": 2
+    },
+    "enterprises": {
+      "open": 8,
+      "founded": 2,
+      "closed": 0,
+      "bankrupt": 0
+    },
+    "moneySupply": 30000,
+    "currency": "CNY",
+    "trades": {
+      "total": 1,
+      "insideTown": 0
+    },
+    "speech": {
+      "inPerson": 4,
+      "directMessages": 2
+    }
+  },
+  "frames": [
+    {
+      "at": 86400000,
+      "commit": 1,
+      "people": [
+        {
+          "residentId": "r-chen-gusheng",
+          "displayName": "陈谷生",
+          "category": "resident",
+          "locationId": "home-chen",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-chen-men",
+          "displayName": "陈门氏",
+          "category": "resident",
+          "locationId": "home-chen",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-chen-dashan",
+          "displayName": "陈大山",
+          "category": "resident",
+          "locationId": "field-north",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-lin-xiu",
+          "displayName": "林秀",
+          "category": "resident",
+          "locationId": "school",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-chen-xiaohe",
+          "displayName": "陈小禾",
+          "category": "resident",
+          "locationId": "school",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-chen-xiaoman",
+          "displayName": "陈小满",
+          "category": "resident",
+          "locationId": "home-chen",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-chen-ya",
+          "displayName": "陈芽",
+          "category": "resident",
+          "locationId": "home-chen",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-zhou-mianxiang",
+          "displayName": "周面香",
+          "category": "resident",
+          "locationId": "noodle-shop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-wu-tang",
+          "displayName": "吴汤",
+          "category": "resident",
+          "locationId": "noodle-shop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-zhou-xiaoman",
+          "displayName": "周小满",
+          "category": "resident",
+          "locationId": "noodle-shop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-li-qi",
+          "displayName": "李砌",
+          "category": "resident",
+          "locationId": "kiln",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-wang-yao",
+          "displayName": "王窑",
+          "category": "resident",
+          "locationId": "kiln",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-li-guo",
+          "displayName": "李果",
+          "category": "resident",
+          "locationId": "home-li",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-zhao-gongzhi",
+          "displayName": "赵公职",
+          "category": "resident",
+          "locationId": "town-hall",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-sun-jiaoli",
+          "displayName": "孙脚力",
+          "category": "resident",
+          "locationId": "market",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-zhao-miao",
+          "displayName": "赵苗",
+          "category": "resident",
+          "locationId": "school",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-zheng-xiaopu",
+          "displayName": "郑小铺",
+          "category": "resident",
+          "locationId": "grocery",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-qian-zhanggui",
+          "displayName": "钱掌柜",
+          "category": "resident",
+          "locationId": "tea-house",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-sun-lv",
+          "displayName": "孙旅",
+          "category": "resident",
+          "locationId": "inn",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-sun-chengyi",
+          "displayName": "孙成衣",
+          "category": "resident",
+          "locationId": "tailor-shop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-wang-xiu",
+          "displayName": "王修",
+          "category": "resident",
+          "locationId": "repair-shop",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "r-wang-qi",
+          "displayName": "王妻",
+          "category": "resident",
+          "locationId": "home-wang",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "v-traveler-a",
+          "displayName": "过客甲",
+          "category": "visitor",
+          "locationId": "inn",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        },
+        {
+          "residentId": "v-traveler-b",
+          "displayName": "过客乙",
+          "category": "visitor",
+          "locationId": "tea-house",
+          "activity": {
+            "stage": "idle",
+            "since": 0
+          }
+        }
+      ],
+      "places": [
+        {
+          "locationId": "home-chen",
+          "present": 0,
+          "arrivals": 0
+        },
+        {
+          "locationId": "noodle-shop",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "tea-house",
+          "present": 2,
+          "arrivals": 0
+        },
+        {
+          "locationId": "inn",
+          "present": 0,
+          "arrivals": 0
+        },
+        {
+          "locationId": "tailor-shop",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "repair-shop",
+          "present": 2,
+          "arrivals": 0
+        },
+        {
+          "locationId": "grocery",
+          "present": 0,
+          "arrivals": 0
+        },
+        {
+          "locationId": "field-north",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "kiln",
+          "present": 2,
+          "arrivals": 0
+        },
+        {
+          "locationId": "school",
+          "present": 0,
+          "arrivals": 0
+        },
+        {
+          "locationId": "town-hall",
+          "present": 1,
+          "arrivals": 0
+        },
+        {
+          "locationId": "home-li",
+          "present": 2,
+          "arrivals": 0
+        },
+        {
+          "locationId": "home-zhao",
+          "present": 0,
+          "arrivals": 0
+        },
+        {
+          "locationId": "home-wang",
+          "present": 1,
+          "arrivals": 0
+        }
+      ]
+    }
+  ],
+  "places": [
+    {
+      "locationId": "home-chen",
+      "displayName": "home-chen",
+      "kind": "residence",
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": true
+    },
+    {
+      "locationId": "noodle-shop",
+      "displayName": "noodle-shop",
+      "kind": "commerce",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "tea-house",
+      "displayName": "tea-house",
+      "kind": "social",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 2,
+          "present": 2
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "inn",
+      "displayName": "inn",
+      "kind": "commerce",
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 3,
+          "present": 0
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "tailor-shop",
+      "displayName": "tailor-shop",
+      "kind": "commerce",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 0,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "repair-shop",
+      "displayName": "repair-shop",
+      "kind": "commerce",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 1,
+          "present": 2
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "grocery",
+      "displayName": "grocery",
+      "kind": "commerce",
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 2,
+          "present": 0
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "field-north",
+      "displayName": "field-north",
+      "kind": "production",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 3,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "kiln",
+      "displayName": "kiln",
+      "kind": "production",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 0,
+          "present": 2
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "school",
+      "displayName": "school",
+      "kind": "education",
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 1,
+          "present": 0
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "town-hall",
+      "displayName": "town-hall",
+      "kind": "civic",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 2,
+          "present": 1
+        }
+      ],
+      "residential": false
+    },
+    {
+      "locationId": "home-li",
+      "displayName": "home-li",
+      "kind": "residence",
+      "present": 2,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 3,
+          "present": 2
+        }
+      ],
+      "residential": true
+    },
+    {
+      "locationId": "home-zhao",
+      "displayName": "home-zhao",
+      "kind": "residence",
+      "present": 0,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 0,
+          "present": 0
+        }
+      ],
+      "residential": true
+    },
+    {
+      "locationId": "home-wang",
+      "displayName": "home-wang",
+      "kind": "residence",
+      "present": 1,
+      "traffic": [
+        {
+          "at": 0,
+          "arrivals": 0,
+          "present": 0
+        },
+        {
+          "at": 86400000,
+          "arrivals": 1,
+          "present": 1
+        }
+      ],
+      "residential": true
+    }
+  ],
+  "moneyFlow": {
+    "currency": "CNY",
+    "window": {
+      "from": 0,
+      "to": 86400000
+    },
+    "sectors": [
+      {
+        "sector": "household",
+        "balance": 12000,
+        "inflow": 2000,
+        "outflow": 1000
+      },
+      {
+        "sector": "enterprise",
+        "balance": 9000,
+        "inflow": 1000,
+        "outflow": 800
+      },
+      {
+        "sector": "treasury",
+        "balance": 8000,
+        "inflow": 2000,
+        "outflow": 0
+      },
+      {
+        "sector": "bank",
+        "balance": 1000,
+        "inflow": 200,
+        "outflow": 0
+      },
+      {
+        "sector": "outside",
+        "balance": 0,
+        "inflow": 30,
+        "outflow": 0
+      }
+    ],
+    "flows": [],
+    "monetaryAuthority": {
+      "injections": 0,
+      "withdrawals": 0,
+      "net": 0
+    },
+    "residual": {
+      "amount": 0,
+      "accounts": []
+    },
+    "conservation": {
+      "moneySupply": 30000,
+      "circulatingAccounts": 30000,
+      "boundaryNet": 0,
+      "monetaryAuthorityNet": 0,
+      "reconciled": true
+    }
+  },
+  "brains": {
+    "available": true,
+    "window": {
+      "from": 0,
+      "to": 86400000
+    },
+    "residentDays": 16,
+    "wakes": {
+      "total": 8,
+      "byReason": [
+        {
+          "reason": "activity-completed",
+          "count": 4
+        },
+        {
+          "reason": "free-activity",
+          "count": 2
+        },
+        {
+          "reason": "interrupt",
+          "count": 2
+        }
+      ],
+      "perResidentDay": 0.5
+    },
+    "requests": {
+      "total": 27,
+      "perResidentDay": 1.6875,
+      "rejected": 0,
+      "rejectionReasons": []
+    },
+    "byCategory": [
+      {
+        "category": "resident",
+        "residentDays": 16,
+        "wakes": 8,
+        "requests": 27
+      }
+    ],
+    "tokens": {
+      "prompt": 900,
+      "completion": 100,
+      "cacheHit": 600
+    },
+    "extrapolated": false,
+    "perResident": [
+      {
+        "residentId": "r-wu-tang",
+        "category": "resident",
+        "wakes": 4,
+        "requests": 12
+      },
+      {
+        "residentId": "r-zhou-xiaoman",
+        "category": "resident",
+        "wakes": 2,
+        "requests": 6
+      },
+      {
+        "residentId": "r-qian-zhanggui",
+        "category": "resident",
+        "wakes": 3,
+        "requests": 9
+      }
+    ]
+  },
+  "residents": [
+    {
+      "residentId": "r-chen-gusheng",
+      "displayName": "陈谷生",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-chen-men",
+      "displayName": "陈门氏",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-chen-dashan",
+      "displayName": "陈大山",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-lin-xiu",
+      "displayName": "林秀",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-chen-xiaohe",
+      "displayName": "陈小禾",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-chen-xiaoman",
+      "displayName": "陈小满",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-chen-ya",
+      "displayName": "陈芽",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-zhou-mianxiang",
+      "displayName": "周面香",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-wu-tang",
+      "displayName": "吴汤",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-zhou-xiaoman",
+      "displayName": "周小满",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-li-qi",
+      "displayName": "李砌",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-wang-yao",
+      "displayName": "王窑",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-li-guo",
+      "displayName": "李果",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-zhao-gongzhi",
+      "displayName": "赵公职",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-sun-jiaoli",
+      "displayName": "孙脚力",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-zhao-miao",
+      "displayName": "赵苗",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-zheng-xiaopu",
+      "displayName": "郑小铺",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-qian-zhanggui",
+      "displayName": "钱掌柜",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-sun-lv",
+      "displayName": "孙旅",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-sun-chengyi",
+      "displayName": "孙成衣",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-wang-xiu",
+      "displayName": "王修",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "r-wang-qi",
+      "displayName": "王妻",
+      "category": "resident",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "v-traveler-a",
+      "displayName": "过客甲",
+      "category": "visitor",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    },
+    {
+      "residentId": "v-traveler-b",
+      "displayName": "过客乙",
+      "category": "visitor",
+      "day": {
+        "from": 0,
+        "to": 86400000,
+        "timeline": [],
+        "ledger": [],
+        "relationships": [],
+        "quotes": []
+      }
+    }
+  ],
+  "w2a": {
+    "version": "society-w2a-v1",
+    "districts": [
+      {
+        "locationId": "field-north",
+        "displayName": "field-north",
+        "kind": "production",
+        "arrivals": 3,
+        "present": 1,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "grocery",
+        "displayName": "grocery",
+        "kind": "commerce",
+        "arrivals": 2,
+        "present": 0,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "home-chen",
+        "displayName": "home-chen",
+        "kind": "residence",
+        "arrivals": 0,
+        "present": 0,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "home-li",
+        "displayName": "home-li",
+        "kind": "residence",
+        "arrivals": 3,
+        "present": 2,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "home-wang",
+        "displayName": "home-wang",
+        "kind": "residence",
+        "arrivals": 1,
+        "present": 1,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "home-zhao",
+        "displayName": "home-zhao",
+        "kind": "residence",
+        "arrivals": 0,
+        "present": 0,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "inn",
+        "displayName": "inn",
+        "kind": "commerce",
+        "arrivals": 3,
+        "present": 0,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "kiln",
+        "displayName": "kiln",
+        "kind": "production",
+        "arrivals": 0,
+        "present": 2,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "noodle-shop",
+        "displayName": "noodle-shop",
+        "kind": "commerce",
+        "arrivals": 1,
+        "present": 1,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "repair-shop",
+        "displayName": "repair-shop",
+        "kind": "commerce",
+        "arrivals": 1,
+        "present": 2,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "school",
+        "displayName": "school",
+        "kind": "education",
+        "arrivals": 1,
+        "present": 0,
+        "thirdPlace": false
+      },
+      {
+        "locationId": "tailor-shop",
+        "displayName": "tailor-shop",
+        "kind": "commerce",
+        "arrivals": 0,
+        "present": 1,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "tea-house",
+        "displayName": "tea-house",
+        "kind": "social",
+        "arrivals": 2,
+        "present": 2,
+        "thirdPlace": true
+      },
+      {
+        "locationId": "town-hall",
+        "displayName": "town-hall",
+        "kind": "civic",
+        "arrivals": 2,
+        "present": 1,
+        "thirdPlace": false
+      }
+    ],
+    "builtStock": [
+      {
+        "buildingId": "b-noodle",
+        "parcelId": "parcel-1",
+        "changes": ["completed"],
+        "use": "commercial",
+        "areaM2": 120,
+        "condition": 1,
+        "floors": 1
+      },
+      {
+        "buildingId": "b-old",
+        "parcelId": "parcel-3",
+        "changes": ["demolished"],
+        "areaM2": 40,
+        "condition": 0
+      },
+      {
+        "buildingId": "b-tea",
+        "parcelId": "parcel-2",
+        "changes": ["renovated"],
+        "use": "commercial",
+        "areaM2": 80,
+        "condition": 0.98
+      }
+    ],
+    "population": {
+      "stages": [
+        {
+          "stage": "adolescent",
+          "count": 2
+        },
+        {
+          "stage": "adult",
+          "count": 14
+        },
+        {
+          "stage": "child",
+          "count": 3
+        },
+        {
+          "stage": "elder",
+          "count": 2
+        },
+        {
+          "stage": "unborn",
+          "count": 1
+        }
+      ],
+      "flows": {
+        "born": 1,
+        "brainThresholds": 1,
+        "retired": 1,
+        "pregnancies": 1,
+        "guardianships": 1,
+        "inheritancesInCustody": 1
+      }
+    },
+    "utilities": [
+      {
+        "connectionId": "conn-chen-water-meter",
+        "quantity": 3,
+        "billed": 12,
+        "rationed": 0,
+        "carrier": "water",
+        "mode": "metered"
+      },
+      {
+        "connectionId": "conn-zhou-electric-flat",
+        "quantity": 0,
+        "billed": 0,
+        "rationed": 1,
+        "carrier": "electricity",
+        "mode": "flat-rate",
+        "ruleId": "ration-electricity-peak"
+      }
+    ],
+    "environment": [
+      {
+        "locationId": "near-market",
+        "exposures": 1,
+        "noise": 2
+      }
+    ],
+    "waste": [
+      {
+        "locationId": "market",
+        "collected": 2,
+        "processed": 0
+      }
+    ],
+    "visitors": [
+      {
+        "visitorId": "v-traveler-a",
+        "arrived": true,
+        "departed": false,
+        "trades": 1,
+        "spending": 30
+      },
+      {
+        "visitorId": "v-traveler-b",
+        "arrived": false,
+        "departed": true,
+        "trades": 0,
+        "spending": 0,
+        "leftover": 20
+      }
+    ],
+    "metrics": {
+      "organicMaturity": {
+        "newAreaM2": 120,
+        "renovatedAreaM2": 80,
+        "newEnterprises": 2,
+        "births": 1,
+        "brainThresholds": 1,
+        "organisationScale": [
+          {
+            "enterpriseId": "e-inn",
+            "employeeCount": 0,
+            "wakesPerEmployeeDay": null
+          },
+          {
+            "enterpriseId": "e-noodle",
+            "employeeCount": 2,
+            "wakesPerEmployeeDay": 3
+          },
+          {
+            "enterpriseId": "e-tea",
+            "employeeCount": 1,
+            "wakesPerEmployeeDay": 3
+          }
+        ]
+      },
+      "sixSource": {
+        "talkAction": {
+          "communications": 6,
+          "actions": 14,
+          "ratio": 0.428571
+        },
+        "interrupt": {
+          "interruptWakes": 1,
+          "totalWakes": 8,
+          "share": 0.125,
+          "shareWithoutFilter": 0.5
+        },
+        "wakesPerFullResidentDay": {
+          "wakes": 8,
+          "fullResidentDays": 18,
+          "value": 0.444444,
+          "visitorsExcluded": true
+        },
+        "valueComposition": {
+          "intermediateInputRate": 0.6,
+          "householdSavingRate": 0.25,
+          "income": {
+            "wages": 520,
+            "businessIncome": 200,
+            "transfers": 200,
+            "property": 80,
+            "total": 1000
+          }
+        },
+        "dailyDomains": {
+          "totalMs": 86400000,
+          "domains": [
+            {
+              "domain": "sleep",
+              "ms": 28800000,
+              "share": 0.333333
+            },
+            {
+              "domain": "work",
+              "ms": 21600000,
+              "share": 0.25
+            },
+            {
+              "domain": "chores",
+              "ms": 7200000,
+              "share": 0.083333
+            },
+            {
+              "domain": "shopping",
+              "ms": 3600000,
+              "share": 0.041667
+            },
+            {
+              "domain": "leisure",
+              "ms": 10800000,
+              "share": 0.125
+            },
+            {
+              "domain": "other",
+              "ms": 14400000,
+              "share": 0.166667
+            }
+          ]
+        }
+      }
+    }
+  }
+}

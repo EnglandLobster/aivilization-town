@@ -13,10 +13,17 @@ import type {
   SocietyResidentCard,
   SocietyTimelineEntry,
   ObservationFactV2,
+  ObservationFactV3,
+  EnterprisePnlView,
 } from '@aivilization/observability';
 import type { OpenSocietyManifest, OpenSocietyState } from '../../types';
 import { residentActivityStage } from '../../body/activityStage';
-import { buildW1Layer, observationFactsV2OfCommits } from '../facts';
+import {
+  buildW1Layer,
+  buildW2aLayer,
+  observationFactsV2OfCommits,
+  observationFactsV3OfCommits,
+} from '../facts';
 import type { W1EnterpriseSnapshot } from '../facts';
 import type { ObservationHistory } from './history';
 import { fallbackBrainLayer, fallbackMoneyFlow } from './fallback';
@@ -350,6 +357,29 @@ function w1FactsThrough(
   return facts;
 }
 
+/** The v3 facts through a commit, cached per commit like the v2 cache (a live poll must not replay). */
+const w2aFactsCache = new WeakMap<ObservationHistory, Map<string, readonly ObservationFactV3[]>>();
+
+function w2aFactsThrough(
+  history: ObservationHistory,
+  commit: number,
+  from: number,
+): readonly ObservationFactV3[] {
+  let cache = w2aFactsCache.get(history);
+  if (cache === undefined) {
+    cache = new Map();
+    w2aFactsCache.set(history, cache);
+  }
+  const key = `${commit}:${from}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const facts = observationFactsV3OfCommits(history.manifest, history.commitsThrough(commit), {
+    from,
+  }).stream.facts;
+  cache.set(key, facts);
+  return facts;
+}
+
 /** The complete `society-observation-v1` document for one commit. */
 export function buildObservationDocument(
   options: BuildDocumentOptions,
@@ -385,10 +415,33 @@ export function buildObservationDocument(
   // fact yields `undefined` and the document keeps its v1 shape byte-for-byte.
   const w1Facts = w1FactsThrough(history, commit, history.foundingTime);
   const w1 = buildW1Layer({ facts: w1Facts, window, enterprises: enterpriseSnapshots(state) });
+  const pnlByEnterprise: Record<string, EnterprisePnlView> = {};
+  for (const enterprise of w1?.enterprises ?? [])
+    if (enterprise.pnl !== undefined) pnlByEnterprise[enterprise.enterpriseId] = enterprise.pnl;
+  // The W2a layer reads the v3 stream (which still carries every v1/v2 fact unchanged). A town with
+  // no W2a fact keeps the older document shape.
+  const w2aFacts = w2aFactsThrough(history, commit, history.foundingTime);
+  const w2a = buildW2aLayer({
+    facts: w2aFacts,
+    window,
+    dayLengthMs: context.dayLengthMs,
+    places,
+    enterprises: enterpriseSnapshots(state).map((enterprise) => ({
+      enterpriseId: enterprise.enterpriseId,
+      employeeIds: enterprise.employees ?? [],
+    })),
+    brains,
+    ...(Object.keys(pnlByEnterprise).length === 0 ? {} : { pnlByEnterprise }),
+  });
   return {
     version: {
       contract: 'society-observation-v1',
-      facts: w1 === undefined ? 'observation-facts-v1' : 'observation-facts-v2',
+      facts:
+        w2a === undefined
+          ? w1 === undefined
+            ? 'observation-facts-v1'
+            : 'observation-facts-v2'
+          : 'observation-facts-v3',
       schema: 1,
     },
     meta: {
@@ -423,6 +476,7 @@ export function buildObservationDocument(
       cardOf(history, state, residentId, at, context.dayLengthMs, names, commit),
     ),
     ...(w1 === undefined ? {} : { w1 }),
+    ...(w2a === undefined ? {} : { w2a }),
   };
 }
 

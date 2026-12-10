@@ -103,8 +103,10 @@ type Trace = {
 
 const WAKE_PREFIX = (reason: string): string => {
   const trimmed = reason.trim();
-  if (trimmed === '') return 'unknown';
-  return trimmed.split(':')[0]?.trim() || 'unknown';
+  // An empty record is not a reason. It gets its own explicit bucket instead of stacking under
+  // `unknown`, which used to absorb both missing records and the accumulated `conversation.json`.
+  if (trimmed === '' || trimmed === 'unknown') return 'unrecorded-wake';
+  return trimmed.split(':')[0]?.trim() || 'unrecorded-wake';
 };
 
 /**
@@ -268,7 +270,12 @@ function traceFiles(root: string): { path: string; actorDir: string }[] {
     if (!entry.isDirectory()) continue;
     const actorDir = join(directory, entry.name);
     for (const name of readdirSync(actorDir)) {
-      if (!name.endsWith('.json') || name.includes('-attempt-')) continue;
+      // Only per-wake traces are operations records. `conversation.json` is the accumulated
+      // transcript: counting its assistant messages as requests double-counted every model call,
+      // and counting it as one extra "wake" (reason missing) added the old 60 `unknown` entries
+      // (one per resident). Attempt files are retries, not separate wakes.
+      if (!name.endsWith('.json') || name.includes('-attempt-') || name === 'conversation.json')
+        continue;
       files.push({ path: join(actorDir, name), actorDir: entry.name });
     }
   }
@@ -459,7 +466,7 @@ export function brainLedgerOfCommits(
   const drivers = new Set<string>();
   for (const trace of traces) {
     const category = visitorIds.has(trace.actorId) ? 'visitor' : 'resident';
-    const reason = WAKE_PREFIX(trace.reason ?? 'unknown');
+    const reason = WAKE_PREFIX(trace.reason ?? '');
     wakes += 1;
     add(byReason, reason);
     requests += trace.requests;

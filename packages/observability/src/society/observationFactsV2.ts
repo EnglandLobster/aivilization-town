@@ -176,7 +176,11 @@ function quantities(record: Record<string, unknown>, key: string, path: string):
   }
 }
 
-function factV2(value: unknown, path: string): ObservationFactV2 {
+/** Structural validation for one v2 (or older v1) fact. Exported so v3 can accept the same facts. */
+export function parseObservationFactV2(
+  value: unknown,
+  path = 'observation-fact',
+): ObservationFactV2 {
   const record = expectRecord(value, path);
   const kind = expectEnum(record, 'kind', path, [
     ...OBSERVATION_FACT_KINDS_V2,
@@ -302,7 +306,7 @@ export function parseObservationFactStreamV2(value: unknown): ObservationFactStr
   const to = expectNumber(window, 'to', 'observation-facts.window', { minimum: 0 });
   if (to < from)
     throw new Error('invalid-contract:observation-facts.window:expected-to-at-or-after-from');
-  const facts = expectArray(record, 'facts', 'observation-facts', factV2);
+  const facts = expectArray(record, 'facts', 'observation-facts', parseObservationFactV2);
   const untranslated = expectRecord(record.untranslated, 'observation-facts.untranslated');
   const total = expectNumber(untranslated, 'total', 'observation-facts.untranslated', {
     integer: true,

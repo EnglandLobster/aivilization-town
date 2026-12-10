@@ -1,4 +1,4 @@
-import type { WorldProjection } from '@aivilization/world';
+import { registerTableIndex, type WorldProjection } from '@aivilization/world';
 import { residentActivityStage } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 import {
@@ -59,8 +59,33 @@ export type PresenceUpdate = {
  * and the resulting world; nothing reads wall time, iteration order or a runtime hook. Returns
  * `undefined` when the feature is off or nothing changed.
  */
+/**
+ * The arrival instant of every journey in flight before the commit that one of its own
+ * `AgentLocationChanged` events can read: only those residents, so the cost follows the commit,
+ * not the number of travellers in town. Read before the world events are applied, because the
+ * commit's draft may then write the transit table in place.
+ */
+export function presenceTransitsBefore(
+  before: OpenSocietyState,
+  effects: OpenSocietyEffects,
+): ReadonlyMap<string, number> | undefined {
+  if (before.nearby === undefined) return undefined;
+  const transits = before.world.transitByAgent;
+  const arrives = new Map<string, number>();
+  if (transits === undefined) return arrives;
+  for (const event of effects.worldEvents ?? []) {
+    if (event.type !== 'AgentLocationChanged') continue;
+    const agentId = event.payload.agentId;
+    if (arrives.has(agentId) || !Object.hasOwn(transits, agentId)) continue;
+    arrives.set(agentId, transits[agentId]!.arrivesAt);
+  }
+  return arrives;
+}
+
 export function derivePresenceAfter(input: {
   readonly before: OpenSocietyState;
+  /** `presenceTransitsBefore(before, effects)`, read before the commit's world events applied. */
+  readonly transits?: ReadonlyMap<string, number> | undefined;
   readonly world: WorldProjection;
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
   readonly effects: OpenSocietyEffects;
@@ -69,9 +94,7 @@ export function derivePresenceAfter(input: {
   if (before.nearby === undefined) return undefined;
   // In-flight journeys at the start of the commit: an arrival event alone does not name its exact
   // arrival instant in a multi-step advance, but the transit record does.
-  const travelArrives = new Map<string, number>();
-  for (const [agentId, transit] of Object.entries(before.world.transitByAgent ?? {}))
-    travelArrives.set(agentId, transit.arrivesAt);
+  const travelArrives = new Map(input.transits ?? presenceTransitsBefore(before, effects));
   const arrivals = new Map<string, number>();
   const departed = new Set<string>();
   for (const event of effects.worldEvents ?? []) {
@@ -150,15 +173,15 @@ function presentAtPlace(
 type DocumentTable = OpenSocietyState['information']['documents'];
 type OfferTable = NonNullable<OpenSocietyState['world']['residentCommerce']>['offers'];
 type StatementTable = InPersonState['statements'];
-const documentsByPlace = new WeakMap<
-  DocumentTable,
-  ReadonlyMap<string, readonly DocumentTable[string][]>
->();
-const offersByPlace = new WeakMap<OfferTable, ReadonlyMap<string, readonly OfferTable[string][]>>();
-const statementsByPlace = new WeakMap<
-  StatementTable,
-  ReadonlyMap<string, readonly StatementTable[string][]>
->();
+const documentsByPlace = registerTableIndex(
+  new WeakMap<DocumentTable, ReadonlyMap<string, readonly DocumentTable[string][]>>(),
+);
+const offersByPlace = registerTableIndex(
+  new WeakMap<OfferTable, ReadonlyMap<string, readonly OfferTable[string][]>>(),
+);
+const statementsByPlace = registerTableIndex(
+  new WeakMap<StatementTable, ReadonlyMap<string, readonly StatementTable[string][]>>(),
+);
 
 function groupByPlace<T extends { readonly id: string }>(
   table: Readonly<Record<string, T>>,

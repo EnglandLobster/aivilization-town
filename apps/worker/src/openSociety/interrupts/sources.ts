@@ -41,12 +41,17 @@ export const bodyThresholdSource: InterruptSource = {
     const policy = input.policy.interrupts;
     if (after === undefined || policy === undefined) return [];
     const out = [];
-    for (const residentId of Object.keys(after.residents).sort((a, b) =>
-      a.localeCompare(b, 'en'),
-    )) {
+    // Only a body whose physiology record changed can cross a line, so only those are sorted and
+    // read (an unchanged record is the same object): the same signals, in the same order, without
+    // sorting and checking the whole town on every commit.
+    const changed = Object.keys(after.residents).filter((residentId) => {
       const before = input.state.world.agents[residentId]?.physiology;
       const now = after.world.agents[residentId]?.physiology;
-      if (before === undefined || now === undefined) continue;
+      return before !== undefined && now !== undefined && before !== now;
+    });
+    for (const residentId of changed.sort((a, b) => a.localeCompare(b, 'en'))) {
+      const before = input.state.world.agents[residentId]!.physiology;
+      const now = after.world.agents[residentId]!.physiology;
       const lines = residentBodyThresholds(input.state, residentId, policy.bodyThresholds);
       for (const axis of AXES) {
         if (!(before[axis] >= lines[axis] && now[axis] < lines[axis])) continue;
@@ -185,16 +190,18 @@ export const dailyReflectionSource: InterruptSource = {
     if (policy === undefined || dayLength === undefined) return [];
     const day = Math.floor(input.at / dayLength);
     const out = [];
-    for (const residentId of Object.keys(input.state.residents).sort((a, b) =>
-      a.localeCompare(b, 'en'),
-    )) {
-      if (input.state.world.agents[residentId] === undefined) continue;
+    // Each resident is decided on their own record, so the due ones are found first and only they
+    // are sorted: the same signals in the same order as sorting the whole town first.
+    const due = Object.keys(input.state.residents).filter((residentId) => {
+      if (input.state.world.agents[residentId] === undefined) return false;
       const attention = input.state.residents[residentId]?.attention;
       const fraction = attention?.reflection.dayFraction ?? policy.reflectionDayFraction;
       const offset = Math.min(dayLength - 1, Math.round(fraction * dayLength));
       const point = day * dayLength + offset;
-      if (input.at < point) continue;
-      if ((attention?.reflection.lastDay ?? -1) >= day) continue;
+      if (input.at < point) return false;
+      return (attention?.reflection.lastDay ?? -1) < day;
+    });
+    for (const residentId of due.sort((a, b) => a.localeCompare(b, 'en'))) {
       out.push(
         detected(
           residentId,

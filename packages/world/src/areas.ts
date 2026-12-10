@@ -1,4 +1,4 @@
-import type { Brand, LocationId } from '@aivilization/sim-core';
+import { registerTableIndex, type Brand, type LocationId } from '@aivilization/sim-core';
 
 import type { WorldLocationState } from './projection';
 
@@ -172,7 +172,7 @@ type AreaTreeIndex = {
   readonly childAreaIdsByAreaId: ReadonlyMap<AreaId, readonly AreaId[]>;
 };
 
-const areaTreeIndexes = new WeakMap<WorldAreas, AreaTreeIndex>();
+const areaTreeIndexes = registerTableIndex(new WeakMap<WorldAreas, AreaTreeIndex>());
 
 function resolveAreaTreeIndex(areas: WorldAreas): AreaTreeIndex {
   const cached = areaTreeIndexes.get(areas);
@@ -201,7 +201,9 @@ type LocationMembershipIndex = {
   readonly positionByLocationId: ReadonlyMap<LocationId, number>;
 };
 
-const locationMembershipIndexes = new WeakMap<WorldLocations, LocationMembershipIndex>();
+const locationMembershipIndexes = registerTableIndex(
+  new WeakMap<WorldLocations, LocationMembershipIndex>(),
+);
 
 function resolveLocationMembershipIndex(locations: WorldLocations): LocationMembershipIndex {
   const cached = locationMembershipIndexes.get(locations);

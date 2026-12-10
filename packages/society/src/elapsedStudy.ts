@@ -1,4 +1,5 @@
 import { cumulativeUnitAllocation } from '@aivilization/economy';
+import { cowRecord } from '@aivilization/sim-core';
 import { retireFinishedSessions } from './sessionRetention';
 /** Actual study progress. Course/funding authorization and custody belong to the world adapter. */
 export const ELAPSED_STUDY_POLICY = {
@@ -287,6 +288,29 @@ export function applyElapsedStudyEvent(
   state: ElapsedStudyState,
   event: ElapsedStudyEvent,
 ): ElapsedStudyState {
+  assertElapsedStudyEvent(state, event);
+  const s = event.session,
+    previous = state.sessions[s.id];
+  // Inside a commit draft both tables are copied once per commit and written in place after that;
+  // outside one `cowRecord` is the plain copy this reducer always made (RFC W2a D15(f)).
+  const activeByActor = cowRecord('residentStudy.process.activeByActor', state.activeByActor);
+  if (s.status === 'active') activeByActor[s.actorId] = s.id;
+  else delete activeByActor[s.actorId];
+  const retained = previous
+    ? state.sessions
+    : retireFinishedSessions(state.sessions, s.actorId, undefined, (table) =>
+        cowRecord('residentStudy.process.sessions', table),
+      );
+  const sessions = cowRecord('residentStudy.process.sessions', retained);
+  sessions[s.id] = s;
+  return { ...state, sessions, activeByActor };
+}
+/**
+ * The validation `applyElapsedStudyEvent` performs, without building the next state. Callers that
+ * only need the verdict (the effects below, the accounting proof) use it, so one event costs one
+ * state transition instead of three table copies per check.
+ */
+export function assertElapsedStudyEvent(state: ElapsedStudyState, event: ElapsedStudyEvent): void {
   const s = event.session,
     previous = state.sessions[s.id];
   if (
@@ -344,15 +368,10 @@ export function applyElapsedStudyEvent(
     )
       throw Error('invalid-study-transition');
   }
-  const activeByActor = { ...state.activeByActor };
-  if (s.status === 'active') activeByActor[s.actorId] = s.id;
-  else delete activeByActor[s.actorId];
-  const sessions = previous ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
-  return { ...state, sessions: { ...sessions, [s.id]: s }, activeByActor };
 }
 /** The adapter must atomically apply these reserve/use/refund instructions with the session event. */
 export function elapsedStudyEffects(state: ElapsedStudyState, event: ElapsedStudyEvent) {
-  applyElapsedStudyEvent(state, event);
+  assertElapsedStudyEvent(state, event);
   const previous = state.sessions[event.session.id],
     s = event.session;
   const withBudget = funded(s.terms.allocation);

@@ -1,4 +1,4 @@
-import type { LocationId } from '@aivilization/sim-core';
+import { registerTableIndex, type LocationId } from '@aivilization/sim-core';
 
 import type { WorldAgentState, WorldAgentTransitState } from './projection';
 
@@ -15,7 +15,9 @@ type TransitRecord = Readonly<Record<string, WorldAgentTransitState>>;
 
 const NO_AGENTS: readonly WorldAgentState[] = [];
 
-const occupantsByAgents = new WeakMap<AgentsRecord, ReadonlyMap<LocationId, WorldAgentState[]>>();
+const occupantsByAgents = registerTableIndex(
+  new WeakMap<AgentsRecord, ReadonlyMap<LocationId, WorldAgentState[]>>(),
+);
 
 /**
  * Agents whose current location is `locationId`, in projection order (the order
@@ -41,7 +43,9 @@ export function listAgentsAtLocation(
   return index.get(locationId) ?? NO_AGENTS;
 }
 
-const reservationsByTransits = new WeakMap<TransitRecord, ReadonlyMap<LocationId, number>>();
+const reservationsByTransits = registerTableIndex(
+  new WeakMap<TransitRecord, ReadonlyMap<LocationId, number>>(),
+);
 
 /** In-flight travels bound for `locationId` (capacity they have already reserved). */
 export function countTransitReservations(

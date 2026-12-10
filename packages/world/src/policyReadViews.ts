@@ -1,4 +1,5 @@
 import { sortEducationScores, type SortedEducationScores } from '@aivilization/society';
+import { registerTableIndex } from '@aivilization/sim-core';
 
 import type { WorldAgentState, WorldMarketPriceIndexState } from './projection';
 
@@ -12,7 +13,7 @@ import type { WorldAgentState, WorldMarketPriceIndexState } from './projection';
 
 type AgentsRecord = Readonly<Record<string, WorldAgentState>>;
 
-const scoresByAgents = new WeakMap<AgentsRecord, readonly number[]>();
+const scoresByAgents = registerTableIndex(new WeakMap<AgentsRecord, readonly number[]>());
 
 /**
  * Every agent's education score in projection order (the order of `Object.values(agents)`): the

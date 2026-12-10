@@ -1,4 +1,5 @@
-// Summarises a V8 .cpuprofile by self time per function and by hot-path bucket.
+// Summarises a V8 .cpuprofile by self time per function and by hot-path bucket, and splits the
+// sampled time by phase of a bench-scale run (engine, genesis/snapshot replay, the rest).
 // Usage: node analyze-cpuprof.mjs <profile.cpuprofile>
 import { readFileSync } from 'node:fs';
 
@@ -58,6 +59,27 @@ for (const [key, entry] of self) {
 }
 const pct = (ms) => `${((100 * ms) / total).toFixed(2)}%`;
 console.log(`total sampled ${(total / 1000).toFixed(1)} s`);
+// Phase of each sample, from its stack: `timed` wraps every engine step in bench-scale.mjs, and
+// the journal constructor is where a reopen or a genesis replay applies the journal.
+const parentOf = new Map();
+for (const node of profile.nodes)
+  for (const child of node.children ?? []) parentOf.set(child, node.id);
+const phaseOf = (id) => {
+  for (let at = id; at !== undefined; at = parentOf.get(at)) {
+    const name = byId.get(at).callFrame.functionName;
+    if (name === 'timed') return 'engine (bench `timed` steps)';
+    if (name === 'OpenSocietyJournal') return 'journal open (snapshot / genesis replay)';
+  }
+  return 'other (founding, reports, idle, GC)';
+};
+const phases = new Map();
+for (let i = 0; i < profile.samples.length; i++) {
+  const phase = phaseOf(profile.samples[i]);
+  phases.set(phase, (phases.get(phase) ?? 0) + profile.timeDeltas[i] / 1000);
+}
+console.log('\nPhases');
+for (const [phase, ms] of [...phases].sort(([, a], [, b]) => b - a))
+  console.log(`${pct(ms).padStart(8)}  ${(ms / 1000).toFixed(1).padStart(8)}s  ${phase}`);
 console.log('\nBuckets');
 for (const [bucket, ms] of [...buckets].sort(([, a], [, b]) => b - a))
   console.log(`${pct(ms).padStart(8)}  ${(ms / 1000).toFixed(1).padStart(8)}s  ${bucket}`);

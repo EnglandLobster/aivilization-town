@@ -1,4 +1,5 @@
 import { ELAPSED_PHYSIOLOGY_VERSION } from './elapsedPhysiology';
+import { cowRecord } from '@aivilization/sim-core';
 import { retireFinishedSessions } from './sessionRetention';
 
 export const RESIDENT_REST_POLICY = {
@@ -193,9 +194,18 @@ export function applyResidentRestEvent(
     )
       throw Error('invalid-rest-transition');
   }
-  const activeByActor = { ...state.activeByActor };
+  // Inside a commit draft both tables are copied once per commit and written in place after that;
+  // outside one `cowRecord` is the plain copy this reducer always made (RFC W2a D15(f)). Nothing
+  // calls this for a verdict only, so a draft never sees a transition it did not commit.
+  const activeByActor = cowRecord('residentRest.activeByActor', state.activeByActor);
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
-  const sessions = previous ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
-  return { ...state, sessions: { ...sessions, [s.id]: s }, activeByActor };
+  const retained = previous
+    ? state.sessions
+    : retireFinishedSessions(state.sessions, s.actorId, undefined, (table) =>
+        cowRecord('residentRest.sessions', table),
+      );
+  const sessions = cowRecord('residentRest.sessions', retained);
+  sessions[s.id] = s;
+  return { ...state, sessions, activeByActor };
 }

@@ -9,15 +9,16 @@ import type { WorldProjection } from './projection';
 import type { WorldCommandPolicies } from './agentActions';
 import type { WorldEvent } from './events';
 import type { MaterialProduction } from '@aivilization/materials';
+import { registerTableIndex } from '@aivilization/sim-core';
 
 /**
- * Jobs by the actor holding their session, in table order, per productions table. Tables are never
- * changed in place, so a table's index stays valid; every resident is asked at every cadence.
+ * Jobs by the actor holding their session, in table order, per productions table. A committed
+ * table is never changed, and a commit draft that writes one in place evicts its index
+ * (`registerTableIndex`), so an index stays valid; every resident is asked at every cadence.
  */
-const jobsBySessionActor = new WeakMap<
-  object,
-  ReadonlyMap<string, readonly MaterialProduction[]>
->();
+const jobsBySessionActor = registerTableIndex(
+  new WeakMap<object, ReadonlyMap<string, readonly MaterialProduction[]>>(),
+);
 function sessionJobs(
   productions: Readonly<Record<string, MaterialProduction>>,
   actorId: string,

@@ -148,6 +148,7 @@ import {
   type WorldMoodState,
 } from '../mood';
 import { residentStudyView, WorldEventBatch } from '../worldEventBatch';
+import { createProjectionDraft, withProjectionDraft } from '../projectionDraft';
 
 export type AdvanceSimulationTimeInput = {
   readonly command: CommandEnvelope<'AdvanceSimulationTime', unknown>;
@@ -251,6 +252,19 @@ export function handleAdvanceSimulationTimeCommand(
     ? advanceEstateCreditTime(input, handleAdvanceSimulationTimeInterval)
     : handleAdvanceSimulationTimeInterval(input);
 }
+/**
+ * `events.reduce(applyWorldEvent, projection)` in a copy-on-write draft of its own: the folded
+ * read model copies each table it writes once instead of once per event (RFC W2a D15(f)). The
+ * intermediate projections are never seen, and the result is never written after the draft ends.
+ */
+function foldedProjection(
+  projection: WorldProjection,
+  events: readonly WorldEvent[],
+): WorldProjection {
+  return withProjectionDraft(createProjectionDraft(), () =>
+    events.reduce(applyWorldEvent, projection),
+  );
+}
 function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput): WorldEvent[] {
   if (input.stochasticIllness !== undefined) {
     assertValidStochasticIllnessPolicy(input.stochasticIllness);
@@ -324,7 +338,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   // precede them in this command (most importantly PublicBudgetSpent). Keeping
   // the command's original projection here lets a later tax payload resurrect
   // a stale treasury value even though replay applies the budget event first.
-  const projectionBeforeEnterprise = events.reduce(applyWorldEvent, input.projection);
+  const projectionBeforeEnterprise = foldedProjection(input.projection, events);
   if (!input.projection.residentLabor)
     appendEnterpriseLifecycleEvents({
       command: input.command,
@@ -362,7 +376,7 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
   // This is the in-command read model: dividends, enterprise closures, public
   // spending, arrivals, and other earlier facts must affect later charges,
   // credit collection, pensions, and subsidies exactly as replay order does.
-  const preSettlementProjection = events.reduce(applyWorldEvent, input.projection);
+  const preSettlementProjection = foldedProjection(input.projection, events);
   // Travel arrivals are also emitted above, but residential settlement
   // deliberately segments the interval at each arrivesAt. Keep the interval's
   // starting location/transit view while carrying every other evolved field

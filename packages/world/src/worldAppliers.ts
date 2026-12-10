@@ -26,6 +26,8 @@ import './w2bRegistryApplier';
 import './w2bMasteryApplier';
 import './w2bTransferApplier';
 import './w2bCommonsApplier';
+// Commercial freedom (custom venues, bundles and prepaid cards); returns undefined for any other fact.
+import './w2bCommerceApplier';
 
 export {
   applyRegisteredWorldEvent,

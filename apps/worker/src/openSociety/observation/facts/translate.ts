@@ -13,7 +13,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyBoundaryAccount, type BoundaryFlow } from '@aivilization/economy';
-import { applyWorldEvent, type WorldEvent, type WorldProjection } from '@aivilization/world';
+import {
+  applyWorldEvent,
+  W2B_COMMERCE_EVENT_TYPES,
+  type WorldEvent,
+  type WorldProjection,
+} from '@aivilization/world';
 import {
   type BopFlowCategory,
   OBSERVATION_FACTS_VERSION,
@@ -974,6 +979,7 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
   )
     return true;
   if (format === 'observation-facts-v4' && isW2bObservedType(type)) return true;
+  if (format === 'observation-facts-v4' && W2B_COMMERCE_TYPES.has(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
     case 'EnterpriseMemberJoined':
@@ -1051,6 +1057,10 @@ function translateWorldEvent(
     });
     for (const fact of translated.facts) writer.emit({ ...fact, origin });
     return translated.untranslated === true ? { untranslated: true } : {};
+  }
+  if (context.format === 'observation-facts-v4' && W2B_COMMERCE_TYPES.has(type)) {
+    translateCommerceFreedom(context, type, payload, origin);
+    return undefined;
   }
   switch (type) {
     case 'EnterpriseFounded':
@@ -1315,6 +1325,70 @@ function translatePublicGovernance(
       });
     }
   }
+}
+
+/** The commercial-freedom facts (W2b integration) that read as v4 trades; the rest carry no fact. */
+const W2B_COMMERCE_TYPES: ReadonlySet<string> = new Set(W2B_COMMERCE_EVENT_TYPES);
+
+/** The paying and paid parties of a balanced transfer, read from its entries. */
+function transferParties(
+  context: TranslateContext,
+  transaction: Record<string, unknown> | undefined,
+): { readonly from?: string; readonly to?: string; readonly amount: number } {
+  let from: string | undefined;
+  let to: string | undefined;
+  let amount = 0;
+  for (const raw of list(transaction?.entries)) {
+    const entry = record(raw);
+    const account = record(entry?.account);
+    const id = str(account?.accountId);
+    const sector = str(account?.sector);
+    const value = num(entry?.amount);
+    const owner =
+      id === undefined || sector === undefined ? undefined : id.slice(sector.length + 1);
+    if (value < 0) from = owner;
+    if (value > 0) {
+      to = owner;
+      amount += value;
+    }
+  }
+  void context;
+  return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), amount };
+}
+
+function translateCommerceFreedom(
+  context: TranslateContext,
+  type: string,
+  payload: Record<string, unknown>,
+  origin: { eventIndex: number; eventType: string },
+): void {
+  const trade = (commodity: string, quantity: number, transaction: unknown) => {
+    const money = transferParties(context, record(transaction));
+    context.writer.emit({
+      kind: 'trade',
+      buyer: partyOf(context.after, money.from),
+      seller: partyOf(context.after, money.to),
+      commodity,
+      quantity,
+      total: money.amount,
+      currency: context.currency,
+      insideTown: true,
+      venue: 'counter',
+      origin,
+    });
+  };
+  if (type === 'BundleSold')
+    trade(
+      `bundle:${str(payload.bundleId) ?? 'unknown'}`,
+      num(payload.quantity),
+      payload.transaction,
+    );
+  else if (type === 'CustomVenueSessionBooked')
+    trade(`venue:${str(record(payload.booking)?.venueId) ?? 'unknown'}`, 1, payload.transaction);
+  else if (type === 'PrepaidCardIssued')
+    trade(`prepaid-card:${str(payload.bundleId) ?? 'unknown'}`, 1, payload.transaction);
+  // Opening a venue, publishing a bundle, redeeming and refunding a card are recognised facts with
+  // no trade of their own: a redemption delivers goods already paid for, a refund returns money.
 }
 
 function translateCommerce(

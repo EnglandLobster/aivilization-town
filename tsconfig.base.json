@@ -8,6 +8,9 @@
     "paths": {
       "@aivilization/agent-runtime": ["packages/agent-runtime/src/index.ts"],
       "@aivilization/api": ["apps/api/src/index.ts"],
+      "@aivilization/content/countyTown2024V2b": [
+        "packages/content/src/countyTown2024V2b/index.ts"
+      ],
       "@aivilization/content/countyTown2024V2": ["packages/content/src/countyTown2024V2/index.ts"],
       "@aivilization/content": ["packages/content/src/index.ts"],
       "@aivilization/credit": ["packages/credit/src/index.ts"],

@@ -8,26 +8,39 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { tool, text } from './capabilitySchema';
 
-export const FEATURE_COMMAND_TOOL: OpenToolDefinition = tool(
-  'feature.invoke',
-  'Invoke an enabled versioned mechanism by operation name. Operations: standing-order.set, pledge.register, port.trade, attributes.reveal. The payload is the mechanism command as JSON; availability and permission are checked per call.',
-  true,
-  {
-    operation: text(
-      'Mechanism operation: standing-order.set | pledge.register | port.trade | attributes.reveal',
-      96,
-    ),
-    payload: text('The operation command as a JSON object', 4000),
-  },
-  ['operation'],
-);
+const DESCRIPTION_PREFIX =
+  'Invoke an enabled versioned mechanism by operation name. The payload is the mechanism command as a JSON object; availability and permission are checked per call. Operation "list" returns every operation this town enabled, with its payload.';
+
+/** The entry, with its description listing the operations a town enabled (all four when none). */
+export function featureCommandToolFor(enabled: readonly string[]): OpenToolDefinition {
+  const operations = featureOperationNames(enabled).join(' | ');
+  return tool(
+    'feature.invoke',
+    `${DESCRIPTION_PREFIX} Operations: ${operations}.`,
+    true,
+    {
+      operation: text(`Mechanism operation: list | ${operations}`, 96),
+      payload: text('The operation command as a JSON object', 4000),
+    },
+    ['operation'],
+  );
+}
 
 export type FeatureOperation = {
   readonly name: string;
-  /** The W1 feature key or W2a feature key that enables this operation. */
+  /** The W1, W2a or W2b feature key (or commercial-freedom key) that enables this operation. */
   readonly feature: string;
   readonly description: string;
+  /** The payload fields, as a resident writes them (W2b operations; absent: see the mechanism). */
+  readonly payload?: string;
 };
+
+const w2bOperation = (
+  name: string,
+  feature: string,
+  description: string,
+  payload: string,
+): FeatureOperation => ({ name, feature, description, payload });
 
 /**
  * Every operation the shared entry knows, with the mechanism that enables it. The runtime uses
@@ -164,6 +177,183 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     feature: 'sector-tax-v2',
     description: 'Read the county subsidy schedule.',
   },
+  // W2b (integration): every resident act of the 19 keys and the commercial-freedom pair.
+  w2bOperation(
+    'insurance.buy',
+    'outside-insurance-v1',
+    'Buy outside insurance cover; the premium leaves town through the port.',
+    '{"replacementValue": number, "termDays"?: 1..365, "deductible"?: number, "subjectId"?: text}',
+  ),
+  w2bOperation(
+    'insurance.claim',
+    'outside-insurance-v1',
+    'Claim on your policy, citing committed loss facts; a refusal is committed too.',
+    '{"policyId": text, "lossFactIds": [text], "claimedAmount": number}',
+  ),
+  w2bOperation(
+    'attestation.issue',
+    'attestations-v1',
+    'Sign a statement about someone; a negative one must cite a committed fact.',
+    '{"subjectId": text, "polarity": "positive"|"negative"|"neutral", "text"?: text, "factRefs"?: [text], "adjudicationIds"?: [text]}',
+  ),
+  w2bOperation(
+    'attestation.reply',
+    'attestations-v1',
+    'Reply once to a statement about you.',
+    '{"attestationId": text, "text": text}',
+  ),
+  w2bOperation(
+    'attestation.revoke',
+    'attestations-v1',
+    'Revoke a statement you signed; the revocation is permanent.',
+    '{"attestationId": text}',
+  ),
+  w2bOperation(
+    'adjudication.open',
+    'escrow-adjudicator-v1',
+    'Agree a private adjudicator and fund an escrow; both parties call with the same terms.',
+    '{"counterpartyId": text, "adjudicatorId": text, "escrowAmount": number, "fee": number, "consentCap": number, "funderId"?: text}',
+  ),
+  w2bOperation(
+    'adjudication.defend',
+    'escrow-adjudicator-v1',
+    'As a party, state your defence inside the hearing window.',
+    '{"adjudicationId": text}',
+  ),
+  w2bOperation(
+    'adjudication.decide',
+    'escrow-adjudicator-v1',
+    'As the adjudicator, allocate the escrow between the parties after the hearing window.',
+    '{"adjudicationId": text, "allocation": [{"partyId": text, "amount": number}], "fee"?: number}',
+  ),
+  w2bOperation(
+    'adjudication.enforce',
+    'escrow-adjudicator-v1',
+    'Pay out a decided escrow after the appeal window.',
+    '{"adjudicationId": text}',
+  ),
+  w2bOperation(
+    'commons.license',
+    'metered-access-v1',
+    'Take a metered licence to harvest a commons parcel.',
+    '{"parcelId"?: text, "quota"?: number}',
+  ),
+  w2bOperation(
+    'commons.harvest',
+    'regenerating-stock-v1',
+    'Harvest a commons stock under your licence; the stock regrows by its law, and collapses below its critical level.',
+    '{"parcelId"?: text, "effort"?: hours}',
+  ),
+  w2bOperation(
+    'commons.survey',
+    'regenerating-stock-v1',
+    'Survey a commons stock; the reading is yours to keep private or publish.',
+    '{"parcelId"?: text, "visibility"?: "private"|"public"}',
+  ),
+  w2bOperation(
+    'research.start',
+    'research-trials-v1',
+    'Start a production trial: a recipe law, a technique and substituted inputs you hold.',
+    '{"parentArtifactId": text, "lawId": text, "substitutions": [{"commodity": text, "quantity": number}], "technique"?: {"technique": number}}',
+  ),
+  w2bOperation(
+    'research.complete',
+    'research-trials-v1',
+    'Complete your trial: the inputs are used and the output enters your stock.',
+    '{"trialId": text, "quantity"?: number}',
+  ),
+  w2bOperation(
+    'invention.register',
+    'invention-registry-v1',
+    'Register the variant your completed trial proved; the fee goes to the town.',
+    '{"trialId": text, "secrecy"?: "public"|"secret"}',
+  ),
+  w2bOperation(
+    'knowledge.teach',
+    'knowledge-transfer-v1',
+    'Teach a registered variant you hold; both sides call with the same terms.',
+    '{"artifactId": text, "counterpartyId": text, "fee"?: number}',
+  ),
+  w2bOperation(
+    'knowledge.license',
+    'knowledge-transfer-v1',
+    'License an exact copy of a variant you hold; both sides call with the same terms.',
+    '{"artifactId": text, "counterpartyId": text, "fee"?: number}',
+  ),
+  w2bOperation(
+    'contacts.exchange',
+    'contact-book-v1',
+    'Exchange contacts face to face; both people call while at the same place.',
+    '{"otherId": text}',
+  ),
+  w2bOperation('contacts.list', 'contact-book-v1', 'Read your own contact book.', '{}'),
+  w2bOperation(
+    'introduction.propose',
+    'introductions-v1',
+    'Introduce two of your contacts to each other.',
+    '{"partyIds": [text, text], "factRefs"?: [text]}',
+  ),
+  w2bOperation(
+    'introduction.accept',
+    'introductions-v1',
+    'Accept an introduction; it takes effect when both parties accept.',
+    '{"introductionId": text}',
+  ),
+  w2bOperation(
+    'notice.post',
+    'place-notices-v1',
+    'Post a notice at the place you are in; only people present can read it.',
+    '{"body": text, "durationHours"?: number, "withContact"?: true}',
+  ),
+  w2bOperation(
+    'notice.withdraw',
+    'place-notices-v1',
+    'Withdraw a notice at a place you control (or your own at a place nobody controls).',
+    '{"noticeId": text}',
+  ),
+  w2bOperation('notice.read', 'place-notices-v1', 'Read the notices where you are.', '{}'),
+  w2bOperation(
+    'venue.open',
+    'custom-venue-v1',
+    'Open a venue of any kind you name on premises you hold; seats follow the floor area.',
+    '{"premisesId": text, "serviceLabel": text, "unitPrice": number, "venueId"?: text}',
+  ),
+  w2bOperation(
+    'venue.book',
+    'custom-venue-v1',
+    'Pay for a seat in a venue for a stay.',
+    '{"venueId": text, "stayMinutes"?: number, "seat"?: integer}',
+  ),
+  w2bOperation(
+    'bundle.publish',
+    'bundles-v1',
+    'Offer any combination of goods you stock plus a free-text service at one price, optionally with a prepaid use-card.',
+    '{"items": [{"commodity": text, "quantity": number}], "price": number, "serviceText"?: text, "enterpriseId"?: text, "card"?: {"uses": integer, "price": number, "validDays": number}}',
+  ),
+  w2bOperation(
+    'bundle.buy',
+    'bundles-v1',
+    'Buy a bundle: the goods come from the seller’s stock and the money goes to the seller.',
+    '{"bundleId": text, "quantity"?: integer}',
+  ),
+  w2bOperation(
+    'card.buy',
+    'bundles-v1',
+    'Buy the prepaid use-card a bundle offers; you pay now and redeem later.',
+    '{"bundleId": text}',
+  ),
+  w2bOperation(
+    'card.redeem',
+    'bundles-v1',
+    'Use your card: each use delivers the bundle’s goods.',
+    '{"cardId": text, "uses"?: integer}',
+  ),
+  w2bOperation(
+    'card.refund',
+    'bundles-v1',
+    'As the seller, refund the unused remainder of a card you sold.',
+    '{"cardId": text}',
+  ),
 ];
 
 /** The operations a manifest's enabled W1/W2a keys expose, in registry order. */
@@ -178,4 +368,20 @@ export function featureOperationNames(enabled: readonly string[]): readonly stri
   return names.length === 0
     ? ['standing-order.set', 'pledge.register', 'port.trade', 'attributes.reveal']
     : names;
+}
+
+/** The entry with the baseline description (no town context); a town uses `featureCommandToolFor`. */
+export const FEATURE_COMMAND_TOOL: OpenToolDefinition = featureCommandToolFor([]);
+
+/** Every feature key the manifest enabled, across the waves, in wave order. */
+export function manifestEnabledFeatures(manifest: {
+  readonly enabledW1Features?: readonly string[];
+  readonly enabledW2aFeatures?: readonly string[];
+  readonly enabledW2bFeatures?: readonly string[];
+}): readonly string[] {
+  return [
+    ...(manifest.enabledW1Features ?? []),
+    ...(manifest.enabledW2aFeatures ?? []),
+    ...(manifest.enabledW2bFeatures ?? []),
+  ];
 }

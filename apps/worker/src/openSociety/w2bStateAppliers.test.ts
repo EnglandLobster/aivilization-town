@@ -39,6 +39,7 @@ describe('W2b information-side state seam', () => {
       'introductions',
       'placeNotices',
       'encounters',
+      'insurance',
     ]);
     expect(registeredW2bStateFamilies()).toEqual([...W2B_STATE_FAMILIES]);
   });

@@ -5,6 +5,7 @@ import {
   COUNTY_V2_SUPPORTED_SIZES,
   countyTownV2DefinitionFor,
 } from '@aivilization/content/countyTown2024V2';
+import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -33,11 +34,18 @@ export const TOWN_V2_PROFILE = 'town-v2';
  * hand-assembled flags.
  */
 export const COUNTY_V2_PROFILE = 'county-v2';
+/**
+ * `county-town-2024-v2b` as a profile: the county-v2 profile on the definition that mounts every
+ * W2b clause and the commercial-freedom clause. `contactBook: false` founds the paired control arm
+ * (no contact book, no introductions) of the W2b single-factor experiment.
+ */
+export const COUNTY_V2B_PROFILE = 'county-v2b';
 const PROFILES = [
   TOWN_PROFILE,
   TOWN_INTERDEPENDENT_PROFILE,
   TOWN_V2_PROFILE,
   COUNTY_V2_PROFILE,
+  COUNTY_V2B_PROFILE,
 ] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
@@ -362,23 +370,30 @@ export function createTownManifest(
     >;
     readonly follow?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['follow']>;
     readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
+    /** county-v2b only: false founds the control arm without the contact book. Default on. */
+    readonly contactBook?: boolean;
   } = {},
 ) {
-  const { profile = TOWN_PROFILE, ...seed } = input;
+  const { profile = TOWN_PROFILE, contactBook, ...seed } = input;
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
+  if (contactBook !== undefined && profile !== COUNTY_V2B_PROFILE)
+    throw Error('contact-book-option-requires-county-v2b');
+  const countySize = (seed.count ??
+    COUNTY_V2_SUPPORTED_SIZES[0]) as (typeof COUNTY_V2_SUPPORTED_SIZES)[number];
   const profileDefinition =
     profile === COUNTY_V2_PROFILE
-      ? countyTownV2DefinitionFor(
-          (seed.count ??
-            COUNTY_V2_SUPPORTED_SIZES[0]) as (typeof COUNTY_V2_SUPPORTED_SIZES)[number],
-          seed.seed ?? COUNTY_V2_DEFAULT_SEED,
-        )
-      : undefined;
+      ? countyTownV2DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
+      : profile === COUNTY_V2B_PROFILE
+        ? countyTownV2bDefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED, {
+            contactBook: contactBook !== false,
+          })
+        : undefined;
+  const county = profile === COUNTY_V2_PROFILE || profile === COUNTY_V2B_PROFILE;
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
-    ...(profile === COUNTY_V2_PROFILE ? COUNTY_V2_COMMERCE : {}),
+    ...(county ? COUNTY_V2_COMMERCE : {}),
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
       : {}),

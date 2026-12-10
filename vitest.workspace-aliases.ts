@@ -28,6 +28,9 @@ export const workspaceAliases = {
     new URL('packages/agent-runtime/src/index.ts', workspaceRoot),
   ),
   '@aivilization/api': fileURLToPath(new URL('apps/api/src/index.ts', workspaceRoot)),
+  '@aivilization/content/countyTown2024V2b': fileURLToPath(
+    new URL('packages/content/src/countyTown2024V2b/index.ts', workspaceRoot),
+  ),
   '@aivilization/content/countyTown2024V2': fileURLToPath(
     new URL('packages/content/src/countyTown2024V2/index.ts', workspaceRoot),
   ),

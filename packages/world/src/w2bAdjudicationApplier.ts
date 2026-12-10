@@ -90,6 +90,18 @@ export function applyW2bAdjudicationEvent(
   let nextProjection = projection;
   switch (event.type) {
     case 'AdjudicationOpened':
+      // The escrow leaves circulation here when the opening fact funds it (it returns once, at
+      // enforcement); an opening without funding refers to an escrow funded before this fact.
+      for (const line of payload.escrowFunding ?? []) {
+        if (!(line.amount > 0)) throw new Error('w2b-adjudication-escrow-amount');
+        nextProjection = creditParty(nextProjection, line.partyId, -line.amount);
+        if ((nextProjection.agents[line.partyId]?.balance ?? 0) < -1e-9)
+          throw new Error(`w2b-adjudication-escrow-overdrawn:${line.partyId}`);
+        nextProjection = {
+          ...nextProjection,
+          moneySupply: nextProjection.moneySupply - line.amount,
+        };
+      }
       nextState = {
         ...base,
         termsId: payload.termsId,
@@ -145,7 +157,18 @@ export function applyW2bAdjudicationEvent(
       return undefined;
   }
   adjudications[payload.adjudicationId] = nextState;
-  const state: W2bProjectionState = { ...sidecar, adjudications };
+  const state: W2bProjectionState = {
+    ...sidecar,
+    adjudications,
+    ...(payload.record === undefined
+      ? {}
+      : {
+          adjudicationLedger: {
+            ...(sidecar.adjudicationLedger ?? {}),
+            [payload.adjudicationId]: structuredClone(payload.record),
+          },
+        }),
+  };
   return writeW2bProjection(nextProjection, state);
 }
 

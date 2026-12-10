@@ -920,18 +920,22 @@ function visitorSchedule(n: CountyV2Size, seed: string): CountyV2Visitor[] {
 export function countyV2OpeningOfDefinition(
   definition: TownDefinition,
 ): CountyV2Opening | undefined {
-  if (
-    definition.id !== COUNTY_V2_DEFINITION_ID &&
-    !definition.id.startsWith(`${COUNTY_V2_DEFINITION_ID}:n`)
-  )
+  // `county-town-2024-v2b` is the same opening with the W2b clauses mounted (and its control arm
+  // without the contact book): read its size and seed exactly as the v2 id's.
+  const v2b = `${COUNTY_V2_DEFINITION_ID}b`;
+  const id =
+    definition.id === v2b || definition.id.startsWith(`${v2b}:`)
+      ? `${COUNTY_V2_DEFINITION_ID}${definition.id.slice(v2b.length).replace(/:no-contact-book$/u, '')}`
+      : definition.id;
+  if (id !== COUNTY_V2_DEFINITION_ID && !id.startsWith(`${COUNTY_V2_DEFINITION_ID}:n`))
     return undefined;
   const population = definition.founding.population;
   if (population.kind !== 'explicit')
     throw new Error('county-v2-definition-population-not-explicit');
   const n = population.residents.length;
   let seed = COUNTY_V2_DEFAULT_SEED;
-  if (definition.id !== COUNTY_V2_DEFINITION_ID) {
-    const match = /^county-town-2024-v2:n(\d+):(.+)$/u.exec(definition.id);
+  if (id !== COUNTY_V2_DEFINITION_ID) {
+    const match = /^county-town-2024-v2:n(\d+):(.+)$/u.exec(id);
     if (match === null || Number(match[1]) !== n || match[2] === undefined)
       throw new Error(`county-v2-definition-mismatch:${definition.id}`);
     seed = match[2];

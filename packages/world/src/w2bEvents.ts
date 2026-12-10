@@ -12,14 +12,14 @@
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
-import type { BopV3Flow, StatisticsPublication } from '@aivilization/economy';
+import type { BopV3Flow, InsurancePolicy, StatisticsPublication } from '@aivilization/economy';
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
 import type { NaturalStockSurvey } from '@aivilization/economy';
 import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilization/premises';
 import type { ResearchSubstitution, ResearchTrialSetting } from '@aivilization/materials';
 import type { LossFact } from '@aivilization/materials';
 import type { MasteryReading } from '@aivilization/society';
-import type { AdjudicationDecision } from '@aivilization/authority';
+import type { AdjudicationDecision, AdjudicationRecord } from '@aivilization/authority';
 import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
 
 /** One publication of a method's monthly statistics. */
@@ -54,6 +54,8 @@ export type InsurancePolicyIssuedPayload = {
   readonly premium: number;
   readonly bopFlow: BopV3Flow;
   readonly at: number;
+  /** The issued policy's terms, so a claim can be decided from committed facts (additive). */
+  readonly policy?: InsurancePolicy;
 };
 
 /** A claim was paid from the port, with the boundary flow that moved the money. */
@@ -86,6 +88,13 @@ export type AdjudicationEventPayload = {
   readonly decision?: AdjudicationDecision;
   readonly courtCaseId?: string;
   readonly reason?: string;
+  /** The procedure's record after this fact, so the next decision reads committed state (additive). */
+  readonly record?: AdjudicationRecord;
+  /**
+   * On opening only: who funded the escrow and how much. The amount leaves circulation here and
+   * returns exactly once at enforcement (additive; absent means funded before this fact).
+   */
+  readonly escrowFunding?: readonly { readonly partyId: string; readonly amount: number }[];
 };
 
 /** The information-side attestation fact, as ordinary data. */

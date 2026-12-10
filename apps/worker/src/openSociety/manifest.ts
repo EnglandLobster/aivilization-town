@@ -71,6 +71,8 @@ import { materialsPolicyOf } from './materialPolicy';
 import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
+import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
+import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
 import {
@@ -1224,6 +1226,7 @@ export function createOpenSocietyManifest(input: {
       }),
     );
   world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
+  world = foundW2bWorldSlices(world, definition);
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
@@ -1285,6 +1288,9 @@ export function createOpenSocietyManifest(input: {
     ...(enabledW2aFeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledW2aFeatures: enabledW2aFeaturesOfDefinition(definition) }),
+    ...(enabledW2bFeaturesOfDefinition(definition).length === 0
+      ? {}
+      : { enabledW2bFeatures: enabledW2bFeaturesOfDefinition(definition) }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
       : {}),

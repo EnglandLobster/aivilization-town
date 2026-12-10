@@ -79,6 +79,7 @@ import type { W2aFeatureKey } from './featureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
+import type { W2bEnabledFeature } from './w2bFeatureSelection';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 /**
@@ -127,6 +128,11 @@ export type OpenSocietyManifest = {
    * definition carries `w2`; absent keeps every v0 and county-v1 manifest byte identical.
    */
   readonly enabledW2aFeatures?: readonly W2aFeatureKey[];
+  /**
+   * The W2b features (and the two commercial-freedom keys) a definition's `w2b` clauses enable.
+   * Present only when a definition carries `w2b`; absent keeps every earlier manifest identical.
+   */
+  readonly enabledW2bFeatures?: readonly W2bEnabledFeature[];
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;

@@ -61,6 +61,13 @@ export function applyW2bCommonsEvent(
           },
         };
       } else next = { ...commons, stock };
+      next = {
+        ...next,
+        settledAt: {
+          ...(commons.settledAt ?? {}),
+          [`${payload.parcelId}/${payload.commodity}`]: payload.at,
+        },
+      };
       break;
     }
     case 'NaturalStockSurveyed': {

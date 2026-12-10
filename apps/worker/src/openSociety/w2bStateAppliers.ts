@@ -17,6 +17,7 @@ import { applyContactsStateEvent } from './contacts/contactsState';
 import { applyIntroductionsStateEvent } from './contacts/introductionsState';
 import { applyPlaceNoticesStateEvent } from './placeNotices/placeNoticesState';
 import { applyEncounterRecallStateEvent } from './nearby/encounterRecall';
+import { applyInsuranceFamilyEvent } from './insurance/state';
 
 /** The information-side families the worker folds. */
 export const W2B_STATE_FAMILIES = [
@@ -26,6 +27,7 @@ export const W2B_STATE_FAMILIES = [
   'introductions',
   'placeNotices',
   'encounters',
+  'insurance',
 ] as const;
 export type W2bStateFamily = (typeof W2B_STATE_FAMILIES)[number];
 
@@ -88,3 +90,5 @@ export function registeredW2bStateFamilies(): readonly W2bStateFamily[] {
 
 // The block-3 families register once when state.ts imports this registry; no other call point.
 registerW2bBlock3StateAppliers();
+// The insurance book: committed policies, claims and loss facts for `insurance.claim`.
+registerW2bStateApplier('insurance', applyInsuranceFamilyEvent);

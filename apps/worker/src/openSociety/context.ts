@@ -21,7 +21,7 @@ import { createWorldDecisionContextFromProjection } from '../worldDecisionContex
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
-import { enabledFeatureOperations } from './featureCommandTool';
+import { enabledFeatureOperations, manifestEnabledFeatures } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
@@ -172,10 +172,7 @@ export function buildOpenResidentContext(
     // `encounter-recall-v1`: the resident's own bounded memory, shown only in its own self block.
     ...(selfFragments.length === 0 ? {} : { encounterRecall: selfFragments }),
   };
-  const featureEnabled = [
-    ...(manifest.enabledW1Features ?? []),
-    ...(manifest.enabledW2aFeatures ?? []),
-  ];
+  const featureEnabled = manifestEnabledFeatures(manifest);
   const featureOperations =
     featureEnabled.length === 0
       ? undefined
@@ -183,6 +180,7 @@ export function buildOpenResidentContext(
           name: operation.name,
           with: `town feature ${operation.name}`,
           description: operation.description,
+          ...(operation.payload === undefined ? {} : { payload: operation.payload }),
         }));
   const context = {
     ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),

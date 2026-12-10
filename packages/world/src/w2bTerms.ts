@@ -37,6 +37,28 @@ import {
   type NaturalStockTerms,
 } from '@aivilization/premises';
 import { assertCraftMasteryTerms, type CraftMasteryTerms } from '@aivilization/society';
+import { assertCommerceFreedomTerms, type CommerceFreedomTerms } from './w2bCommerceTerms';
+
+/**
+ * The W2b keys whose contract lives outside `world` (information side) or is a read-side
+ * publication: a definition carries their clause as data, `world` checks only that each clause names
+ * its own key, and the worker validates the content with the owning package.
+ */
+export const W2B_INFORMATION_CLAUSE_KEYS = [
+  'society-report-v1',
+  'attestations-v1',
+  'condition-sources-v2',
+  'scoped-visibility-v1',
+  'invention-registry-v1',
+  'contact-book-v1',
+  'introductions-v1',
+  'place-notices-v1',
+  'encounter-recall-v1',
+] as const;
+export type W2bInformationClauseKey = (typeof W2B_INFORMATION_CLAUSE_KEYS)[number];
+export type W2bInformationClauses = Readonly<
+  Partial<Record<W2bInformationClauseKey, Readonly<Record<string, unknown>>>>
+>;
 
 /**
  * The W2b definition clauses. `society-report-v1` has no clause: it is a read-side publication
@@ -54,6 +76,10 @@ export type W2bTerms = {
   readonly regeneratingStock?: RegeneratingStockTerms;
   readonly naturalStock?: NaturalStockTerms;
   readonly meteredAccess?: MeteredAccessTerms;
+  /** Clauses of the information-side and read-side keys, as data (see the key list above). */
+  readonly information?: W2bInformationClauses;
+  /** Custom venues and bundles with prepaid cards (commercial freedom). */
+  readonly commerce?: CommerceFreedomTerms;
 };
 
 const W2B_KEYS = [
@@ -68,6 +94,8 @@ const W2B_KEYS = [
   'regeneratingStock',
   'naturalStock',
   'meteredAccess',
+  'information',
+  'commerce',
 ] as const satisfies readonly (keyof W2bTerms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -108,6 +136,21 @@ export function assertW2bTerms(terms: W2bTerms): void {
     part('naturalStock', () => assertNaturalStockTerms(terms.naturalStock!));
   if (terms.meteredAccess !== undefined)
     part('meteredAccess', () => assertMeteredAccessTerms(terms.meteredAccess!));
+  if (terms.information !== undefined)
+    part('information', () => assertW2bInformationClauses(terms.information!));
+  if (terms.commerce !== undefined)
+    part('commerce', () => assertCommerceFreedomTerms(terms.commerce!));
+}
+
+/** Each information clause is a record that names its own key (`feature` or `version`). */
+function assertW2bInformationClauses(clauses: W2bInformationClauses): void {
+  if (!isRecord(clauses)) throw new Error('shape');
+  for (const [key, clause] of Object.entries(clauses)) {
+    if (!(W2B_INFORMATION_CLAUSE_KEYS as readonly string[]).includes(key))
+      throw new Error(`unknown:${key}`);
+    if (!isRecord(clause) || (clause['feature'] !== key && clause['version'] !== key))
+      throw new Error(`clause:${key}`);
+  }
 }
 
 /** Every good name the W2b clauses introduce, for the definition's cross-part check. */

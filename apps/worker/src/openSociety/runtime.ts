@@ -8,7 +8,13 @@ import {
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
-import { FEATURE_COMMAND_TOOL, FEATURE_OPERATIONS } from './featureCommandTool';
+import {
+  enabledFeatureOperations,
+  FEATURE_OPERATIONS,
+  featureCommandToolFor,
+  manifestEnabledFeatures,
+} from './featureCommandTool';
+import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
@@ -26,6 +32,7 @@ import {
   isBatch4FeatureOperation,
   runBatch4FeatureOperation,
   type Batch4FeatureOperation,
+  type FeatureOperationOutcome,
 } from './featureOperations';
 import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
@@ -743,11 +750,10 @@ export class OpenSocietyRuntime {
   }
   /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
-    const enabled =
-      (this.manifest.enabledW1Features?.length ?? 0) +
-        (this.manifest.enabledW2aFeatures?.length ?? 0) >
-      0;
-    return enabled ? [...OPEN_SOCIETY_TOOLS, FEATURE_COMMAND_TOOL] : OPEN_SOCIETY_TOOLS;
+    const enabled = manifestEnabledFeatures(this.manifest);
+    return enabled.length > 0
+      ? [...OPEN_SOCIETY_TOOLS, featureCommandToolFor(enabled)]
+      : OPEN_SOCIETY_TOOLS;
   }
   discover(query = '') {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -2918,6 +2924,24 @@ export class OpenSocietyRuntime {
       }
     }
     const w1 = this.manifest.enabledW1Features ?? [];
+    // `list`: every operation this town enabled, with its payload; a town with none has no entry.
+    if (operation === 'list') {
+      const enabled = manifestEnabledFeatures(this.manifest);
+      if (enabled.length === 0) return this.failure('feature-not-enabled');
+      return {
+        ok: true,
+        data: {
+          operations: enabledFeatureOperations(enabled).map((entry) => ({
+            name: entry.name,
+            feature: entry.feature,
+            description: entry.description,
+            ...(entry.payload === undefined ? {} : { payload: entry.payload }),
+          })),
+        },
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
+    }
     if (operation === 'standing-order.set') {
       if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');
       return this.w1Command({
@@ -3176,6 +3200,25 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
+    if (isW2bFeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      if (entry === undefined || !manifestEnabledFeatures(this.manifest).includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runW2bFeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
+        fingerprint,
+      );
+    }
     return this.failure(`feature-operation-not-wired:${operation}`);
   }
   /**
@@ -3190,16 +3233,31 @@ export class OpenSocietyRuntime {
     payload: Readonly<Record<string, unknown>>,
     fingerprint: string,
   ): OpenToolResult {
-    let outcome;
+    return this.featureOutcome(
+      actorId,
+      requestId,
+      () =>
+        runBatch4FeatureOperation(operation, {
+          state: this.state,
+          manifest: this.manifest,
+          definition: this.townDefinition,
+          actorId,
+          requestId,
+          payload,
+        }),
+      fingerprint,
+    );
+  }
+  /** One feature operation's outcome: a refusal, a read, or one commit under the entry's fingerprint. */
+  private featureOutcome(
+    actorId: string,
+    requestId: string,
+    run: () => FeatureOperationOutcome,
+    fingerprint: string,
+  ): OpenToolResult {
+    let outcome: FeatureOperationOutcome;
     try {
-      outcome = runBatch4FeatureOperation(operation, {
-        state: this.state,
-        manifest: this.manifest,
-        definition: this.townDefinition,
-        actorId,
-        requestId,
-        payload,
-      });
+      outcome = run();
     } catch (error) {
       return this.failure(error instanceof Error ? error.message : 'feature-operation-failed');
     }

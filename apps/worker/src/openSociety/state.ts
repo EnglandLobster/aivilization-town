@@ -23,6 +23,7 @@ import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
 import { applyW2bStateEvent } from './w2bStateAppliers';
+import { initialW2bState } from './w2bFounding';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
@@ -132,6 +133,11 @@ export function normalizeOpenSocietyState(
     next.w1 === undefined
   )
     next = { ...next, w1: initialW1State(manifest) };
+  // Likewise a W2b town's information-side state starts at the manifest's opening book.
+  if (next.w2b === undefined) {
+    const w2b = initialW2bState(manifest);
+    if (w2b !== undefined) next = { ...next, w2b };
+  }
   // A W1 snapshot written before the port's day roll kept a bare `portUsage`: it is the usage of
   // the snapshot's own simulated day, and the next trade's day roll decides from there.
   if (next.w1 !== undefined && (next.w1 as Partial<OpenSocietyW1State>).portDay === undefined) {
@@ -246,6 +252,12 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.enabledW1Features === undefined || manifest.enabledW1Features.length === 0
       ? {}
       : { w1: initialW1State(manifest) }),
+    // W2b information side: seeded from the manifest only when a W2b information feature is on;
+    // every other town keeps `w2b` absent and its bytes unchanged.
+    ...(() => {
+      const w2b = initialW2bState(manifest);
+      return w2b === undefined ? {} : { w2b };
+    })(),
     ...(() => {
       const lifeCourse = initialLifeCourseStateFor(manifest);
       return lifeCourse === undefined ? {} : { lifeCourse };

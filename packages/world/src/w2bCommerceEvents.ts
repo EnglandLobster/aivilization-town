@@ -1,0 +1,95 @@
+/**
+ * Commercial-freedom facts (owner decision, W2b integration): a custom venue of any free-text kind
+ * and freely composed bundles with prepaid use-cards, as committed world events.
+ *
+ * The commerce package owns the invariants (`customVenue.ts`, `bundles.ts`); these payloads carry
+ * what a decision fixed, so a replay never decides again. Every money movement is one balanced
+ * domestic transaction inside the payload; every good moves from a named holder to a named holder.
+ */
+import type { AccountingTransaction } from '@aivilization/economy';
+import type {
+  Bundle,
+  BundleItem,
+  BundleParty,
+  CardRedemption,
+  CustomVenue,
+  PrepaidCard,
+  VenueBooking,
+  VenueRecovery,
+} from '@aivilization/commerce';
+
+export type CustomVenueOpenedPayload = {
+  readonly venue: CustomVenue;
+  /** Who is paid for a session: the opener, or the enterprise that holds the premises. */
+  readonly payee: BundleParty;
+};
+
+export type CustomVenueSessionBookedPayload = {
+  readonly booking: VenueBooking;
+  readonly recovery: VenueRecovery;
+  readonly transaction: AccountingTransaction;
+};
+
+/** Optional use-card terms a seller attaches to a bundle offer. */
+export type BundleCardOffer = {
+  readonly totalUses: number;
+  readonly price: number;
+  readonly validityMs: number;
+};
+
+export type BundlePublishedPayload = {
+  readonly bundle: Bundle;
+  readonly card?: BundleCardOffer;
+};
+
+export type BundleSoldPayload = {
+  readonly saleId: string;
+  readonly bundleId: string;
+  readonly buyerId: string;
+  readonly quantity: number;
+  readonly deliveries: readonly BundleItem[];
+  readonly serviceText: string;
+  readonly transaction: AccountingTransaction;
+  readonly at: number;
+};
+
+export type PrepaidCardIssuedPayload = {
+  readonly card: PrepaidCard;
+  readonly bundleId: string;
+  readonly transaction: AccountingTransaction;
+};
+
+export type PrepaidCardRedeemedPayload = {
+  readonly redemption: CardRedemption;
+  readonly bundleId: string;
+  /** The bundle's goods for the redeemed uses, moved from the seller to the card holder. */
+  readonly deliveries: readonly BundleItem[];
+};
+
+export type PrepaidCardRefundedPayload = {
+  readonly cardId: string;
+  readonly at: number;
+  /** Absent when nothing remained to refund. */
+  readonly transaction?: AccountingTransaction;
+};
+
+export const W2B_COMMERCE_EVENT_TYPES = [
+  'CustomVenueOpened',
+  'CustomVenueSessionBooked',
+  'BundlePublished',
+  'BundleSold',
+  'PrepaidCardIssued',
+  'PrepaidCardRedeemed',
+  'PrepaidCardRefunded',
+] as const;
+export type W2bCommerceEventType = (typeof W2B_COMMERCE_EVENT_TYPES)[number];
+
+export type W2BCommerceEventPayloadByType = {
+  readonly CustomVenueOpened: CustomVenueOpenedPayload;
+  readonly CustomVenueSessionBooked: CustomVenueSessionBookedPayload;
+  readonly BundlePublished: BundlePublishedPayload;
+  readonly BundleSold: BundleSoldPayload;
+  readonly PrepaidCardIssued: PrepaidCardIssuedPayload;
+  readonly PrepaidCardRedeemed: PrepaidCardRedeemedPayload;
+  readonly PrepaidCardRefunded: PrepaidCardRefundedPayload;
+};

@@ -137,7 +137,7 @@ function termsDigest(value: unknown): string {
 }
 
 /** Envelopes for one commit's world events, numbered after the committed sequence. */
-function envelopes(
+export function envelopes(
   context: FeatureOperationContext,
   facts: readonly { readonly type: string; readonly payload: unknown }[],
 ): WorldEvent[] {
@@ -156,7 +156,10 @@ function envelopes(
 }
 
 /** Renumbers handler-built events after the committed sequence, keeping their content. */
-function sequenced(context: FeatureOperationContext, events: readonly WorldEvent[]): WorldEvent[] {
+export function sequenced(
+  context: FeatureOperationContext,
+  events: readonly WorldEvent[],
+): WorldEvent[] {
   return events.map((event, index) => ({
     ...event,
     sequence: context.state.worldSequence + 1 + index,
@@ -167,9 +170,9 @@ function sequenced(context: FeatureOperationContext, events: readonly WorldEvent
  * The consent gate of a two-party act. Returns `ready` with both consents when the counterparty
  * already consented to these exact terms; otherwise the commit that records the caller's consent.
  */
-function consentGate(
+export function consentGate(
   context: FeatureOperationContext,
-  operation: Batch4FeatureOperation,
+  operation: string,
   counterpartyId: string,
   terms: unknown,
 ):
@@ -201,7 +204,7 @@ function consentGate(
 }
 
 /** The effects entry that consumes both consents of a performed two-party act. */
-function consumed(
+export function consumed(
   own: FeatureConsent,
   other: FeatureConsent,
   state: OpenSocietyState,

@@ -667,7 +667,7 @@ function reportPeriod(context: FeatureOperationContext): FeatureOperationOutcome
     (!Array.isArray(enterpriseIds) || !enterpriseIds.every(isName))
   )
     return refuse('report-period:enterprise-ids');
-  for (const id of (enterpriseIds ?? []) as string[]) {
+  for (const id of enterpriseIds ?? []) {
     const enterprise = context.state.world.enterprises[id];
     if (enterprise === undefined || enterprise.ownerAgentId !== context.actorId)
       return refuse(`report-not-authorized:enterprise:${id}`);

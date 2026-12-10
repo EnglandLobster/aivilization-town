@@ -38,6 +38,7 @@ export * from './wasteStockFlow';
 
 export * from './householdDurables';
 
-// W2b Wave 0 contracts: research trials and loss facts.
+// W2b contracts and research decision: research trials and loss facts.
 export * from './researchTrials';
+export * from './researchTrialDecision';
 export * from './lossFacts';

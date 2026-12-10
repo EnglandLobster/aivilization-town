@@ -10,3 +10,6 @@
  */
 export * from './inventionRegistry';
 export * from './knowledgeTransfer';
+export * from './registry';
+export * from './lineage';
+export * from './transfer';

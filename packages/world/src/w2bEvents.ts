@@ -11,6 +11,7 @@
  * default, so an old snapshot reading a newer journal never has to guess (AGENTS.md §4).
  */
 import type { EventEnvelope } from '@aivilization/sim-core';
+import type { AccountingTransaction } from '@aivilization/economy';
 import type { BopV3Flow, StatisticsPublication } from '@aivilization/economy';
 import type { HazardKind, HazardSeverityBand } from '@aivilization/premises';
 import type { NaturalStockSurvey } from '@aivilization/economy';
@@ -133,6 +134,11 @@ export type ResearchTrialCompletedPayload = {
 /** An artifact registration, or its refusal with a stable reason. */
 export type InventionRegisteredPayload = {
   readonly record: InventionRecord;
+  /**
+   * W2b-2 additive field: the registration fee, as a balanced transfer from the registrant to the
+   * treasury. Absent means no fee was charged (a refused review never reaches this payload).
+   */
+  readonly transaction?: AccountingTransaction;
 };
 
 export type InventionRegistrationRefusedPayload = {
@@ -155,12 +161,16 @@ export type MasteryTierAdvancedPayload = {
   readonly fromTier: string;
   readonly toTier: string;
   readonly mastery: number;
+  /** W2b-2 additive field: the new tier's floor, so replay needs no definition lookup. */
+  readonly floor?: number;
   readonly at: number;
 };
 
 /** A copy fixed by a transfer; its technique values are the committed facts replay reads. */
 export type KnowledgeTransferredPayload = {
   readonly copy: KnowledgeCopy;
+  /** The teaching fee, a balanced transfer; absent means the teaching was unpaid. */
+  readonly transaction?: AccountingTransaction;
 };
 
 export type KnowledgeLicenseGrantedPayload = {
@@ -169,6 +179,8 @@ export type KnowledgeLicenseGrantedPayload = {
   readonly holderId: string;
   readonly fee: number;
   readonly at: number;
+  /** The licence fee, a balanced transfer; absent means the licence was free. */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** Natural stock settles only by law and committed harvests; a survey is the reading fact. */

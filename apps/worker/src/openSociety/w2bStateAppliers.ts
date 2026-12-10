@@ -11,16 +11,29 @@
  * carries a W2b state, so a legacy town's snapshot bytes are unchanged.
  */
 import type { WorldEvent } from '@aivilization/world';
+import { applyContactsStateEvent } from './contacts/contactsState';
+import { applyIntroductionsStateEvent } from './contacts/introductionsState';
+import { applyPlaceNoticesStateEvent } from './placeNotices/placeNoticesState';
+import { applyEncounterRecallStateEvent } from './nearby/encounterRecall';
 
-/** The five information-side families the worker folds. */
+/** The information-side families the worker folds. */
 export const W2B_STATE_FAMILIES = [
   'attestations',
   'scopedVisibility',
   'contacts',
   'introductions',
   'placeNotices',
+  'encounters',
 ] as const;
 export type W2bStateFamily = (typeof W2B_STATE_FAMILIES)[number];
+
+/** The W2b block-3 information families, registered by this module (D2 blocks register their own). */
+export function registerW2bBlock3StateAppliers(): void {
+  registerW2bStateApplier('contacts', applyContactsStateEvent);
+  registerW2bStateApplier('introductions', applyIntroductionsStateEvent);
+  registerW2bStateApplier('placeNotices', applyPlaceNoticesStateEvent);
+  registerW2bStateApplier('encounters', applyEncounterRecallStateEvent);
+}
 
 /** One family's own fold; the shape is owned by the family module, not by this registry. */
 export type W2bFamilyState = Readonly<Record<string, unknown>>;
@@ -61,7 +74,10 @@ export function applyW2bStateEvent(
   return next;
 }
 
-/** The registered families, in order; Wave 0 registers none. */
+/** The registered families, in order; a town with no W2b feature registers none. */
 export function registeredW2bStateFamilies(): readonly W2bStateFamily[] {
   return registered.map((entry) => entry.family);
 }
+
+// The block-3 families register once when state.ts imports this registry; no other call point.
+registerW2bBlock3StateAppliers();

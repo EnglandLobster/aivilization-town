@@ -1,6 +1,13 @@
 /**
- * Wave 0 placeholder for `introductions-v1` in `county-town-2024-v2b`.
- *
- * The owning W2b track fills the clause here; v0, county v1 and county v2 are never edited.
+ * `introductions-v1` for `county-town-2024-v2b`: an introduction cites at least one committed fact
+ * and only mutual acceptance writes the two contact edges.
  */
-export const INTRODUCTIONS_CLAUSE = { feature: 'introductions-v1' } as const;
+export type IntroductionsClause = {
+  readonly feature: 'introductions-v1';
+  readonly requireFactRefs: boolean;
+};
+
+export const INTRODUCTIONS_CLAUSE: IntroductionsClause = {
+  feature: 'introductions-v1',
+  requireFactRefs: true,
+};

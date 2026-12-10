@@ -16,6 +16,7 @@ import type {
 import { numberArg, pageItems, stringArg, stringArrayArg, ToolRefusal } from './arguments';
 import { digest } from './journal';
 import { messageWakeAt } from './attention';
+import { assertDirectMessageReachable } from './communicationTools';
 import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
 import { placeReadEffects } from './publicRegistries';
 
@@ -165,6 +166,9 @@ export function executeInformationTool(input: {
         throw new ToolRefusal('recipient-deceased');
       if (communicationBlocked(state.communication, stringArg(args, 'recipientId'), actorId))
         throw new ToolRefusal('communication-blocked');
+      // `contact-book-v1`: the one send gate. Absent state means the feature is off, so the old
+      // semantics and bytes are untouched; a refusal is a structured fact and changes no money.
+      assertDirectMessageReachable(state, actorId, stringArg(args, 'recipientId'));
       command = {
         type: 'message.send',
         id: `msg-${digest([actorId, requestId]).slice(0, 24)}`,

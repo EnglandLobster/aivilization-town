@@ -85,5 +85,6 @@ export * from './attributes/attributeExperience';
 
 export * from './exposure';
 
-// W2b Wave 0 contract: craft mastery inside a certificate tier.
+// W2b contract and monthly law: craft mastery inside a certificate tier.
 export * from './mastery';
+export * from './mastery/index';

@@ -21,7 +21,7 @@ import {
   type LifeCourseTerms,
   type PregnancyRecord,
 } from '@aivilization/society';
-import { countyV2OpeningOfDefinition } from '@aivilization/content/countyTown2024V2';
+import { countyOpeningOfDefinition } from './countyV2Founding';
 import type { OpenSocietyManifest } from './types';
 import { seedLifeCourseResident } from './lifeCourseV2/ledger';
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
@@ -50,7 +50,7 @@ export function initialLifeCourseStateFor(
   const policy = lifeCourseV2PolicyOf(definition);
   if (policy === undefined) return undefined;
   let state = initialLifeCourseState(policy.terms, policy.aging);
-  const opening = countyV2OpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   if (opening === undefined) return state;
   const at = manifest.initialWorld.clock.now;
   for (const resident of [...opening.residents].sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
@@ -91,7 +91,7 @@ export function initialLifeCourseStateFor(
 export function openingAgeDays(manifest: OpenSocietyManifest): Readonly<Record<string, number>> {
   const definition = manifest.townDefinition;
   if (definition === undefined) return {};
-  const opening = countyV2OpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   if (opening === undefined) return {};
   return Object.fromEntries(opening.residents.map((resident) => [resident.id, resident.ageDays]));
 }

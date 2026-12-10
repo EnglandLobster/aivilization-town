@@ -8,7 +8,11 @@
  */
 import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '../countyTown2024V2';
+import {
+  COUNTY_V2_DEFAULT_SEED,
+  countyTownV2Opening,
+  type CountyV2Size,
+} from '../countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '../countyTown2024V2b';
 import { COUNTY_V3_W3 } from './w3';
 
@@ -42,6 +46,35 @@ function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'
   };
 }
 
+/**
+ * Every opening firm's own place is a workplace (W3.F; W2b county soak P2-3). The v2 place types of
+ * shops and eateries carry no `work` affinity, so a firm sited there (a noodle shop, a canteen) had
+ * no place its own staff could work at and the runtime pointed its cook to the nearest workshop.
+ * The v3 terms add `work` to exactly the place types an opening firm occupies; v2 and v2b terms are
+ * unchanged.
+ */
+function openingFirmsWorkWhereTheyStand(
+  base: TownDefinition,
+  n: CountyV3Size,
+  seed: string,
+): Partial<Pick<TownDefinition, 'spatial'>> {
+  const spatial = base.spatial;
+  if (spatial.layout !== 'explicit-areas') return {};
+  const firmPlaces = new Set(countyTownV2Opening(n, seed).enterprises.map((firm) => firm.placeId));
+  const firmTypes = new Set(
+    spatial.places.filter((place) => firmPlaces.has(place.locationId)).map((place) => place.type),
+  );
+  const placeTypes = Object.fromEntries(
+    Object.entries(spatial.placeTypes).map(([type, terms]) => [
+      type,
+      firmTypes.has(type) && !terms.activityAffinities.includes('work')
+        ? { ...terms, activityAffinities: [...terms.activityAffinities, 'work'] }
+        : terms,
+    ]),
+  );
+  return { spatial: { ...spatial, placeTypes } };
+}
+
 /** The v3 definition for one opening: v2b plus the W3 part. */
 export function countyTownV3DefinitionFor(
   n: CountyV3Size,
@@ -50,7 +83,13 @@ export function countyTownV3DefinitionFor(
   const base = countyTownV2bDefinitionFor(n, seed);
   const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
   const id = `${COUNTY_V3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
-  return deepFreeze({ ...base, id, ...publishedTariffNetwork(base), w3: COUNTY_V3_W3 });
+  return deepFreeze({
+    ...base,
+    id,
+    ...publishedTariffNetwork(base),
+    ...openingFirmsWorkWhereTheyStand(base, n, seed),
+    w3: COUNTY_V3_W3,
+  });
 }
 
 /** The canonical slice: N=150, default seed. */

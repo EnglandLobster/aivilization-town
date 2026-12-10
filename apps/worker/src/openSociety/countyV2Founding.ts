@@ -18,6 +18,15 @@ import {
   countyV2OpeningOfDefinition,
   type CountyV2Opening,
 } from '@aivilization/content/countyTown2024V2';
+import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
+
+/**
+ * The county opening a definition was founded on: the v2 reader (v2, v2b and their arms) or the v3
+ * reader (`county-town-2024-v3`, the same opening under the W3 id). Every other definition has none.
+ */
+export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2Opening | undefined {
+  return countyV2OpeningOfDefinition(definition) ?? countyV3OpeningOfDefinition(definition);
+}
 
 export type CountyV2FoundingSeed = {
   readonly opening: CountyV2Opening;
@@ -34,7 +43,7 @@ export function countyV2FoundingSeed(
   definition: TownDefinition | undefined,
 ): CountyV2FoundingSeed | undefined {
   if (definition === undefined) return undefined;
-  const opening = countyV2OpeningOfDefinition(definition);
+  const opening = countyOpeningOfDefinition(definition);
   if (opening === undefined) return undefined;
   const result = applyCountyV2Founding(opening);
   return {

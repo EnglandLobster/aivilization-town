@@ -45,8 +45,7 @@ import {
   type TownDefinition,
   type WorldEvent,
 } from '@aivilization/world';
-import { countyV2OpeningOfDefinition } from '@aivilization/content/countyTown2024V2';
-import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
+import { countyOpeningOfDefinition } from './countyV2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { constructionComplete, landGrant } from './property/land';
 import type { HouseholdRegistryState } from './household/householdTypes';
@@ -643,9 +642,7 @@ function utilityConnect(context: FeatureOperationContext): FeatureOperationOutco
 function ownAccounts(context: FeatureOperationContext): ReadonlySet<string> {
   const accounts = new Set<string>([context.actorId]);
   // A county-v3 town has the v2 opening under the v3 id (W3 block Ⅲ utility-law wiring).
-  const opening =
-    countyV2OpeningOfDefinition(context.definition) ??
-    countyV3OpeningOfDefinition(context.definition);
+  const opening = countyOpeningOfDefinition(context.definition);
   const household = opening?.residents.find(
     (resident) => resident.id === context.actorId,
   )?.householdId;
@@ -719,7 +716,7 @@ function reportPeriod(context: FeatureOperationContext): FeatureOperationOutcome
 function partnerRegistry(context: FeatureOperationContext): HouseholdRegistryState {
   if (context.state.households !== undefined) return context.state.households;
   const partnerships: Record<string, HouseholdRegistryState['partnerships'][string]> = {};
-  for (const household of countyV2OpeningOfDefinition(context.definition)?.households ?? []) {
+  for (const household of countyOpeningOfDefinition(context.definition)?.households ?? []) {
     if (household.partnerIds === undefined) continue;
     const [first, second] = [...household.partnerIds].sort();
     const id = `opening-${household.householdId}`;
@@ -749,7 +746,7 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
     return refuse('birth-partners-not-registered');
   const partnerIds = [context.actorId, partnerId].sort() as [string, string];
   const householdId =
-    countyV2OpeningOfDefinition(context.definition)?.households.find(
+    countyOpeningOfDefinition(context.definition)?.households.find(
       (household) =>
         household.partnerIds !== undefined &&
         [...household.partnerIds].sort().join('|') === partnerIds.join('|'),

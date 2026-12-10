@@ -1,6 +1,15 @@
 /**
- * Wave 0 placeholder for `encounter-recall-v1` in `county-town-2024-v2b`.
- *
- * The owning W2b track fills the clause here; v0, county v1 and county v2 are never edited.
+ * `encounter-recall-v1` for `county-town-2024-v2b`: a resident's own context shows at most five
+ * encounter fragments, each only a count and the last date.
  */
-export const ENCOUNTER_RECALL_CLAUSE = { feature: 'encounter-recall-v1' } as const;
+export type EncounterRecallClauseShape = {
+  readonly feature: 'encounter-recall-v1';
+  readonly version: 'encounter-recall-v1';
+  readonly maxFragments: number;
+};
+
+export const ENCOUNTER_RECALL_CLAUSE: EncounterRecallClauseShape = {
+  feature: 'encounter-recall-v1',
+  version: 'encounter-recall-v1',
+  maxFragments: 5,
+};

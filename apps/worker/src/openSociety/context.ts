@@ -7,7 +7,11 @@ import { residentLifeInbox } from './lifeContext';
 import { pendingCounterparties, residentNotebook } from './residentMemory';
 import { ownRestContext } from './restContext';
 import { publicGovernanceContext } from './publicGovernanceContext';
-import { RESIDENT_CONTEXT_DELIVERY as delivery, residentPresentSelf } from './contextDelivery';
+import {
+  RESIDENT_CONTEXT_DELIVERY as delivery,
+  residentPresentSelf,
+  residentSelfContextFragments,
+} from './contextDelivery';
 import { asAgentId } from '@aivilization/sim-core';
 import { enterpriseController, enterpriseControlVersion } from '@aivilization/enterprise';
 import { controllerVisibleTo } from './resourceControlAccess';
@@ -162,7 +166,12 @@ export function buildOpenResidentContext(
   const reviewsView =
     state.attestedReviews === undefined ? undefined : reviewsContext(state, actorId);
   const moodView = state.mood === undefined ? undefined : moodSelfContext(state, actorId);
-  const self = residentPresentSelf(state, actorId, policies);
+  const selfFragments = residentSelfContextFragments(state, actorId);
+  const self = {
+    ...residentPresentSelf(state, actorId, policies),
+    // `encounter-recall-v1`: the resident's own bounded memory, shown only in its own self block.
+    ...(selfFragments.length === 0 ? {} : { encounterRecall: selfFragments }),
+  };
   const featureEnabled = [
     ...(manifest.enabledW1Features ?? []),
     ...(manifest.enabledW2aFeatures ?? []),

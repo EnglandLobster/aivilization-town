@@ -20,14 +20,53 @@ export type ResidentSelfContextFragment = {
   readonly values: Readonly<Record<string, string | number>>;
 };
 
+/** The pieces of a resident's own encounter memory a context may show, bounded. */
+export const RESIDENT_SELF_ENCOUNTER_FRAGMENTS = 5;
+
 /** The fragments a resident may see about themselves; empty until a W2b track registers one. */
 export function residentSelfContextFragments(
-  _state: OpenSocietyState,
-  _actorId: string,
+  state: OpenSocietyState,
+  actorId: string,
 ): readonly ResidentSelfContextFragment[] {
-  void _state;
-  void _actorId;
-  return [];
+  const sightings = state.w2b?.families['encounters']?.['sightings'] as
+    | Readonly<
+        Record<
+          string,
+          Readonly<
+            Record<
+              string,
+              {
+                readonly metCount: number;
+                readonly lastSeenAt: number;
+                readonly lastPlaceId?: string;
+              }
+            >
+          >
+        >
+      >
+    | undefined;
+  const own = sightings?.[actorId];
+  if (own === undefined) return [];
+  return Object.keys(own)
+    .sort((a, b) => {
+      const left = own[a]!;
+      const right = own[b]!;
+      if (left.lastSeenAt !== right.lastSeenAt) return right.lastSeenAt - left.lastSeenAt;
+      return a.localeCompare(b, 'en');
+    })
+    .slice(0, RESIDENT_SELF_ENCOUNTER_FRAGMENTS)
+    .map((otherId) => {
+      const sighting = own[otherId]!;
+      return {
+        feature: 'encounter-recall-v1',
+        values: {
+          otherId,
+          metCount: sighting.metCount,
+          lastSeenAt: sighting.lastSeenAt,
+          ...(sighting.lastPlaceId === undefined ? {} : { lastPlaceId: sighting.lastPlaceId }),
+        },
+      };
+    });
 }
 
 /** Explicit allowlist: additions to the canonical planner must not silently enter every prompt. */

@@ -7,10 +7,36 @@ import {
   type CommunicationCommand,
 } from '@aivilization/information';
 import { stringArg, numberArg, pageItems, ToolRefusal } from './arguments';
+import { directMessageDecision } from './contacts/contactsState';
 import type { OpenSocietyState } from './types';
 import type { ToolExecution } from './informationTools';
 import { digest } from './journal';
 import { placeReadEffects } from './publicRegistries';
+
+/**
+ * `contact-book-v1` direct-message guard: the single call point into the contact aggregate.
+ *
+ * When the town carries no contact family the feature is off and this is a no-op, so a legacy
+ * town's send semantics (and its bytes) are unchanged. When it is on, a direct message without a
+ * contact is refused with a stable code that names the fallbacks the sender may still take.
+ */
+export function assertDirectMessageReachable(
+  state: OpenSocietyState,
+  senderId: string,
+  recipientId: string,
+): void {
+  const contacts = state.w2b?.families['contacts'];
+  if (contacts === undefined) return;
+  const decision = directMessageDecision(contacts, {
+    senderId,
+    recipientId,
+    channel: 'direct',
+  });
+  if (!decision.accepted)
+    throw new ToolRefusal(
+      `direct-message-${decision.reason}:fallbacks=${decision.alternatives.join('|')}`,
+    );
+}
 export function executeCommunicationTool(
   state: OpenSocietyState,
   actorId: string,

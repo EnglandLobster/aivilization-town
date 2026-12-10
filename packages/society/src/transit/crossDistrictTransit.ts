@@ -20,12 +20,19 @@ export type CrossDistrictLine = {
   readonly headwayMs: number;
   readonly seatCapacity: number;
   readonly farePerSegment: number;
+  /** In-vehicle time between the two gateways (definition data; absent: not yet timetabled). */
+  readonly rideSeconds?: number;
 };
 
 export type CrossDistrictTransitTerms = {
   readonly version: typeof CROSS_DISTRICT_TRANSIT_VERSION;
   readonly lines: readonly CrossDistrictLine[];
   readonly operatingBudget: number;
+  /**
+   * The public body whose staff may publish a line's headway and fare (an opening public employer
+   * id; absent: no one can change the published parameters).
+   */
+  readonly governingEmployerId?: string;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -45,6 +52,8 @@ export function assertCrossDistrictTransitTerms(terms: CrossDistrictTransitTerms
   if (terms.version !== CROSS_DISTRICT_TRANSIT_VERSION)
     throw new Error('invalid-cross-district-transit:version');
   if (!isAmount(terms.operatingBudget)) throw new Error('invalid-cross-district-transit:budget');
+  if (terms.governingEmployerId !== undefined && !isName(terms.governingEmployerId))
+    throw new Error('invalid-cross-district-transit:governing-employer');
   if (!isArrayOf<CrossDistrictLine>(terms.lines) || terms.lines.length === 0)
     throw new Error('invalid-cross-district-transit:lines');
   const seen = new Set<string>();
@@ -61,5 +70,93 @@ export function assertCrossDistrictTransitTerms(terms: CrossDistrictTransitTerms
     if (!Number.isSafeInteger(line.seatCapacity) || line.seatCapacity <= 0)
       throw new Error('invalid-cross-district-transit:seats');
     if (!isAmount(line.farePerSegment)) throw new Error('invalid-cross-district-transit:fare');
+    if (
+      line.rideSeconds !== undefined &&
+      (!Number.isSafeInteger(line.rideSeconds) || line.rideSeconds <= 0)
+    )
+      throw new Error('invalid-cross-district-transit:ride-seconds');
   }
+}
+
+/** A line as published: its parameters and the instant the current headway was published. */
+export type PublishedCrossDistrictLine = CrossDistrictLine & { readonly publishedAt: number };
+
+/** The first departure at or after `at`: departures sit every headway from the publication. */
+export function nextDepartureAt(line: PublishedCrossDistrictLine, at: number): number {
+  if (at <= line.publishedAt) return line.publishedAt + line.headwayMs;
+  const elapsed = at - line.publishedAt;
+  const k = Math.ceil(elapsed / line.headwayMs);
+  return line.publishedAt + Math.max(1, k) * line.headwayMs;
+}
+
+/** Every departure boundary in `(from, to]`, in order. */
+export function departuresBetween(
+  line: PublishedCrossDistrictLine,
+  from: number,
+  to: number,
+): readonly number[] {
+  const out: number[] = [];
+  for (let at = nextDepartureAt(line, from + 1); at <= to; at += line.headwayMs) out.push(at);
+  return out;
+}
+
+/** The end of a line the rider boards at and the end they ride to. */
+export type RideDirection = { readonly fromAreaId: string; readonly toAreaId: string };
+
+export type CrossDistrictRideDecision =
+  | {
+      readonly accepted: true;
+      readonly departureAt: number;
+      readonly fare: number;
+      readonly direction: RideDirection;
+    }
+  | { readonly accepted: false; readonly reason: string };
+
+/**
+ * One booking: the rider stands in one of the line's two districts and rides to the other, on the
+ * next departure that still has a seat. The fare is one segment at the published fare; the code
+ * neither chooses the line nor the time for the rider.
+ */
+export function decideCrossDistrictRide(input: {
+  readonly line: PublishedCrossDistrictLine;
+  readonly riderAreaId: string | undefined;
+  readonly at: number;
+  readonly seatsTaken: (departureAt: number) => number;
+  readonly riderBalance: number;
+}): CrossDistrictRideDecision {
+  const line = input.line;
+  if (input.riderAreaId !== line.fromAreaId && input.riderAreaId !== line.toAreaId)
+    return { accepted: false, reason: 'transit:rider-not-at-line-end' };
+  const direction =
+    input.riderAreaId === line.fromAreaId
+      ? { fromAreaId: line.fromAreaId, toAreaId: line.toAreaId }
+      : { fromAreaId: line.toAreaId, toAreaId: line.fromAreaId };
+  const departureAt = nextDepartureAt(line, input.at);
+  if (input.seatsTaken(departureAt) >= line.seatCapacity)
+    return { accepted: false, reason: 'transit:departure-full' };
+  if (input.riderBalance + 1e-9 < line.farePerSegment)
+    return { accepted: false, reason: 'transit:fare-unaffordable' };
+  return { accepted: true, departureAt, fare: line.farePerSegment, direction };
+}
+
+/** A published parameter change: the headway and fare are public parameters of the line. */
+export function changeCrossDistrictLine(
+  line: PublishedCrossDistrictLine,
+  change: { readonly headwayMs?: number; readonly farePerSegment?: number },
+  at: number,
+): PublishedCrossDistrictLine {
+  const next: PublishedCrossDistrictLine = {
+    ...line,
+    ...(change.headwayMs === undefined ? {} : { headwayMs: change.headwayMs }),
+    ...(change.farePerSegment === undefined ? {} : { farePerSegment: change.farePerSegment }),
+    publishedAt: at,
+  };
+  const { publishedAt, ...plain } = next;
+  void publishedAt;
+  assertCrossDistrictTransitTerms({
+    version: CROSS_DISTRICT_TRANSIT_VERSION,
+    lines: [plain],
+    operatingBudget: 0,
+  });
+  return next;
 }

@@ -11,7 +11,7 @@ import {
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { W3_CADENCE_REGISTRY, dueW3Cadences, liveCadencesEnabled } from './w3Cadences';
 import { applyW3StateEvent, initialW3State, registeredW3StateFamilies } from './w3StateAppliers';
-import { W3_OPERATION_NAMES } from './w3FeatureOperations';
+import { W3_CITY_OPERATION_NAMES, W3_OPERATION_NAMES } from './w3FeatureOperations';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
 
 describe('W3 registry and seams', () => {
@@ -45,14 +45,24 @@ describe('W3 registry and seams', () => {
       'encounter-realtime',
     ])
       expect(W3_CADENCE_REGISTRY.map((entry) => entry.id)).toContain(id);
-    expect(W3_CADENCE_REGISTRY.every((entry) => entry.implemented === false)).toBe(true);
+    // Block Ⅲ implements its five entries (statistics month-end, encounters, diffusion, departures
+    // and the district series); every other entry stays registered and unimplemented.
+    const city = new Set([
+      'statistics-month-end',
+      'encounter-realtime',
+      'diffusion-day-end',
+      'transit-departure',
+      'district-series-month-end',
+    ]);
+    for (const entry of W3_CADENCE_REGISTRY)
+      expect(entry.implemented, entry.id).toBe(city.has(entry.id));
     const manifest = { enabledW3Features: [] } as never;
     expect(liveCadencesEnabled(manifest)).toBe(false);
     expect(dueW3Cadences(manifest)).toEqual([]);
   });
 
   test('the W3 state registry starts empty and a legacy manifest carries no W3 state', () => {
-    expect(registeredW3StateFamilies()).toEqual([]);
+    expect(registeredW3StateFamilies()).toEqual(['subscriptions', 'cityLedger']);
     expect(initialW3State({ enabledW3Features: [] } as never)).toBeUndefined();
     expect(initialW3State({ enabledW3Features: ['subscriptions-v1'] } as never)).toEqual({
       families: {},
@@ -61,8 +71,9 @@ describe('W3 registry and seams', () => {
     expect(applyW3StateEvent(state, { type: 'NoSuchEvent' } as never)).toBe(state);
   });
 
-  test('Wave 0 adds no W3 operation and no new open-society tool', () => {
-    expect(W3_OPERATION_NAMES).toEqual([]);
+  test('the W3 operations are feature.invoke operations only: no new open-society tool', () => {
+    // Block Ⅲ fills its own table; blocks Ⅰ and Ⅱ fill theirs in their own files.
+    expect(W3_OPERATION_NAMES).toEqual([...W3_CITY_OPERATION_NAMES]);
     // The v0 tool table is pinned elsewhere; here we only prove the W3 table adds no direct tool.
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W3_OPERATION_NAMES.includes(tool.name))).toBe(false);
   });

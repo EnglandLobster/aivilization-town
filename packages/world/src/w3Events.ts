@@ -283,22 +283,85 @@ export type DistrictSeriesPublishedPayload = {
 export type TransitLineOpenedPayload = {
   readonly line: CrossDistrictLine;
   readonly at: number;
+  /** Block Ⅲ additive: the public official who published a changed headway or fare. */
+  readonly publishedBy?: string;
 };
 export type TransitDepartedPayload = {
   readonly lineId: string;
   readonly at: number;
   readonly seatsTaken: number;
+  /** Block Ⅲ additive: the riders who boarded and the rides they held. */
+  readonly riders?: readonly {
+    readonly rideId: string;
+    readonly riderId: string;
+    readonly fromPlaceId: string;
+    readonly toPlaceId: string;
+    readonly arrivesAt: number;
+  }[];
+  /** Block Ⅲ additive: booked rides whose rider was not at the stop when the bus left. */
+  readonly missedRideIds?: readonly string[];
+};
+/** Block Ⅲ additive: one booked seat on a line's next departure, the fare paid to the treasury. */
+export type TransitRideBookedPayload = {
+  readonly rideId: string;
+  readonly lineId: string;
+  readonly riderId: string;
+  readonly fromDistrictId: string;
+  readonly toDistrictId: string;
+  readonly departureAt: number;
+  readonly fare: number;
+  readonly transaction?: AccountingTransaction;
+  readonly at: number;
 };
 export type FieldDiffusedPayload = {
   readonly terms: FieldDiffusionTerms;
   readonly at: number;
+  /** Block Ⅲ additive: the integer readings after the settled steps. */
+  readonly readings?: Readonly<Record<string, number>>;
+  /** Block Ⅲ additive: the day's committed sources, in the same integer units. */
+  readonly daySources?: Readonly<Record<string, number>>;
+  readonly settledThrough?: number;
+  readonly steps?: number;
 };
 export type CarrierQuotePostedPayload = {
   readonly quote: CarrierQuote;
+  /** Block Ⅲ additive: the vehicle that runs the trip and its departure instant. */
+  readonly vehicleId?: string;
+  readonly departAt?: number;
+  readonly distanceM?: number;
 };
 export type CarriageAgreedPayload = {
   readonly agreement: CarriageAgreement;
   readonly transaction: AccountingTransaction;
+  /** Block Ⅲ additive: the goods that leave the shipper's stock for the vehicle. */
+  readonly cargo?: readonly { readonly commodity: string; readonly quantity: number }[];
+  readonly consigneeId?: string;
+};
+/** Block Ⅲ additive: a trip arrived; its goods change holder and the fuel it burned is consumed. */
+export type CarriageDeliveredPayload = {
+  readonly quoteId: string;
+  readonly carrierId: string;
+  readonly vehicleId: string;
+  readonly deliveries: readonly {
+    readonly agreementId: string;
+    readonly consigneeId: string;
+    readonly cargo: readonly { readonly commodity: string; readonly quantity: number }[];
+  }[];
+  readonly fuel: { readonly commodity: string; readonly quantity: number };
+  readonly distanceKm: number;
+  readonly at: number;
+};
+/** Block Ⅲ additive: a district network grew by one expansion process. */
+export type UtilityNetworkExpandedPayload = {
+  readonly districtId: string;
+  readonly carrier: string;
+  readonly capacityBefore: number;
+  readonly capacityAfter: number;
+  readonly contractorId: string;
+  readonly commissionedBy: string;
+  readonly materials: readonly { readonly commodity: string; readonly quantity: number }[];
+  readonly transaction?: AccountingTransaction;
+  readonly at: number;
 };
 
 /** Migrant labour and naturalization (D13). */
@@ -310,11 +373,39 @@ export type MigrantConsideredPayload = {
 };
 export type MigrantAccessGrantedPayload = {
   readonly access: MigrantAccess;
+  /** Block Ⅲ additive: the boundary wallet's opening balance and where the migrant stands. */
+  readonly walletBalance?: number;
+  readonly placeId?: string;
+  readonly occupation?: string;
+  readonly at?: number;
 };
 export type MigrantEmployedPayload = {
   readonly visitorId: string;
   readonly employerId: string;
   readonly contractId: string;
+  readonly at: number;
+  /** Block Ⅲ additive: the agreed daily wage. */
+  readonly wagePerDay?: number;
+};
+/** Block Ⅲ additive: a wage paid to a non-resident (a domestic account to the boundary wallet). */
+export type MigrantWagePaidPayload = {
+  readonly visitorId: string;
+  readonly employerId: string;
+  readonly contractId: string;
+  readonly amount: number;
+  readonly transaction: AccountingTransaction;
+  readonly at: number;
+};
+/** Block Ⅲ additive: a rented room; the rent leaves the boundary wallet for the landlord. */
+export type MigrantHousedPayload = {
+  readonly visitorId: string;
+  readonly landlordId: string;
+  readonly placeId: string;
+  readonly districtId: string;
+  readonly monthlyRent: number;
+  readonly floorAreaM2: number;
+  readonly paidThrough: number;
+  readonly transaction: AccountingTransaction;
   readonly at: number;
 };
 export type MigrantRemittedPayload = {
@@ -331,6 +422,8 @@ export type NaturalizationRegisteredPayload = {
   readonly residentId: string;
   readonly transaction: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅲ additive: where the new resident lives. */
+  readonly residenceLocationId?: string;
 };
 
 /** Subscriptions (D14). */
@@ -340,6 +433,16 @@ export type SubscriptionOpenedPayload = {
 };
 export type SubscriptionEndedPayload = {
   readonly subscriptionId: string;
+  readonly at: number;
+  /** Block Ⅲ additive: the party who ended it early. */
+  readonly endedBy?: string;
+};
+/** Block Ⅲ additive: an item readable only by its author's valid subscription counterparties. */
+export type SubscriberPostPublishedPayload = {
+  readonly postId: string;
+  readonly authorId: string;
+  readonly body: string;
+  readonly visibility: 'agreed-counterparty';
   readonly at: number;
 };
 
@@ -405,6 +508,12 @@ export const W3_EVENT_TYPES = [
   'NaturalizationRegistered',
   'SubscriptionOpened',
   'SubscriptionEnded',
+  'TransitRideBooked',
+  'CarriageDelivered',
+  'UtilityNetworkExpanded',
+  'MigrantWagePaid',
+  'MigrantHoused',
+  'SubscriberPostPublished',
 ] as const;
 export type W3EventType = (typeof W3_EVENT_TYPES)[number];
 
@@ -470,6 +579,12 @@ export type W3EventPayloadByType = {
   readonly NaturalizationRegistered: NaturalizationRegisteredPayload;
   readonly SubscriptionOpened: SubscriptionOpenedPayload;
   readonly SubscriptionEnded: SubscriptionEndedPayload;
+  readonly TransitRideBooked: TransitRideBookedPayload;
+  readonly CarriageDelivered: CarriageDeliveredPayload;
+  readonly UtilityNetworkExpanded: UtilityNetworkExpandedPayload;
+  readonly MigrantWagePaid: MigrantWagePaidPayload;
+  readonly MigrantHoused: MigrantHousedPayload;
+  readonly SubscriberPostPublished: SubscriberPostPublishedPayload;
 };
 
 export type W3EventOf<TType extends W3EventType> = EventEnvelope<

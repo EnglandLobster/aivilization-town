@@ -195,3 +195,11 @@ export * from './w3Ports';
 export { applyW3InstitutionEvent } from './w3InstitutionApplier';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
 export { applyW3CityEvent } from './w3CityApplier';
+// W3 block Ⅲ (city): districts, transit, diffusion, carriage, migrants, naturalization.
+export * from './handlers/districts';
+export * from './handlers/cityEvents';
+export * from './handlers/transit';
+export * from './handlers/diffusion';
+export * from './handlers/carriage';
+export * from './handlers/migrants';
+export * from './handlers/naturalization';

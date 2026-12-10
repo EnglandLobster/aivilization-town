@@ -12,3 +12,4 @@ export * from './clauses/districts';
 export * from './clauses/mobility';
 export * from './w3';
 export * from './definition';
+export * from './opening';

@@ -44,6 +44,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { countyV2OpeningOfDefinition } from '@aivilization/content/countyTown2024V2';
+import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import { activePartnersOf } from './household/householdRegistry';
 import type { HouseholdRegistryState } from './household/householdTypes';
 import {
@@ -616,7 +617,11 @@ function utilityConnect(context: FeatureOperationContext): FeatureOperationOutco
 /** The caller's own accounts: themselves, their household and the enterprises they own. */
 function ownAccounts(context: FeatureOperationContext): ReadonlySet<string> {
   const accounts = new Set<string>([context.actorId]);
-  const household = countyV2OpeningOfDefinition(context.definition)?.residents.find(
+  // A county-v3 town has the v2 opening under the v3 id (W3 block Ⅲ utility-law wiring).
+  const opening =
+    countyV2OpeningOfDefinition(context.definition) ??
+    countyV3OpeningOfDefinition(context.definition);
+  const household = opening?.residents.find(
     (resident) => resident.id === context.actorId,
   )?.householdId;
   if (household !== undefined) accounts.add(household);

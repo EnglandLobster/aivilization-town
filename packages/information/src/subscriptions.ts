@@ -62,3 +62,83 @@ export function subscriptionReadableBy(
 ): boolean {
   return terms.subscriberId === readerId && at >= terms.startsAt && at < terms.endsAt;
 }
+
+/** The clause bounds a subscription period must respect. */
+export type SubscriptionPeriodBounds = {
+  readonly minimumPeriodMs: number;
+  readonly maximumPeriodMs: number;
+};
+
+export type SubscriptionDecision =
+  | { readonly accepted: true; readonly terms: SubscriptionTerms; readonly totalFee: number }
+  | { readonly accepted: false; readonly reason: string };
+
+/**
+ * One subscription: an ordinary two-party agreement with a periodic fee, paid for every period it
+ * covers when it opens. The window is whole periods inside the clause's bounds.
+ */
+export function decideSubscription(input: {
+  readonly subscriptionId: string;
+  readonly publisherId: string;
+  readonly subscriberId: string;
+  readonly feePerPeriod: number;
+  readonly periodMs: number;
+  readonly periods: number;
+  readonly at: number;
+  readonly bounds: SubscriptionPeriodBounds;
+  readonly subscriberBalance: number;
+}): SubscriptionDecision {
+  if (
+    input.periodMs < input.bounds.minimumPeriodMs ||
+    input.periodMs > input.bounds.maximumPeriodMs
+  )
+    return { accepted: false, reason: 'subscription:period-out-of-bounds' };
+  if (!Number.isSafeInteger(input.periods) || input.periods < 1)
+    return { accepted: false, reason: 'subscription:periods' };
+  const terms: SubscriptionTerms = {
+    version: SUBSCRIPTIONS_VERSION,
+    subscriptionId: input.subscriptionId,
+    publisherId: input.publisherId,
+    subscriberId: input.subscriberId,
+    feePerPeriod: input.feePerPeriod,
+    periodMs: input.periodMs,
+    startsAt: input.at,
+    endsAt: input.at + input.periodMs * input.periods,
+    visibility: 'agreed-counterparty',
+  };
+  try {
+    assertSubscriptionTerms(terms);
+  } catch (error) {
+    return { accepted: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  const totalFee = Math.round(input.feePerPeriod * input.periods * 100) / 100;
+  if (input.subscriberBalance + 1e-9 < totalFee)
+    return { accepted: false, reason: 'subscription:fee-unaffordable' };
+  return { accepted: true, terms, totalFee };
+}
+
+/** A subscription as the read side folds it: its terms and, when ended early, the end instant. */
+export type SubscriptionRecord = {
+  readonly terms: SubscriptionTerms;
+  readonly endedAt?: number;
+};
+
+/**
+ * The fourth visibility's read rule: an `agreed-counterparty` item is readable by its author and by
+ * a counterparty of a subscription to the author that is valid at the reading instant. Nothing is
+ * aggregated or ranked; the answer is the agreement's validity now.
+ */
+export function canReadAgreedCounterparty(input: {
+  readonly authorId: string;
+  readonly readerId: string;
+  readonly at: number;
+  readonly subscriptions: readonly SubscriptionRecord[];
+}): boolean {
+  if (input.readerId === input.authorId) return true;
+  return input.subscriptions.some(
+    (record) =>
+      record.terms.publisherId === input.authorId &&
+      subscriptionReadableBy(record.terms, input.readerId, input.at) &&
+      (record.endedAt === undefined || input.at < record.endedAt),
+  );
+}

@@ -12,6 +12,7 @@
  * decision; it does not add a second registry or a second runtime call point.
  */
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
+import { advanceW3CityCadences } from './city/cadences';
 
 /** The period a cadence settles on. */
 export type W3CadencePeriod = 'day' | 'month' | 'continuous';
@@ -43,7 +44,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Publish the monthly statistics with their lag (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'mastery-month-end',
@@ -59,7 +60,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'continuous',
     boundary: 'commit',
     description: 'Record a bounded encounter when two residents share a place (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'debt-service',
@@ -99,7 +100,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Settle one diffusion day as the same sequence of segment settlements.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'transit-departure',
@@ -107,7 +108,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'continuous',
     boundary: 'commit',
     description: 'Depart a cross-district line when its headway boundary is reached.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'district-series-month-end',
@@ -115,7 +116,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Publish the monthly district series with k suppression.',
-    implemented: false,
+    implemented: true,
   },
 ] as const satisfies readonly W3CadenceEntry[];
 
@@ -138,8 +139,9 @@ export type W3CadenceAdvanceInput = {
  * per implemented id. It never edits `state.ts` or `runtime.ts` again.
  */
 export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffects | undefined {
-  void input;
-  return undefined;
+  if (!liveCadencesEnabled(input.manifest)) return undefined;
+  // Block Ⅲ (city): transit departures, diffusion, statistics and district series, encounters.
+  return advanceW3CityCadences(input);
 }
 
 /** The entries a manifest may run; an off scheduler runs none. */

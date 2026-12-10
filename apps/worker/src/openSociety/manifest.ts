@@ -73,6 +73,7 @@ import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
+import { foundW3CityWorldSlices } from './city/founding';
 import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
@@ -1228,6 +1229,7 @@ export function createOpenSocietyManifest(input: {
     );
   world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
   world = foundW2bWorldSlices(world, definition);
+  world = foundW3CityWorldSlices(world, definition, enabledW3FeaturesOfDefinition(definition));
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);

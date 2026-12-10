@@ -57,6 +57,11 @@ import {
   type NaturalizationConditions,
 } from '@aivilization/society';
 import { assertCarrierQuote } from '@aivilization/commerce';
+import { assertDistrictRentFact, type DistrictRentFact } from '@aivilization/economy';
+import {
+  assertDistrictUtilityLawTerms,
+  type DistrictUtilityLawTerms,
+} from '@aivilization/premises';
 
 /** The custody clause's auction defaults. */
 export type CourtCustodyTerms = {
@@ -116,10 +121,22 @@ export type ConstructionLedgerTerms = {
   readonly maximumWasteBps: number;
 };
 
+/** The opening fleet: vehicles the opening's carriers of one industry hold at founding. */
+export type CarriageFleetTerms = {
+  readonly industryTag: string;
+  readonly vehiclesPerEnterprise: number;
+  readonly capacityKg: number;
+  readonly speedKmh: number;
+  readonly fuelCommodity: string;
+  readonly fuelPerKm: number;
+};
+
 export type PrivateCarriageTerms = {
   readonly version: 'private-carriage-v1';
   readonly maximumCapacityKg: number;
   readonly maximumTripDistanceM: number;
+  /** Block Ⅲ additive: the opening fleet (absent: no vehicle at founding). */
+  readonly fleet?: CarriageFleetTerms;
 };
 
 export type SubscriptionsTerms = {
@@ -135,6 +152,15 @@ export type FunctionalDistrictDefinition = {
   readonly function: 'old-town-center' | 'west-residential' | 'east-industrial-logistics';
   readonly placeIds: readonly string[];
   readonly areaId: string;
+  /** Block Ⅲ additive: the place where cross-district lines stop in this district. */
+  readonly gatewayPlaceId?: string;
+};
+
+/** Block Ⅲ additive: a committed distance between two districts' gateways. */
+export type DistrictDistance = {
+  readonly fromDistrictId: string;
+  readonly toDistrictId: string;
+  readonly distanceM: number;
 };
 
 export type FunctionalDistrictsTerms = {
@@ -143,6 +169,14 @@ export type FunctionalDistrictsTerms = {
   /** The town's shared utility law; the districts clause carries it for founding. */
   readonly utilityNetworkLawVersion: 'utility-network-v1';
   readonly townCentreDistrictId: string;
+  /** Block Ⅲ additive: gateway-to-gateway distances (symmetric; absent: unknown route). */
+  readonly distances?: readonly DistrictDistance[];
+  /** Block Ⅲ additive: the network law per district (W2a base debt `utility-network-law`). */
+  readonly utilityLaw?: DistrictUtilityLawTerms;
+  /** Block Ⅲ additive: the opening slice's rent facts; the only source of the founding gradient. */
+  readonly openingRents?: readonly DistrictRentFact[];
+  /** Block Ⅲ additive: the district series' k (absent: the town statistics' k, else 3). */
+  readonly seriesSuppressionK?: number;
 };
 
 /** The whole W3 part. Every clause is optional; absence is the feature-off state. */
@@ -321,6 +355,39 @@ function assertDistrictsTerms(terms: FunctionalDistrictsTerms): void {
       throw new Error('district-places');
   }
   if (!ids.has(terms.townCentreDistrictId)) throw new Error('town-centre');
+  const places = new Set<string>();
+  for (const district of terms.districts)
+    for (const placeId of district.placeIds) {
+      if (places.has(placeId)) throw new Error(`place-in-two-districts:${placeId}`);
+      places.add(placeId);
+    }
+  for (const district of terms.districts)
+    if (
+      district.gatewayPlaceId !== undefined &&
+      !district.placeIds.includes(district.gatewayPlaceId)
+    )
+      throw new Error(`gateway-outside-district:${district.districtId}`);
+  for (const distance of terms.distances ?? []) {
+    if (!ids.has(distance.fromDistrictId) || !ids.has(distance.toDistrictId))
+      throw new Error('distance-district');
+    if (
+      typeof distance.distanceM !== 'number' ||
+      !Number.isFinite(distance.distanceM) ||
+      distance.distanceM <= 0
+    )
+      throw new Error('distance-metres');
+  }
+  if (terms.utilityLaw !== undefined) assertDistrictUtilityLawTerms(terms.utilityLaw, [...ids]);
+  for (const fact of terms.openingRents ?? []) {
+    assertDistrictRentFact(fact);
+    if (!ids.has(fact.districtId)) throw new Error(`rent-district:${fact.factId}`);
+    if (fact.source !== 'opening-slice') throw new Error(`rent-source:${fact.factId}`);
+  }
+  if (
+    terms.seriesSuppressionK !== undefined &&
+    (!Number.isSafeInteger(terms.seriesSuppressionK) || terms.seriesSuppressionK < 1)
+  )
+    throw new Error('series-k');
 }
 
 function assertConstructionLedgerTerms(terms: ConstructionLedgerTerms): void {
@@ -342,6 +409,19 @@ function assertCarriageTerms(terms: PrivateCarriageTerms): void {
     terms.maximumTripDistanceM <= 0
   )
     throw new Error('distance');
+  if (terms.fleet !== undefined) {
+    const fleet = terms.fleet;
+    if (!isRecord(fleet) || typeof fleet.industryTag !== 'string' || fleet.industryTag === '')
+      throw new Error('fleet');
+    if (!Number.isSafeInteger(fleet.vehiclesPerEnterprise) || fleet.vehiclesPerEnterprise < 1)
+      throw new Error('fleet-size');
+    for (const key of ['capacityKg', 'speedKmh', 'fuelPerKm'] as const)
+      if (typeof fleet[key] !== 'number' || !Number.isFinite(fleet[key]) || fleet[key] <= 0)
+        throw new Error(`fleet-${key}`);
+    if (fleet.capacityKg > terms.maximumCapacityKg) throw new Error('fleet-capacity');
+    if (typeof fleet.fuelCommodity !== 'string' || fleet.fuelCommodity === '')
+      throw new Error('fleet-fuel');
+  }
 }
 
 function assertSubscriptionsTerms(terms: SubscriptionsTerms): void {

@@ -42,6 +42,8 @@ import {
 import { assertConstructionLedger } from '@aivilization/materials';
 import {
   assertDevelopmentPermit,
+  assertGrantableParcel,
+  type GrantableParcel,
   assertFieldDiffusionTerms,
   assertLandGrant,
   assertPropertyRecord,
@@ -83,6 +85,8 @@ export type PatentsTerms = {
   readonly version: 'patents-v1';
   readonly maximumTermMs: number;
   readonly filingFee: number;
+  /** Block Ⅱ (additive): the public offices whose holder rules an infringement suit. */
+  readonly courtOfficeIds?: readonly string[];
 };
 
 export type FranchiseTerms = {
@@ -95,6 +99,13 @@ export type LandGrantTerms = {
   readonly version: 'land-grant-v1';
   readonly methods: readonly ('judicial-auction' | 'listed-floor-price' | 'negotiated-lease')[];
   readonly landFundAccountId?: string;
+  /** Block Ⅱ (additive): the public parcels on offer, each with its method and published prices. */
+  readonly parcels?: readonly GrantableParcel[];
+  /** Block Ⅱ (additive): the public offices whose holder agrees a negotiated lease. */
+  readonly grantOfficeIds?: readonly string[];
+  /** Block Ⅱ (additive): the auction ladder's step and listing window. */
+  readonly auctionStepBps?: number;
+  readonly listingWindowMs?: number;
 };
 
 export type PropertyTerms = {
@@ -271,6 +282,29 @@ function assertLandGrantTerms(terms: LandGrantTerms): void {
       throw new Error('method');
   if (terms.landFundAccountId !== undefined && typeof terms.landFundAccountId !== 'string')
     throw new Error('fund');
+  if (terms.parcels !== undefined) {
+    if (!isArrayOf<GrantableParcel>(terms.parcels)) throw new Error('parcels');
+    const seen = new Set<string>();
+    for (const parcel of terms.parcels) {
+      assertGrantableParcel(parcel);
+      if (seen.has(parcel.parcelId)) throw new Error(`duplicate-parcel:${parcel.parcelId}`);
+      seen.add(parcel.parcelId);
+      if (!terms.methods.includes(parcel.method))
+        throw new Error(`parcel-method:${parcel.parcelId}`);
+    }
+  }
+  if (
+    terms.auctionStepBps !== undefined &&
+    (!Number.isSafeInteger(terms.auctionStepBps) ||
+      terms.auctionStepBps <= 0 ||
+      terms.auctionStepBps >= 10_000)
+  )
+    throw new Error('auction-step');
+  if (
+    terms.listingWindowMs !== undefined &&
+    (!Number.isSafeInteger(terms.listingWindowMs) || terms.listingWindowMs <= 0)
+  )
+    throw new Error('listing-window');
 }
 
 function assertPropertyTerms(terms: PropertyTerms): void {

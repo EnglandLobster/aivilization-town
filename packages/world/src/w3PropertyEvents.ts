@@ -1,0 +1,173 @@
+/**
+ * Block Ⅱ's additive event vocabulary (RFC W3 §4 D9–D10).
+ *
+ * The Wave 0 vocabulary (`w3Events.ts`) stays frozen. Block Ⅱ needs a few facts it does not name
+ * (a composite production run, a royalty payment, a patent suit and its ruling, the construction
+ * ledger's start and completion) and a few final values beside frozen payloads (a composite's
+ * registrant and law reading, a grant's parcel data, a mortgage's lien). Each is declared here as
+ * an additive type: a frozen payload plus optional fields, or a new event that only the block Ⅱ
+ * applier owns. A replay applies exactly these committed values and never decides again
+ * (AGENTS.md §4); no other family ever sees one of these events.
+ *
+ * Types and the event-type list only; no decision and no state lives here.
+ */
+import type { AccountingTransaction } from '@aivilization/economy';
+import type { CompositeReading, FormatTemplate, PatentSuit } from '@aivilization/knowledge';
+import type { ConstructionLedger } from '@aivilization/materials';
+import type { BuiltFloor, BuiltStockLaw, GrantableParcel } from '@aivilization/premises';
+import type {
+  CompositeInventionRefusedPayload,
+  CompositeInventionRegisteredPayload,
+  FormatTemplateRegisteredPayload,
+  LandGrantedPayload,
+  MortgageIssuedPayload,
+  PropertyRegisteredPayload,
+  PropertyTransferredPayload,
+} from './w3Events';
+
+/** The frozen registration plus the registrant, the parent quantities and the law's reading. */
+export type W3CompositeRegisteredPayload = CompositeInventionRegisteredPayload & {
+  readonly registrantId: string;
+  readonly quantities: Readonly<Record<string, number>>;
+  readonly reading: CompositeReading;
+  readonly label?: string;
+};
+
+export type W3CompositeRefusedPayload = CompositeInventionRefusedPayload & {
+  readonly registrantId?: string;
+};
+
+/**
+ * One composite production run: real goods out of the producer's inventory, the composite's output
+ * commodity in. `licenseId` names the licence it ran under, if any; a run without licence or
+ * holding of a patented composite is still committed (infringement is physically possible).
+ */
+export type CompositeProducedPayload = {
+  readonly runId: string;
+  readonly specificationId: string;
+  readonly producerId: string;
+  readonly inputs: Readonly<Record<string, number>>;
+  readonly outputCommodity: string;
+  readonly quantity: number;
+  /** The output's committed reference value at production (quantity × reference price). */
+  readonly outputValue: number;
+  readonly licenseId?: string;
+  readonly at: number;
+};
+
+export type PatentRoyaltyPaidPayload = {
+  readonly licenseId: string;
+  readonly patentId: string;
+  readonly units: number;
+  readonly amount: number;
+  readonly runId: string;
+  readonly transaction: AccountingTransaction;
+  readonly at: number;
+};
+
+export type PatentSuitFiledPayload = {
+  readonly suit: PatentSuit;
+};
+
+export type PatentSuitRuledPayload = {
+  readonly suit: PatentSuit;
+  readonly transaction?: AccountingTransaction;
+};
+
+export type W3FormatTemplateRegisteredPayload = FormatTemplateRegisteredPayload & {
+  readonly template: FormatTemplate;
+  readonly registrantId: string;
+};
+
+export type FranchiseRoyaltyPaidPayload = {
+  readonly agreementId: string;
+  /** The committed takings this payment covers (cumulative through `at`). */
+  readonly salesThrough: number;
+  readonly sales: number;
+  readonly royalty: number;
+  readonly transaction: AccountingTransaction;
+  readonly at: number;
+};
+
+/** The grant plus the parcel it made buildable (area and district for the built-stock ceilings). */
+export type W3LandGrantedPayload = LandGrantedPayload & {
+  readonly parcel: GrantableParcel;
+  readonly landFundAccountId: string;
+};
+
+/** A registration plus the committed price fact it starts from (a grant price), if any. */
+export type W3PropertyRegisteredPayload = PropertyRegisteredPayload & {
+  readonly price?: { readonly price: number; readonly at: number; readonly factId: string };
+};
+
+/** A sale, or an enforced sale whose proceeds settle a mortgage in the same commit. */
+export type W3PropertyTransferredPayload = PropertyTransferredPayload & {
+  readonly enforcement?: {
+    readonly mortgageId: string;
+    readonly lienId: string;
+    readonly toLender: number;
+    readonly toOwner: number;
+    readonly shortfall: number;
+  };
+};
+
+export type W3MortgageIssuedPayload = MortgageIssuedPayload & {
+  readonly lienId: string;
+};
+
+/**
+ * A construction process opened on a permitted parcel. The booked materials leave the builder's
+ * inventory here and stay in the process until it completes.
+ */
+export type ConstructionStartedPayload = {
+  readonly processId: string;
+  readonly permitId?: string;
+  readonly parcelId: string;
+  readonly buildingId: string;
+  readonly builderId: string;
+  readonly specId: string;
+  readonly floors: readonly BuiltFloor[];
+  readonly materials: Readonly<Record<string, number>>;
+  readonly laborTier: string;
+  readonly laborMs: number;
+  readonly durationMs: number;
+  readonly at: number;
+};
+
+/**
+ * A completed construction: the booked ledger (every material to built stock or waste), the
+ * building title registered to the builder, and, the first time a town builds, the definition's
+ * building law that opens the built-stock ledger. The `BuiltStockCompleted` fact and the
+ * `PropertyRegistered` fact follow in the same commit.
+ */
+export type ConstructionCompletedPayload = {
+  readonly ledger: ConstructionLedger;
+  readonly builderId: string;
+  readonly parcelAreaSqm: number;
+  readonly openLedger?: { readonly law: BuiltStockLaw };
+  readonly at: number;
+};
+
+export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
+  'CompositeProduced',
+  'PatentRoyaltyPaid',
+  'PatentSuitFiled',
+  'PatentSuitRuled',
+  'FranchiseRoyaltyPaid',
+  'ConstructionStarted',
+  'ConstructionCompleted',
+] as const;
+export type W3PropertyLocalEventType = (typeof W3_PROPERTY_LOCAL_EVENT_TYPES)[number];
+
+export type W3PropertyLocalPayloadByType = {
+  readonly CompositeProduced: CompositeProducedPayload;
+  readonly PatentRoyaltyPaid: PatentRoyaltyPaidPayload;
+  readonly PatentSuitFiled: PatentSuitFiledPayload;
+  readonly PatentSuitRuled: PatentSuitRuledPayload;
+  readonly FranchiseRoyaltyPaid: FranchiseRoyaltyPaidPayload;
+  readonly ConstructionStarted: ConstructionStartedPayload;
+  readonly ConstructionCompleted: ConstructionCompletedPayload;
+};
+
+/** One fact a block Ⅱ handler returns; the application layer wraps it in an envelope. */
+export type W3PropertyFact = { readonly type: string; readonly payload: unknown };

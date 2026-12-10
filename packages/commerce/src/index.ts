@@ -21,3 +21,4 @@ export * from './bundles';
 
 // W3 Wave 0 contracts: private carriage and the franchise public sign.
 export * from './carriage/privateCarriage';
+export * from './franchiseSigns';

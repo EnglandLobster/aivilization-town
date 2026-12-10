@@ -63,3 +63,4 @@ export * from './custodyMoney';
 export * from './custodyDebtRate';
 export * from './districtSeries';
 export * from './compositePricing';
+export * from './compositePricingAudit';

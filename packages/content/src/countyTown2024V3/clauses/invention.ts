@@ -1,5 +1,10 @@
 /**
- * Block Ⅱ invention clause skeleton for `county-town-2024-v3` (W3 Wave 0).
+ * Block Ⅱ invention clauses for `county-town-2024-v3` (W3 block Ⅱ).
+ *
+ * - Composites: at most four levels of recursion, each level keeping 80% of the intensive
+ *   attributes above their floor (diminishing returns), and a 50 yuan registration fee.
+ * - Patents: at most one year, a 100 yuan filing fee, suits ruled by the sitting judge.
+ * - Franchise: royalties up to 20% of committed takings, agreements up to three years.
  */
 import { deepFreeze } from '../../deepFreeze';
 import type { W3Terms } from '@aivilization/world';
@@ -17,6 +22,7 @@ export const COUNTY_V3_PATENTS = deepFreeze({
   version: 'patents-v1',
   maximumTermMs: 365 * DAY,
   filingFee: 100,
+  courtOfficeIds: ['judge'],
 } satisfies NonNullable<W3Terms['patents']>);
 
 export const COUNTY_V3_FRANCHISE = deepFreeze({

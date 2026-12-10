@@ -1,0 +1,126 @@
+/**
+ * Public land grants at the world boundary (W2a base debt `lease:grant-policy-required`, RFC W3
+ * §4 D10, invariant 2).
+ *
+ * The grant, the price paid into the dedicated land fund and the grantee's registered use right are
+ * one commit. The method and the prices are the definition's published parcel data; the code never
+ * scores land. The land fund is a domestic account inside the money supply, so the grant moves an
+ * existing balance and mints nothing.
+ */
+import {
+  decideLandGrant,
+  decidePropertyRegistration,
+  newPropertyRecord,
+  type GrantableParcel,
+} from '@aivilization/premises';
+import type { WorldProjection } from '../projection';
+import type { LandGrantTerms } from '../w3Terms';
+import { landFundAccount, w3PropertyStateOf } from '../w3PropertyApplierState';
+import {
+  balancedTransaction,
+  partyAccount,
+  partyBalance,
+  propertyRegistryOf,
+  w3Accepted,
+  w3Refused,
+  type W3PropertyHandlerResult,
+} from './property';
+
+export const DEFAULT_LAND_FUND_ID = 'land-fund';
+const DEFAULT_AUCTION_STEP_BPS = 1_000;
+const DEFAULT_LISTING_WINDOW_MS = 24 * 60 * 60 * 1_000;
+
+export function landFundIdOf(terms: LandGrantTerms): string {
+  return terms.landFundAccountId ?? DEFAULT_LAND_FUND_ID;
+}
+
+export function grantableParcel(
+  terms: LandGrantTerms,
+  parcelId: string,
+): GrantableParcel | undefined {
+  return terms.parcels?.find((parcel) => parcel.parcelId === parcelId);
+}
+
+export function landAuctionSettings(terms: LandGrantTerms) {
+  return {
+    stepBps: terms.auctionStepBps ?? DEFAULT_AUCTION_STEP_BPS,
+    listingWindowMs: terms.listingWindowMs ?? DEFAULT_LISTING_WINDOW_MS,
+  };
+}
+
+/** The land fund's committed balance (the `LandFundPort` reading). */
+export function landFundBalance(projection: WorldProjection, terms: LandGrantTerms): number {
+  return w3PropertyStateOf(projection).landFunds?.[landFundIdOf(terms)] ?? 0;
+}
+
+/** One grant: price into the land fund, the use right registered to the grantee. */
+export function handleLandGrant(input: {
+  readonly projection: WorldProjection;
+  readonly terms: LandGrantTerms;
+  readonly grantId: string;
+  readonly parcelId: string;
+  readonly granteeId: string;
+  readonly offer: number;
+  readonly negotiatedConsent?: boolean;
+  readonly at: number;
+}): W3PropertyHandlerResult {
+  const { projection, terms } = input;
+  const parcel = grantableParcel(terms, input.parcelId);
+  const balance = partyBalance(projection, input.granteeId);
+  if (balance === undefined) return w3Refused('land-grant:unknown-grantee');
+  const decision = decideLandGrant({
+    grantId: input.grantId,
+    parcel,
+    methods: terms.methods,
+    alreadyGranted: w3PropertyStateOf(projection).landGrants?.[input.parcelId] !== undefined,
+    granteeId: input.granteeId,
+    offer: input.offer,
+    auction: landAuctionSettings(terms),
+    ...(input.negotiatedConsent === undefined
+      ? {}
+      : { negotiatedConsent: input.negotiatedConsent }),
+    at: input.at,
+  });
+  if (!decision.accepted) return w3Refused(decision.reason);
+  const grant = decision.grant;
+  if (balance + 1e-9 < grant.price) return w3Refused('land-grant:grantee-cannot-pay');
+  const fundId = landFundIdOf(terms);
+  const record = newPropertyRecord({
+    parcelId: grant.parcelId,
+    rightKind: 'use-right',
+    holderId: input.granteeId,
+    at: input.at,
+    ...(parcel?.useRightTermMs === undefined ? {} : { remainingTermMs: parcel.useRightTermMs }),
+  });
+  const registration = decidePropertyRegistration({
+    state: propertyRegistryOf(projection),
+    record,
+  });
+  if (!registration.accepted) return w3Refused(registration.reason);
+  const transaction = balancedTransaction(input.grantId, `land-grant:${grant.method}`, [
+    { account: partyAccount(projection, input.granteeId), amount: -grant.price },
+    { account: landFundAccount(fundId), amount: grant.price },
+  ]);
+  if (transaction === undefined) return w3Refused('land-grant:price');
+  return w3Accepted(
+    [
+      {
+        type: 'LandGranted',
+        payload: { grant, transaction, parcel: parcel!, landFundAccountId: fundId },
+      },
+      {
+        type: 'PropertyRegistered',
+        payload: {
+          record,
+          price: { price: grant.price, at: input.at, factId: grant.grantId },
+        },
+      },
+    ],
+    {
+      grantId: grant.grantId,
+      method: grant.method,
+      price: grant.price,
+      propertyId: record.propertyId,
+    },
+  );
+}

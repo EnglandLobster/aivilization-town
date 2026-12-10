@@ -17,5 +17,8 @@ export * from './transfer';
 // W3 Wave 0 contracts: cross-family composite artifacts, patents and licences, and the business
 // format template with its franchise agreement.
 export * from './composite';
+export * from './compositeRegistry';
 export * from './patents';
+export * from './patentsLedger';
 export * from './formats';
+export * from './formatsLedger';

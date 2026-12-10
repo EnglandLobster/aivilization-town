@@ -12,6 +12,9 @@
  * every legacy town replays byte-for-byte as before. A block fills its entry and its decision; it
  * does not add a second registry or a second runtime call point.
  */
+import type { WorldEvent } from '@aivilization/world';
+import { advanceBlockIICadences } from './property/cadences';
+import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
 import {
   advanceDebtServiceCadence,
@@ -40,7 +43,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Settle the committed hazard inputs once per day (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'statistics-month-end',
@@ -56,7 +59,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Settle mastery decay and promotions once per month (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'encounter-realtime',
@@ -88,15 +91,16 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Collect each due instalment and record a default fact when it cannot be paid.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'patent-expiry',
     feature: 'patents-v1',
     period: 'day',
     boundary: 'midnight',
-    description: 'Move an expired patent to the public domain.',
-    implemented: false,
+    description:
+      'Move an expired patent to the public domain; take down an expired franchise sign.',
+    implemented: true,
   },
   {
     id: 'diffusion-day-end',
@@ -143,21 +147,24 @@ export type W3CadenceAdvanceInput = {
  */
 export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffects | undefined {
   if (!liveCadencesEnabled(input.manifest)) return undefined;
-  // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines. Each
-  // entry is computed on the state the previous one would commit only when it returned nothing;
-  // the two touch disjoint facts (public debt vs insolvency and auctions).
-  const merged: NonNullable<OpenSocietyEffects['worldEvents']>[number][] = [];
-  const debt = advanceDebtServiceCadence(input);
-  if (debt?.worldEvents !== undefined) merged.push(...debt.worldEvents);
-  const deadlines = advanceInsolvencyDeadlineCadence(
-    merged.length === 0
-      ? input
-      : {
-          ...input,
-          state: { ...input.state, worldSequence: input.state.worldSequence + merged.length },
-        },
-  );
-  if (deadlines?.worldEvents !== undefined) merged.push(...deadlines.worldEvents);
+  // Every block's entries run in one fixed order, each on the state the previous block's facts
+  // produced: its events are applied before the next block computes, so sequences relay strictly
+  // and contiguously after the committed one and a later block sees an earlier block's facts.
+  // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines.
+  // Block Ⅱ: hazard day-end, mastery month-end, mortgage instalments, patent and sign expiry.
+  const blocks: readonly ((input: W3CadenceAdvanceInput) => readonly WorldEvent[])[] = [
+    (step) => advanceDebtServiceCadence(step)?.worldEvents ?? [],
+    (step) => advanceInsolvencyDeadlineCadence(step)?.worldEvents ?? [],
+    (step) => advanceBlockIICadences(step).events,
+  ];
+  const merged: WorldEvent[] = [];
+  let state = input.state;
+  for (const block of blocks) {
+    const produced = block({ ...input, state });
+    if (produced.length === 0) continue;
+    for (const event of produced) merged.push(event);
+    state = applyOpenSocietyEffects(state, { worldEvents: [...produced] });
+  }
   return merged.length === 0 ? undefined : { worldEvents: merged };
 }
 

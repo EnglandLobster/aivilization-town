@@ -45,10 +45,19 @@ describe('W3 registry and seams', () => {
       'encounter-realtime',
     ])
       expect(W3_CADENCE_REGISTRY.map((entry) => entry.id)).toContain(id);
-    // Block Ⅰ implements its two entries; the rest stay registered slots until their block lands.
-    expect(
-      W3_CADENCE_REGISTRY.filter((entry) => entry.implemented).map((entry) => entry.id),
-    ).toEqual(expect.arrayContaining(['debt-service', 'insolvency-deadline']));
+    // Every block implements its own entries; the merged registry carries all of them.
+    const implemented: readonly string[] = W3_CADENCE_REGISTRY.filter(
+      (entry) => entry.implemented,
+    ).map((entry) => entry.id);
+    for (const id of [
+      'debt-service',
+      'insolvency-deadline',
+      'hazard-day-end',
+      'mastery-month-end',
+      'mortgage-installment',
+      'patent-expiry',
+    ])
+      expect(implemented).toContain(id);
     const manifest = { enabledW3Features: [] } as never;
     expect(liveCadencesEnabled(manifest)).toBe(false);
     expect(dueW3Cadences(manifest)).toEqual([]);
@@ -64,9 +73,10 @@ describe('W3 registry and seams', () => {
     expect(applyW3StateEvent(state, { type: 'NoSuchEvent' } as never)).toBe(state);
   });
 
-  test('W3 operations add no new open-society tool (they run through feature.invoke)', () => {
+  test('W3 operations are feature.invoke operations, never a new open-society tool', () => {
     expect(new Set(W3_OPERATION_NAMES).size).toBe(W3_OPERATION_NAMES.length);
-    // The v0 tool table is pinned elsewhere; here we only prove the W3 table adds no direct tool.
+    expect(W3_OPERATION_NAMES).toEqual(expect.arrayContaining(['land.grant', 'mortgage.issue']));
+    // The v0 tool table is pinned elsewhere; here we only prove the W3 tables add no direct tool.
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W3_OPERATION_NAMES.includes(tool.name))).toBe(false);
   });
 });

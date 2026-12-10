@@ -6,6 +6,7 @@
  * closed, reopened and verified from genesis, so every act is a replayable committed fact. The
  * operations whose substrate the definition does not carry yet refuse by name.
  */
+import { W3_OPERATION_NAMES } from './w3FeatureOperations';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,9 +72,9 @@ describe('batch-4 feature operations', () => {
         runtime.context(OWNER) as { features?: { operations?: { name: string }[] } }
       ).features?.operations?.map((operation) => operation.name);
       // county-v2 enables every W1/W2a mechanism, so the town lists that whole part of the
-      // registry; the W2b operations appear only in a county-v2b town.
-      const w2b = new Set(Object.keys(W2B_FEATURE_OPERATION_KEYS));
-      expect(listed).toEqual(names.filter((name) => !w2b.has(name)));
+      // registry; the W2b operations appear only in a county-v2b town, the W3 ones only in county-v3.
+      const later = new Set([...Object.keys(W2B_FEATURE_OPERATION_KEYS), ...W3_OPERATION_NAMES]);
+      expect(listed).toEqual(names.filter((name) => !later.has(name)));
       for (const operation of BATCH4_FEATURE_OPERATIONS) {
         const result = runtime.invoke(OTHER, {
           name: 'feature.invoke',

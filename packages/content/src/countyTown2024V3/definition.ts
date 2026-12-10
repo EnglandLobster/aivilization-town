@@ -1,10 +1,10 @@
 /**
- * `county-town-2024-v3`: the W3 golden-town v4 definition skeleton (W3 Wave 0).
+ * `county-town-2024-v3`: the W3 county definition (published at W3.F as one immutable snapshot).
  *
- * It is `county-town-2024-v2b` for the same size and seed plus one optional `w3` part. Wave 0 does
- * not publish a rewritten snapshot; the final merge publishes the single immutable
- * `county-town-2024-v3` snapshot after the three blocks fill their clauses. The v2 and v2b
- * definitions are untouched, so their digests, manifests and tool tables do not move.
+ * It is `county-town-2024-v2b` for the same size and seed plus one optional `w3` part, the published
+ * flat utility tariff and a work affinity at every place an opening firm occupies. The snapshot's
+ * digest is pinned (`definition.test.ts`): any change to this content is a new definition id. The v2
+ * and v2b definitions are untouched, so their digests, manifests and tool tables do not move.
  */
 import type { TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';

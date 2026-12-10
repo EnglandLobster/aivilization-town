@@ -254,6 +254,19 @@ function runScript() {
   const custodyId = accepted['custodyId'] as string;
   expect(balance(WORKSHOP)).toBe(0);
   expect(ports().insolvency.isIndividualRecoverySuspended(caseId)).toBe(true);
+  // The stay freezes the estate: the debtor can neither sell nor pledge its property.
+  refused(
+    roles.workshopOwner,
+    'property.sell',
+    { propertyId: CENTRE_PROPERTY, counterpartyId: roles.builder, price: 1 },
+    'insolvency:stay',
+  );
+  refused(
+    roles.workshopOwner,
+    'mortgage.issue',
+    { propertyId: CENTRE_PROPERTY, counterpartyId: roles.lender, principal: 1_000 },
+    'insolvency:stay',
+  );
   ok(roles.workshopCook, 'insolvency.claim', {
     caseId,
     tier: 'wages',

@@ -220,8 +220,15 @@ export function handleJudicialAuctionBuy(input: {
       data: { auctionId: input.auctionId, price, propertyId: property.propertyId, ...split },
     };
   }
-  // An insolvency (or court) lot: lien-free by listing; the price stays in custody.
+  // An insolvency (or court) lot: lien-free by listing; the price stays in custody. The title is
+  // still the debtor's (the stay froze it); anything else is refused, never a third party's sale.
   if (property.liens.length > 0) return rejected('auction:property-lien-outstanding');
+  const debtorId =
+    auction.caseId === undefined
+      ? undefined
+      : readW3InstitutionState(input.projection)?.insolvency?.[auction.caseId]?.record.debtorId;
+  if (debtorId !== undefined && property.holderId !== debtorId)
+    return rejected('auction:property-no-longer-held');
   const record: PropertyRecord = { ...property, holderId: buyerId, registeredAt: at };
   builder.push('PropertyTransferred', { transfer, record, transaction: noMoney });
   return {

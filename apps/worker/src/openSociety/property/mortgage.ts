@@ -9,7 +9,8 @@
  * custody and splits it between lender and owner in the same commit (`judicialPropertySale.ts`).
  */
 import {
-  createW3InstitutionPorts,
+  createW3PortBindings,
+  debtorUnderStay,
   handleJudicialAuctionBuy,
   handleMortgageIssue,
   handleMortgageJudicialEnforce,
@@ -59,6 +60,7 @@ export function mortgageIssue(context: FeatureOperationContext): FeatureOperatio
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
   if (record === undefined) return refuse('mortgage:unknown-collateral');
+  if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   const counterpartyId = p['counterpartyId'];
   if (!partyExists(world, counterpartyId)) return refuse('mortgage:unknown-counterparty');
   if (!isPositive(p['principal'])) return refuse('mortgage:principal');
@@ -149,7 +151,7 @@ export function mortgageBuy(context: FeatureOperationContext): FeatureOperationO
   if (record === undefined) return refuse('mortgage:unknown-mortgage');
   if (record.status !== 'enforced' || record.enforcement === undefined)
     return refuse('mortgage:not-enforced');
-  const reading = createW3InstitutionPorts(world, {}).auction.readingFor(
+  const reading = createW3PortBindings(world, context.definition).auction.readingFor(
     record.enforcement.auctionId,
   );
   if (reading === undefined) return refuse('mortgage:auction-not-listed');
@@ -171,7 +173,7 @@ export function mortgageBuy(context: FeatureOperationContext): FeatureOperationO
 export function mortgageRead(context: FeatureOperationContext): FeatureOperationOutcome {
   if (context.definition.w3?.mortgage === undefined) return refuse('feature-not-defined');
   const world = context.state.world;
-  const auction = createW3InstitutionPorts(world, {}).auction;
+  const auction = createW3PortBindings(world, context.definition).auction;
   return read({
     mortgages: Object.values(mortgagesOf(world).mortgages)
       .filter(

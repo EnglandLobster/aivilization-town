@@ -24,6 +24,7 @@ import {
   propertyRegistryOf,
   propertyView,
   w3PropertyStateOf,
+  debtorUnderStay,
 } from '@aivilization/world';
 import {
   landAuctionAsk,
@@ -292,6 +293,8 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
   if (record === undefined) return refuse('property:unknown-property');
+  // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
+  if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   const counterpartyId = p['counterpartyId'];
   if (!partyExists(world, counterpartyId)) return refuse('property:unknown-counterparty');
   const sellerId = record.holderId;
@@ -343,6 +346,8 @@ export function propertyLien(context: FeatureOperationContext): FeatureOperation
   const world = context.state.world;
   const record = propertyRegistryOf(world).records[p['propertyId']];
   if (record === undefined) return refuse('property:unknown-property');
+  // W3.F: a debtor under an accepted insolvency case cannot sell or pledge its estate (the stay).
+  if (debtorUnderStay(world, record.holderId)) return refuse('insolvency:stay');
   const counterpartyId = p['counterpartyId'];
   if (!partyExists(world, counterpartyId)) return refuse('property:unknown-counterparty');
   const asHolder = actsFor(context, record.holderId);

@@ -7,6 +7,7 @@
  */
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { tool, text } from './capabilitySchema';
+import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 
 const DESCRIPTION_PREFIX =
   'Invoke an enabled versioned mechanism by operation name. The payload is the mechanism command as a JSON object; availability and permission are checked per call. Operation "list" returns every operation this town enabled, with its payload.';
@@ -28,7 +29,7 @@ export function featureCommandToolFor(enabled: readonly string[]): OpenToolDefin
 
 export type FeatureOperation = {
   readonly name: string;
-  /** The W1, W2a or W2b feature key (or commercial-freedom key) that enables this operation. */
+  /** The W1, W2a, W2b or W3 feature key (or commercial-freedom key) that enables this operation. */
   readonly feature: string;
   readonly description: string;
   /** The payload fields, as a resident writes them (W2b operations; absent: see the mechanism). */
@@ -354,6 +355,8 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'As the seller, refund the unused remainder of a card you sold.',
     '{"cardId": text}',
   ),
+  // W3 (W3.F): the three block tables, listed only where the manifest enabled their keys.
+  ...W3_FEATURE_OPERATIONS,
 ];
 
 /** The operations a manifest's enabled W1/W2a keys expose, in registry order. */

@@ -12,6 +12,11 @@
  * The table is this block's own file (RFC W3 §8); the runtime's dispatch line is added by the final
  * merge (W3.F), so no hot file is edited here.
  */
+import {
+  W3_CITY_FEATURE_OPERATION_KEYS,
+  W3_CITY_OPERATION_PAYLOADS,
+  W3_CITY_OPERATION_DESCRIPTIONS,
+} from './w3OperationCatalog';
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import { canReadAgreedCounterparty, decideSubscription } from '@aivilization/information';
 import {
@@ -46,71 +51,21 @@ import {
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from './featureOperations';
-import type { W3FeatureKey } from './featureRegistry';
 import { readSubscriptionsFamily } from './city/cityState';
 import type { OpenSocietyEffects } from './types';
 
-/** Every operation this block knows, with the feature key that enables it. */
-export const W3_CITY_FEATURE_OPERATION_KEYS = {
-  'district.map': 'functional-districts-v1',
-  'utility.ration': 'functional-districts-v1',
-  'utility.expand': 'functional-districts-v1',
-  'transit-line.list': 'cross-district-transit-v1',
-  'transit-line.board': 'cross-district-transit-v1',
-  'transit-line.set': 'cross-district-transit-v1',
-  'diffusion.read': 'field-diffusion-v1',
-  'carriage.fleet': 'private-carriage-v1',
-  'carriage.quote': 'private-carriage-v1',
-  'carriage.agree': 'private-carriage-v1',
-  'carriage.deliver': 'private-carriage-v1',
-  'migrant.brief': 'migrant-labor-v1',
-  'migrant.consider': 'migrant-labor-v1',
-  'migrant.hire': 'migrant-labor-v1',
-  'migrant.pay': 'migrant-labor-v1',
-  'migrant.rent': 'migrant-labor-v1',
-  'migrant.remit': 'migrant-labor-v1',
-  'naturalization.claim': 'naturalization-v1',
-  'subscription.open': 'subscriptions-v1',
-  'subscription.post': 'subscriptions-v1',
-  'subscription.read': 'subscriptions-v1',
-  'subscription.end': 'subscriptions-v1',
-} as const satisfies Readonly<Record<string, W3FeatureKey>>;
+export {
+  W3_CITY_FEATURE_OPERATION_KEYS,
+  W3_CITY_OPERATION_PAYLOADS,
+  W3_CITY_OPERATION_DESCRIPTIONS,
+};
+
 export type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
 /** The operation names, in table order. */
 export const W3_CITY_OPERATION_NAMES: readonly string[] = Object.keys(
   W3_CITY_FEATURE_OPERATION_KEYS,
 );
-
-/** The payload each operation reads, as a resident writes it (for `list` and the Skill page). */
-export const W3_CITY_OPERATION_PAYLOADS: Readonly<Record<W3CityFeatureOperation, string>> = {
-  'district.map': '{"placeId"?: text}',
-  'utility.ration': '{"districtId": text, "carrier": text}',
-  'utility.expand': '{"districtId": text, "carrier": text, "contractorId": text}',
-  'transit-line.list': '{}',
-  'transit-line.board': '{"lineId": text}',
-  'transit-line.set': '{"lineId": text, "headwayMs"?: number, "farePerSegment"?: number}',
-  'diffusion.read': '{}',
-  'carriage.fleet': '{}',
-  'carriage.quote':
-    '{"quoteId": text, "vehicleId": text, "fromDistrictId": text, "toDistrictId": text, "pricePerTrip": number, "capacityKg": number, "departAt": number, "standingOffer"?: boolean}',
-  'carriage.agree':
-    '{"quoteId": text, "shipperId": text, "consigneeId": text, "cargo": [{"commodity": text, "quantity": number}]}',
-  'carriage.deliver': '{"quoteId": text}',
-  'migrant.brief': '{"visitorId"?: text}',
-  'migrant.consider': '{"decision": "come" | "stay-away"}',
-  'migrant.hire': '{"visitorId": text, "employerId": text, "wagePerDay": number}',
-  'migrant.pay': '{"visitorId": text, "days": number}',
-  'migrant.rent':
-    '{"visitorId": text, "landlordId": text, "placeId": text, "monthlyRent": number, "floorAreaM2": number}',
-  'migrant.remit': '{"amount": number}',
-  'naturalization.claim': '{}',
-  'subscription.open':
-    '{"publisherId": text, "subscriberId": text, "feePerPeriod": number, "periodMs": number, "periods": number}',
-  'subscription.post': '{"body": text}',
-  'subscription.read': '{"publisherId": text}',
-  'subscription.end': '{"subscriptionId": text}',
-};
 
 export function isW3CityFeatureOperation(name: string): name is W3CityFeatureOperation {
   return Object.hasOwn(W3_CITY_FEATURE_OPERATION_KEYS, name);

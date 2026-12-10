@@ -15,6 +15,12 @@ import {
   manifestEnabledFeatures,
 } from './featureCommandTool';
 import { isW2bFeatureOperation, runW2bFeatureOperation } from './w2bFeatureOperations';
+import {
+  isW3FeatureOperation,
+  runW3FeatureOperation,
+  W3_MIGRANT_SESSION_OPERATIONS,
+} from './w3FeatureOperations';
+import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
@@ -3229,7 +3235,70 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
+    // W3 (W3.F): one dispatch for the three block tables; each refuses a key the town did not
+    // enable by name, and the commit carries the entry's fingerprint like every branch above.
+    if (isW3FeatureOperation(operation))
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () => this.runW3Operation(operation, actorId, request.requestId, payload),
+        fingerprint,
+      );
     return this.failure(`feature-operation-not-wired:${operation}`);
+  }
+  private runW3Operation(
+    operation: string,
+    actorId: string,
+    requestId: string,
+    payload: Readonly<Record<string, unknown>>,
+  ): FeatureOperationOutcome {
+    return (
+      runW3FeatureOperation(operation, {
+        state: this.state,
+        manifest: this.manifest,
+        definition: this.townDefinition,
+        actorId,
+        requestId,
+        payload,
+      }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` }
+    );
+  }
+  /**
+   * The light-session entry of an in-town migrant (`migrant-labor-v1`, `naturalization-v1`). A
+   * migrant is not a resident: it has no turn, no tool table and no brain of its own here. Its
+   * light session calls only its own side of the migrant acts (`W3_MIGRANT_SESSION_OPERATIONS`);
+   * the call is journalled, fingerprinted and retried exactly like `feature.invoke`, and a
+   * resident, an unknown id or any other operation is refused by name with nothing committed.
+   */
+  migrantInvoke(
+    visitorId: string,
+    request: { readonly requestId: string; readonly operation: string; readonly payload?: string },
+  ): OpenToolResult {
+    this.drainRecoveredBody();
+    if (!validInformationId(request.requestId)) return this.failure('invalid-request-id');
+    if (this.journal.isHistoricalRequest(request.requestId))
+      return this.failure('historical-request-id');
+    if (this.state.residents[visitorId] !== undefined) return this.failure('migrant:is-a-resident');
+    const cohort = this.townDefinition.w3?.migrantLabor;
+    if (cohort === undefined || migrantCandidateOf(cohort, visitorId) === undefined)
+      return this.failure('migrant:unknown-visitor');
+    if (!W3_MIGRANT_SESSION_OPERATIONS.includes(request.operation))
+      return this.failure(`migrant:operation-not-allowed:${request.operation}`);
+    const toolRequest = {
+      requestId: request.requestId,
+      name: 'feature.invoke',
+      arguments: {
+        operation: request.operation,
+        ...(request.payload === undefined ? {} : { payload: request.payload }),
+      },
+    } as OpenToolRequest & { readonly name: string };
+    const fingerprint = digest({ name: toolRequest.name, arguments: toolRequest.arguments });
+    const cached = this.journal.lookup(visitorId, request.requestId);
+    if (cached !== undefined)
+      return cached.fingerprint === fingerprint
+        ? cached.result
+        : this.failure('request-id-conflict');
+    return this.featureInvoke(visitorId, toolRequest);
   }
   /**
    * One batch-4 operation (`featureOperations.ts`). The commit carries the entry's request

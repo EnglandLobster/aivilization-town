@@ -147,8 +147,14 @@ export function mortgageInstallmentFacts(
       transactionIdFor(id, installment.index),
       'mortgage-installment',
       [
-        { account: propertyPartyAccount(projection, record.terms.borrowerId), amount: -collected.amount },
-        { account: propertyPartyAccount(projection, record.terms.lenderId), amount: collected.amount },
+        {
+          account: propertyPartyAccount(projection, record.terms.borrowerId),
+          amount: -collected.amount,
+        },
+        {
+          account: propertyPartyAccount(projection, record.terms.lenderId),
+          amount: collected.amount,
+        },
       ],
     );
     if (transaction === undefined) continue;

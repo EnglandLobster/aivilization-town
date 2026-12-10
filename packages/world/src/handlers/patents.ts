@@ -198,7 +198,10 @@ export function handlePatentRuling(input: {
   if (!decision.accepted) return w3Refused(decision.reason);
   const ruled = decision.value;
   const paid = round2(
-    Math.min(ruled.award ?? 0, Math.max(0, propertyPartyBalance(input.projection, ruled.defendantId) ?? 0)),
+    Math.min(
+      ruled.award ?? 0,
+      Math.max(0, propertyPartyBalance(input.projection, ruled.defendantId) ?? 0),
+    ),
   );
   const transaction =
     paid > 0

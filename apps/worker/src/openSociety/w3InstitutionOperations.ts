@@ -7,6 +7,10 @@
  * town whose manifest enables its key, so the v0/v1/v2/v2b tool tables stay unchanged. Each
  * operation refuses a malformed or unauthorized call by a stable name and commits nothing then.
  */
+import {
+  W3_INSTITUTION_FEATURE_OPERATION_KEYS,
+  W3_INSTITUTION_OPERATION_HELP,
+} from './w3OperationCatalog';
 import { manifestEnabledFeatures } from './featureCommandTool';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import {
@@ -50,47 +54,8 @@ import {
   insolvencyVote,
 } from './institutions/insolvencyOperations';
 
-/**
- * Every operation this block knows, with the feature key that enables it. The ledger is a W2a base
- * debt with no key of its own: its operations ride on `insolvency-procedure-v1` (the procedure
- * reads its inventory from the ledger) and also need the definition's `w3.enterpriseLedger` clause.
- */
-export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
-  'custody.read': 'court-custody-v1',
-  'custody.release': 'court-custody-v1',
-  'auction.buy': 'court-custody-v1',
-  'insolvency.file': 'insolvency-procedure-v1',
-  'insolvency.accept': 'insolvency-procedure-v1',
-  'insolvency.dismiss': 'insolvency-procedure-v1',
-  'insolvency.claim': 'insolvency-procedure-v1',
-  'insolvency.review': 'insolvency-procedure-v1',
-  'insolvency.rule': 'insolvency-procedure-v1',
-  'insolvency.plan': 'insolvency-procedure-v1',
-  'insolvency.vote': 'insolvency-procedure-v1',
-  'insolvency.tally': 'insolvency-procedure-v1',
-  'insolvency.liquidate': 'insolvency-procedure-v1',
-  'insolvency.distribute': 'insolvency-procedure-v1',
-  'insolvency.read': 'insolvency-procedure-v1',
-  'claim.assign': 'transferable-claims-v1',
-  'claim.read': 'transferable-claims-v1',
-  'covenant.register': 'restrictive-covenants-v1',
-  'covenant.breach': 'restrictive-covenants-v1',
-  'covenant.relief': 'restrictive-covenants-v1',
-  'covenant.enforce': 'restrictive-covenants-v1',
-  'covenant.read': 'restrictive-covenants-v1',
-  'constitution.propose': 'constitution-grammar-v1',
-  'constitution.vote': 'constitution-grammar-v1',
-  'constitution.decide': 'constitution-grammar-v1',
-  'constitution.read': 'constitution-grammar-v1',
-  'debt.propose': 'public-debt-v1',
-  'debt.issue': 'public-debt-v1',
-  'debt.subscribe': 'public-debt-v1',
-  'debt.place-outside': 'public-debt-v1',
-  'debt.read': 'public-debt-v1',
-  'public.spend': 'public-debt-v1',
-  'ledger.post': 'insolvency-procedure-v1',
-  'ledger.statement': 'insolvency-procedure-v1',
-} as const;
+export { W3_INSTITUTION_FEATURE_OPERATION_KEYS, W3_INSTITUTION_OPERATION_HELP };
+
 export type W3InstitutionFeatureOperation = keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS;
 
 /** The operation names, in table order. */

@@ -49,14 +49,20 @@ export const w3Accepted = (
 export const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** The account a party holds: an enterprise's own account, else the resident's. */
-export function propertyPartyAccount(projection: WorldProjection, partyId: string): EconomicAccount {
+export function propertyPartyAccount(
+  projection: WorldProjection,
+  partyId: string,
+): EconomicAccount {
   return projection.enterprises[partyId] !== undefined
     ? economicAccount('enterprise', partyId)
     : economicAccount('agent', partyId);
 }
 
 /** The spendable balance of a party, or undefined when no such party exists. */
-export function propertyPartyBalance(projection: WorldProjection, partyId: string): number | undefined {
+export function propertyPartyBalance(
+  projection: WorldProjection,
+  partyId: string,
+): number | undefined {
   return projection.enterprises[partyId]?.balance ?? projection.agents[partyId]?.balance;
 }
 

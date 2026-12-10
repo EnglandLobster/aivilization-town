@@ -49,14 +49,14 @@ export const w3Accepted = (
 export const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** The account a party holds: an enterprise's own account, else the resident's. */
-export function partyAccount(projection: WorldProjection, partyId: string): EconomicAccount {
+export function propertyPartyAccount(projection: WorldProjection, partyId: string): EconomicAccount {
   return projection.enterprises[partyId] !== undefined
     ? economicAccount('enterprise', partyId)
     : economicAccount('agent', partyId);
 }
 
 /** The spendable balance of a party, or undefined when no such party exists. */
-export function partyBalance(projection: WorldProjection, partyId: string): number | undefined {
+export function propertyPartyBalance(projection: WorldProjection, partyId: string): number | undefined {
   return projection.enterprises[partyId]?.balance ?? projection.agents[partyId]?.balance;
 }
 
@@ -108,9 +108,9 @@ export function handlePropertySale(input: {
 }): W3PropertyHandlerResult {
   const { projection } = input;
   if (!(input.price > 0) || !Number.isFinite(input.price)) return w3Refused('property:price');
-  const buyerBalance = partyBalance(projection, input.buyerId);
+  const buyerBalance = propertyPartyBalance(projection, input.buyerId);
   if (buyerBalance === undefined) return w3Refused('property:unknown-buyer');
-  if (partyBalance(projection, input.sellerId) === undefined)
+  if (propertyPartyBalance(projection, input.sellerId) === undefined)
     return w3Refused('property:unknown-seller');
   const price = round2(input.price);
   if (buyerBalance + 1e-9 < price) return w3Refused('property:buyer-cannot-pay');
@@ -128,8 +128,8 @@ export function handlePropertySale(input: {
   if (!decision.accepted) return w3Refused(decision.reason);
   const fee = propertyTransferFee(price, input.transferFeeBps);
   const transaction = balancedTransaction(input.transferId, 'property-sale', [
-    { account: partyAccount(projection, input.buyerId), amount: -price },
-    { account: partyAccount(projection, input.sellerId), amount: price - fee },
+    { account: propertyPartyAccount(projection, input.buyerId), amount: -price },
+    { account: propertyPartyAccount(projection, input.sellerId), amount: price - fee },
     { account: TREASURY_ACCOUNT, amount: fee },
   ]);
   if (transaction === undefined) return w3Refused('property:price');

@@ -28,8 +28,8 @@ import { commerceFreedomStateOf } from '../w2bCommerceApplier';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import {
   balancedTransaction,
-  partyAccount,
-  partyBalance,
+  propertyPartyAccount,
+  propertyPartyBalance,
   round2,
   w3Accepted,
   w3Refused,
@@ -81,17 +81,17 @@ export function handleFranchiseAgree(input: {
   let transaction;
   if (agreement.franchiseFee > 0) {
     if (
-      (partyBalance(input.projection, agreement.franchiseeId) ?? 0) + 1e-9 <
+      (propertyPartyBalance(input.projection, agreement.franchiseeId) ?? 0) + 1e-9 <
       agreement.franchiseFee
     )
       return w3Refused('franchise:franchisee-cannot-pay');
     transaction = balancedTransaction(`${agreement.agreementId}:fee`, 'franchise-fee', [
       {
-        account: partyAccount(input.projection, agreement.franchiseeId),
+        account: propertyPartyAccount(input.projection, agreement.franchiseeId),
         amount: -agreement.franchiseFee,
       },
       {
-        account: partyAccount(input.projection, agreement.franchisorId),
+        account: propertyPartyAccount(input.projection, agreement.franchisorId),
         amount: agreement.franchiseFee,
       },
     ]);
@@ -179,11 +179,11 @@ export function handleFranchiseRoyalty(input: {
   if (sales <= 0) return w3Refused('franchise:no-new-takings');
   const royalty = franchiseRoyalty(agreement, sales);
   if (royalty <= 0) return w3Refused('franchise:no-royalty-due');
-  if ((partyBalance(input.projection, agreement.franchiseeId) ?? 0) + 1e-9 < royalty)
+  if ((propertyPartyBalance(input.projection, agreement.franchiseeId) ?? 0) + 1e-9 < royalty)
     return w3Refused('franchise:franchisee-cannot-pay');
   const transaction = balancedTransaction(input.transactionId, 'franchise-royalty', [
-    { account: partyAccount(input.projection, agreement.franchiseeId), amount: -royalty },
-    { account: partyAccount(input.projection, agreement.franchisorId), amount: royalty },
+    { account: propertyPartyAccount(input.projection, agreement.franchiseeId), amount: -royalty },
+    { account: propertyPartyAccount(input.projection, agreement.franchisorId), amount: royalty },
   ]);
   if (transaction === undefined) return w3Refused('franchise:no-royalty-due');
   return w3Accepted(

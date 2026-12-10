@@ -29,8 +29,8 @@ import type { JudicialAuctionPort } from '../w3Ports';
 import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import {
   balancedTransaction,
-  partyAccount,
-  partyBalance,
+  propertyPartyAccount,
+  propertyPartyBalance,
   propertyRegistryOf,
   round2,
   w3Accepted,
@@ -53,9 +53,9 @@ export function handleMortgageIssue(input: {
   const { projection, terms } = input;
   const registry = propertyRegistryOf(projection);
   const collateral = registry.records[terms.collateralId];
-  const lenderBalance = partyBalance(projection, terms.lenderId);
+  const lenderBalance = propertyPartyBalance(projection, terms.lenderId);
   if (lenderBalance === undefined) return w3Refused('mortgage:unknown-lender');
-  if (partyBalance(projection, terms.borrowerId) === undefined)
+  if (propertyPartyBalance(projection, terms.borrowerId) === undefined)
     return w3Refused('mortgage:unknown-borrower');
   const comparable = registry.lastPrice[terms.collateralId]?.price;
   const decision = decideMortgageIssue({
@@ -74,8 +74,8 @@ export function handleMortgageIssue(input: {
   if (!decision.accepted) return w3Refused(decision.reason);
   const lienId = mortgageLienId(terms.mortgageId);
   const transaction = balancedTransaction(`${terms.mortgageId}:principal`, 'mortgage-principal', [
-    { account: partyAccount(projection, terms.lenderId), amount: -terms.principal },
-    { account: partyAccount(projection, terms.borrowerId), amount: terms.principal },
+    { account: propertyPartyAccount(projection, terms.lenderId), amount: -terms.principal },
+    { account: propertyPartyAccount(projection, terms.borrowerId), amount: terms.principal },
   ]);
   if (transaction === undefined) return w3Refused('mortgage:principal');
   return w3Accepted(
@@ -124,7 +124,7 @@ export function mortgageInstallmentFacts(
     );
   const balances = new Map<string, number>();
   const balanceOf = (partyId: string) =>
-    balances.get(partyId) ?? partyBalance(projection, partyId) ?? 0;
+    balances.get(partyId) ?? propertyPartyBalance(projection, partyId) ?? 0;
   const defaulted = new Set<string>();
   const paidCount = new Map<string, number>();
   const facts: { type: string; payload: unknown }[] = [];
@@ -147,8 +147,8 @@ export function mortgageInstallmentFacts(
       transactionIdFor(id, installment.index),
       'mortgage-installment',
       [
-        { account: partyAccount(projection, record.terms.borrowerId), amount: -collected.amount },
-        { account: partyAccount(projection, record.terms.lenderId), amount: collected.amount },
+        { account: propertyPartyAccount(projection, record.terms.borrowerId), amount: -collected.amount },
+        { account: propertyPartyAccount(projection, record.terms.lenderId), amount: collected.amount },
       ],
     );
     if (transaction === undefined) continue;
@@ -208,7 +208,7 @@ export function handleMortgageAuctionSale(input: {
   if (reading.status === 'sold' || reading.status === 'withdrawn')
     return w3Refused(`mortgage:auction-${reading.status}`);
   const price = round2(reading.askPrice);
-  const buyerBalance = partyBalance(projection, input.buyerId);
+  const buyerBalance = propertyPartyBalance(projection, input.buyerId);
   if (buyerBalance === undefined) return w3Refused('mortgage:unknown-buyer');
   if (buyerBalance + 1e-9 < price) return w3Refused('mortgage:buyer-cannot-pay');
   const ownerId = record.terms.borrowerId;
@@ -222,9 +222,9 @@ export function handleMortgageAuctionSale(input: {
   if (!enforced.accepted) return w3Refused(enforced.reason);
   const split = mortgageEnforcementSplit({ record, salePrice: price, at: input.at });
   const transaction = balancedTransaction(input.transferId, 'mortgage-enforcement-sale', [
-    { account: partyAccount(projection, input.buyerId), amount: -price },
-    { account: partyAccount(projection, record.terms.lenderId), amount: split.toLender },
-    { account: partyAccount(projection, ownerId), amount: split.toOwner },
+    { account: propertyPartyAccount(projection, input.buyerId), amount: -price },
+    { account: propertyPartyAccount(projection, record.terms.lenderId), amount: split.toLender },
+    { account: propertyPartyAccount(projection, ownerId), amount: split.toOwner },
   ]);
   if (transaction === undefined) return w3Refused('mortgage:price');
   const lien = propertyRegistryOf(projection).records[record.terms.collateralId]!.liens.find(

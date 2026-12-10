@@ -18,8 +18,8 @@ import type { LandGrantTerms } from '../w3Terms';
 import { landFundAccount, w3PropertyStateOf } from '../w3PropertyApplierState';
 import {
   balancedTransaction,
-  partyAccount,
-  partyBalance,
+  propertyPartyAccount,
+  propertyPartyBalance,
   propertyRegistryOf,
   w3Accepted,
   w3Refused,
@@ -66,7 +66,7 @@ export function handleLandGrant(input: {
 }): W3PropertyHandlerResult {
   const { projection, terms } = input;
   const parcel = grantableParcel(terms, input.parcelId);
-  const balance = partyBalance(projection, input.granteeId);
+  const balance = propertyPartyBalance(projection, input.granteeId);
   if (balance === undefined) return w3Refused('land-grant:unknown-grantee');
   const decision = decideLandGrant({
     grantId: input.grantId,
@@ -98,7 +98,7 @@ export function handleLandGrant(input: {
   });
   if (!registration.accepted) return w3Refused(registration.reason);
   const transaction = balancedTransaction(input.grantId, `land-grant:${grant.method}`, [
-    { account: partyAccount(projection, input.granteeId), amount: -grant.price },
+    { account: propertyPartyAccount(projection, input.granteeId), amount: -grant.price },
     { account: landFundAccount(fundId), amount: grant.price },
   ]);
   if (transaction === undefined) return w3Refused('land-grant:price');

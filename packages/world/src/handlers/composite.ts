@@ -51,8 +51,8 @@ import { w3PropertyStateOf } from '../w3PropertyApplierState';
 import { registryStateOf } from '../w2bProjection';
 import {
   balancedTransaction,
-  partyAccount,
-  partyBalance,
+  propertyPartyAccount,
+  propertyPartyBalance,
   round2,
   TREASURY_ACCOUNT,
   w3Accepted,
@@ -310,13 +310,13 @@ export function handleCompositeRegister(input: {
       ],
       { status: 'refused', ruleId: decision.ruleId, reason: decision.reason },
     );
-  const balance = partyBalance(projection, input.registrantId) ?? 0;
+  const balance = propertyPartyBalance(projection, input.registrantId) ?? 0;
   if (balance + 1e-9 < fee) return w3Refused('composite:fee-unpaid');
   const record = decision.record;
   const transaction =
     fee > 0
       ? balancedTransaction(input.transactionId, 'composite-registration', [
-          { account: partyAccount(projection, input.registrantId), amount: -fee },
+          { account: propertyPartyAccount(projection, input.registrantId), amount: -fee },
           { account: TREASURY_ACCOUNT, amount: fee },
         ])
       : undefined;
@@ -415,11 +415,11 @@ export function handleCompositeProduce(input: {
   if (license !== undefined) {
     const amount = patentRoyaltyDue(license, quantity);
     if (amount > 0) {
-      if ((partyBalance(projection, input.producerId) ?? 0) + 1e-9 < amount)
+      if ((propertyPartyBalance(projection, input.producerId) ?? 0) + 1e-9 < amount)
         return w3Refused('composite:royalty-unpaid');
       const transaction = balancedTransaction(`${input.runId}:royalty`, 'patent-royalty', [
-        { account: partyAccount(projection, input.producerId), amount: -amount },
-        { account: partyAccount(projection, license.licensorId), amount },
+        { account: propertyPartyAccount(projection, input.producerId), amount: -amount },
+        { account: propertyPartyAccount(projection, license.licensorId), amount },
       ]);
       if (transaction !== undefined)
         facts.push({

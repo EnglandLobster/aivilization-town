@@ -27,8 +27,8 @@ import { compositesOf } from './composite';
 import { registryStateOf } from '../w2bProjection';
 import {
   balancedTransaction,
-  partyAccount,
-  partyBalance,
+  propertyPartyAccount,
+  propertyPartyBalance,
   round2,
   TREASURY_ACCOUNT,
   w3Accepted,
@@ -72,10 +72,10 @@ export function handlePatentFile(input: {
   });
   if (!decision.accepted) return w3Refused(decision.reason);
   const fee = input.terms.filingFee;
-  if ((partyBalance(input.projection, input.applicantId) ?? 0) + 1e-9 < fee)
+  if ((propertyPartyBalance(input.projection, input.applicantId) ?? 0) + 1e-9 < fee)
     return w3Refused('patent:fee-unpaid');
   const transaction = balancedTransaction(`${input.patentId}:fee`, 'patent-filing', [
-    { account: partyAccount(input.projection, input.applicantId), amount: -fee },
+    { account: propertyPartyAccount(input.projection, input.applicantId), amount: -fee },
     { account: TREASURY_ACCOUNT, amount: fee },
   ]);
   return w3Accepted(
@@ -101,11 +101,11 @@ export function handlePatentLicense(input: {
   const license = decision.value;
   let transaction;
   if (license.feeKind === 'fixed' && license.fee > 0) {
-    if ((partyBalance(input.projection, license.licenseeId) ?? 0) + 1e-9 < license.fee)
+    if ((propertyPartyBalance(input.projection, license.licenseeId) ?? 0) + 1e-9 < license.fee)
       return w3Refused('patent:licensee-cannot-pay');
     transaction = balancedTransaction(`${license.licenseId}:fee`, 'patent-license', [
-      { account: partyAccount(input.projection, license.licenseeId), amount: -license.fee },
-      { account: partyAccount(input.projection, license.licensorId), amount: license.fee },
+      { account: propertyPartyAccount(input.projection, license.licenseeId), amount: -license.fee },
+      { account: propertyPartyAccount(input.projection, license.licensorId), amount: license.fee },
     ]);
   }
   return w3Accepted(
@@ -198,13 +198,13 @@ export function handlePatentRuling(input: {
   if (!decision.accepted) return w3Refused(decision.reason);
   const ruled = decision.value;
   const paid = round2(
-    Math.min(ruled.award ?? 0, Math.max(0, partyBalance(input.projection, ruled.defendantId) ?? 0)),
+    Math.min(ruled.award ?? 0, Math.max(0, propertyPartyBalance(input.projection, ruled.defendantId) ?? 0)),
   );
   const transaction =
     paid > 0
       ? balancedTransaction(`${input.suitId}:award`, 'patent-infringement-award', [
-          { account: partyAccount(input.projection, ruled.defendantId), amount: -paid },
-          { account: partyAccount(input.projection, ruled.holderId), amount: paid },
+          { account: propertyPartyAccount(input.projection, ruled.defendantId), amount: -paid },
+          { account: propertyPartyAccount(input.projection, ruled.holderId), amount: paid },
         ])
       : undefined;
   return w3Accepted(

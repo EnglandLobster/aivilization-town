@@ -57,7 +57,7 @@ export function assertCompositeInventionSpec(spec: CompositeInventionSpec): void
     throw new Error('invalid-composite-invention:parents');
   const familyByArtifact = new Map<string, string>();
   for (const parent of spec.parents) {
-    if (!isName(parent.artifactId) || !isName(parent.productFamily))
+    if (!isRecord(parent) || !isName(parent.artifactId) || !isName(parent.productFamily))
       throw new Error('invalid-composite-invention:parent');
     const known = familyByArtifact.get(parent.artifactId);
     if (known !== undefined && known !== parent.productFamily)

@@ -39,6 +39,7 @@ import { readCityLedgerFamily, transactionsOf } from './cityState';
 import { advanceW3CityCadences } from './cadences';
 import { foundW3CityWorldSlices, w3CityFoundingInput } from './founding';
 import { enabledW3FeaturesOfDefinition } from '../w3FeatureSelection';
+import { sweepW3RecordValidators } from '../goldenTown/w3ContractSweep';
 
 const CITY_KEYS = [
   'functional-districts-v1',
@@ -577,6 +578,10 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       // Replay from genesis rebuilds exactly the live state.
       expect(verifyOpenSocietyJournal(t.root).stateDigest).toBe(live);
       const events = committedEvents(t.root);
+      // W3.F: every record a W3 validator accepts here survives a one-field corruption sweep.
+      const sweep = sweepW3RecordValidators(events.map((event) => event.payload));
+      expect(sweep.crashes).toEqual([]);
+      expect(sweep.matched.length).toBeGreaterThanOrEqual(3);
       // Encounters are real facts from the bounded look at shared places.
       const encounters = events.filter((event) => event.type === 'EncounterRecorded');
       expect(encounters.length).toBeGreaterThan(0);

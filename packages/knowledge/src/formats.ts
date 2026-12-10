@@ -78,7 +78,7 @@ export function assertFormatTemplate(template: FormatTemplate): void {
   )
     throw new Error('invalid-format-template:prices');
   for (const line of template.priceTable)
-    if (!isName(line.itemId) || !isAmount(line.price))
+    if (!isRecord(line) || !isName(line.itemId) || !isAmount(line.price))
       throw new Error('invalid-format-template:price-line');
   if (!isTime(template.registeredAt)) throw new Error('invalid-format-template:registered-at');
 }

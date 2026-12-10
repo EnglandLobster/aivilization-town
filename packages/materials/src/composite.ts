@@ -91,7 +91,7 @@ export function assertConstructionLedger(ledger: ConstructionLedger): void {
   if (!isArrayOf<ConstructionLedgerLine>(ledger.lines) || ledger.lines.length === 0)
     throw new Error('invalid-construction-ledger:lines');
   for (const line of ledger.lines) {
-    if (!['material', 'labor', 'equipment', 'duration'].includes(line.kind))
+    if (!isRecord(line) || !['material', 'labor', 'equipment', 'duration'].includes(line.kind))
       throw new Error('invalid-construction-ledger:line-kind');
     if (line.kind === 'material' && (!isName(line.commodity) || !isAmount(line.quantity)))
       throw new Error('invalid-construction-ledger:material-line');
@@ -102,6 +102,13 @@ export function assertConstructionLedger(ledger: ConstructionLedger): void {
     if (line.kind === 'duration' && !isAmount(line.durationMs))
       throw new Error('invalid-construction-ledger:duration-line');
   }
+  for (const table of [
+    ledger.materialInByCommodity,
+    ledger.materialToBuiltByCommodity,
+    ledger.wasteByCommodity,
+  ] as unknown[])
+    if (!isRecord(table) || !Object.values(table).every(isAmount))
+      throw new Error('invalid-construction-ledger:material-table');
   const accounted = (table: Readonly<Record<string, number>>): number =>
     Object.values(table).reduce((sum, value) => sum + value, 0);
   const input = accounted(ledger.materialInByCommodity);

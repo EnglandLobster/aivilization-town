@@ -211,7 +211,11 @@ export function assertInsolvencyPlan(plan: InsolvencyPlan): void {
     )
       throw new Error('invalid-insolvency-plan:reorganization-lines');
     for (const line of lines) {
-      if (!isName(line.creditorId) || !['reduce', 'extend', 'equity'].includes(line.treatment))
+      if (
+        !isRecord(line) ||
+        !isName(line.creditorId) ||
+        !['reduce', 'extend', 'equity'].includes(line.treatment)
+      )
         throw new Error('invalid-insolvency-plan:reorganization-line');
       if (!isAmount(line.amount) || line.amount <= 0)
         throw new Error('invalid-insolvency-plan:reorganization-amount');
@@ -248,7 +252,8 @@ export function assertInsolvencyDistribution(distribution: InsolvencyDistributio
     throw new Error('invalid-insolvency-distribution:lines');
   let total = 0;
   for (const line of distribution.lines) {
-    if (!isName(line.claimId)) throw new Error('invalid-insolvency-distribution:line');
+    if (!isRecord(line) || !isName(line.claimId))
+      throw new Error('invalid-insolvency-distribution:line');
     if (!(INSOLVENCY_PRIORITY_TIERS as readonly string[]).includes(line.tier))
       throw new Error('invalid-insolvency-distribution:tier');
     if (!isAmount(line.amount)) throw new Error('invalid-insolvency-distribution:amount');

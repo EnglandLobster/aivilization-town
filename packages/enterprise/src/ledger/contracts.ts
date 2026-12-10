@@ -88,7 +88,8 @@ export function assertJournalEntry(entry: JournalEntry, chart?: LedgerChart): vo
   let credits = 0;
   const known = chart === undefined ? undefined : new Set(chart.accounts.map((a) => a.accountId));
   for (const line of entry.lines) {
-    if (!isName(line.accountId)) throw new Error('invalid-journal-entry:account');
+    if (!isRecord(line) || !isName(line.accountId))
+      throw new Error('invalid-journal-entry:account');
     if (line.side !== 'debit' && line.side !== 'credit')
       throw new Error('invalid-journal-entry:side');
     if (!isAmount(line.amount)) throw new Error('invalid-journal-entry:amount');

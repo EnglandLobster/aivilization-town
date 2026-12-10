@@ -31,6 +31,7 @@ import {
 } from '@aivilization/world';
 import { DAY, moneyGap, openingManifest, replayFromGenesis, scriptRunner } from './w3Block1Harness';
 import type { OpenSocietyManifest } from '../types';
+import { sweepW3RecordValidators } from './w3ContractSweep';
 
 const SEED = 'w3f-cross-block';
 const WORKSHOP = 'w3f-workshop';
@@ -483,6 +484,12 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
       const replayed = replayFromGenesis(town.genesis, town.commits);
       expect(canonicalJsonDigest(replayed)).toBe(canonicalJsonDigest(town.state));
       expect(trace['insolvency']).toMatchObject({ status: 'closed' });
+      // Every record a W3 validator accepts in these payloads survives a one-field corruption sweep.
+      const sweep = sweepW3RecordValidators(
+        town.commits.flatMap((commit) => (commit.worldEvents ?? []).map((event) => event.payload)),
+      );
+      expect(sweep.crashes).toEqual([]);
+      expect(sweep.matched.length).toBeGreaterThanOrEqual(10);
       expect(trace['construction']).toBeDefined();
       expect(trace['coupons'] as number).toBeGreaterThan(0);
     },

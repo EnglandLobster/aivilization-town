@@ -679,6 +679,17 @@ function naturalizationClaim(context: FeatureOperationContext): FeatureOperation
     offered: context.payload,
   });
   if (!plan.accepted) return refuse(plan.reason);
+  const residentId = plan.registered.residentId;
+  if (context.state.residents[residentId] !== undefined)
+    return refuse('naturalization:already-a-resident');
+  const occupation =
+    context.definition.w3?.migrantLabor === undefined
+      ? undefined
+      : migrantCandidateOf(context.definition.w3.migrantLabor, context.actorId)?.occupation;
+  const at = context.state.world.clock.now;
+  // W3.F: the registered migrant becomes a full open-society resident in the same commit, through
+  // the ordinary arrival effects (identity, runtime record, first experience), so live commit and
+  // replay admit them identically and no copy path or projection code changes.
   return worldCommit(
     context,
     'feature.naturalization-claim',
@@ -686,7 +697,41 @@ function naturalizationClaim(context: FeatureOperationContext): FeatureOperation
       { type: 'NaturalizationClaimed', payload: plan.claimed },
       { type: 'NaturalizationRegistered', payload: plan.registered },
     ],
-    { residentId: plan.registered.residentId, claim: plan.claimed.claim },
+    { residentId, claim: plan.claimed.claim },
+    {
+      arrivals: [
+        {
+          id: residentId,
+          displayName: residentId,
+          background:
+            occupation === undefined
+              ? 'Came to town as a migrant worker and registered as a resident.'
+              : `Came to town as a migrant worker (${occupation}) and registered as a resident.`,
+        },
+      ],
+      residents: [
+        {
+          actorId: residentId,
+          lastTurnOrdinal: 0,
+          nextWakeAt: at,
+          wakeReason: 'naturalized',
+          unreadMessageIds: [],
+        },
+      ],
+      experiences: [
+        {
+          id: `experience-naturalized-${residentId}`,
+          ownerId: residentId,
+          at,
+          kind: 'observation',
+          summary:
+            'You met every published condition and are now registered as a resident of this town.',
+          sourceIds: [context.requestId],
+          people: [],
+          provenance: 'firsthand',
+        },
+      ],
+    },
   );
 }
 

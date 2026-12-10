@@ -23,3 +23,4 @@ export * from './clauses/contactBook';
 export * from './clauses/introductions';
 export * from './clauses/placeNotices';
 export * from './clauses/encounterRecall';
+export * from './w2b';

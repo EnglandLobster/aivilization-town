@@ -41,3 +41,4 @@ export * from './householdDurables';
 // W2b Wave 0 contracts: research trials and loss facts.
 export * from './researchTrials';
 export * from './lossFacts';
+export * from './lossFactsBook';

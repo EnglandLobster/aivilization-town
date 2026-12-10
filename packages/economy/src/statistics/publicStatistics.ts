@@ -40,6 +40,8 @@ export type StatisticsCell = {
   readonly accountId: string;
   readonly amount: number;
   readonly suppressed: boolean;
+  /** Optional flow count behind the cell; suppression is decided on it (additive W2b field). */
+  readonly count?: number;
 };
 
 /** One sector's two-book row. Net lending must equal financial net investment in every period. */
@@ -179,6 +181,11 @@ export function assertStatisticsPublication(publication: StatisticsPublication):
         throw new Error(`invalid-statistics-publication:cell-amount:${key}`);
       if (typeof cell.suppressed !== 'boolean')
         throw new Error(`invalid-statistics-publication:cell-flag:${key}`);
+      if (
+        cell.count !== undefined &&
+        (typeof cell.count !== 'number' || !Number.isSafeInteger(cell.count) || cell.count < 0)
+      )
+        throw new Error(`invalid-statistics-publication:cell-count:${key}`);
     }
   }
 }

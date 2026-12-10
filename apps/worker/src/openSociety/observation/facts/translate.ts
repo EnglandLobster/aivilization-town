@@ -19,14 +19,17 @@ import {
   OBSERVATION_FACTS_VERSION,
   OBSERVATION_FACTS_VERSION_V2,
   OBSERVATION_FACTS_VERSION_V3,
+  OBSERVATION_FACTS_VERSION_V4,
   type ObservationActivityStage,
   type ObservationFact,
   type ObservationFactSource,
   type ObservationFactStream,
   type ObservationFactStreamV2,
   type ObservationFactStreamV3,
+  type ObservationFactStreamV4,
   type ObservationFactV2,
   type ObservationFactV3,
+  type ObservationFactV4,
   type ObservationReviewedFactKind,
   type ObservationSector,
   type SocietyMoneyFlowMatrix,
@@ -52,6 +55,7 @@ import {
 import { partyOf, sectorOfId } from './parties';
 import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './v3';
+import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
 import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
@@ -113,6 +117,12 @@ export type ObservationFactsV2Result = {
 /** The same snapshot under the W2a fact contract, which also accepts every v1 and v2 fact. */
 export type ObservationFactsV3Result = {
   readonly stream: ObservationFactStreamV3;
+  readonly context: ObservationTownContext;
+};
+
+/** The W2b fact contract: every v1–v3 fact unchanged, plus the W2b families. */
+export type ObservationFactsV4Result = {
+  readonly stream: ObservationFactStreamV4;
   readonly context: ObservationTownContext;
 };
 
@@ -338,7 +348,7 @@ function pairMovements(net: ReadonlyMap<ObservationSector, number>): MoneyMoveme
 }
 
 class FactWriter {
-  readonly facts: (ObservationFactV2 | ObservationFactV3)[] = [];
+  readonly facts: (ObservationFactV2 | ObservationFactV3 | ObservationFactV4)[] = [];
   readonly untranslated: Bag = {};
   readonly ignored: Bag = {};
   private ordinal = 0;
@@ -360,7 +370,7 @@ class FactWriter {
     return `fact-${String(this.commit.sequence).padStart(12, '0')}-${prefix}${String(this.ordinal).padStart(6, '0')}`;
   }
 
-  emit(fact: FactInput | W1FactInput | W2aFactInput, at?: number): void {
+  emit(fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput, at?: number): void {
     const base = {
       factId: this.id(),
       simulationTime: at ?? this.time,
@@ -385,7 +395,8 @@ class FactWriter {
 export type ObservationFactsFormat =
   | 'observation-facts-v1'
   | 'observation-facts-v2'
-  | 'observation-facts-v3';
+  | 'observation-facts-v3'
+  | 'observation-facts-v4';
 
 /**
  * Read one town's committed journal and translate it. Read-only: no lock, no snapshot, no write.
@@ -415,6 +426,15 @@ export function readObservationFactsV3(
 ): ObservationFactsV3Result {
   const { manifest, commits } = readTownJournal(root);
   return observationFactsV3OfCommits(manifest, commits, options);
+}
+
+/** The W2b read under `observation-facts-v4`; v1, v2 and v3 readers are untouched. */
+export function readObservationFactsV4(
+  root: string,
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV4Result {
+  const { manifest, commits } = readTownJournal(root);
+  return observationFactsV4OfCommits(manifest, commits, options);
 }
 
 function readTownJournal(root: string): {
@@ -473,8 +493,21 @@ export function observationFactsV3OfCommits(
   ) as ObservationFactsV3Result;
 }
 
+export function observationFactsV4OfCommits(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV4Result {
+  return translateJournal(
+    manifest,
+    commits,
+    options,
+    OBSERVATION_FACTS_VERSION_V4,
+  ) as ObservationFactsV4Result;
+}
+
 type TranslateJournalResult = {
-  readonly stream: ObservationFactStreamV2 | ObservationFactStreamV3;
+  readonly stream: ObservationFactStreamV2 | ObservationFactStreamV3 | ObservationFactStreamV4;
   readonly context: ObservationTownContext;
 };
 
@@ -597,7 +630,7 @@ function translateJournal(
         total: Object.values(untranslated).reduce((total, count) => total + count, 0),
         byEventType: untranslated,
       },
-    } as ObservationFactStreamV2 | ObservationFactStreamV3,
+    } as ObservationFactStreamV2 | ObservationFactStreamV3 | ObservationFactStreamV4,
     context: {
       currency,
       manifestDigest,
@@ -653,8 +686,8 @@ function commitSimulationTime(commit: OpenSocietyCommit): number {
 }
 
 function compareObservationFacts(
-  a: ObservationFactV2 | ObservationFactV3,
-  b: ObservationFactV2 | ObservationFactV3,
+  a: ObservationFactV2 | ObservationFactV3 | ObservationFactV4,
+  b: ObservationFactV2 | ObservationFactV3 | ObservationFactV4,
 ): number {
   if (a.origin.commit !== b.origin.commit) return a.origin.commit - b.origin.commit;
   const ai = a.origin.eventIndex ?? 0;
@@ -915,7 +948,12 @@ function gapClassification(commit: OpenSocietyCommit): {
 
 function translatedWorldType(type: string, format: ObservationFactsFormat): boolean {
   if (format !== 'observation-facts-v1' && isW1ObservedType(type)) return true;
-  if (format === 'observation-facts-v3' && isW2aObservedType(type)) return true;
+  if (
+    (format === 'observation-facts-v3' || format === 'observation-facts-v4') &&
+    isW2aObservedType(type)
+  )
+    return true;
+  if (format === 'observation-facts-v4' && isW2bObservedType(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
     case 'EnterpriseMemberJoined':
@@ -968,8 +1006,21 @@ function translateWorldEvent(
     }
     return translated.untranslated === true ? { untranslated: true } : {};
   }
-  if (context.format === 'observation-facts-v3' && isW2aObservedType(type)) {
+  if (
+    (context.format === 'observation-facts-v3' || context.format === 'observation-facts-v4') &&
+    isW2aObservedType(type)
+  ) {
     const translated = translateW2aEvent({
+      type,
+      payload,
+      at: writer.time,
+      eventIndex: index,
+    });
+    for (const fact of translated.facts) writer.emit({ ...fact, origin });
+    return translated.untranslated === true ? { untranslated: true } : {};
+  }
+  if (context.format === 'observation-facts-v4' && isW2bObservedType(type)) {
+    const translated = translateW2bEvent({
       type,
       payload,
       at: writer.time,

@@ -82,6 +82,12 @@ function residualFlow(input: {
     });
   const commodity = stringOf(payload, 'commodityName');
   switch (event.type) {
+    // W2b D7: the two outside-insurance classes are current transfers in the v2 report and are
+    // split out into their own v3 classes by `balanceOfPaymentsV3.ts`. They are never unclassified.
+    case 'InsurancePolicyIssued':
+      return flow('transfers', 'external:insurance-port', 'external', 'insurance-premium');
+    case 'InsuranceClaimSettled':
+      return flow('transfers', 'external:insurance-port', 'external', 'insurance-claim');
     case 'TradeExecuted':
       return flow('goods', `market:${commodity ?? 'unknown'}`, 'market', 'trade', commodity);
     case 'ExternalTradeExecuted':

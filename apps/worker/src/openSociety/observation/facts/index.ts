@@ -20,13 +20,16 @@ export {
   observationFactsOfCommits,
   observationFactsV2OfCommits,
   observationFactsV3OfCommits,
+  observationFactsV4OfCommits,
   readObservationFacts,
   readObservationFactsV2,
   readObservationFactsV3,
+  readObservationFactsV4,
   type ObservationFactsFormat,
   type ObservationFactsResult,
   type ObservationFactsV2Result,
   type ObservationFactsV3Result,
+  type ObservationFactsV4Result,
   type ObservationTownContext,
   type ReadObservationFactsOptions,
 } from './translate';
@@ -59,3 +62,12 @@ export {
   type W2aTranslateResult,
 } from './v3';
 export { buildW2aLayer, type BuildW2aLayerInput } from './w2aView';
+export {
+  isW2bObservedType,
+  translateW2bEvent,
+  W2B_KNOWN_IGNORED_EVENT_TYPES,
+  W2B_OBSERVED_EVENT_TYPES,
+  type W2bFactInput,
+  type W2bTranslateInput,
+  type W2bTranslateResult,
+} from './w2b';

@@ -28,8 +28,9 @@ export const TOWN_V2_PROFILE = 'town-v2';
 /**
  * `county-town-2024-v2` as a profile: the county definition (its four chains, real opening firms,
  * leases and contracts) with the current town bundles. The definition's `w1` and `w2` clauses
- * enable those mechanisms on their own; this profile only supplies the definition and the town-v1
- * feature bundle, so `init --profile county-v2` needs no hand-assembled flags.
+ * enable those mechanisms on their own; this profile supplies the definition, the town-v1 feature
+ * bundle and the commerce bundle (`COUNTY_V2_COMMERCE`), so `init --profile county-v2` needs no
+ * hand-assembled flags.
  */
 export const COUNTY_V2_PROFILE = 'county-v2';
 const PROFILES = [
@@ -149,6 +150,23 @@ export const TOWN_V2_PHASE_B = {
   liveElectorate: true,
   officeNotice: true,
   governanceRollCall: true,
+} as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
+/**
+ * What county-v2 adds to the town-v1 features so its residents can run a business the way the
+ * definition's opening firms do: places of sale with service on site (a meal eaten there) and
+ * order reviews (market-street-v1, which needs public-registries-v1), offers published by an
+ * enterprise's management (commerce-enterprise-sellers-v1), goods on a shelf taken in one step
+ * (commerce-counter-v1), hiring without tier gates (open-labor-v1) and order settlement v2. The
+ * public institutions, outside trader and safeguards of town-v2 need terms the county definition
+ * does not carry, so they stay off. Every other profile is unchanged.
+ */
+export const COUNTY_V2_COMMERCE = {
+  publicRegistries: true,
+  marketStreet: true,
+  enterpriseSellers: true,
+  counterSales: true,
+  openLabor: true,
+  orderSettlement: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 export const TOWN_V2_FEATURES = {
   addressedWake: true,
@@ -356,6 +374,7 @@ export function createTownManifest(
     ...seed,
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
+    ...(profile === COUNTY_V2_PROFILE ? COUNTY_V2_COMMERCE : {}),
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }
       : {}),

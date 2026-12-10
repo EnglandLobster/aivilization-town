@@ -351,4 +351,70 @@ describe('batch-4 feature operations', () => {
       runtime.close();
     }
   });
+  test('an identical retry of any committed operation is idempotent; other arguments conflict', () => {
+    const { runtime } = open();
+    const { owner: OWNER, employee: EMPLOYEE } = cast(runtime);
+    const invoke = (actor: string, requestId: string, operation: string, payload: object) =>
+      runtime.invoke(actor, {
+        name: 'feature.invoke',
+        arguments: { operation, payload: JSON.stringify(payload) },
+        requestId,
+      });
+    try {
+      // One operation per commit path: the W1 command entry, a W2a handler's events, batch 4.
+      const cases = [
+        ['port.trade', { commodity: '面粉', direction: 'import', quantity: 1 }, { quantity: 2 }],
+        [
+          'charter.grant',
+          {
+            requesterRoleId: 'owner',
+            grantId: 'grant-retry',
+            roleId: 'manager',
+            actorId: EMPLOYEE,
+            operationIds: ['issue-directive'],
+            source: 'charter-grant',
+            grantedAt: 0,
+          },
+          { grantId: 'grant-other' },
+        ],
+        ['waste.collect', { quantity: 1 }, { quantity: 2 }],
+      ] as const;
+      for (const [operation, payload, changed] of cases) {
+        const first = invoke(OWNER, `retry-${operation.replace('.', '-')}`, operation, payload);
+        expect(first.ok, `${operation}: ${first.error}`).toBe(true);
+        const revision = runtime.state.revision;
+        expect(invoke(OWNER, `retry-${operation.replace('.', '-')}`, operation, payload)).toEqual(
+          first,
+        );
+        expect(runtime.state.revision).toBe(revision);
+        expect(
+          invoke(OWNER, `retry-${operation.replace('.', '-')}`, operation, {
+            ...payload,
+            ...changed,
+          }).error,
+        ).toBe('request-id-conflict');
+      }
+    } finally {
+      runtime.close();
+    }
+  });
+  test('county-v2 founds with the commerce bundle; the v1 town profile does not', () => {
+    const { runtime } = open();
+    const plain = new OpenSocietyRuntime(
+      mkdtempSync(join(tmpdir(), 'feature-batch4-v0-')),
+      createTownManifest({ count: 3 }),
+    );
+    try {
+      const enabled = (town: OpenSocietyRuntime, name: string) =>
+        town.discover(name).tools.find((tool) => tool.name === name)?.availability.adapterEnabled;
+      for (const name of ['offers.storefront', 'orders.review', 'orders.registry']) {
+        expect(enabled(runtime, name), name).toBe(true);
+        expect(enabled(plain, name), name).toBe(false);
+      }
+      expect(runtime.manifest.provenance.runProfile).toBe('county-v2');
+    } finally {
+      plain.close();
+      runtime.close();
+    }
+  });
 });

@@ -339,6 +339,11 @@ export class OpenSocietyRuntime {
     readonly requestId: string;
     readonly command: 'start-process' | 'set-standing-order' | 'register-pledge' | 'trade-port';
     readonly payload: unknown;
+    /**
+     * The fingerprint of the request as its entry received it. `feature.invoke` passes its own
+     * (`invoke` looks a retry up by it); a direct caller's request is the command and payload.
+     */
+    readonly fingerprint?: string;
   }): OpenToolResult {
     const w1 = this.state.w1;
     if (w1 === undefined) return this.failure('w1-not-enabled');
@@ -346,7 +351,8 @@ export class OpenSocietyRuntime {
       return this.failure('historical-request-id');
     // One request fingerprint for the lookup and the commit: an identical retry returns the
     // committed result, the same request id with other arguments is a conflict.
-    const fingerprint = digest({ command: input.command, payload: input.payload });
+    const fingerprint =
+      input.fingerprint ?? digest({ command: input.command, payload: input.payload });
     const cached = this.journal.lookup(input.actorId, input.requestId);
     if (cached !== undefined)
       return cached.fingerprint === fingerprint
@@ -2885,6 +2891,9 @@ export class OpenSocietyRuntime {
     actorId: string,
     request: OpenToolRequest & { readonly name: string },
   ): OpenToolResult {
+    // Every commit below carries the entry's own request fingerprint, the one `invoke` looks an
+    // identical retry up by; another payload under the same request id is then a conflict.
+    const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const operation = request.arguments['operation'];
     if (typeof operation !== 'string') return this.failure('feature-operation-required');
     const raw = request.arguments['payload'];
@@ -2906,6 +2915,7 @@ export class OpenSocietyRuntime {
       return this.w1Command({
         actorId,
         requestId: request.requestId,
+        fingerprint,
         command: 'set-standing-order',
         payload,
       });
@@ -2915,6 +2925,7 @@ export class OpenSocietyRuntime {
       return this.w1Command({
         actorId,
         requestId: request.requestId,
+        fingerprint,
         command: 'register-pledge',
         payload: { ...payload, debtorId: payload['debtorId'] ?? actorId },
       });
@@ -2924,6 +2935,7 @@ export class OpenSocietyRuntime {
       return this.w1Command({
         actorId,
         requestId: request.requestId,
+        fingerprint,
         command: 'trade-port',
         payload,
       });
@@ -2964,6 +2976,7 @@ export class OpenSocietyRuntime {
         'feature.attributes-reveal',
         { worldEvents: [result.event] },
         { batchId },
+        fingerprint,
       );
     }
     if (operation === 'standing-order.pause' || operation === 'standing-order.cancel') {
@@ -2971,6 +2984,7 @@ export class OpenSocietyRuntime {
       return this.w1Command({
         actorId,
         requestId: request.requestId,
+        fingerprint,
         command: 'set-standing-order',
         payload: {
           ...payload,
@@ -2981,7 +2995,14 @@ export class OpenSocietyRuntime {
     const w2a = this.manifest.enabledW2aFeatures ?? [];
     const definition = this.townDefinition;
     const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
-      this.systemCommit(actorId, request.requestId, capability, { worldEvents: events }, data);
+      this.systemCommit(
+        actorId,
+        request.requestId,
+        capability,
+        { worldEvents: events },
+        data,
+        fingerprint,
+      );
     if (operation === 'charter.grant') {
       if (!w2a.includes('charter-kernel-v1')) return this.failure('feature-not-enabled');
       const charter = definition?.w2?.charter;
@@ -3144,8 +3165,7 @@ export class OpenSocietyRuntime {
         request.requestId,
         operation,
         payload,
-        // The entry's own request fingerprint, so an identical retry finds this commit.
-        digest({ name: request.name, arguments: request.arguments }),
+        fingerprint,
       );
     }
     return this.failure(`feature-operation-not-wired:${operation}`);

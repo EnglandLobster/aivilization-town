@@ -25,6 +25,7 @@ import {
   OBSERVATION_FACTS_VERSION_V2,
   OBSERVATION_FACTS_VERSION_V3,
   OBSERVATION_FACTS_VERSION_V4,
+  OBSERVATION_FACTS_VERSION_V5,
   type ObservationActivityStage,
   type ObservationFact,
   type ObservationFactSource,
@@ -32,9 +33,11 @@ import {
   type ObservationFactStreamV2,
   type ObservationFactStreamV3,
   type ObservationFactStreamV4,
+  type ObservationFactStreamV5,
   type ObservationFactV2,
   type ObservationFactV3,
   type ObservationFactV4,
+  type ObservationFactV5,
   type ObservationReviewedFactKind,
   type ObservationSector,
   type SocietyMoneyFlowMatrix,
@@ -61,6 +64,7 @@ import { partyOf, sectorOfId } from './parties';
 import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './v3';
 import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
+import { isW3ObservedType, reclassifyV2bEscrow, translateW3Fact, type W3FactInput } from './w3';
 import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
@@ -128,6 +132,12 @@ export type ObservationFactsV3Result = {
 /** The W2b fact contract: every v1–v3 fact unchanged, plus the W2b families. */
 export type ObservationFactsV4Result = {
   readonly stream: ObservationFactStreamV4;
+  readonly context: ObservationTownContext;
+};
+
+/** The W3 fact contract: every v1–v4 fact unchanged, plus the W3 families and the bank loan. */
+export type ObservationFactsV5Result = {
+  readonly stream: ObservationFactStreamV5;
   readonly context: ObservationTownContext;
 };
 
@@ -353,7 +363,12 @@ function pairMovements(net: ReadonlyMap<ObservationSector, number>): MoneyMoveme
 }
 
 class FactWriter {
-  readonly facts: (ObservationFactV2 | ObservationFactV3 | ObservationFactV4)[] = [];
+  readonly facts: (
+    | ObservationFactV2
+    | ObservationFactV3
+    | ObservationFactV4
+    | ObservationFactV5
+  )[] = [];
   readonly untranslated: Bag = {};
   readonly ignored: Bag = {};
   private ordinal = 0;
@@ -375,7 +390,10 @@ class FactWriter {
     return `fact-${String(this.commit.sequence).padStart(12, '0')}-${prefix}${String(this.ordinal).padStart(6, '0')}`;
   }
 
-  emit(fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput, at?: number): void {
+  emit(
+    fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput | W3FactInput,
+    at?: number,
+  ): void {
     const base = {
       factId: this.id(),
       simulationTime: at ?? this.time,
@@ -401,7 +419,15 @@ export type ObservationFactsFormat =
   | 'observation-facts-v1'
   | 'observation-facts-v2'
   | 'observation-facts-v3'
-  | 'observation-facts-v4';
+  | 'observation-facts-v4'
+  | 'observation-facts-v5';
+
+/** v4 and every later contract read the W2b families (v5 is a strict superset of v4). */
+const readsW2b = (format: ObservationFactsFormat): boolean =>
+  format === 'observation-facts-v4' || format === 'observation-facts-v5';
+/** v3 and every later contract read the W2a families. */
+const readsW2a = (format: ObservationFactsFormat): boolean =>
+  format === 'observation-facts-v3' || readsW2b(format);
 
 /**
  * Read one town's committed journal and translate it. Read-only: no lock, no snapshot, no write.
@@ -440,6 +466,15 @@ export function readObservationFactsV4(
 ): ObservationFactsV4Result {
   const { manifest, commits } = readTownJournal(root);
   return observationFactsV4OfCommits(manifest, commits, options);
+}
+
+/** The W3 read under `observation-facts-v5`; v1–v4 readers are untouched. */
+export function readObservationFactsV5(
+  root: string,
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV5Result {
+  const { manifest, commits } = readTownJournal(root);
+  return observationFactsV5OfCommits(manifest, commits, options);
 }
 
 function readTownJournal(root: string): {
@@ -511,8 +546,26 @@ export function observationFactsV4OfCommits(
   ) as ObservationFactsV4Result;
 }
 
+/** The v5 translation: every v4 fact unchanged plus the W3 families and the bank loan. */
+export function observationFactsV5OfCommits(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV5Result {
+  return translateJournal(
+    manifest,
+    commits,
+    options,
+    OBSERVATION_FACTS_VERSION_V5,
+  ) as ObservationFactsV5Result;
+}
+
 type TranslateJournalResult = {
-  readonly stream: ObservationFactStreamV2 | ObservationFactStreamV3 | ObservationFactStreamV4;
+  readonly stream:
+    | ObservationFactStreamV2
+    | ObservationFactStreamV3
+    | ObservationFactStreamV4
+    | ObservationFactStreamV5;
   readonly context: ObservationTownContext;
 };
 
@@ -559,6 +612,7 @@ function translateJournal(
   const publicOccupations = publicOccupationNames(manifest);
   const lastStage = new Map<string, { stage: ObservationActivityStage; since: number }>();
   const localProduction = new Map<string, number>();
+  const escrowOpenings: TranslateContext['escrowOpenings'] = new Map();
 
   for (const commit of commits) {
     const commitTime = commitSimulationTime(commit);
@@ -594,6 +648,7 @@ function translateJournal(
       publicOccupations,
       lastStage,
       localProduction,
+      escrowOpenings,
     });
   }
 
@@ -635,7 +690,11 @@ function translateJournal(
         total: Object.values(untranslated).reduce((total, count) => total + count, 0),
         byEventType: untranslated,
       },
-    } as ObservationFactStreamV2 | ObservationFactStreamV3 | ObservationFactStreamV4,
+    } as
+      | ObservationFactStreamV2
+      | ObservationFactStreamV3
+      | ObservationFactStreamV4
+      | ObservationFactStreamV5,
     context: {
       currency,
       manifestDigest,
@@ -691,8 +750,8 @@ function commitSimulationTime(commit: OpenSocietyCommit): number {
 }
 
 function compareObservationFacts(
-  a: ObservationFactV2 | ObservationFactV3 | ObservationFactV4,
-  b: ObservationFactV2 | ObservationFactV3 | ObservationFactV4,
+  a: ObservationFactV2 | ObservationFactV3 | ObservationFactV4 | ObservationFactV5,
+  b: ObservationFactV2 | ObservationFactV3 | ObservationFactV4 | ObservationFactV5,
 ): number {
   if (a.origin.commit !== b.origin.commit) return a.origin.commit - b.origin.commit;
   const ai = a.origin.eventIndex ?? 0;
@@ -812,6 +871,16 @@ type TranslateContext = {
   readonly publicOccupations: readonly string[];
   readonly lastStage: Map<string, { stage: ObservationActivityStage; since: number }>;
   readonly localProduction: Map<string, number>;
+  /** v5: the v2b escrow openings still waiting for their enforcement return, by adjudication. */
+  readonly escrowOpenings: Map<
+    string,
+    {
+      readonly type: string;
+      readonly payload: Record<string, unknown>;
+      readonly eventIndex: number;
+      readonly id: string;
+    }
+  >;
 };
 
 function translateCommit(context: TranslateContext): void {
@@ -973,13 +1042,11 @@ function gapClassification(commit: OpenSocietyCommit): {
 
 function translatedWorldType(type: string, format: ObservationFactsFormat): boolean {
   if (format !== 'observation-facts-v1' && isW1ObservedType(type)) return true;
-  if (
-    (format === 'observation-facts-v3' || format === 'observation-facts-v4') &&
-    isW2aObservedType(type)
-  )
+  if (readsW2a(format) && isW2aObservedType(type)) return true;
+  if (readsW2b(format) && isW2bObservedType(type)) return true;
+  if (readsW2b(format) && W2B_COMMERCE_TYPES.has(type)) return true;
+  if (format === 'observation-facts-v5' && (isW3ObservedType(type) || BANK_LOAN_TYPES.has(type)))
     return true;
-  if (format === 'observation-facts-v4' && isW2bObservedType(type)) return true;
-  if (format === 'observation-facts-v4' && W2B_COMMERCE_TYPES.has(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
     case 'EnterpriseMemberJoined':
@@ -1001,6 +1068,61 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
     default:
       return false;
   }
+}
+
+/** The canonical bank loan events (`world.borrow`): v5 reads them as `bank-loan` facts. */
+const BANK_LOAN_TYPES: ReadonlySet<string> = new Set(['LoanIssued', 'LoanRepaid']);
+
+/** One bank-loan event as a neutral fact: who borrowed, which loan, how much moved. */
+function bankLoanFacts(type: string, payload: Record<string, unknown>): readonly W3FactInput[] {
+  const residentId = str(payload.borrowerAgentId);
+  const entityId = str(payload.loanId);
+  const base = {
+    kind: 'bank-loan' as const,
+    ...(residentId === undefined ? {} : { residentId }),
+    ...(entityId === undefined ? {} : { entityId }),
+  };
+  if (type === 'LoanIssued')
+    return [{ ...base, change: 'issued', amount: Math.max(0, num(payload.principal)) }];
+  const status = str(payload.status);
+  return [
+    {
+      ...base,
+      change: status === 'repaid' ? 'repaid' : 'payment',
+      amount: Math.max(0, num(payload.paidAmount)),
+      ...(status === undefined ? {} : { status }),
+    },
+  ];
+}
+
+/**
+ * The v2b escrow pair as domestic custody (v5 read side). A funding opening is remembered by its
+ * adjudication; its enforcement return is emitted as the paired withdrawal. A custody town's
+ * opening carries no out-of-circulation funding and its enforcement is settled by custody, so it
+ * yields nothing here (its own custody facts already say it).
+ */
+function reclassifyEscrow(
+  context: TranslateContext,
+  event: Record<string, unknown>,
+  index: number,
+  payload: Record<string, unknown>,
+): void {
+  const type = str(event.type) ?? '';
+  const adjudicationId = str(payload.adjudicationId);
+  if (adjudicationId === undefined) return;
+  const entry = { type, payload, eventIndex: index, id: str(event.id) ?? `${type}:${index}` };
+  if (type === 'AdjudicationOpened') {
+    const facts = reclassifyV2bEscrow([entry]);
+    if (facts.length > 0) context.escrowOpenings.set(adjudicationId, entry);
+    for (const fact of facts) context.writer.emit(fact);
+    return;
+  }
+  if (type !== 'AdjudicationEnforced') return;
+  const opening = context.escrowOpenings.get(adjudicationId);
+  if (opening === undefined) return;
+  const facts = reclassifyV2bEscrow([opening, entry]).filter((fact) => fact.change === 'withdrawn');
+  for (const fact of facts) context.writer.emit(fact);
+  context.escrowOpenings.delete(adjudicationId);
 }
 
 function translateWorldEvent(
@@ -1035,10 +1157,7 @@ function translateWorldEvent(
     if (type === 'ResidentCommerceCommitted') translateCommerce(context, payload, index);
     return translated.untranslated === true ? { untranslated: true } : {};
   }
-  if (
-    (context.format === 'observation-facts-v3' || context.format === 'observation-facts-v4') &&
-    isW2aObservedType(type)
-  ) {
+  if (readsW2a(context.format) && isW2aObservedType(type)) {
     const translated = translateW2aEvent({
       type,
       payload,
@@ -1048,7 +1167,7 @@ function translateWorldEvent(
     for (const fact of translated.facts) writer.emit({ ...fact, origin });
     return translated.untranslated === true ? { untranslated: true } : {};
   }
-  if (context.format === 'observation-facts-v4' && isW2bObservedType(type)) {
+  if (readsW2b(context.format) && isW2bObservedType(type)) {
     const translated = translateW2bEvent({
       type,
       payload,
@@ -1056,9 +1175,20 @@ function translateWorldEvent(
       eventIndex: index,
     });
     for (const fact of translated.facts) writer.emit({ ...fact, origin });
+    // v5 also reads a v2b escrow pair as domestic custody (read side only, W3 §4 D4).
+    if (context.format === 'observation-facts-v5') reclassifyEscrow(context, event, index, payload);
     return translated.untranslated === true ? { untranslated: true } : {};
   }
-  if (context.format === 'observation-facts-v4' && W2B_COMMERCE_TYPES.has(type)) {
+  if (context.format === 'observation-facts-v5' && isW3ObservedType(type)) {
+    const translated = translateW3Fact({ type, payload, at: writer.time, eventIndex: index });
+    for (const fact of translated?.facts ?? []) writer.emit({ ...fact, origin });
+    return translated?.untranslated === true ? { untranslated: true } : {};
+  }
+  if (context.format === 'observation-facts-v5' && BANK_LOAN_TYPES.has(type)) {
+    for (const fact of bankLoanFacts(type, payload)) writer.emit({ ...fact, origin });
+    return {};
+  }
+  if (readsW2b(context.format) && W2B_COMMERCE_TYPES.has(type)) {
     translateCommerceFreedom(context, type, payload, origin);
     return undefined;
   }

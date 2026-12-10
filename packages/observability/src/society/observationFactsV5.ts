@@ -61,6 +61,8 @@ export const OBSERVATION_FACT_KINDS_V5 = [
   'migrant-labour',
   'naturalization',
   'subscription',
+  // W3.F: the canonical bank loan (`LoanIssued`/`LoanRepaid`), untranslated in v4 (W2b soak P2-1).
+  'bank-loan',
 ] as const;
 export type ObservationFactKindV5 = (typeof OBSERVATION_FACT_KINDS_V5)[number];
 

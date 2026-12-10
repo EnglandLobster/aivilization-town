@@ -4,7 +4,8 @@
  * The information families (contacts, introductions, place notices and encounter recall) are folded
  * by the worker, not by the world projection. Their committed events still enter the world journal,
  * so replay must recognise them: this family validates the ordinary data shape and returns the
- * projection unchanged. Without it a journal carrying `ContactAdded` would be an unhandled world
+ * projection unchanged. It is called by the one registered information applier
+ * (`w2bInformationApplier.ts`), which claims these types first. Without it a journal carrying `ContactAdded` would be an unhandled world
  * event (RFC W2b §4 D2).
  *
  * `world` may not import `@aivilization/information` (RFC W2b §3), so the checks are structural
@@ -12,7 +13,6 @@
  */
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
-import { registerWorldEventApplier } from './applierRegistry';
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -89,5 +89,3 @@ export function applyW2bInformationFactEvent(
       return undefined;
   }
 }
-
-registerWorldEventApplier(applyW2bInformationFactEvent);

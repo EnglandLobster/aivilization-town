@@ -9,6 +9,7 @@
 import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import { applyW2bInformationFactEvent } from './w2bInformationFacts';
 
 const INFORMATION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'AttestationIssued',
@@ -27,7 +28,10 @@ export function applyW2bInformationEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
-  return INFORMATION_EVENT_TYPES.has(event.type) ? projection : undefined;
+  if (!INFORMATION_EVENT_TYPES.has(event.type)) return undefined;
+  // Contact, introduction, notice and encounter facts get their structural checks here; the
+  // attestation facts are checked by the information aggregate in the worker fold.
+  return applyW2bInformationFactEvent(projection, event) ?? projection;
 }
 
 registerWorldEventApplier(applyW2bInformationEvent);

@@ -1,0 +1,1549 @@
+/**
+ * `county-town-2024-v2` opening generator: all ages, real households, real firms.
+ *
+ * The W1 soak ran a county whose definition carried twelve private firms, but the founded world had
+ * zero: the opening was a calibration script, not founding data. v2 makes the opening a complete,
+ * deterministic transcript: every household, its members and relations; every private firm with
+ * cash, inventory, premises lease and employment contract; the public payroll; the pregnancies a
+ * birth can come from; the elders near retirement; utilities, waste route and visitors. The same
+ * seed and N give byte-identical data. A founding adapter applies the transcript through the
+ * ordinary enterprise aggregate (`founding.ts`), so a founded town has a non-zero private sector
+ * instead of a public-only labour market.
+ */
+import { createSeededRandom } from '@aivilization/sim-core';
+import type { OpeningBalanceSheet } from '@aivilization/world';
+import { deepFreeze } from '../deepFreeze';
+import { COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES } from './catalog';
+import { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_OCCUPATIONS, countyV2RemittanceRule } from './society';
+import { countyV2ResidenceFor, countyV2BlockOf } from './spatial';
+import type {
+  CountyV2EmploymentContract,
+  CountyV2Enterprise,
+  CountyV2FoundingFact,
+  CountyV2Household,
+  CountyV2LandParcel,
+  CountyV2LeaseTerms,
+  CountyV2Opening,
+  CountyV2Pregnancy,
+  CountyV2PublicEmployer,
+  CountyV2Relationship,
+  CountyV2Resident,
+  CountyV2StandingCrop,
+  CountyV2Visitor,
+  CountyV2UtilityConnection,
+} from './types';
+
+const DAY_MS = 86_400_000;
+const YEAR_MS = 365 * DAY_MS;
+export const COUNTY_V2_DEFINITION_ID = 'county-town-2024-v2';
+export const COUNTY_V2_DEFAULT_SEED = 'county-town-2024-v2';
+export const COUNTY_V2_SUPPORTED_SIZES = [150, 300] as const;
+export type CountyV2Size = (typeof COUNTY_V2_SUPPORTED_SIZES)[number];
+
+const RETIREMENT_AGE_DAYS = 60 * 365;
+const BRAIN_THRESHOLD_DAYS = 6 * 365;
+
+const SURNAMES = [
+  '王',
+  '李',
+  '张',
+  '刘',
+  '陈',
+  '杨',
+  '赵',
+  '黄',
+  '周',
+  '吴',
+  '徐',
+  '孙',
+  '胡',
+  '朱',
+  '高',
+  '林',
+  '何',
+  '郭',
+  '马',
+  '罗',
+];
+const GIVEN_NAMES = [
+  '建国',
+  '秀兰',
+  '桂英',
+  '志强',
+  '海燕',
+  '小军',
+  '玉梅',
+  '国庆',
+  '春霞',
+  '德福',
+  '秀英',
+  '文华',
+  '丽娟',
+  '永强',
+  '淑珍',
+  '明辉',
+  '红梅',
+  '大勇',
+  '雪梅',
+  '志刚',
+  '月兰',
+  '金宝',
+  '慧芳',
+  '振华',
+];
+
+/** Age buckets in percent of the population, from the county census table in specs/data. */
+const AGE_BUCKETS: readonly {
+  readonly min: number;
+  readonly max: number;
+  readonly weight: number;
+}[] = [
+  { min: 0, max: 2, weight: 2.2 },
+  { min: 3, max: 5, weight: 3.6 },
+  { min: 6, max: 11, weight: 6.2 },
+  { min: 12, max: 14, weight: 5.4 },
+  { min: 15, max: 17, weight: 4.2 },
+  { min: 18, max: 22, weight: 5.2 },
+  { min: 23, max: 29, weight: 8.4 },
+  { min: 30, max: 39, weight: 15.4 },
+  { min: 40, max: 49, weight: 16.2 },
+  { min: 50, max: 59, weight: 15.0 },
+  { min: 60, max: 64, weight: 5.4 },
+  { min: 65, max: 74, weight: 7.2 },
+  { min: 75, max: 84, weight: 4.2 },
+  { min: 85, max: 95, weight: 2.0 },
+];
+
+type EnterpriseTemplate = {
+  readonly id: string;
+  readonly name: string;
+  readonly chain: CountyV2Enterprise['chain'];
+  readonly industryTag: string;
+  readonly form: CountyV2Enterprise['form'];
+  readonly placeId: string;
+  readonly ownerJob: string;
+  readonly workerJobs: readonly string[];
+  readonly employees: number;
+  readonly cash: number;
+  readonly fixedCapitalValue: number;
+  readonly monthlyRent: number;
+  readonly inventory: Readonly<Record<string, number>>;
+  readonly buildings: readonly string[];
+};
+
+const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
+  {
+    id: 'farm-coop',
+    name: '丰收种植合作社',
+    chain: 'agri-food',
+    industryTag: 'agriculture',
+    form: 'cooperative',
+    placeId: 'farm-fields',
+    ownerJob: '农民',
+    workerJobs: ['农民'],
+    employees: 14,
+    cash: 160_000,
+    fixedCapitalValue: 240_000,
+    monthlyRent: 3_600,
+    inventory: {
+      稻谷: 6_000,
+      小麦: 4_000,
+      蔬菜: 2_000,
+      大豆: 1_200,
+      生猪: 60,
+      鸡蛋: 400,
+      种子: 300,
+      化肥: 2,
+      饲料: 1_500,
+      柴油: 300,
+      电: 500,
+      包装耗材: 200,
+      运输服务: 2_000,
+    },
+    buildings: ['bld-farm-old', 'bld-farm-shed'],
+  },
+  {
+    id: 'mill',
+    name: '老周磨坊',
+    chain: 'agri-food',
+    industryTag: 'food-processing',
+    form: 'sole',
+    placeId: 'county-mill',
+    ownerJob: '磨坊工',
+    workerJobs: ['磨坊工', '榨油工'],
+    employees: 4,
+    cash: 52_000,
+    fixedCapitalValue: 96_000,
+    monthlyRent: 1_600,
+    inventory: {
+      稻谷: 4_000,
+      小麦: 3_000,
+      大米: 1_800,
+      面粉: 1_200,
+      挂面: 500,
+      食用油: 200,
+      饲料: 300,
+      工具: 12,
+      电: 900,
+      包装耗材: 300,
+      运输服务: 800,
+    },
+    buildings: ['bld-mill-old'],
+  },
+  {
+    id: 'noodle-shop',
+    name: '陈记面馆',
+    chain: 'agri-food',
+    industryTag: 'catering',
+    form: 'partnership',
+    placeId: 'county-noodle-shop',
+    ownerJob: '面馆厨师',
+    workerJobs: ['面馆厨师', '茶馆店员'],
+    employees: 3,
+    cash: 36_000,
+    fixedCapitalValue: 58_000,
+    monthlyRent: 1_800,
+    inventory: {
+      面粉: 600,
+      挂面: 200,
+      猪肉: 80,
+      蔬菜: 160,
+      食用油: 40,
+      工具: 6,
+      电: 200,
+      水: 60,
+      包装耗材: 100,
+    },
+    buildings: ['bld-noodle-old'],
+  },
+  {
+    id: 'restaurant',
+    name: '镇食堂',
+    chain: 'agri-food',
+    industryTag: 'catering',
+    form: 'sole',
+    placeId: 'county-restaurant',
+    ownerJob: '面馆厨师',
+    workerJobs: ['面馆厨师', '超市店员'],
+    employees: 4,
+    cash: 44_000,
+    fixedCapitalValue: 72_000,
+    monthlyRent: 2_200,
+    inventory: {
+      大米: 400,
+      猪肉: 120,
+      蔬菜: 260,
+      食用油: 60,
+      豆腐: 80,
+      鸡蛋: 90,
+      工具: 8,
+      电: 300,
+      水: 80,
+      包装耗材: 150,
+    },
+    buildings: ['bld-restaurant'],
+  },
+  {
+    id: 'grocery',
+    name: '镇口小卖部',
+    chain: 'services',
+    industryTag: 'retail',
+    form: 'sole',
+    placeId: 'county-grocery',
+    ownerJob: '店主',
+    workerJobs: ['超市店员'],
+    employees: 2,
+    cash: 30_000,
+    fixedCapitalValue: 32_000,
+    monthlyRent: 1_100,
+    inventory: { 日用品: 500, 药品: 80, 包装耗材: 120, 柴油: 120 },
+    buildings: ['bld-grocery'],
+  },
+  {
+    id: 'supermarket',
+    name: '惠民超市',
+    chain: 'services',
+    industryTag: 'retail',
+    form: 'sole',
+    placeId: 'county-supermarket',
+    ownerJob: '店主',
+    workerJobs: ['超市店员'],
+    employees: 5,
+    cash: 60_000,
+    fixedCapitalValue: 90_000,
+    monthlyRent: 3_200,
+    inventory: {
+      大米: 600,
+      面粉: 300,
+      挂面: 200,
+      食用油: 100,
+      日用品: 800,
+      日化用品: 200,
+      成衣: 60,
+      鞋: 40,
+      家电: 12,
+      五金件: 120,
+      药品: 120,
+    },
+    buildings: ['bld-supermarket'],
+  },
+  {
+    id: 'brickworks',
+    name: '南窑砖瓦作坊',
+    chain: 'building',
+    industryTag: 'building-materials',
+    form: 'sole',
+    placeId: 'county-brickworks',
+    ownerJob: '砖瓦工',
+    workerJobs: ['砖瓦工'],
+    employees: 6,
+    cash: 46_000,
+    fixedCapitalValue: 130_000,
+    monthlyRent: 2_400,
+    inventory: { 黏土: 800, 砂石: 200, 砖: 900, 柴油: 200, 电: 2_000, 运输服务: 1_500, 工具: 10 },
+    buildings: ['bld-kiln'],
+  },
+  {
+    id: 'cement-works',
+    name: '水泥作坊',
+    chain: 'building',
+    industryTag: 'building-materials',
+    form: 'sole',
+    placeId: 'county-cement',
+    ownerJob: '水泥工',
+    workerJobs: ['水泥工'],
+    employees: 4,
+    cash: 38_000,
+    fixedCapitalValue: 110_000,
+    monthlyRent: 1_800,
+    inventory: { 砂石: 1_200, 水泥: 200, 电: 1_500, 运输服务: 1_000, 工具: 8 },
+    buildings: ['bld-cement'],
+  },
+  {
+    id: 'carpentry',
+    name: '张木匠家具铺',
+    chain: 'light-industry',
+    industryTag: 'carpentry',
+    form: 'sole',
+    placeId: 'county-carpentry',
+    ownerJob: '木工',
+    workerJobs: ['木工'],
+    employees: 3,
+    cash: 42_000,
+    fixedCapitalValue: 70_000,
+    monthlyRent: 1_400,
+    inventory: { 原木: 200, 板材: 160, 家具: 18, 五金件: 80, 修缮耗材: 40, 工具: 14 },
+    buildings: ['bld-carpentry'],
+  },
+  {
+    id: 'tofu',
+    name: '豆香豆腐坊',
+    chain: 'agri-food',
+    industryTag: 'food-processing',
+    form: 'sole',
+    placeId: 'county-tofu',
+    ownerJob: '豆腐工',
+    workerJobs: ['豆腐工'],
+    employees: 2,
+    cash: 20_000,
+    fixedCapitalValue: 26_000,
+    monthlyRent: 700,
+    inventory: { 大豆: 300, 豆腐: 60, 工具: 5, 电: 120, 包装耗材: 60 },
+    buildings: ['bld-tofu'],
+  },
+  {
+    id: 'slaughter',
+    name: '镇生猪屠宰点',
+    chain: 'agri-food',
+    industryTag: 'food-processing',
+    form: 'sole',
+    placeId: 'county-slaughter',
+    ownerJob: '屠宰工',
+    workerJobs: ['屠宰工'],
+    employees: 2,
+    cash: 26_000,
+    fixedCapitalValue: 48_000,
+    monthlyRent: 900,
+    inventory: { 生猪: 40, 猪肉: 40, 工具: 6, 电: 120, 包装耗材: 40 },
+    buildings: ['bld-slaughter'],
+  },
+  {
+    id: 'oil-press',
+    name: '老油坊',
+    chain: 'agri-food',
+    industryTag: 'food-processing',
+    form: 'sole',
+    placeId: 'county-oil-press',
+    ownerJob: '榨油工',
+    workerJobs: ['榨油工'],
+    employees: 2,
+    cash: 24_000,
+    fixedCapitalValue: 40_000,
+    monthlyRent: 800,
+    inventory: { 大豆: 400, 食用油: 60, 饲料: 100, 工具: 5, 电: 100, 包装耗材: 40 },
+    buildings: ['bld-oil'],
+  },
+  {
+    id: 'transport',
+    name: '镇运输队',
+    chain: 'services',
+    industryTag: 'logistics',
+    form: 'cooperative',
+    placeId: 'county-transport',
+    ownerJob: '司机',
+    workerJobs: ['司机'],
+    employees: 5,
+    cash: 48_000,
+    fixedCapitalValue: 180_000,
+    monthlyRent: 1_600,
+    inventory: { 柴油: 1_200, 运输服务: 2_000, 工具: 10 },
+    buildings: ['bld-transport'],
+  },
+  {
+    id: 'textile',
+    name: '纺织作坊',
+    chain: 'light-industry',
+    industryTag: 'textiles',
+    form: 'sole',
+    placeId: 'county-textile',
+    ownerJob: '纺织工',
+    workerJobs: ['纺织工'],
+    employees: 5,
+    cash: 40_000,
+    fixedCapitalValue: 120_000,
+    monthlyRent: 1_800,
+    inventory: { 棉花: 600, 棉布: 200, 电: 600, 运输服务: 400, 工具: 8 },
+    buildings: ['bld-textile'],
+  },
+  {
+    id: 'garment',
+    name: '成衣作坊',
+    chain: 'light-industry',
+    industryTag: 'textiles',
+    form: 'sole',
+    placeId: 'county-garment',
+    ownerJob: '成衣工',
+    workerJobs: ['成衣工'],
+    employees: 4,
+    cash: 34_000,
+    fixedCapitalValue: 60_000,
+    monthlyRent: 1_400,
+    inventory: { 棉布: 260, 成衣: 40, 鞋: 30, 五金件: 30, 电: 200, 包装耗材: 100 },
+    buildings: ['bld-garment'],
+  },
+  {
+    id: 'hardware',
+    name: '五金作坊',
+    chain: 'energy-machinery',
+    industryTag: 'machinery',
+    form: 'sole',
+    placeId: 'county-hardware',
+    ownerJob: '五金工',
+    workerJobs: ['五金工'],
+    employees: 3,
+    cash: 36_000,
+    fixedCapitalValue: 86_000,
+    monthlyRent: 1_300,
+    inventory: { 钢材: 400, 五金件: 100, 家电: 8, 电: 600, 工具: 12 },
+    buildings: ['bld-hardware'],
+  },
+  {
+    id: 'repair-shop',
+    name: '家电修理铺',
+    chain: 'energy-machinery',
+    industryTag: 'repair',
+    form: 'sole',
+    placeId: 'county-repair',
+    ownerJob: '家电维修工',
+    workerJobs: ['家电维修工', '五金工'],
+    employees: 2,
+    cash: 22_000,
+    fixedCapitalValue: 34_000,
+    monthlyRent: 800,
+    inventory: { 五金件: 60, 修理服务: 10, 电: 100, 工具: 8 },
+    buildings: ['bld-repair'],
+  },
+  {
+    id: 'teahouse',
+    name: '河沿茶馆',
+    chain: 'services',
+    industryTag: 'services',
+    form: 'sole',
+    placeId: 'county-teahouse',
+    ownerJob: '店主',
+    workerJobs: ['茶馆店员'],
+    employees: 3,
+    cash: 26_000,
+    fixedCapitalValue: 44_000,
+    monthlyRent: 1_200,
+    inventory: { 茶叶: 40, 茶水: 40, 日用品: 60, 电: 100, 包装耗材: 60 },
+    buildings: ['bld-teahouse'],
+  },
+  {
+    id: 'tavern',
+    name: '小酒馆',
+    chain: 'services',
+    industryTag: 'services',
+    form: 'sole',
+    placeId: 'county-tavern',
+    ownerJob: '店主',
+    workerJobs: ['茶馆店员'],
+    employees: 2,
+    cash: 24_000,
+    fixedCapitalValue: 40_000,
+    monthlyRent: 1_100,
+    inventory: { 白酒: 80, 酒水: 30, 日用品: 40, 电: 100, 包装耗材: 40 },
+    buildings: ['bld-tavern'],
+  },
+  {
+    id: 'inn',
+    name: '县城旅馆',
+    chain: 'services',
+    industryTag: 'services',
+    form: 'sole',
+    placeId: 'county-inn',
+    ownerJob: '店主',
+    workerJobs: ['旅馆服务员'],
+    employees: 3,
+    cash: 28_000,
+    fixedCapitalValue: 120_000,
+    monthlyRent: 2_000,
+    inventory: { 日用品: 200, 住宿: 20, 电: 200, 水: 60, 包装耗材: 40 },
+    buildings: ['bld-inn'],
+  },
+  {
+    id: 'gym',
+    name: '县球馆',
+    chain: 'services',
+    industryTag: 'services',
+    form: 'sole',
+    placeId: 'county-gym',
+    ownerJob: '球馆管理员',
+    workerJobs: ['球馆管理员'],
+    employees: 2,
+    cash: 22_000,
+    fixedCapitalValue: 90_000,
+    monthlyRent: 1_400,
+    inventory: { 日用品: 80, 球馆时段: 20, 电: 200, 工具: 4 },
+    buildings: ['bld-gym'],
+  },
+  {
+    id: 'barber',
+    name: '东街理发店',
+    chain: 'services',
+    industryTag: 'personal-service',
+    form: 'sole',
+    placeId: 'county-barber',
+    ownerJob: '理发师',
+    workerJobs: ['理发师'],
+    employees: 1,
+    cash: 16_000,
+    fixedCapitalValue: 24_000,
+    monthlyRent: 900,
+    inventory: { 日化用品: 60, 理发: 20, 电: 60, 工具: 4 },
+    buildings: ['bld-barber'],
+  },
+  {
+    id: 'vocational',
+    name: '职教中心',
+    chain: 'services',
+    industryTag: 'education',
+    form: 'sole',
+    placeId: 'county-vocational',
+    ownerJob: '职教教师',
+    workerJobs: ['职教教师'],
+    employees: 2,
+    cash: 30_000,
+    fixedCapitalValue: 70_000,
+    monthlyRent: 1_500,
+    inventory: { 日用品: 80, 职教课时: 20, 电: 100 },
+    buildings: ['bld-vocational'],
+  },
+  {
+    id: 'power-station',
+    name: '镇变电所',
+    chain: 'energy-machinery',
+    industryTag: 'energy',
+    form: 'cooperative',
+    placeId: 'county-power',
+    ownerJob: '五金工',
+    workerJobs: ['五金工'],
+    employees: 3,
+    cash: 60_000,
+    fixedCapitalValue: 220_000,
+    monthlyRent: 2_000,
+    inventory: { 柴油: 200, 电: 3_000, 工具: 10 },
+    buildings: ['bld-power'],
+  },
+];
+
+type PublicTemplate = {
+  readonly id: string;
+  readonly name: string;
+  readonly industryTag: string;
+  readonly placeId: string;
+  readonly budgetAccount: string;
+  readonly posts: readonly { readonly occupationName: string; readonly count: number }[];
+};
+
+const PUBLIC_TEMPLATES: readonly PublicTemplate[] = [
+  {
+    id: 'public-school',
+    name: '镇中心小学',
+    industryTag: 'education',
+    placeId: 'county-school',
+    budgetAccount: 'budget-education',
+    posts: [
+      { occupationName: '教师', count: 5 },
+      { occupationName: '教师', count: 4 },
+    ],
+  },
+  {
+    id: 'public-middle',
+    name: '镇中学',
+    industryTag: 'education',
+    placeId: 'county-middle',
+    budgetAccount: 'budget-education',
+    posts: [{ occupationName: '教师', count: 5 }],
+  },
+  {
+    id: 'public-clinic',
+    name: '镇卫生院',
+    industryTag: 'health',
+    placeId: 'county-clinic',
+    budgetAccount: 'budget-health',
+    posts: [
+      { occupationName: '医生', count: 2 },
+      { occupationName: '护士', count: 3 },
+    ],
+  },
+  {
+    id: 'public-office',
+    name: '镇人民政府',
+    industryTag: 'public-service',
+    placeId: 'county-office',
+    budgetAccount: 'budget-government',
+    posts: [{ occupationName: '公务员', count: 4 }],
+  },
+  {
+    id: 'public-sanitation',
+    name: '镇环卫队',
+    industryTag: 'public-service',
+    placeId: 'county-office',
+    budgetAccount: 'budget-sanitation',
+    posts: [{ occupationName: '环卫工', count: 4 }],
+  },
+  {
+    id: 'public-vocational',
+    name: '县职教中心',
+    industryTag: 'education',
+    placeId: 'county-vocational',
+    budgetAccount: 'budget-education',
+    posts: [{ occupationName: '职教教师', count: 2 }],
+  },
+];
+
+function assertSize(n: number): asserts n is CountyV2Size {
+  if (!(COUNTY_V2_SUPPORTED_SIZES as readonly number[]).includes(n))
+    throw new Error(`unsupported-county-v2-size:${String(n)}`);
+}
+
+function pad(value: number, width: number): string {
+  return String(value).padStart(width, '0');
+}
+
+function distribute(count: number, weights: readonly number[]): number[] {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const exact = weights.map((weight) => (count * weight) / total);
+  const floors = exact.map((value) => Math.floor(value));
+  let remaining = count - floors.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((left, right) => right.fraction - left.fraction || left.index - right.index);
+  for (const entry of order) {
+    if (remaining <= 0) break;
+    floors[entry.index] = floors[entry.index]! + 1;
+    remaining -= 1;
+  }
+  return floors;
+}
+
+function ageOf(bucket: (typeof AGE_BUCKETS)[number], rng: { nextFloat(): number }): number {
+  const years = bucket.min + Math.floor(rng.nextFloat() * (bucket.max - bucket.min + 1));
+  const days = Math.floor(rng.nextFloat() * 365);
+  return years * 365 + days;
+}
+
+function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
+  if (ageDays < 3 * 365) return 'infant';
+  if (ageDays < 12 * 365) return 'child';
+  if (ageDays < 18 * 365) return 'adolescent';
+  if (ageDays < RETIREMENT_AGE_DAYS) return 'adult';
+  return 'elder';
+}
+
+function occupationWage(name: string | null): number {
+  if (name === null) return 0;
+  const occupation = COUNTY_V2_OCCUPATIONS.occupations.find((entry) => entry.name === name);
+  if (occupation === undefined) throw new Error(`unknown-county-v2-occupation:${name}`);
+  return occupation.baseWage;
+}
+
+function inventoryValue(inventory: Readonly<Record<string, number>>): number {
+  let total = 0;
+  for (const [good, quantity] of Object.entries(inventory)) {
+    const price = COUNTY_V2_WHOLESALE_PRICES[good];
+    if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
+    total += quantity * price;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+type PersonDraft = {
+  readonly id: string;
+  readonly displayName: string;
+  ageDays: number;
+  readonly gender: 'female' | 'male';
+};
+
+/** The census buckets, with the three scripted edge cases forced in deterministically. */
+function planPeople(n: CountyV2Size, rng: { nextFloat(): number }): PersonDraft[] {
+  const counts = distribute(
+    n,
+    AGE_BUCKETS.map((bucket) => bucket.weight),
+  );
+  const drafts: PersonDraft[] = [];
+  let index = 0;
+  for (let bucketIndex = 0; bucketIndex < AGE_BUCKETS.length; bucketIndex += 1) {
+    const bucket = AGE_BUCKETS[bucketIndex]!;
+    for (let count = 0; count < counts[bucketIndex]!; count += 1) {
+      index += 1;
+      drafts.push({
+        id: `ctv2-r${pad(index, 3)}`,
+        displayName: `${SURNAMES[(index * 3) % SURNAMES.length]}${GIVEN_NAMES[(index * 5) % GIVEN_NAMES.length]}`,
+        ageDays: ageOf(bucket, rng),
+        gender: rng.nextFloat() < 0.5 ? 'female' : 'male',
+      });
+    }
+  }
+  // A woman whose pregnancy is already far along: a birth inside the first quarter.
+  const mother = drafts.find((person) => person.gender === 'female' && person.ageDays > 26 * 365);
+  if (mother !== undefined) mother.ageDays = 29 * 365 + 40;
+  // A child just short of the six-year brain threshold.
+  const child = drafts.find(
+    (person) => person.ageDays >= 5 * 365 && person.ageDays < 6 * 365 && person !== mother,
+  );
+  if (child !== undefined) child.ageDays = BRAIN_THRESHOLD_DAYS - 25;
+  // An elder a few weeks short of the retirement age.
+  const elder = drafts.find((person) => person.ageDays >= 59 * 365 && person.ageDays < 60 * 365);
+  if (elder !== undefined) elder.ageDays = RETIREMENT_AGE_DAYS - 40;
+  // The oldest resident, so a death inside the year is possible without code deciding it.
+  const oldest = drafts[drafts.length - 1];
+  if (oldest !== undefined) oldest.ageDays = 89 * 365 + 20;
+  return drafts;
+}
+
+type HouseholdDraft = {
+  readonly householdId: string;
+  readonly memberIds: string[];
+  readonly relationships: CountyV2Relationship[];
+};
+
+function planHouseholds(people: readonly PersonDraft[]): HouseholdDraft[] {
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const assigned = new Set<string>();
+  const households: HouseholdDraft[] = [];
+  const adults = people
+    .filter((person) => person.ageDays >= 20 * 365 && person.ageDays < 60 * 365)
+    .sort((left, right) => left.ageDays - right.ageDays);
+  const children = people
+    .filter((person) => person.ageDays < 18 * 365)
+    .sort((left, right) => left.ageDays - right.ageDays);
+  const elders = people
+    .filter((person) => person.ageDays >= 60 * 365)
+    .sort((left, right) => right.ageDays - left.ageDays);
+
+  const create = (members: readonly PersonDraft[]): HouseholdDraft => {
+    const householdId = `ctv2-h${pad(households.length + 1, 3)}`;
+    for (const member of members) assigned.add(member.id);
+    households.push({
+      householdId,
+      memberIds: members.map((member) => member.id),
+      relationships: [],
+    });
+    return households[households.length - 1]!;
+  };
+
+  // Couples first: the nearest opposite-gender adult within six years.
+  for (const person of adults) {
+    if (assigned.has(person.id)) continue;
+    const partner = adults.find(
+      (candidate) =>
+        !assigned.has(candidate.id) &&
+        candidate.id !== person.id &&
+        candidate.gender !== person.gender &&
+        Math.abs(candidate.ageDays - person.ageDays) <= 6 * 365,
+    );
+    if (partner !== undefined) create([person, partner]);
+    else create([person]);
+  }
+  // Children attach to a household with a working-age head, at most four children.
+  for (const child of children) {
+    if (assigned.has(child.id)) continue;
+    const target = households.find(
+      (household) =>
+        household.memberIds.filter((id) => byId.get(id)!.ageDays < 18 * 365).length < 4 &&
+        household.memberIds.some((id) => {
+          const age = byId.get(id)!.ageDays;
+          return age >= 22 * 365 && age < 58 * 365;
+        }),
+    );
+    if (target !== undefined) {
+      target.memberIds.push(child.id);
+      assigned.add(child.id);
+    } else create([child]);
+  }
+  // Elders: half live with a younger household, half keep their own; the first household is the
+  // three-generation house the RFC asks for.
+  for (const [elderIndex, elder] of elders.entries()) {
+    if (assigned.has(elder.id)) continue;
+    const target =
+      elderIndex === 0
+        ? households[0]
+        : elderIndex % 2 === 1
+          ? households.find(
+              (household) =>
+                household.memberIds.length < 6 &&
+                household.memberIds.some((id) => byId.get(id)!.ageDays >= 30 * 365),
+            )
+          : undefined;
+    if (target !== undefined) {
+      target.memberIds.push(elder.id);
+      assigned.add(elder.id);
+    } else create([elder]);
+  }
+  // Anyone left (rare) forms a single household.
+  for (const person of people) if (!assigned.has(person.id)) create([person]);
+
+  for (const household of households) {
+    const members = household.memberIds.map((id) => byId.get(id)!);
+    const adultsInHouse = members
+      .filter((member) => member.ageDays >= 20 * 365 && member.ageDays < 60 * 365)
+      .sort((left, right) => right.ageDays - left.ageDays);
+    const first = adultsInHouse[0];
+    const second = adultsInHouse.find(
+      (member) => member !== first && member.gender !== first?.gender,
+    );
+    if (first !== undefined && second !== undefined)
+      household.relationships.push({ fromId: first.id, toId: second.id, kind: 'family' });
+    for (const member of members) {
+      if (member === first || member === second) continue;
+      if (first === undefined) continue;
+      household.relationships.push({
+        fromId: first.id,
+        toId: member.id,
+        kind: 'family',
+      });
+    }
+    for (const member of members)
+      if (member.ageDays >= 60 * 365 && first !== undefined && member !== first)
+        household.relationships.push({ fromId: first.id, toId: member.id, kind: 'family' });
+  }
+  return households;
+}
+
+function chosenPregnancy(
+  households: readonly HouseholdDraft[],
+  people: readonly PersonDraft[],
+  count: number,
+): CountyV2Pregnancy[] {
+  const byId = new Map(people.map((person) => [person.id, person]));
+  const result: CountyV2Pregnancy[] = [];
+  for (const household of households) {
+    if (result.length >= count) break;
+    const adultsInHouse = household.memberIds
+      .map((id) => byId.get(id)!)
+      .filter((person) => person.ageDays >= 22 * 365 && person.ageDays < 40 * 365);
+    const mother = adultsInHouse.find((person) => person.gender === 'female');
+    const partner = adultsInHouse.find(
+      (person) => person.gender === 'male' && person.id !== mother?.id,
+    );
+    if (mother !== undefined && partner !== undefined)
+      result.push({
+        householdId: household.householdId,
+        motherId: mother.id,
+        partnerId: partner.id,
+        elapsedDays: 200 + result.length * 7,
+        registrationId: `ctv2-register-${household.householdId}-1`,
+      });
+  }
+  return result;
+}
+
+function visitorSchedule(n: CountyV2Size, seed: string): CountyV2Visitor[] {
+  const rng = createSeededRandom(`${COUNTY_V2_DEFINITION_ID}:${seed}:${n}:visitors`);
+  const count = n === 150 ? 14 : 24;
+  const visitors: CountyV2Visitor[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const day = 8 + Math.floor((index / count) * 340) + Math.floor(rng.nextFloat() * 3);
+    const nights = 2 + Math.floor(rng.nextFloat() * 3);
+    const arrivesAt = day * DAY_MS;
+    visitors.push({
+      visitorId: `ctv2-v${pad(index + 1, 3)}`,
+      reason: 'passerby',
+      walletId: `wallet-outside-${pad(index + 1, 3)}`,
+      arrivesAt,
+      leavesAt: arrivesAt + nights * DAY_MS,
+      scheduleId:
+        index % 4 === 0
+          ? 'spring-fair'
+          : index % 4 === 1
+            ? 'summer-market'
+            : index % 4 === 2
+              ? 'autumn-harvest'
+              : 'winter-visit',
+    });
+  }
+  return visitors;
+}
+
+/**
+ * The opening for N total residents and a seed. N counts every age, not only adults. The returned
+ * value is deeply frozen; the same N and seed always give the same bytes.
+ */
+export function countyTownV2Opening(
+  n: CountyV2Size,
+  seed: string = COUNTY_V2_DEFAULT_SEED,
+): CountyV2Opening {
+  assertSize(n);
+  if (typeof seed !== 'string' || seed.trim() === '') throw new Error('county-v2-seed-required');
+  const rng = createSeededRandom(`${COUNTY_V2_DEFINITION_ID}:${seed}:${n}`);
+  const people = planPeople(n, rng);
+  const householdDrafts = planHouseholds(people);
+  const byId = new Map(people.map((person) => [person.id, person]));
+
+  const householdOf = new Map<string, HouseholdDraft>();
+  for (const household of householdDrafts)
+    for (const memberId of household.memberIds) householdOf.set(memberId, household);
+
+  const housingIndex = new Map(
+    householdDrafts.map((household, index) => [household.householdId, index]),
+  );
+  const homeOf = new Map(
+    householdDrafts.map((household) => [
+      household.householdId,
+      countyV2ResidenceFor(housingIndex.get(household.householdId)!),
+    ]),
+  );
+
+  const eligible = people
+    .filter((person) => person.ageDays >= 18 * 365 && person.ageDays < RETIREMENT_AGE_DAYS)
+    .sort((left, right) => left.id.localeCompare(right.id));
+
+  // Owners: a deterministic stride so the same seed always gives the same proprietors.
+  const owners: { template: EnterpriseTemplate; ownerId: string }[] = [];
+  let cursor = 0;
+  for (const template of ENTERPRISE_TEMPLATES) {
+    const owner = eligible[cursor % eligible.length]!;
+    cursor += 3;
+    owners.push({ template, ownerId: owner.id });
+  }
+  const ownerIds = new Set(owners.map((owner) => owner.ownerId));
+
+  // Private employees: fill each template's slots from the remaining eligible adults, scaling the
+  // base headcount with N. The pool is walked once; no person takes two contracts.
+  const scale = n / 150;
+  const employeesByTemplate = new Map<string, string[]>();
+  const privateEmployeeIds: string[] = [];
+  const ownerOfTemplate = new Map(owners.map((owner) => [owner.template.id, owner.ownerId]));
+  for (const template of ENTERPRISE_TEMPLATES) employeesByTemplate.set(template.id, []);
+  const employeePool = eligible.filter((person) => !ownerIds.has(person.id));
+  const assignedEmployees = new Set<string>();
+  let poolCursor = 0;
+  for (const template of ENTERPRISE_TEMPLATES) {
+    const slots = Math.max(1, Math.round(template.employees * 0.05 * scale));
+    for (let slot = 0; slot < slots && poolCursor < employeePool.length; slot += 1) {
+      while (
+        poolCursor < employeePool.length &&
+        assignedEmployees.has(employeePool[poolCursor]!.id)
+      )
+        poolCursor += 1;
+      const employee = employeePool[poolCursor];
+      if (employee === undefined) break;
+      poolCursor += 1;
+      assignedEmployees.add(employee.id);
+      employeesByTemplate.get(template.id)!.push(employee.id);
+      privateEmployeeIds.push(employee.id);
+    }
+  }
+
+  // Public posts: 10% of the population, scaled by N, filled from the remaining adults.
+  const publicTarget = Math.round(n * 0.1);
+  const publicEmployeeIds: string[] = [];
+  const templatePosts = PUBLIC_TEMPLATES.flatMap((employer) =>
+    employer.posts.flatMap((post) =>
+      Array.from({ length: Math.max(1, Math.round(post.count * scale)) }, () => ({
+        employer,
+        occupationName: post.occupationName,
+      })),
+    ),
+  );
+  const queues = new Map<string, { employer: PublicTemplate; occupationName: string }[]>();
+  for (const entry of templatePosts) {
+    const queue = queues.get(entry.employer.id) ?? [];
+    queue.push(entry);
+    queues.set(entry.employer.id, queue);
+  }
+  const publicPlan: { employer: PublicTemplate; occupationName: string }[] = [];
+  while (publicPlan.length < publicTarget) {
+    let added = false;
+    for (const employer of PUBLIC_TEMPLATES) {
+      if (publicPlan.length >= publicTarget) break;
+      const next = queues.get(employer.id)?.shift();
+      if (next !== undefined) {
+        publicPlan.push(next);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  const publicTemplateById = new Map(PUBLIC_TEMPLATES.map((employer) => [employer.id, employer]));
+  const publicEmployeeLists = new Map<string, string[]>(
+    PUBLIC_TEMPLATES.filter((employer) =>
+      publicPlan.some((entry) => entry.employer.id === employer.id),
+    ).map((employer) => [employer.id, []]),
+  );
+  const publicEmployee = new Map<string, { employerId: string; occupationName: string }>();
+  let publicCursor = poolCursor;
+  for (const entry of publicPlan) {
+    while (
+      publicCursor < employeePool.length &&
+      assignedEmployees.has(employeePool[publicCursor]!.id)
+    )
+      publicCursor += 1;
+    const employee = employeePool[publicCursor];
+    if (employee === undefined) break;
+    publicCursor += 1;
+    assignedEmployees.add(employee.id);
+    publicEmployee.set(employee.id, {
+      employerId: entry.employer.id,
+      occupationName: entry.occupationName,
+    });
+    publicEmployeeLists.get(entry.employer.id)?.push(employee.id);
+    publicEmployeeIds.push(employee.id);
+  }
+  const publicEmployers: CountyV2PublicEmployer[] = [...publicEmployeeLists.entries()].map(
+    ([employerId, employeeIds]) => {
+      const template = publicTemplateById.get(employerId)!;
+      return {
+        id: template.id,
+        name: template.name,
+        industryTag: template.industryTag,
+        placeId: template.placeId,
+        employeeIds,
+        budgetAccount: template.budgetAccount,
+      };
+    },
+  );
+  const publicByEmployer = new Map(publicEmployers.map((employer) => [employer.id, employer]));
+
+  const pregnancies = chosenPregnancy(householdDrafts, people, n === 150 ? 2 : 3).filter(
+    (pregnancy) => byId.has(pregnancy.motherId),
+  );
+  const pregnantIds = new Set(pregnancies.map((pregnancy) => pregnancy.motherId));
+
+  const residents: CountyV2Resident[] = people.map((person) => {
+    const household = householdOf.get(person.id)!;
+    const owner = owners.find((entry) => entry.ownerId === person.id);
+    const privateEmployer = ENTERPRISE_TEMPLATES.find((template) =>
+      employeesByTemplate.get(template.id)!.includes(person.id),
+    );
+    const publicPost = publicEmployee.get(person.id);
+    const ageDays = person.ageDays;
+    const retired = ageDays >= RETIREMENT_AGE_DAYS;
+    const job =
+      owner?.template.ownerJob ??
+      (privateEmployer === undefined ? undefined : privateEmployer.workerJobs[0]) ??
+      publicPost?.occupationName ??
+      null;
+    const employerKind: CountyV2Resident['employerKind'] =
+      owner !== undefined
+        ? 'private'
+        : privateEmployer !== undefined
+          ? 'private'
+          : publicPost !== undefined
+            ? 'public'
+            : ageDays >= 18 * 365 && ageDays < RETIREMENT_AGE_DAYS
+              ? 'self'
+              : 'none';
+    const employerId = owner?.template.id ?? privateEmployer?.id ?? publicPost?.employerId ?? null;
+    const base = ageDays >= RETIREMENT_AGE_DAYS ? 6_000 : ageDays >= 18 * 365 ? 9_000 : 0;
+    return {
+      id: person.id,
+      displayName: person.displayName,
+      householdId: household.householdId,
+      ageDays,
+      lifeStage: lifeStageOf(ageDays),
+      gender: person.gender,
+      background:
+        employerKind === 'public'
+          ? 'public post'
+          : employerKind === 'private'
+            ? 'private wage or own account'
+            : ageDays < 18 * 365
+              ? 'dependent'
+              : retired
+                ? 'retired'
+                : 'household and own account',
+      locationId:
+        employerKind === 'private' && owner !== undefined
+          ? owner.template.placeId
+          : employerKind === 'public' && publicPost !== undefined
+            ? publicByEmployer.get(publicPost.employerId)!.placeId
+            : ageDays < 18 * 365
+              ? 'county-school'
+              : homeOf.get(household.householdId)!,
+      residenceLocationId: homeOf.get(household.householdId)!,
+      educationScore: Math.min(
+        500,
+        Math.round(ageDays / 365) * 8 + Math.floor(rng.nextFloat() * 60),
+      ),
+      balance: base + Math.floor(rng.nextFloat() * (ageDays >= 18 * 365 ? 26_000 : 4_000)),
+      residentialTier: 1,
+      job: retired ? null : job,
+      employerId: retired ? null : employerId,
+      employerKind: retired ? 'none' : employerKind,
+      retired,
+      pregnant: pregnantIds.has(person.id),
+      inventory:
+        ageDays > 18 * 365 && rng.nextFloat() < 0.3
+          ? { 大米: 4, 蔬菜: 3, 猪肉: 0.5, 食用油: 1 }
+          : {},
+      relatedIds: household.relationships
+        .filter((relation) => relation.fromId === person.id || relation.toId === person.id)
+        .map((relation) => (relation.fromId === person.id ? relation.toId : relation.fromId)),
+    };
+  });
+
+  // Enterprises with their employment, cash and inventory.
+  const enterprises: CountyV2Enterprise[] = ENTERPRISE_TEMPLATES.map((template) => {
+    const ownerId = ownerOfTemplate.get(template.id)!;
+    return {
+      id: template.id,
+      name: template.name,
+      chain: template.chain,
+      industryTag: template.industryTag,
+      form: template.form,
+      ownerId,
+      partnerIds:
+        template.form === 'partnership'
+          ? [ownerId, ...employeesByTemplate.get(template.id)!.slice(0, 1)]
+          : [],
+      placeId: template.placeId,
+      employeeIds: employeesByTemplate.get(template.id)!,
+      cash: template.cash,
+      fixedCapitalValue: template.fixedCapitalValue,
+      monthlyRent: template.monthlyRent,
+      inventory: template.inventory,
+      buildings: template.buildings,
+      note: template.name,
+    };
+  });
+
+  const contracts: CountyV2EmploymentContract[] = [];
+  for (const enterprise of enterprises) {
+    const template = ENTERPRISE_TEMPLATES.find((entry) => entry.id === enterprise.id)!;
+    const add = (employeeId: string, occupationName: string) => {
+      contracts.push({
+        contractId: `ctv2-c-${enterprise.id}-${employeeId}`,
+        employeeId,
+        employerId: enterprise.id,
+        employerKind: 'private',
+        occupationName,
+        industryTag: enterprise.industryTag,
+        workplaceId: enterprise.placeId,
+        dailyWage: occupationWage(occupationName),
+        weeklyHours: 40,
+        shift: enterprise.id === 'noodle-shop' ? 'split' : 'day',
+        termMs: 2 * YEAR_MS,
+      });
+    };
+    add(enterprise.ownerId, template.ownerJob);
+    for (const [index, employeeId] of enterprise.employeeIds.entries())
+      add(employeeId, template.workerJobs[index % template.workerJobs.length]!);
+  }
+  for (const employer of publicEmployers) {
+    const entries = publicPlan.filter((entry) => entry.employer.id === employer.id);
+    for (const [index, employeeId] of employer.employeeIds.entries()) {
+      const occupationName =
+        entries[index]?.occupationName ?? entries[0]?.occupationName ?? '公务员';
+      contracts.push({
+        contractId: `ctv2-c-${employer.id}-${employeeId}`,
+        employeeId,
+        employerId: employer.id,
+        employerKind: 'public',
+        occupationName,
+        industryTag: employer.industryTag,
+        workplaceId: employer.placeId,
+        dailyWage: occupationWage(occupationName),
+        weeklyHours: 40,
+        shift: 'day',
+        termMs: 3 * YEAR_MS,
+      });
+    }
+  }
+
+  // Land: one production parcel per firm and one residence parcel per household.
+  const parcels: CountyV2LandParcel[] = [];
+  const leases: CountyV2LeaseTerms[] = [];
+  const leaseTerm = 10 * YEAR_MS;
+  for (const enterprise of enterprises) {
+    const parcelId = `parcel-e-${enterprise.id}`;
+    parcels.push({
+      version: 'land-tenure-v1',
+      parcelId,
+      owner: 'public',
+      areaSqm: 2_400,
+      use: 'production',
+    });
+    leases.push({
+      version: 'land-tenure-v1',
+      leaseId: `lease-e-${enterprise.id}`,
+      parcelId,
+      lessorId: 'public',
+      lesseeId: enterprise.id,
+      use: 'production',
+      from: 0,
+      to: leaseTerm,
+      rentPerPeriod: enterprise.monthlyRent,
+      due: {
+        version: 'due-schedule-v1',
+        cadence: 'monthly',
+        firstDueAt: 30 * DAY_MS,
+        graceMs: 3 * DAY_MS,
+      },
+      transferable: true,
+      subleaseAllowed: true,
+    });
+  }
+  const households: CountyV2Household[] = householdDrafts.map((household) => ({
+    householdId: household.householdId,
+    displayName: `${household.householdId}户`,
+    residenceLocationId: homeOf.get(household.householdId)!,
+    memberIds: household.memberIds,
+    relationships: household.relationships,
+    monthlyRemittance: household.memberIds.length > 3 ? 600 : 0,
+    monthlyRent: 600 + (housingIndex.get(household.householdId)! % 4) * 150,
+  }));
+  for (const household of households) {
+    const parcelId = `parcel-h-${household.householdId}`;
+    parcels.push({
+      version: 'land-tenure-v1',
+      parcelId,
+      owner: 'public',
+      areaSqm: 120,
+      use: 'residence',
+    });
+    leases.push({
+      version: 'land-tenure-v1',
+      leaseId: `lease-h-${household.householdId}`,
+      parcelId,
+      lessorId: 'public',
+      lesseeId: household.householdId,
+      use: 'residence',
+      from: 0,
+      to: leaseTerm,
+      rentPerPeriod: household.monthlyRent,
+      due: {
+        version: 'due-schedule-v1',
+        cadence: 'monthly',
+        firstDueAt: 30 * DAY_MS,
+        graceMs: 3 * DAY_MS,
+      },
+      transferable: true,
+      subleaseAllowed: false,
+    });
+  }
+
+  const standingCrops: CountyV2StandingCrop[] = [
+    {
+      parcelId: 'parcel-e-farm-coop',
+      crop: '稻谷',
+      areaSqm: 48_000,
+      plantedOnDay: 0,
+      expectedHarvestDay: 210,
+      expectedQuantity: 42_000,
+    },
+    {
+      parcelId: 'parcel-e-farm-coop',
+      crop: '小麦',
+      areaSqm: 30_000,
+      plantedOnDay: 0,
+      expectedHarvestDay: 200,
+      expectedQuantity: 24_000,
+    },
+    {
+      parcelId: 'parcel-e-farm-coop',
+      crop: '蔬菜',
+      areaSqm: 16_000,
+      plantedOnDay: 0,
+      expectedHarvestDay: 40,
+      expectedQuantity: 14_000,
+    },
+    {
+      parcelId: 'parcel-e-farm-coop',
+      crop: '大豆',
+      areaSqm: 10_000,
+      plantedOnDay: 0,
+      expectedHarvestDay: 190,
+      expectedQuantity: 3_600,
+    },
+  ];
+
+  // Relationships: family from households, colleagues from firms, neighbours from blocks.
+  const relationships: CountyV2Relationship[] = [];
+  for (const household of households)
+    for (const relation of household.relationships)
+      relationships.push({ fromId: relation.fromId, toId: relation.toId, kind: 'family' });
+  for (const enterprise of enterprises)
+    for (const employeeId of [enterprise.ownerId, ...enterprise.employeeIds])
+      for (const otherId of [enterprise.ownerId, ...enterprise.employeeIds])
+        if (employeeId < otherId)
+          relationships.push({ fromId: employeeId, toId: otherId, kind: 'colleague' });
+  for (const employer of publicEmployers)
+    for (let left = 0; left < employer.employeeIds.length; left += 1)
+      for (let right = left + 1; right < employer.employeeIds.length; right += 1)
+        relationships.push({
+          fromId: employer.employeeIds[left]!,
+          toId: employer.employeeIds[right]!,
+          kind: 'colleague',
+        });
+  const byBlock = new Map<string, string[]>();
+  for (const household of households) {
+    const block = countyV2BlockOf(household.residenceLocationId);
+    const list = byBlock.get(block) ?? [];
+    for (const memberId of household.memberIds) if (list.length < 8) list.push(memberId);
+    byBlock.set(block, list);
+  }
+  for (const members of byBlock.values())
+    for (let left = 0; left < members.length; left += 1)
+      for (let right = left + 1; right < members.length; right += 1)
+        relationships.push({ fromId: members[left]!, toId: members[right]!, kind: 'neighbour' });
+
+  // Utilities: firms' electric/water accounts plus the household connections defined in premises.
+  const utilityConnections: CountyV2UtilityConnection[] = [];
+  for (const enterprise of enterprises.filter((entry) => entry.chain !== 'services').slice(0, 6)) {
+    utilityConnections.push({
+      connectionId: `conn-${enterprise.id}`,
+      accountId: enterprise.id,
+      carrier: enterprise.id === 'carpentry' ? '水' : '电',
+      mode: 'metered',
+      meterId: `meter-${enterprise.id}`,
+    });
+  }
+  for (const household of households.slice(0, Math.max(2, Math.round(households.length * 0.18)))) {
+    utilityConnections.push({
+      connectionId: `conn-flat-${household.householdId}`,
+      accountId: household.householdId,
+      carrier: '电',
+      mode: 'flat-rate',
+      monthlyPrice: 160 + (housingIndex.get(household.householdId)! % 3) * 20,
+    });
+  }
+
+  const visitors = visitorSchedule(n, seed);
+  const wasteStops = [
+    'county-market',
+    'county-noodle-shop',
+    'county-restaurant',
+    'county-supermarket',
+    'county-grocery',
+    'county-teahouse',
+    'county-inn',
+  ];
+
+  const foundingFacts: CountyV2FoundingFact[] = [];
+  for (const resident of residents)
+    foundingFacts.push({
+      id: `ctv2-fact-resident-${resident.id}`,
+      kind: 'resident-founded',
+      at: 0,
+      subject: resident.id,
+      detail: {
+        displayName: resident.displayName,
+        householdId: resident.householdId,
+        ageDays: resident.ageDays,
+        lifeStage: resident.lifeStage,
+        job: resident.job,
+        employerId: resident.employerId,
+        balance: resident.balance,
+      },
+    });
+  for (const household of households)
+    foundingFacts.push({
+      id: `ctv2-fact-household-${household.householdId}`,
+      kind: 'household-registered',
+      at: 0,
+      subject: household.householdId,
+      detail: {
+        memberIds: household.memberIds,
+        residenceLocationId: household.residenceLocationId,
+      },
+    });
+  for (const enterprise of enterprises)
+    foundingFacts.push({
+      id: `ctv2-fact-enterprise-${enterprise.id}`,
+      kind: 'enterprise-founded',
+      at: 0,
+      subject: enterprise.id,
+      detail: {
+        name: enterprise.name,
+        chain: enterprise.chain,
+        ownerId: enterprise.ownerId,
+        employeeIds: enterprise.employeeIds,
+        cash: enterprise.cash,
+        inventoryValue: inventoryValue(enterprise.inventory),
+        placeId: enterprise.placeId,
+      },
+    });
+  for (const contract of contracts)
+    foundingFacts.push({
+      id: `ctv2-fact-contract-${contract.contractId}`,
+      kind: 'employment-started',
+      at: 0,
+      subject: contract.employeeId,
+      detail: {
+        employerId: contract.employerId,
+        employerKind: contract.employerKind,
+        occupationName: contract.occupationName,
+        dailyWage: contract.dailyWage,
+      },
+    });
+  for (const lease of leases)
+    foundingFacts.push({
+      id: `ctv2-fact-lease-${lease.leaseId}`,
+      kind: 'lease-signed',
+      at: 0,
+      subject: lease.lesseeId,
+      detail: { parcelId: lease.parcelId, rentPerPeriod: lease.rentPerPeriod },
+    });
+  for (const pregnancy of pregnancies)
+    foundingFacts.push({
+      id: `ctv2-fact-pregnancy-${pregnancy.householdId}`,
+      kind: 'pregnancy-registered',
+      at: 0,
+      subject: pregnancy.motherId,
+      detail: {
+        householdId: pregnancy.householdId,
+        partnerId: pregnancy.partnerId,
+        elapsedDays: pregnancy.elapsedDays,
+      },
+    });
+  for (const visitor of visitors)
+    foundingFacts.push({
+      id: `ctv2-fact-visitor-${visitor.visitorId}`,
+      kind: 'visitor-scheduled',
+      at: 0,
+      subject: visitor.visitorId,
+      detail: {
+        arrivesAt: visitor.arrivesAt,
+        leavesAt: visitor.leavesAt,
+        scheduleId: visitor.scheduleId,
+      },
+    });
+
+  // Opening balance sheet: household cash and deposits, firm cash and inventory, public treasury.
+  const householdCash = residents.reduce((sum, resident) => sum + resident.balance, 0);
+  const enterpriseCash = enterprises.reduce((sum, enterprise) => sum + enterprise.cash, 0);
+  const enterpriseInventory = enterprises.reduce(
+    (sum, enterprise) => sum + inventoryValue(enterprise.inventory),
+    0,
+  );
+  const enterpriseFixed = enterprises.reduce(
+    (sum, enterprise) => sum + enterprise.fixedCapitalValue,
+    0,
+  );
+  const treasuryCash = Math.round(n * 9_000);
+  const bankReserves = Math.round(n * 2_400);
+  const openingBalanceSheet: OpeningBalanceSheet = deepFreeze({
+    version: 'opening-balance-sheet-v1',
+    currency: 'CNY',
+    accounts: [
+      {
+        sector: 'household',
+        cash: householdCash,
+        deposits: Math.round(householdCash * 0.35),
+        loansReceivable: 0,
+        loansPayable: 0,
+        inventoryValue: 0,
+        fixedCapitalValue: 0,
+      },
+      {
+        sector: 'enterprise',
+        cash: enterpriseCash,
+        deposits: Math.round(enterpriseCash * 0.2),
+        loansReceivable: 0,
+        loansPayable: 0,
+        inventoryValue: enterpriseInventory,
+        fixedCapitalValue: enterpriseFixed,
+      },
+      {
+        sector: 'treasury',
+        cash: treasuryCash,
+        deposits: 0,
+        loansReceivable: 0,
+        loansPayable: 0,
+        inventoryValue: 0,
+        fixedCapitalValue: 0,
+      },
+      {
+        sector: 'bank',
+        cash: bankReserves,
+        deposits: 0,
+        loansReceivable: 0,
+        loansPayable: 0,
+        inventoryValue: 0,
+        fixedCapitalValue: 0,
+      },
+    ],
+  });
+
+  return deepFreeze({
+    n,
+    seed,
+    households,
+    residents,
+    enterprises,
+    publicEmployers,
+    employmentContracts: contracts,
+    parcels,
+    leases,
+    standingCrops,
+    pregnancies,
+    relationships,
+    visitors,
+    utilityConnections,
+    wasteStops,
+    foundingFacts,
+    openingBalanceSheet,
+  });
+}
+
+/** The remittance rules a definition carries for this opening (not part of the public opening type). */
+export function countyV2RemittanceRules(
+  opening: CountyV2Opening,
+): ReturnType<typeof countyV2RemittanceRule>[] {
+  const rules: ReturnType<typeof countyV2RemittanceRule>[] = [];
+  for (const household of opening.households)
+    if (household.monthlyRemittance > 0)
+      rules.push(
+        countyV2RemittanceRule(
+          household.householdId,
+          household.memberIds[0]!,
+          household.monthlyRemittance,
+        ),
+      );
+  return rules;
+}
+
+export { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES };

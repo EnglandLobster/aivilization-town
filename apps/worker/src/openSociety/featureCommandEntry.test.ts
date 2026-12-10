@@ -44,6 +44,33 @@ describe('feature.invoke entry', () => {
     }
   });
 
+  test('the resident context lists enabled operations only', () => {
+    const off = new OpenSocietyRuntime(root('context-off-'), createTownManifest({ count: 3 }));
+    try {
+      const actor = off.manifest.residents[0]!.id;
+      expect((off.context(actor) as { features?: unknown }).features).toBeUndefined();
+    } finally {
+      off.close();
+    }
+    const on = new OpenSocietyRuntime(
+      root('context-on-'),
+      createTownManifest({ profile: 'county-v2', count: 150, seed: 'context-feature' }),
+    );
+    try {
+      const actor = on.manifest.residents[0]!.id;
+      const features = (on.context(actor) as { features?: { operations?: { name: string }[] } })
+        .features;
+      expect(features?.operations?.map((operation) => operation.name)).toContain(
+        'attributes.reveal',
+      );
+      expect(features?.operations?.map((operation) => operation.name)).toContain(
+        'partnership.form',
+      );
+    } finally {
+      on.close();
+    }
+  });
+
   test('dispatches an enabled operation and refuses an unwired one by name', () => {
     const runtime = new OpenSocietyRuntime(
       root('feature-call-'),

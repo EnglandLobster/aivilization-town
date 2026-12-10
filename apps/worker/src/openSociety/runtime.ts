@@ -22,12 +22,12 @@ import {
   submitBodyIntent,
 } from './body/bodyContract';
 import { directiveBodyIntentInput } from './routines/directiveInertia';
-import {
-  openingAgeDays,
-  pensionScheduleForTerms,
-  retirementPensions,
-  stepLifeCourseRetirements,
-} from './lifeCourseRuntime';
+import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
+import { createDefinitionPensionPort } from './visitors/pensionPort';
+import { checkpointLifeCourse } from './lifeCourseV2/service';
+import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
+import { birthResidentId, completeBirth } from '@aivilization/society';
+import { pensionCohortFor } from '@aivilization/economy';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
@@ -47,8 +47,17 @@ import {
   residentArrivalsEvaluatedEvent,
   residentArrivedEvent,
   directiveProjectionOf,
+  transferScheduleProjectionOf,
   handleLowCashReminderScanCommand,
   handleAttributeRevealCommand,
+  handleCharterIssueGrantCommand,
+  handleSkillTierV2PracticeCommand,
+  handleApprenticeshipAgreementCommand,
+  handleVocationalTrainingCommand,
+  handlePartnershipFormCommand,
+  handlePartnershipDistributionCommand,
+  handleGuaranteeGivenCommand,
+  handleHouseholdDurableRepairCommand,
   planPensionTransfer,
 } from '@aivilization/world';
 import {
@@ -2172,47 +2181,146 @@ export class OpenSocietyRuntime {
   private settleLifeCourse(): void {
     const lifeCourse = this.state.lifeCourse;
     if (lifeCourse === undefined) return;
+    const definition = this.townDefinition;
+    const policy = definition === undefined ? undefined : lifeCourseV2PolicyOf(definition);
+    if (definition === undefined || policy === undefined) return;
     const at = this.state.world.clock.now;
     const requestId = `life-course:${at}`;
     if (this.journal.lookup('system', requestId) !== undefined) return;
-    const step = stepLifeCourseRetirements({
-      manifest: this.manifest,
+    const ages = (this.countyAgeDays ??= openingAgeDays(this.manifest));
+    const checkpoint = checkpointLifeCourse({
+      policy,
       state: lifeCourse,
+      world: this.state.world,
       now: at,
+      simulationId: this.manifest.simulationId,
       requestId,
       nextSequence: this.state.worldSequence + 1,
-      ageDays: (this.countyAgeDays ??= openingAgeDays(this.manifest)),
+      pension: createDefinitionPensionPort({
+        schedule: (this.pensionSchedule ??= pensionScheduleForTerms(policy.terms)),
+      }),
+      measuredAgeDaysOf: (residentId) => ages[residentId],
     });
-    if (step.events.length === 0) return;
-    const events: WorldEvent[] = [...step.events];
-    const terms = this.townDefinition.w2?.lifeCourse;
-    if (terms !== undefined) {
-      for (const pension of retirementPensions(terms, step)) {
+    const events: WorldEvent[] = [...checkpoint.events];
+    const newResidents: ResidentRuntimeState[] = [];
+    // Births: a pregnancy whose due instant has passed becomes a body, a registration and a
+    // statutory guardianship. The family names the guardian; code decides neither birth nor who.
+    for (const due of checkpoint.birthsDue) {
+      const pregnancy = checkpoint.state.pregnancies[due.pregnancyId];
+      if (pregnancy === undefined) continue;
+      const newbornId = birthResidentId(due.pregnancyId);
+      const birth = completeBirth({
+        pregnancy,
+        nowMs: at,
+        newbornId,
+        guardianId: due.partnerIds[0],
+        birthId: `birth:${due.pregnancyId}`,
+      });
+      if (!birth.accepted) continue;
+      const home =
+        this.state.world.agents[due.partnerIds[0]]?.residenceLocationId ??
+        this.state.world.agents[due.partnerIds[1]]?.residenceLocationId ??
+        null;
+      const born = createEventEnvelope({
+        id: `${requestId}:born:${newbornId}`,
+        simulationId: this.manifest.simulationId,
+        type: 'ResidentBorn' as const,
+        occurredAt: at,
+        sequence: this.state.worldSequence + 1 + events.length,
+        payload: {
+          residentId: newbornId,
+          at,
+          change: 'born' as const,
+          stage: 'infant' as const,
+          partnerIds: [due.partnerIds[0], due.partnerIds[1]],
+          pregnancyId: due.pregnancyId,
+          birthId: birth.registration.birthId,
+          guardianId: birth.registration.guardianId,
+          newResident: {
+            residentId: newbornId,
+            displayName: newbornId,
+            householdId: due.householdId,
+            residenceLocationId: home,
+          },
+        },
+      });
+      events.push(born);
+      events.push(
+        createEventEnvelope({
+          id: `${requestId}:guardianship:${newbornId}`,
+          simulationId: this.manifest.simulationId,
+          type: 'GuardianshipEstablished' as const,
+          occurredAt: at,
+          sequence: this.state.worldSequence + 1 + events.length,
+          payload: {
+            residentId: newbornId,
+            at,
+            change: 'guardianship-established' as const,
+            guardianId: birth.registration.guardianId,
+            wardId: newbornId,
+          },
+        }),
+      );
+      newResidents.push({
+        actorId: newbornId,
+        lastTurnOrdinal: 0,
+        nextWakeAt: at,
+        wakeReason: 'birth',
+        unreadMessageIds: [],
+      });
+    }
+    // Periodic pension: every schedule boundary at or after retirement and at or before now is
+    // paid once, keyed by (schedule, period, beneficiary) in the committed projection.
+    const schedule = (this.pensionSchedule ??= pensionScheduleForTerms(policy.terms));
+    const postings = transferScheduleProjectionOf(this.state.world)?.postings ?? {};
+    for (const record of Object.values(checkpoint.state.retirements).sort((a, b) =>
+      a.residentId.localeCompare(b.residentId, 'en'),
+    )) {
+      if (this.state.world.agents[record.residentId] === undefined) continue;
+      const cohort = pensionCohortFor({
+        schedule,
+        insuranceClass: 'standard',
+        ageDays: record.ageDays,
+      });
+      if (cohort === undefined) continue;
+      const periodMs = cohort.periodDays * 86_400_000;
+      for (let index = 0; index < 240; index += 1) {
+        const dueAt = record.retiredAt + index * periodMs;
+        if (dueAt > at) break;
         const plan = planPensionTransfer({
-          schedule: (this.pensionSchedule ??= pensionScheduleForTerms(terms)),
-          scheduleId: pension.scheduleId,
-          residentId: pension.residentId,
+          schedule,
+          scheduleId: record.pensionScheduleId,
+          residentId: record.residentId,
           insuranceClass: 'standard',
-          ageDays: pension.ageDays,
-          retiredAt: pension.retiredAt,
-          at: at,
+          ageDays: record.ageDays,
+          retiredAt: record.retiredAt,
+          at: dueAt,
           projection: this.state.world,
           simulationId: this.manifest.simulationId,
-          requestId: `${requestId}:${pension.residentId}`,
+          requestId: `${requestId}:pension:${record.residentId}:${index}`,
           nextSequence: this.state.worldSequence + 1 + events.length,
         });
-        if (plan.accepted) events.push(plan.event);
+        if (!plan.accepted) continue;
+        const period = plan.event.payload.period;
+        const key = `${record.pensionScheduleId}|${period}|${record.residentId}`;
+        if (postings[key] !== undefined) continue;
+        events.push(plan.event);
       }
     }
+    if (events.length === 0 && newResidents.length === 0) return;
     this.systemCommit(
       'system',
       requestId,
       'system.life-course',
-      { worldEvents: events },
+      {
+        ...(events.length === 0 ? {} : { worldEvents: events }),
+        ...(newResidents.length === 0 ? {} : { residents: newResidents }),
+      },
       {
         at,
         events: events.map((event) => event.type),
-        retirements: step.events.length,
+        births: events.filter((event) => event.type === 'ResidentBorn').length,
+        retirements: events.filter((event) => event.type === 'ResidentRetired').length,
         pensions: events.filter((event) => event.type === 'TransferSchedulePosted').length,
       },
     );
@@ -2852,6 +2960,174 @@ export class OpenSocietyRuntime {
         { worldEvents: [result.event] },
         { batchId },
       );
+    }
+    if (operation === 'standing-order.pause' || operation === 'standing-order.cancel') {
+      if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');
+      return this.w1Command({
+        actorId,
+        requestId: request.requestId,
+        command: 'set-standing-order',
+        payload: {
+          ...payload,
+          action: operation === 'standing-order.pause' ? 'pause' : 'cancel',
+        },
+      });
+    }
+    const w2a = this.manifest.enabledW2aFeatures ?? [];
+    const definition = this.townDefinition;
+    const commitEvents = (events: readonly WorldEvent[], capability: string, data: unknown) =>
+      this.systemCommit(actorId, request.requestId, capability, { worldEvents: events }, data);
+    if (operation === 'charter.grant') {
+      if (!w2a.includes('charter-kernel-v1')) return this.failure('feature-not-enabled');
+      const charter = definition?.w2?.charter;
+      if (charter === undefined) return this.failure('feature-not-defined');
+      const result = handleCharterIssueGrantCommand({
+        command: {
+          id: request.requestId,
+          simulationId: this.manifest.simulationId,
+          issuedAt: this.state.world.clock.now,
+          actorId,
+          payload: payload as never,
+        },
+        kernel: charter,
+        projection: this.state.world,
+        nextSequence: this.state.worldSequence + 1,
+      });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return commitEvents(result.events, 'feature.charter-grant', { grant: payload['grantId'] });
+    }
+    if (operation.startsWith('skill.') || operation === 'skill.practice') {
+      if (!w2a.includes('skill-tiers-v2')) return this.failure('feature-not-enabled');
+      const terms = definition?.w2?.skillTiers;
+      if (terms === undefined) return this.failure('feature-not-defined');
+      const command = {
+        id: request.requestId,
+        simulationId: this.manifest.simulationId,
+        issuedAt: this.state.world.clock.now,
+        actorId,
+        payload,
+      };
+      const result =
+        operation === 'skill.apprenticeship'
+          ? handleApprenticeshipAgreementCommand({
+              command,
+              projection: this.state.world,
+              terms,
+              nextSequence: this.state.worldSequence + 1,
+            })
+          : operation === 'skill.training'
+            ? handleVocationalTrainingCommand({
+                command,
+                projection: this.state.world,
+                terms,
+                nextSequence: this.state.worldSequence + 1,
+              })
+            : handleSkillTierV2PracticeCommand({
+                command,
+                projection: this.state.world,
+                terms,
+                nextSequence: this.state.worldSequence + 1,
+              });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return commitEvents(result.events, `feature.${operation}`, { operation });
+    }
+    if (operation === 'partnership.form' || operation === 'partnership.distribute') {
+      if (!w2a.includes('partnership-v1')) return this.failure('feature-not-enabled');
+      const charter = definition?.w2?.charter;
+      if (charter === undefined) return this.failure('feature-not-defined');
+      const command = {
+        id: request.requestId,
+        simulationId: this.manifest.simulationId,
+        issuedAt: this.state.world.clock.now,
+        actorId,
+        payload,
+      };
+      const result =
+        operation === 'partnership.form'
+          ? handlePartnershipFormCommand({
+              command,
+              projection: this.state.world,
+              kernel: charter,
+              nextSequence: this.state.worldSequence + 1,
+            })
+          : handlePartnershipDistributionCommand({
+              command,
+              projection: this.state.world,
+              kernel: charter,
+              nextSequence: this.state.worldSequence + 1,
+            });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return commitEvents(result.events, `feature.${operation}`, { operation });
+    }
+    if (operation === 'guarantee.give') {
+      if (!w2a.includes('credit-guarantee-v1')) return this.failure('feature-not-enabled');
+      const result = handleGuaranteeGivenCommand({
+        command: {
+          id: request.requestId,
+          simulationId: this.manifest.simulationId,
+          issuedAt: this.state.world.clock.now,
+          actorId,
+          payload,
+        },
+        projection: this.state.world,
+        nextSequence: this.state.worldSequence + 1,
+      });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return commitEvents(result.events, 'feature.guarantee-give', { operation });
+    }
+    if (operation === 'durable.repair') {
+      if (!w2a.includes('household-durables-v1')) return this.failure('feature-not-enabled');
+      const result = handleHouseholdDurableRepairCommand({
+        command: {
+          id: request.requestId,
+          simulationId: this.manifest.simulationId,
+          issuedAt: this.state.world.clock.now,
+          actorId,
+          payload: {
+            durableId: payload['durableId'],
+            ownerId: actorId,
+            points: payload['points'],
+          } as never,
+        },
+        projection: this.state.world,
+        nextSequence: this.state.worldSequence + 1,
+      });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return commitEvents([result.event], 'feature.durable-repair', { operation });
+    }
+    if (operation === 'guardianship.list') {
+      if (!w2a.includes('life-course-v2')) return this.failure('feature-not-enabled');
+      const registries = (this.state.lifeCourse?.guardianships ?? {}) as Readonly<
+        Record<string, { readonly guardianId: string; readonly wardId: string }>
+      >;
+      const visible = Object.values(registries).filter(
+        (record) => record.guardianId === actorId || record.wardId === actorId,
+      );
+      return {
+        ok: true,
+        data: { guardianships: visible },
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
+    }
+    if (operation === 'subsidy.read') {
+      if (!w2a.includes('sector-tax-v2')) return this.failure('feature-not-enabled');
+      return {
+        ok: true,
+        data: { schedule: definition?.w2?.sectorTax ?? null },
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
+    }
+    if (operation === 'attributes.inspect') {
+      if (!w2a.includes('attribute-space-v1')) return this.failure('feature-not-enabled');
+      const batchId = payload['batchId'];
+      return {
+        ok: true,
+        data: { batchId },
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
     }
     return this.failure(`feature-operation-not-wired:${operation}`);
   }

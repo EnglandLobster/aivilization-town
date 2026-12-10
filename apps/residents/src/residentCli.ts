@@ -160,6 +160,79 @@ async function appsCli(
   return invoke(connection, definition, ['--space-id', spaceId, ...rest], stdin);
 }
 
+function featuresFromContext(context: unknown) {
+  if (context === null || typeof context !== 'object') return undefined;
+  const features = (context as { features?: unknown }).features;
+  if (features === null || typeof features !== 'object') return undefined;
+  const operations = (features as { operations?: unknown }).operations;
+  if (!Array.isArray(operations)) return undefined;
+  const parsed = operations.flatMap((entry) => {
+    if (entry === null || typeof entry !== 'object') return [];
+    const name = (entry as { name?: unknown }).name;
+    if (typeof name !== 'string') return [];
+    const description = (entry as { description?: unknown }).description;
+    return [{ name, ...(typeof description === 'string' ? { description } : {}) }];
+  });
+  return parsed.length === 0 ? undefined : parsed;
+}
+
+/**
+ * `town feature <operation> --payload '<json>'`: the resident form of the shared `feature.invoke`
+ * entry. The operation list comes from the town's own context, so a v0 town has none and a county
+ * town sees exactly the mechanisms it enabled. This adds no catalog capability.
+ */
+async function featureCli(
+  argv: readonly string[],
+  connection: TownConnection,
+  stdin?: () => Promise<string>,
+): Promise<CliOutput> {
+  const context = (await townRequest(connection, '/context')) as {
+    readonly features?: {
+      readonly operations?: readonly { readonly name: string; readonly description?: string }[];
+    };
+  };
+  const operations = context.features?.operations ?? [];
+  if (argv.length === 0 || (argv.length === 1 && ['--help', 'help', '-h'].includes(argv[0]!))) {
+    if (operations.length === 0) return output({ ok: false, error: 'feature-not-enabled' }, 1);
+    return output(
+      [
+        'town feature <operation> [--payload <json>] [--content] [--request-id <id>]',
+        'Enabled mechanism operations in this town:',
+        ...operations.map((operation) => `  ${operation.name} — ${operation.description ?? ''}`),
+      ].join('\n'),
+    );
+  }
+  const operation = argv[0]!;
+  if (!operations.some((candidate) => candidate.name === operation))
+    return output({ ok: false, error: `unknown-feature-operation:${operation}` }, 2);
+  let payload: string | undefined;
+  let requestId = randomUUID();
+  for (let index = 1; index < argv.length; index += 1) {
+    const flag = argv[index]!;
+    if (flag === '--content') {
+      if (stdin === undefined)
+        return output({ ok: false, error: 'stdin-not-available-use-payload' }, 2);
+      payload = await stdin();
+      continue;
+    }
+    const value = argv[index + 1];
+    if (value === undefined) return output({ ok: false, error: `missing-value:${flag}` }, 2);
+    if (flag === '--payload') payload = value;
+    else if (flag === '--request-id') requestId = value as typeof requestId;
+    else return output({ ok: false, error: `unknown-feature-flag:${flag}` }, 2);
+    index += 1;
+  }
+  const result = (await townRequest(connection, '/invoke', {
+    name: 'feature.invoke',
+    arguments: { operation, ...(payload === undefined ? {} : { payload }) },
+    requestId,
+  })) as Record<string, unknown>;
+  return output(
+    { ...residentCliResult('feature.invoke', result), requestId },
+    result['ok'] === false ? 1 : 0,
+  );
+}
+
 export async function runResidentCli(
   argv: readonly string[],
   connection?: TownConnection,
@@ -168,8 +241,12 @@ export async function runResidentCli(
   const connected = () => connection ?? townConnectionFromEnvironment();
   const skillOptions = async () => {
     try {
+      const context = await townRequest(connected(), '/context');
       return {
-        balanceOfPayments: balanceOfPaymentsFromContext(await townRequest(connected(), '/context')),
+        balanceOfPayments: balanceOfPaymentsFromContext(context),
+        ...(featuresFromContext(context) === undefined
+          ? {}
+          : { features: featuresFromContext(context)! }),
       };
     } catch {
       return {};
@@ -202,9 +279,10 @@ export async function runResidentCli(
     if (argv[0] === 'apps' && (argv[1] === '--help' || (argv.length === 3 && argv[2] === '--help')))
       return output(APPS_HELP);
     if (argv[0] === 'apps') return await appsCli(argv.slice(1), connected(), stdin);
+    if (argv[0] === 'feature') return await featureCli(argv.slice(1), connected(), stdin);
     if (argv.length === 0 || (argv.length === 1 && ['--help', 'help'].includes(argv[0]!)))
       return output(
-        `town — resident CLI\nNavigation: town context | town wiki | town apps | town find '<keywords>'\n${cliOverview()}\nUse town find to search references, town help <group>, then town <group> <operation> --help.\nOne command per execution; no shell operators. Text is quoted; arrays repeat flags.\n${RESIDENT_COMMANDS.length} documented capabilities; current availability and permission depend on your world. Intentions are yours.`,
+        `town — resident CLI\nNavigation: town context | town wiki | town apps | town feature | town find '<keywords>'\n${cliOverview()}\nUse town find to search references, town help <group>, then town <group> <operation> --help.\nOne command per execution; no shell operators. Text is quoted; arrays repeat flags.\n${RESIDENT_COMMANDS.length} documented capabilities; current availability and permission depend on your world. Intentions are yours.`,
       );
     const parts = argv[0] === 'help' ? argv.slice(1) : argv;
     const group = parts[0]!;

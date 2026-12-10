@@ -18,14 +18,28 @@ import { societySkillPages } from './societySkill';
  */
 export function residentSkillPages(
   form: CommandForm = 'command-line',
-  options: { readonly balanceOfPayments?: boolean } = {},
+  options: {
+    readonly balanceOfPayments?: boolean;
+    readonly features?: readonly { readonly name: string; readonly description?: string }[];
+  } = {},
 ): Readonly<Record<string, string>> {
   const cli = form === 'command-line';
   const balanceOfPayments = options.balanceOfPayments === true;
   const skillVersion = balanceOfPayments
     ? RESIDENT_SKILL_VERSION_BALANCE_OF_PAYMENTS
     : RESIDENT_SKILL_VERSION;
+  const featurePage =
+    options.features === undefined || options.features.length === 0
+      ? undefined
+      : `# 本镇已启用的机制操作
+
+这些操作属于本镇 manifest 实际启用的 W1/W2a 机制；未启用的操作不会出现在这里。
+用 \`town feature <操作名> --payload '<JSON>'\` 执行，\`town feature --help\` 查看参数。
+
+${options.features.map((operation) => `- \`${operation.name}\`：${operation.description ?? ''}`).join('\n')}
+`;
   const pages: Record<string, string> = {
+    ...(featurePage === undefined ? {} : { 'features.md': featurePage }),
     ...societySkillPages(options),
     'SKILL.md': `---
 name: town-resident

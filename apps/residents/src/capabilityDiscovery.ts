@@ -1,6 +1,12 @@
 import { RESIDENT_COMMANDS, commandHelp } from './cliCatalog';
 import { residentSkillPages } from './residentSkill';
 
+/** The feature operations the current town's context reports (absent on a town without them). */
+export type FeatureOperationView = {
+  readonly name: string;
+  readonly description?: string;
+};
+
 export const DISCOVERY_VERSION = 'resident-capability-discovery-v1';
 export const DISCOVERY_HELP = `town find <quoted-keywords> [--kind all|command|page] [--offset n] [--limit n]
 Search command references and platform guides by literal keywords. Prefer all words; if none match all, return explicitly labeled partial matches.
@@ -22,7 +28,10 @@ type SearchEntry = {
 /** Adapter-only discovery: one index from existing command schemas and maintained guides. */
 export function findResidentCapabilities(
   argv: readonly string[],
-  options: { readonly balanceOfPayments?: boolean } = {},
+  options: {
+    readonly balanceOfPayments?: boolean;
+    readonly features?: readonly FeatureOperationView[];
+  } = {},
 ) {
   const query = argv[0]?.trim() ?? '';
   const terms = [...new Set(normalize(query).split(/\s+/u).filter(Boolean))];
@@ -56,6 +65,13 @@ export function findResidentCapabilities(
       helpWith: `town ${command.route} --help`,
       boundaryWith: `town rules capability --name ${command.definition.name}`,
       mutating: command.definition.mutates,
+    })),
+    ...(options.features ?? []).map((operation) => ({
+      kind: 'command' as const,
+      name: `town feature ${operation.name}`,
+      text: `town feature ${operation.name}\n${operation.description ?? 'Enabled mechanism operation.'}`,
+      helpWith: `town feature ${operation.name}`,
+      mutating: true,
     })),
     ...Object.entries(residentSkillPages('command-line', options))
       // Generated per-group references duplicate command schemas. Keep authored guide pages.

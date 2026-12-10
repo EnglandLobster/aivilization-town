@@ -14,11 +14,13 @@
  */
 import { DEFAULT_PENSION_SCHEDULE, type PensionSchedule } from '@aivilization/economy';
 import {
+  applyLifeCourseFact,
   initialLifeCourseState,
   retirementDue,
   stageForAge,
   type LifeCourseState,
   type LifeCourseTerms,
+  type PregnancyRecord,
 } from '@aivilization/society';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import type { WorldEvent } from '@aivilization/world';
@@ -66,6 +68,25 @@ export function initialLifeCourseStateFor(
       stage: stageForAge(state.terms, resident.ageDays),
       measuredAgeDays: resident.ageDays,
     });
+  }
+  const dayLengthMs = policy.aging.dayLengthMs;
+  const gestationDays = policy.terms.birth.gestationDays;
+  for (const pregnancy of opening.pregnancies) {
+    const record: PregnancyRecord = {
+      version: 'birth-policy-v1',
+      pregnancyId: pregnancy.registrationId,
+      householdId: pregnancy.householdId,
+      partnerIds: [pregnancy.motherId, pregnancy.partnerId],
+      carryingPartnerId: pregnancy.motherId,
+      startedAt: at - pregnancy.elapsedDays * dayLengthMs,
+      dueAt: at + (gestationDays - pregnancy.elapsedDays) * dayLengthMs,
+      gestationDays,
+      dailyCost: policy.birth.gestationCostPerDay,
+      laborCapacityMultiplier: policy.birth.gestationLaborCapacityMultiplier,
+      status: 'expecting',
+    };
+    if (state.pregnancies[record.pregnancyId] === undefined)
+      state = applyLifeCourseFact(state, { type: 'pregnancy-started', pregnancy: record });
   }
   return state;
 }

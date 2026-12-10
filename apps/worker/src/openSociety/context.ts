@@ -17,6 +17,7 @@ import { createWorldDecisionContextFromProjection } from '../worldDecisionContex
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
+import { enabledFeatureOperations } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
@@ -162,7 +163,20 @@ export function buildOpenResidentContext(
     state.attestedReviews === undefined ? undefined : reviewsContext(state, actorId);
   const moodView = state.mood === undefined ? undefined : moodSelfContext(state, actorId);
   const self = residentPresentSelf(state, actorId, policies);
+  const featureEnabled = [
+    ...(manifest.enabledW1Features ?? []),
+    ...(manifest.enabledW2aFeatures ?? []),
+  ];
+  const featureOperations =
+    featureEnabled.length === 0
+      ? undefined
+      : enabledFeatureOperations(featureEnabled).map((operation) => ({
+          name: operation.name,
+          with: `town feature ${operation.name}`,
+          description: operation.description,
+        }));
   const context = {
+    ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),

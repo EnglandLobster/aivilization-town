@@ -84,6 +84,19 @@ function applyBirth(projection: WorldProjection, event: WorldEvent): WorldProjec
     inventory: {},
     lifeStage: projectStage(payload.stage ?? 'infant'),
     registeredAtMs: payload.at,
+    // A resident-education-authority town requires every body to carry the qualification record it
+    // was registered under; a newborn starts at level 0 under the town's current institution.
+    ...(projection.educationAuthority === undefined
+      ? {}
+      : {
+          educationLevel: 0 as const,
+          qualificationOrigin: {
+            source: 'registration-initial-qualification' as const,
+            level: 0 as const,
+            recordedAt: payload.at,
+            institutionPolicyVersion: projection.educationAuthority.institution.policyVersion,
+          },
+        }),
     registration: {
       registrationId: `birth:${event.id}`,
       policyVersion: 'life-course-v2',

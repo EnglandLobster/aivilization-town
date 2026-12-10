@@ -361,12 +361,17 @@ v0 / 县城 v1 回放字节不变。本表证据一律是 `脚本`（机制测�
 
 1. `county-town-2024-v2` 的 `init --profile county-v2` 用定义自身生成开局，并把 24 家私营企业的
    现金、库存、雇佣和租约真实写入初始世界与账本；v0 / v1 不开这些切片。
-2. 已启用机制的居民入口是能力目录片段里的统一操作 `feature.invoke`（常备单、质押登记、口岸 v3、
-   现场验货四个操作已接线）；开关全关的 v0 镇不出现该操作。其余各 Track 的细分操作仍待逐个接线。
+2. 已启用机制的居民入口是统一操作 `feature.invoke`，并在镇上下文 `features.operations` 与
+   `town feature` / `town find` / `town wiki features.md` 中按 manifest 动态列出；v0 镇不出现该
+   入口、工具表与 Skill 字节不变。已接线：常备单设置/暂停/取消、质押登记、口岸 v3、章程授予、
+   五档练习/学徒/职教、合伙成立/分配、连带担保登记、耐用品维修、监护查询、补贴日程读取、
+   现场验货。土地租约、双边借贷、报表、指挥下达、建成存量工序、生育同意、在场服务、唤醒例外、
+   公用网与垃圾收运仍待接线（`feature-operation-not-wired` 明确拒绝）。
 3. Track G 的合规指挥惯性在 `runDueBody` 检查点编译成普通身体意图，零唤醒、不开启回合；越界
    `DirectiveReturned` 仍交回本人。
-4. Track P 的退休事实经 Track V 的养老金日程产生边界 `TransferSchedulePosted`，流通货币按边界
-   净流入增加。
+4. Track P 的生活史检查点已接入 `advanceTime`：在孕到期真实出生并登记监护、儿童跨过年龄门槛
+   触发阶段/脑档事实、退休后按定义周期逐期发放 `TransferSchedulePosted`（按 schedule/period/
+   beneficiary 幂等），流通货币按边界净流入增加。
 5. Track H 的低现金 `remind-only` 扫描在时间推进时运行，仅老板可见、无破产/关张后果，同日幂等。
 6. Track O 的 `observation-facts-v3` 已翻译 H/C/U/V 追加的全部事件类型：全量 W2a 事件流
    `untranslatedCount === 0`；无生活史切片的旧镇按空人口阶段优雅降级。

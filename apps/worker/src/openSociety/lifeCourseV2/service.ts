@@ -109,6 +109,11 @@ export type LifeCourseCheckpointInput = {
   readonly requestId: string;
   readonly nextSequence: number;
   readonly pension: PensionSchedulePort;
+  /**
+   * A measured age for a resident whose birth precedes simulation time 0 (a founded elder). Absent
+   * keeps the ledger's own `bornAtMs` derivation.
+   */
+  readonly measuredAgeDaysOf?: (residentId: string) => number | undefined;
 };
 
 export type LifeCourseCheckpointOutcome = {
@@ -143,7 +148,8 @@ export function checkpointLifeCourse(
   const living = (residentId: string) => input.world.agents[residentId] !== undefined;
   for (const residentId of Object.keys(state.residents).sort()) {
     if (!living(residentId)) continue;
-    const ageDays = residentAgeDays(state, residentId, input.now);
+    const ageDays =
+      input.measuredAgeDaysOf?.(residentId) ?? residentAgeDays(state, residentId, input.now);
     const currentStage = residentStage(state, residentId);
     const lawStage = stageForAge(state.terms, ageDays);
     if (residentBrainProfile(state, residentId) === 'none') {
@@ -203,6 +209,7 @@ export function checkpointLifeCourse(
               residentId,
               at: input.now,
               change: 'retired' as const,
+              ageDays,
               pensionScheduleId: retirement.record.pensionScheduleId,
             },
           }),

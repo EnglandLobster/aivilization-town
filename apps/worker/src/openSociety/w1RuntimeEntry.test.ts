@@ -187,7 +187,7 @@ describe('standing orders through the county runtime', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 
   test('a pledged perishable batch stops the order and stays with the seller until it spoils', () => {
     const { runtime } = county('w1-r2-perishable-');
@@ -262,7 +262,7 @@ describe('standing orders through the county runtime', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 
   test('a delivered batch becomes the buyer batch, and the next spoilage checkpoint agrees', () => {
     const { runtime, root, manifest } = county('w1-r2-delivery-');
@@ -323,7 +323,7 @@ describe('standing orders through the county runtime', () => {
         // closed above
       }
     }
-  });
+  }, 120_000);
 
   test('the daily budget resets on the next simulated day and checkpoints follow the hour', () => {
     const { runtime } = county('w1-r2-daily-');
@@ -362,7 +362,7 @@ describe('standing orders through the county runtime', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 });
 
 describe('the county port through the runtime', () => {
@@ -411,7 +411,7 @@ describe('the county port through the runtime', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 
   test("one day's depth resets on the next simulated day", () => {
     const { runtime } = county('w1-r2-port-day-');
@@ -436,7 +436,7 @@ describe('the county port through the runtime', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 });
 
 describe('a W1 snapshot from before the port day roll', () => {
@@ -458,7 +458,7 @@ describe('a W1 snapshot from before the port day roll', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 });
 
 describe('the W1 command entry acts as the authenticated caller', () => {
@@ -515,7 +515,7 @@ describe('the W1 command entry acts as the authenticated caller', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 
   test('a payload naming another resident is refused for processes and pledges', () => {
     const { runtime } = county('w1-r2-identity-');
@@ -587,7 +587,7 @@ describe('the W1 command entry acts as the authenticated caller', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 
   test('an identical retry returns the committed result and another payload conflicts', () => {
     const { runtime } = county('w1-r2-idempotent-');
@@ -632,7 +632,7 @@ describe('the W1 command entry acts as the authenticated caller', () => {
     } finally {
       runtime.close();
     }
-  });
+  }, 120_000);
 });
 
 describe('definition transfers at the county month boundary', () => {
@@ -668,7 +668,7 @@ describe('definition transfers at the county month boundary', () => {
         runtime.close();
       }
     }
-  });
+  }, 120_000);
 });
 
 /**

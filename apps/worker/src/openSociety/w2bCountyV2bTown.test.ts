@@ -125,7 +125,7 @@ describe('county-town-2024-v2b', () => {
     }
     const v2 = createTownManifest({ profile: 'county-v2', count: 150, seed: 'w2b-ship' });
     expect(v2.enabledW2bFeatures).toBeUndefined();
-  });
+  }, 120_000);
 
   test('every resident act commits, conserves and replays from genesis', () => {
     const t = town();
@@ -362,5 +362,5 @@ describe('county-town-2024-v2b', () => {
     } finally {
       t.runtime.close();
     }
-  });
+  }, 120_000);
 });

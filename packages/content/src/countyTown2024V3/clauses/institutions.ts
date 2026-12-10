@@ -1,8 +1,9 @@
 /**
- * Block Ⅰ clause skeleton for `county-town-2024-v3` (W3 Wave 0).
+ * Block Ⅰ clauses for `county-town-2024-v3`: custody, insolvency, assignable claims, covenants, the
+ * constitution with its opening components, public debt and the higher law with its bounds.
  *
- * These are the values a v3 opening carries; each later block edits only its own file. Wave 0
- * publishes no snapshot, so this file is data plus type checks, not a run.
+ * These are the values a v3 opening carries; each block edits only its own file. They are data plus
+ * type checks; the final merge publishes the immutable snapshot.
  */
 import { deepFreeze } from '../../deepFreeze';
 import type { W3Terms } from '@aivilization/world';
@@ -25,6 +26,8 @@ export const COUNTY_V3_INSOLVENCY = deepFreeze({
   amountMajorityBps: 6_667,
   allowCramdown: false,
   administratorFeeCapBps: 1_000,
+  acceptanceGraceDays: 30,
+  acceptanceWindowDays: 30,
 } satisfies NonNullable<W3Terms['insolvency']>);
 
 export const COUNTY_V3_CLAIMS = deepFreeze({
@@ -44,6 +47,45 @@ export const COUNTY_V3_CONSTITUTION = deepFreeze({
   minimumNoticeDays: 7,
   amendmentSupermajorityBps: 6_667,
   openingComponentIds: ['office-mayor', 'office-judge', 'office-clerk', 'office-constable'],
+  // The opening four offices are the opening constitution; seats are vacant until an election or
+  // an appointment the procedure passes fills them.
+  openingComponents: [
+    {
+      componentId: 'office-mayor',
+      kind: 'office',
+      publicActs: ['set-tax', 'set-budget', 'pay', 'issue-debt', 'spend-budget'],
+      selection: 'election',
+      termMs: 2 * 365 * DAY,
+    },
+    {
+      componentId: 'office-judge',
+      kind: 'office',
+      publicActs: ['rule-case', 'set-courts'],
+      selection: 'appointment',
+      termMs: 4 * 365 * DAY,
+    },
+    {
+      componentId: 'office-clerk',
+      kind: 'office',
+      publicActs: ['set-services'],
+      selection: 'appointment',
+      termMs: 2 * 365 * DAY,
+    },
+    {
+      componentId: 'office-constable',
+      kind: 'office',
+      publicActs: ['control-resource'],
+      selection: 'appointment',
+      termMs: 2 * 365 * DAY,
+    },
+    {
+      componentId: 'procedure-amendment',
+      kind: 'procedure',
+      publicNoticeDays: 7,
+      amendmentSupermajorityBps: 6_667,
+      proposalThreshold: 5,
+    },
+  ],
 } satisfies NonNullable<W3Terms['constitution']>);
 
 export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
@@ -57,6 +99,15 @@ export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
     revenueToDebtFirst: true,
     taxRatesFrozen: true,
     discretionaryPlansPaused: true,
+  },
+  couponPeriodDays: 30,
+  openingTrailingRevenue: 400_000,
+  externalRateLaw: {
+    version: 'public-debt-v1',
+    baseRateBps: 400,
+    spreadPerDebtRatioBps: 300,
+    defaultSpreadBps: 600,
+    maximumRateBps: 2_000,
   },
 } satisfies NonNullable<W3Terms['publicDebt']>);
 
@@ -75,6 +126,11 @@ export const COUNTY_V3_HIGHER_LAW = deepFreeze({
     { ruleId: 'HL7', floor: 'new components are combinations of existing mechanism roles' },
   ],
   checksAt: ['promulgation', 'execution'],
+  bounds: {
+    maximumTaxRateBps: 4_500,
+    minimumNoticeDays: 7,
+    maximumDelegationTermMs: 5 * 365 * DAY,
+  },
 } satisfies NonNullable<W3Terms['higherLaw']>);
 
 export const COUNTY_V3_ENTERPRISE_LEDGER = deepFreeze({

@@ -7,11 +7,16 @@
  * cadences the blocks will fill. A cadence only enumerates boundaries and calls the owning domain
  * decision; it never carries a formula.
  *
- * Wave 0 implements nothing: `advanceW3Cadences` returns no effects, so every legacy town and every
- * newly founded county-v3 town replay byte-for-byte as before. A block fills its entry and its
- * decision; it does not add a second registry or a second runtime call point.
+ * Block Ⅰ implements `debt-service` and `insolvency-deadline`; they produce facts only in a town
+ * whose manifest enables the scheduler and whose committed state holds public debt or a case, so
+ * every legacy town replays byte-for-byte as before. A block fills its entry and its decision; it
+ * does not add a second registry or a second runtime call point.
  */
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
+import {
+  advanceDebtServiceCadence,
+  advanceInsolvencyDeadlineCadence,
+} from './institutions/cadences';
 
 /** The period a cadence settles on. */
 export type W3CadencePeriod = 'day' | 'month' | 'continuous';
@@ -67,7 +72,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'continuous',
     boundary: 'commit',
     description: 'Pay due coupons and principal from the treasury before discretionary spending.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'insolvency-deadline',
@@ -75,7 +80,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Expire filing, voting and plan windows; close a stale case by the court limit.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'mortgage-installment',
@@ -133,13 +138,27 @@ export type W3CadenceAdvanceInput = {
 };
 
 /**
- * The one runtime call point. Wave 0 has no implementation, so this returns no effects whether the
- * scheduler is on or off; a later block fills its own entry and this function grows one dispatch
- * per implemented id. It never edits `state.ts` or `runtime.ts` again.
+ * The one runtime call point: one dispatch per implemented id, nothing while the scheduler is off.
+ * It never edits `state.ts` or `runtime.ts` again.
  */
 export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffects | undefined {
-  void input;
-  return undefined;
+  if (!liveCadencesEnabled(input.manifest)) return undefined;
+  // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines. Each
+  // entry is computed on the state the previous one would commit only when it returned nothing;
+  // the two touch disjoint facts (public debt vs insolvency and auctions).
+  const merged: NonNullable<OpenSocietyEffects['worldEvents']>[number][] = [];
+  const debt = advanceDebtServiceCadence(input);
+  if (debt?.worldEvents !== undefined) merged.push(...debt.worldEvents);
+  const deadlines = advanceInsolvencyDeadlineCadence(
+    merged.length === 0
+      ? input
+      : {
+          ...input,
+          state: { ...input.state, worldSequence: input.state.worldSequence + merged.length },
+        },
+  );
+  if (deadlines?.worldEvents !== undefined) merged.push(...deadlines.worldEvents);
+  return merged.length === 0 ? undefined : { worldEvents: merged };
 }
 
 /** The entries a manifest may run; an off scheduler runs none. */

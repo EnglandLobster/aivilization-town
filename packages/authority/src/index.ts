@@ -19,3 +19,8 @@ export * from './adjudication/aggregate';
 export * from './custody';
 export * from './covenants';
 export * from './charterSuspension';
+// W3 block Ⅰ: the custody ledger and auction ladder, the covenant register and the adjudicated grant producer.
+export * from './custodyLedger';
+export * from './custodyAuction';
+export * from './covenantsRegister';
+export * from './charterSuspensionDecisions';

@@ -64,6 +64,10 @@ export type InsolvencyProcedureTerms = {
   /** v1 has no cramdown: one rejecting group sends the case to liquidation. */
   readonly allowCramdown: false;
   readonly administratorFeeCapBps: number;
+  /** Block Ⅰ (additive): an unpaid debt must be this many days past due before a case is accepted. */
+  readonly acceptanceGraceDays?: number;
+  /** Block Ⅰ (additive): a filing no judge accepts within this many days lapses (court limit). */
+  readonly acceptanceWindowDays?: number;
 };
 
 /** One creditor's filed claim. */
@@ -164,6 +168,9 @@ export function assertInsolvencyProcedureTerms(terms: InsolvencyProcedureTerms):
   if (terms.allowCramdown !== false) throw new Error('invalid-insolvency-terms:cramdown');
   if (!isBps(terms.administratorFeeCapBps))
     throw new Error('invalid-insolvency-terms:administrator-fee');
+  for (const field of ['acceptanceGraceDays', 'acceptanceWindowDays'] as const)
+    if (terms[field] !== undefined && (!Number.isSafeInteger(terms[field]) || terms[field] < 0))
+      throw new Error(`invalid-insolvency-terms:${field}`);
 }
 
 /** Throws `invalid-insolvency-claim:<detail>`. */

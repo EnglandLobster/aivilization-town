@@ -23,4 +23,9 @@ export * from './guarantee/guaranteeRegister';
 export * from './insolvency/contracts';
 export * from './claims/transferableClaims';
 export * from './bonds/bondTerms';
+// W3 block Ⅰ: the insolvency case and waterfall, the claim register and the bond schedule.
+export * from './insolvency/procedure';
+export * from './insolvency/distribution';
+export * from './claims/register';
+export * from './bonds/schedule';
 export * from './mortgage/contracts';

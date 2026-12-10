@@ -46,6 +46,21 @@ export type PublicDebtTerms = {
     readonly taxRatesFrozen: true;
     readonly discretionaryPlansPaused: true;
   };
+  /** Block Ⅰ (additive): coupons fall due every this many days; the principal at maturity. */
+  readonly couponPeriodDays?: number;
+  /**
+   * Block Ⅰ (additive): the opening slice's trailing twelve-month own revenue (county calibration),
+   * the revenue the ceiling reads until committed revenue facts replace it.
+   */
+  readonly openingTrailingRevenue?: number;
+  /** Block Ⅰ (additive): the outside subscribers' rate law (economy's `ExternalDebtRateLaw` shape). */
+  readonly externalRateLaw?: {
+    readonly version: 'public-debt-v1';
+    readonly baseRateBps: number;
+    readonly spreadPerDebtRatioBps: number;
+    readonly defaultSpreadBps: number;
+    readonly maximumRateBps: number;
+  };
 };
 
 /** One issuance authorized by the constitution. */
@@ -118,6 +133,28 @@ export function assertPublicDebtTerms(terms: PublicDebtTerms): void {
     rule.discretionaryPlansPaused !== true
   )
     throw new Error('invalid-public-debt-terms:rule-shape');
+  if (
+    terms.couponPeriodDays !== undefined &&
+    (!Number.isSafeInteger(terms.couponPeriodDays) || terms.couponPeriodDays <= 0)
+  )
+    throw new Error('invalid-public-debt-terms:coupon-period');
+  if (terms.openingTrailingRevenue !== undefined && !isAmount(terms.openingTrailingRevenue))
+    throw new Error('invalid-public-debt-terms:opening-revenue');
+  if (terms.externalRateLaw !== undefined) {
+    const law = terms.externalRateLaw;
+    if (!isRecord(law) || law.version !== PUBLIC_DEBT_VERSION)
+      throw new Error('invalid-public-debt-terms:rate-law');
+    for (const field of [
+      'baseRateBps',
+      'spreadPerDebtRatioBps',
+      'defaultSpreadBps',
+      'maximumRateBps',
+    ] as const)
+      if (!Number.isSafeInteger(law[field]) || law[field] < 0)
+        throw new Error(`invalid-public-debt-terms:rate-law:${field}`);
+    if (law.maximumRateBps <= law.baseRateBps)
+      throw new Error('invalid-public-debt-terms:rate-law:maximum');
+  }
 }
 
 /** Throws `invalid-public-debt-issuance:<detail>`. */

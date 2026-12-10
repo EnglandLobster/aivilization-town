@@ -49,6 +49,8 @@ export type ConstitutionComponent = {
   readonly publicActs?: readonly string[];
   readonly selection?: OfficeSelectionMethod;
   readonly termMs?: number;
+  /** Block Ⅰ (additive): the holder an `appointment` names; elections fill seats elsewhere. */
+  readonly holderId?: string;
   /** `collegial-body`: seats and voting rule. */
   readonly seats?: number;
   readonly voteRule?: 'majority' | 'supermajority' | 'unanimous';
@@ -89,6 +91,11 @@ export type ConstitutionTerms = {
   readonly amendmentSupermajorityBps: number;
   /** The opening constitution's component ids, so a town that never amends stays byte-identical. */
   readonly openingComponentIds: readonly string[];
+  /**
+   * Block Ⅰ (additive): the opening components themselves (the four offices and the amendment
+   * procedure) as definition data; absent: the opening ids name vacant offices with no acts.
+   */
+  readonly openingComponents?: readonly ConstitutionComponent[];
 };
 
 /** The seven higher-law rules. */
@@ -106,6 +113,15 @@ export type HigherLawTerms = {
   readonly version: 'higher-law-v1';
   readonly rules: readonly HigherLawRule[];
   readonly checksAt: readonly ['promulgation', 'execution'];
+  /** Block Ⅰ (additive): the numeric floors and ceilings HL5 and HL6 check. */
+  readonly bounds?: HigherLawBounds;
+};
+
+/** The higher law's numbers: the town cannot amend them. */
+export type HigherLawBounds = {
+  readonly maximumTaxRateBps: number;
+  readonly minimumNoticeDays: number;
+  readonly maximumDelegationTermMs: number;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -142,6 +158,12 @@ function assertComponent(component: ConstitutionComponent): void {
         (!Number.isSafeInteger(component.termMs) || component.termMs <= 0)
       )
         throw new Error('invalid-constitution-component:office:term');
+      if (component.holderId !== undefined) {
+        if (!isName(component.holderId))
+          throw new Error('invalid-constitution-component:office:holder');
+        if (component.selection !== 'appointment')
+          throw new Error('invalid-constitution-component:office:holder-requires-appointment');
+      }
       break;
     case 'collegial-body':
       if (!Number.isSafeInteger(component.seats) || component.seats! <= 0)
@@ -205,6 +227,14 @@ export function assertConstitutionTerms(terms: ConstitutionTerms): void {
     throw new Error('invalid-constitution-terms:supermajority');
   if (!isArrayOf<string>(terms.openingComponentIds) || terms.openingComponentIds.length === 0)
     throw new Error('invalid-constitution-terms:opening');
+  if (terms.openingComponents !== undefined) {
+    if (!isArrayOf<ConstitutionComponent>(terms.openingComponents))
+      throw new Error('invalid-constitution-terms:opening-components');
+    for (const component of terms.openingComponents) assertComponent(component);
+    const ids = new Set(terms.openingComponents.map((component) => component.componentId));
+    if (!terms.openingComponentIds.every((id) => ids.has(id)))
+      throw new Error('invalid-constitution-terms:opening-components-cover');
+  }
 }
 
 /** Throws `invalid-constitution-amendment:<detail>`. */
@@ -255,4 +285,17 @@ export function assertHigherLawTerms(terms: HigherLawTerms): void {
   }
   if (terms.checksAt[0] !== 'promulgation' || terms.checksAt[1] !== 'execution')
     throw new Error('invalid-higher-law-terms:checks');
+  if (terms.bounds !== undefined) {
+    const bounds = terms.bounds;
+    if (!isRecord(bounds)) throw new Error('invalid-higher-law-terms:bounds');
+    if (!isBps(bounds.maximumTaxRateBps) || bounds.maximumTaxRateBps >= 10_000)
+      throw new Error('invalid-higher-law-terms:bounds:tax');
+    if (!Number.isSafeInteger(bounds.minimumNoticeDays) || bounds.minimumNoticeDays < 0)
+      throw new Error('invalid-higher-law-terms:bounds:notice');
+    if (
+      !Number.isSafeInteger(bounds.maximumDelegationTermMs) ||
+      bounds.maximumDelegationTermMs <= 0
+    )
+      throw new Error('invalid-higher-law-terms:bounds:delegation');
+  }
 }

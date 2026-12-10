@@ -193,5 +193,15 @@ export * from './w3Events';
 export * from './w3Terms';
 export * from './w3Ports';
 export { applyW3InstitutionEvent } from './w3InstitutionApplier';
+// W3 block Ⅰ: the institutions sidecar, handlers and port bindings.
+export { W3_INSTITUTION_EVENT_TYPES } from './w3InstitutionApplier';
+export * from './w3InstitutionSidecar';
+export * from './w3InstitutionPortBindings';
+export * from './handlers/custody';
+export * from './handlers/insolvency';
+export * from './handlers/claims';
+export * from './handlers/covenants';
+export * from './handlers/constitution';
+export * from './handlers/publicDebt';
 export { applyW3PropertyEvent } from './w3PropertyApplier';
 export { applyW3CityEvent } from './w3CityApplier';

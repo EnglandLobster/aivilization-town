@@ -45,7 +45,10 @@ describe('W3 registry and seams', () => {
       'encounter-realtime',
     ])
       expect(W3_CADENCE_REGISTRY.map((entry) => entry.id)).toContain(id);
-    expect(W3_CADENCE_REGISTRY.every((entry) => entry.implemented === false)).toBe(true);
+    // Block Ⅰ implements its two entries; the rest stay registered slots until their block lands.
+    expect(
+      W3_CADENCE_REGISTRY.filter((entry) => entry.implemented).map((entry) => entry.id),
+    ).toEqual(expect.arrayContaining(['debt-service', 'insolvency-deadline']));
     const manifest = { enabledW3Features: [] } as never;
     expect(liveCadencesEnabled(manifest)).toBe(false);
     expect(dueW3Cadences(manifest)).toEqual([]);
@@ -61,8 +64,8 @@ describe('W3 registry and seams', () => {
     expect(applyW3StateEvent(state, { type: 'NoSuchEvent' } as never)).toBe(state);
   });
 
-  test('Wave 0 adds no W3 operation and no new open-society tool', () => {
-    expect(W3_OPERATION_NAMES).toEqual([]);
+  test('W3 operations add no new open-society tool (they run through feature.invoke)', () => {
+    expect(new Set(W3_OPERATION_NAMES).size).toBe(W3_OPERATION_NAMES.length);
     // The v0 tool table is pinned elsewhere; here we only prove the W3 table adds no direct tool.
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W3_OPERATION_NAMES.includes(tool.name))).toBe(false);
   });

@@ -95,6 +95,11 @@ export type AdjudicationEventPayload = {
    * returns exactly once at enforcement (additive; absent means funded before this fact).
    */
   readonly escrowFunding?: readonly { readonly partyId: string; readonly amount: number }[];
+  /**
+   * W3 `court-custody-v1` (additive): the escrow sits in a domestic custody account and the
+   * enforcement's payouts are the custody facts of the same commit, so this fact moves no money.
+   */
+  readonly settledByCustody?: true;
 };
 
 /** The information-side attestation fact, as ordinary data. */

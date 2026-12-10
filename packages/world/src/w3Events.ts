@@ -181,6 +181,21 @@ export type PublicDebtTighteningPayload = {
   readonly at: number;
 };
 
+/**
+ * A discretionary or essential public spending act under the constitution (block Ⅰ, additive):
+ * the treasury pays a payee for a named service; statutory tightening refuses non-essential ones.
+ */
+export type PublicSpendingRecordedPayload = {
+  readonly spendingId: string;
+  readonly institutionId?: string;
+  readonly service: string;
+  readonly payeeId: string;
+  readonly actorId: string;
+  readonly amount: number;
+  readonly transaction: AccountingTransaction;
+  readonly at: number;
+};
+
 /** Ledger entries (W2a base debt). */
 export type LedgerEntryCommittedPayload = {
   readonly entry: JournalEntry;
@@ -369,6 +384,7 @@ export const W3_EVENT_TYPES = [
   'PublicDebtTighteningStarted',
   'PublicDebtReceivershipStarted',
   'PublicDebtRecovered',
+  'PublicSpendingRecorded',
   'LedgerEntryCommitted',
   'CompositeInventionRegistered',
   'CompositeInventionRefused',
@@ -434,6 +450,7 @@ export type W3EventPayloadByType = {
   readonly PublicDebtTighteningStarted: PublicDebtTighteningPayload;
   readonly PublicDebtReceivershipStarted: PublicDebtTighteningPayload;
   readonly PublicDebtRecovered: PublicDebtTighteningPayload;
+  readonly PublicSpendingRecorded: PublicSpendingRecordedPayload;
   readonly LedgerEntryCommitted: LedgerEntryCommittedPayload;
   readonly CompositeInventionRegistered: CompositeInventionRegisteredPayload;
   readonly CompositeInventionRefused: CompositeInventionRefusedPayload;

@@ -96,7 +96,7 @@ export function applyLifeCourseWorldEvent(
         version: 'retirement-v1',
         residentId: payload.residentId,
         retiredAt: payload.at,
-        ageDays: (payload.at - resident.bornAtMs) / state.aging.dayLengthMs,
+        ageDays: payload.ageDays ?? (payload.at - resident.bornAtMs) / state.aging.dayLengthMs,
         pensionScheduleId: payload.pensionScheduleId,
         status: 'retired',
       };
@@ -197,8 +197,11 @@ export function seedLifeCourseResident(input: {
   readonly bornAtMs: number;
   readonly at: number;
   readonly stage: LifeCourseState['residents'][string]['stage'];
+  /** The age measured at `at`, when the birth instant cannot express it (a founded elder). */
+  readonly measuredAgeDays?: number;
 }): LifeCourseState {
-  const ageDays = (input.at - input.bornAtMs) / input.state.aging.dayLengthMs;
+  const ageDays =
+    input.measuredAgeDays ?? (input.at - input.bornAtMs) / input.state.aging.dayLengthMs;
   return applyLifeCourseFact(input.state, {
     type: 'seeded',
     residentId: input.residentId,
@@ -207,6 +210,7 @@ export function seedLifeCourseResident(input: {
     stage: input.stage,
     brain: brainProfileForAge(input.state.terms, ageDays),
     populationEventId: `opening:${input.residentId}`,
+    ...(input.measuredAgeDays === undefined ? {} : { measuredAgeDays: input.measuredAgeDays }),
   });
 }
 

@@ -242,7 +242,7 @@ export const SOCIETY_RULES: readonly Rule[] = [
     description: 'Identity, atomic facts, balanced transfers, idempotency and replay.',
     changeAuthority: 'Versioned engineering migration only.',
     limits: 'Text and model output cannot overwrite facts or impersonate consent.',
-    groups: ['rules'],
+    groups: ['rules', 'feature'],
   },
   {
     id: 'body-time-space',

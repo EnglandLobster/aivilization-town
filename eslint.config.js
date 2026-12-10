@@ -293,6 +293,7 @@ function workspaceLayerRules() {
             ...allowed.map((name) => `!@aivilization/${name}`),
             '!@aivilization/worker/observation',
             '!@aivilization/observability/vitality',
+            '!@aivilization/content/countyTown2024V2',
           ],
           message: `${dir} may import only ${
             allowed.length === 0
@@ -305,6 +306,7 @@ function workspaceLayerRules() {
             '@aivilization/*/*',
             '!@aivilization/worker/observation',
             '!@aivilization/observability/vitality',
+            '!@aivilization/content/countyTown2024V2',
           ],
           message:
             'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side entry (`@aivilization/worker/observation`, `@aivilization/observability/vitality`).',

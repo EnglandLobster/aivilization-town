@@ -36,6 +36,12 @@ export type ResidentAgeState = {
   readonly brain: BrainProfile;
   readonly stageSince: number;
   readonly brainSince: number;
+  /**
+   * An age measured at seeding when the birth instant cannot express it (a town founded with
+   * elders, whose births precede simulation time 0). Absent on every resident whose age derives
+   * from `bornAtMs`; `residentAgeDays` adds the elapsed time since seeding.
+   */
+  readonly measuredAgeDays?: number;
 };
 
 export type WardCareExperience = {
@@ -71,6 +77,8 @@ export type LifeCourseFact =
       readonly at: number;
       /** Opening population is an immigration fact; the event ID is stable per seed. */
       readonly populationEventId?: string;
+      /** The age measured at `at` when `bornAtMs` cannot represent it (founded elders). */
+      readonly measuredAgeDays?: number;
     }
   | { readonly type: 'pregnancy-started'; readonly pregnancy: PregnancyRecord }
   | { readonly type: 'born'; readonly registration: BirthRegistration }
@@ -120,6 +128,10 @@ function requireResident(state: LifeCourseState, residentId: string): ResidentAg
 }
 
 function ageOf(state: LifeCourseState, resident: ResidentAgeState, nowMs: number): number {
+  if (resident.measuredAgeDays !== undefined)
+    return (
+      resident.measuredAgeDays + Math.max(0, nowMs - resident.stageSince) / state.aging.dayLengthMs
+    );
   return ageDaysAt({
     bornAtMs: resident.bornAtMs,
     nowMs,
@@ -170,11 +182,18 @@ export function applyLifeCourseFact(state: LifeCourseState, fact: LifeCourseFact
     if (!Number.isSafeInteger(fact.at) || fact.at < 0) throw Error('invalid-life-course-seed:at');
     if (!['none', 'light', 'full'].includes(fact.brain))
       throw Error('invalid-life-course-seed:brain');
-    const ageDays = ageDaysAt({
-      bornAtMs: fact.bornAtMs,
-      nowMs: fact.at,
-      dayLengthMs: state.aging.dayLengthMs,
-    });
+    if (
+      fact.measuredAgeDays !== undefined &&
+      (!Number.isFinite(fact.measuredAgeDays) || fact.measuredAgeDays < 0)
+    )
+      throw Error('invalid-life-course-seed:age');
+    const ageDays =
+      fact.measuredAgeDays ??
+      ageDaysAt({
+        bornAtMs: fact.bornAtMs,
+        nowMs: fact.at,
+        dayLengthMs: state.aging.dayLengthMs,
+      });
     if (stageForAge(state.terms, ageDays) !== fact.stage)
       throw Error(`life-course-seed-stage-mismatch:${fact.residentId}`);
     if (brainProfileForAge(state.terms, ageDays) !== fact.brain)
@@ -198,6 +217,7 @@ export function applyLifeCourseFact(state: LifeCourseState, fact: LifeCourseFact
           brain: fact.brain,
           stageSince: fact.at,
           brainSince: fact.at,
+          ...(fact.measuredAgeDays === undefined ? {} : { measuredAgeDays: fact.measuredAgeDays }),
         },
       },
       population,

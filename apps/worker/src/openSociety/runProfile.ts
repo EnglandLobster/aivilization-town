@@ -1,5 +1,10 @@
 import { createOpenSocietyManifest } from './manifest';
 import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
+import {
+  COUNTY_V2_DEFAULT_SEED,
+  COUNTY_V2_SUPPORTED_SIZES,
+  countyTownV2DefinitionFor,
+} from '@aivilization/content/countyTown2024V2';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -20,7 +25,19 @@ export const TOWN_INTERDEPENDENT_PROFILE = 'town-interdependent-v1';
  * provenance and its manifest policy versions, so two runs differ only by the profile they name.
  */
 export const TOWN_V2_PROFILE = 'town-v2';
-const PROFILES = [TOWN_PROFILE, TOWN_INTERDEPENDENT_PROFILE, TOWN_V2_PROFILE] as const;
+/**
+ * `county-town-2024-v2` as a profile: the county definition (its four chains, real opening firms,
+ * leases and contracts) with the current town bundles. The definition's `w1` and `w2` clauses
+ * enable those mechanisms on their own; this profile only supplies the definition and the town-v1
+ * feature bundle, so `init --profile county-v2` needs no hand-assembled flags.
+ */
+export const COUNTY_V2_PROFILE = 'county-v2';
+const PROFILES = [
+  TOWN_PROFILE,
+  TOWN_INTERDEPENDENT_PROFILE,
+  TOWN_V2_PROFILE,
+  COUNTY_V2_PROFILE,
+] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
@@ -327,8 +344,17 @@ export function createTownManifest(
 ) {
   const { profile = TOWN_PROFILE, ...seed } = input;
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
+  const profileDefinition =
+    profile === COUNTY_V2_PROFILE
+      ? countyTownV2DefinitionFor(
+          (seed.count ??
+            COUNTY_V2_SUPPORTED_SIZES[0]) as (typeof COUNTY_V2_SUPPORTED_SIZES)[number],
+          seed.seed ?? COUNTY_V2_DEFAULT_SEED,
+        )
+      : undefined;
   const manifest = createOpenSocietyManifest({
     ...seed,
+    ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),
     ...TOWN_FEATURES,
     ...(profile === TOWN_INTERDEPENDENT_PROFILE
       ? { materialGrowth: true, economy: INTERDEPENDENT_ECONOMY }

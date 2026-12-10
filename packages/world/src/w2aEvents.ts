@@ -25,6 +25,7 @@ import type {
 } from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 import type { GuaranteeTerms } from '@aivilization/credit';
+import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import type { PresenceSlotKind } from '@aivilization/commerce';
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
@@ -47,6 +48,12 @@ export type DirectiveEventPayload = {
   readonly scope?: DirectiveScope;
   readonly withinScope?: boolean;
   readonly reason?: string;
+  /**
+   * The compiled inertia an issued directive carries (integration wiring). Optional so a Wave 0
+   * outcome without it still replays; the runtime only turns a directive into body work when the
+   * fact names the window.
+   */
+  readonly inertia?: DirectiveInertiaSpec;
 };
 
 /** The built stock changed: completed, renovated, an extra floor, a use change, or demolition. */
@@ -86,6 +93,12 @@ export type NewResidentFact = {
 
 /** A birth, a stage change, a brain threshold, a retirement, or guardianship established. */
 export type LifeCourseEventPayload = {
+  /**
+   * The resident's age in simulation days when this fact was recorded (integration wiring). A town
+   * founded with elders cannot derive it from `bornAtMs` (their birth precedes simulation time 0),
+   * so the fact carries the measured age; absent keeps the derived value.
+   */
+  readonly ageDays?: number;
   readonly residentId: string;
   readonly at: number;
   readonly change:

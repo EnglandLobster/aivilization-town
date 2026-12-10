@@ -1,0 +1,48 @@
+/**
+ * Found a `county-town-2024-v2` town with its real private sector (integration wiring, track F).
+ *
+ * Track F's `applyCountyV2Founding` materialises the opening transcript through the ordinary
+ * enterprise aggregate and returns its states and facts. This adapter turns that result into the
+ * founding world's enterprise slice and its money: a founded v2 town starts with the planned
+ * private firms, employees, cash and inventory instead of an empty private sector (the W1 soak's
+ * gap #2). The enterprise facts stay in the opening artifact (the county definition's
+ * `openingBalanceSheet`), not in a second ledger.
+ *
+ * Every other definition returns `undefined`, so v0 and `county-town-2024-v1` founding is
+ * untouched.
+ */
+import type { EnterpriseState } from '@aivilization/enterprise';
+import type { TownDefinition } from '@aivilization/world';
+import {
+  applyCountyV2Founding,
+  countyV2OpeningOfDefinition,
+  type CountyV2Opening,
+} from '@aivilization/content/countyTown2024V2';
+
+export type CountyV2FoundingSeed = {
+  readonly opening: CountyV2Opening;
+  readonly enterprises: readonly EnterpriseState[];
+  /** Cash the founding enterprises hold; circulating money must include it. */
+  readonly enterpriseCash: number;
+  readonly privateEnterpriseCount: number;
+  readonly privateEmployeeCount: number;
+  readonly inventoryValue: number;
+};
+
+/** The opening of a v2 definition and its materialised private sector. */
+export function countyV2FoundingSeed(
+  definition: TownDefinition | undefined,
+): CountyV2FoundingSeed | undefined {
+  if (definition === undefined) return undefined;
+  const opening = countyV2OpeningOfDefinition(definition);
+  if (opening === undefined) return undefined;
+  const result = applyCountyV2Founding(opening);
+  return {
+    opening,
+    enterprises: [...result.enterprises.values()],
+    enterpriseCash: result.totalEnterpriseCash,
+    privateEnterpriseCount: result.privateEnterpriseCount,
+    privateEmployeeCount: result.privateEmployeeCount,
+    inventoryValue: result.totalInventoryValue,
+  };
+}

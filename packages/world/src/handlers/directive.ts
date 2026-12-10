@@ -150,6 +150,7 @@ export function handleIssueDirectiveCommand(input: {
           at: command.issuedAt,
           ...(scope === undefined ? {} : { scope }),
           withinScope: true,
+          inertia,
         }),
       ],
       inertia,

@@ -301,15 +301,24 @@ function directive(input: W2aTranslateInput, change: 'issued' | 'returned') {
   };
 }
 
-function partnership(input: W2aTranslateInput): W2aTranslateResult {
+function partnership(
+  input: W2aTranslateInput,
+  change: 'formed' | 'contributed' | 'distributed',
+): W2aTranslateResult {
   const { payload } = input;
   const enterpriseId = str(payload.enterpriseId);
   const partnershipId = str(payload.partnershipId);
   if (enterpriseId === undefined || partnershipId === undefined) return missing(true);
-  const members = Array.isArray(payload.members) ? payload.members : [];
+  const members: unknown[] = Array.isArray(payload.members) ? payload.members : [];
   const memberIds = members
     .map((member) => str(record(member)?.memberId))
     .filter((id): id is string => id !== undefined);
+  const shares: unknown[] = Array.isArray(payload.shares) ? payload.shares : [];
+  const distributed = shares.reduce<number>(
+    (sum, share) => sum + (num(record(share)?.amount) ?? 0),
+    0,
+  );
+  const amount = num(payload.total) ?? (distributed > 0 ? distributed : undefined);
   return {
     recognized: true,
     facts: [
@@ -317,8 +326,157 @@ function partnership(input: W2aTranslateInput): W2aTranslateResult {
         kind: 'partnership',
         enterpriseId,
         partnershipId,
-        change: 'formed',
+        change,
         ...(memberIds.length === 0 ? {} : { memberIds }),
+        ...(amount === undefined ? {} : { amount }),
+      },
+    ],
+  };
+}
+
+function skillTier(
+  input: W2aTranslateInput,
+  change: 'apprenticeship-agreed' | 'practice' | 'certificate' | 'training',
+): W2aTranslateResult {
+  const { payload } = input;
+  const qualification = record(payload.qualification);
+  const terms = record(payload.terms);
+  const residentId =
+    str(payload.residentId) ??
+    str(qualification?.residentId) ??
+    str(payload.traineeId) ??
+    str(terms?.apprenticeId);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'skill-tier',
+        change,
+        ...(str(payload.apprenticeshipId) === undefined
+          ? {}
+          : { apprenticeshipId: str(payload.apprenticeshipId)! }),
+        ...(residentId === undefined ? {} : { residentId }),
+        ...(str(payload.traineeId) === undefined ? {} : { traineeId: str(payload.traineeId)! }),
+        ...(str(payload.industryTag) === undefined
+          ? {}
+          : { industryTag: str(payload.industryTag)! }),
+        ...(str(qualification?.industryTag) === undefined
+          ? {}
+          : { industryTag: str(qualification!.industryTag)! }),
+        ...(str(payload.tier) === undefined && str(qualification?.tier) === undefined
+          ? {}
+          : { tier: str(payload.tier) ?? str(qualification?.tier)! }),
+        ...(num(payload.hours) === undefined ? {} : { hours: num(payload.hours)! }),
+        ...(num(payload.accumulatedHours) === undefined
+          ? {}
+          : { accumulatedHours: num(payload.accumulatedHours)! }),
+        ...(str(payload.classroomId) === undefined
+          ? {}
+          : { classroomId: str(payload.classroomId)! }),
+      },
+    ],
+  };
+}
+
+function householdDurable(
+  input: W2aTranslateInput,
+  change: 'acquired' | 'worn' | 'repaired' | 'replacement-needed',
+): W2aTranslateResult {
+  const { payload } = input;
+  const durableId = str(payload.durableId);
+  const ownerId = str(payload.ownerId);
+  if (durableId === undefined || ownerId === undefined) return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'household-durable',
+        durableId,
+        ownerId,
+        change,
+        ...(str(payload.commodity) === undefined ? {} : { commodity: str(payload.commodity)! }),
+        ...(num(payload.wear) === undefined ? {} : { wear: num(payload.wear)! }),
+        ...(num(payload.remainingDurability) === undefined
+          ? {}
+          : { remainingDurability: num(payload.remainingDurability)! }),
+        ...(num(payload.threshold) === undefined ? {} : { threshold: num(payload.threshold)! }),
+      },
+    ],
+  };
+}
+
+function visitorSpent(input: W2aTranslateInput): W2aTranslateResult {
+  const { payload } = input;
+  const visitorId = str(payload.visitorId);
+  const amount = num(payload.amount);
+  if (visitorId === undefined || amount === undefined) return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'visitor',
+        visitorId,
+        change: 'spent',
+        amount,
+        ...(str(payload.sellerId) === undefined ? {} : { sellerId: str(payload.sellerId)! }),
+      },
+    ],
+  };
+}
+
+function transferSchedule(input: W2aTranslateInput): W2aTranslateResult {
+  const { payload } = input;
+  const scheduleId = str(payload.scheduleId);
+  const beneficiaryId = str(payload.beneficiaryId);
+  const period = str(payload.period);
+  const amount = num(payload.amount);
+  if (
+    scheduleId === undefined ||
+    beneficiaryId === undefined ||
+    period === undefined ||
+    amount === undefined ||
+    payload.kind !== 'pension'
+  )
+    return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'transfer-schedule',
+        scheduleId,
+        transferKind: 'pension',
+        beneficiaryId,
+        period,
+        amount,
+      },
+    ],
+  };
+}
+
+function subsidyRefused(input: W2aTranslateInput): W2aTranslateResult {
+  const { payload } = input;
+  const industryTag = str(payload.industryTag);
+  const period = str(payload.period);
+  const budgetAccountId = str(payload.budgetAccountId);
+  const recipientId = str(payload.recipientId);
+  if (
+    industryTag === undefined ||
+    period === undefined ||
+    budgetAccountId === undefined ||
+    recipientId === undefined
+  )
+    return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'subsidy',
+        industryTag,
+        period,
+        amount: num(payload.requestedAmount) ?? 0,
+        budgetAccountId,
+        recipientId,
+        change: 'refused',
       },
     ],
   };
@@ -396,9 +554,24 @@ function visitor(input: W2aTranslateInput, change: 'arrived' | 'departed'): W2aT
   };
 }
 
-function network(input: W2aTranslateInput, change: 'connection-opened' | 'billed' | 'rationed') {
+function network(
+  input: W2aTranslateInput,
+  change:
+    | 'connection-opened'
+    | 'billed'
+    | 'rationed'
+    | 'period-settled'
+    | 'outside-purchased'
+    | 'asset-changed'
+    | 'meter-reading',
+): W2aTranslateResult {
   const { payload } = input;
-  const connectionId = str(payload.connectionId);
+  // The settlement, asset and meter facts name their own key, not a customer connection.
+  const connectionId =
+    str(payload.connectionId) ??
+    str(payload.assetId) ??
+    str(payload.meterId) ??
+    str(payload.carrier);
   if (connectionId === undefined) return missing(true);
   return {
     recognized: true,
@@ -412,6 +585,13 @@ function network(input: W2aTranslateInput, change: 'connection-opened' | 'billed
         ...(num(payload.quantity) === undefined ? {} : { quantity: num(payload.quantity)! }),
         ...(num(payload.amount) === undefined ? {} : { amount: num(payload.amount)! }),
         ...(str(payload.ruleId) === undefined ? {} : { ruleId: str(payload.ruleId)! }),
+        ...(str(payload.assetId) === undefined ? {} : { assetId: str(payload.assetId)! }),
+        ...(str(payload.meterId) === undefined ? {} : { meterId: str(payload.meterId)! }),
+        ...(num(payload.reading) === undefined ? {} : { reading: num(payload.reading)! }),
+        ...(num(payload.periodStart) === undefined
+          ? {}
+          : { periodStart: num(payload.periodStart)! }),
+        ...(num(payload.periodEnd) === undefined ? {} : { periodEnd: num(payload.periodEnd)! }),
       },
     ],
   };
@@ -421,7 +601,10 @@ function waste(input: W2aTranslateInput): W2aTranslateResult {
   const { payload } = input;
   const locationId = str(payload.locationId);
   const change = payload.change;
-  if (locationId === undefined || (change !== 'collected' && change !== 'processed'))
+  if (
+    locationId === undefined ||
+    (change !== 'collected' && change !== 'processed' && change !== 'generated')
+  )
     return missing(true);
   return {
     recognized: true,
@@ -432,6 +615,7 @@ function waste(input: W2aTranslateInput): W2aTranslateResult {
         change,
         ...(str(payload.commodity) === undefined ? {} : { commodity: str(payload.commodity)! }),
         ...(num(payload.quantity) === undefined ? {} : { quantity: num(payload.quantity)! }),
+        ...(str(payload.source) === undefined ? {} : { source: str(payload.source)! }),
       },
     ],
   };
@@ -456,9 +640,66 @@ function environmentField(input: W2aTranslateInput): W2aTranslateResult {
         locationId,
         fieldKind,
         reading,
+        change: 'settled',
         ...(str(payload.exposedResidentId) === undefined
           ? {}
           : { exposedResidentId: str(payload.exposedResidentId)! }),
+        ...(num(payload.effect) === undefined ? {} : { effect: num(payload.effect)! }),
+      },
+    ],
+  };
+}
+
+function environmentSource(input: W2aTranslateInput): W2aTranslateResult {
+  const { payload } = input;
+  const locationId = str(payload.locationId);
+  const fieldKind = payload.kind;
+  const magnitude = num(payload.magnitude);
+  if (
+    locationId === undefined ||
+    magnitude === undefined ||
+    (fieldKind !== 'pollution' && fieldKind !== 'noise' && fieldKind !== 'waste-pile')
+  )
+    return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'environment-field',
+        locationId,
+        fieldKind,
+        reading: magnitude,
+        change: 'source',
+        magnitude,
+        ...(str(payload.source) === undefined ? {} : { source: str(payload.source)! }),
+      },
+    ],
+  };
+}
+
+function environmentExposure(input: W2aTranslateInput): W2aTranslateResult {
+  const { payload } = input;
+  const locationId = str(payload.locationId);
+  const residentId = str(payload.residentId);
+  const fieldKind = payload.kind;
+  const reading = num(payload.reading);
+  if (
+    locationId === undefined ||
+    residentId === undefined ||
+    reading === undefined ||
+    (fieldKind !== 'pollution' && fieldKind !== 'noise' && fieldKind !== 'waste-pile')
+  )
+    return missing(true);
+  return {
+    recognized: true,
+    facts: [
+      {
+        kind: 'environment-field',
+        locationId,
+        fieldKind,
+        reading,
+        change: 'exposure',
+        exposedResidentId: residentId,
         ...(num(payload.effect) === undefined ? {} : { effect: num(payload.effect)! }),
       },
     ],
@@ -560,7 +801,33 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
     case 'DirectiveReturned':
       return directive(input, 'returned');
     case 'PartnershipFormed':
-      return partnership(input);
+      return partnership(input, 'formed');
+    case 'PartnershipContributionTransferred':
+      return partnership(input, 'contributed');
+    case 'PartnershipProfitDistributed':
+      return partnership(input, 'distributed');
+    case 'ApprenticeshipAgreed':
+      return skillTier(input, 'apprenticeship-agreed');
+    case 'SkillTierPracticeV2Recorded':
+      return skillTier(input, 'practice');
+    case 'SkillTierCertificateV2Granted':
+      return skillTier(input, 'certificate');
+    case 'VocationalTrainingCompleted':
+      return skillTier(input, 'training');
+    case 'HouseholdDurableAcquired':
+      return householdDurable(input, 'acquired');
+    case 'HouseholdDurableWorn':
+      return householdDurable(input, 'worn');
+    case 'HouseholdDurableRepaired':
+      return householdDurable(input, 'repaired');
+    case 'HouseholdDurableReplacementNeeded':
+      return householdDurable(input, 'replacement-needed');
+    case 'VisitorSpent':
+      return visitorSpent(input);
+    case 'TransferSchedulePosted':
+      return transferSchedule(input);
+    case 'SectorSubsidyRefused':
+      return subsidyRefused(input);
     case 'GuaranteeGiven':
       return guarantee(input, 'given');
     case 'GuaranteeRecourseTaken':
@@ -579,10 +846,26 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return network(input, 'billed');
     case 'NetworkRationed':
       return network(input, 'rationed');
+    case 'NetworkPeriodSettled':
+      return network(input, 'period-settled');
+    case 'NetworkOutsidePurchased':
+      return network(input, 'outside-purchased');
+    case 'NetworkAssetChanged':
+      return network(input, 'asset-changed');
+    case 'MeterReadingRecorded':
+      return network(input, 'meter-reading');
     case 'WasteCollected':
+      return waste(input);
+    case 'WasteGenerated':
+      return waste(input);
+    case 'WasteProcessed':
       return waste(input);
     case 'EnvironmentFieldSettled':
       return environmentField(input);
+    case 'EnvironmentFieldSourceRecorded':
+      return environmentSource(input);
+    case 'EnvironmentExposureRecorded':
+      return environmentExposure(input);
     case 'SectorSubsidyPaid':
       return subsidy(input);
     case 'LowCashReminded':

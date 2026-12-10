@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./countyTown2024V2": {
+      "types": "./dist/countyTown2024V2/index.d.ts",
+      "default": "./dist/countyTown2024V2/index.js"
     }
   },
   "scripts": {

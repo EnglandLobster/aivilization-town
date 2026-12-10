@@ -112,6 +112,9 @@ describe('workspace packages', () => {
   const EXTRA_ENTRIES: Record<string, readonly string[]> = {
     'packages/observability': ['./vitality'],
     'apps/worker': ['./observation'],
+    // The county-v2 opening/founding adapter; keeping it off the content barrel keeps the v0
+    // table surface (and its pins) unchanged.
+    'packages/content': ['./countyTown2024V2'],
   };
 
   test('each package exposes one src/index.ts barrel plus its declared read-side entries', () => {

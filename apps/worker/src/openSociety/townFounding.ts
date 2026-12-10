@@ -9,6 +9,7 @@ import {
   type FoundingResident,
   type Physiology,
   type TownDefinition,
+  type WorldEnterpriseState,
   type WorldProjection,
 } from '@aivilization/world';
 
@@ -105,6 +106,10 @@ export function foundingWorld(input: {
     readonly commodityReserve: number;
     readonly currencyReserve: number;
   }[];
+  /** A definition's opening private firms (county-town-2024-v2); absent is a town without them. */
+  readonly enterprises?: readonly WorldEnterpriseState[];
+  /** Enterprise cash the opening holds; it is part of circulating money. */
+  readonly enterpriseCash?: number;
 }): WorldProjection {
   const { layout, founders, treasury, bankReserves } = input;
   return createWorldProjection({
@@ -138,7 +143,14 @@ export function foundingWorld(input: {
       commodityReserve: pool.commodityReserve,
       currencyReserve: pool.currencyReserve,
     })),
-    moneySupply: treasury + bankReserves + founders.reduce((sum, f) => sum + f.balance, 0),
+    ...(input.enterprises === undefined || input.enterprises.length === 0
+      ? {}
+      : { enterprises: input.enterprises }),
+    moneySupply:
+      treasury +
+      bankReserves +
+      founders.reduce((sum, f) => sum + f.balance, 0) +
+      (input.enterpriseCash ?? 0),
     treasury,
     bank: createBankState({ reserves: bankReserves }),
   });

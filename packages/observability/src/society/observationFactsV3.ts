@@ -50,6 +50,9 @@ export const OBSERVATION_FACT_KINDS_V3 = [
   'subsidy',
   'low-cash-reminder',
   'interrupt',
+  'skill-tier',
+  'household-durable',
+  'transfer-schedule',
 ] as const;
 export type ObservationFactKindV3 = (typeof OBSERVATION_FACT_KINDS_V3)[number];
 
@@ -128,8 +131,10 @@ export type ObservationPartnershipFact = ObservationFactBase & {
   readonly kind: 'partnership';
   readonly enterpriseId: string;
   readonly partnershipId: string;
-  readonly change: 'formed';
+  readonly change: 'formed' | 'contributed' | 'distributed';
   readonly memberIds?: readonly string[];
+  /** A distributed surplus's total, or a contributed transfer's total. */
+  readonly amount?: number;
 };
 
 export type ObservationGuaranteeFact = ObservationFactBase & {
@@ -154,28 +159,44 @@ export type ObservationPresenceServiceFact = ObservationFactBase & {
 export type ObservationVisitorFact = ObservationFactBase & {
   readonly kind: 'visitor';
   readonly visitorId: string;
-  readonly change: 'arrived' | 'departed';
+  readonly change: 'arrived' | 'departed' | 'spent';
   readonly walletId?: string;
   readonly leftover?: number;
+  /** A purchase's amount and the seller it paid (a boundary export). */
+  readonly amount?: number;
+  readonly sellerId?: string;
 };
 
 export type ObservationNetworkFact = ObservationFactBase & {
   readonly kind: 'network';
   readonly connectionId: string;
-  readonly change: 'connection-opened' | 'billed' | 'rationed';
+  readonly change:
+    | 'connection-opened'
+    | 'billed'
+    | 'rationed'
+    | 'period-settled'
+    | 'outside-purchased'
+    | 'asset-changed'
+    | 'meter-reading';
   readonly carrier?: string;
   readonly mode?: string;
   readonly quantity?: number;
   readonly amount?: number;
   readonly ruleId?: string;
+  readonly assetId?: string;
+  readonly meterId?: string;
+  readonly reading?: number;
+  readonly periodStart?: number;
+  readonly periodEnd?: number;
 };
 
 export type ObservationWasteFact = ObservationFactBase & {
   readonly kind: 'waste';
   readonly locationId: string;
-  readonly change: 'collected' | 'processed';
+  readonly change: 'collected' | 'processed' | 'generated';
   readonly commodity?: string;
   readonly quantity?: number;
+  readonly source?: string;
 };
 
 export type ObservationEnvironmentFieldFact = ObservationFactBase & {
@@ -183,8 +204,11 @@ export type ObservationEnvironmentFieldFact = ObservationFactBase & {
   readonly locationId: string;
   readonly fieldKind: 'pollution' | 'noise' | 'waste-pile';
   readonly reading: number;
+  readonly change?: 'settled' | 'source' | 'exposure';
   readonly exposedResidentId?: string;
   readonly effect?: number;
+  readonly magnitude?: number;
+  readonly source?: string;
 };
 
 export type ObservationSubsidyFact = ObservationFactBase & {
@@ -202,6 +226,39 @@ export type ObservationLowCashReminderFact = ObservationFactBase & {
   readonly enterpriseId: string;
   readonly balance: number;
   readonly threshold: number;
+};
+
+export type ObservationSkillTierFact = ObservationFactBase & {
+  readonly kind: 'skill-tier';
+  readonly change: 'apprenticeship-agreed' | 'practice' | 'certificate' | 'training';
+  readonly apprenticeshipId?: string;
+  readonly residentId?: string;
+  readonly traineeId?: string;
+  readonly industryTag?: string;
+  readonly tier?: string;
+  readonly hours?: number;
+  readonly accumulatedHours?: number;
+  readonly classroomId?: string;
+};
+
+export type ObservationHouseholdDurableFact = ObservationFactBase & {
+  readonly kind: 'household-durable';
+  readonly durableId: string;
+  readonly ownerId: string;
+  readonly change: 'acquired' | 'worn' | 'repaired' | 'replacement-needed';
+  readonly commodity?: string;
+  readonly wear?: number;
+  readonly remainingDurability?: number;
+  readonly threshold?: number;
+};
+
+export type ObservationTransferScheduleFact = ObservationFactBase & {
+  readonly kind: 'transfer-schedule';
+  readonly scheduleId: string;
+  readonly transferKind: 'pension';
+  readonly beneficiaryId: string;
+  readonly period: string;
+  readonly amount: number;
 };
 
 export type ObservationInterruptFact = ObservationFactBase & {
@@ -230,7 +287,10 @@ export type ObservationFactV3 =
   | ObservationEnvironmentFieldFact
   | ObservationSubsidyFact
   | ObservationLowCashReminderFact
-  | ObservationInterruptFact;
+  | ObservationInterruptFact
+  | ObservationSkillTierFact
+  | ObservationHouseholdDurableFact
+  | ObservationTransferScheduleFact;
 
 export type ObservationFactStreamV3 = {
   readonly contract: ObservationFactsVersionV3;
@@ -343,8 +403,9 @@ function factV3(value: unknown, path: string): ObservationFactV3 {
     case 'partnership':
       expectString(record, 'enterpriseId', path, { nonEmpty: true });
       expectString(record, 'partnershipId', path, { nonEmpty: true });
-      expectEnum(record, 'change', path, ['formed'] as const);
+      expectEnum(record, 'change', path, ['formed', 'contributed', 'distributed'] as const);
       optionalStringArray(record, 'memberIds', path);
+      optionalNumber(record, 'amount', path, { minimum: 0 });
       break;
     case 'guarantee':
       expectString(record, 'guaranteeId', path, { nonEmpty: true });
@@ -363,31 +424,51 @@ function factV3(value: unknown, path: string): ObservationFactV3 {
       break;
     case 'visitor':
       expectString(record, 'visitorId', path, { nonEmpty: true });
-      expectEnum(record, 'change', path, ['arrived', 'departed'] as const);
+      expectEnum(record, 'change', path, ['arrived', 'departed', 'spent'] as const);
       optionalString(record, 'walletId', path, { nonEmpty: true });
       optionalNumber(record, 'leftover', path, { minimum: 0 });
+      optionalNumber(record, 'amount', path, { minimum: 0 });
+      optionalString(record, 'sellerId', path, { nonEmpty: true });
       break;
     case 'network':
       expectString(record, 'connectionId', path, { nonEmpty: true });
-      expectEnum(record, 'change', path, ['connection-opened', 'billed', 'rationed'] as const);
+      expectEnum(record, 'change', path, [
+        'connection-opened',
+        'billed',
+        'rationed',
+        'period-settled',
+        'outside-purchased',
+        'asset-changed',
+        'meter-reading',
+      ] as const);
       optionalString(record, 'carrier', path);
       optionalString(record, 'mode', path);
       optionalNumber(record, 'quantity', path, { minimum: 0 });
       optionalNumber(record, 'amount', path, { minimum: 0 });
       optionalString(record, 'ruleId', path);
+      optionalString(record, 'assetId', path, { nonEmpty: true });
+      optionalString(record, 'meterId', path, { nonEmpty: true });
+      optionalNumber(record, 'reading', path, { minimum: 0 });
+      optionalNumber(record, 'periodStart', path, { minimum: 0 });
+      optionalNumber(record, 'periodEnd', path, { minimum: 0 });
       break;
     case 'waste':
       expectString(record, 'locationId', path, { nonEmpty: true });
-      expectEnum(record, 'change', path, ['collected', 'processed'] as const);
+      expectEnum(record, 'change', path, ['collected', 'processed', 'generated'] as const);
       optionalString(record, 'commodity', path);
       optionalNumber(record, 'quantity', path, { minimum: 0 });
+      optionalString(record, 'source', path);
       break;
     case 'environment-field':
       expectString(record, 'locationId', path, { nonEmpty: true });
       expectEnum(record, 'fieldKind', path, ['pollution', 'noise', 'waste-pile'] as const);
       expectNumber(record, 'reading', path, { minimum: 0 });
+      if (record.change !== undefined)
+        expectEnum(record, 'change', path, ['settled', 'source', 'exposure'] as const);
       optionalString(record, 'exposedResidentId', path, { nonEmpty: true });
       optionalNumber(record, 'effect', path);
+      optionalNumber(record, 'magnitude', path, { minimum: 0 });
+      optionalString(record, 'source', path);
       break;
     case 'subsidy':
       expectString(record, 'industryTag', path, { nonEmpty: true });
@@ -408,6 +489,43 @@ function factV3(value: unknown, path: string): ObservationFactV3 {
       optionalNumber(record, 'messageCount', path, { integer: true, minimum: 0 });
       optionalString(record, 'category', path);
       optionalString(record, 'senderId', path);
+      break;
+    case 'skill-tier':
+      expectEnum(record, 'change', path, [
+        'apprenticeship-agreed',
+        'practice',
+        'certificate',
+        'training',
+      ] as const);
+      optionalString(record, 'apprenticeshipId', path, { nonEmpty: true });
+      optionalString(record, 'residentId', path, { nonEmpty: true });
+      optionalString(record, 'traineeId', path, { nonEmpty: true });
+      optionalString(record, 'industryTag', path);
+      optionalString(record, 'tier', path);
+      optionalNumber(record, 'hours', path, { minimum: 0 });
+      optionalNumber(record, 'accumulatedHours', path, { minimum: 0 });
+      optionalString(record, 'classroomId', path, { nonEmpty: true });
+      break;
+    case 'household-durable':
+      expectString(record, 'durableId', path, { nonEmpty: true });
+      expectString(record, 'ownerId', path, { nonEmpty: true });
+      expectEnum(record, 'change', path, [
+        'acquired',
+        'worn',
+        'repaired',
+        'replacement-needed',
+      ] as const);
+      optionalString(record, 'commodity', path);
+      optionalNumber(record, 'wear', path);
+      optionalNumber(record, 'remainingDurability', path);
+      optionalNumber(record, 'threshold', path);
+      break;
+    case 'transfer-schedule':
+      expectString(record, 'scheduleId', path, { nonEmpty: true });
+      expectEnum(record, 'transferKind', path, ['pension'] as const);
+      expectString(record, 'beneficiaryId', path, { nonEmpty: true });
+      expectString(record, 'period', path, { nonEmpty: true });
+      expectNumber(record, 'amount', path, { minimum: 0 });
       break;
   }
   return checked<ObservationFactV3>(record);

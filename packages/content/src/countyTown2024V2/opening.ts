@@ -11,7 +11,7 @@
  * instead of a public-only labour market.
  */
 import { createSeededRandom } from '@aivilization/sim-core';
-import type { OpeningBalanceSheet } from '@aivilization/world';
+import type { OpeningBalanceSheet, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import { COUNTY_V2_RETAIL_PRICES, COUNTY_V2_WHOLESALE_PRICES } from './catalog';
 import { COUNTY_V2_INDUSTRY_TAGS, COUNTY_V2_OCCUPATIONS, countyV2RemittanceRule } from './society';
@@ -905,6 +905,38 @@ function visitorSchedule(n: CountyV2Size, seed: string): CountyV2Visitor[] {
     });
   }
   return visitors;
+}
+
+/**
+ * The opening a `county-town-2024-v2` definition was built from, or `undefined` for any other
+ * definition. The id encodes the canonical N and seed for a non-base slice; the explicit population
+ * must agree with it, otherwise the definition is a hand-edited copy we refuse to guess about.
+ */
+export function countyV2OpeningOfDefinition(
+  definition: TownDefinition,
+): CountyV2Opening | undefined {
+  if (
+    definition.id !== COUNTY_V2_DEFINITION_ID &&
+    !definition.id.startsWith(`${COUNTY_V2_DEFINITION_ID}:n`)
+  )
+    return undefined;
+  const population = definition.founding.population;
+  if (population.kind !== 'explicit')
+    throw new Error('county-v2-definition-population-not-explicit');
+  const n = population.residents.length;
+  let seed = COUNTY_V2_DEFAULT_SEED;
+  if (definition.id !== COUNTY_V2_DEFINITION_ID) {
+    const match = /^county-town-2024-v2:n(\d+):(.+)$/u.exec(definition.id);
+    if (match === null || Number(match[1]) !== n || match[2] === undefined)
+      throw new Error(`county-v2-definition-mismatch:${definition.id}`);
+    seed = match[2];
+  }
+  const opening = countyTownV2Opening(n as CountyV2Size, seed);
+  const ids = new Set(opening.residents.map((resident) => resident.id));
+  for (const resident of population.residents)
+    if (!ids.has(resident.id))
+      throw new Error(`county-v2-definition-mismatch:${definition.id}:${resident.id}`);
+  return opening;
 }
 
 /**

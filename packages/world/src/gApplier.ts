@@ -10,6 +10,7 @@
  * `projection.ts` is not edited: this family registers itself in the central registry through
  * `worldAppliers.ts` (RFC §8).
  */
+import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import {
   assertNoHoldingCycle,
   isAuthorizationSource,
@@ -39,6 +40,8 @@ export type DirectiveProjectionRecord = {
   readonly withinScope: boolean;
   readonly scope?: DirectiveScope;
   readonly reason?: string;
+  /** The compiled work window an issued directive carries; absent on a returned directive. */
+  readonly inertia?: DirectiveInertiaSpec;
 };
 
 export type DirectiveProjectionState = {
@@ -212,6 +215,7 @@ export function applyGProjectionEvent(
         withinScope,
         ...(payload.scope === undefined ? {} : { scope: payload.scope }),
         ...(payload.reason === undefined ? {} : { reason: payload.reason }),
+        ...(payload.inertia === undefined ? {} : { inertia: payload.inertia }),
       };
       const next: DirectiveProjectionState = {
         directives: { ...current.directives, [directiveId]: record },

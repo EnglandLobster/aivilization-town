@@ -52,6 +52,7 @@ import type { ReviewEvent, ReviewStoreState } from './reviews/reviewTypes';
 import type { ReviewFactIndex } from './facts/factIndex';
 import type { HouseholdEvent, HouseholdRegistryState } from './household/householdTypes';
 import type { ResidentBodyState } from './body/bodyTypes';
+import type { LifeCourseState } from '@aivilization/society';
 import type { ResidentRoutine } from './routines/routineTypes';
 import type { ResidentAttentionState } from './interrupts/interruptTypes';
 import type {
@@ -73,6 +74,7 @@ import type { LandTenureLedger } from '@aivilization/premises';
 import type { SkillTierLedger } from '@aivilization/society';
 import type { PortDayState } from '@aivilization/economy';
 import type { W1FeatureKey } from './w1FeatureRegistry';
+import type { W2aFeatureKey } from './featureRegistry';
 import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 
@@ -118,6 +120,11 @@ export type OpenSocietyManifest = {
    * absent keeps every pre-W1 manifest byte identical, and the runtime runs no W1 cadence.
    */
   readonly enabledW1Features?: readonly W1FeatureKey[];
+  /**
+   * The W2a features a definition's `w2` clauses enable (integration wiring). Present only when a
+   * definition carries `w2`; absent keeps every v0 and county-v1 manifest byte identical.
+   */
+  readonly enabledW2aFeatures?: readonly W2aFeatureKey[];
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
@@ -332,6 +339,11 @@ export type OpenSocietyState = {
   readonly balanceOfPayments?: BalanceOfPaymentsState;
   /** W1 application ledgers; present exactly when the manifest explicitly enables W1 features. */
   readonly w1?: OpenSocietyW1State;
+  /**
+   * `life-course-v2` ledger (Track P), folded from the same committed facts the projection applies.
+   * Present exactly when the manifest's definition enables the feature.
+   */
+  readonly lifeCourse?: LifeCourseState;
   readonly revision: number;
   readonly worldSequence: number;
   readonly world: WorldProjection;

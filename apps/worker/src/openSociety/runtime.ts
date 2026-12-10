@@ -8,13 +8,26 @@ import {
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
+import { FEATURE_COMMAND_TOOL } from './featureCommandTool';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
 import { executeFollowTool } from './follow/followTools';
 import { FOLLOW_TOOLS_BY_NAME } from './follow/followCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
-import { reconcileStartedEffects } from './body/bodyContract';
+import {
+  bodyPolicyOf,
+  bodyStateWithIntent,
+  reconcileStartedEffects,
+  submitBodyIntent,
+} from './body/bodyContract';
+import { directiveBodyIntentInput } from './routines/directiveInertia';
+import {
+  openingAgeDays,
+  pensionScheduleForTerms,
+  retirementPensions,
+  stepLifeCourseRetirements,
+} from './lifeCourseRuntime';
 import { executeRoutineTool } from './routines/routineTools';
 import { fireDueRoutines } from './routines/routineScheduler';
 import { nextBodyBoundary } from './interrupts/checkpoints';
@@ -33,6 +46,10 @@ import {
   registerConstructionSiteEvent,
   residentArrivalsEvaluatedEvent,
   residentArrivedEvent,
+  directiveProjectionOf,
+  handleLowCashReminderScanCommand,
+  handleAttributeRevealCommand,
+  planPensionTransfer,
 } from '@aivilization/world';
 import {
   executePremisesTool,
@@ -109,6 +126,7 @@ import { expireProposals } from '@aivilization/collaboration';
 import { executeCollaborationTool } from './collaborationTools';
 import {
   validateOpenToolArguments,
+  type OpenToolDefinition,
   type OpenToolRequest,
   type OpenToolResult,
 } from '@aivilization/agent-runtime';
@@ -703,9 +721,17 @@ export class OpenSocietyRuntime {
     this.reference = { inputs, value };
     return value;
   }
+  /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
+  private get featureCapabilityTools(): readonly OpenToolDefinition[] {
+    const enabled =
+      (this.manifest.enabledW1Features?.length ?? 0) +
+        (this.manifest.enabledW2aFeatures?.length ?? 0) >
+      0;
+    return enabled ? [...OPEN_SOCIETY_TOOLS, FEATURE_COMMAND_TOOL] : OPEN_SOCIETY_TOOLS;
+  }
   discover(query = '') {
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    const matching = OPEN_SOCIETY_TOOLS.filter((tool) =>
+    const matching = this.featureCapabilityTools.filter((tool) =>
       words.every((word) =>
         `${tool.name} ${tool.category} ${tool.description}`.toLocaleLowerCase().includes(word),
       ),
@@ -1014,6 +1040,10 @@ export class OpenSocietyRuntime {
    */
   runDueBody(): void {
     if (this.state.body === undefined) return;
+    // A manager's in-scope directive is compiled into the worker's ordinary body inertia at a
+    // checkpoint the worker already had, so the schedule costs zero wakes; an out-of-scope request
+    // stays a DirectiveReturned fact and is never executed here (Track G, RFC §4 D5).
+    this.seedDirectiveIntents();
     const stateOf = () => this.state;
     runDueBody({
       // The executor commits between steps; it must always read the state after its own commit.
@@ -1026,6 +1056,47 @@ export class OpenSocietyRuntime {
       commit: (actorId, requestId, capability, effects, data) =>
         this.systemCommit(actorId, requestId, capability, effects, data),
     });
+  }
+  /**
+   * Turn due directive inertia into body intents before the executor runs. Deterministic and
+   * idempotent: the directive's memorandum id is the intent id, a resident with an active intent
+   * or a completed memorandum is skipped, and an expired window compiles nothing.
+   */
+  private seedDirectiveIntents(): void {
+    const policy = bodyPolicyOf(this.manifest);
+    if (policy === undefined || this.state.body === undefined) return;
+    const directives = directiveProjectionOf(this.state.world);
+    if (directives === undefined) return;
+    const now = this.state.world.clock.now;
+    const records = Object.values(directives.directives).sort((left, right) =>
+      left.directiveId.localeCompare(right.directiveId, 'en'),
+    );
+    for (const record of records) {
+      const inertia = record.inertia;
+      if (inertia === undefined || !record.withinScope) continue;
+      if (now < inertia.from || now >= inertia.until) continue;
+      const resident = this.state.residents[inertia.workerId];
+      if (resident === undefined) continue;
+      if (resident.body?.intent?.status === 'active') continue;
+      if (resident.body?.lastIntentId === inertia.memorandumId) continue;
+      const submitted = submitBodyIntent(
+        this.state,
+        inertia.workerId,
+        directiveBodyIntentInput(inertia),
+        policy,
+        inertia.memorandumId,
+      );
+      if (!submitted.ok) continue;
+      this.systemCommit(
+        inertia.workerId,
+        inertia.memorandumId,
+        'body.directive',
+        {
+          residents: [{ ...resident, body: bodyStateWithIntent(resident.body, submitted.intent) }],
+        },
+        { directiveId: inertia.directiveId, memorandumId: inertia.memorandumId },
+      );
+    }
   }
   /**
    * Recovery barrier: a reopened town may hold a step that was prepared (or even committed) before
@@ -1102,6 +1173,7 @@ export class OpenSocietyRuntime {
       return cached.fingerprint === fingerprint
         ? cached.result
         : this.failure('request-id-conflict');
+    if (request.name === 'feature.invoke') return this.featureInvoke(actorId, request);
     const resident = this.state.residents[actorId]!;
     const activeTurn =
       resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
@@ -2082,6 +2154,8 @@ export class OpenSocietyRuntime {
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
+    this.settleLifeCourse();
+    this.settleLowCashReminders();
     this.runDuePlans();
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
     // intent, which the one body executor then carries out at this same boundary.
@@ -2089,6 +2163,92 @@ export class OpenSocietyRuntime {
     this.runDueBody();
     this.settleLifeAfterAdvance();
     return advanced;
+  }
+  /**
+   * `life-course-v2`: advance the age laws at this instant and post Track V's pension for a
+   * retirement the checkpoint records. The ledger fold and the transfer are ordinary commits; a
+   * town without the feature has no `lifeCourse` state and this returns without a commit.
+   */
+  private settleLifeCourse(): void {
+    const lifeCourse = this.state.lifeCourse;
+    if (lifeCourse === undefined) return;
+    const at = this.state.world.clock.now;
+    const requestId = `life-course:${at}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
+    const step = stepLifeCourseRetirements({
+      manifest: this.manifest,
+      state: lifeCourse,
+      now: at,
+      requestId,
+      nextSequence: this.state.worldSequence + 1,
+      ageDays: (this.countyAgeDays ??= openingAgeDays(this.manifest)),
+    });
+    if (step.events.length === 0) return;
+    const events: WorldEvent[] = [...step.events];
+    const terms = this.townDefinition.w2?.lifeCourse;
+    if (terms !== undefined) {
+      for (const pension of retirementPensions(terms, step)) {
+        const plan = planPensionTransfer({
+          schedule: (this.pensionSchedule ??= pensionScheduleForTerms(terms)),
+          scheduleId: pension.scheduleId,
+          residentId: pension.residentId,
+          insuranceClass: 'standard',
+          ageDays: pension.ageDays,
+          retiredAt: pension.retiredAt,
+          at: at,
+          projection: this.state.world,
+          simulationId: this.manifest.simulationId,
+          requestId: `${requestId}:${pension.residentId}`,
+          nextSequence: this.state.worldSequence + 1 + events.length,
+        });
+        if (plan.accepted) events.push(plan.event);
+      }
+    }
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.life-course',
+      { worldEvents: events },
+      {
+        at,
+        events: events.map((event) => event.type),
+        retirements: step.events.length,
+        pensions: events.filter((event) => event.type === 'TransferSchedulePosted').length,
+      },
+    );
+  }
+  /**
+   * Track H's remind-only low-cash scan at a time advance: one private reminder per firm below the
+   * definition's threshold, no closure and no other consequence. The projection's last-reminded
+   * instant dedupes a repeated scan at the same moment; a town without the policy commits nothing.
+   */
+  private settleLowCashReminders(): void {
+    const policy = this.townDefinition.w2?.lowCashReminder;
+    if (policy === undefined || policy.mode !== 'remind-only') return;
+    const at = this.state.world.clock.now;
+    const requestId = `low-cash-reminders:${at}`;
+    if (this.journal.lookup('system', requestId) !== undefined) return;
+    const result = handleLowCashReminderScanCommand({
+      command: {
+        id: requestId,
+        simulationId: this.manifest.simulationId,
+        issuedAt: at,
+        payload: {},
+      },
+      projection: this.state.world,
+      policy,
+      nextSequence: this.state.worldSequence + 1,
+    });
+    if (result.status !== 'accepted' || result.events.length === 0) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.low-cash-reminders',
+      {
+        worldEvents: result.events,
+      },
+      { at, reminders: result.events.length },
+    );
   }
   /**
    * resident-vitality-v1: everyone whose health has reached 0 dies at this instant, in one system
@@ -2603,6 +2763,98 @@ export class OpenSocietyRuntime {
       },
     );
   }
+  /**
+   * The shared resident entry for enabled W1/W2a mechanisms (`feature.invoke`). It dispatches only
+   * the operations whose application handler exists and whose mechanism this town enabled; any
+   * other operation is a stable refusal, never a silent no-op.
+   */
+  private featureInvoke(
+    actorId: string,
+    request: OpenToolRequest & { readonly name: string },
+  ): OpenToolResult {
+    const operation = request.arguments['operation'];
+    if (typeof operation !== 'string') return this.failure('feature-operation-required');
+    const raw = request.arguments['payload'];
+    let payload: Record<string, unknown> = {};
+    if (raw !== undefined) {
+      if (typeof raw !== 'string') return this.failure('feature-payload-must-be-json');
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+          return this.failure('feature-payload-must-be-object');
+        payload = parsed as Record<string, unknown>;
+      } catch {
+        return this.failure('feature-payload-invalid-json');
+      }
+    }
+    const w1 = this.manifest.enabledW1Features ?? [];
+    if (operation === 'standing-order.set') {
+      if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');
+      return this.w1Command({
+        actorId,
+        requestId: request.requestId,
+        command: 'set-standing-order',
+        payload,
+      });
+    }
+    if (operation === 'pledge.register') {
+      if (!w1.includes('secured-credit-v1')) return this.failure('feature-not-enabled');
+      return this.w1Command({
+        actorId,
+        requestId: request.requestId,
+        command: 'register-pledge',
+        payload: { ...payload, debtorId: payload['debtorId'] ?? actorId },
+      });
+    }
+    if (operation === 'port.trade') {
+      if (!w1.includes('outside-port-v3')) return this.failure('feature-not-enabled');
+      return this.w1Command({
+        actorId,
+        requestId: request.requestId,
+        command: 'trade-port',
+        payload,
+      });
+    }
+    if (operation === 'attributes.reveal') {
+      if (!this.manifest.enabledW2aFeatures?.includes('attribute-space-v1'))
+        return this.failure('feature-not-enabled');
+      const batchId = payload['batchId'];
+      if (typeof batchId !== 'string') return this.failure('feature-payload-invalid');
+      const at = this.state.world.clock.now;
+      const revealPayload: {
+        batchId: string;
+        timing: 'on-use' | 'on-inspection';
+        remoteOrder?: true;
+      } = {
+        batchId,
+        timing:
+          payload['timing'] === 'on-use' || payload['timing'] === 'on-inspection'
+            ? payload['timing']
+            : 'on-inspection',
+      };
+      if (payload['remoteOrder'] === true) revealPayload.remoteOrder = true;
+      const result = handleAttributeRevealCommand({
+        command: {
+          id: request.requestId,
+          simulationId: this.manifest.simulationId,
+          issuedAt: at,
+          actorId,
+          payload: revealPayload,
+        },
+        projection: this.state.world,
+        nextSequence: this.state.worldSequence + 1,
+      });
+      if (result.status !== 'accepted') return this.failure(result.reason);
+      return this.systemCommit(
+        actorId,
+        request.requestId,
+        'feature.attributes-reveal',
+        { worldEvents: [result.event] },
+        { batchId },
+      );
+    }
+    return this.failure(`feature-operation-not-wired:${operation}`);
+  }
   private requireResident(actorId: string) {
     if (this.state.residents[actorId]?.deceased) throw new ToolRefusal('resident-deceased');
     if (
@@ -2669,6 +2921,8 @@ export class OpenSocietyRuntime {
    * changed, and the manifest and definition are fixed for the runtime's life. Callers only read
    * them (`WorldCommandPolicies` is readonly).
    */
+  private countyAgeDays?: ReturnType<typeof openingAgeDays>;
+  private pensionSchedule?: ReturnType<typeof pensionScheduleForTerms>;
   private readonly policiesByWorld = new WeakMap<WorldProjection, WorldCommandPolicies>();
   private policiesFor(world: WorldProjection) {
     let policies = this.policiesByWorld.get(world);

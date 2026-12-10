@@ -69,6 +69,8 @@ import {
 } from '@aivilization/materials';
 import { materialsPolicyOf } from './materialPolicy';
 import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
+import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
+import { countyV2FoundingSeed } from './countyV2Founding';
 import {
   RESIDENT_CLI_VERSION,
   RESIDENT_SKILL_VERSION,
@@ -780,6 +782,7 @@ export function createOpenSocietyManifest(input: {
   );
   const pools = input.outsideTrader ? valueAddedPools(seededPools, definition) : seededPools;
   const processed = processedGoods(definition.economy.goods);
+  const countyV2 = countyV2FoundingSeed(definition);
   const baseWorld = foundingWorld({
     layout,
     founders,
@@ -789,6 +792,8 @@ export function createOpenSocietyManifest(input: {
       input.economy?.outsideMarket === 'raw-materials-only'
         ? pools.filter((pool) => !processed.has(pool.commodity))
         : pools,
+    ...(countyV2 === undefined ? {} : { enterprises: countyV2.enterprises }),
+    ...(countyV2 === undefined ? {} : { enterpriseCash: countyV2.enterpriseCash }),
   });
   const lifeWorld =
     input.life === false
@@ -1261,6 +1266,9 @@ export function createOpenSocietyManifest(input: {
     ...(definition.w1 === undefined
       ? {}
       : { enabledW1Features: enabledW1FeaturesOfDefinition(definition) }),
+    ...(enabledW2aFeaturesOfDefinition(definition).length === 0
+      ? {}
+      : { enabledW2aFeatures: enabledW2aFeaturesOfDefinition(definition) }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
       : {}),

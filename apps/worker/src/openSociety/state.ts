@@ -21,6 +21,8 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
+import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
+import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
@@ -236,6 +238,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(manifest.enabledW1Features === undefined || manifest.enabledW1Features.length === 0
       ? {}
       : { w1: initialW1State(manifest) }),
+    ...(() => {
+      const lifeCourse = initialLifeCourseStateFor(manifest);
+      return lifeCourse === undefined ? {} : { lifeCourse };
+    })(),
     revision: 0,
     worldSequence: 0,
     world: structuredClone(manifest.initialWorld),
@@ -336,6 +342,12 @@ function applyUnorderedSocietyEffects(
   let w1 = state.w1;
   if (w1 !== undefined)
     for (const event of effects.worldEvents ?? []) w1 = applyW1StateEvent(w1, event);
+  // `life-course-v2` is the same kind of fold: the world projection owns the body/stage fields, the
+  // application ledger owns pregnancies, guardianships, retirements and the population ledger.
+  let lifeCourse = state.lifeCourse;
+  if (lifeCourse !== undefined)
+    for (const event of effects.worldEvents ?? [])
+      lifeCourse = applyLifeCourseWorldEvent(lifeCourse, event);
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
     state.information,
@@ -458,6 +470,7 @@ function applyUnorderedSocietyEffects(
     ...(arrivedResidents ? { arrivedResidents } : {}),
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     ...(w1 === undefined ? {} : { w1 }),
+    ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, finalResidents, effects),
   };

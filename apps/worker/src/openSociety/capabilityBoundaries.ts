@@ -517,6 +517,13 @@ const declarations: readonly Declaration[] = [
     receiptOnly: true,
   }),
   declare('schedule.list', query('scheduling', 'base', ['world-fact'])),
+  declare('feature.invoke', {
+    ...authority('world', 'base', ['worldEvents']),
+    changes:
+      "The enabled mechanism performs its own ordinary command: a standing order, a pledge registration, a port trade or an attribute reveal, with that mechanism's balances, assets and facts.",
+    neverImplies:
+      "An enabled-catalog entry is not permission: the mechanism re-checks its own policy, the caller's identity, location, resources and authorization.",
+  }),
   declare('schedule.wait schedule.configure', {
     ...authority('scheduling', 'base', ['residents', 'turns']),
     changes: 'Your own next opportunity or waiting state; does not itself advance simulation time.',
@@ -804,8 +811,11 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
   const names = new Set(all.map((t) => t.name));
   if (names.size !== all.length) throw new Error('duplicate-capability-name');
   for (const tool of all) capabilityBoundary(tool);
+  // Feature-gated tools are not in the base catalog; they are validated when a town assembles them.
+  const featureGated = new Set(['feature.invoke']);
   for (const name of contracts.keys())
-    if (!names.has(name)) throw new Error(`orphan-capability-boundary:${name}`);
+    if (!names.has(name) && !featureGated.has(name))
+      throw new Error(`orphan-capability-boundary:${name}`);
 }
 export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSocietyState) {
   const { feature } = capabilityBoundary(tool);

@@ -26,7 +26,6 @@ import type {
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
 import type { GuaranteeTerms } from '@aivilization/credit';
 import type { PresenceSlotKind } from '@aivilization/commerce';
-import type { AccountingTransaction } from '@aivilization/economy';
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
 export type CharterEventPayload = {

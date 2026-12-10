@@ -12,7 +12,9 @@ export * from './reviews';
 
 // W2b Wave 0 contracts: attestations, member scope, contacts, introductions, notices, encounters.
 export * from './attestations';
+export * from './attestations/aggregate';
 export * from './scopedVisibility';
+export * from './scopedVisibilityAccess';
 export * from './contacts';
 export * from './introductions';
 export * from './placeNotices';

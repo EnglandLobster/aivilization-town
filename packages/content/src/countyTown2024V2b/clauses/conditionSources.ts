@@ -1,6 +1,22 @@
 /**
- * Wave 0 placeholder for `condition-sources-v2` in `county-town-2024-v2b`.
+ * `condition-sources-v2` clause for `county-town-2024-v2b`.
  *
- * The owning W2b track fills the clause here; v0, county v1 and county v2 are never edited.
+ * The collapsed closed set: committed facts, attestations, adjudications, published statistics and
+ * the party's own registration. The set carries no rating, mean, vital sign or code-made score.
  */
-export const CONDITION_SOURCES_CLAUSE = { feature: 'condition-sources-v2' } as const;
+export const CONDITION_SOURCES_CLAUSE = {
+  version: 'condition-sources-v2',
+  allowedKinds: [
+    'clock',
+    'self-fact',
+    'common-account-balance',
+    'resolution',
+    'committed-fact',
+    'attestation',
+    'adjudication',
+    'statistics',
+    'own-registry',
+    'own-signature',
+  ],
+  suppressedStatisticsUnsatisfied: true,
+} as const;

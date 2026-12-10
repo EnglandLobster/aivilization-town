@@ -122,3 +122,97 @@ function isArrayOf(value: unknown): value is readonly unknown[];
 function isArrayOf(value: unknown): boolean {
   return Array.isArray(value);
 }
+
+/**
+ * One day of the law. Below `criticalStock` recovery is exactly zero, so a stock that falls below
+ * the threshold really collapses. Above it the first segment whose `fromStock` is at or below the
+ * current stock sets the recovery; the carrying capacity is a hard ceiling.
+ */
+export function dailyRegeneration(law: RegeneratingStockLaw, stock: number): number {
+  assertRegeneratingStockLaw(law);
+  if (!Number.isFinite(stock) || stock < 0) throw new Error('invalid-regenerating-stock:stock');
+  if (stock < law.criticalStock) return 0;
+  if (stock >= law.carryingCapacity) return 0;
+  let recovery = 0;
+  for (const segment of law.segments)
+    if (segment.fromStock <= stock) recovery = segment.dailyRecovery;
+  return Math.min(recovery, law.carryingCapacity - stock);
+}
+
+/** The stock after one law day. */
+export function regenerateOneDay(law: RegeneratingStockLaw, stock: number): number {
+  return Math.min(law.carryingCapacity, stock + dailyRegeneration(law, stock));
+}
+
+/**
+ * The stock after `days` days with optional committed harvests per day. Every day is applied in
+ * order because regeneration depends on the current stock; a whole-span call and per-day calls are
+ * therefore identical by construction.
+ */
+export function settleRegeneratingStock(input: {
+  readonly law: RegeneratingStockLaw;
+  readonly openingStock: number;
+  readonly days: number;
+  readonly harvestByDay?: readonly number[];
+}): { readonly stock: number; readonly harvested: number } {
+  if (!Number.isSafeInteger(input.days) || input.days < 0)
+    throw new Error('invalid-regenerating-stock:days');
+  let stock = input.openingStock;
+  let harvested = 0;
+  for (let day = 0; day < input.days; day += 1) {
+    stock = regenerateOneDay(input.law, stock);
+    const planned = input.harvestByDay?.[day] ?? 0;
+    if (!Number.isFinite(planned) || planned < 0)
+      throw new Error('invalid-regenerating-stock:harvest');
+    const taken = Math.min(stock, planned);
+    stock -= taken;
+    harvested += taken;
+  }
+  return { stock, harvested };
+}
+
+/** The yield one unit of effort wins at this stock; it falls with the stock and never exceeds it. */
+export function effortYield(law: RegeneratingStockLaw, stock: number, effort: number): number {
+  assertRegeneratingStockLaw(law);
+  if (!Number.isFinite(effort) || effort < 0) throw new Error('invalid-regenerating-stock:effort');
+  if (stock <= 0 || law.carryingCapacity <= 0) return 0;
+  const proportional = stock / law.carryingCapacity;
+  return Math.min(stock, effort * law.maxDailyEffortYield * proportional);
+}
+
+/** A legal harvest is physically possible even over a licence quota; the caller records the fact. */
+export function harvestNaturalStock(input: {
+  readonly law: RegeneratingStockLaw;
+  readonly stock: number;
+  readonly effort: number;
+}): { readonly harvested: number; readonly remaining: number } {
+  const harvested = effortYield(input.law, input.stock, input.effort);
+  return { harvested, remaining: Math.max(0, input.stock - harvested) };
+}
+
+/**
+ * Segmented settlement: each segment is a whole number of days with an optional daily harvest.
+ * Calling this with one segment and calling it per segment must agree exactly, which the tests pin.
+ */
+export function settleRegeneratingStockSegments(input: {
+  readonly law: RegeneratingStockLaw;
+  readonly openingStock: number;
+  readonly segments: readonly {
+    readonly days: number;
+    readonly harvestByDay?: readonly number[];
+  }[];
+}): { readonly stock: number; readonly harvested: number } {
+  let stock = input.openingStock;
+  let harvested = 0;
+  for (const segment of input.segments) {
+    const settled = settleRegeneratingStock({
+      law: input.law,
+      openingStock: stock,
+      days: segment.days,
+      ...(segment.harvestByDay === undefined ? {} : { harvestByDay: segment.harvestByDay }),
+    });
+    stock = settled.stock;
+    harvested += settled.harvested;
+  }
+  return { stock, harvested };
+}

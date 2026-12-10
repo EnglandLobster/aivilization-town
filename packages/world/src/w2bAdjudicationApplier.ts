@@ -139,7 +139,8 @@ export function applyW2bAdjudicationEvent(
         break;
       }
       const decision = payload.decision ?? base.decision;
-      if (decision !== undefined)
+      // A custody town paid the settlement out of custody in the same commit (W3 D4).
+      if (decision !== undefined && payload.settledByCustody !== true)
         nextProjection = paySettlement(
           projection,
           decision,

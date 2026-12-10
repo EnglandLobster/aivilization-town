@@ -58,5 +58,8 @@ export * from './regeneratingStockV1';
 // W3 Wave 0 contracts: custody in circulation, the outside public-debt rate law, district series
 // and the composite hedonic reading with T11/T12.
 export * from './custody';
+// W3 block Ⅰ: custody money readings and the outside public-debt rate law.
+export * from './custodyMoney';
+export * from './custodyDebtRate';
 export * from './districtSeries';
 export * from './compositePricing';

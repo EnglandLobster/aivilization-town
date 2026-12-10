@@ -35,7 +35,9 @@ import {
   handleIssueDirectiveCommand,
   handlePresenceServiceReleaseCommand,
   handlePresenceServiceReserveCommand,
+  insolvencyStayActiveFor,
   presenceProjectionOf,
+  redirectToRegisteredHolder,
   utilityNetworkLedgerOf,
   wasteRemovalFact,
   wasteStockLedgerOf,
@@ -53,6 +55,7 @@ import {
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
 import { startPregnancy } from './lifeCourseV2/service';
 import { securedCreditV1PolicyOf } from './securedCreditV1';
+import { ledgerStatementsFor } from './institutions/ledgerReports';
 import type {
   FeatureConsent,
   OpenSocietyEffects,
@@ -346,6 +349,9 @@ function loanRepay(context: FeatureOperationContext): FeatureOperationOutcome {
   // Only the borrower pays a loan back, from their own balance.
   if (loan.terms.contract.borrowerId !== context.actorId)
     return refuse('bilateral-loan:caller-not-borrower');
+  // W3 insolvency: an accepted case stays every individual payment by the debtor.
+  if (insolvencyStayActiveFor(context.state.world, context.actorId))
+    return refuse('bilateral-loan:insolvency-stay');
   const result = handleBilateralLoanRepayCommand({
     ledger: w1.loans,
     pledges: w1.pledges,
@@ -370,7 +376,17 @@ function loanRepay(context: FeatureOperationContext): FeatureOperationOutcome {
           principalPaid: event.principalPaid,
           status: event.status,
           releasedPledgeIds: event.releasedPledgeIds,
-          ...(result.transaction === undefined ? {} : { transaction: result.transaction }),
+          // W3 assignable claims: an assigned receivable pays its registered holder only.
+          ...(result.transaction === undefined
+            ? {}
+            : {
+                transaction: redirectToRegisteredHolder(
+                  context.state.world,
+                  result.transaction,
+                  `loan:${contractId}`,
+                  loan.terms.contract.lenderId,
+                )!,
+              }),
         },
       });
   if (facts.length === 0) return refuse('bilateral-loan:no-payment');
@@ -675,9 +691,11 @@ function reportPeriod(context: FeatureOperationContext): FeatureOperationOutcome
     if (enterprise === undefined || enterprise.ownerAgentId !== context.actorId)
       return refuse(`report-not-authorized:enterprise:${id}`);
   }
-  // A statement is a fold of committed accounting entries (revenue, wages, input cost …). This
-  // runtime does not yet keep that entry ledger, so a closed period would be an empty statement
-  // presented as a real one.
+  // A statement is a fold of committed accounting entries (revenue, wages, input cost …). A town
+  // with the W3 enterprise ledger folds it from its committed double entries; elsewhere no entry
+  // ledger exists, so a closed period would be an empty statement presented as a real one.
+  const statements = ledgerStatementsFor(context, enterpriseIds ?? []);
+  if (statements !== undefined) return read({ statements });
   return refuse('report-entry-ledger-not-committed');
 }
 

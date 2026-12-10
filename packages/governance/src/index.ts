@@ -19,3 +19,6 @@ export * from './courts';
 // W3 Wave 0 contracts: the constitution grammar with the higher law, and bounded public debt.
 export * from './constitution/contracts';
 export * from './publicDebt/contracts';
+// W3 block Ⅰ: the constitution aggregate with the higher law, and the public-debt ledger.
+export * from './constitution/grammar';
+export * from './publicDebt/ledger';

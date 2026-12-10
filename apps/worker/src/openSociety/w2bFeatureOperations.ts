@@ -90,6 +90,13 @@ import { aggregateLossFor, priorClaimsFor } from './insurance/book';
 import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
+import {
+  adjudicationCustodyFunding,
+  adjudicationCustodySettlement,
+  adjudicationInCustody,
+  custodyEnabled,
+  meteredDepositCustody,
+} from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
 
 const DAY_MS = 86_400_000;
@@ -503,12 +510,25 @@ function adjudicationOpen(context: FeatureOperationContext): FeatureOperationOut
     clause,
   });
   if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
+  // W3 court custody: the escrow moves into a domestic custody account instead of leaving
+  // circulation (the opening then carries no out-of-circulation funding).
+  const custody = custodyEnabled(context)
+    ? adjudicationCustodyFunding(context, {
+        adjudicationId,
+        funderId,
+        amount: terms.escrowAmount,
+        adjudicatorId,
+      })
+    : undefined;
+  if (custody !== undefined && !custody.ok) return refuse(`adjudication:${custody.reason}`);
   const event = {
     ...handled.event,
     payload: {
       ...handled.event.payload,
       record: opened.value.ledger[adjudicationId],
-      escrowFunding: [{ partyId: funderId, amount: terms.escrowAmount }],
+      ...(custody === undefined
+        ? { escrowFunding: [{ partyId: funderId, amount: terms.escrowAmount }] }
+        : {}),
     },
   } as unknown as WorldEvent;
   // Both parties consented to these exact terms, so both are notified at the opening instant and
@@ -538,7 +558,7 @@ function adjudicationOpen(context: FeatureOperationContext): FeatureOperationOut
   return commit(
     'feature.adjudication-open',
     {
-      worldEvents: sequenced(context, [event, noticeEvent]),
+      worldEvents: sequenced(context, [...(custody?.ok ? custody.events : []), event, noticeEvent]),
       featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { adjudicationId, termsId },
@@ -674,13 +694,31 @@ function adjudicationEnforce(context: FeatureOperationContext): FeatureOperation
     appealWindowMs: clause.minimumAppealWindowMs,
   });
   if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
+  const decision = next.value.ledger[p['adjudicationId']]?.decision ?? record.decision;
+  // W3 court custody: the settlement leaves the custody account in this same commit.
+  const settled =
+    adjudicationInCustody(context, p['adjudicationId']) && decision !== undefined
+      ? adjudicationCustodySettlement(context, {
+          adjudicationId: p['adjudicationId'],
+          decision,
+          adjudicatorId: record.adjudicatorId,
+        })
+      : undefined;
+  if (settled !== undefined && !settled.ok) return refuse(`adjudication:${settled.reason}`);
   const event = {
     ...handled.event,
-    payload: { ...handled.event.payload, record: next.value.ledger[p['adjudicationId']] },
+    payload: {
+      ...handled.event.payload,
+      record: next.value.ledger[p['adjudicationId']],
+      ...(settled === undefined ? {} : { settledByCustody: true }),
+    },
   } as unknown as WorldEvent;
-  return worldCommit(context, 'feature.adjudication-enforce', [event], {
-    adjudicationId: p['adjudicationId'],
-  });
+  return worldCommit(
+    context,
+    'feature.adjudication-enforce',
+    [...(settled?.ok ? settled.events : []), event],
+    { adjudicationId: p['adjudicationId'] },
+  );
 }
 
 // --- commons ---------------------------------------------------------------------------------
@@ -735,9 +773,17 @@ function commonsLicense(context: FeatureOperationContext): FeatureOperationOutco
     },
   });
   if (handled.status !== 'accepted') return refuse(`commons:${handled.reason}`);
-  return worldCommit(context, 'feature.commons-license', handled.events, {
-    licenseId: context.requestId,
-  });
+  // W3 court custody: the agreed deposit is frozen in custody, not a written figure.
+  const deposit = custodyEnabled(context)
+    ? meteredDepositCustody(context, { licenseId: context.requestId, amount: terms.defaultDeposit })
+    : undefined;
+  if (deposit !== undefined && !deposit.ok) return refuse(`commons:deposit:${deposit.reason}`);
+  return worldCommit(
+    context,
+    'feature.commons-license',
+    [...handled.events, ...(deposit?.ok ? deposit.events : [])],
+    { licenseId: context.requestId },
+  );
 }
 
 function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutcome {

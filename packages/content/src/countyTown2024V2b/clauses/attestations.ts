@@ -1,6 +1,12 @@
 /**
- * Wave 0 placeholder for `attestations-v1` in `county-town-2024-v2b`.
+ * `attestations-v1` clause for `county-town-2024-v2b`.
  *
- * The owning W2b track fills the clause here; v0, county v1 and county v2 are never edited.
+ * The information-side clauses stay out of `W2bTerms` because `world` may not depend on
+ * `information` (RFC W2b §3); the worker reads this data directly. Bounds only: no rating scale, no
+ * weighting and no derived score can be expressed here.
  */
-export const ATTESTATIONS_CLAUSE = { feature: 'attestations-v1' } as const;
+export const ATTESTATIONS_CLAUSE = {
+  version: 'attestations-v1',
+  maxTextChars: 4_000,
+  maxFactRefs: 8,
+} as const;

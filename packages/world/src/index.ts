@@ -171,3 +171,11 @@ export * from './handlers/lowCashReminder';
 export * from './cApplier';
 export * from './handlers/presenceServiceV2';
 export * from './handlers/householdDurables';
+
+// W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
+export * from './handlers/adjudication';
+export * from './handlers/commons';
+export * from './w2bPortBindings';
+export * from './w2bSidecar';
+export { applyW2bAdjudicationEvent } from './w2bAdjudicationApplier';
+export { applyW2bCommonsEvent } from './w2bCommonsApplier';

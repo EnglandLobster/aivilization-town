@@ -1,20 +1,90 @@
 /**
- * The W2b commons family (Track C2): the Wave 0 seam.
+ * The W2b commons family (Track C2).
  *
- * Wave 0 registers an empty applier so a later track fills only this file. It owns no event and
- * returns `undefined`, leaving every other family and every legacy replay unchanged.
+ * It folds the committed natural-stock facts into the optional sidecar: the stock ledger, the
+ * surveyor readings and the metered licences and measurements. It does not run the law, label an
+ * over-quota measurement a violation or sanction anyone; the handlers ran the law and the
+ * adjudicator handles a deposit. Legacy towns never apply one of these facts and keep no sidecar.
  */
+import {
+  applyMeteredAccessLicensed,
+  applyMeteredAccessMeasured,
+  applyNaturalStockSettled,
+  EMPTY_METERED_ACCESS_LEDGER,
+  type NaturalStockLedger,
+} from '@aivilization/premises';
+import type { NaturalStockSurvey } from '@aivilization/economy';
 import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
+import {
+  readW2bProjection,
+  writeW2bProjection,
+  type W2bCommonsState,
+  type W2bProjectionState,
+} from './w2bSidecar';
+
+function emptyCommons(): W2bCommonsState {
+  return { stock: {}, access: EMPTY_METERED_ACCESS_LEDGER, surveys: {} };
+}
 
 export function applyW2bCommonsEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
-  void projection;
-  void event;
-  return undefined;
+  if (
+    event.type !== 'NaturalStockSettled' &&
+    event.type !== 'NaturalStockSurveyed' &&
+    event.type !== 'MeteredAccessLicensed' &&
+    event.type !== 'MeteredAccessMeasured'
+  )
+    return undefined;
+  const sidecar = readW2bProjection(projection) ?? {};
+  const commons = sidecar.commons ?? emptyCommons();
+  let next: W2bCommonsState;
+  switch (event.type) {
+    case 'NaturalStockSettled': {
+      const payload = event.payload;
+      const stock: NaturalStockLedger = applyNaturalStockSettled(commons.stock, payload);
+      if (stock === commons.stock) {
+        const key = `${payload.parcelId}/${payload.commodity}`;
+        next = {
+          ...commons,
+          stock: {
+            ...commons.stock,
+            [key]: {
+              parcelId: payload.parcelId,
+              commodity: payload.commodity,
+              lawId: '',
+              stock: payload.stock,
+            },
+          },
+        };
+      } else next = { ...commons, stock };
+      break;
+    }
+    case 'NaturalStockSurveyed': {
+      const survey: NaturalStockSurvey = event.payload.survey;
+      next = { ...commons, surveys: { ...commons.surveys, [survey.surveyId]: survey } };
+      break;
+    }
+    case 'MeteredAccessLicensed':
+      next = {
+        ...commons,
+        access: applyMeteredAccessLicensed(commons.access, event.payload.license),
+      };
+      break;
+    case 'MeteredAccessMeasured':
+      next = {
+        ...commons,
+        access: applyMeteredAccessMeasured(commons.access, event.payload.measurement),
+      };
+      break;
+    default:
+      return undefined;
+  }
+  const state: W2bProjectionState = { ...sidecar, commons: next };
+  return writeW2bProjection(projection, state);
 }
 
 registerWorldEventApplier(applyW2bCommonsEvent);

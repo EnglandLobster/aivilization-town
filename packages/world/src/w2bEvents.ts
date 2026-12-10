@@ -78,6 +78,8 @@ export type InsuranceClaimRefusedPayload = {
 export type AdjudicationEventPayload = {
   readonly adjudicationId: string;
   readonly termsId: string;
+  /** The adjudicator who may receive the agreed fee; additive and optional for old payloads. */
+  readonly adjudicatorId?: string;
   readonly at: number;
   readonly status: string;
   readonly decision?: AdjudicationDecision;

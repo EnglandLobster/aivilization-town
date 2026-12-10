@@ -72,6 +72,17 @@ export function assertMeteredAccessLicense(license: MeteredAccessLicense): void 
     throw new Error('invalid-metered-access-license:to');
 }
 
+/** Throws `invalid-metered-access-measurement:<detail>`. */
+export function assertMeteredAccessMeasurement(measurement: MeteredAccessMeasurement): void {
+  if (!isRecord(measurement)) throw new Error('invalid-metered-access-measurement:shape');
+  if (measurement.version !== METERED_ACCESS_VERSION)
+    throw new Error('invalid-metered-access-measurement:version');
+  if (!isName(measurement.licenseId)) throw new Error('invalid-metered-access-measurement:license');
+  if (!isAmount(measurement.measuredQuantity) || measurement.measuredQuantity < 0)
+    throw new Error('invalid-metered-access-measurement:quantity');
+  if (!isTime(measurement.at)) throw new Error('invalid-metered-access-measurement:at');
+}
+
 /** Throws `invalid-metered-access-terms:<detail>`. */
 export function assertMeteredAccessTerms(terms: MeteredAccessTerms): void {
   if (!isRecord(terms)) throw new Error('invalid-metered-access-terms:shape');

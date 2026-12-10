@@ -11,6 +11,8 @@
  * carries a W2b state, so a legacy town's snapshot bytes are unchanged.
  */
 import type { WorldEvent } from '@aivilization/world';
+import { applyAttestationFamilyEvent } from './attestations/state';
+import { applyScopedVisibilityFamilyEvent } from './scopedVisibility/state';
 
 /** The five information-side families the worker folds. */
 export const W2B_STATE_FAMILIES = [
@@ -61,7 +63,12 @@ export function applyW2bStateEvent(
   return next;
 }
 
-/** The registered families, in order; Wave 0 registers none. */
+// A1's two information-side rows. They fold only when the town carries a W2b state, so a legacy
+// town's snapshot bytes are untouched; the other three families stay for their own tracks.
+registerW2bStateApplier('attestations', applyAttestationFamilyEvent);
+registerW2bStateApplier('scopedVisibility', applyScopedVisibilityFamilyEvent);
+
+/** The registered families, in order. */
 export function registeredW2bStateFamilies(): readonly W2bStateFamily[] {
   return registered.map((entry) => entry.family);
 }

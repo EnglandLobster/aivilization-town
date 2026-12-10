@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   applyWorldEvent,
   beginProjectionDraft,
+  createProjectionDraft,
   endProjectionDraft,
   isPassiveResidentTimeEvent,
   residentTimeSettledEvent,
+  withProjectionDraft,
   withWritableTables,
   WorldEventBatch,
   type WorldEvent,
@@ -144,18 +146,34 @@ function settleBeforeDependents(
   const recorded: Recorded[] = [];
   let pending: WorldEvent[] = [];
   // The per-cadence state, advanced one event at a time; settlements read it only at their moment.
-  let truth = new WorldEventBatch(input.state.world),
+  // `truth` is read only through `done`, so its draft may last until then (one copy per table).
+  const truthBatch = (world: WorldProjection) =>
+    new WorldEventBatch(world, undefined, undefined, { draftUntilDone: true });
+  let truth = truthBatch(input.state.world),
     stale = input.state.world;
+  // The recorded chain is one linear lineage: one draft copies each table once for all its
+  // events (RFC W2a D15(f)) instead of once per event. The draft is visible only while the chain
+  // applies its own events, never to `truth` or to the settlement it compares against.
+  let draft = createProjectionDraft();
+  const applyStale = (event: WorldEvent) =>
+    withProjectionDraft(draft, () => applyWorldEvent(stale, event));
+  // An event the chain could not apply may have written part of itself into the draft's tables:
+  // the chain is rebuilt from the committed world and the events recorded so far, in a new draft.
+  const rebuildStale = () => {
+    draft = createProjectionDraft();
+    stale = input.state.world;
+    for (const { event } of recorded) stale = applyStale(event);
+  };
   const sequence = () => input.state.worldSequence + recorded.length + 1;
   const settle = () => {
     const settled = truth.done();
-    truth = new WorldEventBatch(settled);
+    truth = truthBatch(settled);
     const event = pending.length
       ? settlement(input, stale, settled, pending, sequence())
       : undefined;
     if (!event) return false;
     recorded.push({ event });
-    stale = applyWorldEvent(stale, event);
+    stale = applyStale(event);
     pending = [];
     return true;
   };
@@ -164,10 +182,11 @@ function settleBeforeDependents(
     else {
       let next: WorldProjection;
       try {
-        next = applyWorldEvent(stale, { ...original, sequence: sequence() });
+        next = applyStale({ ...original, sequence: sequence() });
       } catch (error) {
+        rebuildStale();
         if (!settle()) throw error;
-        next = applyWorldEvent(stale, { ...original, sequence: sequence() });
+        next = applyStale({ ...original, sequence: sequence() });
       }
       recorded.push({ event: { ...original, sequence: sequence() }, origin });
       stale = next;

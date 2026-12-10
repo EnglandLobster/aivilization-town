@@ -39,12 +39,13 @@ import {
 } from 'node:fs';
 import { cpus, release, tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
 import { RESIDENT_MEMORY_POLICY } from '@aivilization/agent-runtime';
 import {
   createTownManifest,
+  digest,
   OpenSocietyRuntime,
   planResidentRound,
   postRoundAdvanceMs,
@@ -88,6 +89,9 @@ const { values } = parseArgs({
     'no-genesis': { type: 'boolean', default: false },
     // journal-group-commit-v1: one fsync per round window instead of one per commit.
     'group-commit': { type: 'boolean', default: false },
+    // Request IDs from a counter instead of randomUUID, so two builds of the same run produce the
+    // same journal and can be compared by their final hash and state digest (paired A/B checks).
+    'seeded-ids': { type: 'boolean', default: false },
     out: { type: 'string' },
     label: { type: 'string' },
     // A definition-declared town bound (scale.capacity); absent keeps the v0 bound of 2,000.
@@ -95,6 +99,10 @@ const { values } = parseArgs({
   },
 });
 const count = Number(values.count);
+let seededId = 0;
+const requestId = values['seeded-ids']
+  ? () => `00000000-0000-4000-8000-${String(++seededId).padStart(12, '0')}`
+  : randomUUID;
 const simDays = Number(values.days);
 // A controlled run above the v0 bound must come from a definition that declares the capacity:
 // the manifest refuses the count otherwise (RFC W1 D15).
@@ -297,7 +305,7 @@ try {
     calls.invoke++;
     const from = performance.now();
     const result = timed('invoke', () =>
-      runtime.invoke(actorId, { name, arguments: args, requestId: randomUUID() }),
+      runtime.invoke(actorId, { name, arguments: args, requestId: requestId() }),
     );
     samples.invoke.push(performance.now() - from);
     const day = dayOf(runtime.state.world.clock.now);
@@ -409,7 +417,7 @@ try {
     const from = runtime.state.world.clock.now;
     const people = Object.keys(runtime.state.world.agents).length;
     const advanceFrom = performance.now();
-    const advanced = timed('advance', () => runtime.advanceTime(deltaMs, randomUUID()));
+    const advanced = timed('advance', () => runtime.advanceTime(deltaMs, requestId()));
     samples.advance.push(performance.now() - advanceFrom);
     residentDays += (people * (runtime.state.world.clock.now - from)) / 86_400_000;
     if (!advanced.ok) throw new Error(advanced.error);
@@ -539,6 +547,14 @@ try {
     ? { ...sizes(runtime.state), world: sizes(runtime.state.world) }
     : undefined;
   const journalFsyncs = runtime.journal.fsyncCount;
+  // The whole journal is hash-chained, so its last hash names every committed byte; the state
+  // digest names the live state. Equal pairs mean two builds committed the identical run.
+  const finalDigests = {
+    journalLastHash: runtime.journal.headHash,
+    stateDigest: digest(runtime.state),
+    // Key order included: the bytes a snapshot of this state would hold (snapshots use JSON order).
+    stateJsonSha256: createHash('sha256').update(JSON.stringify(runtime.state)).digest('hex'),
+  };
   const groupCommit = runtime.journal.groupCommit;
   runtime.close();
   const townBytes = dirBytes(root);
@@ -572,6 +588,8 @@ try {
       ms: round(genesisMs),
       commits: runtime.state.revision,
       equalsCommitted: runtime.state.revision === reopenedRevision,
+      stateDigestEqualsLive: digest(runtime.state) === finalDigests.stateDigest,
+      stateJsonSha256: createHash('sha256').update(JSON.stringify(runtime.state)).digest('hex'),
     };
     runtime.close();
   }
@@ -664,6 +682,8 @@ try {
     events,
     compute,
     journal: {
+      ...finalDigests,
+      seededIds: values['seeded-ids'],
       groupCommit,
       fsyncs: journalFsyncs,
       fsyncsPerSimulatedDay: simulated === 0 ? 0 : round(journalFsyncs / simulated, 2),

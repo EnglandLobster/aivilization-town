@@ -70,7 +70,6 @@ export function applyResidentStudyProjection(
   }
   const previous = state.process.sessions[s.id],
     fx = elapsedStudyEffects(state.process, p.event),
-    process = applyElapsedStudyEvent(state.process, p.event),
     r = w.activityTimeByAgent[s.actorId],
     staffed = s.terms.provider === 'public-staffed';
   if (
@@ -177,6 +176,9 @@ export function applyResidentStudyProjection(
   const budgetDelta = ((fx.refund.budgetMicros ?? 0) - (fx.reserve.budgetMicros ?? 0)) / 1e6;
   if (budgetDelta < 0 && publicServiceBalance(w, 'education') + budgetDelta < -1e-9)
     throw Error('study-insufficient-original-funding');
+  // Every check above reads the session tables as they were before this event; the transition is
+  // applied only now, because inside a commit draft it writes those tables in place.
+  const process = applyElapsedStudyEvent(state.process, p.event);
   const activityTimeByAgent = cowRecord('activityTimeByAgent', w.activityTimeByAgent);
   if (fx.reserveTime)
     activityTimeByAgent[s.actorId] = {

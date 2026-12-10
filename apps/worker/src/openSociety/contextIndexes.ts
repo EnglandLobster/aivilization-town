@@ -1,16 +1,17 @@
 import type { GroupInvitation } from '@aivilization/information';
-import type { WorldProjection } from '@aivilization/world';
+import { registerTableIndex, type WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from './types';
 
 /**
  * Derived lookups for building a resident's context without scanning every record of the town for
- * each resident. Each is built once per table, memoized on the table object itself: tables are
- * replaced, never changed (every applier copies on write), so a table seen again has the same
- * contents and a changed one is a new object. Each list keeps the table's own order, so a context
+ * each resident. Each is built once per table, memoized on the table object itself: a committed
+ * table is never changed (every applier copies on write), and a commit draft that writes a table
+ * in place evicts it from these indexes (`registerTableIndex`), so a table seen again has the same
+ * contents and a changed one is rebuilt. Each list keeps the table's own order, so a context
  * built from them is the one the full scan built, byte for byte.
  */
 function perTable<T extends object, V>(build: (table: T) => V): (table: T) => V {
-  const built = new WeakMap<T, V>();
+  const built = registerTableIndex(new WeakMap<T, V>());
   return (table) => {
     let value = built.get(table);
     if (value === undefined) built.set(table, (value = build(table)));

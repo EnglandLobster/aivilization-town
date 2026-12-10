@@ -3,8 +3,9 @@ import { canonicalMemoryExperiences } from './canonicalMemory';
 import { principalReplayAuthority } from './principalCollectiveAuthority';
 import {
   applyWorldEventWithPrincipalAuthority,
-  beginProjectionDraft,
-  endProjectionDraft,
+  createProjectionDraft,
+  withProjectionDraft,
+  type ProjectionDraft,
 } from '@aivilization/world';
 import { assertResourceControlPolicy } from '@aivilization/authority';
 import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
@@ -26,7 +27,11 @@ import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
 import { applyCommittedWorldEvent, initialBalanceOfPayments } from './boundary';
 import { emptyTownArchive, recordArchiveFacts } from './townArchive';
 import { emptyInPersonState } from './nearby/nearbyTypes';
-import { derivePresenceAfter, presenceIndexFromResidents } from './nearby/nearbyIndex';
+import {
+  derivePresenceAfter,
+  presenceIndexFromResidents,
+  presenceTransitsBefore,
+} from './nearby/nearbyIndex';
 import { emptyFollowState } from './follow/followTypes';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
@@ -268,28 +273,154 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     residents: initialResidents,
   };
 }
+/**
+ * Applies one commit's effects. The state it starts from is never written: every table the commit
+ * changes is copied on its first write into one copy-on-write draft that spans the whole commit,
+ * ordered packets included (RFC W2a D15(f)). Before, each ordered packet opened its own draft, so
+ * a time advance holding one event per resident copied every table it touched once per event:
+ * O(population²) per advance.
+ */
 export function applyOpenSocietyEffects(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
 ): OpenSocietyState {
+  return applyEffectsInDraft(state, effects, createProjectionDraft(), undefined);
+}
+/**
+ * The journal's chain of committed states, which carries its `turns` and `memories` tables from
+ * one commit to the next instead of copying them whole (RFC W2a D15(f)). Both hold an entry per
+ * resident and nearly every commit changes one or two entries, so copying them was O(population)
+ * per commit. Nothing reads either table through the state a commit started from.
+ *
+ * Only the journal holds a lineage: the chain of states it commits (or replays) in order. A commit
+ * applied through a lineage never writes such a table while it is being applied: it records its
+ * changes and the lineage writes them into the table on `accept`, which the journal calls once the
+ * commit is accepted. A rejected commit calls `discard`, so the table is exactly as it was, key
+ * order included. Changes are written in the order a copy would have received them, so entries
+ * and key order are the ones copying produces, and snapshot bytes do not change.
+ *
+ * What this changes for readers: a state the journal has superseded shares these two tables with
+ * the newer state, so read them from the journal's current state, never from a state kept across a
+ * commit. Every other table is still copied on the commit's first write.
+ */
+export class CommitLineage {
+  readonly #owned = new WeakSet<object>();
+  #pending: {
+    readonly table: Record<string, unknown>;
+    readonly changes: readonly KeyChange<unknown>[];
+    readonly write: (
+      table: Record<string, unknown>,
+      changes: readonly KeyChange<unknown>[],
+    ) => void;
+  }[] = [];
+  /** Whether `table` is one this lineage made and may write in place. */
+  owns(table: object): boolean {
+    return this.#owned.has(table);
+  }
+  /** A table the lineage's commit just made (a first copy): later commits write it in place. */
+  adopt(table: object): void {
+    this.#owned.add(table);
+  }
+  /** Records the changes the commit being applied makes to a table this lineage owns. */
+  defer<T>(
+    table: Readonly<Record<string, T>>,
+    changes: readonly KeyChange<T>[],
+    write: (table: Record<string, T>, changes: readonly KeyChange<T>[]) => void = writeKeyChanges,
+  ): void {
+    this.#pending.push({
+      table,
+      changes,
+      write: write as (
+        table: Record<string, unknown>,
+        changes: readonly KeyChange<unknown>[],
+      ) => void,
+    });
+  }
+  /**
+   * `table` as the commit being applied has changed it so far: itself, or a copy holding the
+   * changes already recorded for it (no commit shape records two changes of one table today).
+   */
+  current<T>(table: Readonly<Record<string, T>>): Readonly<Record<string, T>> {
+    const earlier = this.#pending.filter((entry) => entry.table === table);
+    if (!earlier.length) return table;
+    const copy = { ...table } as Record<string, T>;
+    for (const entry of earlier) writeKeyChanges(copy, entry.changes as readonly KeyChange<T>[]);
+    return copy;
+  }
+  /** Writes the applied commit's changes into the tables it shares with the previous state. */
+  accept(): void {
+    const pending = this.#pending;
+    this.#pending = [];
+    for (const { table, changes, write } of pending) write(table, changes);
+  }
+  /** Drops the applied commit's changes: the tables stay as the previous state had them. */
+  discard(): void {
+    this.#pending = [];
+  }
+  /** Before a commit is applied: the previous one must have been accepted or discarded. */
+  assertSettled(): void {
+    if (this.#pending.length) throw new Error('commit-lineage-unsettled');
+  }
+}
+/** One change to a keyed table, in the order a commit makes it: an entry written or removed. */
+export type KeyChange<T> = { readonly id: string; readonly value: T | undefined };
+/** Writes `changes` into `table` in order: the same writes a copy of the table receives. */
+function writeKeyChanges<T>(table: Record<string, T>, changes: readonly KeyChange<T>[]): void {
+  for (const { id, value } of changes)
+    if (value === undefined) delete table[id];
+    else table[id] = value;
+}
+/**
+ * The changed entries of a table a lineage may own: recorded for `accept` when the lineage owns
+ * the table, otherwise written into a copy the lineage adopts (or a plain copy without one).
+ */
+function changedTable<T>(
+  table: Readonly<Record<string, T>>,
+  changes: readonly KeyChange<T>[],
+  lineage: CommitLineage | undefined,
+  write: (table: Record<string, T>, changes: readonly KeyChange<T>[]) => void = writeKeyChanges,
+): Readonly<Record<string, T>> {
+  if (!changes.length) return table;
+  if (lineage?.owns(table)) {
+    lineage.defer(table, changes, write);
+    return table;
+  }
+  const copy = { ...table } as Record<string, T>;
+  write(copy, changes);
+  lineage?.adopt(copy);
+  return copy;
+}
+function applyEffectsInDraft(
+  state: OpenSocietyState,
+  effects: OpenSocietyEffects,
+  draft: ProjectionDraft,
+  lineage: CommitLineage | undefined,
+): OpenSocietyState {
   if (effects.worldSequenceThrough !== undefined) {
     const { worldSequenceThrough, ...recorded } = effects;
-    const next = applyOpenSocietyEffects(state, recorded);
+    const next = applyEffectsInDraft(state, recorded, draft, lineage);
     if (!Number.isSafeInteger(worldSequenceThrough) || worldSequenceThrough < next.worldSequence)
       throw new Error('invalid-world-sequence-through');
     return { ...next, worldSequence: worldSequenceThrough };
   }
   if (effects.effectOrder !== undefined) {
-    const working = applyOrderedProgramEffects(state, effects, applyUnorderedSocietyEffects);
+    const working = applyOrderedProgramEffects(state, effects, (packetState, packet) =>
+      applyUnorderedSocietyEffects(packetState, packet, draft, lineage),
+    );
     // UI and cognitive delivery metadata follows the complete atomic domain transition.
-    return applyOpenSocietyEffects(working, {
-      ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
-      ...(effects.householdEvents ? { householdEvents: effects.householdEvents } : {}),
-      ...(effects.experiences ? { experiences: effects.experiences } : {}),
-      ...(effects.residents ? { residents: effects.residents } : {}),
-      ...(effects.reminders ? { reminders: effects.reminders } : {}),
-      ...(effects.turns ? { turns: effects.turns } : {}),
-    });
+    return applyEffectsInDraft(
+      working,
+      {
+        ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
+        ...(effects.householdEvents ? { householdEvents: effects.householdEvents } : {}),
+        ...(effects.experiences ? { experiences: effects.experiences } : {}),
+        ...(effects.residents ? { residents: effects.residents } : {}),
+        ...(effects.reminders ? { reminders: effects.reminders } : {}),
+        ...(effects.turns ? { turns: effects.turns } : {}),
+      },
+      draft,
+      lineage,
+    );
   }
   if (
     effects.coordinationEvents?.some(
@@ -301,36 +432,40 @@ export function applyOpenSocietyEffects(
     )
   )
     throw Error('program-ordered-transaction-required');
-  return applyUnorderedSocietyEffects(state, effects);
+  return applyUnorderedSocietyEffects(state, effects, draft, lineage);
 }
 function applyUnorderedSocietyEffects(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
+  draft: ProjectionDraft,
+  lineage: CommitLineage | undefined,
 ): OpenSocietyState {
   let world = state.world;
   let balanceOfPayments = state.balanceOfPayments;
   const principalAuthority = principalReplayAuthority(state, effects);
   let worldSequence = state.worldSequence;
-  // One copy-on-write draft for every world event in this commit: the first touch of a table
-  // copies it, later events write into that copy, and the draft is dropped here. A rejection
-  // discards it without touching the committed state or a snapshot (RFC W1 D15).
-  const worldDraft = beginProjectionDraft();
-  try {
-    for (const event of effects.worldEvents ?? []) {
-      if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
-      const before = world;
-      world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
-      worldSequence = event.sequence;
-      if (balanceOfPayments !== undefined)
-        balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
-          event,
-          before,
-          after: world,
-        });
-    }
-  } finally {
-    endProjectionDraft(worldDraft);
-  }
+  // resident-nearby-v1 reads the journeys in flight when this packet starts. The commit's draft
+  // may write the transit table in place below, so the arrival instants are read first.
+  const transits = presenceTransitsBefore(state, effects);
+  // The commit's one copy-on-write draft is visible to world reducers only here: the first touch
+  // of a table in the commit copies it, every later event (in this packet or a later one) writes
+  // into that copy. A rejection discards the draft without touching the committed state or a
+  // snapshot (RFC W1 D15).
+  if (effects.worldEvents?.length)
+    withProjectionDraft(draft, () => {
+      for (const event of effects.worldEvents ?? []) {
+        if (event.sequence !== worldSequence + 1) throw new Error('world-event-sequence-gap');
+        const before = world;
+        world = applyWorldEventWithPrincipalAuthority(world, event, principalAuthority);
+        worldSequence = event.sequence;
+        if (balanceOfPayments !== undefined)
+          balanceOfPayments = applyCommittedWorldEvent(balanceOfPayments, {
+            event,
+            before,
+            after: world,
+          });
+      }
+    });
   // The W1 application ledgers are folds of the same committed facts the projection just applied.
   // A town without W1 features keeps `w1` absent and this loop changes nothing.
   let w1 = state.w1;
@@ -379,7 +514,7 @@ function applyUnorderedSocietyEffects(
     }
     cognition = next;
   }
-  const memories = appendExperiences(state, effects.experiences ?? []);
+  const memories = appendExperiences(state, effects.experiences ?? [], lineage);
   const residents = upsert(state.residents, effects.residents, (resident) => resident.actorId);
   let arrivedResidents = state.arrivedResidents;
   if (effects.arrivals?.length) {
@@ -427,7 +562,7 @@ function applyUnorderedSocietyEffects(
   }
   // resident-nearby-v1: the stay record follows committed movement, here in the reducer so replay
   // derives exactly the same `presence` and index as the live commit (never a runtime-only hook).
-  const presence = derivePresenceAfter({ before: state, world, residents, effects });
+  const presence = derivePresenceAfter({ before: state, transits, world, residents, effects });
   const finalResidents = presence?.residents ?? residents;
   return {
     ...state,
@@ -459,7 +594,7 @@ function applyUnorderedSocietyEffects(
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     ...(w1 === undefined ? {} : { w1 }),
     reminders: pendingReminders(state.reminders, effects.reminders),
-    ...referencedTurns(state, finalResidents, effects),
+    ...referencedTurns(state, finalResidents, effects, lineage),
   };
 }
 /**
@@ -492,8 +627,11 @@ function pendingReminders(
 }
 const acted = (turn: ResidentTurn | undefined) =>
   turn !== undefined && turn.status !== 'running' && !turn.requeued ? 1 : 0;
-/** The turn ids a table holds for one resident; built once per table object. */
-const turnsByActor = new WeakMap<object, ReadonlyMap<string, readonly string[]>>();
+/**
+ * The turn ids a table holds for one resident; built once per table object. A table a commit
+ * lineage writes in place keeps its index current entry by entry (`referencedTurns`).
+ */
+const turnsByActor = new WeakMap<object, Map<string, string[]>>();
 function turnIdsOf(
   turns: Readonly<Record<string, ResidentTurn>>,
   actorId: string,
@@ -509,39 +647,78 @@ function turnIdsOf(
   turnsByActor.set(turns, grouped);
   return grouped.get(actorId) ?? [];
 }
+/** Writes turn changes in order, keeping the table's cached actor index current. */
+function writeTurnChanges(
+  table: Record<string, ResidentTurn>,
+  changes: readonly KeyChange<ResidentTurn>[],
+): void {
+  const index = turnsByActor.get(table);
+  for (const { id, value: turn } of changes) {
+    const previous = table[id];
+    if (turn === undefined) {
+      if (previous === undefined) continue;
+      const ids = index?.get(previous.actorId);
+      if (ids !== undefined) {
+        const at = ids.indexOf(id);
+        if (at >= 0) ids.splice(at, 1);
+        if (ids.length === 0) index!.delete(previous.actorId);
+      }
+      delete table[id];
+      continue;
+    }
+    if (index !== undefined) {
+      if (previous === undefined) {
+        const ids = index.get(turn.actorId);
+        if (ids === undefined) index.set(turn.actorId, [id]);
+        else ids.push(id);
+      } else if (previous.actorId !== turn.actorId) turnsByActor.delete(table);
+    }
+    table[id] = turn;
+  }
+}
 /**
  * Merges changed turns, counts acted opportunities, and drops every turn its resident no longer
  * refers to (as `activeTurnId` or `lastFinishedTurnId`), so the table holds at most two turns per
  * resident. Only a resident's active turn is ever changed, so a dropped turn never comes back.
  * A changed resident's own ids come from the per-resident index, never a scan of the whole table.
+ *
+ * The changes are collected first and read through while deciding, then written: into a copy of
+ * the table (most commits change no turn, and those keep the table), or, for a table the
+ * journal's `CommitLineage` owns, into the table itself once the journal accepts the commit
+ * (RFC W2a D15(f)). Either way the writes and their order are the ones the copy always received.
  */
 function referencedTurns(
   state: OpenSocietyState,
   residents: OpenSocietyState['residents'],
   effects: OpenSocietyEffects,
+  lineage: CommitLineage | undefined,
 ): Pick<OpenSocietyState, 'turns' | 'actedOpportunities'> {
-  let turns = state.turns;
+  const table = lineage?.current(state.turns) ?? state.turns;
   let actedOpportunities = state.actedOpportunities;
-  // Copied on the first change only: most commits change no turn.
-  const writable = (): Record<string, ResidentTurn> =>
-    turns === state.turns ? (turns = { ...state.turns }) : turns;
+  const changes: KeyChange<ResidentTurn>[] = [];
+  const changed = new Map<string, ResidentTurn | undefined>();
+  const read = (id: string) => (changed.has(id) ? changed.get(id) : table[id]);
+  const change = (id: string, value: ResidentTurn | undefined) => {
+    changes.push({ id, value });
+    changed.set(id, value);
+  };
   for (const turn of effects.turns ?? []) {
-    actedOpportunities += acted(turn) - acted(turns[turn.id]);
-    writable()[turn.id] = turn;
+    actedOpportunities += acted(turn) - acted(read(turn.id));
+    change(turn.id, turn);
   }
   const changedActors = new Set((effects.residents ?? []).map(({ actorId }) => actorId));
   const candidates = [
     ...(effects.turns ?? []).map((turn) => turn.id),
-    ...[...changedActors].flatMap((actorId) => turnIdsOf(state.turns, actorId)),
+    ...[...changedActors].flatMap((actorId) => turnIdsOf(table, actorId)),
   ];
   for (const id of candidates) {
-    const turn = id === undefined ? undefined : turns[id];
+    const turn = id === undefined ? undefined : read(id);
     if (turn === undefined) continue;
     const owner = residents[turn.actorId];
     if (owner?.activeTurnId !== turn.id && owner?.lastFinishedTurnId !== turn.id)
-      delete writable()[turn.id];
+      change(turn.id, undefined);
   }
-  return { turns, actedOpportunities };
+  return { turns: changedTable(table, changes, lineage, writeTurnChanges), actedOpportunities };
 }
 /**
  * Counts each owner's new experiences and keeps the newest `memoryWindow` that are not historical
@@ -551,9 +728,11 @@ function referencedTurns(
 function appendExperiences(
   state: OpenSocietyState,
   added: readonly ResidentExperience[],
+  lineage: CommitLineage | undefined,
 ): OpenSocietyState['memories'] {
-  const current = state.memories;
-  if (!added.length) return current;
+  if (!added.length) return state.memories;
+  // The journal's lineage carries this table across commits too (see `CommitLineage`).
+  const current = lineage?.current(state.memories) ?? state.memories;
   const byOwner = new Map<string, ResidentExperience[]>();
   const fresh = new Set<string>();
   for (const experience of added) {
@@ -564,25 +743,30 @@ function appendExperiences(
     if (items) items.push(experience);
     else byOwner.set(experience.ownerId, [experience]);
   }
-  const next = { ...current };
+  const changes: KeyChange<ResidentMemories>[] = [];
   for (const [ownerId, items] of byOwner) {
     const existing = current[ownerId];
     const kept = items.filter((entry) => !entry.canonicalSource && !entry.canonicalDocument);
-    next[ownerId] = {
-      total: (existing?.total ?? 0) + items.length,
-      historical: (existing?.historical ?? 0) + items.length - kept.length,
-      recent: [...(existing?.recent ?? []), ...kept].slice(-state.memoryWindow),
-    };
+    changes.push({
+      id: ownerId,
+      value: {
+        total: (existing?.total ?? 0) + items.length,
+        historical: (existing?.historical ?? 0) + items.length - kept.length,
+        recent: [...(existing?.recent ?? []), ...kept].slice(-state.memoryWindow),
+      },
+    });
   }
-  return next;
+  return changedTable(current, changes, lineage);
 }
 
 export function applyOpenSocietyCommit(
   state: OpenSocietyState,
   commit: OpenSocietyCommit,
+  options: { readonly lineage?: CommitLineage } = {},
 ): OpenSocietyState {
   if (commit.sequence !== state.revision + 1) throw new Error('journal-sequence-gap');
-  const next = applyOpenSocietyEffects(state, commit);
+  options.lineage?.assertSettled();
+  const next = applyEffectsInDraft(state, commit, createProjectionDraft(), options.lineage);
   const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
   return {
     ...recordReviewFacts(state, recorded, commit),

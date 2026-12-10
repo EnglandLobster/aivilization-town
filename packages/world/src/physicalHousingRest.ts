@@ -1,4 +1,4 @@
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, registerTableIndex } from '@aivilization/sim-core';
 import {
   PHYSICAL_HOUSING_REST_POLICY,
   assertPhysicalHousingRestPolicy,
@@ -23,8 +23,8 @@ type Roof = {
   readonly structure: ReturnType<typeof residentialStructureAt>;
   readonly building: boolean;
 };
-const roofs = new WeakMap<PremisesState, Map<string, Roof>>();
-const settledIntervals = new WeakMap<PremisesState, Map<number, Set<number>>>();
+const roofs = registerTableIndex(new WeakMap<PremisesState, Map<string, Roof>>());
+const settledIntervals = registerTableIndex(new WeakMap<PremisesState, Map<number, Set<number>>>());
 function roofAt(w: WorldProjection, premises: PremisesState, locationId: string): Roof {
   const byLocation = roofs.get(premises) ?? new Map<string, Roof>();
   roofs.set(premises, byLocation);

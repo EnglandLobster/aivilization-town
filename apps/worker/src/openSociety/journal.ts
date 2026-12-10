@@ -22,6 +22,7 @@ import { assertOpenAgentPolicy, type OpenToolResult } from '@aivilization/agent-
 import { assertInformationPolicy } from '@aivilization/information';
 import {
   applyOpenSocietyCommit,
+  CommitLineage,
   initialExperiences,
   initialOpenSocietyState,
   normalizeOpenSocietyState,
@@ -208,6 +209,11 @@ export class OpenSocietyJournal {
   private indexFd: number | undefined;
   private activeFd: number | undefined;
   private lastHash: string;
+  /**
+   * The chain of committed states this journal applies (replayed or live): its `turns` and
+   * `memories` tables are written in place once each commit is accepted (`CommitLineage`).
+   */
+  private readonly lineage = new CommitLineage();
   private readonly segmentBytes: number;
   private readonly snapshotBytes: number;
   private bytesSinceSnapshot = 0;
@@ -369,6 +375,10 @@ export class OpenSocietyJournal {
       throw error;
     }
   }
+  /**
+   * The committed state. Read it again after a commit: a superseded state shares its `turns` and
+   * `memories` tables with the newer one (`CommitLineage`).
+   */
   get state(): OpenSocietyState {
     return this.current;
   }
@@ -379,6 +389,10 @@ export class OpenSocietyJournal {
   /** Journal fsyncs so far: one per commit, or one per commit group. Benchmark metadata. */
   get fsyncCount(): number {
     return this.journalFsyncs;
+  }
+  /** Hash of the newest commit (the manifest hash before the first): it names every committed byte. */
+  get headHash(): string {
+    return this.lastHash;
   }
   /** Whether this town records commit groups (`journal-group-commit-v1` in its manifest). */
   get groupCommit(): boolean {
@@ -539,6 +553,8 @@ export class OpenSocietyJournal {
    */
   verifyFromGenesis(): JournalVerificationReport {
     let state = initialOpenSocietyState(this.manifest);
+    // This check owns the chain of states it replays (it only compares digests of them).
+    const lineage = new CommitLineage();
     let previous = this.manifestHash;
     const seen = new CommitIndex();
     const snapshots = new Map(listSnapshots(this.rootDir).map((file) => [file.sequence, file]));
@@ -555,7 +571,8 @@ export class OpenSocietyJournal {
       )
         throw new Error('invalid-open-society-journal-hash');
       this.assertCurrentRequest(commit.requestId);
-      state = applyOpenSocietyCommit(state, commit);
+      state = applyOpenSocietyCommit(state, commit, { lineage });
+      lineage.accept();
       history.next(commitHistory(commit));
       if (commit.sequence < segment.first || commit.sequence > segment.last)
         throw new Error('journal-segment-range-mismatch');
@@ -723,7 +740,9 @@ export class OpenSocietyJournal {
     )
       throw new Error('invalid-open-society-journal-hash');
     this.assertCurrentRequest(commit.requestId);
-    this.current = applyOpenSocietyCommit(this.current, commit);
+    this.current = applyOpenSocietyCommit(this.current, commit, { lineage: this.lineage });
+    // Opening fails as a whole on any error below, so the replayed commit is accepted at once.
+    this.lineage.accept();
     this.history.assertNewExperiences(commit.experiences ?? []);
     if (commit.sequence < segment.first || commit.sequence > segment.last)
       throw new Error('journal-segment-range-mismatch');
@@ -756,8 +775,17 @@ export class OpenSocietyJournal {
     // is parsed from the same `result` text. Reducers never compare records by their JSON text any
     // more (they compare canonically, RFC W2a D15(b)), but iteration order still reaches arithmetic
     // and quoted-event text, so the canonical form — not the caller's insertion order — is applied.
-    const next = applyOpenSocietyCommit(this.current, JSON.parse(text) as OpenSocietyCommit);
-    this.history.assertNewExperiences(record.experiences ?? []);
+    let next: OpenSocietyState;
+    try {
+      next = applyOpenSocietyCommit(this.current, JSON.parse(text) as OpenSocietyCommit, {
+        lineage: this.lineage,
+      });
+      this.history.assertNewExperiences(record.experiences ?? []);
+    } catch (error) {
+      // A rejected commit leaves the committed state exactly as it was.
+      this.lineage.discard();
+      throw error;
+    }
     const bytes = Buffer.from(`${text}\n`);
     try {
       if (this.active.size >= this.segmentBytes && this.index.length >= this.active.first) {
@@ -774,12 +802,14 @@ export class OpenSocietyJournal {
       const offset = active.start + active.size;
       active.size += bytes.length;
       this.current = next;
+      this.lineage.accept();
       this.remember(record.hash, key, offset, offset + bytes.length);
       // Derived data, written once the commit is durable; a crash before this is repaired on open.
       this.history.append(commitHistory(record));
       this.history.flush();
     } catch (error) {
       this.closed = true;
+      this.lineage.discard();
       throw error;
     }
     this.bytesSinceSnapshot += bytes.length;

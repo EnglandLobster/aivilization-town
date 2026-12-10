@@ -19,13 +19,18 @@ export function applyOrderedProgramEffects(
     if (!ref) throw Error('incomplete-program-transaction');
     return { [ref.family]: [effects[ref.family]![ref.index]!] };
   };
-  const commitments = refs.map((ref) =>
-    digest({
-      schema: 'program-effect-commitment-v1',
-      family: ref.family,
-      event: effects[ref.family]![ref.index]!,
-    }),
-  );
+  // Effect commitments only bind program executions to their effects. Most ordered commits carry
+  // none (a time advance is one packet per event), so the digests are taken on first use instead
+  // of hashing every event of every ordered commit (RFC W2a D15(f)). The values are the same.
+  let committed: string[] | undefined;
+  const commitments = () =>
+    (committed ??= refs.map((ref) =>
+      digest({
+        schema: 'program-effect-commitment-v1',
+        family: ref.family,
+        event: effects[ref.family]![ref.index]!,
+      }),
+    ));
   const starts = new Map<number, ProgramRun>(),
     receiptIndexes = new Set<number>();
   for (const [index, ref] of refs.entries()) {
@@ -34,7 +39,7 @@ export function applyOrderedProgramEffects(
     if (event.type !== 'ProgramRunRecorded' || !event.run.execution) continue;
     const run = event.run,
       first = run.execution!.steps[0]?.effectIds[0];
-    const start = first ? commitments.indexOf(first) : -1;
+    const start = first ? commitments().indexOf(first) : -1;
     if (start < 0 || start >= index || starts.has(start))
       throw Error('program-transaction-effects-required');
     starts.set(start, run);
@@ -66,7 +71,7 @@ export function applyOrderedProgramEffects(
       const stepRefs = refs.slice(index, index + receipt.effectIds.length);
       if (
         !tradeFactsEqual(
-          commitments.slice(index, index + receipt.effectIds.length),
+          commitments().slice(index, index + receipt.effectIds.length),
           receipt.effectIds,
         )
       )

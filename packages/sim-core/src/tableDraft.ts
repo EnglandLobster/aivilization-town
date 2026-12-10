@@ -1,0 +1,172 @@
+/**
+ * Copy-on-write drafts for keyed entity tables (RFC W1 D15, W2a D15(f)).
+ *
+ * State is plain JSON-shaped objects: tables are ordinary records keyed by entity id, so
+ * `structuredClone`, `JSON.stringify` and snapshot bytes see exactly what a reducer wrote. A pure
+ * reducer that changes one entry must not write into a table another state still holds, so the
+ * naive form copies the whole table (`{ ...table, [id]: next }`): O(population) per event.
+ *
+ * A draft belongs to one commit. The first write to a table copies it once and the draft owns the
+ * copy; every later write in the same commit goes into that copy. The state the commit started
+ * from is never written, so a rejected commit discards its draft and leaves the previous state,
+ * snapshots and journal bytes exactly as they were. The draft lives beside the state, never inside
+ * it: no field is added to a table or to a snapshot, and reads keep using the ordinary tables.
+ *
+ * Ownership is tracked by table identity, not by a slice name. A reducer that replaces a whole
+ * table with a fresh object hands the draft a new identity; the next write copies that object and
+ * never writes back into the earlier copy the draft still remembered.
+ *
+ * Key order is part of snapshot bytes. Writing `table[id] = value` into an owned copy produces the
+ * same key order as `{ ...table, [id]: value }` (an existing key keeps its place, a new key goes
+ * last), and deleting from the copy matches deleting from a spread, so a draft changes only how
+ * many copies are made, never the resulting objects.
+ *
+ * Domain packages below the world use these primitives for their own nested tables (a study or
+ * rest session table, a per-resident index), so one draft covers every table one commit writes.
+ *
+ * Derived indexes keyed by table identity (`WeakMap<table, index>`) assume a table object never
+ * changes. A table handed out for an in-place write is therefore evicted from every registered
+ * index (`registerTableIndex`) at that moment, and the next reader rebuilds it from the current
+ * entries.
+ *
+ * No I/O, no clock, no randomness: a draft is a plain in-memory map scoped to one synchronous
+ * commit.
+ */
+
+export type ProjectionDraft = {
+  /** The table object this draft currently owns for a slice name, for diagnostics and reads. */
+  readonly tables: Map<string, Record<string, unknown>>;
+  /** The copy made for one source table, so a later writer of the same source reuses it. */
+  readonly copies: WeakMap<object, Record<string, unknown>>;
+  /** Every table object this draft made writable. */
+  readonly owned: WeakSet<object>;
+};
+
+const stack: ProjectionDraft[] = [];
+const writableStack: WeakSet<object>[] = [];
+const indexes = new Set<WeakMap<object, unknown>>();
+
+/**
+ * Registers a derived index keyed by table identity. Whenever a draft hands a table out for an
+ * in-place write, that table's entry is dropped from every registered index.
+ */
+export function registerTableIndex<K extends object, V>(index: WeakMap<K, V>): WeakMap<K, V> {
+  indexes.add(index);
+  return index;
+}
+
+function writableInPlace<T extends object>(table: T): T {
+  for (const index of indexes) index.delete(table);
+  return table;
+}
+
+/** A new, inactive draft. `withProjectionDraft` makes it the one writers see. */
+export function createProjectionDraft(): ProjectionDraft {
+  return { tables: new Map(), copies: new WeakMap(), owned: new WeakSet() };
+}
+
+/** Opens a commit's draft. Nested commits get their own draft and restore the outer. */
+export function beginProjectionDraft(): ProjectionDraft {
+  const draft = createProjectionDraft();
+  stack.push(draft);
+  return draft;
+}
+
+/** Closes the draft. Called from `finally`, so a rejected commit drops it without touching state. */
+export function endProjectionDraft(draft: ProjectionDraft): void {
+  const index = stack.lastIndexOf(draft);
+  if (index >= 0) stack.splice(index, 1);
+}
+
+/**
+ * Runs `run` with an existing draft visible to writers. One commit applied as several ordered
+ * packets keeps one draft across them: a table the first packet copied is written in place by the
+ * next, instead of being copied once per packet. Between packets the draft is not visible, so
+ * read-only previews and validators that run there copy as they always did.
+ */
+export function withProjectionDraft<T>(draft: ProjectionDraft, run: () => T): T {
+  stack.push(draft);
+  try {
+    return run();
+  } finally {
+    endProjectionDraft(draft);
+  }
+}
+
+/** Whether a commit draft is open (used by batch writers that must keep one table identity). */
+export function hasProjectionDraft(): boolean {
+  return stack.length > 0;
+}
+
+/** Runs `run` with no draft visible (a narrowed view must copy only its own entries). */
+export function withoutProjectionDraft<T>(run: () => T): T {
+  const saved = stack.splice(0, stack.length);
+  const savedWritable = writableStack.splice(0, writableStack.length);
+  try {
+    return run();
+  } finally {
+    stack.push(...saved);
+    writableStack.push(...savedWritable);
+  }
+}
+
+/**
+ * Runs `run` with tables this advance already owns writable in place. The first `cowRecord` of a
+ * table copies it and adds the copy; later steps that start from that result reuse it instead of
+ * copying the whole table again. Only a linear sequence of steps may share this set (death probes
+ * branch from one pre-step state and keep their own copies).
+ */
+export function withWritableTables<T>(owned: WeakSet<object> | undefined, run: () => T): T {
+  if (owned === undefined) return run();
+  writableStack.push(owned);
+  try {
+    return run();
+  } finally {
+    writableStack.pop();
+  }
+}
+
+/**
+ * The commit's writable copy of one table.
+ *
+ * - a table an outer advance already owns is returned as is;
+ * - a source this draft already copied returns the same copy, so two writers that both read the
+ *   pre-event table share one table;
+ * - any other source (a first touch, or a table another reducer replaced wholesale) is copied
+ *   from *that* source, so no earlier copy is written back over the new identity.
+ *
+ * Without an open draft it is a plain copy, exactly the naive `{ ...source }`. Inside
+ * `withWritableTables`, a copy also joins the advance's owned set, so the next step of the same
+ * advance writes it in place instead of copying it again.
+ */
+export function cowRecord<T>(key: string, source: Readonly<Record<string, T>>): Record<string, T> {
+  const owned = writableStack.at(-1);
+  if (owned?.has(source)) return writableInPlace(source as Record<string, T>);
+  const draft = stack.at(-1);
+  if (draft === undefined) return { ...source };
+  if (draft.owned.has(source)) return writableInPlace(source as Record<string, T>);
+  const cached = draft.copies.get(source) as Record<string, T> | undefined;
+  if (cached !== undefined) {
+    draft.tables.set(key, cached);
+    return writableInPlace(cached);
+  }
+  const copy: Record<string, T> = { ...source };
+  draft.copies.set(source, copy);
+  draft.owned.add(copy);
+  draft.tables.set(key, copy);
+  // A linear advance (`withWritableTables`) keeps the copy for its later steps as well.
+  owned?.add(copy);
+  return copy;
+}
+
+/** `cowRecord` plus one assignment, for the common one-entity update. */
+export function cowSet<T>(
+  key: string,
+  source: Readonly<Record<string, T>>,
+  id: string,
+  value: T,
+): Record<string, T> {
+  const table = cowRecord(key, source);
+  table[id] = value;
+  return table;
+}

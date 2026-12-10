@@ -1,7 +1,14 @@
 import type { WorldEvent } from './events';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
 import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './projection';
-import { cowRecord, hasProjectionDraft, withoutProjectionDraft } from './projectionDraft';
+import {
+  cowRecord,
+  createProjectionDraft,
+  hasProjectionDraft,
+  withoutProjectionDraft,
+  withProjectionDraft,
+  type ProjectionDraft,
+} from './projectionDraft';
 import { isPassiveResidentTimeEvent } from './residentTimeSettlement';
 
 /**
@@ -151,6 +158,12 @@ function mergeable(tables: Tables, view: Plain, next: unknown): boolean {
  * reducer (it throws), the event is applied to the whole projection instead. Other events are
  * always applied to the whole projection.
  *
+ * Events applied to the whole projection share one copy-on-write draft per `apply` call when no
+ * commit draft is open (RFC W2a D15(f)): a call folding many events copies each table it writes
+ * once, not once per event. The draft ends with the call, so a projection returned by an earlier
+ * call is changed later only where it already was (the narrowed tables below). A batch made with
+ * `draftUntilDone` keeps that draft until `done`, for callers that read nothing between calls.
+ *
  * `projection` is valid until the next `apply`, which may update the tables it holds in place.
  * Nothing passed in is modified, and nothing reachable from the result of `done` is modified later.
  */
@@ -159,6 +172,9 @@ export class WorldEventBatch {
   #owned: WeakSet<object>;
   readonly #sharedOwned: boolean;
   readonly #collective: PrincipalCollectivePort | undefined;
+  readonly #draftUntilDone: boolean;
+  /** This batch's own draft while one is in use (no commit draft was open when `apply` began). */
+  #draft: ProjectionDraft | undefined;
   /**
    * `owned` lets one time advance share the full-table copies across its steps: every batch keeps
    * its own projection and authority, while a table copied once stays writable in place for the
@@ -169,28 +185,44 @@ export class WorldEventBatch {
     projection: WorldProjection,
     collective?: PrincipalCollectivePort,
     owned?: WeakSet<object>,
+    options: { readonly draftUntilDone?: boolean } = {},
   ) {
     this.#current = projection;
     this.#collective = collective;
     this.#owned = owned ?? new WeakSet<object>();
     this.#sharedOwned = owned !== undefined;
+    this.#draftUntilDone = options.draftUntilDone === true;
   }
   get projection(): WorldProjection {
     return this.#current;
   }
   apply(events: readonly WorldEvent[]): this {
-    for (const event of events)
-      if (!(isPassiveResidentTimeEvent(event) && this.#applyNarrowed(event)))
-        this.#current = applyWorldEventWithPrincipalAuthority(
-          this.#current,
-          event,
-          this.#collective,
-        );
+    const run = () => {
+      for (const event of events)
+        if (!(isPassiveResidentTimeEvent(event) && this.#applyNarrowed(event)))
+          this.#current = applyWorldEventWithPrincipalAuthority(
+            this.#current,
+            event,
+            this.#collective,
+          );
+    };
+    // An open commit draft already serves every event (and the narrowed writes below).
+    if (this.#draft === undefined && hasProjectionDraft()) {
+      run();
+      return this;
+    }
+    const draft = (this.#draft ??= createProjectionDraft());
+    try {
+      withProjectionDraft(draft, run);
+    } finally {
+      if (!this.#draftUntilDone) this.#draft = undefined;
+    }
     return this;
   }
   /** The resulting projection; this batch never changes anything reachable from it. */
   done(): WorldProjection {
     if (!this.#sharedOwned) this.#owned = new WeakSet();
+    this.#draft = undefined;
     return this.#current;
   }
   #applyNarrowed(event: WorldEvent): boolean {
@@ -234,7 +266,9 @@ export class WorldEventBatch {
   /** The full table with the entries that changed from `narrowed` to `changed`. */
   #write(full: Plain, narrowed: Plain, changed: Plain, key: string): Plain {
     let table = full;
-    if (hasProjectionDraft()) table = cowRecord(key, full);
+    // The batch's own draft serves whole-projection events only; narrowed writes keep the batch's
+    // owned tables, which last across `apply` calls. A caller's commit draft serves both.
+    if (hasProjectionDraft() && this.#draft === undefined) table = cowRecord(key, full);
     else if (!this.#owned.has(table)) {
       table = { ...full };
       this.#owned.add(table);

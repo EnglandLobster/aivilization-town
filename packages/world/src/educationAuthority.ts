@@ -1,4 +1,4 @@
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, registerTableIndex } from '@aivilization/sim-core';
 import {
   EDUCATION_AUTHORITY_VERSION,
   evaluateAutomaticPromotion,
@@ -20,15 +20,15 @@ export type EducationAuthorityEnabledPayload = EducationAuthorityState & {
   readonly origins: Readonly<Record<string, QualificationOrigin>>;
 };
 /**
- * The authority each agents record last passed against. The check reads only those two immutable
- * records (reducers replace them rather than mutate them), so a pair that passed once passes
+ * The authority each agents record last passed against. The check reads only those two records
+ * (reducers replace them; a commit draft writing the agents table in place evicts it here through
+ * `registerTableIndex`), so a pair that passed once passes
  * again: it is not re-scanned on every dispatch and policy resolve. A failing pair is never
  * recorded and throws every time, as before. Nothing here enters persisted state.
  */
-const validatedAuthorityByAgents = new WeakMap<
-  WorldProjection['agents'],
-  EducationAuthorityState
->();
+const validatedAuthorityByAgents = registerTableIndex(
+  new WeakMap<WorldProjection['agents'], EducationAuthorityState>(),
+);
 export function assertEducationAuthorityState(w: WorldProjection): void {
   if (!w.educationAuthority) return;
   if (validatedAuthorityByAgents.get(w.agents) === w.educationAuthority) return;

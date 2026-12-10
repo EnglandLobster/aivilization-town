@@ -1,0 +1,685 @@
+{
+  "version": "w3-county-fixture-v1",
+  "evidence": "scripted-fixture",
+  "seed": "county-2024-v3-seed-1",
+  "definitionId": "county-town-2024-v3",
+  "base": {
+    "fixtureVersion": "w2b-county-fixture-v1",
+    "digest": "bf2d10fc07747dcd705e2d441731701f5573df0cbb928a83278c25fc8a791a6c",
+    "people": 24,
+    "visitors": 2
+  },
+  "people": [
+    {
+      "id": "r-chen-gusheng",
+      "displayName": "陈谷生",
+      "householdId": "hh-chen",
+      "ageDays": 26280,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休农户",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-men",
+      "displayName": "陈门氏",
+      "householdId": "hh-chen",
+      "ageDays": 25185,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休家务",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-dashan",
+      "displayName": "陈大山",
+      "householdId": "hh-chen",
+      "ageDays": 16425,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "农户",
+      "placeId": "field-north"
+    },
+    {
+      "id": "r-lin-xiu",
+      "displayName": "林秀",
+      "householdId": "hh-chen",
+      "ageDays": 15695,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "教师",
+      "placeId": "school",
+      "employerId": "e-school"
+    },
+    {
+      "id": "r-chen-xiaohe",
+      "displayName": "陈小禾",
+      "householdId": "hh-chen",
+      "ageDays": 5110,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学生",
+      "placeId": "school"
+    },
+    {
+      "id": "r-chen-xiaoman",
+      "displayName": "陈小满",
+      "householdId": "hh-chen",
+      "ageDays": 2900,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-ya",
+      "displayName": "陈芽",
+      "householdId": "hh-chen",
+      "ageDays": 0,
+      "lifeStage": "unborn",
+      "brain": "none",
+      "retired": false,
+      "role": "在孕",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-zhou-mianxiang",
+      "displayName": "周面香",
+      "householdId": "hh-zhou",
+      "ageDays": 18250,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "面馆经理",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-wu-tang",
+      "displayName": "吴汤",
+      "householdId": "hh-zhou",
+      "ageDays": 16790,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "厨师",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-zhou-xiaoman",
+      "displayName": "周小满",
+      "householdId": "hh-zhou",
+      "ageDays": 6205,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学徒",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-li-qi",
+      "displayName": "李砌",
+      "householdId": "hh-li",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "泥瓦匠",
+      "placeId": "kiln"
+    },
+    {
+      "id": "r-wang-yao",
+      "displayName": "王窑",
+      "householdId": "hh-li",
+      "ageDays": 13140,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "窑工",
+      "placeId": "kiln",
+      "employerId": "e-kiln"
+    },
+    {
+      "id": "r-li-guo",
+      "displayName": "李果",
+      "householdId": "hh-li",
+      "ageDays": 1825,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-li"
+    },
+    {
+      "id": "r-zhao-gongzhi",
+      "displayName": "赵公职",
+      "householdId": "hh-zhao",
+      "ageDays": 14965,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "公职",
+      "placeId": "town-hall"
+    },
+    {
+      "id": "r-sun-jiaoli",
+      "displayName": "孙脚力",
+      "householdId": "hh-zhao",
+      "ageDays": 14235,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "搬运",
+      "placeId": "market"
+    },
+    {
+      "id": "r-zhao-miao",
+      "displayName": "赵苗",
+      "householdId": "hh-zhao",
+      "ageDays": 3650,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "school"
+    },
+    {
+      "id": "r-zheng-xiaopu",
+      "displayName": "郑小铺",
+      "householdId": "hh-zheng",
+      "ageDays": 16060,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "小卖部老板",
+      "placeId": "grocery",
+      "employerId": "e-grocery"
+    },
+    {
+      "id": "r-qian-zhanggui",
+      "displayName": "钱掌柜",
+      "householdId": "hh-zheng",
+      "ageDays": 18980,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "茶馆老板",
+      "placeId": "tea-house",
+      "employerId": "e-tea"
+    },
+    {
+      "id": "r-sun-lv",
+      "displayName": "孙旅",
+      "householdId": "hh-sun",
+      "ageDays": 17520,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "旅馆老板",
+      "placeId": "inn",
+      "employerId": "e-inn"
+    },
+    {
+      "id": "r-sun-chengyi",
+      "displayName": "孙成衣",
+      "householdId": "hh-sun",
+      "ageDays": 12775,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "成衣匠",
+      "placeId": "tailor-shop",
+      "employerId": "e-tailor"
+    },
+    {
+      "id": "r-wang-xiu",
+      "displayName": "王修",
+      "householdId": "hh-wang",
+      "ageDays": 14600,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "修理匠",
+      "placeId": "repair-shop",
+      "employerId": "e-repair"
+    },
+    {
+      "id": "r-wang-qi",
+      "displayName": "王妻",
+      "householdId": "hh-wang",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "家务",
+      "placeId": "home-wang"
+    },
+    {
+      "id": "v-traveler-a",
+      "displayName": "过客甲",
+      "householdId": "outside",
+      "ageDays": 10950,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "inn",
+      "visitor": true
+    },
+    {
+      "id": "v-traveler-b",
+      "displayName": "过客乙",
+      "householdId": "outside",
+      "ageDays": 9855,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "tea-house",
+      "visitor": true
+    }
+  ],
+  "districts": [
+    {
+      "districtId": "district-old-town-center",
+      "name": "老城中心",
+      "function": "old-town-center",
+      "memberIds": [
+        "r-chen-gusheng",
+        "r-chen-men",
+        "r-chen-dashan",
+        "r-lin-xiu",
+        "r-chen-xiaohe",
+        "r-chen-xiaoman",
+        "r-chen-ya",
+        "r-zhou-mianxiang"
+      ]
+    },
+    {
+      "districtId": "district-west-residential",
+      "name": "城西居住片区",
+      "function": "west-residential",
+      "memberIds": [
+        "r-wu-tang",
+        "r-zhou-xiaoman",
+        "r-li-qi",
+        "r-wang-yao",
+        "r-li-guo",
+        "r-zhao-gongzhi",
+        "r-sun-jiaoli",
+        "r-zhao-miao"
+      ]
+    },
+    {
+      "districtId": "district-east-industrial-logistics",
+      "name": "城东工业物流片区",
+      "function": "east-industrial-logistics",
+      "memberIds": [
+        "r-zheng-xiaopu",
+        "r-qian-zhanggui",
+        "r-sun-lv",
+        "r-sun-chengyi",
+        "r-wang-xiu",
+        "r-wang-qi",
+        "v-traveler-a",
+        "v-traveler-b"
+      ]
+    }
+  ],
+  "clauses": [
+    {
+      "key": "live-cadences-v1",
+      "present": true
+    },
+    {
+      "key": "court-custody-v1",
+      "present": true
+    },
+    {
+      "key": "insolvency-procedure-v1",
+      "present": true
+    },
+    {
+      "key": "transferable-claims-v1",
+      "present": true
+    },
+    {
+      "key": "restrictive-covenants-v1",
+      "present": true
+    },
+    {
+      "key": "constitution-grammar-v1",
+      "present": true
+    },
+    {
+      "key": "public-debt-v1",
+      "present": true
+    },
+    {
+      "key": "composite-invention-v1",
+      "present": true
+    },
+    {
+      "key": "patents-v1",
+      "present": true
+    },
+    {
+      "key": "franchise-v1",
+      "present": true
+    },
+    {
+      "key": "development-permit-v1",
+      "present": true
+    },
+    {
+      "key": "property-transfer-v1",
+      "present": true
+    },
+    {
+      "key": "mortgage-v1",
+      "present": true
+    },
+    {
+      "key": "functional-districts-v1",
+      "present": true
+    },
+    {
+      "key": "cross-district-transit-v1",
+      "present": true
+    },
+    {
+      "key": "field-diffusion-v1",
+      "present": true
+    },
+    {
+      "key": "private-carriage-v1",
+      "present": true
+    },
+    {
+      "key": "migrant-labor-v1",
+      "present": true
+    },
+    {
+      "key": "naturalization-v1",
+      "present": true
+    },
+    {
+      "key": "subscriptions-v1",
+      "present": true
+    }
+  ],
+  "scenario": [
+    {
+      "beat": "cadence-day-and-month",
+      "feature": "live-cadences-v1",
+      "summary": "危险率按日结、统计与熟练度按月发；一次结算与分段补算逐字节相等。",
+      "trace": {
+        "daySettled": true,
+        "monthSettled": true,
+        "refusal": "cadence-not-registered"
+      },
+      "at": 86400000
+    },
+    {
+      "beat": "custody-closes-bop-gap",
+      "feature": "court-custody-v1",
+      "summary": "托管裁决的押金进入国内托管户，窗口内“持有的钱 = 货币总量”成立。",
+      "trace": {
+        "inMoneySupply": true,
+        "windowBalanced": true,
+        "refusal": "custody-not-a-domestic-account"
+      },
+      "at": 172800000
+    },
+    {
+      "beat": "insolvency-accept-and-liquidate",
+      "feature": "insolvency-procedure-v1",
+      "summary": "债权人申请、法官受理、原授权暂停、管理人获裁定授予，清算分组表决后按顺位分配。",
+      "trace": {
+        "suspended": true,
+        "adjudicatedGrant": true,
+        "sumEqualsRealization": true,
+        "refusal": "no-default-fact"
+      },
+      "at": 259200000
+    },
+    {
+      "beat": "claim-assignment-pays-new-holder",
+      "feature": "transferable-claims-v1",
+      "summary": "一笔应收款经同意闸门登记让与，此后只向登记持有人付款。",
+      "trace": {
+        "registered": true,
+        "paysRegisteredHolder": true,
+        "refusal": "transfer-restricted"
+      },
+      "at": 345600000
+    },
+    {
+      "beat": "non-compete-adjudicated",
+      "feature": "restrictive-covenants-v1",
+      "summary": "竞业条款有范围、期限与按月补偿；违约事实留下，赔付只经托管裁决。",
+      "trace": {
+        "scope": "occupation",
+        "compensated": true,
+        "automaticPenalty": false,
+        "refusal": "scope-required"
+      },
+      "at": 432000000
+    },
+    {
+      "beat": "constitution-amendment",
+      "feature": "constitution-grammar-v1",
+      "summary": "一次新设机构加新税基的修宪经公示与超多数生效；一次越上级法被拒并留事实。",
+      "trace": {
+        "components": "institution+tax-base",
+        "effective": true,
+        "higherLawRefused": true,
+        "refusal": "component-not-in-closed-set"
+      },
+      "at": 518400000
+    },
+    {
+      "beat": "public-debt-cap-and-recovery",
+      "feature": "public-debt-v1",
+      "summary": "公债发行至上限后再发被拒；一次违约走紧缩、接管、清偿后恢复。",
+      "trace": {
+        "withinCap": true,
+        "tightening": true,
+        "receivership": true,
+        "recovered": true,
+        "refusal": "above-ceiling"
+      },
+      "at": 604800000
+    },
+    {
+      "beat": "composite-registration",
+      "feature": "composite-invention-v1",
+      "summary": "两个不同族的已登记中间品组合出新品并登记，T11/T12 先行复核。",
+      "trace": {
+        "parents": 2,
+        "families": 2,
+        "audit": "T11/T12",
+        "refusal": "same-family-parents"
+      },
+      "at": 691200000
+    },
+    {
+      "beat": "patent-licence-expiry",
+      "feature": "patents-v1",
+      "summary": "专利公开、有期、按已提交产量计提许可费，到期自动转公有。",
+      "trace": {
+        "published": true,
+        "perUnit": true,
+        "expiredToPublicDomain": true,
+        "refusal": "beyond-patent-term"
+      },
+      "at": 777600000
+    },
+    {
+      "beat": "franchise-sign",
+      "feature": "franchise-v1",
+      "summary": "业态模板许可加名号使用与提成；约定到期后“加盟 X”撤下。",
+      "trace": {
+        "royaltyBps": 500,
+        "signWithdrawn": true,
+        "refusal": "sign-after-expiry"
+      },
+      "at": 864000000
+    },
+    {
+      "beat": "permit-build-register",
+      "feature": "development-permit-v1",
+      "summary": "一次许可、建造工序账本与完工登记，建材全部进建成存量或坏东西。",
+      "trace": {
+        "permit": "granted",
+        "materialConserved": true,
+        "refusal": "permit-required"
+      },
+      "at": 950400000
+    },
+    {
+      "beat": "property-sale-atomic",
+      "feature": "property-transfer-v1",
+      "summary": "使用权与房屋买卖经托管户原子交割，被押产权拒绝转移。",
+      "trace": {
+        "custodySettled": true,
+        "lienBlocks": true,
+        "refusal": "lien-blocks-transfer"
+      },
+      "at": 1036800000
+    },
+    {
+      "beat": "mortgage-installment-and-auction",
+      "feature": "mortgage-v1",
+      "summary": "按揭分期划扣、违约后司法拍卖，余款归业主、不足转普通债权。",
+      "trace": {
+        "installments": true,
+        "surplusToOwner": true,
+        "refusal": "margin-call-without-comparable"
+      },
+      "at": 1123200000
+    },
+    {
+      "beat": "three-district-opening",
+      "feature": "functional-districts-v1",
+      "summary": "三个功能分化街区按 8/8/8 开局，分区序列按月发布并抑制小数目。",
+      "trace": {
+        "districts": 3,
+        "membersPerDistrict": 8,
+        "suppressionK": 3,
+        "refusal": "land-price-score-not-allowed"
+      },
+      "at": 1209600000
+    },
+    {
+      "beat": "cross-district-commute",
+      "feature": "cross-district-transit-v1",
+      "summary": "一次跨区通勤门到门，班距与分段票价被公职改动后生效。",
+      "trace": {
+        "legs": 2,
+        "fareChanged": true,
+        "refusal": "line-requires-two-districts"
+      },
+      "at": 1296000000
+    },
+    {
+      "beat": "diffusion-day-equivalence",
+      "feature": "field-diffusion-v1",
+      "summary": "DF1 稳定门下扩散整日分段等价，源强不放大。",
+      "trace": {
+        "df1": true,
+        "segmentedEqualsWhole": true,
+        "refusal": "df1-ratio-not-below-one"
+      },
+      "at": 1382400000
+    },
+    {
+      "beat": "private-carriage-consolidated",
+      "feature": "private-carriage-v1",
+      "summary": "同一车拼货，在途货不可重复卖；代码不派车、不撮合。",
+      "trace": {
+        "consolidated": true,
+        "inTransitNotResold": true,
+        "refusal": "capacity-exceeded"
+      },
+      "at": 1468800000
+    },
+    {
+      "beat": "migrant-hired-and-remits",
+      "feature": "migrant-labor-v1",
+      "summary": "在镇非居民应聘受雇、租房并向镇外汇款；不入选民与人口统计。",
+      "trace": {
+        "countsInPopulation": false,
+        "remitted": true,
+        "refusal": "non-resident-cannot-vote"
+      },
+      "at": 1555200000
+    },
+    {
+      "beat": "naturalization-objective",
+      "feature": "naturalization-v1",
+      "summary": "满足公开客观条件者由代码登记落户，边界钱包转为国内账户；不满条件被拒。",
+      "trace": {
+        "registeredByCode": true,
+        "walletConverted": true,
+        "refusal": "conditions-not-met"
+      },
+      "at": 1641600000
+    },
+    {
+      "beat": "subscription-visibility",
+      "feature": "subscriptions-v1",
+      "summary": "订阅约定有效期内对方可读，到期不可读；不汇总、不排序。",
+      "trace": {
+        "scope": "agreed-counterparty",
+        "readableInWindow": true,
+        "refusal": "subscription-expired"
+      },
+      "at": 1728000000
+    }
+  ],
+  "nameTables": {
+    "goods": ["noodles", "flour", "grain", "bricks", "water", "electricity"],
+    "occupations": [
+      "农户",
+      "面馆经理",
+      "厨师",
+      "学徒",
+      "泥瓦匠",
+      "窑工",
+      "公职",
+      "搬运",
+      "教师",
+      "小卖部老板",
+      "茶馆老板",
+      "旅馆老板",
+      "成衣匠",
+      "修理匠",
+      "过客"
+    ],
+    "places": [
+      "home-chen",
+      "noodle-shop",
+      "tea-house",
+      "inn",
+      "tailor-shop",
+      "repair-shop",
+      "grocery",
+      "field-north",
+      "kiln",
+      "school",
+      "town-hall",
+      "home-li",
+      "home-zhao",
+      "home-wang"
+    ]
+  }
+}

@@ -31,3 +31,7 @@ export * from './societyW2a';
 // W2b Wave 0 read-side contracts: the monthly report and the v4 neutral fact skeleton.
 export * from './societyReport';
 export * from './observationFactsV4';
+
+// W3 Wave 0 read-side contract: the v5 neutral fact skeleton and the read-side custody
+// reclassification of the old v2b fact pair.
+export * from './observationFactsV5';

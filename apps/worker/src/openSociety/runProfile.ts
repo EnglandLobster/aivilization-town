@@ -6,6 +6,7 @@ import {
   countyTownV2DefinitionFor,
 } from '@aivilization/content/countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
+import { countyTownV3DefinitionFor } from '@aivilization/content/countyTown2024V3';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -40,12 +41,19 @@ export const COUNTY_V2_PROFILE = 'county-v2';
  * (no contact book, no introductions) of the W2b single-factor experiment.
  */
 export const COUNTY_V2B_PROFILE = 'county-v2b';
+/**
+ * `county-town-2024-v3` as a profile: the county-v2b profile on the definition that mounts the W3
+ * part. Wave 0 is a skeleton: the clauses exist, the three blocks fill their mechanisms. Existing
+ * profiles are untouched.
+ */
+export const COUNTY_V3_PROFILE = 'county-v3';
 const PROFILES = [
   TOWN_PROFILE,
   TOWN_INTERDEPENDENT_PROFILE,
   TOWN_V2_PROFILE,
   COUNTY_V2_PROFILE,
   COUNTY_V2B_PROFILE,
+  COUNTY_V3_PROFILE,
 ] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
@@ -387,8 +395,13 @@ export function createTownManifest(
         ? countyTownV2bDefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED, {
             contactBook: contactBook !== false,
           })
-        : undefined;
-  const county = profile === COUNTY_V2_PROFILE || profile === COUNTY_V2B_PROFILE;
+        : profile === COUNTY_V3_PROFILE
+          ? countyTownV3DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
+          : undefined;
+  const county =
+    profile === COUNTY_V2_PROFILE ||
+    profile === COUNTY_V2B_PROFILE ||
+    profile === COUNTY_V3_PROFILE;
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),

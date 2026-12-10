@@ -378,10 +378,12 @@ export function manifestEnabledFeatures(manifest: {
   readonly enabledW1Features?: readonly string[];
   readonly enabledW2aFeatures?: readonly string[];
   readonly enabledW2bFeatures?: readonly string[];
+  readonly enabledW3Features?: readonly string[];
 }): readonly string[] {
   return [
     ...(manifest.enabledW1Features ?? []),
     ...(manifest.enabledW2aFeatures ?? []),
     ...(manifest.enabledW2bFeatures ?? []),
+    ...(manifest.enabledW3Features ?? []),
   ];
 }

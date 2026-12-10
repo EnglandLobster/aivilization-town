@@ -15,3 +15,7 @@ export * from './employment';
 export * from './payment';
 export * from './offices';
 export * from './courts';
+
+// W3 Wave 0 contracts: the constitution grammar with the higher law, and bounded public debt.
+export * from './constitution/contracts';
+export * from './publicDebt/contracts';

@@ -1,0 +1,64 @@
+/**
+ * `subscriptions-v1`: the fourth visibility, "agreed counterparty" (RFC W3 §4 D14).
+ *
+ * An organization's post or notice may be readable only by the counterparties of a valid
+ * subscription agreement. A subscription is an ordinary agreement with a periodic fee. The read
+ * right follows the agreement's validity at the moment of reading; nothing is aggregated, sorted or
+ * scored, and paid placement is just a capacity sold by the existing commercial-freedom primitives.
+ *
+ * Wave 0 freezes the agreement shape and structural validator only.
+ */
+
+export const SUBSCRIPTIONS_VERSION = 'subscriptions-v1' as const;
+export type SubscriptionsVersion = typeof SUBSCRIPTIONS_VERSION;
+
+export type SubscriptionTerms = {
+  readonly version: typeof SUBSCRIPTIONS_VERSION;
+  readonly subscriptionId: string;
+  readonly publisherId: string;
+  readonly subscriberId: string;
+  readonly feePerPeriod: number;
+  readonly periodMs: number;
+  readonly startsAt: number;
+  readonly endsAt: number;
+  readonly visibility: 'agreed-counterparty';
+};
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0;
+
+const isAmount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+const isTime = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** Throws `invalid-subscription-terms:<detail>`. */
+export function assertSubscriptionTerms(terms: SubscriptionTerms): void {
+  if (!isRecord(terms)) throw new Error('invalid-subscription:shape');
+  if (terms.version !== SUBSCRIPTIONS_VERSION) throw new Error('invalid-subscription:version');
+  if (!isName(terms.subscriptionId)) throw new Error('invalid-subscription:id');
+  if (!isName(terms.publisherId) || !isName(terms.subscriberId))
+    throw new Error('invalid-subscription:parties');
+  if (terms.publisherId === terms.subscriberId) throw new Error('invalid-subscription:self');
+  if (!isAmount(terms.feePerPeriod)) throw new Error('invalid-subscription:fee');
+  if (!Number.isSafeInteger(terms.periodMs) || terms.periodMs <= 0)
+    throw new Error('invalid-subscription:period');
+  if (!isTime(terms.startsAt) || !isTime(terms.endsAt))
+    throw new Error('invalid-subscription:time');
+  if (terms.endsAt <= terms.startsAt) throw new Error('invalid-subscription:window');
+  if (terms.visibility !== 'agreed-counterparty')
+    throw new Error('invalid-subscription:visibility');
+}
+
+/** The read right at one instant: only inside the agreed window and for the named subscriber. */
+export function subscriptionReadableBy(
+  terms: SubscriptionTerms,
+  readerId: string,
+  at: number,
+): boolean {
+  return terms.subscriberId === readerId && at >= terms.startsAt && at < terms.endsAt;
+}

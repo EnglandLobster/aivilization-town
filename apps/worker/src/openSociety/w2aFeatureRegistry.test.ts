@@ -20,6 +20,8 @@ import {
   W2A_FEATURE_REGISTRY,
   W2B_FEATURE_KEYS,
   W2B_FEATURE_REGISTRY,
+  W3_FEATURE_KEYS,
+  W3_FEATURE_REGISTRY,
   assertFeatureRegistry,
   enabledFeatures,
   featureRegistration,
@@ -37,7 +39,10 @@ describe('generalized feature registry', () => {
     expect(() => assertFeatureRegistry()).not.toThrow();
     expect(W2A_FEATURE_REGISTRY.map((feature) => feature.key)).toEqual([...W2A_FEATURE_KEYS]);
     expect(FEATURE_REGISTRY).toHaveLength(
-      W1_FEATURE_REGISTRY.length + W2A_FEATURE_KEYS.length + W2B_FEATURE_KEYS.length,
+      W1_FEATURE_REGISTRY.length +
+        W2A_FEATURE_KEYS.length +
+        W2B_FEATURE_KEYS.length +
+        W3_FEATURE_KEYS.length,
     );
     for (const w1 of W1_FEATURE_REGISTRY) {
       const row = featureRegistration(w1.key);
@@ -49,6 +54,12 @@ describe('generalized feature registry', () => {
     for (const feature of W2B_FEATURE_REGISTRY) {
       expect(feature.wave).toBe('w2b');
       expect(feature.manifestParameter.startsWith('w2b.')).toBe(true);
+      expect(feature.enabledByDefault).toBe(false);
+    }
+    expect(W3_FEATURE_REGISTRY.map((feature) => feature.key)).toEqual([...W3_FEATURE_KEYS]);
+    for (const feature of W3_FEATURE_REGISTRY) {
+      expect(feature.wave).toBe('w3');
+      expect(feature.manifestParameter.startsWith('w3.')).toBe(true);
       expect(feature.enabledByDefault).toBe(false);
     }
     expect(enabledFeatures([])).toEqual([]);

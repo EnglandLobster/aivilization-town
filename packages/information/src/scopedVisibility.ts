@@ -11,7 +11,12 @@
 export const SCOPED_VISIBILITY_VERSION = 'scoped-visibility-v1' as const;
 export type ScopedVisibilityVersion = typeof SCOPED_VISIBILITY_VERSION;
 
-export const VISIBILITY_SCOPES = ['public', 'subject-only', 'member-scope'] as const;
+export const VISIBILITY_SCOPES = [
+  'public',
+  'subject-only',
+  'member-scope',
+  'agreed-counterparty',
+] as const;
 export type VisibilityScope = (typeof VISIBILITY_SCOPES)[number];
 
 export type ScopedVisibility = {
@@ -19,6 +24,8 @@ export type ScopedVisibility = {
   readonly scope: VisibilityScope;
   /** The subject whose members may read; required exactly for `member-scope`. */
   readonly memberSubjectId?: string;
+  /** The subscription whose counterparty may read; required exactly for `agreed-counterparty`. */
+  readonly counterpartySubscriptionId?: string;
 };
 
 /** The default clause a town may carry; the item itself decides its scope. */
@@ -52,7 +59,15 @@ export function assertScopedVisibility(visibility: ScopedVisibility): void {
   if (visibility.scope === 'member-scope') {
     if (!isName(visibility.memberSubjectId))
       throw new Error('invalid-scoped-visibility:member-subject');
-  } else if (visibility.memberSubjectId !== undefined) {
-    throw new Error('invalid-scoped-visibility:unexpected-member-subject');
+  } else if (visibility.scope === 'agreed-counterparty') {
+    if (!isName(visibility.counterpartySubscriptionId))
+      throw new Error('invalid-scoped-visibility:counterparty-subscription');
+    if (visibility.memberSubjectId !== undefined)
+      throw new Error('invalid-scoped-visibility:unexpected-member-subject');
+  } else {
+    if (visibility.memberSubjectId !== undefined)
+      throw new Error('invalid-scoped-visibility:unexpected-member-subject');
+    if (visibility.counterpartySubscriptionId !== undefined)
+      throw new Error('invalid-scoped-visibility:unexpected-counterparty-subscription');
   }
 }

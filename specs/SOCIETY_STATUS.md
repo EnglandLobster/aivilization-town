@@ -468,3 +468,46 @@ W2a 县城真实模型试跑（`county-town-2024-v2`）暴露的读侧与定义�
 | `interrupt-filter-v1` 从未进入投递策略                    | 定义开启时建镇写入 `policy.interrupts.interruptFilter`（家人例外、身体阈值与照护为紧急来源），睡眠中陌生人消息成批延后、家人消息照常唤醒 |
 | `town feature` 不可达                                     | 原生 `town` 工具按本镇启用列表解析 `feature` 组与 `feature_invoke`；静态工具表、提示与 v0 镇字节不变                                     |
 | `brain-call-mix` 零时长窗口给天文数字；生产拒绝提示用错名 | 零时长返回 null；提示改为 `stocks.deposit`                                                                                               |
+
+## 21. W3 Wave 0 预置（`county-town-2024-v3` 契约与接缝）
+
+W3 Wave 0 只冻结契约、接缝、节拍注册表骨架和三区 24 人金样镇 v4；**不实现任何执行器**，20 个策略键
+全部默认关闭，证据等级是**契约/脚手架**，不是 `脚本`，更不是 `真实运行`。`county-v3` 档位、`w3` 定义
+部分、三块空 applier、空操作表、空观察翻译与空节拍表都已就位；三个大块只填自己的文件。旧镇（v0、县城
+v1/v2/v2b、镇 F/G、金样镇 v2/v3）的摘要、工具表与定义字节不变。根文档实测 17,593 / 18,000 字节。
+
+| 特性                                  | 状态 | 开关                | 证据        | 说明                                                     |
+| ------------------------------------- | ---- | ------------------- | ----------- | -------------------------------------------------------- |
+| `live-cadences-v1` 活镇节拍           | ○    | `w3.liveCadences`   | 契约/脚手架 | 注册表已预登记 W2b 四项与 W3 各项；Wave 0 不运行、返回空 |
+| `court-custody-v1` 司法托管户         | ○    | `w3.custody`        | 契约/脚手架 | 国内流通账户契约与拍卖梯度；托管与执行器待块 Ⅰ           |
+| `insolvency-procedure-v1` 破产程序    | ○    | `w3.insolvency`     | 契约/脚手架 | 状态机、五级顺位、分组表决与方案形状；执行器待块 Ⅰ       |
+| `transferable-claims-v1` 权利让与     | ○    | `w3.claims`         | 契约/脚手架 | 四类可让与权利与登记持有人契约；登记簿待块 Ⅰ             |
+| `restrictive-covenants-v1` 限制性约定 | ○    | `w3.covenants`      | 契约/脚手架 | 五类条款闭集；违约只留事实、救济只经裁决                 |
+| `constitution-grammar-v1` 宪制语法    | ○    | `w3.constitution`   | 契约/脚手架 | 七类构件闭集、修宪程序与 HL1–HL7 双校验契约              |
+| `public-debt-v1` 有上限公债           | ○    | `w3.publicDebt`     | 契约/脚手架 | 上限、利率定律、违约/紧缩/接管状态契约                   |
+| `composite-invention-v1` 跨族组合     | ○    | `w3.composite`      | 契约/脚手架 | 组合规格、T11/T12 体检 id 与享乐定价契约                 |
+| `patents-v1` 专利                     | ○    | `w3.patents`        | 契约/脚手架 | 公开、有期、到期转公有；许可与让与契约                   |
+| `franchise-v1` 业态模板与加盟         | ○    | `w3.franchise`      | 契约/脚手架 | 模板工件、加盟约定与公开名号事实契约                     |
+| `development-permit-v1` 开发许可      | ○    | `w3.permits`        | 契约/脚手架 | 用途/容积/高度上限与许可记录契约                         |
+| `property-transfer-v1` 产权交易       | ○    | `w3.property`       | 契约/脚手架 | 使用权与房屋权属登记、留置位拒绝转移                     |
+| `mortgage-v1` 房产按揭                | ○    | `w3.mortgage`       | 契约/脚手架 | 分期按揭、执行与追加保证金只引成交契约                   |
+| `functional-districts-v1` 三区        | ○    | `w3.districts`      | 契约/脚手架 | 三区定义与分区统计序列；写侧无地价分                     |
+| `cross-district-transit-v1` 跨区公交  | ○    | `w3.transit`        | 契约/脚手架 | 区间线路、班距、座位与分段票价契约                       |
+| `field-diffusion-v1` 环境场扩散       | ○    | `w3.diffusion`      | 契约/脚手架 | 扩散边与 DF1 稳定门校验器                                |
+| `private-carriage-v1` 私营承运        | ○    | `w3.carriage`       | 契约/脚手架 | 车辆报价、常备承运与拼货分摊契约                         |
+| `migrant-labor-v1` 外来务工           | ○    | `w3.migrantLabor`   | 契约/脚手架 | 在镇非居民劳动准入与潜在人群契约                         |
+| `naturalization-v1` 落户              | ○    | `w3.naturalization` | 契约/脚手架 | 只认公开客观条件的落户条件与新居民登记契约               |
+| `subscriptions-v1` 订阅可见性         | ○    | `w3.subscriptions`  | 契约/脚手架 | 第四种可见性“约定对方”；只按读取时刻的约定判定           |
+
+RFC §6 的八项底座债全部预置为待收编，Wave 0 只冻接口与条目位：
+
+| 底座债                                               | 归属          | 状态   | Wave 0 已冻结                                |
+| ---------------------------------------------------- | ------------- | ------ | -------------------------------------------- |
+| 托管金在开庭到执行之间离开流通                       | 块 Ⅰ（D4）    | 待收编 | 托管户契约、v5 读侧重分类骨架                |
+| 企业会计分录账本 `report-entry-ledger-not-committed` | 块 Ⅰ          | 待收编 | 复式分录契约与平衡校验器                     |
+| 计量准入押金只是约定数字、不冻结                     | 块 Ⅰ          | 待收编 | 托管户契约                                   |
+| 建造工序账本 `built-stock-process-not-committed`     | 块 Ⅱ（D10）   | 待收编 | 建造账本契约与建材守恒校验器                 |
+| 公有土地出让政策 `lease:grant-policy-required`       | 块 Ⅱ（D10）   | 待收编 | 三种出让方式闭集与土地基金契约               |
+| 危险率日结、熟练度月结未排节拍                       | 块 Ⅱ（经 D3） | 待收编 | `w3Cadences` 四项条目位                      |
+| 公用网网络定律 `utility-network-law-not-defined`     | 块 Ⅲ（D11）   | 待收编 | 既有 `utility-network-v1` 定律契约（只复用） |
+| 统计月发布未排节拍；相遇记忆无实时事实               | 块 Ⅲ（经 D3） | 待收编 | `w3Cadences` 条目位与观察 v5 骨架            |

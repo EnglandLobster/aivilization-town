@@ -1,5 +1,9 @@
 import { commodities, jobTiers, occupations, townLocations } from '@aivilization/content';
-import { W2A_DEFINITION_NAME_TABLES, W2B_DEFINITION_NAME_TABLES } from '@aivilization/worker';
+import {
+  W2A_DEFINITION_NAME_TABLES,
+  W2B_DEFINITION_NAME_TABLES,
+  W3_DEFINITION_NAME_TABLES,
+} from '@aivilization/worker';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +54,10 @@ const names = [
   ...W2B_DEFINITION_NAME_TABLES.goods,
   ...W2B_DEFINITION_NAME_TABLES.occupations,
   ...W2B_DEFINITION_NAME_TABLES.places,
+  // W3.3: the golden-town v4 name tables. The v4 fixture reuses the v2 names by construction.
+  ...W3_DEFINITION_NAME_TABLES.goods,
+  ...W3_DEFINITION_NAME_TABLES.occupations,
+  ...W3_DEFINITION_NAME_TABLES.places,
 ]
   .filter((name) => name.trim().length > 0)
   .filter((name, index, all) => all.indexOf(name) === index)

@@ -114,6 +114,7 @@ import type { W1EventPayloadByType } from './w1Events';
 import type { W2AEventPayloadByType } from './w2aEvents';
 import type { W2BEventPayloadByType } from './w2bEvents';
 import type { W2BCommerceEventPayloadByType } from './w2bCommerceEvents';
+import type { W3EventPayloadByType } from './w3Events';
 
 export const RUNTIME_AGENT_REGISTRATION_POLICY_VERSION = 'runtime-agent-registration-v3';
 export const RUNTIME_AGENT_REGISTRATION_MAX_POPULATION = 100_000;
@@ -2161,7 +2162,8 @@ export type WorldEventPayloadByType = {
 } & W1EventPayloadByType &
   W2AEventPayloadByType &
   W2BEventPayloadByType &
-  W2BCommerceEventPayloadByType;
+  W2BCommerceEventPayloadByType &
+  W3EventPayloadByType;
 
 export type WorldEventType = keyof WorldEventPayloadByType;
 

@@ -1,0 +1,63 @@
+/**
+ * Block Ⅲ mobility, migrant and subscription clause skeleton for `county-town-2024-v3`
+ * (W3 Wave 0).
+ */
+import { deepFreeze } from '../../deepFreeze';
+import type { W3Terms } from '@aivilization/world';
+
+const DAY = 86_400_000;
+
+export const COUNTY_V3_TRANSIT = deepFreeze({
+  version: 'cross-district-transit-v1',
+  operatingBudget: 20_000,
+  lines: [
+    {
+      version: 'cross-district-transit-v1',
+      lineId: 'line-centre-east',
+      fromAreaId: 'area-old-town-center',
+      toAreaId: 'area-east-industrial-logistics',
+      headwayMs: 30 * 60_000,
+      seatCapacity: 24,
+      farePerSegment: 2,
+    },
+    {
+      version: 'cross-district-transit-v1',
+      lineId: 'line-centre-west',
+      fromAreaId: 'area-old-town-center',
+      toAreaId: 'area-west-residential',
+      headwayMs: 20 * 60_000,
+      seatCapacity: 18,
+      farePerSegment: 1,
+    },
+  ],
+} satisfies NonNullable<W3Terms['transit']>);
+
+export const COUNTY_V3_CARRIAGE = deepFreeze({
+  version: 'private-carriage-v1',
+  maximumCapacityKg: 5_000,
+  maximumTripDistanceM: 50_000,
+} satisfies NonNullable<W3Terms['carriage']>);
+
+export const COUNTY_V3_MIGRANT_LABOR = deepFreeze({
+  version: 'migrant-labor-v1',
+  cohortId: 'county-v3-migrants',
+  seed: 'county-2024-v3-migrant-seed-1',
+  occupations: ['厨师', '泥瓦匠', '搬运工'],
+  savingsRange: { minimum: 100, maximum: 2_000 },
+  ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
+  dailyConsiderationCap: 2,
+} satisfies NonNullable<W3Terms['migrantLabor']>);
+
+export const COUNTY_V3_NATURALIZATION = deepFreeze({
+  version: 'naturalization-v1',
+  minimumResidentDays: 365,
+  requiresLawfulHousing: true,
+  minimumEmployedDays: 180,
+  maximumArrearsDays: 30,
+} satisfies NonNullable<W3Terms['naturalization']>);
+
+export const COUNTY_V3_SUBSCRIPTIONS = deepFreeze({
+  version: 'subscriptions-v1',
+  maximumPeriodMs: 365 * DAY,
+  minimumPeriodMs: DAY,
+} satisfies NonNullable<W3Terms['subscriptions']>);

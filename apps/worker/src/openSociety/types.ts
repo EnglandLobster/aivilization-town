@@ -80,6 +80,8 @@ import type { BalanceOfPaymentsState } from './boundary/types';
 import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 import type { W2bEnabledFeature } from './w2bFeatureSelection';
+import type { OpenSocietyW3State } from './w3StateAppliers';
+import type { W3FeatureKey } from './featureRegistry';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 /**
@@ -133,6 +135,11 @@ export type OpenSocietyManifest = {
    * Present only when a definition carries `w2b`; absent keeps every earlier manifest identical.
    */
   readonly enabledW2bFeatures?: readonly W2bEnabledFeature[];
+  /**
+   * The W3 features a definition's `w3` clauses enable. Present only when a definition carries
+   * `w3`; absent keeps every earlier manifest byte identical.
+   */
+  readonly enabledW3Features?: readonly W3FeatureKey[];
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;
@@ -364,6 +371,11 @@ export type OpenSocietyState = {
    * its snapshot bytes unchanged.
    */
   readonly w2b?: OpenSocietyW2bState;
+  /**
+   * W3 information-side family folds (subscription visibility); present exactly when a W3
+   * information feature is enabled, so an older town keeps its snapshot bytes unchanged.
+   */
+  readonly w3?: OpenSocietyW3State;
   /**
    * `life-course-v2` ledger (Track P), folded from the same committed facts the projection applies.
    * Present exactly when the manifest's definition enables the feature.

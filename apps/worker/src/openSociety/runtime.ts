@@ -187,6 +187,7 @@ import {
 } from './household/householdSettlement';
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
+import { advanceW3Cadences } from './w3Cadences';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
@@ -2047,6 +2048,15 @@ export class OpenSocietyRuntime {
       appendEffects(this.w1ProcessEffects(working, requestId, events.length));
       appendEffects(this.w1OrderEffects(working, requestId, events.length, stepFrom));
       appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
+      // W3 cadences: one call point. Wave 0 returns nothing; a block fills its own entry.
+      const w3CadenceEffects = advanceW3Cadences({
+        state: working,
+        manifest: this.manifest,
+        requestId,
+        from: stepFrom,
+        now: working.world.clock.now,
+      });
+      if (w3CadenceEffects !== undefined) appendEffects(w3CadenceEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];

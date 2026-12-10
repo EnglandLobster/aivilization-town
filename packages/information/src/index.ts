@@ -23,3 +23,6 @@ export * from './placeNotices';
 export * from './placeNotices/index';
 export * from './encounterRecall';
 export * from './encounterRecall/index';
+
+// W3 Wave 0 contract: the fourth visibility scope, agreed counterparties of a subscription.
+export * from './subscriptions';

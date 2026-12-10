@@ -19,7 +19,7 @@ import {
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -270,6 +270,133 @@ export const W2B_FEATURE_REGISTRY = [
   w2b('encounter-recall-v1', 'w2b.encounters', { catalogFragment: 'encounterRecall' }),
 ] as const satisfies readonly FeatureRegistration[];
 
+/** The 20 W3 keys: W0 1, block Ⅰ 6, block Ⅱ 6, block Ⅲ 7 (RFC W3 §5). */
+export const W3_FEATURE_KEYS = [
+  'live-cadences-v1',
+  'court-custody-v1',
+  'insolvency-procedure-v1',
+  'transferable-claims-v1',
+  'restrictive-covenants-v1',
+  'constitution-grammar-v1',
+  'public-debt-v1',
+  'composite-invention-v1',
+  'patents-v1',
+  'franchise-v1',
+  'development-permit-v1',
+  'property-transfer-v1',
+  'mortgage-v1',
+  'functional-districts-v1',
+  'cross-district-transit-v1',
+  'field-diffusion-v1',
+  'private-carriage-v1',
+  'migrant-labor-v1',
+  'naturalization-v1',
+  'subscriptions-v1',
+] as const;
+export type W3FeatureKey = (typeof W3_FEATURE_KEYS)[number];
+
+const w3 = (
+  key: W3FeatureKey,
+  manifestParameter: string,
+  options: {
+    readonly catalogFragment?: string;
+    readonly skillPages?: readonly string[];
+    readonly dependsOn?: readonly string[];
+  } = {},
+): FeatureRegistration => ({
+  key,
+  wave: 'w3',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers: [],
+  ...(options.catalogFragment === undefined ? {} : { catalogFragment: options.catalogFragment }),
+  skillPages: options.skillPages ?? [],
+  dependsOn: options.dependsOn ?? [],
+  enabledByDefault: false,
+});
+
+/** Every W3 row, in RFC §5 order, all off. */
+export const W3_FEATURE_REGISTRY = [
+  w3('live-cadences-v1', 'w3.liveCadences', { catalogFragment: 'liveCadences' }),
+  w3('court-custody-v1', 'w3.custody', { catalogFragment: 'courtCustody' }),
+  w3('insolvency-procedure-v1', 'w3.insolvency', {
+    catalogFragment: 'insolvencyProcedure',
+    dependsOn: ['court-custody-v1', 'charter-kernel-v1'],
+    skillPages: ['credit'],
+  }),
+  w3('transferable-claims-v1', 'w3.claims', { catalogFragment: 'transferableClaims' }),
+  w3('restrictive-covenants-v1', 'w3.covenants', {
+    catalogFragment: 'restrictiveCovenants',
+    dependsOn: ['escrow-adjudicator-v1'],
+  }),
+  w3('constitution-grammar-v1', 'w3.constitution', {
+    catalogFragment: 'constitutionGrammar',
+    dependsOn: ['charter-kernel-v1'],
+    skillPages: ['rules'],
+  }),
+  w3('public-debt-v1', 'w3.publicDebt', {
+    catalogFragment: 'publicDebt',
+    dependsOn: ['court-custody-v1'],
+    skillPages: ['rules'],
+  }),
+  w3('composite-invention-v1', 'w3.composite', {
+    catalogFragment: 'compositeInvention',
+    dependsOn: ['invention-registry-v1', 'research-trials-v1'],
+    skillPages: ['production'],
+  }),
+  w3('patents-v1', 'w3.patents', {
+    catalogFragment: 'patents',
+    dependsOn: ['invention-registry-v1'],
+  }),
+  w3('franchise-v1', 'w3.franchise', {
+    catalogFragment: 'franchise',
+    dependsOn: ['patents-v1'],
+    skillPages: ['commerce'],
+  }),
+  w3('development-permit-v1', 'w3.permits', {
+    catalogFragment: 'developmentPermit',
+    dependsOn: ['built-stock-v1', 'land-tenure-v1'],
+    skillPages: ['premises'],
+  }),
+  w3('property-transfer-v1', 'w3.property', {
+    catalogFragment: 'propertyTransfer',
+    dependsOn: ['land-tenure-v1', 'court-custody-v1'],
+    skillPages: ['premises'],
+  }),
+  w3('mortgage-v1', 'w3.mortgage', {
+    catalogFragment: 'mortgage',
+    dependsOn: ['property-transfer-v1'],
+    skillPages: ['credit'],
+  }),
+  w3('functional-districts-v1', 'w3.districts', {
+    catalogFragment: 'functionalDistricts',
+    dependsOn: ['utility-network-v1'],
+  }),
+  w3('cross-district-transit-v1', 'w3.transit', {
+    catalogFragment: 'crossDistrictTransit',
+    dependsOn: ['functional-districts-v1'],
+    skillPages: ['commute'],
+  }),
+  w3('field-diffusion-v1', 'w3.diffusion', {
+    catalogFragment: 'fieldDiffusion',
+    dependsOn: ['environment-field-v1'],
+  }),
+  w3('private-carriage-v1', 'w3.carriage', {
+    catalogFragment: 'privateCarriage',
+    dependsOn: ['household-durables-v1'],
+    skillPages: ['commerce'],
+  }),
+  w3('migrant-labor-v1', 'w3.migrantLabor', {
+    catalogFragment: 'migrantLabor',
+    dependsOn: ['visitors-v1'],
+  }),
+  w3('naturalization-v1', 'w3.naturalization', {
+    catalogFragment: 'naturalization',
+    dependsOn: ['migrant-labor-v1'],
+  }),
+  w3('subscriptions-v1', 'w3.subscriptions', { catalogFragment: 'subscriptions' }),
+] as const satisfies readonly FeatureRegistration[];
+
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
 export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
   W1_FEATURE_REGISTRY.map((feature: W1FeatureRegistration) => ({
@@ -284,11 +411,12 @@ export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
     enabledByDefault: false,
   }));
 
-/** Every feature row, W1 first, then W2a, then W2b. Registration order is stable. */
+/** Every feature row, W1 first, then W2a, then W2b, then W3. Registration order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...GENERALIZED_W1_FEATURE_REGISTRY,
   ...W2A_FEATURE_REGISTRY,
   ...W2B_FEATURE_REGISTRY,
+  ...W3_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

@@ -6,3 +6,4 @@
  */
 export * from './waste';
 export * from './field';
+export * from './diffusion';

@@ -204,6 +204,12 @@ export {
   W2B_DEFINITION_NAME_TABLES,
   type W2bCountyFixture,
 } from './openSociety/goldenTown/w2bCountyFixture';
+export {
+  w3CountyFixture,
+  W3_COUNTY_FIXTURE_VERSION,
+  W3_DEFINITION_NAME_TABLES,
+  type W3CountyFixture,
+} from './openSociety/goldenTown/w3CountyFixture';
 export * from './openSociety/attributeSpaceV1';
 export {
   W1_FEATURE_REGISTRY,

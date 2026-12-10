@@ -72,6 +72,7 @@ import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
 import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
+import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
@@ -1291,6 +1292,9 @@ export function createOpenSocietyManifest(input: {
     ...(enabledW2bFeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledW2bFeatures: enabledW2bFeaturesOfDefinition(definition) }),
+    ...(enabledW3FeaturesOfDefinition(definition).length === 0
+      ? {}
+      : { enabledW3Features: enabledW3FeaturesOfDefinition(definition) }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
       : {}),

@@ -17,3 +17,10 @@ export * from './securedCredit';
 export * from './secured';
 export * from './guarantee';
 export * from './guarantee/guaranteeRegister';
+
+// W3 Wave 0 contracts: the insolvency procedure, assignable claims, the public-bond instrument and
+// instalment mortgages.
+export * from './insolvency/contracts';
+export * from './claims/transferableClaims';
+export * from './bonds/bondTerms';
+export * from './mortgage/contracts';

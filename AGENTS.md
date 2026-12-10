@@ -26,6 +26,7 @@
 - `knowledge` 拥有发明工件、谱系与持有，只依赖 `sim-core`、`authority`；定律与产出仍归 `materials`。
 - `authority` 拥有章程内核、授权来源闭集（章程授予 / 法定 / 裁定）与指挥范围；`credit`、`society`
   各有一条向下依赖 `authority` 的边，复用共享条款内核，不再镜像其形状。
+- 破产管理人只经 `adjudicated` 授权，受理即置原授权 `suspended`；宪制只组合闭集构件，上级法底线颁布与执行时都校验。
 
 ## 3. 读侧不回流
 

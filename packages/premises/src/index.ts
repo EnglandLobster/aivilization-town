@@ -37,3 +37,6 @@ export * from './naturalStock';
 export * from './naturalStock/ledger';
 export * from './meteredAccess';
 export * from './meteredAccess/ledger';
+
+// W3 Wave 0 contracts: development permits, public land grants and the property registry.
+export * from './permits/contracts';

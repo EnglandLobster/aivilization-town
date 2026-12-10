@@ -187,3 +187,11 @@ export * from './w2bPortBindings';
 export * from './w2bSidecar';
 export { applyW2bAdjudicationEvent } from './w2bAdjudicationApplier';
 export { applyW2bCommonsEvent } from './w2bCommonsApplier';
+
+// W3 Wave 0 contracts and the three block applier seams.
+export * from './w3Events';
+export * from './w3Terms';
+export * from './w3Ports';
+export { applyW3InstitutionEvent } from './w3InstitutionApplier';
+export { applyW3PropertyEvent } from './w3PropertyApplier';
+export { applyW3CityEvent } from './w3CityApplier';

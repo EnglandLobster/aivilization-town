@@ -43,3 +43,6 @@ export * from './researchTrials';
 export * from './researchTrialDecision';
 export * from './lossFacts';
 export * from './lossFactsBook';
+
+// W3 Wave 0 contracts: cross-family composite processes and the construction ledger.
+export * from './composite';

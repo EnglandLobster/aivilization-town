@@ -24,6 +24,7 @@ import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
 import { applyW2bStateEvent } from './w2bStateAppliers';
 import { initialW2bState } from './w2bFounding';
+import { applyW3StateEvent, initialW3State } from './w3StateAppliers';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
@@ -137,6 +138,10 @@ export function normalizeOpenSocietyState(
   if (next.w2b === undefined) {
     const w2b = initialW2bState(manifest);
     if (w2b !== undefined) next = { ...next, w2b };
+  }
+  if (next.w3 === undefined) {
+    const w3 = initialW3State(manifest);
+    if (w3 !== undefined) next = { ...next, w3 };
   }
   // A W1 snapshot written before the port's day roll kept a bare `portUsage`: it is the usage of
   // the snapshot's own simulated day, and the next trade's day roll decides from there.
@@ -257,6 +262,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(() => {
       const w2b = initialW2bState(manifest);
       return w2b === undefined ? {} : { w2b };
+    })(),
+    ...(() => {
+      const w3 = initialW3State(manifest);
+      return w3 === undefined ? {} : { w3 };
     })(),
     ...(() => {
       const lifeCourse = initialLifeCourseStateFor(manifest);
@@ -503,6 +512,11 @@ function applyUnorderedSocietyEffects(
   let w2b = state.w2b;
   if (w2b !== undefined)
     for (const event of effects.worldEvents ?? []) w2b = applyW2bStateEvent(w2b, event);
+  // W3 information-side families fold the same committed events here. A town without these
+  // features keeps `w3` absent and this loop does nothing.
+  let w3 = state.w3;
+  if (w3 !== undefined)
+    for (const event of effects.worldEvents ?? []) w3 = applyW3StateEvent(w3, event);
   const information = (effects.informationEvents ?? []).reduce(
     applyInformationEvent,
     state.information,
@@ -650,6 +664,7 @@ function applyUnorderedSocietyEffects(
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
     ...(w2b === undefined ? {} : { w2b }),
+    ...(w3 === undefined ? {} : { w3 }),
     ...(featureConsents === undefined ? {} : { featureConsents }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),

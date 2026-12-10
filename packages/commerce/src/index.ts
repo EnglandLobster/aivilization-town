@@ -18,3 +18,6 @@ export * from './presence/presenceDecision';
 // composed goods bundles with prepaid use-cards. Appended exports only; no existing default changes.
 export * from './customVenue';
 export * from './bundles';
+
+// W3 Wave 0 contracts: private carriage and the franchise public sign.
+export * from './carriage/privateCarriage';

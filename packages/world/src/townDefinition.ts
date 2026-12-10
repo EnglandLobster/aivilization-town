@@ -68,6 +68,7 @@ import { assertScaleTerms, type ScaleTerms } from './townScale';
 import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
 import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2Terms';
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
+import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -110,6 +111,14 @@ export type TownDefinition = {
    * their facts (RFC W2b §4 D1–D2).
    */
   readonly w2b?: W2bTerms;
+  /**
+   * The W3 clauses (Wave 0): custody, insolvency, assignable claims, covenants, the constitution and
+   * higher law, bounded public debt, the ledger, composite artifacts, patents, formats, permits,
+   * land grants, property, mortgages, functional districts, transit, diffusion, carriage, migrant
+   * labour, naturalization and subscriptions. Optional and absent from every earlier definition;
+   * each sub-clause is optional too, and `w2`/`w2b` are untouched.
+   */
+  readonly w3?: W3Terms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -198,6 +207,21 @@ export function assertTownDefinition(definition: TownDefinition): void {
     const w2b = definition.w2b;
     part('w2b', () => assertW2bTerms(w2b));
   }
+  if (definition.w3 !== undefined) {
+    const w3 = definition.w3;
+    part('w3', () => assertW3Terms(w3));
+    // Any governance-side W3 mechanism must carry the external higher law the town cannot amend.
+    if (
+      w3.higherLaw === undefined &&
+      (w3.constitution !== undefined ||
+        w3.publicDebt !== undefined ||
+        w3.insolvency !== undefined ||
+        w3.claims !== undefined ||
+        w3.covenants !== undefined ||
+        w3.custody !== undefined)
+    )
+      fail('w3:higher-law-required');
+  }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -230,6 +254,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['w1', definition.w1 === undefined ? [] : w1NamedGoods(definition.w1)],
     ['w2', definition.w2 === undefined ? [] : w2NamedGoods(definition.w2)],
     ['w2b', definition.w2b === undefined ? [] : w2bNamedGoods(definition.w2b)],
+    ['w3', definition.w3 === undefined ? [] : w3NamedGoods(definition.w3)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);
@@ -255,6 +280,13 @@ export function assertTownDefinition(definition: TownDefinition): void {
     );
     for (const tag of w2bIndustryTags(definition.w2b))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2b:${tag}`);
+  }
+  if (definition.w3 !== undefined) {
+    const tags = new Set(
+      definition.w1?.skills.industryTags ?? definition.w2?.directiveScope.industryTags ?? [],
+    );
+    for (const tag of w3IndustryTags(definition.w3))
+      if (!tags.has(tag)) fail(`unknown-industry-tag:w3:${tag}`);
   }
 
   if (definition.institutions.publicServiceProvision !== undefined)

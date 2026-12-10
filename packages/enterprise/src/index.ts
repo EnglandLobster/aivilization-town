@@ -22,3 +22,6 @@ export * from './partnership/partnershipRegister';
 export * from './lowCashReminder';
 export * from './charterMapping';
 export * from './employmentDirective';
+
+// W3 Wave 0 contract: the double-entry ledger reports fold from (RFC W3 §6, W2a base debt).
+export * from './ledger/contracts';

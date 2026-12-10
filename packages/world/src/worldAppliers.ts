@@ -28,6 +28,11 @@ import './w2bTransferApplier';
 import './w2bCommonsApplier';
 // Commercial freedom (custom venues, bundles and prepaid cards); returns undefined for any other fact.
 import './w2bCommerceApplier';
+// W3.2 seam: three empty block modules. A W3 block fills only its own module; no legacy replay
+// changes because every one of these returns `undefined` until then, and `projection.ts` never moves.
+import './w3InstitutionApplier';
+import './w3PropertyApplier';
+import './w3CityApplier';
 
 export {
   applyRegisteredWorldEvent,

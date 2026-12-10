@@ -114,7 +114,7 @@ describe('workspace packages', () => {
     'apps/worker': ['./observation'],
     // The county-v2 opening/founding adapter; keeping it off the content barrel keeps the v0
     // table surface (and its pins) unchanged.
-    'packages/content': ['./countyTown2024V2', './countyTown2024V2b'],
+    'packages/content': ['./countyTown2024V2', './countyTown2024V2b', './countyTown2024V3'],
   };
 
   test('each package exposes one src/index.ts barrel plus its declared read-side entries', () => {

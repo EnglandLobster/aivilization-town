@@ -302,6 +302,7 @@ function workspaceLayerRules() {
             '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024V2',
             '!@aivilization/content/countyTown2024V2b',
+            '!@aivilization/content/countyTown2024V3',
           ],
           message: `${dir} may import only ${
             allowed.length === 0
@@ -316,6 +317,7 @@ function workspaceLayerRules() {
             '!@aivilization/observability/vitality',
             '!@aivilization/content/countyTown2024V2',
             '!@aivilization/content/countyTown2024V2b',
+            '!@aivilization/content/countyTown2024V3',
           ],
           message:
             'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side entry (`@aivilization/worker/observation`, `@aivilization/observability/vitality`).',

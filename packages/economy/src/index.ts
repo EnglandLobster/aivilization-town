@@ -54,3 +54,9 @@ export * from './insurance/pricing';
 export * from './insurance/audit';
 export * from './balanceOfPaymentsV3';
 export * from './regeneratingStockV1';
+
+// W3 Wave 0 contracts: custody in circulation, the outside public-debt rate law, district series
+// and the composite hedonic reading with T11/T12.
+export * from './custody';
+export * from './districtSeries';
+export * from './compositePricing';

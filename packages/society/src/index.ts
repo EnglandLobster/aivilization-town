@@ -90,3 +90,7 @@ export * from './injury';
 // W2b contract and monthly law: craft mastery inside a certificate tier.
 export * from './mastery';
 export * from './mastery/index';
+
+// W3 Wave 0 contracts: cross-district lines, migrant labour access and naturalization.
+export * from './transit/crossDistrictTransit';
+export * from './migrantLabor';

@@ -518,9 +518,9 @@ const declarations: readonly Declaration[] = [
   }),
   declare('schedule.list', query('scheduling', 'base', ['world-fact'])),
   declare('feature.invoke', {
-    ...authority('world', 'base', ['worldEvents']),
+    ...authority('world', 'base', ['worldEvents', 'featureConsents', 'interruptPreferences']),
     changes:
-      "The enabled mechanism performs its own ordinary command: a standing order, a pledge registration, a port trade or an attribute reveal, with that mechanism's balances, assets and facts.",
+      "The enabled mechanism performs its own ordinary command (a standing order, a pledge, a loan, a lease, a directive, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act records your consent and runs only when the other party consents to the same terms.",
     neverImplies:
       "An enabled-catalog entry is not permission: the mechanism re-checks its own policy, the caller's identity, location, resources and authorization.",
   }),

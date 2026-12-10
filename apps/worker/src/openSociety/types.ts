@@ -1,3 +1,4 @@
+import type { InterruptFilterPreferences } from '@aivilization/society';
 import type { CanonicalRequestHistory } from '../canonicalRequestHistory';
 import type {
   CanonicalCognitiveDocuments,
@@ -315,6 +316,17 @@ export type OpenSocietyState = {
   /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
   readonly households?: HouseholdRegistryState;
   /**
+   * feature.invoke: one party's committed consent to a two-party mechanism act (a loan, a
+   * sublease, a pregnancy) that the other party has not matched yet. The act runs only when the
+   * counterparty consents to the same terms; absent while no consent is pending.
+   */
+  readonly featureConsents?: Readonly<Record<string, FeatureConsent>>;
+  /**
+   * interrupt-filter-v1: each resident's own edited sleep exception list. Absent for a resident
+   * who has not edited theirs (the town's seeded list applies).
+   */
+  readonly interruptPreferences?: Readonly<Record<string, InterruptFilterPreferences>>;
+  /**
    * resident-interrupts-v1: the authoritative calendar, wake grid and physiology facts both the
    * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.
    */
@@ -404,6 +416,22 @@ export type OpenSocietyEffects = {
   readonly inPersonStatements?: readonly InPersonStatement[];
   /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
   readonly followEdges?: FollowState;
+  /** feature.invoke: consents recorded by this commit and consents its act consumed. */
+  readonly featureConsents?: {
+    readonly recorded?: readonly FeatureConsent[];
+    readonly consumed?: readonly string[];
+  };
+  /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
+  readonly interruptPreferences?: readonly InterruptFilterPreferences[];
+};
+/** One party's consent to the exact terms of a two-party mechanism act (feature.invoke). */
+export type FeatureConsent = {
+  readonly key: string;
+  readonly operation: string;
+  readonly actorId: string;
+  readonly counterpartyId: string;
+  readonly termsDigest: string;
+  readonly at: number;
 };
 export type CityAppDirectory = {
   readonly version: string;

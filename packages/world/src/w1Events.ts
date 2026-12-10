@@ -144,6 +144,12 @@ export type LeaseEventPayload = {
   readonly parentLeaseId?: string;
   readonly at?: number;
   readonly because?: string;
+  /**
+   * A public grant's premium, moved from the grantee to the treasury in the same commit. Absent on
+   * a grant without a premium and on a fact committed before the premium moved with it; replay then
+   * keeps the historical meaning (no money).
+   */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A sector-tax assessment collected into the treasury (sector-tax-v1). */
@@ -208,6 +214,11 @@ export type BilateralLoanIssuedPayload = {
   readonly due: DueSchedule;
   readonly consent: ExactRevisionConsent;
   readonly issuedAt: number;
+  /**
+   * The principal's lender-to-borrower movement, committed with the loan. Absent on a fact
+   * committed before the loan moved money with it; replay then keeps the historical meaning.
+   */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** A bilateral loan payment: interest first, then principal (secured-credit-v1). */
@@ -219,6 +230,8 @@ export type BilateralLoanPaidPayload = {
   readonly principalPaid: number;
   readonly status: 'active' | 'repaid';
   readonly releasedPledgeIds: readonly string[];
+  /** The borrower-to-lender movement of this payment; absent on an older fact (no money). */
+  readonly transaction?: AccountingTransaction;
 };
 
 /** One missed due movement recorded as an agreement breach fact (secured-credit-v1). */

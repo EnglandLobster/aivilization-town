@@ -70,7 +70,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   { name: 'lease.sign', feature: 'land-tenure-v1', description: 'Sign or grant a land lease.' },
   {
     name: 'report.period',
-    feature: 'enterprise-reports-v1',
+    feature: 'enterprise-pnl-v1',
     description: 'Close and read a report period.',
   },
   {

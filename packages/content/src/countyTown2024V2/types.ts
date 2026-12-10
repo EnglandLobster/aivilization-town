@@ -95,6 +95,12 @@ export type CountyV2Household = {
   readonly residenceLocationId: string;
   readonly memberIds: readonly string[];
   readonly relationships: readonly CountyV2Relationship[];
+  /**
+   * The household's registered couple at founding (the two adults whose partnership the opening
+   * registers). Absent for a household without one. The family edges alone do not say which pair
+   * is the couple, so the registration is written down here rather than guessed by a reader.
+   */
+  readonly partnerIds?: readonly [string, string];
   readonly monthlyRemittance: number;
   /** The household's contracted weekly rent in yuan; paid to the landlord account. */
   readonly monthlyRent: number;

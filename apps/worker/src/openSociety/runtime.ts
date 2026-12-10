@@ -8,7 +8,7 @@ import {
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
-import { FEATURE_COMMAND_TOOL } from './featureCommandTool';
+import { FEATURE_COMMAND_TOOL, FEATURE_OPERATIONS } from './featureCommandTool';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
@@ -22,6 +22,11 @@ import {
   submitBodyIntent,
 } from './body/bodyContract';
 import { directiveBodyIntentInput } from './routines/directiveInertia';
+import {
+  isBatch4FeatureOperation,
+  runBatch4FeatureOperation,
+  type Batch4FeatureOperation,
+} from './featureOperations';
 import { openingAgeDays, pensionScheduleForTerms } from './lifeCourseRuntime';
 import { createDefinitionPensionPort } from './visitors/pensionPort';
 import { checkpointLifeCourse } from './lifeCourseV2/service';
@@ -3129,7 +3134,63 @@ export class OpenSocietyRuntime {
         simulationTime: this.state.world.clock.now,
       };
     }
+    if (isBatch4FeatureOperation(operation)) {
+      const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+      const enabled: readonly string[] = [...w1, ...w2a];
+      if (entry === undefined || !enabled.includes(entry.feature))
+        return this.failure('feature-not-enabled');
+      return this.batch4FeatureOperation(
+        actorId,
+        request.requestId,
+        operation,
+        payload,
+        // The entry's own request fingerprint, so an identical retry finds this commit.
+        digest({ name: request.name, arguments: request.arguments }),
+      );
+    }
     return this.failure(`feature-operation-not-wired:${operation}`);
+  }
+  /**
+   * One batch-4 operation (`featureOperations.ts`). The commit carries the entry's request
+   * fingerprint, so `invoke`'s lookup returns it for an identical retry and refuses the same
+   * request id with other arguments; a read commits nothing.
+   */
+  private batch4FeatureOperation(
+    actorId: string,
+    requestId: string,
+    operation: Batch4FeatureOperation,
+    payload: Readonly<Record<string, unknown>>,
+    fingerprint: string,
+  ): OpenToolResult {
+    let outcome;
+    try {
+      outcome = runBatch4FeatureOperation(operation, {
+        state: this.state,
+        manifest: this.manifest,
+        definition: this.townDefinition,
+        actorId,
+        requestId,
+        payload,
+      });
+    } catch (error) {
+      return this.failure(error instanceof Error ? error.message : 'feature-operation-failed');
+    }
+    if (outcome.kind === 'refused') return this.failure(outcome.reason);
+    if (outcome.kind === 'read')
+      return {
+        ok: true,
+        data: outcome.data,
+        revision: this.state.revision,
+        simulationTime: this.state.world.clock.now,
+      };
+    return this.systemCommit(
+      actorId,
+      requestId,
+      outcome.capability,
+      outcome.effects,
+      outcome.data,
+      fingerprint,
+    );
   }
   private requireResident(actorId: string) {
     if (this.state.residents[actorId]?.deceased) throw new ToolRefusal('resident-deceased');

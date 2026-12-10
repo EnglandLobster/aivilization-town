@@ -192,7 +192,11 @@ export function withInterruptSignals(
       const sleepEnd = sleepEndAt(state, signal.residentId, base);
       if (sleepEnd !== undefined) {
         sleepFilter = decideSleepFilter({
-          preferences: interruptPreferencesOf(policy.interrupts, signal.residentId),
+          preferences: interruptPreferencesOf(
+            policy.interrupts,
+            signal.residentId,
+            state.interruptPreferences,
+          ),
           senderId: interruptSenderOf(state, signal, effects),
           category: interruptCategoryOf(policy.interrupts, signal),
           asleep: true,

@@ -104,12 +104,18 @@ export function interruptFilterPolicyOf(
   return policy?.interruptFilter;
 }
 
+/**
+ * The person's current list: their own committed edit (`edited`, the state's
+ * `interruptPreferences`) when they made one, otherwise the town's seeded list.
+ */
 export function interruptPreferencesOf(
   policy: OpenAgentInterruptsPolicy | undefined,
   residentId: string,
+  edited?: Readonly<Record<string, InterruptFilterPreferences>>,
 ): InterruptFilterPreferences | undefined {
-  return policy?.interruptFilter?.preferences.find(
-    (preference) => preference.residentId === residentId,
+  return (
+    edited?.[residentId] ??
+    policy?.interruptFilter?.preferences.find((preference) => preference.residentId === residentId)
   );
 }
 
@@ -201,11 +207,12 @@ export function decideSleepFilter(input: {
  */
 export function createInterruptFilterPort(
   policy: OpenAgentInterruptsPolicy | undefined,
+  edited?: Readonly<Record<string, InterruptFilterPreferences>>,
 ): InterruptFilterPort {
   return {
     shouldWake: (request) => {
       if (!request.asleep) return true;
-      const preferences = interruptPreferencesOf(policy, request.residentId);
+      const preferences = interruptPreferencesOf(policy, request.residentId, edited);
       if (preferences === undefined) return false;
       if (preferences.exceptionIds.includes(request.senderId)) return true;
       return (

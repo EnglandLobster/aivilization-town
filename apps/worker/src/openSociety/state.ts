@@ -22,6 +22,7 @@ import {
 import { applyCognitiveEvent, type CognitiveEntry } from '@aivilization/memory';
 import { applyOrderedProgramEffects } from './programTransactionReplay';
 import { applyW1StateEvent, initialW1State } from './w1Runtime';
+import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
@@ -43,6 +44,7 @@ import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
   OpenSocietyState,
+  FeatureConsent,
   OpenSocietyEffects,
   OpenSocietyW1State,
   ResidentExperience,
@@ -561,6 +563,29 @@ function applyUnorderedSocietyEffects(
     if (state.follow === undefined) throw Error('follow-edges-require-follow');
     followEdges = effects.followEdges;
   }
+  // feature.invoke two-party acts: a consent waits here until the counterparty matches its terms.
+  let featureConsents = state.featureConsents;
+  if (effects.featureConsents !== undefined) {
+    const next: Record<string, FeatureConsent> = { ...featureConsents };
+    for (const key of effects.featureConsents.consumed ?? []) {
+      if (next[key] === undefined) throw Error('feature-consent-unknown');
+      delete next[key];
+    }
+    for (const consent of effects.featureConsents.recorded ?? []) next[consent.key] = consent;
+    featureConsents = next;
+  }
+  // interrupt-filter-v1: a resident's edit replaces their whole list with a newer revision.
+  let interruptPreferences = state.interruptPreferences;
+  if (effects.interruptPreferences?.length) {
+    const next: Record<string, InterruptFilterPreferences> = { ...interruptPreferences };
+    for (const preferences of effects.interruptPreferences) {
+      const previous = next[preferences.residentId];
+      if (previous !== undefined && preferences.revision <= previous.revision)
+        throw Error('interrupt-preferences-revision-stale');
+      next[preferences.residentId] = preferences;
+    }
+    interruptPreferences = next;
+  }
   // resident-nearby-v1: face-to-face statements are durable facts; their text stays in this table.
   let inPerson = state.inPerson;
   if (effects.inPersonStatements?.length) {
@@ -606,6 +631,8 @@ function applyUnorderedSocietyEffects(
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
+    ...(featureConsents === undefined ? {} : { featureConsents }),
+    ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, finalResidents, effects, lineage),
   };

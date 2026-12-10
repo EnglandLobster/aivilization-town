@@ -15,8 +15,9 @@
  * standing orders (`commerce`) and dining/experience (`commerce`/`society`). Their handlers own
  * those ledgers; replaying the world projection must validate the fact, not create a second copy
  * of a ledger it does not own. A domestic balanced transaction carried by such an event (a
- * standing-order purchase or a sector-tax assessment) is applied to the named accounts so a later
- * event in the same journal sees the same balances.
+ * standing-order purchase, a sector-tax assessment, a lease premium, a loan's principal or a loan
+ * repayment) is applied to the named accounts so a later event in the same journal sees the same
+ * balances. A lease or loan fact committed before it carried its transaction stays fact-only.
  *
  * Every resident/enterprise table write goes through `cowSet`: a payload spread here would break
  * the commit draft's table identity and roll an earlier event's debit back (RFC W1 D15).
@@ -309,9 +310,18 @@ export function applyW1ProjectionEvent(
     }
     case 'DiningServiceServed':
       return applyDiningReservation(projection, event);
+    case 'LeaseSigned':
+    case 'BilateralLoanIssued':
+    case 'BilateralLoanPaid': {
+      // The owning aggregate keeps the lease or loan; the money it moved in the same commit is a
+      // domestic balanced transaction the projection applies, so a later event sees the balances.
+      const transaction = event.payload.transaction;
+      return transaction === undefined
+        ? projection
+        : applyDomesticTransaction(projection, transaction, event.type);
+    }
     case 'StandingOrderStopped':
     case 'StandingOrderChanged':
-    case 'LeaseSigned':
     case 'LeaseTransferred':
     case 'LeaseRentDue':
     case 'LeaseBreached':
@@ -321,8 +331,6 @@ export function applyW1ProjectionEvent(
     case 'SkillTierPracticeRecorded':
     case 'SkillTierQualificationGranted':
     case 'SkillTierQualificationRevoked':
-    case 'BilateralLoanIssued':
-    case 'BilateralLoanPaid':
     case 'BilateralLoanBreached':
     case 'BilateralLoanDefaulted':
       // Fact-only for the world projection; the owning aggregate applies it in its own context.

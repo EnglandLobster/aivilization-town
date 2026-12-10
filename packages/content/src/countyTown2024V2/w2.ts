@@ -54,33 +54,42 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     )
     .map((relation) => (relation.fromId === filteredResidentId ? relation.toId : relation.fromId));
 
-  const operations = ['direct-work', 'set-schedule', 'record-sale', 'pay-wage', 'amend-charter'];
+  // The noodle shop's own charter. Operation ids are the ones the owning contexts publish: the
+  // charter context (`issue-grant` …), the employment directive (`issue-directive`) and the
+  // partnership (`form-partnership`, `distribute-partnership-profit`). The kernel never grows a
+  // role by a grant, so a role that does not bundle an operation can never be granted it.
+  const subjectId = manager.id;
+  const ownerOperations = [
+    'issue-grant',
+    'suspend-grant',
+    'appoint-role',
+    'register-holding',
+    'amend-charter',
+    'issue-directive',
+    'form-partnership',
+    'distribute-partnership-profit',
+  ];
   const charter = {
     version: 'charter-kernel-v1' as const,
-    subjectId: 'county-public',
+    subjectId,
     revision: 1,
     roles: [
-      { roleId: 'council', subjectId: 'county-public', operationIds: operations, delegable: true },
+      { roleId: 'owner', subjectId, operationIds: ownerOperations, delegable: true },
+      { roleId: 'manager', subjectId, operationIds: ['issue-directive'], delegable: true },
       {
         roleId: 'clerk',
-        subjectId: 'county-public',
+        subjectId,
         operationIds: ['record-sale', 'pay-wage'],
         delegable: false,
-      },
-      {
-        roleId: 'manager',
-        subjectId: 'county-public',
-        operationIds: ['direct-work', 'set-schedule'],
-        delegable: true,
       },
     ],
     grants: [
       {
-        grantId: 'grant-council',
-        roleId: 'council',
-        actorId: clerkId,
-        subjectId: 'county-public',
-        operationIds: operations,
+        grantId: 'grant-owner',
+        roleId: 'owner',
+        actorId: managerId,
+        subjectId,
+        operationIds: ownerOperations,
         source: 'charter-grant' as const,
         status: 'active' as const,
         grantedAt: 0,
@@ -90,8 +99,8 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
         grantId: 'grant-manager',
         roleId: 'manager',
         actorId: managerId,
-        subjectId: 'county-public',
-        operationIds: ['direct-work', 'set-schedule'],
+        subjectId,
+        operationIds: ['issue-directive'],
         source: 'charter-grant' as const,
         status: 'active' as const,
         grantedAt: 0,
@@ -99,13 +108,14 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
       },
     ],
     appointments: [
-      { appointmentId: 'appointment-council', roleId: 'council', holderId: clerkId, from: 0 },
+      { appointmentId: 'appointment-owner', roleId: 'owner', holderId: managerId, from: 0 },
       { appointmentId: 'appointment-manager', roleId: 'manager', holderId: managerId, from: 0 },
+      { appointmentId: 'appointment-clerk', roleId: 'clerk', holderId: clerkId, from: 0 },
     ],
     holdings: [],
     amendment: {
       revision: 1,
-      proposerRoles: ['council'],
+      proposerRoles: ['owner'],
       consentBps: 5_000,
       maxDelegationDepth: 1,
     },

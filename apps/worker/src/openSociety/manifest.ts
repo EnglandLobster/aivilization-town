@@ -70,6 +70,7 @@ import {
 import { materialsPolicyOf } from './materialPolicy';
 import { enabledW1FeaturesOfDefinition } from './w1FeatureSelection';
 import { enabledW2aFeaturesOfDefinition } from './w2aFeatureSelection';
+import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
 import {
   RESIDENT_CLI_VERSION,
@@ -1221,6 +1222,7 @@ export function createOpenSocietyManifest(input: {
         nextSequence: 1,
       }),
     );
+  world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsPolicy = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);

@@ -747,6 +747,8 @@ type HouseholdDraft = {
   readonly householdId: string;
   readonly memberIds: string[];
   readonly relationships: CountyV2Relationship[];
+  /** The household's registered couple, when it has one. */
+  partnerIds?: readonly [string, string];
 };
 
 function planHouseholds(people: readonly PersonDraft[]): HouseholdDraft[] {
@@ -834,8 +836,10 @@ function planHouseholds(people: readonly PersonDraft[]): HouseholdDraft[] {
     const second = adultsInHouse.find(
       (member) => member !== first && member.gender !== first?.gender,
     );
-    if (first !== undefined && second !== undefined)
+    if (first !== undefined && second !== undefined) {
       household.relationships.push({ fromId: first.id, toId: second.id, kind: 'family' });
+      household.partnerIds = [first.id, second.id];
+    }
     for (const member of members) {
       if (member === first || member === second) continue;
       if (first === undefined) continue;
@@ -1264,6 +1268,7 @@ export function countyTownV2Opening(
     residenceLocationId: homeOf.get(household.householdId)!,
     memberIds: household.memberIds,
     relationships: household.relationships,
+    ...(household.partnerIds === undefined ? {} : { partnerIds: household.partnerIds }),
     monthlyRemittance: household.memberIds.length > 3 ? 600 : 0,
     monthlyRent: 600 + (housingIndex.get(household.householdId)! % 4) * 150,
   }));

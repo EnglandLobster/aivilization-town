@@ -281,7 +281,15 @@ export function applyW1StateEvent(
     };
     const leaseEvent =
       event.type === 'LeaseSigned'
-        ? { type: 'LeaseSigned' as const, lease, at: payload.at ?? payload.from }
+        ? {
+            type: 'LeaseSigned' as const,
+            lease,
+            at: payload.at ?? payload.from,
+            // A sublease names its parent: the parcel's root lease stays the parent's.
+            ...(payload.parentLeaseId === undefined
+              ? {}
+              : { parentLeaseId: payload.parentLeaseId }),
+          }
         : {
             type: 'LeaseTransferred' as const,
             lease,

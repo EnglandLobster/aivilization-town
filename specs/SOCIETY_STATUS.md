@@ -11,7 +11,7 @@
 - **证据**一列严格分级：`脚本` 表示只有脚本测试证明机制成立；`真实运行` 表示用真实模型跑过、看到
   居民实际用到了。两者不能混写。
 
-最近更新：2026-12-09（W1 Wave 1a/1b 八条 Track 已在 `EnglandLobster/w1-integrate` 合入；§17 按当前实现登记为 `脚本`，没有 `真实运行`。全部 W1 特性默认关闭；`county-town-2024-v1` 已通过 `definition-audit-v2` 并在脚本测试中初始化。此前 W0 六条 Track 合入时只把通过脚本门禁的 W0 行标为 `脚本`，真实运行结论留待第 9 节 3 种子收尾跑）。
+最近更新：2026-12-10（W2b 三大块合入并接到居民入口，`county-town-2024-v2b` 发布，§19 全部为 `脚本`；W2a 真跑 5 项 P1 已修，见 §20。此前：2026-12-09，W1 Wave 1a/1b 八条 Track 已在 `EnglandLobster/w1-integrate` 合入；§17 按当前实现登记为 `脚本`，没有 `真实运行`。全部 W1 特性默认关闭；`county-town-2024-v1` 已通过 `definition-audit-v2` 并在脚本测试中初始化。此前 W0 六条 Track 合入时只把通过脚本门禁的 W0 行标为 `脚本`，真实运行结论留待第 9 节 3 种子收尾跑）。
 
 "镇 C"指 `society-12-2026-11-29`：12 人起、deepseek-v4-1-flash、开着本表大部分开关（不含 `--resident-spending`），跑了 1.77 个模拟日、259 次机会。
 
@@ -413,32 +413,58 @@ v0 / 县城 v1 回放字节不变。本表证据一律是 `脚本`（机制测�
 | `interrupt-filter-v1` 唤醒过滤     | ◐    | `w2.interruptFilter`   | 脚本 | 睡眠期间只有本人例外名单与封闭紧急类别可唤醒，其余消息不丢、醒后成批投递；例外名单从既往家庭关系起步，代码不读正文分类；策略缺省时投递路径逐字节不变                                                                                                                                                                                                   |
 | `journal-group-commit-v1` 组提交   | ◐    | `w2.journalPolicy`     | 脚本 | 组提交已落地：一次时间推进或一个工具调用窗口内的提交共用一次 fsync，回执在组落盘后返回；新镇在 manifest 记 `journalPolicy`，旧镇逐提交字节与崩溃窗口不变。实测 N=1000 的 fsync 从 149,810 降到 474（316×）；S2-Part2 合入后引擎 4.06×、推进 7.34×、创世重放 7.80×，规模门槛达成；大镇指数 1.35（目标 1.3）与 N=3000 全日 57.4 min（目标 45 min）未达成 |
 
-## 19. W2b Wave 0 预置
+## 19. W2b（`county-town-2024-v2b`）
 
-W2b Wave 0 只冻结 19 键的契约、事件、端口、接缝、`packages/knowledge` 骨架与金样镇 v3 夹具，不实现
-任何特性。全部键默认关闭；未显式启用的镇，v0、县城 v1/v2、镇 F/G、金样镇 v2 的回放/工具表/manifest
-字节不变。本表证据列一律为 `—`，没有 `脚本` 或 `真实运行`。
+W2b 三大块已合入，19 键与商业最大自由两项都已实现并接到居民入口：`init --profile county-v2b` 建的镇
+由定义的 `w2b` 条款开启全部键（`--no-contact-book` 建配对对照臂：只少通讯录与引荐），居民用
+`town feature <op>`（原生驱动）或 `feature.invoke` 执行；`feature list` 列出本镇启用的全部操作。
+证据全部是 `脚本`：`w2bCountyV2bTown.test.ts` 在 150 人县城逐项执行每个居民动作，每一步核对
+“持有的钱 = 货币总量”、货物只在持有者之间移动，从创世重放到实时态摘要相同，`observation-facts-v4`
+未翻译 0、未归属 0；`countyV2bAudits.test.ts` 证明 `definition-audit-v2/v3` 0 error、IN1–IN3、T5–T9
+全过。**没有任何一行是 `真实运行`**：还没有真实模型在 v2b 镇里跑过。未开启的镇（v0、县城 v1/v2、
+镇 F/G、金样镇 v2）`state.w2b` 缺省、工具表与 manifest 字节不变。
 
-| 特性                                    | 状态 | 开关                   | 证据 | 说明                                         |
-| --------------------------------------- | ---- | ---------------------- | ---- | -------------------------------------------- |
-| `public-statistics-v1` 公共统计发布     | ○    | `w2b.statistics`       | —    | 仅冻结发布契约、五部门两套账、抑制与价格篮子 |
-| `society-report-v1` 月度社会报告        | ○    | `w2b.societyReport`    | —    | 仅冻结七节 id；读侧不回流                    |
-| `hazard-physics-v1` 危险物理            | ○    | `w2b.hazard`           | —    | 仅冻结危险率定律族、严重度分档与外部冲击声明 |
-| `loss-facts-v1` 损失事实                | ○    | `w2b.loss`             | —    | 仅冻结损失原因闭集与守恒分录形状             |
-| `outside-insurance-v1` 外部保险口岸     | ○    | `w2b.insurance`        | —    | 仅冻结直保/超赔报价、敞口、理赔与 IN1–IN3    |
-| `escrow-adjudicator-v1` 托管裁决        | ○    | `w2b.adjudication`     | —    | 仅冻结条款与流程状态；执行器留给 E1          |
-| `attestations-v1` 证明                  | ○    | `w2b.attestations`     | —    | 仅冻结极性、事实引用、撤销与回复形状         |
-| `condition-sources-v2` 条件来源 v2      | ○    | `w2b.conditionSources` | —    | 仅冻结来源闭集；v1 不动                      |
-| `scoped-visibility-v1` 成员作用域可见性 | ○    | `w2b.visibility`       | —    | 仅冻结第三种可见性与读取时刻判定             |
-| `research-trials-v1` 研发试验           | ○    | `w2b.research`         | —    | 仅冻结试验设定与 T5–T9 规则 id               |
-| `invention-registry-v1` 发明登记        | ○    | `w2b.invention`        | —    | `packages/knowledge` 契约；首期只开配方变体  |
-| `craft-mastery-v1` 手艺熟练度           | ○    | `w2b.mastery`          | —    | 仅冻结读数、档底与月定律参数                 |
-| `knowledge-transfer-v1` 知识传递        | ○    | `w2b.transfer`         | —    | 仅冻结副本与保真度参数                       |
-| `regenerating-stock-v1` 再生公地        | ○    | `w2b.commons`          | —    | 仅冻结再生定律、自然存量与勘测               |
-| `metered-access-v1` 计量准入            | ○    | `w2b.meteredAccess`    | —    | 仅冻结许可、配额、费用与保证金               |
-| `contact-book-v1` 通讯录                | ○    | `w2b.contacts`         | —    | 仅冻结来路闭集与柜台入口                     |
-| `introductions-v1` 引荐                 | ○    | `w2b.introductions`    | —    | 仅冻结引荐与双方接受                         |
-| `place-notices-v1` 场所告示             | ○    | `w2b.notices`          | —    | 仅冻结在场发读、到期与撤下留痕               |
-| `encounter-recall-v1` 相遇记忆          | ○    | `w2b.encounters`       | —    | 仅冻结本人片段；只含次数与日期               |
+周期性结算（危险率日结、统计月发布、熟练度月结、公地按日再生）由已实现的处理器完成，但运行时还没有
+按节拍自动调用：公地在每次采伐时按距上次结算的整天数补算再生；其余三项要由节拍接线后才会在活镇里自动
+发生。
 
-W2b-1 收口时另记 `county-town-2024-v2b1` 快照行，W2b-2 收口时记 `county-town-2024-v2b`；两者都只由集成者发布。
+| 特性                                    | 状态 | 开关                       | 证据 | 说明                                                                                                                                        |
+| --------------------------------------- | ---- | -------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public-statistics-v1` 公共统计发布     | ◐    | `w2b.statistics`           | 脚本 | 五部门两套账、按 k 抑制与追加抑制、固定篮子价格指数、发布不可变；发布事实入回放前核对恒等式。活镇尚无月发布节拍                             |
+| `society-report-v1` 月度社会报告        | ◐    | `w2b.information`          | 脚本 | 七节固定顺序，特性关闭如实写 `feature-off`；只读已提交事实，不回流                                                                          |
+| `hazard-physics-v1` 危险物理            | ◐    | `w2b.hazard`               | 脚本 | 有界单调危险率、独立命中与严重度抽签、分段结算与一次结算逐字节相等。活镇尚无日结节拍                                                        |
+| `loss-facts-v1` 损失事实                | ◐    | `w2b.loss`                 | 脚本 | 火灾/工伤损失按重置价估值，毁损库存拆成灰烬与废料并逐项守恒（v2b 定义加了“废料”品）                                                         |
+| `outside-insurance-v1` 外部保险口岸     | ◐    | `w2b.insurance`            | 脚本 | `insurance.buy` 按最差状态定价、保费经口岸出境；`insurance.claim` 只认已提交损失事实，拒赔也是提交事实；IN1–IN3 建镇体检通过                |
+| `escrow-adjudicator-v1` 托管裁决        | ◐    | `w2b.adjudication`         | 脚本 | 双方同条款同意才开庭；托管金在开庭事实中离开流通、执行时恰好返回一次；听证期后裁决、上诉期后执行，费用从托管中扣                            |
+| `attestations-v1` 证明                  | ◐    | `w2b.information`          | 脚本 | 签发/回复/撤销；负面陈述必须引用已提交事实，引用在签发时解析；不给计数、总分或排名                                                          |
+| `condition-sources-v2` 条件来源 v2      | ◐    | `w2b.information`          | 脚本 | 来源闭集；被抑制或缺失的统计格永不满足条件，撤销的证明解析为 `revoked`                                                                      |
+| `scoped-visibility-v1` 成员作用域可见性 | ◐    | `w2b.information`          | 脚本 | 读取时按当时成员资格判定，离开即失去后续读取；成员作用域与证明不能当公共资格                                                                |
+| `research-trials-v1` 研发试验           | ◐    | `w2b.researchTrials`       | 脚本 | `research.start/complete`：按定义组合定律求值，投入出库、产出入库；T5–T9 在 v2b 研究条款上全过                                              |
+| `invention-registry-v1` 发明登记        | ◐    | `w2b.information`          | 脚本 | `invention.register`：内容寻址、T1/T2 审查先于收费（被拒不收钱）、登记费是平衡转账进国库                                                    |
+| `craft-mastery-v1` 手艺熟练度           | ◐    | `w2b.craftMastery`         | 脚本 | 月衰减到档底、维持与增益、晋档不降档；活镇尚无月结节拍                                                                                      |
+| `knowledge-transfer-v1` 知识传递        | ◐    | `w2b.knowledgeTransfer`    | 脚本 | `knowledge.teach/license` 双方同意；教学偏差按事件一次抽定并写入事件，许可是精确副本；学费是平衡转账                                        |
+| `regenerating-stock-v1` 再生公地        | ◐    | `w2b.regeneratingStock`    | 脚本 | v2b 公有林地 400 容量；`commons.harvest` 先按整天补算再生、再按努力采伐，临界值以下崩塌；木材从存量进背包，守恒                             |
+| `metered-access-v1` 计量准入            | ◐    | `w2b.meteredAccess`        | 脚本 | `commons.license` 记许可与配额；每次采伐记计量事实，超额只记录不处罚。本定义许可费为 0、押金不冻结余额                                      |
+| `contact-book-v1` 通讯录                | ◐    | `w2b.information`          | 脚本 | 开局通讯录 = 本户家人 + 同雇主同事；约 8% 新来户只有本户；陌生人私信被拒并列出柜台/公开/当面三条兜底；关闭时无门禁                          |
+| `introductions-v1` 引荐                 | ◐    | `w2b.information`          | 脚本 | 引荐人须认识双方；双方都接受后才各加一条联系人                                                                                              |
+| `place-notices-v1` 场所告示             | ◐    | `w2b.information`          | 脚本 | 只能在所在地点发、读；到期不可读；场所控制人（无控制人时作者本人）撤下并留痕                                                                |
+| `encounter-recall-v1` 相遇记忆          | ◐    | `w2b.information`          | 脚本 | 本人片段只含次数与日期、有上限；活镇尚无产生相遇事实的接线                                                                                  |
+| 自定义场所业态 `custom-venue-v1`        | ◐    | `w2b.commerce.customVenue` | 脚本 | `venue.open/book`：业态名是居民写的自由文本，不进任何公式；座位数由地块面积推出，同一时段同一座位不能卖两次；付款给开设者或其企业           |
+| 套餐与会员次卡 `bundles-v1`             | ◐    | `w2b.commerce.bundles`     | 脚本 | `bundle.publish/buy`、`card.buy/redeem/refund`：货从卖方库存移给买方，钱是一笔平衡转账；次卡余额是卖方负债，超次/重放被拒，退款只退未用部分 |
+
+`county-town-2024-v2b` 快照：在 `county-town-2024-v2` 同规模同种子之上挂全部条款，`definition-audit-v2/v3`
+0 error（150/300 人、两臂）。
+
+## 20. W2a 真跑 P1 修复（2026-12-10）
+
+W2a 县城真实模型试跑（`county-town-2024-v2`）暴露的读侧与定义问题已修，各有回归测试；证据 `脚本`。
+
+| 问题                                                      | 现状                                                                                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 镇内柜台订单从事实流消失                                  | `ResidentCommerceCommitted` 同时按 W1 包装与商业事件读取，柜台订单进入 observation-facts-v1..v4，`insideTown` 与订单地点一致             |
+| `public-employment-share` 把私营雇员算成公共              | 部门先看企业成员身份，职业名只对无企业雇主的人起作用                                                                                     |
+| 公共招聘表含私营职业、医生在木匠铺打卡                    | 县城 v2/v2b 只有 6 个公共职业有公共席位；卫生院、两所学校、镇政府是可打卡的工作地点                                                      |
+| 镇外市场单品储备只有 1                                    | 每个池 400 单位（按参考价配货币），`amm-execution-v1` 在 county-v2/v2b 档开启，`maxCurrencyIn` 生效                                      |
+| `interrupt-filter-v1` 从未进入投递策略                    | 定义开启时建镇写入 `policy.interrupts.interruptFilter`（家人例外、身体阈值与照护为紧急来源），睡眠中陌生人消息成批延后、家人消息照常唤醒 |
+| `town feature` 不可达                                     | 原生 `town` 工具按本镇启用列表解析 `feature` 组与 `feature_invoke`；静态工具表、提示与 v0 镇字节不变                                     |
+| `brain-call-mix` 零时长窗口给天文数字；生产拒绝提示用错名 | 零时长返回 null；提示改为 `stocks.deposit`                                                                                               |

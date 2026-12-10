@@ -55,6 +55,8 @@ export const OPERATOR_OPTIONS = {
   courts: { type: 'boolean' },
   'town-archive': { type: 'boolean' },
   'balance-of-payments': { type: 'boolean' },
+  'contact-book': { type: 'boolean' },
+  'no-contact-book': { type: 'boolean' },
   infrastructure: { type: 'boolean' },
   'amm-twap': { type: 'boolean' },
   'external-trade-v2': { type: 'boolean' },

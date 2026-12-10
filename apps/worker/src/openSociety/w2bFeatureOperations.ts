@@ -150,11 +150,7 @@ const isPositive = (value: unknown): value is number =>
 const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const names = (value: unknown): readonly string[] | undefined =>
-  value === undefined
-    ? []
-    : Array.isArray(value) && value.every(isName)
-      ? (value)
-      : undefined;
+  value === undefined ? [] : Array.isArray(value) && value.every(isName) ? value : undefined;
 
 function command<T>(context: FeatureOperationContext, payload: T, actorId = context.actorId) {
   return {
@@ -232,7 +228,7 @@ function insuranceBuy(context: FeatureOperationContext): FeatureOperationOutcome
       severity: fire.severity.map((band) => ({
         band: band.band,
         weightPpm: band.weightPpm,
-        damageSharePpm: (shares)[band.band] ?? 1_000_000,
+        damageSharePpm: shares[band.band] ?? 1_000_000,
       })),
       ...(p['deductible'] === undefined ? {} : { deductible: p['deductible'] }),
     },
@@ -748,7 +744,7 @@ function commonsHarvest(context: FeatureOperationContext): FeatureOperationOutco
   const found = commonsBinding(context, context.payload['parcelId']);
   if (found === undefined) return refuse('feature-not-defined');
   const effort = context.payload['effort'] ?? 1;
-  if (!isPositive(effort) || (effort) > 24) return refuse('commons:effort');
+  if (!isPositive(effort) || effort > 24) return refuse('commons:effort');
   const at = context.state.world.clock.now;
   const commons = readW2bProjection(context.state.world)?.commons;
   const key = `${found.binding.parcelId}/${found.binding.commodity}`;

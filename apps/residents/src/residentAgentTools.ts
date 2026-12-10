@@ -324,6 +324,13 @@ export async function executeResidentAgentTool(
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
   if (call.name === TOWN_TOOL) return runTown(args, connection, invoke);
+  // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
+  if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
+    const operation = args.operation;
+    if (typeof operation !== 'string' || operation.trim() === '')
+      return refusal('feature-operation-required', { help: FEATURE_HELP_HINT });
+    return runFeature(operation.trim(), args.payload, connection, invoke);
+  }
   if (call.name === READ_GUIDE_TOOL) {
     const page = args.page ?? 'SKILL.md';
     const pages = residentAgentGuidePages(options.balanceOfPayments === true);
@@ -371,6 +378,8 @@ async function runTown(
   const command = commandOf(input.command);
   if (command === undefined)
     return text(false, 'town: "command" must be a string, e.g. "orders review".');
+  const feature = featurePath(command);
+  if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
     return text(false, 'town: "search" must be a string of words.');
   const parsed = parseTownCommand(command);
@@ -503,3 +512,138 @@ async function runCapability(
 }
 
 export { operationAtPath, operationNamed };
+
+/**
+ * The versioned mechanisms a town enabled (W1/W2a/W2b), reached as `town feature <operation>`.
+ * They are not static rows of the tree: which ones exist is a fact of the town, so the tree asks
+ * the town (`feature.invoke` with `list`) and a town that enabled none answers that it has none.
+ * The static tree, its help and the tools array stay exactly the same for every town.
+ */
+const FEATURE_CAPABILITY = 'feature.invoke';
+const FEATURE_GROUP = 'feature';
+const FEATURE_HELP_HINT = 'town {"command": "feature"} lists the operations this town enabled';
+const loose = (name: string) => name.toLowerCase().replace(/_/gu, '-');
+
+type FeaturePath = { readonly operation?: string; readonly help: boolean };
+
+/** `feature`, `town feature list`, `feature skill.practice --help`, `feature.invoke`… or undefined. */
+function featurePath(command: string): FeaturePath | undefined {
+  const words = command.trim().split(/\s+/u).filter(Boolean);
+  while (words[0]?.toLowerCase() === 'town') words.shift();
+  const first = words[0] === undefined ? undefined : loose(words[0]);
+  if (first !== FEATURE_GROUP && first !== 'feature.invoke' && first !== 'feature-invoke')
+    return undefined;
+  const rest = words.slice(1);
+  const help = rest.some((word) => ['help', '--help', '-h'].includes(word.toLowerCase()));
+  const operation = rest.find((word) => !['help', '--help', '-h'].includes(word.toLowerCase()));
+  return operation === undefined || operation === 'list' ? { help } : { operation, help };
+}
+
+type FeatureListing = {
+  readonly operations: readonly {
+    readonly name: string;
+    readonly description?: string;
+    readonly payload?: string;
+  }[];
+};
+
+async function featureListing(
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<FeatureListing | { readonly error: string }> {
+  try {
+    const result = await invoke(
+      { name: FEATURE_CAPABILITY, arguments: { operation: 'list' }, requestId: randomUUID() },
+      connection,
+    );
+    if (!isObject(result)) return { error: 'invalid-town-response' };
+    if (result.ok !== true)
+      return {
+        error: typeof result.error === 'string' ? result.error : 'feature-not-enabled',
+      };
+    const data = result.data;
+    return isObject(data) && Array.isArray(data.operations)
+      ? (data as FeatureListing)
+      : { error: 'invalid-town-response' };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'transport-error' };
+  }
+}
+
+const featureUsage = (entry: FeatureListing['operations'][number]) =>
+  `${entry.name} — ${entry.description ?? ''}${entry.payload === undefined ? '' : `\n    args: ${entry.payload}`}`;
+
+async function runFeatureCommand(
+  path: FeaturePath,
+  given: unknown,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<ResidentAgentToolOutcome> {
+  if (path.operation !== undefined && !path.help && given !== undefined)
+    return runFeature(path.operation, given, connection, invoke);
+  const listing = await featureListing(connection, invoke);
+  if ('error' in listing)
+    return text(
+      false,
+      `town: this town has no versioned mechanism to run (${listing.error}). Everything else is in the tree: town {}.`,
+    );
+  const usage = 'usage: town {"command": "feature <operation>", "args": {…}}';
+  if (path.operation === undefined)
+    return text(
+      true,
+      [
+        `feature — the versioned mechanisms this town enabled`,
+        usage,
+        '',
+        'operations:',
+        ...listing.operations.map((entry) => `  ${featureUsage(entry)}`),
+        '',
+        'An operation with "args" runs; "args" is the operation\'s payload object ({} when it takes none).',
+      ].join('\n'),
+    );
+  const entry = listing.operations.find((candidate) => candidate.name === path.operation);
+  if (entry === undefined)
+    return text(
+      false,
+      `town: feature has no operation named '${path.operation}' in this town.\n\n${usage}\n${listing.operations.map((candidate) => `  ${candidate.name}`).join('\n')}`,
+    );
+  return text(
+    true,
+    `usage: town {"command": "feature ${entry.name}", "args": ${entry.payload ?? '{…}'}}\n\n${entry.description ?? ''}\n\nTo run it with no arguments: town ${JSON.stringify({ command: `feature ${entry.name}`, args: {} })}`,
+  );
+}
+
+/** Run one operation through the town's `feature.invoke`; its payload travels as JSON text. */
+async function runFeature(
+  operation: string,
+  payload: unknown,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<ResidentAgentToolOutcome> {
+  let json: string | undefined;
+  if (payload === undefined) json = undefined;
+  else if (typeof payload === 'string') json = payload;
+  else if (isObject(payload)) json = JSON.stringify(payload);
+  else return refusal('feature-payload-must-be-an-object', { help: FEATURE_HELP_HINT });
+  const args = { operation, ...(json === undefined ? {} : { payload: json }) };
+  const reached = { capability: FEATURE_CAPABILITY, arguments: args };
+  try {
+    const result = await invoke(
+      { name: FEATURE_CAPABILITY, arguments: args, requestId: randomUUID() },
+      connection,
+    );
+    if (!isObject(result)) throw new Error('invalid-town-response');
+    return {
+      ...reached,
+      ok: result.ok === true,
+      content: JSON.stringify(residentCliResult(FEATURE_CAPABILITY, result, 'function')),
+    };
+  } catch (error) {
+    return {
+      ...refusal(error instanceof Error ? error.message : 'transport-error', {
+        outcome: 'unknown-check-before-retrying',
+      }),
+      ...reached,
+    };
+  }
+}

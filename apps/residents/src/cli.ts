@@ -63,6 +63,8 @@ const INIT_ONLY_OPTIONS = [
   'courts',
   'town-archive',
   'balance-of-payments',
+  'contact-book',
+  'no-contact-book',
   'infrastructure',
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
   ...PHASE_B_FLAGS.map(([flag]) => flag),

@@ -68,8 +68,18 @@ export function foundingManifest(values: OperatorValues): OpenSocietyManifest {
       : undefined;
   // Only a definition that declares `w1.auditGate` is gated; v0 and old profiles pass through.
   if (definition !== undefined) assertDefinitionAuditGate(definition);
+  if (values['contact-book'] && values['no-contact-book'])
+    throw new Error('contact-book-and-no-contact-book-conflict');
+  const contactBook = values['no-contact-book']
+    ? { contactBook: false }
+    : values['contact-book']
+      ? { contactBook: true }
+      : {};
+  if (Object.keys(contactBook).length > 0 && values.profile !== 'county-v2b')
+    throw new Error('contact-book-option-requires-county-v2b');
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
+    ...contactBook,
     ...(definition === undefined
       ? {
           count: integer(values.count ?? '3', 1, OPEN_SOCIETY_MAX_RESIDENTS),

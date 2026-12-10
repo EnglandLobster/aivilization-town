@@ -12,7 +12,7 @@ import { openOperatorRuntime } from './runtime';
 export const initCommand: OperatorCommand = {
   name: 'init',
   help: [
-    '  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1 | town-v2 (every phase A safeguard, one district; --districts 2+ adds transit) | county-v2 (the county-town-2024-v2 definition: four chains, 24 opening firms with leases and contracts; its w1/w2 clauses enable those mechanisms, count 150 or 300)]',
+    '  init    --root DIR --count 3 (1-2000; one district per 40 residents) --initialization settled|newcomers [--profile town-v1 (default) | town-interdependent-v1 | town-v2 (every phase A safeguard, one district; --districts 2+ adds transit) | county-v2 (the county-town-2024-v2 definition: four chains, 24 opening firms with leases and contracts; its w1/w2 clauses enable those mechanisms, count 150 or 300) | county-v2b (county-v2 with every W2b clause and the commercial-freedom clause; --no-contact-book founds the paired control arm, --contact-book the treatment, which is the default)]',
     '          [--seed STRING (a founding seed; the same seed and inputs found the same town, omitted keeps open-residents-v1)]',
     '          [--definition FILE.json (found the town from a town definition, see definition below; absent is aivilization-v0.',
     '          The definition decides what the town is; flags may only choose what it leaves open, and a contradiction is',

@@ -13,6 +13,18 @@ import { W3_CADENCE_REGISTRY, dueW3Cadences, liveCadencesEnabled } from './w3Cad
 import { applyW3StateEvent, initialW3State, registeredW3StateFamilies } from './w3StateAppliers';
 import { W3_CITY_OPERATION_NAMES, W3_OPERATION_NAMES } from './w3FeatureOperations';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
+import { FEATURE_OPERATIONS, featureOperationNames } from './featureCommandTool';
+import {
+  W3_CITY_FEATURE_OPERATION_KEYS,
+  W3_FEATURE_OPERATIONS,
+  W3_INSTITUTION_FEATURE_OPERATION_KEYS,
+  W3_PROPERTY_FEATURE_OPERATION_KEYS,
+} from './w3OperationCatalog';
+import {
+  createW3PortBindings,
+  createW3PortDoubles,
+  createWorldProjection,
+} from '@aivilization/world';
 
 describe('W3 registry and seams', () => {
   test('the registry has exactly 20 W3 rows, all off, with unique keys and fragments', () => {
@@ -68,5 +80,52 @@ describe('W3 registry and seams', () => {
     expect(W3_OPERATION_NAMES).toEqual(expect.arrayContaining([...W3_CITY_OPERATION_NAMES]));
     // The v0 tool table is pinned elsewhere; here we only prove the W3 tables add no direct tool.
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W3_OPERATION_NAMES.includes(tool.name))).toBe(false);
+  });
+
+  test('W3.F: one catalog lists every block operation once, with its key, description and payload', () => {
+    const tables = [
+      W3_INSTITUTION_FEATURE_OPERATION_KEYS,
+      W3_PROPERTY_FEATURE_OPERATION_KEYS,
+      W3_CITY_FEATURE_OPERATION_KEYS,
+    ];
+    const names = tables.flatMap((table) => Object.keys(table));
+    expect(names).toHaveLength(82);
+    expect(new Set(names).size).toBe(names.length);
+    expect(W3_FEATURE_OPERATIONS.map((entry) => entry.name)).toEqual(names);
+    for (const entry of W3_FEATURE_OPERATIONS) {
+      expect((W3_FEATURE_KEYS as readonly string[]).includes(entry.feature), entry.name).toBe(true);
+      expect(entry.description.length, entry.name).toBeGreaterThan(0);
+      expect(entry.payload?.startsWith('{'), entry.name).toBe(true);
+    }
+    // The shared entry carries them once, after every earlier operation; names stay unique.
+    const shared = FEATURE_OPERATIONS.map((entry) => entry.name);
+    expect(new Set(shared).size).toBe(shared.length);
+    expect(shared.slice(-names.length)).toEqual(names);
+    // A town that enabled nothing still sees the four baseline names (v0 tool table unchanged).
+    expect(featureOperationNames([])).toEqual([
+      'standing-order.set',
+      'pledge.register',
+      'port.trade',
+      'attributes.reveal',
+    ]);
+  });
+
+  test('W3.F: the real port bindings answer every port the doubles answer', () => {
+    const projection = createWorldProjection({ agents: [], clock: { now: 0, tickDurationMs: 1 } });
+    const real = createW3PortBindings(projection, COUNTY_TOWN_2024_V3_DEFINITION);
+    const doubles = createW3PortDoubles();
+    expect(Object.keys(real).sort()).toEqual(Object.keys(doubles).sort());
+    // An empty town: no custody, no auction, no case, no property, dedicated empty land fund.
+    expect(real.custody.exists('custody:case:x')).toBe(false);
+    expect(real.auction.readingFor('auction:x')).toBeUndefined();
+    expect(real.insolvency.statusOf('case-x')).toBeUndefined();
+    expect(real.property.holderOf('property:use-right:x')).toBeUndefined();
+    expect(real.landFund.balanceOf()).toBe(0);
+    expect(real.landFund.isDedicated()).toBe(true);
+    expect(real.constitution.currentComponentIds()).toContain('office-mayor');
+    expect(real.composite.check({ specification: {} as never })).toEqual({
+      executable: false,
+      ruleId: 'T2',
+    });
   });
 });

@@ -163,6 +163,13 @@ export function classifyBoundaryAccount(input: {
     reason.includes('remittance')
   )
     return 'transfers';
+  // W3 (W3.F): an in-town non-resident's wage leaves and its rent comes in as a service; outside
+  // bond subscriptions, payments to outside holders and the upper level's receivership advances
+  // have no financial-account line in this closed set, so they are booked as transfers (named
+  // limitation until a financial account exists).
+  if (reason.includes('nonresident-compensation') || reason.includes('nonresident-rent'))
+    return 'services';
+  if (reason.includes('public-debt')) return 'transfers';
   if (
     reason.includes('medical') ||
     reason.includes('care') ||

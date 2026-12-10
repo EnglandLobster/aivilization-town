@@ -355,6 +355,8 @@ describe('county-town-2024-v2b', () => {
       const facts = readObservationFactsV4(t.root);
       expect(facts.stream.untranslated).toMatchObject({ total: 0 });
       expect(facts.context.unattributed).toEqual([]);
+      // The escrow left circulation at opening and came back at enforcement inside this window.
+      expect(facts.context.moneyFlow.conservation.reconciled).toBe(true);
       const kinds = new Set(facts.stream.facts.map((fact) => fact.kind));
       expect(kinds.size).toBeGreaterThan(5);
     } finally {

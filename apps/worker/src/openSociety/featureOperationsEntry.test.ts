@@ -16,6 +16,7 @@ import { FEATURE_OPERATIONS } from './featureCommandTool';
 import { BATCH4_FEATURE_OPERATIONS } from './featureOperations';
 import { interruptPreferencesOf } from './interrupts/interruptFilter';
 import { digest } from './journal';
+import { W2B_FEATURE_OPERATION_KEYS } from './w2bFeatureOperations';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
 
@@ -69,8 +70,10 @@ describe('batch-4 feature operations', () => {
       const listed = (
         runtime.context(OWNER) as { features?: { operations?: { name: string }[] } }
       ).features?.operations?.map((operation) => operation.name);
-      // county-v2 enables every mechanism, so the town lists the whole registry.
-      expect(listed).toEqual(names);
+      // county-v2 enables every W1/W2a mechanism, so the town lists that whole part of the
+      // registry; the W2b operations appear only in a county-v2b town.
+      const w2b = new Set(Object.keys(W2B_FEATURE_OPERATION_KEYS));
+      expect(listed).toEqual(names.filter((name) => !w2b.has(name)));
       for (const operation of BATCH4_FEATURE_OPERATIONS) {
         const result = runtime.invoke(OTHER, {
           name: 'feature.invoke',

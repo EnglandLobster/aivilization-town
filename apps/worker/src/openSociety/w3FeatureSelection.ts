@@ -9,7 +9,10 @@ import type { TownDefinition } from '@aivilization/world';
 import { W3_FEATURE_KEYS, type W3FeatureKey } from './featureRegistry';
 
 /** The information-side keys the worker folds in `w3StateAppliers.ts`. */
-export const W3_STATE_FEATURE_KEYS: readonly W3FeatureKey[] = ['subscriptions-v1'];
+export const W3_STATE_FEATURE_KEYS: readonly W3FeatureKey[] = [
+  'subscriptions-v1',
+  'functional-districts-v1',
+];
 
 /** The keys a definition's `w3` clauses enable, in registry order. */
 export function enabledW3FeaturesOfDefinition(

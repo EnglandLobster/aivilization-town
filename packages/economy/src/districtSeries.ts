@@ -88,3 +88,116 @@ export function assertDistrictSeriesPublication(publication: DistrictSeriesPubli
       throw new Error('invalid-district-series:small-cell-not-suppressed');
   }
 }
+
+/**
+ * One committed rent fact a district series reads: an opening-slice lease or a later committed
+ * rent. A rent is money per month for a floor area; the series reads the rent per square metre so
+ * a large and a small unit compare. There is no land-price score anywhere on the write side.
+ */
+export type DistrictRentFact = {
+  readonly factId: string;
+  readonly districtId: string;
+  readonly placeId: string;
+  readonly monthlyRent: number;
+  readonly floorAreaM2: number;
+  readonly at: number;
+  readonly source: 'opening-slice' | 'committed';
+};
+
+/** Throws `invalid-district-rent-fact:<detail>`. */
+export function assertDistrictRentFact(fact: DistrictRentFact): void {
+  if (!isRecord(fact)) throw new Error('invalid-district-rent-fact:shape');
+  if (!isName(fact.factId) || !isName(fact.districtId) || !isName(fact.placeId))
+    throw new Error('invalid-district-rent-fact:identity');
+  if (!isAmount(fact.monthlyRent) || fact.monthlyRent <= 0)
+    throw new Error('invalid-district-rent-fact:rent');
+  if (!isAmount(fact.floorAreaM2) || fact.floorAreaM2 <= 0)
+    throw new Error('invalid-district-rent-fact:area');
+  if (!isCount(fact.at)) throw new Error('invalid-district-rent-fact:at');
+  if (fact.source !== 'opening-slice' && fact.source !== 'committed')
+    throw new Error('invalid-district-rent-fact:source');
+}
+
+/** The committed samples of one period, per district. */
+export type DistrictSeriesSamples = {
+  /** Rent per square metre per month of every rent fact in force in the period. */
+  readonly rentPerM2: Readonly<Record<string, readonly number[]>>;
+  /** The amounts of the period's committed receipts by actors located in the district. */
+  readonly turnover: Readonly<Record<string, readonly number[]>>;
+  /** Cross-district trips that started in the district. */
+  readonly commuteTrips: Readonly<Record<string, number>>;
+  /** Non-residents employed by an employer located in the district. */
+  readonly nonresidentLabor: Readonly<Record<string, number>>;
+};
+
+const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length === 0) return 0;
+  return sorted.length % 2 === 1
+    ? sorted[middle]!
+    : Math.round(((sorted[middle - 1]! + sorted[middle]!) / 2) * 100) / 100;
+};
+
+const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+
+/**
+ * Builds one period's publication from committed samples: rent median per square metre, total
+ * turnover, commute trips and the non-resident labour force, one frame per district and series. A
+ * cell below k is suppressed and carries no value (0), exactly as the town-wide method does.
+ */
+export function planDistrictSeriesPublication(input: {
+  readonly publicationId: string;
+  readonly period: string;
+  readonly districtIds: readonly string[];
+  readonly suppressionThresholdK: number;
+  readonly samples: DistrictSeriesSamples;
+}): DistrictSeriesPublication {
+  const k = input.suppressionThresholdK;
+  const frames: DistrictSeriesFrame[] = [];
+  const frame = (
+    seriesId: DistrictSeriesId,
+    districtId: string,
+    value: number,
+    sampleSize: number,
+  ): DistrictSeriesFrame => ({
+    version: DISTRICT_SERIES_VERSION,
+    seriesId,
+    districtId,
+    period: input.period,
+    value: sampleSize < k ? 0 : value,
+    suppressed: sampleSize < k,
+    sampleSize,
+  });
+  for (const districtId of input.districtIds) {
+    const rents = input.samples.rentPerM2[districtId] ?? [];
+    frames.push(frame('district-rent-median', districtId, median(rents), rents.length));
+    const receipts = input.samples.turnover[districtId] ?? [];
+    frames.push(
+      frame(
+        'district-turnover',
+        districtId,
+        roundMoney(receipts.reduce((sum, amount) => sum + amount, 0)),
+        receipts.length,
+      ),
+    );
+    const trips = input.samples.commuteTrips[districtId] ?? 0;
+    frames.push(frame('commute-trips', districtId, trips, trips));
+    const labor = input.samples.nonresidentLabor[districtId] ?? 0;
+    frames.push(frame('nonresident-labor', districtId, labor, labor));
+  }
+  const publication: DistrictSeriesPublication = {
+    version: DISTRICT_SERIES_VERSION,
+    publicationId: input.publicationId,
+    period: input.period,
+    frames,
+    suppressionThresholdK: k,
+  };
+  assertDistrictSeriesPublication(publication);
+  return publication;
+}
+
+/** The rent per square metre of one fact, rounded to cents. */
+export function rentPerSquareMetre(fact: DistrictRentFact): number {
+  return roundMoney(fact.monthlyRent / fact.floorAreaM2);
+}

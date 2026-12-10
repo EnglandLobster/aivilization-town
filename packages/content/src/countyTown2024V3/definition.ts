@@ -16,6 +16,32 @@ export const COUNTY_V3_DEFINITION_ID = 'county-town-2024-v3';
 
 export type CountyV3Size = CountyV2Size;
 
+/**
+ * The v2 opening wrote each household's flat-rate connection at its own price; the district law the
+ * v3 part adds publishes one tariff that every account pays (W2a D16). The v3 network terms carry
+ * the published flat price on every flat-rate connection; meters, assets and the rationing order are
+ * the v2 terms unchanged.
+ */
+function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'> {
+  const w2 = base.w2;
+  const tariffs = COUNTY_V3_W3.districts.utilityLaw.tariffs;
+  if (w2 === undefined) return {};
+  return {
+    w2: {
+      ...w2,
+      utilityNetwork: {
+        ...w2.utilityNetwork,
+        connections: w2.utilityNetwork.connections.map((connection) => {
+          const tariff = tariffs.find((entry) => entry.carrier === connection.carrier);
+          return connection.mode === 'flat-rate' && tariff !== undefined
+            ? { ...connection, monthlyPrice: tariff.flatMonthlyPrice }
+            : connection;
+        }),
+      },
+    },
+  };
+}
+
 /** The v3 definition for one opening: v2b plus the W3 part. */
 export function countyTownV3DefinitionFor(
   n: CountyV3Size,
@@ -24,7 +50,7 @@ export function countyTownV3DefinitionFor(
   const base = countyTownV2bDefinitionFor(n, seed);
   const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
   const id = `${COUNTY_V3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
-  return deepFreeze({ ...base, id, w3: COUNTY_V3_W3 });
+  return deepFreeze({ ...base, id, ...publishedTariffNetwork(base), w3: COUNTY_V3_W3 });
 }
 
 /** The canonical slice: N=150, default seed. */

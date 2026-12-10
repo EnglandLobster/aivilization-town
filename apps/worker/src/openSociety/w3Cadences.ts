@@ -7,15 +7,15 @@
  * cadences the blocks will fill. A cadence only enumerates boundaries and calls the owning domain
  * decision; it never carries a formula.
  *
- * Block Ⅰ implements `debt-service` and `insolvency-deadline`; they produce facts only in a town
- * whose manifest enables the scheduler and whose committed state holds public debt or a case, so
- * every legacy town replays byte-for-byte as before. A block fills its entry and its decision; it
- * does not add a second registry or a second runtime call point.
+ * Blocks Ⅰ–Ⅲ implement every entry. They produce facts only in a town whose manifest enables the
+ * scheduler and the owning key, so every legacy town replays byte-for-byte as before. A block fills
+ * its entry and its decision; it does not add a second registry or a second runtime call point.
  */
 import type { WorldEvent } from '@aivilization/world';
 import { advanceBlockIICadences } from './property/cadences';
 import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from './types';
+import { advanceW3CityCadences } from './city/cadences';
 import {
   advanceDebtServiceCadence,
   advanceInsolvencyDeadlineCadence,
@@ -51,7 +51,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Publish the monthly statistics with their lag (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'mastery-month-end',
@@ -67,7 +67,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'continuous',
     boundary: 'commit',
     description: 'Record a bounded encounter when two residents share a place (W2b base debt).',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'debt-service',
@@ -108,7 +108,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'day',
     boundary: 'midnight',
     description: 'Settle one diffusion day as the same sequence of segment settlements.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'transit-departure',
@@ -116,7 +116,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'continuous',
     boundary: 'commit',
     description: 'Depart a cross-district line when its headway boundary is reached.',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'district-series-month-end',
@@ -124,7 +124,7 @@ export const W3_CADENCE_REGISTRY = [
     period: 'month',
     boundary: 'month-start',
     description: 'Publish the monthly district series with k suppression.',
-    implemented: false,
+    implemented: true,
   },
 ] as const satisfies readonly W3CadenceEntry[];
 
@@ -152,10 +152,12 @@ export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffe
   // and contiguously after the committed one and a later block sees an earlier block's facts.
   // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines.
   // Block Ⅱ: hazard day-end, mastery month-end, mortgage instalments, patent and sign expiry.
+  // Block Ⅲ (city): transit departures, diffusion, statistics and district series, encounters.
   const blocks: readonly ((input: W3CadenceAdvanceInput) => readonly WorldEvent[])[] = [
     (step) => advanceDebtServiceCadence(step)?.worldEvents ?? [],
     (step) => advanceInsolvencyDeadlineCadence(step)?.worldEvents ?? [],
     (step) => advanceBlockIICadences(step).events,
+    (step) => advanceW3CityCadences(step)?.worldEvents ?? [],
   ];
   const merged: WorldEvent[] = [];
   let state = input.state;

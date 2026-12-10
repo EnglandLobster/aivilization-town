@@ -48,3 +48,4 @@ export * from './lossFactsBook';
 export * from './composite';
 export * from './compositeLaw';
 export * from './constructionLedger';
+export * from './transport';

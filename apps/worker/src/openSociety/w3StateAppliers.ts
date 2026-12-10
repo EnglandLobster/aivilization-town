@@ -13,9 +13,13 @@
 import type { WorldEvent } from '@aivilization/world';
 import type { OpenSocietyManifest } from './types';
 import { W3_STATE_FEATURE_KEYS } from './w3FeatureSelection';
+import { applyCityLedgerStateEvent, applySubscriptionsStateEvent } from './city/cityState';
 
-/** The information-side families the worker folds (block Ⅲ registers subscriptions). */
-export const W3_STATE_FAMILIES = ['subscriptions'] as const;
+/**
+ * The information-side families the worker folds (block Ⅲ registers subscriptions and the city
+ * ledger the live statistics cadence publishes from).
+ */
+export const W3_STATE_FAMILIES = ['subscriptions', 'cityLedger'] as const;
 export type W3StateFamily = (typeof W3_STATE_FAMILIES)[number];
 
 /** One family's own fold; the shape is owned by the family module, not by this registry. */
@@ -65,3 +69,7 @@ export function initialW3State(manifest: OpenSocietyManifest): OpenSocietyW3Stat
     return undefined;
   return { families: {} };
 }
+
+// Block Ⅲ's two families register once, when `state.ts` imports this registry (no other call point).
+registerW3StateApplier('subscriptions', applySubscriptionsStateEvent);
+registerW3StateApplier('cityLedger', applyCityLedgerStateEvent);

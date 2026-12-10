@@ -12,6 +12,8 @@
  * Wave 0 freezes the cohort, the access and the conditions with structural validators only.
  */
 
+import { createSeededRandom } from '@aivilization/sim-core';
+
 export const MIGRANT_LABOR_VERSION = 'migrant-labor-v1' as const;
 export type MigrantLaborVersion = typeof MIGRANT_LABOR_VERSION;
 
@@ -24,6 +26,8 @@ export type MigrantPotentialCohort = {
   readonly ageRange: { readonly minimumDays: number; readonly maximumDays: number };
   /** The definition's daily cap on light-session considerations (brain-cost fuse). */
   readonly dailyConsiderationCap: number;
+  /** Where an arriving migrant first stands (absent: the town gateway the caller names). */
+  readonly arrivalPlaceId?: string;
 };
 
 /** The in-town non-resident identity; the boundary wallet is the only money it holds. */
@@ -96,6 +100,8 @@ export function assertMigrantPotentialCohort(cohort: MigrantPotentialCohort): vo
     throw new Error('invalid-migrant-cohort:age-range');
   if (!isCount(cohort.dailyConsiderationCap) || cohort.dailyConsiderationCap === 0)
     throw new Error('invalid-migrant-cohort:cap');
+  if (cohort.arrivalPlaceId !== undefined && !isName(cohort.arrivalPlaceId))
+    throw new Error('invalid-migrant-cohort:arrival-place');
 }
 
 /** Throws `invalid-migrant-access:<detail>`; a non-resident never counts or votes. */
@@ -158,4 +164,102 @@ export function meetsNaturalizationConditions(
     claim.employedDays >= conditions.minimumEmployedDays &&
     claim.arrearsDays <= conditions.maximumArrearsDays
   );
+}
+
+/** One potential migrant drawn from the cohort: definition data plus a seeded draw, never a pick. */
+export type MigrantCandidate = {
+  readonly visitorId: string;
+  readonly cohortId: string;
+  readonly index: number;
+  readonly occupation: string;
+  readonly savings: number;
+  readonly ageDays: number;
+  readonly walletId: string;
+};
+
+/**
+ * The cohort's candidate at one index. The draw depends only on the cohort seed and the index, so a
+ * replay and every reader see the same person; the code never decides whether they come.
+ */
+export function migrantCandidate(cohort: MigrantPotentialCohort, index: number): MigrantCandidate {
+  if (!Number.isSafeInteger(index) || index < 0) throw new Error('migrant-candidate:index');
+  const rng = createSeededRandom(`${cohort.seed}:${cohort.cohortId}:${index}`);
+  const occupation = cohort.occupations[Math.floor(rng.nextFloat() * cohort.occupations.length)]!;
+  const savings =
+    Math.round(
+      (cohort.savingsRange.minimum +
+        rng.nextFloat() * (cohort.savingsRange.maximum - cohort.savingsRange.minimum)) *
+        100,
+    ) / 100;
+  const ageDays = Math.floor(
+    cohort.ageRange.minimumDays +
+      rng.nextFloat() * (cohort.ageRange.maximumDays - cohort.ageRange.minimumDays),
+  );
+  const visitorId = `${cohort.cohortId}-${String(index + 1).padStart(4, '0')}`;
+  return {
+    visitorId,
+    cohortId: cohort.cohortId,
+    index,
+    occupation,
+    savings,
+    ageDays,
+    walletId: `wallet:${visitorId}`,
+  };
+}
+
+/** The candidate a visitor id names, when it is one of the cohort's ids. */
+export function migrantCandidateOf(
+  cohort: MigrantPotentialCohort,
+  visitorId: string,
+): MigrantCandidate | undefined {
+  const prefix = `${cohort.cohortId}-`;
+  if (!visitorId.startsWith(prefix)) return undefined;
+  const digits = visitorId.slice(prefix.length);
+  if (!/^\d{4,}$/u.test(digits)) return undefined;
+  const index = Number(digits) - 1;
+  if (index < 0) return undefined;
+  const candidate = migrantCandidate(cohort, index);
+  return candidate.visitorId === visitorId ? candidate : undefined;
+}
+
+export type MigrantConsiderationDecision =
+  | { readonly accepted: true; readonly candidate: MigrantCandidate }
+  | { readonly accepted: false; readonly reason: string };
+
+/**
+ * One light-session consideration. The day's considerations are capped by the definition (the
+ * brain-cost fuse); a candidate already in town or already considered today is refused. Whether the
+ * candidate comes is the session's answer, carried by the caller, never computed here.
+ */
+export function decideMigrantConsideration(input: {
+  readonly cohort: MigrantPotentialCohort;
+  readonly visitorId: string;
+  readonly consideredToday: readonly string[];
+  readonly inTown: boolean;
+}): MigrantConsiderationDecision {
+  const candidate = migrantCandidateOf(input.cohort, input.visitorId);
+  if (candidate === undefined) return { accepted: false, reason: 'migrant:unknown-candidate' };
+  if (input.inTown) return { accepted: false, reason: 'migrant:already-in-town' };
+  if (input.consideredToday.includes(input.visitorId))
+    return { accepted: false, reason: 'migrant:already-considered-today' };
+  if (input.consideredToday.length >= input.cohort.dailyConsiderationCap)
+    return { accepted: false, reason: 'migrant:daily-consideration-cap' };
+  return { accepted: true, candidate };
+}
+
+/** The access a migrant who came holds: labour market, renting and remitting; no vote, no count. */
+export function migrantAccessFor(candidate: MigrantCandidate): MigrantAccess {
+  const access: MigrantAccess = {
+    version: MIGRANT_LABOR_VERSION,
+    visitorId: candidate.visitorId,
+    walletId: candidate.walletId,
+    canTakePublicVacancies: true,
+    canSignEmployment: true,
+    canRent: true,
+    canRemitAbroad: true,
+    countsInPopulation: false,
+    holdsElectorate: false,
+  };
+  assertMigrantAccess(access);
+  return access;
 }

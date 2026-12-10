@@ -9,3 +9,4 @@ export * from './law';
 export * from './rationing';
 export * from './state';
 export * from './settlement';
+export * from './districtLaw';

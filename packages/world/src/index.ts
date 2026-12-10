@@ -216,3 +216,11 @@ export * from './handlers/patents';
 export * from './handlers/franchise';
 export * from './handlers/mortgage';
 export { applyW3CityEvent } from './w3CityApplier';
+// W3 block Ⅲ (city): districts, transit, diffusion, carriage, migrants, naturalization.
+export * from './handlers/districts';
+export * from './handlers/cityEvents';
+export * from './handlers/transit';
+export * from './handlers/diffusion';
+export * from './handlers/carriage';
+export * from './handlers/migrants';
+export * from './handlers/naturalization';

@@ -74,5 +74,7 @@ describe('life course across months', () => {
       // `close` is idempotent; a failed assertion still releases the journal.
       runtime.close();
     }
-  }, 600_000);
+    // About 3.5 s per simulated day without instrumentation (345 s); v8 coverage took 780 s on the
+    // shared box, so the budget covers the instrumented run too.
+  }, 1_500_000);
 });

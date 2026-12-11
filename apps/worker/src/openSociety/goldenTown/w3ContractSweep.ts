@@ -26,6 +26,8 @@ import {
   assertPublicBondTerms,
 } from '@aivilization/credit';
 import {
+  assertCompositePricingTerms,
+  assertExternalDebtRateLaw,
   assertCustodyMoneyReading,
   assertCustodyReclassification,
   assertDistrictRentFact,
@@ -42,6 +44,8 @@ import {
 } from '@aivilization/knowledge';
 import { assertCompositeProcessSpec, assertConstructionLedger } from '@aivilization/materials';
 import {
+  assertDevelopmentPermit,
+  assertGrantableParcel,
   assertLandGrant,
   assertPropertyRecord,
   assertPropertyTransfer,
@@ -84,6 +88,10 @@ export const W3_RECORD_VALIDATORS: Readonly<Record<string, Validator>> = {
   assertPropertyTransfer: (value: never) => assertPropertyTransfer(value),
   assertMigrantAccess,
   assertNaturalizationClaim,
+  assertDevelopmentPermit: (value: never) => assertDevelopmentPermit(value),
+  assertGrantableParcel,
+  assertCompositePricingTerms,
+  assertExternalDebtRateLaw,
 };
 
 const BAD_VALUES: readonly unknown[] = [

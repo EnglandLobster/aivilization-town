@@ -58,6 +58,8 @@ const isName = (value: unknown): value is string =>
 
 /** Throws `invalid-grantable-parcel:<detail>`. */
 export function assertGrantableParcel(parcel: GrantableParcel): void {
+  if (parcel === null || typeof parcel !== 'object' || Array.isArray(parcel))
+    throw new Error('invalid-grantable-parcel:shape');
   if (!isName(parcel.parcelId) || !isName(parcel.districtId))
     throw new Error('invalid-grantable-parcel:identity');
   if (!Number.isFinite(parcel.areaSqm) || parcel.areaSqm <= 0)

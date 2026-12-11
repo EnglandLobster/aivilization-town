@@ -39,7 +39,8 @@ import { readCityLedgerFamily, transactionsOf } from './cityState';
 import { advanceW3CityCadences } from './cadences';
 import { foundW3CityWorldSlices, w3CityFoundingInput } from './founding';
 import { enabledW3FeaturesOfDefinition } from '../w3FeatureSelection';
-import { sweepW3RecordValidators } from '../goldenTown/w3ContractSweep';
+import { sweepW3Operations, sweepW3RecordValidators } from '../goldenTown/w3ContractSweep';
+import { W3_FEATURE_OPERATIONS } from '../w3OperationCatalog';
 
 const CITY_KEYS = [
   'functional-districts-v1',
@@ -573,6 +574,44 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         (read as { data: { totals: { readings: number; sources: number } } }).data.totals.readings,
       ).toBeLessThanOrEqual(totals.sources / FIELD_DIFFUSION_SCALE);
 
+      // W3.F: every operation, called with the town's real ids and wrong values, refuses by name.
+      {
+        const state = t.runtime.state;
+        const before = digest(state.world);
+        const c = t.city();
+        const ids = [
+          ...Object.keys(c.migrants ?? {}),
+          ...Object.keys(c.carriage?.quotes ?? {}),
+          ...Object.keys(c.carriage?.vehicles ?? {}),
+          ...Object.keys(c.transit?.lines ?? {}),
+          ...(c.districts?.districtIds ?? []),
+          shipper,
+          consignee,
+          carrier,
+          employer,
+          landlord,
+          'county-home-6',
+          '大米',
+        ];
+        const swept = sweepW3Operations({
+          operations: W3_FEATURE_OPERATIONS.filter((entry) =>
+            (W3_CITY_OPERATION_NAMES as readonly string[]).includes(entry.name),
+          ),
+          actors: [shipper, carrier, employer, m1],
+          ids,
+          call: (actorId, operation, payload) =>
+            runW3CityFeatureOperation(operation, {
+              state,
+              manifest: t.runtime.manifest,
+              definition: t.runtime.townDefinition,
+              actorId,
+              requestId: `sweep-${operation}`,
+              payload,
+            }),
+        });
+        expect(swept.throws).toEqual([]);
+        expect(digest(state.world)).toBe(before);
+      }
       const live = digest(t.runtime.state);
       t.runtime.close();
       // Replay from genesis rebuilds exactly the live state.

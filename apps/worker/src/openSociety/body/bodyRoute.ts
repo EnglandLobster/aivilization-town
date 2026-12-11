@@ -25,7 +25,7 @@ export type BodyStepPlan = {
   readonly completesLeg: boolean;
   readonly stage: ActivityStage;
 };
-export type RouteFailure = {
+type RouteFailure = {
   readonly ok: false;
   readonly reason: Extract<
     BodyStopReason,
@@ -54,7 +54,7 @@ export function walkMsBetween(
   return seconds === undefined ? undefined : seconds * 1000;
 }
 
-export type TransitChoice = {
+type TransitChoice = {
   readonly fromStopId: string;
   readonly toStopId: string;
   readonly walkToStopMs: number;
@@ -148,16 +148,6 @@ export function travelModeAt(
   const walkMs = walkMsBetween(world, fromLocationId ?? world.agents[actorId]?.locationId, to);
   if (walkMs === undefined) return { ok: false, reason: 'route-unavailable', facts: { to } };
   return walkMs <= travel.walkUpToMinutes * 60_000 ? 'walk' : 'transit';
-}
-
-/** Transit remains a possible route from here under this rule. */
-export function travelNeedsTransit(
-  state: OpenSocietyState,
-  actorId: string,
-  to: string,
-  travel: TravelRule,
-): boolean {
-  return travelModeAt(state, actorId, to, travel) === 'transit';
 }
 
 const boundStop = (bound: BoundLegTerms | null, key: string): string | undefined => {
@@ -360,7 +350,7 @@ export function compileGo(
 }
 
 /** Why the bound transit leg cannot board now, or undefined when it can. */
-export function transitUnavailable(
+function transitUnavailable(
   state: OpenSocietyState,
   fromStopId: string,
   leg: Extract<BodyLeg, { kind: 'go' }>,

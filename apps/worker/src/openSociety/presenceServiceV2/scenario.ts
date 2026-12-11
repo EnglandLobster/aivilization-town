@@ -12,7 +12,6 @@ import {
   emptyPresenceLedger,
   presenceCoPresentCustomers,
   presenceReservationOf,
-  presenceSlotIsFree,
   type PresenceCapacityPort,
   type PresenceLedger,
   type PresenceServiceOrder,
@@ -33,16 +32,16 @@ import { w2aCountyFixture } from '../goldenTown/w2aCountyFixture';
 const HOUR = 3_600_000;
 const SIMULATION_ID = 'golden-town-v2-presence-sim';
 
-export const PRESENCE_SCENARIO_VERSION = 'presence-service-v2-scenario' as const;
+const PRESENCE_SCENARIO_VERSION = 'presence-service-v2-scenario' as const;
 
-export type PresenceScenarioStep = {
+type PresenceScenarioStep = {
   readonly step: string;
   readonly at: number;
   readonly outcome: 'accepted' | 'refused';
   readonly detail: string;
 };
 
-export type PresenceScenario = {
+type PresenceScenario = {
   readonly version: typeof PRESENCE_SCENARIO_VERSION;
   readonly evidence: 'scripted-fixture';
   readonly people: number;
@@ -354,17 +353,6 @@ export function runPresenceScenario(): PresenceScenario {
     releasedSessions,
     releasedLanesFree: port.held?.(releasedSessions) === false,
   };
-}
-
-/** Exposed for the test: the slot-free predicate the handler relies on. */
-export function presenceLedgerSlotFree(
-  ledger: PresenceLedger,
-  serviceId: string,
-  slotIndex: number,
-  from: number,
-  to: number,
-): boolean {
-  return presenceSlotIsFree(ledger, { serviceId, slotIndex, from, to });
 }
 
 /** Exposed for the test: a released record stays in the ledger as history. */

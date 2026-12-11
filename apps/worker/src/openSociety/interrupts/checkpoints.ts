@@ -235,7 +235,7 @@ export function nextBodyBoundary(
 }
 
 /** The next daily reflection instant after `now` (today's if still ahead, else tomorrow's). */
-export function nextReflectionAt(
+function nextReflectionAt(
   state: OpenSocietyState,
   actorId: string,
   now: number,

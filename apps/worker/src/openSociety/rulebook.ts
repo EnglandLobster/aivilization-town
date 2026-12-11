@@ -25,7 +25,7 @@ const RULE_AVAILABILITY: Readonly<Record<string, (state: OpenSocietyState) => bo
   agreements: (s) => !!s.collaboration,
   exchange: (s) => !!s.world.residentCommerce,
 };
-export { SOCIETY_RULEBOOK_VERSION, SOCIETY_RULES, capabilityRuleIds } from './ruleDefinitions';
+export { capabilityRuleIds } from './ruleDefinitions';
 
 export function executeRulebookTool(
   state: OpenSocietyState,

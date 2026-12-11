@@ -12,7 +12,7 @@ import { W4_BANKING_EVENT_TYPES } from '@aivilization/world';
 import type { ObservationBankSheetV6 } from '@aivilization/observability';
 import type { W4FactInput, W4TranslateInput, W4TranslateResult } from './w4Types';
 
-export const W4_BANKING_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
+const W4_BANKING_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
   W4_BANKING_EVENT_TYPES,
 );
 
@@ -99,7 +99,7 @@ const LLR = 'financial:lender-of-last-resort' as const;
 const FUND = 'financial:deposit-insurance' as const;
 
 /** The facts of one banking event (exhaustive over the 27 types). */
-export function bankingFactsOf(type: string, payload: Record<string, unknown>): W4FactInput[] {
+function bankingFactsOf(type: string, payload: Record<string, unknown>): W4FactInput[] {
   const p = payload;
   switch (type) {
     case 'BankChartered':

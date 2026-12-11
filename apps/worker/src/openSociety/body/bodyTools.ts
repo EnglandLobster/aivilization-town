@@ -102,7 +102,7 @@ const ownProduction = (state: OpenSocietyState, actorId: string) => {
   return found === undefined ? undefined : { id: found.id, expectedRevision: found.revision };
 };
 
-export type BodyInvoke = (actorId: string, request: OpenToolRequest) => OpenToolResult;
+type BodyInvoke = (actorId: string, request: OpenToolRequest) => OpenToolResult;
 
 export function executeBodyTool(
   state: OpenSocietyState,

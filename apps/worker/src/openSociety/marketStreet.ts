@@ -16,7 +16,7 @@ import type { OpenSocietyEffects, OpenSocietyState } from './types';
  * listed by time, newest first; nothing is scored, averaged, ranked or recommended. The only
  * computed figure is how many reviews sit at each star level, as their reviewers gave them.
  */
-export const MARKET_READ_LIMITS = {
+const MARKET_READ_LIMITS = {
   /** Literal excerpt of an offer's terms in a list; `town offers read --id` has the whole text. */
   descriptionExcerptChars: 300,
   storefrontOffers: 10,

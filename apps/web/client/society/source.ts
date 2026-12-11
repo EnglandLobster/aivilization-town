@@ -17,11 +17,11 @@ import { parseSocietyObservationDocument } from '@aivilization/observability';
 import type { SocietyDocument, SocietySourceMode } from './model';
 import { assertDocumentQuotes } from './logic/card';
 
-export const OBSERVER_BASE = '/observer/v1';
+const OBSERVER_BASE = '/observer/v1';
 export const OBSERVER_TOKEN_KEY = 'aivilization.observer-token';
 export const DEFAULT_POLL_MS = 5_000;
-export const MIN_POLL_MS = 1_000;
-export const MAX_POLL_MS = 60_000;
+const MIN_POLL_MS = 1_000;
+const MAX_POLL_MS = 60_000;
 
 export type SocietyStorage = {
   getItem(key: string): string | null;
@@ -40,9 +40,9 @@ export type SocietySourceConfig = {
   readonly fixtureName?: string;
 };
 
-export type SocietyConfigIssue = { readonly kind: string; readonly message: string };
+type SocietyConfigIssue = { readonly kind: string; readonly message: string };
 
-export function isSourceMode(value: string | null | undefined): value is SocietySourceMode {
+function isSourceMode(value: string | null | undefined): value is SocietySourceMode {
   return value === 'live' || value === 'replay' || value === 'fixture';
 }
 
@@ -73,7 +73,7 @@ export function clampPollInterval(value: number): number {
   return Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, Math.round(value)));
 }
 
-export type ReadConfigResult = {
+type ReadConfigResult = {
   readonly config: SocietySourceConfig;
   readonly issues: readonly SocietyConfigIssue[];
 };

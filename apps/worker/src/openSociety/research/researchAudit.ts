@@ -10,7 +10,7 @@
  */
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 
-export type ResearchAuditTerms = {
+type ResearchAuditTerms = {
   /** The definition's admissible landscape roughness interval. */
   readonly roughnessMin: number;
   readonly roughnessMax: number;
@@ -19,13 +19,13 @@ export type ResearchAuditTerms = {
   readonly budgets: readonly number[];
 };
 
-export type ResearchAuditResult = {
+type ResearchAuditResult = {
   readonly rule: 'T5' | 'T6' | 'T7' | 'T8' | 'T9';
   readonly ok: boolean;
   readonly detail: string;
 };
 
-export type LandscapePoint = {
+type LandscapePoint = {
   readonly technique: number;
   readonly value: number;
   readonly cost: number;
@@ -40,7 +40,7 @@ function unit(label: string): number {
 }
 
 /** One integer grid of technique values, endpoints included. */
-export function techniqueGrid(steps: number): readonly number[] {
+function techniqueGrid(steps: number): readonly number[] {
   const count = Math.max(2, steps);
   return Array.from({ length: count + 1 }, (_, index) => index / count);
 }
@@ -50,7 +50,7 @@ export function techniqueGrid(steps: number): readonly number[] {
  * peak a resident can only find by experimenting), plus a bounded ripple. Different seeds put the
  * optimum in different places, so T8 can see the difference.
  */
-export function landscapeAt(input: {
+function landscapeAt(input: {
   readonly seed: string;
   readonly technique: number;
   readonly roughness: number;
@@ -68,7 +68,7 @@ export function landscapeAt(input: {
 }
 
 /** Mean absolute rise between adjacent grid points, normalised by the range (T5's witness). */
-export function landscapeRoughness(input: {
+function landscapeRoughness(input: {
   readonly seed: string;
   readonly roughness: number;
   readonly steps: number;
@@ -130,7 +130,7 @@ function discover(input: {
 }
 
 /** T5: the landscape's measured roughness lies inside the definition's interval. */
-export function auditT5(terms: ResearchAuditTerms, seed: string): ResearchAuditResult {
+function auditT5(terms: ResearchAuditTerms, seed: string): ResearchAuditResult {
   const roughnessInput = (terms.roughnessMin + terms.roughnessMax) / 2;
   const measured = landscapeRoughness({ seed, roughness: roughnessInput, steps: 20 });
   const ok = measured >= terms.roughnessMin - 1e-9 && measured <= terms.roughnessMax + 1e-9;
@@ -142,7 +142,7 @@ export function auditT5(terms: ResearchAuditTerms, seed: string): ResearchAuditR
 }
 
 /** T6: a scripted researcher reaches the minimum number of non-dominated specs and improves with budget. */
-export function auditT6(terms: ResearchAuditTerms, seed: string): ResearchAuditResult {
+function auditT6(terms: ResearchAuditTerms, seed: string): ResearchAuditResult {
   const counts = terms.budgets.map((budget) => {
     const found: LandscapePoint[] = [];
     for (let trial = 0; trial < budget; trial += 1) {
@@ -161,7 +161,7 @@ export function auditT6(terms: ResearchAuditTerms, seed: string): ResearchAuditR
 }
 
 /** T7: a gradient walk finds a good setting in fewer trials than uniform random, both multi-round. */
-export function auditT7(seed: string): ResearchAuditResult {
+function auditT7(seed: string): ResearchAuditResult {
   const gradient = discover({ seed, roughness: 0.2, strategy: 'gradient' });
   const random = discover({ seed, roughness: 0.2, strategy: 'random' });
   const ok =
@@ -174,7 +174,7 @@ export function auditT7(seed: string): ResearchAuditResult {
 }
 
 /** T8: different definition seeds reach different peaks. */
-export function auditT8(seedA: string, seedB: string): ResearchAuditResult {
+function auditT8(seedA: string, seedB: string): ResearchAuditResult {
   const grid = techniqueGrid(20);
   const peak = (seed: string) =>
     grid.reduce(
@@ -196,7 +196,7 @@ export function auditT8(seedA: string, seedB: string): ResearchAuditResult {
 }
 
 /** T9: known specifications grow sublinearly in trial count. */
-export function auditT9(seed: string): ResearchAuditResult {
+function auditT9(seed: string): ResearchAuditResult {
   const known = (trials: number) => {
     const seen = new Set<string>();
     for (let index = 0; index < trials; index += 1)

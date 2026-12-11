@@ -7,10 +7,7 @@
  * town whose manifest enables its key, so the v0/v1/v2/v2b tool tables stay unchanged. Each
  * operation refuses a malformed or unauthorized call by a stable name and commits nothing then.
  */
-import {
-  W3_INSTITUTION_FEATURE_OPERATION_KEYS,
-  W3_INSTITUTION_OPERATION_HELP,
-} from './w3OperationCatalog';
+import { W3_INSTITUTION_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import { manifestEnabledFeatures } from './featureCommandTool';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import {
@@ -54,9 +51,7 @@ import {
   insolvencyVote,
 } from './institutions/insolvencyOperations';
 
-export { W3_INSTITUTION_FEATURE_OPERATION_KEYS, W3_INSTITUTION_OPERATION_HELP };
-
-export type W3InstitutionFeatureOperation = keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS;
+type W3InstitutionFeatureOperation = keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS;
 
 /** The operation names, in table order. */
 export const W3_INSTITUTION_OPERATION_NAMES: readonly string[] = Object.keys(

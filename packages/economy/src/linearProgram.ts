@@ -11,7 +11,7 @@
  * Pure arithmetic: no clock, no randomness, no I/O.
  */
 
-export type LinearProgram = {
+type LinearProgram = {
   /** Objective coefficients, one per variable. */
   readonly objective: readonly number[];
   /** Constraint rows `row · x <= bound`, each as long as `objective`. */
@@ -20,7 +20,7 @@ export type LinearProgram = {
   readonly bounds: readonly number[];
 };
 
-export type LinearProgramResult =
+type LinearProgramResult =
   | { readonly status: 'optimal'; readonly value: number; readonly solution: readonly number[] }
   | { readonly status: 'unbounded' }
   | { readonly status: 'iteration-limit' };

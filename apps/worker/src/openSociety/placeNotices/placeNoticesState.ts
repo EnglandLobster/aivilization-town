@@ -57,11 +57,3 @@ export function noticesReadableAt(
 ): readonly PlaceNotice[] {
   return readableNotices(noticesOf(state), input);
 }
-
-/** The contact a notice grants to its reader, when it carries one. */
-export function noticeContact(
-  state: Readonly<Record<string, unknown>>,
-  noticeId: string,
-): string | undefined {
-  return noticesOf(state).notices[noticeId]?.contactId;
-}

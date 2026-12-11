@@ -20,7 +20,7 @@ import type { OpenSocietyEffects } from '../types';
 
 export const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 export const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
-export const commit = (
+const commit = (
   capability: string,
   effects: OpenSocietyEffects,
   data: unknown,
@@ -43,16 +43,6 @@ export const nowOf = (context: FeatureOperationContext): number => context.state
 export function w3KeyEnabled(context: FeatureOperationContext, key: string): boolean {
   return (
     (context.manifest.enabledW3Features as readonly string[] | undefined)?.includes(key) ?? false
-  );
-}
-
-/** True when the town's manifest enabled the W2b key. */
-export function w2bKeyEnabled(
-  context: { readonly manifest: FeatureOperationContext['manifest'] },
-  key: string,
-): boolean {
-  return (
-    (context.manifest.enabledW2bFeatures as readonly string[] | undefined)?.includes(key) ?? false
   );
 }
 
@@ -115,7 +105,7 @@ export function officeHolder(
 }
 
 /** A price per unit from the outside market's pool: the committed reference for T11. */
-export function referencePrice(world: WorldProjection, commodity: string): number {
+function referencePrice(world: WorldProjection, commodity: string): number {
   const pool = Object.values(world.marketPools).find(
     (candidate) => candidate.commodity === commodity,
   );
@@ -125,7 +115,7 @@ export function referencePrice(world: WorldProjection, commodity: string): numbe
 }
 
 /** The W2b registry roots (the definition's own recipes), from the registry clause. */
-export function rootArtifactIds(context: FeatureOperationContext): readonly string[] {
+function rootArtifactIds(context: FeatureOperationContext): readonly string[] {
   const clauses = context.definition.w2b?.information as
     | Readonly<Record<string, unknown>>
     | undefined;

@@ -6,9 +6,7 @@
  */
 import type { SocietyW2a } from '../model';
 
-export const THIRD_PLACE_NOTE = '第三空间按地点用途记录，不含任何评分';
-
-export const DAILY_DOMAIN_LABELS: Readonly<Record<string, string>> = {
+const DAILY_DOMAIN_LABELS: Readonly<Record<string, string>> = {
   sleep: '睡眠',
   work: '工作 / 生产',
   chores: '家务 / 照护',
@@ -29,12 +27,6 @@ export function districtRows(layer: SocietyW2a) {
   return [...layer.districts].sort(
     (left, right) =>
       right.arrivals - left.arrivals || left.locationId.localeCompare(right.locationId),
-  );
-}
-
-export function builtStockRows(layer: SocietyW2a) {
-  return [...layer.builtStock].sort((left, right) =>
-    left.buildingId.localeCompare(right.buildingId),
   );
 }
 

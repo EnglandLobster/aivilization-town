@@ -28,7 +28,7 @@ function taxAmountOf(event: WorldEvent): number {
   return typeof amount === 'number' && Number.isFinite(amount) ? amount : 0;
 }
 
-export function observePerTransactionTax(
+function observePerTransactionTax(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {

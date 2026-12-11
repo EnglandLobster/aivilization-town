@@ -54,7 +54,7 @@ export function readBrainLedger(rootDir: string): BrainLedgerLine[] {
 }
 
 /** The digest naming one policy: a ledger written under other terms is rebuilt, not reused. */
-export function brainPolicyDigest(policy: OpenAgentBrainTiersPolicy): string {
+function brainPolicyDigest(policy: OpenAgentBrainTiersPolicy): string {
   return digest(policy).slice(0, 16);
 }
 
@@ -63,7 +63,7 @@ const revisionOf = (line: BrainLedgerLine): number =>
   'revision' in line ? (line.revision ?? 0) : 0;
 
 /** The significant-event history folded from ledger lines, in file order. */
-export function historyOfLines(
+function historyOfLines(
   lines: readonly BrainLedgerLine[],
   townStartAt: number,
 ): { history: BrainTierHistory; lastSignificantAt: Map<string, number> } {

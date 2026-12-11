@@ -27,7 +27,7 @@ export type ChainView = {
   readonly quantity: number;
 };
 
-export type ExternalFlowView = {
+type ExternalFlowView = {
   readonly key: string;
   readonly direction: 'import' | 'export';
   readonly commodity: string;
@@ -46,13 +46,13 @@ export type ImportShareRow = {
   readonly trend: 'falling' | 'rising' | 'flat';
 };
 
-export type TransferRow = {
+type TransferRow = {
   readonly transferKind: 'superior-grant' | 'remittance';
   readonly total: number;
   readonly entries: readonly SocietyW1Transfer[];
 };
 
-export type IndustryView = {
+type IndustryView = {
   readonly chains: readonly ChainView[];
   /** Local flows not named by any chain, grouped by commodity. */
   readonly unchained: readonly ChainStage[];
@@ -171,7 +171,7 @@ export type EnterpriseCard = {
   readonly hasReport: boolean;
 };
 
-export function buildEnterpriseCard(
+function buildEnterpriseCard(
   layer: SocietyW1Layer,
   enterprise: SocietyW1Enterprise,
 ): EnterpriseCard {

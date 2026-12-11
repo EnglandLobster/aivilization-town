@@ -12,7 +12,7 @@
  * the residents who funded it, and any remainder to the account's own sector. Public and external
  * sources (treasury, market maker, outside world, monetary authority) are origins, not traced.
  */
-export type TracedTransaction = {
+type TracedTransaction = {
   readonly transactionId: string;
   readonly reason: string;
   readonly entries: readonly {
@@ -20,7 +20,7 @@ export type TracedTransaction = {
     readonly amount: number;
   }[];
 };
-export type MoneySink = {
+type MoneySink = {
   inflow(residentId: string, label: string, amount: number): void;
   outflow(residentId: string, label: string, amount: number): void;
   /** Money moved from one resident to another, directly or through intermediate accounts. */

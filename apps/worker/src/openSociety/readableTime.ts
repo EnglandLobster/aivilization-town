@@ -6,7 +6,7 @@ import type { OpenSocietyState } from './types';
  * `dayLengthMs` is the only day length; nothing here assumes 24 simulated hours. Wave 2 attaches
  * these to the clock, action end/arrival times, reminders and body/routine/interrupt times.
  */
-export type TownClockFacts = {
+type TownClockFacts = {
   readonly nowMs: number;
   readonly dayLengthMs: number;
   /** `Day N · HH:MM`, N counting from 1. */
@@ -16,7 +16,7 @@ export type TownClockFacts = {
 };
 
 /** A minimal view of the town policies: only the calendar's day length is read. */
-export type ReadableTimePolicies = {
+type ReadableTimePolicies = {
   readonly calendar?: { readonly dayLengthMs: number };
 };
 
@@ -30,11 +30,6 @@ export function townClock(
   const nowMs = state.world.clock.now;
   const clock = formatTownClock(nowMs, dayLengthMs);
   return { nowMs, dayLengthMs, now: clock.label, day: clock.day, minuteOfDay: clock.minuteOfDay };
-}
-
-/** One label for one instant, or `undefined` without a calendar. */
-export function timeLabel(atMs: number, dayLengthMs: number | undefined): string | undefined {
-  return dayLengthMs === undefined ? undefined : formatTownClock(atMs, dayLengthMs).label;
 }
 
 type Segment = { readonly key: string; readonly each: boolean };

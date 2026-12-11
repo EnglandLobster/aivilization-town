@@ -44,10 +44,7 @@ export function premisesBlueprint(a: Readonly<Record<string, unknown>>): Premise
     },
   };
 }
-export function premisesController(
-  a: Readonly<Record<string, unknown>>,
-  prefix: string,
-): Controller {
+function premisesController(a: Readonly<Record<string, unknown>>, prefix: string): Controller {
   const kind = a[`${prefix}Kind`];
   if (kind !== 'resident' && kind !== 'collective') throw new ToolRefusal('invalid-controller');
   return { kind, id: stringArg(a, `${prefix}Id`) };
@@ -126,7 +123,7 @@ export function parseConstructionCommand(
   if (name === 'construction.finish') return { ...common, type: 'finish' };
   throw new ToolRefusal('invalid-construction-command');
 }
-export function premisesItems(a: Readonly<Record<string, unknown>>): Inventory {
+function premisesItems(a: Readonly<Record<string, unknown>>): Inventory {
   const v = a.items;
   if (!v || typeof v !== 'object' || Array.isArray(v))
     throw new ToolRefusal('invalid-material-items');

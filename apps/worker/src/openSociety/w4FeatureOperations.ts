@@ -13,8 +13,6 @@ import { w4OperationFeature } from './w4OperationCatalog';
 import { isW4BankingFeatureOperation, runW4BankingFeatureOperation } from './w4BankingOperations';
 import { isW4MetroFeatureOperation, runW4MetroFeatureOperation } from './w4MetroOperations';
 
-export { W4_OPERATION_NAMES } from './w4OperationCatalog';
-
 /** True when one of the two W4 blocks owns the operation name. */
 export function isW4FeatureOperation(name: string): boolean {
   return isW4BankingFeatureOperation(name) || isW4MetroFeatureOperation(name);

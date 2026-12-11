@@ -14,7 +14,7 @@ export const AGENT_COGNITIVE_SNAPSHOT_SCHEMA_VERSION = 'agent-cognitive-snapshot
  * short-term memory records. Long-horizon evidence beyond this window already
  * belongs to consolidated long-term memory, which transfers in full.
  */
-export const AGENT_COGNITIVE_SNAPSHOT_SHORT_TERM_LIMIT = 512;
+const AGENT_COGNITIVE_SNAPSHOT_SHORT_TERM_LIMIT = 512;
 
 /**
  * The durable cognitive state of one Agent, captured by the owning partition at

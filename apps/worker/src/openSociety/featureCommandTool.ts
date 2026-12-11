@@ -376,9 +376,6 @@ export function featureOperationNames(enabled: readonly string[]): readonly stri
     : names;
 }
 
-/** The entry with the baseline description (no town context); a town uses `featureCommandToolFor`. */
-export const FEATURE_COMMAND_TOOL: OpenToolDefinition = featureCommandToolFor([]);
-
 /** Every feature key the manifest enabled, across the waves, in wave order. */
 export function manifestEnabledFeatures(manifest: {
   readonly enabledW1Features?: readonly string[];

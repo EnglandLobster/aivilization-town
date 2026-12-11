@@ -16,7 +16,7 @@ import {
 } from '../logic/format';
 import { Badge, EmptyNote, KeyValue, Meter, SectionTitle } from './Bits';
 
-export type ResidentPanelProps = {
+type ResidentPanelProps = {
   readonly view: ResidentView | null;
   readonly selectedResidentId: string | null;
   readonly onClose: () => void;

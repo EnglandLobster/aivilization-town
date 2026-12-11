@@ -15,7 +15,7 @@ import {
 import { formatAmount, formatNumber, formatPercent } from '../logic/format';
 import { Badge, EmptyNote, SectionTitle } from './Bits';
 
-export type IndustryLayerProps = {
+type IndustryLayerProps = {
   readonly layer: SocietyW1;
   readonly currency: string;
 };

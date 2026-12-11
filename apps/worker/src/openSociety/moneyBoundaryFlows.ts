@@ -30,7 +30,7 @@ const EPSILON = 1e-9;
  * so a W1 event a track has implemented but not yet dispatched through the projection core can be
  * classified before integration, against the same closed set.
  */
-export type BoundaryEvent = {
+type BoundaryEvent = {
   readonly id: string;
   readonly type: string;
   readonly payload: Readonly<Record<string, unknown>>;

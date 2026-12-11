@@ -59,7 +59,7 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
 /** A parcel's published facts: a grantable parcel's clause data, else the W1 land parcel. */
-export function publishedParcel(
+function publishedParcel(
   context: FeatureOperationContext,
   parcelId: string,
 ):

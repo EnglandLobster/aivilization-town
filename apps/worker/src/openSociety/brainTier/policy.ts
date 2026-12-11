@@ -16,13 +16,13 @@ import {
 import type { BrainTierTerms, TownDefinition } from '@aivilization/world';
 import type { W4FeatureKey } from '../featureRegistry';
 
-export type BrainTierPolicyInput = {
+type BrainTierPolicyInput = {
   readonly enabledW4Features?: readonly W4FeatureKey[];
   readonly definition?: Pick<TownDefinition, 'w4'>;
 };
 
 /** Tier B's interrupt latency when the terms do not state it (RFC W4 §4 AC5). */
-export const DEFAULT_TIER_B_INTERRUPT_LATENCY_MINUTES = 60;
+const DEFAULT_TIER_B_INTERRUPT_LATENCY_MINUTES = 60;
 
 /** The runtime policy for one set of terms (pure; exported for tests and derived definitions). */
 export function brainTierPolicyFromTerms(terms: BrainTierTerms): OpenAgentBrainTiersPolicy {

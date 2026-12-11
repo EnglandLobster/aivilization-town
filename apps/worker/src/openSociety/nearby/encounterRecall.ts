@@ -60,8 +60,3 @@ export function encounterRecallFragments(
 ): readonly EncounterRecallFragment[] {
   return encounterFragments(sightingsOf(state), residentId, terms);
 }
-
-/** True when this module owns an event; used by the registry test. */
-export function isEncounterRecallEvent(event: WorldEvent): boolean {
-  return event.type === 'EncounterRecorded';
-}

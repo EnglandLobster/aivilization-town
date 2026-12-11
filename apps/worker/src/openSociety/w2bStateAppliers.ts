@@ -32,7 +32,7 @@ export const W2B_STATE_FAMILIES = [
 export type W2bStateFamily = (typeof W2B_STATE_FAMILIES)[number];
 
 /** The W2b block-3 information families, registered by this module (D2 blocks register their own). */
-export function registerW2bBlock3StateAppliers(): void {
+function registerW2bBlock3StateAppliers(): void {
   registerW2bStateApplier('contacts', applyContactsStateEvent);
   registerW2bStateApplier('introductions', applyIntroductionsStateEvent);
   registerW2bStateApplier('placeNotices', applyPlaceNoticesStateEvent);

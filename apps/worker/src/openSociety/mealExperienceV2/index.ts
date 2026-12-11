@@ -11,14 +11,11 @@ import {
 } from '@aivilization/commerce';
 import {
   createMealExperienceReducer,
-  RESIDENT_MOOD_V2_VERSION,
   residentMoodV2Policy,
   type MealExperienceAttributes,
   type ResidentMoodV2Policy,
 } from '@aivilization/society';
 import type { TownDefinition } from '@aivilization/world';
-
-export const RESIDENT_MOOD_V2_KEY = RESIDENT_MOOD_V2_VERSION;
 
 /** True only when the definition explicitly carries a dining catalog. */
 export function mealExperienceV2Enabled(definition: Pick<TownDefinition, 'w1'>): boolean {

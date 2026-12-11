@@ -26,7 +26,7 @@ export type BodyRefusal = {
   readonly reason: BodyStopReason;
   readonly facts: Readonly<Record<string, unknown>>;
 };
-export type LegTerms = { readonly ok: true; readonly terms: BoundLegTerms | null } | BodyRefusal;
+type LegTerms = { readonly ok: true; readonly terms: BoundLegTerms | null } | BodyRefusal;
 export type LegCheck =
   | { readonly ok: true; readonly fill: Readonly<Record<string, number | string>> }
   | BodyRefusal;

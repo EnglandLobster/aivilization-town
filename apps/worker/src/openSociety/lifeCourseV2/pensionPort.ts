@@ -8,16 +8,16 @@
  */
 import type { RetirementRecord } from '@aivilization/society';
 
-export const PENSION_TRIGGER_VERSION = 'pension-trigger-v1' as const;
-export type PensionTriggerVersion = typeof PENSION_TRIGGER_VERSION;
+const PENSION_TRIGGER_VERSION = 'pension-trigger-v1' as const;
+type PensionTriggerVersion = typeof PENSION_TRIGGER_VERSION;
 
-export type PensionPolicy = {
+type PensionPolicy = {
   readonly version: PensionTriggerVersion;
   readonly periodDays: number;
   readonly amountPerPeriod: number;
 };
 
-export const DEFAULT_PENSION_POLICY: PensionPolicy = {
+const DEFAULT_PENSION_POLICY: PensionPolicy = {
   version: PENSION_TRIGGER_VERSION,
   periodDays: 30,
   amountPerPeriod: 120,

@@ -14,7 +14,6 @@ import {
   applyWorldEvent,
   builtStockCapacity,
   builtStockDemolitionStreams,
-  builtStockLedgerOf,
   completeBuiltStockProcessInWorld,
   createWorldProjection,
   enableBuiltStock,
@@ -23,7 +22,6 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import {
-  builtFloorArea,
   createPremisesPolicy,
   emptyPremisesState,
   openBuiltStockProcess,
@@ -39,16 +37,16 @@ import { w2aCountyFixture } from '../goldenTown/w2aCountyFixture';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-export const BUILT_STOCK_SCENARIO_VERSION = 'built-stock-v1-scenario' as const;
+const BUILT_STOCK_SCENARIO_VERSION = 'built-stock-v1-scenario' as const;
 
-export type BuiltStockScenarioStep = {
+type BuiltStockScenarioStep = {
   readonly step: string;
   readonly at: number;
   readonly outcome: 'accepted' | 'refused';
   readonly detail: string;
 };
 
-export type BuiltStockScenario = {
+type BuiltStockScenario = {
   readonly version: typeof BUILT_STOCK_SCENARIO_VERSION;
   readonly evidence: 'scripted-fixture';
   readonly people: number;
@@ -207,7 +205,7 @@ function process(input: {
 }
 
 /** SHA-256 of the canonical JSON bytes. */
-export function digest(value: unknown): string {
+function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
@@ -402,18 +400,4 @@ export function runBuiltStockScenario(): BuiltStockScenario {
     mixedUseCapacity,
     demolition,
   };
-}
-
-/** The built stock ledger of a scenario's live projection; a convenience for reports and tests. */
-export function liveLedger(scenario: BuiltStockScenario) {
-  const ledger = builtStockLedgerOf(scenario.live);
-  if (ledger === undefined) throw new Error('scenario-built-stock-missing');
-  return ledger;
-}
-
-/** Total floor area of a building in the live projection, for area assertions. */
-export function liveFloorArea(scenario: BuiltStockScenario, buildingId: string): number {
-  const building = liveLedger(scenario).buildings[buildingId];
-  if (building === undefined) throw new Error(`scenario-building-missing:${buildingId}`);
-  return builtFloorArea(building);
 }

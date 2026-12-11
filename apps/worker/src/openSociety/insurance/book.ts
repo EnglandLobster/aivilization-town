@@ -11,7 +11,6 @@ import type { InsurancePolicy } from '@aivilization/economy';
 import type {
   InsuranceClaimRefusedPayload,
   InsuranceClaimSettledPayload,
-  InsurancePolicyIssuedPayload,
 } from '@aivilization/world';
 
 export type LossFactValue = {
@@ -35,31 +34,6 @@ export function emptyInsuranceBook(): InsuranceBook {
 /** Records one issued policy; the caller passes the policy the quote produced. */
 export function recordPolicy(book: InsuranceBook, policy: InsurancePolicy): InsuranceBook {
   return { ...book, policies: [...book.policies, policy] };
-}
-
-/** Rebinds the book from an issued event when the caller did not keep the quote object. */
-export function policyFromEvent(
-  payload: InsurancePolicyIssuedPayload,
-  terms: {
-    readonly termStart: number;
-    readonly termEnd: number;
-    readonly coverageLimit: number;
-    readonly deductible: number;
-    readonly replacementValue: number;
-  },
-): InsurancePolicy {
-  return {
-    policyId: payload.policyId,
-    kind: payload.kind,
-    quoteId: payload.quoteId,
-    subjectId: payload.subjectId,
-    termStart: terms.termStart,
-    termEnd: terms.termEnd,
-    coverageLimit: terms.coverageLimit,
-    deductible: terms.deductible,
-    replacementValue: terms.replacementValue,
-    premium: payload.premium,
-  };
 }
 
 /** Records one settled claim; a refusal is kept too, so the report can count it honestly. */

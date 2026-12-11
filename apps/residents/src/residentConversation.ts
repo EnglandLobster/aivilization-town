@@ -65,7 +65,7 @@ export type ConversationKey = {
   readonly model: string;
   readonly townReference: 'on' | 'off';
 };
-export type ConversationOpenReason =
+type ConversationOpenReason =
   | 'first'
   | 'compaction'
   /** The provider found the saved conversation larger than the model's context. */
@@ -80,12 +80,12 @@ export function residentConversationPath(directory: string) {
   return join(directory, 'conversation.json');
 }
 /** A conversation file that could not be read as one, moved aside so a new conversation opens. */
-export type QuarantinedConversation = {
+type QuarantinedConversation = {
   /** Where the unreadable file now is (`conversation.json.corrupt.<ms>`). */
   readonly path: string;
   readonly error: string;
 };
-export type ConversationRead = {
+type ConversationRead = {
   readonly conversation: ResidentConversation | undefined;
   readonly quarantined?: QuarantinedConversation;
 };
@@ -148,7 +148,7 @@ export function saveResidentConversation(directory: string, conversation: Reside
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   replaceFileDurably(residentConversationPath(directory), JSON.stringify(conversation));
 }
-export function emptyResidentConversation(key: ConversationKey): ResidentConversation {
+function emptyResidentConversation(key: ConversationKey): ResidentConversation {
   return {
     version: RESIDENT_CONVERSATION_VERSION,
     id: '',

@@ -9,7 +9,7 @@ import { activeKinOf, activePartnershipsOf, agreementsOf } from './householdRegi
  *
  * Evidence level: `脚本`.
  */
-export type HouseholdContext = {
+type HouseholdContext = {
   readonly partners: readonly { readonly id: string; readonly since: number }[];
   readonly kin: readonly { readonly id: string; readonly members: readonly string[] }[];
   readonly pendingProposals: number;

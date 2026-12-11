@@ -33,7 +33,7 @@ import {
 import type { OperatorCommandContext } from '../operator/command';
 import { readBrainLedger } from './brainLedger';
 
-export const VITALITY_CLI_VERSION = 'vitality-cli-v1';
+const VITALITY_CLI_VERSION = 'vitality-cli-v1';
 
 function readManifest(root: string): OpenSocietyManifest {
   return JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as OpenSocietyManifest;

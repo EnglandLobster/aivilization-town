@@ -12,14 +12,12 @@
 import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import type { BodyIntentInput } from '../body/bodyIntent';
 
-export const DIRECTIVE_INERTIA_VERSION = 'directive-inertia-v1' as const;
-
 export type DirectiveInertia = DirectiveInertiaSpec & {
   /** The checkpoint has already produced this occurrence's intent. */
   readonly consumed?: boolean;
 };
 
-export type DirectiveOccurrence = {
+type DirectiveOccurrence = {
   readonly inertia: DirectiveInertia;
   readonly dueAt: number;
   readonly validUntil: number;
@@ -50,23 +48,6 @@ export function directiveOccurrenceFor(
   return { inertia, dueAt: inertia.from, validUntil: inertia.until, status: 'due' };
 }
 
-/** Every due inertia at this checkpoint, deterministic by start then id. Never schedules a wake. */
-export function dueDirectiveInertia(
-  inertias: readonly DirectiveInertia[],
-  now: number,
-): readonly DirectiveOccurrence[] {
-  return inertias
-    .map((inertia) => directiveOccurrenceFor(inertia, now))
-    .filter((occurrence): occurrence is DirectiveOccurrence =>
-      occurrence === undefined ? false : occurrence.status === 'due',
-    )
-    .sort(
-      (left, right) =>
-        left.dueAt - right.dueAt ||
-        left.inertia.directiveId.localeCompare(right.inertia.directiveId, 'en'),
-    );
-}
-
 /**
  * The ordinary body intent the checkpoint compiles for one due directive. It is a normal `go` then
  * `work` chain; the only difference from a self-written routine is the origin, which names the
@@ -94,12 +75,7 @@ export function directiveBodyIntentInput(inertia: DirectiveInertia): BodyIntentI
   };
 }
 
-/** Mark one inertia consumed after its checkpoint compiled an intent. */
-export function markDirectiveConsumed(inertia: DirectiveInertia): DirectiveInertia {
-  return { ...inertia, consumed: true };
-}
-
-export type DirectiveWakeElasticity = {
+type DirectiveWakeElasticity = {
   readonly employees: number;
   readonly directives: number;
   /** The directive path wakes nobody: manager and employee keep their own schedules. */

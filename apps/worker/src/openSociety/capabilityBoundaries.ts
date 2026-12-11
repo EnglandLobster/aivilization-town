@@ -10,7 +10,7 @@ import { REVIEW_TOOLS_V1 } from './reviews/reviewTools';
 import { CITY_APP_CAPABILITY_TOOLS_V1 } from './cityApps/cityAppTools';
 import { HOUSEHOLD_CAPABILITY_TOOLS_V1 } from './household/householdCatalog';
 
-export const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
+const CAPABILITY_BOUNDARY_VERSION = 'resident-capability-boundaries-v2';
 type EffectFamily = keyof OpenSocietyEffects;
 type Meaning = 'world-fact' | 'attributed-claim' | 'consent' | 'authority' | 'interpretation';
 type Feature =
@@ -688,7 +688,7 @@ const declarations: readonly Declaration[] = [
  * above explains why they are exported rather than live in Wave 1). Wave 2 spreads this exact list
  * into `declarations` when it wires `ROUTINE_TOOLS_V1` and catalog v90.
  */
-export type RoutineCapabilityDeclaration = Declaration;
+type RoutineCapabilityDeclaration = Declaration;
 export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDeclaration[] = [
   declare(
     'routines.list',
@@ -720,8 +720,8 @@ export const ROUTINE_CAPABILITY_DECLARATIONS_V1: readonly RoutineCapabilityDecla
  * dispatch already dispatches `household.*` behind the policy, and validation includes the tools
  * below so an unknown command or a missing boundary fails at startup, not in a live call.
  */
-export type HouseholdCapabilityDeclaration = Declaration;
-export const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityDeclaration[] = [
+type HouseholdCapabilityDeclaration = Declaration;
+const HOUSEHOLD_CAPABILITY_DECLARATIONS_V1: readonly HouseholdCapabilityDeclaration[] = [
   declare('household.relations household.agreements', {
     ...query('household/registry', 'household', ['world-fact']),
     changes:

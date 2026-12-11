@@ -8,11 +8,7 @@ import { CITY_APP_TOOLS_V1 } from './cityAppTools';
  *
  * Evidence level: `脚本`.
  */
-export {
-  CITY_APP_ENTRIES,
-  CITY_APP_ACT_ALIASES,
-  CITY_INFRASTRUCTURE_ROUTES,
-} from './cityAppEntries';
+export { CITY_APP_ENTRIES, CITY_INFRASTRUCTURE_ROUTES } from './cityAppEntries';
 
 /** The six-app capability catalogue; live from catalogue v91. */
 export const CITY_APP_CAPABILITY_TOOLS: readonly (typeof CITY_APP_TOOLS)[number][] =

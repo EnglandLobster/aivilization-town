@@ -15,7 +15,7 @@ import {
 import type { RetirementRecord } from '@aivilization/society';
 import type { PensionSchedulePort, PensionTransfer } from '../lifeCourseV2/pensionPort';
 
-export type DefinitionPensionPortOptions = {
+type DefinitionPensionPortOptions = {
   readonly schedule?: PensionSchedule;
   /** The insured class a resident belongs to; the county-v2 definition defaults to `standard`. */
   readonly insuranceClass?: string;

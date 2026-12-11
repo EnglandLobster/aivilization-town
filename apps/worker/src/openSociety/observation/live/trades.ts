@@ -9,7 +9,7 @@
  */
 import type { OpenSocietyCommit, OpenSocietyState } from '../../types';
 
-export type CommittedTradeRecord = {
+type CommittedTradeRecord = {
   readonly kind: 'amm' | 'external' | 'order';
   readonly insideTown: boolean;
   readonly orderId?: string;

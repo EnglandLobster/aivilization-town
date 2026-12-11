@@ -29,7 +29,7 @@ export type ResidentIsolationPolicy = {
   readonly maxConsecutiveRequestRejections: number;
   readonly rejectingResidentsToStop: number;
 };
-export const DEFAULT_RESIDENT_ISOLATION_POLICY: ResidentIsolationPolicy = {
+const DEFAULT_RESIDENT_ISOLATION_POLICY: ResidentIsolationPolicy = {
   maxConsecutiveHandBacks: 3,
   maxConsecutiveRequestRejections: 3,
   rejectingResidentsToStop: 3,
@@ -41,7 +41,7 @@ type Streak = { handBacks: number; rejections: number; othersSucceeded: boolean 
 type When = { readonly at?: number };
 type Failed = Pick<ResidentWakeResult, 'status' | 'requestRejected'>;
 
-export function residentIsolationPolicy(
+function residentIsolationPolicy(
   given: Partial<ResidentIsolationPolicy> = {},
 ): ResidentIsolationPolicy {
   const policy = { ...DEFAULT_RESIDENT_ISOLATION_POLICY, ...given };

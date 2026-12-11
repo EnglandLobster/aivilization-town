@@ -12,7 +12,8 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts --format esm --dts && vite build",
+    "build": "tsup src/index.ts --format esm && vite build",
+    "build:dts": "tsup src/index.ts --format esm --dts && vite build",
     "typecheck": "tsc --noEmit",
     "dev": "vite",
     "build:client": "vite build"

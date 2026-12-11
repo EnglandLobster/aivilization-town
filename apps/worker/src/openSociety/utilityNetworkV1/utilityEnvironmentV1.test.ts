@@ -8,11 +8,6 @@ import {
   registeredWorldEventAppliers,
   type WorldEvent,
 } from '@aivilization/world';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
-import {
-  W2A_CATALOG_FRAGMENTS,
-  assembleFeatureCapabilityCatalog,
-} from '../featureCatalogFragments';
 import { enabledFeatures, featureRegistration } from '../featureRegistry';
 import { runUtilityEnvironmentScenario } from './scenario';
 
@@ -127,10 +122,6 @@ describe('removal drill: the three Track U features stay off by default', () => 
   test('each registry row is off and adds no tool or Skill page', () => {
     for (const key of ['utility-network-v1', 'waste-stock-v1', 'environment-field-v1']) {
       expect(featureRegistration(key).enabledByDefault).toBe(false);
-      const fragment = W2A_CATALOG_FRAGMENTS.find((entry) => entry.feature === key);
-      expect(fragment).toEqual({ feature: key, tools: [], skillPages: [] });
-      const baseline = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, []);
-      expect(assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, [key])).toEqual(baseline);
     }
     expect(enabledFeatures([])).toEqual([]);
   });

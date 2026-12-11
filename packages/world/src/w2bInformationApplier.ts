@@ -24,7 +24,7 @@ const INFORMATION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'EncounterRecorded',
 ]);
 
-export function applyW2bInformationEvent(
+function applyW2bInformationEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {

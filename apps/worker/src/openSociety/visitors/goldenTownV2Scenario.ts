@@ -23,7 +23,6 @@ import {
   type SectorTaxScheduleV2,
 } from '@aivilization/economy';
 import {
-  DEFAULT_VISITOR_SESSION_POLICY,
   decideRetirement,
   planSeasonVisits,
   statisticalResidents,
@@ -56,7 +55,7 @@ const OPENING = 72 * 365 * DAY;
 const SIMULATION_ID = 'w2a-track-v-golden';
 const BUDGET_ACCOUNT = 'budget-affairs';
 
-export type VisitorScenarioResult = {
+type VisitorScenarioResult = {
   readonly fixture: W2aCountyFixture;
   readonly opening: number;
   readonly journal: readonly WorldEvent[];
@@ -575,6 +574,3 @@ function replay(opening: WorldProjection, journal: readonly WorldEvent[]): World
 export function runVisitorGoldenScenario(): VisitorScenarioResult {
   return run();
 }
-
-/** The session policy a real runtime would bind; exported for the catalog assertions. */
-export const VISITOR_SESSION_POLICY = DEFAULT_VISITOR_SESSION_POLICY;

@@ -22,7 +22,7 @@ import { bodyPolicyOf, submitBodyIntent } from '../body/bodyContract';
  * module intentionally leaves `bound` null. The one body executor then runs it.
  */
 
-export type RoutineSchedulingPorts = {
+type RoutineSchedulingPorts = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly invoke: (
@@ -39,9 +39,9 @@ export type RoutineSchedulingPorts = {
   ) => unknown;
 };
 
-export type RoutineOccurrenceStatus = 'future' | 'due' | 'expired';
+type RoutineOccurrenceStatus = 'future' | 'due' | 'expired';
 
-export type RoutineOccurrence = {
+type RoutineOccurrence = {
   readonly routine: ResidentRoutine;
   readonly key: string;
   readonly dueAt: number;
@@ -51,9 +51,9 @@ export type RoutineOccurrence = {
   readonly consumed: boolean;
 };
 
-export type BodyIntentDraft = BodyIntent;
+type BodyIntentDraft = BodyIntent;
 
-export type OwnedFoodSource = {
+type OwnedFoodSource = {
   readonly commodity: string;
   readonly from: 'inventory' | { readonly stockId: string };
 };
@@ -208,26 +208,6 @@ export function occurrenceFor(
 
   // `watch` only produces a signal (routineSignals) and `open-shop` is a reserved extension.
   return undefined;
-}
-
-/** Occurrences that are due now and not yet consumed. Deterministic order: dueAt, then ID. */
-export function dueOccurrences(
-  state: OpenSocietyState,
-  actorId: string,
-  policy: OpenAgentRoutinesPolicy,
-  now: number,
-  dayLengthMs = routineDayLength(undefined),
-): readonly RoutineOccurrence[] {
-  const resident = state.residents[actorId];
-  if (resident === undefined) return [];
-  const found: RoutineOccurrence[] = [];
-  for (const routine of resident.routines ?? []) {
-    if (!policy.kinds.includes(routine.spec.kind)) continue;
-    if (routine.spec.kind === 'watch' || routine.spec.kind === 'open-shop') continue;
-    const occurrence = occurrenceFor(state, actorId, routine, now, dayLengthMs);
-    if (occurrence?.status === 'due' && !occurrence.consumed) found.push(occurrence);
-  }
-  return found.sort((a, b) => a.dueAt - b.dueAt || a.routine.id.localeCompare(b.routine.id, 'en'));
 }
 
 function intentStage(leg: BodyLeg | undefined): ActivityStage {

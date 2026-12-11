@@ -249,9 +249,7 @@ const revision = (by: string, own: string, lookup: Lookup) => ({
  * on their own participation, session or claim) and the revision only guards against their own
  * stale read; left out, it is the current one. Every revision not listed here stays required.
  */
-export const CURRENT_REVISIONS: Readonly<
-  Record<string, Readonly<Record<string, CurrentRevision>>>
-> = {
+const CURRENT_REVISIONS: Readonly<Record<string, Readonly<Record<string, CurrentRevision>>>> = {
   'housing.lower': {
     expectedRevision: entry(undefined, 'housing standard', (s, _id, actorId) =>
       s.world.housingChoice ? housingChoiceRevision(s.world.housingChoice, actorId) : undefined,
@@ -353,7 +351,7 @@ export function withOptionalRevisions<T extends OpenToolDefinition>(tools: reado
 }
 
 /** Capabilities that make a new record, and the prefix of the ID made when the caller leaves it out. */
-export const FRESH_IDS: Readonly<Record<string, string>> = {
+const FRESH_IDS: Readonly<Record<string, string>> = {
   'production.gather': 'gather',
   'production.create': 'batch',
   'stocks.create': 'stock',

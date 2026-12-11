@@ -14,9 +14,8 @@ import {
 import { w2aCountyFixture } from '../goldenTown/w2aCountyFixture';
 
 export const TRACK_H_SIMULATION_ID = 'golden-town-v2-track-h';
-export const TRACK_H_SEED = 'county-2024-v2-seed-1';
 
-export const H_AGENT_BALANCE_OVERRIDES: Readonly<Record<string, number>> = {
+const H_AGENT_BALANCE_OVERRIDES: Readonly<Record<string, number>> = {
   'r-zhou-mianxiang': 5_000,
   'r-wu-tang': 3_000,
   'r-chen-dashan': 150,
@@ -26,7 +25,7 @@ export const H_AGENT_BALANCE_OVERRIDES: Readonly<Record<string, number>> = {
   'r-wang-xiu': 700,
 };
 
-export const H_ENTERPRISE_BALANCE_OVERRIDES: Readonly<Record<string, number>> = {
+const H_ENTERPRISE_BALANCE_OVERRIDES: Readonly<Record<string, number>> = {
   'e-noodle': 2_000,
   'e-school': 600,
   'e-repair': 400,

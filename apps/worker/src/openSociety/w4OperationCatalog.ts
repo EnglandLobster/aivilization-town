@@ -14,12 +14,10 @@ export * from './w4BankingCatalog';
 export * from './w4MetroCatalog';
 
 /** Block Ⅰ's names, then block Ⅱ's (22 + 15 = 37). */
-export const W4_BANKING_OPERATION_NAMES: readonly string[] = Object.keys(
+const W4_BANKING_OPERATION_NAMES: readonly string[] = Object.keys(
   W4_BANKING_FEATURE_OPERATION_KEYS,
 );
-export const W4_METRO_OPERATION_NAMES: readonly string[] = Object.keys(
-  W4_METRO_FEATURE_OPERATION_KEYS,
-);
+const W4_METRO_OPERATION_NAMES: readonly string[] = Object.keys(W4_METRO_FEATURE_OPERATION_KEYS);
 export const W4_OPERATION_NAMES: readonly string[] = [
   ...W4_BANKING_OPERATION_NAMES,
   ...W4_METRO_OPERATION_NAMES,

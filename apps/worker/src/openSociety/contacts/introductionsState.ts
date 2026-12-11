@@ -7,7 +7,6 @@
  */
 import {
   CONTACT_BOOK_VERSION,
-  emptyIntroductions,
   withAcceptance,
   withContact,
   withIntroduction,
@@ -68,5 +67,3 @@ export function applyIntroductionsStateEvent(
   }
   return undefined;
 }
-
-export { emptyIntroductions };

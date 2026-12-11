@@ -5,7 +5,6 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from '@aivilization/world';
-import type { OpenAgentHouseholdPolicy } from '@aivilization/agent-runtime';
 import { activeKinIdsOf, activePartnersOf } from './householdRegistry';
 import type {
   HouseholdAgreement,
@@ -32,7 +31,7 @@ import type {
  * Evidence level: `脚本`.
  */
 
-export const HOUSEHOLD_MICROS = 1_000_000;
+const HOUSEHOLD_MICROS = 1_000_000;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -54,9 +53,9 @@ const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
 const settlementMicros = (value: number) =>
   Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
 /** Exact decimal literal of a finite Number: value = mantissa / 10^decimals, with no truncation. */
-export type DecimalLiteral = { readonly mantissa: bigint; readonly decimals: number };
+type DecimalLiteral = { readonly mantissa: bigint; readonly decimals: number };
 
-export function decimalNumberLiteral(value: number): DecimalLiteral {
+function decimalNumberLiteral(value: number): DecimalLiteral {
   if (!Number.isFinite(value)) return { mantissa: 0n, decimals: 0 };
   const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value.toString());
   if (!match) return { mantissa: 0n, decimals: 0 };
@@ -83,13 +82,6 @@ export function maxDebitMicros(balance: number): number {
   return micros;
 }
 const payableMicros = maxDebitMicros;
-
-/** The order applied at death after the deceased's own arrangement: partner, kin equally, custody. */
-export function householdSuccessionOrder(
-  policy: OpenAgentHouseholdPolicy,
-): OpenAgentHouseholdPolicy['succession'] {
-  return policy.succession;
-}
 
 /** Terms needed for a cost share: a positive total, one share per member, and a first due instant. */
 export function assertCostShareTerms(
@@ -243,24 +235,7 @@ export function nextHouseholdDueAt(
   return next;
 }
 
-/** Agreements whose next written period has fallen due at `at`. */
-export function householdAgreementsDue(
-  registry: HouseholdRegistryState,
-  at: number,
-): readonly string[] {
-  return Object.values(registry.agreements)
-    .filter((a) => {
-      if (a.status !== 'active') return false;
-      const household = registry.partnerships[a.householdId] ?? registry.kin[a.householdId];
-      if (!household || household.status !== 'active') return false;
-      if (a.kind === 'care') return false;
-      return duePeriods(a, registry.settledPeriods?.[a.id] ?? 0, at).length > 0;
-    })
-    .map((a) => a.id)
-    .sort(cmp);
-}
-
-export type HouseholdSettlementPlan = {
+type HouseholdSettlementPlan = {
   readonly worldEvents: readonly WorldEvent[];
   readonly householdEvents: readonly HouseholdEvent[];
 };

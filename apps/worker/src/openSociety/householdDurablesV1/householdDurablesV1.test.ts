@@ -6,11 +6,6 @@ import {
   createWorldProjection,
   registeredWorldEventAppliers,
 } from '@aivilization/world';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
-import {
-  W2A_CATALOG_FRAGMENTS,
-  assembleFeatureCapabilityCatalog,
-} from '../featureCatalogFragments';
 import { enabledFeatures, featureRegistration } from '../featureRegistry';
 import { remainingDurabilityOf, runHouseholdDurablesScenario } from './scenario';
 
@@ -70,13 +65,6 @@ describe('removal drill: household-durables-v1 off leaves the legacy town untouc
       'householdDurables',
     ]);
     expect(enabledFeatures([])).toEqual([]);
-    const fragment = W2A_CATALOG_FRAGMENTS.find(
-      (entry) => entry.feature === 'household-durables-v1',
-    );
-    expect(fragment).toEqual({ feature: 'household-durables-v1', tools: [], skillPages: [] });
-    const baseline = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, []);
-    const enabled = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, ['household-durables-v1']);
-    expect(enabled).toEqual(baseline);
   });
 
   test('a durable fact cannot enter a town that did not enable the feature', () => {

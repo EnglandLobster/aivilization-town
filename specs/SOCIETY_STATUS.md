@@ -420,7 +420,7 @@ W2b 三大块已合入，19 键与商业最大自由两项都已实现并接到�
 `town feature <op>`（原生驱动）或 `feature.invoke` 执行；`feature list` 列出本镇启用的全部操作。
 证据全部是 `脚本`：`w2bCountyV2bTown.test.ts` 在 150 人县城逐项执行每个居民动作，每一步核对
 “持有的钱 = 货币总量”、货物只在持有者之间移动，从创世重放到实时态摘要相同，`observation-facts-v4`
-未翻译 0、未归属 0；`countyV2bAudits.test.ts` 证明 `definition-audit-v2/v3` 0 error、IN1–IN3、T5–T9
+未翻译 0、未归属 0；`countyFoundingAudits.test.ts` 证明 `definition-audit-v2/v3` 0 error、IN1–IN3、T5–T9
 全过。**没有任何一行是 `真实运行`**：还没有真实模型在 v2b 镇里跑过。未开启的镇（v0、县城 v1/v2、
 镇 F/G、金样镇 v2）`state.w2b` 缺省、工具表与 manifest 字节不变。
 

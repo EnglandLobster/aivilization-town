@@ -3410,7 +3410,7 @@ function appendEducationExamCycleEvents(input: {
   }
 }
 
-export function appendPhysiologyTimeEffect(input: {
+function appendPhysiologyTimeEffect(input: {
   readonly input: Parameters<typeof handleAdvanceSimulationTimeCommand>[0];
   readonly events: WorldEvent[];
   readonly physiologyByAgent: Map<AgentId, WorldAgentState['physiology']>;
@@ -3436,21 +3436,21 @@ export function appendPhysiologyTimeEffect(input: {
   input.physiologyByAgent.set(input.agent.agentId, input.nextPhysiology);
 }
 
-export function getCurrentPhysiology(
+function getCurrentPhysiology(
   physiologyByAgent: ReadonlyMap<AgentId, WorldAgentState['physiology']>,
   agent: WorldAgentState,
 ): WorldAgentState['physiology'] {
   return physiologyByAgent.get(agent.agentId) ?? agent.physiology;
 }
 
-export function getCurrentBalance(
+function getCurrentBalance(
   balanceByAgent: ReadonlyMap<AgentId, number>,
   agent: WorldAgentState,
 ): number {
   return balanceByAgent.get(agent.agentId) ?? agent.balance;
 }
 
-export function isSamePhysiology(
+function isSamePhysiology(
   left: WorldAgentState['physiology'],
   right: WorldAgentState['physiology'],
 ): boolean {
@@ -3537,7 +3537,7 @@ function resolveCadenceElapsedMs(input: {
  * Stable per-agent settlement bucket (djb2). Deterministic across replays and
  * processes, independent of iteration order.
  */
-export function hashAgentSettlementBucket(agentId: AgentId): number {
+function hashAgentSettlementBucket(agentId: AgentId): number {
   let hash = 5381;
   for (let index = 0; index < agentId.length; index += 1) {
     hash = ((hash << 5) + hash + agentId.charCodeAt(index)) >>> 0;

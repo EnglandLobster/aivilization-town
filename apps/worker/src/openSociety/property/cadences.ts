@@ -33,17 +33,8 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
-export const DAY_MS = 86_400_000;
-export const MONTH_MS = 30 * DAY_MS;
-
-/** The registry ids block Ⅱ implements. */
-export const BLOCK_II_CADENCE_IDS = [
-  'hazard-day-end',
-  'mastery-month-end',
-  'mortgage-installment',
-  'patent-expiry',
-] as const;
-export type BlockIICadenceId = (typeof BLOCK_II_CADENCE_IDS)[number];
+const DAY_MS = 86_400_000;
+const MONTH_MS = 30 * DAY_MS;
 
 const enabled = (manifest: OpenSocietyManifest) => {
   const w2b = (manifest.enabledW2bFeatures ?? []) as readonly string[];
@@ -163,7 +154,7 @@ function boundaryFacts(
   return facts;
 }
 
-export type BlockIICadenceResult = {
+type BlockIICadenceResult = {
   readonly events: readonly WorldEvent[];
   readonly world: WorldProjection;
 };

@@ -13,7 +13,7 @@ const unavailable = (): ConditionRead => ({
   accepted: false,
   reason: 'condition-source-unavailable',
 });
-export function conditionPort(state: OpenSocietyState): ConditionReadPort {
+function conditionPort(state: OpenSocietyState): ConditionReadPort {
   const commonMember = (accountId: string, actorId: string) => {
     const a = state.world.commonAccounts?.accounts[accountId],
       c = a ? state.collectives?.charters[a.collectiveId] : undefined;

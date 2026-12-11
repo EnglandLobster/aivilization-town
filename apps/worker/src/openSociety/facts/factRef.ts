@@ -61,18 +61,6 @@ export type FactRefRegistry = {
   readonly resolvers: Readonly<Record<FactRefKind, FactRefResolver | undefined>>;
 };
 
-/** Wave 0 default: no kind is resolvable until Track T3 registers its own. */
-export const EMPTY_FACT_REF_REGISTRY: FactRefRegistry = {
-  resolvers: {
-    order: undefined,
-    employment: undefined,
-    medical: undefined,
-    'office-act': undefined,
-    ruling: undefined,
-    registry: undefined,
-  },
-};
-
 /** The single entry point every reader uses. An unknown or unregistered fact does not exist. */
 export function resolveFactRef(
   registry: FactRefRegistry,
@@ -108,9 +96,4 @@ export function projectFactRef(
     occurredAt: resolution.occurredAt,
     fields: resolution.publicKind === true || isParty ? { ...resolution.public } : {},
   };
-}
-
-/** Whether a fact exists at all for this viewer; absence and invisibility answer the same way. */
-export function factRefExists(registry: FactRefRegistry, ref: FactRef, viewerId: string): boolean {
-  return resolveFactRef(registry, ref, viewerId) !== undefined;
 }

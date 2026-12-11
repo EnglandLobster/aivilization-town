@@ -136,7 +136,7 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'card.redeem': 'bundles-v1',
   'card.refund': 'bundles-v1',
 } as const;
-export type W2bFeatureOperation = keyof typeof W2B_FEATURE_OPERATION_KEYS;
+type W2bFeatureOperation = keyof typeof W2B_FEATURE_OPERATION_KEYS;
 
 export function isW2bFeatureOperation(name: string): name is W2bFeatureOperation {
   return Object.hasOwn(W2B_FEATURE_OPERATION_KEYS, name);

@@ -495,7 +495,7 @@ export function ledgerStatement(context: FeatureOperationContext): FeatureOperat
 }
 
 /** The statement folded from an enterprise's committed entries, or undefined without entries. */
-export function enterpriseStatement(
+function enterpriseStatement(
   context: FeatureOperationContext,
   enterpriseId: string,
   from?: unknown,

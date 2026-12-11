@@ -26,7 +26,7 @@ function indexLine(entry: CognitiveEntry, titleChars: number) {
 }
 
 /** Who this opportunity involves: unread direct messages, my pending items, people here. */
-export type InvolvedPeople = {
+type InvolvedPeople = {
   readonly unreadSenders: readonly string[];
   readonly pendingCounterparties: readonly string[];
   readonly here: readonly string[];

@@ -9,7 +9,7 @@
  */
 import type { ActivityStage } from '../model';
 
-export type StageTone =
+type StageTone =
   | 'neutral'
   | 'move'
   | 'work'
@@ -20,7 +20,7 @@ export type StageTone =
   | 'deliver'
   | 'produce';
 
-export type StageBadgeView = {
+type StageBadgeView = {
   readonly stage: string;
   readonly label: string;
   readonly english: string;
@@ -88,12 +88,6 @@ const STAGE_VIEWS: Record<ActivityStage, StageBadgeView> = {
   },
 };
 
-/**
- * All contract stages, in the contract's order. The `Record` above is exhaustive over
- * `ActivityStage`, so this list cannot silently miss a stage the contract adds.
- */
-export const STAGE_ORDER: readonly ActivityStage[] = Object.keys(STAGE_VIEWS) as ActivityStage[];
-
 export function stageView(stage: string): StageBadgeView {
   return (
     STAGE_VIEWS[stage as ActivityStage] ?? {
@@ -139,7 +133,7 @@ export function factLabel(label: string): string {
   return FACT_LABELS[label] ?? label;
 }
 
-export type FactTone = 'speech' | 'move' | 'trade' | 'money' | 'civic' | 'fact';
+type FactTone = 'speech' | 'move' | 'trade' | 'money' | 'civic' | 'fact';
 
 /** Purely presentational grouping; the raw label is always shown next to it. */
 export function factTone(label: string): FactTone {

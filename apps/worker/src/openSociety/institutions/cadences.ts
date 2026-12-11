@@ -21,7 +21,7 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 
 const DAY_MS = 86_400_000;
 
-export type InstitutionCadenceInput = {
+type InstitutionCadenceInput = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly requestId: string;

@@ -240,7 +240,7 @@ export function makeMemoryEvent(
   });
 }
 
-export function createMemorySourceEventIds(input: {
+function createMemorySourceEventIds(input: {
   readonly commandId: CommandEnvelope<CoreCommandType, unknown>['id'];
   readonly offset: number;
   readonly sourceEventOffsets?: readonly number[];

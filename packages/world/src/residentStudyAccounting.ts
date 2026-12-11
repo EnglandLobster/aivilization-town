@@ -10,7 +10,7 @@ import {
   type ElapsedStudyState,
 } from '@aivilization/society';
 
-export const STUDY_ESCROW_ACCOUNT = economicAccount('public-service', 'resident-study');
+const STUDY_ESCROW_ACCOUNT = economicAccount('public-service', 'resident-study');
 /** Only the owning process determines earned portions. This maps integer allocations to balanced transfers. */
 export function studyAccountingTransactions(
   state: ElapsedStudyState,

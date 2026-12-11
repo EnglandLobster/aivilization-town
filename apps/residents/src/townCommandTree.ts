@@ -142,7 +142,7 @@ function resolve(words: readonly string[]): Resolved {
 }
 
 /** What a model wrote as `command`: the node it names, whether help was asked for, and flags. */
-export type ParsedCommand =
+type ParsedCommand =
   | (Resolved & { readonly help: boolean })
   | { readonly kind: 'unreadable'; readonly error: string };
 
@@ -201,7 +201,7 @@ export function toolPurpose(description: string): string {
 }
 
 /** How help is written for an agent: its direct functions, and how a description reads. */
-export type TownHelpOptions = {
+type TownHelpOptions = {
   readonly direct: ReadonlySet<string>;
   /** A capability's description as the agent reads it (function form, argument notes). */
   readonly describe: (definition: OpenToolDefinition) => string;
@@ -443,7 +443,7 @@ function distance(a: string, b: string): number {
   return previous[b.length]!;
 }
 /** Up to three names within a small edit distance of the word, or containing it, nearest first. */
-export function nearest(word: string, names: readonly string[]): string[] {
+function nearest(word: string, names: readonly string[]): string[] {
   const target = loose(word);
   return names
     .map((name) => ({

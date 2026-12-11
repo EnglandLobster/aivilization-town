@@ -34,13 +34,11 @@ export type ReviewFactIndex = {
   readonly records: Readonly<Record<string, ReviewFactRecord>>;
 };
 
-export const emptyReviewFactIndex = (): ReviewFactIndex => ({ records: {} });
-
 /**
  * What a command receipt may say about a reviewable fact the caller has just created: a pointer
  * only. It names no rating, carries no advice and is returned to nobody but the party itself.
  */
-export type ReviewFactHint = {
+type ReviewFactHint = {
   readonly kind: ReviewedFactKind;
   readonly sourceId: string;
   readonly attachWith: 'reviews.attach';

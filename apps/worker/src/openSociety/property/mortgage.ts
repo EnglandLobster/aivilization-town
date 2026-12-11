@@ -50,7 +50,7 @@ function auctionSettings(
   };
 }
 
-export const mortgageAuctionId = (mortgageId: string): string => `auction:mortgage:${mortgageId}`;
+const mortgageAuctionId = (mortgageId: string): string => `auction:mortgage:${mortgageId}`;
 
 export function mortgageIssue(context: FeatureOperationContext): FeatureOperationOutcome {
   const clause = context.definition.w3?.mortgage;

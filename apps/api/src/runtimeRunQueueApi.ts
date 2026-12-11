@@ -1,5 +1,6 @@
 import type { SimulationTimestamp } from '@aivilization/sim-core';
 import type { RuntimeSupervisorRunRequest } from './runtimeSupervisorApi';
+import { assertPositiveInteger } from './requestValidation';
 
 type MaybePromise<TValue> = TValue | Promise<TValue>;
 
@@ -165,11 +166,5 @@ function assertNonEmpty(value: string, name: string): void {
 function assertNonNegativeFinite(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0) {
     throw new Error(`${name} must be a non-negative finite number`);
-  }
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
   }
 }

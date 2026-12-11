@@ -1,3 +1,4 @@
+import type { WorldAgentStateInput } from './projection';
 import { asAgentId, asLocationId, asLoanId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
 import type {
@@ -16,6 +17,32 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from './index';
+
+/** A system `AdvanceSimulationTime` command in the test simulation `sim-1`. */
+const advanceCommand = (id: string, deltaMs: number, issuedAt: number) =>
+  createCommandEnvelope({
+    id,
+    simulationId: 'sim-1',
+    source: 'system',
+    type: 'AdvanceSimulationTime',
+    payload: { deltaMs },
+    issuedAt,
+  });
+
+/** A resident with the common defaults; each test states only what differs. */
+const agentState = (
+  id: string,
+  overrides: Partial<WorldAgentStateInput> = {},
+): WorldAgentStateInput => ({
+  agentId: asAgentId(id),
+  physiology: { energy: 100, satiety: 80, health: 100 },
+  educationScore: 0,
+  balance: 0,
+  residentialTier: 1,
+  job: null,
+  inventory: {},
+  ...overrides,
+});
 
 const policies: WorldCommandPolicies = {
   satietyRecoveryByCommodity: {},
@@ -48,14 +75,7 @@ describe('world simulation time', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-1',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 250 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-1', 250, 1000),
       projection,
       policies,
       nextSequence: 7,
@@ -84,39 +104,20 @@ describe('world simulation time', () => {
   test('applies sleep deprivation health decay as a deterministic time effect', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-tired'),
+        agentState('agent-tired', {
           locationId: null,
           physiology: { energy: 10, satiety: 80, health: 90 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-rested'),
+        }),
+        agentState('agent-rested', {
           locationId: null,
           physiology: { energy: 30, satiety: 80, health: 90 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 1000, tickDurationMs: 60_000 },
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-sleep-deprivation',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 60_000 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-sleep-deprivation', 60_000, 1000),
       projection,
       policies: {
         ...policies,
@@ -160,28 +161,15 @@ describe('world simulation time', () => {
   test('applies stochastic illness health decay as a deterministic time effect', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-illness'),
+        agentState('agent-illness', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 1000, tickDurationMs: 3_600_000 },
     });
 
-    const command = createCommandEnvelope({
-      id: 'command-time-stochastic-illness',
-      simulationId: 'sim-1',
-      source: 'system',
-      type: 'AdvanceSimulationTime',
-      payload: { deltaMs: 3_600_000 },
-      issuedAt: 1000,
-    });
+    const command = advanceCommand('command-time-stochastic-illness', 3_600_000, 1000);
     const policy = {
       ...policies,
       stochasticIllness: {
@@ -230,16 +218,10 @@ describe('world simulation time', () => {
   test('uses the resolved experiment seed to reproduce and vary stochastic illness outcomes', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-seeded-illness'),
+        agentState('agent-seeded-illness', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 1000, tickDurationMs: 3_600_000 },
     });
@@ -287,16 +269,10 @@ describe('world simulation time', () => {
     const build = () =>
       createWorldProjection({
         agents: [
-          {
-            agentId: asAgentId('agent-cadence-illness'),
+          agentState('agent-cadence-illness', {
             locationId: null,
             physiology: { energy: 80, satiety: 80, health: 100 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
+          }),
         ],
         clock: { now: 0, tickDurationMs: HOUR_MS },
       });
@@ -354,29 +330,16 @@ describe('world simulation time', () => {
   test('composes sleep deprivation before stochastic illness in one time tick', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-tired-and-ill'),
+        agentState('agent-tired-and-ill', {
           locationId: null,
           physiology: { energy: 10, satiety: 80, health: 90 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-composed-health-decay',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 0,
-      }),
+      command: advanceCommand('command-time-composed-health-decay', 3_600_000, 0),
       projection,
       policies: {
         ...policies,
@@ -429,40 +392,23 @@ describe('world simulation time', () => {
   test('applies safety net subsidies as deterministic time effects', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-low-balance'),
+        agentState('agent-low-balance', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 10,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-stable-balance'),
+        }),
+        agentState('agent-stable-balance', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 100,
       clock: { now: 1000, tickDurationMs: 60_000 },
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-safety-net',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 60_000 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-safety-net', 60_000, 1000),
       projection,
       policies: {
         ...policies,
@@ -498,30 +444,19 @@ describe('world simulation time', () => {
   test('charges residential upkeep before applying safety net subsidies', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-residential-pressure'),
+        agentState('agent-residential-pressure', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 55,
           residentialTier: 2,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 100,
       clock: { now: 1000, tickDurationMs: 1800_000 },
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-residential-upkeep',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 1800_000 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-residential-upkeep', 1800_000, 1000),
       projection,
       policies: {
         ...policies,
@@ -572,26 +507,16 @@ describe('world simulation time', () => {
   test('pays safety net subsidies from the treasury without minting when a treasury exists', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-low-a'),
+        agentState('agent-low-a', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 10,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-low-b'),
+        }),
+        agentState('agent-low-b', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 20,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 100,
       treasury: 30,
@@ -599,14 +524,7 @@ describe('world simulation time', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-treasury-safety-net',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 60_000 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-treasury-safety-net', 60_000, 1000),
       projection,
       policies: {
         ...policies,
@@ -659,16 +577,11 @@ describe('world simulation time', () => {
   test('skips safety net subsidies entirely when the treasury is depleted', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-low-balance'),
+        agentState('agent-low-balance', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 10,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 100,
       treasury: 0,
@@ -676,14 +589,7 @@ describe('world simulation time', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-time-depleted-treasury',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 60_000 },
-        issuedAt: 1000,
-      }),
+      command: advanceCommand('command-time-depleted-treasury', 60_000, 1000),
       projection,
       policies: {
         ...policies,
@@ -710,14 +616,7 @@ describe('world simulation time', () => {
     const projection = createWorldProjection({ agents: [] });
     expect(() =>
       dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: 'command-time-invalid',
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: Number.POSITIVE_INFINITY },
-          issuedAt: 0,
-        }),
+        command: advanceCommand('command-time-invalid', Number.POSITIVE_INFINITY, 0),
         projection,
         policies,
         nextSequence: 1,
@@ -737,16 +636,12 @@ describe('world simulation time', () => {
     };
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-arrears'),
+        agentState('agent-arrears', {
           locationId: null,
           physiology: { energy: 80, satiety: 80, health: 90 },
-          educationScore: 0,
           balance: 10,
           residentialTier: 3,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 100,
       clock: { now: 0, tickDurationMs: 3_600_000 },
@@ -754,14 +649,11 @@ describe('world simulation time', () => {
 
     const advance = (tickIndex: number) =>
       dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: `command-time-arrears-${tickIndex}`,
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 3_600_000 },
-          issuedAt: tickIndex * 3_600_000,
-        }),
+        command: advanceCommand(
+          `command-time-arrears-${tickIndex}`,
+          3_600_000,
+          tickIndex * 3_600_000,
+        ),
         projection,
         policies: { ...policies, residentialUpkeep: upkeepPolicy },
         nextSequence: tickIndex * 10,
@@ -851,14 +743,7 @@ describe('time settlement amortization', () => {
     let projection = createAmortizedProjection();
     const advance = (tickIndex: number) =>
       dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: `command-amortized-${tickIndex}`,
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 1000 },
-          issuedAt: tickIndex * 1000,
-        }),
+        command: advanceCommand(`command-amortized-${tickIndex}`, 1000, tickIndex * 1000),
         projection,
         policies: amortizedPolicies,
         nextSequence: tickIndex * 10,
@@ -912,16 +797,10 @@ describe('time settlement amortization', () => {
   test('replays stochastic illness and subsidies once per skipped cadence', () => {
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-a'),
+        agentState('agent-a', {
           locationId: null,
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
@@ -939,14 +818,11 @@ describe('time settlement amortization', () => {
     };
     const advance = (tickIndex: number) =>
       dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: `command-discrete-amortized-${tickIndex}`,
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: 3_600_000 },
-          issuedAt: tickIndex * 3_600_000,
-        }),
+        command: advanceCommand(
+          `command-discrete-amortized-${tickIndex}`,
+          3_600_000,
+          tickIndex * 3_600_000,
+        ),
         projection,
         policies: replayPolicies,
         nextSequence: tickIndex * 10,
@@ -988,14 +864,7 @@ describe('time settlement amortization', () => {
       clock: { now: 1_000, tickDurationMs: 1_000 },
     });
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-registered-amortized',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 1_000 },
-        issuedAt: 2_000,
-      }),
+      command: advanceCommand('command-registered-amortized', 1_000, 2_000),
       projection,
       policies: amortizedPolicies,
       nextSequence: 1,
@@ -1602,16 +1471,11 @@ describe('regional land value cadence regressions', () => {
     const makeProjection = () =>
       createWorldProjection({
         agents: [
-          {
-            agentId: asAgentId('agent-broke'),
+          agentState('agent-broke', {
             locationId: null,
             physiology: { energy: 80, satiety: 80, health: 90 },
-            educationScore: 0,
-            balance: 0,
             residentialTier: 3,
-            job: null,
-            inventory: {},
-          },
+          }),
         ],
         moneySupply: 1000,
         clock: { now: 0, tickDurationMs: 1000 },
@@ -1684,16 +1548,12 @@ describe('town wellbeing settlement', () => {
   function createWellbeingProjection() {
     return createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-wellbeing'),
+        agentState('agent-wellbeing', {
           locationId: null,
           physiology: { energy: 50, satiety: 50, health: 100 },
-          educationScore: 0,
-          balance: 0,
           residentialTier: 3,
           job: 'Farmer',
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
@@ -1705,14 +1565,7 @@ describe('town wellbeing settlement', () => {
     overridePolicies: WorldCommandPolicies = wellbeingPolicies,
   ) {
     return dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: `command-wellbeing-${tickIndex}`,
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: tickIndex * 3_600_000,
-      }),
+      command: advanceCommand(`command-wellbeing-${tickIndex}`, 3_600_000, tickIndex * 3_600_000),
       projection,
       policies: overridePolicies,
       nextSequence: tickIndex * 10,
@@ -1803,14 +1656,7 @@ describe('town wellbeing settlement', () => {
 
   test('is deterministic: redispatching the same command yields identical events', () => {
     const projection = createWellbeingProjection();
-    const command = createCommandEnvelope({
-      id: 'command-wellbeing-determinism',
-      simulationId: 'sim-1',
-      source: 'system',
-      type: 'AdvanceSimulationTime',
-      payload: { deltaMs: 3_600_000 },
-      issuedAt: 3_600_000,
-    });
+    const command = advanceCommand('command-wellbeing-determinism', 3_600_000, 3_600_000);
     const first = dispatchWorldCommand({
       command,
       projection,
@@ -1829,28 +1675,16 @@ describe('town wellbeing settlement', () => {
   test('reads this tick’s post-effect physiology from the running settlement state', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-exhausted'),
+        agentState('agent-exhausted', {
           locationId: null,
           physiology: { energy: 10, satiety: 50, health: 90 },
-          educationScore: 0,
-          balance: 0,
           residentialTier: 3,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-wellbeing-physiology',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 3_600_000,
-      }),
+      command: advanceCommand('command-wellbeing-physiology', 3_600_000, 3_600_000),
       projection,
       policies: {
         ...wellbeingPolicies,
@@ -1887,28 +1721,17 @@ describe('town wellbeing settlement', () => {
     // the NEXT interval. The batch scan sees it immediately.
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-wellbeing'),
+        agentState('agent-wellbeing', {
           locationId: null,
           physiology: { energy: 50, satiety: 25, health: 100 },
-          educationScore: 0,
-          balance: 0,
           residentialTier: 3,
           job: 'Farmer',
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-wellbeing-distress-freshness',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 0,
-      }),
+      command: advanceCommand('command-wellbeing-distress-freshness', 3_600_000, 0),
       projection,
       policies: {
         ...wellbeingPolicies,
@@ -1981,14 +1804,7 @@ describe('town wellbeing settlement', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-wellbeing-relations',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 3_600_000,
-      }),
+      command: advanceCommand('command-wellbeing-relations', 3_600_000, 3_600_000),
       projection,
       policies: wellbeingPolicies,
       nextSequence: 1,
@@ -2048,28 +1864,17 @@ describe('town wellbeing settlement', () => {
   test('derives the lifestyle factor with the shared lifestyle policy when present', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-poor'),
+        agentState('agent-poor', {
           locationId: null,
           physiology: { energy: 50, satiety: 50, health: 50 },
-          educationScore: 0,
-          balance: 0,
           residentialTier: 3,
           job: 'Farmer',
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-wellbeing-lifestyle',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 3_600_000,
-      }),
+      command: advanceCommand('command-wellbeing-lifestyle', 3_600_000, 3_600_000),
       projection,
       policies: {
         ...wellbeingPolicies,
@@ -2162,14 +1967,11 @@ describe('town out-migration settlement', () => {
     overridePolicies: WorldCommandPolicies = migrationPolicies,
   ) {
     return dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: `command-migration-${tickIndex}`,
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: DAY_WINDOW_MS },
-        issuedAt: tickIndex * DAY_WINDOW_MS,
-      }),
+      command: advanceCommand(
+        `command-migration-${tickIndex}`,
+        DAY_WINDOW_MS,
+        tickIndex * DAY_WINDOW_MS,
+      ),
       projection,
       policies: overridePolicies,
       nextSequence: tickIndex * 10,
@@ -2387,14 +2189,7 @@ describe('town out-migration settlement', () => {
     const stepEvents: WorldEvent[] = [];
     for (let tick = 1; tick <= BOUNDARIES; tick += 1) {
       const events = dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: `command-migration-step-${tick}`,
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: HOUR_MS },
-          issuedAt: tick * HOUR_MS,
-        }),
+        command: advanceCommand(`command-migration-step-${tick}`, HOUR_MS, tick * HOUR_MS),
         projection: stepped,
         policies: pol,
         nextSequence: tick * 10,
@@ -2404,14 +2199,7 @@ describe('town out-migration settlement', () => {
     }
 
     const merged = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-migration-merged-24h',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: BOUNDARIES * HOUR_MS },
-        issuedAt: 0,
-      }),
+      command: advanceCommand('command-migration-merged-24h', BOUNDARIES * HOUR_MS, 0),
       projection: build(),
       policies: pol,
       nextSequence: 10,
@@ -2469,14 +2257,7 @@ describe('town out-migration settlement', () => {
     });
     const advanceOne = (policies: WorldCommandPolicies) =>
       dispatchWorldCommand({
-        command: createCommandEnvelope({
-          id: 'command-migration-freshness',
-          simulationId: 'sim-1',
-          source: 'system',
-          type: 'AdvanceSimulationTime',
-          payload: { deltaMs: DAY_WINDOW_MS },
-          issuedAt: 0,
-        }),
+        command: advanceCommand('command-migration-freshness', DAY_WINDOW_MS, 0),
         projection: createWorldProjection({
           agents: [
             policies.wellbeing === collapse ? migrantAt(75, collapse) : migrantAt(0, recover),
@@ -2507,14 +2288,7 @@ describe('town out-migration settlement', () => {
         agents: [migrant()],
         clock: { now: 0, tickDurationMs: HOUR_MS },
       });
-    const command = createCommandEnvelope({
-      id: 'command-migration-determinism',
-      simulationId: 'sim-1',
-      source: 'system',
-      type: 'AdvanceSimulationTime',
-      payload: { deltaMs: DAY_WINDOW_MS },
-      issuedAt: 0,
-    });
+    const command = advanceCommand('command-migration-determinism', DAY_WINDOW_MS, 0);
     const first = dispatchWorldCommand({
       command,
       projection: build(),
@@ -2682,16 +2456,10 @@ describe('town calendar and passive decay', () => {
     const makeProjection = () =>
       createWorldProjection({
         agents: [
-          {
-            agentId: asAgentId('agent-decay'),
+          agentState('agent-decay', {
             locationId: null,
             physiology: { energy: 100, satiety: 5, health: 90 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
+          }),
         ],
         clock: { now: 0, tickDurationMs: 3_600_000 },
       });
@@ -2772,29 +2540,16 @@ describe('town calendar and passive decay', () => {
     };
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-linked'),
+        agentState('agent-linked', {
           locationId: null,
           physiology: { energy: 100, satiety: 100, health: 50 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: 3_600_000 },
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-calendar-wellbeing',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3_600_000 },
-        issuedAt: 3_600_000,
-      }),
+      command: advanceCommand('command-calendar-wellbeing', 3_600_000, 3_600_000),
       projection,
       policies: { ...calendarPolicies, wellbeing: wellbeingPolicy },
       nextSequence: 1,
@@ -2902,16 +2657,12 @@ describe('starvation settlement', () => {
   function hungryProjection(health = 100): WorldProjection {
     return createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-hungry'),
+        agentState('agent-hungry', {
           locationId: null,
           physiology: { energy: 50, satiety: 0, health },
-          educationScore: 0,
           balance: 10,
-          residentialTier: 1,
-          job: null,
           inventory: { Bread: 2 },
-        },
+        }),
       ],
       clock: { now: 0, tickDurationMs: HOUR_MS },
     });
@@ -3079,14 +2830,7 @@ describe('town lifecycle settlement', () => {
     overridePolicies: WorldCommandPolicies = lifecyclePolicies,
   ) {
     return dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: `command-lifecycle-${tickIndex}`,
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: DAY_MS },
-        issuedAt: tickIndex * DAY_MS,
-      }),
+      command: advanceCommand(`command-lifecycle-${tickIndex}`, DAY_MS, tickIndex * DAY_MS),
       projection,
       policies: overridePolicies,
       nextSequence: tickIndex * 10,
@@ -3579,14 +3323,7 @@ describe('town lifecycle settlement', () => {
     // advance() sends one-day deltas; the merged run needs a single command
     // spanning the whole window — dispatch directly.
     const merged = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-lifecycle-merged-3d',
-        simulationId: 'sim-1',
-        source: 'system',
-        type: 'AdvanceSimulationTime',
-        payload: { deltaMs: 3 * DAY_MS },
-        issuedAt: 0,
-      }),
+      command: advanceCommand('command-lifecycle-merged-3d', 3 * DAY_MS, 0),
       projection: build(),
       policies: pol,
       nextSequence: 10,
@@ -3682,14 +3419,7 @@ describe('town lifecycle settlement', () => {
       ],
       clock: { now: 0, tickDurationMs: DAY_MS },
     });
-    const command = createCommandEnvelope({
-      id: 'command-lifecycle-determinism',
-      simulationId: 'sim-1',
-      source: 'system',
-      type: 'AdvanceSimulationTime',
-      payload: { deltaMs: DAY_MS },
-      issuedAt: DAY_MS,
-    });
+    const command = advanceCommand('command-lifecycle-determinism', DAY_MS, DAY_MS);
     const first = dispatchWorldCommand({
       command,
       projection,

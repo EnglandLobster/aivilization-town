@@ -13,8 +13,6 @@ import {
   type InformationEvent,
 } from '@aivilization/information';
 import type { CityAppDirectory, OpenSocietyManifest, OpenSocietyState } from './types';
-// W4 Wave 0 seam (RFC W4 §6 S11): the block views, filtered by the town's enabled W4 keys.
-export { w4CityViewsFor, type W4CityView } from './w4CityViews';
 
 /** Preflight all commands on a private immutable state, then commit the full installation once. */
 export function prepareCityAppInstallation(state: OpenSocietyState, manifest: OpenSocietyManifest) {

@@ -50,7 +50,7 @@ export const DAY = 86_400_000;
  * Money every domestic account holds, every commercial bank vault included (BC1): since W4.F the
  * economic composition counts the vaults itself (inside `publicServices`'s sidecar sum).
  */
-export function moneyHeldWithBanks(state: OpenSocietyState): number {
+function moneyHeldWithBanks(state: OpenSocietyState): number {
   const composition = createEconomicCompositionPayload({
     projection: state.world,
     recordedAt: state.world.clock.now,
@@ -67,12 +67,12 @@ export function moneyHeldWithBanks(state: OpenSocietyState): number {
 }
 
 /** BC1 in cents: held − supply (0 when conserved). */
-export function moneyGapCents(state: OpenSocietyState): number {
+function moneyGapCents(state: OpenSocietyState): number {
   return Math.round(moneyHeldWithBanks(state) * 100) - Math.round(state.world.moneySupply * 100);
 }
 
 /** BC2: the largest per-bank imbalance in cents (0 when every bank balances). */
-export function worstBankGapCents(state: OpenSocietyState): number {
+function worstBankGapCents(state: OpenSocietyState): number {
   let worst = 0;
   for (const bank of Object.values(w4BankingStateOf(state.world).banks))
     worst = Math.max(worst, Math.abs(bankBalanceSheetGap(commercialBankSheet(bank))));
@@ -91,7 +91,7 @@ export function monetaryAggregatesOf(state: OpenSocietyState): MonetaryAggregate
   });
 }
 
-export type OpeningEnterprise = {
+type OpeningEnterprise = {
   readonly enterpriseId: string;
   readonly name: string;
   readonly ownerAgentId: string;
@@ -164,7 +164,7 @@ export function electorateOf(manifest: OpenSocietyManifest): string[] {
   return [...residents].sort();
 }
 
-export type BankingCheck = {
+type BankingCheck = {
   readonly revision: number;
   readonly moneyGapCents: number;
   readonly bankGapCents: number;

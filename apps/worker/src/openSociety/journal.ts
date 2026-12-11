@@ -59,10 +59,10 @@ import {
   syncPath,
   writeSnapshotFile,
 } from './journalStorage';
-
-export { stableJson, digest, sealCommit } from './jsonCommitments';
 import { stableJson, digest, sealCommit } from './jsonCommitments';
 import { preserveAndReplaceJournal, type JournalRecoveryReport } from './journalRecovery';
+
+export { stableJson, digest } from './jsonCommitments';
 
 function acquireWriterLock(path: string): void {
   const ownLock = () =>
@@ -103,9 +103,7 @@ function acquireWriterLock(path: string): void {
 }
 
 /** What an idempotent retry needs from an earlier commit with the same request ID. */
-export type JournalRequestRecord = Pick<OpenSocietyCommit, 'fingerprint' | 'result'>;
-
-export { JOURNAL_GROUP_COMMIT_VERSION } from './types';
+type JournalRequestRecord = Pick<OpenSocietyCommit, 'fingerprint' | 'result'>;
 
 export type OpenSocietyJournalStorage = {
   /** Seal the active segment before an append once it holds this many bytes (default 64 MiB). */
@@ -120,7 +118,7 @@ export type OpenSocietyJournalStorage = {
    */
   readonly engine?: 'w2a-s2' | 'scale-engine-v2';
 };
-export type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
+type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
   readonly incompleteTail?: 'preserve-and-recover';
   readonly replica?: true;
 };

@@ -85,11 +85,7 @@ export function residentWorldContext(
     mobility: false,
   });
 }
-export function visiblePeople(
-  state: OpenSocietyState,
-  manifest: OpenSocietyManifest,
-  actorId: string,
-) {
+function visiblePeople(state: OpenSocietyState, manifest: OpenSocietyManifest, actorId: string) {
   const agent = state.world.agents[actorId];
   if (state.world.transitByAgent?.[actorId] !== undefined) return [];
   if (agent?.locationId === null) return [];

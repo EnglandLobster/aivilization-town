@@ -12,12 +12,12 @@ import type { ResidentRoutine, RoutineSpec } from './routineTypes';
  * same routine means 08:00 on any calendar. Wave 2 replaces the local parser with T2's
  * `parseTownClock`; until then this is the one place a routine time string is interpreted.
  */
-export const MINUTES_PER_DAY = 1440;
+const MINUTES_PER_DAY = 1440;
 /** Repository fallback when a town has no explicit rhythm; a town's own calendar wins. */
-export const DEFAULT_ROUTINE_DAY_MS = MINUTES_PER_DAY * 60_000;
+const DEFAULT_ROUTINE_DAY_MS = MINUTES_PER_DAY * 60_000;
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-export type RoutineFrame = { readonly rhythm?: { readonly dayLengthMs: number } };
+type RoutineFrame = { readonly rhythm?: { readonly dayLengthMs: number } };
 
 /** The town day length a routine time resolves against; explicit rhythm, else one simulated day. */
 export function routineDayLength(input: RoutineFrame | undefined): number {
@@ -42,7 +42,7 @@ export function clockMinutesToDayFraction(minutes: number): number {
 }
 
 /** Milliseconds into a day for a `"HH:MM"` time; day length may not divide 1,440. */
-export function clockOffsetMs(dayLengthMs: number, minutes: number): number {
+function clockOffsetMs(dayLengthMs: number, minutes: number): number {
   const hour = Math.floor(minutes / 60);
   const minute = minutes % 60;
   const text = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -75,7 +75,7 @@ export function nextDailyAfter(
 }
 
 /** A commute window as day-clock minutes, or `undefined` for a non-commute routine. */
-export function commuteWindow(
+function commuteWindow(
   spec: RoutineSpec,
 ): { readonly start: number; readonly end: number } | undefined {
   if (spec.kind !== 'commute-work') return undefined;
@@ -278,7 +278,7 @@ function buildTravel(args: Readonly<Record<string, unknown>>): {
   return { travel, problems: [] };
 }
 
-export type BuiltRoutineSpec = {
+type BuiltRoutineSpec = {
   readonly spec?: RoutineSpec;
   readonly problems: readonly string[];
 };
@@ -413,7 +413,7 @@ export function buildRoutineSpec(
  * Rebuild a spec only when the caller supplied a kind or any term of it; otherwise the existing
  * terms are kept and only the routine's status or revision changes.
  */
-export const ROUTINE_SPEC_ARGUMENTS = [
+const ROUTINE_SPEC_ARGUMENTS = [
   'kind',
   'whenSatietyBelow',
   'foods',

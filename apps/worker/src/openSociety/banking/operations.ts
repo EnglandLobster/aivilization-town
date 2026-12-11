@@ -9,7 +9,6 @@
  * resolves to the public town bank (whose static `town bank` commands stay as they are).
  */
 import {
-  bankResolutionAcceptedAt,
   commercialBankOf,
   commercialBankSheet,
   handleBankAccountOpenCommand,
@@ -87,7 +86,7 @@ const commitOf =
   (result: Parameters<typeof outcomeOf>[2]) =>
     outcomeOf(context, `feature.${capability}`, result);
 
-export function bankCharter(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankCharter(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = bankingOf(context);
   if (terms?.bank === undefined || terms.regulator === undefined)
     return refuse('feature-not-defined');
@@ -121,7 +120,7 @@ export function bankCharter(context: FeatureOperationContext): FeatureOperationO
   );
 }
 
-export function bankAccountOpen(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankAccountOpen(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -139,7 +138,7 @@ export function bankAccountOpen(context: FeatureOperationContext): FeatureOperat
   );
 }
 
-export function bankDeposit(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankDeposit(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -159,7 +158,7 @@ export function bankDeposit(context: FeatureOperationContext): FeatureOperationO
   );
 }
 
-export function bankWithdraw(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankWithdraw(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -180,7 +179,7 @@ export function bankWithdraw(context: FeatureOperationContext): FeatureOperation
   );
 }
 
-export function bankTransfer(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankTransfer(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -206,7 +205,7 @@ export function bankTransfer(context: FeatureOperationContext): FeatureOperation
   );
 }
 
-export function bankTermOpen(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankTermOpen(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -229,7 +228,7 @@ export function bankTermOpen(context: FeatureOperationContext): FeatureOperation
   );
 }
 
-export function bankTermClose(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankTermClose(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -249,7 +248,7 @@ export function bankTermClose(context: FeatureOperationContext): FeatureOperatio
   );
 }
 
-export function bankRatesPost(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankRatesPost(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const rates = context.payload['rates'];
@@ -273,7 +272,7 @@ export function bankRatesPost(context: FeatureOperationContext): FeatureOperatio
   );
 }
 
-export function bankLoanOffer(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankLoanOffer(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const p = context.payload;
@@ -303,7 +302,7 @@ export function bankLoanOffer(context: FeatureOperationContext): FeatureOperatio
   );
 }
 
-export function bankLoanAccept(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankLoanAccept(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   if (!isName(context.payload['offerId'])) return refuse('bank:offerId');
@@ -324,7 +323,7 @@ export function bankLoanAccept(context: FeatureOperationContext): FeatureOperati
   );
 }
 
-export function bankLoanRepay(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankLoanRepay(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const p = context.payload;
@@ -349,7 +348,7 @@ export function bankLoanRepay(context: FeatureOperationContext): FeatureOperatio
   );
 }
 
-export function bankLoanWriteOff(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankLoanWriteOff(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   if (!isName(context.payload['loanId'])) return refuse('bank:loanId');
@@ -366,7 +365,7 @@ export function bankLoanWriteOff(context: FeatureOperationContext): FeatureOpera
   );
 }
 
-export function bankDividend(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankDividend(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   if (!isCents(context.payload['amountCents'])) return refuse('bank:amountCents');
@@ -385,7 +384,7 @@ export function bankDividend(context: FeatureOperationContext): FeatureOperation
 }
 
 /** The caller's own accounts, term deposits and loans at one bank. */
-export function bankStatement(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankStatement(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const holderId = holderOf(context);
@@ -410,7 +409,7 @@ export function bankStatement(context: FeatureOperationContext): FeatureOperatio
 }
 
 /** A bank's published monthly summary (one month late): the only public balance-sheet signal. */
-export function bankSheet(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankSheet(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const bank = commercialBankOf(context.state.world, prepared.bankId);
@@ -440,7 +439,7 @@ export function bankSheet(context: FeatureOperationContext): FeatureOperationOut
   });
 }
 
-export function bankInterbankOffer(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankInterbankOffer(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const p = context.payload;
@@ -466,7 +465,7 @@ export function bankInterbankOffer(context: FeatureOperationContext): FeatureOpe
   );
 }
 
-export function bankInterbankAccept(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankInterbankAccept(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   if (!isName(context.payload['offerId'])) return refuse('bank:offerId');
@@ -484,7 +483,7 @@ export function bankInterbankAccept(context: FeatureOperationContext): FeatureOp
   );
 }
 
-export function bankWindowDraw(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankWindowDraw(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const window = prepared.terms.liquidity;
@@ -517,7 +516,7 @@ export function bankWindowDraw(context: FeatureOperationContext): FeatureOperati
   );
 }
 
-export function bankWindowRepay(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankWindowRepay(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   if (prepared.terms.liquidity === undefined) return refuse('feature-not-defined');
@@ -535,7 +534,7 @@ export function bankWindowRepay(context: FeatureOperationContext): FeatureOperat
   );
 }
 
-export function bankInsuranceStatus(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankInsuranceStatus(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const insurance = prepared.terms.depositInsurance;
@@ -554,7 +553,7 @@ export function bankInsuranceStatus(context: FeatureOperationContext): FeatureOp
   });
 }
 
-export function bankResolutionBid(context: FeatureOperationContext): FeatureOperationOutcome {
+function bankResolutionBid(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const resolution = prepared.terms.bankResolution;
@@ -586,7 +585,7 @@ export function bankResolutionBid(context: FeatureOperationContext): FeatureOper
   );
 }
 
-export function pledgeEnforce(context: FeatureOperationContext): FeatureOperationOutcome {
+function pledgeEnforce(context: FeatureOperationContext): FeatureOperationOutcome {
   const terms = bankingOf(context)?.pledgeEnforcement;
   if (terms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
@@ -629,15 +628,6 @@ export function pledgeEnforce(context: FeatureOperationContext): FeatureOperatio
       definition: context.definition,
     }),
   );
-}
-
-/** Whether a resolution is accepted (for reads and help). */
-export function resolutionAccepted(
-  context: FeatureOperationContext,
-  resolutionId: string,
-): boolean {
-  const entry = w4BankingStateOf(context.state.world).resolutions[resolutionId];
-  return entry !== undefined && bankResolutionAcceptedAt(context.state.world, entry) !== undefined;
 }
 
 export const W4_BANKING_OPERATION_TABLE: Readonly<

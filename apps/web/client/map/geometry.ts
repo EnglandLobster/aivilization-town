@@ -10,16 +10,6 @@ export const unproject = ({ x, y }: Point): Point => ({
   x: x / WORLD_WIDTH + 0.5,
   y: y / WORLD_HEIGHT + 0.5,
 });
-export function corners(rect: Point & { width: number; height: number }): Point[] {
-  return [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ].map(([dx = 0, dy = 0]) =>
-    project({ x: rect.x + (dx * rect.width) / 2, y: rect.y + (dy * rect.height) / 2 }),
-  );
-}
 export function populationGroups(town: Town): Map<string, Citizen[]> {
   const result = new Map<string, Citizen[]>();
   for (const citizen of Object.values(town.agents)) {

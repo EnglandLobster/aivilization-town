@@ -20,7 +20,7 @@ export const TOWN_TOOL = 'town';
 export const READ_GUIDE_TOOL = 'read_guide';
 
 /** `town {"command":"orders"}`: a call of the native agent's tree tool. */
-export const townCall = (input: { readonly command?: string; readonly search?: string }) =>
+const townCall = (input: { readonly command?: string; readonly search?: string }) =>
   `${TOWN_TOOL} ${JSON.stringify(input)}`;
 
 const byRoute = new Map(RESIDENT_COMMANDS.map((command) => [command.route, command.definition]));
@@ -29,7 +29,7 @@ const argumentNames = new Set(
 );
 
 /** `--target-location-id` is the argument `targetLocationId`; undefined if no capability has it. */
-export function flagArgument(flag: string): string | undefined {
+function flagArgument(flag: string): string | undefined {
   if (!/^--[a-z][a-z0-9-]*$/u.test(flag)) return undefined;
   const name = flag.slice(2).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
   return argumentNames.has(name) && `--${capabilityFlagName(name)}` === flag ? name : undefined;
@@ -350,7 +350,7 @@ export function argumentList(definition: OpenToolDefinition): string {
   return `(${ordered.map((entry) => argumentMark(entry.name, entry.property, entry.optional)).join(', ')})`;
 }
 /** `orders_create(offerRevision: int, quantity: num, id?, pickupPointId?)`. */
-export function toolSignature(definition: OpenToolDefinition): string {
+function toolSignature(definition: OpenToolDefinition): string {
   return `${capabilityFunctionName(definition.name)}${argumentList(definition)}`;
 }
 

@@ -340,7 +340,7 @@ export function applyOpenSocietyEffects(
  * sessions, mood) and that no reader of the state a commit started from consults once the commit is
  * applied (`recordPublicFacts`, `recordArchiveFacts` and `recordReviewFacts` read other slices).
  */
-export const LINEAGE_IN_PLACE_TABLES = [
+const LINEAGE_IN_PLACE_TABLES = [
   'agents',
   'activityTimeByAgent',
   'moodByAgent',
@@ -428,7 +428,7 @@ export class CommitLineage {
   }
 }
 /** One change to a keyed table, in the order a commit makes it: an entry written or removed. */
-export type KeyChange<T> = { readonly id: string; readonly value: T | undefined };
+type KeyChange<T> = { readonly id: string; readonly value: T | undefined };
 /** Writes `changes` into `table` in order: the same writes a copy of the table receives. */
 function writeKeyChanges<T>(table: Record<string, T>, changes: readonly KeyChange<T>[]): void {
   for (const { id, value } of changes)

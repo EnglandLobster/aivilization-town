@@ -40,8 +40,8 @@ import type { ResidentExperience, ResidentReminder } from './types';
  * Memory holds about 45 bytes per line (position, length, line hash, stream, a key slot and a
  * place in the owner's list), never the records.
  */
-export const HISTORY_FILE = 'resident-history.jsonl';
-export const HISTORY_INDEX_FILE = 'resident-history-index.bin';
+const HISTORY_FILE = 'resident-history.jsonl';
+const HISTORY_INDEX_FILE = 'resident-history-index.bin';
 const HISTORY_VERSION = 'resident-history-store-v1';
 const ENTRY_BYTES = 32;
 const STREAMS = ['experience', 'reminder', 'cognition'] as const;

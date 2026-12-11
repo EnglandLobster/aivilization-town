@@ -24,13 +24,6 @@ import type { W3FamilyState } from '../w3StateAppliers';
 
 const DAY_MS = 86_400_000;
 
-// --- periods -------------------------------------------------------------------------------------
-
-/** The statistics period index of an instant (`periodDays` long, counted from the opening). */
-export function periodIndexOf(at: number, periodDays: number): number {
-  return Math.floor(at / (periodDays * DAY_MS));
-}
-
 /** The period label: the base period (`YYYY-MM`) advanced by `index` periods. */
 export function periodLabel(index: number, basePeriod = '2024-01'): string {
   const [year, month] = basePeriod.split('-').map(Number) as [number, number];
@@ -40,14 +33,14 @@ export function periodLabel(index: number, basePeriod = '2024-01'): string {
 
 // --- subscriptions -------------------------------------------------------------------------------
 
-export type SubscriberPost = {
+type SubscriberPost = {
   readonly postId: string;
   readonly authorId: string;
   readonly body: string;
   readonly at: number;
 };
 
-export type SubscriptionsFamily = {
+type SubscriptionsFamily = {
   readonly subscriptions: Readonly<Record<string, SubscriptionRecord>>;
   readonly posts: Readonly<Record<string, SubscriberPost>>;
 };
@@ -108,7 +101,7 @@ export function applySubscriptionsStateEvent(
  * period length merges exactly the days it covers; the method's period is definition data the
  * fold does not need to know.
  */
-export type CityLedgerFamily = {
+type CityLedgerFamily = {
   readonly accumulator: StatisticsAccumulator;
   readonly book: StatisticsReleaseBook;
   /** Per day key, per receiving domestic account: committed receipts (sum, count). */
@@ -117,7 +110,7 @@ export type CityLedgerFamily = {
   >;
 };
 
-export const dayKey = (day: number): string => `day:${day}`;
+const dayKey = (day: number): string => `day:${day}`;
 
 /** The accumulator of one period: the day cells in `[startDay, endDay)` merged under `label`. */
 export function periodAccumulator(
@@ -202,7 +195,7 @@ export function transactionsOf(payload: unknown, depth = 0): readonly Accounting
 }
 
 /** The statistics sector of an accounting sector; `undefined` for market reserves (not a sector). */
-export function statisticsSectorOf(sector: string): StatisticsSector | undefined {
+function statisticsSectorOf(sector: string): StatisticsSector | undefined {
   switch (sector) {
     case 'agent':
     case 'estate':

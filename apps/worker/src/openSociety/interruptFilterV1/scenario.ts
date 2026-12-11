@@ -9,7 +9,7 @@
  *
  * Script evidence only: no model, no resident turn, no claim about a mature run.
  */
-import { EMERGENCY_CATEGORIES, type EmergencyCategory } from '@aivilization/society';
+import { type EmergencyCategory } from '@aivilization/society';
 import {
   createInterruptFilterPort,
   decideSleepFilter,
@@ -22,9 +22,9 @@ import { w2aCountyFixture } from '../goldenTown/w2aCountyFixture';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-export const INTERRUPT_FILTER_SCENARIO_VERSION = 'interrupt-filter-v1-scenario' as const;
+const INTERRUPT_FILTER_SCENARIO_VERSION = 'interrupt-filter-v1-scenario' as const;
 
-export type FilterScenarioMessage = {
+type FilterScenarioMessage = {
   readonly id: string;
   readonly senderId: string;
   readonly at: number;
@@ -32,7 +32,7 @@ export type FilterScenarioMessage = {
   readonly decision: SleepFilterDecision;
 };
 
-export type InterruptFilterScenario = {
+type InterruptFilterScenario = {
   readonly version: typeof INTERRUPT_FILTER_SCENARIO_VERSION;
   readonly evidence: 'scripted-fixture';
   readonly people: number;
@@ -157,7 +157,3 @@ export function runInterruptFilterScenario(): InterruptFilterScenario {
     editedExceptions: edited.exceptionIds,
   };
 }
-
-/** The closed emergency set the filter accepts; exported so the test pins the contract. */
-export const INTERRUPT_FILTER_EMERGENCY_CATEGORIES: readonly EmergencyCategory[] =
-  EMERGENCY_CATEGORIES;

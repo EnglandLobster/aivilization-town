@@ -4,7 +4,7 @@
  *
  * The generator is pure and clock-free: the same bytes come out on every run. The committed JSON
  * in `apps/web/test/fixtures/` and `specs/data/w1-county/` is compared with it by
- * `w1CountyFixture.test.ts`. No real town directory, credential or model output is included.
+ * `countyFixtures.test.ts`. No real town directory, credential or model output is included.
  */
 import type {
   ObservationFactStreamV2,
@@ -15,7 +15,7 @@ import type {
   SocietyW1Layer,
 } from '@aivilization/observability';
 
-export const W1_COUNTY_FIXTURE_VERSION = 'w1-county-fixture-v1' as const;
+const W1_COUNTY_FIXTURE_VERSION = 'w1-county-fixture-v1' as const;
 const CURRENCY = 'CNY';
 const SEED = 'county-2024-seed-1';
 const MANIFEST_DIGEST = '1'.repeat(64);

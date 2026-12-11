@@ -20,7 +20,7 @@ import { digest } from '../journal';
  * marked `{ body: true }` (an own call without a live opportunity); body commits use the same
  * system-commit path as action-plan progress.
  */
-export type BodyExecutionPorts = {
+type BodyExecutionPorts = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly invoke: (

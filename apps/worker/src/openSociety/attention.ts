@@ -123,7 +123,7 @@ function attentionWake(
     : undefined;
 }
 
-export type AddressedRequest = {
+type AddressedRequest = {
   readonly kind: string;
   readonly id: string;
   readonly to: readonly string[];

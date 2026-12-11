@@ -15,12 +15,12 @@
  * hunger or exhaustion begins, or illness) costs its probes and is followed by a halving. After a
  * few guesses it halves only, so it never takes much more than halving would.
  */
-export type DeathProbe = {
+type DeathProbe = {
   readonly dies: boolean;
   /** Health of each watched resident still in the town at the probed instant. */
   readonly health: Readonly<Record<string, number>>;
 };
-export type DeathSearch = {
+type DeathSearch = {
   /** The first instant in (alive, dead] at which someone is dead. */
   readonly at: number;
   /** Instants probed, in order. */

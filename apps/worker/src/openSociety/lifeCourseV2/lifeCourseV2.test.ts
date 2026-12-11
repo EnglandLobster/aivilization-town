@@ -13,7 +13,6 @@ import { residentCognitionPlan } from './brainProfile';
 import { applyLifeCourseWorldEvent, seedLifeCourseResident } from './ledger';
 import { createPensionSchedulePort } from './pensionPort';
 import { checkpointLifeCourse, recordLifeCoursePopulationExit, startPregnancy } from './service';
-import { mortalitySweep } from './mortality';
 import { lifeCourseV2Policy } from './policy';
 import {
   WARD_CARE_KINDS,
@@ -346,18 +345,6 @@ describe('both-partner consent and deterministic age laws', () => {
         operationId: 'inherit-cash',
       }),
     ).toBe(false);
-  });
-
-  test('mortality draws are deterministic per seed and day', () => {
-    const state = openingState();
-    const first = mortalitySweep({ state, world: world(), now: OPENING, seedMaterial: 'seed-1' });
-    const second = mortalitySweep({ state, world: world(), now: OPENING, seedMaterial: 'seed-1' });
-    const other = mortalitySweep({ state, world: world(), now: OPENING, seedMaterial: 'seed-2' });
-    expect(second).toEqual(first);
-    expect(other.map((entry) => entry.roll)).not.toEqual(first.map((entry) => entry.roll));
-    expect(first.find((entry) => entry.residentId === 'r-elder')?.hazardPerDay).toBeGreaterThan(
-      first.find((entry) => entry.residentId === 'r-father')!.hazardPerDay,
-    );
   });
 
   test('a death exits the population ledger exactly once and only as death or emigration', () => {

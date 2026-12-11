@@ -25,10 +25,8 @@ import type { InterruptFilterPort } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import type { InterruptSignal } from './interruptTypes';
 
-export const INTERRUPT_FILTER_DEFAULT_THRESHOLD = 0.2;
-
 /** The person's filter with no exceptions yet; a town seeds it from family relations. */
-export function emptyInterruptFilterPreferences(residentId: string): InterruptFilterPreferences {
+function emptyInterruptFilterPreferences(residentId: string): InterruptFilterPreferences {
   return {
     version: INTERRUPT_FILTER_VERSION,
     residentId,
@@ -102,7 +100,7 @@ export function editInterruptFilterPreferences(
  * The sources that are an emergency by their own nature: the sleeper's own body crossing a
  * threshold, and a ward in their care. Every other source is ordinary while asleep.
  */
-export const INTERRUPT_FILTER_SOURCE_CATEGORIES: Readonly<Record<string, EmergencyCategory>> = {
+const INTERRUPT_FILTER_SOURCE_CATEGORIES: Readonly<Record<string, EmergencyCategory>> = {
   'body-threshold': 'medical-emergency',
   'household-care': 'ward-in-danger',
 };
@@ -131,13 +129,6 @@ export function interruptFilterPolicyForTown(
     ),
     sourceCategories: { ...INTERRUPT_FILTER_SOURCE_CATEGORIES },
   };
-}
-
-/** The filter policy, or undefined when the town runs the historical path. */
-export function interruptFilterPolicyOf(
-  policy: OpenAgentInterruptsPolicy | undefined,
-): OpenAgentInterruptFilterPolicy | undefined {
-  return policy?.interruptFilter;
 }
 
 /**

@@ -6,8 +6,8 @@
  * HOW TO UPDATE THESE PINS. Only a change that is meant to alter what a new v0 town is may move
  * them, and it is then not a refactoring step: say so in the commit and explain each moved pin.
  * Captured at e7fd90ed (scale-foundation). The manifest pin leaves out the capability catalog and
- * Skill versions it names (as immigrationOff.test.ts does), so a catalog bump does not move it; the
- * policy pins cover everything else.
+ * Skill versions it names (as the `immigrationOff` block of immigration.test.ts does), so a catalog
+ * bump does not move it; the policy pins cover everything else.
  *
  * Nothing here depends on time or randomness: founding takes no clock (the world starts at 0) and
  * every draw is seeded from `seed`. The cases use the CLI's own builder (`createTownManifest`, as

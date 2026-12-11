@@ -71,9 +71,3 @@ export function concatenateEffectOrder(
     ],
   };
 }
-/** These packets preserve the original events. Domain reducers keep exclusive ownership of their contents. */
-export function orderedDomainPackets(effects: OrderableEffects): readonly OrderableEffects[] {
-  return validatedEffectOrder(effects).entries.map((e) => ({
-    [e.family]: [effects[e.family]![e.index]!],
-  }));
-}

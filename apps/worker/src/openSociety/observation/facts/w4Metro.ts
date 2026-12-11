@@ -11,9 +11,7 @@
 import { W4_METRO_EVENT_TYPES } from '@aivilization/world';
 import type { W4FactInput, W4TranslateInput, W4TranslateResult } from './w4Types';
 
-export const W4_METRO_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
-  W4_METRO_EVENT_TYPES,
-);
+const W4_METRO_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(W4_METRO_EVENT_TYPES);
 
 export function isW4MetroObservedType(type: string): boolean {
   return W4_METRO_OBSERVED_EVENT_TYPES.has(type);

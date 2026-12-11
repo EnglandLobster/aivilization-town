@@ -25,7 +25,7 @@ const EVIDENCE_LABELS: Record<string, { label: string; tone: 'neutral' | 'ok' | 
     replay: { label: '回放', tone: 'neutral' },
   };
 
-export type SourceBarProps = {
+type SourceBarProps = {
   readonly snapshot: SocietySnapshot;
   readonly actions: Pick<SocietyActions, 'setMode' | 'setToken' | 'loadFixtureText' | 'refresh'>;
 };

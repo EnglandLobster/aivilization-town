@@ -1,10 +1,7 @@
 import type { WorldProjection } from './projection';
 
 /** Material stocks remain the sole physical truth; cash-only closure cannot strand an organizational resource. */
-export function enterprisePrincipalStockIds(
-  w: WorldProjection,
-  enterpriseId: string,
-): readonly string[] {
+function enterprisePrincipalStockIds(w: WorldProjection, enterpriseId: string): readonly string[] {
   return Object.values(w.materials?.stocks ?? {})
     .filter(
       (stock) =>

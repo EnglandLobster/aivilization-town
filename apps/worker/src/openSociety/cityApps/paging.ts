@@ -11,13 +11,13 @@ import type { CityAppPage, CityAppPageRequest } from './cityAppTypes';
 export type CityAppRecord = { readonly id: string; readonly at: number };
 
 /** Newest first, ties by ID ascending, the only ordering an app list may use. */
-export function compareCityAppRecords(a: CityAppRecord, b: CityAppRecord): number {
+function compareCityAppRecords(a: CityAppRecord, b: CityAppRecord): number {
   if (a.at !== b.at) return a.at > b.at ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** A non-negative safe integer argument, or the default when it is absent or unusable. */
-export function cityAppNumber(
+function cityAppNumber(
   value: unknown,
   fallback: number,
   maximum = Number.MAX_SAFE_INTEGER,
@@ -27,8 +27,8 @@ export function cityAppNumber(
 }
 
 /** The standard page size bounds of the town's read tools. */
-export const CITY_APP_MAX_PAGE = 30;
-export const CITY_APP_DEFAULT_PAGE = 10;
+const CITY_APP_MAX_PAGE = 30;
+const CITY_APP_DEFAULT_PAGE = 10;
 
 /**
  * Page a list under the deterministic order. `start` is the offset of the first returned item and
@@ -50,22 +50,6 @@ export function cityAppPage<T extends CityAppRecord>(
     end: Math.min(offset + items.length, ordered.length),
     revision,
   };
-}
-
-/** Page a list of already unique records by ID; a duplicate ID keeps its first occurrence. */
-export function cityAppPageUnique<T extends CityAppRecord>(
-  records: Iterable<T>,
-  request: CityAppPageRequest,
-  revision: number,
-): CityAppPage<T> {
-  const seen = new Set<string>();
-  const unique: T[] = [];
-  for (const record of records) {
-    if (seen.has(record.id)) continue;
-    seen.add(record.id);
-    unique.push(record);
-  }
-  return cityAppPage(unique, request, revision);
 }
 
 /** Read `offset`/`limit` from a free-form query argument object, falling back to the tool level. */

@@ -18,7 +18,7 @@ import {
 import { compactAmount, formatAmount, formatNumber, simClock } from '../logic/format';
 import { Badge, EmptyNote, SectionTitle } from './Bits';
 
-export type FlowDiagramProps = {
+type FlowDiagramProps = {
   readonly matrix: SocietyMoneyMatrix;
 };
 

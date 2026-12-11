@@ -25,11 +25,11 @@ export class AdminQueryError extends Error {
 }
 const invalid = (reason = 'invalid-admin-query') => new AdminQueryError(400, reason);
 
-export const ADMIN_COMMITS_DEFAULT_LIMIT = 100;
-export const ADMIN_COMMITS_MAX_LIMIT = 500;
-export const ADMIN_DOCUMENTS_MAX_LIMIT = 200;
+const ADMIN_COMMITS_DEFAULT_LIMIT = 100;
+const ADMIN_COMMITS_MAX_LIMIT = 500;
+const ADMIN_DOCUMENTS_MAX_LIMIT = 200;
 /** Most recent experiences of one resident in `/admin/residents/:id`. */
-export const ADMIN_RESIDENT_EXPERIENCES = 50;
+const ADMIN_RESIDENT_EXPERIENCES = 50;
 
 function only(query: URLSearchParams, allowed: readonly string[]) {
   for (const key of query.keys())

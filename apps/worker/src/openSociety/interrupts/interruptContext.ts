@@ -8,7 +8,7 @@ import type { InterruptClock, InterruptSignal } from './interruptTypes';
  * when the next safe point is and how many signals were held back. No advice, no full history and
  * no signal text longer than the policy already allows.
  */
-export type ResidentInterruptContext = {
+type ResidentInterruptContext = {
   readonly pending: readonly {
     readonly type: string;
     readonly key: string;
@@ -59,30 +59,4 @@ export function residentInterruptContext(
     reflection: attention?.reflection ?? { dayFraction: policy.reflectionDayFraction },
     ...(next === undefined ? {} : { nextCheckpointAt: next }),
   };
-}
-
-/** The signals one opportunity actually consumed, for the "why you woke" line Wave 2 writes. */
-export function deliveredInterrupts(state: OpenSocietyState, actorId: string): readonly string[] {
-  const attention = state.residents[actorId]?.attention;
-  return attention === undefined
-    ? []
-    : attention.pending
-        .filter((signal) => signal.deliverAt <= state.world.clock.now)
-        .map((signal) => signal.summary);
-}
-
-/** The reflection point is the one daily checkpoint the resident can decline by doing nothing. */
-export function reflectionDue(
-  state: OpenSocietyState,
-  actorId: string,
-  dayLengthMs: number | undefined,
-): boolean {
-  const policy = state.interrupts;
-  if (policy === undefined || dayLengthMs === undefined) return false;
-  const now = state.world.clock.now;
-  const day = Math.floor(now / dayLengthMs);
-  const attention = state.residents[actorId]?.attention;
-  const fraction = attention?.reflection.dayFraction ?? policy.reflectionDayFraction;
-  const point = day * dayLengthMs + Math.min(dayLengthMs - 1, Math.round(fraction * dayLengthMs));
-  return now >= point && (attention?.reflection.lastDay ?? -1) < day;
 }

@@ -2,7 +2,7 @@
  * The W2b golden-town v3 fixture (W2b.3): a deterministic 24-person mini county built on v2.
  *
  * It is a scripted fixture, never a live town and never a claim about scale. The generator is pure
- * and clock-free: the same JSON comes out on every run, and `w2bCountyFixture.test.ts` compares it
+ * and clock-free: the same JSON comes out on every run, and `countyFixtures.test.ts` compares it
  * with the committed file in `specs/data/w2b-county/`. The v2 fixture is not edited; this document
  * records its digest and adds only W2b clauses and the script beats later tracks run end to end.
  */

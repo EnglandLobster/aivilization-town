@@ -10,31 +10,24 @@
  */
 import {
   CONTACT_BOOK_VERSION,
-  contactKey,
   decideDirectMessage,
   emptyContactBook,
   openingContactEntry,
   withContact,
   withoutContact,
-  withReplyRight,
   type ContactBookState,
   type ContactEntry,
-  type ContactFallbackPath,
   type ContactSource,
   type DirectMessageChannel,
   type DirectMessageDecision,
 } from '@aivilization/information';
 import type { WorldEvent } from '@aivilization/world';
 
-export type ContactsFamilyState = {
+type ContactsFamilyState = {
   readonly entries: Readonly<Record<string, ContactEntry>>;
   /** Proposed introductions this family saw, kept only to apply their acceptance. */
   readonly introductions?: Readonly<Record<string, readonly [string, string]>>;
 };
-
-export const emptyContactsFamilyState = (): ContactsFamilyState => ({
-  entries: emptyContactBook().entries,
-});
 
 function bookOf(state: Readonly<Record<string, unknown>>): ContactBookState {
   return { entries: (state['entries'] as Readonly<Record<string, ContactEntry>>) ?? {} };
@@ -108,23 +101,6 @@ export function directMessageDecision(
   return decideDirectMessage({ book: bookOf(state), ...input });
 }
 
-/** Reading an inbound message grants the reply right (caller-row display, the reader may delete). */
-export function replyRightState(
-  state: Readonly<Record<string, unknown>>,
-  input: {
-    readonly readerId: string;
-    readonly senderId: string;
-    readonly sourceFactId: string;
-    readonly at: number;
-  },
-): ContactsFamilyState {
-  const book = withReplyRight({ book: bookOf(state), ...input });
-  return {
-    entries: book.entries,
-    ...(state['introductions'] === undefined ? {} : { introductions: introductionsOf(state) }),
-  };
-}
-
 /** The opening book: family and opening relations are in it from the first instant. */
 export function openingContactsState(
   relations: readonly {
@@ -143,13 +119,6 @@ export function openingContactsState(
   return { entries: book.entries };
 }
 
-/** The fallback paths a refusal names, so a resident knows what still works. */
-export function contactFallbacksFor(
-  decision: DirectMessageDecision,
-): readonly ContactFallbackPath[] {
-  return decision.accepted ? [] : decision.alternatives;
-}
-
 /** One resident's book, sorted, for a tool or a context fragment. */
 export function contactsInBook(
   state: Readonly<Record<string, unknown>>,
@@ -160,6 +129,3 @@ export function contactsInBook(
     .map((entry) => entry.contactId)
     .sort((a, b) => a.localeCompare(b, 'en'));
 }
-
-/** The book key, re-exported so a caller never builds its own concatenation. */
-export { contactKey };

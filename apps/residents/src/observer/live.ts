@@ -13,7 +13,7 @@ import {
   type TownObserver,
 } from '@aivilization/worker/observation';
 
-export type { BrainCostProvider, BrainLayerProvider, MoneyFlowProvider, TownObserver };
+export type { BrainLayerProvider, MoneyFlowProvider, TownObserver };
 
 export function createLiveObserver(options: {
   readonly root: string;

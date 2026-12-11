@@ -7,10 +7,7 @@
  * reached only through `feature.invoke` / `town feature`. Every refusal names its reason and commits
  * nothing; every commit is the facts of one ordinary commit.
  */
-import {
-  W3_PROPERTY_FEATURE_OPERATION_KEYS,
-  W3_PROPERTY_OPERATION_HELP,
-} from './w3OperationCatalog';
+import { W3_PROPERTY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from './featureOperations';
 import { refuse, w3KeyEnabled } from './property/context';
 import {
@@ -41,9 +38,7 @@ import {
 } from './property/land';
 import { mortgageBuy, mortgageEnforce, mortgageIssue, mortgageRead } from './property/mortgage';
 
-export { W3_PROPERTY_FEATURE_OPERATION_KEYS, W3_PROPERTY_OPERATION_HELP };
-
-export type W3PropertyFeatureOperation = keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS;
+type W3PropertyFeatureOperation = keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS;
 
 export const W3_PROPERTY_OPERATION_NAMES: readonly string[] = Object.keys(
   W3_PROPERTY_FEATURE_OPERATION_KEYS,

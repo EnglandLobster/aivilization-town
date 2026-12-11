@@ -1,3 +1,4 @@
+import { assertPositiveInteger } from './requestValidation';
 type MaybePromise<TValue> = TValue | Promise<TValue>;
 
 export type RuntimeRunQueueWorkerDrainRequest = {
@@ -40,10 +41,4 @@ function normalizeDrainRequest(
     return { maxJobs: request.maxJobs };
   }
   return {};
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
-  }
 }

@@ -3,12 +3,7 @@ import { ATTRIBUTE_AUDIT_V3_RULE_IDS, applyAttributeProjectionEvent } from '@aiv
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
-  assembleFeatureCapabilityCatalog,
-  enabledFeatureCatalogFragments,
-} from '../featureCatalogFragments';
-import {
   attributeSpaceV1Enabled,
-  attributeSpaceV1Fragment,
   attributeSpaceV1Registration,
   auditGoldenDefinitionV3,
   normalizeCommodityForFeature,
@@ -96,8 +91,6 @@ describe('attribute-space-v1 removal drill', () => {
     expect(registration.dependsOn).toEqual([]);
     expect(attributeSpaceV1Enabled([])).toBe(false);
     expect(attributeSpaceV1Enabled(['attribute-space-v1'])).toBe(true);
-    expect(attributeSpaceV1Fragment()?.tools).toEqual([]);
-    expect(enabledFeatureCatalogFragments([])).toEqual([]);
   });
 
   test('with the switch off a commodity stays a legacy attribute-free point', () => {
@@ -111,11 +104,6 @@ describe('attribute-space-v1 removal drill', () => {
     expect(normalizeCommodityForFeature({ enabled: true, terms, commodity: 'missing' })).toBe(
       undefined,
     );
-  });
-
-  test('the baseline catalog with every switch off is the base array unchanged', () => {
-    const base = [{ name: 'base-tool' }] as never[];
-    expect(assembleFeatureCapabilityCatalog(base, [])).toBe(base);
   });
 
   test('a legacy event is never claimed by the attribute family', () => {

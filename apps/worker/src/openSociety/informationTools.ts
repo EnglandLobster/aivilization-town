@@ -25,7 +25,7 @@ export type ToolExecution = { readonly data: unknown; readonly effects: OpenSoci
  * Unread direct messages a resident's inbox keeps, newest last. Older unread messages stay in
  * `messages.list`/`messages.read`; only the inbox preview and its count stop at this bound.
  */
-export const MAX_UNREAD_MESSAGES = 1000;
+const MAX_UNREAD_MESSAGES = 1000;
 export function executeInformationTool(input: {
   state: OpenSocietyState;
   manifest: OpenSocietyManifest;

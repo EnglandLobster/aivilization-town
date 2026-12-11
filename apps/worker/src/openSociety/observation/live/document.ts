@@ -326,7 +326,7 @@ function cardOf(
   };
 }
 
-export type BuildDocumentOptions = {
+type BuildDocumentOptions = {
   readonly history: ObservationHistory;
   readonly commit?: number;
   readonly at?: number;

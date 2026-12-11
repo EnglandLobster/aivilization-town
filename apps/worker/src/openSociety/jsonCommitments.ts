@@ -15,7 +15,7 @@ export function stableJson(value: unknown): string {
 }
 
 /** A commit's one canonical serialization: its line, hash-chain entry and receipt come from it. */
-export type SealedCommit = {
+type SealedCommit = {
   /** The journal line's canonical text, `{"hash":..., ...}` in canonical key order. */
   readonly text: string;
   /** SHA-256 of the canonical body (everything but `hash`). */

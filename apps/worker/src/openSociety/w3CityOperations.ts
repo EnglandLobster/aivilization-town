@@ -12,11 +12,7 @@
  * The table is this block's own file (RFC W3 §8); the runtime's dispatch line is added by the final
  * merge (W3.F), so no hot file is edited here.
  */
-import {
-  W3_CITY_FEATURE_OPERATION_KEYS,
-  W3_CITY_OPERATION_PAYLOADS,
-  W3_CITY_OPERATION_DESCRIPTIONS,
-} from './w3OperationCatalog';
+import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import { canReadAgreedCounterparty, decideSubscription } from '@aivilization/information';
 import {
@@ -54,13 +50,7 @@ import {
 import { readSubscriptionsFamily } from './city/cityState';
 import type { OpenSocietyEffects } from './types';
 
-export {
-  W3_CITY_FEATURE_OPERATION_KEYS,
-  W3_CITY_OPERATION_PAYLOADS,
-  W3_CITY_OPERATION_DESCRIPTIONS,
-};
-
-export type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
+type W3CityFeatureOperation = keyof typeof W3_CITY_FEATURE_OPERATION_KEYS;
 
 /** The operation names, in table order. */
 export const W3_CITY_OPERATION_NAMES: readonly string[] = Object.keys(
@@ -115,11 +105,6 @@ function areaOfDistrict(context: FeatureOperationContext, districtId: unknown): 
   return context.definition.w3?.districts?.districts.find(
     (district) => district.districtId === districtId,
   )?.areaId;
-}
-
-function districtOfArea(context: FeatureOperationContext, areaId: string): string | undefined {
-  return context.definition.w3?.districts?.districts.find((district) => district.areaId === areaId)
-    ?.districtId;
 }
 
 function cargoOf(value: unknown): readonly { commodity: string; quantity: number }[] | undefined {
@@ -919,14 +904,4 @@ export function runW3CityFeatureOperation(
   if (!(context.manifest.enabledW3Features ?? []).includes(feature))
     return refuse('feature-not-enabled');
   return HANDLERS[operation](context);
-}
-
-/** The district a quote's area belongs to (for readers that show quotes by district). */
-export function quoteDistricts(
-  context: FeatureOperationContext,
-  quote: { readonly fromAreaId: string; readonly toAreaId: string },
-): { readonly from?: string; readonly to?: string } {
-  const from = districtOfArea(context, quote.fromAreaId);
-  const to = districtOfArea(context, quote.toAreaId);
-  return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
 }

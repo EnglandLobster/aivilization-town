@@ -87,7 +87,7 @@
   世界事件也走事件批会改变状态字节，因此那条捷径已删除，只保留预览时间推进的事件批。
 - `apps/worker/src/openSociety/liveStateIsReplayState.test.ts` 仍通过：实时状态与日志重放
   `JSON.stringify` 全等（含字段顺序）。
-- `apps/worker/src/openSociety/capacity.test.ts`：未声明的定义仍拒绝 2,001；声明 3,000 的定义可建
+- `capacity.test.ts`（2026-12-11 测试精简时删除）：未声明的定义仍拒绝 2,001；声明 3,000 的定义可建
   2,500；区容量参与区数下限。
 
 ## 5. 真实限制与未达成项

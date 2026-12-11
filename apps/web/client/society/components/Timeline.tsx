@@ -8,7 +8,7 @@ import { simClock } from '../logic/format';
 import type { SocietyActions } from '../store';
 import { SOCIETY_SPEEDS } from '../store';
 
-export type TimelineProps = {
+type TimelineProps = {
   readonly frames: readonly SocietyFrame[];
   readonly cursor: SocietyCursor | null;
   readonly cursorAt: number;

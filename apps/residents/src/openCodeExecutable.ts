@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
  * a fresh clone runs residents with the same driver instead of whatever `opencode` is on PATH.
  * OpenCode 2 removed `--pure` and `--dir` and does not route the residents' model.
  */
-export const SUPPORTED_OPENCODE_VERSION = '1.18.31';
+const SUPPORTED_OPENCODE_VERSION = '1.18.31';
 
 function isMusl(): boolean {
   if (process.platform !== 'linux') return false;
@@ -18,7 +18,7 @@ function isMusl(): boolean {
 }
 
 /** Path of the pinned OpenCode binary for this platform, or undefined if it is not installed. */
-export function pinnedOpenCodeExecutable(): string | undefined {
+function pinnedOpenCodeExecutable(): string | undefined {
   try {
     const own = createRequire(import.meta.url);
     const launcher = createRequire(own.resolve('opencode-ai/package.json'));

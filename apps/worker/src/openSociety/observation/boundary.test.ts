@@ -88,23 +88,38 @@ const restrictedAt = async (filePath: string, source: string) => {
   }
 };
 
+/**
+ * Lints every probe in one pass at `filePath` (one probe per two-line block, an import and an
+ * export) and returns the probes that the read-side rule rejected.
+ */
+const rejectedProbes = async (filePath: string, sources: readonly string[]) => {
+  const messages = await restrictedAt(filePath, sources.join(''));
+  const lineOwner = sources.flatMap((source, index) =>
+    source
+      .trimEnd()
+      .split('\n')
+      .map(() => index),
+  );
+  return new Set(
+    messages
+      .filter((message) => message.message.includes('read side never flows back'))
+      .map((message) => sources[lineOwner[message.line - 1] ?? -1]),
+  );
+};
+
 describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
   test('a write-side module may not import the observation ACL or the vitality analysis', async () => {
-    for (const source of [
+    const sources = [
       "import { x } from './observation/facts';\nexport const y = x;\n",
       "import { z } from '../observation/live';\nexport const w = z;\n",
       "import { v } from './vitality/analysis';\nexport const u = v;\n",
       "import { translateW1Event } from './observation/facts/w1';\nexport const t = translateW1Event;\n",
       "import { buildW1Layer } from './observation/facts/w1View';\nexport const s = buildW1Layer;\n",
-      "import { createTownObserver } from '@aivilization/worker/observation';\nexport const t = createTownObserver;\n",
-    ]) {
-      const messages = await restrictedAt('apps/worker/src/openSociety/manifest.ts', source);
-      expect(messages.length, `${source}\n${lastLintDebug}`).toBeGreaterThan(0);
-      expect(
-        messages.some((message) => message.message.includes('read side never flows back')),
-        `${source}\n${lastLintDebug}`,
-      ).toBe(true);
-    }
+      "import { createTownObserver } from '@aivilization/worker/observation';\nexport const r = createTownObserver;\n",
+    ];
+    const rejected = await rejectedProbes('apps/worker/src/openSociety/manifest.ts', sources);
+    for (const source of sources)
+      expect(rejected.has(source), `${source}\n${lastLintDebug}`).toBe(true);
   });
 
   test('the statistics module may not import the observation side', async () => {
@@ -120,23 +135,19 @@ describe('read-side import boundary', { timeout: ESLINT_TIMEOUT_MS }, () => {
   });
 
   test('a resident-facing module may not import the resident observation metadata', async () => {
+    const sources = [
+      "import { o } from './observation';\nexport const x = o;\n",
+      "import { computeVitalityReport } from '@aivilization/worker/observation';\nexport const y = computeVitalityReport;\n",
+      "import { createLiveObserver } from '../observer/live';\nexport const z = createLiveObserver;\n",
+    ];
     for (const filePath of [
       'apps/residents/src/residentAgent.ts',
       'apps/residents/src/residentAgentTools.ts',
       'apps/residents/src/residentAgentPrompt.ts',
     ]) {
-      for (const source of [
-        "import { o } from './observation';\nexport const x = o;\n",
-        "import { computeVitalityReport } from '@aivilization/worker/observation';\nexport const x = computeVitalityReport;\n",
-        "import { createLiveObserver } from '../observer/live';\nexport const x = createLiveObserver;\n",
-      ]) {
-        const messages = await restrictedAt(filePath, source);
-        expect(messages.length, `${filePath}: ${source}`).toBeGreaterThan(0);
-        expect(
-          messages.some((message) => message.message.includes('read side never flows back')),
-          `${filePath}: ${source}`,
-        ).toBe(true);
-      }
+      const rejected = await rejectedProbes(filePath, sources);
+      for (const source of sources)
+        expect(rejected.has(source), `${filePath}: ${source}\n${lastLintDebug}`).toBe(true);
     }
   });
 

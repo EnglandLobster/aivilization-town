@@ -24,11 +24,6 @@ export type NearbyPresenceIndex = {
   readonly byLocation: Readonly<Record<string, readonly string[]>>;
 };
 
-export const emptyNearbyPresenceIndex = (): NearbyPresenceIndex => ({
-  version: 'resident-nearby-v1',
-  byLocation: {},
-});
-
 /** One person shown at a place. Their activity stage is derived, never stored here. */
 export type NearbyPerson = {
   readonly residentId: string;

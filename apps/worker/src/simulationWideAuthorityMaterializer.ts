@@ -60,7 +60,7 @@ export type SimulationWideAuthorityMaterializerResult = {
   readonly idempotent: boolean;
 };
 
-export const SHORT_TERM_MEMORY_MATERIALIZATION_DEDUP_LIMIT = 4_096;
+const SHORT_TERM_MEMORY_MATERIALIZATION_DEDUP_LIMIT = 4_096;
 
 export function createSimulationWideAuthorityMaterializer(input: {
   readonly authority: SimulationWideAuthorityService;

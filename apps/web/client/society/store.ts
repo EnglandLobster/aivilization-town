@@ -25,9 +25,8 @@ import type { FetchLike, SocietySource, SocietySourceConfig, SocietyStorage } fr
 import { advanceCursor, clampFrameIndex, frameBounds, orderedFrames } from './logic/timeline';
 
 export const SOCIETY_SPEEDS = [0.5, 1, 2, 4] as const;
-export type SocietySpeed = (typeof SOCIETY_SPEEDS)[number];
 /** Simulated milliseconds per real second at 1× (one hour of town time per second). */
-export const SIM_MS_PER_REAL_SECOND = 3_600_000;
+const SIM_MS_PER_REAL_SECOND = 3_600_000;
 const TICK_MS = 120;
 
 export type SocietySnapshot = {
@@ -73,13 +72,13 @@ export type SocietyActions = {
   toggleTheme(): void;
 };
 
-export type SocietyClient = SocietyActions & {
+type SocietyClient = SocietyActions & {
   subscribe(listener: () => void): () => void;
   getSnapshot(): SocietySnapshot;
   getConfig(): SocietySourceConfig;
 };
 
-export type SocietyClientDeps = {
+type SocietyClientDeps = {
   readonly url?: URL;
   readonly storage?: SocietyStorage;
   readonly fetchImpl?: FetchLike;

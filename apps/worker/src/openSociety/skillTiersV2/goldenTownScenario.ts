@@ -61,11 +61,11 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-export const TRACK_H_APPRENTICE = 'r-zhou-xiaoman';
+const TRACK_H_APPRENTICE = 'r-zhou-xiaoman';
 export const TRACK_H_MASTER = 'r-wu-tang';
-export const TRACK_H_STUDENT = 'r-chen-xiaohe';
+const TRACK_H_STUDENT = 'r-chen-xiaohe';
 export const TRACK_H_MANAGER = 'r-zhou-mianxiang';
-export const TRACK_H_CREDITOR = 'r-zheng-xiaopu';
+const TRACK_H_CREDITOR = 'r-zheng-xiaopu';
 export const TRACK_H_FIRST_GUARANTOR = 'r-chen-dashan';
 export const TRACK_H_SECOND_GUARANTOR = 'r-li-qi';
 export const TRACK_H_SECOND_LAYER_GUARANTOR = 'r-wang-xiu';
@@ -93,7 +93,7 @@ export const trackHSkillTerms = (): SkillTiersV2Terms => ({
   ],
 });
 
-export const trackHPartnershipTerms = (): PartnershipTerms => ({
+const trackHPartnershipTerms = (): PartnershipTerms => ({
   version: 'partnership-v1',
   form: 'general',
   members: [
@@ -103,7 +103,7 @@ export const trackHPartnershipTerms = (): PartnershipTerms => ({
   jointLiability: true,
 });
 
-export const trackHGuarantees = (at: number): readonly GuaranteeTerms[] => [
+const trackHGuarantees = (at: number): readonly GuaranteeTerms[] => [
   {
     version: 'credit-guarantee-v1',
     guaranteeId: 'g-noodle-flour',
@@ -136,7 +136,7 @@ export const trackHGuarantees = (at: number): readonly GuaranteeTerms[] => [
   },
 ];
 
-export const trackHLowCashPolicy = (): LowCashReminderPolicy => ({
+const trackHLowCashPolicy = (): LowCashReminderPolicy => ({
   version: 'enterprise-lifecycle-reminder-v1',
   mode: 'remind-only',
   threshold: 500,
@@ -144,7 +144,7 @@ export const trackHLowCashPolicy = (): LowCashReminderPolicy => ({
   consequences: 'none',
 });
 
-export const trackHCharterKernel = (): CharterKernel => ({
+const trackHCharterKernel = (): CharterKernel => ({
   version: 'charter-kernel-v1',
   subjectId: 'e-noodle',
   revision: 1,
@@ -181,7 +181,7 @@ export const trackHCharterKernel = (): CharterKernel => ({
   },
 });
 
-export type TrackHGoldenTownScenario = {
+type TrackHGoldenTownScenario = {
   readonly evidence: 'scripted-fixture';
   readonly eventCount: number;
   readonly eventTypes: readonly string[];

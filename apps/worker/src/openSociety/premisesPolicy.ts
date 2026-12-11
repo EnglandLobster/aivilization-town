@@ -62,7 +62,7 @@ export function seedOpenPremises(
  * template-ID order (v0: its square and its production place). A settlement's sites depend only on
  * that settlement, so one added later gets the same land.
  */
-export function settlementConstructionSites(
+function settlementConstructionSites(
   w: WorldProjection,
   settlement: TownSettlement,
   terms: PremisesTerms,
@@ -92,7 +92,7 @@ export function settlementConstructionSites(
  * The stations a settlement's places start with under town-facilities-v1 (`premises.facilities`):
  * each place of a listed kind gets that kind's stations, in the listed order.
  */
-export function settlementFacilityEndowments(
+function settlementFacilityEndowments(
   w: WorldProjection,
   settlement: TownSettlement,
   terms: PremisesTerms,

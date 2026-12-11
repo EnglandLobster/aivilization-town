@@ -21,7 +21,7 @@ export type ResidentSelfContextFragment = {
 };
 
 /** The pieces of a resident's own encounter memory a context may show, bounded. */
-export const RESIDENT_SELF_ENCOUNTER_FRAGMENTS = 5;
+const RESIDENT_SELF_ENCOUNTER_FRAGMENTS = 5;
 
 /** The fragments a resident may see about themselves; empty until a W2b track registers one. */
 export function residentSelfContextFragments(

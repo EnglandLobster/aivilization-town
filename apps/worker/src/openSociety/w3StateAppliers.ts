@@ -30,15 +30,12 @@ export type OpenSocietyW3State = {
   readonly families: Readonly<Partial<Record<W3StateFamily, W3FamilyState>>>;
 };
 
-export type W3StateEventApplier = (
-  state: W3FamilyState,
-  event: WorldEvent,
-) => W3FamilyState | undefined;
+type W3StateEventApplier = (state: W3FamilyState, event: WorldEvent) => W3FamilyState | undefined;
 
 const registered: { readonly family: W3StateFamily; readonly applier: W3StateEventApplier }[] = [];
 
 /** Register one family's fold. A family registers once; a second registration is ignored. */
-export function registerW3StateApplier(family: W3StateFamily, applier: W3StateEventApplier): void {
+function registerW3StateApplier(family: W3StateFamily, applier: W3StateEventApplier): void {
   if (!registered.some((entry) => entry.family === family)) registered.push({ family, applier });
 }
 
@@ -55,11 +52,6 @@ export function applyW3StateEvent(
       next = { ...next, families: { ...next.families, [family]: applied } };
   }
   return next;
-}
-
-/** The registered families, in order. */
-export function registeredW3StateFamilies(): readonly W3StateFamily[] {
-  return registered.map((entry) => entry.family);
 }
 
 /** The founding state of a town that enabled a W3 information feature, else undefined. */

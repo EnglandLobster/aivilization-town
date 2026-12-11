@@ -13,9 +13,8 @@ export type PhysiologyValues = {
   readonly energy: number;
   readonly health: number;
 };
-export type BodyThresholds = PhysiologyValues;
-export const THRESHOLD_AXES = ['satiety', 'energy', 'health'] as const;
-export type ThresholdAxis = (typeof THRESHOLD_AXES)[number];
+type BodyThresholds = PhysiologyValues;
+const THRESHOLD_AXES = ['satiety', 'energy', 'health'] as const;
 
 /** The first instant any watched axis is below its line; `undefined` when none will be. */
 export function firstThresholdInstant(input: {

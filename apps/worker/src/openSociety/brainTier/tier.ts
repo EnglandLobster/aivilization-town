@@ -33,7 +33,7 @@ export type BrainTierHistory = {
   readonly townStartAt: number;
 };
 
-export type BrainTierInput = {
+type BrainTierInput = {
   readonly residentId: string;
   readonly policy: OpenAgentBrainTiersPolicy | undefined;
   readonly at: number;
@@ -95,7 +95,7 @@ export function brainTierSeats(
 }
 
 /** Whether the resident's own inertia is in force: an active routine, plan or body intent. */
-export function ownInertiaInForce(state: OpenSocietyState, residentId: string): boolean {
+function ownInertiaInForce(state: OpenSocietyState, residentId: string): boolean {
   const resident = state.residents[residentId];
   if (resident === undefined) return false;
   if (resident.routines?.some((routine) => routine.status === 'active')) return true;
@@ -111,7 +111,7 @@ const A_RANK: Readonly<Partial<Record<BrainTierReason, number>>> = {
 };
 
 /** The A reason a resident holds on this state, before the cap; undefined for none. */
-export function tierAReason(
+function tierAReason(
   state: OpenSocietyState,
   residentId: string,
   policy: OpenAgentBrainTiersPolicy,
@@ -130,7 +130,7 @@ export function tierAReason(
 }
 
 /** Whether a resident without an A duty may drop to C on this state at `at`. */
-export function quietRoutineKeeper(
+function quietRoutineKeeper(
   state: OpenSocietyState,
   residentId: string,
   policy: OpenAgentBrainTiersPolicy,
@@ -146,7 +146,7 @@ export function quietRoutineKeeper(
 }
 
 /** A stable tie-break between equally ranked A candidates. */
-export function stableActorHash(actorId: string): string {
+function stableActorHash(actorId: string): string {
   return createHash('sha256').update(actorId).digest('hex').slice(0, 16);
 }
 

@@ -10,8 +10,6 @@ export {
 } from './policy';
 export type { OutsidePortV3Policy } from './policy';
 export {
-  IMPORT_TABLE_DAY_MS,
-  IMPORT_TABLE_MONTH_DAYS,
   applyPortTradeToMonthlyImports,
   importMonthIndex,
   importMonthKey,

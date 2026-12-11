@@ -333,7 +333,7 @@ export function handleAgentInterveneCommand(input: {
   return events;
 }
 
-export function resolveConflictParties(
+function resolveConflictParties(
   input: {
     readonly command: CommandEnvelope<CoreCommandType, unknown>;
     readonly projection: WorldProjection;
@@ -367,7 +367,7 @@ export function resolveConflictParties(
   return { target, locationId: agent.locationId, witnessAgentIds };
 }
 
-export function appendConflictWitnessMemories(input: {
+function appendConflictWitnessMemories(input: {
   readonly input: {
     readonly command: CommandEnvelope<CoreCommandType, unknown>;
     readonly projection: WorldProjection;
@@ -397,7 +397,7 @@ export function appendConflictWitnessMemories(input: {
  * not a self-report), and every witness gains a firsthand observation memory.
  */
 
-export function appendConflictWitnessFallout(input: {
+function appendConflictWitnessFallout(input: {
   readonly input: {
     readonly command: CommandEnvelope<CoreCommandType, unknown>;
     readonly projection: WorldProjection;

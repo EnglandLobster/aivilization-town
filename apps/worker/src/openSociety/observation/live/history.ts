@@ -30,7 +30,7 @@ export type ObservationLedgerLine = SocietyLedgerLine & {
 };
 
 /** A spoken/reviewed original with the commit that recorded it, so replay can cut by sequence. */
-export type ObservationQuote = SocietyQuote & {
+type ObservationQuote = SocietyQuote & {
   readonly seq: number;
 };
 
@@ -54,7 +54,7 @@ export type ObservationCounters = {
   readonly speech: { readonly inPerson: number; readonly directMessages: number };
 };
 
-export const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
+const DEFAULT_KEYFRAME_EVERY_COMMITS = 50;
 
 function residentIds(state: OpenSocietyState): string[] {
   return Object.keys(state.residents).sort((left, right) => left.localeCompare(right));

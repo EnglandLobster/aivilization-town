@@ -11,24 +11,20 @@ import type { FlowSector, SocietyMoneyMatrix } from '../model';
 
 export type FlowNodeId = FlowSector | 'monetary-authority' | 'residual';
 
-export type SectorInfo = {
+type SectorInfo = {
   readonly id: FlowSector;
   readonly label: string;
   readonly english: string;
   readonly tone: string;
 };
 
-export const FLOW_SECTORS: readonly SectorInfo[] = [
+const FLOW_SECTORS: readonly SectorInfo[] = [
   { id: 'household', label: '家庭', english: 'household', tone: 'household' },
   { id: 'enterprise', label: '企业', english: 'enterprise', tone: 'enterprise' },
   { id: 'treasury', label: '国库', english: 'treasury', tone: 'treasury' },
   { id: 'bank', label: '银行', english: 'bank', tone: 'bank' },
   { id: 'outside', label: '外部', english: 'outside', tone: 'outside' },
 ];
-
-export function sectorInfo(id: FlowSector): SectorInfo {
-  return FLOW_SECTORS.find((sector) => sector.id === id) ?? FLOW_SECTORS[0]!;
-}
 
 export type FlowNode = {
   readonly id: FlowNodeId;
@@ -42,7 +38,7 @@ export type FlowNode = {
   readonly detail: string;
 };
 
-export type FlowEdge = {
+type FlowEdge = {
   readonly key: string;
   readonly from: FlowNodeId;
   readonly to: FlowNodeId;
@@ -54,7 +50,7 @@ export type FlowEdge = {
   readonly toLabel: string;
 };
 
-export type FlowFinding = {
+type FlowFinding = {
   readonly id: string;
   readonly severity: 'ok' | 'info' | 'warn' | 'error';
   readonly label: string;
@@ -62,7 +58,7 @@ export type FlowFinding = {
   readonly value?: string;
 };
 
-export type FlowDiagram = {
+type FlowDiagram = {
   readonly nodes: readonly FlowNode[];
   readonly edges: readonly FlowEdge[];
   readonly maxAmount: number;
@@ -95,7 +91,7 @@ export const FLOW_NODE_POSITIONS: Record<FlowNodeId, { x: number; y: number }> =
   'monetary-authority': { x: 650, y: 400 },
 };
 
-export function flowNode(id: FlowNodeId): FlowNode {
+function flowNode(id: FlowNodeId): FlowNode {
   const meta = NODE_LABELS[id];
   return {
     id,

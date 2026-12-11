@@ -81,7 +81,7 @@ export function charterGrantsOf(context: FeatureOperationContext): readonly Char
   return [...base, ...Object.values(committed).filter((grant) => !seen.has(grant.grantId))];
 }
 
-export type VerifiedDefaults = {
+type VerifiedDefaults = {
   readonly verified: readonly string[];
   readonly unresolved: readonly string[];
   /** True when one verified debt is past due beyond the definition's grace period. */

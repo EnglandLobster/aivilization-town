@@ -5,7 +5,7 @@
  * knowing that it lives under `business`. It changes no rule and grants nothing; order is by area,
  * not a recommendation of what to do.
  */
-export type CliGuideArea = {
+type CliGuideArea = {
   /**
    * Stable name of the area: the first level of the native agent's command tree, so it is never
    * also a group's name.
@@ -157,7 +157,7 @@ export function groupArea(group: string): CliGuideArea | undefined {
 }
 
 /** Commands most lives touch, by area. Details and flags: `town <group> <operation> --help`. */
-export const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plain: string }[] = [
+const EVERYDAY_COMMANDS: readonly { readonly route: string; readonly plain: string }[] = [
   { route: 'city observe', plain: '看自己和周围的情况' },
   { route: 'memory search', plain: '回想自己的经历' },
   { route: 'cognition update', plain: '在本子里写下或修改一页（自我、目标、笔记）' },

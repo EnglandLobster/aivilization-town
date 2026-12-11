@@ -4,16 +4,12 @@
  * The feature is one strategy key, one definition directory (`w2.*`) and one registration row
  * (AGENTS.md §6). This module supplies the worker-side entry points and the removal drill: when the
  * switch is off, a commodity normalizes to the legacy attribute-free point (the *same* value as a
- * definition that never declared the space), the catalog fragment stays empty, and no producer runs.
+ * definition that never declared the space) and no producer runs.
  */
 import type { HedonicPricing, NamedPoint } from '@aivilization/economy';
 import type { AttributeAuditV3Report } from '@aivilization/world';
 import { auditAttributeSpaceV3 } from '@aivilization/world';
 import { featureRegistration, type FeatureRegistration } from '../featureRegistry';
-import {
-  enabledFeatureCatalogFragments,
-  type FeatureCatalogFragment,
-} from '../featureCatalogFragments';
 import { normalizeNamedPoint, type AttributeSpaceTerms } from '@aivilization/economy';
 import {
   countyV2AttributeAuditInput,
@@ -32,11 +28,6 @@ export function attributeSpaceV1Enabled(enabled: readonly string[]): boolean {
 /** The registry row, so a removal drill can compare the key, policy and dependencies. */
 export function attributeSpaceV1Registration(): FeatureRegistration {
   return featureRegistration(ATTRIBUTE_SPACE_V1_FEATURE);
-}
-
-/** The catalog fragment a town adds; Wave 0 reserved it empty and Track K adds no tool. */
-export function attributeSpaceV1Fragment(): FeatureCatalogFragment | undefined {
-  return enabledFeatureCatalogFragments([ATTRIBUTE_SPACE_V1_FEATURE])[0];
 }
 
 /**

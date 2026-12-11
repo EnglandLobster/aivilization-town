@@ -1,3 +1,4 @@
+import type { WorldAgentStateInput } from './projection';
 import { V0_GOODS } from '@aivilization/content';
 import { asAgentId, createCommandEnvelope } from '@aivilization/sim-core';
 import { describe, expect, test } from 'vitest';
@@ -10,6 +11,21 @@ import {
   type WorldEvent,
   type WorldProjection,
 } from './index';
+
+/** A resident with the common defaults; each test states only what differs. */
+const agentState = (
+  id: string,
+  overrides: Partial<WorldAgentStateInput> = {},
+): WorldAgentStateInput => ({
+  agentId: asAgentId(id),
+  physiology: { energy: 100, satiety: 80, health: 100 },
+  educationScore: 0,
+  balance: 0,
+  residentialTier: 1,
+  job: null,
+  inventory: {},
+  ...overrides,
+});
 
 const policies: WorldCommandPolicies = {
   goods: V0_GOODS,
@@ -31,24 +47,11 @@ describe('agent enterprises', () => {
   test('closes the enterprise production, market, wage, and liquidation loop', () => {
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
           balance: 1_000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('worker'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
+        agentState('worker', { physiology: { energy: 100, satiety: 100, health: 100 } }),
       ],
       marketPools: [{ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1_000 }],
       moneySupply: 1_000,
@@ -190,24 +193,12 @@ describe('agent enterprises', () => {
   test('enforces society qualifications for catalog occupations on enterprise hiring', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 500,
-          balance: 0,
           residentialTier: 6,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('worker'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
+        agentState('worker', { physiology: { energy: 100, satiety: 100, health: 100 } }),
       ],
       enterprises: [
         {
@@ -251,15 +242,10 @@ describe('agent enterprises', () => {
   test('pays policy-bounded dividends as a balanced enterprise-to-owner transfer', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       enterprises: [
         {
@@ -349,24 +335,11 @@ describe('agent enterprises', () => {
   test('marks persistent insolvency, declares bankruptcy, and liquidates atomically', () => {
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', { physiology: { energy: 100, satiety: 100, health: 100 } }),
+        agentState('worker', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('worker'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
           job: 'Maker',
-          inventory: {},
-        },
+        }),
       ],
       enterprises: [
         {
@@ -434,33 +407,12 @@ describe('agent enterprises', () => {
   test('runs the hiring loop: posting-gated join, arrears, repayment, leave and layoff', () => {
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
           balance: 500,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('worker'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('second'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
+        agentState('worker', { physiology: { energy: 100, satiety: 100, health: 100 } }),
+        agentState('second', { physiology: { energy: 100, satiety: 100, health: 100 } }),
       ],
       moneySupply: 500,
     });
@@ -674,15 +626,10 @@ describe('agent enterprises', () => {
   test('pays public wages from the treasury when present, discounted when short', () => {
     let projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('public-worker'),
+        agentState('public-worker', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 1_150,
       treasury: 150,
@@ -768,15 +715,10 @@ describe('agent enterprises', () => {
   test('charges dividend tax into the treasury as a balanced transfer', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('owner'),
+        agentState('owner', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       enterprises: [
         {
@@ -862,17 +804,7 @@ describe('agent enterprises', () => {
   test('skips the dividend tax when the enterprise cannot cover it or the policy has no rate', () => {
     const makeProjection = () =>
       createWorldProjection({
-        agents: [
-          {
-            agentId: asAgentId('owner'),
-            physiology: { energy: 100, satiety: 100, health: 100 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
-        ],
+        agents: [agentState('owner', { physiology: { energy: 100, satiety: 100, health: 100 } })],
         enterprises: [
           {
             enterpriseId: 'tight-co',

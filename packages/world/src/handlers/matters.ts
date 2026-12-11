@@ -279,7 +279,7 @@ export function handleAgentCloseMatterCommand(input: {
  * toward the initiator — the same scoring the conversation pipeline uses.
  */
 
-export function closeMatterWithSocialOutcome(input: {
+function closeMatterWithSocialOutcome(input: {
   readonly input: {
     readonly command: CommandEnvelope<CoreCommandType, unknown>;
     readonly projection: WorldProjection;

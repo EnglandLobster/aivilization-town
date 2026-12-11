@@ -8,7 +8,7 @@
  */
 import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Institution';
 
-export const W3_CITY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
+const W3_CITY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'DistrictPlanAdopted',
   'DistrictSeriesPublished',
   'TransitLineOpened',

@@ -32,7 +32,7 @@ import { join } from 'node:path';
  */
 export const ACTIVE_SEGMENT = 'journal.jsonl';
 export const SEGMENT_DIRECTORY = 'journal-segments';
-export const SNAPSHOT_DIRECTORY = 'journal-snapshots';
+const SNAPSHOT_DIRECTORY = 'journal-snapshots';
 export const INDEX_FILE = 'journal-index.bin';
 export const INDEX_ENTRY_BYTES = 48;
 /** Upper bound of one read; no reader ever holds more than this (or one record) at once. */
@@ -52,7 +52,7 @@ const SEGMENT_NAME = /^(\d{12})-(\d{12})\.jsonl$/;
 export const sealedSegmentName = (first: number, last: number) =>
   `${pad(first)}-${pad(last)}.jsonl`;
 
-export type SealedSegment = {
+type SealedSegment = {
   readonly path: string;
   readonly first: number;
   readonly last: number;
@@ -212,7 +212,7 @@ export class CommitIndex {
 }
 
 const SNAPSHOT_NAME = /^(\d{12})-([0-9a-f]{64})\.json$/;
-export type SnapshotFile = {
+type SnapshotFile = {
   readonly path: string;
   readonly sequence: number;
   readonly sha256: string;

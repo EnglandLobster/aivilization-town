@@ -26,7 +26,7 @@ import {
   type ResidentDriverInput,
 } from './opportunityRunner';
 
-export const BRAIN_ROUTING_MODES = ['tiered', 'uniform'] as const;
+const BRAIN_ROUTING_MODES = ['tiered', 'uniform'] as const;
 
 /** The run's routing from its flags; undefined when the run routes nothing (one model). */
 export function resolveBrainRouting(input: {

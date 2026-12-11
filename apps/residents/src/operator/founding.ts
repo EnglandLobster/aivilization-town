@@ -61,10 +61,10 @@ export function immigrationOption(values: OperatorValues) {
  * nearby and talk face to face (`nearby-not-enabled` was the soak's commonest refusal), exactly as
  * if `--life --vitality` had been given. Older profiles keep their own defaults byte for byte.
  */
-export const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4'];
+const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4'];
 
 /** The operator's flags with a life-default profile's `--life` and `--vitality` filled in. */
-export function withProfileDefaults(values: OperatorValues): OperatorValues {
+function withProfileDefaults(values: OperatorValues): OperatorValues {
   if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
     return values;
   return { ...values, life: true, vitality: true };

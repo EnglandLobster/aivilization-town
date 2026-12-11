@@ -23,7 +23,7 @@ import { applyOpenSocietyEffects } from './state';
 import type { OpenSocietyManifest, OpenSocietyState } from './types';
 
 /** One parcel as its parties see it: where it is now and who may take it there, until when. */
-export function parcelView(p: Parcel, at: number) {
+function parcelView(p: Parcel, at: number) {
   const where = parcelWaitsFor(p, at);
   return {
     id: p.id,
@@ -219,7 +219,7 @@ export function executeLogisticsTool(
 }
 
 /** Items of each list a wake shows; the rest are a count and `town parcels list`. */
-export const PARCEL_CONTEXT_ITEMS = 5;
+const PARCEL_CONTEXT_ITEMS = 5;
 /**
  * Addressed to me, so pushed when I wake (town-logistics-v1): parcels that wait for me now (where,
  * from whom, until when) and my other parcels still under way. O(my uncollected parcels). Absent

@@ -10,11 +10,7 @@
  * One feature = one strategy key + one definition directory (`w2.*`) + one registration row. A
  * later track fills its row's behavior; it does not add a second registry.
  */
-import {
-  W1_FEATURE_REGISTRY,
-  type W1FeatureKey,
-  type W1FeatureRegistration,
-} from './w1FeatureRegistry';
+import { W1_FEATURE_REGISTRY, type W1FeatureRegistration } from './w1FeatureRegistry';
 
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
@@ -316,7 +312,7 @@ const w3 = (
 });
 
 /** Every W3 row, in RFC §5 order, all off. */
-export const W3_FEATURE_REGISTRY = [
+const W3_FEATURE_REGISTRY = [
   w3('live-cadences-v1', 'w3.liveCadences', { catalogFragment: 'liveCadences' }),
   w3('court-custody-v1', 'w3.custody', { catalogFragment: 'courtCustody' }),
   w3('insolvency-procedure-v1', 'w3.insolvency', {
@@ -502,8 +498,8 @@ export const W4_FEATURE_REGISTRY = [
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
-export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
-  W1_FEATURE_REGISTRY.map((feature: W1FeatureRegistration) => ({
+const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] = W1_FEATURE_REGISTRY.map(
+  (feature: W1FeatureRegistration) => ({
     key: feature.key,
     wave: 'w1',
     policyVersion: feature.policyVersion,
@@ -513,7 +509,8 @@ export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
     skillPages: feature.skillPages,
     dependsOn: feature.dependsOn,
     enabledByDefault: false,
-  }));
+  }),
+);
 
 /** Every feature row, W1 first, then W2a, W2b, W3 and W4. Registration order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
@@ -582,8 +579,3 @@ export function assertFeatureRegistry(): void {
   };
   for (const feature of FEATURE_REGISTRY) visit(feature.key);
 }
-
-/** The W1 keys as strings, for callers that share the generalized lookup. */
-export const GENERALIZED_W1_FEATURE_KEYS: readonly W1FeatureKey[] = W1_FEATURE_REGISTRY.map(
-  (feature) => feature.key,
-);

@@ -9,11 +9,9 @@
 import {
   GUARDIANSHIP_OPERATIONS,
   applyLifeCourseFact,
-  birthResidentId,
   brainProfileForAge,
   type BirthRegistration,
   type GuardianshipOperation,
-  type LifeCourseFact,
   type LifeCourseState,
   type PregnancyRecord,
   type RetirementRecord,
@@ -185,13 +183,6 @@ export function applyLifeCourseWorldEvent(
   }
 }
 
-export function applyLifeCourseWorldEvents(
-  state: LifeCourseState,
-  events: readonly WorldEvent[],
-): LifeCourseState {
-  return events.reduce(applyLifeCourseWorldEvent, state);
-}
-
 /**
  * Seeds an opening resident from the town's birth anchor. The caller supplies the stage and, when
  * omitted, the brain profile the age law grants; the seed validates both so a scripted town cannot
@@ -219,10 +210,3 @@ export function seedLifeCourseResident(input: {
     ...(input.measuredAgeDays === undefined ? {} : { measuredAgeDays: input.measuredAgeDays }),
   });
 }
-
-/** The deterministic newborn ID a pregnancy registers; the family name is a separate fact. */
-export function newbornIdFor(pregnancyId: string): string {
-  return birthResidentId(pregnancyId);
-}
-
-export type { LifeCourseFact };

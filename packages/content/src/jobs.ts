@@ -232,7 +232,7 @@ export const occupations = [
 
 /**
  * The v0 town's occupation catalog, frozen: the tables above with no value changed (its validity
- * and its equality with the tables are pinned by jobs.test.ts). Each
+ * and its equality with the tables are pinned by content.test.ts). Each
  * occupation's wage regime is its tier's wage type (static for tiers 1-3, dynamic above), written
  * out so that no code compares tier numbers. The raw tables stay byte-identical because the
  * canonical policy manifest records them.

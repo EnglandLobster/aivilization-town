@@ -3,7 +3,7 @@ import type { Texture } from 'pixi.js';
 import type { Location } from '../model';
 import type { TownArt } from './townArt';
 
-export const TILE = 24;
+const TILE = 24;
 export function stamp(parent: Container, texture: Texture, x: number, y: number, scale = 1.5) {
   const sprite = new Sprite(texture);
   sprite.position.set(Math.round(x), Math.round(y));

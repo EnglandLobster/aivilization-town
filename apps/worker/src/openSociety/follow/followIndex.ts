@@ -21,7 +21,7 @@ import {
  */
 
 /** One public speech record, with the author's own words. */
-export type FollowableSpeechItem = FollowableSpeech & {
+type FollowableSpeechItem = FollowableSpeech & {
   /** The author's text; public by construction (public space, market review or its reply). */
   readonly text: string;
   /** A display line derived only by truncating the author's own text (never a generated summary). */
@@ -123,22 +123,7 @@ export function allFollowableSpeech(state: OpenSocietyState): readonly Followabl
   return [...found.values()].sort(compareFollowableSpeech);
 }
 
-/** One subject's public speech, newest first. */
-export function followableSpeechOf(
-  state: OpenSocietyState,
-  subjectId: string,
-): readonly FollowableSpeechItem[] {
-  return allFollowableSpeech(state).filter((item) => item.authorId === subjectId);
-}
-
-/** The newest public speech instant of a subject, or -1 when they have none. */
-export function newestFollowableSpeechAt(state: OpenSocietyState, subjectId: string): number {
-  let newest = -1;
-  for (const item of followableSpeechOf(state, subjectId)) if (item.at > newest) newest = item.at;
-  return newest;
-}
-
-export function followCursor(
+function followCursor(
   state: OpenSocietyState,
   followerId: string,
   subjectId: string,
@@ -181,7 +166,7 @@ export function followHighWater(
 }
 
 /** Whether one public item is still unread under this cursor. */
-export function isUnreadFollowableSpeech(
+function isUnreadFollowableSpeech(
   item: FollowableSpeech,
   cursor: FollowCursor | undefined,
 ): boolean {
@@ -194,7 +179,7 @@ export function isUnreadFollowableSpeech(
 }
 
 /** Public items of one subject (or every followed subject) that are still unread. */
-export function unreadFollowableSpeech(
+function unreadFollowableSpeech(
   state: OpenSocietyState,
   followerId: string,
   subjectId?: string,
@@ -252,7 +237,7 @@ export function newFollowableSpeechCount(
 }
 
 /** One signpost line: what is new from the people this resident follows. Never a ranking. */
-export type FollowSignpostLine = {
+type FollowSignpostLine = {
   readonly app: 'life';
   readonly label: string;
   readonly count: number;
@@ -276,7 +261,7 @@ export function followSignpostLine(
 }
 
 /** A bounded follow summary for Wave 2's context block. It contains no private channel. */
-export type FollowContext = {
+type FollowContext = {
   readonly version: 'resident-follow-v1';
   readonly followingCount: number;
   readonly followersCount: number;

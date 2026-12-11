@@ -9,8 +9,7 @@
  * answers the district map. Every answer is read from committed state; nothing here decides.
  *
  * A clause the town's definition lacks answers as an empty town would (no account, no record, no
- * district), never with a stand-in value: the deterministic doubles stay in `createW3PortDoubles`
- * for unit tests only.
+ * district), never with a stand-in value.
  */
 import type { WorldProjection } from './projection';
 import type { TownDefinition } from './townDefinition';

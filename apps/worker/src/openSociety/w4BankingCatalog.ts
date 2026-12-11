@@ -33,7 +33,7 @@ export const W4_BANKING_FEATURE_OPERATION_KEYS = {
   'bank.resolution.bid': 'bank-resolution-v1',
   'pledge.enforce': 'pledge-enforcement-v1',
 } as const satisfies Readonly<Record<string, W4FeatureKey>>;
-export type W4BankingFeatureOperation = keyof typeof W4_BANKING_FEATURE_OPERATION_KEYS;
+type W4BankingFeatureOperation = keyof typeof W4_BANKING_FEATURE_OPERATION_KEYS;
 
 /** One line per operation: what it does, then its payload as a resident writes it. */
 export const W4_BANKING_OPERATION_HELP: Readonly<

@@ -27,7 +27,7 @@ import { ResidentIndex } from './ResidentIndex';
 import { SourceBar } from './SourceBar';
 import { Badge, EmptyNote, SectionTitle } from './Bits';
 
-export type SocietyScreenProps = {
+type SocietyScreenProps = {
   readonly snapshot: SocietySnapshot;
   readonly actions: SocietyActions;
 };

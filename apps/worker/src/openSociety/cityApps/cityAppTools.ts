@@ -81,7 +81,7 @@ export const CITY_APP_TOOLS_BY_NAME_V1: ReadonlyMap<string, OpenToolDefinition> 
   CITY_APP_TOOLS_V1.map((definition) => [definition.name, definition]),
 );
 
-export type CityAppActRoute = { readonly request: OpenToolRequest } | { readonly error: string };
+type CityAppActRoute = { readonly request: OpenToolRequest } | { readonly error: string };
 
 /**
  * Rewrite a `city.act` request to the exact existing capability before dispatch. The request ID and

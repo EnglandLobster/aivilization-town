@@ -11,10 +11,7 @@ import {
   type PublicLaborEvent,
   type PublicLaborState,
 } from '@aivilization/society';
-export const PUBLIC_LABOR_ESCROW_ACCOUNT = economicAccount(
-  'public-service',
-  'resident-public-labor',
-);
+const PUBLIC_LABOR_ESCROW_ACCOUNT = economicAccount('public-service', 'resident-public-labor');
 export function publicLaborTransactions(
   state: PublicLaborState,
   events: readonly PublicLaborEvent[],

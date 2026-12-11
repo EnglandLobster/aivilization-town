@@ -44,11 +44,11 @@ export function presenceIndexFromResidents(
  * The stored index, or a fresh rebuild when an older/partial state has none. Normal commits keep
  * the stored index current; only pure-function callers build it on demand.
  */
-export function presenceIndexAfter(state: OpenSocietyState): NearbyPresenceIndex {
+function presenceIndexAfter(state: OpenSocietyState): NearbyPresenceIndex {
   return state.presenceIndex ?? presenceIndexFromResidents(state.residents);
 }
 
-export type PresenceUpdate = {
+type PresenceUpdate = {
   readonly residents: Readonly<Record<string, ResidentRuntimeState>>;
   readonly presenceIndex: NearbyPresenceIndex;
 };

@@ -24,7 +24,7 @@ import type { W4FeatureKey } from '../featureRegistry';
 
 export type ScaleEnginePolicy = ScaleEngineTerms;
 
-export type ScaleEnginePolicyInput = {
+type ScaleEnginePolicyInput = {
   readonly enabledW4Features?: readonly W4FeatureKey[];
   readonly definition?: Pick<TownDefinition, 'w4'>;
 };

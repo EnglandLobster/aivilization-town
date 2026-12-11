@@ -33,10 +33,7 @@ const residentOf = (value: unknown): string | undefined =>
   isRecord(value) && value['kind'] === 'resident' ? str(value['id']) : undefined;
 
 /** The resident who manages an enterprise: an explicit resident controller, else the owner. */
-export function enterpriseControllerId(
-  state: OpenSocietyState,
-  enterpriseId: string,
-): string | undefined {
+function enterpriseControllerId(state: OpenSocietyState, enterpriseId: string): string | undefined {
   const enterprise = state.world.enterprises[enterpriseId] as unknown;
   if (!isRecord(enterprise)) return undefined;
   const control = enterprise['control'];

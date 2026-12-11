@@ -54,7 +54,7 @@ import { assertMigrantAccess, assertNaturalizationClaim } from '@aivilization/so
 
 type Validator = (value: never) => void;
 
-export const W3_RECORD_VALIDATORS: Readonly<Record<string, Validator>> = {
+const W3_RECORD_VALIDATORS: Readonly<Record<string, Validator>> = {
   assertAdjudicatedGrant,
   assertGrantSuspension,
   assertCourtCustodyAccount,
@@ -187,7 +187,7 @@ export function sweepW3RecordValidators(
 }
 
 /** One W3 operation call: the runtime's unified dispatch over a fixed committed state. */
-export type W3OperationCall = (
+type W3OperationCall = (
   actorId: string,
   operation: string,
   payload: Record<string, unknown>,

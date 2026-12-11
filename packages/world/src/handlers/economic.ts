@@ -442,7 +442,7 @@ export function handleAgentTradeCommand(input: {
  * storehouse's). Points at each such open stock holding the commodity: where it is, its id, how
  * much it holds, and the command that takes the goods out. Empty when there is none. Reads only.
  */
-export function heldStockHint(w: WorldProjection, agentId: string, commodity: string): string {
+function heldStockHint(w: WorldProjection, agentId: string, commodity: string): string {
   const stocks = Object.values(w.materials?.stocks ?? {})
     .filter(
       (stock) =>

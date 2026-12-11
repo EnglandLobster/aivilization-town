@@ -28,7 +28,7 @@ import {
   type SocietyW2aWasteFlow,
 } from '@aivilization/observability';
 
-export type W2aEnterpriseSnapshot = {
+type W2aEnterpriseSnapshot = {
   readonly enterpriseId: string;
   readonly employeeIds?: readonly string[];
 };

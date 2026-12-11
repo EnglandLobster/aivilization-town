@@ -241,17 +241,6 @@ export {
   type W4FeatureKey,
 } from './openSociety/featureRegistry';
 export {
-  ALL_FEATURE_CATALOG_FRAGMENTS,
-  W2A_CATALOG_FRAGMENTS,
-  W2A_RESERVED_CATALOG_VERSION,
-  W2A_RESERVED_SKILL_VERSION,
-  W2B_CATALOG_FRAGMENTS,
-  W2B_RESERVED_CATALOG_VERSION,
-  W2B_RESERVED_SKILL_VERSION,
-  assembleFeatureCapabilityCatalog,
-  enabledFeatureCatalogFragments,
-} from './openSociety/featureCatalogFragments';
-export {
   W2B_STATE_FAMILIES,
   applyW2bStateEvent,
   registerW2bStateApplier,

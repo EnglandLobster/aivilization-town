@@ -57,10 +57,3 @@ export function createPetition(input: {
     status: 'open',
   };
 }
-
-export function clonePetition(petition: WorldPetitionState): WorldPetitionState {
-  return {
-    ...petition,
-    signatureAgentIds: [...petition.signatureAgentIds],
-  };
-}

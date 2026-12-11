@@ -83,7 +83,7 @@ export function handleIssueTownBulletinCommand(input: {
   return settleBulletinPosting({ input, bulletin });
 }
 
-export function settleBulletinPosting(input: {
+function settleBulletinPosting(input: {
   readonly input: {
     readonly command: CommandEnvelope<CoreCommandType, unknown>;
     readonly projection: WorldProjection;

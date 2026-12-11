@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { livingResidentIds } from '@aivilization/society';
 import {
   createLifeCourseGuardianshipPort,
   planWardCare,
 } from '../household/lifeCourseGuardianship';
-import { lifeCourseV2Active, lifeCourseV2CatalogFragment } from './policy';
 import { runLifeCourseGoldenReplay } from './goldenTownReplay';
 
 const result = runLifeCourseGoldenReplay();
@@ -130,25 +127,5 @@ describe('golden-town v2 life-course end-to-end replay', () => {
   test('the live snapshot and the replay from the same journal are byte-identical', () => {
     expect(result.bytesEqual).toBe(true);
     expect(JSON.stringify(result.replayed)).toBe(JSON.stringify(result.live));
-  });
-
-  test('with the feature off nothing of this track is registered, and removing it compiles', () => {
-    expect(lifeCourseV2Active([])).toBe(false);
-    expect(lifeCourseV2Active(['life-course-v2'])).toBe(true);
-    expect(lifeCourseV2CatalogFragment()).toEqual({
-      feature: 'life-course-v2',
-      tools: [],
-      skillPages: [],
-    });
-    const root = join(__dirname, '..', '..', '..', '..', '..');
-    const registry = readFileSync(
-      join(root, 'apps/worker/src/openSociety/featureRegistry.ts'),
-      'utf8',
-    );
-    const catalog = readFileSync(join(root, 'apps/worker/src/openSociety/catalog.ts'), 'utf8');
-    for (const source of [registry, catalog]) {
-      expect(source).not.toContain('./lifeCourseV2');
-      expect(source).not.toContain('./household/lifeCourseGuardianship');
-    }
   });
 });

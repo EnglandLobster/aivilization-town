@@ -29,9 +29,34 @@ import {
   handleAgentWorkCommand,
   handleAdvanceSimulationTimeCommand,
   handleRegisterAgentCommand,
+  type WorldAgentStateInput,
   type WorldEvent,
   type WorldProjection,
 } from './index';
+
+/** A command in the test simulation `sim-1`, issued by `agent-1` unless another actor is named. */
+const command = <TType extends string, TPayload>(
+  id: string,
+  type: TType,
+  issuedAt: number,
+  payload: TPayload,
+  actorId = 'agent-1',
+) => createCommandEnvelope({ id, simulationId: 'sim-1', actorId, type, payload, issuedAt });
+
+/** A resident with the common defaults; each test states only what differs. */
+const agentState = (
+  id: string,
+  overrides: Partial<WorldAgentStateInput> = {},
+): WorldAgentStateInput => ({
+  agentId: asAgentId(id),
+  physiology: { energy: 100, satiety: 80, health: 100 },
+  educationScore: 0,
+  balance: 0,
+  residentialTier: 1,
+  job: null,
+  inventory: {},
+  ...overrides,
+});
 
 const residentialPhysiologyCaps: ResidentialPhysiologyCapPolicy = {
   caps: [
@@ -182,27 +207,18 @@ describe('agent action command handlers', () => {
   test('AgentEat consumes inventory, restores satiety, and records STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 40, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
           inventory: { Bread: 2 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentEatCommand({
-      command: createCommandEnvelope({
-        id: 'command-eat',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentEat',
-        payload: { commodityName: 'Bread', quantity: 1 },
-        issuedAt: 10,
-      }),
+      command: command('command-eat', 'AgentEat', 10, { commodityName: 'Bread', quantity: 1 }),
       projection,
       satietyRecoveryByCommodity: { Bread: 15 },
       maxSatiety: 100,
@@ -228,26 +244,21 @@ describe('agent action command handlers', () => {
   test('AgentEat caps satiety recovery by residential tier when configured', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 60, health: 100 },
           educationScore: 10,
           balance: 50,
           residentialTier: 2,
           job: 'Cleaner',
           inventory: { Bread: 3 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentEatCommand({
-      command: createCommandEnvelope({
-        id: 'command-eat-tier-cap',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentEat',
-        payload: { commodityName: 'Bread', quantity: 3 },
-        issuedAt: 10,
+      command: command('command-eat-tier-cap', 'AgentEat', 10, {
+        commodityName: 'Bread',
+        quantity: 3,
       }),
       projection,
       satietyRecoveryByCommodity: { Bread: 15 },
@@ -266,26 +277,19 @@ describe('agent action command handlers', () => {
   test('AgentStudy increases education and records STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentStudyCommand({
-      command: createCommandEnvelope({
-        id: 'command-study',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 120, educationRatePerSecond: 0.5 },
-        issuedAt: 20,
+      command: command('command-study', 'AgentStudy', 20, {
+        durationSeconds: 120,
+        educationRatePerSecond: 0.5,
       }),
       projection,
       nextSequence: 1,
@@ -306,26 +310,19 @@ describe('agent action command handlers', () => {
   test('AgentStudy records STM with source event ids for summarized execution events', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentStudyCommand({
-      command: createCommandEnvelope({
-        id: 'command-study-provenance',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 120, educationRatePerSecond: 0.5 },
-        issuedAt: 20,
+      command: command('command-study-provenance', 'AgentStudy', 20, {
+        durationSeconds: 120,
+        educationRatePerSecond: 0.5,
       }),
       projection,
       nextSequence: 1,
@@ -348,26 +345,20 @@ describe('agent action command handlers', () => {
     const projection = createWorldProjection({
       moneySupply: 1_000,
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 10,
           balance: 100,
-          residentialTier: 1,
           job: 'Cleaner',
           inventory: { Books: 3 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentStudyCommand({
-      command: createCommandEnvelope({
-        id: 'command-study-investment',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 1800, educationRatePerSecond: 0.5 },
-        issuedAt: 20,
+      command: command('command-study-investment', 'AgentStudy', 20, {
+        durationSeconds: 1800,
+        educationRatePerSecond: 0.5,
       }),
       projection,
       educationInvestment: {
@@ -417,26 +408,20 @@ describe('agent action command handlers', () => {
   test('AgentStudy rejects unaffordable investment without changing resources or education', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 10,
           balance: 5,
-          residentialTier: 1,
           job: 'Cleaner',
           inventory: { Books: 3 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentStudyCommand({
-      command: createCommandEnvelope({
-        id: 'command-study-unaffordable',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 1800, educationRatePerSecond: 0.5 },
-        issuedAt: 20,
+      command: command('command-study-unaffordable', 'AgentStudy', 20, {
+        durationSeconds: 1800,
+        educationRatePerSecond: 0.5,
       }),
       projection,
       educationInvestment: {
@@ -462,27 +447,17 @@ describe('agent action command handlers', () => {
   test('invalid AgentEat emits rejection and failed STM without mutating inventory', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 40, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentEatCommand({
-      command: createCommandEnvelope({
-        id: 'command-eat',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentEat',
-        payload: { commodityName: 'Bread', quantity: 1 },
-        issuedAt: 10,
-      }),
+      command: command('command-eat', 'AgentEat', 10, { commodityName: 'Bread', quantity: 1 }),
       projection,
       satietyRecoveryByCommodity: { Bread: 15 },
       maxSatiety: 100,
@@ -513,27 +488,17 @@ describe('agent sleep command handling', () => {
   test('AgentSleep restores energy, keeps other physiology stable, and records STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSleepCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
-      }),
+      command: command('command-sleep', 'AgentSleep', 25, { durationSeconds: 1800 }),
       projection,
       energyRecoveryPerSecond: 0.05,
       maxEnergy: 100,
@@ -560,27 +525,18 @@ describe('agent sleep command handling', () => {
   test('AgentSleep caps energy recovery by residential tier when configured', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
           residentialTier: 2,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSleepCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep-tier-cap',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
-      }),
+      command: command('command-sleep-tier-cap', 'AgentSleep', 25, { durationSeconds: 1800 }),
       projection,
       energyRecoveryPerSecond: 0.1,
       maxEnergy: 500,
@@ -599,26 +555,19 @@ describe('agent sleep command handling', () => {
   test('AgentSleep rejects missing residential physiology caps as observable failed actions', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
           residentialTier: 2,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSleepCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep-missing-tier-cap',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
+      command: command('command-sleep-missing-tier-cap', 'AgentSleep', 25, {
+        durationSeconds: 1800,
       }),
       projection,
       energyRecoveryPerSecond: 0.1,
@@ -645,27 +594,17 @@ describe('agent sleep command handling', () => {
   test('AgentSleep rejects invalid payloads without changing physiology', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSleepCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: -1 },
-        issuedAt: 25,
-      }),
+      command: command('command-sleep', 'AgentSleep', 25, { durationSeconds: -1 }),
       projection,
       energyRecoveryPerSecond: 0.05,
       maxEnergy: 100,
@@ -688,27 +627,17 @@ describe('agent sleep command handling', () => {
   test('AgentSleep rejects invalid recovery policy as an observable failed action', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSleepCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: 10 },
-        issuedAt: 25,
-      }),
+      command: command('command-sleep', 'AgentSleep', 25, { durationSeconds: 10 }),
       projection,
       energyRecoveryPerSecond: -1,
       maxEnergy: 100,
@@ -728,27 +657,17 @@ describe('agent sleep command handling', () => {
   test('dispatchWorldCommand routes AgentSleep through the world handler', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 90 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-sleep',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSleep',
-        payload: { durationSeconds: 10 },
-        issuedAt: 25,
-      }),
+      command: command('command-sleep', 'AgentSleep', 25, { durationSeconds: 10 }),
       projection,
       policies: {
         satietyRecoveryByCommodity: {},
@@ -776,27 +695,17 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor restores health, keeps energy and satiety stable, and records STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor', 'AgentSeeDoctor', 25, { durationSeconds: 1800 }),
       projection,
       healthRecoveryPerSecond: 0.05,
       maxHealth: 100,
@@ -827,28 +736,18 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor charges medical treatment before restoring health', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 100,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 1000,
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor-paid',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor-paid', 'AgentSeeDoctor', 25, { durationSeconds: 1800 }),
       projection,
       healthRecoveryPerSecond: 0.05,
       maxHealth: 100,
@@ -890,27 +789,19 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor rejects unaffordable medical treatment without restoring health', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 10,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 1000,
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor-unaffordable',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
+      command: command('command-see-doctor-unaffordable', 'AgentSeeDoctor', 25, {
+        durationSeconds: 1800,
       }),
       projection,
       healthRecoveryPerSecond: 0.05,
@@ -939,26 +830,19 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor caps health recovery by residential tier when configured', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
           residentialTier: 2,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor-tier-cap',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
+      command: command('command-see-doctor-tier-cap', 'AgentSeeDoctor', 25, {
+        durationSeconds: 1800,
       }),
       projection,
       healthRecoveryPerSecond: 0.1,
@@ -978,27 +862,17 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor rejects invalid payloads without changing physiology', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: -1 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor', 'AgentSeeDoctor', 25, { durationSeconds: -1 }),
       projection,
       healthRecoveryPerSecond: 0.05,
       maxHealth: 100,
@@ -1021,27 +895,17 @@ describe('agent see doctor command handling', () => {
   test('AgentSeeDoctor rejects invalid recovery policy as an observable failed action', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentSeeDoctorCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 10 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor', 'AgentSeeDoctor', 25, { durationSeconds: 10 }),
       projection,
       healthRecoveryPerSecond: -1,
       maxHealth: 100,
@@ -1061,27 +925,17 @@ describe('agent see doctor command handling', () => {
   test('dispatchWorldCommand rejects AgentSeeDoctor when policy is missing', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 10 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor', 'AgentSeeDoctor', 25, { durationSeconds: 10 }),
       projection,
       policies: {
         satietyRecoveryByCommodity: {},
@@ -1102,27 +956,17 @@ describe('agent see doctor command handling', () => {
   test('dispatchWorldCommand routes AgentSeeDoctor through the world handler', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 10 },
-        issuedAt: 25,
-      }),
+      command: command('command-see-doctor', 'AgentSeeDoctor', 25, { durationSeconds: 10 }),
       projection,
       policies: {
         satietyRecoveryByCommodity: {},
@@ -1152,27 +996,19 @@ describe('agent see doctor command handling', () => {
   test('dispatchWorldCommand routes AgentSeeDoctor treatment costs through the world handler', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 40, satiety: 70, health: 30 },
           educationScore: 10,
           balance: 100,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
       moneySupply: 1000,
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-see-doctor-paid-dispatch',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentSeeDoctor',
-        payload: { durationSeconds: 1800 },
-        issuedAt: 25,
+      command: command('command-see-doctor-paid-dispatch', 'AgentSeeDoctor', 25, {
+        durationSeconds: 1800,
       }),
       projection,
       policies: {
@@ -1205,27 +1041,13 @@ describe('agent see doctor command handling', () => {
 describe('agent work command handling', () => {
   test('AgentWork pays wages, depletes physiology, and records STM', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 10,
-          balance: 50,
-          residentialTier: 1,
-          job: 'Cleaner',
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 10, balance: 50, job: 'Cleaner' })],
     });
 
     const events = handleAgentWorkCommand({
-      command: createCommandEnvelope({
-        id: 'command-work',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentWork',
-        payload: { occupationName: 'Cleaner', laborSeconds: 3600 },
-        issuedAt: 30,
+      command: command('command-work', 'AgentWork', 30, {
+        occupationName: 'Cleaner',
+        laborSeconds: 3600,
       }),
       projection,
       wageCalculator: () => 300,
@@ -1256,28 +1078,14 @@ describe('agent work command handling', () => {
 
   test('AgentWork charges progressive income tax into the treasury when a tax policy is present', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 10,
-          balance: 50,
-          residentialTier: 1,
-          job: 'Cleaner',
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 10, balance: 50, job: 'Cleaner' })],
       moneySupply: 1000,
     });
 
     const events = handleAgentWorkCommand({
-      command: createCommandEnvelope({
-        id: 'command-work-taxed',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentWork',
-        payload: { occupationName: 'Cleaner', laborSeconds: 3600 },
-        issuedAt: 30,
+      command: command('command-work-taxed', 'AgentWork', 30, {
+        occupationName: 'Cleaner',
+        laborSeconds: 3600,
       }),
       projection,
       wageCalculator: () => 1000,
@@ -1324,27 +1132,13 @@ describe('agent work command handling', () => {
 
   test('AgentWork skips the tax event when the wage sits in the tax-free bracket', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 10,
-          balance: 50,
-          residentialTier: 1,
-          job: 'Cleaner',
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 10, balance: 50, job: 'Cleaner' })],
     });
 
     const events = handleAgentWorkCommand({
-      command: createCommandEnvelope({
-        id: 'command-work-untaxed',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentWork',
-        payload: { occupationName: 'Cleaner', laborSeconds: 3600 },
-        issuedAt: 30,
+      command: command('command-work-untaxed', 'AgentWork', 30, {
+        occupationName: 'Cleaner',
+        laborSeconds: 3600,
       }),
       projection,
       wageCalculator: () => 300,
@@ -1376,26 +1170,19 @@ describe('agent work command handling', () => {
   test('dispatchWorldCommand routes AgentStudy commands through the world handler', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-study',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 10, educationRatePerSecond: 1 },
-        issuedAt: 40,
+      command: command('command-study', 'AgentStudy', 40, {
+        durationSeconds: 10,
+        educationRatePerSecond: 1,
       }),
       projection,
       policies: {
@@ -1418,26 +1205,19 @@ describe('agent work command handling', () => {
   test('incapacitated agents cannot work and receive rejection plus failed STM only', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 0, satiety: 80, health: 100 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
-          inventory: {},
-        },
+        }),
       ],
     });
 
     const events = handleAgentWorkCommand({
-      command: createCommandEnvelope({
-        id: 'command-work',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentWork',
-        payload: { occupationName: 'Cleaner', laborSeconds: 3600 },
-        issuedAt: 30,
+      command: command('command-work', 'AgentWork', 30, {
+        occupationName: 'Cleaner',
+        laborSeconds: 3600,
       }),
       projection,
       wageCalculator: () => 300,
@@ -1464,28 +1244,15 @@ describe('agent work command handling', () => {
 describe('agent produce command handling', () => {
   test('AgentProduce uses production rules and records produced commodities', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 2, availableLaborSeconds: 1 },
-        issuedAt: 50,
+      command: command('command-produce', 'AgentProduce', 50, {
+        commodityName: 'Apple',
+        quantity: 2,
+        availableLaborSeconds: 1,
       }),
       projection,
       nextSequence: 1,
@@ -1504,26 +1271,13 @@ describe('agent produce command handling', () => {
 
   test('AgentProduce produces nothing in a town without a goods catalog', () => {
     const events = handleAgentProduceCommand({
-      command: createCommandEnvelope({
-        id: 'command-produce-no-catalog',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 1, availableLaborSeconds: 1 },
-        issuedAt: 50,
+      command: command('command-produce-no-catalog', 'AgentProduce', 50, {
+        commodityName: 'Apple',
+        quantity: 1,
+        availableLaborSeconds: 1,
       }),
       projection: createWorldProjection({
-        agents: [
-          {
-            agentId: asAgentId('agent-1'),
-            physiology: { energy: 100, satiety: 80, health: 100 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
-        ],
+        agents: [agentState('agent-1')],
       }),
       nextSequence: 1,
     });
@@ -1540,17 +1294,7 @@ describe('agent produce command handling', () => {
 
   test('AgentProduce extracts finite regional stock and rejects production above the remainder', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { physiology: { energy: 100, satiety: 100, health: 100 } })],
     });
     const renewableResources = {
       policyVersion: 'renewable-resources-v1',
@@ -1567,13 +1311,10 @@ describe('agent produce command handling', () => {
     } as const;
     const firstEvents = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-finite-1',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 4, availableLaborSeconds: 1 },
-        issuedAt: 0,
+      command: command('command-produce-finite-1', 'AgentProduce', 0, {
+        commodityName: 'Apple',
+        quantity: 4,
+        availableLaborSeconds: 1,
       }),
       projection,
       renewableResources,
@@ -1604,13 +1345,10 @@ describe('agent produce command handling', () => {
 
     const rejected = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-finite-2',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 2, availableLaborSeconds: 1 },
-        issuedAt: 0,
+      command: command('command-produce-finite-2', 'AgentProduce', 0, {
+        commodityName: 'Apple',
+        quantity: 2,
+        availableLaborSeconds: 1,
       }),
       projection: afterFirst,
       renewableResources,
@@ -1630,17 +1368,7 @@ describe('agent produce command handling', () => {
 
   test('AgentProduce deterministically catches up renewable stock before extraction', () => {
     const initial = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { physiology: { energy: 100, satiety: 100, health: 100 } })],
     });
     const renewableResources = {
       policyVersion: 'renewable-resources-v1',
@@ -1657,13 +1385,10 @@ describe('agent produce command handling', () => {
     } as const;
     const depletionEvents = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-deplete',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 4, availableLaborSeconds: 1 },
-        issuedAt: 0,
+      command: command('command-produce-deplete', 'AgentProduce', 0, {
+        commodityName: 'Apple',
+        quantity: 4,
+        availableLaborSeconds: 1,
       }),
       projection: initial,
       renewableResources,
@@ -1686,13 +1411,10 @@ describe('agent produce command handling', () => {
     const advanced = timeEvents.reduce(applyWorldEvent, depleted);
     const harvestEvents = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-after-regeneration',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 2, availableLaborSeconds: 1 },
-        issuedAt: 7_200_000,
+      command: command('command-produce-after-regeneration', 'AgentProduce', 7_200_000, {
+        commodityName: 'Apple',
+        quantity: 2,
+        availableLaborSeconds: 1,
       }),
       projection: advanced,
       renewableResources,
@@ -1727,27 +1449,19 @@ describe('agent produce command handling', () => {
   test('AgentProduce applies education-driven production efficiency policy', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 100, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
           inventory: { Wood: 1 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-efficiently',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Book', quantity: 1, availableLaborSeconds: 3.2 },
-        issuedAt: 50,
+      command: command('command-produce-efficiently', 'AgentProduce', 50, {
+        commodityName: 'Book',
+        quantity: 1,
+        availableLaborSeconds: 3.2,
       }),
       projection,
       nextSequence: 1,
@@ -1781,27 +1495,21 @@ describe('agent produce command handling', () => {
   test('AgentProduce passes physiology and residential state into full production efficiency policy', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 50, satiety: 100, health: 100 },
           educationScore: 500,
-          balance: 0,
           residentialTier: 5,
-          job: null,
           inventory: { Wood: 1 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-full-efficiency',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Book', quantity: 1, availableLaborSeconds: 2 },
-        issuedAt: 50,
+      command: command('command-produce-full-efficiency', 'AgentProduce', 50, {
+        commodityName: 'Book',
+        quantity: 1,
+        availableLaborSeconds: 2,
       }),
       projection,
       nextSequence: 1,
@@ -1828,27 +1536,20 @@ describe('agent produce command handling', () => {
   test('AgentProduce applies deterministic special rewards through world command handling', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 100, satiety: 25, health: 100 },
-          educationScore: 0,
-          balance: 0,
           residentialTier: 5,
-          job: null,
           inventory: { Transistor: 1, 'Circuit Board': 1 },
-        },
+        }),
       ],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-reward',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Chip', quantity: 1, availableLaborSeconds: 5 },
-        issuedAt: 50,
+      command: command('command-produce-reward', 'AgentProduce', 50, {
+        commodityName: 'Chip',
+        quantity: 1,
+        availableLaborSeconds: 5,
       }),
       projection,
       nextSequence: 1,
@@ -1869,28 +1570,15 @@ describe('agent produce command handling', () => {
 
   test('AgentProduce rejects missing inputs without changing projection state', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Bread', quantity: 1, availableLaborSeconds: 10 },
-        issuedAt: 50,
+      command: command('command-produce', 'AgentProduce', 50, {
+        commodityName: 'Bread',
+        quantity: 1,
+        availableLaborSeconds: 10,
       }),
       projection,
       nextSequence: 1,
@@ -1906,28 +1594,15 @@ describe('agent produce command handling', () => {
 
   test('AgentProduce rejects incapacitated agents before production planning', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 0 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { physiology: { energy: 100, satiety: 80, health: 0 } })],
     });
 
     const events = handleAgentProduceCommand({
       goods: V0_GOODS,
-      command: createCommandEnvelope({
-        id: 'command-produce-incapacitated',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 1, availableLaborSeconds: 1 },
-        issuedAt: 50,
+      command: command('command-produce-incapacitated', 'AgentProduce', 50, {
+        commodityName: 'Apple',
+        quantity: 1,
+        availableLaborSeconds: 1,
       }),
       projection,
       criticalThresholds: { energy: 1, health: 1 },
@@ -1954,27 +1629,14 @@ describe('agent produce command handling', () => {
 
   test('dispatchWorldCommand routes AgentProduce critical thresholds through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 0 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { physiology: { energy: 100, satiety: 80, health: 0 } })],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-produce-dispatch-incapacitated',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentProduce',
-        payload: { commodityName: 'Apple', quantity: 1, availableLaborSeconds: 1 },
-        issuedAt: 50,
+      command: command('command-produce-dispatch-incapacitated', 'AgentProduce', 50, {
+        commodityName: 'Apple',
+        quantity: 1,
+        availableLaborSeconds: 1,
       }),
       projection,
       policies: {
@@ -2001,17 +1663,7 @@ describe('agent produce command handling', () => {
 describe('agent trade command handling', () => {
   test('AgentTrade buy updates balance, inventory, AMM pool, money supply, and STM', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 1000 })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2019,13 +1671,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 10 },
-        issuedAt: 60,
+      command: command('command-trade', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 10,
       }),
       projection,
       nextSequence: 1,
@@ -2051,17 +1700,7 @@ describe('agent trade command handling', () => {
 
   test('dispatchWorldCommand routes AgentTrade commands through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 1000 })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2069,13 +1708,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 1 },
-        issuedAt: 60,
+      command: command('command-trade', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 1,
       }),
       projection,
       policies: {
@@ -2094,30 +1730,17 @@ describe('agent trade command handling', () => {
   test('canonical trade activity commits exclusive simulation time before recording STM', () => {
     const projection = createWorldProjection({
       clock: { now: 7_000, tickDurationMs: 1_000 },
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 1000 })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-timed-trade',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 1 },
-        issuedAt: 60,
+      command: command('command-timed-trade', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 1,
       }),
       projection,
       policies: {
@@ -2159,17 +1782,7 @@ describe('agent trade command handling', () => {
 
   test('AgentTrade sell records effective price, spot movement, slippage, and invariant metadata', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 100,
-          residentialTier: 1,
-          job: null,
-          inventory: { Apple: 10 },
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 100, inventory: { Apple: 10 } })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2177,13 +1790,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade-sell',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'sell', commodityName: 'Apple', quantity: 10 },
-        issuedAt: 60,
+      command: command('command-trade-sell', 'AgentTrade', 60, {
+        side: 'sell',
+        commodityName: 'Apple',
+        quantity: 10,
       }),
       projection,
       nextSequence: 1,
@@ -2210,17 +1820,7 @@ describe('agent trade command handling', () => {
 
   test('AgentTrade sell charges trade tax on the proceeds when a tax policy is present', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 100,
-          residentialTier: 1,
-          job: null,
-          inventory: { Apple: 10 },
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 100, inventory: { Apple: 10 } })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2228,13 +1828,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade-sell-taxed',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'sell', commodityName: 'Apple', quantity: 10 },
-        issuedAt: 60,
+      command: command('command-trade-sell-taxed', 'AgentTrade', 60, {
+        side: 'sell',
+        commodityName: 'Apple',
+        quantity: 10,
       }),
       projection,
       tax: {
@@ -2273,17 +1870,7 @@ describe('agent trade command handling', () => {
 
   test('AgentTrade rejects insufficient balance on buy', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 1 })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2291,13 +1878,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 10 },
-        issuedAt: 60,
+      command: command('command-trade', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 10,
       }),
       projection,
       nextSequence: 1,
@@ -2312,17 +1896,7 @@ describe('agent trade command handling', () => {
 
   test('AgentTrade rejects insufficient inventory on sell', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { balance: 1 })],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
       ],
@@ -2330,13 +1904,10 @@ describe('agent trade command handling', () => {
     });
 
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'sell', commodityName: 'Apple', quantity: 1 },
-        issuedAt: 60,
+      command: command('command-trade', 'AgentTrade', 60, {
+        side: 'sell',
+        commodityName: 'Apple',
+        quantity: 1,
       }),
       projection,
       nextSequence: 1,
@@ -2373,16 +1944,7 @@ describe('agent trade command handling', () => {
         },
       ],
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('downtown-market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('downtown-market'), balance: 1000 }),
       ],
       marketPools: [
         createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
@@ -2392,13 +1954,11 @@ describe('agent trade command handling', () => {
 
     // regionalMarketsEnabled omitted -> legacy behavior, regionId in payload ignored
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade-default',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 1, regionId: 'harbor' },
-        issuedAt: 60,
+      command: command('command-trade-default', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 1,
+        regionId: 'harbor',
       }),
       projection,
       nextSequence: 1,
@@ -2436,16 +1996,7 @@ describe('agent trade command handling', () => {
         },
       ],
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('downtown-market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('downtown-market'), balance: 1000 }),
       ],
       // downtown pool has spot 10 (1000/100), harbor pool has spot 4 (200/50)
       marketPools: [
@@ -2514,16 +2065,7 @@ describe('agent trade command handling', () => {
         },
       ],
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('downtown-market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 1000,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('downtown-market'), balance: 1000 }),
       ],
       marketPools: [
         createAmmPool({
@@ -2538,13 +2080,11 @@ describe('agent trade command handling', () => {
 
     // agent is in downtown but explicitly requests the (cheaper) harbor pool
     const events = handleAgentTradeCommand({
-      command: createCommandEnvelope({
-        id: 'command-trade-cross-region',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentTrade',
-        payload: { side: 'buy', commodityName: 'Apple', quantity: 1, regionId: 'harbor' },
-        issuedAt: 60,
+      command: command('command-trade-cross-region', 'AgentTrade', 60, {
+        side: 'buy',
+        commodityName: 'Apple',
+        quantity: 1,
+        regionId: 'harbor',
       }),
       projection,
       regionalMarketsEnabled: true,
@@ -2566,28 +2106,11 @@ describe('agent trade command handling', () => {
 describe('agent job application command handling', () => {
   test('AgentApplyJob checks society rules, assigns the job, and records STM', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentApplyJobCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Cleaner' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Cleaner' }),
       projection,
       occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
@@ -2628,28 +2151,11 @@ describe('agent job application command handling', () => {
 
   test('AgentApplyJob rejects agents that are not eligible for the occupation', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentApplyJobCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Doctor' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Doctor' }),
       projection,
       occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 100, 300],
@@ -2670,17 +2176,7 @@ describe('agent job application command handling', () => {
 
   test('AgentApplyJob rejects applications after the residential-tier quota is exhausted', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
       jobApplications: [
         {
           applicationId: 'existing-application',
@@ -2696,14 +2192,7 @@ describe('agent job application command handling', () => {
     });
 
     const events = handleAgentApplyJobCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Cleaner' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Cleaner' }),
       projection,
       occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
@@ -2724,27 +2213,12 @@ describe('agent job application command handling', () => {
   test('AgentApplyJob consumes job-tier prerequisite commodities before assignment', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 20,
-          balance: 0,
-          residentialTier: 2,
-          job: null,
-          inventory: { Beef: 1 },
-        },
+        agentState('agent-1', { educationScore: 20, residentialTier: 2, inventory: { Beef: 1 } }),
       ],
     });
 
     const events = handleAgentApplyJobCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Stock Clerk' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Stock Clerk' }),
       projection,
       occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
@@ -2774,28 +2248,11 @@ describe('agent job application command handling', () => {
 
   test('AgentApplyJob rejects missing job-tier prerequisite commodities without assigning job', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 20,
-          balance: 0,
-          residentialTier: 2,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 20, residentialTier: 2 })],
     });
 
     const events = handleAgentApplyJobCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Stock Clerk' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Stock Clerk' }),
       projection,
       occupations: V0_OCCUPATIONS,
       populationEducationScores: [0, 10, 20],
@@ -2821,28 +2278,11 @@ describe('agent job application command handling', () => {
 
   test('dispatchWorldCommand routes AgentApplyJob through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob',
-        payload: { occupationName: 'Cleaner' },
-        issuedAt: 70,
-      }),
+      command: command('command-apply', 'AgentApplyJob', 70, { occupationName: 'Cleaner' }),
       projection,
       policies: {
         satietyRecoveryByCommodity: {},
@@ -2898,13 +2338,8 @@ describe('agent job application command handling', () => {
         ],
       });
     const applyInput = (projection: WorldProjection) => ({
-      command: createCommandEnvelope({
-        id: 'command-apply',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentApplyJob' as const,
-        payload: { occupationName: 'Cashier' },
-        issuedAt: 70,
+      command: command('command-apply', 'AgentApplyJob' as const, 70, {
+        occupationName: 'Cashier',
       }),
       projection,
       occupations: V0_OCCUPATIONS,
@@ -3062,27 +2497,12 @@ describe('agent residential tier upgrade command handling', () => {
 
   test('AgentUpgradeResidentialTier consumes policy costs, upgrades tier, and records STM', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 25,
-          balance: 150,
-          residentialTier: 1,
-          job: null,
-          inventory: { Wood: 3 },
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 25, balance: 150, inventory: { Wood: 3 } })],
     });
 
     const events = handleAgentUpgradeResidentialTierCommand({
-      command: createCommandEnvelope({
-        id: 'command-upgrade-residential',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentUpgradeResidentialTier',
-        payload: { targetResidentialTier: 2 },
-        issuedAt: 75,
+      command: command('command-upgrade-residential', 'AgentUpgradeResidentialTier', 75, {
+        targetResidentialTier: 2,
       }),
       projection,
       policy: upgradePolicy,
@@ -3115,27 +2535,12 @@ describe('agent residential tier upgrade command handling', () => {
 
   test('AgentUpgradeResidentialTier rejects unpaid policy costs without mutating projection', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 25,
-          balance: 150,
-          residentialTier: 1,
-          job: null,
-          inventory: { Wood: 1 },
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 25, balance: 150, inventory: { Wood: 1 } })],
     });
 
     const events = handleAgentUpgradeResidentialTierCommand({
-      command: createCommandEnvelope({
-        id: 'command-upgrade-residential',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentUpgradeResidentialTier',
-        payload: { targetResidentialTier: 2 },
-        issuedAt: 75,
+      command: command('command-upgrade-residential', 'AgentUpgradeResidentialTier', 75, {
+        targetResidentialTier: 2,
       }),
       projection,
       policy: upgradePolicy,
@@ -3162,27 +2567,12 @@ describe('agent residential tier upgrade command handling', () => {
 
   test('dispatchWorldCommand routes AgentUpgradeResidentialTier through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 25,
-          balance: 150,
-          residentialTier: 1,
-          job: null,
-          inventory: { Wood: 3 },
-        },
-      ],
+      agents: [agentState('agent-1', { educationScore: 25, balance: 150, inventory: { Wood: 3 } })],
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-upgrade-residential',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentUpgradeResidentialTier',
-        payload: { targetResidentialTier: 2 },
-        issuedAt: 75,
+      command: command('command-upgrade-residential', 'AgentUpgradeResidentialTier', 75, {
+        targetResidentialTier: 2,
       }),
       projection,
       policies: {
@@ -3208,26 +2598,8 @@ describe('agent movement command handling', () => {
     const projection = createWorldProjection({
       clock: { now: 10_000, tickDurationMs: 1_000 },
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('home'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
-          locationId: asLocationId('work'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('home') }),
+        agentState('agent-2', { locationId: asLocationId('work') }),
       ],
       locations: [
         {
@@ -3267,13 +2639,9 @@ describe('agent movement command handling', () => {
     });
 
     const events = handleAgentMoveToCommand({
-      command: createCommandEnvelope({
-        id: 'command-route',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentMoveTo',
-        payload: { targetLocationId: 'work', reason: 'shift' },
-        issuedAt: 10_000,
+      command: command('command-route', 'AgentMoveTo', 10_000, {
+        targetLocationId: 'work',
+        reason: 'shift',
       }),
       projection,
       nextSequence: 1,
@@ -3352,26 +2720,8 @@ describe('agent movement command handling', () => {
     const createProjection = (connected: boolean) =>
       createWorldProjection({
         agents: [
-          {
-            agentId: asAgentId('agent-1'),
-            locationId: asLocationId('home'),
-            physiology: { energy: 100, satiety: 80, health: 100 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
-          {
-            agentId: asAgentId('agent-2'),
-            locationId: asLocationId('target'),
-            physiology: { energy: 100, satiety: 80, health: 100 },
-            educationScore: 0,
-            balance: 0,
-            residentialTier: 1,
-            job: null,
-            inventory: {},
-          },
+          agentState('agent-1', { locationId: asLocationId('home') }),
+          agentState('agent-2', { locationId: asLocationId('target') }),
         ],
         locations: [
           {
@@ -3398,13 +2748,8 @@ describe('agent movement command handling', () => {
       });
     const move = (projection: ReturnType<typeof createProjection>) =>
       handleAgentMoveToCommand({
-        command: createCommandEnvelope({
-          id: 'command-constrained-move',
-          simulationId: 'sim-1',
-          actorId: 'agent-1',
-          type: 'AgentMoveTo',
-          payload: { targetLocationId: 'target' },
-          issuedAt: 80,
+        command: command('command-constrained-move', 'AgentMoveTo', 80, {
+          targetLocationId: 'target',
         }),
         projection,
         nextSequence: 1,
@@ -3420,18 +2765,7 @@ describe('agent movement command handling', () => {
 
   test('AgentMoveTo updates agent location and records STM', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('residential-block'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { locationId: asLocationId('residential-block') })],
       locations: [
         {
           locationId: asLocationId('residential-block'),
@@ -3451,13 +2785,9 @@ describe('agent movement command handling', () => {
     });
 
     const events = handleAgentMoveToCommand({
-      command: createCommandEnvelope({
-        id: 'command-move',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentMoveTo',
-        payload: { targetLocationId: 'school', reason: 'study' },
-        issuedAt: 80,
+      command: command('command-move', 'AgentMoveTo', 80, {
+        targetLocationId: 'school',
+        reason: 'study',
       }),
       projection,
       nextSequence: 1,
@@ -3490,18 +2820,7 @@ describe('agent movement command handling', () => {
 
   test('AgentMoveTo rejects unknown target locations', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('residential-block'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { locationId: asLocationId('residential-block') })],
       locations: [
         {
           locationId: asLocationId('residential-block'),
@@ -3514,14 +2833,7 @@ describe('agent movement command handling', () => {
     });
 
     const events = handleAgentMoveToCommand({
-      command: createCommandEnvelope({
-        id: 'command-move',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentMoveTo',
-        payload: { targetLocationId: 'missing-location' },
-        issuedAt: 80,
-      }),
+      command: command('command-move', 'AgentMoveTo', 80, { targetLocationId: 'missing-location' }),
       projection,
       nextSequence: 1,
     });
@@ -3538,18 +2850,7 @@ describe('agent movement command handling', () => {
 
   test('dispatchWorldCommand routes AgentMoveTo through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { locationId: asLocationId('market') })],
       locations: [
         {
           locationId: asLocationId('market'),
@@ -3569,13 +2870,9 @@ describe('agent movement command handling', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-move',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentMoveTo',
-        payload: { targetLocationId: 'restaurant', reason: 'eat' },
-        issuedAt: 80,
+      command: command('command-move', 'AgentMoveTo', 80, {
+        targetLocationId: 'restaurant',
+        reason: 'eat',
       }),
       projection,
       policies: {
@@ -3599,36 +2896,9 @@ describe('agent location observation command handling', () => {
   test('AgentObserveLocation records co-located agents and location affordances in events and STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-3'),
-          locationId: asLocationId('market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
-          locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('school') }),
+        agentState('agent-3', { locationId: asLocationId('market') }),
+        agentState('agent-2', { locationId: asLocationId('school') }),
       ],
       locations: [
         {
@@ -3649,14 +2919,7 @@ describe('agent location observation command handling', () => {
     });
 
     const events = handleAgentObserveLocationCommand({
-      command: createCommandEnvelope({
-        id: 'command-observe',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentObserveLocation',
-        payload: { focus: 'classmates' },
-        issuedAt: 80,
-      }),
+      command: command('command-observe', 'AgentObserveLocation', 80, { focus: 'classmates' }),
       projection,
       nextSequence: 1,
     });
@@ -3702,28 +2965,11 @@ describe('agent location observation command handling', () => {
 
   test('AgentObserveLocation rejects agents without known locations', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentObserveLocationCommand({
-      command: createCommandEnvelope({
-        id: 'command-observe',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentObserveLocation',
-        payload: {},
-        issuedAt: 80,
-      }),
+      command: command('command-observe', 'AgentObserveLocation', 80, {}),
       projection,
       nextSequence: 1,
     });
@@ -3740,18 +2986,7 @@ describe('agent location observation command handling', () => {
 
   test('dispatchWorldCommand routes AgentObserveLocation through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1', { locationId: asLocationId('market') })],
       locations: [
         {
           locationId: asLocationId('market'),
@@ -3764,14 +2999,7 @@ describe('agent location observation command handling', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-observe',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentObserveLocation',
-        payload: {},
-        issuedAt: 80,
-      }),
+      command: command('command-observe', 'AgentObserveLocation', 80, {}),
       projection,
       policies: {
         satietyRecoveryByCommodity: {},
@@ -3794,26 +3022,17 @@ describe('agent conversation command handling', () => {
   test('AgentStartConversation records transcript, bidirectional social impact, and participant STM', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
           educationScore: 20,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
+        }),
+        agentState('agent-2', {
           locationId: asLocationId('school'),
           physiology: { energy: 90, satiety: 70, health: 100 },
           educationScore: 30,
           balance: 80,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       locations: [
         {
@@ -3827,30 +3046,23 @@ describe('agent conversation command handling', () => {
     });
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'homework',
-          relationDelta: 0.2,
-          attitudeDelta: 0.1,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Do you want to study together?',
-              intent: 'invite-study',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: 'Yes, let us review after class.',
-              intent: 'share-information',
-            },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'homework',
+        relationDelta: 0.2,
+        attitudeDelta: 0.1,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Do you want to study together?',
+            intent: 'invite-study',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: 'Yes, let us review after class.',
+            intent: 'share-information',
+          },
+        ],
       }),
       projection,
       nextSequence: 1,
@@ -3912,12 +3124,11 @@ describe('agent conversation command handling', () => {
       importanceMultiplierRange: [1.25, 1.25] as [number, number],
       maxChainDepth: 3,
     };
-    const discourseCommand = createCommandEnvelope({
-      id: 'command-conversation-discourse',
-      simulationId: 'sim-1',
-      actorId: 'agent-1',
-      type: 'AgentStartConversation',
-      payload: {
+    const discourseCommand = command(
+      'command-conversation-discourse',
+      'AgentStartConversation',
+      90,
+      {
         targetAgentId: 'agent-2',
         topic: 'homework',
         relationDelta: 0.2,
@@ -3935,8 +3146,7 @@ describe('agent conversation command handling', () => {
           },
         ],
       },
-      issuedAt: 90,
-    });
+    );
     const withDiscourse = handleAgentStartConversationCommand({
       command: discourseCommand,
       projection: discourseProjection(),
@@ -4151,12 +3361,11 @@ describe('agent conversation command handling', () => {
       ],
     });
     const ungroundedEvents = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-unverified-follow-through',
-        simulationId: 'sim-1',
-        actorId: agent1,
-        type: 'AgentStartConversation',
-        payload: {
+      command: command(
+        'command-unverified-follow-through',
+        'AgentStartConversation',
+        1,
+        {
           targetAgentId: agent2,
           topic: 'market errand',
           relationDelta: 1,
@@ -4170,8 +3379,8 @@ describe('agent conversation command handling', () => {
             { speakerAgentId: agent2, utterance: 'I heard you.' },
           ],
         },
-        issuedAt: 1,
-      }),
+        agent1,
+      ),
       projection: initial,
       nextSequence: 1,
     });
@@ -4180,12 +3389,11 @@ describe('agent conversation command handling', () => {
     });
 
     const promiseEvents = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-make-commitment',
-        simulationId: 'sim-1',
-        actorId: agent1,
-        type: 'AgentStartConversation',
-        payload: {
+      command: command(
+        'command-make-commitment',
+        'AgentStartConversation',
+        2,
+        {
           targetAgentId: agent2,
           topic: 'market errand',
           relationDelta: 1,
@@ -4199,8 +3407,8 @@ describe('agent conversation command handling', () => {
             { speakerAgentId: agent2, utterance: 'I will wait for the report.' },
           ],
         },
-        issuedAt: 2,
-      }),
+        agent1,
+      ),
       projection: initial,
       nextSequence: 10,
     });
@@ -4217,12 +3425,11 @@ describe('agent conversation command handling', () => {
       },
     });
     const fulfilledEvents = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-verified-follow-through',
-        simulationId: 'sim-1',
-        actorId: agent1,
-        type: 'AgentStartConversation',
-        payload: {
+      command: command(
+        'command-verified-follow-through',
+        'AgentStartConversation',
+        3,
+        {
           targetAgentId: agent2,
           topic: 'market errand',
           relationDelta: 0,
@@ -4236,8 +3443,8 @@ describe('agent conversation command handling', () => {
             { speakerAgentId: agent2, utterance: 'Thank you for following through.' },
           ],
         },
-        issuedAt: 3,
-      }),
+        agent1,
+      ),
       projection: afterPromise,
       nextSequence: 20,
     });
@@ -4263,26 +3470,17 @@ describe('agent conversation command handling', () => {
   test('AgentStartConversation rejects turns spoken by non-participants', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
           educationScore: 20,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
+        }),
+        agentState('agent-2', {
           locationId: asLocationId('school'),
           physiology: { energy: 90, satiety: 70, health: 100 },
           educationScore: 30,
           balance: 80,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       locations: [
         {
@@ -4296,24 +3494,17 @@ describe('agent conversation command handling', () => {
     });
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'homework',
-          relationDelta: 0.2,
-          attitudeDelta: 0.1,
-          turns: [
-            {
-              speakerAgentId: 'agent-3',
-              utterance: 'I should not be in this transcript.',
-            },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'homework',
+        relationDelta: 0.2,
+        attitudeDelta: 0.1,
+        turns: [
+          {
+            speakerAgentId: 'agent-3',
+            utterance: 'I should not be in this transcript.',
+          },
+        ],
       }),
       projection,
       nextSequence: 1,
@@ -4334,26 +3525,17 @@ describe('agent conversation command handling', () => {
   test('dispatchWorldCommand routes AgentStartConversation through the world handler', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
           educationScore: 20,
           balance: 50,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
+        }),
+        agentState('agent-2', {
           locationId: asLocationId('school'),
           physiology: { energy: 90, satiety: 70, health: 100 },
           educationScore: 30,
           balance: 80,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        }),
       ],
       locations: [
         {
@@ -4367,28 +3549,21 @@ describe('agent conversation command handling', () => {
     });
 
     const events = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'homework',
-          relationDelta: 0.2,
-          attitudeDelta: 0.1,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Do you want to study together?',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: 'Yes.',
-            },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'homework',
+        relationDelta: 0.2,
+        attitudeDelta: 0.1,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Do you want to study together?',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: 'Yes.',
+          },
+        ],
       }),
       projection,
       policies: {
@@ -4414,41 +3589,34 @@ describe('agent conversation command handling', () => {
     const projection = createConversationTestProjection();
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-supplied-signals',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'the broken delivery promise',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Did you bring the grain you promised last week?',
-              intent: 'ask-about-promise',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: "I just can't keep my word to you, sorry.",
-              intent: 'confess-failure',
-            },
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'That leaves me without seed for the season.',
-              intent: 'explain-impact',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: 'I know, and I have no excuse to offer.',
-              intent: 'accept-blame',
-            },
-          ],
-          turnSignals: [{ turnIndex: 1, signals: [{ signal: 'betrayal' }] }],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-supplied-signals', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'the broken delivery promise',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Did you bring the grain you promised last week?',
+            intent: 'ask-about-promise',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: "I just can't keep my word to you, sorry.",
+            intent: 'confess-failure',
+          },
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'That leaves me without seed for the season.',
+            intent: 'explain-impact',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: 'I know, and I have no excuse to offer.',
+            intent: 'accept-blame',
+          },
+        ],
+        turnSignals: [{ turnIndex: 1, signals: [{ signal: 'betrayal' }] }],
       }),
       projection,
       nextSequence: 1,
@@ -4504,31 +3672,24 @@ describe('agent conversation command handling', () => {
 
   test('AgentStartConversation ignores invalid supplied signals and uses keyword adjudication', () => {
     const unknownSignalEvents = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-unknown-signal',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'the broken delivery promise',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Did you bring the grain you promised last week?',
-              intent: 'ask-about-promise',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: "I just can't keep my word to you, sorry.",
-              intent: 'confess-failure',
-            },
-          ],
-          turnSignals: [{ turnIndex: 1, signals: [{ signal: 'mild-disappointment' }] }],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-unknown-signal', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'the broken delivery promise',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Did you bring the grain you promised last week?',
+            intent: 'ask-about-promise',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: "I just can't keep my word to you, sorry.",
+            intent: 'confess-failure',
+          },
+        ],
+        turnSignals: [{ turnIndex: 1, signals: [{ signal: 'mild-disappointment' }] }],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4544,31 +3705,24 @@ describe('agent conversation command handling', () => {
     });
 
     const outOfRangeEvents = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-out-of-range-signal',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'the broken delivery promise',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Did you bring the grain you promised last week?',
-              intent: 'ask-about-promise',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: "I just can't keep my word to you, sorry.",
-              intent: 'confess-failure',
-            },
-          ],
-          turnSignals: [{ turnIndex: 7, signals: [{ signal: 'betrayal' }] }],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-out-of-range-signal', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'the broken delivery promise',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Did you bring the grain you promised last week?',
+            intent: 'ask-about-promise',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: "I just can't keep my word to you, sorry.",
+            intent: 'confess-failure',
+          },
+        ],
+        turnSignals: [{ turnIndex: 7, signals: [{ signal: 'betrayal' }] }],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4586,31 +3740,24 @@ describe('agent conversation command handling', () => {
 
   test('AgentStartConversation clamps supplied-signal outcomes to the conversation delta bounds', () => {
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-supplied-clamp',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'a cascading falling out',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            { speakerAgentId: 'agent-1', utterance: 'We need to talk.', intent: 'open-topic' },
-            { speakerAgentId: 'agent-2', utterance: 'Fine, say it.', intent: 'respond' },
-            { speakerAgentId: 'agent-1', utterance: 'This is hard to hear.', intent: 'continue' },
-            { speakerAgentId: 'agent-2', utterance: 'Go on then.', intent: 'respond-again' },
-            { speakerAgentId: 'agent-1', utterance: 'I see how it is.', intent: 'conclude' },
-            { speakerAgentId: 'agent-2', utterance: 'That is all.', intent: 'end' },
-          ],
-          turnSignals: [
-            { turnIndex: 1, signals: [{ signal: 'betrayal' }] },
-            { turnIndex: 3, signals: [{ signal: 'deception' }] },
-            { turnIndex: 5, signals: [{ signal: 'hostility' }] },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-supplied-clamp', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'a cascading falling out',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          { speakerAgentId: 'agent-1', utterance: 'We need to talk.', intent: 'open-topic' },
+          { speakerAgentId: 'agent-2', utterance: 'Fine, say it.', intent: 'respond' },
+          { speakerAgentId: 'agent-1', utterance: 'This is hard to hear.', intent: 'continue' },
+          { speakerAgentId: 'agent-2', utterance: 'Go on then.', intent: 'respond-again' },
+          { speakerAgentId: 'agent-1', utterance: 'I see how it is.', intent: 'conclude' },
+          { speakerAgentId: 'agent-2', utterance: 'That is all.', intent: 'end' },
+        ],
+        turnSignals: [
+          { turnIndex: 1, signals: [{ signal: 'betrayal' }] },
+          { turnIndex: 3, signals: [{ signal: 'deception' }] },
+          { turnIndex: 5, signals: [{ signal: 'hostility' }] },
+        ],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4630,44 +3777,37 @@ describe('agent conversation command handling', () => {
 
   test('AgentStartConversation scales supplied signals by severity under conversation-outcome-v3', () => {
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-severity',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'the broken delivery promise',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Did you bring the grain you promised last week?',
-              intent: 'ask-about-promise',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: "I just can't keep my word to you, sorry.",
-              intent: 'confess-failure',
-            },
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'That leaves me without seed for the season.',
-              intent: 'explain-impact',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: 'I know, and I have no excuse to offer.',
-              intent: 'accept-blame',
-            },
-          ],
-          turnSignals: [
-            { turnIndex: 1, signals: [{ signal: 'betrayal', severity: 0.6 }] },
-            { turnIndex: 3, signals: [{ signal: 'repair', severity: 0.5 }] },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-severity', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'the broken delivery promise',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Did you bring the grain you promised last week?',
+            intent: 'ask-about-promise',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: "I just can't keep my word to you, sorry.",
+            intent: 'confess-failure',
+          },
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'That leaves me without seed for the season.',
+            intent: 'explain-impact',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: 'I know, and I have no excuse to offer.',
+            intent: 'accept-blame',
+          },
+        ],
+        turnSignals: [
+          { turnIndex: 1, signals: [{ signal: 'betrayal', severity: 0.6 }] },
+          { turnIndex: 3, signals: [{ signal: 'repair', severity: 0.5 }] },
+        ],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4723,28 +3863,21 @@ describe('agent conversation command handling', () => {
 
   test('AgentStartConversation still clamps severity-scaled outcomes to the conversation bounds', () => {
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-severity-clamp',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'a cascading falling out',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            { speakerAgentId: 'agent-1', utterance: 'We need to talk.', intent: 'open-topic' },
-            { speakerAgentId: 'agent-2', utterance: 'Fine, say it.', intent: 'respond' },
-            { speakerAgentId: 'agent-1', utterance: 'This is hard to hear.', intent: 'continue' },
-            { speakerAgentId: 'agent-2', utterance: 'Go on then.', intent: 'respond-again' },
-          ],
-          turnSignals: [
-            { turnIndex: 1, signals: [{ signal: 'betrayal', severity: 1 }] },
-            { turnIndex: 3, signals: [{ signal: 'deception', severity: 0.8 }] },
-          ],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-severity-clamp', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'a cascading falling out',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          { speakerAgentId: 'agent-1', utterance: 'We need to talk.', intent: 'open-topic' },
+          { speakerAgentId: 'agent-2', utterance: 'Fine, say it.', intent: 'respond' },
+          { speakerAgentId: 'agent-1', utterance: 'This is hard to hear.', intent: 'continue' },
+          { speakerAgentId: 'agent-2', utterance: 'Go on then.', intent: 'respond-again' },
+        ],
+        turnSignals: [
+          { turnIndex: 1, signals: [{ signal: 'betrayal', severity: 1 }] },
+          { turnIndex: 3, signals: [{ signal: 'deception', severity: 0.8 }] },
+        ],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4763,31 +3896,24 @@ describe('agent conversation command handling', () => {
 
   test('AgentStartConversation ignores out-of-range severities and uses keyword adjudication', () => {
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-conversation-invalid-severity',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'the broken delivery promise',
-          relationDelta: 0,
-          attitudeDelta: 0,
-          turns: [
-            {
-              speakerAgentId: 'agent-1',
-              utterance: 'Did you bring the grain you promised last week?',
-              intent: 'ask-about-promise',
-            },
-            {
-              speakerAgentId: 'agent-2',
-              utterance: "I just can't keep my word to you, sorry.",
-              intent: 'confess-failure',
-            },
-          ],
-          turnSignals: [{ turnIndex: 1, signals: [{ signal: 'betrayal', severity: 1.5 }] }],
-        },
-        issuedAt: 90,
+      command: command('command-conversation-invalid-severity', 'AgentStartConversation', 90, {
+        targetAgentId: 'agent-2',
+        topic: 'the broken delivery promise',
+        relationDelta: 0,
+        attitudeDelta: 0,
+        turns: [
+          {
+            speakerAgentId: 'agent-1',
+            utterance: 'Did you bring the grain you promised last week?',
+            intent: 'ask-about-promise',
+          },
+          {
+            speakerAgentId: 'agent-2',
+            utterance: "I just can't keep my word to you, sorry.",
+            intent: 'confess-failure',
+          },
+        ],
+        turnSignals: [{ turnIndex: 1, signals: [{ signal: 'betrayal', severity: 1.5 }] }],
       }),
       projection: createConversationTestProjection(),
       nextSequence: 1,
@@ -4843,19 +3969,18 @@ describe('peer resource transfer command handling', () => {
       ],
     });
     const events = handleAgentGiveResourceCommand({
-      command: createCommandEnvelope({
-        id: 'command-give-resource',
-        simulationId: 'sim-1',
-        actorId: agent1,
-        type: 'AgentGiveResource',
-        payload: {
+      command: command(
+        'command-give-resource',
+        'AgentGiveResource',
+        10,
+        {
           targetAgentId: agent2,
           commodityName: 'Apple',
           quantity: 3,
           note: 'For dinner.',
         },
-        issuedAt: 10,
-      }),
+        agent1,
+      ),
       projection,
       nextSequence: 1,
     });
@@ -4892,26 +4017,8 @@ describe('agent social command handling', () => {
   test('AgentStartConversation rejects known agents that are not co-located', () => {
     const projection = createWorldProjection({
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          locationId: asLocationId('school'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-        {
-          agentId: asAgentId('agent-2'),
-          locationId: asLocationId('market'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
+        agentState('agent-1', { locationId: asLocationId('school') }),
+        agentState('agent-2', { locationId: asLocationId('market') }),
       ],
       locations: [
         {
@@ -4932,19 +4039,12 @@ describe('agent social command handling', () => {
     });
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-social',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'town news',
-          relationDelta: 0.1,
-          attitudeDelta: 0,
-          turns: [{ speakerAgentId: 'agent-1', utterance: 'Tried to talk across town.' }],
-        },
-        issuedAt: 80,
+      command: command('command-social', 'AgentStartConversation', 80, {
+        targetAgentId: 'agent-2',
+        topic: 'town news',
+        relationDelta: 0.1,
+        attitudeDelta: 0,
+        turns: [{ speakerAgentId: 'agent-1', utterance: 'Tried to talk across town.' }],
       }),
       projection,
       nextSequence: 1,
@@ -4962,33 +4062,16 @@ describe('agent social command handling', () => {
 
   test('AgentStartConversation rejects unknown target agents', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-social',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-2',
-          topic: 'town news',
-          relationDelta: 0.1,
-          attitudeDelta: 0,
-          turns: [{ speakerAgentId: 'agent-1', utterance: 'Looked for a missing friend.' }],
-        },
-        issuedAt: 80,
+      command: command('command-social', 'AgentStartConversation', 80, {
+        targetAgentId: 'agent-2',
+        topic: 'town news',
+        relationDelta: 0.1,
+        attitudeDelta: 0,
+        turns: [{ speakerAgentId: 'agent-1', utterance: 'Looked for a missing friend.' }],
       }),
       projection,
       nextSequence: 1,
@@ -5006,33 +4089,16 @@ describe('agent social command handling', () => {
 
   test('AgentStartConversation rejects self-targeted conversations', () => {
     const projection = createWorldProjection({
-      agents: [
-        {
-          agentId: asAgentId('agent-1'),
-          physiology: { energy: 100, satiety: 80, health: 100 },
-          educationScore: 0,
-          balance: 0,
-          residentialTier: 1,
-          job: null,
-          inventory: {},
-        },
-      ],
+      agents: [agentState('agent-1')],
     });
 
     const events = handleAgentStartConversationCommand({
-      command: createCommandEnvelope({
-        id: 'command-social',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStartConversation',
-        payload: {
-          targetAgentId: 'agent-1',
-          topic: 'town news',
-          relationDelta: 0.1,
-          attitudeDelta: 0,
-          turns: [{ speakerAgentId: 'agent-1', utterance: 'Tried to converse with self.' }],
-        },
-        issuedAt: 80,
+      command: command('command-social', 'AgentStartConversation', 80, {
+        targetAgentId: 'agent-1',
+        topic: 'town news',
+        relationDelta: 0.1,
+        attitudeDelta: 0,
+        turns: [{ speakerAgentId: 'agent-1', utterance: 'Tried to converse with self.' }],
       }),
       projection,
       nextSequence: 1,
@@ -5063,35 +4129,27 @@ describe('exclusive agent activity time allocation', () => {
     let projection = createWorldProjection({
       clock: { now: 1_000, tickDurationMs: 1_000 },
       agents: [
-        {
-          agentId: asAgentId('agent-1'),
+        agentState('agent-1', {
           physiology: { energy: 80, satiety: 80, health: 80 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
           inventory: { Bread: 1 },
-        },
-        {
-          agentId: asAgentId('agent-2'),
+        }),
+        agentState('agent-2', {
           physiology: { energy: 80, satiety: 80, health: 80 },
           educationScore: 10,
           balance: 50,
-          residentialTier: 1,
           job: 'Cleaner',
           inventory: { Bread: 1 },
-        },
+        }),
       ],
     });
 
     const studyEvents = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-commit-study-time',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentStudy',
-        payload: { durationSeconds: 2, educationRatePerSecond: 1 },
-        issuedAt: 10,
+      command: command('command-commit-study-time', 'AgentStudy', 10, {
+        durationSeconds: 2,
+        educationRatePerSecond: 1,
       }),
       projection,
       policies,
@@ -5163,14 +4221,13 @@ describe('exclusive agent activity time allocation', () => {
     }
 
     const otherAgentEvents = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-other-agent-eat',
-        simulationId: 'sim-1',
-        actorId: 'agent-2',
-        type: 'AgentEat',
-        payload: { commodityName: 'Bread', quantity: 1 },
-        issuedAt: 11,
-      }),
+      command: command(
+        'command-other-agent-eat',
+        'AgentEat',
+        11,
+        { commodityName: 'Bread', quantity: 1 },
+        'agent-2',
+      ),
       projection,
       policies,
       nextSequence: 20,
@@ -5193,13 +4250,9 @@ describe('exclusive agent activity time allocation', () => {
     expect(projection.clock.now).toBe(3_000);
 
     const workEvents = dispatchWorldCommand({
-      command: createCommandEnvelope({
-        id: 'command-work-at-boundary',
-        simulationId: 'sim-1',
-        actorId: 'agent-1',
-        type: 'AgentWork',
-        payload: { occupationName: 'Cleaner', laborSeconds: 1 },
-        issuedAt: 13,
+      command: command('command-work-at-boundary', 'AgentWork', 13, {
+        occupationName: 'Cleaner',
+        laborSeconds: 1,
       }),
       projection,
       policies,
@@ -5217,26 +4270,17 @@ describe('exclusive agent activity time allocation', () => {
 function createConversationTestProjection() {
   return createWorldProjection({
     agents: [
-      {
-        agentId: asAgentId('agent-1'),
+      agentState('agent-1', {
         locationId: asLocationId('school'),
-        physiology: { energy: 100, satiety: 80, health: 100 },
         educationScore: 20,
         balance: 50,
-        residentialTier: 1,
-        job: null,
-        inventory: {},
-      },
-      {
-        agentId: asAgentId('agent-2'),
+      }),
+      agentState('agent-2', {
         locationId: asLocationId('school'),
         physiology: { energy: 90, satiety: 70, health: 100 },
         educationScore: 30,
         balance: 80,
-        residentialTier: 1,
-        job: null,
-        inventory: {},
-      },
+      }),
     ],
     locations: [
       {

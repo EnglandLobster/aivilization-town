@@ -12,7 +12,8 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts src/town.ts src/residentShell.ts src/writeSkill.ts --format esm --dts --clean && node dist/writeSkill.js",
+    "build": "tsup src/index.ts src/cli.ts src/town.ts src/residentShell.ts src/writeSkill.ts --format esm --clean && node dist/writeSkill.js",
+    "build:dts": "tsup src/index.ts src/cli.ts src/town.ts src/residentShell.ts src/writeSkill.ts --format esm --dts --clean && node dist/writeSkill.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "town": "node dist/town.js",

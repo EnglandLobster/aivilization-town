@@ -9,17 +9,16 @@ import {
   applyAttestationIssued,
   applyAttestationReplied,
   applyAttestationRevoked,
-  EMPTY_ATTESTATION_LEDGER,
   type AttestationLedger,
 } from '@aivilization/information';
 import { ATTESTATIONS_VERSION } from '@aivilization/information';
 import type { WorldEvent } from '@aivilization/world';
 import type { W2bFamilyState } from '../w2bStateAppliers';
 
-export type AttestationFamilyState = AttestationLedger;
+type AttestationFamilyState = AttestationLedger;
 
 /** The family state as a plain record, which is all the registry promises. */
-export function attestationFamilyRecord(state: AttestationFamilyState): W2bFamilyState {
+function attestationFamilyRecord(state: AttestationFamilyState): W2bFamilyState {
   return { attestations: state.attestations, replies: state.replies };
 }
 
@@ -80,37 +79,3 @@ export function applyAttestationFamilyEvent(
   }
   return undefined;
 }
-
-/** The resolution records the attestation port reads; a revoked statement stays resolvable. */
-export function attestationResolutionRecords(ledger: AttestationLedger): Record<
-  string,
-  {
-    exists: true;
-    revoked: boolean;
-    issuerId: string;
-    subjectId: string;
-    polarity: 'positive' | 'negative' | 'neutral';
-  }
-> {
-  const records: Record<
-    string,
-    {
-      exists: true;
-      revoked: boolean;
-      issuerId: string;
-      subjectId: string;
-      polarity: 'positive' | 'negative' | 'neutral';
-    }
-  > = {};
-  for (const attestation of Object.values(ledger.attestations))
-    records[attestation.attestationId] = {
-      exists: true,
-      revoked: attestation.revokedAt !== undefined,
-      issuerId: attestation.issuerId,
-      subjectId: attestation.subjectId,
-      polarity: attestation.polarity,
-    };
-  return records;
-}
-
-export { EMPTY_ATTESTATION_LEDGER };

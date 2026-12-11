@@ -44,12 +44,12 @@ class ProviderFailure extends Error {
 const CHARS_PER_TOKEN = 3;
 /** Cap on one tool result kept in the conversation; the runtime bounds results at 24,000 data characters. */
 export const MAX_TOOL_OUTPUT_CHARS = 24_000;
-export const CONVERSATION_FULL =
+const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 
 const NOT_RUN_WAKE_ENDED = JSON.stringify({ ok: false, error: 'not-run-wake-ended' });
 /** The answer to each call of a reply cut at the output limit. */
-export const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
+const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
   ok: false,
   error: 'not-run-reply-cut-at-output-limit',
   message:
@@ -95,7 +95,7 @@ const NOT_A_REFUSAL = [408, 429];
 export type WakeRejection = 'access' | 'request';
 
 /** The message that closes a wake at a limit before its handoff. */
-export function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
+function wakeEnded(limit: 'budget-exhausted' | 'step-limit' | 'time-limit'): string {
   return limit === 'time-limit'
     ? 'WAKE ENDED (time-limit): this wake has used most of its time, so no more tools can run now. Reply with your brief handoff.'
     : `WAKE ENDED (${limit}): no more tools can run now. Reply with your brief handoff.`;
@@ -127,7 +127,7 @@ export type WakeUsage = {
   cachedPromptTokens: number;
   completionTokens: number;
 };
-export type WakeInput = {
+type WakeInput = {
   readonly client: ChatCompletionClient;
   /** Names the conversation to the provider (routing and caching), where the client sends one. */
   readonly sessionId?: string;
@@ -179,7 +179,7 @@ export type WakeOutcome = {
   /** This wake's calls whose answer the conversation holds (index into `messages`). */
   readonly heldCalls: readonly HeldCall[];
 };
-export type WakeStep = {
+type WakeStep = {
   readonly completeAt: number;
   readonly sizeTokens: number;
   readonly commands: number;

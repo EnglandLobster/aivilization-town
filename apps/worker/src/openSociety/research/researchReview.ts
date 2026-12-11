@@ -15,7 +15,7 @@ import {
 } from '@aivilization/materials';
 import type { ArtifactSpec, RegistrationReview } from '@aivilization/knowledge';
 
-export type ResearchReviewInput = {
+type ResearchReviewInput = {
   readonly spec: ArtifactSpec;
   readonly law: CombinationLaw;
   readonly dimensions: readonly AttributeDimension[];
@@ -32,7 +32,7 @@ export type ResearchReviewInput = {
   readonly priceOf: (commodity: string) => number;
 };
 
-export type ResearchReviewResult = RegistrationReview & {
+type ResearchReviewResult = RegistrationReview & {
   readonly evaluation?: AttributeLawEvaluation;
   readonly inputCost?: number;
   readonly outputValue?: number;

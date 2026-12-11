@@ -20,8 +20,6 @@ import type {
   W4CadenceEntry,
 } from './w4CadenceTypes';
 
-export type { W4CadenceAdvanceInput, W4CadenceEntry } from './w4CadenceTypes';
-
 /** Block Ⅰ's seven entries, then block Ⅱ's five, in a fixed order. */
 export const W4_CADENCE_REGISTRY: readonly W4CadenceEntry[] = [
   ...W4_BANKING_CADENCE_ENTRIES,

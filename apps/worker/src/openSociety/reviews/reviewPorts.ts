@@ -6,24 +6,13 @@ import {
   reviewsOfAuthor,
   reviewsOfFact,
   reviewsOfSubject,
-  type ReviewStoreState,
 } from '@aivilization/information';
 import type { OpenSocietyState } from '../types';
 import type { FactRef } from '../facts/factRef';
 import { currentOfficeHolder, resolveReviewFact } from '../facts/factResolvers';
 import type { ReviewReadPort, ReviewWritePort } from './reviewTypes';
 
-/**
- * The one authoritative read port over the unified review store. The reviews app, the market and
- * any work view call this so the same review carries the same ID and revision everywhere.
- * Legacy `market-street-v1` reviews are not read here: they live in the commerce projection and are
- * added by the read-only adapter in `reviewAdapters.ts`, never copied.
- */
-export function reviewStore(state: OpenSocietyState): ReviewStoreState | undefined {
-  return state.reviews;
-}
-
-export function reviewReadPort(state: OpenSocietyState): ReviewReadPort | undefined {
+function reviewReadPort(state: OpenSocietyState): ReviewReadPort | undefined {
   const store = state.reviews;
   if (!store) return undefined;
   return {
@@ -40,7 +29,7 @@ export function reviewReadPort(state: OpenSocietyState): ReviewReadPort | undefi
  * so `city.review`, `reviews.attach` and `reviews.reply` write one record with one ID and revision.
  * The event is returned to the caller as an effect; nothing is kept in a second copy.
  */
-export function reviewWritePort(state: OpenSocietyState): ReviewWritePort | undefined {
+function reviewWritePort(state: OpenSocietyState): ReviewWritePort | undefined {
   const store = state.reviews;
   if (!store) return undefined;
   return {

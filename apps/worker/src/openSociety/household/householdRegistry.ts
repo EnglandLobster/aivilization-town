@@ -65,7 +65,7 @@ export function activeKinIdsOf(state: HouseholdRegistryState, residentId: string
   ].sort();
 }
 
-export function householdOf(
+function householdOf(
   state: HouseholdRegistryState,
   id: string,
 ): HouseholdPartnership | HouseholdKin | undefined {

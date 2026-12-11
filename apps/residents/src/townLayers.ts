@@ -8,7 +8,7 @@ import type { createTownManifest } from '@aivilization/worker';
  * after the life bundle used to reset the `--life` interrupt terms to a bare `true`, silently
  * dropping sleep deferral and the social cap.
  */
-export type TownInitInput = NonNullable<Parameters<typeof createTownManifest>[0]>;
+type TownInitInput = NonNullable<Parameters<typeof createTownManifest>[0]>;
 
 export function townLayerFlags(
   values: Readonly<Record<string, unknown>>,

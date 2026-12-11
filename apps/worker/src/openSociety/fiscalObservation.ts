@@ -2,7 +2,7 @@ import type { WorldEvent } from '@aivilization/world';
 import type { OpenSocietyCommit } from './types';
 import { ToolRefusal } from './arguments';
 
-export const FISCAL_OBSERVATION_VERSION = 'resident-fiscal-observation-v1';
+const FISCAL_OBSERVATION_VERSION = 'resident-fiscal-observation-v1';
 const MAX_COMMITS = 128;
 const MAX_EVENTS = 2048;
 const SUPPORTED = [

@@ -31,16 +31,16 @@ const DAY = 24 * HOUR;
 const SIMULATION_ID = 'golden-town-v2-durables-sim';
 const OWNER = 'r-chen-dashan';
 
-export const HOUSEHOLD_DURABLES_SCENARIO_VERSION = 'household-durables-v1-scenario' as const;
+const HOUSEHOLD_DURABLES_SCENARIO_VERSION = 'household-durables-v1-scenario' as const;
 
-export type HouseholdDurablesScenarioStep = {
+type HouseholdDurablesScenarioStep = {
   readonly step: string;
   readonly at: number;
   readonly outcome: 'accepted' | 'refused';
   readonly detail: string;
 };
 
-export type HouseholdDurablesScenario = {
+type HouseholdDurablesScenario = {
   readonly version: typeof HOUSEHOLD_DURABLES_SCENARIO_VERSION;
   readonly evidence: 'scripted-fixture';
   readonly people: number;

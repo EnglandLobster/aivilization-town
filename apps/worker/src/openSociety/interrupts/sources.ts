@@ -75,7 +75,7 @@ export const bodyThresholdSource: InterruptSource = {
  * `wage-unpaid`: an enterprise payroll did not pay the full wage and the arrears grew. The fact is
  * in the enterprise's arrears memo; no money moved in it. One signal per accrual step.
  */
-export const wageUnpaidSource: InterruptSource = {
+const wageUnpaidSource: InterruptSource = {
   type: 'wage-unpaid',
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
@@ -102,7 +102,7 @@ export const wageUnpaidSource: InterruptSource = {
  * `wage-voided`: public labour time that public funds could not pay lapsed and is never owed. Read
  * from the session's own `lapsedMicros` growth, not from a re-computation of the wage rule.
  */
-export const wageVoidedSource: InterruptSource = {
+const wageVoidedSource: InterruptSource = {
   type: 'wage-voided',
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
@@ -137,7 +137,7 @@ export const wageVoidedSource: InterruptSource = {
  * addressed wakes off, direct messages keep their own wake path in `informationTools`, so this
  * source is empty.
  */
-export const addressedSource: InterruptSource = {
+const addressedSource: InterruptSource = {
   type: 'addressed',
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
@@ -181,7 +181,7 @@ export const addressedSource: InterruptSource = {
  * It is delivered at the next checkpoint, so a long shift sees it when the shift hands back; a
  * resident already in an opportunity has it marked as taken (`consumeDeliveredInterrupts`).
  */
-export const dailyReflectionSource: InterruptSource = {
+const dailyReflectionSource: InterruptSource = {
   type: 'daily-reflection',
   urgency: 'next-checkpoint',
   detect: (input: InterruptDetection) => {
@@ -229,7 +229,7 @@ export const dailyReflectionSource: InterruptSource = {
  * no decision, and no other resident ever sees these values. Illness dedup is per illness episode;
  * mood/stress dedup once per dimension and day.
  */
-export const illnessSource: InterruptSource = {
+const illnessSource: InterruptSource = {
   type: 'illness',
   urgency: 'immediate',
   detect: (input: InterruptDetection) => {
@@ -281,7 +281,7 @@ export const illnessSource: InterruptSource = {
  * `self-condition` when it lands; a later policy version appends a new array rather than changing
  * this one.
  */
-export const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
+const INTERRUPT_SOURCES_V1: readonly InterruptSource[] = [
   bodyThresholdSource,
   wageUnpaidSource,
   wageVoidedSource,
@@ -329,12 +329,12 @@ const inPersonSource = (asleep: boolean): InterruptSource => ({
  * on; Track T2 inserts its illness/threshold source when `resident-mood-v1` is on. No stage 2
  * policy means neither list is selected, so a town founded without them behaves exactly as V1.
  */
-export type Stage2InterruptSources = {
+type Stage2InterruptSources = {
   readonly inPerson: readonly InterruptSource[];
   readonly illness: readonly InterruptSource[];
   readonly care: readonly InterruptSource[];
 };
-export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
+const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   // [STAGE2-T1-ANCHOR] Track T1 only: the `in-person` source (immediate, dedup by speaker).
   inPerson: [inPersonSource(false), inPersonSource(true)],
   // [STAGE2-T2-ANCHOR] Track T2 only: the illness/threshold source (immediate).
@@ -343,18 +343,6 @@ export const STAGE2_INTERRUPT_SOURCES: Stage2InterruptSources = {
   // ill or in physical distress and may need care; never a diagnosis, a value or private content.
   care: [householdCareInterruptSource],
 };
-
-/**
- * The stage 2 selection point: `V1` plus exactly the anchors the town's policies enable. It is
- * also exported as a whole for Wave 2's end-to-end wiring; `interruptSourcesFor` is what the
- * delivery hook reads.
- */
-export const INTERRUPT_SOURCES_V2: readonly InterruptSource[] = [
-  ...INTERRUPT_SOURCES_V1,
-  ...STAGE2_INTERRUPT_SOURCES.inPerson,
-  ...STAGE2_INTERRUPT_SOURCES.illness,
-  ...STAGE2_INTERRUPT_SOURCES.care,
-];
 
 /** What the delivery hook runs: `V1` byte for byte when no stage 2 policy is on. */
 export function interruptSourcesFor(policy: OpenAgentPolicy): readonly InterruptSource[] {

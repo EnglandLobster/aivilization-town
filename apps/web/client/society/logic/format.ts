@@ -4,7 +4,7 @@
  */
 
 /** The canonical simulation day used by the town's calendar (24 hours of simulated time). */
-export const DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
@@ -55,7 +55,7 @@ export function formatRate(value: number | null): string {
   return formatNumber(value, value < 10 && !Number.isInteger(value) ? 2 : 1);
 }
 
-export type SimClock = {
+type SimClock = {
   readonly day: number;
   readonly hour: number;
   readonly minute: number;

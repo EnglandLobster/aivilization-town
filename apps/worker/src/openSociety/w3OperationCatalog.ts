@@ -108,7 +108,7 @@ export const W3_CITY_FEATURE_OPERATION_KEYS = {
 } as const satisfies Readonly<Record<string, W3FeatureKey>>;
 
 /** One line per block Ⅰ operation: what it does, then its payload as a resident writes it. */
-export const W3_INSTITUTION_OPERATION_HELP: Readonly<
+const W3_INSTITUTION_OPERATION_HELP: Readonly<
   Record<keyof typeof W3_INSTITUTION_FEATURE_OPERATION_KEYS, readonly [string, string]>
 > = {
   'custody.read': [
@@ -238,7 +238,7 @@ export const W3_INSTITUTION_OPERATION_HELP: Readonly<
 };
 
 /** One line per operation for the resident's `town feature` help (payload as a resident writes it). */
-export const W3_PROPERTY_OPERATION_HELP: Readonly<
+const W3_PROPERTY_OPERATION_HELP: Readonly<
   Record<keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS, string>
 > = {
   'composite.register':
@@ -288,7 +288,7 @@ export const W3_PROPERTY_OPERATION_HELP: Readonly<
 };
 
 /** The payload each operation reads, as a resident writes it (for `list` and the Skill page). */
-export const W3_CITY_OPERATION_PAYLOADS: Readonly<
+const W3_CITY_OPERATION_PAYLOADS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
   'district.map': '{"placeId"?: text}',
@@ -320,7 +320,7 @@ export const W3_CITY_OPERATION_PAYLOADS: Readonly<
 };
 
 /** One line per block Ⅲ operation: what it does (its payload is `W3_CITY_OPERATION_PAYLOADS`). */
-export const W3_CITY_OPERATION_DESCRIPTIONS: Readonly<
+const W3_CITY_OPERATION_DESCRIPTIONS: Readonly<
   Record<keyof typeof W3_CITY_FEATURE_OPERATION_KEYS, string>
 > = {
   'district.map': 'Read the districts, their gateways and distances, or the district of a place.',

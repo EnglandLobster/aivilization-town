@@ -16,7 +16,6 @@ import {
 } from '../facts/factRef';
 import { resolveReviewFact } from '../facts/factResolvers';
 import type { OpenSocietyState } from '../types';
-import { reviewsContext } from './reviewPorts';
 
 /**
  * The read-only bridge between `attested-reviews-v1` and the older `market-street-v1` reviews.
@@ -179,7 +178,7 @@ export function marketBandCounts(state: OpenSocietyState, subjectId: string) {
   };
 }
 
-export type ReviewQuery = {
+type ReviewQuery = {
   readonly reviewId?: string;
   readonly subjectId?: string;
   readonly authorId?: string;
@@ -265,5 +264,3 @@ export function reviewableFacts(
 function reviewNotes() {
   return 'Facts you may review, newest first. Party facts appear only to their parties; public facts appear to every living resident. The fact projection never carries money, prices, wages, illness or private text.';
 }
-
-export { reviewsContext };

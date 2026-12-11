@@ -6,8 +6,6 @@ import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
 import { createOpenSocietyManifest } from '../manifest';
 import { OpenSocietyRuntime } from '../runtime';
 import { TOWN_BODY_TERMS } from '../townBodyTerms';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
-import { assembleFeatureCapabilityCatalog } from '../featureCatalogFragments';
 import { featureRegistration } from '../featureRegistry';
 import { createInterruptFilterPort } from '../interrupts/interruptFilter';
 import { consumeDeliveredInterrupts } from '../interrupts/interruptDelivery';
@@ -228,8 +226,5 @@ describe('interrupt-filter-v1 through the single interruptDelivery call site', (
       (TOWN_BODY_TERMS.interrupts as { interruptFilter?: unknown }).interruptFilter,
     ).toBeUndefined();
     expect(featureRegistration('interrupt-filter-v1').enabledByDefault).toBe(false);
-    expect(assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, ['interrupt-filter-v1'])).toEqual(
-      OPEN_SOCIETY_TOOLS,
-    );
   });
 });

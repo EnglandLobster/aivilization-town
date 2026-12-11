@@ -6,4 +6,3 @@ import { REVIEW_TOOLS_V1 } from './reviewTools';
  * is the complete Track T3 set; one shared record serves the reviews, market and work apps.
  */
 export const REVIEW_CAPABILITY_TOOLS: readonly (typeof REVIEW_TOOLS)[number][] = REVIEW_TOOLS_V1;
-export const REVIEW_CAPABILITY_TOOLS_V1 = REVIEW_TOOLS_V1;

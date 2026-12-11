@@ -25,7 +25,7 @@ type Entry = {
   readonly kind: 'directory' | 'file';
   readonly sha256?: string;
 };
-export type CanonicalSocietyArchive = {
+type CanonicalSocietyArchive = {
   readonly version: typeof VERSION;
   readonly sourceRoot: string;
   readonly sourceTreeSha256: string;

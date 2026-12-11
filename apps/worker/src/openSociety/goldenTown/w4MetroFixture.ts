@@ -2,7 +2,7 @@
  * The W4 golden-town v5 fixture (W4 Wave 0, RFC W4 §9 金样城 v5): 30 people in five districts.
  *
  * It is a scripted fixture, never a live town and never a claim about scale. The generator is pure
- * and clock-free: the same JSON comes out on every run, and `w4MetroFixture.test.ts` opens the
+ * and clock-free: the same JSON comes out on every run, and `countyFixtures.test.ts` opens the
  * committed snapshot in `specs/data/w4-metro/` once and compares it with the generator. Golden town
  * v4 is not edited: this document records its digest, keeps its 24 people (its three districts
  * mapped onto the metro's old core, west and east), appends three CBD and three south residents and

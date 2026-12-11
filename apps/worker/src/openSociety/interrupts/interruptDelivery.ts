@@ -52,7 +52,7 @@ const deliveredWindow = (policy: OpenAgentPolicy): number =>
   Math.max(32, (policy.interrupts?.maxPendingSignals ?? 20) * 4);
 
 /** The default attention record: no signals yet and the policy's reflection point. */
-export function defaultAttention(policy: OpenAgentPolicy): ResidentAttentionState {
+function defaultAttention(policy: OpenAgentPolicy): ResidentAttentionState {
   return {
     pending: [],
     suppressed: 0,
@@ -60,14 +60,6 @@ export function defaultAttention(policy: OpenAgentPolicy): ResidentAttentionStat
     delivered: [],
     reflection: { dayFraction: policy.interrupts?.reflectionDayFraction ?? 0 },
   };
-}
-
-export function attentionOf(
-  state: OpenSocietyState,
-  actorId: string,
-  policy: OpenAgentPolicy,
-): ResidentAttentionState {
-  return state.residents[actorId]?.attention ?? defaultAttention(policy);
 }
 
 const align = (at: number, quantumMs: number | undefined): number =>
@@ -421,7 +413,7 @@ export function withInterruptSignals(
   };
 }
 
-export type ConsumedInterrupts = {
+type ConsumedInterrupts = {
   readonly attention: ResidentAttentionState;
   readonly delivered: readonly InterruptSignal[];
   readonly experiences: readonly ResidentExperience[];

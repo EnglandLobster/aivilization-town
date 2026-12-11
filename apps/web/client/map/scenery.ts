@@ -7,7 +7,7 @@ import { hashAgentId } from './logic/interpolation.js';
 import { createPlaceBuilding, stamp } from './townBuildings';
 import type { TownArt } from './townArt';
 
-export type PlaceArt = { location: Location; point: Point; top: number; label: Text; count: Text };
+type PlaceArt = { location: Location; point: Point; top: number; label: Text; count: Text };
 export function createScenery(town: Town, art: TownArt) {
   const root = new Container();
   const ground = new Container();

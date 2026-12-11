@@ -16,7 +16,7 @@ import type { OpenSocietyEffects, OpenSocietyState } from '../types';
  * The hook never decides for a resident and never sends anyone to a doctor or pays a fee.
  * Evidence level: `脚本`.
  */
-export type MoodSettlement = {
+type MoodSettlement = {
   readonly effects?: OpenSocietyEffects;
 };
 

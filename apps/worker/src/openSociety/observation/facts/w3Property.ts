@@ -9,7 +9,7 @@
  */
 import type { W3FactInput, W3TranslateInput, W3TranslateResult } from './w3Institution';
 
-export const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
+const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'CompositeInventionRegistered',
   'CompositeInventionRefused',
   'PatentGranted',

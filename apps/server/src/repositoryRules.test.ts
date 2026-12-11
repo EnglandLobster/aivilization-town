@@ -63,7 +63,7 @@ describe('the pure layer replays deterministically and does no I/O', () => {
     );
   const PROBES = {
     'wall clock': 'export const t = Date.now();\n',
-    'current date': 'export const t = new Date();\n',
+    'current date': 'export const d = new Date();\n',
     randomness: 'export const r = Math.random();\n',
     environment: "export const e = process.env['X'];\n",
     'process module': "import { env } from 'node:process';\nexport const mode = env['NODE_ENV'];\n",
@@ -77,18 +77,29 @@ describe('the pure layer replays deterministically and does no I/O', () => {
   };
 
   test('a domain package, world and content reject every probe', async () => {
+    // One lint pass per file: every probe sits on its own lines, so a finding's line names its probe.
+    const owners = Object.entries(PROBES).flatMap(([probe, source]) =>
+      source
+        .trimEnd()
+        .split('\n')
+        .map((line) => ({ probe, line })),
+    );
+    const source = `${owners.map(({ line }) => line).join('\n')}\n`;
     for (const filePath of [
       'packages/economy/src/boundary.ts',
       'packages/world/src/projection.ts',
       'packages/content/src/index.ts',
-    ])
-      for (const [probe, source] of Object.entries(PROBES))
-        expect(
-          (await findings(filePath, source)).some(
+    ]) {
+      const rejected = new Set(
+        (await findings(filePath, source))
+          .filter(
             ({ message }) => message.includes('pure layer') || message.includes('`as unknown as`'),
-          ),
-          `${filePath} accepted ${probe}`,
-        ).toBe(true);
+          )
+          .map(({ line }) => owners[line - 1]?.probe),
+      );
+      for (const probe of Object.keys(PROBES))
+        expect(rejected.has(probe), `${filePath} accepted ${probe}`).toBe(true);
+    }
   }, 120_000);
 
   test('apps, deterministic hashing and the named I/O adapter stay allowed', async () => {

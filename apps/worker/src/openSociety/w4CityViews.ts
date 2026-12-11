@@ -11,8 +11,6 @@ import type { W4CityView } from './w4CityViewTypes';
 import { W4_BANKING_CITY_VIEWS } from './banking/cityViews';
 import { W4_METRO_CITY_VIEWS } from './metro/cityViews';
 
-export type { W4CityView } from './w4CityViewTypes';
-
 export const W4_CITY_VIEWS: readonly W4CityView[] = [
   ...W4_BANKING_CITY_VIEWS,
   ...W4_METRO_CITY_VIEWS,

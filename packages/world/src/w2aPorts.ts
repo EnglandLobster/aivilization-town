@@ -9,12 +9,11 @@
  * - what is the place-level field reading right now (`premises`)?
  * - should this message wake a sleeping resident (`worker` runtime)?
  *
- * W1's three real ports (`w1RealPorts`) stay unchanged and are reused as-is. This module freezes
- * the interfaces and deterministic test doubles; each Wave 1 track supplies its own real binding
- * without editing another track's handler. The doubles take only their construction data and the
- * arguments of each call: no clock, no randomness, no I/O.
+ * W1's three real ports (`w1RealPorts`) stay unchanged and are reused as-is. This module only
+ * freezes the interfaces; each owning context supplies its own real binding without editing another
+ * context's handler.
  */
-import type { CharterGrant, DirectiveScope } from '@aivilization/authority';
+import type { DirectiveScope } from '@aivilization/authority';
 import type { EnvironmentFieldKind } from '@aivilization/premises';
 import type { EmergencyCategory } from '@aivilization/society';
 
@@ -83,110 +82,3 @@ export type InterruptFilterPort = {
   /** True when the message may wake the resident now. */
   shouldWake(request: InterruptFilterRequest): boolean;
 };
-
-export type W2aPorts = {
-  readonly charter: CharterAuthorizationPort;
-  readonly directiveScope: DirectiveScopePort;
-  readonly guardianship: GuardianshipPort;
-  readonly network: NetworkAvailabilityPort;
-  readonly environment: EnvironmentFieldPort;
-  readonly interruptFilter: InterruptFilterPort;
-};
-
-/** Construction data for the deterministic doubles; every value is explicit. */
-export type W2aPortDoubleOptions = {
-  readonly grants?: readonly CharterGrant[];
-  readonly scopes?: Readonly<Record<string, DirectiveScope>>;
-  readonly guardians?: Readonly<Record<string, string>>;
-  readonly guardianOperations?: readonly GuardianshipRequest[];
-  readonly availability?: Readonly<Record<string, number>>;
-  readonly fieldReadings?: Readonly<Record<string, number>>;
-  readonly interruptPreferences?: Readonly<
-    Record<
-      string,
-      {
-        readonly exceptionIds: readonly string[];
-        readonly emergencyCategories: readonly EmergencyCategory[];
-      }
-    >
-  >;
-};
-
-const includes = <T>(values: readonly T[], value: T): boolean => values.includes(value);
-
-/**
- * Deterministic doubles for the six W2a ports. They answer from the construction data only, so a
- * test can pin every branch without a clock, a random draw or a ledger.
- */
-export function createW2aPortDoubles(options: W2aPortDoubleOptions = {}): W2aPorts {
-  const grants = options.grants ?? [];
-  const scopes = options.scopes ?? {};
-  const guardians = options.guardians ?? {};
-  const guardianOperations = options.guardianOperations ?? [];
-  const availability = options.availability ?? {};
-  const fieldReadings = options.fieldReadings ?? {};
-  const interruptPreferences = options.interruptPreferences ?? {};
-
-  return {
-    charter: {
-      authorize: (request) =>
-        grants.some(
-          (grant) =>
-            grant.subjectId === request.subjectId &&
-            grant.actorId === request.actorId &&
-            grant.roleId === request.roleId &&
-            grant.status === 'active' &&
-            includes(grant.operationIds, request.operationId) &&
-            grant.grantedAt <= request.at,
-        ),
-    },
-    directiveScope: {
-      scopeFor: (agreementId) => scopes[agreementId],
-      isWithinScope: (request) => {
-        const scope = scopes[request.agreementId];
-        if (scope === undefined) return false;
-        if (scope.occupations.length > 0 && !includes(scope.occupations, request.occupation))
-          return false;
-        if (scope.industryTags.length > 0 && !includes(scope.industryTags, request.industryTag))
-          return false;
-        if (request.overtimeMs > scope.maxOvertimeMs) return false;
-        return scope.shifts.some(
-          (shift) =>
-            includes(shift.weekdays, request.weekday) &&
-            includes(shift.locationIds, request.locationId) &&
-            request.startMinute >= shift.startMinute &&
-            request.endMinute <= shift.endMinute,
-        );
-      },
-    },
-    guardianship: {
-      guardianOf: (wardId) => guardians[wardId],
-      authorizes: (request) =>
-        guardians[request.wardId] === request.guardianId &&
-        guardianOperations.some(
-          (entry) =>
-            entry.guardianId === request.guardianId &&
-            entry.wardId === request.wardId &&
-            entry.operationId === request.operationId,
-        ),
-    },
-    network: {
-      available: (connectionId) => Math.max(0, availability[connectionId] ?? 0),
-    },
-    environment: {
-      readingAt: (locationId) => Math.max(0, fieldReadings[locationId] ?? 0),
-    },
-    interruptFilter: {
-      shouldWake: (request) => {
-        if (!request.asleep) return true;
-        const preferences = interruptPreferences[request.residentId];
-        if (preferences === undefined) return false;
-        if (includes(preferences.exceptionIds, request.senderId)) return true;
-        return (
-          request.category !== 'ordinary' &&
-          includes(preferences.emergencyCategories, request.category)
-        );
-      },
-    },
-  };
-}

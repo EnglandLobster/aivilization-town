@@ -35,7 +35,7 @@ function PlaceGlyph({ node }: { node: PlaceNode }) {
   );
 }
 
-export type LivingMapProps = {
+type LivingMapProps = {
   readonly places: readonly SocietyPlace[];
   readonly frame: SocietyFrame | null;
   readonly nodes: readonly PlaceNode[];

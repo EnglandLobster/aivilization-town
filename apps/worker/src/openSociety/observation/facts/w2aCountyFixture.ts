@@ -23,7 +23,7 @@ const DAY = 24 * HOUR;
 const CURRENCY = 'CNY';
 const SEED = 'county-2024-v2-seed-1';
 
-export type W2aScriptedEvent = {
+type W2aScriptedEvent = {
   readonly type: string;
   readonly at: number;
   readonly payload: Record<string, unknown>;
@@ -571,7 +571,7 @@ export function w2aCountyFactsFixture(): ObservationFactStreamV3 {
 }
 
 /** The places the fixture uses; `tea-house`/`inn` are the recorded third places. */
-export function w2aCountyPlaces(): readonly SocietyPlaceObservation[] {
+function w2aCountyPlaces(): readonly SocietyPlaceObservation[] {
   const kinds: Record<string, string> = {
     'home-chen': 'residence',
     'noodle-shop': 'commerce',

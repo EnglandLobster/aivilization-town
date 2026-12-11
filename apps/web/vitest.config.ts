@@ -11,6 +11,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    isolate: false,
     include: ['test/**/*.test.mjs', 'test/**/*.test.ts'],
   },
 });

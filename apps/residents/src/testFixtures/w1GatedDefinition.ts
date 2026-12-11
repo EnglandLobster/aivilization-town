@@ -4,7 +4,7 @@ import { TOWN_DEFINITION_V0, type TownDefinition, type W1Terms } from '@aiviliza
  * A complete W1 clause set over the frozen v0 catalog, used only by tests that exercise the
  * `definition-audit-v2` gate. It is deliberately a scripted fixture, not a town definition.
  */
-export function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
+function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
   const terms: W1Terms = {
     production: {
       version: 'production-process-v2',

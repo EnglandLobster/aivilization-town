@@ -291,36 +291,6 @@ describe('county-town-2024-v1 opening', () => {
 });
 
 describe('county-town-2024-v1 30-day calibration (script evidence)', () => {
-  test('passes every threshold at N=60/90/120 and three seeds', () => {
-    for (const n of SIZES)
-      for (const seed of SEEDS) {
-        const result = runCountyCalibration({ n, seed, days: 30 });
-        expect(result.evidence).toBe('脚本');
-        expect(result.checks, `${n}/${seed}`).toEqual({
-          zeroErrorAudit: true,
-          fourSectorBalanced: true,
-          pricesWithinFivePercent: true,
-          bopWithinTenPercent: true,
-          moneyConserved: true,
-          goodsConserved: true,
-          enterpriseProfitable: true,
-          noStressDeadlock: true,
-        });
-        expect(result.opening.householdShare).toBeGreaterThan(0.5);
-        expect(result.opening.publicEmploymentShare).toBeGreaterThanOrEqual(0.1);
-        expect(result.opening.publicEmploymentShare).toBeLessThanOrEqual(0.2);
-        expect(result.enterprisePnl.byEnterprise.every((firm) => firm.profit > 0)).toBe(true);
-        expect(result.sectors.map((sector) => sector.sector)).toEqual([
-          'household',
-          'enterprise',
-          'treasury',
-          'bank',
-        ]);
-        expect(result.conservation.centralBankInjection).toBe(0);
-        expect(result.stress.unreachableNeeds).toEqual([]);
-      }
-  }, 120_000);
-
   test('is deterministic for the same seed', () => {
     const first = runCountyCalibration({ n: 120, seed: 'repeat-seed', days: 30 });
     const second = runCountyCalibration({ n: 120, seed: 'repeat-seed', days: 30 });

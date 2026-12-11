@@ -23,7 +23,7 @@ function fresh(
 }
 
 /** The six app lines, all town-wide (the same for every resident). */
-export const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
+const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
   const { state } = query;
   const registries = state.publicRegistries;
   const commerce = state.world.residentCommerce;
@@ -82,12 +82,12 @@ export const CITY_APP_SIGNPOST_PROVIDER: SignpostProvider = (query) => {
  * direct message, a group message or face-to-face talk, and it wakes nobody. With following off the
  * function returns nothing, so the line is absent rather than zero.
  */
-export const FOLLOW_SIGNPOST_PROVIDER: SignpostProvider = ({ actorId, state }) => {
+const FOLLOW_SIGNPOST_PROVIDER: SignpostProvider = ({ actorId, state }) => {
   const line = followSignpostLine(state, actorId);
   return line === undefined ? [] : [line];
 };
 
-export const SIGNPOST_PROVIDERS: readonly SignpostProvider[] = [
+const SIGNPOST_PROVIDERS: readonly SignpostProvider[] = [
   // [STAGE2-T4-ANCHOR] Track T4 only: append the six app providers (and only those).
   CITY_APP_SIGNPOST_PROVIDER,
   FOLLOW_SIGNPOST_PROVIDER,

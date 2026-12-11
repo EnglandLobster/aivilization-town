@@ -19,7 +19,7 @@ import { brainCostPanelOfLines, observationFactsOfCommits } from '@aivilization/
 import { readBrainLedger } from '@aivilization/worker';
 import { brainLedgerOfCommits, type BrainLedger } from './brainLedger';
 
-export type ObserverProviderSet = {
+type ObserverProviderSet = {
   readonly moneyFlowProvider: MoneyFlowProvider;
   readonly brainLayerProvider: BrainLayerProvider;
   readonly brainCostProvider: BrainCostProvider;
@@ -29,7 +29,7 @@ export type ObserverProviderSet = {
  * heterogeneous-brain-v1 (RFC W4 §5): the brain-cost panel from `brain-ledger-v2`, cut at the
  * observer's target revision; undefined for a town without brain tiers.
  */
-export function brainCostProviderFor(root: string): BrainCostProvider {
+function brainCostProviderFor(root: string): BrainCostProvider {
   return (context: ObserverProviderContext) =>
     context.manifest.policy.brainTiers === undefined
       ? undefined
@@ -37,14 +37,14 @@ export function brainCostProviderFor(root: string): BrainCostProvider {
 }
 
 /** The money map from the same closed-set facts ACL the vitality CLI and the golden sample use. */
-export const moneyFlowProvider: MoneyFlowProvider = (context: ObserverProviderContext) =>
+const moneyFlowProvider: MoneyFlowProvider = (context: ObserverProviderContext) =>
   observationFactsOfCommits(context.manifest, context.commits, {
     from: context.window.from,
     to: context.window.to,
   }).context.moneyFlow;
 
 /** Map the operations-metadata ledger onto the published brain-layer contract. */
-export function brainLayerOfLedger(ledger: BrainLedger): ReturnType<BrainLayerProvider> {
+function brainLayerOfLedger(ledger: BrainLedger): ReturnType<BrainLayerProvider> {
   return {
     available: ledger.available,
     window: { from: ledger.window.from, to: ledger.window.to },
@@ -78,7 +78,7 @@ export function brainLayerOfLedger(ledger: BrainLedger): ReturnType<BrainLayerPr
 }
 
 /** The brain layer for the observer's target, from the same traces the vitality report reads. */
-export function brainLayerProviderFor(root: string): BrainLayerProvider {
+function brainLayerProviderFor(root: string): BrainLayerProvider {
   return (context: ObserverProviderContext) =>
     brainLayerOfLedger(
       brainLedgerOfCommits(root, context.manifest, context.commits, {

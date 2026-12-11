@@ -11,8 +11,8 @@
 import type { W1EventOf } from '@aivilization/world';
 import { OUTSIDE_PORT_V3_POLICY, type OutsidePortV3Policy } from './policy';
 
-export const IMPORT_TABLE_DAY_MS = 86_400_000;
-export const IMPORT_TABLE_MONTH_DAYS = 30;
+const IMPORT_TABLE_DAY_MS = 86_400_000;
+const IMPORT_TABLE_MONTH_DAYS = 30;
 
 export type MonthlyImportLine = {
   readonly commodity: string;

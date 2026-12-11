@@ -1,6 +1,7 @@
 import type { TownAccessRole, TownAuthenticatedPrincipal } from './httpAuthentication';
 import type { HumanCommandAttribution } from '@aivilization/sim-core';
 import type { TownHttpApiHandler, TownHttpApiRequest, TownHttpApiResponse } from './httpApi';
+import { assertPositiveInteger } from './requestValidation';
 
 export const TOWN_PARTICIPANT_ACCESS_POLICY_VERSION = 'participant-access-control-v2';
 export const TOWN_PARTICIPANT_CONSENT_POLICY_VERSION = 'participant-data-consent-v1';
@@ -500,10 +501,4 @@ function requireNonEmptyString(value: unknown, name: string): string {
 
 function optionalNonEmptyString(value: unknown, name: string): string | undefined {
   return value === undefined ? undefined : requireNonEmptyString(value, name);
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
-  }
 }

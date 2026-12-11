@@ -47,7 +47,7 @@ export function createLifeCourseGuardianshipPort(state: LifeCourseState): Guardi
  * first living adult kin. The choice is a derivation from committed household facts (kin links),
  * not a code preference for affection or a scoring model.
  */
-export function guardianForMinor(input: {
+function guardianForMinor(input: {
   readonly state: LifeCourseState;
   readonly registry: HouseholdRegistryState;
   readonly wardId: string;
@@ -65,9 +65,9 @@ export function guardianForMinor(input: {
 }
 
 /** The four things a ward's household does for them without thinking; each is one operation. */
-export { WARD_CARE_KINDS, type WardCareKind };
+export { WARD_CARE_KINDS };
 
-export const GUARDIAN_ROUTINE_VERSION = 'guardian-household-routine-v1' as const;
+const GUARDIAN_ROUTINE_VERSION = 'guardian-household-routine-v1' as const;
 
 const CARE_COST: Readonly<Record<WardCareKind, number>> = {
   eat: 3,
@@ -83,7 +83,7 @@ const CARE_OPERATION: Readonly<Record<WardCareKind, GuardianshipOperation>> = {
   schooling: 'ward-schooling',
 };
 
-export type WardCarePlan = {
+type WardCarePlan = {
   readonly version: typeof GUARDIAN_ROUTINE_VERSION;
   readonly wardId: string;
   readonly guardianId: string;
@@ -101,7 +101,7 @@ export type WardCarePlan = {
   };
 };
 
-export type WardCareDecision =
+type WardCareDecision =
   | { readonly accepted: true; readonly plan: WardCarePlan }
   | { readonly accepted: false; readonly reason: string };
 
@@ -151,7 +151,7 @@ export function planWardCare(input: {
   };
 }
 
-export type MinorCustodyOutcome = {
+type MinorCustodyOutcome = {
   readonly state: LifeCourseState;
   readonly events: readonly WorldEvent[];
   readonly custodial: readonly {

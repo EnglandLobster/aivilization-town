@@ -4,7 +4,7 @@ import type {
   ReviewEvent as DomainReviewEvent,
   ReviewStarBand as DomainStarBand,
 } from '@aivilization/information';
-import type { FactRef, FactRefKind } from '../facts/factRef';
+import type { FactRef } from '../facts/factRef';
 
 /**
  * Stage 2 unified reviews (`attested-reviews-v1`). The domain types and pure decisions live in
@@ -14,44 +14,8 @@ import type { FactRef, FactRefKind } from '../facts/factRef';
  *
  * Evidence level: `脚本`.
  */
-export {
-  ATTESTED_REVIEW_LIMITS,
-  ATTESTED_REVIEWS_POLICY_VERSION,
-  REVIEW_STAR_BANDS,
-  REVIEWED_FACT_KINDS,
-  applyReviewEvent,
-  bandCounts,
-  compareReviews,
-  decideAttachReview,
-  decideReplyReview,
-  emptyReviewStore,
-  factKey,
-  isReviewStarBand,
-  replyOf,
-  reviewById,
-  reviewKey,
-  reviewNumber,
-  reviewsOfAuthor,
-  reviewsOfFact,
-  reviewsOfSubject,
-} from '@aivilization/information';
-export type {
-  AttachReviewInput,
-  AttestedReview,
-  AttestedReviewReply,
-  ReplyReviewInput,
-  ResolvedReviewFact,
-  ReviewBandCounts,
-  ReviewDecision,
-  ReviewEvent,
-  ReviewedFact,
-  ReviewedFactKind,
-  ReviewStarBand,
-  ReviewStoreState,
-} from '@aivilization/information';
-
-export type ReviewFactKind = FactRefKind;
-export type ReviewFact = FactRef;
+export { emptyReviewStore, isReviewStarBand, reviewById } from '@aivilization/information';
+export type { ReviewEvent, ReviewStoreState } from '@aivilization/information';
 
 /**
  * Read port: every query that renders reviews takes this port, so the market, the reviews app and

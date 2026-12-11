@@ -22,8 +22,8 @@ import { activitySpans } from './timelineSpans';
 import { factLabel, factTone, stageLabel, stageView } from './stage';
 import { humanizeResidentId, initialOf, personTone } from './layout';
 
-export const QUOTE_ATTRIBUTION = 'resident-original-words' as const;
-export const QUOTE_BADGE = '居民原话' as const;
+const QUOTE_ATTRIBUTION = 'resident-original-words' as const;
+const QUOTE_BADGE = '居民原话' as const;
 
 const RELATIONSHIP_LABELS: Record<SocietyRelationshipView['kind'], string> = {
   partner: '伴侣',
@@ -38,7 +38,7 @@ const RELATIONSHIP_LABELS: Record<SocietyRelationshipView['kind'], string> = {
   other: '其他',
 };
 
-export function relationshipLabel(kind: SocietyRelationshipView['kind']): string {
+function relationshipLabel(kind: SocietyRelationshipView['kind']): string {
   return RELATIONSHIP_LABELS[kind];
 }
 
@@ -49,16 +49,16 @@ const CHANNEL_LABELS: Record<SocietyQuoteView['channel'], string> = {
   review: '评价原文',
 };
 
-export function channelLabel(channel: SocietyQuoteView['channel']): string {
+function channelLabel(channel: SocietyQuoteView['channel']): string {
   return CHANNEL_LABELS[channel];
 }
 
-export function displayNameFor(id: string, name?: string): string {
+function displayNameFor(id: string, name?: string): string {
   return name ?? humanizeResidentId(id);
 }
 
 /** A quote is acceptable only when it is attributed and names the fact it came from. */
-export function assertQuoteAttribution(quote: SocietyQuoteView): void {
+function assertQuoteAttribution(quote: SocietyQuoteView): void {
   if (quote.attribution !== QUOTE_ATTRIBUTION) {
     throw new Error(
       `resident-card:quote:${quote.factId || 'unknown'}:expected-${String(QUOTE_ATTRIBUTION)}`,
@@ -68,13 +68,13 @@ export function assertQuoteAttribution(quote: SocietyQuoteView): void {
   if (!quote.authorId) throw new Error('resident-card:quote:missing-author');
 }
 
-export type QuoteViolation = {
+type QuoteViolation = {
   readonly residentId: string;
   readonly factId: string;
   readonly reason: string;
 };
 
-export function quoteViolations(cards: readonly SocietyCard[]): QuoteViolation[] {
+function quoteViolations(cards: readonly SocietyCard[]): QuoteViolation[] {
   const violations: QuoteViolation[] = [];
   for (const card of cards)
     for (const quote of card.day.quotes) {
@@ -113,10 +113,7 @@ export type TimelineRow = {
 };
 
 /** Merge committed fact entries with keyframe-derived activity spans, oldest first. */
-export function residentTimeline(
-  card: SocietyCard,
-  frames: readonly SocietyFrame[],
-): TimelineRow[] {
+function residentTimeline(card: SocietyCard, frames: readonly SocietyFrame[]): TimelineRow[] {
   const rows: TimelineRow[] = [];
   const spans = activitySpans(frames, card.residentId);
   spans.forEach((span, index) => {
@@ -149,7 +146,7 @@ export function residentTimeline(
   );
 }
 
-export type LedgerRow = {
+type LedgerRow = {
   readonly key: string;
   readonly at: number;
   readonly direction: 'in' | 'out';
@@ -182,14 +179,11 @@ const SECTOR_LABELS: Record<string, string> = {
   unknown: '未识别对手方',
 };
 
-export function sectorLabel(sector: string): string {
+function sectorLabel(sector: string): string {
   return SECTOR_LABELS[sector] ?? sector;
 }
 
-export function ledgerSummary(
-  card: SocietyCard,
-  names: ReadonlyMap<string, string>,
-): LedgerSummary {
+function ledgerSummary(card: SocietyCard, names: ReadonlyMap<string, string>): LedgerSummary {
   const currency = card.day.ledger[0]?.currency ?? '';
   let inflow = 0;
   let outflow = 0;
@@ -230,7 +224,7 @@ export type RelationshipRow = {
   readonly factIds: readonly string[];
 };
 
-export function relationshipRows(
+function relationshipRows(
   card: SocietyCard,
   names: ReadonlyMap<string, string>,
 ): RelationshipRow[] {
@@ -259,7 +253,7 @@ export type QuoteRow = {
   readonly badge: typeof QUOTE_BADGE;
 };
 
-export function quoteRows(card: SocietyCard, names: ReadonlyMap<string, string>): QuoteRow[] {
+function quoteRows(card: SocietyCard, names: ReadonlyMap<string, string>): QuoteRow[] {
   return card.day.quotes
     .map((quote, index) => {
       assertQuoteAttribution(quote);
@@ -286,7 +280,7 @@ export type PhysiologyFact = {
   readonly max: number;
 };
 
-export function physiologyFacts(person: SocietyPerson | undefined): PhysiologyFact[] {
+function physiologyFacts(person: SocietyPerson | undefined): PhysiologyFact[] {
   if (!person) return [];
   const facts: PhysiologyFact[] = [];
   if (person.physiology) {
@@ -329,7 +323,7 @@ export type ResidentView = {
   readonly windowLabel: string;
 };
 
-export function personAt(
+function personAt(
   document: SocietyDocument,
   frame: SocietyFrame | undefined,
   residentId: string,
@@ -388,7 +382,7 @@ export function buildResidentView(
 }
 
 /** Every id the map/list can select: cards first, then frame-only residents. */
-export function residentIds(document: SocietyDocument): string[] {
+function residentIds(document: SocietyDocument): string[] {
   const ids: string[] = [];
   const seen = new Set<string>();
   for (const card of document.residents) {

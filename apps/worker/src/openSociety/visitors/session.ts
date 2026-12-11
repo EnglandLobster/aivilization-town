@@ -12,10 +12,10 @@ import {
   type VisitorSessionPlan,
 } from '@aivilization/society';
 
-export const VISITOR_MODEL_ROUTE = 'lightweight' as const;
-export type VisitorModelRoute = typeof VISITOR_MODEL_ROUTE;
+const VISITOR_MODEL_ROUTE = 'lightweight' as const;
+type VisitorModelRoute = typeof VISITOR_MODEL_ROUTE;
 
-export type VisitorCognitionPlan = {
+type VisitorCognitionPlan = {
   readonly visitorId: string;
   readonly profile: 'light';
   readonly route: VisitorModelRoute;

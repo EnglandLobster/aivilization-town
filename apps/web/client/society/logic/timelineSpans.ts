@@ -9,7 +9,7 @@
 import type { SocietyFrame } from '../model';
 import { orderedFrames } from './timeline';
 
-export type ActivitySpan = {
+type ActivitySpan = {
   readonly stage: string;
   readonly from: number;
   readonly to: number;

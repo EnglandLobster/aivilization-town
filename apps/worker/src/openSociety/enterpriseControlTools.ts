@@ -17,7 +17,7 @@ import { parseResourceControlArguments } from './resourceControlArguments';
 import { ToolRefusal, stringArg } from './arguments';
 import { applyOpenSocietyEffects } from './state';
 import { digest } from './journal';
-export function enterpriseControlMetadata(e: EnterpriseState) {
+function enterpriseControlMetadata(e: EnterpriseState) {
   return {
     kind: 'enterprise' as const,
     id: e.enterpriseId,

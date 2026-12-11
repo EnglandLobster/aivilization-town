@@ -156,9 +156,7 @@ export * from './w2bCommerceTerms';
 export * from './w2bCommerceEvents';
 export * from './w2bCommerceApplier';
 export * from './handlers/commerceFreedom';
-export * from './w2bPorts';
 export * from './w2bProjection';
-export * from './w2bPortBindings';
 export * from './handlers/research';
 export * from './handlers/mastery';
 export * from './applierRegistry';
@@ -183,7 +181,6 @@ export * from './handlers/householdDurables';
 // W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
 export * from './handlers/adjudication';
 export * from './handlers/commons';
-export * from './w2bPortBindings';
 export * from './w2bSidecar';
 export { applyW2bAdjudicationEvent } from './w2bAdjudicationApplier';
 export { applyW2bCommonsEvent } from './w2bCommonsApplier';

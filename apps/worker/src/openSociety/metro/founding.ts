@@ -38,7 +38,7 @@ const METRO_KEYS: readonly W4FeatureKey[] = [
 ];
 
 /** The opening enterprises as world state, their staff's jobs and the endowment they bring. */
-export function foundMetroOpeningSector(
+function foundMetroOpeningSector(
   world: WorldProjection,
   sector: MetroOpeningSectorTerms,
 ): WorldProjection {

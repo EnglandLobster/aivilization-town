@@ -47,7 +47,7 @@
   过劳生病并自己看诊、看诊事实评价与被评方回复、跨三 App 同一记录、关注、伴侣登记与费用分摊、死亡后顺位
   继承；断言守恒、重放字节一致、零分数泄漏，并直接调用 `brain-call-mix.mjs` 断言阶段 2 指标非零。
 - `apps/worker/src/openSociety/stage2LifeIntegration.test.ts`：跨 App 同记录、隐私与零分数扫描、多模块联动重放。
-- `apps/worker/src/openSociety/nearby/nearby.test.ts`、`mood.test.ts`、`attestedReviews.test.ts`、
+- `nearby.test.ts`（2026-12-11 测试精简时删除）、`mood.test.ts`、`attestedReviews.test.ts`、
   `cityApps.test.ts`、`household.test.ts`：各 Track 的局部不变量。
 
 ## 仍待完成

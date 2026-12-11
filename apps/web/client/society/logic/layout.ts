@@ -15,7 +15,7 @@ import { PLACE_GROUP_LABELS } from '../model';
 import { hashAgentId } from '../../map/logic/interpolation.js';
 import { stageView } from './stage';
 
-export const MAP_VIEW = { width: 1000, height: 470, padding: 30 } as const;
+const MAP_VIEW = { width: 1000, height: 470, padding: 30 } as const;
 
 const DRIFT_MARGIN = 0.02;
 const DRIFT_PERIOD_MIN_MS = 9_000;
@@ -57,7 +57,7 @@ const KIND_GROUPS: Record<string, PlaceKindGroup> = {
   mine: 'production',
 };
 
-export function placeKindGroup(kind: string): PlaceKindGroup {
+function placeKindGroup(kind: string): PlaceKindGroup {
   return KIND_GROUPS[kind.trim().toLowerCase()] ?? 'other';
 }
 
@@ -66,7 +66,7 @@ export function humanizeResidentId(id: string): string {
   return match?.[1] ? `居民 ${match[1]}` : id;
 }
 
-export function humanizePlaceId(id: string): string {
+function humanizePlaceId(id: string): string {
   return id
     .replaceAll(/[-_]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -85,7 +85,7 @@ export function personTone(id: string): number {
 }
 
 /** A deterministic grid slot (normalized, center-based) for a place without a recorded rect. */
-export function gridSlot(
+function gridSlot(
   index: number,
   count: number,
 ): { x: number; y: number; width: number; height: number } {
@@ -204,7 +204,7 @@ export function buildPlaceNodes(
 }
 
 /** Deterministic in-rect drift for a person, in normalized center-based coordinates. */
-export function driftInside(
+function driftInside(
   id: string,
   rect: { x: number; y: number; width: number; height: number },
   atMs: number,
@@ -272,10 +272,4 @@ export function badgeTop(y: number): number {
 
 export function stageDotClass(stage: string): string {
   return `soc-stage-${stageView(stage).tone}`;
-}
-
-/** True when every person in the frame resolved to a node (used by the smoke test). */
-export function unmappedPeople(frame: SocietyFrame, nodes: readonly PlaceNode[]): string[] {
-  const ids = new Set(nodes.map((node) => node.locationId));
-  return frame.people.filter((person) => !ids.has(person.locationId)).map((p) => p.residentId);
 }

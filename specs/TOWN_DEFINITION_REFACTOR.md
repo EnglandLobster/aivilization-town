@@ -35,7 +35,7 @@ unchanged and the v0 pins replay byte for byte (`apps/worker/src/openSociety/sca
 A definition may also name its currency (`currencyUnit`); with goods' units it reaches residents in
 the town reference (a UNITS line, quantities written with their unit) and a units legend in the
 resident context. Amounts stay plain numbers and no decision reads a unit; v0 names none, so its
-reference and context are unchanged (`apps/worker/src/openSociety/townUnits.test.ts`).
+reference and context are unchanged (`townUnits.test.ts`, removed in the 2026-12-11 test cleanup).
 
 Still code, not definition (each blocks some non-v0 town; listed so they are not forgotten):
 

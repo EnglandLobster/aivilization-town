@@ -14,12 +14,13 @@ concurrency:
 jobs:
   # The tasks do not depend on one another, so each runs on its own machine at the same time: a
   # run takes as long as the slowest (the tests), not their sum, and a failing task does not hide
-  # the result of the others. `verify:residents` builds the residents CLI and runs its acceptance
-  # scripts against local fake providers; none of them reaches an external model.
+  # the result of the others. `build` emits JavaScript only (types are the `typecheck` task's job;
+  # `pnpm build:dts` bundles declarations on demand). `verify:residents` builds the residents CLI
+  # and runs its acceptance scripts against local fake providers; none reaches an external model.
   task:
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

@@ -29,7 +29,7 @@ import { applyLifeCourseWorldEvent } from './ledger';
 import type { PensionSchedulePort, PensionTransfer } from './pensionPort';
 import type { LifeCourseV2Policy } from './policy';
 
-export type StartPregnancyCommand = {
+type StartPregnancyCommand = {
   readonly householdId: string;
   readonly partnerIds: readonly [string, string];
   readonly carryingPartnerId: string;
@@ -41,7 +41,7 @@ export type StartPregnancyCommand = {
   readonly nextSequence: number;
 };
 
-export type PregnancyDecision =
+type PregnancyDecision =
   | {
       readonly accepted: true;
       readonly event: WorldEvent;
@@ -100,7 +100,7 @@ export function startPregnancy(input: {
   };
 }
 
-export type LifeCourseCheckpointInput = {
+type LifeCourseCheckpointInput = {
   readonly policy: LifeCourseV2Policy;
   readonly state: LifeCourseState;
   readonly world: WorldProjection;
@@ -116,7 +116,7 @@ export type LifeCourseCheckpointInput = {
   readonly measuredAgeDaysOf?: (residentId: string) => number | undefined;
 };
 
-export type LifeCourseCheckpointOutcome = {
+type LifeCourseCheckpointOutcome = {
   readonly state: LifeCourseState;
   readonly events: readonly WorldEvent[];
   readonly pensionDue: readonly PensionTransfer[];

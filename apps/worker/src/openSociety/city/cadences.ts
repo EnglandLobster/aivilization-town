@@ -41,7 +41,7 @@ import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '
 import { CITY_DAY_MS } from './founding';
 import { periodAccumulator, periodLabel, periodReceipts, readCityLedgerFamily } from './cityState';
 
-export type W3CityCadenceInput = {
+type W3CityCadenceInput = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly requestId: string;
@@ -52,7 +52,7 @@ export type W3CityCadenceInput = {
 };
 
 /** The cadence ids this block implements, in the order one advance runs them. */
-export const W3_CITY_CADENCE_IDS = [
+const W3_CITY_CADENCE_IDS = [
   'transit-departure',
   'diffusion-day-end',
   'statistics-month-end',

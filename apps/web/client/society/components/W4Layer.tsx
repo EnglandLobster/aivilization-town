@@ -10,7 +10,7 @@ import type { SocietyW4Layer } from '@aivilization/observability';
 import { formatNumber } from '../logic/format';
 import { Badge, EmptyNote, KeyValue, SectionTitle } from './Bits';
 
-export type W4LayerId = 'money' | 'fiscal' | 'brainCost';
+type W4LayerId = 'money' | 'fiscal' | 'brainCost';
 
 const dash = (value: number | null | undefined, digits = 2): string =>
   value === null || value === undefined ? '—' : formatNumber(value, digits);

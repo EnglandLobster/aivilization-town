@@ -26,20 +26,20 @@ import { MAX_RESIDENT_CONCURRENCY } from './opportunityRunner';
  * compared are pinned into each town on the first run; only the target and the outage limit may
  * change later (to extend a run). Every start records which engine build ran.
  */
-export const EXPERIMENT_VERSION = 'open-society-experiment-v1';
+const EXPERIMENT_VERSION = 'open-society-experiment-v1';
 /**
  * Parallel resident slots in one run (with OpenCode, each is a process of about 550 MB): the
  * runner's bound on wakes in flight (`MAX_RESIDENT_CONCURRENCY`).
  */
 export const MAX_RUN_CONCURRENCY = MAX_RESIDENT_CONCURRENCY;
-export type ExperimentArm = {
+type ExperimentArm = {
   readonly name: string;
   readonly root: string;
   readonly profile: string;
   readonly count: number;
   readonly initialization: 'settled' | 'newcomers';
 };
-export type ExperimentDefinition = {
+type ExperimentDefinition = {
   readonly version: typeof EXPERIMENT_VERSION;
   readonly name: string;
   readonly model: string;
@@ -160,7 +160,7 @@ function fileDigest(path: string): string {
 }
 
 /** Prepare every arm (init, check, pin) before any of them starts running. */
-export function prepareExperiment(definition: ExperimentDefinition, cli: string) {
+function prepareExperiment(definition: ExperimentDefinition, cli: string) {
   const require = createRequire(import.meta.url);
   // Fails before any arm is touched when the agent's endpoint, key or model is missing.
   const driver = resolveResidentDriver({

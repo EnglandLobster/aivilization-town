@@ -13,9 +13,8 @@
  * - which district is this place in and how far are two places (`world` spatial)?
  * - can this composite specification execute under the current law (`knowledge`/`materials`)?
  *
- * The interfaces are frozen here with deterministic test doubles. Each block supplies its real
- * binding at the final merge; Wave 0 binds nothing. The doubles take only construction data and each
- * call's arguments: no clock, no randomness, no I/O.
+ * The interfaces are frozen here; `w3PortBindings.ts` composes each block's real binding over
+ * committed state.
  */
 import type { JudicialAuctionReading } from '@aivilization/authority';
 import type { InsolvencyProcedureRecord, InsolvencyStatus } from '@aivilization/credit';
@@ -135,92 +134,3 @@ export type W3Ports = {
   readonly districts: DistrictMapPort;
   readonly composite: CompositeExecutabilityPort;
 };
-
-/** Construction data for the deterministic doubles; every value is explicit. */
-export type W3PortDoubleOptions = {
-  readonly custodyBalances?: Readonly<Record<string, number>>;
-  readonly auctions?: Readonly<Record<string, JudicialAuctionReading>>;
-  readonly insolvencyRecords?: Readonly<Record<string, InsolvencyProcedureRecord>>;
-  readonly suspendedCases?: readonly string[];
-  readonly claimHolders?: Readonly<Record<string, string>>;
-  readonly constitutionComponentIds?: readonly string[];
-  readonly allowedComponentKinds?: readonly ConstitutionComponentKind[];
-  readonly higherLawViolations?: Readonly<Record<string, HigherLawCheck>>;
-  readonly landFundAccountId?: string;
-  readonly landFundBalance?: number;
-  readonly landFundDedicated?: boolean;
-  readonly properties?: Readonly<Record<string, PropertyRecord>>;
-  readonly untransferableProperties?: readonly string[];
-  readonly placeDistricts?: Readonly<Record<string, string>>;
-  readonly distances?: Readonly<Record<string, number>>;
-  readonly nonExecutableSpecifications?: Readonly<Record<string, CompositeExecutability>>;
-};
-
-const key = (...parts: readonly string[]): string => parts.join('/');
-
-/**
- * Deterministic doubles for the ten W3 ports. They answer only from construction data, so a seam
- * test can pin every branch without a clock, a random draw or a ledger.
- */
-export function createW3PortDoubles(options: W3PortDoubleOptions = {}): W3Ports {
-  const custodyBalances = options.custodyBalances ?? {};
-  const auctions = options.auctions ?? {};
-  const insolvencyRecords = options.insolvencyRecords ?? {};
-  const suspended = new Set(options.suspendedCases ?? []);
-  const claimHolders = options.claimHolders ?? {};
-  const componentIds = options.constitutionComponentIds ?? [];
-  const allowedKinds = new Set(options.allowedComponentKinds ?? []);
-  const violations = options.higherLawViolations ?? {};
-  const landFundBalance = options.landFundBalance ?? 0;
-  const landFundDedicated = options.landFundDedicated ?? true;
-  const properties = options.properties ?? {};
-  const untransferable = new Set(options.untransferableProperties ?? []);
-  const placeDistricts = options.placeDistricts ?? {};
-  const distances = options.distances ?? {};
-  const nonExecutable = options.nonExecutableSpecifications ?? {};
-
-  return {
-    custody: {
-      exists: (custodyId) => Object.hasOwn(custodyBalances, custodyId),
-      balanceOf: (request) => custodyBalances[request.custodyId] ?? 0,
-      inMoneySupply: (custodyId) => Object.hasOwn(custodyBalances, custodyId),
-    },
-    auction: {
-      readingFor: (auctionId) => auctions[auctionId],
-    },
-    insolvency: {
-      recordFor: (request) => insolvencyRecords[request.caseId],
-      statusOf: (caseId) => insolvencyRecords[caseId]?.status,
-      isIndividualRecoverySuspended: (caseId) => suspended.has(caseId),
-    },
-    rightsHolder: {
-      holderOf: (claimId) => claimHolders[claimId],
-    },
-    constitution: {
-      currentComponentIds: () => componentIds,
-      isComponentKindAllowed: (request) => allowedKinds.has(request.componentKind),
-    },
-    higherLaw: {
-      firstViolation: (request) => violations[key(request.change['kind'] as string, request.stage)],
-    },
-    landFund: {
-      accountId: () => options.landFundAccountId ?? 'land-fund',
-      balanceOf: () => landFundBalance,
-      isDedicated: () => landFundDedicated,
-    },
-    property: {
-      recordFor: (request) => properties[request.propertyId],
-      isTransferable: (propertyId) =>
-        Object.hasOwn(properties, propertyId) && !untransferable.has(propertyId),
-      holderOf: (propertyId) => properties[propertyId]?.holderId,
-    },
-    districts: {
-      districtOfPlace: (request) => placeDistricts[request.placeId],
-      distanceM: (request) => distances[key(request.fromLocationId, request.toLocationId)],
-    },
-    composite: {
-      check: (request) =>
-        nonExecutable[request.specification.specificationId] ?? { executable: true },
-    },
-  };
-}

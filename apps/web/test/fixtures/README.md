@@ -31,6 +31,5 @@ directory (journal, credentials, private records) stays under `.local/` and is n
 ## Use
 
 The fixture satisfies the published `society-observation-v1` contract from
-`@aivilization/observability`, which `apps/web` already depends on. `apps/web/test/societyFixture.test.ts`
-validates it on every test run: more than one place, foot traffic, body stages other than idle, a
-reconciled five-sector money map, and quotes tagged `resident-original-words`.
+`@aivilization/observability`, which `apps/web` already depends on; the web tests that render it
+(`apps/web/test/societyRender.test.ts` and its siblings) parse it through that contract on every run.

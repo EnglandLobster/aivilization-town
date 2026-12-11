@@ -6,11 +6,6 @@ import {
   registeredWorldEventAppliers,
 } from '@aivilization/world';
 import { createEventEnvelope } from '@aivilization/sim-core';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
-import {
-  W2A_CATALOG_FRAGMENTS,
-  assembleFeatureCapabilityCatalog,
-} from '../featureCatalogFragments';
 import { enabledFeatures, featureRegistration } from '../featureRegistry';
 import { presenceLedgerRecord, runPresenceScenario } from './scenario';
 
@@ -58,11 +53,6 @@ describe('removal drill: presence-service-v2 off leaves the legacy town untouche
       'presenceReservations',
     ]);
     expect(enabledFeatures([])).toEqual([]);
-    const fragment = W2A_CATALOG_FRAGMENTS.find((entry) => entry.feature === 'presence-service-v2');
-    expect(fragment).toEqual({ feature: 'presence-service-v2', tools: [], skillPages: [] });
-    const baseline = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, []);
-    const enabled = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, ['presence-service-v2']);
-    expect(enabled).toEqual(baseline);
   });
 
   test('a presence fact cannot enter a town that did not enable the feature', () => {

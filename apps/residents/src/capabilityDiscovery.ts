@@ -2,12 +2,12 @@ import { RESIDENT_COMMANDS, commandHelp } from './cliCatalog';
 import { residentSkillPages } from './residentSkill';
 
 /** The feature operations the current town's context reports (absent on a town without them). */
-export type FeatureOperationView = {
+type FeatureOperationView = {
   readonly name: string;
   readonly description?: string;
 };
 
-export const DISCOVERY_VERSION = 'resident-capability-discovery-v1';
+const DISCOVERY_VERSION = 'resident-capability-discovery-v1';
 export const DISCOVERY_HELP = `town find <quoted-keywords> [--kind all|command|page] [--offset n] [--limit n]
 Search command references and platform guides by literal keywords. Prefer all words; if none match all, return explicitly labeled partial matches.
 Chinese guide text and English command names/descriptions are searchable; this is not semantic search.

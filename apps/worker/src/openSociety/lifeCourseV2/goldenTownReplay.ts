@@ -54,7 +54,7 @@ import { checkpointLifeCourse, startPregnancy } from './service';
 const DAY = 86_400_000;
 const SIMULATION_ID = 'w2a-track-p-golden';
 
-export type GoldenReplayResult = {
+type GoldenReplayResult = {
   readonly fixture: W2aCountyFixture;
   readonly opening: number;
   readonly journal: readonly WorldEvent[];
@@ -105,7 +105,7 @@ export type GoldenReplayResult = {
   readonly bytesEqual: boolean;
 };
 
-export function terms(): LifeCourseTerms {
+function terms(): LifeCourseTerms {
   return {
     version: 'life-course-v2',
     stages: [
@@ -620,9 +620,4 @@ function replay(
 /** The one entry point tests use; each call is pure from the opening snapshot. */
 export function runLifeCourseGoldenReplay(): GoldenReplayResult {
   return run();
-}
-
-/** The real guardianship port over a final replay state, for the household-boundary assertions. */
-export function finalGuardianshipPort(result: GoldenReplayResult) {
-  return createLifeCourseGuardianshipPort(result.live.state);
 }

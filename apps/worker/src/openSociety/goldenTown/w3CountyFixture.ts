@@ -2,7 +2,7 @@
  * The W3 golden-town v4 fixture (W3.3): the 24-person county split into three districts.
  *
  * It is a scripted fixture, never a live town and never a claim about scale. The generator is pure
- * and clock-free: the same JSON comes out on every run, and `w3CountyFixture.test.ts` compares it
+ * and clock-free: the same JSON comes out on every run, and `countyFixtures.test.ts` compares it
  * with the committed file in `specs/data/w3-county/`. The W2b v3 fixture is not edited; this
  * document records its digest and adds only the W3 clause markers, the 8/8/8 district assignment
  * and one script beat per key (a success path plus a named refusal).

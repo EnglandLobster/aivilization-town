@@ -13,7 +13,7 @@ import {
   type LifeCourseState,
 } from '@aivilization/society';
 
-export type ResidentCognitionPlan = {
+type ResidentCognitionPlan = {
   readonly residentId: string;
   readonly profile: BrainProfile;
   /** 0 for a ward: the runtime must not call a model for this resident. */

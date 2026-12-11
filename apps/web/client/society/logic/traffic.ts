@@ -9,7 +9,7 @@
  */
 import type { SocietyPlace } from '../model';
 
-export type TrafficSample = {
+type TrafficSample = {
   readonly at: number;
   readonly arrivals: number;
   readonly present: number;
@@ -27,11 +27,11 @@ export type PlaceTraffic = {
 };
 
 /** Default rolling window: one simulated hour, the same cadence as a replay keyframe. */
-export const TRAFFIC_WINDOW_MS = 3_600_000;
+const TRAFFIC_WINDOW_MS = 3_600_000;
 const HEAT_LEVELS = 4;
 
 /** The last sample at or before `at` (the first sample when the cursor precedes them all). */
-export function sampleAt(points: readonly TrafficSample[], at: number): TrafficSample {
+function sampleAt(points: readonly TrafficSample[], at: number): TrafficSample {
   let found: TrafficSample | undefined;
   for (const point of points) {
     if (point.at <= at) found = point;
@@ -41,7 +41,7 @@ export function sampleAt(points: readonly TrafficSample[], at: number): TrafficS
 }
 
 /** Sum of recorded arrivals inside `(at - windowMs, at]`. */
-export function windowArrivals(
+function windowArrivals(
   points: readonly TrafficSample[],
   at: number,
   windowMs = TRAFFIC_WINDOW_MS,
@@ -54,7 +54,7 @@ export function windowArrivals(
   return total;
 }
 
-export function heatLevel(heat: number): 0 | 1 | 2 | 3 | 4 {
+function heatLevel(heat: number): 0 | 1 | 2 | 3 | 4 {
   if (!Number.isFinite(heat) || heat <= 0) return 0;
   return Math.min(HEAT_LEVELS, Math.max(1, Math.ceil(heat * HEAT_LEVELS))) as 1 | 2 | 3 | 4;
 }
@@ -89,14 +89,4 @@ export function footTraffic(
     });
   }
   return result;
-}
-
-/** The busiest public place in the window, or null when nothing moved. */
-export function busiestPlace(traffic: Map<string, PlaceTraffic>): PlaceTraffic | null {
-  let best: PlaceTraffic | null = null;
-  for (const entry of traffic.values()) {
-    if (entry.residential) continue;
-    if (!best || entry.arrivals > best.arrivals) best = entry;
-  }
-  return best && best.arrivals > 0 ? best : null;
 }

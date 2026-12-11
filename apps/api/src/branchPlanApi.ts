@@ -1,3 +1,4 @@
+import { normalizeNonEmpty, assertFinite, assertPositiveInteger } from './requestValidation';
 type MaybePromise<TValue> = TValue | Promise<TValue>;
 
 export type BranchPlanQueryRequest = {
@@ -58,23 +59,4 @@ function normalizeQuery(request: BranchPlanQueryRequest): BranchPlanQueryRequest
     ...(request.toUpdatedAt === undefined ? {} : { toUpdatedAt: request.toUpdatedAt }),
     ...(request.limit === undefined ? {} : { limit: request.limit }),
   };
-}
-
-function normalizeNonEmpty(value: string, name: string): string {
-  if (value.trim().length === 0) {
-    throw new Error(`${name} must not be empty`);
-  }
-  return value;
-}
-
-function assertFinite(value: number, name: string): void {
-  if (!Number.isFinite(value)) {
-    throw new Error(`${name} must be finite`);
-  }
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
-  }
 }

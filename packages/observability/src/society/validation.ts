@@ -11,9 +11,9 @@
  * set, or a number JSON could not carry (NaN, Infinity).
  */
 
-export type ContractValue = Record<string, unknown>;
+type ContractValue = Record<string, unknown>;
 
-export function describe(value: unknown): string {
+function describe(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   return typeof value;

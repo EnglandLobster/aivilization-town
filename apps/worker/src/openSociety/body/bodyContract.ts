@@ -12,7 +12,7 @@ import type { ActivityStage, BodyIntent, BodyStartedActivity, BodyStopReason } f
 import { validateBodyIntent, type BodyIntentInput, type ValidatedBodyIntent } from './bodyIntent';
 import { checkLegTerms, type BodyRefusal, type LegCheck } from './bodyTerms';
 import { compileGo, type BodyStepPlan } from './bodyRoute';
-import { residentActivityStage, type ActivityStageView } from './activityStage';
+import { residentActivityStage } from './activityStage';
 import { digest } from '../journal';
 import { applyOpenSocietyEffects } from '../state';
 import { townSettlementCount } from '../townSettlements';
@@ -350,12 +350,8 @@ export function reconcileStartedEffects(
   };
 }
 
-export function stageOf(state: OpenSocietyState, actorId: string): ActivityStageView {
-  return residentActivityStage(state, actorId);
-}
-
 /** When the chain can next act: the end of the activity in hand, bounded by its expiry. */
-export function nextBodyActionAt(
+function nextBodyActionAt(
   state: OpenSocietyState,
   actorId: string,
   intent: BodyIntent,
@@ -365,7 +361,7 @@ export function nextBodyActionAt(
   return Math.min(Math.max(now, residentBusyUntil(state, actorId)), intent.validUntil);
 }
 
-export type NextStep =
+type NextStep =
   | { readonly ok: true; readonly done: true }
   | { readonly ok: true; readonly plan: BodyStepPlan }
   | BodyRefusal;

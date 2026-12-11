@@ -2,7 +2,7 @@
 import type { ResidentListItem } from '../logic/card';
 import { stageView } from '../logic/stage';
 
-export type ResidentIndexProps = {
+type ResidentIndexProps = {
   readonly residents: readonly ResidentListItem[];
   readonly selectedResidentId: string | null;
   readonly onSelect: (residentId: string) => void;

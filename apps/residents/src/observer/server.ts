@@ -6,7 +6,7 @@ import {
   type BrainLayerProvider,
   type MoneyFlowProvider,
 } from '@aivilization/worker/observation';
-import { resolveResidentListener, type ResidentListenerOptions } from '../residentListener';
+import { resolveResidentListener } from '../residentListener';
 import { observerProviders } from './providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './routes';
 
@@ -188,5 +188,3 @@ export async function startObserverServer(options: ObserverServerOptions) {
       }),
   };
 }
-
-export type { ResidentListenerOptions };

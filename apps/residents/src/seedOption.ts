@@ -10,7 +10,7 @@
  * The seed is an operator input, not a resident capability: it is never exposed to a resident and
  * never enters a context or a journal event.
  */
-export const MAX_TOWN_SEED_LENGTH = 200;
+const MAX_TOWN_SEED_LENGTH = 200;
 
 export function townSeedOption(value: string | undefined): { readonly seed?: string } {
   if (value === undefined) return {};

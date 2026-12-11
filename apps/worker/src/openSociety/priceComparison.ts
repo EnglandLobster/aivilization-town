@@ -5,7 +5,7 @@ import type { WorldProjection } from '@aivilization/world';
  * it to the world's `quoteOutsideTrade`; tests use a fake. Undefined: the outside does not trade
  * the good, or cannot take the trade.
  */
-export type OutsideQuotePort = (
+type OutsideQuotePort = (
   commodity: string,
   side: 'buy' | 'sell',
   quantity: number,
@@ -18,7 +18,7 @@ export type OutsideQuotePort = (
     }
   | undefined;
 
-export type PriceComparisonRow = {
+type PriceComparisonRow = {
   readonly source: 'outside' | 'offer';
   readonly sellerKind: 'outside' | 'resident' | 'enterprise';
   /** A resident's id or an enterprise's id. */
@@ -42,7 +42,7 @@ export type PriceComparisonRow = {
   readonly at?: number;
 };
 
-export type ComparePricesInput = {
+type ComparePricesInput = {
   readonly world: WorldProjection;
   readonly actorId: string;
   readonly commodity: string;

@@ -1,3 +1,4 @@
+import { normalizeNonEmpty, assertFinite, assertPositiveInteger } from './requestValidation';
 type MaybePromise<TValue> = TValue | Promise<TValue>;
 
 export type SteeringTraceResultKind =
@@ -95,23 +96,4 @@ function normalizeResultKind(value: SteeringTraceResultKind): SteeringTraceResul
     throw new Error('resultKind must be a known steering result kind');
   }
   return value;
-}
-
-function normalizeNonEmpty(value: string, name: string): string {
-  if (value.trim().length === 0) {
-    throw new Error(`${name} must not be empty`);
-  }
-  return value;
-}
-
-function assertFinite(value: number, name: string): void {
-  if (!Number.isFinite(value)) {
-    throw new Error(`${name} must be finite`);
-  }
-}
-
-function assertPositiveInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
-  }
 }

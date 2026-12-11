@@ -19,6 +19,12 @@ import {
   occupations,
   productionRecipes,
 } from './index';
+import { assertGoodsCatalog } from '@aivilization/economy';
+import { V0_GOODS } from './commodities';
+import { assertOccupationCatalog } from '@aivilization/society';
+import { V0_OCCUPATIONS } from './jobs';
+import { asLocationId } from '@aivilization/sim-core';
+import { townLocations } from './locations';
 
 describe('AIvilization source content', () => {
   test('includes the full paper commodity and production catalog anchors', () => {
@@ -298,5 +304,134 @@ describe('AIvilization source content', () => {
     expect(aivilizationAblationScenarioPreset.agentSeeds).toHaveLength(80);
     expect(aivilizationAblationScenarioPreset.timeScale).toBe(35);
     expect(aivilizationAblationScenarioPreset.locations).toHaveLength(7);
+  });
+});
+
+describe('V0_GOODS', () => {
+  test('is a valid catalog built from the paper tables with no value changed', () => {
+    expect(() => assertGoodsCatalog(V0_GOODS)).not.toThrow();
+    expect(
+      V0_GOODS.goods.map((good) => {
+        const { priceCategory, satiety, consumption, marketed, ...row } = good;
+        void [priceCategory, satiety, consumption, marketed];
+        return row;
+      }),
+    ).toEqual(commodities);
+    expect(V0_GOODS.recipes).toEqual(productionRecipes);
+  });
+
+  test('writes out the food the code used to derive from tier and role text', () => {
+    for (const good of V0_GOODS.goods) {
+      const foodRole = good.role.toLowerCase().includes('food');
+      // The price index's old rule: processed food, or any good whose role mentions food.
+      expect(good.priceCategory === 'food').toBe(
+        good.tier === 'SecondaryProcessedFood' || foodRole,
+      );
+      // The eat policy's old rule: raw food restores 25, processed food 50.
+      const satiety =
+        good.tier === 'SecondaryProcessedFood'
+          ? 50
+          : good.tier === 'Primary' && foodRole
+            ? 25
+            : undefined;
+      expect(good.satiety).toBe(satiety);
+    }
+  });
+
+  test('writes out the final consumption goods and the one good the outside market leaves out', () => {
+    const consumption = V0_GOODS.goods.filter((good) => good.consumption !== undefined);
+    expect(Object.fromEntries(consumption.map((good) => [good.name, good.consumption]))).toEqual({
+      Book: { kind: 'consumable', utilityPoints: 5 },
+      Chip: { kind: 'durable', utilityPoints: 25, lifetimeSeconds: 86_400 },
+    });
+    expect(V0_GOODS.goods.filter((good) => good.marketed === false).map((g) => g.name)).toEqual([
+      'Gold Apple',
+    ]);
+  });
+
+  test('is frozen; the raw goods table is not', () => {
+    expect(Object.isFrozen(V0_GOODS)).toBe(true);
+    expect(Object.isFrozen(V0_GOODS.goods[0])).toBe(true);
+    expect(Object.isFrozen(V0_GOODS.goods[4]!.consumption)).toBe(true);
+    expect(Object.isFrozen(commodities[0])).toBe(false);
+  });
+});
+
+describe('V0_OCCUPATIONS', () => {
+  test('is a valid catalog built from the paper tables with no value changed', () => {
+    expect(() => assertOccupationCatalog(V0_OCCUPATIONS)).not.toThrow();
+    expect(
+      V0_OCCUPATIONS.occupations.map((o) => {
+        const { wageRegime, ...row } = o;
+        void wageRegime;
+        return row;
+      }),
+    ).toEqual(occupations);
+    expect(V0_OCCUPATIONS.jobLadder).toEqual(
+      jobTiers.map((t) => {
+        const { wageType, ...rung } = t;
+        void wageType;
+        return rung;
+      }),
+    );
+  });
+
+  test('writes out the wage regime the code used to derive from the tier (static up to tier 3)', () => {
+    for (const o of V0_OCCUPATIONS.occupations)
+      expect(o.wageRegime).toBe(o.jobTier <= 3 ? 'static' : 'dynamic');
+  });
+
+  test('is frozen; the raw tables are not', () => {
+    expect(Object.isFrozen(V0_OCCUPATIONS)).toBe(true);
+    expect(Object.isFrozen(V0_OCCUPATIONS.occupations)).toBe(true);
+    expect(Object.isFrozen(V0_OCCUPATIONS.occupations[0])).toBe(true);
+    expect(Object.isFrozen(V0_OCCUPATIONS.jobLadder![0])).toBe(true);
+    expect(Object.isFrozen(occupations[0])).toBe(false);
+  });
+});
+
+describe('town location catalog', () => {
+  test('defines stable unique location ids with activity affinities', () => {
+    const ids = townLocations.map((location) => location.locationId);
+
+    expect(new Set(ids).size).toBe(townLocations.length);
+    expect(ids).toContain(asLocationId('town-square'));
+    expect(ids).toContain(asLocationId('restaurant'));
+    expect(ids).toContain(asLocationId('clinic'));
+  });
+
+  test('keeps paper-derived activity sources near each location', () => {
+    const restaurant = townLocations.find(
+      (location) => location.locationId === asLocationId('restaurant'),
+    );
+    const school = townLocations.find((location) => location.locationId === asLocationId('school'));
+
+    expect(restaurant).toMatchObject({
+      kind: 'food',
+      activityAffinities: ['eat', 'socialize', 'trade'],
+      source: 'AIvilization v0 Appendix B Table 8 activities and Section 3.3 environment',
+    });
+    expect(school?.activityAffinities).toContain('study');
+  });
+
+  test('defines a connected bidirectional spatial graph aligned with the pixel map', () => {
+    const locationsById = new Map(townLocations.map((location) => [location.locationId, location]));
+
+    for (const location of townLocations) {
+      expect(location.capacity).toBeGreaterThan(0);
+      expect(Number.isFinite(location.mapPosition.x)).toBe(true);
+      expect(Number.isFinite(location.mapPosition.y)).toBe(true);
+      expect(Number.isFinite(location.mapPosition.width)).toBe(true);
+      expect(Number.isFinite(location.mapPosition.height)).toBe(true);
+      expect(location.connections.length).toBeGreaterThan(0);
+      for (const connection of location.connections) {
+        const target = locationsById.get(connection.targetLocationId);
+        expect(target).toBeDefined();
+        expect(target?.connections).toContainEqual({
+          targetLocationId: location.locationId,
+          travelDurationSeconds: connection.travelDurationSeconds,
+        });
+      }
+    }
   });
 });

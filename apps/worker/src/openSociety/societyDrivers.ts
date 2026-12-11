@@ -51,8 +51,8 @@ import type { OpenSocietyCommit } from './types';
  * infrastructure the code keeps running (SOCIETY_ARCHITECTURE §4.1), its cost paid to the outside
  * like the upkeep of a home. A rider's arrival is a journey ending, physics, as for walking.
  */
-export const SOCIETY_DRIVERS_VERSION = 'society-drivers-v3';
-export type Driver = 'resident' | 'authorised' | 'physics' | 'outside' | 'code';
+const SOCIETY_DRIVERS_VERSION = 'society-drivers-v3';
+type Driver = 'resident' | 'authorised' | 'physics' | 'outside' | 'code';
 const DRIVERS: readonly Driver[] = ['resident', 'authorised', 'physics', 'outside', 'code'];
 
 /** System commits whose every world event has one cause. */

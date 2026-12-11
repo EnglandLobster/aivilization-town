@@ -34,7 +34,7 @@ export type GovernanceRollCallState = {
   /** Per resident, the times they were woken in the last day, ascending. */
   readonly recent: Readonly<Record<string, readonly number[]>>;
 };
-export type RollCallItem = {
+type RollCallItem = {
   /** `vote:<proposalId>` | `election:<officeId>:<electionClosesAt>` | `notice:<actId>`. */
   readonly key: string;
   readonly kind: 'public-vote' | 'office-election' | 'office-notice';
@@ -59,7 +59,7 @@ const unvoted = (
  * deadline. It reads the world only; `policy` supplies how early a call may happen (the baseline
  * when absent).
  */
-export function governanceRollCallItems(
+function governanceRollCallItems(
   world: WorldProjection,
   policy: GovernanceRollCallPolicy = GOVERNANCE_ROLL_CALL_POLICY,
 ): readonly RollCallItem[] {

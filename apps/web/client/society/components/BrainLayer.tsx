@@ -9,7 +9,7 @@ import type { SocietyBrains, SocietyMeta } from '../model';
 import { formatNumber, formatRate, simClock } from '../logic/format';
 import { Badge, EmptyNote, KeyValue, SectionTitle } from './Bits';
 
-export type BrainLayerProps = {
+type BrainLayerProps = {
   readonly brains: SocietyBrains;
   readonly meta: SocietyMeta;
 };

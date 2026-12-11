@@ -15,7 +15,7 @@ export function orderedFrames(frames: readonly SocietyFrame[]): SocietyFrame[] {
 }
 
 /** Index of the last keyframe whose `at` is at or before `at`; 0 when the cursor precedes them all. */
-export function frameIndexAt(frames: readonly SocietyFrame[], at: number): number {
+function frameIndexAt(frames: readonly SocietyFrame[], at: number): number {
   if (frames.length === 0) return -1;
   let low = 0;
   let high = frames.length - 1;
@@ -28,18 +28,6 @@ export function frameIndexAt(frames: readonly SocietyFrame[], at: number): numbe
       found = middle;
       low = middle + 1;
     } else high = middle - 1;
-  }
-  return found;
-}
-
-/** Index of the last keyframe whose commit is at or before `commit`; 0 when it precedes them all. */
-export function frameIndexForCommit(frames: readonly SocietyFrame[], commit: number): number {
-  if (frames.length === 0) return -1;
-  let found = 0;
-  for (let index = 0; index < frames.length; index += 1) {
-    const frame = frames[index];
-    if (frame && frame.commit <= commit) found = index;
-    else if (frame && frame.commit > commit) break;
   }
   return found;
 }
@@ -61,7 +49,7 @@ export function cursorAt(frames: readonly SocietyFrame[], at: number): SocietyCu
   };
 }
 
-export type TimelineBounds = { readonly from: number; readonly to: number };
+type TimelineBounds = { readonly from: number; readonly to: number };
 
 export function frameBounds(frames: readonly SocietyFrame[]): TimelineBounds {
   const first = frames[0];
@@ -86,16 +74,6 @@ export function advanceCursor(
   if (next < bounds.to) return { at: next, ended: false };
   if (loop) return { at: bounds.from + ((next - bounds.from) % span), ended: false };
   return { at: bounds.to, ended: true };
-}
-
-export type KeyframeTick = {
-  readonly index: number;
-  readonly commit: number;
-  readonly at: number;
-};
-
-export function keyframeTicks(frames: readonly SocietyFrame[]): KeyframeTick[] {
-  return frames.map((frame, index) => ({ index, commit: frame.commit, at: frame.at }));
 }
 
 /** Clamp a keyframe index into range; -1 for an empty timeline. */

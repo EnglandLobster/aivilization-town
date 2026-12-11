@@ -8,11 +8,6 @@ import {
   registeredWorldEventAppliers,
   type WorldEvent,
 } from '@aivilization/world';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
-import {
-  W2A_CATALOG_FRAGMENTS,
-  assembleFeatureCapabilityCatalog,
-} from '../featureCatalogFragments';
 import { enabledFeatures, featureRegistration } from '../featureRegistry';
 import { runBuiltStockScenario } from './scenario';
 
@@ -77,11 +72,6 @@ describe('removal drill: built-stock off leaves the legacy town untouched', () =
     expect(featureRegistration('built-stock-v1').enabledByDefault).toBe(false);
     expect(featureRegistration('built-stock-v1').projectionReducers).toEqual(['builtStock']);
     expect(enabledFeatures([])).toEqual([]);
-    const fragment = W2A_CATALOG_FRAGMENTS.find((entry) => entry.feature === 'built-stock-v1');
-    expect(fragment).toEqual({ feature: 'built-stock-v1', tools: [], skillPages: [] });
-    const baseline = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, []);
-    const enabled = assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, ['built-stock-v1']);
-    expect(enabled).toEqual(baseline);
   });
 
   test('a legacy fact applies identically through the registry and through W1 alone', () => {

@@ -88,7 +88,6 @@ import { applyW2bStateEvent, type OpenSocietyW2bState } from '../w2bStateApplier
 import { readAttestationFamily } from '../attestations/state';
 import { readScopedVisibilityFamily } from '../scopedVisibility/state';
 import { W2B_FEATURE_REGISTRY } from '../featureRegistry';
-import { W2B_CATALOG_FRAGMENTS } from '../featureCatalogFragments';
 import { w2bCountyFixture } from './w2bCountyFixture';
 
 // These are the values pinned by the content clause test; the v2b directory is deliberately not
@@ -960,7 +959,6 @@ function runScript(): Script {
     const row = W2B_FEATURE_REGISTRY.find((entry) => entry.key === key);
     expect(row?.enabledByDefault).toBe(false);
   }
-  expect(W2B_CATALOG_FRAGMENTS.every((fragment) => fragment.tools.length === 0)).toBe(true);
 
   return {
     world,

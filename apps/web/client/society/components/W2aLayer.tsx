@@ -18,7 +18,7 @@ import {
 import { formatAmount, formatNumber, formatPercent } from '../logic/format';
 import { Badge, EmptyNote, KeyValue, Meter, SectionTitle } from './Bits';
 
-export type W2aLayerProps = {
+type W2aLayerProps = {
   readonly layer: SocietyLayer;
   readonly w2a: SocietyW2a;
   readonly currency: string;

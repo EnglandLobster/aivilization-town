@@ -15,7 +15,7 @@ import type { OpenSocietyState } from '../types';
  * and then deleted. Every result is already a whitelist.
  */
 
-export function isLivingResident(state: OpenSocietyState, residentId: string): boolean {
+function isLivingResident(state: OpenSocietyState, residentId: string): boolean {
   return (
     state.residents[residentId] !== undefined &&
     state.world.agents[residentId] !== undefined &&
@@ -67,7 +67,7 @@ const resolver =
     resolutionOf(state, fact, viewerId);
 
 /** A registry over the town's current derived fact index. */
-export function createFactRefRegistry(state: OpenSocietyState): FactRefRegistry {
+function createFactRefRegistry(state: OpenSocietyState): FactRefRegistry {
   const resolve = resolver(state);
   return {
     resolvers: Object.fromEntries(FACT_REF_KINDS.map((kind) => [kind, resolve])) as Record<

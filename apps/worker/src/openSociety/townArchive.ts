@@ -21,7 +21,7 @@ export const TOWN_ARCHIVE_POLICY = {
   maxReadItems: 30,
 } as const;
 export type TownArchivePolicy = typeof TOWN_ARCHIVE_POLICY;
-export function assertTownArchivePolicy(p: TownArchivePolicy) {
+function assertTownArchivePolicy(p: TownArchivePolicy) {
   if (
     p.version !== TOWN_ARCHIVE_POLICY.version ||
     !Number.isSafeInteger(p.itemsPerPage) ||
@@ -44,7 +44,7 @@ export const HISTORY_KINDS = [
   'organization-listed',
   'shop-opened',
 ] as const;
-export type HistoryKind = (typeof HISTORY_KINDS)[number];
+type HistoryKind = (typeof HISTORY_KINDS)[number];
 export type HistoryItem = {
   /** `history-N`, in commit order; it never changes. */
   readonly id: string;

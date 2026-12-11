@@ -337,7 +337,7 @@ export function decideOrder(
  * order-settlement-v2: what to do when an in-person hand-over cannot happen now (the two are not
  * at one place, both idle). Goods can go by parcel on a shipped offer; a service can be remote.
  */
-export function inPersonDeliveryGuidance(o: Pick<Order, 'id' | 'kind'>): CommerceGuidance {
+function inPersonDeliveryGuidance(o: Pick<Order, 'id' | 'kind'>): CommerceGuidance {
   return o.kind === 'goods'
     ? {
         code: 'in-person-delivery-unavailable',

@@ -30,7 +30,7 @@ import { advanceW3Cadences } from '../w3Cadences';
 
 export const DAY = 86_400_000;
 
-export type OpeningEnterprise = Pick<
+type OpeningEnterprise = Pick<
   EnterpriseState,
   | 'enterpriseId'
   | 'name'
@@ -42,7 +42,7 @@ export type OpeningEnterprise = Pick<
 > & { readonly wageArrears?: number };
 
 /** Money every domestic account holds (residents, firms, treasury, bank, collectives, estates, public services; custody and land funds are in the public-services composition). */
-export function moneyHeld(state: OpenSocietyState): number {
+function moneyHeld(state: OpenSocietyState): number {
   const composition = createEconomicCompositionPayload({
     projection: state.world,
     recordedAt: state.world.clock.now,
@@ -98,7 +98,7 @@ export function openingManifest(input: {
   };
 }
 
-export type ScriptStep = {
+type ScriptStep = {
   readonly actorId: string;
   readonly operation: string;
   readonly ok: boolean;

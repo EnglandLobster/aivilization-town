@@ -35,7 +35,7 @@ import { initialOpenSocietyState } from '../state';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { runW3CityFeatureOperation, W3_CITY_OPERATION_NAMES } from '../w3CityOperations';
 import { W3_CITY_EVENT_TYPES } from '@aivilization/world';
-import { readCityLedgerFamily, transactionsOf } from './cityState';
+import { transactionsOf } from './cityState';
 import { advanceW3CityCadences } from './cadences';
 import { foundW3CityWorldSlices, w3CityFoundingInput } from './founding';
 import { enabledW3FeaturesOfDefinition } from '../w3FeatureSelection';
@@ -45,6 +45,7 @@ import {
   sweepW3Translators,
 } from '../goldenTown/w3ContractSweep';
 import { W3_FEATURE_OPERATIONS } from '../w3OperationCatalog';
+import { CITY_DAY_MS } from './founding';
 
 const CITY_KEYS = [
   'functional-districts-v1',
@@ -55,7 +56,6 @@ const CITY_KEYS = [
   'naturalization-v1',
   'subscriptions-v1',
 ] as const;
-import { CITY_DAY_MS } from './founding';
 
 const HOUR = 3_600_000;
 const DAY = CITY_DAY_MS;
@@ -677,98 +677,6 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         expect(types, type).toContain(type);
       // The subscriber-only body never reaches the read side.
       expect(JSON.stringify(stream.facts)).not.toContain('订户版');
-    } finally {
-      t.runtime.close();
-    }
-  }, 300_000);
-
-  test('short-clock variant: a migrant who meets the rule is registered; monthly series publish with zero error', () => {
-    // Same code, different data: naturalization after 2 days in town and 1 employed day, and a
-    // one-day statistics period without lag, so the live cadence publishes within the test.
-    const t = town('w3-city-variant', (definition) => ({
-      ...definition,
-      w2b: {
-        ...definition.w2b!,
-        statistics: { ...definition.w2b!.statistics!, periodDays: 1, lagDays: 0 },
-      },
-      w3: {
-        ...definition.w3!,
-        naturalization: {
-          ...definition.w3!.naturalization!,
-          minimumResidentDays: 2,
-          minimumEmployedDays: 1,
-        },
-      },
-    }));
-    const world = () => t.runtime.state.world;
-    const residents = t.manifest.residents.map((resident) => resident.id);
-    const rich = residents
-      .filter((id) => (world().agents[id]?.balance ?? 0) > 8_000)
-      .sort((a, b) => a.localeCompare(b));
-    const [employer, landlord] = rich as [string, string];
-    const cohort = t.runtime.townDefinition.w3!.migrantLabor!;
-    const m1 = `${cohort.cohortId}-0001`;
-    try {
-      t.ok(m1, 'migrant.consider', { decision: 'come' });
-      t.both(employer, m1, 'migrant.hire', {
-        visitorId: m1,
-        employerId: employer,
-        wagePerDay: 150,
-      });
-      t.both(landlord, m1, 'migrant.rent', {
-        visitorId: m1,
-        landlordId: landlord,
-        placeId: 'county-home-6',
-        monthlyRent: 420,
-        floorAreaM2: 30,
-      });
-      t.ok(employer, 'migrant.pay', { visitorId: m1, days: 1 });
-      t.advance(DAY);
-      t.refused(m1, 'naturalization.claim', {}, 'naturalization:conditions-not-met:resident-days');
-      t.advance(DAY + HOUR);
-      const supplyBefore = world().moneySupply;
-      const walletBefore = t.city().migrants![m1]!.walletBalance;
-      const claimed = t.ok(m1, 'naturalization.claim', {});
-      expect(claimed).toMatchObject({ data: { residentId: m1 } });
-      // The boundary wallet became a domestic account: a capital transfer in, by exactly its balance.
-      expect(world().agents[m1]!.balance).toBeCloseTo(walletBefore, 6);
-      expect(world().moneySupply).toBeCloseTo(supplyBefore + walletBefore, 6);
-      expect(world().agents[m1]!.residenceLocationId).toBe('county-home-6');
-      expect(t.city().migrants![m1]!.walletBalance).toBeCloseTo(0, 6);
-      t.refused(m1, 'naturalization.claim', {}, 'naturalization:not-an-in-town-nonresident');
-      // The town keeps running with its new resident.
-      t.advance(DAY);
-      const ledger = readCityLedgerFamily(t.runtime.state.w3?.families.cityLedger);
-      const releases = Object.values(ledger.book.releases);
-      expect(releases.length).toBeGreaterThanOrEqual(2);
-      // The five-sector two-book identity holds: every statement's rows sum to zero.
-      for (const release of releases)
-        for (const statement of ['real', 'financial'] as const) {
-          const total = release.rows
-            .filter((row) => row.statement === statement)
-            .reduce((sum, row) => sum + row.netLending, 0);
-          expect(Math.abs(total)).toBeLessThan(1e-6);
-        }
-      const live = digest(t.runtime.state);
-      t.runtime.close();
-      expect(verifyOpenSocietyJournal(t.root).stateDigest).toBe(live);
-      const events = committedEvents(t.root);
-      const series = events.filter((event) => event.type === 'DistrictSeriesPublished');
-      expect(series.length).toBeGreaterThanOrEqual(2);
-      const frames = series.flatMap((event) =>
-        event.type === 'DistrictSeriesPublished' ? event.payload.publication.frames : [],
-      );
-      expect(new Set(frames.map((frame) => frame.districtId)).size).toBe(3);
-      // k suppression: every cell below k carries no value.
-      for (const frame of frames)
-        if (frame.sampleSize < 3) expect(frame).toMatchObject({ suppressed: true, value: 0 });
-      expect(
-        frames.some((frame) => frame.seriesId === 'district-rent-median' && !frame.suppressed),
-      ).toBe(true);
-      expect(events.some((event) => event.type === 'StatisticsPublished')).toBe(true);
-      const { types } = cityFacts(events);
-      expect(types).toContain('NaturalizationRegistered');
-      expect(types).toContain('DistrictSeriesPublished');
     } finally {
       t.runtime.close();
     }

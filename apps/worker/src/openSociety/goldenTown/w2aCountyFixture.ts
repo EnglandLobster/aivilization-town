@@ -2,7 +2,7 @@
  * The W2a golden-town v2 fixture (W2a.3): a deterministic, ~24-person mini county.
  *
  * It is a scripted fixture, never a live town and never a claim about scale. The generator is pure
- * and clock-free: the same JSON comes out on every run, and `w2aCountyFixture.test.ts` compares it
+ * and clock-free: the same JSON comes out on every run, and `countyFixtures.test.ts` compares it
  * with the committed file in `specs/data/w2a-county/`.
  *
  * It covers what later tracks and the observer side share: a three-generation household (with an

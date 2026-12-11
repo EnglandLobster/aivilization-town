@@ -23,7 +23,7 @@ export const PUBLIC_REGISTRIES_POLICY = {
   purposeExcerptChars: 300,
 } as const;
 export type PublicRegistriesPolicy = typeof PUBLIC_REGISTRIES_POLICY;
-export function assertPublicRegistriesPolicy(p: PublicRegistriesPolicy) {
+function assertPublicRegistriesPolicy(p: PublicRegistriesPolicy) {
   if (
     p.version !== PUBLIC_REGISTRIES_POLICY.version ||
     Object.entries(p).some(
@@ -33,7 +33,7 @@ export function assertPublicRegistriesPolicy(p: PublicRegistriesPolicy) {
     throw Error('invalid-public-registries-policy');
 }
 
-export type CommerceFactKind =
+type CommerceFactKind =
   | 'order-completed'
   | 'order-cancelled-after-payment'
   | 'order-refunded'
@@ -61,7 +61,7 @@ export type CommerceFact = {
   readonly borrowerId?: string;
   readonly lender?: 'town-bank';
 };
-export type PublicPlace =
+type PublicPlace =
   | 'posts'
   | 'associations'
   | 'commerce'
@@ -526,7 +526,7 @@ const roundPrice = (n: number) => Math.round(n * 100) / 100;
  * refund/private details are not. A loan-default line carries no goods, so nothing but its kind and
  * date is public. This is a whitelist construction, never a copy-then-delete of the source object.
  */
-export function publicCommerceLine(
+function publicCommerceLine(
   state: OpenSocietyState,
   line: CommerceFact,
   actorId: string,

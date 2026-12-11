@@ -8,13 +8,9 @@ import type { ProcessV2Policy } from '@aivilization/materials';
 import type { TownDefinition } from '@aivilization/world';
 
 /** A town-wide bound on live process sessions; calibration belongs to the mechanism, not a name. */
-export const PRODUCTION_PROCESS_V2_MAX_OPEN_SESSIONS = 500;
+const PRODUCTION_PROCESS_V2_MAX_OPEN_SESSIONS = 500;
 /** The daily spoilage checkpoint; spoilage never runs per tick (RFC §4 D5). */
-export const PRODUCTION_PROCESS_V2_SPOILAGE_CHECKPOINT_MS = 24 * 60 * 60 * 1000;
-
-export function productionProcessV2Enabled(definition: Pick<TownDefinition, 'w1'>): boolean {
-  return definition.w1?.production !== undefined;
-}
+const PRODUCTION_PROCESS_V2_SPOILAGE_CHECKPOINT_MS = 24 * 60 * 60 * 1000;
 
 /** The policy a chosen town runs, or `undefined` when the feature is off. */
 export function productionProcessV2PolicyOf(

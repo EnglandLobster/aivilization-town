@@ -14,7 +14,7 @@
 import type { ChatCompletionClient } from '@aivilization/llm';
 import type { OpenSocietyRuntime } from '@aivilization/worker';
 
-export const MIGRANT_SESSION_OPERATIONS = [
+const MIGRANT_SESSION_OPERATIONS = [
   'migrant.consider',
   'migrant.hire',
   'migrant.rent',
@@ -22,7 +22,7 @@ export const MIGRANT_SESSION_OPERATIONS = [
   'naturalization.claim',
 ] as const;
 
-export type MigrantSessionOutcome = {
+type MigrantSessionOutcome = {
   readonly visitorId: string;
   readonly operation?: string;
   readonly ok: boolean;

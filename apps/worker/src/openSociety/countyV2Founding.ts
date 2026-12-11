@@ -28,7 +28,7 @@ export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2O
   return countyV2OpeningOfDefinition(definition) ?? countyV3OpeningOfDefinition(definition);
 }
 
-export type CountyV2FoundingSeed = {
+type CountyV2FoundingSeed = {
   readonly opening: CountyV2Opening;
   readonly enterprises: readonly EnterpriseState[];
   /** Cash the founding enterprises hold; circulating money must include it. */

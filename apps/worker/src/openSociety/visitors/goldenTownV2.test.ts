@@ -1,13 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { eligibleVoters, type VoterCandidate } from '@aivilization/governance';
-import {
-  assembleFeatureCapabilityCatalog,
-  enabledFeatureCatalogFragments,
-} from '../featureCatalogFragments';
 import { W2A_FEATURE_REGISTRY } from '../featureRegistry';
-import { OPEN_SOCIETY_TOOLS } from '../catalog';
 import { runVisitorGoldenScenario } from './goldenTownV2Scenario';
-import { visitorsV1CatalogFragment, visitorsV1Policy } from './policy';
+import { visitorsV1Policy } from './policy';
 import { visitorCognitionPlan } from './session';
 import { createDefinitionPensionPort } from './pensionPort';
 import { DEFAULT_VISITOR_SESSION_POLICY } from '@aivilization/society';
@@ -81,15 +76,6 @@ describe('Track V feature-off discipline', () => {
       const row = W2A_FEATURE_REGISTRY.find((feature) => feature.key === key);
       expect(row?.enabledByDefault).toBe(false);
     }
-    expect(enabledFeatureCatalogFragments([])).toEqual([]);
-    expect(
-      assembleFeatureCapabilityCatalog(OPEN_SOCIETY_TOOLS, ['visitors-v1', 'sector-tax-v2']),
-    ).toBe(OPEN_SOCIETY_TOOLS);
-    expect(visitorsV1CatalogFragment()).toEqual({
-      feature: 'visitors-v1',
-      tools: [],
-      skillPages: [],
-    });
     const policy = visitorsV1Policy({
       w2: { visitors: run.visitors.identities },
     } as never);

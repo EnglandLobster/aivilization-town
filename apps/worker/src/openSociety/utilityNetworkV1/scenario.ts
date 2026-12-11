@@ -60,9 +60,9 @@ const DAY = 24 * HOUR;
 const SIMULATION_ID = 'w2a-track-u-utility-environment';
 const OPENING = 0;
 
-export const UTILITY_ENVIRONMENT_SCENARIO_VERSION = 'utility-environment-scenario-v1' as const;
+const UTILITY_ENVIRONMENT_SCENARIO_VERSION = 'utility-environment-scenario-v1' as const;
 
-export type UtilityEnvironmentScenario = {
+type UtilityEnvironmentScenario = {
   readonly version: typeof UTILITY_ENVIRONMENT_SCENARIO_VERSION;
   readonly evidence: 'scripted-fixture';
   readonly fixture: W2aCountyFixture;

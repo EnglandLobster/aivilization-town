@@ -10,17 +10,31 @@
  * at an older commit cannot include facts or wakes from a later one. Neither writes anything.
  */
 import type {
+  BrainCostProvider,
   BrainLayerProvider,
   MoneyFlowProvider,
   ObserverProviderContext,
 } from '@aivilization/worker/observation';
-import { observationFactsOfCommits } from '@aivilization/worker/observation';
+import { brainCostPanelOfLines, observationFactsOfCommits } from '@aivilization/worker/observation';
+import { readBrainLedger } from '@aivilization/worker';
 import { brainLedgerOfCommits, type BrainLedger } from './brainLedger';
 
 export type ObserverProviderSet = {
   readonly moneyFlowProvider: MoneyFlowProvider;
   readonly brainLayerProvider: BrainLayerProvider;
+  readonly brainCostProvider: BrainCostProvider;
 };
+
+/**
+ * heterogeneous-brain-v1 (RFC W4 §5): the brain-cost panel from `brain-ledger-v2`, cut at the
+ * observer's target revision; undefined for a town without brain tiers.
+ */
+export function brainCostProviderFor(root: string): BrainCostProvider {
+  return (context: ObserverProviderContext) =>
+    context.manifest.policy.brainTiers === undefined
+      ? undefined
+      : brainCostPanelOfLines(readBrainLedger(root), context.state.revision);
+}
 
 /** The money map from the same closed-set facts ACL the vitality CLI and the golden sample use. */
 export const moneyFlowProvider: MoneyFlowProvider = (context: ObserverProviderContext) =>
@@ -76,5 +90,9 @@ export function brainLayerProviderFor(root: string): BrainLayerProvider {
 
 /** Both providers, bound to the town whose traces live under `root`. */
 export function createObserverProviders(root: string): ObserverProviderSet {
-  return { moneyFlowProvider, brainLayerProvider: brainLayerProviderFor(root) };
+  return {
+    moneyFlowProvider,
+    brainLayerProvider: brainLayerProviderFor(root),
+    brainCostProvider: brainCostProviderFor(root),
+  };
 }

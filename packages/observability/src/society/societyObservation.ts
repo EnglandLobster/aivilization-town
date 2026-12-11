@@ -28,6 +28,7 @@ import {
   type ObservationSector,
 } from './sectors';
 import { parseSocietyW2aLayer, type SocietyW2aLayer } from './societyW2a';
+import { parseSocietyW4Layer, type SocietyW4Layer } from './societyW4';
 import {
   checked,
   expectArray,
@@ -363,6 +364,11 @@ export type SocietyObservationDocument = {
    * drawing zeros the town never recorded.
    */
   readonly w2a?: SocietyW2aLayer;
+  /**
+   * The W4 metropolitan panels (money, fiscal, brain cost; RFC W4 §5). Absent on every town without
+   * a W4 key, so earlier documents keep their bytes; each panel is itself optional.
+   */
+  readonly w4?: SocietyW4Layer;
 };
 
 /** One directed movement of one good between two parties (a resident, enterprise or outside). */
@@ -916,6 +922,7 @@ export function parseSocietyObservationDocument(value: unknown): SocietyObservat
   const residents = expectArray(record, 'residents', 'society-observation', card);
   if (record.w1 !== undefined) w1Layer(record.w1);
   if (record.w2a !== undefined) parseSocietyW2aLayer(record.w2a);
+  if (record.w4 !== undefined) parseSocietyW4Layer(record.w4);
   const seen = new Set<string>();
   for (const [index, resident] of residents.entries()) {
     if (seen.has(resident.residentId))

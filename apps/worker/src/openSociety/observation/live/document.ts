@@ -33,7 +33,10 @@ import {
   observerManifestDigest,
   observerPolicyVersions,
 } from './source';
-import type { BrainLayerProvider, MoneyFlowProvider } from './ports';
+import type { BrainCostProvider, BrainLayerProvider, MoneyFlowProvider } from './ports';
+import { buildW4Layer } from './w4Layer';
+import { observationFactsV6OfCommits } from '../facts/translate';
+import { createEconomicCompositionPayload } from '../../../marketMetrics';
 
 type KeyframeView = {
   readonly commit: number;
@@ -331,6 +334,7 @@ export type BuildDocumentOptions = {
   readonly evidence: SocietyObservationEvidence;
   readonly moneyFlowProvider?: MoneyFlowProvider;
   readonly brainLayerProvider?: BrainLayerProvider;
+  readonly brainCostProvider?: BrainCostProvider;
   readonly frameIntervalMs?: number;
 };
 
@@ -433,6 +437,25 @@ export function buildObservationDocument(
     brains,
     ...(Object.keys(pnlByEnterprise).length === 0 ? {} : { pnlByEnterprise }),
   });
+  // W4 (RFC W4 §5): money and fiscal panels for a town with those keys, the brain-cost panel from
+  // the operator ledger. A town with neither keeps the earlier document bytes (no `w4`).
+  const w4 = buildW4Layer({
+    manifest: history.manifest,
+    state,
+    currency: history.currency,
+    reserves: createEconomicCompositionPayload({
+      projection: state.world,
+      recordedAt: state.world.clock.now,
+    }).composition.bank,
+    facts: () =>
+      observationFactsV6OfCommits(history.manifest, context.commits, {
+        from: history.foundingTime,
+      }).stream.facts,
+    ...(() => {
+      const brainCost = options.brainCostProvider?.(context);
+      return brainCost === undefined ? {} : { brainCost };
+    })(),
+  });
   return {
     version: {
       contract: 'society-observation-v1',
@@ -477,6 +500,7 @@ export function buildObservationDocument(
     ),
     ...(w1 === undefined ? {} : { w1 }),
     ...(w2a === undefined ? {} : { w2a }),
+    ...(w4 === undefined ? {} : { w4 }),
   };
 }
 

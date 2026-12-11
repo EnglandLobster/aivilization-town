@@ -1,6 +1,7 @@
 import { getSpotPrice } from '@aivilization/economy';
 import { resolveAgentRegion, resolveMarketPool, type WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
+import { sortedResidentIds } from '../interrupts/sortedResidents';
 import type { InterruptSource } from '../interrupts/interruptTypes';
 import { ownedFoodSource } from './routineScheduler';
 import type { RoutineSpec } from './routineTypes';
@@ -60,9 +61,7 @@ export const foodOutInterruptSource: InterruptSource = {
         sourceIds: readonly string[];
       };
     }[] = [];
-    for (const residentId of Object.keys(state.residents).sort((a, b) =>
-      a.localeCompare(b, 'en'),
-    )) {
+    for (const residentId of sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
       if (resident.deceased !== undefined) continue;
       const agent = state.world.agents[residentId];
@@ -104,9 +103,7 @@ export const selfConditionInterruptSource: InterruptSource = {
         sourceIds: readonly string[];
       };
     }[] = [];
-    for (const residentId of Object.keys(state.residents).sort((a, b) =>
-      a.localeCompare(b, 'en'),
-    )) {
+    for (const residentId of sortedResidentIds(state.residents)) {
       const resident = state.residents[residentId]!;
       if (resident.deceased !== undefined) continue;
       for (const routine of resident.routines ?? []) {

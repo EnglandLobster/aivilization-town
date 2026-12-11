@@ -10,6 +10,7 @@
  * Types and version constants only; block Ⅲ owns this directory after Wave 0.
  */
 import type { OpenAgentBrainTier } from '@aivilization/agent-runtime';
+import type { W4SignificantEventKind } from '@aivilization/world';
 
 export const BRAIN_TIER_LEDGER_VERSION = 'brain-ledger-v2' as const;
 export const BRAIN_TIER_LEDGER_FILE = 'brain-tier-ledger.jsonl' as const;
@@ -46,7 +47,72 @@ export type BrainTierLedgerLine = {
   readonly to: BrainTier;
   readonly reason: BrainTierReason;
   readonly at: number;
+  /** Block Ⅲ (appended): the line's kind; absent reads as `tier`. */
+  readonly kind?: 'tier';
+  /** The committed revision the tier was computed on (state before the evaluating commit). */
+  readonly revision?: number;
+  /** An A-tier resident beyond the cap: A's wake rules, B's model. */
+  readonly overflow?: true;
+  /** Which evaluation wrote it: the wake rule (no cap) or a wake's routing (cap applied). */
+  readonly basis?: BrainTierBasis;
 };
+
+/** The two evaluations: planning a wake (the cap does not matter) and routing one (it does). */
+export type BrainTierBasis = 'wake-rule' | 'routing';
+
+/** Block Ⅲ: a significant event found in a commit (the history the tier function reads). */
+export type BrainSignificantLedgerLine = {
+  readonly version: typeof BRAIN_TIER_LEDGER_VERSION;
+  readonly kind: 'significant';
+  readonly residentId: string;
+  readonly event: W4SignificantEventKind;
+  readonly at: number;
+  /** The commit (journal sequence) that carried the fact. */
+  readonly revision: number;
+};
+
+/** Block Ⅲ: a tier-C resident's wake brought forward to the B latency (AC5). */
+export type BrainPromotionLedgerLine = {
+  readonly version: typeof BRAIN_TIER_LEDGER_VERSION;
+  readonly kind: 'promotion';
+  readonly residentId: string;
+  readonly event: W4SignificantEventKind;
+  readonly at: number;
+  readonly wakeAt: number;
+  /** The commit that moved the wake. */
+  readonly revision: number;
+};
+
+/** Block Ⅲ: one wake the runner started, with the tier and model it ran on (AC7, cost layer). */
+export type BrainWakeLedgerLine = {
+  readonly version: typeof BRAIN_TIER_LEDGER_VERSION;
+  readonly kind: 'wake';
+  readonly residentId: string;
+  readonly tier: BrainTier;
+  readonly model: string;
+  /** The run configuration this wake belongs to (`brainRoutingId`); runs apart report apart. */
+  readonly routingId: string;
+  readonly at: number;
+  readonly revision: number;
+  readonly calls?: number;
+  readonly promptTokens?: number;
+  readonly completionTokens?: number;
+};
+
+/** The ledger's progress marker: every commit up to `revision` was scanned for significance. */
+export type BrainHeadLedgerLine = {
+  readonly version: typeof BRAIN_TIER_LEDGER_VERSION;
+  readonly kind: 'head';
+  readonly revision: number;
+  readonly policyDigest: string;
+};
+
+export type BrainLedgerLine =
+  | BrainTierLedgerLine
+  | BrainSignificantLedgerLine
+  | BrainPromotionLedgerLine
+  | BrainWakeLedgerLine
+  | BrainHeadLedgerLine;
 
 /** `--brain-tiers FILE`: the model per tier, written into the run manifest (never world data). */
 export type BrainTierRouting = {

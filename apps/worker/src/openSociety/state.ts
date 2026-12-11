@@ -8,6 +8,7 @@ import {
   type ProjectionDraft,
 } from '@aivilization/world';
 import { assertResourceControlPolicy } from '@aivilization/authority';
+import { createLineageTables, type LineageTables } from '@aivilization/sim-core';
 import { applyCollectiveEvent, emptyCollectivesState } from '@aivilization/collaboration';
 import { applySharedRecordsEvent, emptySharedRecordsState } from '@aivilization/information';
 import { applyCoordinationEvent, emptyCoordinationState } from '@aivilization/collaboration';
@@ -333,8 +334,42 @@ export function applyOpenSocietyEffects(
  * the newer state, so read them from the journal's current state, never from a state kept across a
  * commit. Every other table is still copied on the commit's first write.
  */
+/**
+ * `scale-engine-v2` E1 (RFC W4 §10): the per-resident world tables a lineage writes in place across
+ * commits. They are the tables nearly every commit touches (bodies, activities, study and rest
+ * sessions, mood) and that no reader of the state a commit started from consults once the commit is
+ * applied (`recordPublicFacts`, `recordArchiveFacts` and `recordReviewFacts` read other slices).
+ */
+export const LINEAGE_IN_PLACE_TABLES = [
+  'agents',
+  'activityTimeByAgent',
+  'moodByAgent',
+  'residentStudy.process.sessions',
+  'residentStudy.process.activeByActor',
+  'residentRest.sessions',
+  'residentRest.activeByActor',
+] as const;
+
 export class CommitLineage {
   readonly #owned = new WeakSet<object>();
+  /** E1: world tables written in place across commits; absent keeps the W2a S2 behaviour. */
+  #world: LineageTables | undefined;
+  /**
+   * Turns on E1 for this lineage. A commit applied afterwards writes the lineage's world tables in
+   * place, so the state it started from is no longer intact: a commit that fails while being
+   * applied leaves this lineage unusable (`poisoned`), and its owner must reopen from the journal.
+   */
+  enableWorldInPlace(keys: readonly string[] = LINEAGE_IN_PLACE_TABLES): void {
+    this.#world ??= createLineageTables(keys);
+  }
+  /** The draft lineage of a commit applied through this lineage (E1), if enabled. */
+  get worldTables(): LineageTables | undefined {
+    return this.#world;
+  }
+  /** Whether a failed commit may have written the previous state's tables (E1 only). */
+  get writesInPlace(): boolean {
+    return this.#world !== undefined;
+  }
   #pending: {
     readonly table: Record<string, unknown>;
     readonly changes: readonly KeyChange<unknown>[];
@@ -840,7 +875,12 @@ export function applyOpenSocietyCommit(
 ): OpenSocietyState {
   if (commit.sequence !== state.revision + 1) throw new Error('journal-sequence-gap');
   options.lineage?.assertSettled();
-  const next = applyEffectsInDraft(state, commit, createProjectionDraft(), options.lineage);
+  const next = applyEffectsInDraft(
+    state,
+    commit,
+    createProjectionDraft(options.lineage?.worldTables),
+    options.lineage,
+  );
   const recorded = recordArchiveFacts(state, recordPublicFacts(state, next, commit), commit);
   return {
     ...recordReviewFacts(state, recorded, commit),

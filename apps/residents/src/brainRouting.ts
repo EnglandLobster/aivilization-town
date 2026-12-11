@@ -1,0 +1,76 @@
+/**
+ * heterogeneous-brain-v1 on the runner's side (RFC W4 §4 "唤醒与路由", AC2, AC7).
+ *
+ * A tier chooses only which model a wake runs on. The runner asks the runtime for the wake's
+ * routing assignment (the cap applied), picks the model from the run's `--brain-tiers FILE` (or one
+ * model for every tier with `--brain-routing uniform`), records one wake line in the operator
+ * ledger and creates the driver exactly as before with that model. The resident's prompt, tools
+ * and context are the same for every tier (AC1/AC2): the driver never learns the tier.
+ *
+ * A town without brain tiers, or a run without a tiers file, uses the run's one model and writes
+ * nothing to the ledger.
+ */
+import { readFileSync } from 'node:fs';
+import {
+  brainRoutingId,
+  modelForAssignment,
+  parseBrainTierRouting,
+  uniformBrainTierRouting,
+  type BrainTierRouting,
+  type OpenSocietyRuntime,
+} from '@aivilization/worker';
+import type { ResidentDriverConfig } from './residentDriver';
+import {
+  residentDriverFactory,
+  type ResidentDriverFactory,
+  type ResidentDriverInput,
+} from './opportunityRunner';
+
+export const BRAIN_ROUTING_MODES = ['tiered', 'uniform'] as const;
+
+/** The run's routing from its flags; undefined when the run routes nothing (one model). */
+export function resolveBrainRouting(input: {
+  readonly brainTiers?: string | undefined;
+  readonly brainRouting?: string | undefined;
+  readonly model: string;
+}): BrainTierRouting | undefined {
+  const mode = input.brainRouting;
+  if (mode !== undefined && !(BRAIN_ROUTING_MODES as readonly string[]).includes(mode))
+    throw new Error('--brain-routing must be tiered or uniform');
+  if (input.brainTiers === undefined) {
+    if (mode === 'tiered') throw new Error('--brain-routing tiered needs --brain-tiers FILE');
+    return mode === 'uniform' ? uniformBrainTierRouting(input.model) : undefined;
+  }
+  const routing = parseBrainTierRouting(JSON.parse(readFileSync(input.brainTiers, 'utf8')));
+  return mode === 'uniform' ? uniformBrainTierRouting(routing.models.B) : routing;
+}
+
+/** What a run prints and writes about its routing (AC7: runs apart are reported apart). */
+export function describeBrainRouting(routing: BrainTierRouting) {
+  return {
+    brainRoutingId: brainRoutingId(routing),
+    models: routing.models,
+    ...(routing.uniform ? { uniform: true } : {}),
+  };
+}
+
+/**
+ * The driver factory of a routed run: one driver per wake, on the model of the wake's tier.
+ * Without a routing (or in a town without tiers) it is the plain factory.
+ */
+export function brainRoutedDriverFactory(
+  config: ResidentDriverConfig,
+  routing: BrainTierRouting | undefined,
+  runtime: Pick<OpenSocietyRuntime, 'brainTierAssignment' | 'recordBrainWake'>,
+): ResidentDriverFactory {
+  const plain = residentDriverFactory(config);
+  if (routing === undefined) return plain;
+  const routingId = brainRoutingId(routing);
+  return (input: ResidentDriverInput) => {
+    const assignment = runtime.brainTierAssignment(input.actorId);
+    if (assignment === undefined) return plain(input);
+    const model = modelForAssignment(routing, assignment);
+    runtime.recordBrainWake({ residentId: input.actorId, tier: assignment.tier, model, routingId });
+    return residentDriverFactory({ ...config, model })(input);
+  };
+}

@@ -12,7 +12,11 @@
  * the town's currency. A caller that does not inject one gets the honest fallback in
  * `fallback.ts`; integration is one assignment, not a rewrite of this module.
  */
-import type { SocietyBrainLayer, SocietyMoneyFlowMatrix } from '@aivilization/observability';
+import type {
+  SocietyBrainLayer,
+  SocietyMoneyFlowMatrix,
+  SocietyW4BrainCostPanel,
+} from '@aivilization/observability';
 import type { OpenSocietyCommit, OpenSocietyManifest, OpenSocietyState } from '../../types';
 
 /** What a provider may read. It is a value: a provider must not mutate it. */
@@ -32,6 +36,14 @@ export type MoneyFlowProvider = (context: ObserverProviderContext) => SocietyMon
 
 export type BrainLayerProvider = (context: ObserverProviderContext) => SocietyBrainLayer;
 
+/**
+ * heterogeneous-brain-v1 (RFC W4 §5): the brain-cost panel from the `brain-ledger-v2` operator
+ * ledger, or undefined for a town without brain tiers. Operations metadata, never a world fact.
+ */
+export type BrainCostProvider = (
+  context: ObserverProviderContext,
+) => SocietyW4BrainCostPanel | undefined;
+
 /** A commit (`commit`) or a simulation instant (`at`); never both. */
 export type ObservationQuery = {
   readonly commit?: number;
@@ -47,6 +59,7 @@ export type TownObserverOptions = {
   readonly keyframeEveryCommits?: number;
   readonly moneyFlowProvider?: MoneyFlowProvider;
   readonly brainLayerProvider?: BrainLayerProvider;
+  readonly brainCostProvider?: BrainCostProvider;
 };
 
 export type ObserverKeyframeMeta = {

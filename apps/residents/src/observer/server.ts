@@ -83,6 +83,9 @@ export async function startObserverServer(options: ObserverServerOptions) {
       : { keyframeEveryCommits: options.keyframeEveryCommits }),
     ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
     ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
+    ...(provided?.brainCostProvider === undefined
+      ? {}
+      : { brainCostProvider: provided.brainCostProvider }),
   });
   const assets = new Map<string, ObserverAsset>();
   for (const asset of options.assets ?? []) assets.set(asset.path, asset);

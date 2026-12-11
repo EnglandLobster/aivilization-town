@@ -3349,3 +3349,37 @@ html[data-theme='dark'] .soc-drop > button {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px 14px;
 }
+
+/* W4 metropolitan panels (money, fiscal, brain cost) */
+.soc-w4 {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.soc-w4-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+}
+.soc-w4-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.soc-w4-table th,
+.soc-w4-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--soc-line, rgba(127, 127, 127, 0.25));
+  text-align: left;
+}
+.soc-w4-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.soc-w4-list li {
+  display: flex;
+  justify-content: space-between;
+}

@@ -116,3 +116,24 @@ export function postRoundAdvanceMs(policy: OpenAgentPolicy): number | undefined 
     ? Math.min(policy.opportunityCadenceMs ?? 1000, MAX_ADVANCE_MS)
     : undefined;
 }
+
+// heterogeneous-brain-v1: the runner's side of the tiers (RFC W4 §4 AC3). The resident runner
+// reaches `brainTier/` only through these re-exports: it routes a wake's model and reads the
+// operator ledger. Nothing here is visible to a resident.
+export {
+  brainRoutingId,
+  modelForAssignment,
+  parseBrainTierRouting,
+  uniformBrainTierRouting,
+} from './brainTier/routing';
+export { readBrainLedger, parseBrainLedger } from './brainTier/ledger';
+export { auditBrainLedger, type BrainLedgerAudit } from './brainTier/recompute';
+export { migrantBrainTier } from './brainTier/tier';
+export {
+  BRAIN_TIER_LEDGER_FILE,
+  BRAIN_TIER_LEDGER_VERSION,
+  type BrainLedgerLine,
+  type BrainTier,
+  type BrainTierAssignment,
+  type BrainTierRouting,
+} from './brainTier/contracts';

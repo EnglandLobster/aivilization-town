@@ -42,12 +42,14 @@ export class TownObserver {
   readonly history: ObservationHistory;
   private readonly moneyFlowProvider: TownObserverOptions['moneyFlowProvider'];
   private readonly brainLayerProvider: TownObserverOptions['brainLayerProvider'];
+  private readonly brainCostProvider: TownObserverOptions['brainCostProvider'];
 
   constructor(options: TownObserverOptions) {
     const manifest = readObserverManifest(options.root);
     this.history = new ObservationHistory(options.root, manifest, options.keyframeEveryCommits);
     this.moneyFlowProvider = options.moneyFlowProvider;
     this.brainLayerProvider = options.brainLayerProvider;
+    this.brainCostProvider = options.brainCostProvider;
   }
 
   get manifest(): OpenSocietyManifest {
@@ -112,6 +114,9 @@ export class TownObserver {
       ...(this.brainLayerProvider === undefined
         ? {}
         : { brainLayerProvider: this.brainLayerProvider }),
+      ...(this.brainCostProvider === undefined
+        ? {}
+        : { brainCostProvider: this.brainCostProvider }),
       ...(options.frameIntervalMs === undefined
         ? {}
         : { frameIntervalMs: options.frameIntervalMs }),

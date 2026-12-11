@@ -87,7 +87,34 @@ export type ObservationW4Fact = ObservationFactBase & {
   readonly period?: string;
   readonly status?: string;
   readonly flowSubject?: ObservationFinancialFlowSubjectV6;
+  /** Block Ⅲ (appended): a tax fact's base (`property-holding`, a folded per-event tax, …). */
+  readonly base?: string;
+  /**
+   * Block Ⅲ (appended): a `bank-sheet` fact's published balance-sheet summary in integer cents,
+   * the money panel's only source for deposits and ratios (a missing figure stays unknown).
+   */
+  readonly sheet?: ObservationBankSheetV6;
 };
+
+/** One bank's published monthly summary (lagged one month), integer cents (RFC W4 D2/D4). */
+export type ObservationBankSheetV6 = {
+  readonly reservesCents?: number;
+  readonly demandDepositsCents?: number;
+  readonly termDepositsCents?: number;
+  readonly equityCents?: number;
+  readonly riskWeightedAssetsCents?: number;
+  readonly windowBalanceCents?: number;
+  readonly insuredDepositsCents?: number;
+};
+const BANK_SHEET_FIELDS = [
+  'reservesCents',
+  'demandDepositsCents',
+  'termDepositsCents',
+  'equityCents',
+  'riskWeightedAssetsCents',
+  'windowBalanceCents',
+  'insuredDepositsCents',
+] as const;
 
 export type ObservationFactV6 = ObservationFactV5 | ObservationW4Fact;
 
@@ -128,6 +155,15 @@ function parseW4Fact(value: unknown, path: string): ObservationW4Fact {
   optionalNumber(record, 'amount', path, { minimum: 0 });
   if (record['flowSubject'] !== undefined)
     expectEnum(record, 'flowSubject', path, OBSERVATION_FINANCIAL_FLOW_SUBJECTS_V6);
+  optionalString(record, 'base', path, { nonEmpty: true });
+  if (record['sheet'] !== undefined) {
+    const sheet = expectRecord(record['sheet'], `${path}.sheet`);
+    for (const key of Object.keys(sheet))
+      if (!(BANK_SHEET_FIELDS as readonly string[]).includes(key))
+        throw new Error(`invalid-contract:${path}.sheet.${key}:unknown-field`);
+    for (const field of BANK_SHEET_FIELDS)
+      optionalNumber(sheet, field, `${path}.sheet`, { integer: true });
+  }
   return checked<ObservationW4Fact>(record);
 }
 

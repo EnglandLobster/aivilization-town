@@ -96,6 +96,9 @@ export const OPERATOR_OPTIONS = {
   // Default: AIVILIZATION_LLM_MODEL for the agent driver, the pinned OpenCode model otherwise.
   model: { type: 'string' },
   driver: { type: 'string', default: 'agent' },
+  // heterogeneous-brain-v1 (run only): a model per tier, or one model for all (AC7).
+  'brain-tiers': { type: 'string' },
+  'brain-routing': { type: 'string' },
   endpoint: { type: 'string' },
   'town-reference': { type: 'string' },
   turns: { type: 'string', default: '4' },

@@ -22,7 +22,10 @@ import type {
   SocietyMoneyFlowMatrix,
   SocietySectorBalance,
 } from '@aivilization/observability';
-import { OBSERVATION_FLOW_SECTORS } from '@aivilization/observability';
+import {
+  OBSERVATION_FLOW_SECTORS,
+  type ObservationFinancialFlowSubjectV6,
+} from '@aivilization/observability';
 
 /** One money movement as the ACL extracted it, in the observer's sector vocabulary. */
 export type MoneyMovement = {
@@ -245,5 +248,86 @@ export function compositionOf(payload: {
     collective: payload.composition.collectives ?? 0,
     estate: payload.composition.estates ?? 0,
     outside: payload.composition.ammPoolCurrency,
+  };
+}
+
+/**
+ * `observation-facts-v6` (BoP v4 financial account, RFC W4 §5): boundary flows read under the three
+ * financial subjects. Before v6 the W3 outside public debt was read as a transfer; v6 names it
+ * `financial:public-debt` here, and the W4 outside lender of last resort and deposit-insurance fund
+ * get their own subjects. The v5 `boundary-flow` facts are untouched (v6 is a strict superset):
+ * this is a read-model reclassification over them, and every amount still appears exactly once in
+ * the five-sector map.
+ */
+export type FinancialAccountSubject = ObservationFinancialFlowSubjectV6;
+export type FinancialAccountLine = {
+  readonly inflow: number;
+  readonly outflow: number;
+  readonly net: number;
+  readonly count: number;
+};
+export type FinancialAccountV6 = {
+  readonly subjects: Readonly<Record<FinancialAccountSubject, FinancialAccountLine>>;
+  /** The amount v5 read as `transfers` that v6 reads as a financial subject. */
+  readonly reclassifiedFromTransfers: number;
+};
+
+/** The financial subject one boundary flow belongs to, from its recorded reason and account. */
+export function financialSubjectOf(flow: {
+  readonly reason?: string;
+  readonly accountId?: string;
+}): FinancialAccountSubject | undefined {
+  const text = `${flow.reason ?? ''} ${flow.accountId ?? ''}`;
+  if (text.includes('public-debt')) return 'financial:public-debt';
+  if (text.includes('lender-of-last-resort') || text.includes('liquidity-window'))
+    return 'financial:lender-of-last-resort';
+  if (text.includes('deposit-insurance')) return 'financial:deposit-insurance';
+  return undefined;
+}
+
+export function financialAccountOfFlows(facts: readonly unknown[]): FinancialAccountV6 {
+  const empty = (): { inflow: number; outflow: number; count: number } => ({
+    inflow: 0,
+    outflow: 0,
+    count: 0,
+  });
+  const lines: Record<FinancialAccountSubject, { inflow: number; outflow: number; count: number }> =
+    {
+      'financial:public-debt': empty(),
+      'financial:lender-of-last-resort': empty(),
+      'financial:deposit-insurance': empty(),
+    };
+  let reclassified = 0;
+  for (const raw of facts) {
+    const fact = raw as {
+      readonly kind?: string;
+      readonly direction?: string;
+      readonly amount?: number;
+      readonly category?: string;
+      readonly reason?: string;
+      readonly accountId?: string;
+    };
+    if (fact.kind !== 'boundary-flow' || typeof fact.amount !== 'number') continue;
+    const subject = financialSubjectOf(fact);
+    if (subject === undefined) continue;
+    const line = lines[subject];
+    if (fact.direction === 'in') line.inflow += fact.amount;
+    else line.outflow += fact.amount;
+    line.count++;
+    if (fact.category === 'transfers') reclassified += fact.amount;
+  }
+  const done = (line: { inflow: number; outflow: number; count: number }) => ({
+    inflow: round(line.inflow),
+    outflow: round(line.outflow),
+    net: round(line.inflow - line.outflow),
+    count: line.count,
+  });
+  return {
+    subjects: {
+      'financial:public-debt': done(lines['financial:public-debt']),
+      'financial:lender-of-last-resort': done(lines['financial:lender-of-last-resort']),
+      'financial:deposit-insurance': done(lines['financial:deposit-insurance']),
+    },
+    reclassifiedFromTransfers: round(reclassified),
   };
 }

@@ -7,17 +7,19 @@
  */
 import {
   createTownObserver,
+  type BrainCostProvider,
   type BrainLayerProvider,
   type MoneyFlowProvider,
   type TownObserver,
 } from '@aivilization/worker/observation';
 
-export type { BrainLayerProvider, MoneyFlowProvider, TownObserver };
+export type { BrainCostProvider, BrainLayerProvider, MoneyFlowProvider, TownObserver };
 
 export function createLiveObserver(options: {
   readonly root: string;
   readonly moneyFlowProvider?: MoneyFlowProvider;
   readonly brainLayerProvider?: BrainLayerProvider;
+  readonly brainCostProvider?: BrainCostProvider;
 }): TownObserver {
   return createTownObserver(options);
 }

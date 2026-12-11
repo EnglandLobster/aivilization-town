@@ -1,7 +1,28 @@
-import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
+import type { OpenAgentBrainTiersPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { effectiveController } from '@aivilization/authority';
 import { enterpriseMayOperate } from '@aivilization/enterprise';
-import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from './types';
+import type { W4SignificantEventKind } from '@aivilization/world';
+import type {
+  OpenSocietyEffects,
+  OpenSocietyManifest,
+  OpenSocietyState,
+  ResidentRuntimeState,
+} from './types';
+import type { BrainTierAssignment } from './brainTier/contracts';
+import { BrainTierLedger } from './brainTier/ledger';
+import { replayBrainSignificance } from './brainTier/recompute';
+import {
+  healthBelowThreshold,
+  significantEventsOf,
+  type SignificantHit,
+} from './brainTier/significance';
+import {
+  brainTierOf,
+  brainTierSeats,
+  routedBrainTierOf,
+  wakesByHistoricalRule,
+  type BrainTierSeats,
+} from './brainTier/tier';
 import { MENTION } from './publicRegistries';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
 
@@ -359,4 +380,172 @@ export function withAddressedWakes(
       ...updated.values(),
     ],
   };
+}
+
+// --- heterogeneous-brain-v1: tiers decide only when a tier-C resident wakes (RFC W4 §4) ---------
+//
+// AC3: the runtime reaches `brainTier/` only through these functions; no world rule, reducer or
+// tool reads a tier. Without `brainTiers` in the policy every function below is the identity.
+
+/** The live brain-tier state of one open town: its policy and operator ledger. */
+export type BrainAttention = {
+  readonly policy: OpenAgentBrainTiersPolicy;
+  readonly ledger: BrainTierLedger;
+};
+
+/** Opens the operator ledger of a town whose policy carries `brainTiers`; else undefined. */
+export function openBrainAttention(input: {
+  readonly rootDir: string;
+  readonly manifest: OpenSocietyManifest;
+  readonly journalRevision: number;
+  readonly townStartAt: number;
+}): BrainAttention | undefined {
+  const policy = input.manifest.policy.brainTiers;
+  if (policy === undefined) return undefined;
+  const ledger = new BrainTierLedger({
+    rootDir: input.rootDir,
+    policy,
+    townStartAt: input.townStartAt,
+    journalRevision: input.journalRevision,
+    rebuild: () =>
+      input.journalRevision === 0
+        ? []
+        : replayBrainSignificance({
+            rootDir: input.rootDir,
+            manifest: input.manifest,
+            policy,
+            throughRevision: input.journalRevision,
+          }),
+  });
+  return { policy, ledger };
+}
+
+const BRAIN_DAY_MS = 86_400_000;
+/** Seat holders per committed state: one advance evaluates many residents on the same state. */
+const seatMemo = new WeakMap<OpenSocietyState, BrainTierSeats>();
+const seatsOn = (brain: BrainAttention, state: OpenSocietyState): BrainTierSeats => {
+  let seats = seatMemo.get(state);
+  if (seats === undefined) {
+    seats = brainTierSeats(state, brain.policy);
+    seatMemo.set(state, seats);
+  }
+  return seats;
+};
+
+/**
+ * The wake a finished opportunity plans, under the resident's tier: A and B keep `planned` (the
+ * historical rule); C sleeps on its own inertia until the daily check, one simulated day after the
+ * opportunity began, unless something wakes it earlier (an interrupt, a failed routine boundary,
+ * a promotion). The evaluation is recorded in the operator ledger.
+ */
+export function brainPlannedWakeAt(
+  brain: BrainAttention | undefined,
+  state: OpenSocietyState,
+  actorId: string,
+  planned: number,
+  turnStartedAt: number,
+): number {
+  if (brain === undefined) return planned;
+  const at = state.world.clock.now;
+  const assignment = brainTierOf({
+    residentId: actorId,
+    policy: brain.policy,
+    at,
+    state,
+    history: brain.ledger.history,
+    seats: seatsOn(brain, state),
+  });
+  brain.ledger.recordTier(assignment, state.revision, 'wake-rule');
+  return wakesByHistoricalRule(assignment.tier)
+    ? planned
+    : Math.max(planned, turnStartedAt + BRAIN_DAY_MS);
+}
+
+/** Whether a tier-C resident's activity end passes without a wake (their inertia carries on). */
+export function brainSuppressesActivityWake(
+  brain: BrainAttention | undefined,
+  state: OpenSocietyState,
+  actorId: string,
+  at: number,
+): boolean {
+  if (brain === undefined) return false;
+  const assignment = brainTierOf({
+    residentId: actorId,
+    policy: brain.policy,
+    at,
+    state,
+    history: brain.ledger.history,
+    seats: seatsOn(brain, state),
+  });
+  brain.ledger.recordTier(assignment, state.revision, 'wake-rule');
+  return !wakesByHistoricalRule(assignment.tier);
+}
+
+/** The significant events of a commit about to be journalled (read on the state before it). */
+export function brainSignificantHits(
+  brain: BrainAttention | undefined,
+  before: OpenSocietyState,
+  effects: OpenSocietyEffects,
+): readonly SignificantHit[] {
+  return brain === undefined ? [] : significantEventsOf({ before, effects, policy: brain.policy });
+}
+
+/**
+ * AC5: after commit `revision`, every resident last planned on tier C who was hit by a significant
+ * event (or, after a time advance, whose health fell below the threshold) and whose next wake lies
+ * beyond tier B's interrupt latency gets that wake brought forward to the latency. A resident in
+ * their own opportunity is left alone: finishing it plans the next wake on the new tier.
+ */
+export function brainPromotions(
+  brain: BrainAttention | undefined,
+  state: OpenSocietyState,
+  hits: readonly SignificantHit[],
+  input: { readonly revision: number; readonly afterAdvance: boolean },
+  quantumMs: number | undefined,
+): ResidentRuntimeState[] {
+  if (brain === undefined) return [];
+  brain.ledger.observeCommit(hits, input.revision, state.world.clock.now);
+  const at = state.world.clock.now;
+  const causes = new Map<string, W4SignificantEventKind>();
+  for (const hit of hits) if (!causes.has(hit.residentId)) causes.set(hit.residentId, hit.event);
+  if (input.afterAdvance)
+    for (const residentId of brain.ledger.residentsOnTier('C'))
+      if (!causes.has(residentId) && healthBelowThreshold(state, residentId, brain.policy))
+        causes.set(residentId, 'health-below-threshold');
+  const latest = at + brain.policy.tierBInterruptLatencyMs;
+  const bound = quantumMs === undefined ? latest : Math.floor(latest / quantumMs) * quantumMs;
+  const updated: ResidentRuntimeState[] = [];
+  for (const [residentId, event] of [...causes].sort(([x], [y]) => (x < y ? -1 : 1))) {
+    if (brain.ledger.tierOf(residentId) !== 'C') continue;
+    const resident = state.residents[residentId];
+    if (resident === undefined || resident.deceased || state.world.agents[residentId] === undefined)
+      continue;
+    if (resident.wakeReason === 'turn-active' || resident.nextWakeAt <= bound) continue;
+    const wakeAt = Math.max(at, bound);
+    updated.push({
+      ...resident,
+      nextWakeAt: wakeAt,
+      wakeReason: `interrupt:event:${event}`,
+    });
+    brain.ledger.recordPromotion({ residentId, event, at, wakeAt, revision: input.revision + 1 });
+  }
+  return updated;
+}
+
+/** A wake's routing assignment (the cap applies), recorded in the operator ledger. */
+export function brainRoutingAssignment(
+  brain: BrainAttention | undefined,
+  state: OpenSocietyState,
+  actorId: string,
+): BrainTierAssignment | undefined {
+  if (brain === undefined) return undefined;
+  const assignment = routedBrainTierOf({
+    residentId: actorId,
+    state,
+    policy: brain.policy,
+    at: state.world.clock.now,
+    history: brain.ledger.history,
+  });
+  if (assignment !== undefined) brain.ledger.recordTier(assignment, state.revision, 'routing');
+  return assignment;
 }

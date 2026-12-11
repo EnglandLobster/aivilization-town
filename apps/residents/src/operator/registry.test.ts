@@ -23,6 +23,7 @@ describe('operator command registry', () => {
     expect(names.sort()).toEqual(
       [
         'advance',
+        'brain-tiers',
         'call',
         'definition',
         'experiment',

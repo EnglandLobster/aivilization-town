@@ -1,5 +1,6 @@
 import type { OperatorCommand } from './command';
 import { advanceCommand } from './advance';
+import { brainTiersCommand } from './brainTiers';
 import { callCommand } from './call';
 import { definitionCommand } from './definition';
 import { experimentCommand } from './experiment';
@@ -43,6 +44,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   registerConstructionSiteCommand,
   definitionCommand,
   vitalityCommand,
+  brainTiersCommand,
 ];
 
 export function operatorCommand(name: string): OperatorCommand | undefined {

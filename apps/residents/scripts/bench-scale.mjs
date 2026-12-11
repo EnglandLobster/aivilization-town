@@ -24,6 +24,10 @@
 //     [--messages-per-day R] [--face-to-face-per-day R] [--orders-per-day R] (scripted social load)
 //     [--requests-per-wake N] (default: the Town G measured divisor; requests stay `extrapolated`)
 //     [--no-genesis] (skip the full replay from genesis) [--out FILE] [--label TEXT]
+//     [--engine w2a-s2|scale-engine-v2] (RFC W4 §10: which engine applies commits; same bytes)
+//     [--rss-abort-mb N] (abort, recorded as a failure, once resident memory passes N MB)
+//     [--w4-brain] (metro-v4: found with w4.brain: heterogeneous-brain-v1 + scale-engine-v2 terms)
+//     [--hours H] (simulate H hours instead of --days)
 //
 // Per simulated day it reports turn bookkeeping and invoke cost, the size of the in-memory state
 // (as snapshot JSON), the newest snapshot file and, with --expose-gc, the heap after a collection.
@@ -96,6 +100,15 @@ const { values } = parseArgs({
     label: { type: 'string' },
     // A definition-declared town bound (scale.capacity); absent keeps the v0 bound of 2,000.
     capacity: { type: 'string' },
+    engine: { type: 'string' },
+    'rss-abort-mb': { type: 'string' },
+    'w4-brain': { type: 'boolean', default: false },
+    hours: { type: 'string' },
+    // Start the clock at this simulated hour of the first day (e.g. 6 for an 06:00–12:00 window).
+    'start-hour': { type: 'string' },
+    // Stop the measured window early (gracefully, recorded as `stoppedEarly`) after this many wall
+    // seconds; progress lines go to stderr once a wall minute.
+    'max-wall-seconds': { type: 'string' },
   },
 });
 const count = Number(values.count);
@@ -103,12 +116,67 @@ let seededId = 0;
 const requestId = values['seeded-ids']
   ? () => `00000000-0000-4000-8000-${String(++seededId).padStart(12, '0')}`
   : randomUUID;
-const simDays = Number(values.days);
+const simDays = values.hours === undefined ? Number(values.days) : Number(values.hours) / 24;
+const engine = values.engine;
+if (engine !== undefined && engine !== 'w2a-s2' && engine !== 'scale-engine-v2')
+  throw new Error('--engine must be w2a-s2 or scale-engine-v2');
+const storage = engine === undefined ? undefined : { engine };
+const rssAbortMb =
+  values['rss-abort-mb'] === undefined ? undefined : Number(values['rss-abort-mb']);
 // A controlled run above the v0 bound must come from a definition that declares the capacity:
 // the manifest refuses the count otherwise (RFC W1 D15).
 const capacity = values.capacity === undefined ? undefined : Number(values.capacity);
-const definition =
-  capacity === undefined
+const metro = values.profile === 'metro-v4';
+// --w4-brain: the metro definition with block Ⅲ's terms mounted (the values of the content clause
+// `METRO_V4_BRAIN_TERMS`, which W4.F mounts on the canonical slice).
+const METRO_V4_BRAIN_TERMS = {
+  brainTiers: {
+    version: 'heterogeneous-brain-v1',
+    tierAShareCapBps: 1000,
+    significantEventWindowHours: 24,
+    tierCQuietDays: 3,
+    largeTradeShareBps: 2000,
+    healthThreshold: 30,
+    organisationSeatEmployees: 3,
+    tierBInterruptLatencyMinutes: 60,
+  },
+  scaleEngine: {
+    version: 'scale-engine-v2',
+    lineageInPlaceWrites: true,
+    prefetchPreCommitReads: true,
+    readOnlyPreviewOverlay: true,
+    wakeMinHeap: true,
+    partitionedPlaceIndex: true,
+    dueEntityCadences: true,
+  },
+};
+// The profile founds its own definition, so the terms are applied to the founded manifest the way
+// founding with them would: the policy's brainTiers and the manifest's scaleEnginePolicy.
+const withW4Brain = (manifest) => {
+  if (!values['w4-brain']) return manifest;
+  const t = METRO_V4_BRAIN_TERMS.brainTiers;
+  return {
+    ...manifest,
+    enabledW4Features: ['heterogeneous-brain-v1', 'scale-engine-v2'],
+    scaleEnginePolicy: METRO_V4_BRAIN_TERMS.scaleEngine,
+    policy: {
+      ...manifest.policy,
+      brainTiers: {
+        version: 'heterogeneous-brain-v1',
+        tierAShareCapBps: t.tierAShareCapBps,
+        significantEventWindowHours: t.significantEventWindowHours,
+        tierCQuietDays: t.tierCQuietDays,
+        tierBInterruptLatencyMs: t.tierBInterruptLatencyMinutes * 60_000,
+        largeTradeShareBps: t.largeTradeShareBps,
+        healthThreshold: t.healthThreshold,
+        organisationSeatEmployees: t.organisationSeatEmployees,
+      },
+    },
+  };
+};
+const definition = metro
+  ? undefined
+  : capacity === undefined
     ? undefined
     : {
         ...TOWN_DEFINITION_V0,
@@ -215,9 +283,9 @@ try {
   if (values['resident-memory']) policy.memory = RESIDENT_MEMORY_POLICY;
   if (values['addressed-wake'])
     policy.addressedWake = { version: 'resident-addressed-wake-v1', maxAddressees: 8 };
-  const manifest = { ...created, policy };
+  const manifest = withW4Brain({ ...created, policy });
   const openStart = performance.now();
-  let runtime = new OpenSocietyRuntime(root, manifest);
+  let runtime = new OpenSocietyRuntime(root, manifest, storage);
   const openMs = performance.now() - openStart;
   // Everyone in town now; newcomers join when they arrive.
   let ids = residentIds(runtime.state);
@@ -231,6 +299,19 @@ try {
         districtOf(id) === districtOf(runtime.state.world.agents[actorId].residenceLocationId),
     );
   const isSchool = (id) => manifest.initialWorld.locations[id]?.kind === 'education';
+  // --start-hour: move the clock to that hour of the first day before the measured window (one
+  // advance, nobody acting), so a short window can cover a morning peak. Reported, not timed.
+  let preRollMs = 0;
+  if (values['start-hour'] !== undefined) {
+    const preRollStart = performance.now();
+    const target = runtime.state.world.clock.now + Number(values['start-hour']) * 3_600_000;
+    while (runtime.state.world.clock.now < target) {
+      const step = Math.min(target - runtime.state.world.clock.now, 3_600_000);
+      const advanced = runtime.advanceTime(step, requestId());
+      if (!advanced.ok) throw new Error(advanced.error);
+    }
+    preRollMs = performance.now() - preRollStart;
+  }
   const start = runtime.state.world.clock.now;
   const end = start + simDays * 86_400_000;
   const spent = { invoke: 0, advance: 0, begin: 0, finish: 0, context: 0 };
@@ -280,6 +361,18 @@ try {
     const usage = process.memoryUsage();
     peak.heapMB = Math.max(peak.heapMB, usage.heapUsed / 1e6);
     peak.rssMB = Math.max(peak.rssMB, usage.rss / 1e6);
+    // RFC W4 §10 safety line: stop on our own before the host is at risk; recorded as a failure.
+    if (rssAbortMb !== undefined && usage.rss / 1e6 > rssAbortMb) {
+      console.error(
+        JSON.stringify({
+          aborted: 'rss-abort',
+          rssMB: Math.round(usage.rss / 1e6),
+          limitMB: rssAbortMb,
+          simulationTime: runtime.state.world.clock.now,
+        }),
+      );
+      process.exit(3);
+    }
   };
   const dayOf = (now) => {
     const index = Math.floor((now - start) / 86_400_000);
@@ -426,7 +519,29 @@ try {
   const wakeReasons = [];
   const rounds = { count: 0, due: 0, maxDue: 0 };
   const wallStart = performance.now();
+  const maxWallMs =
+    values['max-wall-seconds'] === undefined ? Infinity : Number(values['max-wall-seconds']) * 1000;
+  let stoppedEarly = false;
+  let lastProgress = performance.now();
   while (runtime.state.world.clock.now < end) {
+    if (performance.now() - lastProgress > 60_000) {
+      lastProgress = performance.now();
+      const usage = process.memoryUsage();
+      console.error(
+        JSON.stringify({
+          progress: true,
+          wallSeconds: Math.round((performance.now() - wallStart) / 1000),
+          simulatedHours: round((runtime.state.world.clock.now - start) / 3_600_000),
+          commits: commitStats.commits,
+          rssMB: Math.round(usage.rss / 1e6),
+          heapMB: Math.round(usage.heapUsed / 1e6),
+        }),
+      );
+    }
+    if (performance.now() - wallStart > maxWallMs) {
+      stoppedEarly = true;
+      break;
+    }
     const plan = planResidentRound(runtime.state, runtime.manifest.policy, concurrency);
     if (plan.kind === 'idle') break;
     if (plan.kind === 'advance') {
@@ -568,7 +683,7 @@ try {
   const everLived = ids.length;
   const populationForRates = Object.keys(runtime.state.world.agents).length || count;
   const snapshotStart = performance.now();
-  runtime = new OpenSocietyRuntime(root);
+  runtime = new OpenSocietyRuntime(root, undefined, storage);
   const reopenMs = performance.now() - snapshotStart;
   // Commits replayed after the newest snapshot: what the reopen time is mostly made of.
   const openedFromSnapshot = runtime.journal.openedFromSnapshot;
@@ -582,7 +697,7 @@ try {
   if (!values['no-genesis']) {
     rmSync(join(root, 'journal-snapshots'), { recursive: true, force: true });
     const genesisStart = performance.now();
-    runtime = new OpenSocietyRuntime(root);
+    runtime = new OpenSocietyRuntime(root, undefined, storage);
     const genesisMs = performance.now() - genesisStart;
     genesisReplay = {
       ms: round(genesisMs),
@@ -676,6 +791,12 @@ try {
       concurrency,
       machine: machine(),
       generatedBy: 'apps/residents/scripts/bench-scale.mjs',
+      engine: runtime?.journal?.engine ?? engine ?? 'manifest',
+      ...(stoppedEarly ? { stoppedEarly: true, maxWallSeconds: maxWallMs / 1000 } : {}),
+      ...(values['start-hour'] === undefined
+        ? {}
+        : { startHour: Number(values['start-hour']), preRollSeconds: round(preRollMs / 1000) }),
+      ...(values.hours === undefined ? {} : { simulatedHours: Number(values.hours) }),
       evidence: SCALE_BENCH_EVIDENCE,
     },
     brain,

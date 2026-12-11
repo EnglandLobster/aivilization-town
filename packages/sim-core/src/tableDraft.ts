@@ -40,7 +40,29 @@ export type ProjectionDraft = {
   readonly copies: WeakMap<object, Record<string, unknown>>;
   /** Every table object this draft made writable. */
   readonly owned: WeakSet<object>;
+  /**
+   * `scale-engine-v2` E1 (RFC W4 §10): a commit lineage's tables, owned across commits. A table of
+   * one of `keys` that the lineage made (by an earlier commit's first copy) is written in place;
+   * a first copy of such a table joins the lineage. Absent: every draft copies on first write.
+   */
+  readonly lineage?: LineageTables;
 };
+
+/**
+ * The tables one chain of committed states owns across commits (E1). Only the journal holds one,
+ * for the chain it commits or replays in order; a state it has superseded shares these tables with
+ * the newer state, so a reader must read the journal's current state, never a superseded one.
+ */
+export type LineageTables = {
+  readonly owned: WeakSet<object>;
+  /** The slice names written in place (the hot per-resident tables). */
+  readonly keys: ReadonlySet<string>;
+};
+
+/** A new lineage table set for `keys`. */
+export function createLineageTables(keys: readonly string[]): LineageTables {
+  return { owned: new WeakSet(), keys: new Set(keys) };
+}
 
 const stack: ProjectionDraft[] = [];
 const writableStack: WeakSet<object>[] = [];
@@ -61,8 +83,13 @@ function writableInPlace<T extends object>(table: T): T {
 }
 
 /** A new, inactive draft. `withProjectionDraft` makes it the one writers see. */
-export function createProjectionDraft(): ProjectionDraft {
-  return { tables: new Map(), copies: new WeakMap(), owned: new WeakSet() };
+export function createProjectionDraft(lineage?: LineageTables): ProjectionDraft {
+  return {
+    tables: new Map(),
+    copies: new WeakMap(),
+    owned: new WeakSet(),
+    ...(lineage === undefined ? {} : { lineage }),
+  };
 }
 
 /** Opens a commit's draft. Nested commits get their own draft and restore the outer. */
@@ -145,6 +172,13 @@ export function cowRecord<T>(key: string, source: Readonly<Record<string, T>>): 
   const draft = stack.at(-1);
   if (draft === undefined) return { ...source };
   if (draft.owned.has(source)) return writableInPlace(source as Record<string, T>);
+  // E1: a lineage table of an in-place slice is written in place across commits.
+  const lineage =
+    draft.lineage !== undefined && draft.lineage.keys.has(key) ? draft.lineage : undefined;
+  if (lineage?.owned.has(source)) {
+    draft.tables.set(key, source);
+    return writableInPlace(source as Record<string, T>);
+  }
   const cached = draft.copies.get(source) as Record<string, T> | undefined;
   if (cached !== undefined) {
     draft.tables.set(key, cached);
@@ -156,6 +190,7 @@ export function cowRecord<T>(key: string, source: Readonly<Record<string, T>>): 
   draft.tables.set(key, copy);
   // A linear advance (`withWritableTables`) keeps the copy for its later steps as well.
   owned?.add(copy);
+  lineage?.owned.add(copy);
   return copy;
 }
 

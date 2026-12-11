@@ -47,6 +47,11 @@ export type BrainTierTerms = {
   readonly healthThreshold: number;
   /** Employees from which a controller holds an organisational seat (3). */
   readonly organisationSeatEmployees: number;
+  /**
+   * Block Ⅲ (optional, appended): tier B's interrupt latency in simulated minutes, the bound AC5
+   * holds a promoted tier-C resident's next wake to. Absent: 60.
+   */
+  readonly tierBInterruptLatencyMinutes?: number;
 };
 
 /** `w4.scaleEngine`: the engine optimisations E1–E6, each byte-neutral. */
@@ -98,6 +103,12 @@ export function assertW4BrainTerms(terms: W4BrainTerms): void {
       if (!isPositiveInteger(value)) throw new Error(`brainTiers:${field}`);
     if (typeof tiers.healthThreshold !== 'number' || !(tiers.healthThreshold >= 0))
       throw new Error('brainTiers:health');
+    if (
+      tiers.tierBInterruptLatencyMinutes !== undefined &&
+      (!isPositiveInteger(tiers.tierBInterruptLatencyMinutes) ||
+        tiers.tierBInterruptLatencyMinutes > 24 * 60)
+    )
+      throw new Error('brainTiers:latency');
   }
   if (terms.scaleEngine !== undefined) {
     const engine = terms.scaleEngine;

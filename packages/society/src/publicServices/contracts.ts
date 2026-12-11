@@ -26,6 +26,16 @@ export const PUBLIC_SERVICE_REFUSALS = [
   'service:no-seat',
   'service:no-staff-on-shift',
   'service:no-consumables',
+  // Block Ⅱ (append-only).
+  'service:unknown-tier',
+  'service:wrong-place',
+  'service:not-qualified-staff',
+  'service:patient-not-present',
+  'service:already-admitted',
+  'service:not-admitted',
+  'service:already-enrolled',
+  'service:cannot-pay',
+  'service:referral-used',
 ] as const;
 export type PublicServiceRefusal = (typeof PUBLIC_SERVICE_REFUSALS)[number];
 
@@ -46,6 +56,15 @@ export type PublicServiceTier = {
   /** Optional wiring to existing mechanisms (D11). */
   readonly skillTier?: string;
   readonly researchTrials?: true;
+  /**
+   * Block Ⅱ (append-only): seats per facility of this tier (beds, desks). Absent: the place's own
+   * spatial capacity is the seat count.
+   */
+  readonly seats?: number;
+  /** Block Ⅱ (append-only), `schooling`: days of study before the level is complete. */
+  readonly programDays?: number;
+  /** Block Ⅱ (append-only), `care`: health one admission restores, with its consumables used. */
+  readonly healthRestore?: number;
 };
 
 /** `w4.publicServices`. */
@@ -124,6 +143,15 @@ export function assertTieredPublicServicesTerms(terms: TieredPublicServicesTerms
       throw new Error(`invalid-tiered-services-terms:referral-line${at}`);
     if (tier.completionOfTierId !== undefined && tier.line !== 'schooling')
       throw new Error(`invalid-tiered-services-terms:completion-line${at}`);
+    if (tier.seats !== undefined && (!Number.isSafeInteger(tier.seats) || tier.seats < 1))
+      throw new Error(`invalid-tiered-services-terms:seats${at}`);
+    if (
+      tier.programDays !== undefined &&
+      (tier.line !== 'schooling' || !Number.isSafeInteger(tier.programDays) || tier.programDays < 1)
+    )
+      throw new Error(`invalid-tiered-services-terms:program${at}`);
+    if (tier.healthRestore !== undefined && (tier.line !== 'care' || !isAmount(tier.healthRestore)))
+      throw new Error(`invalid-tiered-services-terms:restore${at}`);
   }
   for (const tier of terms.tiers) {
     const from = tier.referralFromTierId ?? tier.completionOfTierId;

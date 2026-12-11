@@ -29,6 +29,10 @@ export type TaxPaidPayload = {
   readonly amount: number;
   readonly transaction: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅱ (append-only): the fiscal month the revenue counts in (cash basis; absent: `period`). */
+  readonly revenuePeriod?: string;
+  /** Block Ⅱ (append-only): `voluntary` (tax.pay) or `withheld` (statutory withholding). */
+  readonly collection?: 'voluntary' | 'withheld';
 };
 /** A withholding shortfall: a default fact that ranks in the insolvency tax tier (D10). */
 export type TaxArrearsRecordedPayload = {
@@ -65,6 +69,10 @@ export type ServiceAdmittedPayload = {
   readonly consumables: readonly StockLine[];
   readonly transaction?: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅱ (append-only): whose stock the consumables leave (the operator or the staff member). */
+  readonly consumablesHolderId?: string;
+  /** Block Ⅱ (append-only): the health the admission restores (the tier's own parameter). */
+  readonly healthRestore?: number;
 };
 export type ServiceDischargedPayload = {
   readonly episodeId: string;
@@ -136,6 +144,10 @@ export type DistrictActRecordedPayload = {
   readonly subjectId?: string;
   readonly detail?: string;
   readonly at: number;
+  /** Block Ⅱ (append-only): what the act paid out of the office budget, and to whom. */
+  readonly cost?: number;
+  readonly payeeId?: string;
+  readonly transaction?: AccountingTransaction;
 };
 
 /** The 16 metro types, frozen (RFC W4 §5). */

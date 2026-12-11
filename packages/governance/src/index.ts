@@ -27,3 +27,7 @@ export * from './publicDebt/ledger';
 // contract gains `property-holding` and the optional component `scope` in place (append-only).
 export * from './fiscal/contracts';
 export * from './districtAdministration/contracts';
+
+// W4 block Ⅱ: the fiscal ledger's decisions and fold, and the district office's decisions.
+export * from './fiscal/ledger';
+export * from './districtAdministration/office';

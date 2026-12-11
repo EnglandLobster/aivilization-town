@@ -29,6 +29,12 @@ export const DISTRICT_ADMINISTRATION_REFUSALS = [
   'district:no-tax-power',
   'district:not-an-office-holder',
   'district:budget-exhausted',
+  // Block Ⅱ (append-only).
+  'district:unknown-act',
+  'district:act-not-granted',
+  'district:already-appropriated',
+  'district:payee-and-amount',
+  'district:unknown-payee',
 ] as const;
 export type DistrictAdministrationRefusal = (typeof DISTRICT_ADMINISTRATION_REFUSALS)[number];
 
@@ -40,6 +46,8 @@ export type DistrictOfficeTerms = {
   readonly districtId: string;
   readonly acts: readonly DistrictOfficeAct[];
   readonly seats: number;
+  /** Block Ⅱ (append-only): the opening holders; each must live in the district (HL3). */
+  readonly openingHolderIds?: readonly string[];
 };
 
 /** `w4.districtAdmin`. */
@@ -90,5 +98,12 @@ export function assertDistrictAdministrationTerms(terms: DistrictAdministrationT
       throw new Error(`invalid-district-administration-terms:acts:${office.officeId}`);
     if (!Number.isSafeInteger(office.seats) || office.seats < 1)
       throw new Error(`invalid-district-administration-terms:seats:${office.officeId}`);
+    if (
+      office.openingHolderIds !== undefined &&
+      (!isList(office.openingHolderIds) ||
+        !office.openingHolderIds.every(isName) ||
+        office.openingHolderIds.length > office.seats)
+    )
+      throw new Error(`invalid-district-administration-terms:holders:${office.officeId}`);
   }
 }

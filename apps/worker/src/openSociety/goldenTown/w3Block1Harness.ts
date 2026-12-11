@@ -248,6 +248,7 @@ export function scriptRunner(manifest: OpenSocietyManifest) {
     get state() {
       return state;
     },
+    manifest,
     genesis,
     commits,
     gaps,

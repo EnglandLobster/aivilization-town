@@ -119,7 +119,7 @@ function withValue(root: unknown, path: readonly (string | number)[], next: unkn
   if (path.length === 0) return next;
   const [head, ...rest] = path;
   if (Array.isArray(root)) {
-    const copy = [...root];
+    const copy: unknown[] = [...(root as unknown[])];
     copy[head as number] = withValue(copy[head as number], rest, next);
     return copy;
   }
@@ -176,4 +176,71 @@ export function sweepW3RecordValidators(
       }
   }
   return { matched, crashes };
+}
+
+/** One W3 operation call: the runtime's unified dispatch over a fixed committed state. */
+export type W3OperationCall = (
+  actorId: string,
+  operation: string,
+  payload: Record<string, unknown>,
+) => { readonly kind: string; readonly reason?: string } | undefined;
+
+/**
+ * Call every operation with payloads mixing real committed ids and wrong values, as every actor.
+ * Returns the throws (must be empty) and the distinct refusal names seen.
+ */
+export function sweepW3Operations(input: {
+  readonly operations: readonly { readonly name: string; readonly payload?: string }[];
+  readonly actors: readonly string[];
+  readonly ids: readonly string[];
+  readonly call: W3OperationCall;
+}): {
+  readonly throws: readonly string[];
+  readonly reasons: ReadonlySet<string>;
+  readonly calls: number;
+} {
+  const values: unknown[] = [
+    ...input.ids,
+    0,
+    -5,
+    1,
+    250,
+    1e9,
+    2.5,
+    true,
+    false,
+    [],
+    [input.ids[0]],
+  ];
+  const throws: string[] = [];
+  const reasons = new Set<string>();
+  let calls = 0;
+  for (const operation of input.operations) {
+    const fields = [...(operation.payload ?? '').matchAll(/"([A-Za-z]+)"\??:/gu)].map(
+      (match) => match[1]!,
+    );
+    const base = Object.fromEntries(
+      fields.map((field, index) => [field, input.ids[index % input.ids.length]]),
+    );
+    const payloads: Record<string, unknown>[] = [base];
+    for (const field of fields)
+      for (const value of values) payloads.push({ ...base, [field]: value });
+    for (const actorId of input.actors)
+      for (const payload of payloads) {
+        calls += 1;
+        try {
+          const outcome = input.call(actorId, operation.name, payload);
+          if (outcome?.kind === 'refused') {
+            if ((outcome.reason ?? '').length === 0)
+              throws.push(`${operation.name}: unnamed refusal`);
+            reasons.add(outcome.reason!);
+          }
+        } catch (error) {
+          throws.push(
+            `${operation.name}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+  }
+  return { throws, reasons, calls };
 }

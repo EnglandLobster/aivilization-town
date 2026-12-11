@@ -31,7 +31,9 @@ import {
 } from '@aivilization/world';
 import { DAY, moneyGap, openingManifest, replayFromGenesis, scriptRunner } from './w3Block1Harness';
 import type { OpenSocietyManifest } from '../types';
-import { sweepW3RecordValidators } from './w3ContractSweep';
+import { sweepW3Operations, sweepW3RecordValidators } from './w3ContractSweep';
+import { runW3FeatureOperation } from '../w3FeatureOperations';
+import { W3_FEATURE_OPERATIONS } from '../w3OperationCatalog';
 
 const SEED = 'w3f-cross-block';
 const WORKSHOP = 'w3f-workshop';
@@ -471,7 +473,7 @@ function runScript() {
     .filter((event) => event.type === 'PublicDebtPaymentMade');
   trace['coupons'] = coupons.length;
 
-  return { town, trace };
+  return { town, trace, roles };
 }
 
 describe('W3.F cross-block end to end on county-town-2024-v3', () => {
@@ -479,7 +481,7 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
     'insolvency with real property, mortgage enforcement, bonds to construction; replay is identical',
     { timeout: 240_000 },
     () => {
-      const { town, trace } = runScript();
+      const { town, trace, roles } = runScript();
       expect(town.gaps.every((gap) => Math.abs(gap) < 1e-6)).toBe(true);
       const replayed = replayFromGenesis(town.genesis, town.commits);
       expect(canonicalJsonDigest(replayed)).toBe(canonicalJsonDigest(town.state));
@@ -490,6 +492,46 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
       );
       expect(sweep.crashes).toEqual([]);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(10);
+      // Every operation, called by every role with real committed ids and wrong values on the
+      // final state, refuses by name or reads or commits; nothing throws, nothing is mutated.
+      const state = town.state;
+      const before = canonicalJsonDigest(state.world);
+      const institutions = readW3InstitutionState(state.world)!;
+      const props = readW3PropertyProjection(state.world)!;
+      const ids = [
+        ...Object.keys(institutions.insolvency ?? {}),
+        ...Object.keys(institutions.auctions ?? {}),
+        ...Object.keys(institutions.custody ?? {}),
+        ...Object.keys(institutions.claims?.entries ?? {}),
+        ...Object.keys(props.mortgages?.mortgages ?? {}),
+        ...Object.keys(props.property?.records ?? {}),
+        ...Object.keys(props.permits?.permits ?? {}),
+        WORKSHOP,
+        LODGE,
+        CENTRE,
+        EAST,
+        'old-brick',
+        ...Object.values(roles).flat(),
+      ];
+      const actors = [roles.judge, roles.mayor, roles.admin, roles.builder, roles.lender];
+      const operations = sweepW3Operations({
+        operations: W3_FEATURE_OPERATIONS,
+        actors,
+        ids,
+        call: (actorId, operation, payload) =>
+          runW3FeatureOperation(operation, {
+            state,
+            manifest: town.manifest,
+            definition: town.definition,
+            actorId,
+            requestId: `sweep-${operation}`,
+            payload,
+          }),
+      });
+      expect(operations.throws).toEqual([]);
+      expect(operations.calls).toBeGreaterThan(20_000);
+      expect(operations.reasons.size).toBeGreaterThan(150);
+      expect(canonicalJsonDigest(state.world)).toBe(before);
       expect(trace['construction']).toBeDefined();
       expect(trace['coupons'] as number).toBeGreaterThan(0);
     },

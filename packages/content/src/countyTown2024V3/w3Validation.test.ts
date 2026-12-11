@@ -45,7 +45,7 @@ function withValue(root: Json, path: readonly (string | number)[], next: Json): 
   if (path.length === 0) return next;
   const [head, ...rest] = path;
   if (Array.isArray(root)) {
-    const copy = [...root];
+    const copy: Json[] = [...(root as Json[])];
     copy[head as number] = withValue(copy[head as number], rest, next);
     return copy;
   }
@@ -86,7 +86,7 @@ describe('W3 clause validators', () => {
       expect(refused).toBeGreaterThan(calls / 3);
       // Whole clauses that are not objects are refused by the part's own name.
       for (const key of Object.keys(w3 as object))
-        expect(() => assertW3Terms({ ...(w3 as object), [key]: 7 } as never), key).toThrow(
+        expect(() => assertW3Terms({ ...(w3 as object), [key]: 7 }), key).toThrow(
           /^invalid-w3-terms:/,
         );
       expect(() => assertW3Terms({ ...(w3 as object), surprise: {} } as never)).toThrow(

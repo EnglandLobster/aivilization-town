@@ -31,7 +31,7 @@ import {
 } from '@aivilization/world';
 import { DAY, moneyGap, openingManifest, replayFromGenesis, scriptRunner } from './w3Block1Harness';
 import type { OpenSocietyManifest } from '../types';
-import { sweepW3Operations, sweepW3RecordValidators } from './w3ContractSweep';
+import { sweepW3Operations, sweepW3RecordValidators, sweepW3Translators } from './w3ContractSweep';
 import { runW3FeatureOperation } from '../w3FeatureOperations';
 import { W3_FEATURE_OPERATIONS } from '../w3OperationCatalog';
 
@@ -491,6 +491,9 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
         town.commits.flatMap((commit) => (commit.worldEvents ?? []).map((event) => event.payload)),
       );
       expect(sweep.crashes).toEqual([]);
+      const read = sweepW3Translators(town.commits.flatMap((commit) => commit.worldEvents ?? []));
+      expect(read.throws).toEqual([]);
+      expect(read.types).toBeGreaterThanOrEqual(15);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(10);
       // Every operation, called by every role with real committed ids and wrong values on the
       // final state, refuses by name or reads or commits; nothing throws, nothing is mutated.

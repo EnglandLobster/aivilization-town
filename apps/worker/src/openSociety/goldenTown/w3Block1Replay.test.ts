@@ -34,7 +34,7 @@ import { W3_INSTITUTION_OPERATION_NAMES } from '../w3InstitutionOperations';
 import { translateW3InstitutionFact } from '../observation/facts/w3Institution';
 import { DAY, moneyGap, openingManifest, replayFromGenesis, scriptRunner } from './w3Block1Harness';
 import { w3CountyFixture } from './w3CountyFixture';
-import { sweepW3RecordValidators } from './w3ContractSweep';
+import { sweepW3RecordValidators, sweepW3Translators } from './w3ContractSweep';
 
 const SEED = 'w3-block1-golden';
 const NOODLE = 'w3b1-noodle-shop';
@@ -957,6 +957,9 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
       run.town.commits.flatMap((commit) => (commit.worldEvents ?? []).map((e) => e.payload)),
     );
     expect(sweep.crashes).toEqual([]);
+    const translators = sweepW3Translators(run.town.commits.flatMap((c) => c.worldEvents ?? []));
+    expect(translators.throws).toEqual([]);
+    expect(translators.types).toBeGreaterThanOrEqual(15);
     expect(sweep.matched.length).toBeGreaterThanOrEqual(8);
     expect(canonicalJsonDigest(replayed.world)).toBe(canonicalJsonDigest(run.town.state.world));
     expect(canonicalJsonDigest(replayed)).toBe(canonicalJsonDigest(run.town.state));

@@ -51,6 +51,7 @@ import {
   assertPropertyTransfer,
 } from '@aivilization/premises';
 import { assertMigrantAccess, assertNaturalizationClaim } from '@aivilization/society';
+import { translateW3Fact } from '../observation/facts/w3';
 
 type Validator = (value: never) => void;
 
@@ -251,4 +252,36 @@ export function sweepW3Operations(input: {
       }
   }
   return { throws, reasons, calls };
+}
+
+/**
+ * The v5 read side never throws on a malformed committed payload: every W3 event (two per type)
+ * has each field removed or nulled in turn, and its block translator must still recognize it.
+ */
+export function sweepW3Translators(
+  events: readonly { readonly type: string; readonly payload: unknown }[],
+): { readonly throws: readonly string[]; readonly types: number } {
+  const perType = new Map<string, number>();
+  const throws: string[] = [];
+  for (const event of events) {
+    const seen = perType.get(event.type) ?? 0;
+    const probe = translateW3Fact({ type: event.type, payload: {}, at: 0, eventIndex: 0 });
+    if (probe === undefined || seen >= 2) continue;
+    perType.set(event.type, seen + 1);
+    for (const path of paths(event.payload))
+      for (const bad of [undefined, null, 'x', -1]) {
+        try {
+          const result = translateW3Fact({
+            type: event.type,
+            payload: withValue(event.payload, path, bad) as Record<string, unknown>,
+            at: 1,
+            eventIndex: 0,
+          });
+          if (result?.recognized !== true) throws.push(`${event.type}: not recognized`);
+        } catch (error) {
+          throws.push(`${event.type}@${path.join('.')}: ${String(error)}`);
+        }
+      }
+  }
+  return { throws, types: perType.size };
 }

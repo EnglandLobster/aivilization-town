@@ -39,7 +39,11 @@ import { readCityLedgerFamily, transactionsOf } from './cityState';
 import { advanceW3CityCadences } from './cadences';
 import { foundW3CityWorldSlices, w3CityFoundingInput } from './founding';
 import { enabledW3FeaturesOfDefinition } from '../w3FeatureSelection';
-import { sweepW3Operations, sweepW3RecordValidators } from '../goldenTown/w3ContractSweep';
+import {
+  sweepW3Operations,
+  sweepW3RecordValidators,
+  sweepW3Translators,
+} from '../goldenTown/w3ContractSweep';
 import { W3_FEATURE_OPERATIONS } from '../w3OperationCatalog';
 
 const CITY_KEYS = [
@@ -595,7 +599,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         ];
         const swept = sweepW3Operations({
           operations: W3_FEATURE_OPERATIONS.filter((entry) =>
-            (W3_CITY_OPERATION_NAMES as readonly string[]).includes(entry.name),
+            W3_CITY_OPERATION_NAMES.includes(entry.name),
           ),
           actors: [shipper, carrier, employer, m1],
           ids,
@@ -620,6 +624,9 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       // W3.F: every record a W3 validator accepts here survives a one-field corruption sweep.
       const sweep = sweepW3RecordValidators(events.map((event) => event.payload));
       expect(sweep.crashes).toEqual([]);
+      const translators = sweepW3Translators(events);
+      expect(translators.throws).toEqual([]);
+      expect(translators.types).toBeGreaterThanOrEqual(8);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(3);
       // Encounters are real facts from the bounded look at shared places.
       const encounters = events.filter((event) => event.type === 'EncounterRecorded');

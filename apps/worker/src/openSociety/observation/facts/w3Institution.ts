@@ -336,7 +336,7 @@ export function translateW3InstitutionFact(input: W3TranslateInput): W3Translate
       break;
     case 'LedgerEntryCommitted': {
       const entry = rec(p['entry']);
-      const lines = Array.isArray(entry['lines']) ? (entry['lines'] as Payload[]) : [];
+      const lines = Array.isArray(entry['lines']) ? (entry['lines'] as unknown[]).map(rec) : [];
       push({
         kind: 'ledger-entry',
         entityId: str(entry['enterpriseId']),

@@ -55,7 +55,7 @@ import {
   W3_PROPERTY_OPERATION_NAMES,
 } from '../w3PropertyOperations';
 import { w3CountyFixture } from './w3CountyFixture';
-import { sweepW3RecordValidators } from './w3ContractSweep';
+import { sweepW3RecordValidators, sweepW3Translators } from './w3ContractSweep';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -859,6 +859,9 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
       // W3.F: every record a W3 validator accepts here survives a one-field corruption sweep.
       const sweep = sweepW3RecordValidators(run.events.map((event) => event.payload));
       expect(sweep.crashes).toEqual([]);
+      const read = sweepW3Translators(run.events);
+      expect(read.throws).toEqual([]);
+      expect(read.types).toBeGreaterThanOrEqual(8);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(8);
     },
   );

@@ -1,10 +1,47 @@
 /**
- * W5 block Ⅱ's custody contribution (RFC W5 §4, §6 S12): travel cash and people in journey, folded from the
- * civilization ledger. Block Ⅱ owns this file. Wave 0 contributes nothing.
+ * W5 block Ⅱ's custody contribution (RFC W5 §4 CV1/CV4, §6 S12): travel cash and people in
+ * journey, folded from the civilization ledger alone.
+ *
+ * A journey is in custody from its departure (the envelope is carried by the departure fact) until
+ * its `deliverAt`: on delivery the cash is either credited at the destination or, when the arrival
+ * is refused, carried on by the return journey's own envelope (same cash, a later `deliverAt`). So
+ * at an instant `at`, custody is exactly the `migration.journey` envelopes sent at or before `at`
+ * and not yet delivered. `custodyOf` reads that at the latest epoch checkpoint of the view;
+ * `migrationCustodyAt` takes the instant explicitly (the coordinator computes a checkpoint's custody
+ * before the checkpoint record exists).
  */
-import { EMPTY_CIV_CUSTODY } from '@aivilization/sim-core';
-import type { CivCustodyContributionPort } from '@aivilization/world';
+import {
+  EMPTY_CIV_CUSTODY,
+  type CivCustodySnapshot,
+  type CivLedgerRecord,
+} from '@aivilization/sim-core';
+import type { CivCustodyContributionPort, CivLedgerView } from '@aivilization/world';
+
+type JourneyPayload = {
+  readonly journey?: { readonly actorId?: string; readonly cashCents?: number };
+};
+
+export function migrationCustodyAt(
+  records: readonly CivLedgerRecord[],
+  at: number,
+): CivCustodySnapshot {
+  let travelCents = 0;
+  const inJourney: string[] = [];
+  for (const record of records) {
+    if (record.kind !== 'envelope') continue;
+    const envelope = record.envelope;
+    if (envelope.kind !== 'migration.journey') continue;
+    if (envelope.sentAt > at || envelope.deliverAt <= at) continue;
+    const journey = (envelope.payload as JourneyPayload).journey;
+    travelCents += journey?.cashCents ?? 0;
+    if (journey?.actorId !== undefined) inJourney.push(journey.actorId);
+  }
+  return { ...EMPTY_CIV_CUSTODY, travelCents, inJourney: inJourney.sort() };
+}
 
 export const MIGRATION_CUSTODY: CivCustodyContributionPort = {
-  custodyOf: () => EMPTY_CIV_CUSTODY,
+  custodyOf: (ledger: CivLedgerView) => {
+    const last = [...ledger.records].reverse().find((record) => record.kind === 'epoch');
+    return last === undefined ? EMPTY_CIV_CUSTODY : migrationCustodyAt(ledger.records, last.endsAt);
+  },
 };

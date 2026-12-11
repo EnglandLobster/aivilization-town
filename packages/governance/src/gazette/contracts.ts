@@ -33,3 +33,6 @@ export type TownGazette = {
   /** Only fields with a published value; absence is `no-data`, never zero. */
   readonly values: Readonly<Partial<Record<GazetteField, number>>>;
 };
+
+// Block Ⅱ's pure builder lives beside this file.
+export * from './builder';

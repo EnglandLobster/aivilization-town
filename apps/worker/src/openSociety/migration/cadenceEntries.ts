@@ -1,10 +1,14 @@
 /**
- * W5 block Ⅱ's cadence entries (RFC W5 §6 节拍). Block Ⅱ owns this file: it implements the daily
- * gazette (built from published statistics at 00:00 and sent to every neighbour) and flips
- * `implemented`. Wave 0 registers the slot and produces nothing.
+ * W5 block Ⅱ's cadence entries (RFC W5 §6 节拍): the daily gazette. At the definition's publish
+ * minute each civilization day, the town builds its gazette from what it has already published
+ * (`gazetteValues.ts`) and sends one `gazette.issue` envelope to every neighbour, in one fact. A
+ * time advance that crosses several publish instants publishes once, for the day it ends in, at the
+ * instant it ends; a day already published is never published again.
  */
+import { civDayOf, readCivMigration, townGazettePublishedEvent } from '@aivilization/world';
 import type { WorldEvent } from '@aivilization/world';
 import type { DomainCadenceEntry, DomainCadenceInput } from '../cadences/registry';
+import { publishedGazetteValues } from './gazetteValues';
 
 export const MIGRATION_CADENCE_ENTRIES: readonly DomainCadenceEntry[] = [
   {
@@ -14,11 +18,33 @@ export const MIGRATION_CADENCE_ENTRIES: readonly DomainCadenceEntry[] = [
     period: 'day',
     atMinute: 0,
     description: "Publish today's gazette from public statistics and send it to every neighbour.",
-    implemented: false,
+    implemented: true,
   },
 ];
 
 export function advanceMigrationCadences(input: DomainCadenceInput): readonly WorldEvent[] {
-  void input;
-  return [];
+  const slice = readCivMigration(input.state.world);
+  const federation = slice?.federation;
+  const clause = input.manifest.townDefinition?.civ?.migration?.gazette;
+  if (federation === undefined || slice?.enabled?.gazette !== true || clause === undefined)
+    return [];
+  const day = civDayOf(federation, input.now);
+  const minuteMs = federation.dayLengthMs / 1440;
+  const publishAt =
+    federation.startsAt + day * federation.dayLengthMs + clause.publishMinute * minuteMs;
+  // Once per day: at the first step that reaches the publish instant (`townGazettePublishedEvent`
+  // returns nothing for a day already published).
+  if (publishAt > input.now || slice.gazettes.published[String(day)] !== undefined) return [];
+  const event = townGazettePublishedEvent({
+    projection: input.state.world,
+    federation,
+    simulationId: input.manifest.simulationId,
+    requestId: `${input.requestId}-gazette`,
+    nextSequence: input.state.worldSequence + 1,
+    published: publishedGazetteValues({
+      state: input.state,
+      definition: input.manifest.townDefinition,
+    }),
+  });
+  return event === undefined ? [] : [event];
 }

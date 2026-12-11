@@ -62,6 +62,8 @@ import {
   createMoneyFlowMatrix,
   observationSectorOf,
   type MoneyMovement,
+  financialAccountOfFlows,
+  type FinancialAccountV6,
 } from './moneyFlow';
 import { partyOf, sectorOfId } from './parties';
 import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
@@ -114,6 +116,11 @@ export type ObservationTownContext = {
     readonly commodity: string;
     readonly quantity: number;
   }[];
+  /**
+   * `observation-facts-v6` only: the boundary flows read as financial-account subjects (BoP v4).
+   * Absent in v1–v5 reads, whose context bytes stay as they were.
+   */
+  readonly financialAccount?: FinancialAccountV6;
 };
 
 export type ObservationFactsResult = {
@@ -762,6 +769,9 @@ function translateJournal(
         .sort(),
       publicOccupationNames: publicOccupations,
       ...(production === undefined ? {} : { localProduction: production }),
+      ...(format === 'observation-facts-v6'
+        ? { financialAccount: financialAccountOfFlows(facts) }
+        : {}),
       ignored: {
         total: Object.values(ignored).reduce((total, count) => total + count, 0),
         byEventType: ignored,
@@ -1796,7 +1806,14 @@ function processEventMoney(
     context.seenTransactions.add(transaction.transactionId);
     context.movements.push(...pairMovements(netBySector(transaction.entries)));
   }
-  const flows = committedWorldEventFlows({ event, before, after });
+  const flows =
+    context.format === 'observation-facts-v6' && type === 'ResidentTimeSettled'
+      ? exactTimeSettlementFlows(
+          committedWorldEventFlows({ event, before, after }),
+          payload,
+          before,
+        )
+      : committedWorldEventFlows({ event, before, after });
   for (const flow of flows) {
     writeBoundary(context, flow, index, type);
     if (!context.seenTransactions.has(flow.transactionId))
@@ -1806,6 +1823,69 @@ function processEventMoney(
     context.movements.push(...domesticImplicitMovements(context, type, payload));
   accounted.total += after.moneySupply - before.moneySupply;
 }
+
+/**
+ * `observation-facts-v6`: `ResidentTimeSettled` read exactly (RFC W4 §5, the W3 sub-cent debt).
+ *
+ * The whole flow is the committed money-supply change: the exact `moneySupply` the event records in
+ * `changes` minus the value before it. It is booked under the event's own category (residential
+ * upkeep, services); the recorded upkeep and transactions only split it by counterparty. The
+ * sub-cent remainder the per-entry sum leaves (float rounding of many small upkeep charges) goes
+ * to the largest flow, so nothing is left `unclassified` and the read total equals the committed
+ * change. v1–v5 keep the historical extraction, residual flow included. The write side is unchanged.
+ */
+export function exactTimeSettlementFlows(
+  flows: readonly BoundaryFlow[],
+  payload: Record<string, unknown>,
+  before: WorldProjection,
+): BoundaryFlow[] {
+  const changes = record(payload.changes);
+  const recorded = changes?.moneySupply;
+  const after = typeof recorded === 'number' && Number.isFinite(recorded) ? recorded : undefined;
+  const kept = flows.filter((flow) => !flow.transactionId.endsWith(':residual'));
+  const embedded = kept.reduce(
+    (sum, flow) => sum + (flow.direction === 'in' ? flow.amount : -flow.amount),
+    0,
+  );
+  const whole = after === undefined ? embedded + residualOf(flows) : after - before.moneySupply;
+  const remaining = whole - embedded;
+  if (remaining === 0) return kept;
+  if (kept.length === 0) {
+    if (whole === 0) return [];
+    return [
+      {
+        ...(flows[0] ?? {
+          at: 0,
+          transactionId: 'resident-time-settled:exact',
+          accountId: 'external:housing-maintenance',
+          sector: 'external',
+          reason: 'residential-upkeep',
+        }),
+        transactionId: `${flows[0]?.transactionId.replace(/:residual$/, '') ?? 'resident-time-settled'}:exact`,
+        direction: whole > 0 ? 'in' : 'out',
+        amount: Math.abs(whole),
+        category: 'services',
+        accountId: 'external:housing-maintenance',
+        sector: 'external',
+        reason: 'residential-upkeep',
+      },
+    ];
+  }
+  // The largest flow absorbs the remainder in its own direction (never flips a sign).
+  let largest = 0;
+  for (let index = 1; index < kept.length; index++)
+    if (kept[index]!.amount > kept[largest]!.amount) largest = index;
+  return kept.map((flow, index) => {
+    if (index !== largest) return flow;
+    const signed = (flow.direction === 'in' ? flow.amount : -flow.amount) + remaining;
+    return { ...flow, direction: signed >= 0 ? 'in' : 'out', amount: Math.abs(signed) };
+  });
+}
+
+const residualOf = (flows: readonly BoundaryFlow[]): number =>
+  flows
+    .filter((flow) => flow.transactionId.endsWith(':residual'))
+    .reduce((sum, flow) => sum + (flow.direction === 'in' ? flow.amount : -flow.amount), 0);
 
 /** The five-sector movement for one closed-set boundary flow. */
 function boundaryMovementOf(

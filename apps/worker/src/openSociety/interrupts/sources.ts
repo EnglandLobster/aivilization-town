@@ -192,15 +192,22 @@ export const dailyReflectionSource: InterruptSource = {
     const out = [];
     // Each resident is decided on their own record, so the due ones are found first and only they
     // are sorted: the same signals in the same order as sorting the whole town first.
-    const due = Object.keys(input.state.residents).filter((residentId) => {
-      if (input.state.world.agents[residentId] === undefined) return false;
-      const attention = input.state.residents[residentId]?.attention;
-      const fraction = attention?.reflection.dayFraction ?? policy.reflectionDayFraction;
-      const offset = Math.min(dayLength - 1, Math.round(fraction * dayLength));
-      const point = day * dayLength + offset;
-      if (input.at < point) return false;
-      return (attention?.reflection.lastDay ?? -1) < day;
-    });
+    // The same predicate as before, its cheapest test first (most residents have reflected today
+    // or are before their point), and the default point computed once (RFC W4 §10).
+    const pointOf = (fraction: number) =>
+      day * dayLength + Math.min(dayLength - 1, Math.round(fraction * dayLength));
+    const defaultPoint = pointOf(policy.reflectionDayFraction);
+    const residents = input.state.residents;
+    const agents = input.state.world.agents;
+    const due: string[] = [];
+    for (const residentId of Object.keys(residents)) {
+      const attention = residents[residentId]?.attention;
+      if ((attention?.reflection.lastDay ?? -1) >= day) continue;
+      const fraction = attention?.reflection.dayFraction;
+      if (input.at < (fraction === undefined ? defaultPoint : pointOf(fraction))) continue;
+      if (agents[residentId] === undefined) continue;
+      due.push(residentId);
+    }
     for (const residentId of due.sort((a, b) => a.localeCompare(b, 'en'))) {
       out.push(
         detected(

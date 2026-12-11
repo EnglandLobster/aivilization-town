@@ -112,6 +112,13 @@ export type OpenSocietyJournalStorage = {
   readonly segmentBytes?: number;
   /** Least journal growth, in bytes, between two snapshots (default 16 MiB; see `maybeSnapshot`). */
   readonly snapshotBytes?: number;
+  /**
+   * `scale-engine-v2` (RFC W4 §10): which engine applies commits. Absent follows the manifest's
+   * `scaleEnginePolicy`; `w2a-s2` forces the historical engine and `scale-engine-v2` forces every
+   * optimisation on, for an A/B comparison of the same town. Operator metadata, never persisted:
+   * both engines commit identical bytes.
+   */
+  readonly engine?: 'w2a-s2' | 'scale-engine-v2';
 };
 export type OpenSocietyJournalOptions = OpenSocietyJournalStorage & {
   readonly incompleteTail?: 'preserve-and-recover';
@@ -214,6 +221,8 @@ export class OpenSocietyJournal {
    * `memories` tables are written in place once each commit is accepted (`CommitLineage`).
    */
   private readonly lineage = new CommitLineage();
+  /** E1 in force: a failed apply may have written the previous state, which is then unusable. */
+  private poisoned = false;
   private readonly segmentBytes: number;
   private readonly snapshotBytes: number;
   private bytesSinceSnapshot = 0;
@@ -275,6 +284,12 @@ export class OpenSocietyJournal {
         throw new Error('unsupported-open-society-schema');
       this.groupCommitEnabled =
         this.manifest.journalPolicy?.version === JOURNAL_GROUP_COMMIT_VERSION;
+      // scale-engine-v2 E1: the lineage writes its per-resident world tables in place (same bytes).
+      if (
+        options.engine === 'scale-engine-v2' ||
+        (options.engine === undefined && this.manifest.scaleEnginePolicy?.lineageInPlaceWrites)
+      )
+        this.lineage.enableWorldInPlace();
       this.historicalRequests = canonicalHistoricalRequestIds(
         this.manifest.canonicalRequestHistory,
         this.manifest.simulationId,
@@ -380,7 +395,12 @@ export class OpenSocietyJournal {
    * `memories` tables with the newer one (`CommitLineage`).
    */
   get state(): OpenSocietyState {
+    if (this.poisoned) throw new Error('journal-lineage-poisoned-reopen');
     return this.current;
+  }
+  /** Whether this journal applies commits with scale-engine-v2's in-place lineage (E1). */
+  get engine(): 'w2a-s2' | 'scale-engine-v2' {
+    return this.lineage.writesInPlace ? 'scale-engine-v2' : 'w2a-s2';
   }
   /** Number of commits; equals `state.revision`. */
   get commitCount(): number {
@@ -782,8 +802,14 @@ export class OpenSocietyJournal {
       });
       this.history.assertNewExperiences(record.experiences ?? []);
     } catch (error) {
-      // A rejected commit leaves the committed state exactly as it was.
+      // A rejected commit leaves the committed state exactly as it was (W2a S2). Under E1 the
+      // apply may already have written the previous state's lineage tables: the in-memory chain is
+      // dropped and the town must be reopened from its journal, which holds every accepted byte.
       this.lineage.discard();
+      if (this.lineage.writesInPlace) {
+        this.poisoned = true;
+        this.closed = true;
+      }
       throw error;
     }
     const bytes = Buffer.from(`${text}\n`);

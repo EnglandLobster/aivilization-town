@@ -1,6 +1,7 @@
 import { advanceElapsedPhysiology } from '@aivilization/society';
 import type { WorldProjection } from '@aivilization/world';
 import type { OpenAgentInterruptsPolicy } from '@aivilization/agent-runtime';
+import { sortedResidentIds } from './sortedResidents';
 import type { OpenSocietyState } from '../types';
 import type { InterruptClock } from './interruptTypes';
 import { firstThresholdInstant, type PhysiologyValues } from './thresholdInstant';
@@ -213,10 +214,7 @@ export function nextBodyBoundary(
   const effective = clock ?? {};
   const now = state.world.clock.now;
   const quantum = effective.wakeGridQuantumMs;
-  const residents =
-    actorId === undefined
-      ? Object.keys(state.residents).sort((a, b) => a.localeCompare(b, 'en'))
-      : [actorId];
+  const residents = actorId === undefined ? sortedResidentIds(state.residents) : [actorId];
   let next = Infinity;
   const consider = (at: number | undefined, align = true) => {
     if (at === undefined || !Number.isSafeInteger(at)) return;

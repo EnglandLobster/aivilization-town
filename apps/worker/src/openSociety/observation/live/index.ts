@@ -19,7 +19,14 @@
  * fallback in `fallback.ts`.
  */
 export { TownObserver, createTownObserver } from './service';
+export {
+  brainCostPanelOfLines,
+  buildW4FiscalPanel,
+  buildW4Layer,
+  buildW4MoneyPanel,
+} from './w4Layer';
 export type {
+  BrainCostProvider,
   BrainLayerProvider,
   MoneyFlowProvider,
   ObservationQuery,

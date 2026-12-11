@@ -247,6 +247,11 @@ export type OpportunityRunnerOptions = {
   readonly now?: () => number;
   /** When one resident's failures stop being retried (`hand-back` only); defaults otherwise. */
   readonly isolation?: Partial<ResidentIsolationPolicy>;
+  /**
+   * Called once each time the clock crosses into a new simulated day (the day's index), before
+   * anyone acts on it: the migrant light sessions (RFC W4 §7) run here. Absent: nothing runs.
+   */
+  readonly onNewDay?: (day: number) => Promise<void>;
 };
 
 const MAX_ADVANCE_MS = 86_400_000;
@@ -337,9 +342,16 @@ export async function runResidentOpportunities(
       );
     return free;
   };
+  const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
+  let lastDay = dayOf(runtime.state.world.clock.now);
   const advance = async (deltaMs: number) => {
     const advanced = runtime.advanceTime(Math.min(deltaMs, MAX_ADVANCE_MS), randomUUID());
     if (!advanced.ok) throw Error(advanced.error ?? 'runner-clock-refused');
+    const day = dayOf(runtime.state.world.clock.now);
+    if (day !== lastDay) {
+      lastDay = day;
+      await options.onNewDay?.(day);
+    }
     // Let the town's HTTP server and stop handlers run between advances.
     await yieldToEventLoop();
   };

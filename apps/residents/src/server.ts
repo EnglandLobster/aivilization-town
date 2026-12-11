@@ -122,11 +122,13 @@ export async function startResidentServer(
     options.observerProviders?.moneyFlowProvider ?? observerProvidersUsed?.moneyFlowProvider;
   const brainLayerProvider =
     options.observerProviders?.brainLayerProvider ?? observerProvidersUsed?.brainLayerProvider;
+  const brainCostProvider = observerProvidersUsed?.brainCostProvider;
   const observerOf = () =>
     (observation ??= createLiveObserver({
       root: runtime.journal.rootDir,
       ...(moneyFlowProvider === undefined ? {} : { moneyFlowProvider }),
       ...(brainLayerProvider === undefined ? {} : { brainLayerProvider }),
+      ...(brainCostProvider === undefined ? {} : { brainCostProvider }),
     }));
   let report: { readonly revision: number; readonly value: unknown } | undefined;
   const webAssets = new Map<string, ObserverAsset>();

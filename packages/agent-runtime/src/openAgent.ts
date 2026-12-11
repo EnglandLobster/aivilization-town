@@ -77,6 +77,12 @@ export type OpenAgentBrainTiersPolicy = {
   readonly tierCQuietDays: number;
   /** AC5: after an interrupt, a tier-C resident wakes no later than tier B's interrupt latency. */
   readonly tierBInterruptLatencyMs: number;
+  /** A trade at or above this share (basis points) of the resident's cash is significant. */
+  readonly largeTradeShareBps: number;
+  /** Health below this is a significant event (and keeps the resident off tier C). */
+  readonly healthThreshold: number;
+  /** Employees from which an enterprise's controller holds an organisational seat (tier A). */
+  readonly organisationSeatEmployees: number;
 };
 /**
  * `resident-body-v1`: one executor for body intents. A body intent is written once (by the
@@ -384,6 +390,24 @@ export const DEFAULT_OPEN_AGENT_POLICY: OpenAgentPolicy = {
   freeActivityIntervalMs: 3_600_000,
   opportunityCadenceMs: 1000,
 };
+const isIntegerIn = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+/** Structural check of `heterogeneous-brain-v1` (the terms validator owns the definition side). */
+function validBrainTiers(tiers: OpenAgentBrainTiersPolicy): boolean {
+  return (
+    tiers !== null &&
+    typeof tiers === 'object' &&
+    tiers.version === HETEROGENEOUS_BRAIN_POLICY_VERSION &&
+    isIntegerIn(tiers.tierAShareCapBps, 1, 10_000) &&
+    isIntegerIn(tiers.significantEventWindowHours, 1, 24 * 365) &&
+    isIntegerIn(tiers.tierCQuietDays, 1, 365) &&
+    isIntegerIn(tiers.tierBInterruptLatencyMs, 1, 86_400_000) &&
+    isIntegerIn(tiers.largeTradeShareBps, 1, 10_000) &&
+    typeof tiers.healthThreshold === 'number' &&
+    tiers.healthThreshold >= 0 &&
+    isIntegerIn(tiers.organisationSeatEmployees, 1, 1_000_000)
+  );
+}
 export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
   if (
     (policy.body !== undefined && policy.interrupts === undefined) ||
@@ -391,7 +415,11 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
     (policy.nearby !== undefined && policy.interrupts === undefined) ||
     (policy.mood !== undefined && policy.interrupts === undefined) ||
     (policy.interrupts !== undefined &&
-      (policy.messageWake === undefined || policy.wakeGrid === undefined))
+      (policy.messageWake === undefined || policy.wakeGrid === undefined)) ||
+    // heterogeneous-brain-v1 rides on the interrupt hook (interrupt-filter-v1): a promotion is an
+    // interrupt-class wake, so tiers without interrupts are refused.
+    (policy.brainTiers !== undefined &&
+      (policy.interrupts === undefined || !validBrainTiers(policy.brainTiers)))
   )
     throw new Error('invalid-open-agent-policy');
   if (

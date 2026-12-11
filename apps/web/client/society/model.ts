@@ -55,6 +55,9 @@ export const SOCIETY_LAYERS = [
   'utilities',
   'environment',
   'visitors',
+  'money',
+  'fiscal',
+  'brainCost',
 ] as const;
 export type SocietyLayer = (typeof SOCIETY_LAYERS)[number];
 

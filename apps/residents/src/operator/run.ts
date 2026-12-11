@@ -1,12 +1,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lastFinishedTurn, residentIds, type OpenSocietyRuntime } from '@aivilization/worker';
+import {
+  brainRoutingId,
+  lastFinishedTurn,
+  residentIds,
+  type OpenSocietyRuntime,
+} from '@aivilization/worker';
 import { cityAppsVerificationTask, verifyCityAppsChain } from '../cityAppsVerification';
 import { MAX_RUN_CONCURRENCY } from '../experiment';
 import { preflightOpenCode } from '../openCodeExecutable';
 import {
+  brainRoutedDriverFactory,
+  describeBrainRouting,
+  resolveBrainRouting,
+} from '../brainRouting';
+import { runMigrantLightSessions } from '../migrantSessions';
+import {
   DEFAULT_PROVIDER_OUTAGE_POLICY,
-  residentDriverFactory,
   runResidentOpportunities,
   type OpportunityEvent,
 } from '../opportunityRunner';
@@ -109,6 +119,8 @@ export const runCommand: OperatorCommand = {
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
     '          SIGINT/SIGTERM: running wakes are aborted, their turns finished (or handed back), the report written',
+    '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
+    "          routes each wake to its tier's model; [--brain-routing uniform] one model for every tier (wake rules unchanged)",
   ],
   async run({ root, values }) {
     // Resolved before the town is opened or anyone's opportunity is taken.
@@ -119,11 +131,30 @@ export const runCommand: OperatorCommand = {
       opencode: values.opencode,
       townReference: values['town-reference'],
     });
+    // heterogeneous-brain-v1: a model per tier is a run setting, resolved before the town opens.
+    const routing = resolveBrainRouting({
+      brainTiers: values['brain-tiers'],
+      brainRouting: values['brain-routing'],
+      model: config.model,
+    });
     print({
       ...describeResidentDriver(config),
       ...(config.kind === 'opencode' ? { opencode: preflightOpenCode(config.executable) } : {}),
+      ...(routing === undefined ? {} : { brainRouting: describeBrainRouting(routing) }),
     });
     const { runtime, credentials } = openOperatorRuntime(root);
+    if (routing !== undefined) {
+      if (runtime.manifest.policy.brainTiers === undefined && !routing.uniform) {
+        runtime.close();
+        throw new Error('--brain-tiers needs a town founded with heterogeneous-brain-v1');
+      }
+      // The run's own record (AC7), beside the report; never town data.
+      writeFileSync(
+        join(root, 'brain-routing.json'),
+        `${JSON.stringify(describeBrainRouting(routing), null, 2)}\n`,
+        { mode: 0o600 },
+      );
+    }
     const server = await startResidentServer(runtime, credentials).catch((error: unknown) => {
       runtime.close();
       throw error;
@@ -145,7 +176,7 @@ export const runCommand: OperatorCommand = {
         endpoint: server.url,
         token: (actorId) => credentials.issue(actorId),
         directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
-        createDriver: residentDriverFactory(config),
+        createDriver: brainRoutedDriverFactory(config, routing, runtime),
         concurrency,
         limit:
           values['target-opportunities'] === undefined
@@ -181,6 +212,22 @@ export const runCommand: OperatorCommand = {
           ? { task: (actorId: string) => cityAppsVerificationTask(runtime, actorId) }
           : {}),
         signal: controller.signal,
+        // W4 §7: a migrant's light session runs once a simulated day on the tier-C model.
+        ...(config.kind === 'agent' && runtime.townDefinition.w3?.migrantLabor !== undefined
+          ? {
+              onNewDay: async (day: number) => {
+                const outcomes = await runMigrantLightSessions({
+                  runtime,
+                  client: config.client,
+                  model: routing?.models.C ?? config.model,
+                  ...(routing === undefined ? {} : { routingId: brainRoutingId(routing) }),
+                  day,
+                  signal: controller.signal,
+                });
+                if (outcomes.length > 0) print({ migrantSessions: day, outcomes });
+              },
+            }
+          : {}),
         onEvent: (event) =>
           printOpportunityEvent(event, {
             model: config.model,

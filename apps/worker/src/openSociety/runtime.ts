@@ -1,10 +1,17 @@
 import { assertTownConsistency } from './townConsistency';
 import {
+  brainPlannedWakeAt,
+  brainPromotions,
+  brainRoutingAssignment,
+  brainSignificantHits,
+  brainSuppressesActivityWake,
   isAttentionWake,
   messageWakeAt,
+  openBrainAttention,
   residentBusyUntil,
   withAddressedWakes,
   withRollCallWakes,
+  type BrainAttention,
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
@@ -254,6 +261,13 @@ export class OpenSocietyRuntime {
   /** A reopened town drains prepared body work once, before it admits time or a new command. */
   private bodyRecoveryPending = true;
   private recoveringBody = false;
+  /**
+   * heterogeneous-brain-v1 (RFC W4 §4): the operator ledger and policy of a town whose manifest
+   * carries `brainTiers`; undefined for every other town, whose commits are then exactly as before.
+   */
+  private readonly brain: BrainAttention | undefined;
+  /** Set while a promotion commit is being written, so it never promotes again. */
+  private promoting = false;
   constructor(
     rootDir: string,
     manifest?: OpenSocietyManifest,
@@ -286,6 +300,12 @@ export class OpenSocietyRuntime {
         !['resident-cognition-v1', 'resident-cognition-v2'].includes(this.manifest.cognitionVersion)
       )
         throw new Error('unsupported-cognition-version');
+      this.brain = openBrainAttention({
+        rootDir,
+        manifest: this.manifest,
+        journalRevision: this.journal.commitCount,
+        townStartAt: this.manifest.initialWorld.clock.now,
+      });
       if (this.manifest.provenance.cityApps !== undefined) {
         if (this.manifest.provenance.cityApps !== CITY_APPS_VERSION)
           throw new Error('unsupported-city-apps-version');
@@ -678,7 +698,68 @@ export class OpenSocietyRuntime {
     return [...turns.values()];
   }
   close() {
+    this.brain?.ledger.close(this.journal.commitCount);
     this.journal.close();
+  }
+  /**
+   * heterogeneous-brain-v1: the tier one wake of `actorId` runs on (model routing, the cap
+   * applied), recorded in the operator ledger. Undefined in a town without brain tiers. The
+   * resident never sees it (AC2): it only chooses the runner's model.
+   */
+  brainTierAssignment(actorId: string) {
+    return brainRoutingAssignment(this.brain, this.state, actorId);
+  }
+  /** Records a wake the runner started on a routed model (AC7: the cost layer reads these). */
+  recordBrainWake(input: {
+    readonly residentId: string;
+    readonly tier: 'A' | 'B' | 'C';
+    readonly model: string;
+    readonly routingId: string;
+    readonly calls?: number;
+    readonly promptTokens?: number;
+    readonly completionTokens?: number;
+  }): void {
+    this.brain?.ledger.recordWake({
+      ...input,
+      at: this.state.world.clock.now,
+      revision: this.state.revision,
+    });
+  }
+  /**
+   * Every journal write goes through here. In a town with brain tiers the commit's significant
+   * events are read on the state before it, recorded once it is journalled, and a tier-C resident
+   * they concern has their next wake brought forward in one follow-up commit (AC5). Without brain
+   * tiers this is exactly `journal.commit`.
+   */
+  private commitToJournal(input: Parameters<OpenSocietyJournal['commit']>[0]): OpenToolResult {
+    const brain = this.brain;
+    if (brain === undefined) return this.journal.commit(input);
+    const revision = this.state.revision;
+    const hits = this.promoting ? [] : brainSignificantHits(brain, this.state, input.effects);
+    const committed = this.journal.commit(input);
+    if (this.promoting || this.state.revision !== revision + 1) return committed;
+    const promoted = brainPromotions(
+      brain,
+      this.state,
+      hits,
+      { revision: revision + 1, afterAdvance: input.capability === 'system.advance-time' },
+      this.manifest.policy.wakeGrid?.quantumMs,
+    );
+    if (promoted.length > 0) {
+      this.promoting = true;
+      try {
+        this.systemCommit(
+          'system',
+          `event-wake-${revision + 1}`,
+          'system.event-wake',
+          { residents: promoted },
+          { promoted: promoted.map((resident) => resident.actorId) },
+        );
+      } finally {
+        this.promoting = false;
+      }
+    }
+    return committed;
   }
   registerConstructionSite(site: {
     id: string;
@@ -722,7 +803,7 @@ export class OpenSocietyRuntime {
     if (cached !== undefined) return cached.result;
     if (this.state.cityApps !== undefined) throw new Error('city-app-upgrade-requires-migration');
     const effects = prepareCityAppInstallation(this.state, this.manifest);
-    return this.journal.commit({
+    return this.commitToJournal({
       actorId: 'city-services',
       requestId,
       fingerprint: digest({ version: CITY_APPS_VERSION, effects }),
@@ -917,14 +998,21 @@ export class OpenSocietyRuntime {
     const plannedWakeAt =
       turn.status === 'waiting'
         ? turn.nextWakeAt
-        : Math.max(
-            this.state.world.clock.now +
-              (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
-            // With attention pacing, nobody is polled in the middle of their own sleep, work or
-            // journey; its completion wakes them anyway.
-            this.manifest.policy.messageWake?.deferDuringActivity
-              ? residentBusyUntil(this.state, actorId)
-              : 0,
+        : // heterogeneous-brain-v1: a tier-C resident's own wake waits for the daily check.
+          brainPlannedWakeAt(
+            this.brain,
+            this.state,
+            actorId,
+            Math.max(
+              this.state.world.clock.now +
+                (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
+              // With attention pacing, nobody is polled in the middle of their own sleep, work or
+              // journey; its completion wakes them anyway.
+              this.manifest.policy.messageWake?.deferDuringActivity
+                ? residentBusyUntil(this.state, actorId)
+                : 0,
+            ),
+            turn.startedAt,
           );
     // A message (or, with addressed wakes, a request) that arrived during this opportunity wakes
     // the resident again: immediately in historical manifests, or paced (never later than their
@@ -1714,7 +1802,7 @@ export class OpenSocietyRuntime {
           ? clock.payload.next.now
           : this.state.world.clock.now,
     };
-    const committed = this.journal.commit({
+    const committed = this.commitToJournal({
       actorId,
       requestId: request.requestId,
       fingerprint,
@@ -2099,7 +2187,9 @@ export class OpenSocietyRuntime {
       if (
         oldActivity !== undefined &&
         oldActivity.availableAt > this.state.world.clock.now &&
-        oldActivity.availableAt <= next.world.clock.now
+        oldActivity.availableAt <= next.world.clock.now &&
+        // heterogeneous-brain-v1: a tier-C resident's inertia carries on without a wake.
+        !brainSuppressesActivityWake(this.brain, this.state, actorId, oldActivity.availableAt)
       ) {
         const resident = next.residents[actorId]!;
         // The exact end, not the end of whichever advance crossed it.
@@ -2173,7 +2263,7 @@ export class OpenSocietyRuntime {
     const withCare = this.withCareEpisodeEvents(afterAdvance, reconciledAdvance);
     const afterForInterrupt =
       withCare === reconciledAdvance ? afterAdvance : applyOpenSocietyEffects(this.state, withCare);
-    const advanced = this.journal.commit({
+    const advanced = this.commitToJournal({
       actorId: 'system',
       requestId,
       fingerprint,
@@ -3531,7 +3621,7 @@ export class OpenSocietyRuntime {
     /** The request fingerprint an idempotent entry looks up; absent, the effects' own digest. */
     fingerprint: string = digest({ capability, effects }),
   ) {
-    const committed = this.journal.commit({
+    const committed = this.commitToJournal({
       actorId,
       requestId,
       fingerprint,

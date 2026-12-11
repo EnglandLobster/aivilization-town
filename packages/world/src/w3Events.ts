@@ -315,6 +315,16 @@ export type TransitDepartedPayload = {
   }[];
   /** Block Ⅲ additive: booked rides whose rider was not at the stop when the bus left. */
   readonly missedRideIds?: readonly string[];
+  /**
+   * W4.F additive (`tiered-public-services-v1`, D11): the departure's operating cost paid from the
+   * line's public budget account to the outside operator. Absent on every town without the cost.
+   */
+  readonly operatingCost?: { readonly amount: number; readonly transaction: AccountingTransaction };
+  /**
+   * W4.F additive: the budget account could not cover the operating cost, so the bus did not leave;
+   * every booked ride is in `missedRideIds` and nobody boarded.
+   */
+  readonly stoppedForBudget?: { readonly shortfall: number };
 };
 /** Block Ⅲ additive: one booked seat on a line's next departure, the fare paid to the treasury. */
 export type TransitRideBookedPayload = {

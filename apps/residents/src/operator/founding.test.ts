@@ -138,3 +138,31 @@ describe('the operator flags found the town they name', () => {
     }
   });
 });
+
+describe('life-default profiles (W3 soak P2-1)', () => {
+  test('county-v3 and metro-v4 found with --life --vitality; other profiles keep their defaults', () => {
+    const sizes: Record<string, string> = {
+      'county-v3': '150',
+      'metro-v4': '500',
+      'county-v2b': '150',
+    };
+    for (const profile of ['county-v3', 'metro-v4']) {
+      const count = sizes[profile];
+      const plain = foundingManifest(values({ profile, count }));
+      expect(plain).toEqual(
+        foundingManifest(values({ profile, count, life: true, vitality: true })),
+      );
+      // Nearby sight and face-to-face speech are on (the soak's 54 `nearby-not-enabled`).
+      expect(plain.policy.nearby, profile).toBeDefined();
+      expect(plain.policy.interrupts, profile).toBeDefined();
+      expect(plain.initialWorld.residentVitality, profile).toBeDefined();
+    }
+    // The metro's brain tiers ride on the interrupt hook the life layer brings.
+    expect(
+      foundingManifest(values({ profile: 'metro-v4', count: '500' })).policy.brainTiers,
+    ).toBeDefined();
+    const county = foundingManifest(values({ profile: 'county-v2b', count: '150' }));
+    expect(county.policy.nearby).toBeUndefined();
+    expectFounds({ profile: 'town-v1' }, { ...BASE, profile: 'town-v1' });
+  }, 120_000);
+});

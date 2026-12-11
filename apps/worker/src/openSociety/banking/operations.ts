@@ -626,6 +626,7 @@ export function pledgeEnforce(context: FeatureOperationContext): FeatureOperatio
       method: p['method'],
       ...(lines.length === 0 ? {} : { lines }),
       ...(p['placeId'] === undefined ? {} : { placeId: p['placeId'] }),
+      definition: context.definition,
     }),
   );
 }

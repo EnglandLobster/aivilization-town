@@ -1084,6 +1084,96 @@ describe('regional land value and upkeep pricing', () => {
       issuedAt,
     });
 
+  test('W3 soak P1-1: domestic-cash land value never reads an outside AMM pool and stays affordable', () => {
+    // The soak's pools: 55 goods at depth 400 put 2.74M yuan of outside reserves in one region,
+    // which priced housing at 15.7-25.2 yuan an hour. `domestic-cash` reads residents' own cash.
+    const withPool = (currencyReserve: number) =>
+      createWorldProjection({
+        locations: [
+          {
+            locationId: asLocationId('loc-downtown'),
+            name: 'Downtown Homes',
+            kind: 'residence',
+            activityAffinities: [],
+            capacity: null,
+            regionId: 'downtown',
+          },
+          {
+            locationId: asLocationId('loc-harbor'),
+            name: 'Harbor Homes',
+            kind: 'residence',
+            activityAffinities: [],
+            capacity: null,
+            regionId: 'harbor',
+          },
+        ],
+        agents: [
+          {
+            ...makeAgent('agent-dt-1', asLocationId('loc-downtown')),
+            residentialTier: 1,
+            balance: 900,
+          },
+          {
+            ...makeAgent('agent-dt-2', asLocationId('loc-downtown')),
+            residentialTier: 1,
+            balance: 600,
+          },
+          {
+            ...makeAgent('agent-hb-1', asLocationId('loc-harbor')),
+            residentialTier: 1,
+            balance: 300,
+          },
+        ],
+        marketPools: [
+          { commodity: 'Food', commodityReserve: 400, currencyReserve, regionId: 'downtown' },
+        ],
+        moneySupply: 1_800 + currencyReserve,
+        clock: { now: 0, tickDurationMs: 1000 },
+      });
+    const metroUpkeep = {
+      policyVersion: 'residential-upkeep-v2',
+      costs: [{ residentialTier: 1, currencyCostPerHour: 0 }],
+      landValueCoefficientPerHour: 0.03,
+    };
+    const run = (currencyReserve: number, liquiditySource?: 'domestic-cash') =>
+      dispatchWorldCommand({
+        command: advanceCommand(`command-p1-${currencyReserve}`, 3 * DAY_MS, 0),
+        projection: withPool(currencyReserve),
+        policies: {
+          ...policies,
+          residentialUpkeep: metroUpkeep,
+          landValue: {
+            ...landValuePolicy,
+            ...(liquiditySource === undefined ? {} : { liquiditySource }),
+          },
+        },
+        nextSequence: 7,
+      });
+    const deep = run(2_742_855, 'domestic-cash');
+    const shallow = run(1, 'domestic-cash');
+    const downtown = deep.filter(
+      (event) => event.type === 'RegionalLandValueUpdated' && event.payload.regionId === 'downtown',
+    );
+    // The recorded liquidity is the residents' cash in the region (900 + 600), not the pool.
+    expect(downtown[0]?.payload).toMatchObject({ marketLiquidity: 1_500, agentCount: 2 });
+    // The outside pool's depth moves nothing: the same land values and the same charges.
+    const charges = (events: typeof deep) =>
+      events
+        .filter((event) => event.type === 'ResidentialUpkeepCharged')
+        .map((event) => [event.payload.agentId, event.payload.amount]);
+    expect(charges(deep)).toEqual(charges(shallow));
+    // Affordable across midnight: at most 0.03 x 100 x 24 = 72 yuan a day, far below the soak's
+    // 377-604 yuan a day; at this town's index it is a few yuan a day.
+    for (const [, amount] of charges(deep)) expect(amount as number).toBeLessThan(15);
+    // The legacy reading (absent source) still reads the pool, byte for byte as before.
+    const legacy = run(2_742_855).filter(
+      (event) => event.type === 'RegionalLandValueUpdated' && event.payload.regionId === 'downtown',
+    );
+    expect((legacy[0]?.payload as { marketLiquidity?: number } | undefined)?.marketLiquidity).toBe(
+      2_742_855,
+    );
+  });
+
   test('updates per-region land value indices on cadence and prices upkeep segments with them', () => {
     const projection = createTwoRegionProjection();
 

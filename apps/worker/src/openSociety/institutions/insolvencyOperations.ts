@@ -73,6 +73,11 @@ export function insolvencyFile(context: FeatureOperationContext): FeatureOperati
       caseId: `case:${context.requestId}`,
       debtorId: p['debtorId'],
       verifiedDefaultFactRefs: checked.verified,
+      // W4.F: a filing against a commercial bank opens its resolution (the creditor path, D7).
+      ...((context.manifest.enabledW4Features ?? []).includes('bank-resolution-v1') &&
+      context.definition.w4?.banking?.bankResolution !== undefined
+        ? { bankResolution: true }
+        : {}),
     }),
   );
 }

@@ -20,6 +20,7 @@
  * line. A new outside reason is a finding: it becomes `unclassified` until classified here.
  */
 import { CIRCULATING_MONEY_SECTORS } from './accounting';
+import { bopV4CategoryOf } from './balanceOfPaymentsV4';
 import type { EconomicAccountSector } from './accounting';
 
 /** The closed classification of `bop-report-v1`; unknown values are never invented. */
@@ -155,6 +156,15 @@ export function classifyBoundaryAccount(input: {
   // Money destroyed on departure or on an ownerless closure is a burn, not a trade.
   if (reason.includes('burn') || reason.includes('departure-estate')) return 'monetary-authority';
   if (reason.includes('external-trade')) return 'goods';
+  // W4.F: the outside lender of last resort and the deposit-insurance fund are financial-account
+  // counterparties (BoP v4). The closed set has no financial line, so they are booked as transfers
+  // exactly like W3's outside public debt, and `observation-facts-v6` reads them under their
+  // financial subjects. No town before W4 has these accounts.
+  if (
+    bopV4CategoryOf(input.reason, input.accountId) === 'financial:lender-of-last-resort' ||
+    bopV4CategoryOf(input.reason, input.accountId) === 'financial:deposit-insurance'
+  )
+    return 'transfers';
   // Definition transfers (RFC §4 D12): a superior grant or a migrant remittance is a transfer.
   if (
     reason.includes('transfer') ||

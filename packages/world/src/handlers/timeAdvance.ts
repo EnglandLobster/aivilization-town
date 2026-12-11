@@ -1744,12 +1744,18 @@ function appendRegionalLandValueEvents(input: {
   // boundary only after the canonical tick containing it has completed, hence
   // the one-tick horizon behind each boundary.
   const tickDurationMs = projection.clock.tickDurationMs;
+  // W4.F (P1-1): `domestic-cash` reads the residents' own cash by region instead of the outside
+  // AMM pools' reserves; absent keeps the legacy pool reading byte for byte.
+  const domesticCash = policy.liquiditySource === 'domestic-cash';
   const regionByAgent = new Map<AgentId, string>();
   const agentCountByRegion = new Map<string, number>();
+  const cashByRegion = new Map<string, number>();
   for (const agent of Object.values(projection.agents)) {
     const regionId = resolveAgentRegion({ projection, agentLocationId: agent.locationId });
     regionByAgent.set(agent.agentId, regionId);
     agentCountByRegion.set(regionId, (agentCountByRegion.get(regionId) ?? 0) + 1);
+    if (domesticCash)
+      cashByRegion.set(regionId, (cashByRegion.get(regionId) ?? 0) + Math.max(0, agent.balance));
   }
   const pendingArrivals = Object.values(projection.transitByAgent ?? {})
     .filter(
@@ -1827,6 +1833,14 @@ function appendRegionalLandValueEvents(input: {
           (agentCountByRegion.get(arrival.regionId) ?? 0) + 1,
         );
         regionByAgent.set(arrival.agentId, arrival.regionId);
+        if (domesticCash) {
+          const cash = Math.max(0, projection.agents[arrival.agentId]?.balance ?? 0);
+          cashByRegion.set(
+            previousRegion,
+            Math.max(0, (cashByRegion.get(previousRegion) ?? 0) - cash),
+          );
+          cashByRegion.set(arrival.regionId, (cashByRegion.get(arrival.regionId) ?? 0) + cash);
+        }
       }
     }
     while (
@@ -1847,7 +1861,9 @@ function appendRegionalLandValueEvents(input: {
     for (const regionId of regionIds) {
       const previousIndex = landValueByRegion.get(regionId) ?? policy.baseline;
       const agentCount = agentCountByRegion.get(regionId) ?? 0;
-      const marketLiquidity = liquidityByRegion.get(regionId) ?? 0;
+      const marketLiquidity = domesticCash
+        ? (cashByRegion.get(regionId) ?? 0)
+        : (liquidityByRegion.get(regionId) ?? 0);
       const serviceQuality = resolveRegionalServiceQualitySummary({
         projection,
         events: input.events,

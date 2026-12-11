@@ -47,7 +47,8 @@ function terms(officer: string, extra: Partial<W4BankingTerms> = {}): W4BankingT
   };
 }
 
-describe('W4 block Ⅰ operations', () => {
+// C1/C2 (2-core CI): each test founds a county-v3 town of 150; at least 120 s each.
+describe('W4 block Ⅰ operations', { timeout: 120_000 }, () => {
   test('every one of the 22 names has an operation', () => {
     expect(NAMES).toHaveLength(22);
     expect(Object.keys(W4_BANKING_OPERATION_TABLE).sort()).toEqual([...NAMES].sort());

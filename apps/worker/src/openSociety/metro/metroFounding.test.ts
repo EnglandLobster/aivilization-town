@@ -168,7 +168,9 @@ describe('metro-town-2024-v4 N = 500 with block Ⅱ', () => {
       );
     expect(canonicalJsonDigest(replay.world)).toBe(canonicalJsonDigest(state.world));
 
-    // Zero drift: the published metro profile is still the Wave 0 skeleton with every W4 key off.
-    expect(createTownManifest({ profile: 'metro-v4' }).enabledW4Features).toBeUndefined();
+    // W4.F: the published metro profile founds every W4 key (block Ⅱ's four among them).
+    expect(createTownManifest({ profile: 'metro-v4' }).enabledW4Features).toEqual(
+      expect.arrayContaining([...(manifest.enabledW4Features ?? [])]),
+    );
   }, 180_000);
 });

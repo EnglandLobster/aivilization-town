@@ -19,6 +19,8 @@ import {
   foldArrears,
   foldAssessment,
   foldRevenueRoll,
+  fiscalPeriodIndex,
+  fiscalPeriodLabel,
   foldTaxRevenue,
   withBudget,
   type DistrictOffice,
@@ -42,12 +44,21 @@ import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { cowSet } from './projectionDraft';
 import { movePublicServiceBalance } from './publicServices';
+import { commercialBankReservesDelta } from './handlers/banking';
 import { W4_METRO_EVENT_TYPES } from './w4MetroEvents';
 
 // --- the sidecar ---------------------------------------------------------------------------------
 
 /** The fiscal ledger plus the first fiscal month the town's ledger covers. */
-export type W4FiscalState = FiscalLedger & { readonly firstIndex?: number };
+export type W4FiscalState = FiscalLedger & {
+  readonly firstIndex?: number;
+  /**
+   * W4.F: the fiscal calendar chosen at founding, so the per-transaction tax observer (which has
+   * no terms) dates a fact into the same month the assessments use. Absent: 30-day months from
+   * `2024-01` (the calendar's defaults).
+   */
+  readonly calendar?: { readonly periodDays?: number; readonly basePeriod?: string };
+};
 
 export type W4ServiceEpisodeState = ServiceEpisode & {
   readonly placeId: string;
@@ -142,6 +153,9 @@ function creditMetroAccount(
   const ownerId = accountId.slice(sector.length + 1);
   if (ownerId.length === 0) throw new Error(`w4-metro-account-missing:${eventType}`);
   switch (sector) {
+    case 'bank':
+      // W4.F: a commercial bank pays its tax from its vault `bank:<bankId>`.
+      return commercialBankReservesDelta(projection, ownerId, amount, eventType);
     case 'treasury': {
       const treasury = (projection.treasury ?? 0) + amount;
       if (treasury < -EPSILON) throw new Error(`w4-metro-treasury-overdrawn:${eventType}`);
@@ -261,6 +275,81 @@ function moveBranchStock(
       network,
     };
   return { projection, network: moveLocatedStock(network, branchId, lines, sign) };
+}
+
+/**
+ * W4.F: move stock held by `enterprise:<id>@<branchId>` (the `LocatedStockPort` holder) or by the
+ * single pool `enterprise:<id>`, for another context's fact (block Ⅰ's pledge enforcement).
+ */
+export function moveLocatedHolderStock(
+  projection: WorldProjection,
+  holderId: string,
+  lines: readonly StockLine[],
+  sign: 1 | -1,
+  eventType: string,
+): WorldProjection {
+  const located = /^enterprise:([^@]+)@(.+)$/.exec(holderId);
+  if (located === null) {
+    const pooled = holderId.startsWith('enterprise:')
+      ? holderId.slice('enterprise:'.length)
+      : holderId;
+    return moveHolderStock(projection, pooled, lines, sign, eventType);
+  }
+  const state = readW4MetroState(projection) ?? {};
+  const moved = moveBranchStock(
+    projection,
+    state,
+    located[1]!,
+    located[2]!,
+    lines,
+    sign,
+    eventType,
+  );
+  const after = readW4MetroState(moved.projection) ?? state;
+  return writeW4MetroState(moved.projection, withNetwork(after, moved.network));
+}
+
+/** The fiscal month (`YYYY-MM`) an instant falls in, on the calendar chosen at founding. */
+export function fiscalPeriodAt(fiscal: W4FiscalState, at: number): string {
+  const calendar = fiscal.calendar ?? {};
+  return fiscalPeriodLabel(
+    fiscalPeriodIndex(at, (calendar.periodDays ?? 30) * 86_400_000),
+    calendar.basePeriod ?? '2024-01',
+  );
+}
+
+/**
+ * W4.F: tax claims an insolvency distribution paid (`tax-claim:<assessmentId>`, the `TaxClaimPort`
+ * ids) are paid against their assessments in the fiscal ledger, as revenue of the month they were
+ * paid in, so the arrears close and nothing is collected twice. Amounts in yuan.
+ */
+export function settleFiscalTaxClaims(
+  projection: WorldProjection,
+  lines: readonly { readonly claimId: string; readonly amount: number }[],
+  at: number,
+): WorldProjection {
+  const state = readW4MetroState(projection);
+  const fiscal = state?.fiscal;
+  if (state === undefined || fiscal === undefined) return projection;
+  let ledger: W4FiscalState = fiscal;
+  for (const line of lines) {
+    if (!line.claimId.startsWith('tax-claim:') || !(line.amount > 0)) continue;
+    const assessmentId = line.claimId.slice('tax-claim:'.length);
+    const assessment = ledger.assessments[assessmentId];
+    if (assessment === undefined) continue;
+    ledger = {
+      ...ledger,
+      ...foldTaxRevenue(ledger, {
+        period: fiscalPeriodAt(fiscal, at),
+        base: assessment.base,
+        amount: line.amount,
+        assessmentId,
+      }),
+    };
+  }
+  return ledger === fiscal
+    ? projection
+    : writeW4MetroState(projection, { ...state, fiscal: ledger });
 }
 
 function withNetwork(state: W4MetroState, network: BranchNetwork): W4MetroState {

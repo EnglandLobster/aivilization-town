@@ -93,6 +93,10 @@ export function foundW4MetroWorldSlice(
     state.fiscal = {
       ...EMPTY_FISCAL_LEDGER,
       firstIndex: fiscalPeriodIndex(next.clock.now, fiscalCalendar(metro.tax).periodMs),
+      calendar: {
+        ...(metro.tax.periodDays === undefined ? {} : { periodDays: metro.tax.periodDays }),
+        ...(metro.tax.basePeriod === undefined ? {} : { basePeriod: metro.tax.basePeriod }),
+      },
     };
   if (on.has('tiered-public-services-v1') && metro.publicServices !== undefined)
     state.services = EMPTY_W4_SERVICES;

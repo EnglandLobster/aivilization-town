@@ -388,8 +388,30 @@ async function runTown(
       false,
       `town: cannot read the command (${parsed.error}). Write the path as words, e.g. "orders review", and the arguments as "args".`,
     );
-  if (parsed.kind === 'not-found')
+  if (parsed.kind === 'not-found') {
+    // A versioned-mechanism operation named without the `feature` prefix (`district.map`,
+    // `notice post`) runs as `feature <operation>` when this town lists it (W3 soak P2-2).
+    // Only a miss at the root (the soak's six): a typo inside a known area or group never reaches
+    // the town, and a single undotted word has no candidate.
+    const routed = parsed.at.kind === 'root' ? featureFallback(command) : undefined;
+    if (routed !== undefined) {
+      const listing = await featureListing(connection, invoke);
+      const match =
+        'error' in listing
+          ? undefined
+          : routed.candidates.find((candidate) =>
+              listing.operations.some((entry) => entry.name === candidate),
+            );
+      if (match !== undefined)
+        return runFeatureCommand(
+          { operation: match, help: routed.help },
+          given,
+          connection,
+          invoke,
+        );
+    }
     return text(false, townTreeHelp.notFound(parsed.at, parsed.word));
+  }
   const search = input.search?.trim() ?? '';
   if (search !== '') {
     const under: Exclude<TreeNode, { kind: 'operation' }> =
@@ -537,6 +559,26 @@ function featurePath(command: string): FeaturePath | undefined {
   const help = rest.some((word) => ['help', '--help', '-h'].includes(word.toLowerCase()));
   const operation = rest.find((word) => !['help', '--help', '-h'].includes(word.toLowerCase()));
   return operation === undefined || operation === 'list' ? { help } : { operation, help };
+}
+
+/**
+ * The feature operation names a prefix-less command may mean: its first word when dotted
+ * (`ledger.statement`), or its first two words joined by a dot (`notice post` → `notice.post`).
+ */
+export function featureFallback(
+  command: string,
+): { readonly candidates: readonly string[]; readonly help: boolean } | undefined {
+  const words = command.trim().split(/\s+/u).filter(Boolean);
+  while (words[0]?.toLowerCase() === 'town') words.shift();
+  const help = words.some((word) => ['help', '--help', '-h'].includes(word.toLowerCase()));
+  const plain = words.filter((word) => !['help', '--help', '-h'].includes(word.toLowerCase()));
+  const first = plain[0]?.toLowerCase();
+  if (first === undefined) return undefined;
+  const candidates: string[] = [];
+  if (first.includes('.')) candidates.push(first);
+  const second = plain[1]?.toLowerCase();
+  if (second !== undefined && !second.startsWith('-')) candidates.push(`${first}.${second}`);
+  return candidates.length === 0 ? undefined : { candidates, help };
 }
 
 type FeatureListing = {

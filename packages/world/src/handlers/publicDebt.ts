@@ -40,9 +40,12 @@ import {
 } from '../w3InstitutionSidecar';
 import type { PublicSpendingRecordedPayload } from '../w3Events';
 import { readW4MetroState } from '../w4MetroApplier';
+import type { BankRegulatorTerms } from '@aivilization/credit';
+import { commercialBankBondRefusal, commercialBankOf } from './banking';
 import { claimPayee } from './claims';
 import { constitutionStateOf } from './constitution';
 import {
+  COMMERCIAL_BANK_PARTY_PREFIX,
   TREASURY_PARTY_ID,
   eventBuilder,
   knownParty,
@@ -142,24 +145,51 @@ export function handlePublicDebtIssueCommand(input: {
   };
 }
 
-/** A resident or enterprise subscribes with its own money; the treasury receives it. */
+/**
+ * A resident or enterprise subscribes with its own money; the treasury receives it. Since W4.F a
+ * commercial bank subscribes from its vault (`bank:<bankId>`, an officer acting with
+ * `bank.liquidity`): reserves become a bond position on its book, gated by BC3 (D2, BC2–BC3).
+ */
 export function handlePublicDebtSubscribeCommand(input: {
   readonly command: W3Command;
   readonly projection: WorldProjection;
   readonly issuanceId: string;
   readonly subscriberId: string;
   readonly amount: number;
+  /** The bank regulator terms; required when the subscriber is a commercial bank vault. */
+  readonly bankRegulator?: BankRegulatorTerms;
 }): W3HandlerResult {
-  if (!knownParty(input.projection, input.subscriberId) || input.subscriberId === TREASURY_PARTY_ID)
+  const bankId = input.subscriberId.startsWith(COMMERCIAL_BANK_PARTY_PREFIX)
+    ? input.subscriberId.slice(COMMERCIAL_BANK_PARTY_PREFIX.length)
+    : undefined;
+  const bank = bankId === undefined ? undefined : commercialBankOf(input.projection, bankId);
+  if (bankId !== undefined && bank === undefined) return rejected('public-debt:unknown-subscriber');
+  if (
+    bankId === undefined &&
+    (!knownParty(input.projection, input.subscriberId) || input.subscriberId === TREASURY_PARTY_ID)
+  )
     return rejected('public-debt:unknown-subscriber');
   const decided = decidePublicDebtSubscription(ledgerOf(input.projection), {
     issuanceId: input.issuanceId,
     subscriberId: input.subscriberId,
     amount: input.amount,
-    payerBalance: partyBalance(input.projection, input.subscriberId),
+    payerBalance:
+      bank === undefined
+        ? partyBalance(input.projection, input.subscriberId)
+        : bank.reservesCents / 100,
     at: input.command.issuedAt,
   });
   if (!decided.accepted) return rejected(`public-debt:${decided.reason}`);
+  if (bankId !== undefined) {
+    const refusal = commercialBankBondRefusal(input.projection, {
+      bankId,
+      actorId: input.command.actorId,
+      claimId: decided.value.claimId,
+      amountYuan: input.amount,
+      regulator: input.bankRegulator,
+    });
+    if (refusal !== undefined) return rejected(refusal);
+  }
   const builder = eventBuilder(input.command);
   const fact: PublicDebtSubscribedFact = {
     issuanceId: input.issuanceId,

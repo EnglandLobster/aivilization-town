@@ -81,12 +81,17 @@ export function assertCrossDistrictTransitTerms(terms: CrossDistrictTransitTerms
 /** A line as published: its parameters and the instant the current headway was published. */
 export type PublishedCrossDistrictLine = CrossDistrictLine & { readonly publishedAt: number };
 
-/** The first departure at or after `at`: departures sit every headway from the publication. */
+/**
+ * The first departure strictly after `at`: departures sit every headway from the publication. A
+ * bus leaving at the very instant of the booking has already left (W4.F: a ride booked exactly on
+ * a boundary used to get `departureAt === at`, which the `(from, to]` departure cadence never
+ * reaches, so the ride stayed booked forever).
+ */
 export function nextDepartureAt(line: PublishedCrossDistrictLine, at: number): number {
   if (at <= line.publishedAt) return line.publishedAt + line.headwayMs;
   const elapsed = at - line.publishedAt;
-  const k = Math.ceil(elapsed / line.headwayMs);
-  return line.publishedAt + Math.max(1, k) * line.headwayMs;
+  const k = Math.floor(elapsed / line.headwayMs) + 1;
+  return line.publishedAt + k * line.headwayMs;
 }
 
 /** Every departure boundary in `(from, to]`, in order. */

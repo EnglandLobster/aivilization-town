@@ -174,6 +174,11 @@ export function handleInsolvencyFileCommand(input: {
   readonly caseId: string;
   readonly debtorId: string;
   readonly verifiedDefaultFactRefs: readonly string[];
+  /**
+   * W4.F (D7, creditor path): the town runs `bank-resolution-v1`, so a filing against a commercial
+   * bank also opens its resolution (`filer: 'creditor'`, `creditor-default-fact`) on this case.
+   */
+  readonly bankResolution?: boolean;
 }): W3HandlerResult {
   const enterprise = input.projection.enterprises[input.debtorId];
   const decided = decideInsolvencyFiling(casesOf(input.projection), {
@@ -196,8 +201,36 @@ export function handleInsolvencyFileCommand(input: {
     at: input.command.issuedAt,
     caseState: decided.value,
   };
+  const bankCase =
+    input.bankResolution === true &&
+    readW4BankingState(input.projection)?.banks[input.debtorId] !== undefined &&
+    !Object.values(readW4BankingState(input.projection)?.resolutions ?? {}).some(
+      (entry) => entry.bankId === input.debtorId && entry.status !== 'closed',
+    );
+  if (bankCase)
+    builder.push('BankResolutionFiled', {
+      resolution: {
+        version: 'bank-resolution-v1',
+        resolutionId: `resolution:${input.caseId}`,
+        bankId: input.debtorId,
+        insolvencyCaseId: input.caseId,
+        filer: 'creditor',
+        trigger: 'creditor-default-fact',
+        factRefs: [...input.verifiedDefaultFactRefs],
+        filedAt: input.command.issuedAt,
+        status: 'filed',
+      },
+      at: input.command.issuedAt,
+    });
   builder.push('InsolvencyFiled', fact);
-  return { status: 'accepted', events: builder.events, data: { caseId: input.caseId } };
+  return {
+    status: 'accepted',
+    events: builder.events,
+    data: {
+      caseId: input.caseId,
+      ...(bankCase ? { resolutionId: `resolution:${input.caseId}` } : {}),
+    },
+  };
 }
 
 export function handleInsolvencyAcceptCommand(input: {

@@ -26,7 +26,17 @@ export type LandValuePolicy = {
   readonly minIndex: number;
   readonly maxIndex: number;
   readonly source?: string;
+  /**
+   * What `marketLiquidity` measures (W4.F, W3 soak P1-1). Absent or `amm-pools`: the coin-side
+   * reserves of the region's outside AMM pools (the legacy reading, byte-identical for every town
+   * founded before). `domestic-cash`: the cash the residents standing in the region hold, so the
+   * signal follows the town's own economy and an outside pool's depth never prices housing.
+   */
+  readonly liquiditySource?: LandValueLiquiditySource;
 };
+
+export const LAND_VALUE_LIQUIDITY_SOURCES = ['amm-pools', 'domestic-cash'] as const;
+export type LandValueLiquiditySource = (typeof LAND_VALUE_LIQUIDITY_SOURCES)[number];
 
 export type RegionalLandValueInputs = {
   /** Number of agents currently located in the region. */
@@ -94,6 +104,12 @@ export function assertValidLandValuePolicy(policy: LandValuePolicy): void {
   assertNonNegativeFinite(policy.maxIndex, 'maxIndex');
   if (policy.minIndex > policy.maxIndex) {
     throw new Error('minIndex must not exceed maxIndex');
+  }
+  if (
+    policy.liquiditySource !== undefined &&
+    !(LAND_VALUE_LIQUIDITY_SOURCES as readonly string[]).includes(policy.liquiditySource)
+  ) {
+    throw new Error('liquiditySource must be amm-pools or domestic-cash');
   }
 }
 

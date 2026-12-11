@@ -16,14 +16,18 @@
  */
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import {
+  economicAccount,
   planDistrictSeriesPublication,
   rentPerSquareMetre,
   type StatisticsPricePoint,
 } from '@aivilization/economy';
 import { asAgentId } from '@aivilization/sim-core';
+import { PUBLIC_TRANSIT_POLICY } from '@aivilization/society';
 import {
   dueCrossDistrictDepartures,
+  movePublicServiceBalance,
   planCrossDistrictDeparture,
+  planCrossDistrictDepartureCost,
   planFieldDiffusion,
   publishStatistics,
   readW3CityProjection,
@@ -86,15 +90,77 @@ function eventSink(input: W3CityCadenceInput) {
   return { events, push };
 }
 
-function transitDepartures(input: W3CityCadenceInput, push: ReturnType<typeof eventSink>['push']) {
+/** The outside operator a cross-district departure's running cost is paid to (as town transit). */
+const CROSS_DISTRICT_OPERATOR = economicAccount('external', 'public-transit-operations');
+
+/**
+ * W4.F: the per-departure operating cost (`tiered-public-services-v1`, D11), only in a town that
+ * enabled the key and whose definition prices a departure; every other town departs for free.
+ */
+function departureCostOf(
+  input: W3CityCadenceInput,
+  definition: TownDefinition,
+): number | undefined {
+  if (!(input.manifest.enabledW4Features ?? []).includes('tiered-public-services-v1'))
+    return undefined;
+  return definition.w4?.metro?.publicServices?.transitDepartureCost;
+}
+
+function transitDepartures(
+  input: W3CityCadenceInput,
+  definition: TownDefinition,
+  push: ReturnType<typeof eventSink>['push'],
+) {
   const world = input.state.world;
+  const operatingCost = departureCostOf(input, definition);
+  let spent = 0;
   for (const due of dueCrossDistrictDepartures(world, input.from, input.now)) {
     const planned = planCrossDistrictDeparture({
       projection: world,
       lineId: due.lineId,
       departureAt: due.departureAt,
     });
-    push('TransitDeparted', planned.departed, input.now);
+    if (operatingCost !== undefined) {
+      const cost = planCrossDistrictDepartureCost({
+        projection: movePublicServiceBalance(world, PUBLIC_TRANSIT_POLICY.budgetService, -spent),
+        lineId: due.lineId,
+        departureAt: due.departureAt,
+        operatingCost,
+        budgetService: PUBLIC_TRANSIT_POLICY.budgetService,
+        operatorAccount: CROSS_DISTRICT_OPERATOR,
+      });
+      if (cost.kind === 'stop') {
+        // The bus does not leave: nobody boards and every booked ride is missed, as a fact.
+        const missed = [
+          ...(planned.departed.riders ?? []).map((rider) => rider.rideId),
+          ...(planned.departed.missedRideIds ?? []),
+        ].sort((left, right) => left.localeCompare(right, 'en'));
+        push(
+          'TransitDeparted',
+          {
+            lineId: due.lineId,
+            at: due.departureAt,
+            seatsTaken: 0,
+            riders: [],
+            missedRideIds: missed,
+            stoppedForBudget: { shortfall: cost.shortfall },
+          },
+          input.now,
+        );
+        continue;
+      }
+      if (cost.kind === 'charge') {
+        spent += cost.amount;
+        push(
+          'TransitDeparted',
+          {
+            ...planned.departed,
+            operatingCost: { amount: cost.amount, transaction: cost.transaction },
+          },
+          input.now,
+        );
+      } else push('TransitDeparted', planned.departed, input.now);
+    } else push('TransitDeparted', planned.departed, input.now);
     for (const journey of planned.journeys)
       push(
         'AgentTravelStarted',
@@ -331,7 +397,7 @@ export function advanceW3CityCadences(
   const definition = definitionOf(input);
   const sink = eventSink(input);
   if (implemented.has('transit-departure') && enabled.has('cross-district-transit-v1'))
-    transitDepartures(input, sink.push);
+    transitDepartures(input, definition, sink.push);
   if (implemented.has('diffusion-day-end') && enabled.has('field-diffusion-v1'))
     diffusionSettlement(input, definition, sink.push);
   if (implemented.has('statistics-month-end') && enabled.has('functional-districts-v1'))

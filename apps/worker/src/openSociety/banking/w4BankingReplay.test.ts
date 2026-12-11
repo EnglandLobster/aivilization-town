@@ -28,7 +28,7 @@
  * the cent) and BC4 (the aggregates fold) after every commit, and a replay from genesis reaching the
  * same state digest byte for byte.
  */
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import type { W4BankingTerms } from '@aivilization/world';
 import {
@@ -653,9 +653,14 @@ function runScript() {
   return { town, r, trace, refusals };
 }
 
-describe('W4 block Ⅰ golden replay (scripted fixture)', () => {
-  const run = runScript();
-  const { town } = run;
+// C1/C2 (2-core CI): a county-v3 town of 150 is founded once per file, inside a timed hook.
+describe('W4 block Ⅰ golden replay (scripted fixture)', { timeout: 120_000 }, () => {
+  let run: ReturnType<typeof runScript>;
+  let town: ReturnType<typeof runScript>['town'];
+  beforeAll(() => {
+    run = runScript();
+    town = run.town;
+  }, 180_000);
 
   test('BC1, BC2 and BC4 hold after every commit', () => {
     expect(town.checks.length).toBeGreaterThan(60);

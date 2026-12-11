@@ -17,7 +17,10 @@ import {
   type PledgeLedger,
 } from '@aivilization/credit';
 import type { WorldProjection } from '../projection';
+import { branchStock } from '@aivilization/enterprise';
+import type { TownDefinition } from '../townDefinition';
 import type { CourtCustodyTerms } from '../w3Terms';
+import { readW4MetroState } from '../w4MetroApplier';
 import { createW4PortBindings } from '../w4PortBindings';
 import { w4BankingStateOf } from './banking';
 import {
@@ -72,6 +75,18 @@ export function contractOfPledgeIn(loans: BilateralLoanLedger, pledgeId: string)
   );
 }
 
+/** The stock a located holder `enterprise:<id>@<branchId>` keeps (the head's is the pool). */
+function locatedHolderInventory(
+  projection: WorldProjection,
+  enterpriseId: string,
+  holderId: string,
+): Readonly<Record<string, number>> {
+  const branchId = holderId.slice(holderId.indexOf('@') + 1);
+  const network = readW4MetroState(projection)?.branches?.[enterpriseId];
+  const pool = projection.enterprises[enterpriseId]?.inventory ?? {};
+  return network === undefined ? pool : branchStock(network, branchId, pool);
+}
+
 /** `pledge.enforce`: the secured party enforces a defaulted pledge by an allowed method. */
 export function handlePledgeEnforceCommand(input: {
   readonly command: W3Command;
@@ -85,6 +100,8 @@ export function handlePledgeEnforceCommand(input: {
   readonly lines?: readonly { readonly commodity: string; readonly quantity: number }[];
   /** Where the goods sit, when the pledgor is an enterprise (`LocatedStockPort`). */
   readonly placeId?: string;
+  /** The town definition the real port bindings read (W4.F; branch terms locate stock). */
+  readonly definition?: Pick<TownDefinition, 'w4'>;
 }): W3HandlerResult {
   const { projection, command } = input;
   const pledge = input.pledges.pledges[input.pledgeId];
@@ -105,14 +122,17 @@ export function handlePledgeEnforceCommand(input: {
   const pledgorId = pledge!.debtorId;
   const holderId =
     projection.enterprises[pledgorId] !== undefined
-      ? createW4PortBindings(projection, {}).locatedStock.stockHolderOf(
+      ? createW4PortBindings(projection, input.definition ?? {}).locatedStock.stockHolderOf(
           pledgorId,
           input.placeId ?? '',
         )
       : pledgorId;
   const lines = (input.lines ?? []).filter((line) => line.quantity > 0);
-  const holderInventory =
-    projection.enterprises[pledgorId]?.inventory ?? projection.agents[pledgorId]?.inventory ?? {};
+  const holderInventory = holderId.includes('@')
+    ? locatedHolderInventory(projection, pledgorId, holderId)
+    : (projection.enterprises[pledgorId]?.inventory ??
+      projection.agents[pledgorId]?.inventory ??
+      {});
   for (const line of lines)
     if ((holderInventory[line.commodity] ?? 0) + 1e-9 < line.quantity)
       return rejected(`pledge:goods-not-held:${line.commodity}`);

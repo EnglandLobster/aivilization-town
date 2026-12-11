@@ -211,7 +211,26 @@ export function debtSubscribe(context: FeatureOperationContext): FeatureOperatio
   const p = context.payload;
   if (!isName(p['issuanceId'])) return refuse('public-debt:issuanceId');
   if (!isPositive(p['amount'])) return refuse('public-debt:amount');
-  // An enterprise subscribes through its owner; anyone else subscribes for themselves.
+  // A commercial bank subscribes from its vault through an officer (the handler checks the
+  // `bank.liquidity` grant and BC3, W4.F); an enterprise through its owner; anyone else for
+  // themselves.
+  if (p['bankId'] !== undefined) {
+    if (!isName(p['bankId'])) return refuse('public-debt:bankId');
+    return outcomeOf(
+      context,
+      'feature.debt-subscribe',
+      handlePublicDebtSubscribeCommand({
+        command: w3Command(context),
+        projection: context.state.world,
+        issuanceId: p['issuanceId'],
+        subscriberId: `bank:${p['bankId']}`,
+        amount: p['amount'],
+        ...(context.definition.w4?.banking?.regulator === undefined
+          ? {}
+          : { bankRegulator: context.definition.w4.banking.regulator }),
+      }),
+    );
+  }
   const subscriberId = p['enterpriseId'] ?? context.actorId;
   if (!isName(subscriberId)) return refuse('public-debt:enterpriseId');
   if (subscriberId !== context.actorId) {
@@ -257,7 +276,10 @@ export function debtRead(context: FeatureOperationContext): FeatureOperationOutc
   const debt = w3Of(context)?.publicDebt;
   if (debt === undefined) return refuse('feature-not-defined');
   const ledger = readW3InstitutionState(context.state.world)?.publicDebt;
-  const reading = ledger === undefined ? null : publicDebtReading(ledger, trailingOwnRevenue(debt));
+  const reading =
+    ledger === undefined
+      ? null
+      : publicDebtReading(ledger, trailingOwnRevenue(debt, context.state.world));
   return read({
     reading,
     status: ledger?.status ?? 'current',
@@ -266,7 +288,7 @@ export function debtRead(context: FeatureOperationContext): FeatureOperationOutc
       maxMultipleOfTrailingRevenue: debt.maxMultipleOfTrailingRevenue,
       absoluteCap: debt.absoluteCap,
       annualDebtServiceBps: debt.annualDebtServiceBps,
-      trailingRevenue: trailingOwnRevenue(debt),
+      trailingRevenue: trailingOwnRevenue(debt, context.state.world),
     },
     issues: Object.values(ledger?.issues ?? {}).map((issue) => ({
       issuanceId: issue.issuance.issuanceId,

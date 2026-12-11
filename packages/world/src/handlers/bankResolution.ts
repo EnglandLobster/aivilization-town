@@ -35,6 +35,7 @@ import {
 } from '@aivilization/credit';
 import type { WorldProjection } from '../projection';
 import { readW3InstitutionState } from '../w3InstitutionSidecar';
+import { createW4PortBindings } from '../w4PortBindings';
 import {
   bankInsiders,
   bankOfficerMay,
@@ -55,6 +56,7 @@ import {
   knownParty,
   partyAccount,
   rejected,
+  TREASURY_PARTY_ID,
   type W3Command,
   type W3HandlerResult,
 } from './custody';
@@ -332,6 +334,23 @@ function payoutAndDivide(
 ): boolean {
   const { bank } = input;
   const state = w4BankingStateOf(projection);
+  // D8 (W4.F): tax claims (`TaxClaimPort`) rank before the depositors and are paid first.
+  const taxLines: { partyId: string; tier: 'tax'; claimId: string; amountCents: number }[] = [];
+  let vaultForCreditors = bank.reservesCents;
+  for (const claim of createW4PortBindings(projection, {}).taxClaims.outstandingTaxClaims(
+    bank.bankId,
+    input.at,
+  )) {
+    const paid = Math.min(vaultForCreditors, claim.cents);
+    if (paid <= 0) continue;
+    taxLines.push({
+      partyId: TREASURY_PARTY_ID,
+      tier: 'tax',
+      claimId: claim.claimId,
+      amountCents: paid,
+    });
+    vaultForCreditors -= paid;
+  }
   const fundClaims: Record<string, number> = {
     ...(state.insurance[bank.bankId]?.subrogatedClaims ?? {}),
   };
@@ -355,7 +374,7 @@ function payoutAndDivide(
       ordinary[position.lenderBankId] =
         (ordinary[position.lenderBankId] ?? 0) + position.principalCents;
   const divided = bankPayoutWaterfall({
-    reservesCents: bank.reservesCents,
+    reservesCents: vaultForCreditors,
     depositorClaims: outside,
     fundClaims,
     ordinaryClaims: ordinary,
@@ -372,6 +391,7 @@ function payoutAndDivide(
     fundId: DEPOSIT_INSURANCE_FUND_PARTY_ID,
   });
   const lines = [
+    ...taxLines,
     ...divided.waterfall.lines.map((line) => ({
       partyId: line.creditorId,
       tier: line.tier === 'depositors' ? ('depositors' as const) : ('ordinary' as const),

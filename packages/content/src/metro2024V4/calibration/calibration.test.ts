@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { assertTownDefinition } from '@aivilization/world';
-import { metroTownV4DefinitionFor } from '../definition';
+import { metroTownV4DefinitionFor, metroTownV4SkeletonFor } from '../definition';
 import { metroV4ScaleRow } from '../scale';
 import { METRO_V4_DISTRICTS, metroV4Places } from '../spatial';
 import { metroV4OpeningPropertyYield } from '../clauses/fiscal';
@@ -41,7 +41,7 @@ describe('metro-town-2024-v4 block Ⅱ calibration', () => {
   });
 
   test('the assembled definition is valid and the skeleton is untouched', () => {
-    const skeleton = metroTownV4DefinitionFor(500);
+    const skeleton = metroTownV4SkeletonFor(500);
     expect(skeleton.w3).toBeUndefined();
     expect(skeleton.w4).toBeUndefined();
     const definition = metroTownV4BlockIIDefinitionFor(500);
@@ -57,6 +57,21 @@ describe('metro-town-2024-v4 block Ⅱ calibration', () => {
     expect(definition.w3!.districts!.districts.map((district) => district.districtId)).toEqual(
       METRO_V4_DISTRICTS.map((district) => district.districtId),
     );
+  });
+
+  test('W3 soak fixes in the canonical metro data: housing reads domestic cash, repair shops are roomy', () => {
+    const metro = metroTownV4DefinitionFor(500);
+    // P1-1: the land-value signal never reads the outside AMM pools; one point is 0.03 yuan/hour.
+    expect(metro.society.survival.landValue.liquiditySource).toBe('domestic-cash');
+    expect(metro.society.survival.residentialUpkeep.landValueCoefficientPerHour).toBe(0.03);
+    // A full index (100) costs 3 yuan an hour at most: far under a 120 yuan opening day wage.
+    expect(100 * 0.03 * 24).toBeLessThan(120);
+    // P2-4: the county's single 16-seat repair shop was the soak's commonest refusal; the metro has
+    // several repair shops, each 120 places.
+    if (metro.spatial.layout !== 'explicit-areas') throw new Error('explicit layout expected');
+    const repair = metro.spatial.places.filter((place) => place.type === '修理铺');
+    expect(repair.length).toBeGreaterThanOrEqual(2);
+    for (const place of repair) expect(place.capacity).toBeGreaterThanOrEqual(120);
   });
 
   test('FS1: the opening revenue is the opening tax base’s yield (within ±10%)', () => {

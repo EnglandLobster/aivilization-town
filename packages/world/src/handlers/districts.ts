@@ -7,6 +7,7 @@
  * replay digest are unchanged. Every number here is definition data or a committed fact; there is
  * no land-price score and no formula that decides for a resident.
  */
+import { movePublicServiceBalance } from '../publicServices';
 import {
   calculateCirculatingMoneyDelta,
   type AccountingTransaction,
@@ -305,6 +306,9 @@ function creditAccount(
       }),
     };
   }
+  if (sector === 'public-service')
+    // W4.F: a cross-district departure's operating cost leaves the line's public budget account.
+    return movePublicServiceBalance(projection, ownerId, amount);
   throw new Error(`w3-city-unsupported-sector:${eventType}:${sector}`);
 }
 

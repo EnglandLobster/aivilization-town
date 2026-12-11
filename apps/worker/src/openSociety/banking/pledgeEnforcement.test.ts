@@ -131,7 +131,8 @@ function run() {
   return town;
 }
 
-describe('pledge-enforcement-v1 (scripted fixture)', () => {
+// C1/C2 (2-core CI): each test founds a county-v3 town of 150; at least 120 s each.
+describe('pledge-enforcement-v1 (scripted fixture)', { timeout: 120_000 }, () => {
   test('default fact by the cadence, enforcement by the secured party, replay identical', () => {
     const town = run();
     for (const check of town.checks) expect(check.moneyGapCents, `BC1 r${check.revision}`).toBe(0);

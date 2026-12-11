@@ -2,14 +2,11 @@
  * Block Ⅱ's `metro-town-2024-v4` clause: tiered public services (clinic → general hospital by
  * referral; primary → middle → vocational college → research institute by completion; RFC W4 D11).
  *
- * Owned by block Ⅱ. `METRO_V4_SERVICES` stays `undefined` while the Wave 0 skeleton seam pins the
- * metro profile with every W4 key off; the filled clause is `METRO_V4_SERVICES_CLAUSE`.
+ * Owned by block Ⅱ; W4.F mounted `METRO_V4_SERVICES_CLAUSE` in the canonical definition.
  */
 import type { W4MetroTerms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import { METRO_V4_SERVICE_FEES, METRO_V4_TRANSIT_DEPARTURE_COST } from '../calibration/parameters';
-
-export const METRO_V4_SERVICES: Pick<W4MetroTerms, 'publicServices'> | undefined = undefined;
 
 export const METRO_V4_SERVICES_CLAUSE: Pick<W4MetroTerms, 'publicServices'> = deepFreeze({
   publicServices: {

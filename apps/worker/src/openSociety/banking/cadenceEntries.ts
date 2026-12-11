@@ -186,7 +186,12 @@ export const advanceW4BankingCadences: W4BlockCadenceAdvance = (input) => {
     if (midnight % BANK_MONTH_MS === 0) {
       if (banksOn)
         step('bank-sheet-month-end', midnight, (builder) => {
-          bankSheetFacts(world, builder, midnight);
+          bankSheetFacts(world, builder, midnight, {
+            ...(banking.regulator === undefined ? {} : { regulator: banking.regulator }),
+            ...(banking.depositInsurance === undefined
+              ? {}
+              : { coverageLimitCents: banking.depositInsurance.coverageLimitCents }),
+          });
         });
       if (on('deposit-insurance-v1') && banking.depositInsurance !== undefined)
         step('deposit-insurance-premium-month-end', midnight, (builder) => {

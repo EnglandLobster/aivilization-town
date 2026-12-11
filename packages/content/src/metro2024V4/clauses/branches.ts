@@ -2,13 +2,10 @@
  * Block Ⅱ's `metro-town-2024-v4` clause: multi-branch enterprises (stock held by location from the
  * second branch; RFC W4 D12) with the opening chains of the scale table.
  *
- * Owned by block Ⅱ. `METRO_V4_BRANCHES` stays `undefined` while the Wave 0 skeleton seam pins the
- * metro profile with every W4 key off; the filled clause is `metroV4BranchesClause`.
+ * Owned by block Ⅱ; W4.F mounted `metroV4BranchesClause` in the canonical definition.
  */
 import type { W4MetroTerms } from '@aivilization/world';
 import type { MetroV4OpeningSector } from '../calibration/openingSector';
-
-export const METRO_V4_BRANCHES: Pick<W4MetroTerms, 'branches'> | undefined = undefined;
 
 export function metroV4BranchesClause(
   sector: MetroV4OpeningSector,

@@ -54,10 +54,11 @@ export const COUNTY_V2B_PROFILE = 'county-v2b';
  */
 export const COUNTY_V3_PROFILE = 'county-v3';
 /**
- * `metro-town-2024-v4` as a profile (W4 Wave 0 skeleton): the five-district metro at N = 500 (or
- * 1,000, 3,000, 10,000 with `--count`). Wave 0 mounts no W3 or W4 clause, so every W3 and W4 key is
- * off and the metro founds as a plain town for block Ⅲ's engine load tests; W4.F publishes the
- * canonical slice with its W3 and W4 keys on. Existing profiles are untouched.
+ * `metro-town-2024-v4` as a profile (published at W4.F): the five-district metro at N = 500 (or
+ * 1,000, 3,000, 10,000 with `--count`) with every block clause mounted, so the town founds with its
+ * W3 keys and all twelve W4 keys on (chosen at founding; the registry keeps every key default-off).
+ * The engine benchmarks found the skeleton (`metroTownV4SkeletonFor`) through `--definition`.
+ * Existing profiles are untouched.
  */
 export const METRO_V4_PROFILE = 'metro-v4';
 const PROFILES = [

@@ -30,6 +30,8 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { cowSet } from './projectionDraft';
+import { readW3InstitutionState, writeW3InstitutionState } from './w3InstitutionSidecar';
+import { moveHolderStock, moveLocatedHolderStock, settleFiscalTaxClaims } from './w4MetroApplier';
 import {
   W4_BANKING_EVENT_TYPES,
   type W4BankingEventPayloadByType,
@@ -37,6 +39,7 @@ import {
 } from './w4BankingEvents';
 import {
   applyW4BankingTransfer,
+  bankRefusalKey,
   w4BankingStateOf,
   withBank,
   writeW4BankingState,
@@ -199,6 +202,37 @@ function moveGoods(
   return next;
 }
 
+/**
+ * A municipal bond the window seized leaves the town (W4.F): the W3 claim register names the outside
+ * lender of last resort as its holder, so later debt service pays out through the boundary.
+ */
+function withSeizedBondsOutside(
+  projection: WorldProjection,
+  claimIds: readonly string[],
+): WorldProjection {
+  const institutions = readW3InstitutionState(projection);
+  const register = institutions?.claims;
+  if (institutions === undefined || register === undefined || claimIds.length === 0)
+    return projection;
+  const entries = { ...register.entries };
+  let changed = false;
+  for (const claimId of claimIds) {
+    const entry = entries[claimId];
+    if (entry === undefined) continue;
+    entries[claimId] = { ...entry, holderId: SEIZED_BOND_HOLDER_ID };
+    changed = true;
+  }
+  return changed
+    ? writeW3InstitutionState(projection, {
+        ...institutions,
+        claims: { ...register, entries },
+      })
+    : projection;
+}
+
+/** The outside holder of a bond the liquidity window seized (paid through the boundary). */
+export const SEIZED_BOND_HOLDER_ID = 'outside:lender-of-last-resort';
+
 type Payload<T extends W4BankingEventType> = W4BankingEventPayloadByType[T];
 
 function applyBankingFact(projection: WorldProjection, event: WorldEvent): WorldProjection {
@@ -255,8 +289,26 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
     }
     case 'BankPaymentRefused':
     case 'BankReserveShortfallRecorded': {
-      if (type === 'BankPaymentRefused')
-        return writeW4BankingState(projection, w4BankingStateOf(projection));
+      if (type === 'BankPaymentRefused') {
+        const p = raw as Payload<'BankPaymentRefused'>;
+        const state = w4BankingStateOf(projection);
+        const key = bankRefusalKey(p.bankId, p.accountId);
+        const prior = state.refusals?.[key];
+        return writeW4BankingState(projection, {
+          ...state,
+          refusals: {
+            ...(state.refusals ?? {}),
+            [key]: {
+              bankId: p.bankId,
+              accountId: p.accountId,
+              holderId: p.holderId,
+              firstAt: prior?.firstAt ?? p.at,
+              lastAt: p.at,
+              count: (prior?.count ?? 0) + 1,
+            },
+          },
+        });
+      }
       const p = raw as Payload<'BankReserveShortfallRecorded'>;
       return updateBank(projection, p.bankId, type, (bank) => ({
         ...bank,
@@ -486,6 +538,7 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
       const bank = bankOrThrow(state, p.bankId, type);
       let ledger = withLenderOfLastResortDelta(bank.ledger, -facility.principalCents);
       const taken: string[] = [];
+      const seizedBondClaims: string[] = [];
       for (const line of p.collateral) {
         if (line.kind === 'performing-mortgage' && ledger.loans[line.instrumentId] !== undefined) {
           ledger = withLoanRemoved(ledger, line.instrumentId);
@@ -494,6 +547,7 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
           const bonds = { ...ledger.bonds };
           delete bonds[line.instrumentId];
           ledger = { ...ledger, bonds };
+          seizedBondClaims.push(line.instrumentId);
         }
       }
       state = withBank(
@@ -510,7 +564,7 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
           pendingInterest: withoutKeys(bank.pendingInterest, taken),
         },
       );
-      return writeW4BankingState(projection, state);
+      return withSeizedBondsOutside(writeW4BankingState(projection, state), seizedBondClaims);
     }
     case 'DepositInsurancePremiumPaid': {
       const p = raw as Payload<'DepositInsurancePremiumPaid'>;
@@ -592,7 +646,15 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
         type,
       );
       next = applyW4BankingTransfer(next, p.distribution?.transaction, type);
-      return next;
+      // Tax-tier lines paid `TaxClaimPort` claims: their assessments are paid in the fiscal ledger.
+      const taxLines = (p.distribution?.lines ?? []).filter((line) => line.tier === 'tax');
+      return taxLines.length === 0
+        ? next
+        : settleFiscalTaxClaims(
+            next,
+            taxLines.map((line) => ({ claimId: line.claimId, amount: line.amountCents / 100 })),
+            p.at,
+          );
     }
     case 'BankResolutionFiled': {
       const p = raw as Payload<'BankResolutionFiled'>;
@@ -723,9 +785,18 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
         ...state,
         pledgeEnforcements: { ...state.pledgeEnforcements, [p.pledgeId]: p },
       });
-      return p.method === 'automatic-transfer' && p.lines !== undefined && p.lines.length > 0
-        ? moveGoods(next, p.holderId, p.securedPartyId, p.lines, type)
-        : next;
+      if (p.method !== 'automatic-transfer' || p.lines === undefined || p.lines.length === 0)
+        return next;
+      // A located holder (`enterprise:<id>@<branchId>`, W4.F) gives up that branch's own stock.
+      if (p.holderId.includes('@'))
+        return moveHolderStock(
+          moveLocatedHolderStock(next, p.holderId, p.lines, -1, type),
+          p.securedPartyId,
+          p.lines,
+          1,
+          type,
+        );
+      return moveGoods(next, p.holderId, p.securedPartyId, p.lines, type);
     }
   }
 }

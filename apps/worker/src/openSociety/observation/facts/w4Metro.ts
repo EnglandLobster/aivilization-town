@@ -69,6 +69,7 @@ export function translateW4MetroFact(input: W4TranslateInput): W4TranslateResult
         subjectId: text(assessment.assessmentId),
         residentId: text(assessment.taxpayerId),
         status: text(assessment.base),
+        base: text(assessment.base),
         period: text(assessment.period),
         ...withAmount(assessment.amount),
       });
@@ -80,6 +81,7 @@ export function translateW4MetroFact(input: W4TranslateInput): W4TranslateResult
         subjectId: text(p.assessmentId),
         residentId: text(p.taxpayerId),
         status: text(p.base),
+        base: text(p.base),
         period: text(p.revenuePeriod) ?? text(p.period),
         ...withAmount(p.amount),
       });
@@ -90,6 +92,7 @@ export function translateW4MetroFact(input: W4TranslateInput): W4TranslateResult
         subjectId: text(p.assessmentId),
         residentId: text(p.taxpayerId),
         status: text(p.base),
+        base: text(p.base),
         ...withAmount(p.outstanding),
       });
     case 'FiscalRevenueRolled':

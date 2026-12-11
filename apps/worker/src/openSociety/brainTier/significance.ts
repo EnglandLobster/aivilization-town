@@ -11,7 +11,11 @@
  * for the quiet days) and, for a tier-C resident, brings the next wake forward (AC5).
  */
 import type { OpenAgentBrainTiersPolicy } from '@aivilization/agent-runtime';
-import type { W4SignificantEventKind } from '@aivilization/world';
+import {
+  readW4BankingState,
+  w3PropertyStateOf,
+  type W4SignificantEventKind,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 export type SignificantHit = {
@@ -202,6 +206,14 @@ export function significantEventsOf(input: {
       case 'BankPaymentRefused':
         ownerOrController(str(p['holderId']), 'deposit-bank-refused-or-in-resolution');
         break;
+      case 'BankResolutionFiled':
+        // Every depositor of the bank as it stood before the filing (W4.F depositor reading).
+        for (const holderId of depositorsOf(
+          before,
+          isRecord(p['resolution']) ? str(p['resolution']['bankId']) : undefined,
+        ))
+          ownerOrController(holderId, 'deposit-bank-refused-or-in-resolution');
+        break;
       case 'BankDepositsAssumed':
         for (const account of Array.isArray(p['accounts']) ? (p['accounts'] as unknown[]) : [])
           if (isRecord(account))
@@ -217,9 +229,27 @@ export function significantEventsOf(input: {
   return hits;
 }
 
-/** The borrower of a W3 mortgage, read from the committed W3 mortgage family when it exists. */
+/** The holders of a commercial bank's demand and term deposits, in a stable order. */
+function depositorsOf(state: OpenSocietyState, bankId: string | undefined): readonly string[] {
+  if (bankId === undefined) return [];
+  const ledger = readW4BankingState(state.world)?.banks[bankId]?.ledger;
+  if (ledger === undefined) return [];
+  const holders = new Set<string>();
+  for (const account of Object.values(ledger.deposits))
+    if (account.balanceCents > 0) holders.add(account.holderId);
+  for (const term of Object.values(ledger.termDeposits))
+    if (term.principalCents > 0) holders.add(term.holderId);
+  return [...holders].sort();
+}
+
+/**
+ * The borrower of a W3 mortgage: the world's property sidecar keeps the ledger (`terms.borrowerId`,
+ * W4.F correction); older states that kept a W3 family copy are still read as a fallback.
+ */
 function mortgageBorrower(state: OpenSocietyState, mortgageId: string | undefined) {
   if (mortgageId === undefined) return undefined;
+  const record = w3PropertyStateOf(state.world).mortgages?.mortgages[mortgageId];
+  if (record !== undefined) return record.terms.borrowerId;
   const families = state.w3?.families as Readonly<Record<string, unknown>> | undefined;
   for (const family of Object.values(families ?? {})) {
     if (!isRecord(family)) continue;

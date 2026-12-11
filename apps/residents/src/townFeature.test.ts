@@ -90,3 +90,63 @@ describe('town feature', () => {
     expect(RESIDENT_AGENT_TOOLS.some((tool) => tool.name.startsWith('feature'))).toBe(false);
   });
 });
+
+describe('town feature without the prefix (W3 soak P2-2)', () => {
+  function metro() {
+    const calls: OpenToolRequest[] = [];
+    const operations = [
+      { name: 'district.map', description: 'The districts.', payload: '{}' },
+      { name: 'ledger.statement', description: 'A ledger.', payload: '{"enterpriseId": text}' },
+      { name: 'notice.post', description: 'Post a notice.', payload: '{"text": text}' },
+      { name: 'contacts.exchange', description: 'Swap contacts.', payload: '{"with": text}' },
+    ];
+    return {
+      calls,
+      invoke: (request: OpenToolRequest) => {
+        calls.push(request);
+        if (request.arguments['operation'] === 'list')
+          return Promise.resolve({ ok: true, data: { operations } });
+        return Promise.resolve({ ok: true, data: { done: request.arguments['operation'] } });
+      },
+    };
+  }
+
+  test('a listed operation named bare (dotted or as two words) runs as feature <operation>', async () => {
+    const town = metro();
+    const ran = await run({ command: 'district.map', args: {} }, town.invoke);
+    expect(ran.ok).toBe(true);
+    expect(ran.capability).toBe('feature.invoke');
+    expect(town.calls.at(-1)?.arguments).toEqual({ operation: 'district.map', payload: '{}' });
+    const words = await run({ command: 'notice post', args: { text: 'open' } }, town.invoke);
+    expect(words.ok).toBe(true);
+    expect(town.calls.at(-1)?.arguments).toEqual({
+      operation: 'notice.post',
+      payload: '{"text":"open"}',
+    });
+    // Named without args it explains the operation, exactly as `feature <operation>` does.
+    const usage = await run({ command: 'town ledger.statement' }, town.invoke);
+    expect(usage.ok).toBe(true);
+    expect(usage.content).toContain('"enterpriseId": text');
+    const spaced = await run({ command: 'contacts exchange', args: { with: 'r2' } }, town.invoke);
+    expect(spaced.ok).toBe(true);
+    expect(town.calls.at(-1)?.arguments).toEqual({
+      operation: 'contacts.exchange',
+      payload: '{"with":"r2"}',
+    });
+  });
+
+  test('a name the town does not list keeps the tree answer; a town without mechanisms too', async () => {
+    const town = metro();
+    const unknown = await run({ command: 'bank.vault', args: {} }, town.invoke);
+    expect(unknown.ok).toBe(false);
+    expect(unknown.content).toContain("no area or group named 'bank.vault'");
+    expect(town.calls.every((call) => call.arguments['operation'] === 'list')).toBe(true);
+    const none = (request: OpenToolRequest) => {
+      void request;
+      return Promise.resolve({ ok: false, error: 'feature-not-enabled' });
+    };
+    const refused = await run({ command: 'district.map', args: {} }, none);
+    expect(refused.ok).toBe(false);
+    expect(refused.content).toContain("no area or group named 'district.map'");
+  });
+});

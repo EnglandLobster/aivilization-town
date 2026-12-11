@@ -29,6 +29,7 @@ import {
   type WorldEvent,
   readW3InstitutionState,
   w3PropertyHeldMoney,
+  w4BankingHeldMoney,
   type WorldProjection,
 } from '@aivilization/world';
 import {
@@ -119,15 +120,16 @@ export function createMarketPriceSnapshotsFromProjections(
  * price index's liquidity weighting).
  */
 /**
- * W3 domestic accounts kept in sidecars (W3.F): court custody accounts (`court-custody-v1`) and
- * land funds (`development-permit-v1`). Both are inside the money supply; 0 in every older town.
+ * Domestic accounts kept in sidecars: court custody accounts (`court-custody-v1`), land funds
+ * (`development-permit-v1`) and, since W4.F, every commercial bank vault `bank:<bankId>`
+ * (`local-commercial-bank-v1`, BC1). All are inside the money supply; 0 in every older town.
  */
 function w3DomesticSidecarBalance(projection: WorldProjection): number {
   const custody = Object.values(readW3InstitutionState(projection)?.custody ?? {}).reduce(
     (total, record) => total + record.balance,
     0,
   );
-  return custody + w3PropertyHeldMoney(projection);
+  return custody + w3PropertyHeldMoney(projection) + w4BankingHeldMoney(projection);
 }
 
 export function createEconomicCompositionPayload(input: {

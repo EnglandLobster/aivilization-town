@@ -37,6 +37,8 @@ import './w3CityApplier';
 // Each block fills only its own module and returns `undefined` for every type outside its family.
 import './w4BankingApplier';
 import './w4MetroApplier';
+// W4.F: the per-transaction tax observer folds other families' tax facts into the fiscal ledger.
+import './w4TaxObservation';
 
 export {
   applyRegisteredWorldEvent,

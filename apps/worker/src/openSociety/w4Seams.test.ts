@@ -1,6 +1,8 @@
 /**
  * W4 Wave 0 seam pins (RFC W4 §6 S18). Blocks Ⅰ–Ⅲ must not edit this file: every assertion here
- * holds before, during and after the three blocks, and only W4.F revisits it.
+ * holds before, during and after the three blocks, and only W4.F revisits it. W4.F published the
+ * canonical `metro-town-2024-v4` (every block clause mounted, its digest pinned here); the skeleton
+ * still founds with every W3/W4 key off and every key stays default-off in the registry.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,7 +20,10 @@ import { COUNTY_TOWN_2024_DEFINITION, TOWN_DEFINITION_V0 } from '@aivilization/c
 import { COUNTY_TOWN_2024_V2_DEFINITION } from '@aivilization/content/countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
 import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
-import { metroTownV4DefinitionFor } from '@aivilization/content/metro2024V4';
+import {
+  metroTownV4DefinitionFor,
+  metroTownV4SkeletonFor,
+} from '@aivilization/content/metro2024V4';
 import {
   FEATURE_REGISTRY,
   W4_FEATURE_BLOCKS,
@@ -47,6 +52,36 @@ import type { FeatureOperationContext } from './featureOperations';
 
 const repo = (path: string): string =>
   fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
+
+/** The canonical slice (N = 500, default seed) published at W4.F. */
+const METRO_V4_CANONICAL_DIGEST =
+  'cf731bb19baf2d0cbe0324a6fea83d4c53fab68bdcf27aba8e87863a884bcaba';
+
+/** The metro definition with one W4 key's clause removed (the withdrawal drill). */
+function withoutW4Key(
+  definition: ReturnType<typeof metroTownV4DefinitionFor>,
+  key: (typeof W4_FEATURE_KEYS)[number],
+): ReturnType<typeof metroTownV4DefinitionFor> {
+  const part: Record<(typeof W4_FEATURE_KEYS)[number], readonly [string, string]> = {
+    'local-commercial-bank-v1': ['banking', 'bank'],
+    'bank-liquidity-v1': ['banking', 'liquidity'],
+    'deposit-insurance-v1': ['banking', 'depositInsurance'],
+    'bank-resolution-v1': ['banking', 'bankResolution'],
+    'pledge-enforcement-v1': ['banking', 'pledgeEnforcement'],
+    'insolvency-procedure-v2': ['banking', 'insolvencyV2'],
+    'tax-collection-v1': ['metro', 'tax'],
+    'tiered-public-services-v1': ['metro', 'publicServices'],
+    'multi-branch-enterprise-v1': ['metro', 'branches'],
+    'district-administration-v1': ['metro', 'districtAdmin'],
+    'heterogeneous-brain-v1': ['brain', 'brainTiers'],
+    'scale-engine-v2': ['brain', 'scaleEngine'],
+  };
+  const [group, clause] = part[key];
+  const w4 = definition.w4 as Record<string, Record<string, unknown>>;
+  const { [clause]: _removed, ...rest } = w4[group]!;
+  void _removed;
+  return { ...definition, w4: { ...w4, [group]: rest } };
+}
 
 /** The 37 operation names frozen in Wave 0, block Ⅰ then block Ⅱ (RFC W4 §6). */
 const FROZEN_OPERATIONS = [
@@ -152,10 +187,36 @@ describe('W4 registry (S7, R5)', () => {
     );
     for (const definition of [TOWN_DEFINITION_V0, COUNTY_TOWN_2024_V3_DEFINITION])
       expect(enabledW4FeaturesOfDefinition(definition)).toEqual([]);
+    const skeleton = metroTownV4SkeletonFor(500);
+    expect(() => assertTownDefinition(skeleton)).not.toThrow();
+    expect(skeleton.w3).toBeUndefined();
+    expect(skeleton.w4).toBeUndefined();
+  });
+
+  test('W4.F publishes metro-town-2024-v4: all 12 keys selected, digest pinned, registry still off', () => {
     const metro = metroTownV4DefinitionFor(500);
     expect(() => assertTownDefinition(metro)).not.toThrow();
-    expect(metro.w3).toBeUndefined();
-    expect(metro.w4).toBeUndefined();
+    expect(metro.id).toBe('metro-town-2024-v4');
+    expect(enabledW4FeaturesOfDefinition(metro)).toEqual([...W4_FEATURE_KEYS]);
+    expect(metro.w4?.banking?.bank?.openingBanks?.map((bank) => bank.bankId)).toEqual([
+      'mtv4-bank-a',
+      'mtv4-bank-b',
+    ]);
+    expect(metro.w3?.districts?.districts.map((district) => district.function)).toEqual([
+      'old-town-center',
+      'central-business',
+      'west-residential',
+      'east-industrial-logistics',
+      'south-science-education',
+    ]);
+    expect(townDefinitionDigest(metro)).toBe(METRO_V4_CANONICAL_DIGEST);
+    // Withdrawal drill (R4/R5 spirit): the registry never turns a key on by itself.
+    expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
+    for (const key of W4_FEATURE_KEYS) {
+      const derived = withoutW4Key(metro, key);
+      expect(enabledW4FeaturesOfDefinition(derived), key).not.toContain(key);
+      expect(() => assertTownDefinition(derived), key).not.toThrow();
+    }
   });
 });
 
@@ -299,7 +360,7 @@ describe('W4 zero drift (R2) and red lines', () => {
     for (const manifest of [
       createTownManifest({ count: 3 }),
       createTownManifest({ profile: 'county-v3' }),
-      createTownManifest({ profile: 'metro-v4' }),
+      createTownManifest({ definition: metroTownV4SkeletonFor(500) }),
     ]) {
       const bytes = JSON.stringify(manifest);
       for (const field of ['enabledW4Features', 'scaleEnginePolicy', 'brainTiers'])

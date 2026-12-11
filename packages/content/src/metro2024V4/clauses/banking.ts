@@ -3,11 +3,8 @@
  * insurance and resolution (W4 block Ⅰ calibration, RFC W4 §9; evidence grade "empirical
  * magnitude": research A §5.3 and the 2024 PBoC/NFRA public parameters).
  *
- * `METRO_V4_BANKING` stays `undefined`: the skeleton definition mounts a part only when a clause is
- * set, and the Wave 0 seam pins the metro skeleton with every W3/W4 key off (block Ⅲ load-tests it).
- * The calibrated terms are published here as data; W4.F mounts them (one line,
- * `METRO_V4_BANKING = METRO_V4_BANKING_CALIBRATION`) together with block Ⅱ's W3 adaptation, which
- * resolution and insolvency v2 need, and that is a new definition digest.
+ * W4.F mounted these terms in the canonical definition (`definition.ts`, with the opening CBD banks
+ * of each (N, seed)) together with block Ⅱ's W3 adaptation, which resolution and insolvency v2 need.
  *
  * All amounts are integer cents; rates are basis points. The central bank stays outside: these are
  * definition data no constitution component can reach (D1).
@@ -64,4 +61,5 @@ export const METRO_V4_BANKING_CALIBRATION = {
   },
 } as const satisfies W4BankingTerms;
 
-export const METRO_V4_BANKING: W4BankingTerms | undefined = undefined;
+/** Mounted by W4.F (`definition.ts` adds the opening banks of each (N, seed)). */
+export const METRO_V4_BANKING: W4BankingTerms | undefined = METRO_V4_BANKING_CALIBRATION;

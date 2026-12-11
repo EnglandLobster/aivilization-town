@@ -56,12 +56,28 @@ export function immigrationOption(values: OperatorValues) {
 }
 
 /**
+ * Profiles that found with the stage 2 life layer and resident vitality by default (W4.F, W3 soak
+ * P2-1): a plain `init --profile county-v3` or `--profile metro-v4` lets residents see who is
+ * nearby and talk face to face (`nearby-not-enabled` was the soak's commonest refusal), exactly as
+ * if `--life --vitality` had been given. Older profiles keep their own defaults byte for byte.
+ */
+export const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4'];
+
+/** The operator's flags with a life-default profile's `--life` and `--vitality` filled in. */
+export function withProfileDefaults(values: OperatorValues): OperatorValues {
+  if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
+    return values;
+  return { ...values, life: true, vitality: true };
+}
+
+/**
  * The manifest `init` founds, from the flags and (optionally) a definition file.
  *
  * Parsed before founding; founding refuses flags that contradict the definition. Absent `--seed`
  * keeps the manifest's own default, so founding without it is unchanged.
  */
-export function foundingManifest(values: OperatorValues): OpenSocietyManifest {
+export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
+  const values = withProfileDefaults(given);
   const definition =
     values.definition !== undefined
       ? readTownDefinitionFile(resolve(values.definition))

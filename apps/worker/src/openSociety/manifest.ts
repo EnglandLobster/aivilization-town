@@ -1165,6 +1165,11 @@ export function createOpenSocietyManifest(input: {
       enablePublicLaborEvent({
         projection: world,
         policies: policiesOf(world),
+        // W4.F (W3 soak P2-3): a W4 town keeps enterprise owners off the initial public payroll;
+        // every town without `w4` founds its configuration byte for byte as before.
+        ...(enabledW4FeaturesOfDefinition(definition).length > 0
+          ? { excludeEnterpriseOwners: true }
+          : {}),
         requestId: 'seed-public-labor-v1',
         simulationId: 'manifest-seed',
         nextSequence: 1,
@@ -1342,8 +1347,9 @@ export function createOpenSocietyManifest(input: {
       ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
       ...(followPolicy ? { follow: followPolicy } : {}),
       ...(householdPolicy ? { household: householdPolicy } : {}),
-      // W4 Wave 0 seam: absent for every town until block Ⅲ fills `brainTierPolicyOf`.
-      ...(brainTiers === undefined ? {} : { brainTiers }),
+      // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
+      // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
+      ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,

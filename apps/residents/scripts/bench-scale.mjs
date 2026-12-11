@@ -154,6 +154,8 @@ const METRO_V4_BRAIN_TERMS = {
 // founding with them would: the policy's brainTiers and the manifest's scaleEnginePolicy.
 const withW4Brain = (manifest) => {
   if (!values['w4-brain']) return manifest;
+  // W4.F: the published metro definition already carries the brain clause; founding chose it.
+  if ((manifest.enabledW4Features ?? []).includes('heterogeneous-brain-v1')) return manifest;
   const t = METRO_V4_BRAIN_TERMS.brainTiers;
   return {
     ...manifest,

@@ -396,6 +396,11 @@ export type ScenarioLandValuePolicyConfig = {
   readonly minIndex: number;
   readonly maxIndex: number;
   readonly source: string;
+  /**
+   * W4.F (W3 soak P1-1): `domestic-cash` reads residents' cash by region instead of outside AMM
+   * reserves. Absent: the legacy AMM reading (every definition before metro-v4).
+   */
+  readonly liquiditySource?: 'amm-pools' | 'domestic-cash';
 };
 
 export type ScenarioPhysiologicalSafetyNetPolicyConfig = {

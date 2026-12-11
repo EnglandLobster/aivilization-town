@@ -146,46 +146,52 @@ function run(v2: boolean) {
   return { town, roles, ok, caseId, mortgageId, lots, sidecar };
 }
 
-describe('insolvency-procedure-v2: the liened property in the estate (scripted fixture)', () => {
-  test('without v2 the W3 boundary stands: the mortgaged building is refused by name', () => {
-    const { town, roles, caseId, lots } = run(false);
-    const revision = town.state.revision;
-    const result = town.invoke(roles.admin, 'insolvency.liquidate', { caseId, lots });
-    expect(result).toMatchObject({
-      ok: false,
-      reason: `insolvency:property-lien-outstanding:${LODGE_PROPERTY}`,
+// C1/C2 (2-core CI): each test founds a county-v3 town of 150; at least 120 s each.
+describe(
+  'insolvency-procedure-v2: the liened property in the estate (scripted fixture)',
+  { timeout: 120_000 },
+  () => {
+    test('without v2 the W3 boundary stands: the mortgaged building is refused by name', () => {
+      const { town, roles, caseId, lots } = run(false);
+      const revision = town.state.revision;
+      const result = town.invoke(roles.admin, 'insolvency.liquidate', { caseId, lots });
+      expect(result).toMatchObject({
+        ok: false,
+        reason: `insolvency:property-lien-outstanding:${LODGE_PROPERTY}`,
+      });
+      expect(town.state.revision).toBe(revision);
     });
-    expect(town.state.revision).toBe(revision);
-  });
 
-  test('with v2 it is sold in the procedure, the mortgage settles in the sale, the lender is paid as secured', () => {
-    const { town, roles, ok, caseId, mortgageId, lots, sidecar } = run(true);
-    const listed = ok(roles.admin, 'insolvency.liquidate', { caseId, lots });
-    const [auctionId] = listed['auctions'] as string[];
-    const custodyId = sidecar().insolvency![caseId]!.custodyId!;
-    const estateBefore = sidecar().custody![custodyId]!.balance;
-    const sale = ok(roles.buyer, 'auction.buy', { auctionId, bid: 30_000 });
-    expect(sale).toMatchObject({ price: 30_000, mortgageId, priorityVersion: 'v2' });
-    const property = readW3PropertyProjection(town.state.world)!;
-    expect(property.property!.records[LODGE_PROPERTY]).toMatchObject({
-      holderId: roles.buyer,
-      liens: [],
+    test('with v2 it is sold in the procedure, the mortgage settles in the sale, the lender is paid as secured', () => {
+      const { town, roles, ok, caseId, mortgageId, lots, sidecar } = run(true);
+      const listed = ok(roles.admin, 'insolvency.liquidate', { caseId, lots });
+      const [auctionId] = listed['auctions'] as string[];
+      const custodyId = sidecar().insolvency![caseId]!.custodyId!;
+      const estateBefore = sidecar().custody![custodyId]!.balance;
+      const sale = ok(roles.buyer, 'auction.buy', { auctionId, bid: 30_000 });
+      expect(sale).toMatchObject({ price: 30_000, mortgageId, priorityVersion: 'v2' });
+      const property = readW3PropertyProjection(town.state.world)!;
+      expect(property.property!.records[LODGE_PROPERTY]).toMatchObject({
+        holderId: roles.buyer,
+        liens: [],
+      });
+      expect(property.mortgages!.mortgages[mortgageId]!.status).toBe('settled');
+      expect(sidecar().custody![custodyId]!.balance).toBeCloseTo(estateBefore + 30_000, 6);
+      const lenderBefore = town.state.world.agents[roles.lender]!.balance;
+      const distributed = ok(roles.admin, 'insolvency.distribute', { caseId, fee: 0 });
+      const lines = distributed['lines'] as { claimId: string; tier: string; amount: number }[];
+      const secured = lines.filter((line) => line.tier === 'secured');
+      expect(secured.reduce((sum, line) => sum + line.amount, 0)).toBe(10_000);
+      expect(town.state.world.agents[roles.lender]!.balance - lenderBefore).toBeCloseTo(10_000, 6);
+      const fact = town.commits
+        .flatMap((commit) => commit.worldEvents ?? [])
+        .find((event) => event.type === 'InsolvencyDistributionRecorded');
+      expect((fact?.payload as { priorityVersion?: string }).priorityVersion).toBe('v2');
+      expect(sidecar().insolvency![caseId]!.record.status).toBe('closed');
+      for (const check of town.checks)
+        expect(check.moneyGapCents, `BC1 r${check.revision}`).toBe(0);
+      const replayed = replayBankingFromGenesis(town.genesis, town.commits);
+      expect(canonicalJsonDigest(replayed)).toBe(canonicalJsonDigest(town.state));
     });
-    expect(property.mortgages!.mortgages[mortgageId]!.status).toBe('settled');
-    expect(sidecar().custody![custodyId]!.balance).toBeCloseTo(estateBefore + 30_000, 6);
-    const lenderBefore = town.state.world.agents[roles.lender]!.balance;
-    const distributed = ok(roles.admin, 'insolvency.distribute', { caseId, fee: 0 });
-    const lines = distributed['lines'] as { claimId: string; tier: string; amount: number }[];
-    const secured = lines.filter((line) => line.tier === 'secured');
-    expect(secured.reduce((sum, line) => sum + line.amount, 0)).toBe(10_000);
-    expect(town.state.world.agents[roles.lender]!.balance - lenderBefore).toBeCloseTo(10_000, 6);
-    const fact = town.commits
-      .flatMap((commit) => commit.worldEvents ?? [])
-      .find((event) => event.type === 'InsolvencyDistributionRecorded');
-    expect((fact?.payload as { priorityVersion?: string }).priorityVersion).toBe('v2');
-    expect(sidecar().insolvency![caseId]!.record.status).toBe('closed');
-    for (const check of town.checks) expect(check.moneyGapCents, `BC1 r${check.revision}`).toBe(0);
-    const replayed = replayBankingFromGenesis(town.genesis, town.commits);
-    expect(canonicalJsonDigest(replayed)).toBe(canonicalJsonDigest(town.state));
-  });
-});
+  },
+);

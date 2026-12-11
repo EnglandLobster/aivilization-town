@@ -17,7 +17,6 @@ import { createEventEnvelope, canonicalJsonDigest } from '@aivilization/sim-core
 import {
   commercialBankSheet,
   commercialDepositTotals,
-  w4BankingHeldMoney,
   w4BankingStateOf,
   type TownDefinition,
   type W4BankingTerms,
@@ -47,7 +46,10 @@ import { advanceW4Cadences } from '../w4Cadences';
 
 export const DAY = 86_400_000;
 
-/** Money every domestic account holds, every commercial bank vault included (BC1). */
+/**
+ * Money every domestic account holds, every commercial bank vault included (BC1): since W4.F the
+ * economic composition counts the vaults itself (inside `publicServices`'s sidecar sum).
+ */
 export function moneyHeldWithBanks(state: OpenSocietyState): number {
   const composition = createEconomicCompositionPayload({
     projection: state.world,
@@ -60,8 +62,7 @@ export function moneyHeldWithBanks(state: OpenSocietyState): number {
     composition.bank +
     (composition.collectives ?? 0) +
     (composition.estates ?? 0) +
-    (composition.publicServices ?? 0) +
-    w4BankingHeldMoney(state.world)
+    (composition.publicServices ?? 0)
   );
 }
 

@@ -392,6 +392,9 @@ export function createAivilizationWorldCommandPoliciesSnapshot(
       smoothingFactor: survival.landValue.smoothingFactor,
       minIndex: survival.landValue.minIndex,
       maxIndex: survival.landValue.maxIndex,
+      ...(survival.landValue.liquiditySource === undefined
+        ? {}
+        : { liquiditySource: survival.landValue.liquiditySource }),
     },
     ...(options?.timeSettlementAmortizationBuckets === undefined
       ? {}

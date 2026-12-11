@@ -1,14 +1,16 @@
 // W4 `verify:metro` (RFC W4 §11, block Ⅲ delivers the script; W4.F runs it on the full metro).
 //
-// Founds `metro-v4` at N (default 500; 1000 locally) on `--life` with block Ⅲ's terms applied to
-// the founded manifest (brain tiers + scale-engine-v2), runs the scale bench's scripted residents
-// for D simulated days (default 1), and asserts what block Ⅲ can check on its own:
-//   - money conservation every day (BC1's base: circulating accounts = money supply);
+// Founds the published `metro-v4` at N (default 500; 1000 locally) on `--life` (all twelve W4
+// keys: banks, taxes, services, branches, district offices, brain tiers, scale-engine-v2), runs the
+// scale bench's scripted residents for D simulated days (default 1), and asserts:
+//   - money conservation every day (BC1: circulating accounts, commercial bank vaults included,
+//     equal the money supply);
 //   - observation-facts-v6: no unclassified boundary flow, nothing unattributed, and no W4 event
 //     type untranslated (W3/W4 types a block has not wired yet are reported, not hidden);
 //   - genesis replay without snapshots reaches the live state digest (zero drift);
 //   - the brain-ledger-v2 operator ledger recomputes from the journal with 0 disagreements (AC6).
-// Script evidence: no model, no network. BC2–BC5 (banking) belong to block Ⅰ's beats.
+// Script evidence: no model, no network. BC2–BC5 are pinned by the banking beats and the W4.F
+// cross-block script (scripted residents here never call a bank).
 //
 //   node scripts/verify-metro.mjs [--count 500|1000] [--days 1] [--keep DIR]
 import assert from 'node:assert/strict';
@@ -51,33 +53,12 @@ const created = createTownManifest({
   marketStreet: true,
   journalGroupCommit: true,
 });
-// The values of `METRO_V4_BRAIN_TERMS` (content clause), applied as founding with them would.
-const manifest = {
-  ...created,
-  enabledW4Features: ['heterogeneous-brain-v1', 'scale-engine-v2'],
-  scaleEnginePolicy: {
-    version: 'scale-engine-v2',
-    lineageInPlaceWrites: true,
-    prefetchPreCommitReads: true,
-    readOnlyPreviewOverlay: true,
-    wakeMinHeap: true,
-    partitionedPlaceIndex: true,
-    dueEntityCadences: true,
-  },
-  policy: {
-    ...created.policy,
-    brainTiers: {
-      version: 'heterogeneous-brain-v1',
-      tierAShareCapBps: 1000,
-      significantEventWindowHours: 24,
-      tierCQuietDays: 3,
-      tierBInterruptLatencyMs: 60 * 60_000,
-      largeTradeShareBps: 2000,
-      healthThreshold: 30,
-      organisationSeatEmployees: 3,
-    },
-  },
-};
+// W4.F: the published metro founds every W4 key itself (banks, metro, brain tiers on the life
+// layer's interrupt hook, scale-engine-v2); nothing is applied on top of the founded manifest.
+const manifest = created;
+assert.equal(manifest.enabledW4Features?.length, 12, 'metro-v4 founds all twelve W4 keys');
+assert.ok(manifest.policy.brainTiers !== undefined, 'metro-v4 on --life tiers its residents');
+assert.ok(manifest.scaleEnginePolicy !== undefined, 'metro-v4 runs scale-engine-v2');
 
 const root = values.keep ?? mkdtempSync(join(tmpdir(), 'verify-metro-'));
 const circulating = (runtime) => {
@@ -95,6 +76,10 @@ const circulating = (runtime) => {
     (c.publicServices ?? 0)
   );
 };
+// BC1 is defined to the cent (RFC W4 D2): float sums over a 28-million supply carry sub-cent
+// residue (~1e-6 yuan), so the held money and the supply are compared in integer cents.
+const conservedToTheCent = (runtime) =>
+  Math.round(circulating(runtime) * 100) === Math.round(runtime.state.world.moneySupply * 100);
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 try {
@@ -109,10 +94,7 @@ try {
     const now = runtime.state.world.clock.now;
     if (Math.floor((now - start) / DAY) > day) {
       day = Math.floor((now - start) / DAY);
-      assert.ok(
-        Math.abs(circulating(runtime) - runtime.state.world.moneySupply) < 1e-6,
-        `money not conserved on day ${day}`,
-      );
+      assert.ok(conservedToTheCent(runtime), `money not conserved on day ${day}`);
     }
     const plan = planResidentRound(runtime.state, runtime.manifest.policy, ids.length);
     if (plan.kind === 'idle') break;
@@ -142,7 +124,7 @@ try {
     const cadence = postRoundAdvanceMs(runtime.manifest.policy);
     if (cadence !== undefined) runtime.advanceTime(cadence, id());
   }
-  assert.ok(Math.abs(circulating(runtime) - runtime.state.world.moneySupply) < 1e-6);
+  assert.ok(conservedToTheCent(runtime), 'money not conserved at the end');
   const live = digest(runtime.state);
   const commitsCount = runtime.journal.commitCount;
   runtime.close();
@@ -179,6 +161,7 @@ try {
           untranslatedByType: v6.stream.untranslated.byEventType,
         },
         genesisReplay: 'equal',
+        w4Keys: manifest.enabledW4Features.length,
         brainLedger: audit,
       },
       null,

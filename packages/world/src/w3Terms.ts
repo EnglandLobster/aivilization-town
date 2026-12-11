@@ -156,11 +156,24 @@ export type SubscriptionsTerms = {
   readonly minimumPeriodMs: number;
 };
 
+/**
+ * The closed set of district functions. W3's county had the first three; W4.F appends the metro's
+ * central business district and south science-and-education new town (append-only).
+ */
+export const FUNCTIONAL_DISTRICT_FUNCTIONS = [
+  'old-town-center',
+  'west-residential',
+  'east-industrial-logistics',
+  'central-business',
+  'south-science-education',
+] as const;
+export type FunctionalDistrictFunction = (typeof FUNCTIONAL_DISTRICT_FUNCTIONS)[number];
+
 /** One functional district: a name, a function and the places that belong to it. */
 export type FunctionalDistrictDefinition = {
   readonly districtId: string;
   readonly name: string;
-  readonly function: 'old-town-center' | 'west-residential' | 'east-industrial-logistics';
+  readonly function: FunctionalDistrictFunction;
   readonly placeIds: readonly string[];
   readonly areaId: string;
   /** Block Ⅲ additive: the place where cross-district lines stop in this district. */
@@ -374,11 +387,7 @@ function assertDistrictsTerms(terms: FunctionalDistrictsTerms): void {
     ids.add(district.districtId);
     if (typeof district.name !== 'string' || district.name.trim() === '')
       throw new Error('district-name');
-    if (
-      !['old-town-center', 'west-residential', 'east-industrial-logistics'].includes(
-        district.function,
-      )
-    )
+    if (!(FUNCTIONAL_DISTRICT_FUNCTIONS as readonly string[]).includes(district.function))
       throw new Error('district-function');
     if (typeof district.areaId !== 'string' || district.areaId.trim() === '')
       throw new Error('district-area');

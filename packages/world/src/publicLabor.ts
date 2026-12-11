@@ -108,7 +108,8 @@ export function assertPublicLaborConfiguration(w: WorldProjection, c: PublicLabo
       c.body.critical.health,
       ...Object.values(c.body.deprivation ?? {}),
     ].every((n) => Number.isFinite(n) && n >= 0) ||
-    (c.body.deprivation?.minHealth ?? 0) > 100
+    (c.body.deprivation?.minHealth ?? 0) > 100 ||
+    (c.enterpriseOwnersExcluded !== undefined && c.enterpriseOwnersExcluded !== true)
   )
     throw Error('invalid-public-labor-configuration');
 }
@@ -127,7 +128,11 @@ export function assertPublicLaborConfigurationForTown(
     throw Error('invalid-public-labor-configuration');
 }
 export function enablePublicLaborEvent(
-  input: Context & { policies: WorldCommandPolicies },
+  input: Context & {
+    policies: WorldCommandPolicies;
+    /** W4.F: owners of an active enterprise are off the initial public payroll (P2-3). */
+    excludeEnterpriseOwners?: boolean;
+  },
 ): WorldEvent {
   const w = input.projection,
     p = input.policies;
@@ -177,6 +182,7 @@ export function enablePublicLaborEvent(
       initialOccupationNames(occupations).map((name) => [name, p.wageCalculator(name)]),
     ),
     ...(posts ? { posts } : {}),
+    ...(input.excludeEnterpriseOwners === true ? { enterpriseOwnersExcluded: true as const } : {}),
   };
   assertPublicLaborConfigurationForTown(w, configuration, occupations);
   return createEventEnvelope({
@@ -209,11 +215,28 @@ export function assertPublicLaborTimePolicy(
 export function hasPrivateEmployment(w: WorldProjection, actorId: string): boolean {
   return Object.values(w.enterprises).some((e) => e.employeeAgentIds.some((id) => id === actorId));
 }
+/**
+ * W4.F (P2-3): the actor owns an active private enterprise and the town's configuration keeps
+ * owners off the initial public payroll. Always false in a town founded without the flag.
+ */
+export function ownsActiveEnterpriseOffPayroll(w: WorldProjection, actorId: string): boolean {
+  if (w.publicLabor?.configuration.enterpriseOwnersExcluded !== true) return false;
+  return Object.values(w.enterprises).some(
+    (e) => e.status === 'active' && String(e.ownerAgentId) === actorId,
+  );
+}
 export function publicLaborAvailability(w: WorldProjection, id: string, through: number) {
   const state = w.publicLabor,
     s = state?.process.sessions[id],
     a = s && w.agents[s.actorId];
-  if (!state || !s || !a || a.job !== s.terms.occupation || hasPrivateEmployment(w, s.actorId))
+  if (
+    !state ||
+    !s ||
+    !a ||
+    a.job !== s.terms.occupation ||
+    hasPrivateEmployment(w, s.actorId) ||
+    ownsActiveEnterpriseOffPayroll(w, s.actorId)
+  )
     return 'employment-ended' as const;
   const at = { ...w, clock: { ...w.clock, now: through } };
   if (
@@ -293,6 +316,8 @@ export function handlePublicLabor(input: {
         !Object.hasOwn(c.occupationWages, p.occupationName)
       )
         throw Error('current-public-employment-required');
+      if (ownsActiveEnterpriseOffPayroll(w, a.agentId))
+        throw Error('public-labor-enterprise-owner');
       const workplaceIds = servicePost ? servicePost.locationIds : c.locationIds;
       if (
         !a.locationId ||

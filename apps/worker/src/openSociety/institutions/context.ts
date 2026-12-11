@@ -11,6 +11,7 @@ import {
   charterKernelWithCommitted,
   charterProjectionOf,
   readW3InstitutionState,
+  readW4BankingState,
   type W3Command,
   type W3HandlerResult,
   type W3Terms,
@@ -91,7 +92,9 @@ export type VerifiedDefaults = {
  * Verify the default facts an applicant cites against committed state, as that applicant:
  * `loan:<contractId>` (an unpaid bilateral loan past due, lent by the applicant to the debtor),
  * `wages:<enterpriseId>` (committed wage arrears owed to the applicant as an employee) and
- * `ledger:<entryId>` (a debtor ledger entry recording a payable to the applicant).
+ * `ledger:<entryId>` (a debtor ledger entry recording a payable to the applicant) and, since W4.F,
+ * `bank-refusal:<bankId>/<accountId>` (a committed `BankPaymentRefused` of the applicant's demand
+ * deposit at the debtor bank that still holds a balance; D4, `local-commercial-bank-v1`).
  */
 export function verifyDefaultFacts(
   context: FeatureOperationContext,
@@ -147,6 +150,20 @@ export function verifyDefaultFacts(
       if (entry !== undefined && owed === true) {
         ok = true;
         if (entry.at + grace <= now) overdue = true;
+      }
+    } else if (kind === 'bank-refusal') {
+      const refusal = readW4BankingState(context.state.world)?.refusals?.[id];
+      const bank = readW4BankingState(context.state.world)?.banks[input.debtorId];
+      const account = refusal === undefined ? undefined : bank?.ledger.deposits[refusal.accountId];
+      if (
+        refusal !== undefined &&
+        refusal.bankId === input.debtorId &&
+        refusal.holderId === input.applicantId &&
+        account !== undefined &&
+        account.balanceCents > 0
+      ) {
+        ok = true;
+        if (refusal.firstAt + grace <= now) overdue = true;
       }
     }
     (ok ? verified : unresolved).push(ref);

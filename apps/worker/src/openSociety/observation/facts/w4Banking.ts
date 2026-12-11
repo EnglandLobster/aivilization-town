@@ -9,6 +9,7 @@
  * shared money-flow reader. It observes only `W4_BANKING_EVENT_TYPES`.
  */
 import { W4_BANKING_EVENT_TYPES } from '@aivilization/world';
+import type { ObservationBankSheetV6 } from '@aivilization/observability';
 import type { W4FactInput, W4TranslateInput, W4TranslateResult } from './w4Types';
 
 export const W4_BANKING_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
@@ -44,6 +45,7 @@ function fact(
     readonly period?: unknown;
     readonly status?: unknown;
     readonly flowSubject?: W4FactInput['flowSubject'];
+    readonly sheet?: ObservationBankSheetV6;
   },
 ): W4FactInput {
   const out: Record<string, unknown> = { kind, change };
@@ -62,7 +64,35 @@ function fact(
   const amount = cents(fields.amountCents);
   if (amount !== undefined) out['amountCents'] = amount;
   if (fields.flowSubject !== undefined) out['flowSubject'] = fields.flowSubject;
+  if (fields.sheet !== undefined && Object.keys(fields.sheet).length > 0)
+    out['sheet'] = fields.sheet;
   return out as W4FactInput;
+}
+
+const int = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
+
+/**
+ * A published sheet's summary in integer cents (W4.F): reserves, deposits, equity (may be negative)
+ * and the window balance from the sheet, risk-weighted and insured totals when the fact records them.
+ */
+function publishedSheet(
+  sheet: Record<string, unknown>,
+  payload: Record<string, unknown>,
+): ObservationBankSheetV6 {
+  const out: Record<string, number> = {};
+  const put = (key: string, value: unknown) => {
+    const n = int(value);
+    if (n !== undefined) out[key] = n;
+  };
+  put('reservesCents', sheet['reservesCents']);
+  put('demandDepositsCents', sheet['demandDepositsCents']);
+  put('termDepositsCents', sheet['termDepositsCents']);
+  put('equityCents', sheet['equityCents']);
+  put('windowBalanceCents', sheet['lenderOfLastResortCents']);
+  put('riskWeightedAssetsCents', payload['riskWeightedAssetsCents']);
+  put('insuredDepositsCents', payload['insuredDepositsCents']);
+  return out;
 }
 
 const LLR = 'financial:lender-of-last-resort' as const;
@@ -205,6 +235,8 @@ export function bankingFactsOf(type: string, payload: Record<string, unknown>): 
           period: p['period'],
           amountCents: sheet['reservesCents'],
           status: equity < 0 ? 'equity-negative' : 'equity-positive',
+          // W4.F: the published summary the money panel reads (only recorded figures).
+          sheet: publishedSheet(sheet, p),
         }),
       ];
     }

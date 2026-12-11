@@ -21,6 +21,19 @@ export type WorldEventApplier = (
 
 const registered: WorldEventApplier[] = [];
 
+/**
+ * W4.F observation seam: an interceptor sees an event before every registered family and may apply
+ * it through the full world path itself (re-entrantly, under its own guard) and then fold a read of
+ * the committed result into its own sidecar. It returns `undefined` for every event it leaves alone,
+ * so a town without the interceptor's state applies exactly as before. `tax-collection-v1` uses this
+ * to fold the per-transaction tax facts other families apply into one fiscal ledger (D10 ①).
+ */
+const interceptors: WorldEventApplier[] = [];
+
+export function registerWorldEventInterceptor(interceptor: WorldEventApplier): void {
+  if (!interceptors.includes(interceptor)) interceptors.push(interceptor);
+}
+
 /** Register one family's applier. Registration order is dispatch order. */
 export function registerWorldEventApplier(applier: WorldEventApplier): void {
   if (!registered.includes(applier)) registered.push(applier);
@@ -31,6 +44,10 @@ export function applyRegisteredWorldEvent(
   projection: WorldProjection,
   event: WorldEvent,
 ): WorldProjection | undefined {
+  for (const interceptor of interceptors) {
+    const next = interceptor(projection, event);
+    if (next !== undefined) return next;
+  }
   for (const applier of registered) {
     const next = applier(projection, event);
     if (next !== undefined) return next;

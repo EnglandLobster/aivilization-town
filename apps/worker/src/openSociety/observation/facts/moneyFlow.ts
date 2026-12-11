@@ -22,6 +22,7 @@ import type {
   SocietyMoneyFlowMatrix,
   SocietySectorBalance,
 } from '@aivilization/observability';
+import { bopV4CategoryOf } from '@aivilization/economy';
 import {
   OBSERVATION_FLOW_SECTORS,
   type ObservationFinancialFlowSubjectV6,
@@ -272,11 +273,20 @@ export type FinancialAccountV6 = {
   readonly reclassifiedFromTransfers: number;
 };
 
-/** The financial subject one boundary flow belongs to, from its recorded reason and account. */
+/**
+ * The financial subject one boundary flow belongs to, from its recorded reason and account. W4.F:
+ * a flow that records its outside account is classified by block Ⅰ's BoP v4 rule
+ * (`bopV4CategoryOf`, the one classification of the write side); a flow without an account falls
+ * back to its recorded reason.
+ */
 export function financialSubjectOf(flow: {
   readonly reason?: string;
   readonly accountId?: string;
 }): FinancialAccountSubject | undefined {
+  if (flow.accountId !== undefined) {
+    const category = bopV4CategoryOf(flow.reason ?? '', flow.accountId);
+    if (category !== undefined) return category;
+  }
   const text = `${flow.reason ?? ''} ${flow.accountId ?? ''}`;
   if (text.includes('public-debt')) return 'financial:public-debt';
   if (text.includes('lender-of-last-resort') || text.includes('liquidity-window'))

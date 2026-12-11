@@ -2,13 +2,10 @@
  * Block Ⅱ's `metro-town-2024-v4` clause: district administration (the CBD and west residential
  * district offices; RFC W4 §9 开局宪制, D13).
  *
- * Owned by block Ⅱ. `METRO_V4_DISTRICT_ADMIN` stays `undefined` while the Wave 0 skeleton seam pins
- * the metro profile with every W4 key off; the filled clause is `metroV4DistrictAdminClause`.
+ * Owned by block Ⅱ; W4.F mounted `metroV4DistrictAdminClause` in the canonical definition.
  */
 import type { W4MetroTerms } from '@aivilization/world';
 import type { MetroV4OpeningSector } from '../calibration/openingSector';
-
-export const METRO_V4_DISTRICT_ADMIN: Pick<W4MetroTerms, 'districtAdmin'> | undefined = undefined;
 
 /** The two district offices; the component ids match the scoped institutions in `w3Adapt`. */
 export const METRO_V4_DISTRICT_OFFICES = [

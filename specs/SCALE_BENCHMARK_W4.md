@@ -140,3 +140,13 @@ metro 的 6 小时窗口里脚本居民每人只有一次机会（06:00 一轮�
 | 中断源全镇扫描（每日反思、体征阈值、食物 / 价格监视）                                                      |               27.6 | `interrupts/sources.ts`、`routines/routineSignals.ts` | E6 式到期索引：按反思点 / 阈值穿越时刻排好序，只触达到点的人                                                                                  |
 | 时间推进内部（`narrow`/`#write`/`#restore` + 逐事件 reducer）                                              | 71.6（推进 143.4） | `world/worldEventBatch.ts`、`handlers/timeAdvance.ts` | 单次推进本身超线性（921 → 5,858 ms，N×3）：批内窄化写按触达集合，不按全表                                                                     |
 | `presenceIndexFromResidents`、公交流量计数                                                                 |               14.1 | `nearby/`、`handlers/transit.ts`                      | E5 分区增量索引                                                                                                                               |
+
+## 7. W4.F 结论（2026-12-11）
+
+- W4.F 评估了 §6 的剩余热点：E3（只读叠加预览）需先把每提交读全镇的预览读改成只读触达集合，E5/E6 与时间推进的超线性
+  （`worldEventBatch.ts` 窄化写）都要求逐字节等价的成对基准重验；在本轮合拢的窗口与 28 GiB 共享机红线内不做这类改动。
+  **E3–E6 全部留待 W5a**，`scale-engine-v2` 仍只有 E1 改变执行路径。
+- 大镇拟合指数沿用块Ⅲ 实测 **1.68**（town-v2，N=300/1,000/3,000，r² 1.000），门槛 ≤ 1.15 **未达**。W4.F 未重跑第 10 节的
+  N=1,000/3,000/10,000 基准；本文件的数字全部是块Ⅲ 的受控单次基准（确定性居民、无模型），不外推到真实社会。
+- W4.F 之后 `--profile metro-v4` 建镇即开启全部 12 个 W4 键（含两家开局商业银行）；`bench-scale.mjs --w4-brain` 对已带大脑条款的
+  定义不再改写 manifest。

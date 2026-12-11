@@ -29,6 +29,12 @@ export type PublicLaborConfiguration = {
   readonly occupationWages: Readonly<Record<string, number>>;
   /** resident-public-labor-v4 only: the posts this configuration serves. */
   readonly posts?: readonly PublicLaborServicePost[];
+  /**
+   * W4.F (W3 soak P2-3), chosen at founding: a resident who owns an active private enterprise is
+   * not on the initial public payroll, so `world.work` refuses them (`public-labor-enterprise-owner`)
+   * and a running shift ends when they become one. Absent in every town founded before it.
+   */
+  readonly enterpriseOwnersExcluded?: true;
 };
 export type PublicLaborWorldState = {
   readonly configuration: PublicLaborConfiguration;

@@ -4,17 +4,15 @@
  * naturalization, and the constitution with the four W3 offices, the `property-holding` tax base
  * and the two scoped district institutions; RFC W4 §9).
  *
- * Owned by block Ⅱ. `METRO_V4_W3` stays `undefined` while the Wave 0 skeleton seam pins the metro
- * profile with every W3 key off (`w4Seams.test.ts`); the filled clause is `metroV4W3Clause`.
+ * Owned by block Ⅱ; W4.F mounted `metroV4W3Clause` in the canonical definition.
  *
  * Adaptation notes (each a W4.F item, never a silent change of a W3 file):
- * - W3's district `function` is a closed set of the county's three; the CBD maps to
- *   `old-town-center` (commercial and civic core) and the south new town to `west-residential`
- *   (residential with schools). The metro's own district functions stay in `spatial.ts`.
+ * - W3's district `function` closed set gained the metro's two functions at W4.F
+ *   (`central-business`, `south-science-education`), so every district keeps its own function.
  * - Clauses that need the W1/W2 parts the skeleton does not mount (composites, patents, franchise,
  *   permits, land grants, property transfer, mortgages, construction, field diffusion) are left out.
  */
-import type { W3Terms } from '@aivilization/world';
+import type { FunctionalDistrictFunction, W3Terms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import {
   COUNTY_V3_CLAIMS,
@@ -46,17 +44,13 @@ import { METRO_V4_DISTRICT_OFFICES } from './districtAdmin';
 
 const DAY = 86_400_000;
 
-export const METRO_V4_W3: W3Terms | undefined = undefined;
-
-/** W3's closed district functions (see the adaptation notes above). */
-const W3_FUNCTION: Readonly<
-  Record<MetroV4DistrictId, 'old-town-center' | 'west-residential' | 'east-industrial-logistics'>
-> = {
+/** Each district's W3 function (the closed set W4.F widened to five). */
+const W3_FUNCTION: Readonly<Record<MetroV4DistrictId, FunctionalDistrictFunction>> = {
   'district-old-core': 'old-town-center',
-  'district-cbd': 'old-town-center',
+  'district-cbd': 'central-business',
   'district-west-residential': 'west-residential',
   'district-east-industrial-logistics': 'east-industrial-logistics',
-  'district-south-science-education': 'west-residential',
+  'district-south-science-education': 'south-science-education',
 };
 
 /** Hub-to-hub walking seconds (the skeleton's matrix) as metres at a 1.25 m/s walking pace. */

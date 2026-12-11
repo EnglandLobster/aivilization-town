@@ -115,7 +115,12 @@ export function buildW4FiscalPanel(input: {
   for (const fact of input.facts) {
     if (!isW4(fact)) continue;
     const amount = fact.amount ?? (fact.amountCents === undefined ? 0 : fact.amountCents / 100);
-    if (fact.kind === 'tax' && fact.change === 'paid' && fact.period !== undefined) {
+    // A withheld tax is collected revenue as much as a paid one (block Ⅱ's `TaxPaid` collections).
+    if (
+      fact.kind === 'tax' &&
+      (fact.change === 'paid' || fact.change === 'withheld') &&
+      fact.period !== undefined
+    ) {
       const month = months.get(fact.period) ?? new Map<string, number>();
       const base = fact.base ?? 'unspecified';
       month.set(base, (month.get(base) ?? 0) + amount);
@@ -127,7 +132,7 @@ export function buildW4FiscalPanel(input: {
     else if (
       fact.kind === 'district-office' &&
       fact.districtId !== undefined &&
-      fact.change === 'budget'
+      (fact.change === 'appropriated' || fact.change === 'budget')
     )
       budgets.set(fact.districtId, (budgets.get(fact.districtId) ?? 0) + amount);
   }

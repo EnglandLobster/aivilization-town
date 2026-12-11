@@ -35,6 +35,8 @@ import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
 import { charterProjectionOf } from './gApplier';
+import { commercialBankBondDelta, commercialBankReservesDelta } from './handlers/banking';
+import { settleFiscalTaxClaims } from './w4MetroApplier';
 import {
   readW3InstitutionState,
   writeW3InstitutionState,
@@ -152,6 +154,11 @@ function creditAccount(
     }
     case 'external':
       return;
+    case 'bank': {
+      // W4.F: a commercial bank's vault holds and is paid municipal bonds (`bank:<bankId>`).
+      working.projection = commercialBankReservesDelta(p, ownerId, amount, type);
+      return;
+    }
     default:
       fail(type, `sector:${sector}`);
   }
@@ -427,6 +434,13 @@ export function applyW3InstitutionEvent(
       const p = payload as InsolvencyDistributionFact;
       const entry = caseOf(working, p.distribution.caseId, type);
       for (const transaction of p.transactions ?? []) moveMoney(working, transaction, type);
+      // v2 (W4.F): `TaxClaimPort` claims the distribution paid are paid in the fiscal ledger.
+      if ((p as { readonly priorityVersion?: string }).priorityVersion === 'v2')
+        working.projection = settleFiscalTaxClaims(
+          working.projection,
+          p.distribution.lines,
+          p.distribution.at,
+        );
       putCase(working, {
         ...entry,
         record: { ...entry.record, status: 'distributing' },
@@ -572,6 +586,15 @@ export function applyW3InstitutionEvent(
     case 'PublicDebtSubscribed': {
       const p = payload as PublicDebtSubscribedFact;
       moveMoney(working, p.transaction, type);
+      // A commercial bank's subscription is a bond position on its own book (BC2, W4.F).
+      if (p.subscriberId.startsWith('bank:'))
+        working.projection = commercialBankBondDelta(
+          working.projection,
+          p.subscriberId.slice('bank:'.length),
+          p.holding.claimId,
+          p.amount,
+          type,
+        );
       // A subscription creates (or enlarges) a transferable bond holding in the claim register.
       const register = working.state.claims ?? EMPTY_CLAIM_REGISTER;
       const existing = register.entries[p.holding.claimId];
@@ -598,6 +621,15 @@ export function applyW3InstitutionEvent(
     case 'PublicDebtPaymentMade': {
       const p = payload as PublicDebtPaymentFact;
       moveMoney(working, p.transaction, type);
+      // Principal repaid to a commercial bank shrinks its bond position; the coupon is income.
+      if (p.holderId.startsWith('bank:') && p.claimId !== undefined && p.principal > 0)
+        working.projection = commercialBankBondDelta(
+          working.projection,
+          p.holderId.slice('bank:'.length),
+          p.claimId,
+          -p.principal,
+          type,
+        );
       const ledger = working.state.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER;
       working.state = {
         ...working.state,

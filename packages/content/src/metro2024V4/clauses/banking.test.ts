@@ -3,6 +3,7 @@ import { assertW4BankingTerms } from '@aivilization/world';
 import { bankingHealthFailures, depositInsurancePremiumFloorBps } from '@aivilization/credit';
 import { METRO_V4_BANKING, METRO_V4_BANKING_CALIBRATION } from './banking';
 import { METRO_V4_INSOLVENCY, METRO_V4_INSOLVENCY_CALIBRATION } from './insolvency';
+import { metroTownV4DefinitionFor } from '../definition';
 
 describe('metro v4 banking calibration (block Ⅰ, evidence: empirical magnitude)', () => {
   test('the calibrated clauses validate and pass BK1–BK4', () => {
@@ -22,8 +23,17 @@ describe('metro v4 banking calibration (block Ⅰ, evidence: empirical magnitude
     });
   });
 
-  test('the skeleton stays unmounted until W4.F (the Wave 0 seam pins metro with every key off)', () => {
-    expect(METRO_V4_BANKING).toBeUndefined();
-    expect(METRO_V4_INSOLVENCY).toBeUndefined();
+  test('W4.F mounts the calibration; the canonical metro adds two CBD opening banks', () => {
+    expect(METRO_V4_BANKING).toBe(METRO_V4_BANKING_CALIBRATION);
+    expect(METRO_V4_INSOLVENCY).toBe(METRO_V4_INSOLVENCY_CALIBRATION);
+    const banks = metroTownV4DefinitionFor(500).w4!.banking!.bank!.openingBanks!;
+    expect(banks.map((bank) => bank.headOfficePlaceId)).toEqual(['cbd-bank-1', 'cbd-bank-2']);
+    for (const bank of banks) {
+      expect(bank.paidInCapitalCents).toBeGreaterThanOrEqual(
+        METRO_V4_BANKING_CALIBRATION.bank.minimumPaidInCapitalCents,
+      );
+      expect(bank.officerIds).toHaveLength(1);
+    }
+    expect(new Set(banks.flatMap((bank) => bank.officerIds)).size).toBe(banks.length);
   });
 });

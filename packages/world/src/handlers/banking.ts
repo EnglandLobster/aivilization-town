@@ -26,8 +26,10 @@ import {
   decideBankCharter,
   decideBankRiskAddition,
   emptyCommercialBankLedger,
+  insuredDepositsByHolder,
   meetsReserveFloor,
   requiredReservesCents,
+  riskWeightedAssetsCents,
   simpleInterestCents,
   withDepositAccountOpened,
   withDepositDelta,
@@ -126,7 +128,26 @@ export type W4BankingState = {
   readonly pledgeEnforcements: Readonly<Record<string, PledgeEnforcedPayload>>;
   /** `insolvency-procedure-v2` was chosen at founding (the v2 switch the W3 handlers read). */
   readonly insolvencyV2?: true;
+  /**
+   * W4.F: committed refusals by `<bankId>/<accountId>` (D4: a default fact a depositor cites as
+   * `bank-refusal:<bankId>/<accountId>` to file insolvency on the W3 path). `firstAt` is the first
+   * refusal of the account; absent on every town that never refused a payment.
+   */
+  readonly refusals?: Readonly<Record<string, W4BankRefusal>>;
 };
+
+export type W4BankRefusal = {
+  readonly bankId: string;
+  readonly accountId: string;
+  readonly holderId: string;
+  readonly firstAt: number;
+  readonly lastAt: number;
+  readonly count: number;
+};
+
+/** The refusal key a depositor cites (`bank-refusal:<key>`). */
+export const bankRefusalKey = (bankId: string, accountId: string): string =>
+  `${bankId}/${accountId}`;
 
 type WorldProjectionWithW4Banking = WorldProjection & { readonly w4Banking?: W4BankingState };
 
@@ -172,6 +193,96 @@ export function w4BankingHeldMoney(projection: WorldProjection): number {
   let cents = 0;
   for (const bank of Object.values(banks)) cents += bank.reservesCents;
   return cents / 100;
+}
+
+/**
+ * W4.F: one M0 movement on a commercial bank vault from another context's transaction (a municipal
+ * bond subscription or payment). Throws when the bank is unknown or the vault would be overdrawn.
+ */
+export function commercialBankReservesDelta(
+  projection: WorldProjection,
+  bankId: string,
+  amountYuan: number,
+  eventType: string,
+): WorldProjection {
+  const state = w4BankingStateOf(projection);
+  const bank = state.banks[bankId];
+  if (bank === undefined) throw new Error(`w4-bank-unknown-vault:${eventType}:${bankId}`);
+  const reservesCents = bank.reservesCents + cents(amountYuan);
+  if (reservesCents < 0) throw new Error(`w4-bank-vault-overdrawn:${eventType}:${bankId}`);
+  return writeW4BankingState(projection, withBank(state, { ...bank, reservesCents }));
+}
+
+/**
+ * W4.F: a commercial bank's municipal bond position (keyed by the W3 holding claim id), enlarged by
+ * a subscription and shrunk by repaid principal; a position repaid to zero leaves the book. A
+ * payment on a position the bank no longer holds (seized by the window) moves nothing here.
+ */
+export function commercialBankBondDelta(
+  projection: WorldProjection,
+  bankId: string,
+  claimId: string,
+  amountYuan: number,
+  eventType: string,
+): WorldProjection {
+  const state = w4BankingStateOf(projection);
+  const bank = state.banks[bankId];
+  if (bank === undefined) throw new Error(`w4-bank-unknown-bond-holder:${eventType}:${bankId}`);
+  const current = bank.ledger.bonds[claimId];
+  if (current === undefined && amountYuan < 0) return projection;
+  const faceCents = (current?.faceCents ?? 0) + cents(amountYuan);
+  if (faceCents < 0) throw new Error(`w4-bank-bond-overdrawn:${eventType}:${claimId}`);
+  const bonds = { ...bank.ledger.bonds };
+  if (faceCents === 0) delete bonds[claimId];
+  else bonds[claimId] = { bondId: claimId, bankId, faceCents };
+  return writeW4BankingState(
+    projection,
+    withBank(state, { ...bank, ledger: { ...bank.ledger, bonds } }),
+  );
+}
+
+/**
+ * W4.F: whether a commercial bank may subscribe a municipal bond for `amountYuan` now: an officer
+ * with `bank.liquidity`, an active bank outside resolution, whole cents, the vault pays, and BC3
+ * after the bond (reserve floor; bonds carry the definition's risk weight). Undefined = allowed.
+ */
+export function commercialBankBondRefusal(
+  projection: WorldProjection,
+  input: {
+    readonly bankId: string;
+    readonly actorId: string;
+    readonly claimId: string;
+    readonly amountYuan: number;
+    readonly regulator: BankRegulatorTerms | undefined;
+  },
+): string | undefined {
+  const checked = activeBank(projection, input.bankId);
+  if (!checked.ok) return checked.reason;
+  if (input.regulator === undefined) return 'bank:no-regulator';
+  if (!bankOfficerMay(projection, input.bankId, input.actorId, 'bank.liquidity'))
+    return 'bank:grant-suspended';
+  const amountCents = cents(input.amountYuan);
+  if (Math.abs(amountCents - input.amountYuan * 100) > 1e-6) return 'bank:whole-cents';
+  if (amountCents > checked.bank.reservesCents) return 'bank:insufficient-reserves';
+  const current = checked.bank.ledger.bonds[input.claimId]?.faceCents ?? 0;
+  const ledgerAfter: CommercialBankLedger = {
+    ...checked.bank.ledger,
+    bonds: {
+      ...checked.bank.ledger.bonds,
+      [input.claimId]: {
+        bondId: input.claimId,
+        bankId: input.bankId,
+        faceCents: current + amountCents,
+      },
+    },
+  };
+  return riskGate(
+    projection,
+    input.regulator,
+    input.bankId,
+    ledgerAfter,
+    checked.bank.reservesCents - amountCents,
+  );
 }
 
 /** The BC2 reading of one bank against its vault. */
@@ -1335,15 +1446,41 @@ export function bankSheetFacts(
   projection: WorldProjection,
   builder: ReturnType<typeof eventBuilder>,
   boundary: number,
+  /** W4.F: the readings the money panel needs beside the sheet (absent: the sheet alone). */
+  readings: {
+    readonly regulator?: BankRegulatorTerms;
+    readonly coverageLimitCents?: number;
+  } = {},
 ): number {
   let count = 0;
   const banks = w4BankingStateOf(projection).banks;
   for (const bankId of Object.keys(banks).sort()) {
     const bank = banks[bankId]!;
     if (bank.status !== 'active') continue;
+    const insured =
+      readings.coverageLimitCents === undefined
+        ? undefined
+        : Object.values(insuredDepositsByHolder(bank.ledger, readings.coverageLimitCents)).reduce(
+            (sum, value) => sum + value,
+            0,
+          );
     builder.push(
       'BankSheetPublished',
-      { sheet: commercialBankSheet(bank), period: bankPeriodOf(boundary - 1), at: boundary },
+      {
+        sheet: commercialBankSheet(bank),
+        period: bankPeriodOf(boundary - 1),
+        at: boundary,
+        ...(readings.regulator === undefined
+          ? {}
+          : {
+              riskWeightedAssetsCents: riskWeightedAssetsCents(
+                bank.ledger,
+                bank.reservesCents,
+                readings.regulator.riskWeightsBps,
+              ),
+            }),
+        ...(insured === undefined ? {} : { insuredDepositsCents: insured }),
+      },
       boundary,
     );
     count += 1;

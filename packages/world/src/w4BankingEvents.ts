@@ -174,6 +174,10 @@ export type BankSheetPublishedPayload = {
   readonly sheet: BankBalanceSheet;
   readonly period: string;
   readonly at: number;
+  /** W4.F (append-only): the risk-weighted assets at the regulator's weights, integer cents. */
+  readonly riskWeightedAssetsCents?: number;
+  /** W4.F (append-only): deposits within the insurance limit per holder, integer cents. */
+  readonly insuredDepositsCents?: number;
 };
 /** A physical fact: reserves below `R_min`; new risk assets are barred, nothing is forced (BC3). */
 export type BankReserveShortfallRecordedPayload = {
@@ -255,7 +259,8 @@ export type BankReserveDistribution = {
   readonly priorityVersion: 'v2';
   readonly lines: readonly {
     readonly partyId: string;
-    readonly tier: 'depositors' | 'ordinary' | 'equity';
+    /** `tax` (W4.F): a `TaxClaimPort` claim paid to the treasury before the depositors (D8). */
+    readonly tier: 'tax' | 'depositors' | 'ordinary' | 'equity';
     readonly claimId: string;
     readonly amountCents: number;
   }[];

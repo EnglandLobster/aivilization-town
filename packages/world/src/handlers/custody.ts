@@ -85,12 +85,26 @@ export function eventBuilder(command: W3Command) {
 }
 
 /** The economic account a party id names (resident, enterprise, treasury, custody or outside). */
+/** The party id of a commercial bank's vault (`local-commercial-bank-v1`, W4.F). */
+export const COMMERCIAL_BANK_PARTY_PREFIX = 'bank:';
+
+type ProjectionWithBanks = WorldProjection & {
+  readonly w4Banking?: { readonly banks: Readonly<Record<string, unknown>> };
+};
+
 export function partyAccount(projection: WorldProjection, partyId: string): EconomicAccount {
   if (partyId === TREASURY_PARTY_ID) return economicAccount('treasury', 'public-treasury');
   if (partyId.startsWith('custody:')) return economicAccount('estate', partyId);
   if (partyId.startsWith('outside:')) return economicAccount('external', partyId);
   if (projection.agents[partyId] !== undefined) return economicAccount('agent', partyId);
   if (projection.enterprises[partyId] !== undefined) return economicAccount('enterprise', partyId);
+  // W4.F: a commercial bank's vault `bank:<bankId>` (an M0 account) holds and is paid municipal
+  // bonds; every older town has no commercial bank, so this branch never matches there.
+  if (partyId.startsWith(COMMERCIAL_BANK_PARTY_PREFIX)) {
+    const bankId = partyId.slice(COMMERCIAL_BANK_PARTY_PREFIX.length);
+    if ((projection as ProjectionWithBanks).w4Banking?.banks[bankId] !== undefined)
+      return economicAccount('bank', bankId);
+  }
   throw new Error(`w3-unknown-party:${partyId}`);
 }
 

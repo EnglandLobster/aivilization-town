@@ -8,6 +8,7 @@
  * collector; withholding at the due date takes what the cash covers and the rest becomes an arrears
  * fact; the roll closes each month with the trailing twelve-month revenue the public debt reads.
  */
+import { commercialBankOf } from './banking';
 import {
   annualRateBps,
   committedHoldingValue,
@@ -162,9 +163,13 @@ export function taxWithholdingFacts(
   const cash = new Map<string, number>();
   let count = 0;
   for (const assessment of dueAssessments(ledger, input.at)) {
-    const payer = assessment.taxpayerId;
-    if (!knownParty(projection, payer)) continue;
-    const available = cash.get(payer) ?? partyBalance(projection, payer);
+    // A commercial bank pays from its vault `bank:<bankId>` (its cash is its reserves, W4.F).
+    const bank = commercialBankOf(projection, assessment.taxpayerId);
+    const payer = bank === undefined ? assessment.taxpayerId : `bank:${bank.bankId}`;
+    if (bank === undefined && !knownParty(projection, payer)) continue;
+    const available =
+      cash.get(payer) ??
+      (bank === undefined ? partyBalance(projection, payer) : bank.reservesCents / 100);
     const decided = decideWithholding({
       ledger,
       assessmentId: assessment.assessmentId,
@@ -181,7 +186,7 @@ export function taxWithholdingFacts(
       if (transaction !== undefined) {
         const payload: TaxPaidPayload = {
           assessmentId: assessment.assessmentId,
-          taxpayerId: payer,
+          taxpayerId: assessment.taxpayerId,
           base: assessment.base,
           period: assessment.period,
           amount: decided.withheld,
@@ -198,7 +203,7 @@ export function taxWithholdingFacts(
     if (decided.arrears > 0) {
       const payload: TaxArrearsRecordedPayload = {
         assessmentId: assessment.assessmentId,
-        taxpayerId: payer,
+        taxpayerId: assessment.taxpayerId,
         base: assessment.base,
         amount: assessment.amount,
         outstanding: decided.arrears,

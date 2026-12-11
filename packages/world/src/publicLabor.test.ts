@@ -23,6 +23,9 @@ function fixture(
     treasury?: number;
     enabled?: boolean;
     policies?: Partial<WorldCommandPolicies>;
+    /** W4.F (P2-3): an active private enterprise this resident owns. */
+    enterpriseOwner?: string;
+    excludeEnterpriseOwners?: boolean;
   } = {},
 ) {
   const policies: WorldCommandPolicies = {
@@ -68,6 +71,27 @@ function fixture(
         capacity: 10,
       },
     ],
+    ...(options.enterpriseOwner === undefined
+      ? {}
+      : {
+          enterprises: [
+            {
+              enterpriseId: 'own-shop',
+              name: 'own shop',
+              ownerAgentId: asAgentId(options.enterpriseOwner),
+              occupationName: 'Cleaner',
+              balance: 0,
+              inventory: {},
+              maxEmployees: 2,
+              employeeAgentIds: [],
+              status: 'active' as const,
+              foundedAt: 0,
+              cumulativeSales: 0,
+              cumulativePurchases: 0,
+              cumulativeWages: 0,
+            },
+          ],
+        }),
     treasury: options.treasury ?? 200,
     moneySupply: options.treasury ?? 200,
   });
@@ -101,7 +125,14 @@ function fixture(
       payload: { policy: RESIDENT_REST_POLICY },
     }),
   ]);
-  if (options.enabled !== false) commit([enablePublicLaborEvent({ ...context(), policies })]);
+  if (options.enabled !== false)
+    commit([
+      enablePublicLaborEvent({
+        ...context(),
+        policies,
+        ...(options.excludeEnterpriseOwners === true ? { excludeEnterpriseOwners: true } : {}),
+      }),
+    ]);
   const act = (type: CoreCommandType, payload: unknown, actor = 'alice', expected = true) => {
     const command = createCommandEnvelope({
       id: `cmd-${++n}`,
@@ -385,4 +416,19 @@ test('unversioned changes to shared body rates cannot silently change a public l
       },
     }),
   ).toThrow('public-labor-physiology-policy-mismatch');
+});
+
+test('W3 soak P2-3: a W4 town keeps enterprise owners off the initial public payroll', () => {
+  // Founded with the W4.F flag: the owner of an active private firm is refused by name, nobody
+  // else is, and the configuration records the choice.
+  const w4 = fixture({ enterpriseOwner: 'alice', excludeEnterpriseOwners: true });
+  expect(w4.w.publicLabor!.configuration.enterpriseOwnersExcluded).toBe(true);
+  const refused = w4.start(3600, 'alice', false);
+  expect(JSON.stringify(refused)).toContain('public-labor-enterprise-owner');
+  w4.start(3600, 'bob');
+  w4.replay();
+  // Every town founded before keeps the old payroll (and its configuration bytes).
+  const legacy = fixture({ enterpriseOwner: 'alice' });
+  expect(legacy.w.publicLabor!.configuration).not.toHaveProperty('enterpriseOwnersExcluded');
+  legacy.start(3600, 'alice');
 });

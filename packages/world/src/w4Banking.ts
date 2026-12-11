@@ -4,7 +4,11 @@
  * `index.ts` exports this file once; block Ⅰ adds its world exports (handlers, sidecar, the
  * applier's helpers) here and nowhere else, so the shared index never changes during W4.
  */
-export { applyW4BankingEvent, isW4BankingEventType } from './w4BankingApplier';
+export {
+  applyW4BankingEvent,
+  isW4BankingEventType,
+  SEIZED_BOND_HOLDER_ID,
+} from './w4BankingApplier';
 export * from './handlers/banking';
 export * from './handlers/bankLiquidity';
 export * from './handlers/depositInsurance';

@@ -166,7 +166,11 @@ export function applyW3CityEvent(
         if (ride === undefined) throw new Error(`w3-city-unknown-ride:${rideId}`);
         rides[rideId] = { ...ride, status: 'missed' };
       }
-      return writeW3CityProjection(projection, { ...city, transit: { ...transit, rides } });
+      const paid =
+        event.payload.operatingCost === undefined
+          ? projection
+          : applyCityTransaction(projection, event.payload.operatingCost.transaction, type);
+      return writeW3CityProjection(paid, { ...city, transit: { ...transit, rides } });
     }
     case 'FieldDiffused': {
       const payload = event.payload;

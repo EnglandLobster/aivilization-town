@@ -12,11 +12,13 @@
  */
 import {
   INSOLVENCY_PRIORITY_TIERS,
+  INSOLVENCY_PRIORITY_TIERS_V2,
   INSOLVENCY_PROCEDURE_VERSION,
   assertInsolvencyDistribution,
   type InsolvencyDistribution,
   type InsolvencyDistributionLine,
   type InsolvencyPriorityTier,
+  type InsolvencyPriorityTierV2,
 } from './contracts';
 
 /** One payable claim: its tier, whole-unit amount and (secured only) what its collateral sold for. */
@@ -144,6 +146,116 @@ export function waterfallRespectsPriority(
     paid.set(line.tier, (paid.get(line.tier) ?? 0) + line.amount);
   let shortAbove = false;
   for (const tier of INSOLVENCY_PRIORITY_TIERS) {
+    const got = paid.get(tier) ?? 0;
+    if (shortAbove && got > 0) return false;
+    if (got < (owed.get(tier) ?? 0)) shortAbove = true;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// `insolvency-procedure-v2` (W4 block Ⅰ, RFC W4 §1 D8). The v1 waterfall above is untouched; v2
+// orders the tiers by `INSOLVENCY_PRIORITY_TIERS_V2` (depositors, the subrogated insurance fund
+// with them, between tax and ordinary) and works in integer cents. A secured claim is secured only
+// up to its own collateral's realisation (a liened property sold inside the procedure included);
+// the shortfall joins the ordinary tier exactly as in v1.
+// ---------------------------------------------------------------------------------------------
+
+/** One v2 payable claim in integer cents. */
+export type WaterfallClaimV2 = {
+  readonly claimId: string;
+  readonly creditorId: string;
+  readonly tier: InsolvencyPriorityTierV2;
+  readonly amountCents: number;
+  readonly collateralRecoveryCents?: number;
+};
+
+export type WaterfallLineV2 = {
+  readonly claimId: string;
+  readonly creditorId: string;
+  readonly tier: InsolvencyPriorityTierV2;
+  readonly amountCents: number;
+};
+
+export type WaterfallResultV2 = {
+  readonly priorityVersion: 'v2';
+  readonly lines: readonly WaterfallLineV2[];
+  readonly paidCents: number;
+  /** What no claim took (it goes to the owners or back to the debtor, as in v1). */
+  readonly residualCents: number;
+};
+
+/** Run the v2 waterfall over `budgetCents`. Σ lines + residual = budget exactly (BC5). */
+export function allocatePriorityWaterfallV2(input: {
+  readonly budgetCents: number;
+  readonly claims: readonly WaterfallClaimV2[];
+}): WaterfallResultV2 {
+  if (!Number.isSafeInteger(input.budgetCents) || input.budgetCents < 0)
+    throw new Error('invalid-waterfall-v2-budget');
+  const tiers = new Map<InsolvencyPriorityTierV2, { claim: WaterfallClaimV2; amount: number }[]>();
+  const add = (tier: InsolvencyPriorityTierV2, claim: WaterfallClaimV2, amount: number) => {
+    if (amount <= 0) return;
+    const list = tiers.get(tier) ?? [];
+    list.push({ claim, amount });
+    tiers.set(tier, list);
+  };
+  for (const claim of [...input.claims].sort((a, b) => a.claimId.localeCompare(b.claimId, 'en'))) {
+    if (!Number.isSafeInteger(claim.amountCents) || claim.amountCents <= 0)
+      throw new Error(`invalid-waterfall-v2-claim:${claim.claimId}`);
+    if (!(INSOLVENCY_PRIORITY_TIERS_V2 as readonly string[]).includes(claim.tier))
+      throw new Error(`invalid-waterfall-v2-tier:${claim.claimId}`);
+    if (claim.tier === 'secured') {
+      const covered = Math.min(
+        claim.amountCents,
+        Math.max(0, Math.floor(claim.collateralRecoveryCents ?? 0)),
+      );
+      add('secured', claim, covered);
+      add('ordinary', claim, claim.amountCents - covered);
+    } else add(claim.tier, claim, claim.amountCents);
+  }
+  let remaining = input.budgetCents;
+  const lines: WaterfallLineV2[] = [];
+  for (const tier of INSOLVENCY_PRIORITY_TIERS_V2) {
+    const list = tiers.get(tier) ?? [];
+    if (list.length === 0 || remaining === 0) continue;
+    const shares = proRataWholeUnits(
+      remaining,
+      list.map((entry) => entry.amount),
+    );
+    list.forEach((entry, index) => {
+      const amountCents = shares[index]!;
+      if (amountCents > 0)
+        lines.push({
+          claimId: entry.claim.claimId,
+          creditorId: entry.claim.creditorId,
+          tier,
+          amountCents,
+        });
+    });
+    remaining -= shares.reduce((sum, share) => sum + share, 0);
+  }
+  const paidCents = lines.reduce((sum, line) => sum + line.amountCents, 0);
+  return { priorityVersion: 'v2', lines, paidCents, residualCents: remaining };
+}
+
+/** True when no lower v2 tier is paid while a higher tier is short (an audit predicate). */
+export function waterfallV2RespectsPriority(
+  claims: readonly WaterfallClaimV2[],
+  result: WaterfallResultV2,
+): boolean {
+  const owed = new Map<InsolvencyPriorityTierV2, number>();
+  for (const claim of claims) {
+    if (claim.tier === 'secured') {
+      const covered = Math.min(claim.amountCents, Math.floor(claim.collateralRecoveryCents ?? 0));
+      owed.set('secured', (owed.get('secured') ?? 0) + covered);
+      owed.set('ordinary', (owed.get('ordinary') ?? 0) + claim.amountCents - covered);
+    } else owed.set(claim.tier, (owed.get(claim.tier) ?? 0) + claim.amountCents);
+  }
+  const paid = new Map<InsolvencyPriorityTierV2, number>();
+  for (const line of result.lines)
+    paid.set(line.tier, (paid.get(line.tier) ?? 0) + line.amountCents);
+  let shortAbove = false;
+  for (const tier of INSOLVENCY_PRIORITY_TIERS_V2) {
     const got = paid.get(tier) ?? 0;
     if (shortAbove && got > 0) return false;
     if (got < (owed.get(tier) ?? 0)) shortAbove = true;

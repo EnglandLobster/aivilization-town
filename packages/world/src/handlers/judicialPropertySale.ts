@@ -39,6 +39,7 @@ import {
 } from './custody';
 import { handleMortgageEnforce, mortgagesOf } from './mortgage';
 import { propertyRegistryOf, round2 } from './property';
+import { lienedPropertyInEstate } from './insolvency';
 
 /** The releaser of a mortgage auction's custody: the sitting judge (the split is procedural). */
 const MORTGAGE_CUSTODY_RELEASERS = ['role:judge'] as const;
@@ -222,13 +223,56 @@ export function handleJudicialAuctionBuy(input: {
   }
   // An insolvency (or court) lot: lien-free by listing; the price stays in custody. The title is
   // still the debtor's (the stay froze it); anything else is refused, never a third party's sale.
-  if (property.liens.length > 0) return rejected('auction:property-lien-outstanding');
   const debtorId =
     auction.caseId === undefined
       ? undefined
       : readW3InstitutionState(input.projection)?.insolvency?.[auction.caseId]?.record.debtorId;
   if (debtorId !== undefined && property.holderId !== debtorId)
     return rejected('auction:property-no-longer-held');
+  if (property.liens.length > 0) {
+    // `insolvency-procedure-v2` (W4 block Ⅰ, D8): a liened property sold inside the procedure.
+    // The lien is released, the mortgage settles in this commit and the price stays in the case's
+    // custody, where the lender's secured claim takes it up to the realisation by the waterfall.
+    if (debtorId === undefined || !lienedPropertyInEstate(input.projection, property))
+      return rejected('auction:property-lien-outstanding');
+    const lien = property.liens[0]!;
+    const settled = Object.values(mortgagesOf(input.projection).mortgages).find(
+      (entry) => entry.lienId === lien.lienId,
+    )!;
+    const toLender = Math.min(price, round2(settled.outstandingPrincipal));
+    builder.push('PropertyLienReleased', {
+      propertyId: property.propertyId,
+      lienId: lien.lienId,
+      kind: lien.kind,
+      holderId: lien.holderId,
+      amount: lien.amount,
+      at,
+    });
+    const record: PropertyRecord = { ...property, liens: [], holderId: buyerId, registeredAt: at };
+    builder.push('PropertyTransferred', {
+      transfer,
+      record,
+      transaction: noMoney,
+      enforcement: {
+        mortgageId: settled.terms.mortgageId,
+        lienId: lien.lienId,
+        toLender,
+        toOwner: 0,
+        shortfall: round2(Math.max(0, settled.outstandingPrincipal - price)),
+      },
+    });
+    return {
+      status: 'accepted',
+      events: [...sold.events, ...builder.events],
+      data: {
+        auctionId: input.auctionId,
+        price,
+        propertyId: property.propertyId,
+        mortgageId: settled.terms.mortgageId,
+        priorityVersion: 'v2',
+      },
+    };
+  }
   const record: PropertyRecord = { ...property, holderId: buyerId, registeredAt: at };
   builder.push('PropertyTransferred', { transfer, record, transaction: noMoney });
   return {

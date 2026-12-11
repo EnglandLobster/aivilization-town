@@ -78,3 +78,97 @@ export function assertBalanceOfPaymentsV4Terms(terms: BalanceOfPaymentsV4Terms):
   )
     throw new Error('invalid-bop-v4-terms:categories');
 }
+
+// ---------------------------------------------------------------------------------------------
+// W4 block Ⅰ: the v4 classifier. It reads one committed transaction and returns its financial-
+// account flows; everything else stays with the v2/v3 classification (current account). The W3
+// outside public debt (`outside:port` subscriptions, payments to outside holders, the upper level's
+// receivership advance and repayment) was booked as a transfer before v4; v4 reads it as
+// `financial:public-debt` (the write side never changes). The two W4 outside counterparts are named
+// accounts, so the classification is data, not a heuristic.
+// ---------------------------------------------------------------------------------------------
+
+/** The outside lender-of-last-resort window's account (`bank-liquidity-v1`). */
+export const LENDER_OF_LAST_RESORT_ACCOUNT_ID = 'external:lender-of-last-resort' as const;
+/** The outside deposit-insurance fund's account (`deposit-insurance-v1`). */
+export const DEPOSIT_INSURANCE_FUND_ACCOUNT_ID = 'external:deposit-insurance-fund' as const;
+
+const PUBLIC_DEBT_REASONS: readonly string[] = [
+  'public-debt-subscription',
+  'public-debt-outside-subscription',
+  'public-debt-payment',
+  'public-debt-receiver-advance',
+  'public-debt-receiver-repayment',
+];
+
+type ClassifiableTransaction = {
+  readonly transactionId: string;
+  readonly reason: string;
+  readonly entries: readonly {
+    readonly account: { readonly accountId: string; readonly sector: string };
+    readonly amount: number;
+  }[];
+};
+
+/** The financial category of one outside entry, or undefined when it is current account. */
+export function bopV4CategoryOf(
+  reason: string,
+  outsideAccountId: string,
+): BopV4FinancialCategory | undefined {
+  if (outsideAccountId === LENDER_OF_LAST_RESORT_ACCOUNT_ID)
+    return 'financial:lender-of-last-resort';
+  if (outsideAccountId === DEPOSIT_INSURANCE_FUND_ACCOUNT_ID) return 'financial:deposit-insurance';
+  if (PUBLIC_DEBT_REASONS.includes(reason) && outsideAccountId.includes('outside:'))
+    return 'financial:public-debt';
+  return undefined;
+}
+
+/**
+ * The v4 financial flows of one transaction, in integer cents (yuan × 100, rounded to the cent).
+ * Each outside entry becomes one flow: credited outside is an outflow, debited outside an inflow.
+ */
+export function bopV4FlowsOf(
+  transaction: ClassifiableTransaction,
+  at: number,
+): readonly BopV4Flow[] {
+  const flows: BopV4Flow[] = [];
+  const domestic = transaction.entries.find(
+    (entry) => entry.account.sector !== 'external' && entry.account.sector !== 'market',
+  );
+  for (const entry of transaction.entries) {
+    if (entry.account.sector !== 'external') continue;
+    const category = bopV4CategoryOf(transaction.reason, entry.account.accountId);
+    if (category === undefined) continue;
+    const amountCents = Math.round(Math.abs(entry.amount) * 100);
+    if (amountCents === 0) continue;
+    const inflow = entry.amount < 0;
+    const counterpart = domestic?.account.accountId ?? 'domestic';
+    const flow: BopV4Flow = {
+      version: BALANCE_OF_PAYMENTS_V4_VERSION,
+      category,
+      direction: inflow ? 'inflow' : 'outflow',
+      amountCents,
+      fromId: inflow ? entry.account.accountId : counterpart,
+      toId: inflow ? counterpart : entry.account.accountId,
+      instrumentId: transaction.transactionId,
+      at,
+    };
+    assertBopV4Flow(flow);
+    flows.push(flow);
+  }
+  return flows;
+}
+
+/** Net financial-account inflow by category over a list of flows (inflow positive). */
+export function bopV4FinancialNet(
+  flows: readonly BopV4Flow[],
+): Readonly<Record<BopV4FinancialCategory, number>> {
+  const net: Record<BopV4FinancialCategory, number> = {
+    'financial:public-debt': 0,
+    'financial:lender-of-last-resort': 0,
+    'financial:deposit-insurance': 0,
+  };
+  for (const flow of flows)
+    net[flow.category] += flow.direction === 'inflow' ? flow.amountCents : -flow.amountCents;
+  return net;
+}

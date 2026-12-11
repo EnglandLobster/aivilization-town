@@ -33,6 +33,8 @@ export type BankCharteredPayload = {
   /** The founders' capital moving into the reserve account `bank:<bankId>`. */
   readonly transaction?: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅰ: the founder who paid the capital (absent on an opening bank, which is endowed). */
+  readonly founderId?: string;
 };
 export type BankDepositAccountOpenedPayload = {
   readonly accountId: string;
@@ -109,6 +111,8 @@ export type BankLoanOfferedPayload = {
   readonly collateralRef?: string;
   readonly validUntil: number;
   readonly at: number;
+  /** Block Ⅰ: an interbank offer (the borrower is a chartered bank, settled in reserves). */
+  readonly interbank?: true;
 };
 /** A loan credits the borrower's deposit: loans create deposits and M0 does not move (D2). */
 export type BankLoanIssuedPayload = {
@@ -146,6 +150,17 @@ export type BankInterestAccruedPayload = {
   /** Sub-cent remainders carried per instrument (`cumulativeAllocation`). */
   readonly remainders?: Readonly<Record<string, number>>;
   readonly at: number;
+  /** Block Ⅰ: the cents each instrument accrued this day (pending until capitalised). */
+  readonly lines?: readonly BankInterestLine[];
+  /** Block Ⅰ: the pending cents credited to balances at this month boundary. */
+  readonly capitalizedLines?: readonly BankInterestLine[];
+};
+
+/** One instrument's interest in a `BankInterestAccrued` fact (block Ⅰ). */
+export type BankInterestLine = {
+  readonly instrumentId: string;
+  readonly kind: 'deposit' | 'term' | 'loan';
+  readonly cents: number;
 };
 /** A dividend is bounded by `CAR_min` like every risk asset (BC3). */
 export type BankDividendPaidPayload = {
@@ -171,6 +186,8 @@ export type InterbankLoanSettledPayload = {
   readonly position: InterbankPosition;
   readonly transaction: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅰ: the interbank offer (a `BankLoanOffered` with `interbank`) this settles. */
+  readonly offerId?: string;
 };
 export type InterbankLoanRepaidPayload = {
   readonly positionId: string;
@@ -202,6 +219,10 @@ export type LiquidityCollateralSeizedPayload = {
   readonly collateral: readonly LiquidityCollateral[];
   readonly resolutionId: string;
   readonly at: number;
+  /** Block Ⅰ: book value of the seized collateral less the draw it extinguished (equity loss). */
+  readonly bookValueCents?: number;
+  /** Block Ⅰ: the draw's principal plus interest the seizure settled. */
+  readonly settledCents?: number;
 };
 export type DepositInsurancePremiumPaidPayload = {
   readonly bankId: string;
@@ -219,6 +240,26 @@ export type DepositInsurancePaidPayload = {
   readonly totalCents: number;
   readonly transaction: AccountingTransaction;
   readonly at: number;
+  /**
+   * Block Ⅰ: the payout liquidation's division of the failed bank's reserves by the v2 order
+   * (depositors with the subrogated fund, then ordinary, then the equity holders), in one balanced
+   * transaction out of `bank:<bankId>`. Absent on a fact that only paid the insured.
+   */
+  readonly distribution?: BankReserveDistribution;
+  /** Block Ⅰ: the W3 case this payout closes (the same commit carries `InsolvencyClosed`). */
+  readonly closesCaseId?: string;
+};
+
+/** One payout-liquidation division of a failed bank's reserves (block Ⅰ). */
+export type BankReserveDistribution = {
+  readonly priorityVersion: 'v2';
+  readonly lines: readonly {
+    readonly partyId: string;
+    readonly tier: 'depositors' | 'ordinary' | 'equity';
+    readonly claimId: string;
+    readonly amountCents: number;
+  }[];
+  readonly transaction?: AccountingTransaction;
 };
 export type BankResolutionFiledPayload = {
   readonly resolution: BankResolutionCase;
@@ -239,6 +280,22 @@ export type BankDepositsAssumedPayload = {
   readonly auctionId?: string;
   readonly transaction?: AccountingTransaction;
   readonly at: number;
+  /** Block Ⅰ: the failed bank's reserves moving to the acquirer (an M0 domestic transfer). */
+  readonly reserveTransaction?: AccountingTransaction;
+  /** Block Ⅰ: the loans, term deposits and interbank assets handed over, by id. */
+  readonly loanIds?: readonly string[];
+  readonly termIds?: readonly string[];
+  readonly interbankAssetIds?: readonly string[];
+  /** Block Ⅰ: interbank loans the failed bank owed, written off at their lenders. */
+  readonly writtenOffInterbank?: readonly {
+    readonly positionId: string;
+    readonly lenderBankId: string;
+    readonly principalCents: number;
+  }[];
+  /** Block Ⅰ: the acquirer's bid (the part of the gap it absorbs). */
+  readonly bidCents?: number;
+  /** Block Ⅰ: the W3 case this assumption closes (the same commit carries `InsolvencyClosed`). */
+  readonly closesCaseId?: string;
 };
 export type PledgeEnforcedPayload = {
   readonly pledgeId: string;
@@ -251,6 +308,8 @@ export type PledgeEnforcedPayload = {
   readonly lines?: readonly { readonly commodity: string; readonly quantity: number }[];
   readonly auctionId?: string;
   readonly at: number;
+  /** Block Ⅰ: the loan contract whose default the enforcement rests on. */
+  readonly contractId?: string;
 };
 
 /** The 27 banking types, frozen (RFC W4 §5). */

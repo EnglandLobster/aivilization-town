@@ -58,6 +58,9 @@ import {
 } from '../w3InstitutionSidecar';
 import type { CourtCustodyTerms } from '../w3Terms';
 import { propertyRegistryOf } from './property';
+import { mortgagesOf } from './mortgage';
+import { insolvencyV2Active, readW4BankingState } from './banking';
+import { createW4PortBindings } from '../w4PortBindings';
 import {
   auctionListFact,
   custodyOpenFacts,
@@ -113,6 +116,56 @@ function administratorMay(entry: InsolvencyCase, actorId: string, scopeItem: str
     scopeItem,
     caseOpen: insolvencyCaseOpen(entry),
   });
+}
+
+/**
+ * `bank-resolution-v1` (W4 block Ⅰ, D7): the W3 filing a resolution rests on, pushed into the
+ * caller's builder so the resolution fact and the case open in one commit. The supervisor (an
+ * outside party) is the applicant and the resolution itself is the procedural ground.
+ */
+export function insolvencyFilingFact(
+  projection: WorldProjection,
+  builder: ReturnType<typeof eventBuilder>,
+  input: {
+    readonly caseId: string;
+    readonly debtorId: string;
+    readonly applicantId: string;
+    readonly factRefs: readonly string[];
+    readonly at: number;
+  },
+): { readonly accepted: true } | { readonly accepted: false; readonly reason: string } {
+  const decided = decideInsolvencyFiling(casesOf(projection), {
+    caseId: input.caseId,
+    debtorId: input.debtorId,
+    debtorKind: insolvencyDebtorKind(projection, input.debtorId),
+    applicantId: input.applicantId,
+    applicantIsDebtor: false,
+    verifiedDefaultFactRefs: input.factRefs,
+    at: input.at,
+  });
+  if (!decided.accepted) return { accepted: false, reason: `insolvency:${decided.reason}` };
+  const fact: InsolvencyFiledFact = {
+    caseId: input.caseId,
+    debtorId: input.debtorId,
+    debtorKind: decided.value.record.debtorKind,
+    applicantId: input.applicantId,
+    factRefs: [...input.factRefs],
+    at: input.at,
+    caseState: decided.value,
+  };
+  builder.push('InsolvencyFiled', fact, input.at);
+  return { accepted: true };
+}
+
+/**
+ * True when the case rests on a committed bank resolution (the supervisor's objective trigger or
+ * a defaulted window draw): that fact is the procedural ground a judge accepts on (D7).
+ */
+export function bankResolutionGround(projection: WorldProjection, caseId: string): boolean {
+  const resolutions = readW4BankingState(projection)?.resolutions ?? {};
+  return Object.values(resolutions).some(
+    (entry) => entry.insolvencyCaseId === caseId && entry.status === 'filed',
+  );
 }
 
 export function handleInsolvencyFileCommand(input: {
@@ -191,7 +244,8 @@ export function handleInsolvencyAcceptCommand(input: {
     administratorGrant: grant.value,
     custodyId: opened.custodyId,
     suspendedGrantIds: suspensions.map((suspension) => suspension.grantId),
-    overdueBeyondGrace: input.overdueBeyondGrace,
+    overdueBeyondGrace:
+      input.overdueBeyondGrace || bankResolutionGround(input.projection, input.caseId),
     at,
     terms: input.terms,
   });
@@ -542,7 +596,7 @@ export function handleInsolvencyLiquidateCommand(input: {
       const record = registry.records[lot.propertyId];
       if (record === undefined || record.holderId !== debtorId || properties.has(lot.propertyId))
         return rejected(`insolvency:lot-not-held:${lot.propertyId}`);
-      if (record.liens.length > 0)
+      if (record.liens.length > 0 && !lienedPropertyInEstate(input.projection, record))
         return rejected(`insolvency:property-lien-outstanding:${lot.propertyId}`);
       properties.add(lot.propertyId);
       continue;
@@ -597,6 +651,24 @@ export function handleInsolvencyLiquidateCommand(input: {
       smallEstate: decided.value.smallEstate === true,
     },
   };
+}
+
+/**
+ * `insolvency-procedure-v2` (W4 block Ⅰ, D8; W3 base debt "liened property outside the estate"):
+ * a property carrying exactly one mortgage lien is part of the estate and is sold inside the
+ * procedure; the mortgage is settled in the sale's commit and its lender is paid as a secured claim
+ * up to the realisation (the shortfall joins the ordinary tier). A v1 town never takes this path.
+ */
+export function lienedPropertyInEstate(
+  projection: WorldProjection,
+  record: { readonly liens: readonly { readonly kind: string; readonly lienId: string }[] },
+): boolean {
+  if (!insolvencyV2Active(projection)) return false;
+  if (record.liens.length !== 1 || record.liens[0]!.kind !== 'mortgage') return false;
+  const lienId = record.liens[0]!.lienId;
+  return Object.values(mortgagesOf(projection).mortgages).some(
+    (mortgage) => mortgage.lienId === lienId && mortgage.status !== 'settled',
+  );
 }
 
 /** What each auction lot sold for; a withdrawn or unsold lot realized nothing. */
@@ -690,6 +762,21 @@ export function handleInsolvencyDistributeCommand(input: {
             }
           : {}),
       }));
+  // `insolvency-procedure-v2` (D8): the tax tier also reads `TaxClaimPort` (block Ⅱ's fiscal
+  // ledger once bound); a claim the case already holds is never counted twice.
+  const v2 = insolvencyV2Active(input.projection);
+  if (v2 && !reorganizing) {
+    const filed = new Set(claims.map((claim) => claim.claimId));
+    const port = createW4PortBindings(input.projection, {}).taxClaims;
+    for (const reading of port.outstandingTaxClaims(
+      entry.record.debtorId,
+      input.command.issuedAt,
+    )) {
+      const amount = Math.floor(reading.cents / 100);
+      if (filed.has(reading.claimId) || amount <= 0) continue;
+      claims.push({ claimId: reading.claimId, creditorId: 'treasury', tier: 'tax', amount });
+    }
+  }
   const result = allocateInsolvencyEstate({
     caseId: input.caseId,
     estate,
@@ -748,7 +835,9 @@ export function handleInsolvencyDistributeCommand(input: {
     lines: [],
     at: input.command.issuedAt,
   };
+  const v2Marker = v2 ? { priorityVersion: 'v2' as const } : {};
   const fact: InsolvencyDistributionFact = {
+    ...v2Marker,
     distribution,
     ...(transaction === undefined ? {} : { transactions: [transaction] }),
     fee: result.fee,

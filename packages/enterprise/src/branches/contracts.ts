@@ -28,6 +28,19 @@ export const BRANCH_REFUSALS = [
   'branch:stock-in-transit',
   'branch:not-a-branch-manager',
   'branch:last-branch',
+  // Block Ⅱ (append-only).
+  'branch:unknown-branch',
+  'branch:place-already-branch',
+  'branch:maximum-branches',
+  'branch:not-the-owner',
+  'branch:head-branch',
+  'branch:stock-remains',
+  'branch:insufficient-stock',
+  'branch:not-located',
+  'branch:same-branch',
+  'branch:unknown-manager',
+  'branch:no-route',
+  'branch:unknown-transfer',
 ] as const;
 export type BranchRefusal = (typeof BRANCH_REFUSALS)[number];
 
@@ -37,6 +50,14 @@ export type MultiBranchEnterpriseTerms = {
   /** Branches from which stock is held by location (D12: two). */
   readonly locatedStockFromBranches: number;
   readonly maximumBranches: number;
+  /**
+   * Block Ⅱ (append-only): the branch networks registered at the opening, the first branch of each
+   * being its head. Founding registers them only for enterprises that exist.
+   */
+  readonly openingNetworks?: readonly {
+    readonly enterpriseId: string;
+    readonly branches: readonly { readonly branchId: string; readonly placeId: string }[];
+  }[];
 };
 
 export type EnterpriseBranch = {
@@ -53,6 +74,26 @@ export type BranchNetwork = {
   readonly version: typeof MULTI_BRANCH_ENTERPRISE_VERSION;
   readonly enterpriseId: string;
   readonly branches: Readonly<Record<string, EnterpriseBranch>>;
+  /**
+   * Block Ⅱ (append-only): the stock each non-head branch holds (`enterprise:<id>@<branchId>`). The
+   * head branch's stock is the enterprise's own inventory, so every existing path keeps working.
+   */
+  readonly located?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** Block Ⅱ (append-only): transfers on the road, neither at the source nor at the destination. */
+  readonly transfers?: Readonly<Record<string, BranchTransferRecord>>;
+  /** Block Ⅱ (append-only): segment revenue and costs each branch committed. */
+  readonly segments?: Readonly<Record<string, BranchSegmentReport>>;
+};
+
+/** One transfer between two branches of the same enterprise. */
+export type BranchTransferRecord = {
+  readonly transferId: string;
+  readonly fromBranchId: string;
+  readonly toBranchId: string;
+  readonly lines: readonly { readonly commodity: string; readonly quantity: number }[];
+  readonly dispatchedAt: number;
+  readonly arrivesAt: number;
+  readonly receivedAt?: number;
 };
 
 /** A consolidated report is the sum of the segments, to the cent. */
@@ -80,6 +121,39 @@ export function assertMultiBranchEnterpriseTerms(terms: MultiBranchEnterpriseTer
     terms.maximumBranches < terms.locatedStockFromBranches
   )
     throw new Error('invalid-multi-branch-terms:maximum');
+  if (terms.openingNetworks !== undefined) {
+    if (!isList(terms.openingNetworks)) throw new Error('invalid-multi-branch-terms:opening');
+    const enterprises = new Set<string>();
+    for (const network of terms.openingNetworks) {
+      if (
+        !isRecord(network) ||
+        !isName(network.enterpriseId) ||
+        enterprises.has(network.enterpriseId)
+      )
+        throw new Error('invalid-multi-branch-terms:opening-network');
+      enterprises.add(network.enterpriseId);
+      if (
+        !isList(network.branches) ||
+        network.branches.length === 0 ||
+        network.branches.length > terms.maximumBranches
+      )
+        throw new Error(`invalid-multi-branch-terms:opening-branches:${network.enterpriseId}`);
+      const ids = new Set<string>();
+      const places = new Set<string>();
+      for (const branch of network.branches) {
+        if (
+          !isRecord(branch) ||
+          !isName(branch.branchId) ||
+          !isName(branch.placeId) ||
+          ids.has(branch.branchId) ||
+          places.has(branch.placeId)
+        )
+          throw new Error(`invalid-multi-branch-terms:opening-branch:${network.enterpriseId}`);
+        ids.add(branch.branchId);
+        places.add(branch.placeId);
+      }
+    }
+  }
 }
 
 /** Throws `invalid-branch-network:<detail>`. */

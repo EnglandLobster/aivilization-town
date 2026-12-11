@@ -36,6 +36,10 @@ export const TAX_COLLECTION_REFUSALS = [
   'tax:no-committed-value',
   'tax:not-the-taxpayer',
   'tax:nothing-due',
+  // Block Ⅱ (append-only): an assessment the caller names does not exist, or the base has no rate.
+  'tax:unknown-assessment',
+  'tax:no-rate',
+  'tax:insufficient-cash',
 ] as const;
 export type TaxCollectionRefusal = (typeof TAX_COLLECTION_REFUSALS)[number];
 
@@ -56,6 +60,28 @@ export type TaxCollectionTerms = {
     readonly annualRateBps: number;
     readonly residentialExempt: boolean;
   };
+  /**
+   * Block Ⅱ (append-only): the opening registration of every holding the ledger assesses, each with
+   * the registered value it was entered at (the "开局登记值"). A later committed sale price of the
+   * same property replaces the value; the code never estimates one.
+   */
+  readonly openingRegister?: readonly PropertyHoldingRegistration[];
+  /** Block Ⅱ (append-only): the fiscal month in days (default 30) and the label of month 0. */
+  readonly periodDays?: number;
+  readonly basePeriod?: string;
+};
+
+/** One registered holding: who holds it, whether it is residential, and its committed value. */
+export type PropertyHoldingRegistration = {
+  readonly holdingId: string;
+  readonly holderId: string;
+  readonly placeId?: string;
+  /** A W3 property record whose latest committed price supersedes the registered value. */
+  readonly propertyId?: string;
+  readonly residential: boolean;
+  readonly value: number;
+  /** The committed fact the value rests on (an opening registration or a sale). */
+  readonly valueFactId: string;
 };
 
 /** One monthly assessment notice. */
@@ -80,6 +106,12 @@ export type FiscalLedger = {
   readonly assessments: Readonly<Record<string, TaxAssessment>>;
   readonly arrears: Readonly<Record<string, number>>;
   readonly trailingRevenue: number;
+  /** Block Ⅱ (append-only): what has been paid against each assessment. */
+  readonly paid?: Readonly<Record<string, number>>;
+  /** Block Ⅱ (append-only): months of committed history the last roll covered. */
+  readonly coveredMonths?: number;
+  /** Block Ⅱ (append-only): the last rolled period (`YYYY-MM`). */
+  readonly lastRolledPeriod?: string;
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -118,6 +150,33 @@ export function assertTaxCollectionTerms(terms: TaxCollectionTerms): void {
       throw new Error('invalid-tax-collection-terms:property-holding-exempt');
     if (!terms.assessedBases.includes('property-holding'))
       throw new Error('invalid-tax-collection-terms:property-holding-not-assessed');
+  }
+  if (
+    terms.periodDays !== undefined &&
+    (!Number.isSafeInteger(terms.periodDays) || terms.periodDays < 1)
+  )
+    throw new Error('invalid-tax-collection-terms:period-days');
+  if (terms.basePeriod !== undefined && !/^\d{4}-\d{2}$/u.test(terms.basePeriod))
+    throw new Error('invalid-tax-collection-terms:base-period');
+  if (terms.openingRegister !== undefined) {
+    if (!Array.isArray(terms.openingRegister))
+      throw new Error('invalid-tax-collection-terms:register');
+    const seen = new Set<string>();
+    for (const [index, holding] of terms.openingRegister.entries()) {
+      if (
+        !isRecord(holding) ||
+        !isName(holding.holdingId) ||
+        seen.has(holding.holdingId) ||
+        !isName(holding.holderId) ||
+        !isName(holding.valueFactId) ||
+        typeof holding.residential !== 'boolean' ||
+        !isAmount(holding.value) ||
+        (holding.placeId !== undefined && !isName(holding.placeId)) ||
+        (holding.propertyId !== undefined && !isName(holding.propertyId))
+      )
+        throw new Error(`invalid-tax-collection-terms:holding:${index}`);
+      seen.add(holding.holdingId);
+    }
   }
 }
 

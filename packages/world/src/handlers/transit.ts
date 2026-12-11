@@ -11,8 +11,11 @@ import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   changeCrossDistrictLine,
   decideCrossDistrictRide,
+  decideDepartureOperatingCost,
   type PublishedCrossDistrictLine,
 } from '@aivilization/society';
+import type { AccountingTransaction } from '@aivilization/economy';
+import { publicServiceBalance } from '../publicServices';
 import { asAgentId, asLocationId } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import type {
@@ -228,4 +231,47 @@ export function dueCrossDistrictDepartures(
     (left, right) =>
       left.departureAt - right.departureAt || left.lineId.localeCompare(right.lineId, 'en'),
   );
+}
+
+/**
+ * A departure's operating cost (W4 block Ⅱ, RFC W4 §7 债: 跨区线路没有运营成本). With
+ * `tiered-public-services-v1` terms naming `transitDepartureCost`, each departure pays the cost out
+ * of the line's public budget account (`publicBudget`, inside the money supply) to the operator; an
+ * account that cannot cover it stops the departure, and the stop is the caller's fact, never an
+ * overdraft. Without the cost every departure is free, exactly as before. The W3 departure cadence
+ * that would call this is outside block Ⅱ's files (wired at W4.F).
+ */
+export function planCrossDistrictDepartureCost(input: {
+  readonly projection: WorldProjection;
+  readonly lineId: string;
+  readonly departureAt: number;
+  readonly operatingCost: number | undefined;
+  /** The public budget account the line runs on (e.g. `transit`). */
+  readonly budgetService: string;
+  /** Who is paid for running the departure (the operator's account). */
+  readonly operatorAccount: ReturnType<typeof economicAccount>;
+}):
+  | { readonly kind: 'free' }
+  | {
+      readonly kind: 'charge';
+      readonly amount: number;
+      readonly transaction: AccountingTransaction;
+    }
+  | { readonly kind: 'stop'; readonly shortfall: number } {
+  const decided = decideDepartureOperatingCost({
+    cost: input.operatingCost,
+    budgetBalance: publicServiceBalance(input.projection, input.budgetService),
+  });
+  if (decided.kind !== 'charge') return decided;
+  return {
+    kind: 'charge',
+    amount: decided.amount,
+    transaction: createMoneyTransfer({
+      transactionId: `transit-operating:${input.lineId}:${input.departureAt}`,
+      reason: 'transit-operating-cost',
+      from: economicAccount('public-service', input.budgetService),
+      to: input.operatorAccount,
+      amount: decided.amount,
+    }),
+  };
 }

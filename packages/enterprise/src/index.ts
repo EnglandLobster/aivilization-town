@@ -30,3 +30,5 @@ export * from './ledger/ledger';
 
 // W4 Wave 0 contract (block Ⅱ): branches, located stock and segment accounts.
 export * from './branches/contracts';
+// W4 block Ⅱ: the branch network's decisions and fold.
+export * from './branches/network';

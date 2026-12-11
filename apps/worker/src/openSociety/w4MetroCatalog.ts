@@ -30,9 +30,12 @@ export type W4MetroFeatureOperation = keyof typeof W4_METRO_FEATURE_OPERATION_KE
 export const W4_METRO_OPERATION_HELP: Readonly<
   Record<W4MetroFeatureOperation, readonly [string, string]>
 > = {
-  'tax.statement': ['Read your own assessments, payments and arrears.', '{"period"?: text}'],
+  'tax.statement': [
+    'Read your own assessments, payments and arrears, and those of the enterprises you own.',
+    '{"period"?: text}',
+  ],
   'tax.pay': [
-    'Pay an assessment before withholding falls due.',
+    'Pay an assessment (yours, or your enterprise’s from its cash) before withholding falls due.',
     '{"assessmentId": text, "amount"?: number}',
   ],
   'tax.ledger': [
@@ -72,8 +75,8 @@ export const W4_METRO_OPERATION_HELP: Readonly<
     '{"enterpriseId": text, "branchId": text, "managerId": text}',
   ],
   'branch.transfer': [
-    'Send stock between your branches by carriage; it cannot be sold while in transit.',
-    '{"enterpriseId": text, "fromBranchId": text, "toBranchId": text, "lines": [{"commodity": text, "quantity": number}], "quoteId"?: text}',
+    'Send stock between your branches over the road (it takes the route’s real time); it cannot be sold while in transit. With only a transferId, take delivery of an arrived transfer.',
+    '{"enterpriseId": text, "fromBranchId": text, "toBranchId": text, "lines": [{"commodity": text, "quantity": number}]} or {"enterpriseId": text, "transferId": text}',
   ],
   'branch.report': [
     'Read your enterprise’s segment accounts and the consolidated report.',
@@ -84,7 +87,7 @@ export const W4_METRO_OPERATION_HELP: Readonly<
     '{"districtId": text}',
   ],
   'district.act': [
-    'As a district office holder, perform a public act inside your district (plot permit, service roster or fee, bus stop).',
-    '{"officeId": text, "act": "plot-permit"|"service-roster"|"service-fee"|"bus-stop", "subjectId"?: text, "detail"?: text}',
+    'As a district office holder, perform a public act inside your district (plot permit, service roster or fee, bus stop); it may pay a named party from the district budget.',
+    '{"officeId": text, "act": "plot-permit"|"service-roster"|"service-fee"|"bus-stop", "subjectId"?: text, "detail"?: text, "payeeId"?: text, "amount"?: number}',
   ],
 };

@@ -39,6 +39,7 @@ import {
   type PublicDebtSubscribedFact,
 } from '../w3InstitutionSidecar';
 import type { PublicSpendingRecordedPayload } from '../w3Events';
+import { readW4MetroState } from '../w4MetroApplier';
 import { claimPayee } from './claims';
 import { constitutionStateOf } from './constitution';
 import {
@@ -57,8 +58,14 @@ function ledgerOf(projection: WorldProjection): PublicDebtLedger {
   return readW3InstitutionState(projection)?.publicDebt ?? EMPTY_PUBLIC_DEBT_LEDGER;
 }
 
-/** Trailing twelve-month own revenue the ceiling reads (the opening calibration in v1). */
-export function trailingOwnRevenue(terms: PublicDebtTerms): number {
+/**
+ * Trailing twelve-month own revenue the ceiling reads. Under `tax-collection-v1` (W4 block Ⅱ, RFC
+ * W4 §7) it is the fiscal ledger's last committed roll; before the first roll, and in every town
+ * without the ledger, it is the opening calibration (v1), so a key-off town reads exactly as before.
+ */
+export function trailingOwnRevenue(terms: PublicDebtTerms, projection?: WorldProjection): number {
+  const fiscal = projection === undefined ? undefined : readW4MetroState(projection)?.fiscal;
+  if (fiscal?.lastRolledPeriod !== undefined) return fiscal.trailingRevenue;
   return terms.openingTrailingRevenue ?? 0;
 }
 
@@ -94,7 +101,7 @@ export function handlePublicDebtIssueCommand(input: {
     issuedAt: at,
   };
   const ledger = ledgerOf(input.projection);
-  const revenue = trailingOwnRevenue(input.terms);
+  const revenue = trailingOwnRevenue(input.terms, input.projection);
   const reading = publicDebtReading(ledger, revenue);
   // Execution-stage higher-law check: borrowing only inside the ceiling and fully reserved.
   const violation = firstHigherLawViolation(
@@ -195,7 +202,7 @@ export function handlePublicDebtPlaceOutsideCommand(input: {
   )
     return rejected('public-debt:not-a-debt-office-holder');
   const ledger = ledgerOf(input.projection);
-  const reading = publicDebtReading(ledger, trailingOwnRevenue(input.terms));
+  const reading = publicDebtReading(ledger, trailingOwnRevenue(input.terms, input.projection));
   const quote = quoteExternalDebtRate(law, {
     outstandingPrincipal: reading.outstandingPrincipal,
     trailingRevenue: reading.trailingRevenue,
@@ -294,7 +301,7 @@ export function publicDebtServiceFacts(
         builder.push('PublicDebtPaymentMade', fact, step.payment.dueAt);
       }
     } else if (step.kind === 'default') {
-      const reading = publicDebtReading(ledger, trailingOwnRevenue(input.terms));
+      const reading = publicDebtReading(ledger, trailingOwnRevenue(input.terms, projection));
       builder.push(
         'PublicDebtDefaulted',
         {

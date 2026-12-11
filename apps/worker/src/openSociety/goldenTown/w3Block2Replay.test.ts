@@ -19,6 +19,7 @@
  * cadences compose and replay deterministically on this fixture; it is not a live run and not a
  * scale claim.
  */
+import { translateW3Fact } from '../observation/facts/w3';
 import { describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
 import { canonicalJsonDigest, createEventEnvelope, asAgentId } from '@aivilization/sim-core';
@@ -859,7 +860,7 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
       // W3.F: every record a W3 validator accepts here survives a one-field corruption sweep.
       const sweep = sweepW3RecordValidators(run.events.map((event) => event.payload));
       expect(sweep.crashes).toEqual([]);
-      const read = sweepW3Translators(run.events);
+      const read = sweepW3Translators(run.events, translateW3Fact);
       expect(read.throws).toEqual([]);
       expect(read.types).toBeGreaterThanOrEqual(8);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(8);

@@ -20,6 +20,7 @@
  * with money held equal to the recorded supply after every commit, every malformed or unauthorized
  * act refused by name with no commit, and a replay from genesis reaching the same state digest.
  */
+import { translateW3Fact } from '../observation/facts/w3';
 import { describe, expect, test } from 'vitest';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
@@ -957,7 +958,10 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
       run.town.commits.flatMap((commit) => (commit.worldEvents ?? []).map((e) => e.payload)),
     );
     expect(sweep.crashes).toEqual([]);
-    const translators = sweepW3Translators(run.town.commits.flatMap((c) => c.worldEvents ?? []));
+    const translators = sweepW3Translators(
+      run.town.commits.flatMap((c) => c.worldEvents ?? []),
+      translateW3Fact,
+    );
     expect(translators.throws).toEqual([]);
     expect(translators.types).toBeGreaterThanOrEqual(15);
     expect(sweep.matched.length).toBeGreaterThanOrEqual(8);

@@ -21,6 +21,7 @@
  *
  * and the whole script replays from genesis to the same state digest.
  */
+import { translateW3Fact } from '../observation/facts/w3';
 import { describe, expect, test } from 'vitest';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { constructionLedgerConserves } from '@aivilization/materials';
@@ -491,7 +492,10 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
         town.commits.flatMap((commit) => (commit.worldEvents ?? []).map((event) => event.payload)),
       );
       expect(sweep.crashes).toEqual([]);
-      const read = sweepW3Translators(town.commits.flatMap((commit) => commit.worldEvents ?? []));
+      const read = sweepW3Translators(
+        town.commits.flatMap((commit) => commit.worldEvents ?? []),
+        translateW3Fact,
+      );
       expect(read.throws).toEqual([]);
       expect(read.types).toBeGreaterThanOrEqual(15);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(10);

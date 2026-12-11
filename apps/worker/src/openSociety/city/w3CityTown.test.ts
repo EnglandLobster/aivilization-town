@@ -624,7 +624,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       // W3.F: every record a W3 validator accepts here survives a one-field corruption sweep.
       const sweep = sweepW3RecordValidators(events.map((event) => event.payload));
       expect(sweep.crashes).toEqual([]);
-      const translators = sweepW3Translators(events);
+      const translators = sweepW3Translators(events, translateW3Fact);
       expect(translators.throws).toEqual([]);
       expect(translators.types).toBeGreaterThanOrEqual(8);
       expect(sweep.matched.length).toBeGreaterThanOrEqual(3);

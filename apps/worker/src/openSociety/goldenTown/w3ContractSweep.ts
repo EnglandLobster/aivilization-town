@@ -51,7 +51,6 @@ import {
   assertPropertyTransfer,
 } from '@aivilization/premises';
 import { assertMigrantAccess, assertNaturalizationClaim } from '@aivilization/society';
-import { translateW3Fact } from '../observation/facts/w3';
 
 type Validator = (value: never) => void;
 
@@ -260,6 +259,13 @@ export function sweepW3Operations(input: {
  */
 export function sweepW3Translators(
   events: readonly { readonly type: string; readonly payload: unknown }[],
+  /** The v5 W3 translator; the test passes it in, write-side modules never import the read side. */
+  translateW3Fact: (input: {
+    readonly type: string;
+    readonly payload: Record<string, unknown>;
+    readonly at: number;
+    readonly eventIndex: number;
+  }) => { readonly recognized: boolean } | undefined,
 ): { readonly throws: readonly string[]; readonly types: number } {
   const perType = new Map<string, number>();
   const throws: string[] = [];

@@ -40,6 +40,9 @@ const INIT_ONLY_OPTIONS = [
   'addressed-wake',
   'life',
   'reply-wake',
+  'appointments',
+  'social-need',
+  'tiered-history',
   'nearby',
   'mood',
   'city-ledgers',
@@ -70,6 +73,9 @@ const INIT_ONLY_OPTIONS = [
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
   ...PHASE_B_FLAGS.map(([flag]) => flag),
 ] as const;
+
+/** Commands that write their result to `--out` (or, for `fork`, create it). */
+const OUT_COMMANDS: readonly string[] = ['vitality', 'diagnostics', 'scorecard', 'fork'];
 
 function commandValue(key: keyof OperatorValues): boolean {
   return values[key] !== undefined;
@@ -107,8 +113,13 @@ async function main() {
   if (values['partition-config'] && command !== 'serve')
     throw Error('partition-config-requires-serve');
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
-  if (values.out !== undefined && command !== 'vitality')
-    throw new Error('out-option-requires-vitality');
+  if (values.out !== undefined && !OUT_COMMANDS.includes(command))
+    throw new Error('out-option-requires-vitality-diagnostics-scorecard-or-fork');
+  if (
+    (values.id || values['draw-seed'] || values.share || values.amount) &&
+    command !== 'intervene'
+  )
+    throw new Error('intervention-options-require-intervene');
   await entry.run({ values, positionals: positionals.slice(1), root, roots });
 }
 

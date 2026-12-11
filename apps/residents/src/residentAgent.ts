@@ -28,6 +28,8 @@ import {
   replyWakeOf,
   standingChanges,
   statusHeader,
+  compactStatusHeader,
+  sameSimulatedDay,
 } from './residentAgentBrief';
 import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
@@ -141,6 +143,13 @@ export type ResidentAgentDriverOptions = {
    * holds as before.
    */
   readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
+  /**
+   * Small-model mode (AIVILIZATION_RESIDENT_SLIM_SAME_DAY=on): a later wake of the same simulated
+   * day in the same conversation leads with the compact status (time, place, body, money, company)
+   * instead of the full one, while job, household and roles are unchanged since that day's earlier
+   * wake; any change of them, a new day or a new conversation gives the full status as always.
+   */
+  readonly slimSameDay?: boolean;
   /** Wall clock (ms since the epoch) for the trace and the soft deadline; default `Date.now`. */
   readonly now?: () => number;
 };
@@ -181,6 +190,7 @@ function wakeStart(input: {
   readonly reference: TownReferenceText | undefined;
   readonly notes: readonly string[];
   readonly task: string | undefined;
+  readonly slimSameDay?: boolean;
 }): {
   readonly messages: ChatMessage[];
   readonly opening: string | undefined;
@@ -217,7 +227,13 @@ function wakeStart(input: {
     reference !== undefined && reference.digest !== continued.lastReference?.digest
       ? reference
       : undefined;
-  const header = statusHeader(context);
+  const changes = standingChanges(continued.lastContext, context);
+  const header =
+    input.slimSameDay === true &&
+    changes.length === 0 &&
+    sameSimulatedDay(continued.lastContext, context)
+      ? compactStatusHeader(context)
+      : statusHeader(context);
   const fresh = cards.filter((card) => shown[card.id] !== cardDigest(card));
   const people = personCardsText(fresh, cards.length - fresh.length);
   const reply = replyWakeOf(context);
@@ -226,7 +242,7 @@ function wakeStart(input: {
     revision: context.revision,
     wakeReason: context.wakeReason,
     ...(header === undefined ? {} : { header }),
-    standingChanges: standingChanges(continued.lastContext, context),
+    standingChanges: changes,
     ...(people === undefined ? {} : { people }),
     ...(reply === undefined ? {} : { reply }),
     ...(context.clock === undefined ? {} : { clock: context.clock }),
@@ -370,6 +386,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           reference,
           notes,
           task: options.task,
+          ...(options.slimSameDay === true ? { slimSameDay: true } : {}),
         }));
         startIndex = continued === undefined ? 0 : continued.messages.length;
         wake = await runResidentAgentWake(

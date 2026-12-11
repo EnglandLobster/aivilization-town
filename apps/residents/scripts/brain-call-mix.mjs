@@ -192,6 +192,10 @@ const ROUTINE_REPEAT_CAPABILITIES = new Set([
 ]);
 
 const READ_OPERATIONS = new Set([
+  // resident-harness-v2 reads (`town mine`, `city query`, `production recipes`).
+  'mine',
+  'query',
+  'recipes',
   'observe',
   'read',
   'list',
@@ -523,6 +527,28 @@ function capabilityFromTool(tool, args) {
   return { capability: '', forceLookup: true };
 }
 
+/**
+ * A town mechanism operation (`feature.invoke`) is classified by the operation it ran, never as an
+ * unknown capability (harness-v2 soak P2: 55 such calls were bank, ledger and district operations).
+ * Traces since tool-diagnostics-v1 record `operation`; older ones carry it in the town command.
+ */
+const FEATURE_READ_WORDS = new Set(['sheet', 'statement', 'map', 'terms', 'catalog', 'quote']);
+function featureInvokeCapability(result, call) {
+  const args = parseJson(result?.arguments ?? call.arguments);
+  const fromCommand =
+    typeof args.operation === 'string'
+      ? args.operation
+      : typeof args.command === 'string'
+        ? args.command
+            .trim()
+            .split(/\s+/)
+            .filter((word) => word !== 'town' && word !== 'feature')
+            .at(-1)
+        : undefined;
+  const operation = typeof result?.operation === 'string' ? result.operation : fromCommand;
+  return { capability: `feature:${operation ?? 'unknown'}`, forceLookup: false };
+}
+
 function routineKey(args) {
   const object = parseJson(args);
   const keys = Object.keys(object);
@@ -586,6 +612,10 @@ export function classifyToolCall(capability, args, state, result = {}) {
     kind = 'decision';
   } else if (LOOKUP_CAPABILITIES.has(cap)) {
     kind = 'lookup';
+  } else if (cap.startsWith('feature:')) {
+    // A town mechanism operation: a read by its last word, otherwise a decision; always known.
+    const last = cap.slice(cap.lastIndexOf('.') + 1);
+    kind = READ_OPERATIONS.has(last) || FEATURE_READ_WORDS.has(last) ? 'lookup' : 'decision';
   } else {
     const operation = cap.includes('.') ? cap.slice(cap.lastIndexOf('.') + 1) : cap;
     if (READ_OPERATIONS.has(operation)) {
@@ -877,10 +907,13 @@ function parseAgentTurn(filePath, actorDir, reasonByTurn, simTimeByTurn) {
     if (message?.role !== 'assistant') continue;
     const calls = toolCallsOf(message).map((call) => {
       const result = results.get(call.id);
-      const resolved = capabilityFromTool(
-        result?.capability ?? call.name,
-        parseJson(result?.arguments ?? call.arguments),
-      );
+      const resolved =
+        result?.capability === 'feature.invoke'
+          ? featureInvokeCapability(result, call)
+          : capabilityFromTool(
+              result?.capability ?? call.name,
+              parseJson(result?.arguments ?? call.arguments),
+            );
       const classification = classifyToolCall(resolved.capability, call.arguments, state, {
         ok: result?.ok,
         output: result?.output,

@@ -256,7 +256,9 @@ export function applyW1StateEvent(
       lastOrderCheckpointAt: Math.max(next.lastOrderCheckpointAt, event.payload.at),
     };
   } else if (event.type === 'DefinitionTransferPosted') {
-    next = { ...next, lastTransferAt: Math.max(next.lastTransferAt, event.payload.at) };
+    // An operator's intervention is not a period of the definition's schedule.
+    if (event.payload.kind !== 'intervention')
+      next = { ...next, lastTransferAt: Math.max(next.lastTransferAt, event.payload.at) };
   } else if (event.type === 'LeaseSigned' || event.type === 'LeaseTransferred') {
     const payload = event.payload;
     const lease = {

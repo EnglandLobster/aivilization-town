@@ -41,6 +41,9 @@ import { followContext } from './follow/followIndex';
 import { householdContext } from './household/householdContext';
 import { reviewsContext } from './reviews/reviewPorts';
 import { moodSelfContext } from './mood/moodTypes';
+import { socialNeedView } from './socialNeed/socialNeed';
+import { tieredHistoryView } from './tieredHistory/tieredHistory';
+import { appointmentsContext } from './appointments/appointmentContext';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -164,6 +167,16 @@ export function buildOpenResidentContext(
   const reviewsView =
     state.attestedReviews === undefined ? undefined : reviewsContext(state, actorId);
   const moodView = state.mood === undefined ? undefined : moodSelfContext(state, actorId);
+  // social-need-v1: my own company level, from committed company only; never anyone else's.
+  const socialView =
+    policy.socialNeed === undefined
+      ? undefined
+      : socialNeedView(state, actorId, policy.socialNeed, policies.calendar?.dayLengthMs);
+  // appointments-v1: the appointments I am party to that are still open.
+  const appointmentsView =
+    state.appointments === undefined
+      ? undefined
+      : appointmentsContext(state, manifest, actorId, policies.calendar?.dayLengthMs);
   const selfFragments = residentSelfContextFragments(state, actorId);
   const self = {
     ...residentPresentSelf(state, actorId, policies),
@@ -188,6 +201,7 @@ export function buildOpenResidentContext(
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
+    ...(appointmentsView === undefined ? {} : { appointments: appointmentsView }),
     ...(followView === undefined ? {} : { follow: followView }),
     ...(householdView === undefined ? {} : { household: householdView }),
     ...(reviewsView === undefined ? {} : { reviews: reviewsView }),
@@ -242,7 +256,11 @@ export function buildOpenResidentContext(
       ? { vitality: residentVitalityContext(state, manifest, actorId, policies) }
       : {}),
     wakeReason,
-    self: moodView === undefined ? self : { ...self, mood: moodView },
+    self: {
+      ...self,
+      ...(moodView === undefined ? {} : { mood: moodView }),
+      ...(socialView === undefined ? {} : { social: socialView }),
+    },
     // resident-standing-v1: who I am now (roles, job, household), never only behind a pointer.
     standing: residentStanding(state, manifest, actorId, policies),
     // person-cards-v1: my own page and our recorded facts, for the people this wake involves.
@@ -294,13 +312,27 @@ export function buildOpenResidentContext(
             total: cognition.length,
           },
         }),
+    // tiered-history-v1: the raw list is cut and the past is shown folded by day, week and month.
+    ...(state.tieredHistory === undefined || policy.tieredHistory === undefined
+      ? {}
+      : {
+          history: tieredHistoryView(
+            state.tieredHistory,
+            actorId,
+            state.world.clock.now,
+            policy.tieredHistory,
+            (id) => residentIdentity(state, manifest, id)?.displayName ?? id,
+          ),
+        }),
     memories: {
-      items: memories.slice(0, policy.contextMemories).map((entry) => ({
-        ...entry,
-        summary: entry.summary.slice(0, delivery.textPreviewChars),
-        truncated: entry.summary.length > delivery.textPreviewChars,
-        readWith: 'town memory read',
-      })),
+      items: memories
+        .slice(0, Math.min(policy.contextMemories, policy.tieredHistory?.recentItems ?? Infinity))
+        .map((entry) => ({
+          ...entry,
+          summary: entry.summary.slice(0, delivery.textPreviewChars),
+          truncated: entry.summary.length > delivery.textPreviewChars,
+          readWith: 'town memory read',
+        })),
       total: own?.total ?? 0,
       ...(own?.historical ? { historicalRecords: own.historical } : {}),
       expandedBy: 'memory.search/read',

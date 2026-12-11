@@ -296,10 +296,14 @@ export type PortTradeSettledV3Payload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** A definition transfer posted (definition-transfers-v1). */
+/**
+ * A definition transfer posted (definition-transfers-v1), or an operator's counterfactual
+ * intervention (`counterfactual-lab-v1`, kind `intervention`): money from a named outside account
+ * into a town account, recorded in the balance of payments as a transfer.
+ */
 export type DefinitionTransferPostedPayload = {
   readonly ruleId: string;
-  readonly kind: 'superior-grant' | 'remittance';
+  readonly kind: 'superior-grant' | 'remittance' | 'intervention';
   readonly period: string;
   readonly amount: number;
   readonly accountId: string;

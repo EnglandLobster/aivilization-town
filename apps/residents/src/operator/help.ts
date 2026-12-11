@@ -2,6 +2,10 @@ import { advanceCommand } from './advance';
 import { brainTiersCommand } from './brainTiers';
 import { callCommand } from './call';
 import { definitionCommand } from './definition';
+import { diagnosticsCommand } from './diagnostics';
+import { forkCommand } from './fork';
+import { interveneCommand } from './intervene';
+import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
@@ -40,6 +44,10 @@ export const OPERATOR_HELP =
     ...definitionCommand.help,
     ...metricsCommand.help,
     ...vitalityCommand.help,
+    ...diagnosticsCommand.help,
+    ...scorecardCommand.help,
+    ...forkCommand.help,
+    ...interveneCommand.help,
     ...experimentCommand.help,
     ...verifyCommand.help,
     ...registerConstructionSiteCommand.help,

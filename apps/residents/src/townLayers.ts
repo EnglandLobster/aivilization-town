@@ -46,9 +46,14 @@ export function townLayerFlags(
       ...(values['reply-wake']
         ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
         : {}),
+      // appointments-v1 (the body keeps them) and social-need-v1 (folded from face-to-face talk).
+      ...(values.appointments ? { appointments: true as const } : {}),
+      ...(values['social-need'] ? { socialNeed: true as const } : {}),
     };
   }
   if (values['reply-wake']) throw new Error('reply-wake-requires-life');
+  if (values.appointments) throw new Error('appointments-require-life');
+  if (values['social-need']) throw new Error('social-need-requires-life');
   const body =
     values.body || values.nearby || values.mood ? townV2BodyFeatures(districts) : undefined;
   return {

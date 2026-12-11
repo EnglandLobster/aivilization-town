@@ -207,6 +207,8 @@ export type OpportunityRunResult = {
   readonly status:
     | 'idle'
     | 'limit-reached'
+    /** The clock reached `untilMs`; every wake due before it ran. */
+    | 'until-reached'
     | 'stopped'
     | 'provider-error'
     | 'provider-outage'
@@ -229,6 +231,12 @@ export type OpportunityRunnerOptions = {
   readonly concurrency: number;
   /** Turns to begin, or opportunities in which someone acts; absent runs until idle or stopped. */
   readonly limit?: { readonly turns: number } | { readonly acted: number };
+  /**
+   * Continuous mode: run every wake that falls due before this simulated instant (scheduled wakes,
+   * messages and reply wakes alike), moving the clock only between them, and stop when the clock
+   * reaches it. The clock never moves past it.
+   */
+  readonly untilMs?: number;
   readonly timeoutMs: number;
   readonly failure: OpportunityFailurePolicy;
   /** A task given to the resident's driver for this wake (verification modes only). */
@@ -344,8 +352,13 @@ export async function runResidentOpportunities(
   };
   const dayOf = (at: number) => Math.floor(at / MAX_ADVANCE_MS);
   let lastDay = dayOf(runtime.state.world.clock.now);
+  const untilMs = options.untilMs;
+  const untilReached = () => untilMs !== undefined && runtime.state.world.clock.now >= untilMs;
   const advance = async (deltaMs: number) => {
-    const advanced = runtime.advanceTime(Math.min(deltaMs, MAX_ADVANCE_MS), randomUUID());
+    const bounded =
+      untilMs === undefined ? deltaMs : Math.min(deltaMs, untilMs - runtime.state.world.clock.now);
+    if (bounded <= 0) return;
+    const advanced = runtime.advanceTime(Math.min(bounded, MAX_ADVANCE_MS), randomUUID());
     if (!advanced.ok) throw Error(advanced.error ?? 'runner-clock-refused');
     const day = dayOf(runtime.state.world.clock.now);
     if (day !== lastDay) {
@@ -500,12 +513,14 @@ export async function runResidentOpportunities(
           continue;
         }
         if (slots() <= 0) return result('limit-reached');
+        if (untilReached()) return result('until-reached');
       }
       if (
         !stopped() &&
         !providerError &&
         rejected === undefined &&
         !paused &&
+        !untilReached() &&
         (rolling || inFlight.size === 0)
       ) {
         const free = slots();

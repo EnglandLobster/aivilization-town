@@ -65,7 +65,7 @@ export const W4_BANKING_OPERATION_HELP: Readonly<
     '{"bankId": text, "termId": text}',
   ],
   'bank.rates.post': [
-    'As a bank officer, post the bank’s own products and rates (no ceiling, no product list).',
+    'As a bank officer, post the bank’s rates (no ceiling). The mechanism reads two products: "demand-deposit" (活期; interest on demand deposits) and "term-deposit" (定期; every new term deposit, any length); common names such as 活期存款 or 定期存款30天 map to them. Any other product is a public notice (a loan’s rate is the one in bank.loan.offer). Each post replaces the whole list.',
     '{"bankId": text, "rates": [{"product": text, "rateBps": integer}]}',
   ],
   'bank.loan.offer': [

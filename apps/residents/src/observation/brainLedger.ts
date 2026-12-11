@@ -262,7 +262,7 @@ function isDecision(name: string, args: unknown): boolean {
   return !READ_OPERATIONS.has(action);
 }
 
-function traceFiles(root: string): { path: string; actorDir: string }[] {
+export function traceFiles(root: string): { path: string; actorDir: string }[] {
   const directory = join(root, 'agent');
   if (!existsSync(directory)) return [];
   const files: { path: string; actorDir: string }[] = [];

@@ -40,6 +40,9 @@ export const OPERATOR_OPTIONS = {
   'resident-products': { type: 'boolean' },
   vitality: { type: 'boolean' },
   'reply-wake': { type: 'boolean' },
+  appointments: { type: 'boolean' },
+  'social-need': { type: 'boolean' },
+  'tiered-history': { type: 'boolean' },
   'town-facilities': { type: 'boolean' },
   'public-payments': { type: 'boolean' },
   'public-offices': { type: 'boolean' },
@@ -104,6 +107,9 @@ export const OPERATOR_OPTIONS = {
   'town-reference': { type: 'string' },
   turns: { type: 'string', default: '4' },
   'target-opportunities': { type: 'string' },
+  // Continuous free run: every wake due before the instant runs; --turns is not applied.
+  'until-ms': { type: 'string' },
+  hours: { type: 'string' },
   'max-outage-minutes': { type: 'string', default: '180' },
   'outage-backoff-ms': { type: 'string', default: '60000' },
   concurrency: { type: 'string', default: '1' },
@@ -115,6 +121,11 @@ export const OPERATOR_OPTIONS = {
   // Default: the OpenCode release pinned by this package (see openCodeExecutable.ts).
   opencode: { type: 'string' },
   file: { type: 'string' },
+  // counterfactual-lab-v1 `intervene`: the intervention's name, its draw seed, share and amount.
+  id: { type: 'string' },
+  'draw-seed': { type: 'string' },
+  share: { type: 'string' },
+  amount: { type: 'string' },
   help: { type: 'boolean' },
 } as const;
 

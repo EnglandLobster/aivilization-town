@@ -264,6 +264,10 @@ export const invokeTown: ResidentAgentInvoke = (request, connection) =>
 export type ResidentAgentToolOutcome = {
   /** The capability that reached the town, if any (a refused name or argument never does). */
   readonly capability?: string;
+  /** The mechanism operation a `feature.invoke` call ran (tool-diagnostics-v1 counts by it). */
+  readonly operation?: string;
+  /** An older spelling that was routed to its current path (`feature.invoke`, `enterprise.x.y`). */
+  readonly legacy?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
   /** The town answered ok, or help was given. */
   readonly ok: boolean;
@@ -335,7 +339,7 @@ export async function executeResidentAgentTool(
     const operation = args.operation;
     if (typeof operation !== 'string' || operation.trim() === '')
       return refusal('feature-operation-required', { help: FEATURE_HELP_HINT });
-    return runFeature(operation.trim(), args.payload, connection, invoke);
+    return runFeature(operation.trim(), args.payload, connection, invoke, call.name);
   }
   if (call.name === READ_GUIDE_TOOL) {
     const page = args.page ?? 'SKILL.md';
@@ -403,7 +407,11 @@ async function runTown(
   }
   if (mechanism?.kind === 'operation' && mechanism.exact)
     return runFeatureCommand(
-      { operation: mechanism.name, help: mechanism.help },
+      {
+        operation: mechanism.name,
+        help: mechanism.help,
+        ...(mechanism.legacy === undefined ? {} : { legacy: mechanism.legacy }),
+      },
       given,
       connection,
       invoke,
@@ -566,7 +574,12 @@ const FEATURE_GROUP = 'feature';
 const FEATURE_HELP_HINT = 'town {"command": "feature"} lists the operations this town enabled';
 const loose = (name: string) => name.toLowerCase().replace(/_/gu, '-');
 
-type FeaturePath = { readonly operation?: string; readonly help: boolean };
+type FeaturePath = {
+  readonly operation?: string;
+  readonly help: boolean;
+  /** The older spelling the call used, when it was routed to the current path. */
+  readonly legacy?: string;
+};
 
 /** `feature`, `town feature list`, `feature skill.practice --help`, `feature.invoke`… or undefined. */
 function featurePath(command: string): FeaturePath | undefined {
@@ -578,7 +591,10 @@ function featurePath(command: string): FeaturePath | undefined {
   const rest = words.slice(1);
   const help = rest.some((word) => ['help', '--help', '-h'].includes(word.toLowerCase()));
   const operation = rest.find((word) => !['help', '--help', '-h'].includes(word.toLowerCase()));
-  return operation === undefined || operation === 'list' ? { help } : { operation, help };
+  const legacy = first === FEATURE_GROUP ? {} : { legacy: first };
+  return operation === undefined || operation === 'list'
+    ? { help, ...legacy }
+    : { operation, help, ...legacy };
 }
 
 type FeatureListing = {
@@ -652,6 +668,8 @@ type MechanismCommand =
       readonly help: boolean;
       /** Named exactly as one word: it wins over a static `group.operation` alias. */
       readonly exact: boolean;
+      /** An older spelling with a group prefix (`enterprise.ledger.statement`). */
+      readonly legacy?: string;
     };
 
 /**
@@ -691,8 +709,17 @@ async function mechanismCommand(
     const name = [rest[0]!, rest.join('.')].find((candidate) => names.has(candidate));
     return name === undefined ? undefined : { kind: 'operation', name, help, exact: true };
   }
-  if (plain.length === 1)
-    return names.has(first) ? { kind: 'operation', name: first, help, exact: true } : undefined;
+  if (plain.length === 1) {
+    if (names.has(first)) return { kind: 'operation', name: first, help, exact: true };
+    // An older spelling with its group in front (`enterprise.ledger.statement`, W3-era prompts).
+    const [prefix, ...rest] = first.split('.');
+    const name = rest.join('.');
+    return prefix !== undefined &&
+      (MECHANISM_GROUP_KEYS.has(prefix) || prefix === FEATURE_GROUP) &&
+      names.has(name)
+      ? { kind: 'operation', name, help, exact: true, legacy: first }
+      : undefined;
+  }
   for (let length = plain.length; length >= 2; length--) {
     const name = plain.slice(0, length).join('.');
     if (names.has(name)) return { kind: 'operation', name, help, exact: false };
@@ -728,7 +755,19 @@ async function runFeatureCommand(
   invoke: ResidentAgentInvoke,
 ): Promise<ResidentAgentToolOutcome> {
   if (path.operation !== undefined && !path.help && given !== undefined)
-    return runFeature(path.operation, given, connection, invoke);
+    return runFeature(path.operation, given, connection, invoke, path.legacy);
+  // `feature.invoke` written as a town command with its old arguments ({operation, payload}):
+  // the operation runs, and the result says the name to use (never a listing taken for a result).
+  const named =
+    isObject(given) && typeof given.operation === 'string' ? given.operation.trim() : '';
+  if (path.operation === undefined && !path.help && named !== '' && named !== 'list')
+    return runFeature(
+      named,
+      (given as Record<string, unknown>).payload ?? {},
+      connection,
+      invoke,
+      path.legacy ?? 'feature',
+    );
   const listing = await featureListing(connection, invoke);
   if ('error' in listing)
     return text(
@@ -774,6 +813,7 @@ async function runFeature(
   payload: unknown,
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
+  legacy?: string,
 ): Promise<ResidentAgentToolOutcome> {
   let json: string | undefined;
   if (payload === undefined) json = undefined;
@@ -781,7 +821,17 @@ async function runFeature(
   else if (isObject(payload)) json = JSON.stringify(payload);
   else return refusal('feature-payload-must-be-an-object', { help: FEATURE_HELP_HINT });
   const args = { operation, ...(json === undefined ? {} : { payload: json }) };
-  const reached = { capability: FEATURE_CAPABILITY, arguments: args };
+  const reached = {
+    capability: FEATURE_CAPABILITY,
+    operation,
+    arguments: args,
+    ...(legacy === undefined ? {} : { legacy }),
+  };
+  // An older spelling ran under its current name; the result says that name once.
+  const routed =
+    legacy === undefined
+      ? {}
+      : { routedAs: `town {"command": "${operation}", "args": {…}} (${legacy} is an older name)` };
   try {
     const result = await invoke(
       { name: FEATURE_CAPABILITY, arguments: args, requestId: randomUUID() },
@@ -791,7 +841,10 @@ async function runFeature(
     return {
       ...reached,
       ok: result.ok === true,
-      content: JSON.stringify(residentCliResult(FEATURE_CAPABILITY, result, 'function')),
+      content: JSON.stringify({
+        ...residentCliResult(FEATURE_CAPABILITY, result, 'function'),
+        ...routed,
+      }),
     };
   } catch (error) {
     return {

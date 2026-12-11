@@ -92,7 +92,7 @@ const big = (content: string) => () => ({
   attempts: 1,
 });
 
-function driver(steps: Step[]) {
+function driver(steps: Step[], slimSameDay = false) {
   const dir = mkdtempSync(join(tmpdir(), 'harness-driver-'));
   dirs.push(dir);
   const p = provider(steps);
@@ -106,6 +106,7 @@ function driver(steps: Step[]) {
       directory: dir,
       townReference: false,
       compactTokens: 1_000,
+      ...(slimSameDay ? { slimSameDay: true } : {}),
       invoke: (request) => {
         runs.push(request);
         return Promise.resolve({ ok: true, data: {}, revision: 1, simulationTime: 1 });
@@ -179,4 +180,38 @@ test('a reply wake says who spoke and the step limit; ending in silence is a com
   expect(message).toContain('at most 3 steps');
   expect(message).toContain('Not answering is allowed');
   expect(d.runs).toHaveLength(0);
+});
+
+test('small-model mode: a later wake the same day leads with the compact status; a change or a new day gives it whole', async () => {
+  const bank = {
+    kind: 'bank-officer',
+    title: '商业银行甲行长',
+    powers: ['存贷利率'],
+    entries: ['banking'],
+    subjectId: 'bank-a',
+    since: 0,
+    sinceDay: 1,
+  };
+  const officer = { ...standing, roles: [bank], rolesTotal: 1 };
+  const company = { version: 'social-need-v1', company: 42, lastCompanyAt: 0, windowHours: 72 };
+  const at = (simulationTime: number, extra: Record<string, unknown> = {}) =>
+    context({ simulationTime, standing: officer, self: { social: company }, ...extra });
+  const t = driver([say('一'), say('二'), say('三'), say('四')], true);
+  await t.run(at(9 * 3_600_000));
+  await t.run(at(10 * 3_600_000));
+  const sameDay = text(t.requests[1]!.at(-1));
+  expect(sameDay).toContain('工作、家人与职权：与今天早些时候本对话里写的相同（未变）');
+  expect(sameDay).toContain('与人来往：上次 simulationTime 0（约 10 小时前）；陪伴 42/100');
+  expect(sameDay).not.toContain('你是商业银行甲行长');
+  // A role change that day: the full status, and the change as its own line.
+  await t.run(at(11 * 3_600_000, { standing: { ...officer, roles: [], rolesTotal: 0 } }));
+  expect(text(t.requests[2]!.at(-1))).toContain('职权：普通居民');
+  // The next day: the full status again.
+  await t.run(at(30 * 3_600_000, { standing: { ...officer, roles: [], rolesTotal: 0 } }));
+  expect(text(t.requests[3]!.at(-1))).not.toContain('与今天早些时候');
+  // Off (the default): every wake carries the full status.
+  const plain = driver([say('一'), say('二')]);
+  await plain.run(at(9 * 3_600_000));
+  await plain.run(at(10 * 3_600_000));
+  expect(text(plain.requests[1]!.at(-1))).toContain('你是商业银行甲行长');
 });

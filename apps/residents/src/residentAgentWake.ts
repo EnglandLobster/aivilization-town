@@ -131,6 +131,10 @@ export type ToolTrace = {
   readonly tool: string;
   readonly arguments: string;
   readonly capability: string | null;
+  /** The mechanism operation a `feature.invoke` call ran (tool-diagnostics-v1). */
+  readonly operation?: string;
+  /** An older spelling routed to its current path (tool-diagnostics-v1 counts them). */
+  readonly legacy?: string;
   readonly ok: boolean;
   readonly elapsedMs: number;
   readonly output: string;
@@ -331,6 +335,8 @@ export async function runResidentAgentWake(
           tool: call.name,
           arguments: call.arguments,
           capability: outcome.capability ?? null,
+          ...(outcome.operation === undefined ? {} : { operation: outcome.operation }),
+          ...(outcome.legacy === undefined ? {} : { legacy: outcome.legacy }),
           ok: outcome.ok,
           elapsedMs: input.now() - from,
           output: outcome.content,
@@ -372,6 +378,8 @@ export async function runResidentAgentWake(
           tool: call.name,
           arguments: call.arguments,
           capability: outcome.capability ?? null,
+          ...(outcome.operation === undefined ? {} : { operation: outcome.operation }),
+          ...(outcome.legacy === undefined ? {} : { legacy: outcome.legacy }),
           ok: outcome.ok,
           elapsedMs: input.now() - from,
           output: outcome.content,

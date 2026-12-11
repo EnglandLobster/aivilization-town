@@ -71,7 +71,15 @@ const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4'];
 function withProfileDefaults(values: OperatorValues): OperatorValues {
   if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
     return values;
-  return { ...values, life: true, vitality: true, 'reply-wake': true };
+  return {
+    ...values,
+    life: true,
+    vitality: true,
+    'reply-wake': true,
+    // social-lab-v1: typed appointments and company as a body state (both default-off elsewhere).
+    appointments: true,
+    'social-need': true,
+  };
 }
 
 /**
@@ -124,6 +132,8 @@ export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
     ...(values['open-residence'] ? { openResidence: true } : {}),
     ...immigrationOption(values),
     ...(values['resident-memory'] ? { residentMemory: true } : {}),
+    // tiered-history-v1 (small-model contexts): off unless given, in every profile.
+    ...(values['tiered-history'] ? { tieredHistory: true } : {}),
     // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(

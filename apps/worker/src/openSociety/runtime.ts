@@ -39,6 +39,20 @@ import { executeFollowTool } from './follow/followTools';
 import { FOLLOW_TOOLS_BY_NAME } from './follow/followCatalog';
 import { runDueBody, suppressActivityCompletedWake } from './body/bodyExecutor';
 import {
+  isAppointmentOperation,
+  runAppointmentOperation,
+} from './appointments/appointmentOperations';
+import {
+  nextAppointmentBoundary,
+  seedAppointmentDepartures,
+  settleAppointments,
+} from './appointments/appointmentScheduler';
+import {
+  INTERVENTION_CAPABILITY,
+  planWindfall,
+  type WindfallInput,
+} from './counterfactual/intervention';
+import {
   bodyPolicyOf,
   bodyStateWithIntent,
   reconcileStartedEffects,
@@ -1192,6 +1206,8 @@ export class OpenSocietyRuntime {
     // checkpoint the worker already had, so the schedule costs zero wakes; an out-of-scope request
     // stays a DirectiveReturned fact and is never executed here (Track G, RFC §4 D5).
     this.seedDirectiveIntents();
+    // appointments-v1: a party whose walk must start now sets off, through the same executor.
+    seedAppointmentDepartures(this.appointmentPorts());
     const stateOf = () => this.state;
     runDueBody({
       // The executor commits between steps; it must always read the state after its own commit.
@@ -1260,6 +1276,24 @@ export class OpenSocietyRuntime {
       this.recoveringBody = false;
       this.bodyRecoveryPending = false;
     }
+  }
+  /** appointments-v1: the scheduler's view of the town and its idempotent commit. */
+  private appointmentPorts() {
+    return {
+      state: () => this.state,
+      manifest: this.manifest,
+      commit: (
+        actorId: string,
+        requestId: string,
+        capability: string,
+        effects: OpenSocietyEffects,
+        data: unknown,
+      ) => {
+        // Idempotent: a reopened town never records a departure or a settlement twice.
+        if (this.journal.lookup(actorId, requestId) !== undefined) return;
+        this.systemCommit(actorId, requestId, capability, effects, data);
+      },
+    };
   }
   /**
    * Stage 1 routine hook: fire due routine occurrences. Track 3 fills
@@ -1968,6 +2002,35 @@ export class OpenSocietyRuntime {
     throw new Error('household-settlement-backlog-unresolved');
   }
   /**
+   * `counterfactual-lab-v1`: an operator's windfall on this arm (see `counterfactual/intervention.ts`).
+   * Idempotent by its id: the same id again returns the first result, another input under it is a
+   * conflict. Never reachable by a resident.
+   */
+  postIntervention(input: WindfallInput): OpenToolResult {
+    this.drainRecoveredBody();
+    const requestId = `intervention:${input.interventionId}`;
+    const fingerprint = digest({ capability: INTERVENTION_CAPABILITY, input });
+    const cached = this.journal.lookup('system', requestId);
+    if (cached !== undefined)
+      return cached.fingerprint === fingerprint
+        ? cached.result
+        : this.failure('request-id-conflict');
+    let planned: ReturnType<typeof planWindfall>;
+    try {
+      planned = planWindfall(this.state, this.manifest, input);
+    } catch (error) {
+      return this.failure(error instanceof Error ? error.message : 'intervention-invalid');
+    }
+    return this.systemCommit(
+      'system',
+      requestId,
+      INTERVENTION_CAPABILITY,
+      { worldEvents: planned.events },
+      planned.record,
+      fingerprint,
+    );
+  }
+  /**
    * Advances the clock as one durability group (RFC W2a D15(d)): on a `journal-group-commit-v1`
    * town the advance's own commit plus every settlement, plan and body step it triggers share one
    * fsync, and the caller gets the receipt only after that group is durable. A town without the
@@ -2061,6 +2124,8 @@ export class OpenSocietyRuntime {
         undefined,
         this.manifest.policy.interrupts === undefined ? {} : this.interruptClock(),
       ) ?? requested,
+      // appointments-v1: a departure, a start without an answer, or a start plus grace.
+      nextAppointmentBoundary(working, this.manifest) ?? requested,
     );
     // One advance runs at most the per-advance budget of scheduled programs. More due runs end the
     // advance at the last boundary within budget, and the caller's next advance continues from
@@ -2348,6 +2413,7 @@ export class OpenSocietyRuntime {
     this.settleOutsideMarket();
     this.settleLifeCourse();
     this.settleLowCashReminders();
+    settleAppointments(this.appointmentPorts());
     this.runDuePlans();
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
     // intent, which the one body executor then carries out at this same boundary.
@@ -3143,6 +3209,25 @@ export class OpenSocietyRuntime {
         revision: this.state.revision,
         simulationTime: this.state.world.clock.now,
       };
+    }
+    // appointments-v1: a founding-time policy, not a definition feature.
+    if (isAppointmentOperation(operation)) {
+      if (this.manifest.policy.appointments === undefined)
+        return this.failure('feature-not-enabled');
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runAppointmentOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }),
+        fingerprint,
+      );
     }
     if (operation === 'standing-order.set') {
       if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');

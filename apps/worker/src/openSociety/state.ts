@@ -40,6 +40,8 @@ import {
   presenceTransitsBefore,
 } from './nearby/nearbyIndex';
 import { emptyFollowState } from './follow/followTypes';
+import { emptyAppointmentsState } from './appointments/appointmentTypes';
+import { foldTieredHistory } from './tieredHistory/tieredHistory';
 import { emptyReviewStore } from './reviews/reviewTypes';
 import { recordReviewFacts } from './facts/factIndex';
 import { emptyHouseholdRegistry } from './household/householdTypes';
@@ -218,6 +220,17 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       : {}),
     ...(manifest.policy.follow
       ? { follow: manifest.policy.follow, followEdges: emptyFollowState() }
+      : {}),
+    ...(manifest.policy.appointments ? { appointments: emptyAppointmentsState() } : {}),
+    ...(manifest.policy.tieredHistory
+      ? {
+          tieredHistory: {
+            version: 'tiered-history-v1' as const,
+            dayLengthMs: manifest.rhythm?.dayLengthMs ?? 86_400_000,
+            horizonDays: manifest.policy.tieredHistory.monthDays,
+            days: {},
+          },
+        }
       : {}),
     ...(manifest.policy.household
       ? { household: manifest.policy.household, households: emptyHouseholdRegistry() }
@@ -596,6 +609,11 @@ function applyUnorderedSocietyEffects(
     cognition = next;
   }
   const memories = appendExperiences(state, effects.experiences ?? [], lineage);
+  // tiered-history-v1: the same experiences, counted into their day.
+  const tieredHistory =
+    state.tieredHistory === undefined || !effects.experiences?.length
+      ? state.tieredHistory
+      : foldTieredHistory(state.tieredHistory, effects.experiences);
   const residents = upsert(state.residents, effects.residents, (resident) => resident.actorId);
   let arrivedResidents = state.arrivedResidents;
   if (effects.arrivals?.length) {
@@ -629,6 +647,12 @@ function applyUnorderedSocietyEffects(
   if (effects.followEdges !== undefined) {
     if (state.follow === undefined) throw Error('follow-edges-require-follow');
     followEdges = effects.followEdges;
+  }
+  // appointments-v1: a change writes the complete table.
+  let appointments = state.appointments;
+  if (effects.appointments !== undefined) {
+    if (appointments === undefined) throw Error('appointments-require-the-policy');
+    appointments = effects.appointments;
   }
   // feature.invoke two-party acts: a consent waits here until the counterparty matches its terms.
   let featureConsents = state.featureConsents;
@@ -693,6 +717,8 @@ function applyUnorderedSocietyEffects(
     residents: finalResidents,
     ...(presence === undefined ? {} : { presenceIndex: presence.presenceIndex }),
     ...(followEdges === undefined ? {} : { followEdges }),
+    ...(appointments === undefined ? {} : { appointments }),
+    ...(tieredHistory === undefined ? {} : { tieredHistory }),
     ...(inPerson === undefined ? {} : { inPerson }),
     ...(arrivedResidents ? { arrivedResidents } : {}),
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),

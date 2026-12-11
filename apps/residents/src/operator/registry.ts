@@ -3,7 +3,10 @@ import { advanceCommand } from './advance';
 import { brainTiersCommand } from './brainTiers';
 import { callCommand } from './call';
 import { definitionCommand } from './definition';
+import { diagnosticsCommand } from './diagnostics';
 import { experimentCommand } from './experiment';
+import { forkCommand } from './fork';
+import { interveneCommand } from './intervene';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
 import { partitionDaemonCommand } from './partitionDaemon';
@@ -13,6 +16,7 @@ import { registerConstructionSiteCommand } from './registerConstructionSite';
 import { replicateCommand } from './replicate';
 import { reportCommand } from './report';
 import { runCommand } from './run';
+import { scorecardCommand } from './scorecard';
 import { serveCommand } from './serve';
 import { verifyCommand } from './verify';
 import { verifyJournalCommand } from './verifyJournal';
@@ -45,6 +49,10 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   definitionCommand,
   vitalityCommand,
   brainTiersCommand,
+  diagnosticsCommand,
+  scorecardCommand,
+  forkCommand,
+  interveneCommand,
 ];
 
 export function operatorCommand(name: string): OperatorCommand | undefined {

@@ -194,6 +194,52 @@ describe('one tree: mechanism groups and bare names (resident-harness-v2)', () =
     expect(refused.content).toContain("no area, group or operation named 'district.map'");
     expect(refused.content).toMatch(/Nearest: \S+, \S+, \S+\./u);
   });
+  test('older spellings run under their current name and say it (harness-v2 soak P2)', async () => {
+    const town = metro();
+    // W3-era prompts: the group in front of the name, `feature.invoke` as a command or a tool.
+    for (const [call, name, legacy] of [
+      [
+        { command: 'enterprise.ledger.statement', args: { enterpriseId: 'e-1' } },
+        'town',
+        'enterprise.ledger.statement',
+      ],
+      [
+        {
+          command: 'feature.invoke',
+          args: { operation: 'ledger.statement', payload: { enterpriseId: 'e-1' } },
+        },
+        'town',
+        'feature.invoke',
+      ],
+      [
+        { operation: 'ledger.statement', payload: { enterpriseId: 'e-1' } },
+        'feature_invoke',
+        'feature_invoke',
+      ],
+    ] as const) {
+      const ran = await run(call, town.invoke, name);
+      expect(ran, legacy).toMatchObject({
+        ok: true,
+        capability: 'feature.invoke',
+        operation: 'ledger.statement',
+        legacy,
+      });
+      expect(town.calls.at(-1)?.arguments, legacy).toEqual({
+        operation: 'ledger.statement',
+        payload: '{"enterpriseId":"e-1"}',
+      });
+      expect((JSON.parse(ran.content) as { routedAs?: string }).routedAs, legacy).toContain(
+        '"command": "ledger.statement"',
+      );
+    }
+    // The current name runs without a routing note.
+    const current = await run(
+      { command: 'ledger.statement', args: { enterpriseId: 'e-1' } },
+      town.invoke,
+    );
+    expect(current.legacy).toBeUndefined();
+    expect((JSON.parse(current.content) as { routedAs?: string }).routedAs).toBeUndefined();
+  });
 });
 
 test('a mechanism group key is never an area or a static group: one name, one node', () => {

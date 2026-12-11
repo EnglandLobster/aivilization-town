@@ -96,9 +96,11 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
       ? [`欠款 ${money(standing.debt, unit)}`]
       : []),
   ];
+  const social = companyLine(self.social, context.simulationTime);
   return [
     `时间：${time}；地点：${place(standing.place)}；住处：${standing.residence === null ? '没有住处' : place(standing.residence)}`,
     `身体：精力 ${one(standing.body.energy)}、饱腹 ${one(standing.body.satiety)}、健康 ${one(standing.body.health)}${moodText}；${accounts.join('，')}`,
+    ...(social === undefined ? [] : [social]),
     `工作：${jobText(standing)}`,
     ...(standing.householdTotal === 0
       ? []
@@ -107,6 +109,58 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
         ]),
     ...roleLines(standing),
   ].join('\n');
+}
+
+/**
+ * social-need-v1: one line of fact about company, when the town has it: when the resident last had
+ * company (two-way face-to-face talk or an attended appointment) and the level it leaves. No advice.
+ */
+export function companyLine(social: unknown, now: unknown): string | undefined {
+  if (!isObject(social) || social.version !== 'social-need-v1') return undefined;
+  const level = typeof social.company === 'number' ? one(social.company) : '?';
+  if (typeof social.lastCompanyAt !== 'number' || typeof now !== 'number')
+    return `与人来往：最近 ${String(social.windowHours)} 小时没有当面交谈或赴约；陪伴 ${level}/100`;
+  const hours = Math.max(0, Math.round((now - social.lastCompanyAt) / 3_600_000));
+  const when =
+    typeof social.lastCompanyLabel === 'string'
+      ? social.lastCompanyLabel
+      : `simulationTime ${social.lastCompanyAt}`;
+  return `与人来往：上次 ${when}（约 ${hours} 小时前）；陪伴 ${level}/100`;
+}
+
+/**
+ * Small-model mode, a later wake of the same simulated day: the first two lines of the status
+ * header (time and place; body, mood and money), company, and one line saying the rest is as
+ * this conversation showed it earlier that day.
+ */
+export function compactStatusHeader(
+  context: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const full = statusHeader(context);
+  if (full === undefined) return undefined;
+  const lines = full.split('\n');
+  const social = lines.find((line) => line.startsWith('与人来往：'));
+  return [
+    ...lines.slice(0, 2),
+    ...(social === undefined ? [] : [social]),
+    '工作、家人与职权：与今天早些时候本对话里写的相同（未变）',
+  ].join('\n');
+}
+
+/** Both contexts fall on the same simulated day of the town's calendar (24 h without one). */
+export function sameSimulatedDay(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): boolean {
+  const clock = isObject(after.clock) ? after.clock : {};
+  const dayLengthMs = typeof clock.dayLengthMs === 'number' ? clock.dayLengthMs : 86_400_000;
+  const a = before.simulationTime;
+  const b = after.simulationTime;
+  return (
+    typeof a === 'number' &&
+    typeof b === 'number' &&
+    Math.floor(a / dayLengthMs) === Math.floor(b / dayLengthMs)
+  );
 }
 
 /**

@@ -1,3 +1,5 @@
+import type { TieredHistoryState } from './tieredHistory/tieredHistory';
+import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import type { CanonicalRequestHistory } from '../canonicalRequestHistory';
 import type {
@@ -338,6 +340,10 @@ export type OpenSocietyState = {
   readonly follow?: OpenAgentFollowPolicy;
   /** resident-follow-v1: edges and cursors; absent when following is off. */
   readonly followEdges?: FollowState;
+  /** appointments-v1: every appointment still open or closed within a week; absent when off. */
+  readonly appointments?: AppointmentsState;
+  /** tiered-history-v1: each resident's experiences folded by day; absent when off. */
+  readonly tieredHistory?: TieredHistoryState;
   /** household-registry-v1: copied from the manifest policy; absent when households are off. */
   readonly household?: OpenAgentHouseholdPolicy;
   /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
@@ -454,6 +460,8 @@ export type OpenSocietyEffects = {
   readonly inPersonStatements?: readonly InPersonStatement[];
   /** resident-follow-v1: the complete edge/cursor record after a follow change or a read. */
   readonly followEdges?: FollowState;
+  /** appointments-v1: the complete appointment table after a change. */
+  readonly appointments?: AppointmentsState;
   /** feature.invoke: consents recorded by this commit and consents its act consumed. */
   readonly featureConsents?: {
     readonly recorded?: readonly FeatureConsent[];

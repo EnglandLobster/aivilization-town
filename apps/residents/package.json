@@ -44,7 +44,8 @@
     "verify:town-definition": "node scripts/verify-town-definition.mjs",
     "verify:body": "node scripts/verify-body.mjs",
     "verify:life": "node scripts/verify-life.mjs",
-    "verify:metro": "node scripts/verify-metro.mjs"
+    "verify:metro": "node scripts/verify-metro.mjs",
+    "verify:model-replay": "node scripts/verify-model-replay.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

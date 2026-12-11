@@ -61,7 +61,101 @@ export type OpenAgentPolicy = {
    * (historical behavior); no manifest carries it until block Ⅲ wires the policy.
    */
   readonly brainTiers?: OpenAgentBrainTiersPolicy;
+  /** appointments-v1: typed meetings the other side agrees to; the body goes there. Absent: none. */
+  readonly appointments?: OpenAgentAppointmentsPolicy;
+  /** social-need-v1: a body state that only committed company refills. Absent: none. */
+  readonly socialNeed?: OpenAgentSocialNeedPolicy;
+  /** tiered-history-v1: own experiences folded by day, week and month. Absent: the raw list. */
+  readonly tieredHistory?: OpenAgentTieredHistoryPolicy;
 };
+
+/**
+ * `tiered-history-v1`: the context's raw list of recent experiences is cut to `recentItems` and
+ * the resident's own experiences are shown folded by time: `recentDays` days one by one, weeks up
+ * to `weekDays`, 30-day months up to `monthDays`; counts and the `namesPerSpan` people and places
+ * named most. Mechanical counting only.
+ */
+export const TIERED_HISTORY_POLICY_VERSION = 'tiered-history-v1';
+export type OpenAgentTieredHistoryPolicy = {
+  readonly version: typeof TIERED_HISTORY_POLICY_VERSION;
+  readonly recentItems: number;
+  readonly recentDays: number;
+  readonly weekDays: number;
+  readonly monthDays: number;
+  readonly namesPerSpan: number;
+};
+
+/**
+ * `appointments-v1`: a resident proposes a meeting of a kind, at a place and a time, to one or a
+ * few people. It stands for an invitee only when that invitee accepts it themselves; nobody's
+ * silence or another's word makes it so, and an answer may be a refusal or a new time. When it
+ * stands, each party's body sets off on foot at the time the walk needs, through the ordinary body
+ * contract; at the start (plus `graceMs`) the town records who is there and who is not.
+ */
+export const APPOINTMENTS_POLICY_VERSION = 'appointments-v1';
+export type OpenAgentAppointmentsPolicy = {
+  readonly version: typeof APPOINTMENTS_POLICY_VERSION;
+  /** The closed set of kinds a proposal may name. */
+  readonly kinds: readonly string[];
+  readonly maxInvitees: number;
+  /** Open appointments (proposed or standing, not yet held) one resident may be party to. */
+  readonly maxOpenPerResident: number;
+  readonly minLeadMs: number;
+  readonly maxLeadMs: number;
+  readonly durationMs: number;
+  /** Arriving this late still counts as attending. */
+  readonly graceMs: number;
+  /** The body leaves this long before the estimated walk would need to. */
+  readonly departureBufferMs: number;
+};
+/**
+ * `social-need-v1`: one body state, company, that falls with time alone and rises only with
+ * committed company: two-way face-to-face talk and attended appointments. It is a fact about the
+ * body shown to its owner, never a score, a ranking or advice.
+ */
+export const SOCIAL_NEED_POLICY_VERSION = 'social-need-v1';
+export type OpenAgentSocialNeedPolicy = {
+  readonly version: typeof SOCIAL_NEED_POLICY_VERSION;
+  /** Points lost per simulated hour (0–100 scale). */
+  readonly decayPerHour: number;
+  /** Points one two-way face-to-face statement adds. */
+  readonly perStatement: number;
+  /** Points one attended appointment adds. */
+  readonly perAppointment: number;
+  /** The fold covers this many simulated hours before now, starting from 0. */
+  readonly windowHours: number;
+};
+const finitePositive = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+/** Whether the appointments and social-need policies are well formed. */
+export function validSocialPolicies(
+  policy: Pick<OpenAgentPolicy, 'appointments' | 'socialNeed'>,
+): boolean {
+  const a = policy.appointments;
+  const n = policy.socialNeed;
+  return (
+    (a === undefined ||
+      (a.version === APPOINTMENTS_POLICY_VERSION &&
+        Array.isArray(a.kinds) &&
+        a.kinds.length > 0 &&
+        a.kinds.every((kind) => typeof kind === 'string' && kind !== '') &&
+        Number.isSafeInteger(a.maxInvitees) &&
+        a.maxInvitees >= 1 &&
+        Number.isSafeInteger(a.maxOpenPerResident) &&
+        a.maxOpenPerResident >= 1 &&
+        [a.minLeadMs, a.maxLeadMs, a.durationMs, a.graceMs, a.departureBufferMs].every(
+          (value) => Number.isSafeInteger(value) && value >= 0,
+        ) &&
+        a.maxLeadMs > a.minLeadMs &&
+        a.durationMs > 0)) &&
+    (n === undefined ||
+      (n.version === SOCIAL_NEED_POLICY_VERSION &&
+        finitePositive(n.decayPerHour) &&
+        finitePositive(n.perStatement) &&
+        finitePositive(n.perAppointment) &&
+        finitePositive(n.windowHours)))
+  );
+}
 
 export const HETEROGENEOUS_BRAIN_POLICY_VERSION = 'heterogeneous-brain-v1';
 /** The three tiers (RFC W4 §4): A for office and organisational seats, C for quiet routines. */
@@ -642,7 +736,22 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.household.succession.length !== HOUSEHOLD_SUCCESSIONS.length ||
         new Set(policy.household.succession).size !== HOUSEHOLD_SUCCESSIONS.length ||
         !HOUSEHOLD_SUCCESSIONS.every((step) => policy.household!.succession.includes(step)) ||
-        policy.household.succession.at(-1) !== 'custody'))
+        policy.household.succession.at(-1) !== 'custody')) ||
+    !validSocialPolicies(policy) ||
+    (policy.tieredHistory !== undefined &&
+      (policy.tieredHistory.version !== TIERED_HISTORY_POLICY_VERSION ||
+        ![
+          policy.tieredHistory.recentItems,
+          policy.tieredHistory.recentDays,
+          policy.tieredHistory.weekDays,
+          policy.tieredHistory.monthDays,
+          policy.tieredHistory.namesPerSpan,
+        ].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 400) ||
+        policy.tieredHistory.weekDays < policy.tieredHistory.recentDays ||
+        policy.tieredHistory.monthDays < policy.tieredHistory.weekDays)) ||
+    // An appointment is kept by the body; company is folded from face-to-face talk.
+    (policy.appointments !== undefined && policy.body === undefined) ||
+    (policy.socialNeed !== undefined && policy.nearby === undefined)
   )
     throw new Error('invalid-open-agent-policy');
 }

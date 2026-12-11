@@ -156,6 +156,9 @@ describe('life-default profiles (W3 soak P2-1)', () => {
       expect(plain.policy.nearby, profile).toBeDefined();
       expect(plain.policy.interrupts, profile).toBeDefined();
       expect(plain.initialWorld.residentVitality, profile).toBeDefined();
+      // social-lab-v1: typed appointments and company as a body state, founding-time only.
+      expect(plain.policy.appointments?.version, profile).toBe('appointments-v1');
+      expect(plain.policy.socialNeed?.version, profile).toBe('social-need-v1');
     }
     // The metro's brain tiers ride on the interrupt hook the life layer brings.
     expect(
@@ -163,6 +166,8 @@ describe('life-default profiles (W3 soak P2-1)', () => {
     ).toBeDefined();
     const county = foundingManifest(values({ profile: 'county-v2b', count: '150' }));
     expect(county.policy.nearby).toBeUndefined();
+    expect(county.policy.appointments).toBeUndefined();
+    expect(county.policy.socialNeed).toBeUndefined();
     expectFounds({ profile: 'town-v1' }, { ...BASE, profile: 'town-v1' });
   }, 120_000);
 });

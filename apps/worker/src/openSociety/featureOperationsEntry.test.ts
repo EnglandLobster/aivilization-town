@@ -78,6 +78,10 @@ describe('batch-4 feature operations', () => {
         ...Object.keys(W2B_FEATURE_OPERATION_KEYS),
         ...W3_OPERATION_NAMES,
         ...W4_OPERATION_NAMES,
+        // appointments-v1 is a founding-time policy (`--appointments`), never a county-v2 feature.
+        ...FEATURE_OPERATIONS.filter((entry) => entry.feature === 'appointments-v1').map(
+          (entry) => entry.name,
+        ),
       ]);
       expect(listed).toEqual(names.filter((name) => !later.has(name)));
       for (const operation of BATCH4_FEATURE_OPERATIONS) {

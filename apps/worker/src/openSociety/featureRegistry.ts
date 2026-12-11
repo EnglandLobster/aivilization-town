@@ -15,7 +15,7 @@ import { W1_FEATURE_REGISTRY, type W1FeatureRegistration } from './w1FeatureRegi
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -497,6 +497,45 @@ export const W4_FEATURE_REGISTRY = [
   w4('scale-engine-v2', 'w4.scaleEngine', { dependsOn: ['journal-group-commit-v1'] }),
 ] as const satisfies readonly FeatureRegistration[];
 
+/**
+ * The social-lab rows (Item 27): founding-time policies, not definition features. A town gets them
+ * only from `init --appointments` / `--social-need` (default for `county-v3` and `metro-v4`), and
+ * the manifest records each under `policy`. `--tiered-history` is never a profile default.
+ */
+export const SOCIAL_LAB_FEATURE_REGISTRY = [
+  {
+    key: 'appointments-v1',
+    wave: 'social-lab',
+    policyVersion: 'appointments-v1',
+    manifestParameter: 'policy.appointments',
+    projectionReducers: ['appointments'],
+    catalogFragment: 'appointments',
+    skillPages: [],
+    dependsOn: [],
+    enabledByDefault: false,
+  },
+  {
+    key: 'social-need-v1',
+    wave: 'social-lab',
+    policyVersion: 'social-need-v1',
+    manifestParameter: 'policy.socialNeed',
+    projectionReducers: [],
+    skillPages: [],
+    dependsOn: [],
+    enabledByDefault: false,
+  },
+  {
+    key: 'tiered-history-v1',
+    wave: 'social-lab',
+    policyVersion: 'tiered-history-v1',
+    manifestParameter: 'policy.tieredHistory',
+    projectionReducers: ['tieredHistory'],
+    skillPages: [],
+    dependsOn: [],
+    enabledByDefault: false,
+  },
+] as const satisfies readonly FeatureRegistration[];
+
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
 const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] = W1_FEATURE_REGISTRY.map(
   (feature: W1FeatureRegistration) => ({
@@ -519,6 +558,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...W2B_FEATURE_REGISTRY,
   ...W3_FEATURE_REGISTRY,
   ...W4_FEATURE_REGISTRY,
+  ...SOCIAL_LAB_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

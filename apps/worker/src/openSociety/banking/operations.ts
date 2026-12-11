@@ -11,6 +11,8 @@
 import {
   commercialBankOf,
   commercialBankSheet,
+  DEMAND_DEPOSIT_PRODUCT,
+  TERM_DEPOSIT_PRODUCT,
   handleBankAccountOpenCommand,
   handleBankCharterCommand,
   handleBankDepositCommand,
@@ -248,18 +250,74 @@ function bankTermClose(context: FeatureOperationContext): FeatureOperationOutcom
   );
 }
 
+/**
+ * What a posted product drives (harness-v2 soak P1): only `demand-deposit` (interest on demand
+ * deposits) and `term-deposit` (every new term deposit, any length) are read by the mechanism.
+ * Officers write products as they would say them (`活期存款`, `定期存款30天`, `term-30d`), so the
+ * common names map to the two the mechanism reads; the first term name sets the one term rate and
+ * any other product is posted under its own name as a public notice. The receipt says which is
+ * which, so no officer believes a rate applies that does not.
+ */
+const DEMAND_ALIASES = new Set([
+  'demand-deposit',
+  'demand-deposits',
+  'demand',
+  'current',
+  'current-account',
+  'savings',
+  'checking',
+  '活期',
+  '活期存款',
+  '活期储蓄',
+]);
+const TERM_NAME =
+  /^(?:(?:\d+-?(?:天|日|d|days?)-?)?(?:定期(?:存款)?|定存|整存整取)(?:-?\d+-?(?:天|日|d|days?))?|(?:term|time|fixed)(?:-deposits?)?(?:-?\d+-?(?:d|days?)?)?)$/u;
+const productKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/gu, '-');
+
+/** The product the mechanism reads for a name an officer gave, or undefined for a notice. */
+export function canonicalBankProduct(name: string): string | undefined {
+  const key = productKey(name);
+  if (DEMAND_ALIASES.has(key)) return DEMAND_DEPOSIT_PRODUCT;
+  if (TERM_NAME.test(key)) return TERM_DEPOSIT_PRODUCT;
+  return undefined;
+}
+
 function bankRatesPost(context: FeatureOperationContext): FeatureOperationOutcome {
   const prepared = prepare(context);
   if (!prepared.ok) return prepared.outcome;
   const rates = context.payload['rates'];
   if (!Array.isArray(rates) || rates.length === 0) return refuse('bank:rates');
   const parsed: { product: string; rateBps: number }[] = [];
+  const receipt: Record<string, unknown>[] = [];
+  const taken = new Set<string>();
   for (const rate of rates as unknown[]) {
     if (!isRecord(rate) || !isName(rate['product']) || !isBps(rate['rateBps']))
       return refuse('bank:rates');
-    parsed.push({ product: rate['product'], rateBps: rate['rateBps'] });
+    const given = rate['product'];
+    const canonical = canonicalBankProduct(given);
+    const applies = canonical !== undefined && !taken.has(canonical);
+    const product = applies ? canonical : given;
+    if (applies) taken.add(canonical);
+    parsed.push({ product, rateBps: rate['rateBps'] });
+    receipt.push({
+      product,
+      ...(product === given ? {} : { given }),
+      rateBps: rate['rateBps'],
+      applies:
+        product === DEMAND_DEPOSIT_PRODUCT
+          ? 'interest on every demand deposit at this bank'
+          : product === TERM_DEPOSIT_PRODUCT
+            ? 'every new term deposit at this bank, whatever its length'
+            : canonical !== undefined
+              ? 'notice only: this town pays one term rate, already set by an earlier line'
+              : 'notice only: loans carry the rate written in each bank.loan.offer',
+    });
   }
-  return commitOf(
+  const outcome = commitOf(
     context,
     'bank-rates-post',
   )(
@@ -270,6 +328,17 @@ function bankRatesPost(context: FeatureOperationContext): FeatureOperationOutcom
       rates: parsed,
     }),
   );
+  if (outcome.kind !== 'commit') return outcome;
+  const missing = [DEMAND_DEPOSIT_PRODUCT, TERM_DEPOSIT_PRODUCT].filter((p) => !taken.has(p));
+  return {
+    ...outcome,
+    data: {
+      bankId: prepared.bankId,
+      posted: receipt,
+      // Each post replaces the bank's whole rate list: a product not in this one now pays 0.
+      ...(missing.length === 0 ? {} : { notPosted: missing, notPostedPays: 0 }),
+    },
+  };
 }
 
 function bankLoanOffer(context: FeatureOperationContext): FeatureOperationOutcome {

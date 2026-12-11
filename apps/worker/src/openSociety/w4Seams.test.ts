@@ -147,10 +147,10 @@ describe('W4 registry (S7, R5)', () => {
     expect(W4_FEATURE_REGISTRY.every((row) => row.wave === 'w4')).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('w4.'))).toBe(true);
-    expect(FEATURE_REGISTRY).toHaveLength(79);
+    expect(FEATURE_REGISTRY).toHaveLength(82);
     const perWave = (wave: string) => FEATURE_REGISTRY.filter((row) => row.wave === wave).length;
-    expect([perWave('w1'), perWave('w2a'), perWave('w2b'), perWave('w3'), perWave('w4')]).toEqual([
-      10, 18, 19, 20, 12,
+    expect(['w1', 'w2a', 'w2b', 'w3', 'w4', 'social-lab'].map((wave) => perWave(wave))).toEqual([
+      10, 18, 19, 20, 12, 3,
     ]);
     expect(() => assertFeatureRegistry()).not.toThrow();
   });

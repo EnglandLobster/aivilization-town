@@ -39,6 +39,8 @@ export type ResidentDriverConfig =
       readonly hardLimitTokens?: number;
       /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
+      /** A later wake on the same simulated day leads with the compact status (default off). */
+      readonly slimSameDay?: boolean;
       /** The client's limits on requests per minute and in flight, when set (for the record). */
       readonly requestLimits?: RequestLimits;
     }
@@ -117,6 +119,9 @@ export function resolveResidentDriver(
   const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
   if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
     throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
+  const slim = env.AIVILIZATION_RESIDENT_SLIM_SAME_DAY || 'off';
+  if (slim !== 'on' && slim !== 'off')
+    throw new Error('AIVILIZATION_RESIDENT_SLIM_SAME_DAY must be on or off');
   if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
     throw new Error(
       'AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
@@ -128,6 +133,7 @@ export function resolveResidentDriver(
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
+    ...(slim === 'on' ? { slimSameDay: true } : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     client: createChatCompletionClient({
       endpoint: endpoint!,
@@ -156,6 +162,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
         hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
         reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
+        slimSameDay: config.slimSameDay === true ? 'on' : 'off',
         ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
       }
     : { driver: config.kind, model: config.model };
@@ -185,6 +192,7 @@ export function createResidentDriver(
       ...(config.reasoningAcrossWakes === undefined
         ? {}
         : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
+      ...(config.slimSameDay === true ? { slimSameDay: true } : {}),
       ...task,
     });
   return createOpenCodeResidentDriver({

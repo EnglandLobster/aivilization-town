@@ -110,7 +110,9 @@ export type BodyIntentOrigin =
       readonly kind: 'directive';
       readonly directiveId: string;
       readonly managerId: string;
-    };
+    }
+  /** appointments-v1: the walk to an appointment the resident agreed to (or organized). */
+  | { readonly kind: 'appointment'; readonly appointmentId: string };
 
 /**
  * The material terms of one committing leg, fixed when the intent is submitted. `exact` is

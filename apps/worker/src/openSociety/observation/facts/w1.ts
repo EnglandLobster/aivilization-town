@@ -350,6 +350,9 @@ function transferPosting(input: W1TranslateInput): W1TranslateResult {
   const period = str(input.payload.period);
   const accountId = str(input.payload.accountId);
   if (ruleId === undefined || period === undefined || accountId === undefined) return missing(true);
+  // counterfactual-lab-v1: an operator's intervention is no definition transfer; its money is in
+  // the accounting stream (a BoP transfer) and the scorecard reads the intervention record itself.
+  if (kind === 'intervention') return { recognized: true, facts: [] };
   if (kind !== 'superior-grant' && kind !== 'remittance') return missing(true);
   const householdId = str(input.payload.householdId);
   const fact: W1FactInput = {

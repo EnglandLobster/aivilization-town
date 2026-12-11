@@ -10,7 +10,15 @@ import type {
   OpenAgentReplyWakePolicy,
   OpenAgentRoutinesPolicy,
 } from '@aivilization/agent-runtime';
-import { REPLY_WAKE_POLICY_VERSION } from '@aivilization/agent-runtime';
+import {
+  APPOINTMENTS_POLICY_VERSION,
+  REPLY_WAKE_POLICY_VERSION,
+  SOCIAL_NEED_POLICY_VERSION,
+  TIERED_HISTORY_POLICY_VERSION,
+  type OpenAgentTieredHistoryPolicy,
+  type OpenAgentAppointmentsPolicy,
+  type OpenAgentSocialNeedPolicy,
+} from '@aivilization/agent-runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 
 const MINUTE = 60_000;
@@ -115,4 +123,51 @@ export const TOWN_REPLY_WAKE: OpenAgentReplyWakePolicy = {
   pairWindowMs: 3_600_000,
   maxAddressees: 2,
   maxPerHour: 4,
+};
+
+/**
+ * `appointments-v1` terms an `--appointments` town is founded with: four kinds (business, an
+ * interview, a chat, an errand together); up to 3 invitees and 6 open appointments a person; at
+ * least 30 minutes and at most 7 days ahead; an hour long; 15 minutes late still counts; the body
+ * leaves 10 minutes before the estimated walk. Repository choices, not measurements. Evidence
+ * level: `脚本`.
+ */
+export const TOWN_APPOINTMENTS: OpenAgentAppointmentsPolicy = {
+  version: APPOINTMENTS_POLICY_VERSION,
+  kinds: ['business', 'interview', 'chat', 'errand'],
+  maxInvitees: 3,
+  maxOpenPerResident: 6,
+  minLeadMs: 30 * MINUTE,
+  maxLeadMs: 7 * 24 * HOUR,
+  durationMs: HOUR,
+  graceMs: 15 * MINUTE,
+  departureBufferMs: 10 * MINUTE,
+};
+
+/**
+ * `social-need-v1` terms a `--social-need` town is founded with: company falls 2 points an hour
+ * alone (a full 100 lasts about two days), a two-way face-to-face statement adds 8, an attended
+ * appointment 25; the fold covers the last 72 hours. Repository choices, not measurements; they
+ * appear in no prompt. Evidence level: `脚本`.
+ */
+export const TOWN_SOCIAL_NEED: OpenAgentSocialNeedPolicy = {
+  version: SOCIAL_NEED_POLICY_VERSION,
+  decayPerHour: 2,
+  perStatement: 8,
+  perAppointment: 25,
+  windowHours: 72,
+};
+
+/**
+ * `tiered-history-v1` terms a `--tiered-history` town is founded with: five raw recent experiences;
+ * the last 3 days one by one, weeks to 28 days, 30-day months to 120 days; 5 names a span.
+ * Repository choices for small-model contexts. Evidence level: `脚本`.
+ */
+export const TOWN_TIERED_HISTORY: OpenAgentTieredHistoryPolicy = {
+  version: TIERED_HISTORY_POLICY_VERSION,
+  recentItems: 5,
+  recentDays: 3,
+  weekDays: 28,
+  monthDays: 120,
+  namesPerSpan: 5,
 };

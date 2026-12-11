@@ -28,6 +28,7 @@ import {
 import { residentReport, verifyResidentChain } from '../report';
 import { startResidentServer } from '../server';
 import { integer, print, type OperatorCommand } from './command';
+import type { OperatorValues } from './options';
 import { openOperatorRuntime } from './runtime';
 
 function verificationTask(runtime: OpenSocietyRuntime, actorId: string): string {
@@ -94,6 +95,29 @@ function printOpportunityEvent(
   }
 }
 
+/**
+ * Continuous mode's end instant, from `--until-ms` (absolute) or `--hours` (from the town's clock),
+ * or undefined. Free mode only; an end at or before now is refused rather than run as nothing.
+ */
+export function continuousUntil(
+  values: Pick<OperatorValues, 'until-ms' | 'hours' | 'mode'>,
+  now: number,
+): number | undefined {
+  const given = values['until-ms'] ?? values.hours;
+  if (given === undefined) return undefined;
+  if (values['until-ms'] !== undefined && values.hours !== undefined)
+    throw new Error('until-ms-and-hours-conflict');
+  if (values.mode !== 'free') throw new Error('until-is-only-for-free-mode');
+  const until =
+    values['until-ms'] !== undefined
+      ? integer(values['until-ms'], 1, Number.MAX_SAFE_INTEGER)
+      : now + Math.round(Number(values.hours) * 3_600_000);
+  if (values.hours !== undefined && !(Number(values.hours) > 0 && Number(values.hours) <= 24 * 365))
+    throw new Error('hours-must-be-positive');
+  if (until <= now) throw new Error('until-is-not-after-now');
+  return until;
+}
+
 /** `run` — drives residents' wakes (free, verification or apps-verification). */
 export const runCommand: OperatorCommand = {
   name: 'run',
@@ -115,6 +139,9 @@ export const runCommand: OperatorCommand = {
     '          time act at once; when one finishes the next due resident starts (on the wake grid; a town without it runs in',
     '          rounds of N); the clock moves only when nobody is running and nobody is due',
     '          free mode: [--target-opportunities N (run until the town has N opportunities in which a resident acted; resumable)]',
+    '          free mode, continuous: [--until-ms T | --hours H] every wake that falls due before simulated instant T (or H hours',
+    '          from now) runs, scheduled, message and reply wakes alike; the clock moves only between them and stops at T;',
+    '          --turns is not applied (--target-opportunities still is)',
     '          free mode: a provider failure before any call hands the opportunity back and is retried after a wait',
     '          (--outage-backoff-ms 60000, doubling up to 15 minutes); gives up after --max-outage-minutes 180',
     '          verification modes: one resident at a time; the first provider failure ends the run',
@@ -171,6 +198,7 @@ export const runCommand: OperatorCommand = {
         throw new Error('concurrency-is-only-for-free-mode');
       if (values['target-opportunities'] !== undefined && values.mode !== 'free')
         throw new Error('target-opportunities-is-only-for-free-mode');
+      const untilMs = continuousUntil(values, runtime.state.world.clock.now);
       const outcome = await runResidentOpportunities({
         runtime,
         endpoint: server.url,
@@ -178,10 +206,11 @@ export const runCommand: OperatorCommand = {
         directory: (actorId) => residentDriverDirectory(root, config.kind, actorId),
         createDriver: brainRoutedDriverFactory(config, routing, runtime),
         concurrency,
-        limit:
-          values['target-opportunities'] === undefined
-            ? { turns: turnCount }
-            : {
+        ...(untilMs === undefined ? {} : { untilMs }),
+        // Continuous mode runs to its instant; a town-wide target or --turns still bounds a run.
+        ...(values['target-opportunities'] !== undefined
+          ? {
+              limit: {
                 // A town-wide target: resuming with the same target does nothing more.
                 acted: Math.max(
                   0,
@@ -189,6 +218,10 @@ export const runCommand: OperatorCommand = {
                     runtime.state.actedOpportunities,
                 ),
               },
+            }
+          : untilMs === undefined
+            ? { limit: { turns: turnCount } }
+            : {}),
         timeoutMs: timeout,
         // Verification modes stop at the first provider failure, for inspection.
         failure:
@@ -236,6 +269,8 @@ export const runCommand: OperatorCommand = {
           }),
       });
       if (outcome.status === 'stopped') print({ status: 'stopped' });
+      if (outcome.status === 'until-reached')
+        print({ status: 'until-reached', simulationTime: runtime.state.world.clock.now });
       if (
         outcome.status === 'provider-error' ||
         outcome.status === 'provider-outage' ||

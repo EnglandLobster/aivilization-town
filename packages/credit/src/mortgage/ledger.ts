@@ -291,7 +291,10 @@ export function withMortgageSettledByAuction(
   settlement: NonNullable<MortgageRecord['settlement']>,
 ): MortgageLedgerState {
   return update(state, mortgageId, (record) => {
-    if (record.status !== 'enforced') throw new Error('mortgage-settled-while-not-enforced');
+    // `insolvency-procedure-v2` (W4 block Ⅰ, D8): a liened property sold inside an accepted
+    // procedure settles its mortgage in the same commit whatever its collection state; the lender
+    // is paid through the waterfall as a secured claim. Only a settled mortgage is refused.
+    if (record.status === 'settled') throw new Error('mortgage-settled-while-not-enforced');
     return { ...record, status: 'settled', outstandingPrincipal: 0, settlement };
   });
 }

@@ -39,3 +39,12 @@ export * from './liquidity/contracts';
 export * from './depositInsurance/contracts';
 export * from './bankResolution/contracts';
 export * from './pledgeEnforcement/contracts';
+
+// W4 block Ⅰ: the folds and decisions beside the Wave 0 contracts above (the ledger, BC2/BC3 and
+// the charter decision; the window; the fund; the resolution; the enforcement decision).
+export * from './commercialBank/ledger';
+export * from './commercialBank/charter';
+export * from './liquidity/window';
+export * from './depositInsurance/fund';
+export * from './bankResolution/resolution';
+export * from './pledgeEnforcement/enforcement';

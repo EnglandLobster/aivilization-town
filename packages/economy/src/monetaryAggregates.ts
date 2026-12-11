@@ -62,3 +62,29 @@ export function assertMonetaryAggregates(
   if (aggregates.m2Cents !== aggregates.m1Cents + inputs.termDepositsCents)
     throw new Error('invalid-monetary-aggregates:m2');
 }
+
+/**
+ * The BC4 fold (W4 block Ⅰ): `C = M0 − ΣReserves`, `M1 = C + ΣD^D`, `M2 = M1 + ΣD^T`, the
+ * multiplier `M2 / M0` in basis points (rounded down). The result always passes
+ * `assertMonetaryAggregates` against its own inputs.
+ */
+export function computeMonetaryAggregates(inputs: MonetaryAggregateInputs): MonetaryAggregates {
+  const currencyCents = inputs.m0Cents - inputs.reservesCents;
+  const m1Cents = currencyCents + inputs.demandDepositsCents;
+  const m2Cents = m1Cents + inputs.termDepositsCents;
+  const aggregates: MonetaryAggregates = {
+    version: MONETARY_AGGREGATES_VERSION,
+    m0Cents: inputs.m0Cents,
+    currencyCents,
+    m1Cents,
+    m2Cents,
+    ...(inputs.m0Cents > 0
+      ? { multiplierBps: Number((BigInt(m2Cents) * 10_000n) / BigInt(inputs.m0Cents)) }
+      : {}),
+  };
+  assertMonetaryAggregates(inputs, aggregates);
+  return aggregates;
+}
+
+/** Yuan (the projection's unit) to integer cents, rounded to the nearest cent. */
+export const yuanToCents = (yuan: number): number => Math.round(yuan * 100);

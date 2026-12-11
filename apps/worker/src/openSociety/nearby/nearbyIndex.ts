@@ -1,4 +1,4 @@
-import { registerTableIndex, type WorldProjection } from '@aivilization/world';
+import { isResidentPresent, registerTableIndex, type WorldProjection } from '@aivilization/world';
 import { residentActivityStage } from '../body/activityStage';
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 import {
@@ -294,7 +294,10 @@ export function presentResidentIdsAt(
   return (index.byLocation[locationId] ?? [])
     .filter(
       (residentId) =>
-        residentId !== excludeResidentId && presentAtPlace(state, residentId, locationId, now),
+        residentId !== excludeResidentId &&
+        // W5 S5: someone away from or departed from this town is not here.
+        isResidentPresent(state.world, residentId) &&
+        presentAtPlace(state, residentId, locationId, now),
     )
     .flatMap((residentId) => {
       const presence = state.residents[residentId]?.presence;

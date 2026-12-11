@@ -15,7 +15,7 @@ import { W1_FEATURE_REGISTRY, type W1FeatureRegistration } from './w1FeatureRegi
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab' | 'w5';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -498,6 +498,60 @@ export const W4_FEATURE_REGISTRY = [
 ] as const satisfies readonly FeatureRegistration[];
 
 /**
+ * The W5 keys (RFC W5 §3), block Ⅰ (federation and trade) then Ⅱ (migration and gazette) then Ⅲ
+ * (engine and body input). The `wave` label is history only (D14). Definition parameters live under
+ * `civ.*`, founding-time policies under `policy.*`.
+ */
+export const W5_FEATURE_KEYS = [
+  'civilization-federation-v1',
+  'inter-town-trade-v1',
+  'bank-capital-distribution-v1',
+  'inter-town-migration-v1',
+  'town-gazette-v1',
+  'scale-engine-v3',
+  'body-input-v2',
+] as const;
+export type W5FeatureKey = (typeof W5_FEATURE_KEYS)[number];
+
+/** Which W5 block owns each key (RFC W5 §8): Ⅰ `trade`, Ⅱ `migration`, Ⅲ `engine`. */
+export const W5_FEATURE_BLOCKS: Readonly<Record<W5FeatureKey, 'trade' | 'migration' | 'engine'>> = {
+  'civilization-federation-v1': 'trade',
+  'inter-town-trade-v1': 'trade',
+  'bank-capital-distribution-v1': 'trade',
+  'inter-town-migration-v1': 'migration',
+  'town-gazette-v1': 'migration',
+  'scale-engine-v3': 'engine',
+  'body-input-v2': 'engine',
+};
+
+const w5 = (
+  key: W5FeatureKey,
+  manifestParameter: string,
+  dependsOn: readonly string[],
+  skillPages: readonly string[] = [],
+): FeatureRegistration => ({
+  key,
+  wave: 'w5',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers: [],
+  skillPages,
+  dependsOn,
+  enabledByDefault: false,
+});
+
+/** Every W5 row, in RFC W5 §3 order, all off. No row adds a catalog fragment or a static tool. */
+export const W5_FEATURE_REGISTRY = [
+  w5('civilization-federation-v1', 'civ.federation', ['live-cadences-v1']),
+  w5('inter-town-trade-v1', 'civ.trade', ['civilization-federation-v1']),
+  w5('bank-capital-distribution-v1', 'policy.bankDistribution', ['local-commercial-bank-v1']),
+  w5('inter-town-migration-v1', 'civ.migration', ['civilization-federation-v1']),
+  w5('town-gazette-v1', 'civ.gazette', ['civilization-federation-v1', 'public-statistics-v1']),
+  w5('scale-engine-v3', 'policy.scaleEngine', ['scale-engine-v2']),
+  w5('body-input-v2', 'policy.body.inputTolerance', []),
+] as const satisfies readonly FeatureRegistration[];
+
+/**
  * The social-lab rows (Item 27): founding-time policies, not definition features. A town gets them
  * only from `init --appointments` / `--social-need` (default for `county-v3` and `metro-v4`), and
  * the manifest records each under `policy`. `--tiered-history` is never a profile default.
@@ -551,7 +605,7 @@ const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] = W1_FEATU
   }),
 );
 
-/** Every feature row, W1 first, then W2a, W2b, W3 and W4. Registration order is stable. */
+/** Every feature row, W1 first, then W2a, W2b, W3, W4, social-lab and W5. The order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...GENERALIZED_W1_FEATURE_REGISTRY,
   ...W2A_FEATURE_REGISTRY,
@@ -559,6 +613,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...W3_FEATURE_REGISTRY,
   ...W4_FEATURE_REGISTRY,
   ...SOCIAL_LAB_FEATURE_REGISTRY,
+  ...W5_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

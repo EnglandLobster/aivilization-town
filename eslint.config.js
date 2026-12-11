@@ -304,6 +304,7 @@ function workspaceLayerRules() {
             '!@aivilization/content/countyTown2024V2b',
             '!@aivilization/content/countyTown2024V3',
             '!@aivilization/content/metro2024V4',
+            '!@aivilization/content/civilization2024V5',
           ],
           message: `${dir} may import only ${
             allowed.length === 0
@@ -320,6 +321,7 @@ function workspaceLayerRules() {
             '!@aivilization/content/countyTown2024V2b',
             '!@aivilization/content/countyTown2024V3',
             '!@aivilization/content/metro2024V4',
+            '!@aivilization/content/civilization2024V5',
           ],
           message:
             'Import a workspace package through its public `src/index.ts` barrel, or a declared restricted read-side entry (`@aivilization/worker/observation`, `@aivilization/observability/vitality`).',
@@ -387,8 +389,43 @@ function workspaceLayerRules() {
       },
     ];
   });
+  // W5 CV5c (RFC W5 D11): town code never holds another town's handle. Nothing under
+  // `openSociety/**` may import the civilization coordinator (`apps/worker/src/civilization/**`);
+  // the two entries restate the worker's layer rules for those files plus this one ban.
+  const civBan = [
+    {
+      group: ['**/civilization', '**/civilization/**'],
+      message:
+        'A town never reaches the civilization coordinator (RFC W5 D11, CV5c): it reads only its own committed facts and the envelopes delivered to it.',
+    },
+  ];
+  const workerReadSide = READ_SIDE_DIRECTORIES['apps/worker'] ?? [];
+  const civBoundary = [
+    {
+      files: ['apps/worker/src/openSociety/**/*.ts'],
+      ignores: [...TEST_FILES, ...workerReadSide],
+      rules: {
+        'no-restricted-imports': restriction('apps/worker', WORKSPACE_LAYERS['apps/worker'], [
+          ...READ_SIDE_IMPORT_PATTERNS,
+          ...civBan,
+        ]),
+      },
+    },
+    ...workerReadSide.map((glob) => ({
+      files: [glob],
+      ignores: [...TEST_FILES],
+      rules: {
+        'no-restricted-imports': restriction(
+          'apps/worker',
+          WORKSPACE_LAYERS['apps/worker'],
+          civBan,
+        ),
+      },
+    })),
+  ];
   return [
     ...layers,
+    ...civBoundary,
     {
       // W2b §4 D3: the statistics accumulator may never read the observer side. This explicit
       // block carries the read-side ban to the file family even though `economy` already cannot

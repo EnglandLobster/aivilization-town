@@ -134,6 +134,10 @@ export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
     ...(values['resident-memory'] ? { residentMemory: true } : {}),
     // tiered-history-v1 (small-model contexts): off unless given, in every profile.
     ...(values['tiered-history'] ? { tieredHistory: true } : {}),
+    // W5 founding-time policies (RFC W5 §3): off unless given, in every profile.
+    ...(values['bank-distribution-guard'] ? { bankDistributionGuard: true } : {}),
+    ...(values['body-input-v2'] ? { bodyInputV2: true } : {}),
+    ...engineOption(values.engine),
     // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(
@@ -172,4 +176,11 @@ export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
     ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
     ...(values['court-checks'] ? { publicPayments: true, publicOffices: true, courts: true } : {}),
   });
+}
+
+/** `--engine scale-engine-v3` (the only value; the W4 engines are chosen by the definition). */
+function engineOption(engine: string | undefined): { readonly engine?: 'scale-engine-v3' } {
+  if (engine === undefined) return {};
+  if (engine !== 'scale-engine-v3') throw new Error('invalid-engine');
+  return { engine };
 }

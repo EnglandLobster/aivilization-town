@@ -38,3 +38,5 @@ export * from './observationFactsV4';
 export * from './observationFactsV5';
 // W4 Wave 0 read-side contract: the v6 neutral fact skeleton (strict superset of v5).
 export * from './observationFactsV6';
+// W5 Wave 0 read-side contract: the v7 neutral fact skeleton (strict superset of v6).
+export * from './observationFactsV7';

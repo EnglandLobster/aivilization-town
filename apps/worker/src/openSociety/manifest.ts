@@ -75,6 +75,7 @@ import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW3CityWorldSlices } from './city/founding';
 import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
+import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
 import { foundW4WorldSlices } from './w4Founding';
 import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
@@ -170,6 +171,9 @@ import {
   type OpenAgentAppointmentsPolicy,
   type OpenAgentSocialNeedPolicy,
   type OpenAgentTieredHistoryPolicy,
+  BANK_DISTRIBUTION_POLICY_VERSION,
+  BODY_INPUT_TOLERANCE_V2,
+  type SCALE_ENGINE_V3_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
 import {
   GROUP_CONTROL_POLICY,
@@ -478,6 +482,15 @@ export function createOpenSocietyManifest(input: {
   socialNeed?: boolean | OpenAgentSocialNeedPolicy;
   /** Own experiences folded by day, week and month (tiered-history-v1). Needs a town calendar. */
   tieredHistory?: boolean | OpenAgentTieredHistoryPolicy;
+  /**
+   * W5 founding-time policies (RFC W5 §3), each default-off and never implied by a profile:
+   * `bankDistributionGuard` (bank-capital-distribution-v1: a dividend may not exceed retained
+   * earnings), `bodyInputV2` (body-input-v2: the body input layer's shape tolerance; needs a body)
+   * and `engine` (`scale-engine-v3`: the engine's execution path only).
+   */
+  bankDistributionGuard?: boolean;
+  bodyInputV2?: boolean;
+  engine?: typeof SCALE_ENGINE_V3_POLICY_VERSION;
   /**
    * A waiting rider may cancel before departure and get the fare back, freeing the seat
    * (town-transit-ride-cancel-v1). Requires transit; absent: no cancellation command.
@@ -1260,7 +1273,26 @@ export function createOpenSocietyManifest(input: {
   world = foundW4WorldSlices(world, definition, enabledW4Features);
   const brainTiers = brainTierPolicyOf({ enabledW4Features, definition });
   const scaleEnginePolicy = scaleEnginePolicyOf({ enabledW4Features, definition });
-  const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
+  const strictBodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
+  if (input.bodyInputV2 === true && strictBodyPolicy === undefined)
+    throw new Error('body-input-v2-requires-body');
+  const bodyPolicy =
+    strictBodyPolicy === undefined || input.bodyInputV2 !== true
+      ? strictBodyPolicy
+      : { ...strictBodyPolicy, inputTolerance: BODY_INPUT_TOLERANCE_V2 };
+  // W5 Wave 0 seam (RFC W5 §6 S8): the founding-time policies and the one founding call point. A
+  // town without a W5 key keeps the same world object and the same manifest bytes.
+  const w5Policy = {
+    ...(input.bankDistributionGuard === true
+      ? { bankDistribution: { version: BANK_DISTRIBUTION_POLICY_VERSION } }
+      : {}),
+    ...(input.engine === undefined ? {} : { scaleEngine: { version: input.engine } }),
+  };
+  const enabledW5Features = enabledW5FeaturesOf({
+    definition,
+    policy: { ...w5Policy, ...(bodyPolicy ? { body: bodyPolicy } : {}) },
+  });
+  world = foundCivWorldSlices(world, definition, enabledW5Features);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
   // interrupt-filter-v1: the definition's filter becomes the sleep-delivery policy (W2a soak §6.2).
@@ -1331,6 +1363,7 @@ export function createOpenSocietyManifest(input: {
       ? {}
       : { enabledW3Features: enabledW3FeaturesOfDefinition(definition) }),
     ...(enabledW4Features.length === 0 ? {} : { enabledW4Features }),
+    ...(enabledW5Features.length === 0 ? {} : { enabledW5Features }),
     ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
@@ -1372,6 +1405,7 @@ export function createOpenSocietyManifest(input: {
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
+      ...w5Policy,
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,

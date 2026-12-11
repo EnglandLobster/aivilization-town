@@ -31,3 +31,6 @@ export * from './districtAdministration/contracts';
 // W4 block Ⅱ: the fiscal ledger's decisions and fold, and the district office's decisions.
 export * from './fiscal/ledger';
 export * from './districtAdministration/office';
+
+// W5 Wave 0 contract (block Ⅱ): the town gazette's closed field set.
+export * from './gazette/contracts';

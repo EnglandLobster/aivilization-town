@@ -129,6 +129,13 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     plain: '外来务工：来镇简报与决定、雇用、发薪、租房、汇款、入籍',
     members: ['migrant.*', 'naturalization.*'],
   },
+  {
+    // W5 Wave 0: listed only in a town whose manifest enabled a W5 key (none does by default).
+    key: 'intertown',
+    plain:
+      '邻镇往来：干线与城际买卖（要约、接受、发运、合同）、迁往邻镇（落户、暂住、返回）与邻镇公报',
+    members: ['trade.*', 'civ.*', 'migrate.*'],
+  },
 ];
 
 const memberMatches = (member: string, name: string) =>

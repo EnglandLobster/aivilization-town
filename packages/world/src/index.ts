@@ -234,3 +234,13 @@ export * from './w4Ports';
 export * from './w4PortBindings';
 export * from './w4Banking';
 export * from './w4Metro';
+// W5 Wave 0 contracts, ports and the two block barrels (RFC W5 §6 S1–S6, S17). Blocks add exports
+// only to their own barrel (`interTownTrade.ts`, `interTownMigration.ts`); this index does not change
+// during W5.
+export * from './civTerms';
+export * from './interTownEvents';
+export * from './civilizationDefinition';
+export * from './civPresence';
+export * from './w5Ports';
+export * from './interTownTrade';
+export * from './interTownMigration';

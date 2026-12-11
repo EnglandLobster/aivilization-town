@@ -39,6 +39,10 @@ import './w4BankingApplier';
 import './w4MetroApplier';
 // W4.F: the per-transaction tax observer folds other families' tax facts into the fiscal ledger.
 import './w4TaxObservation';
+// W5 Wave 0 seam: two empty block modules (block Ⅰ trade, block Ⅱ migration; block Ⅲ registers
+// none). Each returns `undefined` for every type outside its own family (Z2).
+import './interTownTradeApplier';
+import './interTownMigrationApplier';
 
 export {
   applyRegisteredWorldEvent,

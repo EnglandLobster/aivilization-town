@@ -13,6 +13,8 @@ import {
   type InformationEvent,
 } from '@aivilization/information';
 import type { CityAppDirectory, OpenSocietyManifest, OpenSocietyState } from './types';
+// W5 Wave 0 (RFC W5 §6 S14): the inter-town read views, listed per the town's enabled W5 keys.
+export { interTownCityViewsFor } from './interTownCityViews';
 
 /** Preflight all commands on a private immutable state, then commit the full installation once. */
 export function prepareCityAppInstallation(state: OpenSocietyState, manifest: OpenSocietyManifest) {

@@ -1,0 +1,429 @@
+{
+  "version": "w5-civ-fixture-v1",
+  "evidence": "scripted-fixture",
+  "civilizationId": "civilization-2024-v5",
+  "epochMs": 3600000,
+  "base": {
+    "fixtureVersion": "w3-county-fixture-v1",
+    "digest": "406d9a0366c32c24d2e248eeebb13db6e96c203351115b7347d97afaba08a4a1",
+    "households": ["hh-zhou", "hh-li", "hh-wang"]
+  },
+  "towns": [
+    {
+      "townId": "qingshui",
+      "namespacePrefix": "qs:",
+      "name": "清水",
+      "people": [
+        {
+          "id": "qs:r-zhou-mianxiang",
+          "displayName": "周面香",
+          "householdId": "qs:hh-zhou",
+          "ageDays": 18250,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "面馆经理",
+          "placeId": "qs:noodle-shop",
+          "employerId": "qs:e-noodle"
+        },
+        {
+          "id": "qs:r-wu-tang",
+          "displayName": "吴汤",
+          "householdId": "qs:hh-zhou",
+          "ageDays": 16790,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "厨师",
+          "placeId": "qs:noodle-shop",
+          "employerId": "qs:e-noodle"
+        },
+        {
+          "id": "qs:r-zhou-xiaoman",
+          "displayName": "周小满",
+          "householdId": "qs:hh-zhou",
+          "ageDays": 6205,
+          "lifeStage": "adolescent",
+          "brain": "full",
+          "retired": false,
+          "role": "学徒",
+          "placeId": "qs:noodle-shop",
+          "employerId": "qs:e-noodle"
+        },
+        {
+          "id": "qs:r-li-qi",
+          "displayName": "李砌",
+          "householdId": "qs:hh-li",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "泥瓦匠",
+          "placeId": "qs:kiln"
+        },
+        {
+          "id": "qs:r-wang-yao",
+          "displayName": "王窑",
+          "householdId": "qs:hh-li",
+          "ageDays": 13140,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "窑工",
+          "placeId": "qs:kiln",
+          "employerId": "qs:e-kiln"
+        },
+        {
+          "id": "qs:r-li-guo",
+          "displayName": "李果",
+          "householdId": "qs:hh-li",
+          "ageDays": 1825,
+          "lifeStage": "child",
+          "brain": "none",
+          "retired": false,
+          "role": "被监护人",
+          "placeId": "qs:home-li"
+        },
+        {
+          "id": "qs:r-wang-xiu",
+          "displayName": "王修",
+          "householdId": "qs:hh-wang",
+          "ageDays": 14600,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "修理匠",
+          "placeId": "qs:repair-shop",
+          "employerId": "qs:e-repair"
+        },
+        {
+          "id": "qs:r-wang-qi",
+          "displayName": "王妻",
+          "householdId": "qs:hh-wang",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "家务",
+          "placeId": "qs:home-wang"
+        }
+      ],
+      "stations": {
+        "passengerStationId": "qs:passenger-station",
+        "freightStationId": "qs:freight-station"
+      },
+      "institutions": {
+        "commercialBank": {
+          "bankId": "qs:bank",
+          "officerId": "qs:r-li-guo"
+        },
+        "manufacturer": {
+          "enterpriseId": "qs:e-kiln",
+          "placeId": "qs:kiln"
+        }
+      }
+    },
+    {
+      "townId": "dongdu",
+      "namespacePrefix": "dd:",
+      "name": "东渡",
+      "people": [
+        {
+          "id": "dd:r-zhou-mianxiang",
+          "displayName": "周面香",
+          "householdId": "dd:hh-zhou",
+          "ageDays": 18250,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "面馆经理",
+          "placeId": "dd:noodle-shop",
+          "employerId": "dd:e-noodle"
+        },
+        {
+          "id": "dd:r-wu-tang",
+          "displayName": "吴汤",
+          "householdId": "dd:hh-zhou",
+          "ageDays": 16790,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "厨师",
+          "placeId": "dd:noodle-shop",
+          "employerId": "dd:e-noodle"
+        },
+        {
+          "id": "dd:r-zhou-xiaoman",
+          "displayName": "周小满",
+          "householdId": "dd:hh-zhou",
+          "ageDays": 6205,
+          "lifeStage": "adolescent",
+          "brain": "full",
+          "retired": false,
+          "role": "学徒",
+          "placeId": "dd:noodle-shop",
+          "employerId": "dd:e-noodle"
+        },
+        {
+          "id": "dd:r-li-qi",
+          "displayName": "李砌",
+          "householdId": "dd:hh-li",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "泥瓦匠",
+          "placeId": "dd:kiln"
+        },
+        {
+          "id": "dd:r-wang-yao",
+          "displayName": "王窑",
+          "householdId": "dd:hh-li",
+          "ageDays": 13140,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "窑工",
+          "placeId": "dd:kiln",
+          "employerId": "dd:e-kiln"
+        },
+        {
+          "id": "dd:r-li-guo",
+          "displayName": "李果",
+          "householdId": "dd:hh-li",
+          "ageDays": 1825,
+          "lifeStage": "child",
+          "brain": "none",
+          "retired": false,
+          "role": "被监护人",
+          "placeId": "dd:home-li"
+        },
+        {
+          "id": "dd:r-wang-xiu",
+          "displayName": "王修",
+          "householdId": "dd:hh-wang",
+          "ageDays": 14600,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "修理匠",
+          "placeId": "dd:repair-shop",
+          "employerId": "dd:e-repair"
+        },
+        {
+          "id": "dd:r-wang-qi",
+          "displayName": "王妻",
+          "householdId": "dd:hh-wang",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "家务",
+          "placeId": "dd:home-wang"
+        }
+      ],
+      "stations": {
+        "passengerStationId": "dd:passenger-station",
+        "freightStationId": "dd:freight-station"
+      },
+      "institutions": {
+        "commercialBank": {
+          "bankId": "dd:bank",
+          "officerId": "dd:r-li-guo"
+        },
+        "manufacturer": {
+          "enterpriseId": "dd:e-kiln",
+          "placeId": "dd:kiln"
+        }
+      }
+    },
+    {
+      "townId": "beiling",
+      "namespacePrefix": "bl:",
+      "name": "北岭",
+      "people": [
+        {
+          "id": "bl:r-zhou-mianxiang",
+          "displayName": "周面香",
+          "householdId": "bl:hh-zhou",
+          "ageDays": 18250,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "面馆经理",
+          "placeId": "bl:noodle-shop",
+          "employerId": "bl:e-noodle"
+        },
+        {
+          "id": "bl:r-wu-tang",
+          "displayName": "吴汤",
+          "householdId": "bl:hh-zhou",
+          "ageDays": 16790,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "厨师",
+          "placeId": "bl:noodle-shop",
+          "employerId": "bl:e-noodle"
+        },
+        {
+          "id": "bl:r-zhou-xiaoman",
+          "displayName": "周小满",
+          "householdId": "bl:hh-zhou",
+          "ageDays": 6205,
+          "lifeStage": "adolescent",
+          "brain": "full",
+          "retired": false,
+          "role": "学徒",
+          "placeId": "bl:noodle-shop",
+          "employerId": "bl:e-noodle"
+        },
+        {
+          "id": "bl:r-li-qi",
+          "displayName": "李砌",
+          "householdId": "bl:hh-li",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "泥瓦匠",
+          "placeId": "bl:kiln"
+        },
+        {
+          "id": "bl:r-wang-yao",
+          "displayName": "王窑",
+          "householdId": "bl:hh-li",
+          "ageDays": 13140,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "窑工",
+          "placeId": "bl:kiln",
+          "employerId": "bl:e-kiln"
+        },
+        {
+          "id": "bl:r-li-guo",
+          "displayName": "李果",
+          "householdId": "bl:hh-li",
+          "ageDays": 1825,
+          "lifeStage": "child",
+          "brain": "none",
+          "retired": false,
+          "role": "被监护人",
+          "placeId": "bl:home-li"
+        },
+        {
+          "id": "bl:r-wang-xiu",
+          "displayName": "王修",
+          "householdId": "bl:hh-wang",
+          "ageDays": 14600,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "修理匠",
+          "placeId": "bl:repair-shop",
+          "employerId": "bl:e-repair"
+        },
+        {
+          "id": "bl:r-wang-qi",
+          "displayName": "王妻",
+          "householdId": "bl:hh-wang",
+          "ageDays": 13870,
+          "lifeStage": "adult",
+          "brain": "full",
+          "retired": false,
+          "role": "家务",
+          "placeId": "bl:home-wang"
+        }
+      ],
+      "stations": {
+        "passengerStationId": "bl:passenger-station",
+        "freightStationId": "bl:freight-station"
+      },
+      "institutions": {
+        "commercialBank": {
+          "bankId": "bl:bank",
+          "officerId": "bl:r-li-guo"
+        },
+        "manufacturer": {
+          "enterpriseId": "bl:e-kiln",
+          "placeId": "bl:kiln"
+        },
+        "trader": {
+          "enterpriseId": "bl:e-trader",
+          "ownerId": "bl:r-wang-qi"
+        }
+      }
+    }
+  ],
+  "routes": [
+    {
+      "routeId": "qingshui-dongdu",
+      "towns": ["dongdu", "qingshui"],
+      "distanceKm": 45,
+      "freight": {
+        "departures": [480, 840],
+        "speedKmPerHour": 40,
+        "dailyCapacityKg": 20000,
+        "feePerKgKm": 0.0012
+      },
+      "passenger": {
+        "departures": [450, 750, 1050],
+        "speedKmPerHour": 40,
+        "farePerKm": 0.4
+      },
+      "messageLatencyMs": 3600000,
+      "gazetteLatencyMs": 86400000
+    },
+    {
+      "routeId": "dongdu-beiling",
+      "towns": ["beiling", "dongdu"],
+      "distanceKm": 60,
+      "freight": {
+        "departures": [480, 840],
+        "speedKmPerHour": 40,
+        "dailyCapacityKg": 20000,
+        "feePerKgKm": 0.0012
+      },
+      "passenger": {
+        "departures": [450, 750, 1050],
+        "speedKmPerHour": 40,
+        "farePerKm": 0.4
+      },
+      "messageLatencyMs": 3600000,
+      "gazetteLatencyMs": 86400000
+    },
+    {
+      "routeId": "qingshui-beiling",
+      "towns": ["beiling", "qingshui"],
+      "distanceKm": 90,
+      "freight": {
+        "departures": [480, 840],
+        "speedKmPerHour": 40,
+        "dailyCapacityKg": 20000,
+        "feePerKgKm": 0.0012
+      },
+      "passenger": {
+        "departures": [450, 750, 1050],
+        "speedKmPerHour": 40,
+        "farePerKm": 0.4
+      },
+      "messageLatencyMs": 3600000,
+      "gazetteLatencyMs": 86400000
+    }
+  ],
+  "genesisLedger": {
+    "head": "genesis:aa4253dffdf1fdb44e473cf57b432439b7112db29f4012aabf61ba059aec9ba0",
+    "records": []
+  },
+  "keys": [
+    "civilization-federation-v1",
+    "inter-town-trade-v1",
+    "bank-capital-distribution-v1",
+    "inter-town-migration-v1",
+    "town-gazette-v1",
+    "scale-engine-v3",
+    "body-input-v2"
+  ],
+  "beatFiles": ["tradeBeats.ts", "migrationBeats.ts", "engineBeats.ts"]
+}

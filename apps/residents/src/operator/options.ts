@@ -43,6 +43,10 @@ export const OPERATOR_OPTIONS = {
   appointments: { type: 'boolean' },
   'social-need': { type: 'boolean' },
   'tiered-history': { type: 'boolean' },
+  // W5 founding-time policies (init only), each default-off and never a profile default.
+  'bank-distribution-guard': { type: 'boolean' },
+  'body-input-v2': { type: 'boolean' },
+  engine: { type: 'string' },
   'town-facilities': { type: 'boolean' },
   'public-payments': { type: 'boolean' },
   'public-offices': { type: 'boolean' },

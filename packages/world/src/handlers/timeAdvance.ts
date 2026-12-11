@@ -149,6 +149,7 @@ import {
 } from '../mood';
 import { residentStudyView, WorldEventBatch } from '../worldEventBatch';
 import { createProjectionDraft, withProjectionDraft } from '../projectionDraft';
+import { passiveResidentIds } from '../civPresence';
 
 export type AdvanceSimulationTimeInput = {
   readonly command: CommandEnvelope<'AdvanceSimulationTime', unknown>;
@@ -387,15 +388,19 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
       return [agent.agentId, { ...evolved, locationId: agent.locationId }];
     }),
   );
-  const allAgents = Object.values(intervalStartAgents).sort((left, right) =>
-    input.projection.residentLabor
-      ? left.agentId < right.agentId
-        ? -1
-        : left.agentId > right.agentId
-          ? 1
-          : 0
-      : left.agentId.localeCompare(right.agentId),
-  );
+  // W5 S5: passive settlement covers only residents present in this town (identity with no slice).
+  const passive = passiveResidentIds(input.projection);
+  const allAgents = Object.values(intervalStartAgents)
+    .filter((agent) => passive.has(agent.agentId))
+    .sort((left, right) =>
+      input.projection.residentLabor
+        ? left.agentId < right.agentId
+          ? -1
+          : left.agentId > right.agentId
+            ? 1
+            : 0
+        : left.agentId.localeCompare(right.agentId),
+    );
   const physiologyByAgent = new Map<AgentId, WorldAgentState['physiology']>();
   const balanceByAgent = new Map<AgentId, number>();
   const arrearsByAgent = new Map<AgentId, number>();

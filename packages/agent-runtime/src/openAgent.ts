@@ -67,7 +67,22 @@ export type OpenAgentPolicy = {
   readonly socialNeed?: OpenAgentSocialNeedPolicy;
   /** tiered-history-v1: own experiences folded by day, week and month. Absent: the raw list. */
   readonly tieredHistory?: OpenAgentTieredHistoryPolicy;
+  /**
+   * bank-capital-distribution-v1 (W5 Wave 0 contract): a bank dividend may not exceed retained
+   * earnings. A founding-time town policy, not a resident one. Absent: BC3 alone (W4 behaviour).
+   */
+  readonly bankDistribution?: { readonly version: typeof BANK_DISTRIBUTION_POLICY_VERSION };
+  /**
+   * scale-engine-v3 (W5 Wave 0 contract): the engine's execution path only, never what is
+   * committed. A founding-time town policy. Absent: the town's earlier engine.
+   */
+  readonly scaleEngine?: { readonly version: typeof SCALE_ENGINE_V3_POLICY_VERSION };
 };
+
+export const BANK_DISTRIBUTION_POLICY_VERSION = 'bank-capital-distribution-v1' as const;
+export const SCALE_ENGINE_V3_POLICY_VERSION = 'scale-engine-v3' as const;
+/** `body-input-v2`: the body input layer's tolerance tier (shape only, never terms). */
+export const BODY_INPUT_TOLERANCE_V2 = 'body-input-v2' as const;
 
 /**
  * `tiered-history-v1`: the context's raw list of recent experiences is cut to `recentItems` and
@@ -204,6 +219,12 @@ export type OpenAgentBodyPolicy = {
    * settlement and no public transit. Absent: `travel` is always required.
    */
   readonly defaultWalkInSoleSettlement?: boolean;
+  /**
+   * `body-input-v2` (W5 Wave 0 contract): normalize the input shape (scalar travel, a recoverable
+   * leg kind, an unambiguous stock reference) and report each rewrite; never fills an amount
+   * consent and never relaxes a physical or time rule. Absent: the strict shape.
+   */
+  readonly inputTolerance?: typeof BODY_INPUT_TOLERANCE_V2;
 };
 /**
  * `resident-routines-v1`: standing instructions the resident sets for themselves. A routine only
@@ -624,7 +645,13 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         (policy.body.acceptShorthandLegs !== undefined &&
           typeof policy.body.acceptShorthandLegs !== 'boolean') ||
         (policy.body.defaultWalkInSoleSettlement !== undefined &&
-          typeof policy.body.defaultWalkInSoleSettlement !== 'boolean'))) ||
+          typeof policy.body.defaultWalkInSoleSettlement !== 'boolean') ||
+        (policy.body.inputTolerance !== undefined &&
+          policy.body.inputTolerance !== BODY_INPUT_TOLERANCE_V2))) ||
+    (policy.bankDistribution !== undefined &&
+      policy.bankDistribution.version !== BANK_DISTRIBUTION_POLICY_VERSION) ||
+    (policy.scaleEngine !== undefined &&
+      policy.scaleEngine.version !== SCALE_ENGINE_V3_POLICY_VERSION) ||
     (policy.routines !== undefined &&
       (policy.routines.version !== RESIDENT_ROUTINES_POLICY_VERSION ||
         !Number.isSafeInteger(policy.routines.maxRoutines) ||

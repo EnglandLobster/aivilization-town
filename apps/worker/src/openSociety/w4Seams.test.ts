@@ -147,7 +147,8 @@ describe('W4 registry (S7, R5)', () => {
     expect(W4_FEATURE_REGISTRY.every((row) => row.wave === 'w4')).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('w4.'))).toBe(true);
-    expect(FEATURE_REGISTRY).toHaveLength(82);
+    // W5 Wave 0 appends its 7 rows after these (pinned in `w5Seams.test.ts`): 82 + 7.
+    expect(FEATURE_REGISTRY).toHaveLength(89);
     const perWave = (wave: string) => FEATURE_REGISTRY.filter((row) => row.wave === wave).length;
     expect(['w1', 'w2a', 'w2b', 'w3', 'w4', 'social-lab'].map((wave) => perWave(wave))).toEqual([
       10, 18, 19, 20, 12, 3,
@@ -243,7 +244,8 @@ describe('W4 operations (S10, R3)', () => {
     expect(Object.keys(W4_BANKING_FEATURE_OPERATION_KEYS)).toHaveLength(22);
     expect(Object.keys(W4_METRO_FEATURE_OPERATION_KEYS)).toHaveLength(15);
     expect(new Set(W4_OPERATION_NAMES).size).toBe(37);
-    const shared = FEATURE_OPERATIONS.map((entry) => entry.name);
+    // W5 Wave 0 appends its 13 names after these (pinned in `w5Seams.test.ts`).
+    const shared = FEATURE_OPERATIONS.map((entry) => entry.name).slice(0, -13);
     expect(new Set(shared).size).toBe(shared.length);
     expect(shared.slice(-37)).toEqual(FROZEN_OPERATIONS);
     const earlier = new Set(shared.slice(0, -37));

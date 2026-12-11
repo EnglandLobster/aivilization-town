@@ -168,7 +168,7 @@ import { rollPortDayState } from '@aivilization/economy';
 import type { StandingOrderLedger } from '@aivilization/commerce';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
-import { createEventEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, type CivEnvelope } from '@aivilization/sim-core';
 import type { OpenSocietyW1State } from './types';
 import { executeLifeTool } from './lifeTools';
 import { executeCommerceTool } from './commerceTools';
@@ -200,7 +200,12 @@ import { buildTownReference, townReferenceInputs, type TownReference } from './t
 import { readFiscalObservation } from './fiscalObservation';
 import { executeCognitionTool } from './cognitionTools';
 import { executeInformationTool, type ToolExecution } from './informationTools';
-import { digest, OpenSocietyJournal, type OpenSocietyJournalStorage } from './journal';
+import {
+  digest,
+  forEachCommittedRecord,
+  OpenSocietyJournal,
+  type OpenSocietyJournalStorage,
+} from './journal';
 import { generatedNewcomers, openWorldPolicies, serializableWorldPolicy } from './manifest';
 import { verifiedTownDefinition } from './townDefinition';
 import { executeScheduleTool } from './scheduleTools';
@@ -220,12 +225,20 @@ import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
 import { advanceW4Cadences } from './w4Cadences';
+import { advanceDomainCadences } from './cadences/registry';
+import {
+  isRegisteredFeatureOperation,
+  runRegisteredFeatureOperation,
+} from './featureOperations/registry';
+import { receiveFederationEnvelope } from './federation/receive';
+import { outboxOfCommits, type OutboxEntry } from './federation/outbox';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
 import { publicMoneyView, publicServicesView } from './publicMoney';
 import { settleMoodAfterAdvance } from './mood/moodHook';
 import type {
+  OpenSocietyCommit,
   OpenSocietyEffects,
   OpenSocietyManifest,
   OpenSocietyState,
@@ -2031,6 +2044,49 @@ export class OpenSocietyRuntime {
     );
   }
   /**
+   * W5 (Wave 0 seam, RFC W5 §6 S11): receive envelopes the civilization coordinator delivers, each
+   * as one `system` commit at exactly its `deliverAt` (the coordinator advances the town there
+   * first; a clock past it is `civ:delivery-overrun`). The same envelope id again is refused by
+   * name and commits nothing (CA3); so is a kind no block has wired. One result per envelope.
+   */
+  receiveFederationEnvelopes(envelopes: readonly CivEnvelope[]): OpenToolResult[] {
+    this.drainRecoveredBody();
+    return envelopes.map((envelope) => {
+      const requestId = `civ-envelope:${envelope.envelopeId}`;
+      if (this.journal.lookup('system', requestId) !== undefined)
+        return this.failure('civ-envelope-duplicate');
+      const now = this.state.world.clock.now;
+      if (envelope.deliverAt > now) return this.failure('envelope-not-due');
+      if (envelope.deliverAt < now) return this.failure('civ:delivery-overrun');
+      const receipt = receiveFederationEnvelope({
+        state: this.state,
+        manifest: this.manifest,
+        definition: this.townDefinition,
+        envelope,
+      });
+      if (receipt.kind === 'refused') return this.failure(receipt.reason);
+      return this.systemCommit(
+        'system',
+        requestId,
+        'federation.receive',
+        receipt.effects,
+        { envelopeId: envelope.envelopeId, kind: envelope.kind },
+        digest({ envelope }),
+      );
+    });
+  }
+  /**
+   * W5 (Wave 0 seam, RFC W5 D4): the envelopes this town committed after journal sequence
+   * `sinceSequence`, read from complete records only. Read-only.
+   */
+  committedOutbox(sinceSequence: number): OutboxEntry[] {
+    const commits: OpenSocietyCommit[] = [];
+    forEachCommittedRecord(this.journal.rootDir, (commit) => {
+      if (commit.sequence > sinceSequence) commits.push(commit);
+    });
+    return outboxOfCommits(commits, sinceSequence);
+  }
+  /**
    * Advances the clock as one durability group (RFC W2a D15(d)): on a `journal-group-commit-v1`
    * town the advance's own commit plus every settlement, plan and body step it triggers share one
    * fsync, and the caller gets the receipt only after that group is durable. A town without the
@@ -2276,6 +2332,16 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
       });
       if (w4CadenceEffects !== undefined) appendEffects(w4CadenceEffects);
+      // W5 (Wave 0 seam, RFC W5 §6 S10): the domain cadence registry, right after W4 (W3 → W4 →
+      // registry). Nothing runs unless live cadences and the entry's own key are both on.
+      const domainCadenceEffects = advanceDomainCadences({
+        state: working,
+        manifest: this.manifest,
+        requestId,
+        from: stepFrom,
+        now: working.world.clock.now,
+      });
+      if (domainCadenceEffects !== undefined) appendEffects(domainCadenceEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
@@ -3524,6 +3590,23 @@ export class OpenSocietyRuntime {
         request.requestId,
         () =>
           runW4FeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
+        fingerprint,
+      );
+    // W5 (Wave 0 seam, RFC W5 §6 S9): the one domain-registry branch. The registry refuses a key the
+    // town did not enable by name before reading state; fingerprint and retry via `featureOutcome`.
+    if (isRegisteredFeatureOperation(operation))
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runRegisteredFeatureOperation(operation, {
             state: this.state,
             manifest: this.manifest,
             definition: this.townDefinition,

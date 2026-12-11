@@ -117,6 +117,11 @@ export const initCommand: OperatorCommand = {
     "          [--infrastructure (all of the town's infrastructure at once: --transit, --logistics, --public-services,",
     '          --courts and --town-archive, with what they turn on (--public-offices, --public-registries); transit needs two',
     '          or more districts)]',
+    '          [--bank-distribution-guard (bank-capital-distribution-v1: a bank dividend may not exceed retained earnings and',
+    '          must leave the bank within its reserve and capital floors; no profile turns it on)]',
+    '          [--body-input-v2 (body-input-v2, needs a body: scalar travel, a recoverable leg kind and an unambiguous stock are',
+    '          normalized and reported back; an amount you consent to is never filled in; no profile turns it on)]',
+    '          [--engine scale-engine-v3 (the W5 engine: changes how the town is computed, never what it commits)]',
   ],
   run({ root, values }) {
     const { runtime } = openOperatorRuntime(root, foundingManifest(values));

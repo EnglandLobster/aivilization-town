@@ -9,6 +9,7 @@ import {
 import { resolveResidentListener } from '../residentListener';
 import { observerProviders } from './providers';
 import { isObserverPath, ObserverRequestError, serveObserverRequest } from './routes';
+import { isCivObserverPath, serveCivObserverRequest } from './civRoutes';
 
 export type ObserverAsset = {
   readonly path: string;
@@ -103,6 +104,19 @@ export async function startObserverServer(options: ObserverServerOptions) {
   const handler = (request: IncomingMessage, response: ServerResponse) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      // W5 Wave 0 (RFC W5 §6 S13): the civilization observatory, behind the same bearer token.
+      if (isCivObserverPath(url.pathname)) {
+        if (!equal(bearerOf(request), options.token)) {
+          respondJson(response, 401, { error: 'observer-unauthorized' });
+          return;
+        }
+        serveCivObserverRequest({
+          method: request.method ?? 'GET',
+          url,
+          respond: (status, value) => respondJson(response, status, value),
+        });
+        return;
+      }
       if (isObserverPath(url.pathname)) {
         if (request.method !== 'GET') {
           serveObserverRequest({

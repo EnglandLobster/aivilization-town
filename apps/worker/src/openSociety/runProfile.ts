@@ -366,6 +366,14 @@ export function createTownManifest(
     readonly governanceRollCall?: boolean;
     /** Off unless given (journal-group-commit-v1); no profile enables it yet. */
     readonly journalGroupCommit?: boolean;
+    /**
+     * W5 founding-time policies, each off unless given and never a profile default (RFC W5 §3):
+     * `init --bank-distribution-guard`, `--body-input-v2` (needs a body) and `--engine
+     * scale-engine-v3`. See the manifest input of the same names.
+     */
+    readonly bankDistributionGuard?: boolean;
+    readonly bodyInputV2?: boolean;
+    readonly engine?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['engine']>;
     /** Stage 1 body layer; all off unless given (see `TOWN_V2_BODY`). */
     readonly body?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['body']>;
     readonly routines?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['routines']>;

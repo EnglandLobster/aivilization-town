@@ -68,3 +68,7 @@ export * from './compositePricingAudit';
 // W4 Wave 0: one barrel per block (RFC W4 §6 S17). Blocks add exports only to their own barrel.
 export * from './w4Banking';
 export * from './w4Metro';
+
+// W5 Wave 0 contracts (block Ⅰ): civilization custody, conservation and BoP v5 (types only).
+export * from './interTown/contracts';
+export * from './balanceOfPaymentsV5';

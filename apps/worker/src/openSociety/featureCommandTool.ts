@@ -9,6 +9,7 @@ import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { tool, text } from './capabilitySchema';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
 import { W4_FEATURE_OPERATIONS } from './w4OperationCatalog';
+import { INTER_TOWN_FEATURE_OPERATIONS } from './featureOperations/catalog';
 
 const DESCRIPTION_PREFIX =
   'Invoke an enabled versioned mechanism by operation name. The payload is the mechanism command as a JSON object; availability and permission are checked per call. Operation "list" returns every operation this town enabled, with its payload.';
@@ -391,6 +392,8 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ...W3_FEATURE_OPERATIONS,
   // W4 (Wave 0 seam): the two block catalogs, listed only where the manifest enabled their keys.
   ...W4_FEATURE_OPERATIONS,
+  // W5 (Wave 0 seam): the 13 domain-registry names, listed only where the manifest enabled their keys.
+  ...INTER_TOWN_FEATURE_OPERATIONS,
 ];
 
 /** The operations a manifest's enabled W1/W2a keys expose, in registry order. */
@@ -414,6 +417,7 @@ export function manifestEnabledFeatures(manifest: {
   readonly enabledW2bFeatures?: readonly string[];
   readonly enabledW3Features?: readonly string[];
   readonly enabledW4Features?: readonly string[];
+  readonly enabledW5Features?: readonly string[];
   /** Founding-time policies whose operations ride the same entry (appointments-v1). */
   readonly policy?: { readonly appointments?: unknown };
 }): readonly string[] {
@@ -423,6 +427,7 @@ export function manifestEnabledFeatures(manifest: {
     ...(manifest.enabledW2bFeatures ?? []),
     ...(manifest.enabledW3Features ?? []),
     ...(manifest.enabledW4Features ?? []),
+    ...(manifest.enabledW5Features ?? []),
     ...(manifest.policy?.appointments === undefined ? [] : ['appointments-v1']),
   ];
 }

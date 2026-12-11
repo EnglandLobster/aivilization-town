@@ -70,6 +70,7 @@ import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2T
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
+import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -128,6 +129,12 @@ export type TownDefinition = {
    * each sub-clause is optional too, and `w1`…`w3` are untouched.
    */
   readonly w4?: W4Terms;
+  /**
+   * The W5 clauses (Wave 0): `trade` (federation membership, the trunk lines touching this town,
+   * inter-town trade) and `migration` (inter-town migration, the town gazette). Optional and absent
+   * from every earlier definition; each block and clause is optional too.
+   */
+  readonly civ?: CivTownTerms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -236,6 +243,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
     part('w4', () => assertW4Terms(w4));
     const crossPart = w4CrossPartFailures(w4, definition.w3);
     if (crossPart.length > 0) fail(`w4:${crossPart[0]!}`);
+  }
+  if (definition.civ !== undefined) {
+    const civ = definition.civ;
+    part('civ', () => assertCivTownTerms(civ));
+    const crossPart = civCrossPartFailures(civ);
+    if (crossPart.length > 0) fail(`civ:${crossPart[0]!}`);
   }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));

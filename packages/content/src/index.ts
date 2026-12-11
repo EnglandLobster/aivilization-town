@@ -20,3 +20,6 @@ export {
   type MetroV4ScaleRow,
   type MetroV4Size,
 } from './metro2024V4/scale';
+// W5 Wave 0: the civ-v5 id and town namespaces (data only). The skeleton, lines and member towns
+// live behind `@aivilization/content/civilization2024V5`.
+export { CIV_V5_TOWNS, type CivV5TownId } from './civilization2024V5/namespace';

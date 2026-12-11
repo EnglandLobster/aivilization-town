@@ -1,4 +1,5 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
+import { isResidentPresent } from '@aivilization/world';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 
@@ -61,6 +62,8 @@ export function dueResidents(
         resident.nextWakeAt <= now &&
         !inFlight.has(resident.actorId) &&
         state.world.agents[resident.actorId] !== undefined &&
+        // W5 S5: a resident away from or departed from this town is never due here.
+        isResidentPresent(state.world, resident.actorId) &&
         (grid === undefined || !hadOpportunityNow(state, resident)),
     )
     .sort((a, b) => a.lastTurnOrdinal - b.lastTurnOrdinal || a.actorId.localeCompare(b.actorId))
@@ -86,6 +89,7 @@ export function planResidentRound(
   };
   for (const resident of Object.values(state.residents)) {
     if (state.world.agents[resident.actorId] === undefined) continue;
+    if (!isResidentPresent(state.world, resident.actorId)) continue;
     // On the grid, someone who already acted at this instant is next due at a later one.
     consider(
       quantum === undefined

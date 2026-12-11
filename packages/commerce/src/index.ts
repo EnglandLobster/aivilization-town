@@ -22,3 +22,6 @@ export * from './bundles';
 // W3 Wave 0 contracts: private carriage and the franchise public sign.
 export * from './carriage/privateCarriage';
 export * from './franchiseSigns';
+
+// W5 Wave 0 contract (block Ⅰ): inter-town offers and contracts.
+export * from './interTown/contracts';

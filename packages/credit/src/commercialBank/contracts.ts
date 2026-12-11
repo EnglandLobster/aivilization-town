@@ -76,6 +76,8 @@ export const BANK_REFUSAL_REASONS = [
   'bank:withdrawal-above-deposit',
   'bank:grant-suspended',
   'bank:in-resolution',
+  // W5 Wave 0 (bank-capital-distribution-v1): a dividend above retained earnings.
+  'bank:distribution-exceeds-retained-earnings',
 ] as const;
 export type BankRefusalReason = (typeof BANK_REFUSAL_REASONS)[number];
 

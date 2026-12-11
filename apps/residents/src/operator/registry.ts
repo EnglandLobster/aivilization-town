@@ -21,6 +21,7 @@ import { serveCommand } from './serve';
 import { verifyCommand } from './verify';
 import { verifyJournalCommand } from './verifyJournal';
 import { vitalityCommand } from './vitalityCommand';
+import { civCommand } from '../civilization/civCli';
 
 /**
  * The operator CLI's subcommand registry: one line per command, one file per command.
@@ -53,6 +54,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   scorecardCommand,
   forkCommand,
   interveneCommand,
+  civCommand,
 ];
 
 export function operatorCommand(name: string): OperatorCommand | undefined {

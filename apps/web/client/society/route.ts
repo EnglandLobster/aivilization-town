@@ -10,3 +10,6 @@ export function isSocietyPath(pathname: string, hash = ''): boolean {
   if (normalized === SOCIETY_ROUTE) return true;
   return hash.replace(/^#\/?/, '') === 'society';
 }
+
+// W5 Wave 0 (RFC W5 §6 S13): `?civ=1` selects the multi-town view (block Ⅱ's `civ/`).
+export { isCivSocietyView } from './civ';

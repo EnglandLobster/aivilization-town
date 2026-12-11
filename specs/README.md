@@ -25,6 +25,9 @@ Live specs only. Everything here describes the current code or an open plan; his
 | [LOCAL_BANKING_V1](LOCAL_BANKING_V1.md)                                           | W4 block Ⅰ: commercial banks, liquidity window, deposit insurance, resolution     |
 | [METRO_2024_CALIBRATION](METRO_2024_CALIBRATION.md)                               | W4 block Ⅱ: `metro-town-2024-v4` calibration, fiscal and service tiers            |
 | [SCALE_BENCHMARK_W4](SCALE_BENCHMARK_W4.md)                                       | W4 block Ⅲ: brain tiers and the scale-engine benchmark                            |
+| [CIVILIZATION_V1](CIVILIZATION_V1.md)                                             | W5 block Ⅰ (placeholder): federation, envelopes, trade, the coordinator           |
+| [CIVILIZATION_2024_V5](CIVILIZATION_2024_V5.md)                                   | W5 block Ⅱ (placeholder): the civ-v5 towns, migration, gazette, observatory       |
+| [SCALE_BENCHMARK_W5](SCALE_BENCHMARK_W5.md)                                       | W5 block Ⅲ (placeholder): scale-engine-v3 and the body input layer                |
 
 `evidence/` holds machine-written acceptance outputs from September–October 2026. The per-feature
 specs, verification records and free-run reports that cited them (and `specs/archive/`) were

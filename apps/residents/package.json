@@ -45,7 +45,9 @@
     "verify:body": "node scripts/verify-body.mjs",
     "verify:life": "node scripts/verify-life.mjs",
     "verify:metro": "node scripts/verify-metro.mjs",
-    "verify:model-replay": "node scripts/verify-model-replay.mjs"
+    "verify:model-replay": "node scripts/verify-model-replay.mjs",
+    "verify:civ": "node scripts/verify-civ.mjs",
+    "verify:civ-society": "node scripts/verify-civ-society.mjs"
   },
   "dependencies": {
     "@aivilization/agent-runtime": "workspace:*",

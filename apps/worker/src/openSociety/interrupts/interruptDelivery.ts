@@ -1,4 +1,5 @@
 import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
+import { isResidentPresent } from '@aivilization/world';
 import type {
   OpenSocietyEffects,
   OpenSocietyState,
@@ -141,6 +142,8 @@ export function withInterruptSignals(
     })) {
       const resident = state.residents[hit.residentId];
       if (resident === undefined || state.world.agents[hit.residentId] === undefined) continue;
+      // W5 S5: nothing is delivered to a resident away from or departed from this town.
+      if (!isResidentPresent(state.world, hit.residentId)) continue;
       const key = keyOf(source.type, hit.signal.key);
       const unique = `${hit.residentId}|${key}`;
       // Same key in one batch: keep the latest cumulative summary and delivery facts.

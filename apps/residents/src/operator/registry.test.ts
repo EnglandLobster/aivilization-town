@@ -25,6 +25,7 @@ describe('operator command registry', () => {
         'advance',
         'brain-tiers',
         'call',
+        'civ',
         'definition',
         'diagnostics',
         'experiment',

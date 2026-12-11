@@ -260,7 +260,19 @@ export {
   W4_FEATURE_KEYS,
   W4_FEATURE_REGISTRY,
   type W4FeatureKey,
+  W5_FEATURE_KEYS,
+  W5_FEATURE_REGISTRY,
+  W5_FEATURE_BLOCKS,
+  type W5FeatureKey,
 } from './openSociety/featureRegistry';
+// W5 Wave 0 (RFC W5 §6 S8, S12, S16): selection, the golden federation and the coordinator.
+export { enabledW5FeaturesOf } from './openSociety/w5FeatureSelection';
+export {
+  civFederationFixture,
+  CIV_FEDERATION_FIXTURE_VERSION,
+  type CivFederationFixture,
+} from './openSociety/goldenTown/civFederationFixture';
+export * from './civilization/index';
 export {
   W2B_STATE_FAMILIES,
   applyW2bStateEvent,

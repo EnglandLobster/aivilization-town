@@ -8,6 +8,7 @@
  */
 import { W3_OPERATION_NAMES } from './w3FeatureOperations';
 import { W4_OPERATION_NAMES } from './w4OperationCatalog';
+import { INTER_TOWN_OPERATION_NAMES } from './featureOperations/catalog';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +79,7 @@ describe('batch-4 feature operations', () => {
         ...Object.keys(W2B_FEATURE_OPERATION_KEYS),
         ...W3_OPERATION_NAMES,
         ...W4_OPERATION_NAMES,
+        ...INTER_TOWN_OPERATION_NAMES,
         // appointments-v1 is a founding-time policy (`--appointments`), never a county-v2 feature.
         ...FEATURE_OPERATIONS.filter((entry) => entry.feature === 'appointments-v1').map(
           (entry) => entry.name,

@@ -588,3 +588,25 @@ W4.F 顺带修复 W3 48h 真跑暴露的问题（全部附回归测试；对已�
 | 同日精简上下文                       | ◐    | `AIVILIZATION_RESIDENT_SLIM_SAME_DAY=on`    | 脚本 | 同一对话同一模拟日的后续醒来给精简状态头                                                                  |
 | `model-replay-v1` 上线前回放体检     | ◐    | `verify:model-replay`                       | 脚本 | 只测格式可靠性，不测行为                                                                                  |
 | 连续运行 `--until-ms` / `--hours`    | ●    | `run --mode free`                           | 脚本 | 到点与回话醒来都被消费，时钟停在终点                                                                      |
+
+## 24. W5 多镇文明（`civilization-2024-v5`，Wave 0 预置）
+
+W5 Wave 0 只冻结契约与接缝（RFC W5 §6 S1–S19）：7 个键全部 `enabledByDefault: false`（注册表合计 89 键），
+13 个操作名（0 个新静态工具）、16 种世界事件（2 个空 applier）、9 种信封、CF1–CF6 体检、在场谓词的四个调用点、
+按领域分组的操作与节拍注册表、协调器骨架与金样联邦（3 镇 × 8 人，`specs/data/w5-civ/`）。没有任何机制已实现，
+下表全部是 ○；旧镇（v0、县城 v1/v2/v2b/v3、都市 v4、金样镇）的定义摘要、工具表与提示版本字节不变
+（`w5Seams.test.ts`）。原 W5a（法治与政治深化）顺延为 W6a。
+
+| 特性                                           | 状态 | 开关                              | 证据 | 说明                                                                   |
+| ---------------------------------------------- | ---- | --------------------------------- | ---- | ---------------------------------------------------------------------- |
+| `civilization-federation-v1` 联邦与信封（块Ⅰ） | ○    | `civ.federation`                  |      | 协调器、纪元循环、文明账本、崩溃恢复；CV1–CV3、CV5                     |
+| `inter-town-trade-v1` 城际贸易（块Ⅰ）          | ○    | `civ.trade`                       |      | 要约、托管、干线发运、到达待取、结算；逾期违约退款                     |
+| `bank-capital-distribution-v1` 分红守卫（块Ⅰ） | ○    | `policy.bankDistribution`         |      | `init --bank-distribution-guard`；分红 ≤ 留存收益且仍满足 BC3          |
+| `inter-town-migration-v1` 城际迁移（块Ⅱ）      | ○    | `civ.migration`                   |      | 落户、暂住、返回；迁入限额满额折返；CV4                                |
+| `town-gazette-v1` 城镇公报（块Ⅱ）              | ○    | `civ.gazette`                     |      | 每日发布、次日到达；字段闭集 `GAZETTE_FIELDS`                          |
+| `scale-engine-v3` 大镇引擎线性化（块Ⅲ）        | ○    | `policy.scaleEngine`              |      | `init --engine scale-engine-v3`；E3–E6，四开关逐个与 W4 钉值逐字节相等 |
+| `body-input-v2` 身体输入减摩（块Ⅲ）            | ○    | `policy.body.inputTolerance`      |      | `init --body-input-v2`；只规范形状并回执改写，金额同意永不代填         |
+| 遗留债 E3–E6：每次提交 O(N) → O(触达)          | ○    | `scale-engine-v3`                 |      | 块Ⅲ 采集，W5.F 门禁：大镇拟合指数 ≤ 1.15                               |
+| 遗留债：银行分红掏空资本（Item 27）            | ○    | `bank-capital-distribution-v1`    |      | 块Ⅰ；Item 27 原样场景回归，键关闭时 W4 回放一字不改                    |
+| 遗留债：`body.plan` 29/52 拒绝率（Item 27）    | ○    | `body-input-v2`                   |      | 块Ⅲ；语料 35 条形状类拒绝 33 → ≤ 4，真跑拒绝率 ≤ 15%                   |
+| 遗留债 H1：按波次平行的分派收进按领域的注册表  | ◐    | `featureOperations/`、`cadences/` | 脚本 | Wave 0 已建两张注册表与唯一调用点；块Ⅲ 与 W5.F 平移 W2b/W3/W4 的条目   |

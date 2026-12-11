@@ -1,0 +1,7 @@
+/**
+ * W5 block Ⅲ's golden-federation beats (RFC W5 §9). Block Ⅲ owns this file and fills it; empty in
+ * Wave 0.
+ */
+import type { CivScenarioBeat } from './civBeatTypes';
+
+export const ENGINE_BEATS: readonly CivScenarioBeat[] = [];

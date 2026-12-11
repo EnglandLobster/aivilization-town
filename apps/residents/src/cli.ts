@@ -70,6 +70,9 @@ const INIT_ONLY_OPTIONS = [
   'contact-book',
   'no-contact-book',
   'infrastructure',
+  'bank-distribution-guard',
+  'body-input-v2',
+  'engine',
   ...SAFEGUARD_FLAGS.map(([flag]) => flag),
   ...PHASE_B_FLAGS.map(([flag]) => flag),
 ] as const;

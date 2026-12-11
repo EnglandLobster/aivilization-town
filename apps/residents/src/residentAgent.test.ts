@@ -369,9 +369,10 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
   const result = await t.run();
   expect(result.status).toBe('completed');
   // Only the valid run reached the town, as the capability it names.
-  expect(t.calls.runs.map((r) => r.request)).toMatchObject([
-    { name: 'governance.offices', arguments: {} },
-  ]);
+  // (a miss reads the town's mechanism names once, for the nearest names; it runs nothing).
+  expect(
+    t.calls.runs.map((r) => r.request).filter((request) => request.name !== 'feature.invoke'),
+  ).toMatchObject([{ name: 'governance.offices', arguments: {} }]);
   const results = Object.fromEntries(
     toolMessages(t.provider.requests[1]!.messages).map((m) => [m.toolCallId, m.content]),
   );
@@ -398,7 +399,9 @@ test('unknown tools and bad arguments return readable errors; town lists, shows 
     parameters: { required: ['recipientId', 'content'] },
   });
   // town answers in plain text: what was not found, a group's operations, a search, a usage.
-  expect(results['town-unknown']).toMatch(/^town: no area or group named 'teleport'\./u);
+  expect(results['town-unknown']).toMatch(
+    /^town: no area, group or operation named 'teleport'\. Nearest: /u,
+  );
   expect(results.open).toContain('\n  vote(id, expectedRevision: int');
   expect(results.search).toMatch(
     /^search "yourself reminder" under self: 1 operation\n {2}schedule remind\(/u,
@@ -570,6 +573,7 @@ test('a kept cut-off wake at the hard limit opens a new conversation next', asyn
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' })]),
+      say(''), // the notebook-only step
       new Error('socket hang up'),
       say('新的。'),
     ],
@@ -577,7 +581,7 @@ test('a kept cut-off wake at the hard limit opens a new conversation next', asyn
     { compactTokens: 50, hardLimitTokens: 100 },
   );
   expect((await t.run()).status).toBe('provider-error');
-  expect(String(t.provider.requests[1]!.messages.at(-1)?.content)).toMatch(/^CONVERSATION FULL/);
+  expect(String(t.provider.requests[2]!.messages.at(-1)?.content)).toMatch(/^CONVERSATION FULL/);
   expect(loadResidentConversation(t.directory)).toMatchObject({ compactNext: true, wakes: 1 });
   await t.run();
   expect(t.trace(2)).toMatchObject({ conversation: { opened: 'compaction', startIndex: 0 } });
@@ -722,6 +726,7 @@ test('compaction: past the threshold the resident writes a handoff and the next 
     [
       say(null, [call('city_observe', { view: 'self' })]),
       say('看过了。'),
+      say(''), // the notebook-only step
       say('交接：我在攒钱开面包店，等 r2 回信。'),
       say('新的一段。'),
     ],
@@ -730,7 +735,7 @@ test('compaction: past the threshold the resident writes a handoff and the next 
   );
   const first = await t.run();
   // The handoff completion: no tools, after the CONVERSATION FULL message.
-  const handoffRequest = t.provider.requests[2]!;
+  const handoffRequest = t.provider.requests[3]!;
   expect(handoffRequest.toolChoice).toBe('none');
   expect(last(handoffRequest)).toMatch(/^CONVERSATION FULL/);
   expect(first.summary).toBe('交接：我在攒钱开面包店，等 r2 回信。');
@@ -738,8 +743,8 @@ test('compaction: past the threshold the resident writes a handoff and the next 
   // The runtime puts the handoff in the next context's previousHandoff; the new conversation
   // opens with the full context, which carries it.
   await t.run(undefined, 40, { previousHandoff: first.summary, simulationTime: 2_000 });
-  const opening = t.provider.requests[3]!;
-  expect(prefixBreaks(t.provider.requests)).toEqual([3]);
+  const opening = t.provider.requests[4]!;
+  expect(prefixBreaks(t.provider.requests.slice(0, 5))).toEqual([4]);
   expect(opening.messages).toHaveLength(2);
   expect(opening.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
   expect(opening.messages[1]!.content).toMatch(/^YOUR IDENTITY/);
@@ -755,6 +760,7 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' })]),
+      say(''), // the notebook-only step
       say(null, [call('memory_search')]), // closing: answered as not run
       say('新的一段。'),
     ],
@@ -762,7 +768,7 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
     { compactTokens: 50, hardLimitTokens: 100 },
   );
   const result = await t.run();
-  const closing = t.provider.requests[1]!;
+  const closing = t.provider.requests[2]!;
   expect(closing.toolChoice).toBe('none');
   expect(last(closing)).toMatch(/^CONVERSATION FULL/);
   expect(t.calls.runs).toHaveLength(1);
@@ -772,7 +778,7 @@ test('a wake that reaches the hard limit is closed at once and compacted before 
     conversation: { compactNext: true },
   });
   await t.run();
-  expect(t.provider.requests[2]!.messages).toHaveLength(2);
+  expect(t.provider.requests[3]!.messages).toHaveLength(2);
 });
 
 const cutReply = (message: ChatAssistantMessage) => () =>
@@ -1434,6 +1440,7 @@ test('held calls survive a kept cut-off and are dropped when a new conversation 
       new Error('socket hang up'),
       // Wake 2: continues the kept steps; past the threshold, a handoff.
       say('继续。'),
+      say(''), // the notebook-only step
       say('交接：开店。'),
       // Wake 3: a new conversation.
       say('新的一段。'),
@@ -1699,6 +1706,7 @@ test('tool results count toward the size at once: a step with a large result rea
   const t = driverWith(
     [
       say(null, [call('city_observe', { view: 'self' })]),
+      say(''), // the notebook-only step
       say('交接。'), // the closing completion
     ],
     () => okResult({ text: big }),
@@ -1706,7 +1714,7 @@ test('tool results count toward the size at once: a step with a large result rea
   );
   // The provider reports 100 prompt tokens: without the step's result the wake would go on.
   const result = await t.run();
-  const closing = t.provider.requests[1]!;
+  const closing = t.provider.requests[2]!;
   expect(closing.toolChoice).toBe('none');
   expect(last(closing)).toMatch(/^CONVERSATION FULL/);
   expect(result).toMatchObject({ status: 'completed', summary: '交接。' });

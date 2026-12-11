@@ -39,6 +39,7 @@ export const OPERATOR_OPTIONS = {
   household: { type: 'boolean' },
   'resident-products': { type: 'boolean' },
   vitality: { type: 'boolean' },
+  'reply-wake': { type: 'boolean' },
   'town-facilities': { type: 'boolean' },
   'public-payments': { type: 'boolean' },
   'public-offices': { type: 'boolean' },

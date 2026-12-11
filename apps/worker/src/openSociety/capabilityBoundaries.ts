@@ -371,6 +371,13 @@ const declarations: readonly Declaration[] = [
     neverImplies:
       'A ruling creates no debt (a shortfall is recorded, not owed), no money and no other power; residents can reverse the act, which returns nothing already moved.',
   }),
+  declare('city.mine', {
+    ...query('society/governance/enterprise', 'base', ['world-fact', 'authority']),
+    changes:
+      'Authorized observation of the caller’s own roles: seats, offices, bank seats, charter grants and enterprises, from committed facts.',
+    neverImplies:
+      'Listing a role grants nothing new and checks nothing in advance: every operation is still decided on its own call.',
+  }),
   declare(
     'history.list',
     looked(query('governance/world/society', 'town-archive', ['world-fact'])),

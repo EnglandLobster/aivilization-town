@@ -21,7 +21,7 @@ export {
 export * from './openSociety/manifest';
 export * from './openSociety/runProfile';
 export { TOWN_BODY_TERMS } from './openSociety/townBodyTerms';
-export { TOWN_LIFE_TERMS } from './openSociety/townLifeTerms';
+export { TOWN_LIFE_TERMS, TOWN_REPLY_WAKE } from './openSociety/townLifeTerms';
 export * from './openSociety/commitDelivery';
 export {
   BALANCE_OF_PAYMENTS_POLICY,
@@ -55,6 +55,17 @@ export type {
   OutsidePortV3Policy,
 } from './openSociety/boundary/outsidePortV3';
 export * from './openSociety/runtime';
+export { FEATURE_GROUPS, featureGateOf, featureGroupOf } from './openSociety/featureGroups';
+export { socialWakeReport, wakeReasonCategory } from './openSociety/interrupts/socialWakeReport';
+export type { FeatureGroup, FeatureGate, RoleKind } from './openSociety/featureGroups';
+export {
+  RESIDENT_STANDING_VERSION,
+  STANDING_HEADER_ROLES,
+  residentStanding,
+  residentRoles,
+  type ResidentStanding,
+  type StandingRole,
+} from './openSociety/standing/residentStanding';
 export * from './openSociety/townReference';
 export * from './openSociety/roundSchedule';
 export * from './openSociety/societyMetrics';

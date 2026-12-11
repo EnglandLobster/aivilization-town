@@ -97,6 +97,8 @@ export type BrainWakeLedgerLine = {
   readonly calls?: number;
   readonly promptTokens?: number;
   readonly completionTokens?: number;
+  /** resident-harness-v2: the wake reason's category (`wakeReasonCategory`), `reply-wake` for one. */
+  readonly reason?: string;
 };
 
 /** The ledger's progress marker: every commit up to `revision` was scanned for significance. */

@@ -7,6 +7,7 @@
 import type { OpenToolRequest } from '@aivilization/agent-runtime';
 import { describe, expect, test } from 'vitest';
 import { executeResidentAgentTool, RESIDENT_AGENT_TOOLS } from './residentAgentTools';
+import { FEATURE_GROUPS } from '@aivilization/worker';
 import { TOWN_TREE } from './townCommandTree';
 import type { TownConnection } from './townConnection';
 
@@ -49,10 +50,9 @@ const run = (
 describe('town feature', () => {
   test('lists, explains and runs the operations a town enabled', async () => {
     const town = county();
-    const listing = await run({ command: 'feature' }, town.invoke);
+    const listing = await run({ command: 'feature skill.practice --help' }, town.invoke);
     expect(listing.ok).toBe(true);
     expect(listing.content).toContain('skill.practice');
-    expect(listing.content).toContain('venue.open');
     const usage = await run({ command: 'town feature skill.practice' }, town.invoke);
     expect(usage.content).toContain('"hours": number');
     const ran = await run({ command: 'feature skill.practice', args: { hours: 2 } }, town.invoke);
@@ -91,14 +91,47 @@ describe('town feature', () => {
   });
 });
 
-describe('town feature without the prefix (W3 soak P2-2)', () => {
+describe('one tree: mechanism groups and bare names (resident-harness-v2)', () => {
   function metro() {
     const calls: OpenToolRequest[] = [];
     const operations = [
-      { name: 'district.map', description: 'The districts.', payload: '{}' },
-      { name: 'ledger.statement', description: 'A ledger.', payload: '{"enterpriseId": text}' },
-      { name: 'notice.post', description: 'Post a notice.', payload: '{"text": text}' },
-      { name: 'contacts.exchange', description: 'Swap contacts.', payload: '{"with": text}' },
+      {
+        name: 'district.map',
+        group: 'infrastructure',
+        description: 'The districts.',
+        payload: '{}',
+      },
+      {
+        name: 'ledger.statement',
+        group: 'enterprise',
+        description: 'A ledger.',
+        payload: '{"enterpriseId": text}',
+      },
+      {
+        name: 'notice.post',
+        group: 'network',
+        description: 'Post a notice.',
+        payload: '{"text": text}',
+      },
+      {
+        name: 'contacts.exchange',
+        group: 'network',
+        description: 'Swap contacts.',
+        payload: '{"with": text}',
+      },
+      {
+        name: 'bank.deposit',
+        group: 'banking',
+        description: 'Pay cash in.',
+        payload: '{"bankId": text, "amountCents": integer}',
+      },
+      {
+        name: 'bank.loan.offer',
+        group: 'banking',
+        description: 'As a bank officer, offer a loan.',
+        payload: '{"bankId": text}',
+        requires: '商业银行行长或高管',
+      },
     ];
     return {
       calls,
@@ -111,35 +144,46 @@ describe('town feature without the prefix (W3 soak P2-2)', () => {
     };
   }
 
-  test('a listed operation named bare (dotted or as two words) runs as feature <operation>', async () => {
+  test('a group lists its operations with what a gated one needs; any spelling of a name runs it', async () => {
     const town = metro();
-    const ran = await run({ command: 'district.map', args: {} }, town.invoke);
-    expect(ran.ok).toBe(true);
-    expect(ran.capability).toBe('feature.invoke');
-    expect(town.calls.at(-1)?.arguments).toEqual({ operation: 'district.map', payload: '{}' });
-    const words = await run({ command: 'notice post', args: { text: 'open' } }, town.invoke);
-    expect(words.ok).toBe(true);
-    expect(town.calls.at(-1)?.arguments).toEqual({
-      operation: 'notice.post',
-      payload: '{"text":"open"}',
-    });
-    // Named without args it explains the operation, exactly as `feature <operation>` does.
-    const usage = await run({ command: 'town ledger.statement' }, town.invoke);
-    expect(usage.ok).toBe(true);
-    expect(usage.content).toContain('"enterpriseId": text');
-    const spaced = await run({ command: 'contacts exchange', args: { with: 'r2' } }, town.invoke);
-    expect(spaced.ok).toBe(true);
-    expect(town.calls.at(-1)?.arguments).toEqual({
-      operation: 'contacts.exchange',
-      payload: '{"with":"r2"}',
-    });
+    const group = await run({ command: 'banking' }, town.invoke);
+    expect(group.ok).toBe(true);
+    expect(group.content).toContain('banking — 商业银行');
+    expect(group.content).toContain(
+      'bank.loan.offer — As a bank officer, offer a loan. [需要：商业银行行长或高管]',
+    );
+    expect(group.content).not.toContain('district.map');
+    for (const [command, operation] of [
+      ['district.map', 'district.map'],
+      ['ledger.statement', 'ledger.statement'],
+      ['ledger statement', 'ledger.statement'],
+      ['notice post', 'notice.post'],
+      ['banking bank.loan.offer', 'bank.loan.offer'],
+      ['bank loan offer', 'bank.loan.offer'],
+      // An exact name of this town wins over the static `bank deposit` (the public town bank).
+      ['bank.deposit', 'bank.deposit'],
+      ['town feature contacts.exchange', 'contacts.exchange'],
+    ] as const) {
+      const ran = await run({ command, args: {} }, town.invoke);
+      expect(ran, command).toMatchObject({ ok: true, capability: 'feature.invoke' });
+      expect(town.calls.at(-1)?.arguments, command).toEqual({ operation, payload: '{}' });
+    }
+    // Named without args it explains the operation, and names a gate.
+    const usage = await run({ command: 'bank.loan.offer' }, town.invoke);
+    expect(usage.content).toContain('usage: town {"command": "bank.loan.offer"');
+    expect(usage.content).toContain('需要：商业银行行长或高管');
+    // The static two-word path still reaches the public town bank's own operation.
+    const statik = await run({ command: 'bank deposit', args: { amount: 5 } }, town.invoke);
+    expect(statik.capability).toBe('world.deposit');
+    // The town is asked for its listing once per process and town.
+    expect(town.calls.filter((call) => call.arguments['operation'] === 'list')).toHaveLength(1);
   });
 
-  test('a name the town does not list keeps the tree answer; a town without mechanisms too', async () => {
+  test("a miss names the three nearest operations, this town's mechanisms included", async () => {
     const town = metro();
-    const unknown = await run({ command: 'bank.vault', args: {} }, town.invoke);
+    const unknown = await run({ command: 'ledger.statment', args: {} }, town.invoke);
     expect(unknown.ok).toBe(false);
-    expect(unknown.content).toContain("no area or group named 'bank.vault'");
+    expect(unknown.content).toMatch(/Nearest: [^\n]*ledger\.statement/u);
     expect(town.calls.every((call) => call.arguments['operation'] === 'list')).toBe(true);
     const none = (request: OpenToolRequest) => {
       void request;
@@ -147,6 +191,15 @@ describe('town feature without the prefix (W3 soak P2-2)', () => {
     };
     const refused = await run({ command: 'district.map', args: {} }, none);
     expect(refused.ok).toBe(false);
-    expect(refused.content).toContain("no area or group named 'district.map'");
+    expect(refused.content).toContain("no area, group or operation named 'district.map'");
+    expect(refused.content).toMatch(/Nearest: \S+, \S+, \S+\./u);
   });
+});
+
+test('a mechanism group key is never an area or a static group: one name, one node', () => {
+  const taken = new Set([
+    ...TOWN_TREE.map((area) => area.key),
+    ...TOWN_TREE.flatMap((area) => area.groups.map((group) => group.name)),
+  ]);
+  for (const group of FEATURE_GROUPS) expect(taken.has(group.key), group.key).toBe(false);
 });

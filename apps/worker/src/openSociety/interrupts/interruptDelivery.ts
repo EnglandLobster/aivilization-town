@@ -22,6 +22,8 @@ import {
   type SleepFilterDecision,
 } from './interruptFilter';
 import { startedFrom, stopIntent } from '../body/bodyContract';
+import { holdsAnyRole } from '../standing/residentStanding';
+import { decideReplyWake } from './replyWake';
 
 /** A private message from elsewhere: the only signal `deferRemoteMessagesDuringSleep` defers. */
 const isRemoteMessage = (type: string, key: string): boolean =>
@@ -175,6 +177,71 @@ export function withInterruptSignals(
     )
       continue;
     const base = Math.max(at, signal.detectedAt);
+    // reply-wake-v1: an awake listener spoken to face to face gets a short wake to answer, after
+    // the words take their time, unless the shared rule holds the line for their next ordinary
+    // wake (a crowd, a pair's long back-and-forth, the hourly fuse, the day's allowance).
+    const replyPolicy = policy.interrupts.replyWake;
+    if (
+      replyPolicy !== undefined &&
+      signal.type === 'in-person' &&
+      signal.urgency === 'immediate'
+    ) {
+      if (attention.pending.length >= policy.interrupts.maxPendingSignals) {
+        updated.set(signal.residentId, {
+          ...resident,
+          attention: { ...attention, suppressed: attention.suppressed + 1 },
+        });
+        continue;
+      }
+      const statement = effects.inPersonStatements?.find((s) => s.id === signal.sourceIds[0]);
+      const speakerId = statement?.speakerId ?? '';
+      const { decision, ledger } = decideReplyWake({
+        policy: replyPolicy,
+        ledger: attention.replyWake,
+        speakerId,
+        listeners: statement?.recipientIds.length ?? 1,
+        chars: statement?.chars ?? 0,
+        at: base,
+        dayLengthMs: clock.dayLengthMs,
+        quantumMs: clock.wakeGridQuantumMs,
+        duty: holdsAnyRole(state, signal.residentId),
+        exception:
+          interruptPreferencesOf(
+            policy.interrupts,
+            signal.residentId,
+            state.interruptPreferences,
+          )?.exceptionIds.includes(speakerId) === true,
+      });
+      const persisted: InterruptSignal = {
+        type: signal.type,
+        key: signal.key,
+        urgency: signal.urgency,
+        detectedAt: base,
+        // A held line is due at once: the next opportunity, whenever it comes, delivers it.
+        deliverAt: decision.action === 'wake' ? decision.deliverAt : base,
+        summary: signal.summary,
+        sourceIds: signal.sourceIds,
+        ...(decision.action === 'hold' ? { budgetSuppressed: true as const } : {}),
+      };
+      let next: ResidentRuntimeState = {
+        ...resident,
+        attention: {
+          ...attention,
+          pending: [...attention.pending, persisted],
+          suppressed: attention.suppressed + (decision.action === 'hold' ? 1 : 0),
+          replyWake: ledger,
+        },
+      };
+      if (decision.action === 'wake') {
+        next = stopInterruptedIntent(next, at, key, after);
+        const reason = `interrupt:${signal.type}:${signal.key}`;
+        if (next.wakeReason === 'turn-active') next = { ...next, wakeReason: reason };
+        else if (decision.deliverAt < next.nextWakeAt)
+          next = { ...next, nextWakeAt: decision.deliverAt, wakeReason: reason };
+      }
+      updated.set(signal.residentId, next);
+      continue;
+    }
     // Track C: while the person sleeps only their own exception list and the closed emergency
     // categories may wake them. Everything else is held for one natural-wake batch. With the
     // filter policy absent, `sleepFilter` stays undefined and every later branch is historical.

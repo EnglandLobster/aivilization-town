@@ -23,6 +23,8 @@ import { pageItems, stringArg, ToolRefusal } from './arguments';
 import { nearestFirst, travelFromResident } from './nearby';
 import { enabledFeatureOperations, manifestEnabledFeatures } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
+import { residentStanding } from './standing/residentStanding';
+import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
 import { OUTSIDE_MARKET_SIGNPOST, outsideMarketView } from './outsideMarketView';
@@ -168,6 +170,9 @@ export function buildOpenResidentContext(
     // `encounter-recall-v1`: the resident's own bounded memory, shown only in its own self block.
     ...(selfFragments.length === 0 ? {} : { encounterRecall: selfFragments }),
   };
+  const activeTurn =
+    resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
+  const wakeReason = activeTurn?.reason ?? resident.wakeReason;
   const featureEnabled = manifestEnabledFeatures(manifest);
   const featureOperations =
     featureEnabled.length === 0
@@ -236,11 +241,25 @@ export function buildOpenResidentContext(
     ...(state.world.residentVitality
       ? { vitality: residentVitalityContext(state, manifest, actorId, policies) }
       : {}),
-    wakeReason:
-      (resident.activeTurnId === undefined
-        ? undefined
-        : state.turns[resident.activeTurnId]?.reason) ?? resident.wakeReason,
+    wakeReason,
     self: moodView === undefined ? self : { ...self, mood: moodView },
+    // resident-standing-v1: who I am now (roles, job, household), never only behind a pointer.
+    standing: residentStanding(state, manifest, actorId, policies),
+    // person-cards-v1: my own page and our recorded facts, for the people this wake involves.
+    personCards: personCards(
+      state,
+      manifest,
+      actorId,
+      {
+        cause: wakeCausePerson(state, wakeReason),
+        unreadSenders: unread.map((message) => message.senderId),
+        pendingCounterparties: lifeInbox
+          ? pendingCounterparties(state, actorId, lifeInbox.items)
+          : [],
+        here: people.map((person) => person.id),
+      },
+      policies,
+    ),
     ...unitsContext(state, actorId, policies),
     action: {
       activity: state.world.activityTimeByAgent[actorId] ?? null,
@@ -418,8 +437,10 @@ export function buildOpenResidentContext(
       'Only your own memories and authorized information are readable. Sending a message does not make the other person agree.',
       'Describe actions as completed only when tools confirm. Long actions need simulation time; wait for their completion.',
     ],
+    // reply-wake-v1: this opportunity is a short wake to answer someone who spoke to me.
+    ...(activeTurn?.replyWake === undefined ? {} : { replyWake: activeTurn.replyWake }),
     budget: {
-      maxCallsPerTurn: policy.maxCallsPerTurn,
+      maxCallsPerTurn: activeTurn?.replyWake?.maxSteps ?? policy.maxCallsPerTurn,
       usedCalls:
         resident.activeTurnId === undefined ? 0 : (state.turns[resident.activeTurnId]?.calls ?? 0),
     },

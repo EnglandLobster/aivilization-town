@@ -6,7 +6,7 @@ import {
   type OpenToolRequest,
 } from '@aivilization/agent-runtime';
 import type { ChatTool } from '@aivilization/llm';
-import { capabilityFunctionName } from '@aivilization/worker';
+import { capabilityFunctionName, FEATURE_GROUPS } from '@aivilization/worker';
 import { RESIDENT_COMMANDS } from './cliCatalog';
 import { CLI_GUIDE_AREAS } from './cliGuide';
 import { residentCliResult } from './cliResult';
@@ -15,6 +15,7 @@ import { residentSkillPages } from './residentSkill';
 import { townRequest, type TownConnection } from './townConnection';
 import {
   flagArguments,
+  nearestNames,
   operationAtPath,
   operationNamed,
   parseTownCommand,
@@ -42,6 +43,9 @@ export { toolPurpose } from './townCommandTree';
  * with the outside market, reading a message). The threshold kept the array under 25k characters
  * (10 would add orders_create and orders_pay, about 1.2k). Every capability is also an operation
  * in the `town` tree, one group listing away; nothing is hidden or ranked.
+ *
+ * resident-harness-v2 adds the two the W3 150-resident soak reached most often the long way:
+ * market.compare (311 calls) and world.apply_job (175), both read through the tree before.
  */
 export const RESIDENT_AGENT_EVERYDAY_CAPABILITIES = [
   'world.observe',
@@ -60,6 +64,8 @@ export const RESIDENT_AGENT_EVERYDAY_CAPABILITIES = [
   'world.study',
   'world.apply_exam',
   'world.trade',
+  'market.compare',
+  'world.apply_job',
   'messages.send',
   'messages.read',
   'sources.list',
@@ -382,6 +388,26 @@ async function runTown(
   if (feature !== undefined) return runFeatureCommand(feature, given, connection, invoke);
   if (input.search !== undefined && typeof input.search !== 'string')
     return text(false, 'town: "search" must be a string of words.');
+  // resident-harness-v2: this town's mechanism groups and operations are groups of the same tree.
+  // A group key (`banking`), an operation's own name (`ledger.statement`), its words
+  // (`ledger statement`) or the group and the name (`banking bank.loan.offer`) reach it; an
+  // exact operation name of this town wins over a static `group.operation` alias.
+  const mechanism = await mechanismCommand(command, connection, invoke, 'before');
+  if (mechanism?.kind === 'group') {
+    if (given !== undefined && Object.keys(given).length > 0)
+      return text(
+        false,
+        `town: ${mechanism.group} is a group; name an operation to run with "args".\n\n${mechanismGroupListing(mechanism.group, mechanism.listing)}`,
+      );
+    return text(true, mechanismGroupListing(mechanism.group, mechanism.listing));
+  }
+  if (mechanism?.kind === 'operation' && mechanism.exact)
+    return runFeatureCommand(
+      { operation: mechanism.name, help: mechanism.help },
+      given,
+      connection,
+      invoke,
+    );
   const parsed = parseTownCommand(command);
   if (parsed.kind === 'unreadable')
     return text(
@@ -389,28 +415,22 @@ async function runTown(
       `town: cannot read the command (${parsed.error}). Write the path as words, e.g. "orders review", and the arguments as "args".`,
     );
   if (parsed.kind === 'not-found') {
-    // A versioned-mechanism operation named without the `feature` prefix (`district.map`,
-    // `notice post`) runs as `feature <operation>` when this town lists it (W3 soak P2-2).
-    // Only a miss at the root (the soak's six): a typo inside a known area or group never reaches
-    // the town, and a single undotted word has no candidate.
-    const routed = parsed.at.kind === 'root' ? featureFallback(command) : undefined;
-    if (routed !== undefined) {
-      const listing = await featureListing(connection, invoke);
-      const match =
-        'error' in listing
-          ? undefined
-          : routed.candidates.find((candidate) =>
-              listing.operations.some((entry) => entry.name === candidate),
-            );
-      if (match !== undefined)
-        return runFeatureCommand(
-          { operation: match, help: routed.help },
-          given,
-          connection,
-          invoke,
-        );
-    }
-    return text(false, townTreeHelp.notFound(parsed.at, parsed.word));
+    const missed = await mechanismCommand(command, connection, invoke, 'after');
+    if (missed?.kind === 'operation')
+      return runFeatureCommand(
+        { operation: missed.name, help: missed.help },
+        given,
+        connection,
+        invoke,
+      );
+    const listing = await featureListing(connection, invoke);
+    const names =
+      'error' in listing
+        ? []
+        : [
+            ...new Set(listing.operations.flatMap((entry) => [entry.group ?? '', entry.name])),
+          ].filter(Boolean);
+    return text(false, townTreeHelp.notFound(parsed.at, parsed.word, names));
   }
   const search = input.search?.trim() ?? '';
   if (search !== '') {
@@ -561,38 +581,46 @@ function featurePath(command: string): FeaturePath | undefined {
   return operation === undefined || operation === 'list' ? { help } : { operation, help };
 }
 
-/**
- * The feature operation names a prefix-less command may mean: its first word when dotted
- * (`ledger.statement`), or its first two words joined by a dot (`notice post` → `notice.post`).
- */
-export function featureFallback(
-  command: string,
-): { readonly candidates: readonly string[]; readonly help: boolean } | undefined {
-  const words = command.trim().split(/\s+/u).filter(Boolean);
-  while (words[0]?.toLowerCase() === 'town') words.shift();
-  const help = words.some((word) => ['help', '--help', '-h'].includes(word.toLowerCase()));
-  const plain = words.filter((word) => !['help', '--help', '-h'].includes(word.toLowerCase()));
-  const first = plain[0]?.toLowerCase();
-  if (first === undefined) return undefined;
-  const candidates: string[] = [];
-  if (first.includes('.')) candidates.push(first);
-  const second = plain[1]?.toLowerCase();
-  if (second !== undefined && !second.startsWith('-')) candidates.push(`${first}.${second}`);
-  return candidates.length === 0 ? undefined : { candidates, help };
-}
-
 type FeatureListing = {
   readonly operations: readonly {
     readonly name: string;
     readonly description?: string;
     readonly payload?: string;
+    /** The tree group it belongs to (resident-harness-v2). */
+    readonly group?: string;
+    /** Who may run it, when not everyone may ("需要：…"). */
+    readonly requires?: string;
   }[];
 };
 
+/**
+ * A town's enabled mechanisms never change after founding, so one listing per town connection is
+ * read once per process and kept (per invoke function, so separate towns in one process do not
+ * share it). A failed read is not kept.
+ */
+const listings = new WeakMap<
+  ResidentAgentInvoke,
+  Map<string, FeatureListing | { readonly error: string }>
+>();
 async function featureListing(
   connection: TownConnection,
   invoke: ResidentAgentInvoke,
 ): Promise<FeatureListing | { readonly error: string }> {
+  const byTown =
+    listings.get(invoke) ?? new Map<string, FeatureListing | { readonly error: string }>();
+  listings.set(invoke, byTown);
+  const key = `${connection.endpoint}\n${connection.token}`;
+  const kept = byTown.get(key);
+  if (kept !== undefined) return kept;
+  const read = await readFeatureListing(connection, invoke);
+  // What the town answered holds for good; a transport failure is tried again next time.
+  if (!('transient' in read)) byTown.set(key, read);
+  return read;
+}
+async function readFeatureListing(
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<FeatureListing | { readonly error: string; readonly transient?: true }> {
   try {
     const result = await invoke(
       { name: FEATURE_CAPABILITY, arguments: { operation: 'list' }, requestId: randomUUID() },
@@ -608,12 +636,90 @@ async function featureListing(
       ? (data as FeatureListing)
       : { error: 'invalid-town-response' };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'transport-error' };
+    return { error: error instanceof Error ? error.message : 'transport-error', transient: true };
   }
 }
 
 const featureUsage = (entry: FeatureListing['operations'][number]) =>
-  `${entry.name} — ${entry.description ?? ''}${entry.payload === undefined ? '' : `\n    args: ${entry.payload}`}`;
+  `${entry.name} — ${entry.description ?? ''}${entry.requires === undefined ? '' : ` [需要：${entry.requires}]`}${entry.payload === undefined ? '' : `\n    args: ${entry.payload}`}`;
+
+const HELP_WORD = /^(?:help|--help|-h)$/iu;
+type MechanismCommand =
+  | { readonly kind: 'group'; readonly group: string; readonly listing: FeatureListing }
+  | {
+      readonly kind: 'operation';
+      readonly name: string;
+      readonly help: boolean;
+      /** Named exactly as one word: it wins over a static `group.operation` alias. */
+      readonly exact: boolean;
+    };
+
+/**
+ * What a command names among this town's mechanisms, if anything: a group, or an operation by its
+ * exact name, its group and name, or its words joined by dots (`ledger statement`,
+ * `bank loan offer`). Only path words count (up to the first flag); help words ask for usage.
+ */
+async function mechanismCommand(
+  command: string,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+  stage: 'before' | 'after',
+): Promise<MechanismCommand | undefined> {
+  const words = command.trim().split(/\s+/u).filter(Boolean);
+  while (words[0]?.toLowerCase() === 'town') words.shift();
+  const flagAt = words.findIndex((word) => word.startsWith('-') && !HELP_WORD.test(word));
+  const path = flagAt < 0 ? words : words.slice(0, flagAt);
+  const help = words.some((word) => HELP_WORD.test(word));
+  const plain = path.filter((word) => !HELP_WORD.test(word)).map((word) => word.toLowerCase());
+  const first = plain[0];
+  if (first === undefined) return undefined;
+  // Before the static tree is tried, only a mechanism group or a dotted word that is not a static
+  // capability's own name needs the listing; after a miss, the words joined by dots too.
+  const candidate =
+    MECHANISM_GROUP_KEYS.has(first) ||
+    (first.includes('.') && residentAgentCapabilityByName(first) === undefined);
+  if (!candidate && (stage === 'before' || plain.length < 2)) return undefined;
+  const listing = await featureListing(connection, invoke);
+  if ('error' in listing) return undefined;
+  const names = new Set(listing.operations.map((entry) => entry.name));
+  if (MECHANISM_GROUP_KEYS.has(first)) {
+    if (plain.length === 1)
+      return listing.operations.some((entry) => entry.group === first)
+        ? { kind: 'group', group: first, listing }
+        : undefined;
+    const rest = plain.slice(1);
+    const name = [rest[0]!, rest.join('.')].find((candidate) => names.has(candidate));
+    return name === undefined ? undefined : { kind: 'operation', name, help, exact: true };
+  }
+  if (plain.length === 1)
+    return names.has(first) ? { kind: 'operation', name: first, help, exact: true } : undefined;
+  for (let length = plain.length; length >= 2; length--) {
+    const name = plain.slice(0, length).join('.');
+    if (names.has(name)) return { kind: 'operation', name, help, exact: false };
+  }
+  return names.has(first) ? { kind: 'operation', name: first, help, exact: true } : undefined;
+}
+
+const MECHANISM_GROUP_KEYS = new Set(FEATURE_GROUPS.map((group) => group.key));
+/** A static capability by its exact catalog name (`orders.review`), not by an alias. */
+const residentAgentCapabilityByName = (name: string) => definitions.get(name);
+const mechanismPlain = (key: string) =>
+  FEATURE_GROUPS.find((group) => group.key === key)?.plain ?? '';
+
+/** One mechanism group of this town: its enabled operations, gated ones marked with their need. */
+function mechanismGroupListing(group: string, listing: FeatureListing): string {
+  return [
+    `${group} — ${mechanismPlain(group)}`,
+    'usage: town {"command": "<operation>", "args": {…}}',
+    '',
+    'operations (this town):',
+    ...listing.operations
+      .filter((entry) => entry.group === group)
+      .map((entry) => `  ${featureUsage(entry)}`),
+    '',
+    'An operation runs by its own name with "args" (its payload object; {} when it takes none); named alone it shows its usage. One marked 需要 is for the holder of that role; town {"command": "mine"} lists the roles you hold.',
+  ].join('\n');
+}
 
 async function runFeatureCommand(
   path: FeaturePath,
@@ -629,29 +735,36 @@ async function runFeatureCommand(
       false,
       `town: this town has no versioned mechanism to run (${listing.error}). Everything else is in the tree: town {}.`,
     );
-  const usage = 'usage: town {"command": "feature <operation>", "args": {…}}';
+  const usage = 'usage: town {"command": "<operation>", "args": {…}}';
   if (path.operation === undefined)
     return text(
       true,
       [
-        `feature — the versioned mechanisms this town enabled`,
+        'this town\'s mechanisms, by group (a group lists its operations: town {"command": "<group>"})',
         usage,
         '',
-        'operations:',
-        ...listing.operations.map((entry) => `  ${featureUsage(entry)}`),
+        ...FEATURE_GROUPS.flatMap((group) => {
+          const count = listing.operations.filter((entry) => entry.group === group.key).length;
+          return count === 0 ? [] : [`  ${group.key} — ${group.plain} (${count})`];
+        }),
         '',
-        'An operation with "args" runs; "args" is the operation\'s payload object ({} when it takes none).',
+        'An operation runs by its own name with "args" (its payload object; {} when it takes none).',
       ].join('\n'),
     );
   const entry = listing.operations.find((candidate) => candidate.name === path.operation);
-  if (entry === undefined)
+  if (entry === undefined) {
+    const near = nearestNames(
+      path.operation,
+      listing.operations.map((candidate) => candidate.name),
+    );
     return text(
       false,
-      `town: feature has no operation named '${path.operation}' in this town.\n\n${usage}\n${listing.operations.map((candidate) => `  ${candidate.name}`).join('\n')}`,
+      `town: this town has no mechanism operation named '${path.operation}'. Nearest: ${near.join(', ')}.\n\n${usage}`,
     );
+  }
   return text(
     true,
-    `usage: town {"command": "feature ${entry.name}", "args": ${entry.payload ?? '{…}'}}\n\n${entry.description ?? ''}\n\nTo run it with no arguments: town ${JSON.stringify({ command: `feature ${entry.name}`, args: {} })}`,
+    `usage: town {"command": "${entry.name}", "args": ${entry.payload ?? '{…}'}}\n\n${entry.description ?? ''}${entry.requires === undefined ? '' : `\n需要：${entry.requires}（town {"command": "mine"} lists the roles you hold）`}\n\nTo run it with no arguments: town ${JSON.stringify({ command: entry.name, args: {} })}`,
   );
 }
 

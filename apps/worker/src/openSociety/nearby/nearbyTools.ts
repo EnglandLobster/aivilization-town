@@ -7,6 +7,15 @@ import type { ToolExecution } from '../informationTools';
 import type { OpenSocietyState } from '../types';
 import { emptyInPersonState, type InPersonState, type InPersonStatement } from './nearbyTypes';
 import { nearbyAt, presentResidentIdsAt } from './nearbyIndex';
+import type {
+  OpenAgentInterruptsPolicy,
+  OpenAgentReplyWakePolicy,
+} from '@aivilization/agent-runtime';
+import { residentActivityStage } from '../body/activityStage';
+import { interruptPreferencesOf } from '../interrupts/interruptFilter';
+import { decideReplyWake } from '../interrupts/replyWake';
+import { holdsAnyRole } from '../standing/residentStanding';
+import { yourPagesAbout } from '../standing/personCards';
 
 /**
  * Stage 2 presence tools (`resident-nearby-v1`): a bounded public look, a face-to-face statement
@@ -77,19 +86,34 @@ const participates = (statement: InPersonStatement, actorId: string): boolean =>
 const byNewest = (a: InPersonStatement, b: InPersonStatement): number =>
   b.at - a.at || a.id.localeCompare(b.id, 'en');
 
+/** reply-wake-v1 terms a speaker's receipt reads, so it says when each listener will hear. */
+export type NearbyReplyTerms = {
+  readonly policy: OpenAgentReplyWakePolicy;
+  readonly interrupts: OpenAgentInterruptsPolicy;
+  readonly dayLengthMs: number | undefined;
+  readonly quantumMs: number | undefined;
+};
+
 export function executeNearbyTool(
   state: OpenSocietyState,
   actorId: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
   requestId: string,
+  reply?: NearbyReplyTerms,
 ): ToolExecution {
   if (state.nearby === undefined) throw new ToolRefusal('nearby-not-enabled');
   const locationId = standingAt(state, actorId);
   if (name === 'nearby.look') {
     const view = nearbyAt(state, locationId, actorId);
     if (view === undefined) throw new ToolRefusal('not-at-a-place');
-    return { data: view, effects: {} };
+    // person-cards-v1: the caller's own pages about the people here, when they wrote any.
+    const pages = yourPagesAbout(
+      state,
+      actorId,
+      view.people.map((person) => person.residentId),
+    );
+    return { data: { ...view, ...pages }, effects: {} };
   }
   if (name === 'nearby.speech') {
     const statements = Object.values(inPersonTable(state).statements)
@@ -172,5 +196,50 @@ export function executeNearbyTool(
     people,
     provenance: ownerId === actorId ? ('firsthand' as const) : ('message-claim' as const),
   }));
-  return { data: statement, effects: { inPersonStatements: [statement], experiences } };
+  return {
+    data: reply === undefined ? statement : { ...statement, ...whenHeard(state, statement, reply) },
+    effects: { inPersonStatements: [statement], experiences },
+  };
+}
+
+/**
+ * reply-wake-v1: when each listener hears the words, by the same rule the interrupt hook applies:
+ * a short reply wake once the words are said, or their next ordinary wake (asleep, or held by the
+ * crowd, pair, fuse or allowance rule). Only that fact about each listener is told, no reason
+ * that would reveal their schedule.
+ */
+function whenHeard(state: OpenSocietyState, statement: InPersonStatement, reply: NearbyReplyTerms) {
+  const listeners = statement.recipientIds.map((id) => {
+    const resident = state.residents[id];
+    if (residentActivityStage(state, id).stage === 'sleeping')
+      return { id, hears: 'next-wake' as const };
+    const { decision } = decideReplyWake({
+      policy: reply.policy,
+      ledger: resident?.attention?.replyWake,
+      speakerId: statement.speakerId,
+      listeners: statement.recipientIds.length,
+      chars: statement.chars,
+      at: statement.at,
+      dayLengthMs: reply.dayLengthMs,
+      quantumMs: reply.quantumMs,
+      duty: holdsAnyRole(state, id),
+      exception:
+        interruptPreferencesOf(
+          reply.interrupts,
+          id,
+          state.interruptPreferences,
+        )?.exceptionIds.includes(statement.speakerId) === true,
+    });
+    return decision.action === 'wake'
+      ? { id, hears: 'now' as const, canAnswerFrom: decision.deliverAt }
+      : { id, hears: 'next-wake' as const };
+  });
+  const later = listeners.filter((listener) => listener.hears === 'next-wake').length;
+  return {
+    listeners,
+    note:
+      later === 0
+        ? 'They hear you once the words are said and may answer, or stay silent.'
+        : '对方现在没空，稍后会听到: a listener marked next-wake hears your words at their next ordinary wake; nothing is lost.',
+  };
 }

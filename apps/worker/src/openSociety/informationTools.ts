@@ -19,6 +19,7 @@ import { messageWakeAt } from './attention';
 import { assertDirectMessageReachable } from './communicationTools';
 import { remoteMessagesUseInterruptHook } from './interrupts/socialPolicy';
 import { placeReadEffects } from './publicRegistries';
+import { yourPagesAbout } from './standing/personCards';
 
 export type ToolExecution = { readonly data: unknown; readonly effects: OpenSocietyEffects };
 /**
@@ -244,16 +245,22 @@ export function executeInformationTool(input: {
       });
   }
   const event = decision.events[0];
-  const data =
+  const read = command.type === 'message.read' ? info.messages[command.id] : undefined;
+  const found =
     event === undefined
       ? command.type === 'message.read'
-        ? info.messages[command.id]
+        ? read
         : { unchanged: true }
       : 'space' in event
         ? event.space
         : 'document' in event
           ? event.document
           : event.message;
+  // person-cards-v1: the reader's own page about the sender, when they wrote one.
+  const data =
+    read !== undefined && found !== null && typeof found === 'object'
+      ? { ...found, ...yourPagesAbout(state, actorId, [read.senderId]) }
+      : found;
   return {
     data,
     effects: {

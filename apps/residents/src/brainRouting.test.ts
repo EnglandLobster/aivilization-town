@@ -72,7 +72,7 @@ describe('routing flags', () => {
     );
   });
 
-  test('a routed wake gets its tier model, one ledger line, and the same prompt version', () => {
+  test('a routed wake gets its tier model, one ledger line, and the same prompt version', async () => {
     const wakes: unknown[] = [];
     const runtime = {
       brainTierAssignment: (actorId: string) =>
@@ -96,18 +96,34 @@ describe('routing flags', () => {
     const factory = brainRoutedDriverFactory(config, noUniform, runtime);
     const dir = mkdtempSync(join(tmpdir(), 'brain-driver-'));
     dirs.push(dir);
-    for (const actorId of ['quiet', 'mayor'])
-      factory({
+    for (const actorId of ['quiet', 'mayor']) {
+      const driver = factory({
         actorId,
         connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
-        directory: dir,
+        directory: join(dir, actorId),
       });
+      // The ledger line is written when the wake ends, with its reason, calls and tokens.
+      expect(wakes).toHaveLength(actorId === 'quiet' ? 0 : 1);
+      await driver.run({
+        actorId,
+        turnId: `turn-${actorId}`,
+        context: {
+          wakeReason: actorId === 'quiet' ? 'free-activity' : 'interrupt:in-person:speaker:x:spk-1',
+          ...(actorId === 'quiet' ? {} : { replyWake: { speakerId: 'x', maxSteps: 3 } }),
+          simulationTime: 0,
+          revision: 1,
+          budget: { maxCallsPerTurn: 3, usedCalls: 0 },
+        },
+        signal: new AbortController().signal,
+        invoke: () => Promise.reject(new Error('unused')),
+      });
+    }
     expect(wakes).toMatchObject([
-      { residentId: 'quiet', tier: 'C', model: 'small' },
+      { residentId: 'quiet', tier: 'C', model: 'small', reason: 'free-activity', promptTokens: 11 },
       // An A overflow keeps A's wake rules and runs B's model.
-      { residentId: 'mayor', tier: 'A', model: 'mid' },
+      { residentId: 'mayor', tier: 'A', model: 'mid', reason: 'reply-wake' },
     ]);
-    expect(RESIDENT_AGENT_PROMPT_VERSION).toBe('resident-agent-prompt-v17');
+    expect(RESIDENT_AGENT_PROMPT_VERSION).toBe('resident-agent-prompt-v18');
     // Without a routing the plain factory is used and nothing is recorded.
     brainRoutedDriverFactory(
       config,

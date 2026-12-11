@@ -15,6 +15,7 @@ Live specs only. Everything here describes the current code or an open plan; his
 | [OPEN_SOCIETY_SCALE_V1_LIMIT_AUDIT](OPEN_SOCIETY_SCALE_V1_LIMIT_AUDIT.md)         | Limits and hot paths audit behind the scale plan                                 |
 | [RESIDENT_CONTEXT_DELIVERY](RESIDENT_CONTEXT_DELIVERY.md)                         | How information reaches residents: preview, query, receipt, conversation history |
 | [RESIDENT_AGENT_HARNESS_ROUND](RESIDENT_AGENT_HARNESS_ROUND.md)                   | The native resident agent harness and tool design                                |
+| [RESIDENT_HARNESS_V2](RESIDENT_HARNESS_V2.md)                                     | Self in every wake, one tool entry, person pages, reply wakes (2026-12-11)       |
 | [RESIDENT_BODY_V1](RESIDENT_BODY_V1.md)                                           | The resident body layer (`resident-body-v1`)                                     |
 | [STAGE2_LIFE_V1](STAGE2_LIFE_V1.md)                                               | Stage 2: everyday life, reviews and city apps (`--life`)                         |
 | [SOCIETY_BALANCE_OF_PAYMENTS_V1](SOCIETY_BALANCE_OF_PAYMENTS_V1.md)               | Boundary flows and the balance of payments (`balance-of-payments-v1`)            |

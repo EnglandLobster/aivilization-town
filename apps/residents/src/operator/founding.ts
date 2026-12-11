@@ -63,11 +63,15 @@ export function immigrationOption(values: OperatorValues) {
  */
 const LIFE_DEFAULT_PROFILES: readonly string[] = ['county-v3', 'metro-v4'];
 
-/** The operator's flags with a life-default profile's `--life` and `--vitality` filled in. */
+/**
+ * The operator's flags with a life-default profile's `--life`, `--vitality` and (resident-harness-v2)
+ * `--reply-wake` filled in: a county or metro town founded from now on lets an awake listener answer
+ * face-to-face speech. Towns already founded keep the terms they were founded with.
+ */
 function withProfileDefaults(values: OperatorValues): OperatorValues {
   if (values.profile === undefined || !LIFE_DEFAULT_PROFILES.includes(values.profile))
     return values;
-  return { ...values, life: true, vitality: true };
+  return { ...values, life: true, vitality: true, 'reply-wake': true };
 }
 
 /**

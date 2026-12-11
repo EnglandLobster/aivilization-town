@@ -2,6 +2,7 @@ import {
   latestVersions,
   residentIdentity,
   residentIds,
+  socialWakeReport,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
 import { commitSummary } from './adminObservation';
@@ -47,6 +48,12 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     documents: Object.values(state.information.documents),
     messages: Object.values(state.information.messages),
     turns: runtime.turnHistory(),
+    // resident-harness-v2: wake reasons, conversation lengths, reply wakes and held lines.
+    socialWakes: socialWakeReport(
+      state,
+      runtime.turnHistory(),
+      runtime.manifest.policy.interrupts?.replyWake?.pairWindowMs,
+    ),
     trace: runtime.journal.commits.map(commitSummary),
   };
 }

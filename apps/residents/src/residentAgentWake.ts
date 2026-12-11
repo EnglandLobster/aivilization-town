@@ -12,6 +12,7 @@ import {
   executeResidentAgentTool,
   invokeTown,
   RESIDENT_AGENT_TOOLS,
+  toolCallCapability,
   type ResidentAgentInvoke,
 } from './residentAgentTools';
 import type { TownConnection } from './townConnection';
@@ -47,6 +48,19 @@ export const MAX_TOOL_OUTPUT_CHARS = 24_000;
 const CONVERSATION_FULL =
   'CONVERSATION FULL: this conversation closes after this reply. The next you starts a new one with the full context and this handoff only; your notebook and the town records remain. No more tools can run now. Reply in Chinese with your handoff: what you are doing, intend and owe, and what you are waiting for.';
 
+/**
+ * resident-harness-v2: before a conversation closes, one step in which only the notebook can be
+ * written, so an impression formed in this conversation and not yet written down is not lost at
+ * the handoff. The tools array is unchanged (the cached prefix holds); other calls are answered
+ * as not run.
+ */
+export const NOTEBOOK_ONLY_STEP =
+  'CONVERSATION CLOSING: before your handoff, one step in which only cognition_update runs (your notebook, e.g. a person-<id> page about someone you met). Everything else will not run. Write what you want to keep, or reply without a tool call.';
+const NOT_RUN_NOTEBOOK_ONLY = JSON.stringify({
+  ok: false,
+  error: 'not-run-notebook-only-step',
+  message: 'Only cognition_update runs in this step.',
+});
 const NOT_RUN_WAKE_ENDED = JSON.stringify({ ok: false, error: 'not-run-wake-ended' });
 /** The answer to each call of a reply cut at the output limit. */
 const NOT_RUN_OUTPUT_LIMIT = JSON.stringify({
@@ -295,6 +309,39 @@ export async function runResidentAgentWake(
     });
     return { message, text, cut: endedAtOutputLimit(result.finishReason) };
   };
+  // The one notebook-only step before a handoff; on a provider failure the step is dropped and the
+  // handoff is asked for as before.
+  const notebookStep = async () => {
+    const before = messages.length;
+    messages.push({ role: 'user', content: NOTEBOOK_ONLY_STEP });
+    try {
+      const { message, cut } = await complete(undefined);
+      for (const call of message.toolCalls ?? []) {
+        if (cut || toolCallCapability(call.name, call.arguments)?.name !== 'cognition.update') {
+          append({ role: 'tool', toolCallId: call.id, content: NOT_RUN_NOTEBOOK_ONLY });
+          continue;
+        }
+        const from = input.now();
+        const outcome = await executeResidentAgentTool(call, input.connection, invoke, {
+          balanceOfPayments: input.balanceOfPayments === true,
+        });
+        if (outcome.capability !== undefined) commands++;
+        tools.set(messages.length, {
+          callId: call.id,
+          tool: call.name,
+          arguments: call.arguments,
+          capability: outcome.capability ?? null,
+          ok: outcome.ok,
+          elapsedMs: input.now() - from,
+          output: outcome.content,
+        });
+        append({ role: 'tool', toolCallId: call.id, content: capped(outcome.content) });
+      }
+    } catch (caught) {
+      if (!(caught instanceof ProviderFailure)) throw caught;
+      messages.length = before;
+    }
+  };
   try {
     for (let step = 1; ; step++) {
       const { message, text, cut } = await complete(closing ? 'none' : undefined);
@@ -358,6 +405,7 @@ export async function runResidentAgentWake(
       if (sizeTokens >= input.hardLimitTokens) {
         closing = 'conversation-full';
         compactNext = true;
+        await notebookStep();
         messages.push({ role: 'user', content: CONVERSATION_FULL });
       } else if (stop === 'budget-exhausted' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
@@ -372,6 +420,7 @@ export async function runResidentAgentWake(
       // Over the threshold: the resident writes the handoff the next conversation opens with.
       compactNext = true;
       const before = messages.length;
+      await notebookStep();
       messages.push({ role: 'user', content: CONVERSATION_FULL });
       try {
         const { message, text } = await complete('none');

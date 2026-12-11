@@ -71,11 +71,30 @@ const byFunction = new Map(
   ]),
 );
 /**
+ * An operation's own name where no other operation and no area or group has it (`mine`,
+ * `apply-job`): a bare word reaches it. A name shared by several (`list`) reaches none.
+ */
+const byUniqueName: ReadonlyMap<string, TreeOperation> = (() => {
+  const counts = new Map<string, TreeOperation[]>();
+  for (const operation of OPERATIONS)
+    counts.set(loose(operation.name), [...(counts.get(loose(operation.name)) ?? []), operation]);
+  const taken = new Set([
+    ...TOWN_TREE.map((area) => area.key),
+    ...GROUPS.map((group) => group.name),
+  ]);
+  return new Map(
+    [...counts]
+      .filter(([name, operations]) => operations.length === 1 && !taken.has(name))
+      .map(([name, operations]) => [name, operations[0]!]),
+  );
+})();
+/**
  * An operation by any one-word name a model writes for it: capability name (`world.observe`),
  * function name (`city_observe`, also with `_` for `-`), or `group.operation`.
  */
 export function operationNamed(name: string): TreeOperation | undefined {
-  const exact = byCapability.get(name) ?? byFunction.get(loose(name));
+  const exact =
+    byCapability.get(name) ?? byFunction.get(loose(name)) ?? byUniqueName.get(loose(name));
   if (exact !== undefined) return exact;
   const [group, operation, ...rest] = name.split('.');
   const found = group === undefined ? undefined : groupNamed(group);
@@ -253,6 +272,7 @@ export function townHelp(options: TownHelpOptions) {
       ),
       '',
       'An area lists its groups, a group its operations with their arguments, an operation its usage; with "args" an operation runs. search finds operations anywhere, or under a path.',
+      "Your town reference lists this town's own mechanism groups (banking, justice, civic…), if it has any: they are groups of this tree too. mine lists the roles you hold.",
     ].join('\n');
   }
 
@@ -375,20 +395,30 @@ export function townHelp(options: TownHelpOptions) {
   }
 
   /** What was not found, the nearest names at that level, and the level that did match. */
-  function notFound(at: Exclude<TreeNode, { kind: 'operation' }>, word: string): string {
+  function notFound(
+    at: Exclude<TreeNode, { kind: 'operation' }>,
+    word: string,
+    /** This town's mechanism groups and operation names, candidates at any level. */
+    mechanisms: readonly string[] = [],
+  ): string {
     const [names, where] =
       at.kind === 'root'
         ? [
-            [...TOWN_TREE.map((entry) => entry.key), ...GROUPS.map((entry) => entry.name)],
-            'no area or group',
+            [
+              ...TOWN_TREE.map((entry) => entry.key),
+              ...GROUPS.map((entry) => entry.name),
+              ...OPERATIONS.map((entry) => entry.name),
+              ...mechanisms,
+            ],
+            'no area, group or operation',
           ]
         : at.kind === 'area'
-          ? [GROUPS.map((entry) => entry.name), `${at.area.key} has no group`]
+          ? [[...GROUPS.map((entry) => entry.name), ...mechanisms], `${at.area.key} has no group`]
           : [
-              at.group.operations.map((operation) => operation.name),
+              [...at.group.operations.map((operation) => operation.name), ...mechanisms],
               `${at.group.name} has no operation`,
             ];
-    const near = nearest(word, names);
+    const near = nearestNames(word, names);
     return [
       `town: ${where} named '${word}'.${near.length === 0 ? '' : ` Nearest: ${near.join(', ')}.`}`,
       '',
@@ -442,16 +472,21 @@ function distance(a: string, b: string): number {
   }
   return previous[b.length]!;
 }
-/** Up to three names within a small edit distance of the word, or containing it, nearest first. */
-function nearest(word: string, names: readonly string[]): string[] {
+/**
+ * Up to three names nearest the word, nearest first: containing it (or contained) first, then by
+ * edit distance. Always three when there are three names, so a miss never ends without a lead.
+ */
+export function nearestNames(word: string, names: readonly string[]): string[] {
   const target = loose(word);
-  return names
+  return [...new Set(names)]
     .map((name) => ({
       name,
-      score: name.includes(target) || target.includes(name) ? 0.5 : distance(target, name),
+      score:
+        name.includes(target) || (name.length > 2 && target.includes(name))
+          ? 0.5
+          : distance(target, name),
     }))
-    .filter((entry) => entry.score <= Math.max(2, Math.floor(target.length / 3)))
-    .sort((a, b) => a.score - b.score)
+    .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name, 'en'))
     .slice(0, 3)
     .map((entry) => entry.name);
 }

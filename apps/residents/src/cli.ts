@@ -39,6 +39,7 @@ const INIT_ONLY_OPTIONS = [
   'resident-memory',
   'addressed-wake',
   'life',
+  'reply-wake',
   'nearby',
   'mood',
   'city-ledgers',

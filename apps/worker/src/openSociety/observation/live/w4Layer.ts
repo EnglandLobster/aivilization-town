@@ -201,9 +201,11 @@ export function brainCostPanelOfLines(
     readonly promptTokens?: number;
     readonly completionTokens?: number;
     readonly revision?: number;
+    readonly reason?: string;
   }[],
   throughRevision = Infinity,
 ): SocietyW4BrainCostPanel {
+  const reasons = new Map<string, { wakes: number; promptTokens: number }>();
   const rank: Record<string, number> = { C: 0, B: 1, A: 2 };
   const last = new Map<string, string>();
   const rows = new Map<string, { wakes: number; promptTokens: number; completionTokens: number }>();
@@ -232,6 +234,12 @@ export function brainCostPanelOfLines(
         row.completionTokens += line.completionTokens ?? 0;
       }
       if (line.routingId) routing.add(line.routingId);
+      if (line.reason) {
+        const entry = reasons.get(line.reason) ?? { wakes: 0, promptTokens: 0 };
+        entry.wakes++;
+        entry.promptTokens += line.promptTokens ?? 0;
+        reasons.set(line.reason, entry);
+      }
     } else if (kind === 'promotion') promotions++;
     else if (kind === 'significant') significant++;
     else if (kind === 'head') scanned = Math.max(scanned, line.revision ?? 0);
@@ -250,5 +258,20 @@ export function brainCostPanelOfLines(
     downgrades,
     significantEvents: significant,
     scannedThrough: Number.isFinite(throughRevision) ? Math.min(scanned, throughRevision) : scanned,
+    // Only a ledger whose wake lines name their reason (resident-harness-v2) adds these.
+    ...(reasons.size === 0
+      ? {}
+      : {
+          byReason: [...reasons]
+            .sort((a, b) => b[1].wakes - a[1].wakes || a[0].localeCompare(b[0], 'en'))
+            .map(([reason, entry]) => ({ reason, ...entry })),
+          replyWakes: {
+            wakes: reasons.get('reply-wake')?.wakes ?? 0,
+            meanPromptTokens:
+              (reasons.get('reply-wake')?.wakes ?? 0) === 0
+                ? 0
+                : reasons.get('reply-wake')!.promptTokens / reasons.get('reply-wake')!.wakes,
+          },
+        }),
   };
 }

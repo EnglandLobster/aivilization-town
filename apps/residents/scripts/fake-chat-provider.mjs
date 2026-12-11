@@ -50,13 +50,16 @@ const call = (name, args) => ({
 });
 const isWake = (message) =>
   message?.role === 'user' &&
-  (message.content.startsWith('WAKE:') || message.content.includes('YOUR IDENTITY'));
+  (message.content.startsWith('WAKE:') ||
+    message.content.includes('YOUR IDENTITY') ||
+    message.content.includes('WHO YOU ARE (from'));
 /** The next reply for a conversation: decided only by how far this wake has got. */
 function reply(messages) {
   const opening = messages[1]?.content ?? '';
   const identity = section(opening, 'YOUR IDENTITY');
   const context = section(opening, 'CURRENT AUTHENTICATED CONTEXT');
-  const me = identity.id;
+  // resident-harness-v2 opens with a plain identity brief; the context's self names the resident.
+  const me = identity?.id ?? context.self?.agentId;
   const wakeAt = messages.findLastIndex(isWake);
   const wake = messages[wakeAt].content;
   const now = wake.startsWith('WAKE:')

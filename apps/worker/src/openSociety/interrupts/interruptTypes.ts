@@ -1,6 +1,7 @@
 import type { OpenAgentInterruptsPolicy, OpenAgentPolicy } from '@aivilization/agent-runtime';
 import type { EmergencyCategory } from '@aivilization/society';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
+import type { ReplyWakeLedger } from './replyWake';
 
 /**
  * Stage 1 interrupt hook contract (`resident-interrupts-v1`). The hook is the only place that may
@@ -95,4 +96,6 @@ export type ResidentAttentionState = {
   /** Recently delivered `type:key` values (bounded deduplication window). */
   readonly delivered: readonly string[];
   readonly reflection: { readonly dayFraction: number; readonly lastDay?: number };
+  /** reply-wake-v1: the listener's reply-wake ledger; absent until they are first spoken to. */
+  readonly replyWake?: ReplyWakeLedger;
 };

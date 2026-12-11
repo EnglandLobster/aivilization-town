@@ -43,6 +43,12 @@ export type ResidentConversation = {
    */
   readonly heldCalls?: readonly HeldCall[];
   /**
+   * person-cards-v1: the cards this conversation shows, by person, as `cardDigest`; a card already
+   * shown unchanged is not repeated. A new conversation starts empty (the pages stay in the
+   * notebook, outside any conversation). Absent in older files: nothing was shown.
+   */
+  readonly deliveredCards?: Readonly<Record<string, string>>;
+  /**
    * A wake is running (written before it starts, and again with each completed tool step it
    * saves): found at the next wake, it was cut off.
    */

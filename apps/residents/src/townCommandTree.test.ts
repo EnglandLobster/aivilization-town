@@ -361,13 +361,13 @@ test('an unknown path answers like a shell: what was not found, the nearest name
   const area = (await town({ command: 'trade' })).content;
   expect(await town({ command: 'ordrs' })).toEqual({
     ok: false,
-    content: `town: no area or group named 'ordrs'. Nearest: orders.\n\n${root}`,
+    content: `town: no area, group or operation named 'ordrs'. Nearest: orders, offers, runs.\n\n${root}`,
   });
   expect((await town({ command: 'orders reveiw' })).content).toBe(
-    `town: orders has no operation named 'reveiw'. Nearest: review.\n\n${group}`,
+    `town: orders has no operation named 'reveiw'. Nearest: review, reviews, read.\n\n${group}`,
   );
   expect((await town({ command: 'trade nothing-here' })).content).toBe(
-    `town: trade has no group named 'nothing-here'.\n\n${area}`,
+    `town: trade has no group named 'nothing-here'. Nearest: housing, routines, business.\n\n${area}`,
   );
   // Arguments for a group, not an operation.
   const misplaced = await town({ command: 'orders', args: { id: 'o' } });
@@ -375,7 +375,8 @@ test('an unknown path answers like a shell: what was not found, the nearest name
   expect(misplaced.content).toBe(
     `town: orders is a group; name an operation to run with "args".\n\n${group}`,
   );
-  expect(reached).toHaveLength(0);
+  // A miss reads this town's mechanism names once (for the nearest names), never an operation.
+  expect(reached.map((entry) => entry.name)).toEqual(['feature.invoke']);
 });
 
 test('search finds operations anywhere by name, purpose or group purpose, and narrows under a path', async () => {

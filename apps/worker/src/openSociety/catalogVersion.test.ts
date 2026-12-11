@@ -17,6 +17,9 @@ import {
 const PINNED: Record<string, string> = {
   'open-capabilities-v91+open-capabilities-v92':
     'ec97879dd7e69dba1e2cea1f68646004bffed241c9bf7979b7d3385d20ee2d8e',
+  // resident-harness-v2: `city.mine` (town mine), every role a resident holds.
+  'open-capabilities-v93+open-capabilities-v94':
+    'fbee0aa840cac7b364a720f3833a5a4ecea7764ef1eb4b42d7f79fdfc3dbab67',
 };
 
 /**

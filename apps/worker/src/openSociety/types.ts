@@ -209,6 +209,8 @@ export type ResidentTurn = {
   readonly sessionId?: string;
   /** The provider failed before any call and the opportunity was handed back for a retry. */
   readonly requeued?: true;
+  /** reply-wake-v1: a short wake to answer face-to-face speech, at most `maxSteps` calls. */
+  readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
 };
 export type ResidentActionPlanStep = {
   /** The resident's own command text, kept verbatim for their context. */

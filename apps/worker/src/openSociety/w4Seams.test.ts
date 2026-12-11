@@ -269,11 +269,11 @@ describe('W4 operations (S10, R3)', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W4_OPERATION_NAMES.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      'e39a4eba82ff915a8fc692c2425ca8f7bc58faacca3ce7cfefb4d6c531f57dda',
+      '8786f8cc6265c20fbcb07682b259a364551918135b55cac7466423a48b2e2f1b',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v91');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v93');
     expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
-      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v17'",
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v18'",
     );
     expect(featureOperationNames([])).toEqual([
       'standing-order.set',

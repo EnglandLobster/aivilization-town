@@ -87,6 +87,14 @@ export type SocietyW4BrainCostPanel = {
   readonly significantEvents: number;
   /** The journal revision the ledger was scanned through. */
   readonly scannedThrough: number;
+  /** resident-harness-v2: wakes and input tokens by wake reason (only lines that name one). */
+  readonly byReason?: readonly {
+    readonly reason: string;
+    readonly wakes: number;
+    readonly promptTokens: number;
+  }[];
+  /** resident-harness-v2: reply wakes and their mean input tokens. */
+  readonly replyWakes?: { readonly wakes: number; readonly meanPromptTokens: number };
 };
 
 export type SocietyW4Layer = {
@@ -176,6 +184,19 @@ export function parseSocietyW4Layer(value: unknown): SocietyW4Layer {
       'scannedThrough',
     ] as const)
       expectNumber(brain, key, 'w4.brainCost', { integer: true, minimum: 0 });
+    if (brain['byReason'] !== undefined)
+      expectArray(brain, 'byReason', 'w4.brainCost', (row, path) => {
+        const entry = expectRecord(row, path);
+        expectString(entry, 'reason', path, { nonEmpty: true });
+        for (const key of ['wakes', 'promptTokens'] as const)
+          expectNumber(entry, key, path, { integer: true, minimum: 0 });
+        return entry;
+      });
+    if (brain['replyWakes'] !== undefined) {
+      const reply = expectRecord(brain['replyWakes'], 'w4.brainCost.replyWakes');
+      expectNumber(reply, 'wakes', 'w4.brainCost.replyWakes', { integer: true, minimum: 0 });
+      expectNumber(reply, 'meanPromptTokens', 'w4.brainCost.replyWakes', { minimum: 0 });
+    }
   }
   return checked<SocietyW4Layer>(record);
 }

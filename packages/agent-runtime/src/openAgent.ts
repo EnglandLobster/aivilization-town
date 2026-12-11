@@ -184,7 +184,54 @@ export type OpenAgentInterruptsPolicy = {
   readonly maxSocialWakesPerDay?: number;
   /** Track C's sleep-integrity filter; absent keeps the historical wake schedule. */
   readonly interruptFilter?: OpenAgentInterruptFilterPolicy;
+  /** `reply-wake-v1`: a short wake to answer face-to-face speech; absent keeps the historical path. */
+  readonly replyWake?: OpenAgentReplyWakePolicy;
 };
+/**
+ * `reply-wake-v1` (resident-harness-v2): someone awake and present who is spoken to face to face
+ * gets a short wake to answer, appended to their own conversation, under real costs:
+ * - speech takes time: the listener can answer only after `speechMsPerChar` per character (at
+ *   least `minSpeechMs`), aligned to the wake grid, so two people talking never freeze the clock;
+ * - a reply wake runs at most `maxSteps` tool calls, charged to the listener's daily attention
+ *   allowance (`dailySteps`, larger for a role holder whose office or business means being sought
+ *   out); a speaker on the listener's interrupt-filter exception list is not refused by it;
+ * - beyond `pairLines` lines from one speaker within `pairWindowMs`, speech to more than
+ *   `maxAddressees` listeners, or `maxPerHour` reply wakes in a simulated hour (the runner's fuse),
+ *   the words wait for the listener's next ordinary wake; nothing is lost and the speaker is told.
+ */
+export const REPLY_WAKE_POLICY_VERSION = 'reply-wake-v1';
+export type OpenAgentReplyWakePolicy = {
+  readonly version: typeof REPLY_WAKE_POLICY_VERSION;
+  readonly maxSteps: number;
+  readonly speechMsPerChar: number;
+  readonly minSpeechMs: number;
+  readonly dailySteps: { readonly ordinary: number; readonly duty: number };
+  readonly pairLines: number;
+  readonly pairWindowMs: number;
+  readonly maxAddressees: number;
+  readonly maxPerHour: number;
+};
+const positiveInteger = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+/** Whether a reply-wake policy is well formed. */
+export function validReplyWakePolicy(policy: OpenAgentReplyWakePolicy): boolean {
+  return (
+    policy.version === REPLY_WAKE_POLICY_VERSION &&
+    positiveInteger(policy.maxSteps) &&
+    policy.maxSteps <= 10 &&
+    typeof policy.speechMsPerChar === 'number' &&
+    Number.isFinite(policy.speechMsPerChar) &&
+    policy.speechMsPerChar >= 0 &&
+    positiveInteger(policy.minSpeechMs) &&
+    positiveInteger(policy.dailySteps?.ordinary) &&
+    positiveInteger(policy.dailySteps?.duty) &&
+    policy.dailySteps.duty >= policy.dailySteps.ordinary &&
+    positiveInteger(policy.pairLines) &&
+    positiveInteger(policy.pairWindowMs) &&
+    positiveInteger(policy.maxAddressees) &&
+    positiveInteger(policy.maxPerHour)
+  );
+}
 /**
  * `resident-readable-time-v1`: a town with a calendar also shows `Day N · HH:MM` beside simulated
  * milliseconds. It carries no rates of its own; the calendar's `dayLengthMs` is the only source.
@@ -528,6 +575,8 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         (policy.interrupts.maxSocialWakesPerDay !== undefined &&
           (!Number.isSafeInteger(policy.interrupts.maxSocialWakesPerDay) ||
             policy.interrupts.maxSocialWakesPerDay < 0)) ||
+        (policy.interrupts.replyWake !== undefined &&
+          (!validReplyWakePolicy(policy.interrupts.replyWake) || policy.nearby === undefined)) ||
         (policy.interrupts.interruptFilter !== undefined &&
           (policy.interrupts.interruptFilter.version !== INTERRUPT_FILTER_POLICY_VERSION ||
             !Array.isArray(policy.interrupts.interruptFilter.preferences) ||

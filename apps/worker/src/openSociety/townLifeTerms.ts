@@ -7,8 +7,10 @@ import type {
   OpenAgentInterruptsPolicy,
   OpenAgentMoodPolicy,
   OpenAgentNearbyPolicy,
+  OpenAgentReplyWakePolicy,
   OpenAgentRoutinesPolicy,
 } from '@aivilization/agent-runtime';
+import { REPLY_WAKE_POLICY_VERSION } from '@aivilization/agent-runtime';
 import { TOWN_BODY_TERMS } from './townBodyTerms';
 
 const MINUTE = 60_000;
@@ -94,4 +96,23 @@ export const TOWN_LIFE_BODY: OpenAgentBodyPolicy = {
 export const TOWN_LIFE_ROUTINES: OpenAgentRoutinesPolicy = {
   ...TOWN_BODY_TERMS.routines,
   defaultWalkInSoleSettlement: true,
+};
+
+/**
+ * `reply-wake-v1` terms a `--reply-wake` town is founded with (resident-harness-v2): a reply wake of
+ * at most 3 calls; speech takes 0.6 s a character (at least a minute) before the listener can
+ * answer; 12 reply-wake steps a day, 36 for a role holder; at most 4 lines from one speaker in an
+ * hour, speech to at most 2 listeners and 4 reply wakes an hour wake anyone, the rest waits for the next ordinary
+ * wake. Evidence level: `脚本`.
+ */
+export const TOWN_REPLY_WAKE: OpenAgentReplyWakePolicy = {
+  version: REPLY_WAKE_POLICY_VERSION,
+  maxSteps: 3,
+  speechMsPerChar: 600,
+  minSpeechMs: 60_000,
+  dailySteps: { ordinary: 12, duty: 36 },
+  pairLines: 4,
+  pairWindowMs: 3_600_000,
+  maxAddressees: 2,
+  maxPerHour: 4,
 };

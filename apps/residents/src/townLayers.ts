@@ -1,4 +1,4 @@
-import { townV2BodyFeatures, townV2LifeFeatures } from '@aivilization/worker';
+import { TOWN_REPLY_WAKE, townV2BodyFeatures, townV2LifeFeatures } from '@aivilization/worker';
 import type { createTownManifest } from '@aivilization/worker';
 
 /**
@@ -34,15 +34,21 @@ export function townLayerFlags(
     ...(values.household ? { household: true as const } : {}),
   };
   if (values.life) {
+    const life = townV2LifeFeatures(districts);
     return {
-      ...townV2LifeFeatures(districts),
+      ...life,
       publicRegistries: true as const,
       marketStreet: true as const,
       ...stage2,
       ...(values.nearby ? { nearby: true as const } : {}),
       ...(values.mood ? { mood: true as const } : {}),
+      // reply-wake-v1 joins the life interrupt terms; it never replaces them.
+      ...(values['reply-wake']
+        ? { interrupts: { ...life.interrupts, replyWake: TOWN_REPLY_WAKE } }
+        : {}),
     };
   }
+  if (values['reply-wake']) throw new Error('reply-wake-requires-life');
   const body =
     values.body || values.nearby || values.mood ? townV2BodyFeatures(districts) : undefined;
   return {

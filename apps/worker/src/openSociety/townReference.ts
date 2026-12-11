@@ -9,6 +9,8 @@ import { publicTransitDailyCost } from './transitTools';
 import type { WorldCommandPolicies, WorldProjection } from '@aivilization/world';
 import { publicLaborQuotedWage } from '@aivilization/world';
 import { OPEN_CAPABILITY_CATALOG_VERSION } from './catalog';
+import { enabledFeatureOperations } from './featureCommandTool';
+import { FEATURE_GROUPS, featureGateOf, featureGroupOf } from './featureGroups';
 import { PUBLIC_BANK_RATES_POLICY } from '@aivilization/credit';
 import { officeNoticeOf } from '@aivilization/governance';
 
@@ -437,6 +439,34 @@ function body(policies: WorldCommandPolicies, world?: WorldProjection): string[]
 }
 
 /**
+ * resident-harness-v2: the groups of the town's versioned mechanisms, one line each, replacing the
+ * per-resident list of every operation in English. An operation that needs a role is not hidden:
+ * the line names the roles its group asks for.
+ */
+function mechanisms(enabled: readonly string[]): string[] {
+  const operations = enabledFeatureOperations(enabled);
+  if (operations.length === 0) return [];
+  return [
+    'MECHANISMS [town {"command": "<group>"} lists a group\'s operations with their arguments; an operation also runs by its own name, e.g. town {"command": "ledger.statement", "args": {…}}]: group — purpose (operations; roles some of them need).',
+    ...FEATURE_GROUPS.flatMap((group) => {
+      const members = operations.filter((operation) => featureGroupOf(operation.name) === group);
+      if (members.length === 0) return [];
+      const roles = [
+        ...new Set(
+          members.flatMap((operation) => {
+            const gate = featureGateOf(operation.description);
+            return gate?.kind === undefined ? [] : [gate.label];
+          }),
+        ),
+      ];
+      return [
+        `${group.key} — ${group.plain} (${members.length}${roles.length === 0 ? '' : `; 需要：${roles.join('、')}`})`,
+      ];
+    }),
+  ];
+}
+
+/**
  * Everything `buildTownReference` reads, by identity (projections are replaced, not mutated) plus
  * the active rule revisions, so a caller can reuse the last reference while these are unchanged.
  * The remaining policies come from the manifest seed.
@@ -481,7 +511,11 @@ export function townReferenceInputs(world: WorldProjection): readonly unknown[] 
 export function buildTownReference(
   world: WorldProjection,
   policies: WorldCommandPolicies,
-  options: { readonly capabilityCatalog?: string } = {},
+  options: {
+    readonly capabilityCatalog?: string;
+    /** The feature keys the town enabled at founding: their operations' groups are listed. */
+    readonly mechanisms?: readonly string[];
+  } = {},
 ): TownReference {
   const employment = activeEmployment(world)?.revision;
   const housingRevision = activeHousing(world)?.revision;
@@ -514,6 +548,7 @@ export function buildTownReference(
     logistics(world),
     commerce(world),
     body(policies, world),
+    mechanisms(options.mechanisms ?? []),
   ].filter((section) => section.length > 0);
   const text = [
     `TOWN REFERENCE (${TOWN_REFERENCE_VERSION}; ${Object.entries(revisions)

@@ -16,6 +16,7 @@ import {
   modelForAssignment,
   parseBrainTierRouting,
   uniformBrainTierRouting,
+  wakeReasonCategory,
   type BrainTierRouting,
   type OpenSocietyRuntime,
 } from '@aivilization/worker';
@@ -70,7 +71,35 @@ export function brainRoutedDriverFactory(
     const assignment = runtime.brainTierAssignment(input.actorId);
     if (assignment === undefined) return plain(input);
     const model = modelForAssignment(routing, assignment);
-    runtime.recordBrainWake({ residentId: input.actorId, tier: assignment.tier, model, routingId });
-    return residentDriverFactory({ ...config, model })(input);
+    const driver = residentDriverFactory({ ...config, model })(input);
+    // One ledger line per wake, written when it ends: its reason, calls and tokens (brain-cost).
+    return {
+      ...driver,
+      run: async (wake) => {
+        const result = await driver.run(wake);
+        const context = wake.context as { wakeReason?: unknown; replyWake?: unknown };
+        const usage = (result.usage ?? {}) as {
+          townCommands?: number;
+          promptTokens?: number;
+          completionTokens?: number;
+        };
+        runtime.recordBrainWake({
+          residentId: input.actorId,
+          tier: assignment.tier,
+          model,
+          routingId,
+          reason:
+            context.replyWake !== undefined
+              ? 'reply-wake'
+              : wakeReasonCategory(
+                  typeof context.wakeReason === 'string' ? context.wakeReason : 'unknown',
+                ),
+          calls: usage.townCommands ?? 0,
+          promptTokens: usage.promptTokens ?? 0,
+          completionTokens: usage.completionTokens ?? 0,
+        });
+        return result;
+      },
+    };
   };
 }

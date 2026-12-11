@@ -31,6 +31,9 @@ import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperatio
 import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
+import { residentMine, residentRoles, roleHolders } from './standing/residentStanding';
+import { featureGateOf, featureGroupOf } from './featureGroups';
+import { chargeReplyWake, replyWakeSpeaker } from './interrupts/replyWake';
 import { NEARBY_TOOLS_BY_NAME } from './nearby/nearbyCatalog';
 import { executeFollowTool } from './follow/followTools';
 import { FOLLOW_TOOLS_BY_NAME } from './follow/followCatalog';
@@ -718,6 +721,7 @@ export class OpenSocietyRuntime {
     readonly calls?: number;
     readonly promptTokens?: number;
     readonly completionTokens?: number;
+    readonly reason?: string;
   }): void {
     this.brain?.ledger.recordWake({
       ...input,
@@ -833,6 +837,7 @@ export class OpenSocietyRuntime {
     if (last && inputs.every((input, index) => input === last.inputs[index])) return last.value;
     const built = buildTownReference(this.state.world, this.policies(), {
       capabilityCatalog: this.capabilityCatalogVersion,
+      mechanisms: manifestEnabledFeatures(this.manifest),
     });
     const value = last?.value.digest === built.digest ? last.value : built;
     this.reference = { inputs, value };
@@ -891,6 +896,9 @@ export class OpenSocietyRuntime {
             this.interruptClock(),
             reason ?? resident.wakeReason,
           );
+    const replyPolicy = this.manifest.policy.interrupts?.replyWake;
+    const speakerId =
+      replyPolicy === undefined ? undefined : replyWakeSpeaker(reason ?? resident.wakeReason);
     const turn: ResidentTurn = {
       id,
       actorId,
@@ -899,6 +907,9 @@ export class OpenSocietyRuntime {
       calls: 0,
       status: 'running',
       summary: '',
+      ...(replyPolicy === undefined || speakerId === undefined
+        ? {}
+        : { replyWake: { speakerId, maxSteps: replyPolicy.maxSteps } }),
       nextWakeAt:
         at + (resident.freeActivityIntervalMs ?? this.manifest.policy.freeActivityIntervalMs),
     };
@@ -1052,6 +1063,19 @@ export class OpenSocietyRuntime {
       nextWakeAt,
       ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
     };
+    // reply-wake-v1: a reply wake's calls (at least one step) come out of the day's allowance.
+    const attention =
+      turn.replyWake === undefined || resident.attention === undefined
+        ? undefined
+        : {
+            ...resident.attention,
+            replyWake: chargeReplyWake(
+              resident.attention.replyWake,
+              turn.calls,
+              this.state.world.clock.now,
+              this.interruptClock().dayLengthMs,
+            ),
+          };
     this.systemCommit(
       actorId,
       `${turn.id}-finished`,
@@ -1061,6 +1085,7 @@ export class OpenSocietyRuntime {
         residents: [
           {
             ...resident,
+            ...(attention === undefined ? {} : { attention }),
             nextWakeAt,
             wakeReason,
             lastFinishedTurnId: turn.id,
@@ -1311,7 +1336,10 @@ export class OpenSocietyRuntime {
     const turn = unattended ? undefined : activeTurn;
     if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
-    if (turn !== undefined && turn.calls >= this.manifest.policy.maxCallsPerTurn) {
+    if (
+      turn !== undefined &&
+      turn.calls >= (turn.replyWake?.maxSteps ?? this.manifest.policy.maxCallsPerTurn)
+    ) {
       this.systemCommit(
         actorId,
         `${turn.id}-budget`,
@@ -1645,7 +1673,21 @@ export class OpenSocietyRuntime {
               args,
               this.manifest.policy.maxResultChars,
             )
-          : executeNearbyTool(this.state, actorId, request.name, args, request.requestId);
+          : executeNearbyTool(
+              this.state,
+              actorId,
+              request.name,
+              args,
+              request.requestId,
+              this.manifest.policy.interrupts?.replyWake === undefined
+                ? undefined
+                : {
+                    policy: this.manifest.policy.interrupts.replyWake,
+                    interrupts: this.manifest.policy.interrupts,
+                    dayLengthMs: this.interruptClock().dayLengthMs,
+                    quantumMs: this.interruptClock().wakeGridQuantumMs,
+                  },
+            );
       // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
       // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
       // decision. The `orders.review-reply` alias is handled by the commerce adapter below.
@@ -1654,6 +1696,11 @@ export class OpenSocietyRuntime {
       // [STAGE2-T4-ANCHOR] Track T4 only: six city app ledgers (query / act / review). `city.act`
       // was rewritten to an existing capability before the request fingerprint, so it never
       // reaches this branch.
+      else if (request.name === 'city.mine')
+        execution = {
+          data: residentMine(this.state, this.manifest, actorId, this.policies()),
+          effects: {},
+        };
       else if (request.name.startsWith('city.'))
         execution = executeCityAppTool({
           state: this.state,
@@ -3024,6 +3071,37 @@ export class OpenSocietyRuntime {
     actorId: string,
     request: OpenToolRequest & { readonly name: string },
   ): OpenToolResult {
+    const result = this.featureInvokeOperation(actorId, request);
+    const operation = request.arguments['operation'];
+    if (result.ok || typeof operation !== 'string') return result;
+    const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
+    const gate = entry === undefined ? undefined : featureGateOf(entry.description);
+    if (gate?.kind === undefined) return result;
+    const roles = residentRoles(this.state, this.manifest, actorId);
+    if (roles.some((role) => role.kind === gate.kind)) return result;
+    // resident-harness-v2: a refusal for lacking a role says which role, and who holds it now.
+    let payload: Readonly<Record<string, unknown>> = {};
+    try {
+      const raw = request.arguments['payload'];
+      const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : {};
+      if (parsed !== null && typeof parsed === 'object') payload = parsed as typeof payload;
+    } catch {
+      // An unreadable payload was refused for that already; the role is still named.
+    }
+    const holders = roleHolders(this.state, this.manifest, gate.kind, payload);
+    const data =
+      result.data !== null && typeof result.data === 'object' && !Array.isArray(result.data)
+        ? result.data
+        : {};
+    return {
+      ...result,
+      data: { ...data, requires: gate.label, ...(holders === undefined ? {} : { holders }) },
+    };
+  }
+  private featureInvokeOperation(
+    actorId: string,
+    request: OpenToolRequest & { readonly name: string },
+  ): OpenToolResult {
     // Every commit below carries the entry's own request fingerprint, the one `invoke` looks an
     // identical retry up by; another payload under the same request id is then a conflict.
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
@@ -3050,12 +3128,17 @@ export class OpenSocietyRuntime {
       return {
         ok: true,
         data: {
-          operations: enabledFeatureOperations(enabled).map((entry) => ({
-            name: entry.name,
-            feature: entry.feature,
-            description: entry.description,
-            ...(entry.payload === undefined ? {} : { payload: entry.payload }),
-          })),
+          operations: enabledFeatureOperations(enabled).map((entry) => {
+            const gate = featureGateOf(entry.description);
+            return {
+              name: entry.name,
+              feature: entry.feature,
+              group: featureGroupOf(entry.name)?.key ?? 'feature',
+              description: entry.description,
+              ...(entry.payload === undefined ? {} : { payload: entry.payload }),
+              ...(gate === undefined ? {} : { requires: gate.label }),
+            };
+          }),
         },
         revision: this.state.revision,
         simulationTime: this.state.world.clock.now,

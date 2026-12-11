@@ -1,5 +1,14 @@
 # city
 
+## city mine
+
+```text
+town city mine [flags]
+List your own roles beyond an ordinary resident, from committed facts: public seats, district offices, commercial-bank seats, charter grants and enterprises you own, each with what it governs, since when, and the town groups (and this town’s operations) it works through. The answer differs by who asks; the operation is the same for everyone.
+--request-id <id> Optional idempotency key. Reuse only for an identical retry.
+Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
+```
+
 ## city query
 
 ```text

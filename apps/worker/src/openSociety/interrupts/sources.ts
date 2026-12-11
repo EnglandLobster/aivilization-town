@@ -313,7 +313,11 @@ const inPersonSource = (asleep: boolean): InterruptSource => ({
           detected(
             recipientId,
             statement.at,
-            `speaker:${statement.speakerId}`,
+            // reply-wake-v1: every line is its own signal, so a conversation's next line can wake
+            // the listener again; otherwise one speaker's lines before delivery are one signal.
+            input.policy.interrupts?.replyWake === undefined || asleep
+              ? `speaker:${statement.speakerId}`
+              : `speaker:${statement.speakerId}:${statement.id}`,
             `${statement.speakerId} said to you: ${statement.content}`.slice(0, 1000),
             [statement.id],
           ),

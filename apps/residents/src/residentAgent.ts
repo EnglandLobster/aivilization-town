@@ -21,6 +21,14 @@ import {
   residentAgentUserMessage,
   residentAgentWakeMessage,
 } from './residentAgentPrompt';
+import {
+  cardDigest,
+  personCardsOf,
+  personCardsText,
+  replyWakeOf,
+  standingChanges,
+  statusHeader,
+} from './residentAgentBrief';
 import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
 import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
@@ -94,6 +102,11 @@ const NOT_DIFFED = new Set([
   'wakeReason',
   'previousHandoff',
   'previousHandoffTruncated',
+  // Stated in words: the full status header, the role changes and the person cards
+  // (residentAgentBrief.ts).
+  'standing',
+  'personCards',
+  'replyWake',
 ]);
 
 export type ResidentAgentDriverOptions = {
@@ -168,8 +181,18 @@ function wakeStart(input: {
   readonly reference: TownReferenceText | undefined;
   readonly notes: readonly string[];
   readonly task: string | undefined;
-}): { readonly messages: ChatMessage[]; readonly opening: string | undefined } {
+}): {
+  readonly messages: ChatMessage[];
+  readonly opening: string | undefined;
+  readonly deliveredCards: Readonly<Record<string, string>>;
+} {
   const { continued, context, reference, notes, task } = input;
+  const cards = personCardsOf(context);
+  const shown = continued?.deliveredCards ?? {};
+  const deliveredCards = {
+    ...shown,
+    ...Object.fromEntries(cards.map((card) => [card.id, cardDigest(card)])),
+  };
   if (continued === undefined) {
     const userMessage = residentAgentUserMessage(context, task);
     const opening =
@@ -178,6 +201,7 @@ function wakeStart(input: {
         : `${userMessage}\n\n${notes.map((n) => `NOTE: ${n}`).join('\n')}`;
     return {
       opening,
+      deliveredCards,
       messages: [
         { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT },
         {
@@ -193,10 +217,18 @@ function wakeStart(input: {
     reference !== undefined && reference.digest !== continued.lastReference?.digest
       ? reference
       : undefined;
+  const header = statusHeader(context);
+  const fresh = cards.filter((card) => shown[card.id] !== cardDigest(card));
+  const people = personCardsText(fresh, cards.length - fresh.length);
+  const reply = replyWakeOf(context);
   const wakeMessage = residentAgentWakeMessage({
     simulationTime: context.simulationTime,
     revision: context.revision,
     wakeReason: context.wakeReason,
+    ...(header === undefined ? {} : { header }),
+    standingChanges: standingChanges(continued.lastContext, context),
+    ...(people === undefined ? {} : { people }),
+    ...(reply === undefined ? {} : { reply }),
     ...(context.clock === undefined ? {} : { clock: context.clock }),
     // Records of calls whose results the conversation holds are left out of both sides, so the
     // diff (still checked exact on what it covers) neither adds nor removes them.
@@ -216,6 +248,7 @@ function wakeStart(input: {
   });
   return {
     opening: undefined,
+    deliveredCards,
     messages: [...continued.messages, { role: 'user', content: wakeMessage }],
   };
 }
@@ -277,6 +310,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       let conversationId = '';
       let messages: ChatMessage[] = [];
       let opening: string | undefined;
+      let deliveredCards: Readonly<Record<string, string>> = {};
       let startIndex = 0;
       saveResidentConversation(
         options.directory,
@@ -305,6 +339,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
         compactNext,
         // Calls whose result `kept` holds: earlier wakes' and this one's, none of a dropped step.
         heldCalls: heldCallsIn(kept, [...(continued?.heldCalls ?? []), ...calls]),
+        // The cards this wake's message showed are in `kept` once its opening message is.
+        deliveredCards:
+          kept.length > startIndex ? deliveredCards : (continued?.deliveredCards ?? {}),
       });
       // Completed tool steps of this wake within the first `end` messages.
       const stepsUpTo = (end: number) =>
@@ -327,7 +364,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           ...(interrupted === undefined ? [] : [cutOffNote(interrupted, continued !== undefined)]),
           ...(overflowed === undefined ? [] : [CONTEXT_OVERFLOW_REOPENED_NOTE]),
         ];
-        ({ messages, opening } = wakeStart({
+        ({ messages, opening, deliveredCards } = wakeStart({
           continued,
           context,
           reference,

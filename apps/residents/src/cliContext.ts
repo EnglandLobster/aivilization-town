@@ -34,6 +34,26 @@ const CONTEXT_NAVIGATION =
 /** Parts of the context whose `note` the worker writes. */
 const WORKER_NOTES = ['messageWake', 'notebook'] as const;
 
+const DROPPED = new Set(['capabilities', 'contract']);
+const DROPPED_FOR_FUNCTIONS = new Set([...DROPPED, 'features']);
+
+/**
+ * Numbers as a resident reads them: binary floating-point residue (`92.00000000000045`) rounded
+ * away at six decimals. Integers, IDs and text are untouched; only the native agent's view.
+ */
+export function withoutFloatNoise<T>(value: T): T {
+  if (typeof value === 'number')
+    return (
+      Number.isInteger(value) || !Number.isFinite(value) ? value : Number(value.toFixed(6))
+    ) as T;
+  if (Array.isArray(value)) return value.map(withoutFloatNoise) as T;
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => [key, withoutFloatNoise(inner)]),
+    ) as T;
+  return value;
+}
+
 /**
  * Only adapter-owned navigation fields change; resident original content remains untouched.
  * `command-line` is for the `town` CLI and the OpenCode driver. `function` is for
@@ -44,9 +64,10 @@ export function residentCliContext(value: unknown, form: CommandForm) {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('invalid-resident-context');
   const context = value as Record<string, unknown>;
-  const rest = Object.fromEntries(
-    Object.entries(context).filter(([key]) => key !== 'capabilities' && key !== 'contract'),
-  );
+  // The native agent reads this town's mechanism groups in the town reference and lists them in
+  // the tree (resident-harness-v2), never as a per-resident list of every operation.
+  const dropped = form === 'function' ? DROPPED_FOR_FUNCTIONS : DROPPED;
+  const rest = Object.fromEntries(Object.entries(context).filter(([key]) => !dropped.has(key)));
   const object = (input: unknown): Record<string, unknown> =>
     input !== null && typeof input === 'object' && !Array.isArray(input)
       ? (input as Record<string, unknown>)
@@ -84,7 +105,7 @@ export function residentCliContext(value: unknown, form: CommandForm) {
         }),
   };
   if (form === 'function') {
-    const converted = functionFormNavigation(adapted, CONTEXT_NAVIGATION);
+    const converted = functionFormNavigation(withoutFloatNoise(adapted), CONTEXT_NAVIGATION);
     const parts: Record<string, unknown> = converted;
     for (const key of WORKER_NOTES)
       if (parts[key] !== undefined) parts[key] = functionFormNavigation(parts[key], /^note$/u);

@@ -124,6 +124,66 @@
   "expandedBy": "town city observe --view self",
   "provenance": "world-fact"
  },
+ "standing": {
+  "version": "resident-standing-v1",
+  "name": "市民 0001",
+  "now": "Day 1 · 00:02",
+  "day": 1,
+  "place": {
+   "id": "town-square",
+   "name": "Town Square"
+  },
+  "residence": {
+   "id": "residential-block",
+   "name": "Residential Block"
+  },
+  "body": {
+   "energy": 100,
+   "satiety": 99.9,
+   "health": 100
+  },
+  "balance": 385,
+  "job": {
+   "occupation": "Cleaner"
+  },
+  "roles": [],
+  "rolesTotal": 0,
+  "household": [],
+  "householdTotal": 0,
+  "educationScore": 0,
+  "educationLevel": 0,
+  "inTownSince": "founding",
+  "acquaintances": [
+   {
+    "id": "resident-0003",
+    "name": "市民 0003",
+    "relation": "开镇时就认识"
+   },
+   {
+    "id": "resident-0002",
+    "name": "市民 0002",
+    "relation": "开镇时就认识"
+   }
+  ],
+  "acquaintancesTotal": 2,
+  "provenance": "world-fact"
+ },
+ "personCards": [
+  {
+   "id": "resident-0002",
+   "name": "市民 0002",
+   "why": [
+    "unread-message"
+   ],
+   "facts": [
+    {
+     "at": "Day 1 · 00:01",
+     "kind": "message",
+     "fact": "resident-0002 said to resident-0001: 明天一起去市场吗？"
+    }
+   ]
+  }
+ ],
  "action": {
   "activity": null,
   "travel": null,

@@ -24,6 +24,7 @@ import {
   bankDepositTotals,
   bankReserveAccountId,
   decideBankCharter,
+  decideBankDistribution,
   decideBankRiskAddition,
   emptyCommercialBankLedger,
   insuredDepositsByHolder,
@@ -1235,13 +1236,18 @@ export function handleBankLoanWriteOffCommand(input: {
   return accepted(builder, { loanId: loan.loanId, amountCents: loan.outstandingCents });
 }
 
-/** `bank.dividend`: reserves to the owners by share; bounded by both BC3 floors like a risk asset. */
+/**
+ * `bank.dividend`: reserves to the owners by share; bounded by both BC3 floors like a risk asset.
+ * With `bank-capital-distribution-v1` (`retainedEarningsOnly`) the dividend must also come out of
+ * retained earnings (`decideBankDistribution`, RFC W5 §7.2); without it the W4 rule is unchanged.
+ */
 export function handleBankDividendCommand(input: {
   readonly command: W3Command;
   readonly projection: WorldProjection;
   readonly regulator: BankRegulatorTerms;
   readonly bankId: string;
   readonly amountCents: number;
+  readonly retainedEarningsOnly?: boolean;
 }): W3HandlerResult {
   const checked = activeBank(input.projection, input.bankId);
   if (!checked.ok) return rejected(checked.reason);
@@ -1249,6 +1255,18 @@ export function handleBankDividendCommand(input: {
     return rejected('bank:grant-suspended');
   if (!isCentsAmount(input.amountCents)) return rejected('bank:amount');
   const bank = checked.bank;
+  if (input.retainedEarningsOnly === true) {
+    const guarded = decideBankDistribution({
+      ledger: bank.ledger,
+      reservesCents: bank.reservesCents,
+      paidInCapitalCents: bank.paidInCapitalCents,
+      amountCents: input.amountCents,
+      regulator: input.regulator,
+      inResolution: bankInResolution(input.projection, bank.bankId),
+      shortfallRecorded: bank.shortfall !== undefined,
+    });
+    if (!guarded.accepted) return rejected(guarded.reason);
+  }
   if (bank.reservesCents < input.amountCents) return rejected('bank:reserve-floor');
   const gate = riskGate(
     input.projection,

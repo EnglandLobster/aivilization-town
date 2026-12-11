@@ -1,8 +1,15 @@
 /**
- * W5 block Ⅰ's founding slice (W5 Wave 0 seam, RFC W5 §6 S8). `foundCivWorldSlices` calls this
- * once for a federated town; block Ⅰ owns this file. Empty in Wave 0: the world is unchanged.
+ * W5 block Ⅰ's founding slice (RFC W5 §6 S8). `foundCivWorldSlices` calls this once for a
+ * federated town. A town that also trades (`inter-town-trade-v1`) is founded with an empty
+ * `interTownTrade` sidecar: no offer, no contract, no receipt, no freight used. A federated town that
+ * does not trade, and every unfederated town, keeps the same world object.
  */
-import type { TownDefinition, WorldProjection } from '@aivilization/world';
+import {
+  foundInterTownTradeState,
+  writeInterTownTradeState,
+  type TownDefinition,
+  type WorldProjection,
+} from '@aivilization/world';
 import type { W5FeatureKey } from '../featureRegistry';
 
 export function foundFederationWorldSlice(
@@ -10,7 +17,7 @@ export function foundFederationWorldSlice(
   definition: TownDefinition,
   enabled: readonly W5FeatureKey[],
 ): WorldProjection {
-  void definition;
-  void enabled;
-  return world;
+  const federation = definition.civ?.trade?.federation;
+  if (federation === undefined || !enabled.includes('inter-town-trade-v1')) return world;
+  return writeInterTownTradeState(world, foundInterTownTradeState(federation));
 }

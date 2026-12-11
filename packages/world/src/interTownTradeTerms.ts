@@ -53,6 +53,11 @@ export type CivFederationTerms = {
 /** `civ.trade.trade`: inter-town trade is open in this town. */
 export type InterTownTradeClause = {
   readonly version: typeof INTER_TOWN_TRADE_TERMS_VERSION;
+  /**
+   * Block Ⅰ (optional): unit weights for goods the town's port table does not list, so they can be
+   * freighted. A good the port lists always weighs what the port says (CF4).
+   */
+  readonly unitWeightsKg?: Readonly<Record<string, number>>;
 };
 
 export type InterTownTradeTerms = {
@@ -142,6 +147,13 @@ export function assertInterTownTradeTerms(terms: InterTownTradeTerms): void {
   if (terms.trade !== undefined) {
     if (!isRecord(terms.trade) || terms.trade.version !== INTER_TOWN_TRADE_TERMS_VERSION)
       throw new Error('invalid-inter-town-trade-terms:trade:version');
+    const weights: unknown = terms.trade.unitWeightsKg;
+    if (
+      weights !== undefined &&
+      (!isRecord(weights) ||
+        Object.entries(weights).some(([good, kg]) => !isName(good) || !isPositive(kg)))
+    )
+      throw new Error('invalid-inter-town-trade-terms:trade:unitWeightsKg');
     if (federation === undefined)
       throw new Error('invalid-inter-town-trade-terms:trade:federation-required');
   }

@@ -39,3 +39,7 @@ export type CivConservationFailure = {
   readonly invariant: CivConservationInvariant;
   readonly detail: string;
 };
+
+// Block Ⅰ: the custody fold and the pure CV1–CV3 checks live beside this contract.
+export * from './custody';
+export * from './conservation';

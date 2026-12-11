@@ -36,6 +36,12 @@ export const INTER_TOWN_TRADE_REFUSAL_REASONS = [
   'trade:stock-short',
   'trade:deadline-passed',
   'trade:route-unknown',
+  // Block Ⅰ (append-only).
+  'trade:offer-taken',
+  'trade:offer-expired',
+  'trade:commodity-unweighable',
+  'trade:freight-unaffordable',
+  'trade:payload',
 ] as const;
 export type InterTownTradeRefusalReason = (typeof INTER_TOWN_TRADE_REFUSAL_REASONS)[number];
 
@@ -71,3 +77,6 @@ export type InterTownContract = {
   readonly status: InterTownContractStatus;
   readonly shipmentId?: string;
 };
+
+// Block Ⅰ: the state machine and its pure decisions live beside this contract.
+export * from './contract';

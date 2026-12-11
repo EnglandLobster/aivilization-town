@@ -67,6 +67,8 @@ export type InterTownShipmentDispatchedPayload = {
   readonly departsAt: number;
   readonly arrivesAt: number;
   readonly envelope: CivEnvelope;
+  /** Block Ⅰ (optional): the capacity it uses, `<routeId>:<service day of the departure>`. */
+  readonly capacityKey?: string;
   readonly at: number;
 };
 export type InterTownShipmentArrivedPayload = {
@@ -80,6 +82,8 @@ export type InterTownShipmentArrivedPayload = {
   readonly stationId: string;
   /** The `trade.settlement` envelope releasing escrow to the seller. */
   readonly envelope?: CivEnvelope;
+  /** Block Ⅰ (optional): the seller's town. */
+  readonly counterpartyTown?: string;
   readonly at: number;
 };
 export type InterTownSettlementReceivedPayload = {
@@ -87,6 +91,8 @@ export type InterTownSettlementReceivedPayload = {
   readonly contractId: string;
   readonly sellerId: string;
   readonly amountCents: number;
+  /** Block Ⅰ (optional): the buyer's town the settlement came from (BoP v5 counterparty). */
+  readonly counterpartyTown?: string;
   readonly at: number;
 };
 export type InterTownContractDefaultedPayload = {
@@ -102,6 +108,8 @@ export type InterTownEscrowRefundedPayload = {
   readonly buyerId: string;
   readonly amountCents: number;
   readonly reason: 'refused' | 'default';
+  /** Block Ⅰ (optional): the seller's town the refund came from (BoP v5 counterparty). */
+  readonly counterpartyTown?: string;
   readonly at: number;
 };
 

@@ -20,6 +20,7 @@ import {
   runW3FeatureOperation,
   W3_MIGRANT_SESSION_OPERATIONS,
 } from './w3FeatureOperations';
+import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
 import { executeNearbyTool } from './nearby/nearbyTools';
@@ -194,6 +195,7 @@ import {
 import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
+import { advanceW4Cadences } from './w4Cadences';
 import { applyTimeStep, compactPassiveTime } from './timeSettlement';
 import { dispatchOpenWorldCommand, executeOpenWorldTool, worldExperiences } from './worldTools';
 import { ToolRefusal, stringArg } from './arguments';
@@ -2063,6 +2065,17 @@ export class OpenSocietyRuntime {
         now: working.world.clock.now,
       });
       if (w3CadenceEffects !== undefined) appendEffects(w3CadenceEffects);
+      // W4 cadences: the one call point, right after W3 on the state W3's facts produced (RFC W4
+      // §6 S9). Each block's facts are applied before the next block computes; nothing runs unless
+      // live-cadences-v1 and the entry's own key are both on.
+      const w4CadenceEffects = advanceW4Cadences({
+        state: working,
+        manifest: this.manifest,
+        requestId,
+        from: stepFrom,
+        now: working.world.clock.now,
+      });
+      if (w4CadenceEffects !== undefined) appendEffects(w4CadenceEffects);
       const dueCollectives = working.collectives
         ? advanceCollectives(working.collectives, working.world.clock.now)
         : [];
@@ -3242,6 +3255,24 @@ export class OpenSocietyRuntime {
         actorId,
         request.requestId,
         () => this.runW3Operation(operation, actorId, request.requestId, payload),
+        fingerprint,
+      );
+    // W4 (Wave 0 seam, RFC W4 §6 S10): the one W4 branch. The dispatch refuses a key the town did
+    // not enable by name before reading state; the commit carries the entry's fingerprint and
+    // retry semantics through `featureOutcome`, like every branch above.
+    if (isW4FeatureOperation(operation))
+      return this.featureOutcome(
+        actorId,
+        request.requestId,
+        () =>
+          runW4FeatureOperation(operation, {
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            actorId,
+            requestId: request.requestId,
+            payload,
+          }) ?? { kind: 'refused', reason: `feature-operation-not-wired:${operation}` },
         fingerprint,
       );
     return this.failure(`feature-operation-not-wired:${operation}`);

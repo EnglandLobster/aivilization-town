@@ -35,3 +35,5 @@ export * from './observationFactsV4';
 // W3 Wave 0 read-side contract: the v5 neutral fact skeleton and the read-side custody
 // reclassification of the old v2b fact pair.
 export * from './observationFactsV5';
+// W4 Wave 0 read-side contract: the v6 neutral fact skeleton (strict superset of v5).
+export * from './observationFactsV6';

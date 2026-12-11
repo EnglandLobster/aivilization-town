@@ -22,3 +22,8 @@ export * from './publicDebt/contracts';
 // W3 block Ⅰ: the constitution aggregate with the higher law, and the public-debt ledger.
 export * from './constitution/grammar';
 export * from './publicDebt/ledger';
+
+// W4 Wave 0 contracts (block Ⅱ): the fiscal ledger and district administration. The constitution
+// contract gains `property-holding` and the optional component `scope` in place (append-only).
+export * from './fiscal/contracts';
+export * from './districtAdministration/contracts';

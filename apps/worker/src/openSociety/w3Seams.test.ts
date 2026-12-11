@@ -14,6 +14,7 @@ import { applyW3StateEvent, initialW3State, registeredW3StateFamilies } from './
 import { W3_CITY_OPERATION_NAMES, W3_OPERATION_NAMES } from './w3FeatureOperations';
 import { OPEN_SOCIETY_TOOLS } from './catalog';
 import { FEATURE_OPERATIONS, featureOperationNames } from './featureCommandTool';
+import { W4_OPERATION_NAMES } from './w4OperationCatalog';
 import {
   W3_CITY_FEATURE_OPERATION_KEYS,
   W3_FEATURE_OPERATIONS,
@@ -100,7 +101,9 @@ describe('W3 registry and seams', () => {
     // The shared entry carries them once, after every earlier operation; names stay unique.
     const shared = FEATURE_OPERATIONS.map((entry) => entry.name);
     expect(new Set(shared).size).toBe(shared.length);
-    expect(shared.slice(-names.length)).toEqual(names);
+    // W4 Wave 0 appends its 37 rows after these; the W3 rows stay contiguous right before them.
+    const w3End = shared.length - W4_OPERATION_NAMES.length;
+    expect(shared.slice(w3End - names.length, w3End)).toEqual(names);
     // A town that enabled nothing still sees the four baseline names (v0 tool table unchanged).
     expect(featureOperationNames([])).toEqual([
       'standing-order.set',

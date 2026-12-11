@@ -228,3 +228,12 @@ export * from './handlers/diffusion';
 export * from './handlers/carriage';
 export * from './handlers/migrants';
 export * from './handlers/naturalization';
+
+// W4 Wave 0 contracts, ports and the two block barrels (RFC W4 §6 S3–S5, S17). Blocks add exports
+// only to their own barrel (`w4Banking.ts`, `w4Metro.ts`); this index does not change during W4.
+export * from './w4Events';
+export * from './w4Terms';
+export * from './w4Ports';
+export * from './w4PortBindings';
+export * from './w4Banking';
+export * from './w4Metro';

@@ -26,6 +26,7 @@ import {
   OBSERVATION_FACTS_VERSION_V3,
   OBSERVATION_FACTS_VERSION_V4,
   OBSERVATION_FACTS_VERSION_V5,
+  OBSERVATION_FACTS_VERSION_V6,
   type ObservationActivityStage,
   type ObservationFact,
   type ObservationFactSource,
@@ -34,10 +35,12 @@ import {
   type ObservationFactStreamV3,
   type ObservationFactStreamV4,
   type ObservationFactStreamV5,
+  type ObservationFactStreamV6,
   type ObservationFactV2,
   type ObservationFactV3,
   type ObservationFactV4,
   type ObservationFactV5,
+  type ObservationFactV6,
   type ObservationReviewedFactKind,
   type ObservationSector,
   type SocietyMoneyFlowMatrix,
@@ -65,6 +68,7 @@ import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './v3';
 import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
 import { isW3ObservedType, reclassifyV2bEscrow, translateW3Fact, type W3FactInput } from './w3';
+import { isW4ObservedType, translateW4Fact, type W4FactInput } from './w4';
 import { orderTradeInsideTown } from '../live/trades';
 
 type Bag = Record<string, number>;
@@ -138,6 +142,12 @@ export type ObservationFactsV4Result = {
 /** The W3 fact contract: every v1–v4 fact unchanged, plus the W3 families and the bank loan. */
 export type ObservationFactsV5Result = {
   readonly stream: ObservationFactStreamV5;
+  readonly context: ObservationTownContext;
+};
+
+/** The W4 fact contract: every v1–v5 fact unchanged, plus the W4 families (Wave 0 seam). */
+export type ObservationFactsV6Result = {
+  readonly stream: ObservationFactStreamV6;
   readonly context: ObservationTownContext;
 };
 
@@ -368,6 +378,7 @@ class FactWriter {
     | ObservationFactV3
     | ObservationFactV4
     | ObservationFactV5
+    | ObservationFactV6
   )[] = [];
   readonly untranslated: Bag = {};
   readonly ignored: Bag = {};
@@ -391,7 +402,7 @@ class FactWriter {
   }
 
   emit(
-    fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput | W3FactInput,
+    fact: FactInput | W1FactInput | W2aFactInput | W2bFactInput | W3FactInput | W4FactInput,
     at?: number,
   ): void {
     const base = {
@@ -420,11 +431,15 @@ export type ObservationFactsFormat =
   | 'observation-facts-v2'
   | 'observation-facts-v3'
   | 'observation-facts-v4'
-  | 'observation-facts-v5';
+  | 'observation-facts-v5'
+  | 'observation-facts-v6';
 
+/** v5 and every later contract read the W3 families (v6 is a strict superset of v5). */
+const readsW3 = (format: ObservationFactsFormat): boolean =>
+  format === 'observation-facts-v5' || format === 'observation-facts-v6';
 /** v4 and every later contract read the W2b families (v5 is a strict superset of v4). */
 const readsW2b = (format: ObservationFactsFormat): boolean =>
-  format === 'observation-facts-v4' || format === 'observation-facts-v5';
+  format === 'observation-facts-v4' || readsW3(format);
 /** v3 and every later contract read the W2a families. */
 const readsW2a = (format: ObservationFactsFormat): boolean =>
   format === 'observation-facts-v3' || readsW2b(format);
@@ -475,6 +490,15 @@ export function readObservationFactsV5(
 ): ObservationFactsV5Result {
   const { manifest, commits } = readTownJournal(root);
   return observationFactsV5OfCommits(manifest, commits, options);
+}
+
+/** The W4 read under `observation-facts-v6`; v1–v5 readers are untouched. */
+export function readObservationFactsV6(
+  root: string,
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV6Result {
+  const { manifest, commits } = readTownJournal(root);
+  return observationFactsV6OfCommits(manifest, commits, options);
 }
 
 function readTownJournal(root: string): {
@@ -560,12 +584,30 @@ export function observationFactsV5OfCommits(
   ) as ObservationFactsV5Result;
 }
 
+/**
+ * The v6 translation (W4 Wave 0 seam): every v5 fact unchanged plus the W4 families. Until a block
+ * observes a W4 type, its events stay counted under `untranslated`.
+ */
+export function observationFactsV6OfCommits(
+  manifest: OpenSocietyManifest,
+  commits: readonly OpenSocietyCommit[],
+  options: ReadObservationFactsOptions = {},
+): ObservationFactsV6Result {
+  return translateJournal(
+    manifest,
+    commits,
+    options,
+    OBSERVATION_FACTS_VERSION_V6,
+  ) as ObservationFactsV6Result;
+}
+
 type TranslateJournalResult = {
   readonly stream:
     | ObservationFactStreamV2
     | ObservationFactStreamV3
     | ObservationFactStreamV4
-    | ObservationFactStreamV5;
+    | ObservationFactStreamV5
+    | ObservationFactStreamV6;
   readonly context: ObservationTownContext;
 };
 
@@ -694,7 +736,8 @@ function translateJournal(
       | ObservationFactStreamV2
       | ObservationFactStreamV3
       | ObservationFactStreamV4
-      | ObservationFactStreamV5,
+      | ObservationFactStreamV5
+      | ObservationFactStreamV6,
     context: {
       currency,
       manifestDigest,
@@ -750,8 +793,18 @@ function commitSimulationTime(commit: OpenSocietyCommit): number {
 }
 
 function compareObservationFacts(
-  a: ObservationFactV2 | ObservationFactV3 | ObservationFactV4 | ObservationFactV5,
-  b: ObservationFactV2 | ObservationFactV3 | ObservationFactV4 | ObservationFactV5,
+  a:
+    | ObservationFactV2
+    | ObservationFactV3
+    | ObservationFactV4
+    | ObservationFactV5
+    | ObservationFactV6,
+  b:
+    | ObservationFactV2
+    | ObservationFactV3
+    | ObservationFactV4
+    | ObservationFactV5
+    | ObservationFactV6,
 ): number {
   if (a.origin.commit !== b.origin.commit) return a.origin.commit - b.origin.commit;
   const ai = a.origin.eventIndex ?? 0;
@@ -1045,8 +1098,8 @@ function translatedWorldType(type: string, format: ObservationFactsFormat): bool
   if (readsW2a(format) && isW2aObservedType(type)) return true;
   if (readsW2b(format) && isW2bObservedType(type)) return true;
   if (readsW2b(format) && W2B_COMMERCE_TYPES.has(type)) return true;
-  if (format === 'observation-facts-v5' && (isW3ObservedType(type) || BANK_LOAN_TYPES.has(type)))
-    return true;
+  if (readsW3(format) && (isW3ObservedType(type) || BANK_LOAN_TYPES.has(type))) return true;
+  if (format === 'observation-facts-v6' && isW4ObservedType(type)) return true;
   switch (type) {
     case 'EnterpriseFounded':
     case 'EnterpriseMemberJoined':
@@ -1176,17 +1229,23 @@ function translateWorldEvent(
     });
     for (const fact of translated.facts) writer.emit({ ...fact, origin });
     // v5 also reads a v2b escrow pair as domestic custody (read side only, W3 §4 D4).
-    if (context.format === 'observation-facts-v5') reclassifyEscrow(context, event, index, payload);
+    if (readsW3(context.format)) reclassifyEscrow(context, event, index, payload);
     return translated.untranslated === true ? { untranslated: true } : {};
   }
-  if (context.format === 'observation-facts-v5' && isW3ObservedType(type)) {
+  if (readsW3(context.format) && isW3ObservedType(type)) {
     const translated = translateW3Fact({ type, payload, at: writer.time, eventIndex: index });
     for (const fact of translated?.facts ?? []) writer.emit({ ...fact, origin });
     return translated?.untranslated === true ? { untranslated: true } : {};
   }
-  if (context.format === 'observation-facts-v5' && BANK_LOAN_TYPES.has(type)) {
+  if (readsW3(context.format) && BANK_LOAN_TYPES.has(type)) {
     for (const fact of bankLoanFacts(type, payload)) writer.emit({ ...fact, origin });
     return {};
+  }
+  // W4 (Wave 0 seam, RFC W4 §6 S12): v6 dispatches the W4 families to their block translators.
+  if (context.format === 'observation-facts-v6' && isW4ObservedType(type)) {
+    const translated = translateW4Fact({ type, payload, at: writer.time, eventIndex: index });
+    for (const fact of translated?.facts ?? []) writer.emit({ ...fact, origin });
+    return translated?.untranslated === true ? { untranslated: true } : {};
   }
   if (readsW2b(context.format) && W2B_COMMERCE_TYPES.has(type)) {
     translateCommerceFreedom(context, type, payload, origin);

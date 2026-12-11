@@ -64,3 +64,7 @@ export * from './custodyDebtRate';
 export * from './districtSeries';
 export * from './compositePricing';
 export * from './compositePricingAudit';
+
+// W4 Wave 0: one barrel per block (RFC W4 §6 S17). Blocks add exports only to their own barrel.
+export * from './w4Banking';
+export * from './w4Metro';

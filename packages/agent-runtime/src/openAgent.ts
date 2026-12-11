@@ -55,6 +55,28 @@ export type OpenAgentPolicy = {
   readonly follow?: OpenAgentFollowPolicy;
   /** household-registry-v1: partnerships, kin and their agreements. Absent: no household records. */
   readonly household?: OpenAgentHouseholdPolicy;
+  /**
+   * heterogeneous-brain-v1 (W4 Wave 0 contract): brain tiers decide only when a resident wakes and
+   * which model it runs on, never what it may do. Absent: every resident wakes by the same rules
+   * (historical behavior); no manifest carries it until block Ⅲ wires the policy.
+   */
+  readonly brainTiers?: OpenAgentBrainTiersPolicy;
+};
+
+export const HETEROGENEOUS_BRAIN_POLICY_VERSION = 'heterogeneous-brain-v1';
+/** The three tiers (RFC W4 §4): A for office and organisational seats, C for quiet routines. */
+export const OPEN_AGENT_BRAIN_TIERS = ['A', 'B', 'C'] as const;
+export type OpenAgentBrainTier = (typeof OPEN_AGENT_BRAIN_TIERS)[number];
+export type OpenAgentBrainTiersPolicy = {
+  readonly version: typeof HETEROGENEOUS_BRAIN_POLICY_VERSION;
+  /** The largest share of residents on tier A; overflow runs the B model with A's wake rules. */
+  readonly tierAShareCapBps: number;
+  /** Simulated hours a significant event keeps a resident on tier A. */
+  readonly significantEventWindowHours: number;
+  /** Quiet simulated days (no significant event) before a routine-keeper may drop to tier C. */
+  readonly tierCQuietDays: number;
+  /** AC5: after an interrupt, a tier-C resident wakes no later than tier B's interrupt latency. */
+  readonly tierBInterruptLatencyMs: number;
 };
 /**
  * `resident-body-v1`: one executor for body intents. A body intent is written once (by the

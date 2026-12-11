@@ -1,0 +1,671 @@
+{
+  "version": "w4-metro-fixture-v1",
+  "evidence": "scripted-fixture",
+  "seed": "metro-2024-v4-seed-1",
+  "definitionId": "metro-town-2024-v4",
+  "base": {
+    "fixtureVersion": "w3-county-fixture-v1",
+    "digest": "406d9a0366c32c24d2e248eeebb13db6e96c203351115b7347d97afaba08a4a1",
+    "people": 24
+  },
+  "people": [
+    {
+      "id": "r-chen-gusheng",
+      "displayName": "陈谷生",
+      "householdId": "hh-chen",
+      "ageDays": 26280,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休农户",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-men",
+      "displayName": "陈门氏",
+      "householdId": "hh-chen",
+      "ageDays": 25185,
+      "lifeStage": "elder",
+      "brain": "full",
+      "retired": true,
+      "role": "退休家务",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-dashan",
+      "displayName": "陈大山",
+      "householdId": "hh-chen",
+      "ageDays": 16425,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "农户",
+      "placeId": "field-north"
+    },
+    {
+      "id": "r-lin-xiu",
+      "displayName": "林秀",
+      "householdId": "hh-chen",
+      "ageDays": 15695,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "教师",
+      "placeId": "school",
+      "employerId": "e-school"
+    },
+    {
+      "id": "r-chen-xiaohe",
+      "displayName": "陈小禾",
+      "householdId": "hh-chen",
+      "ageDays": 5110,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学生",
+      "placeId": "school"
+    },
+    {
+      "id": "r-chen-xiaoman",
+      "displayName": "陈小满",
+      "householdId": "hh-chen",
+      "ageDays": 2900,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-chen-ya",
+      "displayName": "陈芽",
+      "householdId": "hh-chen",
+      "ageDays": 0,
+      "lifeStage": "unborn",
+      "brain": "none",
+      "retired": false,
+      "role": "在孕",
+      "placeId": "home-chen"
+    },
+    {
+      "id": "r-zhou-mianxiang",
+      "displayName": "周面香",
+      "householdId": "hh-zhou",
+      "ageDays": 18250,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "面馆经理",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-wu-tang",
+      "displayName": "吴汤",
+      "householdId": "hh-zhou",
+      "ageDays": 16790,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "厨师",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-zhou-xiaoman",
+      "displayName": "周小满",
+      "householdId": "hh-zhou",
+      "ageDays": 6205,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学徒",
+      "placeId": "noodle-shop",
+      "employerId": "e-noodle"
+    },
+    {
+      "id": "r-li-qi",
+      "displayName": "李砌",
+      "householdId": "hh-li",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "泥瓦匠",
+      "placeId": "kiln"
+    },
+    {
+      "id": "r-wang-yao",
+      "displayName": "王窑",
+      "householdId": "hh-li",
+      "ageDays": 13140,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "窑工",
+      "placeId": "kiln",
+      "employerId": "e-kiln"
+    },
+    {
+      "id": "r-li-guo",
+      "displayName": "李果",
+      "householdId": "hh-li",
+      "ageDays": 1825,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "home-li"
+    },
+    {
+      "id": "r-zhao-gongzhi",
+      "displayName": "赵公职",
+      "householdId": "hh-zhao",
+      "ageDays": 14965,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "公职",
+      "placeId": "town-hall"
+    },
+    {
+      "id": "r-sun-jiaoli",
+      "displayName": "孙脚力",
+      "householdId": "hh-zhao",
+      "ageDays": 14235,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "搬运",
+      "placeId": "market"
+    },
+    {
+      "id": "r-zhao-miao",
+      "displayName": "赵苗",
+      "householdId": "hh-zhao",
+      "ageDays": 3650,
+      "lifeStage": "child",
+      "brain": "none",
+      "retired": false,
+      "role": "被监护人",
+      "placeId": "school"
+    },
+    {
+      "id": "r-zheng-xiaopu",
+      "displayName": "郑小铺",
+      "householdId": "hh-zheng",
+      "ageDays": 16060,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "小卖部老板",
+      "placeId": "grocery",
+      "employerId": "e-grocery"
+    },
+    {
+      "id": "r-qian-zhanggui",
+      "displayName": "钱掌柜",
+      "householdId": "hh-zheng",
+      "ageDays": 18980,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "茶馆老板",
+      "placeId": "tea-house",
+      "employerId": "e-tea"
+    },
+    {
+      "id": "r-sun-lv",
+      "displayName": "孙旅",
+      "householdId": "hh-sun",
+      "ageDays": 17520,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "旅馆老板",
+      "placeId": "inn",
+      "employerId": "e-inn"
+    },
+    {
+      "id": "r-sun-chengyi",
+      "displayName": "孙成衣",
+      "householdId": "hh-sun",
+      "ageDays": 12775,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "成衣匠",
+      "placeId": "tailor-shop",
+      "employerId": "e-tailor"
+    },
+    {
+      "id": "r-wang-xiu",
+      "displayName": "王修",
+      "householdId": "hh-wang",
+      "ageDays": 14600,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "修理匠",
+      "placeId": "repair-shop",
+      "employerId": "e-repair"
+    },
+    {
+      "id": "r-wang-qi",
+      "displayName": "王妻",
+      "householdId": "hh-wang",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "家务",
+      "placeId": "home-wang"
+    },
+    {
+      "id": "v-traveler-a",
+      "displayName": "过客甲",
+      "householdId": "outside",
+      "ageDays": 10950,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "inn",
+      "visitor": true
+    },
+    {
+      "id": "v-traveler-b",
+      "displayName": "过客乙",
+      "householdId": "outside",
+      "ageDays": 9855,
+      "lifeStage": "adult",
+      "brain": "light",
+      "retired": false,
+      "role": "过客",
+      "placeId": "tea-house",
+      "visitor": true
+    },
+    {
+      "id": "r-qian-hangyuan",
+      "displayName": "钱行员",
+      "householdId": "hh-qian-cbd",
+      "ageDays": 14600,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "银行职员",
+      "employerId": "e-bank-a",
+      "placeId": "cbd-bank-a-head"
+    },
+    {
+      "id": "r-he-xindai",
+      "displayName": "何信贷",
+      "householdId": "hh-he-cbd",
+      "ageDays": 12775,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "银行职员",
+      "employerId": "e-bank-b",
+      "placeId": "cbd-bank-b-head"
+    },
+    {
+      "id": "r-ma-dian",
+      "displayName": "马店长",
+      "householdId": "hh-ma-cbd",
+      "ageDays": 13870,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "分店经理",
+      "employerId": "e-noodle",
+      "placeId": "cbd-noodle-branch"
+    },
+    {
+      "id": "r-xu-yisheng",
+      "displayName": "许医生",
+      "householdId": "hh-xu-south",
+      "ageDays": 15330,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "医生",
+      "employerId": "e-hospital",
+      "placeId": "south-hospital"
+    },
+    {
+      "id": "r-lu-jiaoshi",
+      "displayName": "陆教师",
+      "householdId": "hh-lu-south",
+      "ageDays": 16060,
+      "lifeStage": "adult",
+      "brain": "full",
+      "retired": false,
+      "role": "职教教师",
+      "employerId": "e-vocational",
+      "placeId": "south-vocational"
+    },
+    {
+      "id": "r-tang-xuesheng",
+      "displayName": "唐学生",
+      "householdId": "hh-lu-south",
+      "ageDays": 6205,
+      "lifeStage": "adolescent",
+      "brain": "full",
+      "retired": false,
+      "role": "学生",
+      "placeId": "south-vocational"
+    }
+  ],
+  "districts": [
+    {
+      "districtId": "district-old-core",
+      "name": "老城中心",
+      "function": "old-core",
+      "memberIds": [
+        "r-chen-gusheng",
+        "r-chen-men",
+        "r-chen-dashan",
+        "r-lin-xiu",
+        "r-chen-xiaohe",
+        "r-chen-xiaoman",
+        "r-chen-ya",
+        "r-zhou-mianxiang"
+      ]
+    },
+    {
+      "districtId": "district-cbd",
+      "name": "中央商务区",
+      "function": "central-business",
+      "memberIds": ["r-qian-hangyuan", "r-he-xindai", "r-ma-dian"]
+    },
+    {
+      "districtId": "district-west-residential",
+      "name": "城西居住",
+      "function": "west-residential",
+      "memberIds": [
+        "r-wu-tang",
+        "r-zhou-xiaoman",
+        "r-li-qi",
+        "r-wang-yao",
+        "r-li-guo",
+        "r-zhao-gongzhi",
+        "r-sun-jiaoli",
+        "r-zhao-miao"
+      ]
+    },
+    {
+      "districtId": "district-east-industrial-logistics",
+      "name": "城东工业物流",
+      "function": "east-industrial-logistics",
+      "memberIds": [
+        "r-zheng-xiaopu",
+        "r-qian-zhanggui",
+        "r-sun-lv",
+        "r-sun-chengyi",
+        "r-wang-xiu",
+        "r-wang-qi",
+        "v-traveler-a",
+        "v-traveler-b"
+      ]
+    },
+    {
+      "districtId": "district-south-science-education",
+      "name": "城南科教新区",
+      "function": "south-science-education",
+      "memberIds": ["r-xu-yisheng", "r-lu-jiaoshi", "r-tang-xuesheng"]
+    }
+  ],
+  "places": [
+    {
+      "placeId": "old-core-town-bank",
+      "districtId": "district-old-core",
+      "use": "public-town-bank"
+    },
+    {
+      "placeId": "noodle-shop",
+      "districtId": "district-old-core",
+      "use": "enterprise-branch"
+    },
+    {
+      "placeId": "school",
+      "districtId": "district-old-core",
+      "use": "primary-school"
+    },
+    {
+      "placeId": "cbd-bank-a-head",
+      "districtId": "district-cbd",
+      "use": "commercial-bank-head-office"
+    },
+    {
+      "placeId": "cbd-bank-b-head",
+      "districtId": "district-cbd",
+      "use": "commercial-bank-head-office"
+    },
+    {
+      "placeId": "cbd-noodle-branch",
+      "districtId": "district-cbd",
+      "use": "enterprise-branch"
+    },
+    {
+      "placeId": "cbd-district-office",
+      "districtId": "district-cbd",
+      "use": "district-office"
+    },
+    {
+      "placeId": "west-bank-a-branch",
+      "districtId": "district-west-residential",
+      "use": "commercial-bank-branch"
+    },
+    {
+      "placeId": "west-noodle-branch",
+      "districtId": "district-west-residential",
+      "use": "enterprise-branch"
+    },
+    {
+      "placeId": "west-clinic",
+      "districtId": "district-west-residential",
+      "use": "clinic"
+    },
+    {
+      "placeId": "west-middle-school",
+      "districtId": "district-west-residential",
+      "use": "middle-school"
+    },
+    {
+      "placeId": "west-district-office",
+      "districtId": "district-west-residential",
+      "use": "district-office"
+    },
+    {
+      "placeId": "south-hospital",
+      "districtId": "district-south-science-education",
+      "use": "hospital"
+    },
+    {
+      "placeId": "south-vocational",
+      "districtId": "district-south-science-education",
+      "use": "vocational-college"
+    }
+  ],
+  "institutions": {
+    "publicTownBank": {
+      "placeId": "old-core-town-bank"
+    },
+    "commercialBanks": [
+      {
+        "bankId": "bank-a",
+        "name": "商业银行甲",
+        "headOfficePlaceId": "cbd-bank-a-head",
+        "branchPlaceIds": ["west-bank-a-branch"],
+        "officerId": "r-qian-hangyuan"
+      },
+      {
+        "bankId": "bank-b",
+        "name": "商业银行乙",
+        "headOfficePlaceId": "cbd-bank-b-head",
+        "branchPlaceIds": [],
+        "officerId": "r-he-xindai"
+      }
+    ],
+    "multiBranchEnterprise": {
+      "enterpriseId": "e-noodle",
+      "branches": [
+        {
+          "branchId": "branch-old-core",
+          "placeId": "noodle-shop"
+        },
+        {
+          "branchId": "branch-west",
+          "placeId": "west-noodle-branch"
+        },
+        {
+          "branchId": "branch-cbd",
+          "placeId": "cbd-noodle-branch"
+        }
+      ]
+    },
+    "care": [
+      {
+        "tier": "clinic",
+        "placeId": "west-clinic"
+      },
+      {
+        "tier": "hospital",
+        "placeId": "south-hospital"
+      }
+    ],
+    "schooling": [
+      {
+        "tier": "primary",
+        "placeId": "school"
+      },
+      {
+        "tier": "middle",
+        "placeId": "west-middle-school"
+      },
+      {
+        "tier": "vocational",
+        "placeId": "south-vocational"
+      }
+    ],
+    "districtOffices": [
+      {
+        "officeId": "office-district-cbd",
+        "componentId": "institution-district-cbd",
+        "districtId": "district-cbd",
+        "holderId": "r-ma-dian"
+      },
+      {
+        "officeId": "office-district-west",
+        "componentId": "institution-district-west",
+        "districtId": "district-west-residential",
+        "holderId": "r-zhao-gongzhi"
+      }
+    ],
+    "constitutionTaxBases": ["wages", "sector-sales", "land-rent", "property-holding"]
+  },
+  "clauses": [
+    {
+      "key": "local-commercial-bank-v1",
+      "present": true
+    },
+    {
+      "key": "bank-liquidity-v1",
+      "present": true
+    },
+    {
+      "key": "deposit-insurance-v1",
+      "present": true
+    },
+    {
+      "key": "bank-resolution-v1",
+      "present": true
+    },
+    {
+      "key": "pledge-enforcement-v1",
+      "present": true
+    },
+    {
+      "key": "insolvency-procedure-v2",
+      "present": true
+    },
+    {
+      "key": "tax-collection-v1",
+      "present": true
+    },
+    {
+      "key": "tiered-public-services-v1",
+      "present": true
+    },
+    {
+      "key": "multi-branch-enterprise-v1",
+      "present": true
+    },
+    {
+      "key": "district-administration-v1",
+      "present": true
+    },
+    {
+      "key": "heterogeneous-brain-v1",
+      "present": true
+    },
+    {
+      "key": "scale-engine-v2",
+      "present": true
+    }
+  ],
+  "beatFiles": ["w4BankingBeats.ts", "w4MetroBeats.ts", "w4BrainBeats.ts"],
+  "nameTables": {
+    "goods": ["noodles", "flour", "grain", "bricks", "water", "electricity"],
+    "occupations": [
+      "农户",
+      "面馆经理",
+      "厨师",
+      "学徒",
+      "泥瓦匠",
+      "窑工",
+      "公职",
+      "搬运",
+      "教师",
+      "小卖部老板",
+      "茶馆老板",
+      "旅馆老板",
+      "成衣匠",
+      "修理匠",
+      "过客",
+      "银行职员",
+      "分店经理",
+      "医生",
+      "职教教师"
+    ],
+    "places": [
+      "home-chen",
+      "noodle-shop",
+      "tea-house",
+      "inn",
+      "tailor-shop",
+      "repair-shop",
+      "grocery",
+      "field-north",
+      "kiln",
+      "school",
+      "town-hall",
+      "home-li",
+      "home-zhao",
+      "home-wang",
+      "old-core-town-bank",
+      "cbd-bank-a-head",
+      "cbd-bank-b-head",
+      "cbd-noodle-branch",
+      "cbd-district-office",
+      "west-bank-a-branch",
+      "west-noodle-branch",
+      "west-clinic",
+      "west-middle-school",
+      "west-district-office",
+      "south-hospital",
+      "south-vocational"
+    ]
+  }
+}

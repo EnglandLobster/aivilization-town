@@ -1,0 +1,319 @@
+/**
+ * W4 Wave 0 seam pins (RFC W4 §6 S18). Blocks Ⅰ–Ⅲ must not edit this file: every assertion here
+ * holds before, during and after the three blocks, and only W4.F revisits it.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import { canonicalJsonDigest } from '@aivilization/sim-core';
+import {
+  assertTownDefinition,
+  townDefinitionDigest,
+  W4_BANKING_EVENT_TYPES,
+  W4_EVENT_TYPES,
+  W4_METRO_EVENT_TYPES,
+} from '@aivilization/world';
+import { COUNTY_TOWN_2024_DEFINITION, TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { COUNTY_TOWN_2024_V2_DEFINITION } from '@aivilization/content/countyTown2024V2';
+import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
+import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
+import { metroTownV4DefinitionFor } from '@aivilization/content/metro2024V4';
+import {
+  FEATURE_REGISTRY,
+  W4_FEATURE_BLOCKS,
+  W4_FEATURE_KEYS,
+  W4_FEATURE_REGISTRY,
+  assertFeatureRegistry,
+  featureRegistration,
+} from './featureRegistry';
+import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
+import { W4_CADENCE_REGISTRY, advanceW4Cadences, dueW4Cadences } from './w4Cadences';
+import {
+  W4_BANKING_FEATURE_OPERATION_KEYS,
+  W4_FEATURE_OPERATIONS,
+  W4_METRO_FEATURE_OPERATION_KEYS,
+  W4_OPERATION_NAMES,
+} from './w4OperationCatalog';
+import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
+import { FEATURE_OPERATIONS, featureOperationNames } from './featureCommandTool';
+import { OPEN_CAPABILITY_CATALOG_VERSION, OPEN_SOCIETY_TOOLS } from './catalog';
+import { W4_CITY_VIEWS, w4CityViewsFor } from './w4CityViews';
+import { isW4ObservedType, translateW4Fact } from './observation/facts/w4';
+import { brainTierPolicyOf } from './brainTier/policy';
+import { scaleEnginePolicyOf } from './scaleEngine/policy';
+import { createTownManifest } from './runProfile';
+import type { FeatureOperationContext } from './featureOperations';
+
+const repo = (path: string): string =>
+  fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
+
+/** The 37 operation names frozen in Wave 0, block Ⅰ then block Ⅱ (RFC W4 §6). */
+const FROZEN_OPERATIONS = [
+  'bank.charter',
+  'bank.account.open',
+  'bank.deposit',
+  'bank.withdraw',
+  'bank.transfer',
+  'bank.term.open',
+  'bank.term.close',
+  'bank.rates.post',
+  'bank.loan.offer',
+  'bank.loan.accept',
+  'bank.loan.repay',
+  'bank.loan.writeoff',
+  'bank.dividend',
+  'bank.statement',
+  'bank.sheet',
+  'bank.interbank.offer',
+  'bank.interbank.accept',
+  'bank.window.draw',
+  'bank.window.repay',
+  'bank.insurance.status',
+  'bank.resolution.bid',
+  'pledge.enforce',
+  'tax.statement',
+  'tax.pay',
+  'tax.ledger',
+  'services.directory',
+  'service.refer',
+  'service.admit',
+  'service.discharge',
+  'school.enroll',
+  'branch.open',
+  'branch.close',
+  'branch.manager',
+  'branch.transfer',
+  'branch.report',
+  'district.budget',
+  'district.act',
+];
+
+/** The 12 cadence ids, block Ⅰ then block Ⅱ (RFC W4 §6 节拍). */
+const FROZEN_CADENCES = [
+  'bank-interest-day-end',
+  'term-deposit-maturity',
+  'liquidity-window-maturity',
+  'pledge-default-day-end',
+  'bank-sheet-month-end',
+  'deposit-insurance-premium-month-end',
+  'bank-capital-month-end',
+  'tax-assessment-month-start',
+  'tax-due-day-end',
+  'fiscal-revenue-month-end',
+  'district-budget-month-start',
+  'school-term-boundary',
+];
+
+describe('W4 registry (S7, R5)', () => {
+  test('12 W4 rows, all off by default; the registry holds 79 keys', () => {
+    expect(W4_FEATURE_REGISTRY).toHaveLength(12);
+    expect(W4_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...W4_FEATURE_KEYS]);
+    expect(W4_FEATURE_REGISTRY.every((row) => row.wave === 'w4')).toBe(true);
+    expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
+    expect(W4_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('w4.'))).toBe(true);
+    expect(FEATURE_REGISTRY).toHaveLength(79);
+    const perWave = (wave: string) => FEATURE_REGISTRY.filter((row) => row.wave === wave).length;
+    expect([perWave('w1'), perWave('w2a'), perWave('w2b'), perWave('w3'), perWave('w4')]).toEqual([
+      10, 18, 19, 20, 12,
+    ]);
+    expect(() => assertFeatureRegistry()).not.toThrow();
+  });
+
+  test('blocks own 6 / 4 / 2 keys and every dependency closure stays inside the registry', () => {
+    const count = (block: string) =>
+      W4_FEATURE_KEYS.filter((key) => W4_FEATURE_BLOCKS[key] === block).length;
+    expect([count('banking'), count('metro'), count('brain')]).toEqual([6, 4, 2]);
+    for (const key of W4_FEATURE_KEYS) {
+      const closure = new Set<string>();
+      const visit = (current: string) => {
+        for (const dependency of featureRegistration(current).dependsOn)
+          if (!closure.has(dependency)) {
+            closure.add(dependency);
+            visit(dependency);
+          }
+      };
+      visit(key);
+      expect(closure.has(key), key).toBe(false);
+      // A W4 key never depends on a W4 key of another block (pluggable per block).
+      for (const dependency of closure)
+        if ((W4_FEATURE_KEYS as readonly string[]).includes(dependency))
+          expect(W4_FEATURE_BLOCKS[dependency as (typeof W4_FEATURE_KEYS)[number]], key).toBe(
+            W4_FEATURE_BLOCKS[key],
+          );
+    }
+  });
+
+  test('a definition without w4 selects nothing; the metro skeleton founds with every W3/W4 key off', () => {
+    expect(enabledW4FeaturesOfDefinition(undefined)).toEqual([]);
+    expect(enabledW4FeaturesOfDefinition({})).toEqual([]);
+    expect(enabledW4FeaturesOfDefinition({ w4: { banking: {}, metro: {}, brain: {} } })).toEqual(
+      [],
+    );
+    for (const definition of [TOWN_DEFINITION_V0, COUNTY_TOWN_2024_V3_DEFINITION])
+      expect(enabledW4FeaturesOfDefinition(definition)).toEqual([]);
+    const metro = metroTownV4DefinitionFor(500);
+    expect(() => assertTownDefinition(metro)).not.toThrow();
+    expect(metro.w3).toBeUndefined();
+    expect(metro.w4).toBeUndefined();
+  });
+});
+
+describe('W4 vocabulary seen from the worker (Z1)', () => {
+  test('43 world-event types in two disjoint families', () => {
+    expect(W4_EVENT_TYPES).toHaveLength(43);
+    const banking = new Set<string>(W4_BANKING_EVENT_TYPES);
+    expect(W4_METRO_EVENT_TYPES.some((type) => banking.has(type))).toBe(false);
+  });
+
+  test('the v6 translator index never claims a type outside the W4 families', () => {
+    const own = new Set<string>(W4_EVENT_TYPES);
+    for (const type of ['TradeExecuted', 'CustodyOpened', 'LoanIssued', 'ResidentTimeSettled']) {
+      expect(isW4ObservedType(type)).toBe(false);
+      expect(translateW4Fact({ type, payload: {}, at: 0, eventIndex: 0 })).toBeUndefined();
+    }
+    for (const type of W4_EVENT_TYPES) if (isW4ObservedType(type)) expect(own.has(type)).toBe(true);
+  });
+});
+
+describe('W4 operations (S10, R3)', () => {
+  test('37 frozen names behind feature.invoke: unique, new and appended after every earlier row', () => {
+    expect(W4_OPERATION_NAMES).toEqual(FROZEN_OPERATIONS);
+    expect(Object.keys(W4_BANKING_FEATURE_OPERATION_KEYS)).toHaveLength(22);
+    expect(Object.keys(W4_METRO_FEATURE_OPERATION_KEYS)).toHaveLength(15);
+    expect(new Set(W4_OPERATION_NAMES).size).toBe(37);
+    const shared = FEATURE_OPERATIONS.map((entry) => entry.name);
+    expect(new Set(shared).size).toBe(shared.length);
+    expect(shared.slice(-37)).toEqual(FROZEN_OPERATIONS);
+    const earlier = new Set(shared.slice(0, -37));
+    expect(FROZEN_OPERATIONS.filter((name) => earlier.has(name))).toEqual([]);
+    expect(W4_FEATURE_OPERATIONS.map((entry) => entry.name)).toEqual(FROZEN_OPERATIONS);
+  });
+
+  test('each operation is enabled by a W4 key of its own block, with help and a payload', () => {
+    for (const [name, feature] of Object.entries(W4_BANKING_FEATURE_OPERATION_KEYS))
+      expect(W4_FEATURE_BLOCKS[feature], name).toBe('banking');
+    for (const [name, feature] of Object.entries(W4_METRO_FEATURE_OPERATION_KEYS))
+      expect(W4_FEATURE_BLOCKS[feature], name).toBe('metro');
+    for (const entry of W4_FEATURE_OPERATIONS) {
+      expect(entry.description.length, entry.name).toBeGreaterThan(0);
+      expect(entry.payload?.startsWith('{'), entry.name).toBe(true);
+    }
+    // Block Ⅲ has no operation; every bank.* operation names a commercial bank explicitly.
+    for (const [name, help] of Object.entries(W4_FEATURE_OPERATIONS))
+      if (help.name.startsWith('bank.') && help.name !== 'bank.charter')
+        expect(help.payload, name).toContain('"bankId"');
+  });
+
+  test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
+    expect(OPEN_SOCIETY_TOOLS.some((tool) => W4_OPERATION_NAMES.includes(tool.name))).toBe(false);
+    expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
+      'e39a4eba82ff915a8fc692c2425ca8f7bc58faacca3ce7cfefb4d6c531f57dda',
+    );
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v91');
+    expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v17'",
+    );
+    expect(featureOperationNames([])).toEqual([
+      'standing-order.set',
+      'pledge.register',
+      'port.trade',
+      'attributes.reveal',
+    ]);
+  });
+
+  test('a town that did not enable a W4 key lists none and is refused by name, reading no state', () => {
+    const manifest = { enabledW3Features: ['live-cadences-v1'] } as never;
+    const context = (operation: string) =>
+      ({
+        state: undefined,
+        manifest,
+        definition: undefined,
+        actorId: 'r-1',
+        requestId: `req-${operation}`,
+        payload: {},
+      }) as unknown as FeatureOperationContext;
+    for (const name of FROZEN_OPERATIONS) {
+      expect(isW4FeatureOperation(name)).toBe(true);
+      expect(runW4FeatureOperation(name, context(name))).toEqual({
+        kind: 'refused',
+        reason: 'feature-not-enabled',
+      });
+    }
+    expect(isW4FeatureOperation('bank.borrow')).toBe(false);
+    expect(runW4FeatureOperation('insolvency.file', context('insolvency.file'))).toBeUndefined();
+  });
+});
+
+describe('W4 cadences, views and policy seams (S8, S9, S11, S13)', () => {
+  test('twelve cadence ids, unique, block Ⅰ before block Ⅱ, each owned by its block’s key', () => {
+    expect(W4_CADENCE_REGISTRY.map((entry) => entry.id)).toEqual(FROZEN_CADENCES);
+    expect(W4_CADENCE_REGISTRY.map((entry) => entry.block)).toEqual([
+      ...Array<string>(7).fill('banking'),
+      ...Array<string>(5).fill('metro'),
+    ]);
+    for (const entry of W4_CADENCE_REGISTRY)
+      expect(W4_FEATURE_BLOCKS[entry.feature]).toBe(entry.block);
+  });
+
+  test('nothing is due without live cadences and the entry’s own key', () => {
+    const allKeys = { enabledW4Features: [...W4_FEATURE_KEYS] };
+    expect(dueW4Cadences(allKeys as never)).toEqual([]);
+    expect(dueW4Cadences({ enabledW3Features: ['live-cadences-v1'] } as never)).toEqual([]);
+    const input = {
+      state: undefined,
+      manifest: { enabledW3Features: ['live-cadences-v1'] },
+      requestId: 'r',
+      from: 0,
+      now: 86_400_000,
+    };
+    expect(advanceW4Cadences(input as never)).toBeUndefined();
+  });
+
+  test('views, brain tiers and the scale engine stay absent for a town without W4 keys', () => {
+    for (const view of W4_CITY_VIEWS) expect(W4_FEATURE_BLOCKS[view.feature]).not.toBe('brain');
+    expect(w4CityViewsFor({})).toEqual([]);
+    expect(brainTierPolicyOf({})).toBeUndefined();
+    expect(scaleEnginePolicyOf({})).toBeUndefined();
+  });
+});
+
+describe('W4 zero drift (R2) and red lines', () => {
+  test('old definitions keep their digests', () => {
+    expect({
+      v0: townDefinitionDigest(TOWN_DEFINITION_V0),
+      v1: townDefinitionDigest(COUNTY_TOWN_2024_DEFINITION),
+      v2: townDefinitionDigest(COUNTY_TOWN_2024_V2_DEFINITION),
+      v2b: townDefinitionDigest(countyTownV2bDefinitionFor(150)),
+      v3: townDefinitionDigest(COUNTY_TOWN_2024_V3_DEFINITION),
+    }).toEqual({
+      v0: '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019',
+      v1: '885f12b5114d6b14eab598e08f8b53425b68f6ba718ea438ced85de4b4bd0f44',
+      v2: '390abce175a777d9dd91ef9ead6aded38752b036ddf0fec01a3f50f1fa95d845',
+      v2b: 'a17f367b20514666298598a2294668645c13ac319850e34e02740c7dd1d45347',
+      v3: '988ae6c1594639d4c9dd2bb4128020f982c5876d2c22806d9b5c04e895d8b1c0',
+    });
+  });
+
+  test('without w4 the manifest bytes carry no W4 field (v0, county-v3 and the metro skeleton)', () => {
+    for (const manifest of [
+      createTownManifest({ count: 3 }),
+      createTownManifest({ profile: 'county-v3' }),
+      createTownManifest({ profile: 'metro-v4' }),
+    ]) {
+      const bytes = JSON.stringify(manifest);
+      for (const field of ['enabledW4Features', 'scaleEnginePolicy', 'brainTiers'])
+        expect(bytes.includes(`"${field}"`), field).toBe(false);
+    }
+  }, 120_000);
+
+  test('the root instructions stay at 17,593 bytes and projection.ts is untouched', () => {
+    const bytes = ['AGENTS.md', 'CLAUDE.md'].map((file) => readFileSync(repo(file)).length);
+    expect(bytes[0]! + bytes[1]!).toBe(17_593);
+    expect(
+      createHash('sha256')
+        .update(readFileSync(repo('packages/world/src/projection.ts')))
+        .digest('hex'),
+    ).toBe('7d7511b27945e10ef0786ab0dc6924a0fb56545b02a687a03837aa8f69f1bd9b');
+  });
+});

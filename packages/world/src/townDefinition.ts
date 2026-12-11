@@ -69,6 +69,7 @@ import { assertW1Terms, w1NamedGoods, type W1Terms } from './w1Terms';
 import { assertW2Terms, w2IndustryTags, w2NamedGoods, type W2Terms } from './w2Terms';
 import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from './w2bTerms';
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
+import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -119,6 +120,14 @@ export type TownDefinition = {
    * each sub-clause is optional too, and `w2`/`w2b` are untouched.
    */
   readonly w3?: W3Terms;
+  /**
+   * The W4 clauses (Wave 0): `banking` (the outside regulator, commercial banks, the liquidity
+   * window, deposit insurance, resolution, pledge enforcement, insolvency v2), `metro` (tax
+   * collection, tiered public services, branches, district administration) and `brain` (brain
+   * tiers, the scale engine). Optional and absent from every earlier definition; each block and
+   * each sub-clause is optional too, and `w1`…`w3` are untouched.
+   */
+  readonly w4?: W4Terms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -222,6 +231,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
     )
       fail('w3:higher-law-required');
   }
+  if (definition.w4 !== undefined) {
+    const w4 = definition.w4;
+    part('w4', () => assertW4Terms(w4));
+    const crossPart = w4CrossPartFailures(w4, definition.w3);
+    if (crossPart.length > 0) fail(`w4:${crossPart[0]!}`);
+  }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));
   const society = definition.society;
@@ -255,6 +270,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
     ['w2', definition.w2 === undefined ? [] : w2NamedGoods(definition.w2)],
     ['w2b', definition.w2b === undefined ? [] : w2bNamedGoods(definition.w2b)],
     ['w3', definition.w3 === undefined ? [] : w3NamedGoods(definition.w3)],
+    ['w4', definition.w4 === undefined ? [] : w4NamedGoods(definition.w4)],
   ];
   for (const [where, names] of namedGoods)
     for (const name of names) if (!goods.has(name)) fail(`unknown-good:${where}:${name}`);

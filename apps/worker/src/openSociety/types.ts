@@ -81,7 +81,8 @@ import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 import type { W2bEnabledFeature } from './w2bFeatureSelection';
 import type { OpenSocietyW3State } from './w3StateAppliers';
-import type { W3FeatureKey } from './featureRegistry';
+import type { W3FeatureKey, W4FeatureKey } from './featureRegistry';
+import type { ScaleEnginePolicy } from './scaleEngine/policy';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
 /**
@@ -140,6 +141,16 @@ export type OpenSocietyManifest = {
    * `w3`; absent keeps every earlier manifest byte identical.
    */
   readonly enabledW3Features?: readonly W3FeatureKey[];
+  /**
+   * The W4 features a definition's `w4` clauses enable, chosen at founding only. Present only when
+   * a definition carries `w4`; absent keeps every earlier manifest byte identical.
+   */
+  readonly enabledW4Features?: readonly W4FeatureKey[];
+  /**
+   * `scale-engine-v2` (W4 block Ⅲ): the engine optimisations this town runs. Absent (every town,
+   * Wave 0 included) runs the W2a S2 engine; present or absent, logs and snapshots are identical.
+   */
+  readonly scaleEnginePolicy?: ScaleEnginePolicy;
   readonly societyKernelPolicy?: SocietyKernelPolicy;
   readonly schemaVersion: typeof OPEN_SOCIETY_SCHEMA_VERSION;
   readonly simulationId: string;

@@ -3,6 +3,7 @@ import {
   W2A_DEFINITION_NAME_TABLES,
   W2B_DEFINITION_NAME_TABLES,
   W3_DEFINITION_NAME_TABLES,
+  W4_DEFINITION_NAME_TABLES,
 } from '@aivilization/worker';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,6 +59,10 @@ const names = [
   ...W3_DEFINITION_NAME_TABLES.goods,
   ...W3_DEFINITION_NAME_TABLES.occupations,
   ...W3_DEFINITION_NAME_TABLES.places,
+  // W4 Wave 0: the golden-town v5 name tables (v4's plus the metro's new roles and places).
+  ...W4_DEFINITION_NAME_TABLES.goods,
+  ...W4_DEFINITION_NAME_TABLES.occupations,
+  ...W4_DEFINITION_NAME_TABLES.places,
 ]
   .filter((name) => name.trim().length > 0)
   .filter((name, index, all) => all.indexOf(name) === index)

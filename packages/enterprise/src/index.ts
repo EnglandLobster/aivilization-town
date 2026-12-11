@@ -27,3 +27,6 @@ export * from './employmentDirective';
 export * from './ledger/contracts';
 // W3 block Ⅰ: the ledger fold (balance sheet, income statement, insolvency inventory).
 export * from './ledger/ledger';
+
+// W4 Wave 0 contract (block Ⅱ): branches, located stock and segment accounts.
+export * from './branches/contracts';

@@ -34,6 +34,9 @@ export const TAX_BASE_KINDS = [
   'land-sale',
   'inheritance',
   'commodity-consumption',
+  // W4 Wave 0 (append-only, RFC W4 D10): a non-residential holding assessed on its latest committed
+  // price or opening registration value. The code never estimates a value.
+  'property-holding',
 ] as const;
 export type TaxBaseKind = (typeof TAX_BASE_KINDS)[number];
 
@@ -71,7 +74,15 @@ export type ConstitutionComponent = {
   readonly delegateTo?: string;
   readonly maximumTermMs?: number;
   readonly recallable?: true;
+  /**
+   * W4 Wave 0 (optional, RFC W4 D13): narrows an `institution` to one district. A district office
+   * acts only inside its district and never holds a power to tax. Absent on every W3 component.
+   */
+  readonly scope?: ConstitutionComponentScope;
 };
+
+/** The one scope field W4 adds to a constitution component (D13). */
+export type ConstitutionComponentScope = { readonly districtId: string };
 
 /** One amendment: proposal, public notice and the constitution's own vote. */
 export type ConstitutionAmendment = {
@@ -144,6 +155,8 @@ function assertComponent(component: ConstitutionComponent): void {
     throw new Error('invalid-constitution-component:identity');
   if (!(CONSTITUTION_COMPONENT_KINDS as readonly string[]).includes(component.kind))
     throw new Error('invalid-constitution-component:kind');
+  if (component.scope !== undefined && component.kind !== 'institution')
+    throw new Error('invalid-constitution-component:scope-requires-institution');
   switch (component.kind) {
     case 'office':
       if (!isArrayOf<string>(component.publicActs) || component.publicActs.length === 0)
@@ -200,6 +213,11 @@ function assertComponent(component: ConstitutionComponent): void {
         throw new Error('invalid-constitution-component:plan:kind');
       break;
     case 'institution':
+      if (
+        component.scope !== undefined &&
+        (!isRecord(component.scope) || !isName(component.scope.districtId))
+      )
+        throw new Error('invalid-constitution-component:institution:scope');
       if (!Number.isFinite(component.budget) || component.budget! < 0)
         throw new Error('invalid-constitution-component:institution:budget');
       if (!Number.isSafeInteger(component.establishment) || component.establishment! < 0)

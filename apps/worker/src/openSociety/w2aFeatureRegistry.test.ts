@@ -21,6 +21,7 @@ import {
   W2B_FEATURE_KEYS,
   W2B_FEATURE_REGISTRY,
   W3_FEATURE_KEYS,
+  W4_FEATURE_KEYS,
   W3_FEATURE_REGISTRY,
   assertFeatureRegistry,
   enabledFeatures,
@@ -42,7 +43,8 @@ describe('generalized feature registry', () => {
       W1_FEATURE_REGISTRY.length +
         W2A_FEATURE_KEYS.length +
         W2B_FEATURE_KEYS.length +
-        W3_FEATURE_KEYS.length,
+        W3_FEATURE_KEYS.length +
+        W4_FEATURE_KEYS.length,
     );
     for (const w1 of W1_FEATURE_REGISTRY) {
       const row = featureRegistration(w1.key);

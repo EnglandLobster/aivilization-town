@@ -28,6 +28,10 @@ export {
   readObservationFactsV5,
   observationFactsV5OfCommits,
   type ObservationFactsV5Result,
+  // W4 Wave 0 seam: the v6 read (strict superset of v5).
+  readObservationFactsV6,
+  observationFactsV6OfCommits,
+  type ObservationFactsV6Result,
   type ObservationFactsFormat,
   type ObservationFactsResult,
   type ObservationFactsV2Result,

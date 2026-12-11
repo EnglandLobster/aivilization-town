@@ -74,6 +74,10 @@ import { interruptFilterPolicyForTown } from './interrupts/interruptFilter';
 import { enabledW2bFeaturesOfDefinition } from './w2bFeatureSelection';
 import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW3CityWorldSlices } from './city/founding';
+import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
+import { foundW4WorldSlices } from './w4Founding';
+import { brainTierPolicyOf } from './brainTier/policy';
+import { scaleEnginePolicyOf } from './scaleEngine/policy';
 import { foundW2bWorldSlices } from './w2bFounding';
 import { foundW2aWorldSlices } from './w2aWorldFounding';
 import { countyV2FoundingSeed } from './countyV2Founding';
@@ -1230,6 +1234,11 @@ export function createOpenSocietyManifest(input: {
   world = foundW2aWorldSlices(world, definition, enabledW2aFeaturesOfDefinition(definition));
   world = foundW2bWorldSlices(world, definition);
   world = foundW3CityWorldSlices(world, definition, enabledW3FeaturesOfDefinition(definition));
+  // W4 Wave 0 seam (RFC W4 §6 S8): the one founding call point; a town without W4 keys is unchanged.
+  const enabledW4Features = enabledW4FeaturesOfDefinition(definition);
+  world = foundW4WorldSlices(world, definition, enabledW4Features);
+  const brainTiers = brainTierPolicyOf({ enabledW4Features, definition });
+  const scaleEnginePolicy = scaleEnginePolicyOf({ enabledW4Features, definition });
   const bodyPolicy = enabledPolicy(input.body, TOWN_BODY_TERMS.body);
   const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
@@ -1297,6 +1306,8 @@ export function createOpenSocietyManifest(input: {
     ...(enabledW3FeaturesOfDefinition(definition).length === 0
       ? {}
       : { enabledW3Features: enabledW3FeaturesOfDefinition(definition) }),
+    ...(enabledW4Features.length === 0 ? {} : { enabledW4Features }),
+    ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }
       : {}),
@@ -1331,6 +1342,8 @@ export function createOpenSocietyManifest(input: {
       ...(attestedReviewsPolicy ? { attestedReviews: attestedReviewsPolicy } : {}),
       ...(followPolicy ? { follow: followPolicy } : {}),
       ...(householdPolicy ? { household: householdPolicy } : {}),
+      // W4 Wave 0 seam: absent for every town until block Ⅲ fills `brainTierPolicyOf`.
+      ...(brainTiers === undefined ? {} : { brainTiers }),
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,

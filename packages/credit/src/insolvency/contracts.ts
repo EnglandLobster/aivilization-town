@@ -262,3 +262,57 @@ export function assertInsolvencyDistribution(distribution: InsolvencyDistributio
   if (Math.abs(total - distribution.realizedAmount) > 1e-9)
     throw new Error('invalid-insolvency-distribution:sum');
 }
+
+// ---------------------------------------------------------------------------------------------
+// W4 Wave 0 (append-only): `insolvency-procedure-v2` (RFC W4 §1 D8). The v1 constant above, its
+// validators and every v3 town stay byte-for-byte; v2 adds no event type, only the optional
+// `priorityVersion: 'v2'` and the `depositors` tier on the W3 distribution facts.
+// ---------------------------------------------------------------------------------------------
+
+export const INSOLVENCY_PROCEDURE_V2_VERSION = 'insolvency-procedure-v2' as const;
+export type InsolvencyProcedureV2Version = typeof INSOLVENCY_PROCEDURE_V2_VERSION;
+
+/**
+ * The v2 priority order, highest first: procedure costs, secured (collateral realised by judicial
+ * auction inside the procedure, liened real property included), wages, tax (from `TaxClaimPort`),
+ * depositors (with the subrogated insurance fund), ordinary, subordinated (insiders, bank insider
+ * loans included), then equity holders.
+ */
+export const INSOLVENCY_PRIORITY_TIERS_V2 = [
+  'procedure-costs',
+  'secured',
+  'wages',
+  'tax',
+  'depositors',
+  'ordinary',
+  'subordinated',
+  'equity',
+] as const;
+export type InsolvencyPriorityTierV2 = (typeof INSOLVENCY_PRIORITY_TIERS_V2)[number];
+
+/** Which priority order a distribution fact follows; absent on every v1 fact. */
+export type InsolvencyPriorityVersion = 'v1' | 'v2';
+
+/** `w4.insolvencyV2`: the v2 procedure's switch and its liened-property rule. */
+export type InsolvencyProcedureV2Terms = {
+  readonly version: typeof INSOLVENCY_PROCEDURE_V2_VERSION;
+  readonly tiers: readonly InsolvencyPriorityTierV2[];
+  /** True: a liened property is part of the estate and is sold inside the procedure. */
+  readonly lienedPropertyInEstate: true;
+};
+
+/** Throws `invalid-insolvency-v2-terms:<detail>`. */
+export function assertInsolvencyProcedureV2Terms(terms: InsolvencyProcedureV2Terms): void {
+  if (typeof terms !== 'object' || terms === null || Array.isArray(terms))
+    throw new Error('invalid-insolvency-v2-terms:shape');
+  if (terms.version !== INSOLVENCY_PROCEDURE_V2_VERSION)
+    throw new Error('invalid-insolvency-v2-terms:version');
+  if (
+    !Array.isArray(terms.tiers) ||
+    terms.tiers.length !== INSOLVENCY_PRIORITY_TIERS_V2.length ||
+    terms.tiers.some((tier, index) => tier !== INSOLVENCY_PRIORITY_TIERS_V2[index])
+  )
+    throw new Error('invalid-insolvency-v2-terms:tiers');
+  if (terms.lienedPropertyInEstate !== true)
+    throw new Error('invalid-insolvency-v2-terms:liened-property');
+}

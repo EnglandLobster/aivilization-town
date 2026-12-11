@@ -30,3 +30,12 @@ export * from './claims/register';
 export * from './bonds/schedule';
 export * from './mortgage/contracts';
 export * from './mortgage/ledger';
+
+// W4 Wave 0 contracts (block Ⅰ): the commercial bank ledger, the outside liquidity window, the
+// outside deposit-insurance fund, bank resolution and pledge enforcement; insolvency v2 is appended
+// to `insolvency/contracts.ts` above. Block Ⅰ adds its folds and decisions beside these.
+export * from './commercialBank/contracts';
+export * from './liquidity/contracts';
+export * from './depositInsurance/contracts';
+export * from './bankResolution/contracts';
+export * from './pledgeEnforcement/contracts';

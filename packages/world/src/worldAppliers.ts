@@ -33,6 +33,10 @@ import './w2bCommerceApplier';
 import './w3InstitutionApplier';
 import './w3PropertyApplier';
 import './w3CityApplier';
+// W4 Wave 0 seam: two empty block modules (block Ⅰ banking, block Ⅱ metro; block Ⅲ registers none).
+// Each block fills only its own module and returns `undefined` for every type outside its family.
+import './w4BankingApplier';
+import './w4MetroApplier';
 
 export {
   applyRegisteredWorldEvent,

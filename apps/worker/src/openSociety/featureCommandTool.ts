@@ -8,6 +8,7 @@
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import { tool, text } from './capabilitySchema';
 import { W3_FEATURE_OPERATIONS } from './w3OperationCatalog';
+import { W4_FEATURE_OPERATIONS } from './w4OperationCatalog';
 
 const DESCRIPTION_PREFIX =
   'Invoke an enabled versioned mechanism by operation name. The payload is the mechanism command as a JSON object; availability and permission are checked per call. Operation "list" returns every operation this town enabled, with its payload.';
@@ -29,7 +30,7 @@ export function featureCommandToolFor(enabled: readonly string[]): OpenToolDefin
 
 export type FeatureOperation = {
   readonly name: string;
-  /** The W1, W2a, W2b or W3 feature key (or commercial-freedom key) that enables this operation. */
+  /** The W1–W4 feature key (or commercial-freedom key) that enables this operation. */
   readonly feature: string;
   readonly description: string;
   /** The payload fields, as a resident writes them (W2b operations; absent: see the mechanism). */
@@ -357,6 +358,8 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   ),
   // W3 (W3.F): the three block tables, listed only where the manifest enabled their keys.
   ...W3_FEATURE_OPERATIONS,
+  // W4 (Wave 0 seam): the two block catalogs, listed only where the manifest enabled their keys.
+  ...W4_FEATURE_OPERATIONS,
 ];
 
 /** The operations a manifest's enabled W1/W2a keys expose, in registry order. */
@@ -382,11 +385,13 @@ export function manifestEnabledFeatures(manifest: {
   readonly enabledW2aFeatures?: readonly string[];
   readonly enabledW2bFeatures?: readonly string[];
   readonly enabledW3Features?: readonly string[];
+  readonly enabledW4Features?: readonly string[];
 }): readonly string[] {
   return [
     ...(manifest.enabledW1Features ?? []),
     ...(manifest.enabledW2aFeatures ?? []),
     ...(manifest.enabledW2bFeatures ?? []),
     ...(manifest.enabledW3Features ?? []),
+    ...(manifest.enabledW4Features ?? []),
   ];
 }

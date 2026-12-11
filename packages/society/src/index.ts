@@ -95,3 +95,6 @@ export * from './mastery/index';
 export * from './transit/crossDistrictTransit';
 export * from './migrantLabor';
 export * from './naturalization/index';
+
+// W4 Wave 0 contract (block Ⅱ): tiered public services (care and schooling tiers as data).
+export * from './publicServices/contracts';

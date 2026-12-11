@@ -210,6 +210,12 @@ export {
   W3_DEFINITION_NAME_TABLES,
   type W3CountyFixture,
 } from './openSociety/goldenTown/w3CountyFixture';
+export {
+  w4MetroFixture,
+  W4_METRO_FIXTURE_VERSION,
+  W4_DEFINITION_NAME_TABLES,
+  type W4MetroFixture,
+} from './openSociety/goldenTown/w4MetroFixture';
 export * from './openSociety/attributeSpaceV1';
 export {
   W1_FEATURE_REGISTRY,
@@ -230,6 +236,9 @@ export {
   type FeatureRegistration,
   type W2aFeatureKey,
   type W2bFeatureKey,
+  W4_FEATURE_KEYS,
+  W4_FEATURE_REGISTRY,
+  type W4FeatureKey,
 } from './openSociety/featureRegistry';
 export {
   ALL_FEATURE_CATALOG_FRAGMENTS,

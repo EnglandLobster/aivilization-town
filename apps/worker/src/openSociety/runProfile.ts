@@ -7,6 +7,12 @@ import {
 } from '@aivilization/content/countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
 import { countyTownV3DefinitionFor } from '@aivilization/content/countyTown2024V3';
+import {
+  METRO_V4_CANONICAL_SIZE,
+  METRO_V4_DEFAULT_SEED,
+  isMetroV4Size,
+  metroTownV4DefinitionFor,
+} from '@aivilization/content/metro2024V4';
 
 /**
  * Town profiles. After the 2026-11-06 cleanup (specs/OPEN_SOCIETY_CLEANUP_V1.md) there is one
@@ -47,6 +53,13 @@ export const COUNTY_V2B_PROFILE = 'county-v2b';
  * profiles are untouched.
  */
 export const COUNTY_V3_PROFILE = 'county-v3';
+/**
+ * `metro-town-2024-v4` as a profile (W4 Wave 0 skeleton): the five-district metro at N = 500 (or
+ * 1,000, 3,000, 10,000 with `--count`). Wave 0 mounts no W3 or W4 clause, so every W3 and W4 key is
+ * off and the metro founds as a plain town for block Ⅲ's engine load tests; W4.F publishes the
+ * canonical slice with its W3 and W4 keys on. Existing profiles are untouched.
+ */
+export const METRO_V4_PROFILE = 'metro-v4';
 const PROFILES = [
   TOWN_PROFILE,
   TOWN_INTERDEPENDENT_PROFILE,
@@ -54,6 +67,7 @@ const PROFILES = [
   COUNTY_V2_PROFILE,
   COUNTY_V2B_PROFILE,
   COUNTY_V3_PROFILE,
+  METRO_V4_PROFILE,
 ] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
@@ -386,6 +400,9 @@ export function createTownManifest(
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
   if (contactBook !== undefined && profile !== COUNTY_V2B_PROFILE)
     throw Error('contact-book-option-requires-county-v2b');
+  const metroSize = seed.count ?? METRO_V4_CANONICAL_SIZE;
+  if (profile === METRO_V4_PROFILE && !isMetroV4Size(metroSize))
+    throw Error(`metro-v4-unsupported-size:${metroSize}`);
   const countySize = (seed.count ??
     COUNTY_V2_SUPPORTED_SIZES[0]) as (typeof COUNTY_V2_SUPPORTED_SIZES)[number];
   const profileDefinition =
@@ -397,11 +414,14 @@ export function createTownManifest(
           })
         : profile === COUNTY_V3_PROFILE
           ? countyTownV3DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
-          : undefined;
+          : profile === METRO_V4_PROFILE && isMetroV4Size(metroSize)
+            ? metroTownV4DefinitionFor(metroSize, seed.seed ?? METRO_V4_DEFAULT_SEED)
+            : undefined;
   const county =
     profile === COUNTY_V2_PROFILE ||
     profile === COUNTY_V2B_PROFILE ||
-    profile === COUNTY_V3_PROFILE;
+    profile === COUNTY_V3_PROFILE ||
+    profile === METRO_V4_PROFILE;
   const manifest = createOpenSocietyManifest({
     ...seed,
     ...(profileDefinition === undefined ? {} : { definition: profileDefinition }),

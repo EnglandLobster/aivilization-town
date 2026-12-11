@@ -34,6 +34,9 @@ export const workspaceAliases = {
   '@aivilization/content/countyTown2024V3': fileURLToPath(
     new URL('packages/content/src/countyTown2024V3/index.ts', workspaceRoot),
   ),
+  '@aivilization/content/metro2024V4': fileURLToPath(
+    new URL('packages/content/src/metro2024V4/index.ts', workspaceRoot),
+  ),
   '@aivilization/content/countyTown2024V2': fileURLToPath(
     new URL('packages/content/src/countyTown2024V2/index.ts', workspaceRoot),
   ),

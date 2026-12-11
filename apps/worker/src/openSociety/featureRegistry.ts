@@ -19,7 +19,7 @@ import {
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -397,6 +397,110 @@ export const W3_FEATURE_REGISTRY = [
   w3('subscriptions-v1', 'w3.subscriptions', { catalogFragment: 'subscriptions' }),
 ] as const satisfies readonly FeatureRegistration[];
 
+/** The 12 W4 keys: W0 0, block Ⅰ 6, block Ⅱ 4, block Ⅲ 2 (RFC W4 §3). */
+export const W4_FEATURE_KEYS = [
+  'local-commercial-bank-v1',
+  'bank-liquidity-v1',
+  'deposit-insurance-v1',
+  'bank-resolution-v1',
+  'pledge-enforcement-v1',
+  'insolvency-procedure-v2',
+  'tax-collection-v1',
+  'tiered-public-services-v1',
+  'multi-branch-enterprise-v1',
+  'district-administration-v1',
+  'heterogeneous-brain-v1',
+  'scale-engine-v2',
+] as const;
+export type W4FeatureKey = (typeof W4_FEATURE_KEYS)[number];
+
+/** The block that owns each W4 key (RFC W4 §8): the file-ownership matrix follows this column. */
+export const W4_FEATURE_BLOCKS: Readonly<Record<W4FeatureKey, 'banking' | 'metro' | 'brain'>> = {
+  'local-commercial-bank-v1': 'banking',
+  'bank-liquidity-v1': 'banking',
+  'deposit-insurance-v1': 'banking',
+  'bank-resolution-v1': 'banking',
+  'pledge-enforcement-v1': 'banking',
+  'insolvency-procedure-v2': 'banking',
+  'tax-collection-v1': 'metro',
+  'tiered-public-services-v1': 'metro',
+  'multi-branch-enterprise-v1': 'metro',
+  'district-administration-v1': 'metro',
+  'heterogeneous-brain-v1': 'brain',
+  'scale-engine-v2': 'brain',
+};
+
+const w4 = (
+  key: W4FeatureKey,
+  manifestParameter: string,
+  options: {
+    readonly catalogFragment?: string;
+    readonly skillPages?: readonly string[];
+    readonly dependsOn?: readonly string[];
+  } = {},
+): FeatureRegistration => ({
+  key,
+  wave: 'w4',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers: [],
+  ...(options.catalogFragment === undefined ? {} : { catalogFragment: options.catalogFragment }),
+  skillPages: options.skillPages ?? [],
+  dependsOn: options.dependsOn ?? [],
+  enabledByDefault: false,
+});
+
+/** Every W4 row, in RFC W4 §3 order, all off. Block Ⅲ's keys add no resident-facing fragment. */
+export const W4_FEATURE_REGISTRY = [
+  w4('local-commercial-bank-v1', 'w4.bank', {
+    catalogFragment: 'localCommercialBank',
+    dependsOn: ['charter-kernel-v1', 'court-custody-v1', 'live-cadences-v1'],
+    skillPages: ['credit'],
+  }),
+  w4('bank-liquidity-v1', 'w4.liquidity', {
+    catalogFragment: 'bankLiquidity',
+    dependsOn: ['local-commercial-bank-v1', 'pledge-enforcement-v1'],
+  }),
+  w4('deposit-insurance-v1', 'w4.depositInsurance', {
+    catalogFragment: 'depositInsurance',
+    dependsOn: ['local-commercial-bank-v1'],
+  }),
+  w4('bank-resolution-v1', 'w4.bankResolution', {
+    catalogFragment: 'bankResolution',
+    dependsOn: ['local-commercial-bank-v1', 'insolvency-procedure-v2'],
+  }),
+  w4('pledge-enforcement-v1', 'w4.pledgeEnforcement', {
+    catalogFragment: 'pledgeEnforcement',
+    dependsOn: ['court-custody-v1'],
+    skillPages: ['credit'],
+  }),
+  w4('insolvency-procedure-v2', 'w4.insolvencyV2', {
+    catalogFragment: 'insolvencyProcedureV2',
+    dependsOn: ['insolvency-procedure-v1'],
+  }),
+  w4('tax-collection-v1', 'w4.tax', {
+    catalogFragment: 'taxCollection',
+    dependsOn: ['constitution-grammar-v1', 'live-cadences-v1'],
+    skillPages: ['rules'],
+  }),
+  w4('tiered-public-services-v1', 'w4.publicServices', {
+    catalogFragment: 'tieredPublicServices',
+    dependsOn: ['presence-service-v2', 'functional-districts-v1'],
+  }),
+  w4('multi-branch-enterprise-v1', 'w4.branches', {
+    catalogFragment: 'multiBranchEnterprise',
+    dependsOn: ['private-carriage-v1', 'functional-districts-v1'],
+    skillPages: ['enterprise'],
+  }),
+  w4('district-administration-v1', 'w4.districtAdmin', {
+    catalogFragment: 'districtAdministration',
+    dependsOn: ['constitution-grammar-v1', 'functional-districts-v1'],
+    skillPages: ['rules'],
+  }),
+  w4('heterogeneous-brain-v1', 'w4.brainTiers', { dependsOn: ['interrupt-filter-v1'] }),
+  w4('scale-engine-v2', 'w4.scaleEngine', { dependsOn: ['journal-group-commit-v1'] }),
+] as const satisfies readonly FeatureRegistration[];
+
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
 export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
   W1_FEATURE_REGISTRY.map((feature: W1FeatureRegistration) => ({
@@ -411,12 +515,13 @@ export const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] =
     enabledByDefault: false,
   }));
 
-/** Every feature row, W1 first, then W2a, then W2b, then W3. Registration order is stable. */
+/** Every feature row, W1 first, then W2a, W2b, W3 and W4. Registration order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...GENERALIZED_W1_FEATURE_REGISTRY,
   ...W2A_FEATURE_REGISTRY,
   ...W2B_FEATURE_REGISTRY,
   ...W3_FEATURE_REGISTRY,
+  ...W4_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

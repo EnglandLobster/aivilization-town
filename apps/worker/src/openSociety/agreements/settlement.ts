@@ -228,7 +228,7 @@ export function settleLegs(input: {
         input.manifest,
         leg.from,
         'routines.set',
-        { ...leg.spec, id: `${input.agreementId}-habit-${index + 1}` },
+        leg.spec,
         `${input.requestId}:habit-${index}`,
       );
       add(habit.effects);

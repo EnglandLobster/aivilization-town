@@ -550,9 +550,9 @@ const declarations: readonly Declaration[] = [
       'Your own offer, its withdrawal, or your own words in a case; nothing moves until the other party accepts.',
   }),
   declare('agreements.respond obligations.settle obligations.release cases.file cases.rule', {
-    ...authority('agreements', 'agreements', ['agreementEvents', 'worldEvents']),
+    ...authority('agreements', 'agreements', ['agreementEvents', 'worldEvents', 'residents']),
     changes:
-      "Accepting settles the immediate legs through the town's own commands (money, goods in person, the institution's own act) and records the rest as obligations; meeting, releasing or judging an obligation moves only the money the terms or the ruling name, up to what the payer holds.",
+      "Accepting settles the immediate legs through the town's own commands (money, goods in person, the institution's own act, a habit the accepting side takes on as their own) and records the rest as obligations; meeting, releasing or judging an obligation moves only the money the terms or the ruling name, up to what the payer holds; enforcing a security right moves only its pledged asset.",
   }),
   declare('habits.set', {
     domain: 'scheduling/routines/world',

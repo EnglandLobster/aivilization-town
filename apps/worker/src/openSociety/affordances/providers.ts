@@ -321,20 +321,28 @@ const government: AffordanceProvider = {
   },
 };
 
-/** The outside market: buy from or sell to the world beyond the town at its posted price. */
+/**
+ * The outside market: buy from or sell to the world beyond the town at its price now. A town with
+ * the outside trader (bid/ask spread) trades through it within a price bound; otherwise through the
+ * town's external market (`world.import`/`world.export` at the spot price, the handle's snapshot).
+ */
 const outside: AffordanceProvider = {
   id: 'outside-market',
   apps: {
     外地: (c) => {
       const trader = c.state.world.outsideTrader;
-      if (trader === undefined) return [];
       const agent = c.state.world.agents[c.actorId];
       const out: Affordance[] = [];
-      for (const pool of Object.values(c.state.world.marketPools)
-        .filter((entry) => entry.regionId === undefined)
-        .sort((a, b) => a.commodity.localeCompare(b.commodity, 'zh'))) {
-        if (!(getSpotPrice(pool) > 0)) continue;
-        const q = outsideQuote(pool, trader.policy);
+      const seen = new Set<string>();
+      for (const pool of Object.values(c.state.world.marketPools).sort(
+        (a, b) =>
+          a.commodity.localeCompare(b.commodity, 'zh') ||
+          (a.regionId ?? '').localeCompare(b.regionId ?? '', 'en'),
+      )) {
+        if (seen.has(pool.commodity) || !(getSpotPrice(pool) > 0)) continue;
+        seen.add(pool.commodity);
+        const spot = getSpotPrice(pool);
+        const q = trader === undefined ? { ask: spot, bid: spot } : outsideQuote(pool, trader.policy);
         const ask = centsOfYuan(q.ask);
         const bid = centsOfYuan(q.bid);
         out.push({
@@ -343,15 +351,18 @@ const outside: AffordanceProvider = {
           unitPriceCents: ask,
           label: `从外地买 ${pool.commodity}，每份约 ${yuanText(ask)}`,
           needs: 'quantity',
-          call: ({ quantity }) => ({
-            name: 'world.trade',
-            arguments: {
-              commodityName: pool.commodity,
-              quantity,
-              side: 'buy',
-              maxCurrencyIn: Math.ceil(ask * quantity * 1.02) / 100,
-            },
-          }),
+          call: ({ quantity }) =>
+            trader === undefined
+              ? { name: 'world.import', arguments: { commodityName: pool.commodity, quantity } }
+              : {
+                  name: 'world.trade',
+                  arguments: {
+                    commodityName: pool.commodity,
+                    quantity,
+                    side: 'buy',
+                    maxCurrencyIn: Math.ceil(ask * quantity * 1.02) / 100,
+                  },
+                },
         });
         const have = agent?.inventory[pool.commodity] ?? 0;
         if (have > 0)
@@ -361,15 +372,18 @@ const outside: AffordanceProvider = {
             unitPriceCents: bid,
             label: `卖给外地 ${pool.commodity}（你有 ${have}），每份约 ${yuanText(bid)}`,
             needs: 'quantity',
-            call: ({ quantity }) => ({
-              name: 'world.trade',
-              arguments: {
-                commodityName: pool.commodity,
-                quantity,
-                side: 'sell',
-                minCurrencyOut: Math.floor(bid * quantity * 0.98) / 100,
-              },
-            }),
+            call: ({ quantity }) =>
+              trader === undefined
+                ? { name: 'world.export', arguments: { commodityName: pool.commodity, quantity } }
+                : {
+                    name: 'world.trade',
+                    arguments: {
+                      commodityName: pool.commodity,
+                      quantity,
+                      side: 'sell',
+                      minCurrencyOut: Math.floor(bid * quantity * 0.98) / 100,
+                    },
+                  },
           });
       }
       return out;

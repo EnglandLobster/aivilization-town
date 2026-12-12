@@ -56,25 +56,4 @@ Cancel one of your outstanding reminders.
 Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
 ```
 
-## schedule plan
-
-```text
-town schedule plan [flags]
-Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.
---id <string> (optional) maxLength=96 Your plan ID; left out: one is made
---note <string> (required) maxLength=1000 Why you are doing this, in your own words
---steps <array> (required) repeat flag per item; an empty quoted string is one item, not an empty list minItems=1 maxItems=8 One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or the same as one command line: town travel go --target-location-id workshop. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); town production gather with forSeconds gathers and works in one step.
---request-id <id> Optional idempotency key. Reuse only for an identical retry.
-Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
-```
-
-## schedule plan-cancel
-
-```text
-town schedule plan-cancel [flags]
-Stop your current plan before its next step. Steps already carried out stay done.
---request-id <id> Optional idempotency key. Reuse only for an identical retry.
-Quote text arguments. Object flags take a single quoted JSON object. Boolean flags take true/false. Results are JSON; check ok. No actor/credential flags.
-```
-
 [能力索引](../capabilities.md) · [执行规则](../execution.md)

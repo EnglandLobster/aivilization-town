@@ -123,7 +123,7 @@ describe('routing flags', () => {
       // An A overflow keeps A's wake rules and runs B's model.
       { residentId: 'mayor', tier: 'A', model: 'mid', reason: 'reply-wake' },
     ]);
-    expect(RESIDENT_AGENT_PROMPT_VERSION).toBe('resident-agent-prompt-v19');
+    expect(RESIDENT_AGENT_PROMPT_VERSION).toBe('resident-agent-prompt-v20');
     // Without a routing the plain factory is used and nothing is recorded.
     brainRoutedDriverFactory(
       config,

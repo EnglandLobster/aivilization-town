@@ -92,7 +92,6 @@
 - `town cognition update`：在本子里写下或修改一页（自我、目标、笔记）
 - `town cognition list`：读回本子里的整页
 - `town schedule wait`：结束这次机会，等到某个时间或有事发生
-- `town schedule plan`：把几步自己的动作排成计划，依次执行
 - `town body plan`：写下一件要让身体按你的条款做完的事
 - `town body stop`：停下此刻正在做的事
 - `town routines set`：写上自己的日常安排

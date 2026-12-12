@@ -42,6 +42,8 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v18': 'ee641659afe27a9c04a6dcb5e9711628f730ff0ee987025bf1981f7da10a8325',
   // overhearing-v1 and whispers in the face-to-face line; no town revision in the wake line.
   'resident-agent-prompt-v19': 'cb248d36d33479ec939788b501daecbcd52c50a2410f30cbf0da1568a28d73cb',
+  // gen2 track ③ consolidation: schedule_plan removed from the everyday tools and the prompt.
+  'resident-agent-prompt-v20': '94fb242d6cf167f540f31e89de8c5b27320da1b7037214e84c0a6b54f6c43b85',
 };
 
 test('the static system prompt and tools are pinned to their version and snapshotted', async () => {

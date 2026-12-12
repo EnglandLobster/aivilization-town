@@ -21,8 +21,6 @@ import {
   patentFile,
   patentLicense,
   patentRead,
-  patentRule,
-  patentSue,
 } from './property/invention';
 import {
   constructionComplete,
@@ -56,8 +54,6 @@ const OPERATIONS: Readonly<
   'composite.read': compositeRead,
   'patent.file': patentFile,
   'patent.license': patentLicense,
-  'patent.sue': patentSue,
-  'patent.rule': patentRule,
   'patent.read': patentRead,
   'format.register': formatRegister,
   'franchise.agree': franchiseAgree,

@@ -248,7 +248,7 @@ export function residentStakes(
     lines.push({
       relation: 'court',
       at: c.filedAt,
-      text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${c.id}，关于 ${c.subject.id}）`,
+      text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${c.id}，关于 ${c.subject.kind === 'wrong' ? c.subject.refs.join('、') : c.subject.id}）`,
     });
   }
   const household = householdContext(state, actorId);

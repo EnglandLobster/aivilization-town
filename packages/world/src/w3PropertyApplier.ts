@@ -34,7 +34,6 @@ import {
   withPatentGrant,
   withPatentLicense,
   withPatentRoyalty,
-  withPatentSuit,
   withRegisteredComposite,
 } from '@aivilization/knowledge';
 import { constructionLedgerConserves } from '@aivilization/materials';
@@ -66,8 +65,6 @@ import type {
   ConstructionStartedPayload,
   FranchiseRoyaltyPaidPayload,
   PatentRoyaltyPaidPayload,
-  PatentSuitFiledPayload,
-  PatentSuitRuledPayload,
   W3CompositeRefusedPayload,
   W3CompositeRegisteredPayload,
   W3FormatTemplateRegisteredPayload,
@@ -227,25 +224,6 @@ export function applyW3PropertyEvent(
           p.amount,
         ),
       }));
-      return withTransaction(next, p.transaction, type);
-    }
-    case 'PatentSuitFiled': {
-      const p = payload as PatentSuitFiledPayload;
-      return update(projection, (state) => {
-        const patents = state.patents ?? emptyPatentLedger();
-        if (patents.suits[p.suit.suitId] !== undefined)
-          throw new Error(`patent-suit-duplicate:${p.suit.suitId}`);
-        return { ...state, patents: withPatentSuit(patents, p.suit) };
-      });
-    }
-    case 'PatentSuitRuled': {
-      const p = payload as PatentSuitRuledPayload;
-      const next = update(projection, (state) => {
-        const patents = state.patents ?? emptyPatentLedger();
-        if (patents.suits[p.suit.suitId]?.status !== 'filed')
-          throw new Error(`patent-suit-not-filed:${p.suit.suitId}`);
-        return { ...state, patents: withPatentSuit(patents, p.suit) };
-      });
       return withTransaction(next, p.transaction, type);
     }
     // --- formats and franchise -----------------------------------------------------------------

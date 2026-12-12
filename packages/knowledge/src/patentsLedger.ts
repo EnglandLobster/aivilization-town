@@ -1,5 +1,5 @@
 /**
- * `patents-v1` aggregate: published, time-limited exclusivity, licences and suits (RFC W3 §4 D9).
+ * `patents-v1` aggregate: published, time-limited exclusivity, and licences (RFC W3 §4 D9).
  *
  * - A registered artifact may be patented once by its registrant; the full specification is public
  *   from the grant, the term is at most the definition's ceiling and the filing fee is the
@@ -7,8 +7,8 @@
  * - On expiry a cadence moves the patent to the public domain; nothing a holder does can extend it.
  * - A licence never outlives its patent; a per-unit licence owes `units × fee`, read from
  *   committed output facts, and is paid as a balanced transfer.
- * - Infringement is physically possible: nothing here blocks a process or a sale. The holder sues
- *   with committed sales facts, and a sitting judge may award at most those sales.
+ * - Infringement is physically possible: nothing here blocks a process or a sale. The holder takes
+ *   the committed infringing runs to the town's judge as a case (agreements-v1).
  *
  * Pure decisions over committed state; no clock, randomness or I/O.
  */
@@ -40,31 +40,16 @@ export type InfringingSale = {
   readonly amount: number;
 };
 
-export type PatentSuit = {
-  readonly suitId: string;
-  readonly patentId: string;
-  readonly holderId: string;
-  readonly defendantId: string;
-  readonly sales: readonly InfringingSale[];
-  readonly filedAt: number;
-  readonly status: 'filed' | 'ruled';
-  readonly judgeId?: string;
-  readonly award?: number;
-  readonly ruledAt?: number;
-};
-
 export type PatentLedgerState = {
   readonly patents: Readonly<Record<string, PatentRecord>>;
   readonly byArtifact: Readonly<Record<string, string>>;
   readonly licenses: Readonly<Record<string, PatentLicenseRecord>>;
-  readonly suits: Readonly<Record<string, PatentSuit>>;
 };
 
 export const emptyPatentLedger = (): PatentLedgerState => ({
   patents: {},
   byArtifact: {},
   licenses: {},
-  suits: {},
 });
 
 export type PatentDecision<T> =
@@ -189,72 +174,6 @@ export function duePatentExpiries(
     );
 }
 
-/** A suit: the holder files against a defendant with committed infringing sales. */
-export function decidePatentSuit(input: {
-  readonly state: PatentLedgerState;
-  readonly suitId: string;
-  readonly patentId: string;
-  readonly holderId: string;
-  readonly defendantId: string;
-  readonly sales: readonly InfringingSale[];
-  readonly at: number;
-}): PatentDecision<PatentSuit> {
-  const record = input.state.patents[input.patentId];
-  if (record === undefined) return refuse('patent:unknown-patent');
-  if (record.grant.holderId !== input.holderId) return refuse('patent:plaintiff-not-holder');
-  if (input.holderId === input.defendantId) return refuse('patent:self-suit');
-  if (input.state.suits[input.suitId] !== undefined) return refuse('patent:duplicate-suit');
-  if (input.sales.length === 0) return refuse('patent:no-infringing-fact');
-  const licensed = Object.values(input.state.licenses).some(
-    (license) =>
-      license.patentId === input.patentId &&
-      license.licenseeId === input.defendantId &&
-      license.grantedAt + license.termMs > input.at,
-  );
-  if (licensed) return refuse('patent:defendant-licensed');
-  for (const sale of input.sales)
-    if (!isName(sale.factId) || !isAmount(sale.amount)) return refuse('patent:sale');
-  return accept({
-    suitId: input.suitId,
-    patentId: input.patentId,
-    holderId: input.holderId,
-    defendantId: input.defendantId,
-    sales: input.sales,
-    filedAt: input.at,
-    status: 'filed',
-  });
-}
-
-/** The award ceiling: the committed sales of the infringing goods the suit cites. */
-export function patentAwardCeiling(suit: PatentSuit): number {
-  return round2(suit.sales.reduce((sum, sale) => sum + sale.amount, 0));
-}
-
-/** A ruling: a sitting judge awards between zero and the ceiling; the code never sets the sum. */
-export function decidePatentRuling(input: {
-  readonly suit: PatentSuit | undefined;
-  readonly judgeId: string;
-  readonly judgeSitting: boolean;
-  readonly award: number;
-  readonly at: number;
-}): PatentDecision<PatentSuit> {
-  const { suit } = input;
-  if (suit === undefined) return refuse('patent:unknown-suit');
-  if (suit.status !== 'filed') return refuse('patent:suit-already-ruled');
-  if (!input.judgeSitting) return refuse('patent:not-a-sitting-judge');
-  if (input.judgeId === suit.holderId || input.judgeId === suit.defendantId)
-    return refuse('patent:judge-is-a-party');
-  if (!isAmount(input.award)) return refuse('patent:award');
-  if (input.award > patentAwardCeiling(suit) + 1e-9) return refuse('patent:award-above-sales');
-  return accept({
-    ...suit,
-    status: 'ruled',
-    judgeId: input.judgeId,
-    award: round2(input.award),
-    ruledAt: input.at,
-  });
-}
-
 // --- appliers over committed facts -----------------------------------------------------------
 
 export function withPatentGrant(state: PatentLedgerState, grant: PatentGrant): PatentLedgerState {
@@ -322,6 +241,3 @@ export function withPatentRoyalty(
   };
 }
 
-export function withPatentSuit(state: PatentLedgerState, suit: PatentSuit): PatentLedgerState {
-  return { ...state, suits: { ...state.suits, [suit.suitId]: suit } };
-}

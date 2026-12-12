@@ -33,8 +33,6 @@ const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   // Block Ⅱ's additive vocabulary (`w3PropertyEvents.ts`).
   'CompositeProduced',
   'PatentRoyaltyPaid',
-  'PatentSuitFiled',
-  'PatentSuitRuled',
   'FranchiseRoyaltyPaid',
   'ConstructionStarted',
   'ConstructionCompleted',
@@ -144,22 +142,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           amount: num(p['amount']),
         }),
       ];
-    case 'PatentSuitFiled':
-    case 'PatentSuitRuled': {
-      const suit = rec(p['suit']);
-      return [
-        fact({
-          kind: 'patent',
-          origin,
-          caseId: str(suit['suitId']),
-          entityId: str(suit['patentId']),
-          residentId: str(suit['defendantId']),
-          subjectId: str(suit['holderId']),
-          change: input.type === 'PatentSuitFiled' ? 'suit-filed' : 'suit-ruled',
-          amount: num(suit['award']),
-        }),
-      ];
-    }
     case 'FormatTemplateRegistered':
       return [
         fact({

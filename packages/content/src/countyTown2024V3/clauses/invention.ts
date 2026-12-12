@@ -3,7 +3,7 @@
  *
  * - Composites: at most four levels of recursion, each level keeping 80% of the intensive
  *   attributes above their floor (diminishing returns), and a 50 yuan registration fee.
- * - Patents: at most one year, a 100 yuan filing fee, suits ruled by the sitting judge.
+ * - Patents: at most one year, a 100 yuan filing fee; infringement goes to the town's judge as a case.
  * - Franchise: royalties up to 20% of committed takings, agreements up to three years.
  */
 import { deepFreeze } from '../../deepFreeze';

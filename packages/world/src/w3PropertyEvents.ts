@@ -12,7 +12,7 @@
  * Types and the event-type list only; no decision and no state lives here.
  */
 import type { AccountingTransaction } from '@aivilization/economy';
-import type { CompositeReading, FormatTemplate, PatentSuit } from '@aivilization/knowledge';
+import type { CompositeReading, FormatTemplate } from '@aivilization/knowledge';
 import type { ConstructionLedger } from '@aivilization/materials';
 import type { BuiltFloor, BuiltStockLaw, GrantableParcel } from '@aivilization/premises';
 import type {
@@ -63,15 +63,6 @@ export type PatentRoyaltyPaidPayload = {
   readonly runId: string;
   readonly transaction: AccountingTransaction;
   readonly at: number;
-};
-
-export type PatentSuitFiledPayload = {
-  readonly suit: PatentSuit;
-};
-
-export type PatentSuitRuledPayload = {
-  readonly suit: PatentSuit;
-  readonly transaction?: AccountingTransaction;
 };
 
 export type W3FormatTemplateRegisteredPayload = FormatTemplateRegisteredPayload & {
@@ -151,8 +142,6 @@ export type ConstructionCompletedPayload = {
 export const W3_PROPERTY_LOCAL_EVENT_TYPES = [
   'CompositeProduced',
   'PatentRoyaltyPaid',
-  'PatentSuitFiled',
-  'PatentSuitRuled',
   'FranchiseRoyaltyPaid',
   'ConstructionStarted',
   'ConstructionCompleted',
@@ -162,8 +151,6 @@ export type W3PropertyLocalEventType = (typeof W3_PROPERTY_LOCAL_EVENT_TYPES)[nu
 export type W3PropertyLocalPayloadByType = {
   readonly CompositeProduced: CompositeProducedPayload;
   readonly PatentRoyaltyPaid: PatentRoyaltyPaidPayload;
-  readonly PatentSuitFiled: PatentSuitFiledPayload;
-  readonly PatentSuitRuled: PatentSuitRuledPayload;
   readonly FranchiseRoyaltyPaid: FranchiseRoyaltyPaidPayload;
   readonly ConstructionStarted: ConstructionStartedPayload;
   readonly ConstructionCompleted: ConstructionCompletedPayload;

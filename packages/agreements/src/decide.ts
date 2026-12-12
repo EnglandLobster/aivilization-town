@@ -362,6 +362,12 @@ function subjectParties(
   subject: CaseSubject,
   filerId: string,
 ): { readonly respondentId: string; readonly arbitratorId?: string } | string {
+  if (subject.kind === 'wrong') {
+    if (subject.respondentId === filerId) return 'case:against-yourself';
+    if (subject.refs.length === 0 || subject.refs.length > 20 || !subject.refs.every((r) => isText(r, 200)))
+      return 'case:wrong-needs-refs';
+    return { respondentId: subject.respondentId };
+  }
   if (subject.kind === 'agreement') {
     const a = state.agreements[subject.id];
     if (a === undefined) return 'case:unknown-agreement';
@@ -423,13 +429,8 @@ export function fileCase(input: {
   if (!isText(input.claim, MAX_AGREEMENT_TEXT)) return refuse('case:claim');
   const judge = caseJudge(input);
   if (typeof judge === 'string') return refuse(judge);
-  if (
-    state.openCases.some(
-      (id) =>
-        state.cases[id]!.subject.kind === input.subject.kind &&
-        state.cases[id]!.subject.id === input.subject.id,
-    )
-  )
+  const key = subjectKey(input.subject);
+  if (state.openCases.some((id) => subjectKey(state.cases[id]!.subject) === key))
     return refuse('case:already-open-on-this-subject');
   const filed: Case = {
     id: input.id,
@@ -478,8 +479,16 @@ export function withdrawCase(input: {
   };
 }
 
+/** One open case per subject: an agreement, an obligation, or a wrong's parties and refs. */
+export function subjectKey(subject: CaseSubject): string {
+  return subject.kind === 'wrong'
+    ? `wrong:${subject.respondentId}:${subject.refs.join(',')}`
+    : `${subject.kind}:${subject.id}`;
+}
+
 /** The obligations a ruling may discharge: the subject obligation, or the subject agreement's. */
 function dischargeable(state: AgreementsState, subject: CaseSubject): ReadonlySet<string> {
+  if (subject.kind === 'wrong') return new Set();
   if (subject.kind === 'obligation') return new Set([subject.id]);
   return new Set(
     Object.values(state.obligations)

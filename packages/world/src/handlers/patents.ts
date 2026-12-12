@@ -5,14 +5,12 @@
  * term no longer than the ceiling; expiry is a cadence fact that moves the patent to the public
  * domain. Licences are voluntary two-party agreements (the consent gate runs before this); a fixed
  * fee is paid at grant, a per-unit fee with each committed production run. Nothing here blocks an
- * unlicensed run: the holder may sue with the committed infringing runs, and a sitting judge awards
- * at most their committed value. The code never fines, counts or punishes on its own.
+ * unlicensed run: the holder may take the committed infringing runs (`infringingRuns`) to the town's
+ * judge as a case (agreements-v1, a wrong). The code never fines, counts or punishes on its own.
  */
 import {
   decidePatentFiling,
   decidePatentLicense,
-  decidePatentRuling,
-  decidePatentSuit,
   duePatentExpiries,
   emptyPatentLedger,
   patentInForce,
@@ -139,86 +137,6 @@ export function infringingRuns(
     )
     .map((run) => ({ factId: run.runId, amount: run.outputValue }))
     .sort((left, right) => (left.factId < right.factId ? -1 : 1));
-}
-
-export function handlePatentSuitFile(input: {
-  readonly projection: WorldProjection;
-  readonly suitId: string;
-  readonly patentId: string;
-  readonly holderId: string;
-  readonly defendantId: string;
-  /** Cited run ids; each must be a committed infringing run of this defendant. */
-  readonly runIds: readonly string[];
-  readonly at: number;
-}): W3PropertyHandlerResult {
-  const infringing = infringingRuns(input.projection, input.patentId, input.defendantId);
-  const byId = new Map(infringing.map((sale) => [sale.factId, sale]));
-  const cited: InfringingSale[] = [];
-  for (const runId of input.runIds) {
-    const sale = byId.get(runId);
-    if (sale === undefined) return w3Refused(`patent:not-an-infringing-fact:${runId}`);
-    cited.push(sale);
-  }
-  const decision = decidePatentSuit({
-    state: patentsOf(input.projection),
-    suitId: input.suitId,
-    patentId: input.patentId,
-    holderId: input.holderId,
-    defendantId: input.defendantId,
-    sales: cited,
-    at: input.at,
-  });
-  if (!decision.accepted) return w3Refused(decision.reason);
-  return w3Accepted([{ type: 'PatentSuitFiled', payload: { suit: decision.value } }], {
-    suitId: input.suitId,
-    ceiling: round2(cited.reduce((sum, sale) => sum + sale.amount, 0)),
-  });
-}
-
-/**
- * A sitting judge's ruling. The award is paid from the defendant's balance to the holder; what the
- * defendant cannot pay stays an unpaid judgment (an ordinary claim), never minted.
- */
-export function handlePatentRuling(input: {
-  readonly projection: WorldProjection;
-  readonly suitId: string;
-  readonly judgeId: string;
-  readonly judgeSitting: boolean;
-  readonly award: number;
-  readonly at: number;
-}): W3PropertyHandlerResult {
-  const suit = patentsOf(input.projection).suits[input.suitId];
-  const decision = decidePatentRuling({
-    suit,
-    judgeId: input.judgeId,
-    judgeSitting: input.judgeSitting,
-    award: input.award,
-    at: input.at,
-  });
-  if (!decision.accepted) return w3Refused(decision.reason);
-  const ruled = decision.value;
-  const paid = round2(
-    Math.min(
-      ruled.award ?? 0,
-      Math.max(0, propertyPartyBalance(input.projection, ruled.defendantId) ?? 0),
-    ),
-  );
-  const transaction =
-    paid > 0
-      ? balancedTransaction(`${input.suitId}:award`, 'patent-infringement-award', [
-          { account: propertyPartyAccount(input.projection, ruled.defendantId), amount: -paid },
-          { account: propertyPartyAccount(input.projection, ruled.holderId), amount: paid },
-        ])
-      : undefined;
-  return w3Accepted(
-    [
-      {
-        type: 'PatentSuitRuled',
-        payload: { suit: ruled, ...(transaction === undefined ? {} : { transaction }) },
-      },
-    ],
-    { suitId: input.suitId, award: ruled.award, paid, unpaid: round2((ruled.award ?? 0) - paid) },
-  );
 }
 
 /** The expiry facts due in `(from, to]`: each patent moves to the public domain at its instant. */

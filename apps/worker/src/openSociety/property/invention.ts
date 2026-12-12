@@ -18,8 +18,6 @@ import {
   handleFranchiseSignPost,
   handlePatentFile,
   handlePatentLicense,
-  handlePatentRuling,
-  handlePatentSuitFile,
   patentsOf,
 } from '@aivilization/world';
 import {
@@ -201,45 +199,6 @@ export function patentLicense(context: FeatureOperationContext): FeatureOperatio
   return factsCommit(context, 'feature.patent-license', handled.facts, handled.data, {});
 }
 
-export function patentSue(context: FeatureOperationContext): FeatureOperationOutcome {
-  if (context.definition.w3?.patents === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['patentId'])) return refuse('patent:patentId');
-  if (!partyExists(context.state.world, p['defendantId']))
-    return refuse('patent:unknown-defendant');
-  const runIds = p['runIds'];
-  if (!Array.isArray(runIds) || runIds.length === 0 || !runIds.every(isName))
-    return refuse('patent:runIds');
-  const handled = handlePatentSuitFile({
-    projection: context.state.world,
-    suitId: idFrom(context, 'suitId', 'patent-suit'),
-    patentId: p['patentId'],
-    holderId: context.actorId,
-    defendantId: p['defendantId'],
-    runIds,
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.patent-sue', handled.facts, handled.data);
-}
-
-export function patentRule(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = context.definition.w3?.patents;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['suitId'])) return refuse('patent:suitId');
-  if (!isAmount(p['award'])) return refuse('patent:award');
-  const handled = handlePatentRuling({
-    projection: context.state.world,
-    suitId: p['suitId'],
-    judgeId: context.actorId,
-    judgeSitting: holdsOffice(context.state.world, context.actorId, terms.courtOfficeIds),
-    award: p['award'],
-    at: nowOf(context),
-  });
-  if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.patent-rule', handled.facts, handled.data);
-}
 
 /** Patents and licences are public facts (a patent publishes its full specification). */
 export function patentRead(context: FeatureOperationContext): FeatureOperationOutcome {

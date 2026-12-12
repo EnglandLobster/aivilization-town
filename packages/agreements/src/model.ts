@@ -6,8 +6,8 @@
  * On acceptance the immediate legs settle atomically (the worker's settlement port runs them as
  * the town's ordinary commands, so money and goods stay conserved) and every leg that falls due
  * later becomes an obligation. An obligation can be met, defaulted, forgiven, extended or assigned;
- * a default is a fact. A case puts an obligation or an agreement before a resident judge (the
- * town's judge, or the arbitrator both parties named), who picks remedies from a closed list that
+ * a default is a fact. A case puts an obligation, an agreement or a wrong before a resident judge
+ * (the town's judge, or the arbitrator both parties named), who picks remedies from a closed list that
  * the engine carries out.
  *
  * Amounts are integer cents inside this context; the resident boundary reads and writes yuan.
@@ -129,7 +129,14 @@ export type CaseRemedy =
   | { readonly kind: 'discharge'; readonly obligationId: string }
   | { readonly kind: 'dismiss' };
 
-export type CaseSubject = { readonly kind: 'agreement' | 'obligation'; readonly id: string };
+export type CaseSubject =
+  | { readonly kind: 'agreement' | 'obligation'; readonly id: string }
+  /**
+   * A wrong the respondent did the filer outside any agreement: a right infringed (a patent's
+   * committed infringing runs), a promise to the land broken, damage done. `refs` cite the right
+   * and the committed facts; the town's judge hears it.
+   */
+  | { readonly kind: 'wrong'; readonly respondentId: string; readonly refs: readonly string[] };
 
 export type Case = {
   readonly id: string;

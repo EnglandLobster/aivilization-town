@@ -41,6 +41,7 @@ import {
   createW3LandFundPort,
   createW3PropertyPort,
   createWorldProjection,
+  infringingRuns,
   readW3PropertyProjection,
   readW3InstitutionState,
   w3PropertyHeldMoney,
@@ -682,23 +683,11 @@ function runScript(): Script {
   expect(run.state.world.agents[P(7)]!.inventory[NOODLES]).toBe(10 - 2 + 4);
   const infringing = ok(invoke(run, P(8), 'composite.produce', { specificationId }));
   expect(infringing).toMatchObject({ infringing: true });
-  const runId = infringing['runId'] as string;
-  const suit = ok(
-    invoke(run, P(6), 'patent.sue', { patentId, defendantId: P(8), runIds: [runId] }),
-  );
-  const ceiling = suit['ceiling'] as number;
-  expect(ceiling).toBeGreaterThan(0);
-  expect(invoke(run, P(9), 'patent.rule', { suitId: suit['suitId'], award: 1 })).toMatchObject({
-    reason: 'patent:not-a-sitting-judge',
-  });
-  expect(
-    invoke(run, JUDGE, 'patent.rule', { suitId: suit['suitId'], award: ceiling + 1 }),
-  ).toMatchObject({
-    reason: 'patent:award-above-sales',
-  });
-  const ruling = ok(invoke(run, JUDGE, 'patent.rule', { suitId: suit['suitId'], award: ceiling }));
-  expect(ruling['award']).toBe(ceiling);
-  checkpoints['ruling'] = ruling;
+  // The holder's remedy is a case before the town's judge (agreements-v1): the committed run is
+  // the fact it cites.
+  expect(infringingRuns(run.state.world, patentId, P(8)).map((r) => r.factId)).toEqual([
+    infringing['runId'],
+  ]);
 
   // --- format and franchise ----------------------------------------------------------------------
   const format = ok(
@@ -842,8 +831,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
           'PatentLicensed',
           'CompositeProduced',
           'PatentRoyaltyPaid',
-          'PatentSuitFiled',
-          'PatentSuitRuled',
           'PatentExpired',
           'FormatTemplateRegistered',
           'FranchiseAgreed',
@@ -1013,8 +1000,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
       [P(1), 'composite.produce', { specificationId: 'nope' }, 'composite:unknown-specification'],
       [P(1), 'patent.file', { artifactId: 'nope' }, 'patent:unknown-artifact'],
       [P(1), 'patent.license', { patentId: 'nope' }, 'patent:unknown-patent'],
-      [P(1), 'patent.sue', { patentId: 'nope', defendantId: P(2), runIds: [] }, 'patent:runIds'],
-      [P(1), 'patent.rule', { suitId: 'nope', award: 1 }, 'patent:unknown-suit'],
       [
         P(1),
         'format.register',

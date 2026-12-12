@@ -53,8 +53,6 @@ export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
   'composite.read': 'composite-invention-v1',
   'patent.file': 'patents-v1',
   'patent.license': 'patents-v1',
-  'patent.sue': 'patents-v1',
-  'patent.rule': 'patents-v1',
   'patent.read': 'patents-v1',
   'format.register': 'franchise-v1',
   'franchise.agree': 'franchise-v1',
@@ -228,9 +226,6 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
     'Patent an artifact you registered: it becomes public and expires. {"artifactId": text, "termDays"?: number}',
   'patent.license':
     'Agree a patent licence (both sides call with the same terms). {"patentId": text, "counterpartyId": text, "termDays": number, "feeKind"?: "per-unit"|"fixed", "fee"?: number, "exclusive"?: boolean, "districtIds"?: [text]}',
-  'patent.sue':
-    'As the holder, sue over committed unlicensed production runs. {"patentId": text, "defendantId": text, "runIds": [text]}',
-  'patent.rule': 'As the sitting judge, rule on a patent suit. {"suitId": text, "award": number}',
   'patent.read': 'Read every patent, its specification and the live licences. {}',
   'format.register':
     'Register a business format of your own design. {"name": text, "venueFormat": text, "priceTable": [{"itemId": text, "price": number}], "bundleIds"?: [text]}',

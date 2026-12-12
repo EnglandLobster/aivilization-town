@@ -21,6 +21,7 @@ import {
   type AgreementLeg,
   type AgreementsState,
   type CaseRemedy,
+  type CaseSubject,
   type Decision,
 } from '@aivilization/agreements';
 import type { TownDefinition } from '@aivilization/world';
@@ -383,11 +384,21 @@ export function executeAgreementTool(input: {
       return { data: { ref, act }, effects: { agreementEvents: d.events } };
     }
     case 'cases.file': {
-      const ref = str(args, 'ref');
-      const subject =
-        agreements.obligations[ref] !== undefined
-          ? ({ kind: 'obligation', id: ref } as const)
-          : ({ kind: 'agreement', id: ref } as const);
+      const against = optional(args, 'against');
+      const cite = Array.isArray(args.cite)
+        ? args.cite.filter((c): c is string => typeof c === 'string' && c.trim() !== '')
+        : [];
+      let subject: CaseSubject;
+      if (against !== undefined) {
+        if (state.world.agents[against] === undefined) throw new ToolRefusal('case:unknown-respondent');
+        subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
+      } else {
+        const ref = str(args, 'ref');
+        subject =
+          agreements.obligations[ref] !== undefined
+            ? { kind: 'obligation', id: ref }
+            : { kind: 'agreement', id: ref };
+      }
       const d = decided(
         fileCase({
           state: agreements,

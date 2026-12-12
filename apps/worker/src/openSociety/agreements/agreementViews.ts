@@ -98,11 +98,11 @@ export function pendingRequestLines(
     const c = s.cases[id]!;
     if (c.respondentId === actorId && c.answer === undefined)
       lines.push(
-        `[${c.id}] ${name(c.filerId)}就 ${c.subject.id} 起诉你：「${clip(c.claim, 50)}」，可以答辩`,
+        `[${c.id}] ${name(c.filerId)}就 ${subjectText(c.subject)} 起诉你：「${clip(c.claim, 50)}」，可以答辩`,
       );
     else if (c.judgeId === actorId)
       lines.push(
-        `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${c.subject.id}）`,
+        `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${subjectText(c.subject)}）`,
       );
   }
   return lines;
@@ -158,6 +158,11 @@ function obligationView(o: Obligation, viewer: string, name: Names, day: number)
     ...(o.assignedFrom === undefined ? {} : { assignedFrom: o.assignedFrom.map(name) }),
   };
 }
+/** What a case is about, as a resident reads it. */
+function subjectText(subject: Case['subject']): string {
+  return subject.kind === 'wrong' ? `一件事（${subject.refs.join('、')}）` : subject.id;
+}
+
 function caseView(c: Case, name: Names, day: number) {
   return {
     ref: c.id,
@@ -165,7 +170,7 @@ function caseView(c: Case, name: Names, day: number) {
     respondent: name(c.respondentId),
     judge: name(c.judgeId),
     judgeKind: c.judgeKind === 'arbitrator' ? '约定的仲裁人' : '镇上的法官',
-    about: c.subject.id,
+    about: subjectText(c.subject),
     claim: c.claim,
     ...(c.answer === undefined ? {} : { answer: c.answer }),
     status: c.status,
@@ -242,12 +247,19 @@ export function describeRecord(
     (c.filerId === actorId || c.respondentId === actorId || c.judgeId === actorId)
   ) {
     const subject =
-      c.subject.kind === 'agreement' ? s.agreements[c.subject.id] : s.obligations[c.subject.id];
+      c.subject.kind === 'wrong'
+        ? undefined
+        : c.subject.kind === 'agreement'
+          ? s.agreements[c.subject.id]
+          : s.obligations[c.subject.id];
     return {
       ...caseView(c, name, day),
-      // The judge reads the record as written: the agreement's words and legs, or the obligation.
+      // The judge reads the record as written: the agreement's words and legs, the obligation, or
+      // for a wrong the rights and facts the filer cited.
       record:
-        subject === undefined
+        c.subject.kind === 'wrong'
+          ? { cited: c.subject.refs }
+          : subject === undefined
           ? null
           : 'legs' in subject
             ? agreementView(subject, c.filerId, name, day)

@@ -51,15 +51,14 @@ export function createPartnershipLedger(
   return { partnerships: { ...partnerships }, contributions: {}, distributions: [] };
 }
 
-/** The charter shares as integer micro-units, allocated by largest remainder deterministically. */
+/** The charter shares in whole cents, allocated by largest remainder deterministically. */
 export function partnershipShareAmounts(
   terms: PartnershipTerms,
   total: number,
 ): readonly { readonly memberId: string; readonly amount: number }[] {
   assertPartnershipTerms(terms);
   if (!isFiniteNonNegative(total)) throw new Error('invalid-partnership-distribution:total');
-  const scale = 1_000_000;
-  const units = Math.round(total * scale);
+  const units = Math.round(total);
   const members = [...terms.members].sort((left, right) =>
     left.memberId < right.memberId ? -1 : left.memberId > right.memberId ? 1 : 0,
   );
@@ -89,7 +88,7 @@ export function partnershipShareAmounts(
   }
   return floors.map((entry) => ({
     memberId: entry.memberId,
-    amount: entry.units / scale,
+    amount: entry.units,
   }));
 }
 

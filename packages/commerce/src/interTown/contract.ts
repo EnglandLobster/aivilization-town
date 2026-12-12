@@ -7,6 +7,7 @@
  * freight capacity in that direction, before its ship-by instant; afterwards the deadline cadence
  * records the default and the escrow returns. The code never matches, prices or whitelists goods.
  */
+import { roundCents } from '@aivilization/economy';
 import type {
   InterTownContract,
   InterTownContractStatus,
@@ -52,13 +53,13 @@ export function interTownEscrowCents(quantity: number, unitPriceCents: number): 
   return Number.isSafeInteger(escrow) ? escrow : undefined;
 }
 
-/** Trunk freight in cents: weight × distance × yuan per kg·km, rounded to the cent. */
+/** Trunk freight: weight × distance × cents per kg·km, rounded to the cent (half to even). */
 export function interTownFreightCents(
   weightKg: number,
   distanceKm: number,
   feePerKgKm: number,
 ): number {
-  return Math.round(weightKg * distanceKm * feePerKgKm * 100);
+  return roundCents(weightKg * distanceKm * feePerKgKm);
 }
 
 /** The first departure at or after `at` (departures are minutes after the civilization's midnight). */

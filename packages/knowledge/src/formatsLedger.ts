@@ -10,6 +10,7 @@
  *
  * Pure decisions over committed state; no clock, randomness or I/O.
  */
+import { roundCents } from '@aivilization/sim-core';
 import {
   FRANCHISE_VERSION,
   assertFormatTemplate,
@@ -44,8 +45,6 @@ export type FormatDecision<T> =
 
 const accept = <T>(value: T): FormatDecision<T> => ({ accepted: true, value });
 const refuse = <T>(reason: string): FormatDecision<T> => ({ accepted: false, reason });
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** Registers a template; the only rule is a well-formed, new template id. */
 export function decideFormatTemplate(input: {
@@ -96,7 +95,7 @@ export function franchiseActiveAt(agreement: FranchiseAgreement, at: number): bo
 /** The royalty a franchisee owes on `sales` of committed takings: `sales × bps`, to the cent. */
 export function franchiseRoyalty(agreement: FranchiseAgreement, sales: number): number {
   if (!Number.isFinite(sales) || sales < 0) throw new Error('invalid-franchise-royalty:sales');
-  return round2((sales * agreement.royaltyBps) / 10_000);
+  return roundCents((sales * agreement.royaltyBps) / 10_000);
 }
 
 export function withFormatTemplate(
@@ -137,8 +136,8 @@ export function withFranchiseRoyalty(
       ...state.agreements,
       [agreementId]: {
         ...agreement,
-        salesReported: round2(agreement.salesReported + sales),
-        royaltiesPaid: round2(agreement.royaltiesPaid + royalty),
+        salesReported: roundCents(agreement.salesReported + sales),
+        royaltiesPaid: roundCents(agreement.royaltiesPaid + royalty),
       },
     },
   };

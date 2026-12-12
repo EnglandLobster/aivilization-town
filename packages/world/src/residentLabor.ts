@@ -132,7 +132,7 @@ export function residentLaborCommit(
     enterprise,
     claimId: session.id,
     terms,
-    previouslyWithheldMicros: state.withheldMicrosBySession[session.id] ?? 0,
+    previouslyWithheldCents: state.withheldCentsBySession[session.id] ?? 0,
     pay: input.pay,
     transactionId: `${id}:pay`,
     ...(input.labor
@@ -155,7 +155,7 @@ export function residentLaborCommit(
         claimId: session.id,
         actorId: session.actorId,
         terms,
-        previousWithheldMicros: state.withheldMicrosBySession[session.id] ?? 0,
+        previousWithheldCents: state.withheldCentsBySession[session.id] ?? 0,
         payload: compensation,
         transactionId: `${id}:pay`,
         ...(input.labor
@@ -179,7 +179,7 @@ export function residentLaborCommit(
         claimId: session.id,
         claimRevision: verified.enterprise.earnedPayroll!.claims[session.id]!.revision,
         transactionId: `${id}:pay`,
-        paidMicros: verified.paidMicros,
+        paidCents: verified.paidCents,
         tax: verified.tax,
       })
     : undefined;
@@ -311,7 +311,7 @@ export function handleResidentLabor(input: {
         wageSource: offer === undefined ? 'initial-wage-regime' : 'recorded-employment-offer',
         ...(input.policies.tax ? { tax: input.policies.tax } : {}),
       });
-      if (terms.taxMicros && w.treasury === undefined) throw Error('labor-tax-treasury-required');
+      if (terms.taxCents && w.treasury === undefined) throw Error('labor-tax-treasury-required');
       const started = startResidentLabor({
         state: state.process,
         id: `${input.command.id}:labor`,

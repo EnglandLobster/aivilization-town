@@ -12,6 +12,7 @@
  *
  * Pure decisions over committed state; no clock, randomness or I/O.
  */
+import { roundCents } from '@aivilization/sim-core';
 import {
   PATENTS_VERSION,
   assertPatentGrant,
@@ -61,8 +62,6 @@ const refuse = <T>(reason: string): PatentDecision<T> => ({ accepted: false, rea
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** A patent filing: the registrant asks, pays the fee and publishes the full specification. */
 export function decidePatentFiling(input: {
@@ -143,7 +142,7 @@ export function decidePatentLicense(input: {
  */
 export function patentRoyaltyDue(license: PatentLicense, units: number): number {
   if (!Number.isFinite(units) || units < 0) throw new Error('invalid-patent-royalty:units');
-  return license.feeKind === 'per-unit' ? round2(units * license.fee) : 0;
+  return license.feeKind === 'per-unit' ? roundCents(units * license.fee) : 0;
 }
 
 /** Patents whose expiry instant falls in `(from, to]`, in expiry then id order. */
@@ -232,7 +231,7 @@ export function withPatentRoyalty(
       [licenseId]: {
         ...license,
         unitsPaid: license.unitsPaid + units,
-        royaltiesPaid: round2(license.royaltiesPaid + amount),
+        royaltiesPaid: roundCents(license.royaltiesPaid + amount),
       },
     },
   };

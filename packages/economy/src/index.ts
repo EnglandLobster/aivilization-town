@@ -1,5 +1,17 @@
 export * from './amm';
 export * from './accounting';
+// money-cents-v1 lives in sim-core so every package can read it; the economy re-exports it.
+export {
+  MONEY_UNIT,
+  allocateCents,
+  assertCents,
+  ceilCents,
+  floorCents,
+  isCents,
+  roundCents,
+  yuanForDisplay,
+  type MoneyUnit,
+} from '@aivilization/sim-core';
 export * from './boundary';
 export * from './externalTrade';
 export * from './gini';

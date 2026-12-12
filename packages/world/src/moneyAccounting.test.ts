@@ -359,7 +359,7 @@ describe('money accounting invariants', () => {
         occurredAt: 4,
         sequence: 4,
       }),
-      // transfer −151.5: day-2 settlement closes the loan (1.5 interest + 150)
+      // transfer −152: day-2 settlement closes the loan (2 interest, rounded up, + 150)
       createEventEnvelope({
         id: 'event-loan-repaid-2',
         simulationId: 'sim-1',
@@ -368,16 +368,16 @@ describe('money accounting invariants', () => {
           loanId: asLoanId('loan-1'),
           borrowerAgentId: asAgentId('agent-2'),
           settledAt: 172_800_000,
-          interestAccrued: 1.5,
-          paidAmount: 151.5,
-          interestPaid: 1.5,
+          interestAccrued: 2,
+          paidAmount: 152,
+          interestPaid: 2,
           principalPaid: 150,
           missedPayments: 0,
           status: 'repaid' as const,
           borrowerPreviousBalance: 647,
-          borrowerNextBalance: 495.5,
+          borrowerNextBalance: 495,
           bankPreviousBalance: 10_852,
-          bankNextBalance: 11_003.5,
+          bankNextBalance: 11_004,
           policyVersion: 'credit-v1',
         },
         occurredAt: 5,
@@ -387,8 +387,8 @@ describe('money accounting invariants', () => {
 
     const projection = replayEvents(initial, events, applyWorldEvent);
     expect(projection.agents['agent-1']?.balance).toBe(1);
-    expect(projection.agents['agent-2']?.balance).toBe(495.5);
-    expect(projection.bank?.balance).toBe(11_003.5);
+    expect(projection.agents['agent-2']?.balance).toBe(495);
+    expect(projection.bank?.balance).toBe(11_004);
     expect(projection.bank?.loans['loan-1']?.status).toBe('repaid');
     expect(projection.bank?.creditHistoryByAgent['agent-2']).toEqual({
       repaidCount: 1,
@@ -397,7 +397,7 @@ describe('money accounting invariants', () => {
     // Transfers only redistribute circulating balances: supply is unchanged and
     // agent balances plus the bank cash account still sum to the seed supply.
     expect(projection.moneySupply).toBe(11_500);
-    expect(sumAgentBalances(projection) + (projection.bank?.balance ?? 0)).toBeCloseTo(11_500);
+    expect(sumAgentBalances(projection) + (projection.bank?.balance ?? 0)).toBe(11_500);
   });
 
   test('external trade moves the supply against the external sector: export mints, import burns', () => {

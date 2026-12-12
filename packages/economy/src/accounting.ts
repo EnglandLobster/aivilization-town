@@ -1,3 +1,5 @@
+import { isCents } from '@aivilization/sim-core';
+
 export type EconomicAccountSector =
   | 'agent'
   | 'enterprise'
@@ -17,7 +19,10 @@ export type EconomicAccount = {
 
 export type AccountingEntry = {
   readonly account: EconomicAccount;
-  /** Signed balance delta: positive credits the account, negative debits it. */
+  /**
+   * Signed balance delta in whole cents (`money-cents-v1`): positive credits the account, negative
+   * debits it.
+   */
   readonly amount: number;
 };
 
@@ -51,7 +56,8 @@ export function createMoneyTransfer(input: {
   readonly to: EconomicAccount;
   readonly amount: number;
 }): AccountingTransaction {
-  assertPositiveFinite(input.amount, 'accounting transfer amount');
+  if (!isCents(input.amount) || input.amount <= 0)
+    throw new Error(`accounting transfer amount must be positive whole cents, got ${input.amount}`);
   return createAccountingTransaction({
     transactionId: input.transactionId,
     reason: input.reason,
@@ -73,12 +79,12 @@ export function createAccountingTransaction(input: AccountingTransaction): Accou
     throw new Error('accounting transaction requires at least two entries');
   }
   for (const entry of input.entries) {
-    if (!Number.isFinite(entry.amount) || entry.amount === 0) {
-      throw new Error('accounting entry amount must be non-zero finite');
+    if (!isCents(entry.amount) || entry.amount === 0) {
+      throw new Error(`accounting entry amount must be non-zero whole cents, got ${entry.amount}`);
     }
   }
   const total = input.entries.reduce((sum, entry) => sum + entry.amount, 0);
-  if (Math.abs(total) > 1e-9) {
+  if (total !== 0) {
     throw new Error(`accounting transaction is unbalanced by ${total}`);
   }
   return {
@@ -109,15 +115,9 @@ export function assertMoneySupplyDelta(input: {
   readonly moneySupplyDelta: number;
 }): void {
   const expected = calculateCirculatingMoneyDelta(input.transaction);
-  if (Math.abs(expected - input.moneySupplyDelta) > 1e-9) {
+  if (expected !== input.moneySupplyDelta) {
     throw new Error(
       `money supply delta ${input.moneySupplyDelta} does not match accounting transaction ${expected}`,
     );
-  }
-}
-
-function assertPositiveFinite(value: number, name: string): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new Error(`${name} must be positive finite`);
   }
 }

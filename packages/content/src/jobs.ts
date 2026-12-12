@@ -81,7 +81,7 @@ export const occupations = [
     minResidentialTier: 1,
     educationFloor: 0,
     eligibilityShare: 1.0,
-    baseWage: 250,
+    baseWage: 25_000,
     source: occupationSource,
   },
   {
@@ -90,7 +90,7 @@ export const occupations = [
     minResidentialTier: 1,
     educationFloor: 13,
     eligibilityShare: 0.9,
-    baseWage: 253,
+    baseWage: 25_300,
     source: occupationSource,
   },
   {
@@ -99,7 +99,7 @@ export const occupations = [
     minResidentialTier: 2,
     educationFloor: 0,
     eligibilityShare: 0.832,
-    baseWage: 260,
+    baseWage: 26_000,
     source: occupationSource,
   },
   {
@@ -108,7 +108,7 @@ export const occupations = [
     minResidentialTier: 2,
     educationFloor: 42,
     eligibilityShare: 0.728,
-    baseWage: 270,
+    baseWage: 27_000,
     source: occupationSource,
   },
   {
@@ -117,7 +117,7 @@ export const occupations = [
     minResidentialTier: 2,
     educationFloor: 62,
     eligibilityShare: 0.624,
-    baseWage: 275,
+    baseWage: 27_500,
     source: occupationSource,
   },
   {
@@ -126,7 +126,7 @@ export const occupations = [
     minResidentialTier: 3,
     educationFloor: 78,
     eligibilityShare: 0.56,
-    baseWage: 301,
+    baseWage: 30_100,
     source: occupationSource,
   },
   {
@@ -135,7 +135,7 @@ export const occupations = [
     minResidentialTier: 3,
     educationFloor: 104,
     eligibilityShare: 0.476,
-    baseWage: 309,
+    baseWage: 30_900,
     source: occupationSource,
   },
   {
@@ -144,7 +144,7 @@ export const occupations = [
     minResidentialTier: 4,
     educationFloor: 113,
     eligibilityShare: 0.448,
-    baseWage: 356,
+    baseWage: 35_600,
     source: occupationSource,
   },
   {
@@ -153,7 +153,7 @@ export const occupations = [
     minResidentialTier: 4,
     educationFloor: 141,
     eligibilityShare: 0.384,
-    baseWage: 366,
+    baseWage: 36_600,
     source: occupationSource,
   },
   {
@@ -162,7 +162,7 @@ export const occupations = [
     minResidentialTier: 4,
     educationFloor: 176,
     eligibilityShare: 0.32,
-    baseWage: 380,
+    baseWage: 38_000,
     source: occupationSource,
   },
   {
@@ -171,7 +171,7 @@ export const occupations = [
     minResidentialTier: 5,
     educationFloor: 207,
     eligibilityShare: 0.28,
-    baseWage: 429,
+    baseWage: 42_900,
     source: occupationSource,
   },
   {
@@ -180,7 +180,7 @@ export const occupations = [
     minResidentialTier: 5,
     educationFloor: 237,
     eligibilityShare: 0.245,
-    baseWage: 444,
+    baseWage: 44_400,
     source: occupationSource,
   },
   {
@@ -189,7 +189,7 @@ export const occupations = [
     minResidentialTier: 5,
     educationFloor: 273,
     eligibilityShare: 0.21,
-    baseWage: 463,
+    baseWage: 46_300,
     source: occupationSource,
   },
   {
@@ -198,7 +198,7 @@ export const occupations = [
     minResidentialTier: 5,
     educationFloor: 319,
     eligibilityShare: 0.175,
-    baseWage: 489,
+    baseWage: 48_900,
     source: occupationSource,
   },
   {
@@ -207,7 +207,7 @@ export const occupations = [
     minResidentialTier: 6,
     educationFloor: 357,
     eligibilityShare: 0.15,
-    baseWage: 734,
+    baseWage: 73_400,
     source: occupationSource,
   },
   {
@@ -216,7 +216,7 @@ export const occupations = [
     minResidentialTier: 6,
     educationFloor: 421,
     eligibilityShare: 0.12,
-    baseWage: 961,
+    baseWage: 96_100,
     source: occupationSource,
   },
   {
@@ -225,7 +225,7 @@ export const occupations = [
     minResidentialTier: 6,
     educationFloor: 604,
     eligibilityShare: 0.065,
-    baseWage: 1411,
+    baseWage: 141_100,
     source: occupationSource,
   },
 ] as const satisfies readonly V0OccupationRow[];

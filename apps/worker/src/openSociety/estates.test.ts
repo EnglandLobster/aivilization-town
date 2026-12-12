@@ -365,9 +365,9 @@ test('what was open with the dead closes by its rule; debts are paid first; the 
   const claim = Object.values(t.w.enterprises.cfirm!.earnedPayroll!.claims).find(
     (x) => x.actorId === a,
   )!;
-  expect(claim.paidMicros).toBeGreaterThan(0);
-  expect(claim.writtenOffMicros).toBeGreaterThan(0);
-  expect(claim.paidMicros + claim.writtenOffMicros!).toBe(claim.earnedMicros);
+  expect(claim.paidCents).toBeGreaterThan(0);
+  expect(claim.writtenOffCents).toBeGreaterThan(0);
+  expect(claim.paidCents + claim.writtenOffCents!).toBe(claim.earnedCents);
   expect(t.w.enterprises.cfirm!.wageArrears).toBe(0);
   expect(payload.losses).toContainEqual(
     expect.objectContaining({ kind: 'earned-wage', creditor: a, debtor: 'cfirm' }),

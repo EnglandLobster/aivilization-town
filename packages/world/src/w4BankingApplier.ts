@@ -220,7 +220,7 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
       };
       const next = writeW4BankingState(projection, withBank(state, bank));
       if (p.transaction === undefined)
-        return { ...next, moneySupply: next.moneySupply + p.paidInCapitalCents / 100 };
+        return { ...next, moneySupply: next.moneySupply + p.paidInCapitalCents };
       return applyW4BankingTransfer(next, p.transaction, type);
     }
     case 'BankDepositAccountOpened': {
@@ -611,7 +611,7 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
         ? next
         : settleFiscalTaxClaims(
             next,
-            taxLines.map((line) => ({ claimId: line.claimId, amount: line.amountCents / 100 })),
+            taxLines.map((line) => ({ claimId: line.claimId, amount: line.amountCents })),
             p.at,
           );
     }

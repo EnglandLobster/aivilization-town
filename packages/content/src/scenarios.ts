@@ -788,16 +788,16 @@ export const aivilizationSurvivalTimePolicyDefaults = {
     policyVersion: RESIDENTIAL_UPKEEP_POLICY_VERSION,
     costs: [
       { residentialTier: 1, currencyCostPerHour: 0, source: survivalTimePolicySource },
-      { residentialTier: 2, currencyCostPerHour: 20, source: survivalTimePolicySource },
-      { residentialTier: 3, currencyCostPerHour: 40, source: survivalTimePolicySource },
-      { residentialTier: 4, currencyCostPerHour: 80, source: survivalTimePolicySource },
-      { residentialTier: 5, currencyCostPerHour: 160, source: survivalTimePolicySource },
-      { residentialTier: 6, currencyCostPerHour: 320, source: survivalTimePolicySource },
+      { residentialTier: 2, currencyCostPerHour: 2000, source: survivalTimePolicySource },
+      { residentialTier: 3, currencyCostPerHour: 4000, source: survivalTimePolicySource },
+      { residentialTier: 4, currencyCostPerHour: 8000, source: survivalTimePolicySource },
+      { residentialTier: 5, currencyCostPerHour: 16_000, source: survivalTimePolicySource },
+      { residentialTier: 6, currencyCostPerHour: 32_000, source: survivalTimePolicySource },
     ],
     // Roughly three days of unpaid upkeep force a one-tier downgrade.
     arrearsDowngradeThresholdHours: 72,
     // Full land value pressure adds roughly a mid-tier upkeep rate on top.
-    landValueCoefficientPerHour: 1,
+    landValueCoefficientPerHour: 100,
   },
   landValue: {
     policyVersion: LAND_VALUE_POLICY_VERSION,
@@ -830,10 +830,10 @@ export const TOWN_GOVERNANCE_POLICY_VERSION = 'town-governance-v1';
 export const aivilizationTownGovernancePolicyDefaults = {
   policyVersion: TOWN_GOVERNANCE_POLICY_VERSION,
   allowedBudgetServices: ['education', 'healthcare', 'infrastructure'],
-  maximumAllocationPerCadence: 1_000_000,
-  maximumTreasuryReserve: 1_000_000_000,
-  maximumSubsidyBalanceFloor: 1_000_000,
-  maximumSubsidyPerCadence: 1_000_000,
+  maximumAllocationPerCadence: 100_000_000,
+  maximumTreasuryReserve: 100_000_000_000,
+  maximumSubsidyBalanceFloor: 100_000_000,
+  maximumSubsidyPerCadence: 100_000_000,
   source: townGovernancePolicySource,
 } as const satisfies ScenarioTownGovernancePolicyConfig;
 
@@ -842,12 +842,12 @@ export const aivilizationTownServiceQualityPolicyDefaults = {
   cadenceMs: 3_600_000,
   services: {
     education: {
-      requiredFundingPerCadence: 10,
+      requiredFundingPerCadence: 1000,
       pressureStartsAtOccupancyRatio: 0.75,
       qualityAtFullOccupancy: 0.5,
     },
     healthcare: {
-      requiredFundingPerCadence: 10,
+      requiredFundingPerCadence: 1000,
       pressureStartsAtOccupancyRatio: 0.75,
       qualityAtFullOccupancy: 0.5,
     },
@@ -1067,7 +1067,7 @@ export const aivilizationTownLifecyclePolicyDefaults = {
   maxLifespanDays: 130,
   illnessDeathHealthThreshold: 30,
   illnessDeathProbabilityPerSettlementScale: 20,
-  pensionPerHour: 1,
+  pensionPerHour: 100,
   // One simulation day: aging/retirement/pension/death replay day by day even
   // inside a merged multi-day advance (probabilistic + stateful effects must
   // not be merged across cadences).
@@ -1166,7 +1166,7 @@ export const aivilizationTownDiscoursePolicyDefaults = {
 
 export const aivilizationHealthcarePolicyDefaults = {
   seeDoctorTreatmentCost: {
-    currencyCostPerSecond: 0.02,
+    currencyCostPerSecond: 2,
     source: healthcarePolicySource,
   },
 } as const satisfies ScenarioHealthcarePolicyDefaults;
@@ -1195,7 +1195,7 @@ export const aivilizationEducationSystemPolicyDefaults = {
   enabled: true,
   levelScoreThresholds: [20, 70, 180, 320, 450],
   compulsoryLevels: [1, 2],
-  levelTuitionPerHour: { 0: 20, 1: 20, 2: 20, 3: 25, 4: 30, 5: 40 },
+  levelTuitionPerHour: { 0: 2_000, 1: 2_000, 2: 2_000, 3: 2_500, 4: 3_000, 5: 4_000 },
   employedStudyEfficiencyRatio: 0.3,
   examCycleDurationMs: 86_400_000,
   admissionQuotaByLevel: { 3: 0.5, 4: 0.25, 5: 0.1 },
@@ -1211,7 +1211,7 @@ export const aivilizationEducationSystemPolicyDefaults = {
 export const aivilizationEducationPolicyDefaults = {
   studyInvestment: {
     policyVersion: 'education-investment-v1',
-    currencyCostPerHour: 20,
+    currencyCostPerHour: 2000,
     inventoryCostsPerHour: {},
     source: educationInvestmentPolicySource,
   },
@@ -1348,8 +1348,8 @@ export const aivilizationTaxPolicyDefaults = {
   neutralRate: 0.1,
   incomeTaxBrackets: [
     // 低档工资免税（起征点）
-    { upToAmount: 300, rate: 0 },
-    { upToAmount: 800, rate: 0.08 },
+    { upToAmount: 30_000, rate: 0 },
+    { upToAmount: 80_000, rate: 0.08 },
     { upToAmount: null, rate: 0.12 },
   ],
   tradeTaxRate: 0.05,
@@ -1369,7 +1369,7 @@ export const LIFESTYLE_POLICY_VERSION = 'lifestyle-v1';
  */
 export const aivilizationLifestylePolicyDefaults = {
   policyVersion: LIFESTYLE_POLICY_VERSION,
-  netWorthBoundaries: [500, 2000, 10000],
+  netWorthBoundaries: [50_000, 200_000, 1_000_000],
   strugglingNonSurvivalSpendCapRatio: 0.3,
   // Manifest-visible modulation range for the wellbeing spend-cap interlock;
   // the final ratio is clamped to [0, 1] inside the evaluator.
@@ -1399,7 +1399,7 @@ export const aivilizationCreditPolicyDefaults = {
   reserveRatio: 0.2,
   maxLoansPerAgent: 1,
   graceMissedPayments: 3,
-  baseLoanLimit: 5000,
+  baseLoanLimit: 500_000,
   creditLimitRepaidBonusRatio: 0.2,
   creditLimitDefaultPenaltyRatio: 0.5,
   creditLimitMinMultiplier: 0.1,

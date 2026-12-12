@@ -23,7 +23,7 @@ export type ResidentLaborWorldState = {
   readonly configuration: ResidentLaborConfiguration;
   readonly process: ResidentLaborState;
   readonly termsBySession: Readonly<Record<string, ResidentLaborTerms>>;
-  readonly withheldMicrosBySession: Readonly<Record<string, number>>;
+  readonly withheldCentsBySession: Readonly<Record<string, number>>;
 };
 export type ResidentLaborEnabledPayload = {
   readonly configuration: ResidentLaborConfiguration;
@@ -41,6 +41,6 @@ export type ResidentLaborPayload = {
   readonly labor?: ResidentLaborEvent;
   readonly terms?: ResidentLaborTerms;
   readonly payroll: readonly EarnedPayrollEvent[];
-  readonly withheldMicros: number;
+  readonly withheldCents: number;
   readonly transactions: readonly AccountingTransaction[];
 };

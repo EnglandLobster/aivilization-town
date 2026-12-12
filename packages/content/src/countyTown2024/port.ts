@@ -10,8 +10,8 @@ import { deepFreeze } from '../deepFreeze';
 import { COUNTY_GOOD_SPECS } from './catalog';
 
 export const COUNTY_PORT_DISTANCE_KM = 35;
-/** Yuan per kilogram-kilometre; a county haul is about 1.5 yuan per tonne-km once loaded. */
-export const COUNTY_FREIGHT_PER_KG_KM = 0.0012;
+/** Cents per kilogram-kilometre; a county haul is about 1.5 yuan per tonne-km once loaded. */
+export const COUNTY_FREIGHT_PER_KG_KM = 0.12;
 export const COUNTY_PORT_IMPORT_MARKUP = 0.12;
 export const COUNTY_PORT_EXPORT_DISCOUNT = 0.12;
 
@@ -23,7 +23,7 @@ function portGood(spec: (typeof COUNTY_GOOD_SPECS)[number]): PortGoodTerms {
       referencePrice: spec.referencePrice,
       meanReversion: 0.15,
       volatility: 0.02,
-      min: Math.max(0.01, spec.referencePrice * 0.5),
+      min: Math.max(1, spec.referencePrice * 0.5),
       max: spec.referencePrice * 2,
     },
     importMarkup: COUNTY_PORT_IMPORT_MARKUP,

@@ -10,11 +10,11 @@ import {
 } from '../residentExitCapture';
 export function residentExitFixture() {
   const base = createWorldProjection({
-    moneySupply: 25.12345678,
+    moneySupply: 2_512,
     agents: [
       {
         agentId: asAgentId('a'),
-        balance: 25.12345678,
+        balance: 2_512,
         inventory: { Bread: 2.5, Wood: 0 },
         locationId: null,
         job: null,

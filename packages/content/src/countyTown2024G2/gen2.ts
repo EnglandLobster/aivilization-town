@@ -185,7 +185,7 @@ export const GEN2_CLAUSES: Gen2Terms = {
     defaultProposalHours: 24,
     maxProposalHours: 24 * 14,
     defaultGraceHours: 24,
-    filingFee: 20,
+    filingFee: 2000,
     remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
     templates: GEN2_AGREEMENT_TEMPLATES,
   },

@@ -25,7 +25,7 @@ type Payment = {
   readonly claimId: string;
   readonly claimRevision: number;
   readonly transactionId: string;
-  readonly paidMicros: number;
+  readonly paidCents: number;
   readonly tax: number;
 };
 /** Only after the original enterprise payroll and cumulative tax proof have been verified.
@@ -35,10 +35,7 @@ function facts(w: WorldProjection, p: Payment) {
   const account = residentPhysicalFinancialAccount(w, p.actorId);
   if (w.agents[p.actorId] || !exit || account?.kind !== 'estate-custody')
     throw Error('earned-wage-preserved-exit-required');
-  if (
-    ![p.paidMicros, p.tax].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-    p.tax > p.paidMicros
-  )
+  if (![p.paidCents, p.tax].every((n) => Number.isSafeInteger(n) && n >= 0) || p.tax > p.paidCents)
     throw Error('invalid-earned-wage-estate-allocation');
   const source: EstateCashSourceReference = {
     context: 'earned-wages',
@@ -53,21 +50,21 @@ function facts(w: WorldProjection, p: Payment) {
     suffix: string,
     from: ReturnType<typeof economicAccount>,
     to: ReturnType<typeof economicAccount>,
-    micros: number,
+    cents: number,
   ) =>
     createMoneyTransfer({
       transactionId: `${p.transactionId}:${suffix}`,
       reason: EARNED_WAGE_ESTATE_VERSION,
       from,
       to,
-      amount: micros / 1e6,
+      amount: cents,
     });
-  const net = p.paidMicros - p.tax;
+  const net = p.paidCents - p.tax;
   const transactions =
     net === 0
       ? []
       : [
-          transfer('gross', economicAccount('enterprise', p.enterpriseId), clearing, p.paidMicros),
+          transfer('gross', economicAccount('enterprise', p.enterpriseId), clearing, p.paidCents),
           transfer('net', clearing, economicAccount('agent', p.actorId), net),
           ...(p.tax
             ? [transfer('tax', clearing, economicAccount('treasury', 'public-treasury'), p.tax)]

@@ -18,7 +18,7 @@ export const PUBLIC_UTILITY_RATIONING_VERSION = 'public-utility-rationing-v1' as
 export const PUBLIC_UTILITY_BOUNDS = {
   version: 'public-utility-bounds-v1',
   maximumItems: 64,
-  maximumPrice: 1_000_000_000,
+  maximumPrice: 100_000_000_000,
   maximumPeriodDays: 366,
 } as const;
 

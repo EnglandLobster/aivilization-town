@@ -12,6 +12,7 @@
  *   home is always admitted.
  * - `civPopulationFailures` / `journeyCashFailures`: the CV4 checks, numbers in, named failures out.
  */
+import { roundCents } from '@aivilization/economy';
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import type { CivConservationFailure } from '@aivilization/economy';
 import type {
@@ -64,9 +65,9 @@ export function decideDeparture(facts: DepartureFacts): DepartureDecision {
   return { ok: true };
 }
 
-/** The fare to the outside carrier, in cents (yuan per km × km, rounded to the cent). */
+/** The fare to the outside carrier: cents per km × km, rounded to the cent (half to even). */
 export function migrationFareCents(distanceKm: number, farePerKm: number): number {
-  return Math.round(distanceKm * farePerKm * 100);
+  return roundCents(distanceKm * farePerKm);
 }
 
 /**

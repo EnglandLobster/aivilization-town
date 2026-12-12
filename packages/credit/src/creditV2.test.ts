@@ -258,7 +258,7 @@ describe('credit-v2 closes the default loop', () => {
       missedPayments: 0,
       status: 'active',
     });
-    const due = 5000 / 30 + 50;
+    const due = Math.round(5000 / 30) + 50;
     expect(day1[0]?.type === 'LoanInstallmentCollected' && day1[0].depositSetOff).toBeCloseTo(
       due,
       9,
@@ -608,10 +608,10 @@ describe('E-07: deposit interest on time-weighted balance', () => {
         events[0]?.type === 'TimeWeightedDepositInterestPaid'
           ? events[0].settlements[0]?.amount
           : NaN;
-      expect(paid).toBeCloseTo(oneMs, 15);
+      // money-cents-v1: interest the bank pays rounds down to the cent; a millisecond earns none.
+      expect(paid).toBe(Math.floor(oneMs));
     }
-    expect(town.wallet(saver) - 100_000).toBeCloseTo(2 * oneMs, 9);
-    expect(town.wallet(saver) - 100_000).toBeLessThan(0.00001);
+    expect(town.wallet(saver)).toBe(100_000);
     // The closed, empty period is dropped.
     expect(town.mustBank().depositAccrual).toEqual({});
   });

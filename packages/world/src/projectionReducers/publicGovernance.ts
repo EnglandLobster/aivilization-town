@@ -1,3 +1,4 @@
+import { floorCents } from '@aivilization/economy';
 import { applyPremisesProjection } from './premises';
 import type { PrincipalCollectivePort } from '../principalCollectivePort';
 import { applyMaterialsProjection } from './materials';
@@ -173,7 +174,7 @@ export function applyResidentPublicGovernanceProjection(
         );
         if (officePaymentBenefitsHolder(pending.holderId, pending.action.recipient, context))
           throw Error('public-office-notice-beneficiary-mismatch');
-        const cap = Math.round(checks.maxDailyPayShare * Math.max(0, context.treasury) * 100) / 100;
+        const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
         if (officePaidWithinDay(office, pending.officeId, first.at) + pending.action.amount > cap)
           throw Error('public-office-notice-daily-limit');
       }

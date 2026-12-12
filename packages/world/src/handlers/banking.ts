@@ -57,6 +57,7 @@ import {
   type AccountingTransaction,
   type EconomicAccount,
 } from '@aivilization/economy';
+import { isCents } from '@aivilization/sim-core';
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { charterProjectionOf } from '../gApplier';
@@ -175,12 +176,12 @@ export function commercialBankOf(
   return readW4BankingState(projection)?.banks[bankId];
 }
 
-/** Money every commercial bank vault holds, in yuan (part of the money supply, BC1). */
+/** Money every commercial bank vault holds, in cents (part of the money supply, BC1). */
 export function w4BankingHeldMoney(projection: WorldProjection): number {
   const banks = readW4BankingState(projection)?.banks ?? {};
   let cents = 0;
   for (const bank of Object.values(banks)) cents += bank.reservesCents;
-  return cents / 100;
+  return cents;
 }
 
 /**
@@ -190,13 +191,13 @@ export function w4BankingHeldMoney(projection: WorldProjection): number {
 export function commercialBankReservesDelta(
   projection: WorldProjection,
   bankId: string,
-  amountYuan: number,
+  amountCents: number,
   eventType: string,
 ): WorldProjection {
   const state = w4BankingStateOf(projection);
   const bank = state.banks[bankId];
   if (bank === undefined) throw new Error(`w4-bank-unknown-vault:${eventType}:${bankId}`);
-  const reservesCents = bank.reservesCents + cents(amountYuan);
+  const reservesCents = bank.reservesCents + amountCents;
   if (reservesCents < 0) throw new Error(`w4-bank-vault-overdrawn:${eventType}:${bankId}`);
   return writeW4BankingState(projection, withBank(state, { ...bank, reservesCents }));
 }
@@ -210,15 +211,15 @@ export function commercialBankBondDelta(
   projection: WorldProjection,
   bankId: string,
   claimId: string,
-  amountYuan: number,
+  amountCents: number,
   eventType: string,
 ): WorldProjection {
   const state = w4BankingStateOf(projection);
   const bank = state.banks[bankId];
   if (bank === undefined) throw new Error(`w4-bank-unknown-bond-holder:${eventType}:${bankId}`);
   const current = bank.ledger.bonds[claimId];
-  if (current === undefined && amountYuan < 0) return projection;
-  const faceCents = (current?.faceCents ?? 0) + cents(amountYuan);
+  if (current === undefined && amountCents < 0) return projection;
+  const faceCents = (current?.faceCents ?? 0) + amountCents;
   if (faceCents < 0) throw new Error(`w4-bank-bond-overdrawn:${eventType}:${claimId}`);
   const bonds = { ...bank.ledger.bonds };
   if (faceCents === 0) delete bonds[claimId];
@@ -230,7 +231,7 @@ export function commercialBankBondDelta(
 }
 
 /**
- * W4.F: whether a commercial bank may subscribe a municipal bond for `amountYuan` now: an officer
+ * W4.F: whether a commercial bank may subscribe a municipal bond for `amountCents` now: an officer
  * with `bank.liquidity`, an active bank outside resolution, whole cents, the vault pays, and BC3
  * after the bond (reserve floor; bonds carry the definition's risk weight). Undefined = allowed.
  */
@@ -240,7 +241,7 @@ export function commercialBankBondRefusal(
     readonly bankId: string;
     readonly actorId: string;
     readonly claimId: string;
-    readonly amountYuan: number;
+    readonly amountCents: number;
     readonly regulator: BankRegulatorTerms | undefined;
   },
 ): string | undefined {
@@ -249,8 +250,8 @@ export function commercialBankBondRefusal(
   if (input.regulator === undefined) return 'bank:no-regulator';
   if (!bankOfficerMay(projection, input.bankId, input.actorId, 'bank.liquidity'))
     return 'bank:grant-suspended';
-  const amountCents = cents(input.amountYuan);
-  if (Math.abs(amountCents - input.amountYuan * 100) > 1e-6) return 'bank:whole-cents';
+  const amountCents = input.amountCents;
+  if (!isCents(amountCents)) return 'bank:whole-cents';
   if (amountCents > checked.bank.reservesCents) return 'bank:insufficient-reserves';
   const current = checked.bank.ledger.bonds[input.claimId]?.faceCents ?? 0;
   const ledgerAfter: CommercialBankLedger = {
@@ -294,9 +295,7 @@ export const outsideAccount = (accountId: string): EconomicAccount => ({
   sector: 'external',
 });
 
-const cents = (yuan: number): number => Math.round(yuan * 100);
-
-/** One balanced transaction in cents (divided by 100 at the transaction, D2); zero lines dropped. */
+/** One balanced transaction in cents; zero lines dropped. */
 export function centsTransaction(
   transactionId: string,
   reason: string,
@@ -315,7 +314,7 @@ export function centsTransaction(
   return createAccountingTransaction({
     transactionId,
     reason,
-    entries: kept.map((line) => ({ account: line.account, amount: line.cents / 100 })),
+    entries: kept.map((line) => ({ account: line.account, amount: line.cents })),
   });
 }
 
@@ -347,21 +346,21 @@ export function applyW4BankingTransfer(
       const state = w4BankingStateOf(next);
       const bank = state.banks[ownerId];
       if (bank === undefined) throw new Error(`w4-bank-unknown-vault:${eventType}:${ownerId}`);
-      const reservesCents = bank.reservesCents + cents(entry.amount);
+      const reservesCents = bank.reservesCents + entry.amount;
       if (reservesCents < 0) throw new Error(`w4-bank-vault-overdrawn:${eventType}:${ownerId}`);
       next = writeW4BankingState(next, withBank(state, { ...bank, reservesCents }));
       continue;
     }
     if (sector === 'treasury') {
       const treasury = (next.treasury ?? 0) + entry.amount;
-      if (treasury < -1e-9) throw new Error(`w4-bank-treasury-overdrawn:${eventType}`);
+      if (treasury < 0) throw new Error(`w4-bank-treasury-overdrawn:${eventType}`);
       next = { ...next, treasury };
       continue;
     }
     if (sector === 'agent') {
       const agent = next.agents[ownerId];
       if (agent === undefined) throw new Error(`w4-bank-unknown-agent:${eventType}:${ownerId}`);
-      if (agent.balance + entry.amount < -1e-9)
+      if (agent.balance + entry.amount < 0)
         throw new Error(`w4-bank-agent-overdrawn:${eventType}:${ownerId}`);
       next = {
         ...next,
@@ -376,7 +375,7 @@ export function applyW4BankingTransfer(
       const enterprise = next.enterprises[ownerId];
       if (enterprise === undefined)
         throw new Error(`w4-bank-unknown-enterprise:${eventType}:${ownerId}`);
-      if (enterprise.balance + entry.amount < -1e-9)
+      if (enterprise.balance + entry.amount < 0)
         throw new Error(`w4-bank-enterprise-overdrawn:${eventType}:${ownerId}`);
       next = {
         ...next,
@@ -389,14 +388,14 @@ export function applyW4BankingTransfer(
     }
     throw new Error(`w4-bank-unsupported-sector:${eventType}:${sector}`);
   }
-  return Math.abs(delta) < 1e-12 ? next : { ...next, moneySupply: next.moneySupply + delta };
+  return delta === 0 ? next : { ...next, moneySupply: next.moneySupply + delta };
 }
 
 // --- reading helpers ---------------------------------------------------------------------------
 
 /** A party's cash in cents (residents, enterprises, the treasury). */
 export function cashCentsOf(projection: WorldProjection, partyId: string): number {
-  return Math.floor(partyBalance(projection, partyId) * 100 + 1e-6);
+  return partyBalance(projection, partyId);
 }
 
 /** The demand account a holder keeps at a bank, if opened. */
@@ -1030,7 +1029,7 @@ export function handleBankLoanAcceptCommand(input: {
       lienId: bankMortgageLienId(loan.loanId),
       kind: 'mortgage',
       holderId: bank.bankId,
-      amount: loan.principalCents / 100,
+      amount: loan.principalCents,
       at,
     });
   return accepted(builder, {

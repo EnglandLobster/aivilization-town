@@ -54,7 +54,7 @@ const LABOR: Tables = [
     'residentLabor',
     session([
       ['termsBySession', 'sessions'],
-      ['withheldMicrosBySession', 'sessions'],
+      ['withheldCentsBySession', 'sessions'],
     ]),
   ],
 ];

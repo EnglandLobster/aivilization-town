@@ -128,8 +128,8 @@ describe('W4.F tax observation and fiscal claim settlement', () => {
       base: 'property-holding' as const,
       period: '2024-01',
       valueFactId: 'opening-registration:h',
-      baseValue: 100_000,
-      amount: 70,
+      baseValue: 10_000_000,
+      amount: 7_000,
       dueAt: 10 * DAY,
     };
     const projection = writeW4MetroState(base(), {
@@ -137,7 +137,7 @@ describe('W4.F tax observation and fiscal claim settlement', () => {
         ...EMPTY_FISCAL_LEDGER,
         firstIndex: 0,
         assessments: { 'a-1': assessment },
-        arrears: { 'a-1': 70 },
+        arrears: { 'a-1': 7_000 },
       },
     });
     expect(outstandingArrears(readW4MetroState(projection)!.fiscal!, 'chain')).toEqual([
@@ -149,15 +149,15 @@ describe('W4.F tax observation and fiscal claim settlement', () => {
     const settled = settleFiscalTaxClaims(
       projection,
       [
-        { claimId: 'tax-claim:a-1', amount: 70 },
-        { claimId: 'tax-claim:missing', amount: 5 },
-        { claimId: 'wages:x', amount: 5 },
+        { claimId: 'tax-claim:a-1', amount: 7_000 },
+        { claimId: 'tax-claim:missing', amount: 500 },
+        { claimId: 'wages:x', amount: 500 },
       ],
       40 * DAY,
     );
     const ledger = readW4MetroState(settled)!.fiscal!;
     expect(outstandingArrears(ledger, 'chain')).toEqual([]);
-    expect(ledger.revenueByMonth['2024-02']).toEqual({ 'property-holding': 70 });
+    expect(ledger.revenueByMonth['2024-02']).toEqual({ 'property-holding': 7_000 });
     // Without a ledger the helper is the identity.
     expect(settleFiscalTaxClaims(base(), [{ claimId: 'tax-claim:a-1', amount: 1 }], 0)).toEqual(
       base(),
@@ -189,8 +189,8 @@ describe('W4.F a commercial bank vault as a W3 party (municipal bonds)', () => {
     expect(partyAccount(projection, 'bank:bank-a')).toEqual(economicAccount('bank', 'bank-a'));
     expect(() => partyAccount(projection, 'bank:nobody')).toThrow('w3-unknown-party');
     // Subscribe 400 yuan: reserves become a bond (equity unchanged).
-    projection = commercialBankReservesDelta(projection, 'bank-a', -400, 'test');
-    projection = commercialBankBondDelta(projection, 'bank-a', 'claim-1', 400, 'test');
+    projection = commercialBankReservesDelta(projection, 'bank-a', -40_000, 'test');
+    projection = commercialBankBondDelta(projection, 'bank-a', 'claim-1', 40_000, 'test');
     const sheet = () =>
       commercialBankSheet(
         (projection as unknown as { w4Banking: { banks: Record<string, W4BankRecord> } }).w4Banking
@@ -203,14 +203,14 @@ describe('W4.F a commercial bank vault as a W3 party (municipal bonds)', () => {
     });
     expect(bankBalanceSheetGap(sheet())).toBe(0);
     // A coupon is income; repaid principal shrinks the position until it leaves the book.
-    projection = commercialBankReservesDelta(projection, 'bank-a', 12, 'test');
+    projection = commercialBankReservesDelta(projection, 'bank-a', 1_200, 'test');
     expect(sheet().equityCents).toBe(101_200);
-    projection = commercialBankReservesDelta(projection, 'bank-a', 400, 'test');
-    projection = commercialBankBondDelta(projection, 'bank-a', 'claim-1', -400, 'test');
+    projection = commercialBankReservesDelta(projection, 'bank-a', 40_000, 'test');
+    projection = commercialBankBondDelta(projection, 'bank-a', 'claim-1', -40_000, 'test');
     expect(sheet()).toMatchObject({ bondsCents: 0, reservesCents: 101_200 });
     // A payment on a position the bank no longer holds (seized) moves nothing on the book.
-    expect(commercialBankBondDelta(projection, 'bank-a', 'claim-9', -5, 'test')).toBe(projection);
-    expect(() => commercialBankReservesDelta(projection, 'bank-a', -2_000, 'test')).toThrow(
+    expect(commercialBankBondDelta(projection, 'bank-a', 'claim-9', -500, 'test')).toBe(projection);
+    expect(() => commercialBankReservesDelta(projection, 'bank-a', -200_000, 'test')).toThrow(
       'w4-bank-vault-overdrawn',
     );
   });

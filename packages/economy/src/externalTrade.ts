@@ -16,6 +16,7 @@
  * burn to the external sector. The accounting counterpart is the `external`
  * sector in `accounting.ts`; the functions here stay pure pricing/balance math.
  */
+import { roundCents } from '@aivilization/sim-core';
 export type ExternalTradePolicy = {
   readonly policyVersion: string;
   /** Fraction of the rolling balance forgotten per cadence (CS2 uses 1%). */
@@ -372,13 +373,15 @@ export function quoteExternalTrade(input: {
         ? {}
         : { outsideReferencePrice: input.outsideReferencePrice }),
     });
-    return evaluateExternalTradePriceV2({
-      direction: input.direction,
-      referencePrice: referencePrice * spreadFactor,
-      quantity: input.quantity,
-      netExportBalance: input.netExportBalance,
-      policy,
-    });
+    return wholeCents(
+      evaluateExternalTradePriceV2({
+        direction: input.direction,
+        referencePrice: referencePrice * spreadFactor,
+        quantity: input.quantity,
+        netExportBalance: input.netExportBalance,
+        policy,
+      }),
+    );
   }
   const referencePrice = input.spotPrice * spreadFactor;
   const v1 = {
@@ -391,5 +394,11 @@ export function quoteExternalTrade(input: {
     input.direction === 'export'
       ? evaluateExternalExportPrice(v1)
       : evaluateExternalImportPrice(v1);
-  return { ...quote, referencePrice };
+  return wholeCents({ ...quote, referencePrice });
+}
+
+/** money-cents-v1: a batch settles a whole number of cents (half to even); the unit price follows. */
+function wholeCents<T extends { readonly total: number; readonly unitPrice: number }>(quote: T): T {
+  const total = roundCents(quote.total);
+  return { ...quote, total };
 }

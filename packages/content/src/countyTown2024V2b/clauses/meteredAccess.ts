@@ -7,6 +7,6 @@
 export const METERED_ACCESS_CLAUSE = {
   version: 'metered-access-v1',
   defaultQuota: 30,
-  defaultDeposit: 50,
+  defaultDeposit: 5000,
   measurementPeriodDays: 30,
 } as const;

@@ -259,10 +259,10 @@ const PROGRESS_FIELDS = new Set([
   'status',
   'endReason',
   'applied',
-  'earnedMicros',
-  'paidMicros',
-  'withheldMicros',
-  'refundedMicros',
+  'earnedCents',
+  'paidCents',
+  'withheldCents',
+  'refundedCents',
 ]);
 /**
  * Derives what follows from each changed activity's `settledAt` and checks that time only moved it

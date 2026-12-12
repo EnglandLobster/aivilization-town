@@ -252,7 +252,7 @@ describe('balance-of-payments fold', () => {
       const fromInside = random() < 0.5;
       const from = fromInside ? pick(inside) : pick(outside);
       const to = fromInside ? pick(outside) : pick(inside);
-      const amount = Math.round((1 + random() * 100) * 100) / 100;
+      const amount = Math.round((1 + random() * 100) * 100);
       const reason = pick(reasons);
       return createMoneyTransfer({
         transactionId: `r${index}`,

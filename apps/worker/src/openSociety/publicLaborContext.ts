@@ -11,15 +11,15 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
     return {
       session: s,
       source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
-      earned: s.earnedMicros / 1e6,
-      paidGross: s.paidMicros / 1e6,
-      paidNet: (s.paidMicros - s.withheldMicros) / 1e6,
-      tax: s.withheldMicros / 1e6,
-      lapsed: (s.lapsedMicros ?? 0) / 1e6,
+      earned: s.earnedCents / 1e6,
+      paidGross: s.paidCents / 1e6,
+      paidNet: (s.paidCents - s.withheldCents) / 1e6,
+      tax: s.withheldCents / 1e6,
+      lapsed: (s.lapsedCents ?? 0) / 1e6,
       serviceAccount: service ?? null,
       serviceAccountBalance: publicServiceBalance(w, service ?? ''),
       treasuryBackstop: backstop,
-      paidFromAccount: (s.paidFromAccountMicros ?? 0) / 1e6,
+      paidFromAccount: (s.paidFromAccountCents ?? 0) / 1e6,
       ...(s.status === 'active'
         ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
         : {}),
@@ -35,11 +35,11 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
     return {
       session: s,
       source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
-      earned: s.earnedMicros / 1e6,
-      paidGross: s.paidMicros / 1e6,
-      paidNet: (s.paidMicros - s.withheldMicros) / 1e6,
-      tax: s.withheldMicros / 1e6,
-      lapsed: (s.lapsedMicros ?? 0) / 1e6,
+      earned: s.earnedCents / 1e6,
+      paidGross: s.paidCents / 1e6,
+      paidNet: (s.paidCents - s.withheldCents) / 1e6,
+      tax: s.withheldCents / 1e6,
+      lapsed: (s.lapsedCents ?? 0) / 1e6,
       ...(s.status === 'active'
         ? { stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}` }
         : {}),
@@ -48,12 +48,12 @@ export function publicLaborDetails(w: WorldProjection, id: string) {
   return {
     session: s,
     source: { kind: s.terms.sourceKind, id: s.terms.sourceId },
-    protectedGrossRemaining: (s.terms.grossMicros - s.paidMicros - s.refundedMicros) / 1e6,
-    earned: s.earnedMicros / 1e6,
-    paidGross: s.paidMicros / 1e6,
-    paidNet: (s.paidMicros - s.withheldMicros) / 1e6,
-    tax: s.withheldMicros / 1e6,
-    returnedToTreasury: s.refundedMicros / 1e6,
+    protectedGrossRemaining: (s.terms.grossCents - s.paidCents - s.refundedCents) / 1e6,
+    earned: s.earnedCents / 1e6,
+    paidGross: s.paidCents / 1e6,
+    paidNet: (s.paidCents - s.withheldCents) / 1e6,
+    tax: s.withheldCents / 1e6,
+    returnedToTreasury: s.refundedCents / 1e6,
     stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}`,
     note: 'Initial public employment, not resident-created procurement. Gross wage is protected in treasury-funded escrow before work. Actual wages pay automatically; no separate claim or product is created.',
   };
@@ -71,19 +71,19 @@ export function activePublicLaborContext(w: WorldProjection, actorId: string) {
     until: s.until,
     settledAt: s.settledAt,
     elapsedMs: s.elapsedMs,
-    earned: s.earnedMicros / 1e6,
-    paidGross: s.paidMicros / 1e6,
+    earned: s.earnedCents / 1e6,
+    paidGross: s.paidCents / 1e6,
     ...(servicePosts(state!.process.policy)
       ? {
           paidFrom: 'service-account-as-earned',
           serviceAccount: s.terms.service ?? null,
           serviceAccountBalance: publicServiceBalance(w, s.terms.service ?? ''),
           treasuryBackstop: w.publicServices?.provision?.policy.treasuryBackstop === true,
-          lapsed: (s.lapsedMicros ?? 0) / 1e6,
+          lapsed: (s.lapsedCents ?? 0) / 1e6,
         }
       : paidAsEarned(state!.process.policy)
-        ? { paidFrom: 'treasury-as-earned', lapsed: (s.lapsedMicros ?? 0) / 1e6 }
-        : { protectedGrossRemaining: (s.terms.grossMicros - s.paidMicros) / 1e6 }),
+        ? { paidFrom: 'treasury-as-earned', lapsed: (s.lapsedCents ?? 0) / 1e6 }
+        : { protectedGrossRemaining: (s.terms.grossCents - s.paidCents) / 1e6 }),
     readWith: `town city observe --view labor --section ${s.id}`,
     stopWith: `town life stop-work --id ${s.id} --expected-revision ${s.revision}`,
   };

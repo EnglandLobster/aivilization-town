@@ -390,7 +390,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       partnerIds: base.form === 'partnership' ? [staff.owner, ...staff.hands.slice(0, 1)] : [],
       placeId: base.placeId,
       employeeIds: staff.hands,
-      cash: Math.round((base.cash * CASH_SHARE) / 100) * 100,
+      cash: Math.round((base.cash * CASH_SHARE) / 10_000) * 10_000,
       fixedCapitalValue: Math.round(base.fixedCapitalValue * STOCK_SHARE),
       monthlyRent: Math.round(base.monthlyRent * 0.5),
       inventory: scaledStock(base.inventory),
@@ -453,12 +453,12 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
   // a wage earner's a few weeks of pay, a person without work little, an elder their savings.
   const cashFor = (person: Person): number => {
     const draw = (low: number, high: number) =>
-      Math.round((low + rng.nextFloat() * (high - low)) / 10) * 10;
-    if (person.ageDays < 18 * 365) return draw(0, 200);
-    if (person.ageDays >= RETIREMENT_AGE_DAYS) return draw(3_000, 16_000);
-    if (person.work.kind === 'owner') return draw(1_500, 6_000);
-    if (person.work.kind === 'none') return draw(200, 1_200);
-    return draw(1_200, 4_500);
+      Math.round((low + rng.nextFloat() * (high - low)) / 1_000) * 1_000;
+    if (person.ageDays < 18 * 365) return draw(0, 20_000);
+    if (person.ageDays >= RETIREMENT_AGE_DAYS) return draw(300_000, 1_600_000);
+    if (person.work.kind === 'owner') return draw(150_000, 600_000);
+    if (person.work.kind === 'none') return draw(20_000, 120_000);
+    return draw(120_000, 450_000);
   };
 
   const residents: CountyV2Resident[] = people
@@ -542,7 +542,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       relationships: own,
       ...(partnerIds === undefined ? {} : { partnerIds }),
       monthlyRemittance: 0,
-      monthlyRent: 500 + (houseOrder[index]! % 4) * 100,
+      monthlyRent: 50_000 + (houseOrder[index]! % 4) * 10_000,
     };
   }).sort((a, b) => a.householdId.localeCompare(b.householdId));
   for (const person of people)
@@ -652,7 +652,7 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
       accountId: household.householdId,
       carrier: '电',
       mode: 'flat-rate' as const,
-      monthlyPrice: 140 + index * 10,
+      monthlyPrice: 14_000 + index * 1_000,
     })),
   ];
   const visitors: CountyV2Visitor[] = [5, 12].map((day, index) => ({
@@ -812,5 +812,5 @@ export function countyFishbowlOpening(seed: string): FishbowlOpening {
  * The public purse: a month of the four posts' wages and the town's running costs, so public pay
  * is a budget that can run out, not a bottomless pump (the audit's public-post dominance).
  */
-export const FISHBOWL_TREASURY = 60_000;
-export const FISHBOWL_BANK_RESERVES = 40 * 2_400;
+export const FISHBOWL_TREASURY = 6_000_000;
+export const FISHBOWL_BANK_RESERVES = 40 * 240_000;

@@ -315,7 +315,7 @@ test('study needs a free teaching station: the seeded school or a resident build
     ]!;
   expect(session.locationId).toBe('premises-class');
   expect(session.terms.sourceId).toBe('scenario-education-system');
-  const tuition = session.terms.allocation.residentMicros / 1e6;
+  const tuition = session.terms.allocation.residentCents / 1e6;
   expect(t.balance(a) - aBefore).toBeCloseTo(1, 9);
   expect(cBefore - t.balance(c)).toBeCloseTo(1 + tuition, 9);
   expect(t.refused(a, 'world.study', { durationSeconds: 600 })).toMatch(

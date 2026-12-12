@@ -174,9 +174,7 @@ export function handlePublicDebtSubscribeCommand(input: {
     subscriberId: input.subscriberId,
     amount: input.amount,
     payerBalance:
-      bank === undefined
-        ? partyBalance(input.projection, input.subscriberId)
-        : bank.reservesCents / 100,
+      bank === undefined ? partyBalance(input.projection, input.subscriberId) : bank.reservesCents,
     at: input.command.issuedAt,
   });
   if (!decided.accepted) return rejected(`public-debt:${decided.reason}`);
@@ -185,7 +183,7 @@ export function handlePublicDebtSubscribeCommand(input: {
       bankId,
       actorId: input.command.actorId,
       claimId: decided.value.claimId,
-      amountYuan: input.amount,
+      amountCents: input.amount,
       regulator: input.bankRegulator,
     });
     if (refusal !== undefined) return rejected(refusal);

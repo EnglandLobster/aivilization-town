@@ -126,7 +126,7 @@ test('employer authorization and independent production share actual body time, 
     false,
   );
   const claimId = Object.keys(t.r.state.world.productiveEmployment!.claims)[0]!;
-  expect(t.r.state.world.enterprises.firm!.earnedPayroll!.claims[claimId]!.earnedMicros).toBe(0);
+  expect(t.r.state.world.enterprises.firm!.earnedPayroll!.claims[claimId]!.earnedCents).toBe(0);
   expect(t.r.advanceTime(duration, 'complete-production').ok).toBe(true);
   const w = t.r.state.world,
     claim = w.enterprises.firm!.earnedPayroll!.claims[claimId]!;
@@ -134,7 +134,7 @@ test('employer authorization and independent production share actual body time, 
   expect(w.materials!.productions.job!.progressMs).toBe(duration);
   expect(claim.elapsedMs).toBe(duration);
   expect(claim.status).toBe('ended');
-  expect(claim.earnedMicros).toBeGreaterThan(0);
+  expect(claim.earnedCents).toBeGreaterThan(0);
   const decay = openWorldPolicies(t.r.manifest.seed, w, t.r.manifest.rhythm).calendar!
     .physiologicalDecay;
   expect(w.agents[t.worker]!.physiology.energy).toBeCloseTo(
@@ -164,14 +164,14 @@ test('leaving employment atomically stops productive labor, retains debt and per
   const claim = t.r.state.world.enterprises.firm!.earnedPayroll!.claims[id]!;
   expect(claim.status).toBe('ended');
   expect(claim.elapsedMs).toBe(partial);
-  expect(claim.earnedMicros).toBeGreaterThan(claim.paidMicros);
+  expect(claim.earnedCents).toBeGreaterThan(claim.paidCents);
   expect(t.call(t.other, 'world.claim_wage', { id, expectedRevision: claim.revision }).ok).toBe(
     false,
   );
   t.ok(t.owner, 'world.fund_enterprise', { enterpriseId: 'firm', amount: 500 });
   t.ok(t.worker, 'world.claim_wage', { id, expectedRevision: claim.revision });
-  expect(t.r.state.world.enterprises.firm!.earnedPayroll!.claims[id]!.paidMicros).toBeGreaterThan(
-    claim.paidMicros,
+  expect(t.r.state.world.enterprises.firm!.earnedPayroll!.claims[id]!.paidCents).toBeGreaterThan(
+    claim.paidCents,
   );
   const progress = t.r.state.world.materials!.productions.job!.progressMs;
   expect(t.r.advanceTime(60000, 'after-leaving').ok).toBe(true);

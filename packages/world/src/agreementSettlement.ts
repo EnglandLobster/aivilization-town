@@ -26,7 +26,7 @@ export type AgreementSettlementTransfer = {
   readonly from: string;
   /** A resident; absent: the public treasury. */
   readonly to?: string;
-  /** Yuan, as every world balance. */
+  /** Cents, as every world balance (`money-cents-v1`). */
   readonly amount: number;
   readonly transaction: AccountingTransaction;
 };

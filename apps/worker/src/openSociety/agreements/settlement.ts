@@ -5,6 +5,7 @@
  * goods through the world's hand-over (`AgentGiveResource`, both parties at one place), rights
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
+import { yuanText } from '../units/humanUnits';
 import {
   securitiesToRelease,
   type AgreementLeg,
@@ -24,7 +25,6 @@ import {
 import { ToolRefusal } from '../arguments';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { yuanOfCents } from '../units/humanUnits';
 import { dispatchOpenWorldCommand } from '../worldTools';
 import { executeRoutineTool } from '../routines/routineTools';
 
@@ -85,7 +85,7 @@ function settlementEffects(
     transfers: input.transfers.map((t) => ({
       from: t.from,
       ...(t.to === undefined ? {} : { to: t.to }),
-      amount: yuanOfCents(t.amountCents),
+      amount: t.amountCents,
     })),
     ...(input.goods === undefined ? {} : { goods: input.goods }),
     requestId: input.requestId,
@@ -123,7 +123,7 @@ export function settleTransfers(input: {
 
 const legText = (leg: AgreementLeg) =>
   leg.kind === 'pay'
-    ? `pay ${yuanOfCents(leg.amountCents)}`
+    ? `pay ${yuanText(leg.amountCents)}`
     : leg.kind === 'deliver'
       ? `deliver ${leg.quantity} ${leg.commodity}`
       : leg.kind === 'act'
@@ -267,7 +267,7 @@ export function settleLegs(input: {
         ),
         kind: 'pledge',
         holderId: leg.to,
-        amount: yuanOfCents(securedCents),
+        amount: securedCents,
         at: running.world.clock.now,
       });
       if (!lien.accepted) throw new ToolRefusal(lien.reason);

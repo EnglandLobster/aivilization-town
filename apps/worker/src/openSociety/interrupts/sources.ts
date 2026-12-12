@@ -118,7 +118,7 @@ const wageUnpaidSource: InterruptSource = {
 
 /**
  * `wage-voided`: public labour time that public funds could not pay lapsed and is never owed. Read
- * from the session's own `lapsedMicros` growth, not from a re-computation of the wage rule.
+ * from the session's own `lapsedCents` growth, not from a re-computation of the wage rule.
  */
 const wageVoidedSource: InterruptSource = {
   type: 'wage-voided',
@@ -131,8 +131,8 @@ const wageVoidedSource: InterruptSource = {
         if (change.type !== 'PublicLaborSessionChanged') continue;
         const session = change.session;
         const before =
-          input.state.world.publicLabor?.process.sessions[session.id]?.lapsedMicros ?? 0;
-        const after = session.lapsedMicros ?? 0;
+          input.state.world.publicLabor?.process.sessions[session.id]?.lapsedCents ?? 0;
+        const after = session.lapsedCents ?? 0;
         if (!(after > before)) continue;
         out.push(
           detected(

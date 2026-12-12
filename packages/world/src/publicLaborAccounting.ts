@@ -27,9 +27,9 @@ export function publicLaborTransactions(
     // backstop part. Income tax comes out of each source; the treasury's own tax never leaves it.
     if (servicePosts(current.policy)) {
       const service = economicAccount('public-service', e.session.terms.service!),
-        fromAccount = fx.fromAccountMicros ?? 0,
-        fromTreasuryGross = fx.paidMicros - fromAccount,
-        withheld = fx.withheldMicros,
+        fromAccount = fx.fromAccountCents ?? 0,
+        fromTreasuryGross = fx.paidCents - fromAccount,
+        withheld = fx.withheldCents,
         accountTax =
           fromAccount + fromTreasuryGross === 0
             ? 0
@@ -40,15 +40,15 @@ export function publicLaborTransactions(
         [service, treasury, accountTax, 'income-tax-account'],
         [treasury, actor, fromTreasuryGross - treasuryTax, 'earned-net'],
       ];
-      for (const [from, to, micros, reason] of transfers)
-        if (micros > 0)
+      for (const [from, to, cents, reason] of transfers)
+        if (cents > 0)
           result.push(
             createMoneyTransfer({
               transactionId: `${eventId}:${i}:${reason}`,
               reason: `public-labor-${reason}`,
               from,
               to,
-              amount: micros / 1e6,
+              amount: cents,
             }),
           );
       current = applyPublicLaborEvent(current, e);
@@ -58,22 +58,22 @@ export function publicLaborTransactions(
     // the gross never leaves it. Nothing is reserved or refunded.
     const transfers: readonly (readonly [EconomicAccount, EconomicAccount, number, string])[] =
       fx.fromTreasury
-        ? [[treasury, actor, fx.paidMicros - fx.withheldMicros, 'earned-net']]
+        ? [[treasury, actor, fx.paidCents - fx.withheldCents, 'earned-net']]
         : [
-            [treasury, PUBLIC_LABOR_ESCROW_ACCOUNT, fx.reservedMicros, 'reserve'],
-            [PUBLIC_LABOR_ESCROW_ACCOUNT, actor, fx.paidMicros - fx.withheldMicros, 'earned-net'],
-            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.withheldMicros, 'income-tax'],
-            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.refundedMicros, 'unearned-refund'],
+            [treasury, PUBLIC_LABOR_ESCROW_ACCOUNT, fx.reservedCents, 'reserve'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, actor, fx.paidCents - fx.withheldCents, 'earned-net'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.withheldCents, 'income-tax'],
+            [PUBLIC_LABOR_ESCROW_ACCOUNT, treasury, fx.refundedCents, 'unearned-refund'],
           ];
-    for (const [from, to, micros, reason] of transfers)
-      if (micros > 0)
+    for (const [from, to, cents, reason] of transfers)
+      if (cents > 0)
         result.push(
           createMoneyTransfer({
             transactionId: `${eventId}:${i}:${reason}`,
             reason: `public-labor-${reason}`,
             from,
             to,
-            amount: micros / 1e6,
+            amount: cents,
           }),
         );
     current = applyPublicLaborEvent(current, e);

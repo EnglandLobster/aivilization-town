@@ -25,7 +25,7 @@ export const COUNTY_V3_PERMITS = deepFreeze({
   industrialDistrictId: 'district-east-industrial-logistics',
   maximumFloorAreaRatio: 6,
   maximumHeightM: 40,
-  changeOfUseFee: 50,
+  changeOfUseFee: 5000,
   authorityOfficeIds: ['mayor', 'office-mayor'],
   permitValidityMs: 180 * DAY,
 } satisfies NonNullable<W3Terms['permits']>);
@@ -41,8 +41,8 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
       districtId: 'district-east-industrial-logistics',
       use: 'industrial',
       method: 'judicial-auction',
-      floorPrice: 36_000,
-      startingPrice: 60_000,
+      floorPrice: 3_600_000,
+      startingPrice: 6_000_000,
       listedAt: 0,
       useRightTermMs: 50 * YEAR,
     },
@@ -52,7 +52,7 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
       districtId: 'district-old-town-center',
       use: 'commercial',
       method: 'listed-floor-price',
-      floorPrice: 45_000,
+      floorPrice: 4_500_000,
       useRightTermMs: 40 * YEAR,
     },
     {
@@ -61,7 +61,7 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
       districtId: 'district-west-residential',
       use: 'residential',
       method: 'negotiated-lease',
-      floorPrice: 30_000,
+      floorPrice: 3_000_000,
       useRightTermMs: 70 * YEAR,
     },
   ],
@@ -72,7 +72,7 @@ export const COUNTY_V3_LAND_GRANT = deepFreeze({
 
 export const COUNTY_V3_PROPERTY = deepFreeze({
   version: 'property-transfer-v1',
-  registrationFee: 20,
+  registrationFee: 2000,
   transferFeeBps: 200,
 } satisfies NonNullable<W3Terms['property']>);
 

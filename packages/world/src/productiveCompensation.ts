@@ -145,9 +145,9 @@ export function prepareProductiveCompensation(input: {
         ...(policies.tax ? { tax: policies.tax } : {}),
       }),
       lastReceiptId: receipt.id,
-      withheldMicros: 0,
+      withheldCents: 0,
     };
-    if (record.terms.taxMicros && w.treasury === undefined)
+    if (record.terms.taxCents && w.treasury === undefined)
       throw Error('labor-tax-treasury-required');
     return {
       operation: 'work',
@@ -156,7 +156,7 @@ export function prepareProductiveCompensation(input: {
         enterprise: employer,
         claimId: record.id,
         terms: record.terms,
-        previouslyWithheldMicros: 0,
+        previouslyWithheldCents: 0,
         pay: false,
         transactionId: `${input.eventId}:pay`,
         work: workFact(record, job, receipt, 0),
@@ -179,14 +179,14 @@ export function prepareProductiveCompensation(input: {
     enterprise: employer,
     claimId: prior.id,
     terms: prior.terms,
-    previouslyWithheldMicros: prior.withheldMicros,
+    previouslyWithheldCents: prior.withheldCents,
     pay: work.ended || receipt.at % w.residentLabor.configuration.policy.cadenceMs === 0,
     transactionId: `${input.eventId}:pay`,
     work,
   });
   return {
     operation: 'work',
-    record: { ...prior, lastReceiptId: receipt.id, withheldMicros: compensation.withheldMicros },
+    record: { ...prior, lastReceiptId: receipt.id, withheldCents: compensation.withheldCents },
     compensation,
   };
 }
@@ -256,7 +256,7 @@ export function applyProductiveMaterialCompensation(input: {
     employer.enterpriseId !== c.enterpriseId ||
     c.productionId !== job.id ||
     c.lastReceiptId !== receipt.id ||
-    c.withheldMicros !== p.compensation.withheldMicros
+    c.withheldCents !== p.compensation.withheldCents
   )
     throw Error('productive-claim-source-mismatch');
   if (!old) {
@@ -293,7 +293,7 @@ export function applyProductiveMaterialCompensation(input: {
     claimId: c.id,
     actorId: c.actorId,
     terms: c.terms,
-    previousWithheldMicros: old?.withheldMicros ?? 0,
+    previousWithheldCents: old?.withheldCents ?? 0,
     payload: p.compensation,
     transactionId: `${input.eventId}:pay`,
     work: workFact(c, job, receipt, prior?.elapsedMs ?? 0),
@@ -306,9 +306,9 @@ export function applyProductiveMaterialCompensation(input: {
     enterprises: { ...input.after.enterprises, [c.enterpriseId]: applied.enterprise },
     agents: {
       ...input.after.agents,
-      [c.actorId]: { ...actor, balance: actor.balance + (applied.paidMicros - applied.tax) / 1e6 },
+      [c.actorId]: { ...actor, balance: actor.balance + (applied.paidCents - applied.tax) },
     },
-    ...(applied.tax ? { treasury: input.after.treasury! + applied.tax / 1e6 } : {}),
+    ...(applied.tax ? { treasury: input.after.treasury! + applied.tax } : {}),
     productiveEmployment: {
       ...w.productiveEmployment,
       claims: { ...w.productiveEmployment.claims, [c.id]: structuredClone(c) },

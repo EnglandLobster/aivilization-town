@@ -85,6 +85,3 @@ export function computeMonetaryAggregates(inputs: MonetaryAggregateInputs): Mone
   assertMonetaryAggregates(inputs, aggregates);
   return aggregates;
 }
-
-/** Yuan (the projection's unit) to integer cents, rounded to the nearest cent. */
-export const yuanToCents = (yuan: number): number => Math.round(yuan * 100);

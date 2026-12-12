@@ -797,7 +797,7 @@ export function handleInsolvencyDistributeCommand(input: {
       entry.record.debtorId,
       input.command.issuedAt,
     )) {
-      const amount = Math.floor(reading.cents / 100);
+      const amount = reading.cents;
       if (filed.has(reading.claimId) || amount <= 0) continue;
       claims.push({ claimId: reading.claimId, creditorId: 'treasury', tier: 'tax', amount });
     }

@@ -4,8 +4,8 @@
  *
  * A block may only append optional fields afterwards. The one applier
  * is `w4BankingApplier.ts`. A payload carries every final fact a replay needs: amounts are integer
- * cents (D2), and a money movement carries its balanced `AccountingTransaction` (cents divided by
- * 100 there). A deposit is a ledger liability and never a money account, so issuing a loan, moving
+ * cents (D2), and a money movement carries its balanced `AccountingTransaction` (in cents too,
+ * `money-cents-v1`). A deposit is a ledger liability and never a money account, so issuing a loan, moving
  * a deposit inside one bank, accruing interest or assuming a deposit book carries no transaction
  * that changes M0 (BC1).
  *

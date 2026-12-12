@@ -162,9 +162,9 @@ export function assertHedonicPricing(pricing: HedonicPricing): void {
   for (const term of pricing.terms) {
     if (!isRecord(term)) throw new Error('invalid-hedonic-pricing:term');
     if (!isName(term.dimensionId)) throw new Error('invalid-hedonic-pricing:dimension');
+    // money-cents-v1: a weight is cents per coordinate unit and the saturation a coordinate, so
+    // the two are not compared (the former `|weight| ≤ saturation` bound mixed the units).
     if (!isFiniteNumber(term.weight)) throw new Error('invalid-hedonic-pricing:weight');
-    if (Math.abs(term.weight) > pricing.saturation)
-      throw new Error('invalid-hedonic-pricing:weight-above-saturation');
   }
 }
 

@@ -31,27 +31,25 @@ import type {
  * Evidence level: `脚本`.
  */
 
-const HOUSEHOLD_MICROS = 1_000_000;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * One checked monetary representation for household terms, debits and the care cap: town currency
- * values are accepted only when they are exactly representable in integer micro units. Rounding a
- * resident's live balance or a signed term is not allowed, and sub-micro inputs are refused at the
- * admission and payment boundary instead of silently rounding into or past a cap.
+ * values (`money-cents-v1`) are accepted only as whole cents. Rounding a resident's live balance or
+ * a signed term is not allowed, and fractional cents are refused at the admission and payment
+ * boundary instead of silently rounding into or past a cap.
  */
-export function householdMicros(value: number, error: string): number {
+export function householdCents(value: number, error: string): number {
   if (!Number.isFinite(value) || value < 0) throw Error(error);
-  const scaled = value * HOUSEHOLD_MICROS;
+  const scaled = value;
   const rounded = Math.round(scaled);
   const tolerance = Math.max(1e-9, Math.abs(scaled) * Number.EPSILON * 8);
   if (!Number.isSafeInteger(rounded) || Math.abs(scaled - rounded) > tolerance) throw Error(error);
   return rounded;
 }
-const fromMicros = (value: number) => value / HOUSEHOLD_MICROS;
-/** Historical signed terms may not be micro-aligned; settle them deterministically, never throw. */
-const settlementMicros = (value: number) =>
-  Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value * HOUSEHOLD_MICROS)) : 0;
+/** Historical signed terms may not be whole cents; settle them deterministically, never throw. */
+const settlementCents = (value: number) =>
+  Number.isFinite(value) && value > 0 ? Math.max(0, Math.round(value)) : 0;
 /** Exact decimal literal of a finite Number: value = mantissa / 10^decimals, with no truncation. */
 type DecimalLiteral = { readonly mantissa: bigint; readonly decimals: number };
 
@@ -72,16 +70,12 @@ function decimalNumberLiteral(value: number): DecimalLiteral {
   return { mantissa, decimals };
 }
 
-/** The micros a live balance can actually pay without inventing currency or rounding it up. */
-export function maxDebitMicros(balance: number): number {
+/** The cents a live balance can actually pay without inventing currency or rounding it up. */
+export function maxDebitCents(balance: number): number {
   if (!Number.isFinite(balance) || balance <= 0) return 0;
-  let micros = Math.max(0, Math.floor(balance * HOUSEHOLD_MICROS));
-  // Floating multiplication can round up by an ulp (0.0000049999999999999996 * 1e6 === 5).
-  // Never let the converted debit exceed the original wallet, and never leave a negative balance.
-  while (micros > 0 && micros / HOUSEHOLD_MICROS > balance) micros -= 1;
-  return micros;
+  return Math.max(0, Math.floor(balance));
 }
-const payableMicros = maxDebitMicros;
+const payableCents = maxDebitCents;
 
 /** Terms needed for a cost share: a positive total, one share per member, and a first due instant. */
 export function assertCostShareTerms(
@@ -91,7 +85,7 @@ export function assertCostShareTerms(
   const amount = terms.amount;
   if (!(amount !== undefined && Number.isFinite(amount) && amount > 0))
     throw Error('household-cost-share-amount-required');
-  householdMicros(amount, 'household-cost-share-amount-not-micros');
+  householdCents(amount, 'household-cost-share-amount-not-cents');
   const dueAt = terms.dueAt;
   if (!(dueAt !== undefined && Number.isSafeInteger(dueAt) && dueAt >= 0))
     throw Error('household-cost-share-due-required');
@@ -117,11 +111,11 @@ export function assertPaymentLimitTerms(
 ): void {
   if (!(terms.cap !== undefined && Number.isFinite(terms.cap) && terms.cap > 0))
     throw Error('household-payment-limit-cap-required');
-  householdMicros(terms.cap, 'household-payment-limit-cap-not-micros');
+  householdCents(terms.cap, 'household-payment-limit-cap-not-cents');
   if (terms.amount !== undefined) {
     if (!(Number.isFinite(terms.amount) && terms.amount > 0))
       throw Error('household-payment-limit-amount-required');
-    householdMicros(terms.amount, 'household-payment-limit-amount-not-micros');
+    householdCents(terms.amount, 'household-payment-limit-amount-not-cents');
   }
   if (
     terms.intervalMs !== undefined &&
@@ -141,43 +135,43 @@ export function careRemaining(
   registry: HouseholdRegistryState,
   agreement: HouseholdAgreement,
 ): number {
-  const cap = Number.isSafeInteger(agreement.terms.capMicros)
-    ? { mantissa: BigInt(agreement.terms.capMicros!), decimals: 6 }
+  const cap = Number.isSafeInteger(agreement.terms.capCents)
+    ? { mantissa: BigInt(agreement.terms.capCents!), decimals: 0 }
     : decimalNumberLiteral(agreement.terms.cap ?? 0);
   const payments = Object.values(registry.carePayments ?? {}).filter(
     (p) => p.agreementId === agreement.id,
   );
   const paymentLiterals = payments.map((p) =>
-    Number.isSafeInteger(p.amountMicros)
-      ? { mantissa: BigInt(p.amountMicros!), decimals: 6 }
+    Number.isSafeInteger(p.amountCents)
+      ? { mantissa: BigInt(p.amountCents!), decimals: 0 }
       : decimalNumberLiteral(p.amount),
   );
-  let maxDecimals = Math.max(6, cap.decimals);
+  let maxDecimals = Math.max(0, cap.decimals);
   for (const literal of paymentLiterals)
     if (literal.decimals > maxDecimals) maxDecimals = literal.decimals;
   const align = (literal: DecimalLiteral) =>
     literal.mantissa * 10n ** BigInt(maxDecimals - literal.decimals);
   const remainder = align(cap) - paymentLiterals.reduce((sum, literal) => sum + align(literal), 0n);
   if (remainder <= 0n) return 0;
-  // One final floor from the shared decimal scale into whole micros.
-  return Number(remainder / 10n ** BigInt(maxDecimals - 6)) / HOUSEHOLD_MICROS;
+  // One final floor from the shared decimal scale into whole cents.
+  return Number(remainder / 10n ** BigInt(maxDecimals));
 }
 
-/** Split integer micros across members by weight, with every remainder micro to the first ID. */
-function splitMicros(
-  totalMicros: number,
+/** Split integer cents across members by weight, with every remainder cent to the first ID. */
+function splitCents(
+  totalCents: number,
   weights: readonly { readonly id: string; readonly weight: number }[],
-): readonly { readonly id: string; readonly micros: number }[] {
+): readonly { readonly id: string; readonly cents: number }[] {
   const sum = weights.reduce((n, w) => n + w.weight, 0);
   if (!(sum > 0)) return [];
   const base = weights.map((w) => ({
     id: w.id,
-    micros: Math.floor((totalMicros * w.weight) / sum),
+    cents: Math.floor((totalCents * w.weight) / sum),
   }));
-  let left = totalMicros - base.reduce((n, b) => n + b.micros, 0);
+  let left = totalCents - base.reduce((n, b) => n + b.cents, 0);
   for (const entry of [...base].sort((a, b) => cmp(a.id, b.id))) {
     if (left <= 0) break;
-    entry.micros += 1;
+    entry.cents += 1;
     left -= 1;
   }
   return base;
@@ -185,13 +179,13 @@ function splitMicros(
 
 function costSharePlan(agreement: HouseholdAgreement): readonly {
   readonly id: string;
-  readonly micros: number;
+  readonly cents: number;
 }[] {
   const weights = agreement.memberIds.map((id) => ({
     id,
     weight: agreement.terms[`share:${id}`] ?? 0,
   }));
-  return splitMicros(settlementMicros(agreement.terms.amount ?? 0), weights);
+  return splitCents(settlementCents(agreement.terms.amount ?? 0), weights);
 }
 
 function duePeriods(agreement: HouseholdAgreement, settled: number, at: number) {
@@ -293,11 +287,11 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
       for (const period of duePeriods(agreement, settled, input.at)) {
         const lines: HouseholdSettlementLine[] = [];
         for (const share of [...costSharePlan(agreement)].sort((a, b) => cmp(a.id, b.id))) {
-          const due = share.micros;
+          const due = share.cents;
           const previousBalance = balanceOf(share.id);
-          // The balance keeps its own precision: only the actual micro debit is subtracted. A
+          // The balance keeps its own precision: only the actual cent debit is subtracted. A
           // member with no money still gets a zero-valued line, so every period names every member.
-          const paid = Math.min(payableMicros(previousBalance), due);
+          const paid = Math.min(payableCents(previousBalance), due);
           const unpaid = due - paid;
           const tier = agent(share.id)?.residentialTier ?? 1;
           const eventId = `${input.requestId}:cost:${agreement.id}:${period.period}:${share.id}`;
@@ -313,18 +307,18 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
                   ...publicHousingSource(input.world),
                   agentId: asAgentId(share.id),
                   residentialTier: tier,
-                  amount: fromMicros(paid),
-                  unpaidAmount: fromMicros(unpaid),
+                  amount: paid,
+                  unpaidAmount: unpaid,
                   previousBalance,
-                  nextBalance: previousBalance - fromMicros(paid),
+                  nextBalance: previousBalance - paid,
                   reason: 'household-cost-share',
                 },
               }),
             );
-          balances.set(share.id, previousBalance - fromMicros(paid));
+          balances.set(share.id, previousBalance - paid);
           if (unpaid > 0) {
             const previousArrears = arrearsOf(share.id);
-            const nextArrears = previousArrears + fromMicros(unpaid);
+            const nextArrears = previousArrears + unpaid;
             worldEvents.push(
               createEventEnvelope({
                 id: `${eventId}:arrears`,
@@ -345,9 +339,9 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
           }
           lines.push({
             memberId: share.id,
-            due: fromMicros(due),
-            paid: fromMicros(paid),
-            unpaid: fromMicros(unpaid),
+            due: due,
+            paid: paid,
+            unpaid: unpaid,
           });
         }
         const settlement: HouseholdSettlement = {
@@ -369,18 +363,18 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
     const payerId = agreement.memberIds.find((id) => agreement.terms[`payer:${id}`] === 1);
     const patientId = agreement.memberIds.find((id) => agreement.terms[`patient:${id}`] === 1);
     if (!payerId || !patientId) continue;
-    let remaining = settlementMicros(careRemaining(input.registry, agreement));
+    let remaining = settlementCents(careRemaining(input.registry, agreement));
     for (const period of duePeriods(agreement, settled, input.at)) {
       if (remaining <= 0) break;
       const perPeriod =
-        agreement.terms.amount !== undefined ? settlementMicros(agreement.terms.amount) : remaining;
+        agreement.terms.amount !== undefined ? settlementCents(agreement.terms.amount) : remaining;
       const due = Math.min(perPeriod, remaining);
       const previousBalance = balanceOf(payerId);
-      const paid = Math.min(payableMicros(previousBalance), due);
+      const paid = Math.min(payableCents(previousBalance), due);
       if (paid <= 0) continue;
       const id = `${input.requestId}:care:${agreement.id}:${period.period}`;
       const beneficiaryPrevious = balanceOf(patientId);
-      const amount = fromMicros(paid);
+      const amount = paid;
       const checked = validateHouseholdCareTransfer(previousBalance, beneficiaryPrevious, amount);
       if (!checked.ok) continue;
       worldEvents.push(
@@ -410,8 +404,8 @@ export function planHouseholdSettlements(input: PlanInput): HouseholdSettlementP
         agreementId: agreement.id,
         payerId,
         patientId,
-        amount: fromMicros(paid),
-        amountMicros: paid,
+        amount: paid,
+        amountCents: paid,
         at: input.at,
         reason: 'agreement',
         period: period.period,

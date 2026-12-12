@@ -13,7 +13,6 @@ export const PUBLIC_LABOR_POLICY = {
   source: 'initial-public-employment-regime',
   cadenceMs: 60000,
   maxDurationMs: 86400000,
-  moneyScale: 1000000,
 } as const;
 /**
  * public-services-v1: public wages are paid as work happens. Nothing is reserved at the start; each
@@ -26,7 +25,6 @@ export const PUBLIC_LABOR_PAID_AS_EARNED_POLICY = {
   source: 'initial-public-employment-regime',
   cadenceMs: 60000,
   maxDurationMs: 86400000,
-  moneyScale: 1000000,
 } as const;
 /**
  * public-service-provision-v1: only posts that supply a real town service can do public work, and
@@ -40,7 +38,6 @@ export const PUBLIC_LABOR_SERVICE_POSTS_POLICY = {
   source: 'initial-public-employment-regime',
   cadenceMs: 60000,
   maxDurationMs: 86400000,
-  moneyScale: 1000000,
 } as const;
 export type PublicLaborPolicy =
   | typeof PUBLIC_LABOR_POLICY
@@ -73,14 +70,14 @@ export type PublicLaborSession = {
   readonly settledAt: number;
   readonly elapsedMs: number;
   readonly terms: PublicLaborTerms;
-  readonly earnedMicros: number;
-  readonly paidMicros: number;
-  readonly withheldMicros: number;
-  readonly refundedMicros: number;
+  readonly earnedCents: number;
+  readonly paidCents: number;
+  readonly withheldCents: number;
+  readonly refundedCents: number;
   /** resident-public-labor-v3 only: earned gross that public funds could not pay (never owed). */
-  readonly lapsedMicros?: number;
+  readonly lapsedCents?: number;
   /** resident-public-labor-v4 only: cumulative gross paid from the service account. */
-  readonly paidFromAccountMicros?: number;
+  readonly paidFromAccountCents?: number;
   readonly status: 'active' | 'completed' | 'interrupted';
   readonly endReason?:
     | 'completed'
@@ -140,8 +137,8 @@ function validTerms(t: PublicLaborTerms) {
     t.taxPolicyVersion.length > 0 &&
     t.taxPolicyVersion.length <= 200 &&
     t.withholdingVersion === EARNED_LABOR_WITHHOLDING_VERSION &&
-    [t.grossMicros, t.taxMicros].every(unit) &&
-    t.taxMicros <= t.grossMicros &&
+    [t.grossCents, t.taxCents].every(unit) &&
+    t.taxCents <= t.grossCents &&
     [t.quotedWage, t.referenceSeconds, t.energyCostPerHour, t.satietyCostPerHour].every(
       (n) => Number.isFinite(n) && n >= 0,
     ) &&
@@ -164,9 +161,9 @@ export function startPublicLabor(input: {
   at: number;
   durationMs: number;
   terms: PublicLaborTerms;
-  availableTreasuryMicros: number;
+  availableTreasuryCents: number;
 }): Decision {
-  if (!unit(input.availableTreasuryMicros) || !validTerms(input.terms))
+  if (!unit(input.availableTreasuryCents) || !validTerms(input.terms))
     return no('invalid-public-labor-funding');
   const asEarned = paidAsEarned(input.state.policy),
     posts = servicePosts(input.state.policy);
@@ -175,9 +172,9 @@ export function startPublicLabor(input: {
   if (posts && input.terms.service === undefined) return no('invalid-public-labor-funding');
   if (!posts && input.terms.service !== undefined) return no('invalid-public-labor-funding');
   // v3 reserves nothing; it refuses only when public funds cannot pay anything at all.
-  if (!posts && asEarned && input.availableTreasuryMicros === 0)
+  if (!posts && asEarned && input.availableTreasuryCents === 0)
     return no('public-wage-funds-empty');
-  if (!posts && !asEarned && input.availableTreasuryMicros < input.terms.grossMicros)
+  if (!posts && !asEarned && input.availableTreasuryCents < input.terms.grossCents)
     return no('public-wage-full-funding-required');
   if (Object.hasOwn(input.state.sessions, input.id)) return no('public-labor-id-exists');
   if (input.state.activeByActor[input.actorId]) return no('public-labor-already-active');
@@ -194,18 +191,18 @@ export function startPublicLabor(input: {
       settledAt: input.at,
       elapsedMs: 0,
       terms: input.terms,
-      earnedMicros: 0,
-      paidMicros: 0,
-      withheldMicros: 0,
-      refundedMicros: 0,
-      ...(asEarned ? { lapsedMicros: 0 } : {}),
-      ...(posts ? { paidFromAccountMicros: 0 } : {}),
+      earnedCents: 0,
+      paidCents: 0,
+      withheldCents: 0,
+      refundedCents: 0,
+      ...(asEarned ? { lapsedCents: 0 } : {}),
+      ...(posts ? { paidFromAccountCents: 0 } : {}),
       status: 'active',
     },
   });
 }
 /**
- * Settles elapsed work. Under v3 `availablePublicMicros` is what the treasury can pay now: the
+ * Settles elapsed work. Under v3 `availablePublicCents` is what the treasury can pay now: the
  * elapsed wage is paid up to it; any shortfall lapses and ends the session at this point. Under v4
  * it is split between the service account and the (only if the terms allow) treasury; the shortfall
  * lapses, never ends the session, and payment may resume as the account is paid into.
@@ -214,9 +211,7 @@ export function progressPublicLabor(
   state: PublicLaborState,
   id: string,
   at: number,
-  availablePublicMicros?:
-    | number
-    | { readonly accountMicros: number; readonly treasuryMicros: number },
+  availablePublicCents?: number | { readonly accountCents: number; readonly treasuryCents: number },
 ): Decision {
   const old = state.sessions[id];
   if (!old || old.status !== 'active') return no('public-labor-not-active');
@@ -224,24 +219,24 @@ export function progressPublicLabor(
   const through = Math.min(at, old.until);
   if (through === old.settledAt) return { accepted: true, events: [] };
   const elapsedMs = through - old.startedAt,
-    earnedMicros = cumulativeUnitAllocation(
-      old.terms.grossMicros,
+    earnedCents = cumulativeUnitAllocation(
+      old.terms.grossCents,
       elapsedMs,
       old.until - old.startedAt,
     );
   if (servicePosts(state.policy)) {
     if (
-      typeof availablePublicMicros !== 'object' ||
-      availablePublicMicros === null ||
-      !unit(availablePublicMicros.accountMicros) ||
-      !unit(availablePublicMicros.treasuryMicros)
+      typeof availablePublicCents !== 'object' ||
+      availablePublicCents === null ||
+      !unit(availablePublicCents.accountCents) ||
+      !unit(availablePublicCents.treasuryCents)
     )
       return no('invalid-public-labor-funding');
-    const due = earnedMicros - old.earnedMicros,
-      fromAccount = Math.min(due, availablePublicMicros.accountMicros),
-      fromTreasury = Math.min(due - fromAccount, availablePublicMicros.treasuryMicros),
+    const due = earnedCents - old.earnedCents,
+      fromAccount = Math.min(due, availablePublicCents.accountCents),
+      fromTreasury = Math.min(due - fromAccount, availablePublicCents.treasuryCents),
       paid = fromAccount + fromTreasury,
-      paidMicros = old.paidMicros + paid;
+      paidCents = old.paidCents + paid;
     return decision(state, {
       type: 'PublicLaborSessionChanged',
       previousRevision: old.revision,
@@ -250,11 +245,11 @@ export function progressPublicLabor(
         revision: old.revision + 1,
         settledAt: through,
         elapsedMs,
-        earnedMicros,
-        paidMicros,
-        withheldMicros: earnedLaborWithholding(old.terms, paidMicros),
-        lapsedMicros: (old.lapsedMicros ?? 0) + (due - paid),
-        paidFromAccountMicros: (old.paidFromAccountMicros ?? 0) + fromAccount,
+        earnedCents,
+        paidCents,
+        withheldCents: earnedLaborWithholding(old.terms, paidCents),
+        lapsedCents: (old.lapsedCents ?? 0) + (due - paid),
+        paidFromAccountCents: (old.paidFromAccountCents ?? 0) + fromAccount,
         ...(through === old.until
           ? { status: 'completed' as const, endReason: 'completed' as const }
           : {}),
@@ -262,11 +257,11 @@ export function progressPublicLabor(
     });
   }
   if (paidAsEarned(state.policy)) {
-    if (typeof availablePublicMicros !== 'number' || !unit(availablePublicMicros))
+    if (typeof availablePublicCents !== 'number' || !unit(availablePublicCents))
       return no('invalid-public-labor-funding');
-    const due = earnedMicros - old.earnedMicros,
-      paid = Math.min(due, availablePublicMicros),
-      paidMicros = old.paidMicros + paid,
+    const due = earnedCents - old.earnedCents,
+      paid = Math.min(due, availablePublicCents),
+      paidCents = old.paidCents + paid,
       lapsed = due - paid;
     return decision(state, {
       type: 'PublicLaborSessionChanged',
@@ -276,10 +271,10 @@ export function progressPublicLabor(
         revision: old.revision + 1,
         settledAt: through,
         elapsedMs,
-        earnedMicros,
-        paidMicros,
-        withheldMicros: earnedLaborWithholding(old.terms, paidMicros),
-        lapsedMicros: (old.lapsedMicros ?? 0) + lapsed,
+        earnedCents,
+        paidCents,
+        withheldCents: earnedLaborWithholding(old.terms, paidCents),
+        lapsedCents: (old.lapsedCents ?? 0) + lapsed,
         ...(through === old.until
           ? { status: 'completed' as const, endReason: 'completed' as const }
           : lapsed > 0
@@ -296,9 +291,9 @@ export function progressPublicLabor(
       revision: old.revision + 1,
       settledAt: through,
       elapsedMs,
-      earnedMicros,
-      paidMicros: earnedMicros,
-      withheldMicros: earnedLaborWithholding(old.terms, earnedMicros),
+      earnedCents,
+      paidCents: earnedCents,
+      withheldCents: earnedLaborWithholding(old.terms, earnedCents),
       ...(through === old.until
         ? { status: 'completed' as const, endReason: 'completed' as const }
         : {}),
@@ -327,7 +322,7 @@ export function stopPublicLabor(input: {
       revision: old.revision + 1,
       status: 'interrupted',
       endReason: input.reason ?? 'participant-left',
-      refundedMicros: paidAsEarned(input.state.policy) ? 0 : old.terms.grossMicros - old.paidMicros,
+      refundedCents: paidAsEarned(input.state.policy) ? 0 : old.terms.grossCents - old.paidCents,
     },
   });
 }
@@ -341,7 +336,7 @@ export function applyPublicLaborEvent(
     old = state.sessions[s.id],
     asEarned = paidAsEarned(state.policy),
     posts = servicePosts(state.policy),
-    lapsed = s.lapsedMicros ?? 0,
+    lapsed = s.lapsedCents ?? 0,
     exhausted = s.endReason === 'public-funds-exhausted';
   if (
     event.type !== 'PublicLaborSessionChanged' ||
@@ -349,10 +344,10 @@ export function applyPublicLaborEvent(
     !validTerms(s.terms) ||
     (posts
       ? s.terms.service === undefined ||
-        s.paidFromAccountMicros === undefined ||
-        !unit(s.paidFromAccountMicros) ||
-        s.paidFromAccountMicros > s.paidMicros
-      : s.paidFromAccountMicros !== undefined || s.terms.service !== undefined) ||
+        s.paidFromAccountCents === undefined ||
+        !unit(s.paidFromAccountCents) ||
+        s.paidFromAccountCents > s.paidCents
+      : s.paidFromAccountCents !== undefined || s.terms.service !== undefined) ||
     ![
       event.previousRevision,
       s.revision,
@@ -360,10 +355,10 @@ export function applyPublicLaborEvent(
       s.until,
       s.settledAt,
       s.elapsedMs,
-      s.earnedMicros,
-      s.paidMicros,
-      s.withheldMicros,
-      s.refundedMicros,
+      s.earnedCents,
+      s.paidCents,
+      s.withheldCents,
+      s.refundedCents,
     ].every(unit) ||
     s.revision !== event.previousRevision + 1 ||
     s.until <= s.startedAt ||
@@ -383,17 +378,17 @@ export function applyPublicLaborEvent(
             'permission-ended',
             ...(asEarned && !posts ? ['public-funds-exhausted'] : []),
           ].includes(s.endReason ?? '') || s.settledAt === s.until) ||
-    s.earnedMicros !==
-      cumulativeUnitAllocation(s.terms.grossMicros, s.elapsedMs, s.until - s.startedAt) ||
+    s.earnedCents !==
+      cumulativeUnitAllocation(s.terms.grossCents, s.elapsedMs, s.until - s.startedAt) ||
     (asEarned
       ? !unit(lapsed) ||
-        s.paidMicros + lapsed !== s.earnedMicros ||
-        s.refundedMicros !== 0 ||
+        s.paidCents + lapsed !== s.earnedCents ||
+        s.refundedCents !== 0 ||
         (exhausted && lapsed === 0)
-      : s.lapsedMicros !== undefined ||
-        s.paidMicros !== s.earnedMicros ||
-        s.refundedMicros !== (s.status === 'active' ? 0 : s.terms.grossMicros - s.paidMicros)) ||
-    s.withheldMicros !== earnedLaborWithholding(s.terms, s.paidMicros)
+      : s.lapsedCents !== undefined ||
+        s.paidCents !== s.earnedCents ||
+        s.refundedCents !== (s.status === 'active' ? 0 : s.terms.grossCents - s.paidCents)) ||
+    s.withheldCents !== earnedLaborWithholding(s.terms, s.paidCents)
   )
     throw Error('invalid-public-labor-event');
   if (!old) {
@@ -414,12 +409,12 @@ export function applyPublicLaborEvent(
     (s.status === 'interrupted' && !exhausted
       ? s.settledAt !== old.settledAt
       : s.settledAt <= old.settledAt) ||
-    s.paidMicros < old.paidMicros ||
-    lapsed < (old.lapsedMicros ?? 0) ||
+    s.paidCents < old.paidCents ||
+    lapsed < (old.lapsedCents ?? 0) ||
     (posts
-      ? s.paidFromAccountMicros! < (old.paidFromAccountMicros ?? 0)
+      ? s.paidFromAccountCents! < (old.paidFromAccountCents ?? 0)
       : // A shortfall ends the session (or comes with its completion); other changes lapse nothing.
-        lapsed > (old.lapsedMicros ?? 0) && !exhausted && s.status !== 'completed')
+        lapsed > (old.lapsedCents ?? 0) && !exhausted && s.status !== 'completed')
   )
     throw Error('invalid-public-labor-transition');
   const activeByActor = { ...state.activeByActor };
@@ -443,29 +438,27 @@ export function publicLaborEffects(state: PublicLaborState, event: PublicLaborEv
     old = state.sessions[s.id],
     asEarned = paidAsEarned(state.policy),
     posts = servicePosts(state.policy),
-    paidMicros = s.paidMicros - (old?.paidMicros ?? 0),
-    fromAccountMicros = posts
-      ? (s.paidFromAccountMicros ?? 0) - (old?.paidFromAccountMicros ?? 0)
-      : 0;
+    paidCents = s.paidCents - (old?.paidCents ?? 0),
+    fromAccountCents = posts ? (s.paidFromAccountCents ?? 0) - (old?.paidFromAccountCents ?? 0) : 0;
   return {
     /** v3: wages come straight from the treasury as earned; nothing is reserved. v4: whether any
      * part of this settlement came from the treasury (the service account pays first). */
-    fromTreasury: posts ? paidMicros - fromAccountMicros > 0 : asEarned,
-    ...(posts ? { fromAccountMicros, service: s.terms.service } : {}),
-    reservedMicros: old || asEarned ? 0 : s.terms.grossMicros,
-    paidMicros,
-    withheldMicros: s.withheldMicros - (old?.withheldMicros ?? 0),
-    refundedMicros: s.refundedMicros - (old?.refundedMicros ?? 0),
-    lapsedMicros: (s.lapsedMicros ?? 0) - (old?.lapsedMicros ?? 0),
+    fromTreasury: posts ? paidCents - fromAccountCents > 0 : asEarned,
+    ...(posts ? { fromAccountCents, service: s.terms.service } : {}),
+    reservedCents: old || asEarned ? 0 : s.terms.grossCents,
+    paidCents,
+    withheldCents: s.withheldCents - (old?.withheldCents ?? 0),
+    refundedCents: s.refundedCents - (old?.refundedCents ?? 0),
+    lapsedCents: (s.lapsedCents ?? 0) - (old?.lapsedCents ?? 0),
   };
 }
 export function publicLaborEscrowBalance(state: PublicLaborState | undefined): number {
   // v3 holds nothing in escrow: wages move straight from the treasury.
   if (state && paidAsEarned(state.policy)) return 0;
-  let micros = 0;
+  let cents = 0;
   for (const s of Object.values(state?.sessions ?? {})) {
-    micros += s.terms.grossMicros - s.paidMicros - s.refundedMicros;
-    if (!unit(micros)) throw Error('public-labor-escrow-overflow');
+    cents += s.terms.grossCents - s.paidCents - s.refundedCents;
+    if (!unit(cents)) throw Error('public-labor-escrow-overflow');
   }
-  return micros / PUBLIC_LABOR_POLICY.moneyScale;
+  return cents;
 }

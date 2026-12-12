@@ -14,7 +14,7 @@ export type PremisesFacilityUsePolicy = typeof PREMISES_FACILITY_USE_POLICY;
  */
 export const TOWN_FACILITIES_POLICY = {
   version: 'town-facilities-v1',
-  maxUsePricePerHour: 10_000,
+  maxUsePricePerHour: 1_000_000,
 } as const;
 export type TownFacilitiesPolicy = typeof TOWN_FACILITIES_POLICY;
 export function assertTownFacilitiesPolicy(p: TownFacilitiesPolicy) {

@@ -92,9 +92,9 @@ export function applyResidentStudyProjection(
       throw Error('study-start-world-facts-mismatch');
     // The write decision already fixed the quote. Replay verifies its source and escrow proof,
     // never reprices historical study from a current level, balance, employment or policy callback.
-    const funded = s.terms.allocation.budgetMicros !== undefined;
+    const funded = s.terms.allocation.budgetCents !== undefined;
     const publicFunding =
-      staffed || s.terms.allocation.treasuryMicros + (s.terms.allocation.budgetMicros ?? 0) > 0;
+      staffed || s.terms.allocation.treasuryCents + (s.terms.allocation.budgetCents ?? 0) > 0;
     if (
       funded !== !!w.publicServices ||
       s.terms.modelVersion !== state.configuration.education.policyVersion ||
@@ -159,21 +159,20 @@ export function applyResidentStudyProjection(
     !Number.isFinite(p.educationAfter)
   )
     throw Error('study-education-proof-mismatch');
-  const balance = a.balance - fx.reserve.residentMicros / 1e6 + fx.refund.residentMicros / 1e6;
-  const treasury =
-    (w.treasury ?? 0) - fx.reserve.treasuryMicros / 1e6 + fx.refund.treasuryMicros / 1e6;
+  const balance = a.balance - fx.reserve.residentCents + fx.refund.residentCents;
+  const treasury = (w.treasury ?? 0) - fx.reserve.treasuryCents + fx.refund.treasuryCents;
   if (
     balance < 0 ||
     !Number.isFinite(balance) ||
     treasury < 0 ||
     !Number.isFinite(treasury) ||
-    (w.treasury === undefined && (fx.reserve.treasuryMicros || fx.refund.treasuryMicros))
+    (w.treasury === undefined && (fx.reserve.treasuryCents || fx.refund.treasuryCents))
   )
     throw Error('study-insufficient-original-funding');
-  const funded = s.terms.allocation.budgetMicros !== undefined;
+  const funded = s.terms.allocation.budgetCents !== undefined;
   // Before public-services-v1 the treasury's earned share landed in the education account.
-  const paidPublic = funded ? 0 : fx.applied.treasuryMicros / 1e6;
-  const budgetDelta = ((fx.refund.budgetMicros ?? 0) - (fx.reserve.budgetMicros ?? 0)) / 1e6;
+  const paidPublic = funded ? 0 : fx.applied.treasuryCents;
+  const budgetDelta = (fx.refund.budgetCents ?? 0) - (fx.reserve.budgetCents ?? 0);
   if (budgetDelta < 0 && publicServiceBalance(w, 'education') + budgetDelta < -1e-9)
     throw Error('study-insufficient-original-funding');
   // Every check above reads the session tables as they were before this event; the transition is
@@ -200,13 +199,13 @@ export function applyResidentStudyProjection(
     };
   // public-service-provision-v1: the town's staffed course earns its tuition into the education
   // account (the escrow transfer above) and counts one served course at its start.
-  const serviceDelta = budgetDelta + (staffed ? fx.applied.residentMicros / 1e6 : 0);
+  const serviceDelta = budgetDelta + (staffed ? fx.applied.residentCents : 0);
   const funds = funded ? movePublicServiceBalance(w, 'education', serviceDelta) : w;
   const recordedServices =
     funded && w.publicServices
       ? recordPublicSpending(w.publicServices, [
-          { payer: 'education', use: 'tuition', amount: (fx.applied.budgetMicros ?? 0) / 1e6 },
-          { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryMicros / 1e6 },
+          { payer: 'education', use: 'tuition', amount: fx.applied.budgetCents ?? 0 },
+          { payer: 'treasury', use: 'tuition', amount: fx.applied.treasuryCents },
         ])
       : undefined;
   const services =
@@ -217,12 +216,7 @@ export function applyResidentStudyProjection(
             ...recordedServices.provision!,
             revenue: {
               ...recordedServices.provision!.revenue,
-              education:
-                Math.round(
-                  (recordedServices.provision!.revenue.education +
-                    fx.applied.residentMicros / 1e6) *
-                    1e6,
-                ) / 1e6,
+              education: recordedServices.provision!.revenue.education + fx.applied.residentCents,
             },
             served: {
               ...recordedServices.provision!.served,

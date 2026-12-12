@@ -20,8 +20,8 @@ export const COUNTY_V3_INSOLVENCY = deepFreeze({
   version: 'insolvency-procedure-v2',
   claimFilingDays: 30,
   votingDays: 14,
-  smallEstateThreshold: 50_000,
-  wagePriorityCap: 20_000,
+  smallEstateThreshold: 5_000_000,
+  wagePriorityCap: 2_000_000,
   countMajority: true,
   amountMajorityBps: 6_667,
   allowCramdown: false,
@@ -84,7 +84,7 @@ export const COUNTY_V3_CONSTITUTION = deepFreeze({
 export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
   version: 'public-debt-v1',
   maxMultipleOfTrailingRevenue: 1.5,
-  absoluteCap: 1_000_000,
+  absoluteCap: 100_000_000,
   annualDebtServiceBps: 1_500,
   receivershipAfterDays: 90,
   essentialServices: ['debt-service', 'courts', 'public-safety', 'health', 'water', 'waste'],
@@ -94,7 +94,7 @@ export const COUNTY_V3_PUBLIC_DEBT = deepFreeze({
     discretionaryPlansPaused: true,
   },
   couponPeriodDays: 30,
-  openingTrailingRevenue: 400_000,
+  openingTrailingRevenue: 40_000_000,
   externalRateLaw: {
     version: 'public-debt-v1',
     baseRateBps: 400,

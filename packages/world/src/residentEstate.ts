@@ -32,7 +32,7 @@ import {
   applyEnterpriseDomainEvent,
   hasProtectedEarnedLabor,
   isEnterpriseOperational,
-  unpaidEarnedMicros,
+  unpaidEarnedCents,
   type EnterpriseDomainEvent,
   type EnterpriseState,
 } from '@aivilization/enterprise';
@@ -195,8 +195,8 @@ export function prepareResidentEstateSettlement(
   for (const e of Object.values(w.enterprises).sort((a, b) => cmp(a.enterpriseId, b.enterpriseId)))
     for (const c of Object.values(e.earnedPayroll?.claims ?? {}).sort((a, b) => cmp(a.id, b.id))) {
       const enterprise = w.enterprises[e.enterpriseId]!;
-      if (c.actorId !== id || c.status !== 'ended' || unpaidEarnedMicros(c) <= 0) continue;
-      if (Math.floor(enterprise.balance * 1e6) < 1) continue;
+      if (c.actorId !== id || c.status !== 'ended' || unpaidEarnedCents(c) <= 0) continue;
+      if (Math.floor(enterprise.balance) < 1) continue;
       const context = {
         projection: w,
         simulationId: input.simulationId,
@@ -420,7 +420,7 @@ function settlementPayload(
   )) {
     let revision = e.earnedPayroll?.revision ?? 0;
     for (const c of Object.values(e.earnedPayroll?.claims ?? {}).sort((a, b) => cmp(a.id, b.id))) {
-      const unpaid = unpaidEarnedMicros(c);
+      const unpaid = unpaidEarnedCents(c);
       if (c.actorId !== id || c.status !== 'ended' || unpaid <= 0) continue;
       wageWriteOffs.push({
         enterpriseId: e.enterpriseId,
@@ -429,7 +429,7 @@ function settlementPayload(
           previousRevision: revision++,
           claimId: c.id,
           actorId: asAgentId(id),
-          amountMicros: unpaid,
+          amountCents: unpaid,
         },
       });
       losses.push({
@@ -437,7 +437,7 @@ function settlementPayload(
         id: c.id,
         creditor: id,
         debtor: e.enterpriseId,
-        amount: unpaid / 1e6,
+        amount: unpaid,
       });
     }
   }
@@ -526,7 +526,7 @@ function settlementPayload(
         !householdSuccession.excludedIds?.includes(residentId) &&
         Object.hasOwn(w.agents, residentId),
     });
-    // The plan splits integer micros; any sub-micro difference stays with the first beneficiary
+    // The plan splits integer cents; any sub-cent difference stays with the first beneficiary
     // (or custody) so the estate account empties to exactly zero and money is conserved.
     const planned = plan.shares.reduce((n, s) => n + s.amount, plan.custody);
     const residual = estateCash - planned;

@@ -518,8 +518,9 @@ test('P1-5: a tiny sell whose fee reaches its proceeds is unquotable and cleanly
     'trader',
   );
   expect(events[0]?.type).toBe('ActionRejected');
-  expect((events[0]!.payload as { reason: string }).reason).toContain(
-    'trade-net-proceeds-non-positive',
+  // money-cents-v1: a sale worth less than a cent is no trade before the fee is even reached.
+  expect((events[0]!.payload as { reason: string }).reason).toMatch(
+    /trade-net-proceeds-non-positive|too small to pay out a cent/,
   );
 });
 

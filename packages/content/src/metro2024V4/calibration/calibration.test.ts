@@ -61,11 +61,11 @@ describe('metro-town-2024-v4 block Ⅱ calibration', () => {
 
   test('W3 soak fixes in the canonical metro data: housing reads domestic cash, repair shops are roomy', () => {
     const metro = metroTownV4DefinitionFor(500);
-    // P1-1: the land-value signal never reads the outside AMM pools; one point is 0.03 yuan/hour.
+    // P1-1: the land-value signal never reads the outside AMM pools; one point is 3 cents an hour.
     expect(metro.society.survival.landValue.liquiditySource).toBe('domestic-cash');
-    expect(metro.society.survival.residentialUpkeep.landValueCoefficientPerHour).toBe(0.03);
+    expect(metro.society.survival.residentialUpkeep.landValueCoefficientPerHour).toBe(3);
     // A full index (100) costs 3 yuan an hour at most: far under a 120 yuan opening day wage.
-    expect(100 * 0.03 * 24).toBeLessThan(120);
+    expect(100 * 3 * 24).toBeLessThan(12_000);
     // P2-4: the county's single 16-seat repair shop was the soak's commonest refusal; the metro has
     // several repair shops, each 120 places.
     if (metro.spatial.layout !== 'explicit-areas') throw new Error('explicit layout expected');

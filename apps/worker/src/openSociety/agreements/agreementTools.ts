@@ -500,12 +500,17 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         manifest,
         ref: d.case.id,
         reason: 'filing-fee',
-        transfers: [{ from: actorId, amountCents: Math.round(fee * 100) }],
+        transfers: [{ from: actorId, amountCents: fee }],
         requestId,
         before: effects,
       });
       return {
-        data: { case: d.case.id, judge: d.case.judgeId, judgeKind: d.case.judgeKind, fee },
+        data: {
+          case: d.case.id,
+          judge: d.case.judgeId,
+          judgeKind: d.case.judgeKind,
+          feeCents: fee,
+        },
         effects: paid,
       };
     }
@@ -541,7 +546,7 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           text: str(args, 'text'),
           remedies: remediesOf(args.remedies, at, dayLengthMs),
           at,
-          available: (id) => Math.floor((state.world.agents[id]?.balance ?? 0) * 100),
+          available: (id) => state.world.agents[id]?.balance ?? 0,
           treasury: state.world.treasury !== undefined,
         }),
       );

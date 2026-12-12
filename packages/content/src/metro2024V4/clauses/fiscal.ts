@@ -9,8 +9,8 @@ import type { MetroV4OpeningSector } from '../calibration/openingSector';
 import { METRO_V4_PROPERTY_HOLDING } from '../calibration/parameters';
 
 /**
- * The opening annual property-holding yield of a register, to the cent: each non-exempt holding's
- * registered value × assessed share × annual rate. FS1 compares the ledger's opening calibration
+ * The opening annual property-holding yield of a register, in cents: each non-exempt holding's
+ * registered value × assessed share × annual rate, each holding rounded to the cent. FS1 compares the ledger's opening calibration
  * with this tax-base reading.
  */
 export function metroV4OpeningPropertyYield(
@@ -20,9 +20,9 @@ export function metroV4OpeningPropertyYield(
   let cents = 0;
   for (const holding of sector.register) {
     if (holding.residential && residentialExempt) continue;
-    cents += Math.round((Math.round(holding.value * 100) * assessedShareBps * annualRateBps) / 1e8);
+    cents += Math.round((holding.value * assessedShareBps * annualRateBps) / 1e8);
   }
-  return cents / 100;
+  return cents;
 }
 
 /** The filled tax clause for one opening sector. */

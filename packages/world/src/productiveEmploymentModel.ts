@@ -20,7 +20,7 @@ export type ProductiveClaimContext = {
   readonly until: number;
   readonly terms: ResidentLaborTerms;
   readonly lastReceiptId: string;
-  readonly withheldMicros: number;
+  readonly withheldCents: number;
 };
 export type ProductiveMaterialEmployment =
   | {

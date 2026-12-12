@@ -228,9 +228,14 @@ export function townOutsideAnchors(
   };
 }
 
-/** Rebuild a pool carrying exactly `spot` (its invariant is not read by the fee integral). */
+/**
+ * Rebuild a pool carrying `spot` (its invariant is not read by the fee integral). The currency side
+ * is whole cents (`money-cents-v1`), so the spot is carried by a million-cent reserve and the
+ * matching goods reserve.
+ */
 function poolAtSpot(pool: AmmPool, spot: number): AmmPool {
-  return createAmmPool({ ...pool, commodityReserve: 1, currencyReserve: spot });
+  const currencyReserve = Math.max(1, Math.round(spot * 1_000_000));
+  return createAmmPool({ ...pool, commodityReserve: currencyReserve / spot, currencyReserve });
 }
 
 function directionalCharge(

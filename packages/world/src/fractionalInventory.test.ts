@@ -111,7 +111,7 @@ test.each([
         policy: policies.externalTrade!,
       });
       expect(trade.payload.quantity).toBe(available);
-      expect(trade.payload.totalCurrency).toBe(expected.total);
+      expect(trade.payload.totalCurrency).toBe(Math.round(expected.total));
     }
     const inventoryEvent = events.find((e) => e.type === 'InventoryChanged');
     if (inventoryEvent) {

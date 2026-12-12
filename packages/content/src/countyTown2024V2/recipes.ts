@@ -19,23 +19,23 @@ import type {
 
 const PROCESS_RECIPE_VERSION = 'production-process-v2' as const;
 
-/** Wages the recipes are costed at, in yuan per hour (the founding occupation anchors / 8 h). */
+/** Wages the recipes are costed at, in cents per hour (the founding occupation anchors / 8 h). */
 export const COUNTY_V2_TIER_WAGES_PER_HOUR = deepFreeze({
-  general: 15,
-  skilled: 21,
-  professional: 27,
+  general: 1500,
+  skilled: 2100,
+  professional: 2700,
 } as const satisfies Readonly<Record<CountyV2ProcessSkillTier, number>>);
 
 /**
  * The audit-costing wage basis. `definition-audit-v2` falls back to the lowest occupation's daily
- * anchor read as an hourly wage (120) when no `laborPay` policy is supplied, so a recipe must cover
+ * anchor read as an hourly wage (12,000 cents) when no `laborPay` policy is supplied, so a recipe must cover
  * its session at that stricter basis; otherwise the default gate refuses the definition even though
  * the live payroll anchor would pay it.
  */
 const SOLVE_WAGES_PER_HOUR = deepFreeze({
-  general: 120,
-  skilled: 180,
-  professional: 300,
+  general: 12_000,
+  skilled: 18_000,
+  professional: 30_000,
 } as const satisfies Readonly<Record<CountyV2ProcessSkillTier, number>>);
 
 type RecipeSpec = {
@@ -680,7 +680,7 @@ function solveRecipes(): CountyV2ProcessRecipe[] {
     const revenue =
       (spec.outputQuantity > 0 ? spec.outputQuantity * exportPrice(spec.output) : 0) +
       sumCost(spec.byproducts ?? {}, exportPrice);
-    const requiredLabour = revenue - inputCost - toolCost + Math.max(0.01, revenue * 0.05);
+    const requiredLabour = revenue - inputCost - toolCost + Math.max(1, revenue * 0.05);
     const wage = SOLVE_WAGES_PER_HOUR[spec.tier];
     const workMs =
       spec.fixedWorkMs ??

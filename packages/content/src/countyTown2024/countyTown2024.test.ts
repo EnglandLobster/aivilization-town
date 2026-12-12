@@ -21,7 +21,7 @@ import { COUNTY_CAPACITY_TERMS } from './premises';
 
 const SIZES = COUNTY_SUPPORTED_SIZES;
 const SEEDS = ['county-2024-a', 'county-2024-b', 'county-2024-c'] as const;
-const ACTUAL_WAGES = { general: 12, skilled: 18, professional: 27 } as const;
+const ACTUAL_WAGES = { general: 1_200, skilled: 1_800, professional: 2_700 } as const;
 
 describe('county-town-2024-v1 definition', () => {
   test('validates and passes definition-audit-v2 with zero errors at every N and seed', () => {

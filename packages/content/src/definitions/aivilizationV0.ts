@@ -55,6 +55,7 @@ const DAY = 86_400_000;
  */
 export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
   version: 'town-definition-v1',
+  money: 'money-cents-v1',
   id: 'aivilization-v0',
   economy: {
     goods: V0_GOODS,
@@ -65,8 +66,8 @@ export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
       cadenceMs: 3_600_000,
       commodityReserveFloor: 25,
       commodityReserveCeiling: 100_000,
-      currencyReserveFloor: 250,
-      currencyReserveCeiling: 1_000_000,
+      currencyReserveFloor: 25_000,
+      currencyReserveCeiling: 100_000_000,
       maxAdjustmentRatioPerCadence: 0.1,
     },
     // outside-market-trader-v1: the outside buys 25% below and sells 25% above spot, closes a
@@ -91,17 +92,17 @@ export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
   enterprise: {
     firms: {
       policyVersion: 'agent-enterprise-v3',
-      minimumInitialCapital: 100,
-      maximumInitialCapital: 1_000_000,
+      minimumInitialCapital: 10_000,
+      maximumInitialCapital: 100_000_000,
       maximumEmployees: 100,
       solvency: {
         evaluationCadenceMs: 3_600_000,
-        minimumCashBalance: 1,
+        minimumCashBalance: 100,
         gracePeriodMs: 21_600_000,
       },
       dividend: {
         paymentCadenceMs: 86_400_000,
-        minimumCashReserve: 100,
+        minimumCashReserve: 10_000,
         payoutRatio: 0.25,
       },
     },
@@ -137,16 +138,16 @@ export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
     lifestyle: aivilizationLifestylePolicyDefaults,
     housing: {
       assignment: aivilizationResidentialAssignmentPolicyDefaults,
-      upgrade: { maxResidentialTier: 6, currencyCostPerTargetTier: 100 },
+      upgrade: { maxResidentialTier: 6, currencyCostPerTargetTier: 10_000 },
     },
     publicBudget: {
       policyVersion: 'public-budget-v1',
       cadenceMs: 3_600_000,
-      minimumTreasuryReserve: 100,
+      minimumTreasuryReserve: 10_000,
       allocations: [
-        { service: 'education', amountPerCadence: 10 },
-        { service: 'healthcare', amountPerCadence: 10 },
-        { service: 'infrastructure', amountPerCadence: 10 },
+        { service: 'education', amountPerCadence: 1000 },
+        { service: 'healthcare', amountPerCadence: 1000 },
+        { service: 'infrastructure', amountPerCadence: 1000 },
       ],
     },
     // open-labor-v1: the same 3 public job applications a day for everyone.
@@ -239,54 +240,59 @@ export const TOWN_DEFINITION_V0: TownDefinition = deepFreeze({
           'set-courts',
         ],
         termMs: 3 * DAY,
-        salaryPerDay: 30,
+        salaryPerDay: 3000,
       },
       {
         id: 'treasurer',
         title: '财政官 (treasurer)',
         actions: ['set-tax', 'set-subsidy', 'set-housing'],
         termMs: 3 * DAY,
-        salaryPerDay: 20,
+        salaryPerDay: 2000,
       },
       {
         id: 'bank-governor',
         title: '银行行长 (bank governor)',
         actions: ['set-bank'],
         termMs: 3 * DAY,
-        salaryPerDay: 20,
+        salaryPerDay: 2000,
       },
       {
         id: 'judge',
         title: '法官 (judge)',
         actions: ['rule-case'],
         termMs: 3 * DAY,
-        salaryPerDay: 20,
+        salaryPerDay: 2000,
       },
     ],
     // town-courts-v1: a fee of 10 is half a day of a judge's salary, enough that filing is a choice
     // and small enough not to bar anyone; 200 is the scale of a sizeable order between residents;
     // three days is one judge's term, so a case filed while the seat is vacant is still open when
     // the next judge sits; 20 open cases is ample for a small town and residents raise it as it grows.
-    courts: { filingFee: 10, maxOrderedPayment: 200, pendingLimitMs: 3 * DAY, docketCapacity: 20 },
+    courts: {
+      filingFee: 1000,
+      maxOrderedPayment: 20_000,
+      pendingLimitMs: 3 * DAY,
+      docketCapacity: 20,
+    },
     // town-transit-v1: a departure an hour from every stop, 8 seats, two and a half times walking
     // speed, a fare of 5 and an operating cost of 10 a departure (the floor for 8 seats at 2.5x;
     // about an hour of a public job's pay).
-    transit: { fare: 5, headwayMinutes: 60, seats: 8, speedFactor: 2.5, costPerDeparture: 10 },
+    transit: { fare: 500, headwayMinutes: 60, seats: 8, speedFactor: 2.5, costPerDeparture: 1000 },
     // town-logistics-v1: against a public wage of about 30 an hour and goods of about 10 a unit, a
     // parcel of 5 units across a district (14 minutes) costs 3.7 standard or 9.6 express, well below
     // the time a round trip on foot costs; capacity per district; parcels wait three days.
     logistics: {
       standard: {
-        baseFee: 2,
-        feePerMinute: 0.05,
-        feePerUnit: 0.2,
+        baseFee: 200,
+        feePerMinute: 5,
+        feePerUnit: 20,
         speedFactor: 3,
         dailyCapacityUnitsPerSettlement: 200,
       },
       express: {
-        baseFee: 5,
-        feePerMinute: 0.15,
-        feePerUnit: 0.5,
+        baseFee: 500,
+        feePerMinute: 15,
+        feePerUnit: 50,
         speedFactor: 1,
         dailyCapacityUnitsPerSettlement: 50,
       },

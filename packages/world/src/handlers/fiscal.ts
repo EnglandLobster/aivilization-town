@@ -169,7 +169,7 @@ export function taxWithholdingFacts(
     if (bank === undefined && !knownParty(projection, payer)) continue;
     const available =
       cash.get(payer) ??
-      (bank === undefined ? partyBalance(projection, payer) : bank.reservesCents / 100);
+      (bank === undefined ? partyBalance(projection, payer) : bank.reservesCents);
     const decided = decideWithholding({
       ledger,
       assessmentId: assessment.assessmentId,
@@ -196,7 +196,7 @@ export function taxWithholdingFacts(
           collection: 'withheld',
         };
         builder.push('TaxPaid', payload, input.at);
-        cash.set(payer, Math.round((available - decided.withheld) * 100) / 100);
+        cash.set(payer, available - decided.withheld);
         count += 1;
       }
     }
@@ -285,15 +285,14 @@ export function handleTaxPayCommand(input: {
     collection: 'voluntary',
   };
   builder.push('TaxPaid', payload);
-  const remaining =
-    outstandingCents(ledger, assessment.assessmentId) - Math.round(decided.value.amount * 100);
+  const remaining = outstandingCents(ledger, assessment.assessmentId) - decided.value.amount;
   return {
     status: 'accepted',
     events: builder.events,
     data: {
       assessmentId: assessment.assessmentId,
       paid: decided.value.amount,
-      outstanding: Math.max(0, remaining) / 100,
+      outstanding: Math.max(0, remaining),
     },
   };
 }
@@ -333,11 +332,13 @@ export function taxStatementOf(
     .map((assessment) => ({
       ...assessment,
       paid: ledger.paid?.[assessment.assessmentId] ?? 0,
-      outstanding: outstandingCents(ledger, assessment.assessmentId) / 100,
+      outstanding: outstandingCents(ledger, assessment.assessmentId),
       inArrears: ledger.arrears[assessment.assessmentId] !== undefined,
     }));
-  const arrears =
-    outstandingArrears(ledger, taxpayerId).reduce((sum, claim) => sum + claim.cents, 0) / 100;
+  const arrears = outstandingArrears(ledger, taxpayerId).reduce(
+    (sum, claim) => sum + claim.cents,
+    0,
+  );
   return { assessments, arrears };
 }
 
@@ -366,7 +367,7 @@ export function fiscalLedgerReading(
     coveredMonths: ledger.coveredMonths ?? 0,
     ...(ledger.lastRolledPeriod === undefined ? {} : { lastRolledPeriod: ledger.lastRolledPeriod }),
     months: Object.fromEntries(periods.map((key) => [key, monthRevenue(ledger, key)])),
-    arrearsOutstanding: arrears / 100,
+    arrearsOutstanding: arrears,
     openingAnnualRevenue: terms.openingAnnualRevenue,
   };
 }

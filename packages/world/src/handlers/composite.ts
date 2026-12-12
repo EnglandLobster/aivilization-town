@@ -18,6 +18,7 @@ import {
   auditCompositeReadings,
   compositeHedonicValue,
   firstCompositeAuditFailure,
+  roundCents,
   type AttributeDimension,
   type AttributeSpaceTerms,
   type CompositeAuditReading,
@@ -53,7 +54,6 @@ import {
   balancedTransaction,
   propertyPartyAccount,
   propertyPartyBalance,
-  round2,
   TREASURY_ACCOUNT,
   w3Accepted,
   w3Refused,
@@ -113,7 +113,7 @@ export function compositeParentOf(
         depth: composite.reading.depth,
         quantity: 1,
         coordinates: composite.reading.coordinates,
-        unitInputCost: round2(
+        unitInputCost: roundCents(
           composite.reading.externalInputCost / composite.reading.outputQuantity,
         ),
       },
@@ -389,7 +389,9 @@ export function handleCompositeProduce(input: {
     if ((agent.inventory[commodity] ?? 0) + 1e-9 < quantity)
       return w3Refused(`composite:inputs-missing:${commodity}`);
   const quantity = record.reading.outputQuantity * input.batches;
-  const outputValue = round2(quantity * Math.max(0, context.priceOf(record.spec.outputCommodity)));
+  const outputValue = roundCents(
+    quantity * Math.max(0, context.priceOf(record.spec.outputCommodity)),
+  );
   const license =
     patent !== undefined &&
     patentInForce(patent, input.at) &&

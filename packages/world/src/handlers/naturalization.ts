@@ -61,7 +61,7 @@ export function planNaturalization(input: {
     offered: input.offered,
   });
   if (!decision.accepted) return decision;
-  const balance = Math.round(migrant.walletBalance * 100) / 100;
+  const balance = Math.round(migrant.walletBalance);
   const transaction = createAccountingTransaction({
     transactionId: `${input.claimId}:wallet-to-domestic`,
     reason: 'naturalization-capital-transfer',

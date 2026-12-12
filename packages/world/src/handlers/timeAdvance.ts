@@ -991,11 +991,15 @@ function handleAdvanceSimulationTimeInterval(input: AdvanceSimulationTimeInput):
                     : [],
                 timeline: landValue.timeline,
               });
+        let segmentStartSeconds = interval.previousSimulationTime / 1000;
         for (const segment of segments) {
+          const startSeconds = segmentStartSeconds;
+          segmentStartSeconds += segment.durationSeconds;
           const decision = evaluateResidentialUpkeep({
             residentialTier: currentTier,
             balance: getCurrentBalance(balanceByAgent, agent),
             durationSeconds: segment.durationSeconds,
+            startSeconds,
             policy: input.residentialUpkeep,
             ...(segment.landValueIndex === undefined
               ? {}
@@ -2485,7 +2489,8 @@ function appendLifecycleSettlementEvents(input: {
       retiredAtMs <= interval.previousSimulationTime
     ) {
       const accrual = calculatePensionAccrual({
-        elapsedMs: lifecycleElapsedMs,
+        fromMs: interval.currentSimulationTime - lifecycleElapsedMs,
+        toMs: interval.currentSimulationTime,
         policy,
       });
       const amount = treasuryFunded ? Math.min(accrual, treasuryBalance) : accrual;

@@ -1,3 +1,4 @@
+import { floorCents, roundCents } from '@aivilization/economy';
 export type ResidentialTierUpgradeInventory = Readonly<Record<string, number>>;
 
 export type ResidentialTierUpgradeCost = {
@@ -273,6 +274,12 @@ export function evaluateResidentialUpkeep(input: {
   readonly residentialTier: number;
   readonly balance: number;
   readonly durationSeconds: number;
+  /**
+   * money-cents-v1: the simulated second the charged span starts at. With it the charge is the
+   * floor of the cumulative upkeep at the span's end less that at its start, so one merged advance
+   * and the same span settled step by step charge exactly the same whole cents.
+   */
+  readonly startSeconds?: number;
   readonly policy: ResidentialUpkeepPolicy;
   /**
    * Regional land value index for the agent's current region. Only affects
@@ -315,7 +322,11 @@ export function evaluateResidentialUpkeep(input: {
     return { status: 'uncharged', reason: 'no-upkeep-cost' };
   }
 
-  const dueAmount = costPerHour * (input.durationSeconds / 3600);
+  const cumulative = (seconds: number) => floorCents((costPerHour * seconds) / 3600);
+  const dueAmount =
+    input.startSeconds === undefined
+      ? roundCents(costPerHour * (input.durationSeconds / 3600))
+      : cumulative(input.startSeconds + input.durationSeconds) - cumulative(input.startSeconds);
   if (dueAmount === 0) {
     return { status: 'uncharged', reason: 'zero-cost' };
   }

@@ -49,8 +49,8 @@ export type CountyV2FoundingTranscript = {
 function firmPolicy(maxEmployees: number): EnterprisePolicy {
   return {
     policyVersion: 'county-v2-enterprise-2024',
-    minimumInitialCapital: 1_000,
-    maximumInitialCapital: 5_000_000,
+    minimumInitialCapital: 100_000,
+    maximumInitialCapital: 500_000_000,
     maximumEmployees: Math.max(1, maxEmployees),
   };
 }
@@ -71,7 +71,7 @@ export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2Fo
       if (price === undefined) throw new Error(`unknown-county-v2-good:${good}`);
       return sum + price * quantity;
     }, 0);
-    const initialCapital = Math.max(1_000, Math.round(enterprise.cash * 0.35));
+    const initialCapital = Math.max(100_000, Math.round(enterprise.cash * 0.35));
     const needed = Math.max(0, enterprise.cash + inventoryCost - initialCapital);
     return {
       enterpriseId: enterprise.id,
@@ -86,9 +86,9 @@ export function countyV2FoundingTranscript(opening: CountyV2Opening): CountyV2Fo
         contract?.dailyWage ??
         opening.employmentContracts.find((entry) => entry.employerId === enterprise.id)
           ?.dailyWage ??
-        120,
+        12_000,
       inventory: enterprise.inventory,
-      inventoryCost: Math.round(inventoryCost * 100) / 100,
+      inventoryCost: Math.round(inventoryCost),
       cashAfterFounding: enterprise.cash,
     };
   });

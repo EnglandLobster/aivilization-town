@@ -1,4 +1,5 @@
 import { getSpotPrice, type AmmPool } from './amm';
+import { ceilCents } from '@aivilization/sim-core';
 import type { OutsideTraderPolicy } from './outsideTrader';
 
 /**
@@ -137,7 +138,7 @@ export type OutsideDirectionalFeeQuote = {
   readonly dynamicAmount: number;
   readonly correctiveFee: number;
   readonly awayFee: number;
-  /** Rounded to whole micros against the trader, never negative. */
+  /** Whole cents, rounded against the trader (up), never negative. */
   readonly fee: number;
 };
 
@@ -226,7 +227,7 @@ export function decideOutsideDirectionalFee(input: {
   const difference =
     input.side === 'buy' ? dynamicAmount - plainAmount : plainAmount - dynamicAmount;
   if (difference < -1e-9 * plainAmount) throw new Error('outside-fee-invariant');
-  const fee = Math.max(0, Math.ceil(difference * 1e6 - 1e-6)) / 1e6;
+  const fee = Math.max(0, ceilCents(difference));
   return {
     side: input.side,
     spotBefore: s0,

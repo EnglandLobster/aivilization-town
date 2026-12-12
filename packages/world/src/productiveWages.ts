@@ -39,7 +39,7 @@ function wageEvent(input: WageRequest, departed: boolean): WorldEvent {
     enterprise,
     claimId: c.id,
     terms: c.terms,
-    previouslyWithheldMicros: c.withheldMicros,
+    previouslyWithheldCents: c.withheldCents,
     pay: true,
     transactionId: `${id}:pay`,
   });
@@ -49,7 +49,7 @@ function wageEvent(input: WageRequest, departed: boolean): WorldEvent {
         claimId: c.id,
         actorId: c.actorId,
         terms: c.terms,
-        previousWithheldMicros: c.withheldMicros,
+        previousWithheldCents: c.withheldCents,
         payload: compensation,
         transactionId: `${id}:pay`,
       })
@@ -61,7 +61,7 @@ function wageEvent(input: WageRequest, departed: boolean): WorldEvent {
         claimId: c.id,
         claimRevision: verified.enterprise.earnedPayroll!.claims[c.id]!.revision,
         transactionId: `${id}:pay`,
-        paidMicros: verified.paidMicros,
+        paidCents: verified.paidCents,
         tax: verified.tax,
       })
     : undefined;
@@ -103,7 +103,7 @@ export function applyProductiveWagePaid(
     claimId: c.id,
     actorId: c.actorId,
     terms: c.terms,
-    previousWithheldMicros: c.withheldMicros,
+    previousWithheldCents: c.withheldCents,
     payload: p.compensation,
     transactionId: `${e.id}:pay`,
   });
@@ -117,7 +117,7 @@ export function applyProductiveWagePaid(
           claimId: c.id,
           claimRevision: a.enterprise.earnedPayroll!.claims[c.id]!.revision,
           transactionId: `${e.id}:pay`,
-          paidMicros: a.paidMicros,
+          paidCents: a.paidCents,
           tax: a.tax,
         },
         p.estatePayment,
@@ -131,13 +131,13 @@ export function applyProductiveWagePaid(
     agents: actor
       ? {
           ...w.agents,
-          [c.actorId]: { ...actor, balance: actor.balance + (a.paidMicros - a.tax) / 1e6 },
+          [c.actorId]: { ...actor, balance: actor.balance + (a.paidCents - a.tax) },
         }
       : w.agents,
-    ...(a.tax ? { treasury: w.treasury! + a.tax / 1e6 } : {}),
+    ...(a.tax ? { treasury: w.treasury! + a.tax } : {}),
     productiveEmployment: {
       ...w.productiveEmployment,
-      claims: { ...w.productiveEmployment.claims, [c.id]: { ...c, withheldMicros: a.withheld } },
+      claims: { ...w.productiveEmployment.claims, [c.id]: { ...c, withheldCents: a.withheld } },
     },
   };
 }

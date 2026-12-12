@@ -23,3 +23,4 @@ export * from './tableDraft';
 // W5 Wave 0 contracts (RFC W5 §6 S6): the inter-town envelope and the civilization ledger records.
 export * from './causalEnvelope';
 export * from './civLedgerRecords';
+export * from './money';

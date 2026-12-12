@@ -6,8 +6,7 @@ export const RESIDENT_SUCCESSION_POLICY = {
   maxTermsChars: 4000,
   maxHorizonMs: 365 * 86400000,
   maxExecutionMs: 30 * 86400000,
-  maxAmountMicros: 1000000000000,
-  moneyScale: 1000000,
+  maxAmountCents: 100_000_000,
   unknownSuccessor: 'retain-custody-without-automatic-substitution',
 } as const;
 export type SuccessionResourceKind =
@@ -30,7 +29,7 @@ export type SuccessionBinding = {
   readonly id: string;
   readonly entitlementVersion: number;
   readonly duty: SuccessionDuty;
-  readonly maximumAmountMicros?: number;
+  readonly maximumAmountCents?: number;
 };
 export type SuccessionResourceFact = {
   readonly kind: SuccessionResourceKind;

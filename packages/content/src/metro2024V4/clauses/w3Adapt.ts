@@ -116,6 +116,7 @@ export function metroV4W3Clause(
     to: MetroV4DistrictId,
     headwayMinutes: number,
     rideMinutes: number,
+    /** Whole yuan a segment (recorded in cents). */
     fare: number,
   ) => ({
     version: 'cross-district-transit-v1' as const,
@@ -124,7 +125,7 @@ export function metroV4W3Clause(
     toAreaId: `area-${to}`,
     headwayMs: headwayMinutes * 60_000,
     seatCapacity: 40,
-    farePerSegment: fare,
+    farePerSegment: fare * 100,
     rideSeconds: rideMinutes * 60,
   });
   return deepFreeze({
@@ -235,8 +236,8 @@ export function metroV4W3Clause(
       utilityLaw: {
         version: 'utility-network-v1',
         tariffs: [
-          { carrier: '电', meteredUnitPrice: 0.62, flatMonthlyPrice: 160, outsideUnitPrice: 1.5 },
-          { carrier: '水', meteredUnitPrice: 3.4, flatMonthlyPrice: 38, outsideUnitPrice: 7.5 },
+          { carrier: '电', meteredUnitPrice: 62, flatMonthlyPrice: 16_000, outsideUnitPrice: 150 },
+          { carrier: '水', meteredUnitPrice: 340, flatMonthlyPrice: 3800, outsideUnitPrice: 750 },
         ],
         depreciationPerDay: 0.0002,
         maintenanceRestore: 50,
@@ -253,7 +254,7 @@ export function metroV4W3Clause(
               capacityAdded: 2_000,
               materials: [{ commodity: '钢材', quantity: 2 }],
               laborHours: 160,
-              contractPrice: 60_000,
+              contractPrice: 6_000_000,
             },
           },
           {
@@ -265,7 +266,7 @@ export function metroV4W3Clause(
               capacityAdded: 500,
               materials: [{ commodity: '水泥', quantity: 20 }],
               laborHours: 120,
-              contractPrice: 40_000,
+              contractPrice: 4_000_000,
             },
           },
         ]),
@@ -274,7 +275,7 @@ export function metroV4W3Clause(
     },
     transit: {
       version: 'cross-district-transit-v1',
-      operatingBudget: 40_000,
+      operatingBudget: 4_000_000,
       governingEmployerId: 'public-office',
       lines: [
         line('line-old-cbd', 'district-old-core', 'district-cbd', 15, 6, 2),
@@ -289,7 +290,7 @@ export function metroV4W3Clause(
       cohortId: 'metro-v4-migrants',
       seed: `${sector.seed}:migrants`,
       occupations: ['面馆厨师', '砖瓦工', '超市店员'],
-      savingsRange: { minimum: 100, maximum: 2_000 },
+      savingsRange: { minimum: 10_000, maximum: 200_000 },
       ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
       dailyConsiderationCap: 3,
       arrivalPlaceId: METRO_V4_GATEWAY_ID,

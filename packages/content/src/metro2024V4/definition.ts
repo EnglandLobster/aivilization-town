@@ -43,11 +43,11 @@ export const METRO_V4_OPENING_BANK_CAPITAL_CENTS = 200_000_000;
 /**
  * The metro's housing land-value calibration (W3 soak P1-1): the liquidity input is the cash the
  * residents in a region hold (`domestic-cash`), never an outside AMM pool's depth, and one index
- * point adds 0.03 yuan an hour, so a full-index district costs about 1 yuan an hour (≈ 24 yuan a
+ * point adds 3 cents an hour, so a full-index district costs about 1 yuan an hour (≈ 24 yuan a
  * day, under a fifth of the 120–216 yuan opening day wage) instead of the 15–25 yuan an hour the
  * soak recorded.
  */
-export const METRO_V4_LAND_VALUE_COEFFICIENT_PER_HOUR = 0.03;
+export const METRO_V4_LAND_VALUE_COEFFICIENT_PER_HOUR = 3;
 
 /** Block Ⅱ's `w4.metro` part for one opening sector. */
 export function metroV4MetroTerms(sector: MetroV4OpeningSector): W4MetroTerms {
@@ -164,8 +164,8 @@ export function metroTownV4SkeletonFor(
       ...catalogue.founding,
       endowment: {
         ...catalogue.founding.endowment,
-        treasury: Math.round(n * 9_000),
-        bankReserves: Math.round(n * 2_400),
+        treasury: Math.round(n * 900_000),
+        bankReserves: Math.round(n * 240_000),
       },
       population: {
         kind: 'explicit',

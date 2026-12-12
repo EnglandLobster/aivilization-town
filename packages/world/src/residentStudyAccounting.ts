@@ -24,29 +24,29 @@ export function studyAccountingTransactions(
     publicEducation = economicAccount('public-service', 'education'),
     // public-services-v1: the education account pays tuition, so every earned share goes to the
     // course provider; before, the treasury's share was moved into the education account.
-    funded = event.session.terms.allocation.budgetMicros !== undefined,
+    funded = event.session.terms.allocation.budgetCents !== undefined,
     // public-service-provision-v1: the town's own staffed course earns into its education account.
     staffed = event.session.terms.provider === 'public-staffed';
   const transfers: readonly (readonly [EconomicAccount, EconomicAccount, number, string])[] = [
-    [actor, STUDY_ESCROW_ACCOUNT, fx.reserve.residentMicros, 'reserve-personal'],
-    [publicEducation, STUDY_ESCROW_ACCOUNT, fx.reserve.budgetMicros ?? 0, 'reserve-budget'],
-    [treasury, STUDY_ESCROW_ACCOUNT, fx.reserve.treasuryMicros, 'reserve-public'],
+    [actor, STUDY_ESCROW_ACCOUNT, fx.reserve.residentCents, 'reserve-personal'],
+    [publicEducation, STUDY_ESCROW_ACCOUNT, fx.reserve.budgetCents ?? 0, 'reserve-budget'],
+    [treasury, STUDY_ESCROW_ACCOUNT, fx.reserve.treasuryCents, 'reserve-public'],
     [
       STUDY_ESCROW_ACCOUNT,
       staffed ? publicEducation : external,
-      fx.applied.residentMicros,
+      fx.applied.residentCents,
       'earned-personal',
     ],
-    [STUDY_ESCROW_ACCOUNT, external, fx.applied.budgetMicros ?? 0, 'earned-budget'],
+    [STUDY_ESCROW_ACCOUNT, external, fx.applied.budgetCents ?? 0, 'earned-budget'],
     [
       STUDY_ESCROW_ACCOUNT,
       funded ? external : publicEducation,
-      fx.applied.treasuryMicros,
+      fx.applied.treasuryCents,
       'earned-public',
     ],
-    [STUDY_ESCROW_ACCOUNT, actor, fx.refund.residentMicros, 'refund-personal'],
-    [STUDY_ESCROW_ACCOUNT, publicEducation, fx.refund.budgetMicros ?? 0, 'refund-budget'],
-    [STUDY_ESCROW_ACCOUNT, treasury, fx.refund.treasuryMicros, 'refund-public'],
+    [STUDY_ESCROW_ACCOUNT, actor, fx.refund.residentCents, 'refund-personal'],
+    [STUDY_ESCROW_ACCOUNT, publicEducation, fx.refund.budgetCents ?? 0, 'refund-budget'],
+    [STUDY_ESCROW_ACCOUNT, treasury, fx.refund.treasuryCents, 'refund-public'],
   ];
   return transfers.flatMap(([from, to, amount, reason]) => {
     return amount === 0
@@ -57,7 +57,7 @@ export function studyAccountingTransactions(
             reason: `resident-study-${reason}`,
             from,
             to,
-            amount: amount / 1_000_000,
+            amount: amount,
           }),
         ];
   });

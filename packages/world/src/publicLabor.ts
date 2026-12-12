@@ -5,7 +5,7 @@ import {
   paidAsEarned,
   servicePosts,
   postForOccupation,
-  spendableMicros,
+  spendableCents,
   assertPublicLaborPolicy,
   initialOccupationNames,
   quoteEarnedLaborCompensation,
@@ -351,11 +351,11 @@ export function handlePublicLabor(input: {
         at: w.clock.now,
         durationMs: p.laborSeconds * 1000,
         // v4 never refuses for lack of money: the service account pays as the work happens.
-        availableTreasuryMicros: usesPosts
+        availableTreasuryCents: usesPosts
           ? 0
           : paidAsEarned(state.process.policy)
-            ? spendableMicros(w.treasury)
-            : Math.floor((w.treasury ?? 0) * 1e6),
+            ? spendableCents(w.treasury)
+            : Math.floor(w.treasury ?? 0),
         terms: {
           ...quoteEarnedLaborCompensation({
             quotedWage,
@@ -454,11 +454,11 @@ export function settlePublicLaborInterval(
     provision = w.publicServices?.provision,
     available = usesPosts
       ? {
-          accountMicros: spendableMicros(publicServiceBalance(w, s.terms.service ?? '')),
-          treasuryMicros: provision?.policy.treasuryBackstop ? spendableMicros(w.treasury) : 0,
+          accountCents: spendableCents(publicServiceBalance(w, s.terms.service ?? '')),
+          treasuryCents: provision?.policy.treasuryBackstop ? spendableCents(w.treasury) : 0,
         }
       : paidAsEarned(process.policy)
-        ? spendableMicros(w.treasury)
+        ? spendableCents(w.treasury)
         : undefined;
   if (usesPosts && (!provision || !s.terms.service))
     throw Error('public-service-provision-required');

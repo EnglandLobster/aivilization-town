@@ -3,7 +3,7 @@ import type { WorldProjection } from './projection';
 /**
  * Stage 2 household succession (`household-registry-v1`). The order is the one recorded by the
  * town, applied after the deceased's own `resident-succession-arrangements-v1` cash instruction.
- * Amounts are split in integer micros; an equal share's leftover micros go to the first resident
+ * Amounts are split in integer cents; an equal share's leftover cents go to the first resident
  * ID in ascending order, so no unit is lost and replay is deterministic. This module only plans the
  * existing estate cash batch; it creates no event type and moves no balance itself.
  *
@@ -24,8 +24,8 @@ export type HouseholdEstateSuccession = {
 
 export type HouseholdEstateClaim = {
   readonly beneficiaryId: string;
-  /** The written maximum for this cash instruction, in micros; absent means the whole remainder. */
-  readonly maxAmountMicros?: number;
+  /** The written maximum for this cash instruction, in cents; absent means the whole remainder. */
+  readonly maxAmountCents?: number;
 };
 
 export type HouseholdEstateShare = {
@@ -40,22 +40,21 @@ export type HouseholdEstatePlan = {
   readonly custody: number;
 };
 
-const MICROS = 1_000_000;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Equal integer split; the first IDs in ascending order receive the leftover micros. */
-function equalMicros(
-  totalMicros: number,
+/** Equal integer split; the first IDs in ascending order receive the leftover cents. */
+function equalCents(
+  totalCents: number,
   ids: readonly string[],
-): readonly { readonly id: string; readonly micros: number }[] {
+): readonly { readonly id: string; readonly cents: number }[] {
   const unique = [...new Set(ids)].sort(cmp);
   if (!unique.length) return [];
-  const base = Math.floor(totalMicros / unique.length);
-  let left = totalMicros - base * unique.length;
+  const base = Math.floor(totalCents / unique.length);
+  let left = totalCents - base * unique.length;
   return unique.map((id) => {
     const extra = left > 0 ? 1 : 0;
     left -= extra;
-    return { id, micros: base + extra };
+    return { id, cents: base + extra };
   });
 }
 
@@ -74,12 +73,12 @@ export function planHouseholdEstateCash(input: {
 }): HouseholdEstatePlan {
   if (!Number.isFinite(input.total) || input.total < 0)
     throw Error('invalid-household-estate-total');
-  let remaining = Math.round(input.total * MICROS);
+  let remaining = Math.round(input.total);
   const on = (id: string) => input.available(id);
   const shares: HouseholdEstateShare[] = [];
-  const push = (beneficiaryId: string, micros: number, step: HouseholdEstateShare['step']) => {
-    if (micros <= 0) return;
-    shares.push({ beneficiaryId, amount: micros / MICROS, step });
+  const push = (beneficiaryId: string, cents: number, step: HouseholdEstateShare['step']) => {
+    if (cents <= 0) return;
+    shares.push({ beneficiaryId, amount: cents, step });
   };
   for (const step of input.order) {
     if (remaining <= 0) break;
@@ -90,9 +89,9 @@ export function planHouseholdEstateCash(input: {
         if (remaining <= 0) break;
         if (!on(claim.beneficiaryId)) continue;
         const cap =
-          claim.maxAmountMicros === undefined
+          claim.maxAmountCents === undefined
             ? remaining
-            : Math.max(0, Math.min(remaining, claim.maxAmountMicros));
+            : Math.max(0, Math.min(remaining, claim.maxAmountCents));
         const amount = Math.min(remaining, cap);
         push(claim.beneficiaryId, amount, 'succession');
         remaining -= amount;
@@ -100,25 +99,25 @@ export function planHouseholdEstateCash(input: {
       continue;
     }
     if (step === 'partner') {
-      for (const share of equalMicros(
+      for (const share of equalCents(
         remaining,
         input.partnerIds.filter((id) => on(id)),
       ))
-        push(share.id, share.micros, 'partner');
+        push(share.id, share.cents, 'partner');
       if (input.partnerIds.some((id) => on(id))) remaining = 0;
       continue;
     }
     if (step === 'kin-equal') {
-      for (const share of equalMicros(
+      for (const share of equalCents(
         remaining,
         input.kinIds.filter((id) => on(id)),
       ))
-        push(share.id, share.micros, 'kin-equal');
+        push(share.id, share.cents, 'kin-equal');
       if (input.kinIds.some((id) => on(id))) remaining = 0;
       continue;
     }
   }
-  return { shares, custody: remaining / MICROS };
+  return { shares, custody: remaining };
 }
 
 /**
@@ -146,9 +145,9 @@ export function householdEstateClaims(
         if (availability !== undefined && !availability.eligible) continue;
         claims.push({
           beneficiaryId: arrangement.beneficiaryId,
-          ...(binding.maximumAmountMicros === undefined
+          ...(binding.maximumAmountCents === undefined
             ? {}
-            : { maxAmountMicros: binding.maximumAmountMicros }),
+            : { maxAmountCents: binding.maximumAmountCents }),
         });
       }
   }

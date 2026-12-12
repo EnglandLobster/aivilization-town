@@ -140,7 +140,9 @@ export function metroV4OpeningSector(n: MetroV4Size, seed: string): MetroV4Openi
       ownerId: owner,
       occupationName: METRO_V4_FIRM_OCCUPATION[place.type]!,
       placeId: place.locationId,
-      balance: band.minimum + (draw(seed, `cash:${index}`) % (band.maximum - band.minimum)),
+      // Drawn in whole yuan inside the band, recorded in cents.
+      balance:
+        band.minimum + 100 * (draw(seed, `cash:${index}`) % ((band.maximum - band.minimum) / 100)),
       inventory: {},
       employeeIds: staff,
     });

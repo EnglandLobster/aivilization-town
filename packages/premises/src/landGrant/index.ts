@@ -13,6 +13,7 @@
  * The method and the prices are published parcel data, never a land-price score the code invents.
  * Pure decisions; no clock, randomness or I/O.
  */
+import { roundCents } from '@aivilization/economy';
 import {
   LAND_GRANT_METHODS,
   LAND_GRANT_VERSION,
@@ -50,8 +51,6 @@ export type LandGrantDecision =
   | { readonly accepted: false; readonly reason: string };
 
 const refuse = (reason: string): LandGrantDecision => ({ accepted: false, reason });
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
@@ -102,7 +101,7 @@ export function landAuctionAsk(
   const steps = Math.floor((at - listedAt) / settings.listingWindowMs);
   let ask = start;
   for (let step = 0; step < steps && ask > parcel.floorPrice; step += 1)
-    ask = round2((ask * (10_000 - settings.stepBps)) / 10_000);
+    ask = roundCents((ask * (10_000 - settings.stepBps)) / 10_000);
   return Math.max(parcel.floorPrice, ask);
 }
 
@@ -140,12 +139,12 @@ export function decideLandGrant(input: {
     }
     case 'listed-floor-price':
       if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
-      price = round2(input.offer);
+      price = roundCents(input.offer);
       break;
     case 'negotiated-lease':
       if (input.negotiatedConsent !== true) return refuse('land-grant:negotiation-not-agreed');
       if (input.offer + 1e-9 < parcel.floorPrice) return refuse('land-grant:below-floor');
-      price = round2(input.offer);
+      price = roundCents(input.offer);
       break;
   }
   const grant: LandGrant = {

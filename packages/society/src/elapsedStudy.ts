@@ -6,20 +6,19 @@ export const ELAPSED_STUDY_POLICY = {
   /** v2: only the resident's own active session limits a start; finished sessions leave the table. */
   version: 'resident-elapsed-study-v2',
   maxDurationMs: 86_400_000,
-  moneyScale: 1_000_000,
   quantityScale: 1_000_000_000,
   educationScale: 1_000_000_000,
 } as const;
 export type ElapsedStudyPolicy = typeof ELAPSED_STUDY_POLICY;
 /** Integer units prevent the number of time advances from changing totals. Not CLI input. */
 export type StudyAllocation = {
-  readonly residentMicros: number;
-  readonly treasuryMicros: number;
+  readonly residentCents: number;
+  readonly treasuryCents: number;
   /**
    * public-services-v1 only: the part of the public share the education budget account pays (the
-   * treasury pays `treasuryMicros` after it). Its presence marks a course funded under that policy.
+   * treasury pays `treasuryCents` after it). Its presence marks a course funded under that policy.
    */
-  readonly budgetMicros?: number;
+  readonly budgetCents?: number;
   readonly inventoryNanoUnits: Readonly<Record<string, number>>;
   readonly educationNanoPoints: number;
 };
@@ -71,13 +70,13 @@ const id = (s: string) =>
   /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$/.test(s) &&
   !['__proto__', 'prototype', 'constructor'].includes(s);
 const zero = (withBudget = false): StudyAllocation => ({
-  residentMicros: 0,
-  treasuryMicros: 0,
-  ...(withBudget ? { budgetMicros: 0 } : {}),
+  residentCents: 0,
+  treasuryCents: 0,
+  ...(withBudget ? { budgetCents: 0 } : {}),
   inventoryNanoUnits: {},
   educationNanoPoints: 0,
 });
-const funded = (a: StudyAllocation) => a.budgetMicros !== undefined;
+const funded = (a: StudyAllocation) => a.budgetCents !== undefined;
 const no = (reason: string) => ({ accepted: false as const, reason });
 const yes = (...events: ElapsedStudyEvent[]) => ({ accepted: true as const, events });
 export function assertElapsedStudyPolicy(policy: ElapsedStudyPolicy) {
@@ -97,8 +96,8 @@ export function emptyElapsedStudyState(
 }
 function validAllocation(a: StudyAllocation) {
   return (
-    [a.residentMicros, a.treasuryMicros, a.budgetMicros ?? 0, a.educationNanoPoints].every(unit) &&
-    unit(a.residentMicros + a.treasuryMicros + (a.budgetMicros ?? 0)) &&
+    [a.residentCents, a.treasuryCents, a.budgetCents ?? 0, a.educationNanoPoints].every(unit) &&
+    unit(a.residentCents + a.treasuryCents + (a.budgetCents ?? 0)) &&
     Object.keys(a.inventoryNanoUnits).length <= 64 &&
     Object.entries(a.inventoryNanoUnits).every(
       ([k, n]) =>
@@ -112,9 +111,9 @@ function validAllocation(a: StudyAllocation) {
 }
 function sameAllocation(a: StudyAllocation, b: StudyAllocation) {
   return (
-    a.residentMicros === b.residentMicros &&
-    a.treasuryMicros === b.treasuryMicros &&
-    a.budgetMicros === b.budgetMicros &&
+    a.residentCents === b.residentCents &&
+    a.treasuryCents === b.treasuryCents &&
+    a.budgetCents === b.budgetCents &&
     a.educationNanoPoints === b.educationNanoPoints &&
     Object.keys(a.inventoryNanoUnits).length === Object.keys(b.inventoryNanoUnits).length &&
     Object.entries(a.inventoryNanoUnits).every(([k, n]) => b.inventoryNanoUnits[k] === n)
@@ -144,9 +143,9 @@ export function studyAllocationAt(
     throw Error('invalid-study-allocation-time');
   const share = (n: number) => cumulativeUnitAllocation(n, elapsedMs, durationMs);
   return {
-    residentMicros: share(total.residentMicros),
-    treasuryMicros: share(total.treasuryMicros),
-    ...(funded(total) ? { budgetMicros: share(total.budgetMicros!) } : {}),
+    residentCents: share(total.residentCents),
+    treasuryCents: share(total.treasuryCents),
+    ...(funded(total) ? { budgetCents: share(total.budgetCents!) } : {}),
     educationNanoPoints: share(total.educationNanoPoints),
     inventoryNanoUnits: Object.fromEntries(
       Object.entries(total.inventoryNanoUnits)
@@ -165,10 +164,10 @@ export function studyAllocationDifference(
     return a - b;
   };
   return {
-    residentMicros: subtract(after.residentMicros, before.residentMicros),
-    treasuryMicros: subtract(after.treasuryMicros, before.treasuryMicros),
+    residentCents: subtract(after.residentCents, before.residentCents),
+    treasuryCents: subtract(after.treasuryCents, before.treasuryCents),
     ...(funded(after) || funded(before)
-      ? { budgetMicros: subtract(after.budgetMicros ?? 0, before.budgetMicros ?? 0) }
+      ? { budgetCents: subtract(after.budgetCents ?? 0, before.budgetCents ?? 0) }
       : {}),
     educationNanoPoints: subtract(after.educationNanoPoints, before.educationNanoPoints),
     inventoryNanoUnits: Object.fromEntries(

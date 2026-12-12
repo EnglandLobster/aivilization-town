@@ -32,7 +32,7 @@ function lodgedW3TaxClaims(
       if (claim.tier === 'tax' && claim.filedAt <= at && claim.status !== 'rejected')
         claims.push({
           claimId: claim.claimId,
-          cents: Math.round(claim.amount * 100),
+          cents: claim.amount,
           factId: claim.factRefs[0] ?? claim.claimId,
         });
   }

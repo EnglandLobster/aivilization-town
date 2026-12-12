@@ -55,7 +55,7 @@ export function applyResidentLaborProjection(
         configuration: structuredClone(e.payload.configuration),
         process: emptyResidentLaborState(e.payload.configuration.policy),
         termsBySession: {},
-        withheldMicrosBySession: {},
+        withheldCentsBySession: {},
       },
     };
   }
@@ -146,12 +146,12 @@ export function applyResidentLaborProjection(
     )
       throw Error('labor-effect-authority-mismatch');
   }
-  const { enterprise, paidMicros, withheld, tax } = applyEarnedCompensationProof({
+  const { enterprise, paidCents, withheld, tax } = applyEarnedCompensationProof({
     enterprise: initialEnterprise,
     claimId: s.id,
     actorId: s.actorId,
     terms,
-    previousWithheldMicros: state.withheldMicrosBySession[s.id] ?? 0,
+    previousWithheldCents: state.withheldCentsBySession[s.id] ?? 0,
     payload: p,
     transactionId: `${e.id}:pay`,
     ...(p.labor
@@ -177,7 +177,7 @@ export function applyResidentLaborProjection(
           claimId: s.id,
           claimRevision: enterprise.earnedPayroll!.claims[s.id]!.revision,
           transactionId: `${e.id}:pay`,
-          paidMicros,
+          paidCents,
           tax,
         },
         p.estatePayment,
@@ -209,20 +209,20 @@ export function applyResidentLaborProjection(
     ? process
     : retireResidentLaborSessions(process, s.actorId, (id) => {
         const claim = enterprises[process.sessions[id]!.enterpriseId]?.earnedPayroll?.claims[id];
-        return claim !== undefined && claim.paidMicros < claim.earnedMicros;
+        return claim !== undefined && claim.paidCents < claim.earnedCents;
       });
   let termsBySession: Readonly<Record<string, ResidentLaborTerms>> = p.terms
     ? { ...state.termsBySession, [s.id]: structuredClone(terms) }
     : state.termsBySession;
-  let withheldMicrosBySession: Readonly<Record<string, number>> =
-    state.withheldMicrosBySession[s.id] === withheld
-      ? state.withheldMicrosBySession
-      : { ...state.withheldMicrosBySession, [s.id]: withheld };
+  let withheldCentsBySession: Readonly<Record<string, number>> =
+    state.withheldCentsBySession[s.id] === withheld
+      ? state.withheldCentsBySession
+      : { ...state.withheldCentsBySession, [s.id]: withheld };
   if (retired !== process) {
     const kept = ([id]: [string, unknown]) => Object.hasOwn(retired.sessions, id);
     termsBySession = Object.fromEntries(Object.entries(termsBySession).filter(kept));
-    withheldMicrosBySession = Object.fromEntries(
-      Object.entries(withheldMicrosBySession).filter(kept),
+    withheldCentsBySession = Object.fromEntries(
+      Object.entries(withheldCentsBySession).filter(kept),
     );
   }
   return {
@@ -231,12 +231,12 @@ export function applyResidentLaborProjection(
     agents: a
       ? cowSet('agents', w.agents, s.actorId, {
           ...a,
-          balance: a.balance + (paidMicros - tax) / 1e6,
+          balance: a.balance + (paidCents - tax),
         })
       : w.agents,
     ...(residentExits ? { residentExits } : {}),
-    ...(tax ? { treasury: w.treasury! + tax / 1e6 } : {}),
+    ...(tax ? { treasury: w.treasury! + tax } : {}),
     activityTimeByAgent,
-    residentLabor: { ...state, process: retired, termsBySession, withheldMicrosBySession },
+    residentLabor: { ...state, process: retired, termsBySession, withheldCentsBySession },
   };
 }

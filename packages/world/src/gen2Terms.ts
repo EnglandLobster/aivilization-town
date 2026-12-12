@@ -302,7 +302,7 @@ const isText = (value: unknown): value is string =>
   value.length <= 200 &&
   !/[\n\r]/u.test(value);
 const isMoney = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1e9;
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1e11;
 const isTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 

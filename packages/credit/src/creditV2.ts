@@ -1,4 +1,11 @@
-import { asAgentId, type AgentId, type LoanId } from '@aivilization/sim-core';
+import {
+  asAgentId,
+  ceilCents,
+  floorCents,
+  roundCents,
+  type AgentId,
+  type LoanId,
+} from '@aivilization/sim-core';
 import {
   applyCreditDomainEvent,
   decideIssueLoan,
@@ -533,11 +540,11 @@ export function evaluateDailyCreditAccrualV2(
   for (const loan of activeLoans) {
     const cash = cashOf(loan.borrowerAgentId);
     if (cash === undefined) continue;
-    const interestAccrued = loan.principal * loan.dailyInterestRate;
+    const interestAccrued = ceilCents(loan.principal * loan.dailyInterestRate);
     const installmentIndex = Math.ceil((input.now - loan.issuedAt) / input.policy.accrualCadenceMs);
     const remainingInstallments = Math.max(1, loan.termDays - installmentIndex + 1);
     const accruedWithToday = loan.accruedInterest + interestAccrued;
-    const due = loan.principal / remainingInstallments + accruedWithToday;
+    const due = roundCents(loan.principal / remainingInstallments) + accruedWithToday;
     const cashPaid = Math.min(due, cash);
     const depositSetOff = Math.min(
       Math.max(0, due - cashPaid),
@@ -614,8 +621,10 @@ export function evaluateDailyCreditAccrualV2(
     const encumberedMs = delinquentDebt(bank, depositor) * (input.now - accrual.periodStartedAt);
     const interestBearingBalanceMs = Math.max(0, weightedBalanceMs - encumberedMs);
     const amount = Math.min(
-      (interestBearingBalanceMs / input.policy.accrualCadenceMs) *
-        input.policy.depositDailyInterestRate,
+      floorCents(
+        (interestBearingBalanceMs / input.policy.accrualCadenceMs) *
+          input.policy.depositDailyInterestRate,
+      ),
       interestFunds,
     );
     interestFunds -= amount;

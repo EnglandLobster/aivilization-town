@@ -6,7 +6,6 @@ import {
   computeMonetaryAggregates,
   DEPOSIT_INSURANCE_FUND_ACCOUNT_ID,
   LENDER_OF_LAST_RESORT_ACCOUNT_ID,
-  yuanToCents,
 } from './w4Banking';
 
 describe('monetary aggregates (BC4)', () => {
@@ -33,7 +32,6 @@ describe('monetary aggregates (BC4)', () => {
         termDepositsCents: 0,
       }).multiplierBps,
     ).toBeUndefined();
-    expect(yuanToCents(12.345)).toBe(1_235);
   });
 });
 
@@ -49,7 +47,7 @@ describe('balance of payments v4: the financial account', () => {
       {
         transactionId: 't1',
         reason: 'liquidity-window-draw',
-        entries: [external(LENDER_OF_LAST_RESORT_ACCOUNT_ID, -25), vault(25)],
+        entries: [external(LENDER_OF_LAST_RESORT_ACCOUNT_ID, -2_500), vault(2_500)],
       },
       7,
     );
@@ -69,7 +67,7 @@ describe('balance of payments v4: the financial account', () => {
       {
         transactionId: 't2',
         reason: 'deposit-insurance-premium',
-        entries: [vault(-1), external(DEPOSIT_INSURANCE_FUND_ACCOUNT_ID, 1)],
+        entries: [vault(-100), external(DEPOSIT_INSURANCE_FUND_ACCOUNT_ID, 100)],
       },
       8,
     );

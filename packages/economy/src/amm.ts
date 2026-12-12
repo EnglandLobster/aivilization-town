@@ -1,6 +1,9 @@
+import { assertCents } from '@aivilization/sim-core';
+
 export type AmmPool = {
   readonly commodity: string;
   readonly commodityReserve: number;
+  /** Whole cents (`money-cents-v1`). */
   readonly currencyReserve: number;
   /**
    * Optional regional market this pool belongs to. When the regional-markets
@@ -32,6 +35,7 @@ export function createAmmPool(input: AmmPool): AmmPool {
   }
   assertPositiveFinite(input.commodityReserve, 'commodityReserve');
   assertPositiveFinite(input.currencyReserve, 'currencyReserve');
+  assertCents(input.currencyReserve, 'currencyReserve');
   return { ...input };
 }
 
@@ -43,71 +47,67 @@ export function getInvariant(pool: AmmPool): number {
   return pool.commodityReserve * pool.currencyReserve;
 }
 
+/**
+ * money-cents-v1: the currency reserve is whole cents, so every trade moves a whole number of cents,
+ * rounded against the trader: a buy costs the smallest whole-cent amount, and a sell pays the
+ * largest, that keep `commodityReserve × currencyReserve` at or above its value before the trade
+ * (compared exactly, not after rounding the products). The pool's invariant therefore never
+ * decreases, including over a buy-then-sell round trip. A sell too small to be worth a cent is no
+ * trade.
+ */
 export function buyFromPool(pool: AmmPool, commodityAmount: number): AmmTradeResult {
   assertPositiveFinite(commodityAmount, 'commodityAmount');
   if (commodityAmount >= pool.commodityReserve) {
     throw new Error('cannot buy entire pool reserve');
   }
-
-  const spotPriceBefore = getSpotPrice(pool);
-  const invariantBefore = getInvariant(pool);
-  const commodityReserveAfter = pool.commodityReserve - commodityAmount;
-  const currencyReserveAfter = invariantBefore / commodityReserveAfter;
-  const currencyPaid = currencyReserveAfter - pool.currencyReserve;
-  const poolAfter = createAmmPool({
-    commodity: pool.commodity,
-    commodityReserve: commodityReserveAfter,
-    currencyReserve: currencyReserveAfter,
-    ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
-  });
-  const effectivePrice = currencyPaid / commodityAmount;
-  const spotPriceAfter = getSpotPrice(poolAfter);
-
-  return {
-    poolBefore: pool,
-    poolAfter,
-    commodityDelta: -commodityAmount,
-    currencyDelta: currencyPaid,
-    effectivePrice,
-    spotPriceBefore,
-    spotPriceAfter,
-    slippageRatio: effectivePrice / spotPriceBefore - 1,
-    invariantBefore,
-    invariantAfter: getInvariant(poolAfter),
-    moneySupplyDelta: -currencyPaid,
-  };
+  return buyAt(pool, pool.commodityReserve - commodityAmount);
 }
 
 export function sellToPool(pool: AmmPool, commodityAmount: number): AmmTradeResult {
   assertPositiveFinite(commodityAmount, 'commodityAmount');
+  return sellAt(pool, pool.commodityReserve + commodityAmount);
+}
 
-  const spotPriceBefore = getSpotPrice(pool);
-  const invariantBefore = getInvariant(pool);
-  const commodityReserveAfter = pool.commodityReserve + commodityAmount;
-  const currencyReserveAfter = invariantBefore / commodityReserveAfter;
-  const currencyPaidOut = pool.currencyReserve - currencyReserveAfter;
-  const poolAfter = createAmmPool({
-    commodity: pool.commodity,
-    commodityReserve: commodityReserveAfter,
-    currencyReserve: currencyReserveAfter,
-    ...(pool.regionId === undefined ? {} : { regionId: pool.regionId }),
-  });
-  const effectivePrice = currencyPaidOut / commodityAmount;
-  const spotPriceAfter = getSpotPrice(poolAfter);
+function buyAt(pool: AmmPool, commodityReserveAfter: number): AmmTradeResult {
+  const currencyReserveAfter = Math.max(
+    pool.currencyReserve + 1,
+    leastCurrencyReserve(commodityReserveAfter, pool),
+  );
+  return tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
+}
 
-  return {
-    poolBefore: pool,
-    poolAfter,
-    commodityDelta: commodityAmount,
-    currencyDelta: -currencyPaidOut,
-    effectivePrice,
-    spotPriceBefore,
-    spotPriceAfter,
-    slippageRatio: effectivePrice / spotPriceBefore - 1,
-    invariantBefore,
-    invariantAfter: getInvariant(poolAfter),
-    moneySupplyDelta: currencyPaidOut,
-  };
+function sellAt(pool: AmmPool, commodityReserveAfter: number): AmmTradeResult {
+  const currencyReserveAfter = leastCurrencyReserve(commodityReserveAfter, pool);
+  if (!(currencyReserveAfter < pool.currencyReserve)) {
+    throw new Error('sell is too small to pay out a cent');
+  }
+  return tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
+}
+
+/** The least whole-cent currency reserve that keeps the invariant beside `commodityReserve`. */
+function leastCurrencyReserve(commodityReserve: number, before: AmmPool): number {
+  let reserve = Math.ceil(getInvariant(before) / commodityReserve);
+  for (let step = 0; ; step++) {
+    if (step > 64) throw new Error('amm rounding did not converge');
+    const fits = exactProductAtLeast(
+      reserve,
+      commodityReserve,
+      before.commodityReserve,
+      before.currencyReserve,
+    );
+    if (!fits) reserve += 1;
+    else if (
+      reserve > 1 &&
+      exactProductAtLeast(
+        reserve - 1,
+        commodityReserve,
+        before.commodityReserve,
+        before.currencyReserve,
+      )
+    )
+      reserve -= 1;
+    else return reserve;
+  }
 }
 
 /**
@@ -116,18 +116,10 @@ export function sellToPool(pool: AmmPool, commodityAmount: number): AmmTradeResu
  * - Slippage limits: a buy may carry `maxCurrencyIn`, a sell `minCurrencyOut`, a budget buy
  *   `minCommodityOut`. A trade beyond its limit is refused (not thrown) with the fresh quote, so the
  *   caller can show the trader what the pool would have done.
- * - Rounding against the trader (`rounding: 'pool-favoring'`, the default here): after the exact
- *   formula the recorded reserves are nudged by whole ulps in the pool's favor: the side the trader
- *   fixes (goods in or out, or the currency budget) never records more than the pool actually holds,
- *   and the other side is raised until `invariantAfter ≥ invariantBefore`. Floating-point error can
- *   therefore never let a trader take value out of the pool, including over a buy-then-sell round
- *   trip. `'exact'` reproduces `buyFromPool`/`sellToPool` bit for bit.
- *
- * `buyFromPool` and `sellToPool` keep their v0 behavior unchanged.
+ * - The goods side is nudged by whole ulps in the pool's favor too: the side the trader fixes
+ *   (goods in or out) never records more than the pool actually holds.
  */
 export const AMM_EXECUTION_VERSION = 'amm-execution-v1';
-
-export type AmmRounding = 'exact' | 'pool-favoring';
 
 export type AmmExecutionRefusalReason =
   | 'max-currency-in-exceeded'
@@ -150,29 +142,21 @@ export type AmmExecutionResult =
 export function executeAmmBuy(
   pool: AmmPool,
   commodityAmount: number,
-  options: { readonly maxCurrencyIn?: number; readonly rounding?: AmmRounding } = {},
+  options: { readonly maxCurrencyIn?: number } = {},
 ): AmmExecutionResult {
-  const rounding = options.rounding ?? 'pool-favoring';
-  let trade = buyFromPool(pool, commodityAmount);
-  if (rounding === 'pool-favoring') {
-    // The pool must not record more goods than it still holds.
-    const commodityReserveAfter = lowerWhile(
-      trade.poolAfter.commodityReserve,
-      (reserve) => pool.commodityReserve - reserve < commodityAmount,
-    );
-    const currencyReserveAfter = raiseUntilInvariant(
-      trade.poolAfter.currencyReserve,
-      commodityReserveAfter,
-      pool,
-    );
-    if (
-      !(currencyReserveAfter > pool.currencyReserve) ||
-      !(commodityReserveAfter < pool.commodityReserve)
-    ) {
-      throw new Error('buy is too small to cost anything after rounding');
-    }
-    trade = tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
+  assertPositiveFinite(commodityAmount, 'commodityAmount');
+  if (commodityAmount >= pool.commodityReserve) {
+    throw new Error('cannot buy entire pool reserve');
   }
+  // The pool must not record more goods than it still holds.
+  const commodityReserveAfter = lowerWhile(
+    pool.commodityReserve - commodityAmount,
+    (reserve) => pool.commodityReserve - reserve < commodityAmount,
+  );
+  if (!(commodityReserveAfter < pool.commodityReserve)) {
+    throw new Error('buy is too small to cost anything after rounding');
+  }
+  const trade = buyAt(pool, commodityReserveAfter);
   if (options.maxCurrencyIn !== undefined) {
     assertNonNegativeFinite(options.maxCurrencyIn, 'maxCurrencyIn');
     if (trade.currencyDelta > options.maxCurrencyIn) {
@@ -186,30 +170,18 @@ export function executeAmmBuy(
 export function executeAmmSell(
   pool: AmmPool,
   commodityAmount: number,
-  options: { readonly minCurrencyOut?: number; readonly rounding?: AmmRounding } = {},
+  options: { readonly minCurrencyOut?: number } = {},
 ): AmmExecutionResult {
-  const rounding = options.rounding ?? 'pool-favoring';
-  let trade = sellToPool(pool, commodityAmount);
-  if (rounding === 'pool-favoring') {
-    // The pool must not record more goods than it received.
-    const commodityReserveAfter = lowerWhile(
-      trade.poolAfter.commodityReserve,
-      (reserve) => reserve - pool.commodityReserve > commodityAmount,
-    );
-    const currencyReserveAfter = raiseUntilInvariant(
-      trade.poolAfter.currencyReserve,
-      commodityReserveAfter,
-      pool,
-    );
-    // Strict: a sell the rounding leaves paying nothing (or taking in nothing) is no trade.
-    if (
-      !(currencyReserveAfter < pool.currencyReserve) ||
-      !(commodityReserveAfter > pool.commodityReserve)
-    ) {
-      throw new Error('sell is too small to pay out after rounding');
-    }
-    trade = tradeResult(pool, commodityReserveAfter, currencyReserveAfter);
+  assertPositiveFinite(commodityAmount, 'commodityAmount');
+  // The pool must not record more goods than it received.
+  const commodityReserveAfter = lowerWhile(
+    pool.commodityReserve + commodityAmount,
+    (reserve) => reserve - pool.commodityReserve > commodityAmount,
+  );
+  if (!(commodityReserveAfter > pool.commodityReserve)) {
+    throw new Error('sell is too small to pay out a cent');
   }
+  const trade = sellAt(pool, commodityReserveAfter);
   if (options.minCurrencyOut !== undefined) {
     assertNonNegativeFinite(options.minCurrencyOut, 'minCurrencyOut');
     if (-trade.currencyDelta < options.minCurrencyOut) {
@@ -220,30 +192,23 @@ export function executeAmmSell(
 }
 
 /**
- * Spend exactly `currencyBudget` on the pool's commodity: the pool takes the whole budget and pays
- * out `commodityReserve − k / (currencyReserve + budget)` units (rounded against the trader by
- * default). Refused when that is fewer than `minCommodityOut`.
+ * Spend exactly `currencyBudget` cents on the pool's commodity: the pool takes the whole budget and
+ * pays out `commodityReserve − k / (currencyReserve + budget)` units, rounded against the trader.
+ * Refused when that is fewer than `minCommodityOut`.
  */
 export function buyWithCurrency(
   pool: AmmPool,
   currencyBudget: number,
-  options: { readonly minCommodityOut?: number; readonly rounding?: AmmRounding } = {},
+  options: { readonly minCommodityOut?: number } = {},
 ): AmmExecutionResult {
   assertPositiveFinite(currencyBudget, 'currencyBudget');
-  const rounding = options.rounding ?? 'pool-favoring';
-  const invariantBefore = getInvariant(pool);
-  const currencyReserveAfter =
-    rounding === 'pool-favoring'
-      ? // The pool must not record more currency than it received.
-        lowerWhile(
-          pool.currencyReserve + currencyBudget,
-          (reserve) => reserve - pool.currencyReserve > currencyBudget,
-        )
-      : pool.currencyReserve + currencyBudget;
-  let commodityReserveAfter = invariantBefore / currencyReserveAfter;
-  if (rounding === 'pool-favoring') {
-    commodityReserveAfter = raiseUntilInvariant(commodityReserveAfter, currencyReserveAfter, pool);
-  }
+  assertCents(currencyBudget, 'currencyBudget');
+  const currencyReserveAfter = pool.currencyReserve + currencyBudget;
+  const commodityReserveAfter = raiseUntilInvariant(
+    getInvariant(pool) / currencyReserveAfter,
+    currencyReserveAfter,
+    pool,
+  );
   if (!(commodityReserveAfter < pool.commodityReserve)) {
     throw new Error('currencyBudget is too small to buy any commodity');
   }

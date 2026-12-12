@@ -1,3 +1,4 @@
+import { floorCents } from '@aivilization/economy';
 import { createSeededRandom, type AgentId } from '@aivilization/sim-core';
 
 /**
@@ -94,17 +95,21 @@ export function deriveAgentAgeMs(input: {
 }
 
 /**
- * Pension accrued over one settlement interval: linear in elapsed time at the
- * policy's hourly rate. Strictly additive, so merged and interval-by-interval
- * settlement agree exactly (AGENTS.md §4).
+ * Pension accrued over one settlement interval `[fromMs, toMs)`: linear in time at the policy's
+ * hourly rate, in whole cents as the floor of the cumulative accrual at `toMs` less that at
+ * `fromMs`. Strictly additive, so merged and interval-by-interval settlement agree exactly
+ * (AGENTS.md §4) and no sub-cent accrual is lost or invented across intervals.
  */
 export function calculatePensionAccrual(input: {
-  readonly elapsedMs: number;
+  readonly fromMs: number;
+  readonly toMs: number;
   readonly policy: LifecyclePolicy;
 }): number {
   assertValidLifecyclePolicy(input.policy);
-  assertNonNegativeFinite(input.elapsedMs, 'elapsedMs');
-  return (input.policy.pensionPerHour * input.elapsedMs) / 3_600_000;
+  assertNonNegativeFinite(input.fromMs, 'fromMs');
+  assertNonNegativeFinite(input.toMs - input.fromMs, 'elapsedMs');
+  const cumulative = (atMs: number) => floorCents((input.policy.pensionPerHour * atMs) / 3_600_000);
+  return cumulative(input.toMs) - cumulative(input.fromMs);
 }
 
 export function deriveLifecycleStage(input: {

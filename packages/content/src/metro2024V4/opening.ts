@@ -105,7 +105,8 @@ export function metroV4Opening(n: number, seed: string = METRO_V4_DEFAULT_SEED):
         locationId: home,
         residenceLocationId: home,
         educationScore: 20 + (word(16) % 70),
-        balance: 3_000 + (word(24) % 37_000),
+        // Drawn in whole yuan, recorded in cents.
+        balance: (3_000 + (word(24) % 37_000)) * 100,
         residentialTier: 1,
         job: null,
         inventory: {},

@@ -5,7 +5,7 @@ export const PUBLIC_HOUSING_POLICY = {
   version: 'resident-public-housing-v1',
   maxRevisions: 10000,
   maxStandards: 32,
-  maxPrice: 1_000_000_000,
+  maxPrice: 100_000_000_000,
   arrearsMode: 'record-without-forced-standard-change',
 } as const;
 export type PublicHousingStandard = {

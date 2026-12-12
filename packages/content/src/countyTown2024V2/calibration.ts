@@ -511,8 +511,9 @@ function valueHousehold(
 ): CountyV2CalibrationResult['household'] {
   // The reference household: two earners, one retiree, one school child. The eight cash
   // categories are the county yearbook's urban/rural weighted cash basket, expressed as annual
-  // yuan at the definition's 2024 price level. This is definition data, not resident behaviour.
-  const spending = 60_375;
+  // yuan at the definition's 2024 price level, in cents. This is definition data, not resident
+  // behaviour.
+  const spending = 6_037_500;
   const shares: Record<string, number> = {
     food: 0.28,
     clothing: 0.07,
@@ -526,11 +527,11 @@ function valueHousehold(
   const categories = Object.fromEntries(
     Object.entries(shares).map(([key, share]) => [key, spending * share]),
   );
-  const wage = 172 * 250;
-  const operating = 18_500;
-  const pension = 900 * 12;
-  const remittance = 500 * 12;
-  const property = 3_200;
+  const wage = 17_200 * 250;
+  const operating = 1_850_000;
+  const pension = 90_000 * 12;
+  const remittance = 50_000 * 12;
+  const property = 320_000;
   const measuredIncome = wage + operating + pension + remittance + property;
   void opening;
   void plan;
@@ -564,9 +565,9 @@ function valueFiscal(
   const sectorTax = chains.reduce((sum, chain) => sum + chain.taxValue, 0);
   // A county's fiscal tax base is broader than the enterprise sector: an 8% household income tax
   // makes up the rest, so the enterprise sector is not asked to carry the whole fiscal shape.
-  const personalIncomeTax = 0.078 * 81_500 * opening.households.length;
+  const personalIncomeTax = 0.078 * 8_150_000 * opening.households.length;
   const tax = sectorTax + personalIncomeTax;
-  const publicFees = 2 * 6 * 250 * opening.n * 0.3;
+  const publicFees = 2 * 600 * 250 * opening.n * 0.3;
   const rents =
     opening.enterprises.reduce((sum, enterprise) => sum + enterprise.monthlyRent, 0) * 12;
   // Only the public lease share is non-tax revenue; the rest is a transfer among domestic sectors.
@@ -732,8 +733,8 @@ function valueSectors(
   // current account imbalance is the loss a firm cannot fund, never a profitable firm's saving.
   const enterprisePlacement = Math.max(0, enterpriseProfit);
   const enterpriseNet = enterpriseProfit - enterprisePlacement;
-  const bankIncome = 3_000;
-  const bankSpending = 3_000;
+  const bankIncome = 300_000;
+  const bankSpending = 300_000;
   const flows: SectorFlow[] = [
     {
       sector: 'household',
@@ -923,8 +924,8 @@ export function runCountyV2Calibration(input: {
     const superiorGrant = fiscal.superiorTransfer;
     const remittances =
       opening.households.reduce((sum, entry) => sum + entry.monthlyRemittance, 0) * 12;
-    const externalUtilities = 180 * 12 * opening.households.length * 0.18;
-    const visitorSpending = opening.visitors.reduce((sum) => sum + 260, 0) * 10;
+    const externalUtilities = 18_000 * 12 * opening.households.length * 0.18;
+    const visitorSpending = opening.visitors.reduce((sum) => sum + 26_000, 0) * 10;
     const bop = {
       exports: exportValue,
       imports: importValue,

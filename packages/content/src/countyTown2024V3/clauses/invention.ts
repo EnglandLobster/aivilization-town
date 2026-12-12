@@ -15,13 +15,13 @@ export const COUNTY_V3_COMPOSITE = deepFreeze({
   version: 'composite-invention-v1',
   maximumRecursiveDepth: 4,
   depthReturnFactor: 0.8,
-  registrationFee: 50,
+  registrationFee: 5000,
 } satisfies NonNullable<W3Terms['composite']>);
 
 export const COUNTY_V3_PATENTS = deepFreeze({
   version: 'patents-v1',
   maximumTermMs: 365 * DAY,
-  filingFee: 100,
+  filingFee: 10_000,
   courtOfficeIds: ['judge', 'office-judge'],
 } satisfies NonNullable<W3Terms['patents']>);
 

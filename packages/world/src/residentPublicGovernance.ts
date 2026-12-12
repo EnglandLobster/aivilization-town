@@ -1,3 +1,4 @@
+import { floorCents } from '@aivilization/economy';
 import { publicPremisesOperation } from './publicPremisesOperation';
 import type { ResidentPremisesPayload, PremisesAuthorization } from './residentPremises';
 import type { PrincipalCollectivePort } from './principalCollectivePort';
@@ -572,8 +573,7 @@ export function publicOfficeNoticesDueEvents(input: Context): WorldEvent[] {
               );
               if (officePaymentBenefitsHolder(act.holderId, act.action.recipient, context))
                 return 'public-office-self-payment';
-              const cap =
-                Math.round(checks.maxDailyPayShare * Math.max(0, context.treasury) * 100) / 100;
+              const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
               return officePaidWithinDay(office, act.officeId, at) + act.action.amount > cap
                 ? 'public-office-daily-pay-limit'
                 : undefined;

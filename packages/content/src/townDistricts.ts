@@ -20,8 +20,9 @@ export const TOWN_DISTRICTS_POLICY = {
  * construction sites come with each district's map; these are the town-wide accounts.
  */
 export const TOWN_DISTRICT_ENDOWMENT = {
-  treasury: 50_000,
-  bankReserves: 200_000,
+  // Money in cents (money-cents-v1): 50,000 yuan, 200,000 yuan and 1,000 yuan.
+  treasury: 5_000_000,
+  bankReserves: 20_000_000,
   marketCommodityReserve: 100,
-  marketCurrencyReserve: 1_000,
+  marketCurrencyReserve: 100_000,
 } as const;

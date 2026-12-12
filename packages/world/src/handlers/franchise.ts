@@ -7,6 +7,7 @@
  * public "加盟 X" sign is posted only inside the agreement window and comes down at its end. No
  * format, chain size or price is ever required: anyone may open the same shop without a template.
  */
+import { roundCents } from '@aivilization/economy';
 import {
   decidePostFranchiseSign,
   emptyFranchiseSignBoard,
@@ -30,7 +31,6 @@ import {
   balancedTransaction,
   propertyPartyAccount,
   propertyPartyBalance,
-  round2,
   w3Accepted,
   w3Refused,
   type W3PropertyHandlerResult,
@@ -159,7 +159,7 @@ export function franchiseOutletTakings(
     ).length;
     takings += count * venue.unitPrice;
   }
-  return round2(takings);
+  return roundCents(takings);
 }
 
 /** Pays the royalty on the takings not yet covered by an earlier payment. */
@@ -175,7 +175,7 @@ export function handleFranchiseRoyalty(input: {
   if (input.actorId !== agreement.franchiseeId && input.actorId !== agreement.franchisorId)
     return w3Refused('franchise:not-a-party');
   const through = franchiseOutletTakings(input.projection, agreement, input.at);
-  const sales = round2(through - agreement.salesReported);
+  const sales = roundCents(through - agreement.salesReported);
   if (sales <= 0) return w3Refused('franchise:no-new-takings');
   const royalty = franchiseRoyalty(agreement, sales);
   if (royalty <= 0) return w3Refused('franchise:no-royalty-due');

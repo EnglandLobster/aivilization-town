@@ -27,8 +27,8 @@ import {
   assertCostShareTerms,
   assertPaymentLimitTerms,
   careRemaining,
-  householdMicros,
-  maxDebitMicros,
+  householdCents,
+  maxDebitCents,
   planHouseholdSettlements,
 } from './householdSettlement';
 import type {
@@ -371,9 +371,9 @@ export function executeHouseholdTool(
     };
   }
 
-  const microsOrRefuse = (value: number, error: string) => {
+  const centsOrRefuse = (value: number, error: string) => {
     try {
-      return householdMicros(value, error);
+      return householdCents(value, error);
     } catch {
       throw new ToolRefusal(error);
     }
@@ -549,10 +549,10 @@ export function executeHouseholdTool(
       const share = numberArg(args, 'share');
       if (!(Number.isFinite(share) && share >= 0 && share <= 1))
         throw new ToolRefusal('invalid-household-share');
-      microsOrRefuse(amount, 'household-cost-share-amount-not-micros');
+      centsOrRefuse(amount, 'household-cost-share-amount-not-cents');
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
       terms.amount = amount;
-      terms.amountMicros = microsOrRefuse(amount, 'household-cost-share-amount-not-micros');
+      terms.amountCents = centsOrRefuse(amount, 'household-cost-share-amount-not-cents');
       terms.dueAt = dueAt;
       terms[`share:${actorId}`] = share;
       terms[`share:${other}`] = 1 - share;
@@ -560,11 +560,11 @@ export function executeHouseholdTool(
     } else if (kind === 'payment-limit') {
       const cap = numberArg(args, 'cap');
       terms.cap = cap;
-      terms.capMicros = microsOrRefuse(cap, 'household-payment-limit-cap-not-micros');
+      terms.capCents = centsOrRefuse(cap, 'household-payment-limit-cap-not-cents');
       if (args.amount !== undefined) {
         const amount = numberArg(args, 'amount');
         terms.amount = amount;
-        terms.amountMicros = microsOrRefuse(amount, 'household-payment-limit-amount-not-micros');
+        terms.amountCents = centsOrRefuse(amount, 'household-payment-limit-amount-not-cents');
       }
       if (args.dueAt !== undefined) terms.dueAt = numberArg(args, 'dueAt');
       if (args.intervalMs !== undefined) terms.intervalMs = numberArg(args, 'intervalMs');
@@ -677,7 +677,7 @@ export function executeHouseholdTool(
             kind: binding.kind,
             id: binding.id,
             duty: binding.duty,
-            maximumAmountMicros: binding.maximumAmountMicros,
+            maximumAmountCents: binding.maximumAmountCents,
           })),
           consents: arrangement.consents,
         }));
@@ -730,9 +730,9 @@ export function executeHouseholdTool(
 
   if (name === 'household.care') {
     const patientId = stringArg(args, 'patientId');
-    const requestedMicros = microsOrRefuse(
+    const requestedCents = centsOrRefuse(
       numberArg(args, 'amount'),
-      'household-care-amount-not-micros',
+      'household-care-amount-not-cents',
     );
     if (patientId === actorId) throw new ToolRefusal('household-care-not-self');
     requireActiveResident(state, patientId);
@@ -750,20 +750,20 @@ export function executeHouseholdTool(
       )
       .sort((a, b) => (a.id < b.id ? -1 : 1))[0];
     const balance = state.world.agents[actorId]!.balance;
-    const balanceMicros = maxDebitMicros(balance);
-    if (requestedMicros > balanceMicros)
+    const balanceCents = maxDebitCents(balance);
+    if (requestedCents > balanceCents)
       throw new ToolRefusal('household-care-payment-requires-funds');
-    let amountMicros = requestedMicros;
+    let amountCents = requestedCents;
     if (agreement) {
-      const remainingMicros = microsOrRefuse(
+      const remainingCents = centsOrRefuse(
         careRemaining(registry, agreement),
-        'household-payment-limit-cap-not-micros',
+        'household-payment-limit-cap-not-cents',
       );
-      if (remainingMicros <= 0) throw new ToolRefusal('household-payment-limit-exhausted');
-      amountMicros = Math.min(amountMicros, remainingMicros);
+      if (remainingCents <= 0) throw new ToolRefusal('household-payment-limit-exhausted');
+      amountCents = Math.min(amountCents, remainingCents);
     }
-    if (!(amountMicros > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
-    const amount = amountMicros / 1_000_000;
+    if (!(amountCents > 0)) throw new ToolRefusal('household-care-payment-requires-funds');
+    const amount = amountCents;
     const previousBalance = balance;
     const patientBalance = state.world.agents[patientId]!.balance;
     const checked = validateHouseholdCareTransfer(previousBalance, patientBalance, amount);
@@ -791,7 +791,7 @@ export function executeHouseholdTool(
       payerId: actorId,
       patientId,
       amount,
-      amountMicros,
+      amountCents,
       at,
       reason: 'voluntary' as const,
     };

@@ -9,6 +9,7 @@
  *
  * Wave 0 freezes the closed series ids, the frame and structural validators only.
  */
+import { roundCents } from '@aivilization/sim-core';
 
 export const DISTRICT_SERIES_VERSION = 'functional-districts-v1' as const;
 export type DistrictSeriesVersion = typeof DISTRICT_SERIES_VERSION;
@@ -136,10 +137,8 @@ const median = (values: readonly number[]): number => {
   if (sorted.length === 0) return 0;
   return sorted.length % 2 === 1
     ? sorted[middle]!
-    : Math.round(((sorted[middle - 1]! + sorted[middle]!) / 2) * 100) / 100;
+    : roundCents((sorted[middle - 1]! + sorted[middle]!) / 2);
 };
-
-const roundMoney = (value: number): number => Math.round(value * 100) / 100;
 
 /**
  * Builds one period's publication from committed samples: rent median per square metre, total
@@ -177,7 +176,7 @@ export function planDistrictSeriesPublication(input: {
       frame(
         'district-turnover',
         districtId,
-        roundMoney(receipts.reduce((sum, amount) => sum + amount, 0)),
+        roundCents(receipts.reduce((sum, amount) => sum + amount, 0)),
         receipts.length,
       ),
     );
@@ -199,5 +198,5 @@ export function planDistrictSeriesPublication(input: {
 
 /** The rent per square metre of one fact, rounded to cents. */
 export function rentPerSquareMetre(fact: DistrictRentFact): number {
-  return roundMoney(fact.monthlyRent / fact.floorAreaM2);
+  return roundCents(fact.monthlyRent / fact.floorAreaM2);
 }

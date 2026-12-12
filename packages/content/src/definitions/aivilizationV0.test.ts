@@ -38,10 +38,11 @@ import { TOWN_DEFINITION_V0 } from './aivilizationV0';
  * v0: a change to v0's content is a new definition with a new id. The digest moves only when a
  * refactoring step adds a part with today's values (step 6a added spatial, founding, materials and
  * premises: cd037ead… → 96a6c54f…; step 6b added institutions and features, and the optional
- * outside-trader and open-labor terms: 96a6c54f… → 8803aedc…); no town records v0's digest, so no
- * town is affected.
+ * outside-trader and open-labor terms: 96a6c54f… → 8803aedc…; money-cents-v1 records every amount
+ * in cents and adds the `money` contract: 8803aedc… → 7ee2d486…); no town records v0's digest, so
+ * no town is affected.
  */
-const V0_DIGEST = '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019';
+const V0_DIGEST = '7ee2d486cac721c12343597962fc5c5e5a5548df0104882167d15432ba8c043d';
 
 describe('TOWN_DEFINITION_V0', () => {
   test('is a valid town definition with a pinned digest', () => {
@@ -101,23 +102,23 @@ describe('TOWN_DEFINITION_V0', () => {
   test('holds the institutions and market regimes a v0 town can found, with the values code held', () => {
     const { institutions, economy, society } = TOWN_DEFINITION_V0;
     expect(institutions.offices!.map((o) => [o.id, o.salaryPerDay])).toEqual([
-      ['mayor', 30],
-      ['treasurer', 20],
-      ['bank-governor', 20],
-      ['judge', 20],
+      ['mayor', 3_000],
+      ['treasurer', 2_000],
+      ['bank-governor', 2_000],
+      ['judge', 2_000],
     ]);
     expect(institutions.courts).toEqual({
-      filingFee: 10,
-      maxOrderedPayment: 200,
+      filingFee: 1_000,
+      maxOrderedPayment: 20_000,
       pendingLimitMs: 3 * 86_400_000,
       docketCapacity: 20,
     });
     expect(institutions.transit).toEqual({
-      fare: 5,
+      fare: 500,
       headwayMinutes: 60,
       seats: 8,
       speedFactor: 2.5,
-      costPerDeparture: 10,
+      costPerDeparture: 1_000,
     });
     expect(institutions.logistics!.standard.dailyCapacityUnitsPerSettlement).toBe(200);
     expect(institutions.logistics!.express.dailyCapacityUnitsPerSettlement).toBe(50);

@@ -139,7 +139,7 @@ export function bopV4FlowsOf(
     if (entry.account.sector !== 'external') continue;
     const category = bopV4CategoryOf(transaction.reason, entry.account.accountId);
     if (category === undefined) continue;
-    const amountCents = Math.round(Math.abs(entry.amount) * 100);
+    const amountCents = Math.abs(entry.amount);
     if (amountCents === 0) continue;
     const inflow = entry.amount < 0;
     const counterpart = domestic?.account.accountId ?? 'domestic';

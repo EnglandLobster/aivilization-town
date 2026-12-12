@@ -1,5 +1,6 @@
 import { createSeededRandom } from '@aivilization/sim-core';
 import { createAmmPool, getSpotPrice, type AmmPool } from './amm';
+import { roundCents } from '@aivilization/sim-core';
 
 /**
  * outside-market-trader-v1: the outside world is a real but costly counterparty that moves on its
@@ -128,7 +129,7 @@ export function outsideReferencePrice(
 /** What the outside keeps on a trade whose plain market value is `poolAmount`. */
 export function outsideSpreadAmount(poolAmount: number, policy: OutsideTraderPolicy): number {
   if (!Number.isFinite(poolAmount) || poolAmount < 0) throw new Error('invalid-pool-amount');
-  return poolAmount * policy.halfSpread;
+  return roundCents(poolAmount * policy.halfSpread);
 }
 
 /** The outside's quote for one unit at the pool's spot price (before slippage). */
@@ -286,7 +287,8 @@ export function decideOutsideMarketDay(input: {
     const commodityReserve =
       pool.commodityReserve +
       p.dailyReversion * (reference.commodityReserve - pool.commodityReserve);
-    const currencyReserve = currency + p.dailyReversion * (target - currency);
+    // The outside moves whole cents (money-cents-v1, rule 1).
+    const currencyReserve = roundCents(currency + p.dailyReversion * (target - currency));
     const commodityDelta = commodityReserve - pool.commodityReserve;
     const currencyDelta = currencyReserve - pool.currencyReserve;
     if (commodityDelta === 0 && currencyDelta === 0) continue;

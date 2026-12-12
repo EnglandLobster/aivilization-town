@@ -18,6 +18,6 @@ export type InventionRegistryClause = {
 export const INVENTION_REGISTRY_CLAUSE: InventionRegistryClause = {
   feature: 'invention-registry-v1',
   rootArtifactIds: ['recipe:noodles', 'recipe:bricks', 'recipe:flour'],
-  registrationFee: 20,
+  registrationFee: 2000,
   calibrationDiscoveries: 6,
 };

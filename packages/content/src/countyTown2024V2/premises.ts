@@ -213,7 +213,7 @@ export const COUNTY_V2_UTILITY: CountyV2UtilityTerms = deepFreeze({
       accountId: 'hh-metro',
       carrier: '电',
       mode: 'flat-rate',
-      monthlyPrice: 180,
+      monthlyPrice: 18_000,
     },
     {
       connectionId: 'conn-water-metered',
@@ -227,7 +227,7 @@ export const COUNTY_V2_UTILITY: CountyV2UtilityTerms = deepFreeze({
       accountId: 'hh-chen',
       carrier: '水',
       mode: 'flat-rate',
-      monthlyPrice: 35,
+      monthlyPrice: 3500,
     },
   ],
   meters: [
@@ -312,7 +312,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'seat-slot' as const,
       slotDurationMs: 3_600_000,
       capacity: 30,
-      price: 6,
+      price: 600,
     },
     {
       version: 'presence-service-v2' as const,
@@ -321,7 +321,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'seat-slot' as const,
       slotDurationMs: 3_600_000,
       capacity: 20,
-      price: 12,
+      price: 1200,
     },
     {
       version: 'presence-service-v2' as const,
@@ -330,7 +330,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'seat-slot' as const,
       slotDurationMs: 3_600_000,
       capacity: 4,
-      price: 32,
+      price: 3200,
     },
     {
       version: 'presence-service-v2' as const,
@@ -339,7 +339,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'bed-night' as const,
       slotDurationMs: DAY_MS,
       capacity: 12,
-      price: 138,
+      price: 13_800,
     },
     {
       version: 'presence-service-v2' as const,
@@ -348,7 +348,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'personal-service' as const,
       slotDurationMs: 1_800_000,
       capacity: 2,
-      price: 26,
+      price: 2600,
     },
     {
       version: 'presence-service-v2' as const,
@@ -357,7 +357,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'personal-service' as const,
       slotDurationMs: 3_600_000,
       capacity: 2,
-      price: 65,
+      price: 6500,
     },
     {
       version: 'presence-service-v2' as const,
@@ -366,7 +366,7 @@ export const COUNTY_V2_PRESENCE_SERVICES = deepFreeze({
       slotKind: 'personal-service' as const,
       slotDurationMs: 3_600_000,
       capacity: 20,
-      price: 45,
+      price: 4500,
     },
   ],
 });

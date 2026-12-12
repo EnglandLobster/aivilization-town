@@ -14,6 +14,7 @@
 import {
   createAccountingTransaction,
   economicAccount,
+  roundCents,
   type AccountingEntry,
   type AccountingTransaction,
   type EconomicAccount,
@@ -46,8 +47,6 @@ export const w3Accepted = (
   data?: unknown,
 ): W3PropertyHandlerResult => ({ accepted: true, facts, ...(data === undefined ? {} : { data }) });
 
-export const round2 = (value: number): number => Math.round(value * 100) / 100;
-
 /** The account a party holds: an enterprise's own account, else the resident's. */
 export function propertyPartyAccount(
   projection: WorldProjection,
@@ -79,12 +78,12 @@ export function balancedTransaction(
 ): AccountingTransaction | undefined {
   const merged = new Map<string, AccountingEntry>();
   for (const entry of entries) {
-    const amount = round2(entry.amount);
+    const amount = roundCents(entry.amount);
     if (amount === 0) continue;
     const before = merged.get(entry.account.accountId);
     merged.set(entry.account.accountId, {
       account: entry.account,
-      amount: round2((before?.amount ?? 0) + amount),
+      amount: roundCents((before?.amount ?? 0) + amount),
     });
   }
   const kept = [...merged.values()].filter((entry) => entry.amount !== 0);
@@ -98,7 +97,7 @@ export function propertyRegistryOf(projection: WorldProjection): PropertyRegistr
 
 /** The fee a sale pays the treasury, from the definition's basis points. */
 export function propertyTransferFee(price: number, transferFeeBps: number): number {
-  return round2((price * transferFeeBps) / 10_000);
+  return roundCents((price * transferFeeBps) / 10_000);
 }
 
 /** A consensual sale, decided and built as one commit's facts. */
@@ -118,7 +117,7 @@ export function handlePropertySale(input: {
   if (buyerBalance === undefined) return w3Refused('property:unknown-buyer');
   if (propertyPartyBalance(projection, input.sellerId) === undefined)
     return w3Refused('property:unknown-seller');
-  const price = round2(input.price);
+  const price = roundCents(input.price);
   if (buyerBalance + 1e-9 < price) return w3Refused('property:buyer-cannot-pay');
   const transfer: PropertyTransfer = {
     version: PROPERTY_TRANSFER_VERSION,
@@ -162,7 +161,7 @@ export function handlePropertyLien(input: {
       lienId: input.lienId,
       kind: input.kind,
       holderId: input.holderId,
-      amount: round2(input.amount),
+      amount: roundCents(input.amount),
     },
   });
   if (!decision.accepted) return w3Refused(decision.reason);
@@ -174,7 +173,7 @@ export function handlePropertyLien(input: {
         lienId: input.lienId,
         kind: input.kind,
         holderId: input.holderId,
-        amount: round2(input.amount),
+        amount: roundCents(input.amount),
         at: input.at,
       },
     },

@@ -35,7 +35,7 @@ const creditPolicy: CreditPolicy = {
   reserveRatio: 0.2,
   maxLoansPerAgent: 2,
   graceMissedPayments: 3,
-  baseLoanLimit: 5000,
+  baseLoanLimit: 500_000,
   creditLimitRepaidBonusRatio: 0.2,
   creditLimitDefaultPenaltyRatio: 0.5,
   creditLimitMinMultiplier: 0.1,
@@ -48,12 +48,12 @@ const context = (projection: WorldProjection, id: string, sequence = 20) => ({
   simulationId: 'sim-1',
   nextSequence: sequence,
 });
-function fixture(deposit: number | 'all' = 100) {
+function fixture(deposit: number | 'all' = 10_000) {
   const f = residentExitFixture();
   const seed: WorldProjection = {
     ...f,
-    moneySupply: f.moneySupply + 1000,
-    bank: createBankState({ reserves: 1000 }),
+    moneySupply: f.moneySupply + 100_000,
+    bank: createBankState({ reserves: 100_000 }),
     residentExits: {
       ...f.residentExits,
       policy: RESIDENT_EXIT_BANK_PRESERVATION_POLICY,
@@ -72,7 +72,7 @@ function fixture(deposit: number | 'all' = 100) {
       actorId: 'a',
       type: 'AgentRequestLoan',
       issuedAt: 0,
-      payload: { amount: 300 },
+      payload: { amount: 30_000 },
     });
     const next = handleAgentRequestLoanCommand({
       command,
@@ -128,10 +128,10 @@ const totalCash = (w: WorldProjection) =>
 test('real deposit and issued loans survive one atomic actual body departure; no replacement borrower, forfeiture, principal loss or newly granted mandate', () => {
   const f = fixture();
   expect(f.w.agents.a).toBeUndefined();
-  expect(f.w.bank?.deposits.a).toBe(100);
+  expect(f.w.bank?.deposits.a).toBe(10_000);
   expect(f.w.bank?.loans['loan-1:loan:0']).toMatchObject({
     borrowerAgentId: 'a',
-    principal: 300,
+    principal: 30_000,
     status: 'active',
   });
   expect(f.w.estateCredit?.customers['estate-credit-10']).toMatchObject({
@@ -139,7 +139,7 @@ test('real deposit and issued loans survive one atomic actual body departure; no
     nextCadenceAt: DAY,
     cashReceiptSerial: 0,
   });
-  expect(estateCashBalance(f.w.residentExits?.cash)).toBeCloseTo(525.12345678);
+  expect(estateCashBalance(f.w.residentExits?.cash)).toBe(2_512 + 50_000);
   expect(totalCash(f.w)).toBeCloseTo(f.seed.moneySupply);
   expect(f.w.moneySupply).toBe(f.seed.moneySupply);
   expect(f.events.reduce(applyWorldEvent, f.seed)).toEqual(f.w);
@@ -166,9 +166,9 @@ test('one exact cadence pays two original loans then actual deposit interest wit
   expect(e.payload.cashEffects).toHaveLength(3);
   expect(e.payload.cashEffects.map((x) => x.source.revision)).toEqual([1, 2, 3]);
   const next = applyWorldEvent(w, e);
-  expect(next.bank?.balance).toBeCloseTo(705.9);
-  expect(estateCashBalance(next.residentExits?.cash)).toBeCloseTo(319.22345678);
-  expect(next.bank?.loans['loan-1:loan:0']?.principal).toBe(200);
+  expect(next.bank?.balance).toBe(70_590);
+  expect(estateCashBalance(next.residentExits?.cash)).toBe(31_922);
+  expect(next.bank?.loans['loan-1:loan:0']?.principal).toBe(20_000);
   expect(next.estateCredit?.customers['estate-credit-10']).toMatchObject({
     nextCadenceAt: 2 * DAY,
     cashReceiptSerial: 3,
@@ -191,10 +191,10 @@ test('empty original cash misses both loans but bank interest still enters the a
   const next = applyWorldEvent(w, e);
   expect(next.bank?.loans['loan-1:loan:0']).toMatchObject({
     missedPayments: 1,
-    principal: 300,
-    accruedInterest: 3,
+    principal: 30_000,
+    accruedInterest: 300,
   });
-  expect(estateCashBalance(next.residentExits?.cash)).toBeCloseTo(0.62512345678);
+  expect(estateCashBalance(next.residentExits?.cash)).toBe(62);
   expect(totalCash(next)).toBeCloseTo(f.seed.moneySupply);
 });
 test('time cannot skip or repeat an unsettled due cursor; each of three boundaries produces replayable facts and the original debt payoff', () => {
@@ -365,7 +365,7 @@ test('the actual time command settles departed customers with no living body, st
 test('living borrowers use the explicitly pinned shared budget and still receive real deposit interest', () => {
   const f = fixture();
   let w = f.events.slice(0, -2).reduce(applyWorldEvent, f.seed);
-  const amount = w.agents.a!.balance - 150;
+  const amount = w.agents.a!.balance - 15_000;
   const command = createCommandEnvelope({
     id: 'reserve-cash',
     simulationId: 'sim-1',
@@ -387,14 +387,14 @@ test('living borrowers use the explicitly pinned shared budget and still receive
   const events = advance(w, DAY),
     next = events.reduce(applyWorldEvent, w);
   const loans = events.filter((e) => e.type === 'LoanRepaid');
-  expect(loans.map((e) => e.payload.paidAmount)).toEqual([103, 47]);
+  expect(loans.map((e) => e.payload.paidAmount)).toEqual([10_300, 4_700]);
   expect(
     loans.every(
       (e) => e.payload.collectionPolicyVersion === 'credit-shared-borrower-cash-budget-v1',
     ),
   ).toBe(true);
-  expect(next.agents.a!.balance).toBeCloseTo(
-    next.bank!.deposits.a! * creditPolicy.depositDailyInterestRate,
+  expect(next.agents.a!.balance).toBe(
+    Math.floor(next.bank!.deposits.a! * creditPolicy.depositDailyInterestRate),
   );
   expect(totalCash(next)).toBeCloseTo(f.seed.moneySupply);
   expect(() => applyWorldEvent(f.seed, loans[0]!)).toThrow(
@@ -403,15 +403,15 @@ test('living borrowers use the explicitly pinned shared budget and still receive
 });
 test('living and departed customers use one real bank book, with living effects before departed receipts', () => {
   const f = fixture();
-  const b = { ...f.seed.agents.a!, agentId: asAgentId('b'), balance: 150, inventory: {} };
-  let w: WorldProjection = { ...f.w, moneySupply: f.w.moneySupply + 150, agents: { b } };
+  const b = { ...f.seed.agents.a!, agentId: asAgentId('b'), balance: 15_000, inventory: {} };
+  let w: WorldProjection = { ...f.w, moneySupply: f.w.moneySupply + 15_000, agents: { b } };
   const command = createCommandEnvelope({
     id: 'b-deposit',
     simulationId: 'sim-1',
     actorId: 'b',
     type: 'AgentDeposit',
     issuedAt: 0,
-    payload: { amount: 150 },
+    payload: { amount: 15_000 },
   });
   w = handleAgentDepositCommand({
     command,
@@ -425,8 +425,8 @@ test('living and departed customers use one real bank book, with living effects 
     departedSettlement = events.findIndex((e) => e.type === 'ResidentEstateCreditCommitted');
   expect(livingInterest).toBeGreaterThan(0);
   expect(departedSettlement).toBeGreaterThan(livingInterest);
-  expect(next.agents.b?.balance).toBeCloseTo(0.15);
-  expect(next.bank?.deposits).toEqual({ a: 100, b: 150 });
+  expect(next.agents.b?.balance).toBe(15);
+  expect(next.bank?.deposits).toEqual({ a: 10_000, b: 15_000 });
   expect(next.agents.a).toBeUndefined();
   expect(totalCash(next)).toBeCloseTo(w.moneySupply);
 });
@@ -490,7 +490,7 @@ test('completed bank snapshots independently require original living or preserve
   expect(() => assertResidentEstateCreditSnapshot({ ...w, bank: borrowed })).toThrow(
     'bank-subject-authority-unobserved',
   );
-  expect(w.bank!.deposits).toEqual({ a: 100 });
+  expect(w.bank!.deposits).toEqual({ a: 10_000 });
 });
 test('new lending reserves outstanding defaulted claims before issuance and forged replay cannot bypass the customer limit', () => {
   const f = fixture(),
@@ -577,6 +577,6 @@ test('a legacy authoritative snapshot cannot rewrite preserved bank claims, orig
     expect(() => applyWorldEvent(w, packet(bank))).toThrow(
       'estate-credit-bank-snapshot-import-not-supported',
     );
-  expect(w.bank!.deposits.a).toBe(100);
+  expect(w.bank!.deposits.a).toBe(10_000);
   expect(Object.keys(w.bank!.loans)).toHaveLength(2);
 });

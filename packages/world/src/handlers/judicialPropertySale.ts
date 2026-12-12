@@ -13,6 +13,7 @@
  * Money is conserved at every fact: buyer to custody, custody to creditors; nothing is minted and
  * no value is assumed.
  */
+import { roundCents } from '@aivilization/economy';
 import { insolvencyStayActive } from '@aivilization/credit';
 import {
   decideEnforcedTransfer,
@@ -28,7 +29,7 @@ import {
   type W3Command,
   type W3HandlerResult,
 } from './custody';
-import { propertyRegistryOf, round2 } from './property';
+import { propertyRegistryOf } from './property';
 import { lienedPropertyInEstate } from './insolvency';
 
 /** True while the party is the debtor of an accepted, still open insolvency case. */
@@ -90,7 +91,7 @@ export function handleJudicialAuctionBuy(input: {
     if (debtorId === undefined || !lienedPropertyInEstate(property))
       return rejected('auction:property-lien-outstanding');
     const lien = property.liens[0]!;
-    const toLender = Math.min(price, round2(lien.amount));
+    const toLender = Math.min(price, roundCents(lien.amount));
     builder.push('PropertyLienReleased', {
       propertyId: property.propertyId,
       lienId: lien.lienId,
@@ -108,7 +109,7 @@ export function handleJudicialAuctionBuy(input: {
         lienId: lien.lienId,
         toLender,
         toOwner: 0,
-        shortfall: round2(Math.max(0, lien.amount - price)),
+        shortfall: roundCents(Math.max(0, lien.amount - price)),
       },
     });
     return {

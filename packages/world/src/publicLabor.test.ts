@@ -31,7 +31,7 @@ function fixture(
   const policies: WorldCommandPolicies = {
     satietyRecoveryByCommodity: {},
     maxSatiety: 100,
-    wageCalculator: () => 101.000003,
+    wageCalculator: () => 10_100,
     occupations: V0_OCCUPATIONS,
     laborPay: { version: 'labor-proportional-pay-v1', referenceSeconds: 3600 },
     laborCost: { energyCostPerHour: 10, satietyCostPerHour: 5 },
@@ -92,8 +92,8 @@ function fixture(
             },
           ],
         }),
-    treasury: options.treasury ?? 200,
-    moneySupply: options.treasury ?? 200,
+    treasury: options.treasury ?? 20_000,
+    moneySupply: options.treasury ?? 20_000,
   });
   let w = initial,
     n = 0;
@@ -179,18 +179,18 @@ test('public work protects full cash before any wage or effort, rejects double s
   t.start();
   expect(t.w.agents.alice!.balance).toBe(0);
   expect(t.w.agents.alice!.physiology.energy).toBe(100);
-  expect(t.w.treasury).toBeCloseTo(98.999997, 8);
-  expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(101.000003);
+  expect(t.w.treasury).toBe(9_900);
+  expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(10_100);
   t.start(3600, 'bob', false);
   expect(t.w.publicLabor!.process.activeByActor.bob).toBeUndefined();
   t.time(1200000);
   expect(t.session()).toMatchObject({
     elapsedMs: 1200000,
-    earnedMicros: 33666667,
-    paidMicros: 33666667,
-    withheldMicros: 3366666,
+    earnedCents: 3_366,
+    paidCents: 3_366,
+    withheldCents: 336,
   });
-  expect(t.w.agents.alice!.balance).toBeCloseTo(30.300001, 8);
+  expect(t.w.agents.alice!.balance).toBe(3_030);
   expect(t.w.agents.alice!.physiology.energy).toBeCloseTo(96, 8);
   t.act(
     'AgentStopWork',
@@ -232,7 +232,7 @@ test('actual exhaustion stops at the same millisecond across a large advance and
       status: 'interrupted',
       endReason: 'physical-unavailable',
       elapsedMs: 1200000,
-      earnedMicros: 33666667,
+      earnedCents: 3_366,
     });
     expect(t.w.activityTimeByAgent.alice!.availableAt).toBe(1200000);
     expect(t.w.agents.alice!.physiology.energy).toBe(0);
@@ -321,7 +321,7 @@ test('a real recruitment boundary stops the previous public job immediately and 
       status: 'interrupted',
       endReason: 'employment-ended',
       elapsedMs: 60000,
-      earnedMicros: 1683333,
+      earnedCents: 168,
     });
     expect(t.w.activityTimeByAgent.alice!.availableAt).toBe(60000);
     expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(0);
@@ -380,7 +380,7 @@ test.each(['retirement', 'departure'] as const)(
       status: 'interrupted',
       endReason: 'employment-ended',
       elapsedMs: 60000,
-      earnedMicros: 1683333,
+      earnedCents: 168,
     });
     expect(publicLaborEscrowBalance(t.w.publicLabor!.process)).toBe(0);
     if (kind === 'departure') {

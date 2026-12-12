@@ -7,16 +7,16 @@ export function laborPaymentTransaction(input: {
   readonly transactionId: string;
   readonly enterpriseId: string;
   readonly actorId: string;
-  readonly paidMicros: number;
-  readonly taxMicros: number;
+  readonly paidCents: number;
+  readonly taxCents: number;
 }): readonly AccountingTransaction[] {
   if (
-    ![input.paidMicros, input.taxMicros].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-    input.taxMicros > input.paidMicros
+    ![input.paidCents, input.taxCents].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    input.taxCents > input.paidCents
   )
     throw Error('invalid-labor-payment-allocation');
-  if (input.paidMicros === 0) return [];
-  const net = input.paidMicros - input.taxMicros;
+  if (input.paidCents === 0) return [];
+  const net = input.paidCents - input.taxCents;
   return [
     createAccountingTransaction({
       transactionId: input.transactionId,
@@ -24,14 +24,14 @@ export function laborPaymentTransaction(input: {
       entries: [
         {
           account: economicAccount('enterprise', input.enterpriseId),
-          amount: -input.paidMicros / 1e6,
+          amount: -input.paidCents,
         },
-        ...(net ? [{ account: economicAccount('agent', input.actorId), amount: net / 1e6 }] : []),
-        ...(input.taxMicros
+        ...(net ? [{ account: economicAccount('agent', input.actorId), amount: net }] : []),
+        ...(input.taxCents
           ? [
               {
                 account: economicAccount('treasury', 'public-treasury'),
-                amount: input.taxMicros / 1e6,
+                amount: input.taxCents,
               },
             ]
           : []),

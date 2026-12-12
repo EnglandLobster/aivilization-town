@@ -10,7 +10,7 @@ export const V0_RESIDENT_POPULATION = {
   policyVersion: 'resident-initialization-v2',
   series: { idPrefix: 'resident', displayNamePrefix: '市民', serialDigits: 4 },
   educationScore: { start: 0, step: 80, period: 6 },
-  balance: { start: 100, step: 25, period: 20 },
+  balance: { start: 10_000, step: 2_500, period: 20 },
   residentialTier: 1,
   templateBackgrounds: [
     '初始化背景：你对新地方和生活方式感兴趣，也重视自己作决定。你尚未决定今天做什么；这不是要求你必须探索或旅游。',
@@ -60,7 +60,7 @@ export const V0_RESIDENT_POPULATION = {
         ],
       },
     ],
-    balance: { minimum: 300, range: 500 },
+    balance: { minimum: 30_000, range: 50_000 },
     inventory: [{ good: 'Apple', minimum: 4, range: 5 }],
   },
 } as const satisfies GeneratedPopulationTerms;

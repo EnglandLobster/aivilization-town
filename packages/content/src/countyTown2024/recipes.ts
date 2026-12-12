@@ -16,11 +16,11 @@ import type { CountyProcessCatalog, CountyProcessRecipe, CountyProcessSkillTier 
 
 const PROCESS_RECIPE_VERSION = 'production-process-v2' as const;
 
-/** Wages the recipes are costed at, in yuan per hour (the founding occupation anchors / 8h). */
+/** Wages the recipes are costed at, in cents per hour (the founding occupation anchors / 8h). */
 export const COUNTY_TIER_WAGES_PER_HOUR = deepFreeze({
-  general: 12,
-  skilled: 18,
-  professional: 27,
+  general: 1_200,
+  skilled: 1_800,
+  professional: 2_700,
 } as const satisfies Readonly<Record<CountyProcessSkillTier, number>>);
 
 type RecipeSpec = {
@@ -301,7 +301,7 @@ function solveRecipes(): CountyProcessRecipe[] {
       sumCost(spec.byproducts ?? {}, exportPrice);
     // A one-basis-point margin keeps a solved recipe strictly above break-even, so floating point
     // never turns the no-arbitrage check into a false positive.
-    const requiredLabour = revenue - inputCost - toolCost + Math.max(0.01, revenue * 0.0001);
+    const requiredLabour = revenue - inputCost - toolCost + Math.max(1, revenue * 0.0001);
     const wage = COUNTY_TIER_WAGES_PER_HOUR[spec.tier];
     const workMs =
       spec.fixedWorkMs ??

@@ -98,8 +98,8 @@ export type HouseholdCarePayment = {
   readonly payerId: string;
   readonly patientId: string;
   readonly amount: number;
-  /** Exact checked micro units for new payments; absent on historical rows. */
-  readonly amountMicros?: number;
+  /** Exact checked whole cents for new payments; absent on historical rows. */
+  readonly amountCents?: number;
   readonly at: number;
   readonly reason: 'voluntary' | 'agreement';
   /** For an agreement-driven payment: the period index it settles (idempotency). */

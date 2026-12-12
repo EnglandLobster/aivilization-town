@@ -18,8 +18,8 @@ const terms: StudyTerms = {
   sourceId: 'external-education',
   fundingAuthorityId: 'personal-course-quote-1',
   allocation: {
-    residentMicros: 100_000_007,
-    treasuryMicros: 50_000_003,
+    residentCents: 100_000_007,
+    treasuryCents: 50_000_003,
     inventoryNanoUnits: { Book: 1_000_000_000 },
     educationNanoPoints: 3_000_000_000,
   },
@@ -71,14 +71,14 @@ test('study reserves resources without prepaid knowledge; actual progress consum
   expect(start).toEqual({
     reserve: { ...terms.allocation, educationNanoPoints: 0 },
     applied: {
-      residentMicros: 0,
-      treasuryMicros: 0,
+      residentCents: 0,
+      treasuryCents: 0,
       inventoryNanoUnits: {},
       educationNanoPoints: 0,
     },
     refund: {
-      residentMicros: 0,
-      treasuryMicros: 0,
+      residentCents: 0,
+      treasuryCents: 0,
       inventoryNanoUnits: {},
       educationNanoPoints: 0,
     },
@@ -88,7 +88,7 @@ test('study reserves resources without prepaid knowledge; actual progress consum
   const [part] = f.progress(333);
   expect(f.session).toMatchObject({ elapsedMs: 333, status: 'active' });
   expect(part!.applied.educationNanoPoints).toBe(999_000_000);
-  expect(part!.applied.residentMicros).toBe(33_300_002);
+  expect(part!.applied.residentCents).toBe(33_300_002);
   expect(part!.applied.inventoryNanoUnits).toEqual({ Book: 333_000_000 });
   const [end] = f.commit(
     stopElapsedStudy({
@@ -101,11 +101,11 @@ test('study reserves resources without prepaid knowledge; actual progress consum
   );
   expect(end!.applied.educationNanoPoints).toBe(0);
   expect(end!.refund.educationNanoPoints).toBe(0);
-  expect(part!.applied.residentMicros + end!.refund.residentMicros).toBe(
-    terms.allocation.residentMicros,
+  expect(part!.applied.residentCents + end!.refund.residentCents).toBe(
+    terms.allocation.residentCents,
   );
-  expect(part!.applied.treasuryMicros + end!.refund.treasuryMicros).toBe(
-    terms.allocation.treasuryMicros,
+  expect(part!.applied.treasuryCents + end!.refund.treasuryCents).toBe(
+    terms.allocation.treasuryCents,
   );
   expect(part!.applied.inventoryNanoUnits.Book! + end!.refund.inventoryNanoUnits.Book!).toBe(
     1_000_000_000,
@@ -156,7 +156,7 @@ test('irregular partitions and redundant progress leave exactly the same resourc
   many.start();
   const [all] = one.progress(1800);
   const slices = [1, 19, 120, 120, 333, 997, 1000].flatMap((at) => many.progress(at));
-  for (const field of ['residentMicros', 'treasuryMicros', 'educationNanoPoints'] as const)
+  for (const field of ['residentCents', 'treasuryCents', 'educationNanoPoints'] as const)
     expect(slices.reduce((n, e) => n + e.applied[field], 0)).toBe(all!.applied[field]);
   expect(slices.reduce((n, e) => n + (e.applied.inventoryNanoUnits.Book ?? 0), 0)).toBe(
     1_000_000_000,
@@ -168,7 +168,7 @@ test('irregular partitions and redundant progress leave exactly the same resourc
     elapsedMs: 1000,
     settledAt: 1000,
   });
-  expect(slices.at(-1)!.refund.residentMicros).toBe(0);
+  expect(slices.at(-1)!.refund.residentCents).toBe(0);
   one.replay();
   many.replay();
 });
@@ -189,7 +189,7 @@ test('invalid definitions, duplicates, impossible time and oversized fixed units
   expect(
     startElapsedStudy({
       ...args,
-      terms: { ...terms, allocation: { ...terms.allocation, residentMicros: 0.5 } },
+      terms: { ...terms, allocation: { ...terms.allocation, residentCents: 0.5 } },
     }).accepted,
   ).toBe(false);
   expect(
@@ -197,7 +197,7 @@ test('invalid definitions, duplicates, impossible time and oversized fixed units
       ...args,
       terms: {
         ...terms,
-        allocation: { ...terms.allocation, residentMicros: Number.MAX_SAFE_INTEGER },
+        allocation: { ...terms.allocation, residentCents: Number.MAX_SAFE_INTEGER },
       },
     }).accepted,
   ).toBe(false);
@@ -283,11 +283,7 @@ test('population study interruption preserves applied allocation and refunds onl
     applied,
   });
   expect(effects.applied.educationNanoPoints).toBe(0);
-  expect(effects.refund.residentMicros).toBe(
-    terms.allocation.residentMicros - applied.residentMicros,
-  );
-  expect(effects.refund.treasuryMicros).toBe(
-    terms.allocation.treasuryMicros - applied.treasuryMicros,
-  );
+  expect(effects.refund.residentCents).toBe(terms.allocation.residentCents - applied.residentCents);
+  expect(effects.refund.treasuryCents).toBe(terms.allocation.treasuryCents - applied.treasuryCents);
   f.replay();
 });

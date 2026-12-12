@@ -405,9 +405,9 @@ test('A-T3: staffed care takes the patient share into the healthcare account unt
     const quote = careEvent(events).payload.quote;
     expect(quote.provider).toBe('public-staffed');
     expect(quote).toMatchObject({
-      accountMicros: 0,
-      treasuryMicros: 0,
-      residentMicros: 10_000_000,
+      accountCents: 0,
+      treasuryCents: 0,
+      residentCents: 10,
     });
   }
   expect(t.w.treasury).toBe(treasury);
@@ -417,9 +417,9 @@ test('A-T3: staffed care takes the patient share into the healthcare account unt
   const fifth = careEvent(t.act('AgentSeeDoctor', { durationSeconds: 3600 }, 'patient-5'));
   expect(fifth.payload.quote.provider).toBeUndefined();
   expect(fifth.payload.quote).toMatchObject({
-    accountMicros: 10_000_000,
-    treasuryMicros: 0,
-    residentMicros: 10_000_000,
+    accountCents: 10,
+    treasuryCents: 0,
+    residentCents: 10,
   });
   expect(t.w.publicBudget!.serviceBalances.healthcare).toBeCloseTo(130, 6);
   expect(t.w.moneySupply).toBeCloseTo(supply - 20, 6);
@@ -496,7 +496,7 @@ test('A-T5: a staffed course is free while compulsory, full tuition into educati
   );
   expect(rejected(free)).toBeUndefined();
   expect(t.study('student-a').terms.provider).toBe('public-staffed');
-  expect(t.study('student-a').terms.allocation.residentMicros).toBe(0);
+  expect(t.study('student-a').terms.allocation.residentCents).toBe(0);
   expect(t.w.agents['student-a']!.balance).toBe(200);
   const paid = t.act(
     'AgentStudy',
@@ -505,15 +505,15 @@ test('A-T5: a staffed course is free while compulsory, full tuition into educati
   );
   expect(rejected(paid)).toBeUndefined();
   expect(t.study('student-b').terms.provider).toBe('public-staffed');
-  expect(t.study('student-b').terms.allocation.residentMicros).toBe(25_000_000);
+  expect(t.study('student-b').terms.allocation.residentCents).toBe(25);
   expect(t.w.agents['student-b']!.balance).toBeCloseTo(175, 6);
   expect(residentStudyEscrowBalance(t.w.residentStudy)).toBeCloseTo(25, 6);
   const revenueBefore = t.w.publicServices!.provision!.revenue.education;
   t.act('AdvanceSimulationTime', { deltaMs: 1_800_000 }, 'system');
-  expect(t.w.publicServices!.provision!.revenue.education).toBeCloseTo(revenueBefore + 12.5, 6);
+  expect(t.w.publicServices!.provision!.revenue.education).toBe(revenueBefore + 12);
   const { id, revision } = t.study('student-b');
   t.act('AgentStopStudy', { id, expectedRevision: revision }, 'student-b');
-  expect(t.w.agents['student-b']!.balance).toBeCloseTo(187.5, 6);
+  expect(t.w.agents['student-b']!.balance).toBe(188);
   expect(residentStudyEscrowBalance(t.w.residentStudy)).toBe(0);
   t.replay();
 });
@@ -567,8 +567,8 @@ test('A-T6: only service posts do public work, the service account pays first, l
   expect(rejected(started)).toBeUndefined();
   const treasury = t.w.treasury;
   t.act('AdvanceSimulationTime', { deltaMs: 3_600_000 }, 'system');
-  expect(t.session('nurse')).toMatchObject({ status: 'active', paidMicros: 0 });
-  expect(t.session('nurse').lapsedMicros).toBeGreaterThan(0);
+  expect(t.session('nurse')).toMatchObject({ status: 'active', paidCents: 0 });
+  expect(t.session('nurse').lapsedCents).toBeGreaterThan(0);
   expect(t.w.treasury).toBe(treasury);
   t.replay();
 });
@@ -586,7 +586,7 @@ test('A-T6: the service account pays gross before the treasury backstop, and the
   expect(funded.w.publicBudget!.serviceBalances.healthcare).toBeCloseTo(before - 30, 6);
   expect(funded.w.treasury).toBeCloseTo(treasury + 3, 6);
   expect(funded.w.agents.nurse!.balance).toBeCloseTo(227, 6);
-  expect(funded.session('nurse').paidFromAccountMicros).toBe(30_000_000);
+  expect(funded.session('nurse').paidFromAccountCents).toBe(30);
 
   const backstopped = fixture({ healthcareBalance: 0, treasuryBackstop: true });
   backstopped.act('AgentWork', { occupationName: 'Nurse', laborSeconds: 7200 }, 'nurse');
@@ -594,7 +594,7 @@ test('A-T6: the service account pays gross before the treasury backstop, and the
   backstopped.act('AdvanceSimulationTime', { deltaMs: 3_600_000 }, 'system');
   expect(backstopped.w.treasury).toBeCloseTo(treasuryBefore - 27, 6);
   expect(backstopped.w.agents.nurse!.balance).toBeCloseTo(227, 6);
-  expect(backstopped.session('nurse').paidFromAccountMicros).toBe(0);
+  expect(backstopped.session('nurse').paidFromAccountCents).toBe(0);
 });
 
 test('A-T6: with no backstop a full day of unpayable work leaves the treasury exactly where it was', () => {
@@ -603,8 +603,8 @@ test('A-T6: with no backstop a full day of unpayable work leaves the treasury ex
   const treasury = t.w.treasury;
   t.act('AdvanceSimulationTime', { deltaMs: 86_400_000 }, 'system');
   expect(t.w.treasury).toBe(treasury);
-  expect(t.session('nurse')).toMatchObject({ status: 'completed', paidMicros: 0 });
-  expect(t.session('nurse').lapsedMicros).toBe(720_000_000);
+  expect(t.session('nurse')).toMatchObject({ status: 'completed', paidCents: 0 });
+  expect(t.session('nurse').lapsedCents).toBe(720);
   t.replay();
 });
 
@@ -810,9 +810,9 @@ test('P1-10: v4 replay re-checks the post and the real treasury backstop', () =>
           ...forgedEvent,
           session: {
             ...forgedEvent.session,
-            paidMicros: 30_000_000,
-            lapsedMicros: 0,
-            paidFromAccountMicros: 0,
+            paidCents: 30,
+            lapsedCents: 0,
+            paidFromAccountCents: 0,
           },
         },
       ],

@@ -116,7 +116,7 @@ export function districtBudgetFacts(
       at: input.monthStart,
     };
     builder.push('DistrictBudgetAppropriated', payload, input.monthStart);
-    treasury = Math.round((treasury - amount) * 100) / 100;
+    treasury -= amount;
     count += 1;
   }
   return count;

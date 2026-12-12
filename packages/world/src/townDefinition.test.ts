@@ -159,7 +159,7 @@ test('institutions and features: optional entries, each by its owner, nothing el
       ...v0,
       institutions: { ...v0.institutions, ...part },
     });
-  expect(() => institutions({ transit: { ...v0.institutions.transit!, fare: 1_000 } })).toThrow(
+  expect(() => institutions({ transit: { ...v0.institutions.transit!, fare: 100_000 } })).toThrow(
     'invalid-town-definition:institutions:transit:',
   );
   expect(() => institutions({ courts: { ...v0.institutions.courts!, filingFee: -1 } })).toThrow(

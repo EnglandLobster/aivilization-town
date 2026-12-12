@@ -159,7 +159,7 @@ function creditMetroAccount(
     case 'treasury': {
       const treasury = (projection.treasury ?? 0) + amount;
       if (treasury < -EPSILON) throw new Error(`w4-metro-treasury-overdrawn:${eventType}`);
-      return { ...projection, treasury: Math.round(treasury * 100) / 100 };
+      return { ...projection, treasury };
     }
     case 'agent': {
       const agent = projection.agents[ownerId];
@@ -321,7 +321,7 @@ export function fiscalPeriodAt(fiscal: W4FiscalState, at: number): string {
 /**
  * W4.F: tax claims an insolvency distribution paid (`tax-claim:<assessmentId>`, the `TaxClaimPort`
  * ids) are paid against their assessments in the fiscal ledger, as revenue of the month they were
- * paid in, so the arrears close and nothing is collected twice. Amounts in yuan.
+ * paid in, so the arrears close and nothing is collected twice. Amounts in cents.
  */
 export function settleFiscalTaxClaims(
   projection: WorldProjection,
@@ -621,7 +621,7 @@ export function applyW4MetroEvent(
         withOffice(state, {
           ...withBudget(office, -cost),
           appropriated: office.appropriated,
-          spent: Math.round((office.spent + cost) * 100) / 100,
+          spent: office.spent + cost,
           register: {
             ...office.register,
             [key]: {

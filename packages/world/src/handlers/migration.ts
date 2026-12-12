@@ -161,9 +161,6 @@ export function portableQualificationsOf(
   };
 }
 
-const toCents = (yuan: number): number => Math.round(yuan * 100);
-const fromCents = (cents: number): number => cents / 100;
-
 type EventContext = {
   readonly projection: WorldProjection;
   readonly federation: CivFederationTerms;
@@ -238,7 +235,7 @@ export function residentDepartureEvent(
     mode: input.mode,
     cashCents: input.cashCents,
     fareCents,
-    balanceCents: toCents(agent.balance),
+    balanceCents: agent.balance,
   });
   if (!decision.ok) return { kind: 'refused', reason: decision.reason };
   const times = migrationJourneyTimes({
@@ -377,5 +374,3 @@ export function journeyReceiptEvent(input: EventContext & { readonly envelope: C
   });
   return { event, admitted: false, journey };
 }
-
-export { fromCents as civCentsToYuan, toCents as civYuanToCents };

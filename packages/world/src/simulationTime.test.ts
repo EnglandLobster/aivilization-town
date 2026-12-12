@@ -1081,13 +1081,15 @@ describe('regional land value and upkeep pricing', () => {
     // segment 2 prices each region with its day-1 index.
     const charges = events.filter((event) => event.type === 'ResidentialUpkeepCharged');
     expect(charges).toHaveLength(8);
+    // money-cents-v1: each span charges the floor of the cumulative upkeep at its end less that
+    // at its start (day 1 is [0, 24 h), day 2 is [24 h, 48 h)).
     const downtownDayOneIndex = 0.8 * Math.sqrt(3);
-    const expectedDowntownSegmentTwo = (20 + downtownDayOneIndex) * 24;
+    const spanCharge = (rate: number) => Math.floor(rate * 48) - Math.floor(rate * 24);
     const dt1Charges = charges.filter((event) => event.payload.agentId === 'agent-dt-1');
-    expect(dt1Charges[0]?.payload.amount).toBeCloseTo(20 * 24, 8);
-    expect(dt1Charges[1]?.payload.amount).toBeCloseTo(expectedDowntownSegmentTwo, 8);
+    expect(dt1Charges[0]?.payload.amount).toBe(20 * 24);
+    expect(dt1Charges[1]?.payload.amount).toBe(spanCharge(20 + downtownDayOneIndex));
     const hb1Charges = charges.filter((event) => event.payload.agentId === 'agent-hb-1');
-    expect(hb1Charges[1]?.payload.amount).toBeCloseTo((20 + 0.8) * 24, 8);
+    expect(hb1Charges[1]?.payload.amount).toBe(spanCharge(20 + 0.8));
     expect(dt1Charges[1]?.payload.amount).toBeGreaterThan(hb1Charges[1]?.payload.amount ?? 0);
 
     // Replay derives the same slice and every charge stays a money-supply burn.
@@ -1101,7 +1103,7 @@ describe('regional land value and upkeep pricing', () => {
       8,
     );
     const totalCharged = charges.reduce((sum, event) => sum + event.payload.amount, 0);
-    expect(updated.moneySupply).toBeCloseTo(1_000_000 - totalCharged, 6);
+    expect(updated.moneySupply).toBe(1_000_000 - totalCharged);
   });
 
   test('consumes authority-delivered land value boundaries without recomputing them locally', () => {
@@ -1240,13 +1242,15 @@ describe('regional land value and upkeep pricing', () => {
     // advance priced day 2 at downtown and diverged. So the equivalence above
     // is not vacuous.
     const moverCharges = chargesOf(merged, 'agent-mover');
-    expect(moverCharges[0]).toBeCloseTo(20 * 24, 6);
+    expect(moverCharges[0]).toBe(20 * 24);
     expect(moverCharges[1]).not.toBeCloseTo(moverCharges[0] ?? Number.NaN, 6);
     // Harbor day-1 index: population weight 2 x sqrt(2 residents — the move
     // is not yet visible to the day-1 boundary), smoothed 0.4 from baseline 0
     // = 0.8*sqrt(2). Priced at downtown (0.8) the same segment would yield
     // (20+0.8)*24 — a visible divergence.
-    expect(moverCharges[1]).toBeCloseTo((20 + 0.8 * Math.sqrt(2)) * 24, 6);
+    expect(moverCharges[1]).toBe(
+      Math.floor((20 + 0.8 * Math.sqrt(2)) * 48) - Math.floor((20 + 0.8 * Math.sqrt(2)) * 24),
+    );
   });
 
   test('keeps flat v1 pricing and emits no land value events without a land value policy', () => {
@@ -2949,13 +2953,16 @@ describe('town lifecycle settlement', () => {
           balance: 10,
         }),
       ],
-      treasury: 0.5,
+      treasury: 5,
       clock: { now: 0, tickDurationMs: DAY_MS },
     });
-    const first = advance(projection, 1);
+    const first = advance(projection, 1, {
+      ...lifecyclePolicies,
+      lifecycle: { ...lifecyclePolicy, pensionPerHour: 10 },
+    });
     expect(first.map((event) => event.type)).toEqual(['SimulationTimeAdvanced', 'PensionPaid']);
     expect(first[1]).toMatchObject({
-      payload: { amount: 0.5, previousBalance: 10, nextBalance: 10.5 },
+      payload: { amount: 5, previousBalance: 10, nextBalance: 15 },
     });
     projection = first.reduce(applyWorldEvent, projection);
     expect(projection.treasury).toBe(0);

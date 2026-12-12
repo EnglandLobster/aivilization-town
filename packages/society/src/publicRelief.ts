@@ -10,8 +10,8 @@ export const RESIDENT_DRIVEN_PROVISION_POLICY = {
   version: 'resident-driven-provision-v1',
   /** Payments are decided at boundaries this far apart, counted from the founding instant. */
   cadenceMs: 86_400_000,
-  /** Largest payment to one resident at one boundary. */
-  maxAmount: 50,
+  /** Largest payment to one resident at one boundary (cents). */
+  maxAmount: 5_000,
   /** Largest threshold: the body's maximum (resident-rhythm-v1). */
   maxBelow: 100,
 } as const;

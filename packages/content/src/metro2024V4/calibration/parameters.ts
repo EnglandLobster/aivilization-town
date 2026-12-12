@@ -9,18 +9,18 @@ import { deepFreeze } from '../../deepFreeze';
 import type { MetroV4DistrictId } from '../spatial';
 
 /**
- * Non-residential floor prices (yuan per m², 2024). Basis: prefecture-level city commercial
+ * Non-residential floor prices (cents per m², 2024). Basis: prefecture-level city commercial
  * property transaction prices of 2024 (CBD office/retail 15–20k, old-core street shops 12–15k,
  * the west residential quarter's shops ~10k, east industrial sheds and yards 2.5–4k including land,
  * south new-town retail ~9k). The opening registration value of a holding is its floor area times
  * the price of its district: the "开局登记值" the property-holding tax reads until a sale is committed.
  */
 export const METRO_V4_FLOOR_PRICE_PER_M2: Readonly<Record<MetroV4DistrictId, number>> = deepFreeze({
-  'district-old-core': 13_000,
-  'district-cbd': 18_000,
-  'district-west-residential': 10_000,
-  'district-east-industrial-logistics': 3_000,
-  'district-south-science-education': 9_000,
+  'district-old-core': 1_300_000,
+  'district-cbd': 1_800_000,
+  'district-west-residential': 1_000_000,
+  'district-east-industrial-logistics': 300_000,
+  'district-south-science-education': 900_000,
 });
 
 /**
@@ -81,7 +81,7 @@ export const METRO_V4_FIRM_OCCUPATION: Readonly<Record<string, string>> = deepFr
   菜市: '店主',
 });
 
-/** Public-facility operators by place type: the staff occupation and the opening stock and cash. */
+/** Public-facility operators by place type: the staff occupation and the opening stock and cash (cents). */
 export const METRO_V4_FACILITY_OPERATORS: Readonly<
   Record<
     string,
@@ -95,23 +95,23 @@ export const METRO_V4_FACILITY_OPERATORS: Readonly<
 > = deepFreeze({
   // Basis: a township clinic sees ~20 patients a day (2024 health statistics yearbook magnitudes);
   // the stock covers about a month of its consumables at the tier's per-visit use.
-  卫生室: { occupation: '医生', staff: 3, balance: 60_000, stock: { 药品: 600 } },
-  医院: { occupation: '医生', staff: 6, balance: 400_000, stock: { 药品: 3_000 } },
-  小学: { occupation: '教师', staff: 4, balance: 30_000, stock: {} },
-  中学: { occupation: '教师', staff: 4, balance: 40_000, stock: {} },
-  职教中心: { occupation: '职教教师', staff: 3, balance: 60_000, stock: {} },
-  研究所: { occupation: '教师', staff: 2, balance: 80_000, stock: {} },
+  卫生室: { occupation: '医生', staff: 3, balance: 6_000_000, stock: { 药品: 600 } },
+  医院: { occupation: '医生', staff: 6, balance: 40_000_000, stock: { 药品: 3_000 } },
+  小学: { occupation: '教师', staff: 4, balance: 3_000_000, stock: {} },
+  中学: { occupation: '教师', staff: 4, balance: 4_000_000, stock: {} },
+  职教中心: { occupation: '职教教师', staff: 3, balance: 6_000_000, stock: {} },
+  研究所: { occupation: '教师', staff: 2, balance: 8_000_000, stock: {} },
 });
 
 /**
- * Ordinary firms' opening cash (yuan). Basis: 2024 small private firms' working capital, 20k–150k
+ * Ordinary firms' opening cash (cents). Basis: 2024 small private firms' working capital, 20k–150k
  * (the county v2 capital bounds are 1k–5M); seeded per firm inside the band.
  */
-export const METRO_V4_FIRM_CASH_BAND = deepFreeze({ minimum: 20_000, maximum: 150_000 });
+export const METRO_V4_FIRM_CASH_BAND = deepFreeze({ minimum: 2_000_000, maximum: 15_000_000 });
 
 /** A multi-branch chain's opening cash and the goods its head holds to stock its branches. */
 export const METRO_V4_CHAIN_OPENING = deepFreeze({
-  balance: 300_000,
+  balance: 30_000_000,
   stock: { 日用品: 400, 挂面: 300 },
 });
 
@@ -132,7 +132,7 @@ export const METRO_V4_PROPERTY_HOLDING = deepFreeze({
  * of the opening treasury per thousand residents served, rounded (basis: 2024 sub-district office
  * budgets of 3–8 million yuan for 50–100k residents, scaled to the district's population).
  */
-export const METRO_V4_DISTRICT_OFFICE_BUDGET_PER_RESIDENT = 1_200;
+export const METRO_V4_DISTRICT_OFFICE_BUDGET_PER_RESIDENT = 120_000;
 
 /** Public-debt calibration: the county v3 law, with the trailing revenue the fiscal ledger opens with. */
 export const METRO_V4_PUBLIC_DEBT_LAW = deepFreeze({
@@ -149,13 +149,13 @@ export const METRO_V4_PUBLIC_DEBT_LAW = deepFreeze({
  * compressed terms (one simulated day stands for a teaching week), not years.
  */
 export const METRO_V4_SERVICE_FEES = deepFreeze({
-  clinic: 30,
-  hospital: 300,
+  clinic: 3000,
+  hospital: 30_000,
   primary: 0,
   middle: 0,
-  vocational: 1_500,
+  vocational: 150_000,
   research: 0,
 });
 
 /** Cross-district bus: 3 yuan per vehicle-km over a ~20 km round trip (2024 urban bus cost). */
-export const METRO_V4_TRANSIT_DEPARTURE_COST = 60;
+export const METRO_V4_TRANSIT_DEPARTURE_COST = 6_000;

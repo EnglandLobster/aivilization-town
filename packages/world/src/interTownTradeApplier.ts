@@ -44,11 +44,11 @@ const fail = (detail: string): never => {
 /** Move one resident's cash (and the town's money supply) by `deltaCents`. */
 function moveCash(projection: WorldProjection, agentId: string, deltaCents: number) {
   const agent = projection.agents[agentId] ?? fail(`unknown-agent:${agentId}`);
-  const balance = agent.balance + deltaCents / 100;
+  const balance = agent.balance + deltaCents;
   if (balance < -1e-9) fail(`negative-balance:${agentId}`);
   return {
     ...projection,
-    moneySupply: projection.moneySupply + deltaCents / 100,
+    moneySupply: projection.moneySupply + deltaCents,
     agents: cowSet('agents', projection.agents, agentId, { ...agent, balance }),
   };
 }

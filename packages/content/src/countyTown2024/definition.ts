@@ -129,6 +129,7 @@ export function countyTown2024DefinitionFor(
 
   return deepFreeze({
     version: 'town-definition-v1',
+    money: 'money-cents-v1',
     id,
     currencyUnit: '元',
     economy: {
@@ -139,8 +140,8 @@ export function countyTown2024DefinitionFor(
       ...v0.enterprise,
       firms: {
         ...v0.enterprise.firms,
-        minimumInitialCapital: 1_000,
-        maximumInitialCapital: 5_000_000,
+        minimumInitialCapital: 100_000,
+        maximumInitialCapital: 500_000_000,
         maximumEmployees: 80,
       },
     },
@@ -153,7 +154,7 @@ export function countyTown2024DefinitionFor(
         loanDailyInterestRate: 0.045 / 365,
         loanTermDays: 180,
         maxLoansPerAgent: 2,
-        baseLoanLimit: 20_000,
+        baseLoanLimit: 2_000_000,
         source,
       },
     },
@@ -194,10 +195,10 @@ export function countyTown2024DefinitionFor(
     },
     founding: {
       endowment: {
-        treasury: Math.round(n * 3_500),
-        bankReserves: Math.round(n * 1_500),
+        treasury: Math.round(n * 350_000),
+        bankReserves: Math.round(n * 150_000),
         marketCommodityReserve: 50,
-        marketCurrencyReserve: 300,
+        marketCurrencyReserve: 30_000,
       },
       population: {
         kind: 'explicit',

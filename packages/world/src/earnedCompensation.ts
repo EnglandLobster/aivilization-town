@@ -22,7 +22,7 @@ export type EarnedWorkFact = {
 };
 export type EarnedCompensationPayload = {
   readonly payroll: readonly EarnedPayrollEvent[];
-  readonly withheldMicros: number;
+  readonly withheldCents: number;
   readonly transactions: readonly AccountingTransaction[];
 };
 
@@ -32,13 +32,13 @@ export function applyEarnedCompensationProof(input: {
   readonly claimId: string;
   readonly actorId: string;
   readonly terms: EarnedLaborCompensation;
-  readonly previousWithheldMicros: number;
+  readonly previousWithheldCents: number;
   readonly payload: EarnedCompensationPayload;
   readonly transactionId: string;
   readonly work?: EarnedWorkFact;
 }) {
   let enterprise = input.enterprise,
-    paidMicros = 0,
+    paidCents = 0,
     recorded = 0;
   const existing = enterprise.earnedPayroll?.claims[input.claimId];
   if (!input.payload.payroll.length || input.payload.payroll.length > 3)
@@ -59,7 +59,7 @@ export function applyEarnedCompensationProof(input: {
         c.laborId !== input.claimId ||
         c.startedAt !== w.startedAt ||
         c.plannedMs !== w.plannedMs ||
-        c.totalWageMicros !== input.terms.grossMicros ||
+        c.totalWageCents !== input.terms.grossCents ||
         c.elapsedMs !== w.elapsedMs ||
         c.settledAt !== w.settledAt ||
         c.status !== (w.ended ? 'ended' : 'active')
@@ -68,23 +68,23 @@ export function applyEarnedCompensationProof(input: {
     } else {
       if (event.claimId !== input.claimId || event.actorId !== input.actorId || !existing)
         throw Error('labor-creditor-proof-mismatch');
-      paidMicros += event.amountMicros;
+      paidCents += event.amountCents;
     }
     enterprise = applyEnterpriseDomainEvent(enterprise, event);
   }
   if (recorded !== (input.work ? 1 : 0)) throw Error('labor-earned-progress-required');
   const claim = enterprise.earnedPayroll!.claims[input.claimId];
   if (!claim || claim.actorId !== input.actorId) throw Error('labor-creditor-proof-mismatch');
-  const withheld = earnedLaborWithholding(input.terms, claim.paidMicros);
-  if (input.payload.withheldMicros !== withheld || withheld < input.previousWithheldMicros)
+  const withheld = earnedLaborWithholding(input.terms, claim.paidCents);
+  if (input.payload.withheldCents !== withheld || withheld < input.previousWithheldCents)
     throw Error('labor-withholding-proof-mismatch');
-  const tax = withheld - input.previousWithheldMicros;
+  const tax = withheld - input.previousWithheldCents;
   const expected = laborPaymentTransaction({
     transactionId: input.transactionId,
     enterpriseId: enterprise.enterpriseId,
     actorId: input.actorId,
-    paidMicros,
-    taxMicros: tax,
+    paidCents,
+    taxCents: tax,
   });
   const actual = input.payload.transactions;
   if (
@@ -106,14 +106,14 @@ export function applyEarnedCompensationProof(input: {
   )
     throw Error('labor-accounting-proof-mismatch');
   for (const transaction of actual) assertMoneySupplyDelta({ transaction, moneySupplyDelta: 0 });
-  return { enterprise, paidMicros, withheld, tax };
+  return { enterprise, paidCents, withheld, tax };
 }
 /** Shared financial orchestration; each caller must supply its own authoritative body/source proof. */
 export function decideEarnedCompensation(input: {
   readonly enterprise: EnterpriseState;
   readonly claimId: string;
   readonly terms: EarnedLaborCompensation;
-  readonly previouslyWithheldMicros: number;
+  readonly previouslyWithheldCents: number;
   readonly pay: boolean;
   readonly transactionId: string;
   readonly work?: EarnedWorkFact;
@@ -146,11 +146,11 @@ export function decideEarnedCompensation(input: {
             laborId: input.claimId,
             at: w.startedAt,
             plannedMs: w.plannedMs,
-            totalWageMicros: input.terms.grossMicros,
+            totalWageCents: input.terms.grossCents,
           }),
     );
   }
-  let paidMicros = 0;
+  let paidCents = 0;
   if (input.pay) {
     const c = enterprise.earnedPayroll!.claims[input.claimId];
     if (!c) throw Error('earned-wage-claim-missing');
@@ -162,23 +162,23 @@ export function decideEarnedCompensation(input: {
     });
     if (paid.accepted) {
       if (paid.event.type !== 'EnterpriseEarnedWagePaid') throw Error('invalid-payroll-decision');
-      paidMicros = paid.event.amountMicros;
+      paidCents = paid.event.amountCents;
       apply(paid);
     } else if (!input.work || paid.reason !== 'no-payable-earned-wage') throw Error(paid.reason);
   }
   const claim = enterprise.earnedPayroll!.claims[input.claimId];
   if (!claim) throw Error('earned-wage-claim-missing');
-  const withheldMicros = earnedLaborWithholding(input.terms, claim.paidMicros);
-  const taxMicros = withheldMicros - input.previouslyWithheldMicros;
+  const withheldCents = earnedLaborWithholding(input.terms, claim.paidCents);
+  const taxCents = withheldCents - input.previouslyWithheldCents;
   return {
     payroll,
-    withheldMicros,
+    withheldCents,
     transactions: laborPaymentTransaction({
       transactionId: input.transactionId,
       enterpriseId: enterprise.enterpriseId,
       actorId: claim.actorId,
-      paidMicros,
-      taxMicros,
+      paidCents,
+      taxCents,
     }),
   };
 }

@@ -171,8 +171,8 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     version: 'partnership-v1' as const,
     form: 'general' as const,
     members: [
-      { memberId: managerId, contribution: 30_000, profitShareBps: 6_000 },
-      { memberId: partnerId, contribution: 20_000, profitShareBps: 4_000 },
+      { memberId: managerId, contribution: 3_000_000, profitShareBps: 6_000 },
+      { memberId: partnerId, contribution: 2_000_000, profitShareBps: 4_000 },
     ],
     jointLiability: true,
   };
@@ -230,7 +230,7 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     lowCashReminder: {
       version: 'enterprise-lifecycle-reminder-v1' as const,
       mode: 'remind-only' as const,
-      threshold: 5_000,
+      threshold: 500_000,
       visibleTo: 'owner-only' as const,
       consequences: 'none' as const,
     },

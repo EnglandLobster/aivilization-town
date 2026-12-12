@@ -133,7 +133,10 @@ describe('outside-market-trader-v1', () => {
     expect(Math.abs(shock.factor - 1)).toBeLessThanOrEqual(policy.shock.maxMagnitude);
 
     const references = Object.fromEntries(
-      commodities.map((c) => [c, { commodity: c, commodityReserve: 100, currencyReserve: 1000 }]),
+      commodities.map((c) => [
+        c,
+        { commodity: c, commodityReserve: 100, currencyReserve: 100_000 },
+      ]),
     );
     const pools = Object.fromEntries(commodities.map((c) => [c, createAmmPool(references[c]!)]));
     const started = decideOutsideMarketDay({
@@ -147,7 +150,7 @@ describe('outside-market-trader-v1', () => {
     });
     expect(started.shockStarted).toEqual(shock);
     const shocked = started.moves.find((m) => m.commodity === shock.commodity)!;
-    expect(getSpotPrice(shocked.poolAfter)).toBeCloseTo(10 * shock.factor, 9);
+    expect(getSpotPrice(shocked.poolAfter)).toBeCloseTo(1_000 * shock.factor, 1);
     // While it lasts no other shock starts and the good stays at its shifted reference.
     const during = decideOutsideMarketDay({
       policy,
@@ -173,6 +176,6 @@ describe('outside-market-trader-v1', () => {
     expect(ended.shockEnded).toEqual(shock);
     const back = ended.moves.find((m) => m.commodity === shock.commodity);
     const after = back?.poolAfter ?? pools[shock.commodity]!;
-    expect(getSpotPrice(after)).toBeCloseTo(10, 9);
+    expect(getSpotPrice(after)).toBeCloseTo(1_000, 1);
   });
 });

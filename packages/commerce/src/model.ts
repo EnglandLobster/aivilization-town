@@ -13,7 +13,7 @@ export const COMMERCE_POLICY = {
   version: 'resident-commerce-v1',
   maxText: 8000,
   maxParticipants: 20,
-  maxAmount: 1000000,
+  maxAmount: 100_000_000,
 } as const;
 export type CommercePolicy = {
   version: 'resident-commerce-v1';

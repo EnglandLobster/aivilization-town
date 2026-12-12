@@ -6,8 +6,8 @@ import type { AccountingTransaction } from './accounting';
 export const COMMON_ACCOUNTS_POLICY = {
   version: 'resident-common-accounts-v2',
   maxAccountsPerCollective: 20,
-  maxBalance: 1_000_000_000,
-  maxTransfer: 1_000_000,
+  maxBalance: 100_000_000_000,
+  maxTransfer: 100_000_000,
   maxNoteChars: 2000,
 } as const;
 export type CommonAccountsPolicy = { readonly version: 'resident-common-accounts-v2' } & {

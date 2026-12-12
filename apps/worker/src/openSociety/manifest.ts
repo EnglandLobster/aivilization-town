@@ -101,6 +101,7 @@ import {
   COMMON_ACCOUNTS_POLICY,
   emptyCommonAccountsState,
   INVENTORY_REQUEST_PRECISION,
+  roundCents,
 } from '@aivilization/economy';
 import { COLLECTIVES_POLICY } from '@aivilization/collaboration';
 import {
@@ -1790,7 +1791,7 @@ export function valueAddedPools<
   });
   return pools.map((pool) => ({
     ...pool,
-    currencyReserve: prices[pool.commodity]! * pool.commodityReserve,
+    currencyReserve: roundCents(prices[pool.commodity]! * pool.commodityReserve),
   }));
 }
 /** One parameter record for resident-immigration-v1: evaluated once per simulated day. */

@@ -5,6 +5,7 @@
  * payouts. All tax settlement in the world is a transfer between an agent or
  * enterprise balance and the treasury — it never mints or burns currency.
  */
+import { roundCents } from '@aivilization/economy';
 export type IncomeTaxBracket = {
   // Inclusive upper bound of the single wage payment this bracket covers;
   // null marks the top (uncapped) bracket.
@@ -43,19 +44,19 @@ export function evaluateIncomeTax(input: { wageAmount: number; policy: TaxPolicy
     }
     bracketFloor = bracketCeiling;
   }
-  return tax;
+  return roundCents(tax);
 }
 
 export function evaluateTradeTax(input: { saleProceeds: number; policy: TaxPolicy }): number {
   assertNonNegativeFinite(input.saleProceeds, 'saleProceeds');
   assertValidTaxPolicy(input.policy);
-  return input.saleProceeds * input.policy.tradeTaxRate;
+  return roundCents(input.saleProceeds * input.policy.tradeTaxRate);
 }
 
 export function evaluateDividendTax(input: { amount: number; policy: TaxPolicy }): number {
   assertNonNegativeFinite(input.amount, 'amount');
   assertValidTaxPolicy(input.policy);
-  return input.amount * (input.policy.dividendTaxRate ?? 0);
+  return roundCents(input.amount * (input.policy.dividendTaxRate ?? 0));
 }
 
 export function assertValidTaxPolicy(policy: TaxPolicy): void {

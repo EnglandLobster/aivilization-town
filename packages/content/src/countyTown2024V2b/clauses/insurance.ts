@@ -13,9 +13,9 @@ export const COUNTY_V2B_INSURANCE = deepFreeze({
   version: 'outside-insurance-v1',
   directLoadingBps: 2_000,
   stopLossLoadingBps: 2_500,
-  fixedFee: 50,
+  fixedFee: 5000,
   maxExposureItems: 20,
-  defaultDeductible: 100,
+  defaultDeductible: 10_000,
   coverageLimitRatioBps: 10_000,
   auditRules: ['IN1', 'IN2', 'IN3'],
 } satisfies NonNullable<W2bTerms['insurance']>);

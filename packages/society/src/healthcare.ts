@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 export type MedicalTreatmentCostPolicy = {
   readonly currencyCostPerSecond: number;
 };
@@ -34,7 +35,7 @@ export function evaluateMedicalTreatmentCost(input: {
     return reject('policy-invalid', 'currencyCostPerSecond must be non-negative');
   }
 
-  const amount = input.durationSeconds * input.policy.currencyCostPerSecond;
+  const amount = roundCents(input.durationSeconds * input.policy.currencyCostPerSecond);
   if (amount === 0) {
     return { status: 'uncharged', reason: 'zero-cost' };
   }

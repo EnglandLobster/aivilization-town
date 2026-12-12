@@ -4,8 +4,8 @@ import {
   type AgreementsState,
   type Obligation,
 } from '@aivilization/agreements';
+import { roundCents } from '@aivilization/economy';
 import type { OpeningObligation, TownDefinition } from '@aivilization/world';
-import { centsOfYuan } from '../units/humanUnits';
 
 const YEAR_MS = 365 * 86_400_000;
 
@@ -15,7 +15,7 @@ const YEAR_MS = 365 * 86_400_000;
  */
 export function openingAmountDueCents(obligation: OpeningObligation): number {
   const interest = (obligation.principal * obligation.interestRateBps * obligation.dueAt) / 10_000;
-  return centsOfYuan(obligation.principal + interest / YEAR_MS);
+  return roundCents(obligation.principal + interest / YEAR_MS);
 }
 
 /**

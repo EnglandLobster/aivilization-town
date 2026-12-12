@@ -33,7 +33,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'rent-arrears',
     debtor: 'h12.single',
     creditor: 'h14.widow',
-    principal: 600,
+    principal: 60_000,
     rateBps: 0,
     dueDay: 2,
     label: '租住的屋子欠了两个月房租',
@@ -43,7 +43,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'school-fee',
     debtor: 'h01.father',
     creditor: 'h16.man',
-    principal: 1_600,
+    principal: 160_000,
     rateBps: 0,
     dueDay: 3,
     label: '女儿在职教中心电工班的学费',
@@ -53,7 +53,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'trade-credit',
     debtor: 'h03.father',
     creditor: 'h01.father',
-    principal: 2_400,
+    principal: 240_000,
     rateBps: 0,
     dueDay: 4,
     label: '超市赊的面粉和大米货款',
@@ -63,7 +63,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'medicine',
     debtor: 'h04.father',
     creditor: 'h09.mother',
-    principal: 420,
+    principal: 42_000,
     rateBps: 0,
     dueDay: 5,
     label: '老母亲在小卖部赊的药钱',
@@ -73,7 +73,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'trade-credit',
     debtor: 'h11.mother',
     creditor: 'h04.father',
-    principal: 900,
+    principal: 90_000,
     rateBps: 0,
     dueDay: 5,
     label: '食堂赊的豆腐货款',
@@ -83,7 +83,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'medicine',
     debtor: 'h13.father',
     creditor: 'h09.mother',
-    principal: 260,
+    principal: 26_000,
     rateBps: 0,
     dueDay: 6,
     label: '老人在小卖部赊的降压药钱',
@@ -93,7 +93,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'private-loan',
     debtor: 'h07.husband',
     creditor: 'h03.father',
-    principal: 3_000,
+    principal: 300_000,
     rateBps: 1_800,
     dueDay: 7,
     label: '结婚时借的钱（年息一分八）',
@@ -103,7 +103,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'family-loan',
     debtor: 'h02.father',
     creditor: 'h08.man',
-    principal: 2_000,
+    principal: 200_000,
     rateBps: 0,
     dueDay: 8,
     label: '上回置办木工工具借的钱',
@@ -113,7 +113,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'private-loan',
     debtor: 'h09.mother',
     creditor: 'h16.man',
-    principal: 4_000,
+    principal: 400_000,
     rateBps: 1_200,
     dueDay: 9,
     label: '小卖部进货借的钱（年息一分二）',
@@ -123,7 +123,7 @@ const OBLIGATIONS: readonly ObligationPlan[] = [
     kind: 'family-loan',
     debtor: 'h15.elder',
     creditor: 'h10.husband',
-    principal: 5_000,
+    principal: 500_000,
     rateBps: 0,
     dueDay: 10,
     label: '入伙面馆向父亲借的钱',
@@ -162,7 +162,7 @@ const COMPETITIONS = [
 const DISPUTES = [
   {
     id: 'canteen-tables',
-    amount: 600,
+    amount: 60_000,
     subject: '镇食堂的八张方桌',
     accounts: [
       { role: 'h02.father', says: '桌子年前就送到了，尾款 600 元一直没给' },
@@ -181,9 +181,9 @@ function referenceIncome(
   if (resident.lifeStage !== 'adult' && resident.lifeStage !== 'elder') return undefined;
   const jitter = 0.85 + rng.nextFloat() * 0.3;
   const contract = opening.employmentContracts.find((entry) => entry.employeeId === residentId);
-  const round = (value: number) => Math.round((value * jitter) / 50) * 50;
-  if (resident.retired) return round(1_100);
-  if (contract === undefined) return round(900);
+  const round = (value: number) => Math.round((value * jitter) / 5_000) * 5_000;
+  if (resident.retired) return round(110_000);
+  if (contract === undefined) return round(90_000);
   const owns = opening.enterprises.some((enterprise) => enterprise.ownerId === residentId);
   return round(
     fishbowlDailyWage(contract.occupationName, contract.employerKind) * 26 * (owns ? 1.3 : 1),
@@ -209,7 +209,7 @@ export function fishbowlCircumstances(
       kind: plan.kind,
       debtorId: id(plan.debtor),
       creditorId: id(plan.creditor),
-      principal: Math.round((plan.principal * scale) / 10) * 10,
+      principal: Math.round((plan.principal * scale) / 1_000) * 1_000,
       interestRateBps: plan.rateBps,
       // Due at 09:00 of the day (the first morning is day 1).
       dueAt: (Math.max(1, plan.dueDay + shift) - 1) * DAY_MS + 9 * 3_600_000,

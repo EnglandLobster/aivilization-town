@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 import type { OccupationCatalog } from './occupation-catalog';
 
 /**
@@ -46,7 +47,7 @@ export type PublicServiceProvisionState = {
   readonly policy: PublicServiceProvisionPolicy;
   /** Staffed admissions in the care window that starts at `startsAt`, on the same grid as care. */
   readonly careWindow: { readonly startsAt: number; readonly staffedAdmitted: number };
-  /** What each service account took in from the town's own staffed service, in whole micros. */
+  /** What each service account took in from the town's own staffed service, in whole cents. */
   readonly revenue: Readonly<Record<ProvidedService, number>>;
   /** How often the town supplied a service itself and how often it had to buy it outside. */
   readonly served: Readonly<
@@ -66,7 +67,7 @@ const exact = (o: unknown, keys: readonly string[]) =>
 const safeInteger = (n: unknown, min: number, max: number) =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= min && n <= max;
 const isArray = (v: unknown): boolean => Array.isArray(v);
-const toMicros = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
+const toCents = (n: number) => roundCents(n);
 const isService = (s: unknown): s is ProvidedService =>
   typeof s === 'string' && (PROVIDED_SERVICES as readonly string[]).includes(s);
 
@@ -180,13 +181,13 @@ export function staffedCareWindowAt(
 }
 
 /** The tuition a resident pays for a staffed course: nothing while compulsory, otherwise all of it. */
-export function staffedTuitionMicros(input: {
-  readonly tuitionMicros: number;
+export function staffedTuitionCents(input: {
+  readonly tuitionCents: number;
   readonly compulsory: boolean;
 }): number {
-  if (!safeInteger(input.tuitionMicros, 0, Number.MAX_SAFE_INTEGER))
+  if (!safeInteger(input.tuitionCents, 0, Number.MAX_SAFE_INTEGER))
     throw Error('invalid-public-service-provision');
-  return input.compulsory ? 0 : input.tuitionMicros;
+  return input.compulsory ? 0 : input.tuitionCents;
 }
 
 /** Adds revenue and a served count to the recorded provision counters; zero amounts are ignored. */
@@ -206,7 +207,7 @@ export function recordProvisionService(
     : s.served[service];
   return {
     ...s,
-    revenue: { ...s.revenue, [service]: toMicros(s.revenue[service] + revenue) },
+    revenue: { ...s.revenue, [service]: toCents(s.revenue[service] + revenue) },
     served: { ...s.served, [service]: served },
   };
 }

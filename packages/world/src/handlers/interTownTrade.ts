@@ -182,8 +182,6 @@ export type TradeDefaultEnvelopePayload = {
 
 // --- helpers ----------------------------------------------------------------------------------
 
-const centsOf = (yuan: number): number => Math.round(yuan * 100);
-
 function agentOf(projection: WorldProjection, actorId: string) {
   return projection.agents[actorId];
 }
@@ -331,7 +329,7 @@ export function handleInterTownAcceptCommand(
     ...(entry?.offer.expiresAt === undefined ? {} : { expiresAt: entry.offer.expiresAt }),
     at,
     escrowCents,
-    buyerCashCents: centsOf(buyer.balance),
+    buyerCashCents: buyer.balance,
   });
   if (!decision.accepted) return rejected(decision.reason);
   const offer = entry!.offer;
@@ -402,7 +400,7 @@ export function handleInterTownShipCommand(
     capacityUsedKg: state.freightUsedKg[capacityKey] ?? 0,
     dailyCapacityKg: route.freight.dailyCapacityKg,
     freightCents,
-    sellerCashCents: seller === undefined ? 0 : centsOf(seller.balance),
+    sellerCashCents: seller === undefined ? 0 : seller.balance,
   });
   if (!decision.accepted) return rejected(decision.reason);
   const builder = eventBuilder(input.command);

@@ -13,7 +13,7 @@ import {
   enactPublicServices,
   publicServicesWage,
   servicePosts,
-  spendableMicros,
+  spendableCents,
   type OccupationCatalog,
   type ProvidedService,
   type PublicCareQuote,
@@ -136,14 +136,14 @@ function careTransactions(eventId: string, agentId: string, q: PublicCareQuote) 
   // public-service-provision-v1: the town's own clinic takes the patient's share directly; no
   // budget account or the treasury pays anything, so no outside provider is involved.
   if (q.provider === 'public-staffed') {
-    return q.residentMicros > 0
+    return q.residentCents > 0
       ? [
           createMoneyTransfer({
             transactionId: `${eventId}:care:patient`,
             reason: 'public-care-patient',
             from: economicAccount('agent', agentId),
             to: economicAccount('public-service', PUBLIC_SERVICES_POLICY.accounts.care),
-            amount: q.residentMicros / 1_000_000,
+            amount: q.residentCents,
           }),
         ]
       : [];
@@ -151,19 +151,19 @@ function careTransactions(eventId: string, agentId: string, q: PublicCareQuote) 
   const healthcare = PUBLIC_SERVICES_POLICY.accounts.care;
   return (
     [
-      [economicAccount('public-service', healthcare), q.accountMicros, 'healthcare-account'],
-      [economicAccount('treasury', 'public-treasury'), q.treasuryMicros, 'treasury'],
-      [economicAccount('agent', agentId), q.residentMicros, 'patient'],
+      [economicAccount('public-service', healthcare), q.accountCents, 'healthcare-account'],
+      [economicAccount('treasury', 'public-treasury'), q.treasuryCents, 'treasury'],
+      [economicAccount('agent', agentId), q.residentCents, 'patient'],
     ] as const
   )
-    .filter(([, micros]) => micros > 0)
-    .map(([from, micros, payer]) =>
+    .filter(([, cents]) => cents > 0)
+    .map(([from, cents, payer]) =>
       createMoneyTransfer({
         transactionId: `${eventId}:care:${payer}`,
         reason: `public-care-${payer}`,
         from,
         to: CARE_PROVIDER,
-        amount: micros / 1_000_000,
+        amount: cents,
       }),
     );
 }
@@ -184,9 +184,9 @@ export function decideWorldPublicCare(
     state: s,
     at: w.clock.now,
     durationSeconds,
-    healthcareMicros: spendableMicros(publicServiceBalance(w, carePlace)),
-    treasuryMicros: spendableMicros(w.treasury),
-    patientMicros: spendableMicros(a.balance),
+    healthcareCents: spendableCents(publicServiceBalance(w, carePlace)),
+    treasuryCents: spendableCents(w.treasury),
+    patientCents: spendableCents(a.balance),
     // public-service-provision-v1: only the world knows the patient's place and who is on duty.
     ...(s.provision && a.locationId && servicePostLocations(w, 'healthcare').includes(a.locationId)
       ? { staffing: { onDutyStaff: onDutyStaff(w, 'healthcare', a.locationId, w.clock.now) } }
@@ -220,22 +220,12 @@ export function applyPublicCareChargedProjection(
   const q = expected.quote;
   const staffed = q.provider === 'public-staffed';
   const next = staffed
-    ? movePublicServiceBalance(
-        w,
-        PUBLIC_SERVICES_POLICY.accounts.care,
-        q.residentMicros / 1_000_000,
-      )
-    : movePublicServiceBalance(
-        w,
-        PUBLIC_SERVICES_POLICY.accounts.care,
-        -q.accountMicros / 1_000_000,
-      );
+    ? movePublicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.care, q.residentCents)
+    : movePublicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.care, -q.accountCents);
   return {
     ...next,
-    ...(next.treasury === undefined
-      ? {}
-      : { treasury: next.treasury - q.treasuryMicros / 1_000_000 }),
-    agents: { ...next.agents, [a.agentId]: { ...a, balance: a.balance - q.residentMicros / 1e6 } },
+    ...(next.treasury === undefined ? {} : { treasury: next.treasury - q.treasuryCents }),
+    agents: { ...next.agents, [a.agentId]: { ...a, balance: a.balance - q.residentCents } },
     moneySupply:
       next.moneySupply + p.transactions.reduce((n, t) => n + calculateCirculatingMoneyDelta(t), 0),
     publicServices: applyPublicCare(w.publicServices, q),

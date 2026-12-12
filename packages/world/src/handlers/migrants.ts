@@ -8,7 +8,7 @@
  * for the wallet; a rent paid from the wallet enters circulation for the landlord; a remittance
  * moves wallet money abroad and touches no domestic account. Code never moves anyone in or out.
  */
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 import {
   decideMigrantConsideration,
   migrantAccessFor,
@@ -129,7 +129,7 @@ export function planMigrantWage(input: {
   if (employment === undefined) return { accepted: false, reason: 'migrant:not-your-employee' };
   if (!Number.isSafeInteger(input.days) || input.days < 1)
     return { accepted: false, reason: 'migrant:days' };
-  const amount = Math.round(employment.wagePerDay * input.days * 100) / 100;
+  const amount = roundCents(employment.wagePerDay * input.days);
   const employer = input.projection.agents[input.employerId];
   if (employer === undefined || employer.balance + 1e-9 < amount)
     return { accepted: false, reason: 'migrant:wage-unaffordable' };

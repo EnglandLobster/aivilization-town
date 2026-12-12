@@ -178,6 +178,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
 
   return deepFreeze({
     version: 'town-definition-v1',
+    money: 'money-cents-v1',
     id,
     currencyUnit: '元',
     economy: {
@@ -188,13 +189,13 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
       ...v0.enterprise,
       firms: {
         policyVersion: 'county-v2-enterprise-2024',
-        minimumInitialCapital: 1_000,
-        maximumInitialCapital: 5_000_000,
+        minimumInitialCapital: 100_000,
+        maximumInitialCapital: 500_000_000,
         maximumEmployees: 120,
         // D18: no cash-threshold solvency. The low-cash policy is a reminder only (w2).
         dividend: {
           paymentCadenceMs: 30 * 86_400_000,
-          minimumCashReserve: 8_000,
+          minimumCashReserve: 800_000,
           payoutRatio: 0.2,
         },
       },
@@ -207,7 +208,7 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         loanDailyInterestRate: 0.045 / 365,
         loanTermDays: 180,
         maxLoansPerAgent: 2,
-        baseLoanLimit: 30_000,
+        baseLoanLimit: 3_000_000,
         source,
       },
     },
@@ -230,12 +231,12 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
       healthcare: {
         ...v0.society.healthcare,
         // Basic public health is nearly free: 1.2 yuan per thousand seconds of consultation.
-        treatmentCost: { ...v0.society.healthcare.treatmentCost, currencyCostPerSecond: 0.0012 },
+        treatmentCost: { ...v0.society.healthcare.treatmentCost, currencyCostPerSecond: 0.12 },
       },
       education: {
         ...v0.society.education,
         // Compulsory education and basic training are public: 2 yuan per study hour.
-        investment: { ...v0.society.education.investment, currencyCostPerHour: 2 },
+        investment: { ...v0.society.education.investment, currencyCostPerHour: 200 },
       },
       survival: {
         ...v0.society.survival,
@@ -252,10 +253,10 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
     spatial: COUNTY_V2_SPATIAL,
     founding: {
       endowment: {
-        treasury: Math.round(n * 9_000),
-        bankReserves: Math.round(n * 2_400),
+        treasury: Math.round(n * 900_000),
+        bankReserves: Math.round(n * 240_000),
         marketCommodityReserve: 80,
-        marketCurrencyReserve: 500,
+        marketCurrencyReserve: 50_000,
         // The audit and the outside market read a reference price from each pool. Each pool holds
         // a county wholesale depth of goods at the definition's own reference price, so every
         // good's implied price stays right and a household-size purchase moves it by well under

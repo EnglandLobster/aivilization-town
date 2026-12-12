@@ -34,8 +34,6 @@ import {
 
 const OWNED: ReadonlySet<string> = new Set(INTER_TOWN_MIGRATION_EVENT_TYPES);
 
-const cents = (yuan: number): number => Math.round(yuan * 100);
-
 function presenceWith(
   projection: WorldProjection,
   actorId: string,
@@ -115,16 +113,16 @@ export function applyInterTownMigrationEvent(
       if (slice.journeys[journey.journeyId] !== undefined)
         throw new Error(`migration-journey-duplicate:${journey.journeyId}`);
       const outCents = journey.cashCents + journey.fareCents;
-      if (cents(agent.balance) < outCents) throw new Error('migration-departure-cash-short');
+      if (agent.balance < outCents) throw new Error('migration-departure-cash-short');
       const sojourners = { ...slice.sojourners };
       if (journey.returning) delete sojourners[journey.actorId];
       const moved: WorldProjection = {
         ...projection,
         agents: {
           ...projection.agents,
-          [journey.actorId]: { ...agent, balance: (cents(agent.balance) - outCents) / 100 },
+          [journey.actorId]: { ...agent, balance: agent.balance - outCents },
         },
-        moneySupply: (cents(projection.moneySupply) - outCents) / 100,
+        moneySupply: projection.moneySupply - outCents,
       };
       // A sojourner going home or a settler leaves this town's register; a sojourner keeps it.
       const status = journey.mode === 'sojourn' && !journey.returning ? 'away' : 'departed';
@@ -163,7 +161,7 @@ export function applyInterTownMigrationEvent(
           [journey.actorId]: {
             ...existing,
             locationId: asLocationId(location),
-            balance: (cents(existing.balance) + journey.cashCents) / 100,
+            balance: existing.balance + journey.cashCents,
           },
         };
       } else {
@@ -198,7 +196,7 @@ export function applyInterTownMigrationEvent(
               : person.educationLevel === undefined
                 ? {}
                 : { educationLevel: person.educationLevel as EducationLevel }),
-            balance: journey.cashCents / 100,
+            balance: journey.cashCents,
             residentialTier: person.residentialTier,
             job: null,
             inventory: {},
@@ -223,7 +221,7 @@ export function applyInterTownMigrationEvent(
       const arrived: WorldProjection = {
         ...projection,
         agents,
-        moneySupply: (cents(projection.moneySupply) + journey.cashCents) / 100,
+        moneySupply: projection.moneySupply + journey.cashCents,
       };
       return writeCivMigration(presenceWith(arrived, journey.actorId, undefined), {
         ...slice,

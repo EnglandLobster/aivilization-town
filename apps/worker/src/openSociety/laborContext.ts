@@ -10,10 +10,10 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
   const id = state?.process.activeByActor[actorId],
     s = id ? state?.process.sessions[id] : undefined;
   const claim = s ? world.enterprises[s.enterpriseId]?.earnedPayroll?.claims[s.id] : undefined;
-  const unpaidMicros = Object.values(world.enterprises)
+  const unpaidCents = Object.values(world.enterprises)
     .flatMap((e) => Object.values(e.earnedPayroll?.claims ?? {}))
     .filter((c) => c.actorId === actorId)
-    .reduce((sum, c) => sum + c.earnedMicros - c.paidMicros, 0);
+    .reduce((sum, c) => sum + c.earnedCents - c.paidCents, 0);
   return {
     policyVersion:
       world.publicLabor?.configuration.policy.version ?? state!.configuration.policy.version,
@@ -29,14 +29,14 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
           until: s.until,
           settledAt: s.settledAt,
           elapsedMs: s.elapsedMs,
-          earned: (claim?.earnedMicros ?? 0) / 1e6,
-          paidGross: (claim?.paidMicros ?? 0) / 1e6,
+          earned: (claim?.earnedCents ?? 0) / 1e6,
+          paidGross: (claim?.paidCents ?? 0) / 1e6,
           stopWith: 'town life stop-work',
         }
       : (activePublicLaborContext(world, actorId) ??
         activeProductiveLaborContext(world, actorId) ??
         null),
-    ownUnpaid: unpaidMicros / 1e6,
+    ownUnpaid: unpaidCents / 1e6,
     readWith: 'town city observe --view labor',
     rulesWith: 'town city observe --view rules --section labor',
     claimWith: 'town business claim-wage',
@@ -58,7 +58,7 @@ export function readOwnLabor(
         session: s,
         terms: labor!.termsBySession[s.id],
         claim: world.enterprises[s.enterpriseId]?.earnedPayroll?.claims[s.id],
-        withheldMicros: labor!.withheldMicrosBySession[s.id] ?? 0,
+        withheldCents: labor!.withheldCentsBySession[s.id] ?? 0,
         claimWith: 'town business claim-wage --id ID --expected-revision CLAIM_REVISION',
       };
     const publicWork = publicLaborDetails(world, id);

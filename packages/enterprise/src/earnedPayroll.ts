@@ -4,7 +4,6 @@ import type { EnterpriseState } from './model';
 
 export const EARNED_PAYROLL_POLICY = {
   version: 'enterprise-earned-payroll-v1',
-  moneyScale: 1_000_000,
   maxClaims: 100_000,
   maxDurationMs: 86_400_000,
 } as const;
@@ -17,20 +16,20 @@ export type EarnedWageClaim = {
   readonly startedAt: number;
   readonly settledAt: number;
   readonly plannedMs: number;
-  readonly totalWageMicros: number;
+  readonly totalWageCents: number;
   readonly elapsedMs: number;
-  readonly earnedMicros: number;
-  readonly paidMicros: number;
+  readonly earnedCents: number;
+  readonly paidCents: number;
   /**
    * resident-vitality-v1: what the employer could not pay when the creditor's estate was settled,
    * written off as the creditor's recorded loss. Absent: nothing written off.
    */
-  readonly writtenOffMicros?: number;
+  readonly writtenOffCents?: number;
   readonly status: 'active' | 'ended';
 };
 /** What the employer still owes on a claim. */
-export const unpaidEarnedMicros = (c: EarnedWageClaim) =>
-  c.earnedMicros - c.paidMicros - (c.writtenOffMicros ?? 0);
+export const unpaidEarnedCents = (c: EarnedWageClaim) =>
+  c.earnedCents - c.paidCents - (c.writtenOffCents ?? 0);
 export type EarnedPayrollState = {
   readonly policyVersion: typeof EARNED_PAYROLL_POLICY.version;
   readonly revision: number;
@@ -50,7 +49,7 @@ export type EarnedPayrollEvent =
       readonly previousRevision: number;
       readonly claimId: string;
       readonly actorId: AgentId;
-      readonly amountMicros: number;
+      readonly amountCents: number;
     }
   | {
       /** resident-vitality-v1: the unpaid rest of a dead creditor's ended claim, at settlement. */
@@ -58,7 +57,7 @@ export type EarnedPayrollEvent =
       readonly previousRevision: number;
       readonly claimId: string;
       readonly actorId: AgentId;
-      readonly amountMicros: number;
+      readonly amountCents: number;
     };
 type Decision =
   | { readonly accepted: true; readonly event: EarnedPayrollEvent }
@@ -72,15 +71,15 @@ const key = (s: string) =>
 const claimAt = (s: EarnedPayrollState, id: string) =>
   Object.hasOwn(s.claims, id) ? s.claims[id] : undefined;
 const earnedAt = (c: EarnedWageClaim, elapsedMs: number) =>
-  cumulativeUnitAllocation(c.totalWageMicros, elapsedMs, c.plannedMs);
+  cumulativeUnitAllocation(c.totalWageCents, elapsedMs, c.plannedMs);
 
 export function earnedPayrollArrears(s: EarnedPayrollState): number {
   let unpaid = 0;
   for (const claim of Object.values(s.claims)) {
-    unpaid += unpaidEarnedMicros(claim);
+    unpaid += unpaidEarnedCents(claim);
     if (!integer(unpaid)) throw Error('earned-payroll-obligation-overflow');
   }
-  const total = s.legacyUnattributedAmount + unpaid / EARNED_PAYROLL_POLICY.moneyScale;
+  const total = s.legacyUnattributedAmount + unpaid;
   if (!Number.isFinite(total) || total < 0) throw Error('earned-payroll-obligation-overflow');
   return total;
 }
@@ -110,20 +109,20 @@ export function assertEarnedPayrollState(s: EarnedPayrollState): void {
       !integer(c.plannedMs) ||
       c.plannedMs < 1 ||
       c.plannedMs > EARNED_PAYROLL_POLICY.maxDurationMs ||
-      !integer(c.totalWageMicros) ||
+      !integer(c.totalWageCents) ||
       !integer(c.elapsedMs) ||
       c.elapsedMs > c.plannedMs ||
       c.settledAt < c.startedAt ||
       c.elapsedMs > c.settledAt - c.startedAt ||
-      !integer(c.earnedMicros) ||
-      !integer(c.paidMicros) ||
-      c.paidMicros > c.earnedMicros ||
-      (c.writtenOffMicros !== undefined &&
-        (!integer(c.writtenOffMicros) ||
-          c.writtenOffMicros < 1 ||
+      !integer(c.earnedCents) ||
+      !integer(c.paidCents) ||
+      c.paidCents > c.earnedCents ||
+      (c.writtenOffCents !== undefined &&
+        (!integer(c.writtenOffCents) ||
+          c.writtenOffCents < 1 ||
           c.status !== 'ended' ||
-          c.paidMicros + c.writtenOffMicros > c.earnedMicros)) ||
-      c.earnedMicros !== earnedAt(c, c.elapsedMs) ||
+          c.paidCents + c.writtenOffCents > c.earnedCents)) ||
+      c.earnedCents !== earnedAt(c, c.elapsedMs) ||
       !['active', 'ended'].includes(c.status) ||
       (c.status === 'active' && c.elapsedMs === c.plannedMs) ||
       laborIds.has(c.laborId) ||
@@ -156,7 +155,7 @@ export function decideStartEarnedLabor(input: {
   readonly laborId: string;
   readonly at: number;
   readonly plannedMs: number;
-  readonly totalWageMicros: number;
+  readonly totalWageCents: number;
 }): Decision {
   const e = input.enterprise,
     s = e.earnedPayroll;
@@ -174,10 +173,10 @@ export function decideStartEarnedLabor(input: {
     startedAt: input.at,
     settledAt: input.at,
     plannedMs: input.plannedMs,
-    totalWageMicros: input.totalWageMicros,
+    totalWageCents: input.totalWageCents,
     elapsedMs: 0,
-    earnedMicros: 0,
-    paidMicros: 0,
+    earnedCents: 0,
+    paidCents: 0,
     status: 'active',
   };
   return validateDecision(e, {
@@ -211,7 +210,7 @@ export function decideAccrueEarnedLabor(input: {
       revision: c.revision + 1,
       settledAt: input.through,
       elapsedMs: input.elapsedMs,
-      earnedMicros: earnedAt(c, input.elapsedMs),
+      earnedCents: earnedAt(c, input.elapsedMs),
       status: input.ended || input.elapsedMs === c.plannedMs ? 'ended' : 'active',
     },
   });
@@ -228,16 +227,16 @@ export function decidePayEarnedWage(input: {
   const c = claimAt(s, input.claimId);
   if (!c || c.actorId !== input.actorId) return reject('own-earned-wage-required');
   if (c.revision !== input.expectedRevision) return reject('earned-wage-revision-conflict');
-  // Flooring cash never promises sub-micro currency or overdraws the real account.
-  const available = Math.floor(input.enterprise.balance * EARNED_PAYROLL_POLICY.moneyScale);
-  const amountMicros = Math.min(unpaidEarnedMicros(c), available);
-  if (!integer(amountMicros) || amountMicros <= 0) return reject('no-payable-earned-wage');
+  // Flooring cash never promises sub-cent currency or overdraws the real account.
+  const available = Math.floor(input.enterprise.balance);
+  const amountCents = Math.min(unpaidEarnedCents(c), available);
+  if (!integer(amountCents) || amountCents <= 0) return reject('no-payable-earned-wage');
   return validateDecision(input.enterprise, {
     type: 'EnterpriseEarnedWagePaid',
     previousRevision: s.revision,
     claimId: c.id,
     actorId: c.actorId,
-    amountMicros,
+    amountCents,
   });
 }
 
@@ -276,8 +275,8 @@ export function applyEarnedPayrollEvent(
         !e.employeeAgentIds.includes(c.actorId) ||
         c.revision !== 1 ||
         c.elapsedMs !== 0 ||
-        c.earnedMicros !== 0 ||
-        c.paidMicros !== 0 ||
+        c.earnedCents !== 0 ||
+        c.paidCents !== 0 ||
         c.startedAt !== c.settledAt ||
         c.status !== 'active'
       )
@@ -289,8 +288,8 @@ export function applyEarnedPayrollEvent(
       c.laborId !== old.laborId ||
       c.startedAt !== old.startedAt ||
       c.plannedMs !== old.plannedMs ||
-      c.totalWageMicros !== old.totalWageMicros ||
-      c.paidMicros !== old.paidMicros ||
+      c.totalWageCents !== old.totalWageCents ||
+      c.paidCents !== old.paidCents ||
       c.settledAt < old.settledAt ||
       c.elapsedMs < old.elapsedMs ||
       c.elapsedMs - old.elapsedMs > c.settledAt - old.settledAt ||
@@ -303,29 +302,29 @@ export function applyEarnedPayrollEvent(
       !old ||
       old.actorId !== event.actorId ||
       old.status !== 'ended' ||
-      !integer(event.amountMicros) ||
-      event.amountMicros <= 0 ||
-      event.amountMicros !== unpaidEarnedMicros(old)
+      !integer(event.amountCents) ||
+      event.amountCents <= 0 ||
+      event.amountCents !== unpaidEarnedCents(old)
     )
       throw Error('invalid-earned-wage-write-off');
     c = {
       ...old,
       revision: old.revision + 1,
-      writtenOffMicros: (old.writtenOffMicros ?? 0) + event.amountMicros,
+      writtenOffCents: (old.writtenOffCents ?? 0) + event.amountCents,
     };
   } else {
     const old = claimAt(s, event.claimId);
-    amount = event.amountMicros / EARNED_PAYROLL_POLICY.moneyScale;
+    amount = event.amountCents;
     if (
       !old ||
       old.actorId !== event.actorId ||
-      !integer(event.amountMicros) ||
-      event.amountMicros <= 0 ||
-      event.amountMicros > unpaidEarnedMicros(old) ||
+      !integer(event.amountCents) ||
+      event.amountCents <= 0 ||
+      event.amountCents > unpaidEarnedCents(old) ||
       amount > e.balance
     )
       throw Error('invalid-earned-wage-payment');
-    c = { ...old, revision: old.revision + 1, paidMicros: old.paidMicros + event.amountMicros };
+    c = { ...old, revision: old.revision + 1, paidCents: old.paidCents + event.amountCents };
   }
   const earnedPayroll: EarnedPayrollState = {
     ...s,

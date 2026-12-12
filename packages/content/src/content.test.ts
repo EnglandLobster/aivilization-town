@@ -59,7 +59,7 @@ describe('AIvilization source content', () => {
       jobTier: 6,
       educationFloor: 604,
       eligibilityShare: 0.065,
-      baseWage: 1411,
+      baseWage: 141_100,
     });
   });
 
@@ -140,7 +140,7 @@ describe('AIvilization source content', () => {
     });
     expect(aivilizationSurvivalTimePolicyDefaults.residentialUpkeep.costs[5]).toMatchObject({
       residentialTier: 6,
-      currencyCostPerHour: 320,
+      currencyCostPerHour: 32_000,
       source:
         'AIvilization v0 Section 3.1.1 survival constraints and Section 3.2 labor-consumption feedback default runtime tuning',
     });
@@ -213,7 +213,7 @@ describe('AIvilization source content', () => {
 
   test('captures source-backed healthcare defaults for medical treatment costs', () => {
     expect(aivilizationHealthcarePolicyDefaults.seeDoctorTreatmentCost).toMatchObject({
-      currencyCostPerSecond: 0.02,
+      currencyCostPerSecond: 2,
       source:
         'AIvilization v0 Section 3.1.1 healthcare recovery action and resource-constrained survival default runtime tuning',
     });
@@ -222,7 +222,7 @@ describe('AIvilization source content', () => {
   test('separates paper education semantics from repository-defined investment rates', () => {
     expect(aivilizationEducationPolicyDefaults.studyInvestment).toEqual({
       policyVersion: 'education-investment-v1',
-      currencyCostPerHour: 20,
+      currencyCostPerHour: 2000,
       inventoryCostsPerHour: {},
       source:
         'AIvilization v0 Section 3.2.1 requires resource-consuming education; education-investment-v1 is a repository policy decision because the paper does not specify cost rates',

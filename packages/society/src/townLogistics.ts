@@ -19,9 +19,9 @@ export const TOWN_LOGISTICS_POLICY = {
   maxParcelUnits: 10_000,
   maxNoteLength: 300,
   bounds: {
-    baseFee: { min: 0, max: 100 },
-    feePerMinute: { min: 0, max: 10 },
-    feePerUnit: { min: 0, max: 100 },
+    baseFee: { min: 0, max: 10_000 },
+    feePerMinute: { min: 0, max: 1_000 },
+    feePerUnit: { min: 0, max: 10_000 },
     speedFactor: { min: 0.1, max: 20 },
     /** 0 closes the tier. */
     dailyCapacityUnits: { min: 0, max: 100_000 },

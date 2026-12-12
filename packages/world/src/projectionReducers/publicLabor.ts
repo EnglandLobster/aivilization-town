@@ -6,11 +6,11 @@ import {
   calculateLaborPay,
   applyPublicWages,
   servicePosts,
-  spendableMicros,
+  spendableCents,
 } from '@aivilization/society';
 import { cowRecord, cowSet } from '../projectionDraft';
 import { asAgentId } from '@aivilization/sim-core';
-import { assertMoneySupplyDelta } from '@aivilization/economy';
+import { assertMoneySupplyDelta, roundCents } from '@aivilization/economy';
 import type { WorldProjection } from '../projection';
 import { RESIDENT_ACTIVITY_PROGRESS_VERSION, type WorldEvent } from '../events';
 import {
@@ -77,7 +77,7 @@ export function applyPublicLaborProjection(
     last.status === 'interrupted' &&
     last.endReason === 'employment-ended' &&
     last.settledAt === old.settledAt &&
-    last.earnedMicros === old.earnedMicros;
+    last.earnedCents === old.earnedCents;
   if ((!a && !departedRefund) || (p.actorId !== first.actorId && p.actorId !== 'system'))
     throw Error('public-labor-actor-required');
   if (!old) {
@@ -104,10 +104,9 @@ export function applyPublicLaborProjection(
       first.terms.referenceSeconds !== c.pay.referenceSeconds ||
       first.terms.energyCostPerHour !== c.effort.energyCostPerHour ||
       first.terms.satietyCostPerHour !== c.effort.satietyCostPerHour ||
-      first.terms.grossMicros !==
-        Math.round(
-          calculateLaborPay(first.terms.quotedWage, (first.until - first.startedAt) / 1000, c.pay) *
-            1e6,
+      first.terms.grossCents !==
+        roundCents(
+          calculateLaborPay(first.terms.quotedWage, (first.until - first.startedAt) / 1000, c.pay),
         )
     )
       throw Error('public-labor-start-source-mismatch');
@@ -205,13 +204,13 @@ export function applyPublicLaborProjection(
     treasury = w.treasury,
     services = w.publicServices;
   const serviceDeltas: Record<string, number> = {};
-  const serviceAccountMicros = new Map<string, number>();
-  const accountMicros = (service: string): number => {
-    const known = serviceAccountMicros.get(service);
+  const serviceAccountCents = new Map<string, number>();
+  const accountCents = (service: string): number => {
+    const known = serviceAccountCents.get(service);
     if (known !== undefined) return known;
-    const micros = Math.floor(publicServiceBalance(w, service) * 1e6);
-    serviceAccountMicros.set(service, micros);
-    return micros;
+    const cents = Math.floor(publicServiceBalance(w, service));
+    serviceAccountCents.set(service, cents);
+    return cents;
   };
   for (const e of p.events) {
     if (servicePosts(process.policy)) {
@@ -220,56 +219,56 @@ export function applyPublicLaborProjection(
       if (before === undefined) {
         // The first event of a session was checked against the post above.
         const fxStart = publicLaborEffects(process, e);
-        if ((fxStart.fromAccountMicros ?? 0) !== 0)
+        if ((fxStart.fromAccountCents ?? 0) !== 0)
           throw Error('public-labor-service-account-proof-mismatch');
         process = applyPublicLaborEvent(process, e);
         continue;
       }
       if (!service) throw Error('public-labor-service-account-proof-mismatch');
-      const due = e.session.earnedMicros - before.earnedMicros;
-      const available = Math.max(0, accountMicros(service));
+      const due = e.session.earnedCents - before.earnedCents;
+      const available = Math.max(0, accountCents(service));
       const fromAccount = Math.min(due, available);
       const provision = w.publicServices?.provision;
       if (!provision) throw Error('public-labor-paid-as-earned-requires-public-services');
-      const treasuryAvailable = provision.policy.treasuryBackstop ? spendableMicros(treasury) : 0;
+      const treasuryAvailable = provision.policy.treasuryBackstop ? spendableCents(treasury) : 0;
       const fromTreasury = Math.min(due - fromAccount, treasuryAvailable);
-      const expectedPaid = before.paidMicros + fromAccount + fromTreasury;
-      const expectedLapsed = (before.lapsedMicros ?? 0) + (due - fromAccount - fromTreasury);
-      const expectedFromAccount = (before.paidFromAccountMicros ?? 0) + fromAccount;
+      const expectedPaid = before.paidCents + fromAccount + fromTreasury;
+      const expectedLapsed = (before.lapsedCents ?? 0) + (due - fromAccount - fromTreasury);
+      const expectedFromAccount = (before.paidFromAccountCents ?? 0) + fromAccount;
       if (
-        e.session.paidMicros !== expectedPaid ||
-        (e.session.lapsedMicros ?? 0) !== expectedLapsed ||
-        (e.session.paidFromAccountMicros ?? 0) !== expectedFromAccount
+        e.session.paidCents !== expectedPaid ||
+        (e.session.lapsedCents ?? 0) !== expectedLapsed ||
+        (e.session.paidFromAccountCents ?? 0) !== expectedFromAccount
       )
         throw Error('public-labor-service-account-proof-mismatch');
-      serviceAccountMicros.set(service, available - fromAccount);
+      serviceAccountCents.set(service, available - fromAccount);
     }
     const fx = publicLaborEffects(process, e);
-    if (fx.reservedMicros > Math.floor(treasury * 1e6))
+    if (fx.reservedCents > Math.floor(treasury))
       throw Error('public-labor-original-funding-required');
     if (servicePosts(process.policy)) {
       // resident-public-labor-v4: the service account pays gross `fromAccount`, the treasury pays
       // the rest; income tax is split across the two sources. All three parties circulate.
       const service = e.session.terms.service!,
-        fromAccount = fx.fromAccountMicros ?? 0,
-        fromTreasuryGross = fx.paidMicros - fromAccount,
-        withheld = fx.withheldMicros;
+        fromAccount = fx.fromAccountCents ?? 0,
+        fromTreasuryGross = fx.paidCents - fromAccount,
+        withheld = fx.withheldCents;
       if (fromAccount < 0 || fromTreasuryGross < 0) throw Error('invalid-public-labor-money-state');
-      serviceDeltas[service] = (serviceDeltas[service] ?? 0) - fromAccount / 1e6;
+      serviceDeltas[service] = (serviceDeltas[service] ?? 0) - fromAccount;
       // The treasury pays the net of its gross and keeps its own tax; the account's tax comes in.
-      treasury += (withheld - fromTreasuryGross) / 1e6;
+      treasury += withheld - fromTreasuryGross;
       if (!services) throw Error('public-labor-paid-as-earned-requires-public-services');
-      services = applyPublicWages(services, fx.paidMicros, fx.lapsedMicros, service);
+      services = applyPublicWages(services, fx.paidCents, fx.lapsedCents, service);
     } else if (fx.fromTreasury) {
       // resident-public-labor-v3: paid what the treasury could pay at this settlement, no less.
-      const due = fx.paidMicros + fx.lapsedMicros;
-      if (fx.paidMicros !== Math.min(due, spendableMicros(treasury)))
+      const due = fx.paidCents + fx.lapsedCents;
+      if (fx.paidCents !== Math.min(due, spendableCents(treasury)))
         throw Error('public-labor-paid-as-earned-proof-mismatch');
-      treasury -= (fx.paidMicros - fx.withheldMicros) / 1e6;
+      treasury -= fx.paidCents - fx.withheldCents;
       if (!services) throw Error('public-labor-paid-as-earned-requires-public-services');
-      services = applyPublicWages(services, fx.paidMicros, fx.lapsedMicros);
-    } else treasury += (fx.withheldMicros + fx.refundedMicros - fx.reservedMicros) / 1e6;
-    balance += (fx.paidMicros - fx.withheldMicros) / 1e6;
+      services = applyPublicWages(services, fx.paidCents, fx.lapsedCents);
+    } else treasury += fx.withheldCents + fx.refundedCents - fx.reservedCents;
+    balance += fx.paidCents - fx.withheldCents;
     process = applyPublicLaborEvent(process, e);
   }
   if (![treasury, balance].every((n) => Number.isFinite(n) && n >= 0))

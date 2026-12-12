@@ -1,4 +1,4 @@
-import { cumulativeUnitAllocation } from '@aivilization/economy';
+import { cumulativeUnitAllocation, roundCents } from '@aivilization/economy';
 import { resolveOccupation, type OccupationCatalog } from './occupation-catalog';
 import { calculateEffectiveKnowledgeThreshold, type EducationScores } from './occupation';
 import { evaluateIncomeTax, type TaxPolicy } from './tax';
@@ -101,13 +101,13 @@ export function calculateLaborPay(
     laborSeconds <= 0
   )
     throw new Error('invalid-labor-pay-input');
-  return quotedWage * (laborSeconds / policy.referenceSeconds);
+  return roundCents(quotedWage * (laborSeconds / policy.referenceSeconds));
 }
 
 export const EARNED_LABOR_WITHHOLDING_VERSION = 'labor-reference-period-withholding-v1';
 export type EarnedLaborCompensation = {
-  readonly grossMicros: number;
-  readonly taxMicros: number;
+  readonly grossCents: number;
+  readonly taxCents: number;
   readonly taxPolicyVersion: string;
   readonly withholdingVersion: typeof EARNED_LABOR_WITHHOLDING_VERSION;
 };
@@ -119,25 +119,21 @@ export function quoteEarnedLaborCompensation(input: {
   readonly pay: LaborPayPolicy;
   readonly tax?: TaxPolicy;
 }): EarnedLaborCompensation {
-  const grossMicros = Math.round(
-    calculateLaborPay(input.quotedWage, input.laborSeconds, input.pay) * 1e6,
-  );
-  const referenceGross = Math.round(input.quotedWage * 1e6);
+  const grossCents = roundCents(calculateLaborPay(input.quotedWage, input.laborSeconds, input.pay));
+  const referenceGross = roundCents(input.quotedWage);
   const referenceTax = input.tax
-    ? Math.round(evaluateIncomeTax({ wageAmount: input.quotedWage, policy: input.tax }) * 1e6)
+    ? roundCents(evaluateIncomeTax({ wageAmount: input.quotedWage, policy: input.tax }))
     : 0;
   if (
-    ![grossMicros, referenceGross, referenceTax].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    ![grossCents, referenceGross, referenceTax].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     (input.quotedWage > 0 && referenceGross === 0) ||
     referenceTax > referenceGross
   )
     throw Error('invalid-earned-labor-compensation');
   return {
-    grossMicros,
-    taxMicros:
-      referenceGross === 0
-        ? 0
-        : cumulativeUnitAllocation(grossMicros, referenceTax, referenceGross),
+    grossCents,
+    taxCents:
+      referenceGross === 0 ? 0 : cumulativeUnitAllocation(grossCents, referenceTax, referenceGross),
     taxPolicyVersion: input.tax?.policyVersion ?? 'no-income-tax',
     withholdingVersion: EARNED_LABOR_WITHHOLDING_VERSION,
   };
@@ -145,18 +141,18 @@ export function quoteEarnedLaborCompensation(input: {
 
 /** Cumulative withholding is invariant under splitting an earned claim into payments. */
 export function earnedLaborWithholding(
-  terms: Pick<EarnedLaborCompensation, 'grossMicros' | 'taxMicros'>,
-  paidMicros: number,
+  terms: Pick<EarnedLaborCompensation, 'grossCents' | 'taxCents'>,
+  paidCents: number,
 ): number {
   if (
-    ![terms.grossMicros, terms.taxMicros, paidMicros].every(
+    ![terms.grossCents, terms.taxCents, paidCents].every(
       (n) => Number.isSafeInteger(n) && n >= 0,
     ) ||
-    terms.taxMicros > terms.grossMicros ||
-    paidMicros > terms.grossMicros
+    terms.taxCents > terms.grossCents ||
+    paidCents > terms.grossCents
   )
     throw Error('invalid-labor-withholding-proof');
-  return terms.grossMicros === 0
+  return terms.grossCents === 0
     ? 0
-    : cumulativeUnitAllocation(terms.taxMicros, paidMicros, terms.grossMicros);
+    : cumulativeUnitAllocation(terms.taxCents, paidCents, terms.grossCents);
 }

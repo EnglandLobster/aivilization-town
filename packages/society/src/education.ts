@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 export type EducationAccumulationInput = {
   readonly currentEducationScore: number;
   readonly educationRatePerSecond: number;
@@ -59,7 +60,7 @@ export function calculateEducationInvestmentRequirements(input: {
     }
   }
   return {
-    currencyCost: input.policy.currencyCostPerHour * durationHours,
+    currencyCost: roundCents(input.policy.currencyCostPerHour * durationHours),
     inventoryCosts,
   };
 }

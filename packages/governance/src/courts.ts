@@ -23,9 +23,9 @@ export const TOWN_COURTS_POLICY = {
   version: 'town-courts-v1',
   bounds: {
     /** Money paid to the treasury to file a case. */
-    filingFee: { min: 0, max: 500 },
+    filingFee: { min: 0, max: 50_000 },
     /** The largest payment one ruling may order. */
-    maxOrderedPayment: { min: 0, max: 5_000 },
+    maxOrderedPayment: { min: 0, max: 500_000 },
     /** A case not ruled on within this long after filing lapses. */
     pendingLimitMs: { min: DAY, max: 30 * DAY },
     /** Cases pending at once; a filing beyond it is refused. */

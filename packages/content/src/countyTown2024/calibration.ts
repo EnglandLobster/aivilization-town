@@ -54,11 +54,11 @@ export const COUNTY_CALIBRATION_EXPORT_BASKET: Readonly<Record<string, number>> 
 });
 
 /** Daily household spending on local services, per adult (with dependants folded in). */
-export const COUNTY_CALIBRATION_LOCAL_SERVICE_PER_ADULT = 50;
+export const COUNTY_CALIBRATION_LOCAL_SERVICE_PER_ADULT = 5_000;
 /** Daily household fee for public services, per adult. */
-export const COUNTY_CALIBRATION_PUBLIC_SERVICE_FEE_PER_ADULT = 8;
+export const COUNTY_CALIBRATION_PUBLIC_SERVICE_FEE_PER_ADULT = 800;
 /** Daily household utility payment to the outside, per adult. */
-export const COUNTY_CALIBRATION_UTILITY_PER_ADULT = 5;
+export const COUNTY_CALIBRATION_UTILITY_PER_ADULT = 500;
 /** Employer social-insurance contribution as a share of private payroll, paid to households. */
 export const COUNTY_CALIBRATION_SOCIAL_INSURANCE_RATE = 0.15;
 

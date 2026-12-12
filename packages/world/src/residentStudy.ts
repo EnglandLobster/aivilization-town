@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 import type { ResidentDepartureActivitySource } from './residentDepartureActivitySource';
 import {
   ELAPSED_STUDY_POLICY,
@@ -13,10 +14,10 @@ import {
   isCompulsoryLevel,
   quoteStudyTuition,
   publicFundsSplit,
-  spendableMicros,
+  spendableCents,
   PUBLIC_SERVICES_POLICY,
   postForService,
-  staffedTuitionMicros,
+  staffedTuitionCents,
   type ElapsedStudyEvent,
   type ElapsedStudySession,
   type StudyTerms,
@@ -150,14 +151,13 @@ export function quoteResidentStudy(
       employed: a.job !== null,
       policy,
     }) * moodStudyMultiplier(w, actorId, mood);
-  const fixed = (n: number, scale: number) => Math.round(n * scale);
-  const residentMicros = fixed(cost.selfPayCost, 1e6),
-    treasuryMicros = fixed(cost.treasuryCoveredCost, 1e6);
-  if (residentMicros / 1e6 > a.balance || treasuryMicros / 1e6 > (w.treasury ?? 0))
+  const residentCents = roundCents(cost.selfPayCost),
+    treasuryCents = roundCents(cost.treasuryCoveredCost);
+  if (residentCents > a.balance || treasuryCents > (w.treasury ?? 0))
     return { accepted: false, reason: 'study-fixed-unit-funding-unavailable' };
   // The source follows the recorded allocation, which replay checks: a treasury share that
-  // rounds to zero micros (a treasury holding only rounding dust) is a personal course.
-  const publicFunding = treasuryMicros > 0;
+  // rounds to zero cents (a treasury holding only rounding dust) is a personal course.
+  const publicFunding = treasuryCents > 0;
   return {
     accepted: true,
     terms: {
@@ -168,10 +168,10 @@ export function quoteResidentStudy(
         ? `initial-study-grant:${policy.policyVersion}`
         : `personal-study:${actorId}`,
       allocation: {
-        residentMicros,
-        treasuryMicros,
+        residentCents,
+        treasuryCents,
         inventoryNanoUnits: {},
-        educationNanoPoints: fixed(rate * durationSeconds, 1e9),
+        educationNanoPoints: Math.round(rate * durationSeconds * 1e9),
       },
     },
   };
@@ -196,7 +196,7 @@ function courseTerms(
       policy,
     }) * moodStudyMultiplier(w, actorId, mood);
   const publicFunding =
-    provider !== undefined || allocation.treasuryMicros + (allocation.budgetMicros ?? 0) > 0;
+    provider !== undefined || allocation.treasuryCents + (allocation.budgetCents ?? 0) > 0;
   return {
     modelVersion: policy.policyVersion,
     sourceKind: publicFunding ? 'scenario-public-course' : 'external-course',
@@ -246,18 +246,18 @@ function quoteFundedStudy(
     provision = w.publicServices?.provision;
   const quote = quoteStudyTuition({ level, durationSeconds, treasuryBalance: null, policy });
   if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
-  const tuitionMicros = Math.round(quote.tuition * 1e6);
+  const tuitionCents = roundCents(quote.tuition);
   if (provision && a.locationId && servicePostLocations(w, 'education').includes(a.locationId)) {
     const active = staffedSessionsByPlace(w.residentStudy!.process.sessions).get(a.locationId) ?? 0;
     const cap =
       postForService(provision.policy, 'education').perStaff *
       onDutyStaff(w, 'education', a.locationId, w.clock.now);
     if (active < cap) {
-      const residentMicros = staffedTuitionMicros({
-        tuitionMicros,
+      const residentCents = staffedTuitionCents({
+        tuitionCents,
         compulsory: isCompulsoryLevel(level, policy),
       });
-      if (residentMicros > spendableMicros(a.balance))
+      if (residentCents > spendableCents(a.balance))
         return { accepted: false, reason: 'study-resident-share-unaffordable' };
       return {
         accepted: true,
@@ -266,9 +266,9 @@ function quoteFundedStudy(
           actorId,
           durationSeconds,
           {
-            residentMicros,
-            treasuryMicros: 0,
-            budgetMicros: 0,
+            residentCents,
+            treasuryCents: 0,
+            budgetCents: 0,
             inventoryNanoUnits: {},
             educationNanoPoints: 0,
           },
@@ -280,14 +280,12 @@ function quoteFundedStudy(
     }
   }
   const split = publicFundsSplit({
-    amountMicros: isCompulsoryLevel(level, policy) ? tuitionMicros : 0,
-    accountMicros: spendableMicros(
-      publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.tuition),
-    ),
-    treasuryMicros: spendableMicros(w.treasury),
+    amountCents: isCompulsoryLevel(level, policy) ? tuitionCents : 0,
+    accountCents: spendableCents(publicServiceBalance(w, PUBLIC_SERVICES_POLICY.accounts.tuition)),
+    treasuryCents: spendableCents(w.treasury),
   });
-  const residentMicros = tuitionMicros - split.accountMicros - split.treasuryMicros;
-  if (residentMicros > spendableMicros(a.balance))
+  const residentCents = tuitionCents - split.accountCents - split.treasuryCents;
+  if (residentCents > spendableCents(a.balance))
     return { accepted: false, reason: 'study-resident-share-unaffordable' };
   return {
     accepted: true,
@@ -296,9 +294,9 @@ function quoteFundedStudy(
       actorId,
       durationSeconds,
       {
-        residentMicros,
-        treasuryMicros: split.treasuryMicros,
-        budgetMicros: split.accountMicros,
+        residentCents,
+        treasuryCents: split.treasuryCents,
+        budgetCents: split.accountCents,
         inventoryNanoUnits: {},
         educationNanoPoints: 0,
       },

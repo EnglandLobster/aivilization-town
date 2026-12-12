@@ -12,7 +12,7 @@ import {
   DEFINITION_AUDIT_V2_REPORT_VERSION,
 } from './index';
 
-const V0_DIGEST = '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019';
+const V0_DIGEST = '7ee2d486cac721c12343597962fc5c5e5a5548df0104882167d15432ba8c043d';
 
 describe('auditTownDefinition', () => {
   test('leaves loading validation and the v0 digest exactly as they were', () => {
@@ -47,7 +47,7 @@ describe('auditTownDefinition', () => {
         laborPay: { version: 'labor-proportional-pay-v1', referenceSeconds: 28_800 },
       },
     });
-    expect(report.effectiveTerms.referenceWagePerHour).toBeCloseTo(31.25, 9);
+    expect(report.effectiveTerms.referenceWagePerHour).toBeCloseTo(3_125, 9);
     expect(report.effectiveTerms.referenceWageSource).toContain('laborPay 28800s');
     expect(
       report.findings.some((finding) => finding.rule === 'definition.reference-wage-missing'),

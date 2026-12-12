@@ -133,7 +133,7 @@ export function createAivilizationPopulationAgentSeeds(
       },
       physiology: { ...aivilizationScenarioDefaults.maxPhysiology },
       educationScore: (index % 6) * 80,
-      balance: 100 + (index % 20) * 25,
+      balance: 10_000 + (index % 20) * 2_500,
       residentialTier,
       job: null,
       inventory: {},

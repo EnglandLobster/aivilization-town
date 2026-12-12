@@ -1,4 +1,4 @@
-import { PUBLIC_SERVICES_POLICY, publicFundsSplit, spendableMicros } from './publicServices';
+import { PUBLIC_SERVICES_POLICY, publicFundsSplit, spendableCents } from './publicServices';
 
 /**
  * town-transit-v1: a public transit network is infrastructure the code provides and keeps running
@@ -24,8 +24,8 @@ export const PUBLIC_TRANSIT_POLICY = {
   gridMs: 900_000,
   /** A ride takes the first departure with a free seat among this many next departures. */
   lookAheadDepartures: 4,
-  /** Whole money per ride. */
-  maxFare: 100,
+  /** Whole cents per ride. */
+  maxFare: 10_000,
   /** Minutes; 0 suspends service, otherwise a multiple of the grid up to this. */
   maxHeadwayMinutes: 240,
   maxSeats: 40,
@@ -33,9 +33,9 @@ export const PUBLIC_TRANSIT_POLICY = {
   maxSpeedFactor: 4,
   /** The speed factor is a whole number of these steps. */
   speedFactorStep: 0.5,
-  maxCostPerDeparture: 1_000,
+  maxCostPerDeparture: 100_000,
   /** Floor of the operating cost of one departure: this much per seat per unit of speed. */
-  costPerSeatSpeed: 0.5,
+  costPerSeatSpeed: 50,
   /**
    * Operating costs are paid from this public budget account first, then from the treasury: the
    * one infrastructure payment order (public-services-v1 `publicFundsSplit`), whole or not at all.
@@ -528,10 +528,10 @@ export function decidePublicTransitSettlement(
   if (at !== nextPublicTransitDue(s)) return undefined;
   const t = s.current.terms;
   const scheduled = s.nextAt === at;
-  // Whole micros, as every public payment (publicFundsSplit): what each can pay now, never rounded up.
-  let budget = spendableMicros(facts.budget),
-    treasury = spendableMicros(facts.treasury);
-  const costMicros = Math.round(t.costPerDeparture * 1_000_000);
+  // Whole cents, as every public payment (publicFundsSplit): what each can pay now, never rounded up.
+  let budget = spendableCents(facts.budget),
+    treasury = spendableCents(facts.treasury);
+  const costCents = Math.round(t.costPerDeparture);
   const departures: PublicTransitDepartureOutcome[] = [];
   for (const stopId of s.stops) {
     const booked = s.departures[departureKey(at, stopId)];
@@ -539,11 +539,11 @@ export function decidePublicTransitSettlement(
     if (s.policy.version === PUBLIC_TRANSIT_DEMAND_VERSION && !booked?.riderIds.length) continue;
     const rides = (booked?.riderIds ?? []).map((id) => s.rides[id]!);
     const fares = rides.reduce((sum, r) => sum + r.fare, 0);
-    const faresMicros = Math.round(fares * 1_000_000);
+    const faresCents = Math.round(fares);
     const split = publicFundsSplit({
-      amountMicros: costMicros,
-      accountMicros: budget,
-      treasuryMicros: treasury + faresMicros,
+      amountCents: costCents,
+      accountCents: budget,
+      treasuryCents: treasury + faresCents,
     });
     const outcome = (r: PublicTransitRide, o: PublicTransitRiderOutcome['outcome']) => ({
       rideId: r.id,
@@ -555,23 +555,23 @@ export function decidePublicTransitSettlement(
       bookedAt: r.bookedAt,
       outcome: o,
     });
-    if (split.unpaidMicros === 0) {
-      budget -= split.accountMicros;
-      treasury += faresMicros - split.treasuryMicros;
+    if (split.unpaidCents === 0) {
+      budget -= split.accountCents;
+      treasury += faresCents - split.treasuryCents;
       departures.push({
         stopId,
         status: 'ran',
         riders: rides.map((r) => outcome(r, facts.present(r.riderId) ? 'boarded' : 'absent')),
         faresToTreasury: fares,
         cost: t.costPerDeparture,
-        fromBudget: split.accountMicros / 1_000_000,
-        fromTreasury: split.treasuryMicros / 1_000_000,
+        fromBudget: split.accountCents,
+        fromTreasury: split.treasuryCents,
       });
       continue;
     }
     const riders = rides.map((r) => outcome(r, facts.present(r.riderId) ? 'refunded' : 'absent'));
     const kept = riders.filter((r) => r.outcome === 'absent').reduce((a, r) => a + r.fare, 0);
-    treasury += Math.round(kept * 1_000_000);
+    treasury += Math.round(kept);
     departures.push({
       stopId,
       status: 'cancelled',

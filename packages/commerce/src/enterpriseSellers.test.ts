@@ -129,7 +129,7 @@ test('C-T1: old states stay byte-for-byte; disabled strategies refuse enterprise
         version: 'resident-commerce-v1',
         maxText: 8000,
         maxParticipants: 20,
-        maxAmount: 1000000,
+        maxAmount: 100_000_000,
       },
       offers: {},
       orders: {},

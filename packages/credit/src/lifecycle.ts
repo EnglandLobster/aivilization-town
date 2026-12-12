@@ -1,4 +1,4 @@
-import { asAgentId, type AgentId } from '@aivilization/sim-core';
+import { asAgentId, ceilCents, floorCents, roundCents, type AgentId } from '@aivilization/sim-core';
 import { applyCreditDomainEvent, splitLoanPayment, type CreditDomainEvent } from './aggregate';
 import { assertValidBankState, normalizeBankState, type BankState } from './model';
 import { validateCreditPolicy, type CreditPolicy } from './policy';
@@ -88,14 +88,16 @@ function evaluateCreditCadence(
     if (!Number.isFinite(borrowerBalance) || borrowerBalance < 0) {
       throw new Error('borrower balance must be non-negative finite');
     }
-    const interestAccrued = loan.principal * loan.dailyInterestRate;
+    // money-cents-v1: a borrower's interest charge rounds up to the cent, the amortized principal
+    // share half to even; the last installment is the whole remaining principal.
+    const interestAccrued = ceilCents(loan.principal * loan.dailyInterestRate);
     // Accruals happen one cadence apart at day boundaries; the n-th accrual of
     // this loan amortizes principal over the remaining installments so the
     // loan is fully amortized by the termDays-th accrual. Past the term the
     // whole remaining principal falls due each cadence.
     const installmentIndex = Math.ceil((input.now - loan.issuedAt) / input.policy.accrualCadenceMs);
     const remainingInstallments = Math.max(1, loan.termDays - installmentIndex + 1);
-    const principalDue = loan.principal / remainingInstallments;
+    const principalDue = roundCents(loan.principal / remainingInstallments);
     const accruedWithToday = loan.accruedInterest + interestAccrued;
     const due = principalDue + accruedWithToday;
     const payment = Math.min(due, borrowerBalance);
@@ -148,7 +150,11 @@ function evaluateCreditCadence(
     if (cashOf(asAgentId(agentId)) === undefined) {
       continue;
     }
-    const amount = Math.min(deposit * input.policy.depositDailyInterestRate, interestFunds);
+    // Interest the bank pays rounds down to the cent.
+    const amount = Math.min(
+      floorCents(deposit * input.policy.depositDailyInterestRate),
+      interestFunds,
+    );
     if (amount <= 0) {
       continue;
     }

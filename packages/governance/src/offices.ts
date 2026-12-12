@@ -36,7 +36,7 @@ export const PUBLIC_OFFICES_POLICY = {
   maxOffices: 16,
   minTermMs: 86_400_000,
   maxTermMs: 30 * 86_400_000,
-  maxSalaryPerDay: 1_000,
+  maxSalaryPerDay: 100_000,
   maxCandidatesPerSeat: 10_000,
   maxStatementLength: 500,
   maxActTextLength: 2_000,

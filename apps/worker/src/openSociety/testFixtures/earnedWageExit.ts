@@ -42,7 +42,7 @@ export function verifyEndedWageAfterExit(
     },
   };
   const claim = initial.enterprises.firm!.earnedPayroll!.claims[id]!;
-  expect(claim.earnedMicros).toBeGreaterThan(claim.paidMicros);
+  expect(claim.earnedCents).toBeGreaterThan(claim.paidCents);
   expect(claim.status).toBe(active ? 'active' : 'ended');
   const death = createEventEnvelope({
     id: `wage-exit-${kind}`,
@@ -77,7 +77,7 @@ export function verifyEndedWageAfterExit(
     const departed = coordinated.events.reduce(applyWorldEvent, initial);
     const endedClaim = departed.enterprises.firm!.earnedPayroll!.claims[id]!;
     expect(endedClaim.status).toBe('ended');
-    expect(endedClaim.earnedMicros).toBe(claim.earnedMicros);
+    expect(endedClaim.earnedCents).toBe(claim.earnedCents);
     expect(endedClaim.elapsedMs).toBe(claim.elapsedMs);
     expect(departed.agents[actorId]).toBeUndefined();
     expect(departed.activityTimeByAgent[actorId]).toBeUndefined();
@@ -177,10 +177,10 @@ export function verifyEndedWageAfterExit(
   expect(next.agents[actorId]).toBeUndefined();
   expect(next.activityTimeByAgent[actorId]).toBeUndefined();
   const afterClaim = next.enterprises.firm!.earnedPayroll!.claims[id]!;
-  expect(afterClaim.earnedMicros).toBe(claim.earnedMicros);
+  expect(afterClaim.earnedCents).toBe(claim.earnedCents);
   expect(afterClaim.elapsedMs).toBe(claim.elapsedMs);
-  expect(afterClaim.paidMicros).toBeGreaterThan(claim.paidMicros);
-  const gross = (afterClaim.paidMicros - claim.paidMicros) / 1e6;
+  expect(afterClaim.paidCents).toBeGreaterThan(claim.paidCents);
+  const gross = (afterClaim.paidCents - claim.paidCents) / 1e6;
   const tax = next.treasury! - w.treasury!;
   expect(next.enterprises.firm!.balance).toBeCloseTo(w.enterprises.firm!.balance - gross, 8);
   expect(estateCashBalance(next.residentExits!.cash)).toBeCloseTo(

@@ -191,9 +191,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '农民',
     workerJob: '农民',
     share: 20,
-    cash: 120_000,
-    fixedCapitalValue: 150_000,
-    monthlyRent: 3_000,
+    cash: 12_000_000,
+    fixedCapitalValue: 15_000_000,
+    monthlyRent: 300_000,
     inventory: {
       稻谷: 8_000,
       小麦: 6_000,
@@ -216,9 +216,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '磨坊工',
     workerJob: '磨坊工',
     share: 6,
-    cash: 40_000,
-    fixedCapitalValue: 80_000,
-    monthlyRent: 1_500,
+    cash: 4_000_000,
+    fixedCapitalValue: 8_000_000,
+    monthlyRent: 150_000,
     inventory: { 稻谷: 3_000, 小麦: 2_000, 大米: 1_200, 面粉: 800, 挂面: 300, 饲料: 200, 工具: 10 },
     note: 'a rice and flour mill with a noodle line',
   },
@@ -230,9 +230,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '面馆厨师',
     workerJob: '面馆厨师',
     share: 4,
-    cash: 25_000,
-    fixedCapitalValue: 40_000,
-    monthlyRent: 1_200,
+    cash: 2_500_000,
+    fixedCapitalValue: 4_000_000,
+    monthlyRent: 120_000,
     inventory: { 面粉: 500, 挂面: 150, 猪肉: 50, 蔬菜: 100, 食用油: 30, 工具: 5 },
     note: 'a noodle shop on the county street, open for lunch and dinner',
   },
@@ -244,9 +244,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '店主',
     workerJob: '店主',
     share: 5,
-    cash: 30_000,
-    fixedCapitalValue: 30_000,
-    monthlyRent: 1_000,
+    cash: 3_000_000,
+    fixedCapitalValue: 3_000_000,
+    monthlyRent: 100_000,
     inventory: {
       大米: 800,
       面粉: 300,
@@ -273,9 +273,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '砖瓦工',
     workerJob: '砖瓦工',
     share: 10,
-    cash: 35_000,
-    fixedCapitalValue: 60_000,
-    monthlyRent: 1_500,
+    cash: 3_500_000,
+    fixedCapitalValue: 6_000_000,
+    monthlyRent: 150_000,
     inventory: { 黏土: 1_500, 砂石: 300, 柴油: 300, 砖: 300, 工具: 10 },
     note: 'a clay pit and a kiln behind the village',
   },
@@ -287,9 +287,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '修缮工',
     workerJob: '修缮工',
     share: 5,
-    cash: 20_000,
-    fixedCapitalValue: 25_000,
-    monthlyRent: 800,
+    cash: 2_000_000,
+    fixedCapitalValue: 2_500_000,
+    monthlyRent: 80_000,
     inventory: { 修缮耗材: 200, 板材: 50, 砖: 100, 水泥: 20, 工具: 20 },
     note: 'a repair crew that fixes roofs, walls and farm tools',
   },
@@ -301,9 +301,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '豆腐工',
     workerJob: '豆腐工',
     share: 1,
-    cash: 10_000,
-    fixedCapitalValue: 15_000,
-    monthlyRent: 600,
+    cash: 1_000_000,
+    fixedCapitalValue: 1_500_000,
+    monthlyRent: 60_000,
     inventory: { 大豆: 600, 豆腐: 100, 工具: 5 },
     note: 'a small tofu workshop that starts before dawn',
   },
@@ -315,9 +315,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '屠宰工',
     workerJob: '屠宰工',
     share: 4,
-    cash: 12_000,
-    fixedCapitalValue: 20_000,
-    monthlyRent: 800,
+    cash: 1_200_000,
+    fixedCapitalValue: 2_000_000,
+    monthlyRent: 80_000,
     inventory: { 生猪: 30, 猪肉: 300, 工具: 10 },
     note: 'the county slaughter point, inspected twice a month',
   },
@@ -329,9 +329,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '榨油工',
     workerJob: '榨油工',
     share: 1,
-    cash: 8_000,
-    fixedCapitalValue: 18_000,
-    monthlyRent: 500,
+    cash: 800_000,
+    fixedCapitalValue: 1_800_000,
+    monthlyRent: 50_000,
     inventory: { 大豆: 1_200, 食用油: 200, 工具: 5 },
     note: 'a soybean oil press with a small feed byproduct',
   },
@@ -343,9 +343,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '木工',
     workerJob: '木工',
     share: 8,
-    cash: 18_000,
-    fixedCapitalValue: 30_000,
-    monthlyRent: 700,
+    cash: 1_800_000,
+    fixedCapitalValue: 3_000_000,
+    monthlyRent: 70_000,
     inventory: { 板材: 200, 家具: 30, 修缮耗材: 50, 工具: 15 },
     note: 'a carpenter shop that makes tables, wardrobes and roof beams',
   },
@@ -357,9 +357,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '面馆厨师',
     workerJob: '面馆厨师',
     share: 4,
-    cash: 25_000,
-    fixedCapitalValue: 45_000,
-    monthlyRent: 1_200,
+    cash: 2_500_000,
+    fixedCapitalValue: 4_500_000,
+    monthlyRent: 120_000,
     inventory: {
       大米: 200,
       猪肉: 100,
@@ -380,9 +380,9 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
     ownerJob: '司机',
     workerJob: '司机',
     share: 5,
-    cash: 30_000,
-    fixedCapitalValue: 50_000,
-    monthlyRent: 800,
+    cash: 3_000_000,
+    fixedCapitalValue: 5_000_000,
+    monthlyRent: 80_000,
     inventory: { 柴油: 500, 工具: 10 },
     note: 'three tractors and a light truck that haul grain, bricks and parcels',
   },
@@ -493,7 +493,7 @@ function inventoryValue(inventory: Readonly<Record<string, number>>): number {
     if (price === undefined) throw new Error(`unknown-county-good:${good}`);
     total += quantity * price;
   }
-  return Math.round(total * 100) / 100;
+  return Math.round(total);
 }
 
 /**
@@ -612,7 +612,7 @@ export function countyTown2024Opening(
     const surname =
       SURNAMES[(index * 3 + Math.floor(rng.nextFloat() * SURNAMES.length)) % SURNAMES.length]!;
     const displayName = `${surname}${given}`;
-    const balance = 28_000 + Math.floor(rng.nextFloat() * 34_000);
+    const balance = 2_800_000 + Math.floor(rng.nextFloat() * 3_400_000);
     const workplace = job === undefined ? home : (employerWorkplace.get(job.employerId) ?? home);
     const inventory = {
       大米: 8,
@@ -855,7 +855,7 @@ export function countyTown2024Opening(
       use: 'residence',
       from: 0,
       to: leaseTerm,
-      rentPerPeriod: 1_200,
+      rentPerPeriod: 120_000,
       due: {
         version: 'due-schedule-v1',
         cadence: 'monthly',
@@ -927,10 +927,10 @@ export function countyTown2024Opening(
     (sum, enterprise) => sum + enterprise.fixedCapitalValue,
     0,
   );
-  const treasuryCash = Math.round(n * 3_500);
-  const treasuryDeposits = Math.round(n * 1_200);
-  const bankCash = Math.round(n * 1_500);
-  const bankLoans = Math.round(n * 12_000);
+  const treasuryCash = Math.round(n * 350_000);
+  const treasuryDeposits = Math.round(n * 120_000);
+  const bankCash = Math.round(n * 150_000);
+  const bankLoans = Math.round(n * 1_200_000);
 
   const accounts: OpeningBalanceAccount[] = [
     {
@@ -953,7 +953,7 @@ export function countyTown2024Opening(
     {
       sector: 'enterprise',
       cash: enterpriseCash,
-      deposits: Math.round(n * 800),
+      deposits: Math.round(n * 80_000),
       loansReceivable: 0,
       loansPayable: bankLoans,
       inventoryValue: enterpriseInventory,
@@ -975,7 +975,7 @@ export function countyTown2024Opening(
       loansReceivable: bankLoans,
       loansPayable: 0,
       inventoryValue: 0,
-      fixedCapitalValue: 100_000,
+      fixedCapitalValue: 10_000_000,
     },
   ];
 

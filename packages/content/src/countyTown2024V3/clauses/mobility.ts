@@ -14,7 +14,7 @@ const DAY = 86_400_000;
 
 export const COUNTY_V3_TRANSIT = deepFreeze({
   version: 'cross-district-transit-v1',
-  operatingBudget: 20_000,
+  operatingBudget: 2_000_000,
   governingEmployerId: 'public-office',
   lines: [
     {
@@ -24,7 +24,7 @@ export const COUNTY_V3_TRANSIT = deepFreeze({
       toAreaId: 'area-east-industrial-logistics',
       headwayMs: 30 * 60_000,
       seatCapacity: 24,
-      farePerSegment: 2,
+      farePerSegment: 200,
       rideSeconds: 9 * 60,
     },
     {
@@ -34,7 +34,7 @@ export const COUNTY_V3_TRANSIT = deepFreeze({
       toAreaId: 'area-west-residential',
       headwayMs: 20 * 60_000,
       seatCapacity: 18,
-      farePerSegment: 1,
+      farePerSegment: 100,
       rideSeconds: 6 * 60,
     },
   ],
@@ -59,7 +59,7 @@ export const COUNTY_V3_MIGRANT_LABOR = deepFreeze({
   cohortId: 'county-v3-migrants',
   seed: 'county-2024-v3-migrant-seed-1',
   occupations: ['厨师', '泥瓦匠', '搬运工'],
-  savingsRange: { minimum: 100, maximum: 2_000 },
+  savingsRange: { minimum: 10_000, maximum: 200_000 },
   ageRange: { minimumDays: 18 * 365, maximumDays: 45 * 365 },
   dailyConsiderationCap: 2,
   arrivalPlaceId: 'county-gate',

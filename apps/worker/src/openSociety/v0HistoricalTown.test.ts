@@ -64,7 +64,7 @@ test('the v0 fixture town opens and replays to its pinned state', () => {
   expect(Object.keys(world.agents)).toEqual(['resident-0001', 'resident-0002']);
   const sessions = Object.values(world.publicLabor!.process.sessions);
   expect(sessions).toMatchObject([{ actorId: 'resident-0001', status: 'completed' }]);
-  expect(sessions[0]!.paidMicros).toBeGreaterThan(0);
+  expect(sessions[0]!.paidCents).toBeGreaterThan(0);
 
   // Opening wrote nothing to the history, and a second open (from the derived files the first
   // left behind) reaches the same state.

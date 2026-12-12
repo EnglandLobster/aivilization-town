@@ -101,9 +101,9 @@ const profileConfigs = {
     scheduleIntervalMs: 1_000,
     recoveryIntervalMs: 1_000,
     commodityReserve: 100,
-    currencyReserve: 1_000,
-    initialTreasury: 50_000,
-    initialBankReserves: 200_000,
+    currencyReserve: 100_000,
+    initialTreasury: 5_000_000,
+    initialBankReserves: 20_000_000,
     partitions: [{ partitionKey: 'world-main', agentCount: 25, label: 'Main' }],
   },
   'default-100': {
@@ -119,9 +119,9 @@ const profileConfigs = {
     scheduleIntervalMs: 1_000,
     recoveryIntervalMs: 1_000,
     commodityReserve: 500,
-    currencyReserve: 5_000,
-    initialTreasury: 50_000,
-    initialBankReserves: 200_000,
+    currencyReserve: 500_000,
+    initialTreasury: 5_000_000,
+    initialBankReserves: 20_000_000,
     partitions: [
       { partitionKey: 'world-main', agentCount: 50, label: 'Main' },
       { partitionKey: 'world-east', agentCount: 50, label: 'East' },
@@ -141,9 +141,9 @@ const profileConfigs = {
     scheduleIntervalMs: 1_000,
     recoveryIntervalMs: 1_000,
     commodityReserve: 100,
-    currencyReserve: 1_000,
-    initialTreasury: 50_000,
-    initialBankReserves: 200_000,
+    currencyReserve: 100_000,
+    initialTreasury: 5_000_000,
+    initialBankReserves: 20_000_000,
     partitions: [{ partitionKey: 'world-main', agentCount: 100, label: 'Survival Town' }],
   },
   'headless-stress-1000': {
@@ -159,9 +159,9 @@ const profileConfigs = {
     scheduleIntervalMs: 100,
     recoveryIntervalMs: 1_000,
     commodityReserve: 1_000,
-    currencyReserve: 10_000,
-    initialTreasury: 50_000,
-    initialBankReserves: 200_000,
+    currencyReserve: 1_000_000,
+    initialTreasury: 5_000_000,
+    initialBankReserves: 20_000_000,
     partitions: [
       { partitionKey: 'world-main', agentCount: 100, label: 'Main' },
       { partitionKey: 'world-east', agentCount: 100, label: 'East' },
@@ -189,9 +189,9 @@ const profileConfigs = {
     scheduleIntervalMs: 100,
     recoveryIntervalMs: 1_000,
     commodityReserve: 100,
-    currencyReserve: 1_000,
-    initialTreasury: 50_000,
-    initialBankReserves: 200_000,
+    currencyReserve: 100_000,
+    initialTreasury: 5_000_000,
+    initialBankReserves: 20_000_000,
     partitions: [{ partitionKey: 'world-main', agentCount: 25, label: 'Main' }],
   },
   'ablation-80': {
@@ -208,7 +208,7 @@ const profileConfigs = {
     scheduleIntervalMs: 100,
     recoveryIntervalMs: 1_000,
     commodityReserve: 1_000,
-    currencyReserve: 10_000,
+    currencyReserve: 1_000_000,
     partitions: [{ partitionKey: 'world-main', agentCount: 80, label: 'Main' }],
   },
 } as const satisfies Record<
@@ -356,7 +356,8 @@ function createManifest(
           : marketRegionIds.flatMap((regionId) =>
               createCommodityMarketPoolSeeds({
                 commodityReserve: config.commodityReserve / marketRegionIds.length,
-                currencyReserve: config.currencyReserve / marketRegionIds.length,
+                // Whole cents per region (money-cents-v1); the split's remainder stays outside.
+                currencyReserve: Math.floor(config.currencyReserve / marketRegionIds.length),
                 source: `AIvilization Town ${LOCAL_RUNTIME_TOWN_REGIONAL_MARKET_SEEDING_POLICY_VERSION}: equal reserve split across declared market-location regions`,
                 regionId,
               }),

@@ -21,13 +21,13 @@ export type InterTownRouteTerms = {
     readonly departures: readonly number[];
     readonly speedKmPerHour: number;
     readonly dailyCapacityKg: number;
-    /** Yuan per kg·km (the county v2 port rate). */
+    /** Cents per kg·km (the county v2 port rate). */
     readonly feePerKgKm: number;
   };
   readonly passenger: {
     readonly departures: readonly number[];
     readonly speedKmPerHour: number;
-    /** Yuan per km. */
+    /** Cents per km. */
     readonly farePerKm: number;
   };
   readonly messageLatencyMs: number;

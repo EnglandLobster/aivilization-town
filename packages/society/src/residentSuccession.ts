@@ -37,7 +37,7 @@ function equal(a: unknown, b: unknown): boolean {
   return x.length === y.length && x.every(([k, v], i) => y[i]?.[0] === k && equal(v, y[i]?.[1]));
 }
 export function assertSuccessionBinding(b: SuccessionBinding) {
-  require(exact(b, ['kind', 'id', 'entitlementVersion', 'duty'], ['maximumAmountMicros']) &&
+  require(exact(b, ['kind', 'id', 'entitlementVersion', 'duty'], ['maximumAmountCents']) &&
     validId(b.id) &&
     positive(b.entitlementVersion), 'invalid-succession-binding');
   const expected =
@@ -52,8 +52,8 @@ export function assertSuccessionBinding(b: SuccessionBinding) {
             : undefined;
   require(expected === b.duty, 'succession-duty-source-kind-mismatch');
   require(b.duty === 'cash-settlement'
-    ? positive(b.maximumAmountMicros) && b.maximumAmountMicros <= POLICY.maxAmountMicros
-    : b.maximumAmountMicros === undefined, 'invalid-succession-amount-scope');
+    ? positive(b.maximumAmountCents) && b.maximumAmountCents <= POLICY.maxAmountCents
+    : b.maximumAmountCents === undefined, 'invalid-succession-amount-scope');
 }
 export function assertSuccessionTerms(t: SuccessionTerms, at: number) {
   require(exact(t, [

@@ -1663,11 +1663,11 @@ describe('agent produce command handling', () => {
 describe('agent trade command handling', () => {
   test('AgentTrade buy updates balance, inventory, AMM pool, money supply, and STM', () => {
     const projection = createWorldProjection({
-      agents: [agentState('agent-1', { balance: 1000 })],
+      agents: [agentState('agent-1', { balance: 100_000 })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
-      moneySupply: 1000,
+      moneySupply: 100_000,
     });
 
     const events = handleAgentTradeCommand({
@@ -1685,26 +1685,26 @@ describe('agent trade command handling', () => {
     if (events[0]?.type !== 'TradeExecuted') {
       throw new Error('expected first event to be TradeExecuted');
     }
-    expect(events[0].payload.effectivePrice).toBeCloseTo(11.1111111111);
-    expect(events[0].payload.spotPriceBefore).toBeCloseTo(10);
-    expect(events[0].payload.spotPriceAfter).toBeCloseTo(12.3456790123);
-    expect(events[0].payload.slippageRatio).toBeCloseTo(0.1111111111);
-    expect(events[0].payload.invariantBefore).toBeCloseTo(100000);
-    expect(events[0].payload.invariantAfter).toBeCloseTo(100000);
+    expect(events[0].payload.effectivePrice).toBeCloseTo(1_111.2);
+    expect(events[0].payload.spotPriceBefore).toBeCloseTo(1_000);
+    expect(events[0].payload.spotPriceAfter).toBeCloseTo(1_234.5777777778);
+    expect(events[0].payload.slippageRatio).toBeCloseTo(0.1112);
+    expect(events[0].payload.invariantBefore).toBe(10_000_000);
+    expect(events[0].payload.invariantAfter).toBeGreaterThanOrEqual(10_000_000);
 
     const updated = events.reduce(applyWorldEvent, projection);
     expect(updated.agents['agent-1']?.inventory).toEqual({ Apple: 10 });
-    expect(updated.agents['agent-1']?.balance).toBeCloseTo(888.8888888889);
+    expect(updated.agents['agent-1']?.balance).toBe(88_888);
     expect(updated.marketPools['Apple']?.commodityReserve).toBe(90);
   });
 
   test('dispatchWorldCommand routes AgentTrade commands through the world handler', () => {
     const projection = createWorldProjection({
-      agents: [agentState('agent-1', { balance: 1000 })],
+      agents: [agentState('agent-1', { balance: 100_000 })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
-      moneySupply: 1000,
+      moneySupply: 100_000,
     });
 
     const events = dispatchWorldCommand({
@@ -1730,9 +1730,9 @@ describe('agent trade command handling', () => {
   test('canonical trade activity commits exclusive simulation time before recording STM', () => {
     const projection = createWorldProjection({
       clock: { now: 7_000, tickDurationMs: 1_000 },
-      agents: [agentState('agent-1', { balance: 1000 })],
+      agents: [agentState('agent-1', { balance: 100_000 })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
     });
 
@@ -1782,11 +1782,11 @@ describe('agent trade command handling', () => {
 
   test('AgentTrade sell records effective price, spot movement, slippage, and invariant metadata', () => {
     const projection = createWorldProjection({
-      agents: [agentState('agent-1', { balance: 100, inventory: { Apple: 10 } })],
+      agents: [agentState('agent-1', { balance: 10_000, inventory: { Apple: 10 } })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
-      moneySupply: 1000,
+      moneySupply: 100_000,
     });
 
     const events = handleAgentTradeCommand({
@@ -1804,27 +1804,27 @@ describe('agent trade command handling', () => {
     if (events[0]?.type !== 'TradeExecuted') {
       throw new Error('expected first event to be TradeExecuted');
     }
-    expect(events[0].payload.currencyQuantity).toBeCloseTo(90.9090909091);
-    expect(events[0].payload.effectivePrice).toBeCloseTo(9.0909090909);
-    expect(events[0].payload.spotPriceBefore).toBeCloseTo(10);
-    expect(events[0].payload.spotPriceAfter).toBeCloseTo(8.2644628099);
-    expect(events[0].payload.slippageRatio).toBeCloseTo(-0.0909090909);
-    expect(events[0].payload.invariantBefore).toBeCloseTo(100000);
-    expect(events[0].payload.invariantAfter).toBeCloseTo(100000);
+    expect(events[0].payload.currencyQuantity).toBe(9_090);
+    expect(events[0].payload.effectivePrice).toBeCloseTo(909);
+    expect(events[0].payload.spotPriceBefore).toBeCloseTo(1_000);
+    expect(events[0].payload.spotPriceAfter).toBeCloseTo(826.4545454545);
+    expect(events[0].payload.slippageRatio).toBeCloseTo(-0.091);
+    expect(events[0].payload.invariantBefore).toBe(10_000_000);
+    expect(events[0].payload.invariantAfter).toBeGreaterThanOrEqual(10_000_000);
 
     const updated = events.reduce(applyWorldEvent, projection);
     expect(updated.agents['agent-1']?.inventory).toEqual({});
-    expect(updated.agents['agent-1']?.balance).toBeCloseTo(190.9090909091);
+    expect(updated.agents['agent-1']?.balance).toBe(19_090);
     expect(updated.marketPools['Apple']?.commodityReserve).toBe(110);
   });
 
   test('AgentTrade sell charges trade tax on the proceeds when a tax policy is present', () => {
     const projection = createWorldProjection({
-      agents: [agentState('agent-1', { balance: 100, inventory: { Apple: 10 } })],
+      agents: [agentState('agent-1', { balance: 10_000, inventory: { Apple: 10 } })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
-      moneySupply: 1000,
+      moneySupply: 100_000,
     });
 
     const events = handleAgentTradeCommand({
@@ -1855,26 +1855,26 @@ describe('agent trade command handling', () => {
       throw new Error('expected TradeTaxCharged event');
     }
     expect(taxEvent.payload.commodityName).toBe('Apple');
-    expect(taxEvent.payload.saleProceeds).toBeCloseTo(90.9090909091);
-    expect(taxEvent.payload.amount).toBeCloseTo(4.5454545455);
-    expect(taxEvent.payload.previousBalance).toBeCloseTo(190.9090909091);
-    expect(taxEvent.payload.nextBalance).toBeCloseTo(186.3636363636);
+    expect(taxEvent.payload.saleProceeds).toBe(9_090);
+    expect(taxEvent.payload.amount).toBe(454);
+    expect(taxEvent.payload.previousBalance).toBe(19_090);
+    expect(taxEvent.payload.nextBalance).toBe(18_636);
 
     const updated = events.reduce(applyWorldEvent, projection);
-    expect(updated.agents['agent-1']?.balance).toBeCloseTo(186.3636363636);
-    expect(updated.treasury).toBeCloseTo(4.5454545455);
+    expect(updated.agents['agent-1']?.balance).toBe(18_636);
+    expect(updated.treasury).toBe(454);
     // The tax itself is a transfer: the supply only moves by the AMM payout
     // (90.909…), exactly as an untaxed sell would.
-    expect(updated.moneySupply).toBeCloseTo(1090.9090909091);
+    expect(updated.moneySupply).toBe(109_090);
   });
 
   test('AgentTrade rejects insufficient balance on buy', () => {
     const projection = createWorldProjection({
       agents: [agentState('agent-1', { balance: 1 })],
       marketPools: [
-        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 1000 }),
+        createAmmPool({ commodity: 'Apple', commodityReserve: 100, currencyReserve: 100_000 }),
       ],
-      moneySupply: 1000,
+      moneySupply: 100_000,
     });
 
     const events = handleAgentTradeCommand({

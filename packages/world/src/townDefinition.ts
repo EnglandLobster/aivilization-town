@@ -41,7 +41,12 @@
  */
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import { assertCreditTerms, type CreditTerms } from '@aivilization/credit';
-import { assertEconomyTerms, type EconomyTerms } from '@aivilization/economy';
+import {
+  assertEconomyTerms,
+  MONEY_UNIT,
+  type EconomyTerms,
+  type MoneyUnit,
+} from '@aivilization/economy';
 import { assertEnterpriseTerms, type EnterpriseTerms } from '@aivilization/enterprise';
 import {
   assertPublicServiceProvisionForTown,
@@ -79,6 +84,12 @@ export type TownDefinition = {
   readonly version: typeof TOWN_DEFINITION_VERSION;
   /** A stable name for this definition; any change to its content is a new id. */
   readonly id: string;
+  /**
+   * `money-cents-v1`: every amount of money the definition carries (prices, wages, fees, budgets,
+   * reserves, balances, thresholds) is in whole or fractional cents (分), and so is every amount the
+   * town records. Yuan appear only where a person reads them (`human-units-v1`, the observatory).
+   */
+  readonly money: MoneyUnit;
   readonly economy: EconomyTerms;
   readonly enterprise: EnterpriseTerms;
   readonly credit: CreditTerms;
@@ -144,9 +155,9 @@ export type TownDefinition = {
    */
   readonly gen2?: Gen2Terms;
   /**
-   * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
-   * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
-   * name their own units (`economy.goods`).
+   * The name residents read money in (`元`), shown beside amounts converted from cents. Absent (v0
+   * and every definition before it): money is shown without a unit, as before. Goods name their own
+   * units (`economy.goods`).
    */
   readonly currencyUnit?: string;
 };
@@ -194,6 +205,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
   if (typeof definition !== 'object' || definition === null) fail('shape');
   if (definition.version !== TOWN_DEFINITION_VERSION) fail(`version:${String(definition.version)}`);
   if (typeof definition.id !== 'string' || definition.id.trim() === '') fail('id');
+  if (definition.money !== MONEY_UNIT) fail(`money:${String(definition.money)}`);
   if (definition.currencyUnit !== undefined && !displayUnit(definition.currencyUnit))
     fail('currency-unit');
   const part = (name: string, assert: () => void) => {

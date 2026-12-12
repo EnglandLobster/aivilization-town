@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 import { initialOccupationNames, type OccupationCatalog } from './occupation-catalog';
 import {
   assertPublicServiceProvisionForTown,
@@ -26,10 +27,10 @@ import {
  */
 export const PUBLIC_SERVICES_POLICY = {
   version: 'public-services-v1',
-  /** Highest hourly wage of a public occupation: about 1.8x the highest founding wage (CEO, 282.9). */
-  maxWagePerHour: 500,
-  /** Highest care fee per hour of treatment: 10x the founding fee (20). */
-  maxCareFeePerHour: 200,
+  /** Highest hourly wage of a public occupation (cents): about 1.8x the highest founding wage. */
+  maxWagePerHour: 50_000,
+  /** Highest care fee per hour of treatment (cents): 10x the founding fee. */
+  maxCareFeePerHour: 20_000,
   /** Most care admissions in one hour across the town. */
   maxCareCapacityPerHour: 10_000,
   /** Care admissions are counted per hour, on the founding instant's hourly grid. */
@@ -139,9 +140,9 @@ const exact = (o: unknown, keys: readonly string[]) =>
   !Array.isArray(o) &&
   Object.keys(o).length === keys.length &&
   keys.every((k) => Object.hasOwn(o, k));
-const micros = (n: number) => Number.isSafeInteger(n) && n >= 0;
-/** Counters keep whole micros, so sums of many settlements stay exact decimals. */
-const toMicros = (n: number) => Math.round(n * 1_000_000) / 1_000_000;
+const cents = (n: number) => Number.isSafeInteger(n) && n >= 0;
+/** Counters keep whole cents, so sums of many settlements stay exact decimals. */
+const toCents = (n: number) => roundCents(n);
 
 /**
  * Shape and bounds of terms, without the town's catalogs: what event appliers check, so a recorded
@@ -224,7 +225,7 @@ export function foundingPublicServicesTerms(input: {
       ]),
     ),
     care: {
-      feePerHour: toMicros(input.treatmentCostPerSecond * 3600),
+      feePerHour: toCents(input.treatmentCostPerSecond * 3600),
       publicShare: input.founding.care.publicShare,
       capacityPerHour: Math.min(
         input.founding.care.capacityPerSettlementHour * input.settlements,
@@ -322,32 +323,32 @@ export function applyPublicServicesChange(
 }
 
 /**
- * Who pays a public share, in integer micros: the named account first, then the treasury; the
+ * Who pays a public share, in integer cents: the named account first, then the treasury; the
  * rest is unpaid (the user pays it, or it is not paid at all). Never more than either holds.
  * Other packages (infrastructure operating costs) call this with the infrastructure account.
  */
 export function publicFundsSplit(input: {
-  readonly amountMicros: number;
-  readonly accountMicros: number;
-  readonly treasuryMicros: number;
+  readonly amountCents: number;
+  readonly accountCents: number;
+  readonly treasuryCents: number;
 }): {
-  readonly accountMicros: number;
-  readonly treasuryMicros: number;
-  readonly unpaidMicros: number;
+  readonly accountCents: number;
+  readonly treasuryCents: number;
+  readonly unpaidCents: number;
 } {
-  if (![input.amountMicros, input.accountMicros, input.treasuryMicros].every(micros))
+  if (![input.amountCents, input.accountCents, input.treasuryCents].every(cents))
     throw Error('invalid-public-funds-split');
-  const account = Math.min(input.amountMicros, input.accountMicros);
-  const treasury = Math.min(input.amountMicros - account, input.treasuryMicros);
+  const account = Math.min(input.amountCents, input.accountCents);
+  const treasury = Math.min(input.amountCents - account, input.treasuryCents);
   return {
-    accountMicros: account,
-    treasuryMicros: treasury,
-    unpaidMicros: input.amountMicros - account - treasury,
+    accountCents: account,
+    treasuryCents: treasury,
+    unpaidCents: input.amountCents - account - treasury,
   };
 }
-/** Whole micros a public balance can pay now (never rounded up). */
-export const spendableMicros = (balance: number | undefined) =>
-  Math.max(0, Math.floor((balance ?? 0) * 1_000_000));
+/** Whole cents a public balance can pay now (never rounded up). */
+export const spendableCents = (balance: number | undefined) =>
+  Math.max(0, Math.floor(balance ?? 0));
 
 /** Adds spending to the counters; amounts in money units, zero ignored. */
 export function recordPublicSpending(
@@ -365,7 +366,7 @@ export function recordPublicSpending(
     const byUse = spending[p.payer] ?? {};
     spending = {
       ...spending,
-      [p.payer]: { ...byUse, [p.use]: toMicros((byUse[p.use] ?? 0) + p.amount) },
+      [p.payer]: { ...byUse, [p.use]: toCents((byUse[p.use] ?? 0) + p.amount) },
     };
   }
   return spending === s.spending ? s : { ...s, spending };
@@ -384,11 +385,11 @@ export type PublicCareQuote = {
   readonly durationSeconds: number;
   readonly feePerHour: number;
   readonly publicShare: number;
-  readonly totalMicros: number;
+  readonly totalCents: number;
   /** Paid by the healthcare account, then the treasury, then the patient. */
-  readonly accountMicros: number;
-  readonly treasuryMicros: number;
-  readonly residentMicros: number;
+  readonly accountCents: number;
+  readonly treasuryCents: number;
+  readonly residentCents: number;
   /** The admissions window after this admission. */
   readonly window: { readonly startsAt: number; readonly admitted: number };
   /** public-service-provision-v1: present only when the town's own staff supplied this admission. */
@@ -407,9 +408,9 @@ export function decidePublicCare(input: {
   readonly state: PublicServicesState;
   readonly at: number;
   readonly durationSeconds: number;
-  readonly healthcareMicros: number;
-  readonly treasuryMicros: number;
-  readonly patientMicros: number;
+  readonly healthcareCents: number;
+  readonly treasuryCents: number;
+  readonly patientCents: number;
   /**
    * On-duty staff for the town's staffed healthcare post at the patient's place; only supplied by
    * the world when provision is on and the patient is at such a place.
@@ -423,15 +424,15 @@ export function decidePublicCare(input: {
   const window = careWindowAt(s, input.at);
   if (window.admitted >= t.capacityPerHour)
     return { accepted: false, reason: 'public-care-capacity-full' };
-  const totalMicros = Math.round((t.feePerHour * input.durationSeconds * 1_000_000) / 3600);
+  const totalCents = roundCents((t.feePerHour * input.durationSeconds) / 3600);
   // public-service-provision-v1: a staffed town clinic serves the patient itself until its staffed
   // capacity for the hour is used; beyond it, or with nobody on duty, care falls back to outside.
   if (s.provision && input.staffing && input.staffing.onDutyStaff > 0) {
     const sw = staffedCareWindowAt(s, input.at),
       cap = postForService(s.provision.policy, 'healthcare').perStaff * input.staffing.onDutyStaff;
     if (sw.staffedAdmitted < cap) {
-      const residentMicros = Math.max(0, totalMicros - Math.round(totalMicros * t.publicShare));
-      if (residentMicros > input.patientMicros)
+      const residentCents = Math.max(0, totalCents - Math.round(totalCents * t.publicShare));
+      if (residentCents > input.patientCents)
         return { accepted: false, reason: 'public-care-patient-share-unaffordable' };
       return {
         accepted: true,
@@ -441,10 +442,10 @@ export function decidePublicCare(input: {
           durationSeconds: input.durationSeconds,
           feePerHour: t.feePerHour,
           publicShare: t.publicShare,
-          totalMicros,
-          accountMicros: 0,
-          treasuryMicros: 0,
-          residentMicros,
+          totalCents,
+          accountCents: 0,
+          treasuryCents: 0,
+          residentCents,
           provider: 'public-staffed',
           staffedWindow: { startsAt: sw.startsAt, staffedAdmitted: sw.staffedAdmitted + 1 },
           window: { startsAt: window.startsAt, admitted: window.admitted + 1 },
@@ -453,12 +454,12 @@ export function decidePublicCare(input: {
     }
   }
   const split = publicFundsSplit({
-    amountMicros: Math.min(totalMicros, Math.round(totalMicros * t.publicShare)),
-    accountMicros: input.healthcareMicros,
-    treasuryMicros: input.treasuryMicros,
+    amountCents: Math.min(totalCents, Math.round(totalCents * t.publicShare)),
+    accountCents: input.healthcareCents,
+    treasuryCents: input.treasuryCents,
   });
-  const residentMicros = totalMicros - split.accountMicros - split.treasuryMicros;
-  if (residentMicros > input.patientMicros)
+  const residentCents = totalCents - split.accountCents - split.treasuryCents;
+  if (residentCents > input.patientCents)
     return { accepted: false, reason: 'public-care-patient-share-unaffordable' };
   return {
     accepted: true,
@@ -468,10 +469,10 @@ export function decidePublicCare(input: {
       durationSeconds: input.durationSeconds,
       feePerHour: t.feePerHour,
       publicShare: t.publicShare,
-      totalMicros,
-      accountMicros: split.accountMicros,
-      treasuryMicros: split.treasuryMicros,
-      residentMicros,
+      totalCents,
+      accountCents: split.accountCents,
+      treasuryCents: split.treasuryCents,
+      residentCents,
       window: { startsAt: window.startsAt, admitted: window.admitted + 1 },
     },
   };
@@ -481,7 +482,7 @@ export function applyPublicCare(s: PublicServicesState, q: PublicCareQuote): Pub
     if (!s.provision || !q.staffedWindow) throw Error('invalid-public-service-provision');
     const current = s.provision;
     const next = recordProvisionService(current, 'healthcare', {
-      revenue: q.residentMicros / 1_000_000,
+      revenue: q.residentCents,
       kind: 'staffed',
     });
     return {
@@ -492,8 +493,8 @@ export function applyPublicCare(s: PublicServicesState, q: PublicCareQuote): Pub
   }
   const applied = {
     ...recordPublicSpending(s, [
-      { payer: 'healthcare', use: 'care', amount: q.accountMicros / 1_000_000 },
-      { payer: 'treasury', use: 'care', amount: q.treasuryMicros / 1_000_000 },
+      { payer: 'healthcare', use: 'care', amount: q.accountCents },
+      { payer: 'treasury', use: 'care', amount: q.treasuryCents },
     ]),
     careWindow: { ...q.window },
   };
@@ -507,17 +508,17 @@ export function applyPublicCare(s: PublicServicesState, q: PublicCareQuote): Pub
 /** Public wages settled: gross paid from `payer` (the treasury, or a service account) and gross lapsed. */
 export function applyPublicWages(
   s: PublicServicesState,
-  paidMicros: number,
-  lapsedMicros: number,
+  paidCents: number,
+  lapsedCents: number,
   payer: PublicServicePayer = 'treasury',
 ): PublicServicesState {
-  if (!micros(paidMicros) || !micros(lapsedMicros)) throw Error('invalid-public-wages');
-  if (!paidMicros && !lapsedMicros) return s;
+  if (!cents(paidCents) || !cents(lapsedCents)) throw Error('invalid-public-wages');
+  if (!paidCents && !lapsedCents) return s;
   return {
-    ...recordPublicSpending(s, [{ payer, use: 'wages', amount: paidMicros / 1_000_000 }]),
+    ...recordPublicSpending(s, [{ payer, use: 'wages', amount: paidCents }]),
     wages: {
-      paid: toMicros(s.wages.paid + paidMicros / 1_000_000),
-      lapsed: toMicros(s.wages.lapsed + lapsedMicros / 1_000_000),
+      paid: s.wages.paid + paidCents,
+      lapsed: s.wages.lapsed + lapsedCents,
     },
   };
 }

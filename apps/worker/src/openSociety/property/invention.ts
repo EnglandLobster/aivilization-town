@@ -29,7 +29,6 @@ import {
   actsFor,
   compositeContextOf,
   factsCommit,
-  holdsOffice,
   idFrom,
   isAmount,
   isCount,

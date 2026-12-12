@@ -27,7 +27,6 @@ import {
   balancedTransaction,
   propertyPartyAccount,
   propertyPartyBalance,
-  round2,
   TREASURY_ACCOUNT,
   w3Accepted,
   w3Refused,

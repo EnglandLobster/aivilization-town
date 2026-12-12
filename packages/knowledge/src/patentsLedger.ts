@@ -62,9 +62,6 @@ const refuse = <T>(reason: string): PatentDecision<T> => ({ accepted: false, rea
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 
-const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** A patent filing: the registrant asks, pays the fee and publishes the full specification. */

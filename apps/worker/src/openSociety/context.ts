@@ -466,14 +466,14 @@ export function buildOpenResidentContext(
     previousHandoffTruncated: (lastTurn?.summary.length ?? 0) > delivery.handoffChars,
     // public-registries-v1: the signposts replace the static directory of city apps.
     ...(state.publicRegistries ? { signposts: publicSignposts(state, actorId) } : {}),
-    ...(state.cityApps === undefined || state.publicRegistries
+    ...(state.cityChannels === undefined || state.publicRegistries
       ? {}
       : {
           publicServices: {
-            version: state.cityApps.version,
-            index: state.cityApps.index,
-            apps: state.cityApps.apps.slice(0, 6),
-            total: state.cityApps.apps.length,
+            version: state.cityChannels.version,
+            index: state.cityChannels.index,
+            apps: state.cityChannels.apps.slice(0, 6),
+            total: state.cityChannels.apps.length,
             readWith: 'files.read',
             browsePostsWith: 'files.index',
             note: 'Entries point to original documents. No automatic summaries, ratings or consensus. Use is optional.',

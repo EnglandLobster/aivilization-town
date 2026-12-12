@@ -75,7 +75,7 @@ export function adminSummary(runtime: OpenSocietyRuntime) {
     revision: state.revision,
     moneySupply: state.world.moneySupply,
     provenance: runtime.manifest.provenance,
-    cityApps: state.cityApps ?? null,
+    cityChannels: state.cityChannels ?? null,
     counts: {
       commits: runtime.journal.commitCount,
       residents: residentIds(state).length,

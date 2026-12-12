@@ -17,7 +17,7 @@ import { GEN2_AFFORDANCE_PROVIDERS, GEN2_APPS } from './providers';
 export const AFFORDANCE_TOOLS: readonly OpenToolDefinition[] = [
   tool(
     'affordances.look',
-    'Look around: where you are, the actions on offer here with their prices and handles, and what waits for your answer. With app: one city app instead of this place (市集, 银行). more lists every action.',
+    'Look around: where you are, the actions on offer here with their prices and handles, and what waits for your answer. With app: one city app instead of this place (市集, 银行, 职场, 政务, 外地, 组织). more lists every action.',
     false,
     { app: choice([...GEN2_APPS]), more: { type: 'boolean' } },
     [],

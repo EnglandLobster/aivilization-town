@@ -19,7 +19,7 @@ export function residentReport(runtime: OpenSocietyRuntime) {
     simulationId: runtime.manifest.simulationId,
     simulationTime: state.world.clock.now,
     revision: state.revision,
-    cityApps: state.cityApps ?? null,
+    cityChannels: state.cityChannels ?? null,
     communication: state.communication ?? null,
     collaboration: state.collaboration ?? null,
     commerce: state.world.residentCommerce ?? null,

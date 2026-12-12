@@ -23,6 +23,8 @@ export type Decision<T = object> =
 
 const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 const cents = (value: number) => Number.isSafeInteger(value) && value > 0;
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = (value: string, max: number) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 
@@ -48,6 +50,11 @@ export function legProblem(
     }
     if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
+    if (leg.kind === 'habit') {
+      if (!isRecord(leg.spec) || typeof leg.spec.kind !== 'string') return `${at_}:habit-spec`;
+      if (!isText(leg.summary, 400)) return `${at_}:habit-summary`;
+      continue;
+    }
     if (leg.kind === 'pledge') {
       const a = leg.asset;
       if (a.kind === 'goods') {
@@ -184,7 +191,7 @@ export function respondToAgreement(input: {
   const immediate: AgreementLeg[] = [];
   const created: Obligation[] = [];
   agreement.legs.forEach((leg, index) => {
-    if (leg.kind === 'pledge') {
+    if (leg.kind === 'pledge' || leg.kind === 'habit') {
       immediate.push(leg);
       return;
     }

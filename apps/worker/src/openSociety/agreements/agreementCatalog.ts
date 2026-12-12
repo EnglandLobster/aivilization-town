@@ -13,7 +13,7 @@ const legItems = {
   maxItems: 8,
   items: { type: 'object' as const },
   description:
-    'Without a template: each leg {kind: pay|deliver|deed|pledge, from: me|them, amount (元), commodity, quantity, text, property, due (a town time; absent: settles on acceptance)}. A pay or deliver leg without due happens at once when they accept; with due it becomes an obligation. A pledge (commodity + quantity, or a property) secures what the same side owes later: after a default the other side may take it.',
+    'Without a template: each leg {kind: pay|deliver|deed|pledge, from: me|them, amount (元), commodity, quantity, text, property, due (a town time; absent: settles on acceptance)}. A pay or deliver leg without due happens at once when they accept; with due it becomes an obligation. A pledge (commodity + quantity, or a property) secures what the same side owes later: after a default the other side may take it. A habit leg {kind: habit, from: them, habit: {the habits.set fields}, text} becomes their own habit when they accept (a shift you propose to an employee).',
 };
 
 export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [

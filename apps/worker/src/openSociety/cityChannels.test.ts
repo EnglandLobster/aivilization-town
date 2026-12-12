@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { CITY_APPS, CITY_SERVICES_AUTHOR } from '@aivilization/content';
+import { CITY_CHANNELS, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { createOpenSocietyManifest } from './manifest';
 import type { OpenSocietyManifest } from './types';
 import { createTownManifest } from './runProfile';
@@ -22,10 +22,10 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function setup(cityApps = true) {
+function setup(cityChannels = true) {
   const root = mkdtempSync(join(tmpdir(), 'city-apps-'));
   roots.push(root);
-  const manifest = createOpenSocietyManifest({ count: 2, cityApps });
+  const manifest = createOpenSocietyManifest({ count: 2, cityChannels });
   const runtime = new OpenSocietyRuntime(root, manifest);
   runtimes.push(runtime);
   const a = manifest.residents[0]!.id,
@@ -39,7 +39,7 @@ function setup(cityApps = true) {
 }
 test('new towns install six apps once; context provides only bounded entry points', () => {
   const { runtime, manifest, a, call } = setup();
-  expect(runtime.state.cityApps?.apps).toHaveLength(6);
+  expect(runtime.state.cityChannels?.apps).toHaveLength(6);
   expect(Object.values(runtime.state.information.spaces)).toHaveLength(8);
   expect(Object.values(runtime.state.information.documents)).toHaveLength(15);
   expect(
@@ -55,7 +55,7 @@ test('new towns install six apps once; context provides only bounded entry point
     ok: true,
     data: { authorId: CITY_SERVICES_AUTHOR },
   });
-  for (const app of CITY_APPS)
+  for (const app of CITY_CHANNELS)
     for (const channel of app.channels) {
       expect(call('files.read', { spaceId: channel.spaceId, path: 'README.md' }).ok).toBe(true);
       expect(call('files.read', { spaceId: channel.spaceId, path: 'TEMPLATE.md' }).ok).toBe(true);
@@ -764,9 +764,9 @@ test('the review facade writes and reads the one shared record through T3 ports'
 test('city app signposts merge into the life inbox only where city-apps-v2 runs', () => {
   const enabled = ledgerTown(ledgerManifest('signposts-on'));
   const inbox = residentLifeInbox(enabled.runtime.state, enabled.a, 6) as unknown as {
-    cityApps?: { signposts: { app: string; count: number }[] };
+    cityChannels?: { signposts: { app: string; count: number }[] };
   };
-  expect(inbox.cityApps?.signposts.map((line) => line.app)).toEqual([
+  expect(inbox.cityChannels?.signposts.map((line) => line.app)).toEqual([
     'market',
     'reviews',
     'work',
@@ -777,5 +777,5 @@ test('city app signposts merge into the life inbox only where city-apps-v2 runs'
   const disabled = ledgerTown(
     createTownManifest({ profile: 'town-v2', count: 3, seed: 'signposts-off' }),
   );
-  expect(residentLifeInbox(disabled.runtime.state, disabled.a, 6)).not.toHaveProperty('cityApps');
+  expect(residentLifeInbox(disabled.runtime.state, disabled.a, 6)).not.toHaveProperty('cityChannels');
 });

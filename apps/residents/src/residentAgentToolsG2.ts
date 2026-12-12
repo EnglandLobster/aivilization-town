@@ -29,8 +29,8 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
   {
     name: 'look',
     description:
-      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集, 银行).',
-    parameters: obj({ app: { type: 'string', enum: ['市集', '银行'] }, more: { type: 'boolean' } }),
+      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms).',
+    parameters: obj({ app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] }, more: { type: 'boolean' } }),
   },
   {
     name: 'do',
@@ -42,7 +42,7 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
         quantity: s('e.g. 2', 20),
         amount: s('e.g. 500 元', 20),
         maxPrice: s('e.g. 15 元', 20),
-        app: { type: 'string', enum: ['市集', '银行'] },
+        app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] },
       },
       ['handle'],
     ),

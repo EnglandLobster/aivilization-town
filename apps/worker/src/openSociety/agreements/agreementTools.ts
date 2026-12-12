@@ -103,6 +103,14 @@ function writtenLeg(
       throw new ToolRefusal(`${at}:a-deed-needs-text-and-due`);
     return { kind: 'deed', from, to, text: raw.text, due };
   }
+  if (raw.kind === 'habit') {
+    if (!isRecord(raw.habit) || typeof raw.habit.kind !== 'string')
+      throw new ToolRefusal(`${at}:a-habit-leg-names-the-habit`, {
+        example: { kind: 'commute-work', occupationName: '帮厨', placeId: 'noodle-shop', leaveAt: '08:00', workUntil: '14:00' },
+      });
+    const summary = typeof raw.text === 'string' && raw.text.trim() !== '' ? raw.text.trim() : `习惯 ${raw.habit.kind}`;
+    return { kind: 'habit', from, to, spec: raw.habit, summary };
+  }
   if (raw.kind === 'pledge') {
     if (typeof raw.property === 'string' && raw.property.trim() !== '')
       return { kind: 'pledge', from, to, asset: { kind: 'property', propertyId: raw.property.trim() } };

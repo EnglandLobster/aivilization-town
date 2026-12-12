@@ -349,7 +349,7 @@ export type OpenSocietyState = {
   readonly coordination?: CoordinationState;
   readonly collaboration?: CollaborationState;
   readonly communication?: CommunicationState;
-  readonly cityApps?: CityAppDirectory;
+  readonly cityChannels?: CityChannelDirectory;
   /** public-registries-v1; derived from committed facts at each commit (see recordPublicFacts). */
   readonly publicRegistries?: PublicRegistriesState;
   /** town-archive-v1; derived from committed facts at each commit (see recordArchiveFacts). */
@@ -419,7 +419,7 @@ export type OpenSocietyEffects = {
   readonly coordinationEvents?: readonly CoordinationEvent[];
   readonly collaborationEvents?: readonly CollaborationEvent[];
   readonly communicationEvents?: readonly CommunicationEvent[];
-  readonly cityApps?: CityAppDirectory;
+  readonly cityChannels?: CityChannelDirectory;
   readonly worldEvents?: readonly WorldEvent[];
   readonly informationEvents?: readonly InformationEvent[];
   /** household-registry-v1: partnership, kin and agreement facts; absent when households are off. */
@@ -456,7 +456,7 @@ export type FeatureConsent = {
   readonly termsDigest: string;
   readonly at: number;
 };
-export type CityAppDirectory = {
+export type CityChannelDirectory = {
   readonly version: string;
   readonly index: { readonly spaceId: string; readonly path: string };
   readonly apps: readonly {

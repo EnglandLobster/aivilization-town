@@ -113,7 +113,7 @@ export const INTERDEPENDENT_ECONOMY = {
 } as const;
 /** Everything a current town has. Optional features need a reviewed change here, never implicit enabling. */
 export const TOWN_FEATURES = {
-  cityApps: true,
+  cityChannels: true,
   life: true,
   continuity: true,
   societyKernel: true,

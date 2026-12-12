@@ -104,7 +104,7 @@ function perPacket(state: OpenSocietyState, effects: OpenSocietyEffects): OpenSo
       [ref.family]: [effects[ref.family]![ref.index]!],
     });
   return applyOpenSocietyEffects(working, {
-    ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
+    ...(effects.cityChannels === undefined ? {} : { cityChannels: effects.cityChannels }),
     ...(effects.householdEvents ? { householdEvents: effects.householdEvents } : {}),
     ...(effects.experiences ? { experiences: effects.experiences } : {}),
     ...(effects.residents ? { residents: effects.residents } : {}),

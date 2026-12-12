@@ -3,7 +3,7 @@
  *
  * One index over the two block tables (`banking/cityViews.ts`, `metro/cityViews.ts`), filtered by
  * the town's enabled W4 keys. Both tables are empty in Wave 0, so every town reads exactly what it
- * read before. `cityApps.ts` re-exports `w4CityViewsFor` (its one W4 line); this file does not
+ * read before. `cityChannels.ts` re-exports `w4CityViewsFor` (its one W4 line); this file does not
  * change during W4.
  */
 import type { OpenSocietyManifest } from './types';

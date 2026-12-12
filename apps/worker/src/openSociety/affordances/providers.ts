@@ -3,7 +3,9 @@
  * the resident can do here and now (or remotely in an app), with today's price; the world still
  * decides every call. Order is physical (newest counter first, then the resident's own things).
  */
+import { getSpotPrice, outsideQuote } from '@aivilization/economy';
 import { readW4BankingState } from '@aivilization/world';
+import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
 import { yuanText, centsOfYuan } from '../units/humanUnits';
 import {
@@ -201,10 +203,220 @@ const market: AffordanceProvider = {
   },
 };
 
+/** Where the resident's own job is, when they are not there: one step to go to work. */
+const workplace: AffordanceProvider = {
+  id: 'workplace',
+  here: (c) => {
+    const agent = c.state.world.agents[c.actorId];
+    if (agent === undefined || agent.job === null) return [];
+    const employer = Object.values(c.state.world.enterprises)
+      .filter((e) => e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(c.actorId))
+      .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
+    const placeId = employer === undefined ? undefined : enterprisePlace(c, employer.enterpriseId);
+    if (placeId === undefined || placeId === placeOf(c)) return [];
+    return [
+      {
+        identity: ['go-to-work', placeId],
+        snapshot: [],
+        label: `去 ${c.state.world.locations[placeId]?.name ?? placeId} 上班（${employer!.name}）`,
+        call: () => ({ name: 'world.move', arguments: { targetLocationId: placeId } }),
+      },
+    ];
+  },
+};
+
+/** A firm's own place: where the town's opening sited it. */
+function enterprisePlace(c: AffordanceContext, enterpriseId: string): string | undefined {
+  const definition = c.manifest.townDefinition;
+  if (definition === undefined) return undefined;
+  return countyOpeningOfDefinition(definition)?.enterprises.find((e) => e.id === enterpriseId)
+    ?.placeId;
+}
+
+/** The jobs app: firms hiring now and the public posts open this cycle. */
+const jobs: AffordanceProvider = {
+  id: 'jobs',
+  apps: {
+    职场: (c) => {
+      const out: Affordance[] = [];
+      for (const e of Object.values(c.state.world.enterprises).sort((a, b) =>
+        a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+      )) {
+        const posting = e.jobPosting;
+        if (e.status !== 'active' || posting === undefined) continue;
+        if ((e.employeeAgentIds as readonly string[]).includes(c.actorId)) continue;
+        if (posting.openSlots <= e.employeeAgentIds.length) continue;
+        out.push({
+          identity: ['join', e.enterpriseId],
+          snapshot: [posting.wageOffer, posting.openSlots],
+          unitPriceCents: centsOfYuan(posting.wageOffer),
+          label: `应聘 ${e.name} 的${e.occupationName}，工钱 ${yuanText(centsOfYuan(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人）`,
+          call: () => ({
+            name: 'world.join_enterprise',
+            arguments: { enterpriseId: e.enterpriseId },
+          }),
+        });
+      }
+      const agent = c.state.world.agents[c.actorId];
+      const employment = c.state.world.publicEmployment;
+      if (employment !== undefined && agent !== undefined && agent.job === null) {
+        const latest = employment.revisions[employment.revisions.length - 1];
+        for (const occupation of latest?.terms.occupations ?? [])
+          out.push({
+            identity: ['public-post', occupation.occupationName],
+            snapshot: [latest!.revision],
+            label: `申请公岗：${occupation.occupationName}（按学历和名额录取）`,
+            call: () => ({
+              name: 'world.apply_job',
+              arguments: { occupationName: occupation.occupationName },
+            }),
+          });
+      }
+      return out;
+    },
+  },
+};
+
+/** The government app: open public votes and elections (in-person acts are on place menus). */
+const government: AffordanceProvider = {
+  id: 'government',
+  apps: {
+    政务: (c) => {
+      const authority = c.state.world.publicGovernance?.authority;
+      if (authority === undefined) return [];
+      const now = c.state.world.clock.now;
+      const out: Affordance[] = [];
+      for (const p of Object.values(authority.proposals).sort((a, b) => a.createdAt - b.createdAt)) {
+        if (p.status !== 'voting' || p.closesAt <= now || p.votes[c.actorId] !== undefined) continue;
+        for (const choice of ['yes', 'no'] as const)
+          out.push({
+            identity: ['vote', p.id, choice],
+            snapshot: [p.revision],
+            label: `对提案「${p.text.length > 30 ? `${p.text.slice(0, 29)}…` : p.text}」投${choice === 'yes' ? '赞成' : '反对'}票`,
+            call: () => ({
+              name: 'governance.vote',
+              arguments: { id: p.id, expectedRevision: p.revision, choice },
+            }),
+          });
+      }
+      for (const seat of Object.values(authority.offices?.seats ?? {}).sort((a, b) =>
+        a.officeId.localeCompare(b.officeId, 'en'),
+      )) {
+        if (seat.electionClosesAt <= now) continue;
+        for (const candidateId of Object.keys(seat.candidates).sort()) {
+          if (seat.ballots[c.actorId]?.candidateId === candidateId) continue;
+          out.push({
+            identity: ['elect', seat.officeId, candidateId],
+            snapshot: [seat.revision],
+            label: `选 ${nameOf(c, candidateId)} 当${seat.officeId}`,
+            call: () => ({
+              name: 'governance.elect',
+              arguments: { office: seat.officeId, candidate: candidateId },
+            }),
+          });
+        }
+      }
+      return out;
+    },
+  },
+};
+
+/** The outside market: buy from or sell to the world beyond the town at its posted price. */
+const outside: AffordanceProvider = {
+  id: 'outside-market',
+  apps: {
+    外地: (c) => {
+      const trader = c.state.world.outsideTrader;
+      if (trader === undefined) return [];
+      const agent = c.state.world.agents[c.actorId];
+      const out: Affordance[] = [];
+      for (const pool of Object.values(c.state.world.marketPools)
+        .filter((entry) => entry.regionId === undefined)
+        .sort((a, b) => a.commodity.localeCompare(b.commodity, 'zh'))) {
+        if (!(getSpotPrice(pool) > 0)) continue;
+        const q = outsideQuote(pool, trader.policy);
+        const ask = centsOfYuan(q.ask);
+        const bid = centsOfYuan(q.bid);
+        out.push({
+          identity: ['outside-buy', pool.commodity],
+          snapshot: [ask],
+          unitPriceCents: ask,
+          label: `从外地买 ${pool.commodity}，每份约 ${yuanText(ask)}`,
+          needs: 'quantity',
+          call: ({ quantity }) => ({
+            name: 'world.trade',
+            arguments: {
+              commodityName: pool.commodity,
+              quantity,
+              side: 'buy',
+              maxCurrencyIn: Math.ceil(ask * quantity * 1.02) / 100,
+            },
+          }),
+        });
+        const have = agent?.inventory[pool.commodity] ?? 0;
+        if (have > 0)
+          out.push({
+            identity: ['outside-sell', pool.commodity],
+            snapshot: [bid],
+            unitPriceCents: bid,
+            label: `卖给外地 ${pool.commodity}（你有 ${have}），每份约 ${yuanText(bid)}`,
+            needs: 'quantity',
+            call: ({ quantity }) => ({
+              name: 'world.trade',
+              arguments: {
+                commodityName: pool.commodity,
+                quantity,
+                side: 'sell',
+                minCurrencyOut: Math.floor(bid * quantity * 0.98) / 100,
+              },
+            }),
+          });
+      }
+      return out;
+    },
+  },
+};
+
+/** The organisation app: the firms the resident runs (hiring) and the collectives they belong to. */
+const organisation: AffordanceProvider = {
+  id: 'organisation',
+  apps: {
+    组织: (c) => {
+      const out: Affordance[] = [];
+      for (const e of Object.values(c.state.world.enterprises).sort((a, b) =>
+        a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+      )) {
+        if (e.status !== 'active' || e.ownerAgentId !== c.actorId) continue;
+        const slots = Math.max(e.employeeAgentIds.length + 1, e.jobPosting?.openSlots ?? 0);
+        out.push({
+          identity: ['hire', e.enterpriseId],
+          snapshot: [e.jobPosting?.wageOffer ?? 0, e.jobPosting?.openSlots ?? 0],
+          label: `${e.name} 招一个${e.occupationName}（写工钱，元）`,
+          needs: 'amount',
+          call: ({ amountCents }) => ({
+            name: 'world.post_job',
+            arguments: { enterpriseId: e.enterpriseId, wageOffer: amountCents / 100, openSlots: slots },
+          }),
+        });
+      }
+      return out;
+    },
+  },
+};
+
 export const GEN2_AFFORDANCE_PROVIDERS: readonly AffordanceProvider[] = [
   counters,
   body,
+  workplace,
   banking,
   market,
+  jobs,
+  government,
+  outside,
+  organisation,
 ];
-export const GEN2_APPS = ['市集', '银行'] as const;
+/**
+ * The apps of a generation-2 town: remote places, one provider each. In-person acts (going,
+ * working, studying, seeing a doctor, riding) are on place menus only, never in an app.
+ */
+export const GEN2_APPS = ['市集', '银行', '职场', '政务', '外地', '组织'] as const;

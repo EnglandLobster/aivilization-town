@@ -23,6 +23,13 @@ export type TemplateShape = {
       }
     | { readonly kind: 'deed'; readonly from: Side; readonly text: string; readonly due: string }
     | {
+        readonly kind: 'habit';
+        readonly from: Side;
+        /** The habit's fields; a `$name` value is a template parameter. */
+        readonly spec: Readonly<Record<string, string | number | boolean>>;
+        readonly summary: string;
+      }
+    | {
         readonly kind: 'pledge';
         readonly from: Side;
         /** Goods: a commodity and a quantity; or a property. */
@@ -69,6 +76,20 @@ export function instantiateTemplate(
           commodity: str(leg.commodity),
           quantity: num(leg.quantity),
           ...due(leg.due),
+        };
+      if (leg.kind === 'habit')
+        return {
+          kind: 'habit',
+          ...side(leg.from),
+          spec: Object.fromEntries(
+            Object.entries(leg.spec).map(([key, v]) => [
+              key,
+              typeof v === 'string' && v.startsWith('$') ? value(v) : v,
+            ]),
+          ),
+          summary: leg.summary.replace(/\$([a-zA-Z][a-zA-Z0-9]*)/gu, (_, name: string) =>
+            String(values[name] ?? `$${name}`),
+          ),
         };
       if (leg.kind === 'pledge')
         return {

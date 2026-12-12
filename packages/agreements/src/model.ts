@@ -54,6 +54,19 @@ export type AgreementLeg =
     }
   | {
       /**
+       * A habit the `from` party takes on for the other (a shift a manager proposes and an
+       * employee accepts, a delivery round): on acceptance it is written as the keeper's own
+       * habit, which their body then runs within its written terms. `spec` is the habit as the
+       * keeper would write it (`habits.set` arguments).
+       */
+      readonly kind: 'habit';
+      readonly from: string;
+      readonly to: string;
+      readonly spec: Readonly<Record<string, unknown>>;
+      readonly summary: string;
+    }
+  | {
+      /**
        * An institution's own two-party act (a lease, a land grant, a licence …), performed on
        * acceptance by the institution's handler with the proposer's arguments. The counterparty's
        * acceptance of this agreement is their consent to exactly these arguments.

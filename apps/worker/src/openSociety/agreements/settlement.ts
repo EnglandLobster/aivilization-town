@@ -26,6 +26,7 @@ import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
 import { yuanOfCents } from '../units/humanUnits';
 import { dispatchOpenWorldCommand } from '../worldTools';
+import { executeRoutineTool } from '../routines/routineTools';
 
 export type SettlementPorts = {
   readonly policies: WorldCommandPolicies;
@@ -127,7 +128,9 @@ const legText = (leg: AgreementLeg) =>
       ? `deliver ${leg.quantity} ${leg.commodity}`
       : leg.kind === 'act'
         ? leg.summary
-        : leg.kind === 'pledge'
+        : leg.kind === 'habit'
+          ? leg.summary
+          : leg.kind === 'pledge'
           ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
           : leg.text;
 
@@ -218,6 +221,18 @@ export function settleLegs(input: {
           note: 'Goods change hands in person: both at one place, and the giver holds them.',
         });
       add({ worldEvents: events });
+    } else if (leg.kind === 'habit') {
+      // The keeper's own habit from now on, written as they would write it themselves.
+      const habit = executeRoutineTool(
+        running,
+        input.manifest,
+        leg.from,
+        'routines.set',
+        { ...leg.spec, id: `${input.agreementId}-habit-${index + 1}` },
+        `${input.requestId}:habit-${index}`,
+      );
+      add(habit.effects);
+      acts.push({ habit: (habit.data as { routine?: { id?: string } } | undefined)?.routine?.id });
     } else if (leg.kind === 'pledge') {
       const asset = leg.asset;
       if (asset.kind === 'goods') {

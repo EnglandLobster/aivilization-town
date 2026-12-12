@@ -32,6 +32,7 @@ export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: num
   if (leg.kind === 'act') return `办理：${clip(leg.summary, 60)}`;
   const who = leg.from === viewer ? '你' : name(leg.from);
   const whom = leg.to === viewer ? '你' : name(leg.to);
+  if (leg.kind === 'habit') return `${who}从此按习惯：${clip(leg.summary, 60)}`;
   if (leg.kind === 'pledge')
     return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;

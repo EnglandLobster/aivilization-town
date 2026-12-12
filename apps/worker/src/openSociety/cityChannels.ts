@@ -1,9 +1,9 @@
 import {
-  CITY_APPS,
-  CITY_APPS_VERSION,
+  CITY_CHANNELS,
+  CITY_CHANNELS_VERSION,
   CITY_DIRECTORY_SPACE,
   CITY_SERVICES_AUTHOR,
-  cityAppGuide,
+  cityChannelGuide,
   cityDirectoryText,
 } from '@aivilization/content';
 import {
@@ -12,12 +12,12 @@ import {
   type InformationCommand,
   type InformationEvent,
 } from '@aivilization/information';
-import type { CityAppDirectory, OpenSocietyManifest, OpenSocietyState } from './types';
+import type { CityChannelDirectory, OpenSocietyManifest, OpenSocietyState } from './types';
 // W5 Wave 0 (RFC W5 §6 S14): the inter-town read views, listed per the town's enabled W5 keys.
 export { interTownCityViewsFor } from './interTownCityViews';
 
 /** Preflight all commands on a private immutable state, then commit the full installation once. */
-export function prepareCityAppInstallation(state: OpenSocietyState, manifest: OpenSocietyManifest) {
+export function prepareCityChannelInstallation(state: OpenSocietyState, manifest: OpenSocietyManifest) {
   let information = state.information;
   const informationEvents: InformationEvent[] = [];
   const execute = (command: InformationCommand) => {
@@ -49,7 +49,7 @@ export function prepareCityAppInstallation(state: OpenSocietyState, manifest: Op
     content: cityDirectoryText(),
     tags: ['基础设施', '入口'],
   });
-  for (const app of CITY_APPS)
+  for (const app of CITY_CHANNELS)
     for (const channel of app.channels) {
       execute({
         type: 'space.create',
@@ -64,7 +64,7 @@ export function prepareCityAppInstallation(state: OpenSocietyState, manifest: Op
         spaceId: channel.spaceId,
         path: 'README.md',
         title: `${channel.title} · 使用说明`,
-        content: cityAppGuide(app, channel),
+        content: cityChannelGuide(app, channel),
         tags: ['基础设施', '说明'],
       });
       execute({
@@ -76,10 +76,10 @@ export function prepareCityAppInstallation(state: OpenSocietyState, manifest: Op
         tags: ['基础设施', '空模板'],
       });
     }
-  const directory: CityAppDirectory = {
-    version: CITY_APPS_VERSION,
+  const directory: CityChannelDirectory = {
+    version: CITY_CHANNELS_VERSION,
     index: { spaceId: CITY_DIRECTORY_SPACE, path: 'index.md' },
-    apps: CITY_APPS.map((app) => ({
+    apps: CITY_CHANNELS.map((app) => ({
       id: app.id,
       title: app.title,
       description: app.description,
@@ -90,5 +90,5 @@ export function prepareCityAppInstallation(state: OpenSocietyState, manifest: Op
       })),
     })),
   };
-  return { informationEvents, cityApps: directory };
+  return { informationEvents, cityChannels: directory };
 }

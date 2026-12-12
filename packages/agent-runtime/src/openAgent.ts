@@ -57,7 +57,7 @@ export type OpenAgentPolicy = {
    * drive, including illness. Requires interrupts; absent: the historical stochastic illness.
    */
   readonly mood?: OpenAgentMoodPolicy;
-  /** city-apps-v2: the six town apps as one facade over existing commands. Absent: city-apps-v1. */
+  /** city-apps-v2: the six town apps as one facade over existing commands. Absent: no facade. */
   readonly cityLedgers?: OpenAgentCityLedgersPolicy;
   /** attested-reviews-v1: one review record per (fact, author). Absent: market-street reviews only. */
   readonly attestedReviews?: OpenAgentAttestedReviewsPolicy;

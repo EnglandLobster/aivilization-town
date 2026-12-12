@@ -1,7 +1,7 @@
-export const CITY_APPS_VERSION = 'city-apps-v1';
+export const CITY_CHANNELS_VERSION = 'city-channels-v1';
 export const CITY_SERVICES_AUTHOR = 'city-services';
 export const CITY_DIRECTORY_SPACE = 'city-directory';
-export type CityApp = {
+export type CityChannelGroup = {
   readonly id: string;
   readonly title: string;
   readonly description: string;
@@ -12,8 +12,14 @@ export type CityApp = {
     readonly template: string;
   }[];
 };
-/** Original infrastructure copy, not a seed population of fictional reviews or transactions. */
-export const CITY_APPS: readonly CityApp[] = [
+/**
+ * The town's information channels (`city-channels-v1`): shared boards residents post to and read
+ * (shops, group buys, swaps, jobs, life, community). They are not the city apps (`city-apps-v2`'s
+ * 市集/点评/职场/生活圈/银行/政务, and a generation-2 town's app menus): a channel holds residents'
+ * own words, an app is a place to act. Original infrastructure copy, not a seed population of
+ * fictional reviews or transactions.
+ */
+export const CITY_CHANNELS: readonly CityChannelGroup[] = [
   {
     id: 'local-guide',
     title: '生活指南',
@@ -113,10 +119,10 @@ export const CITY_APPS: readonly CityApp[] = [
   },
 ];
 
-export function cityAppGuide(app: CityApp, channel: CityApp['channels'][number]): string {
-  return `# ${channel.title}\n\n所属应用：${app.title}\n\n${channel.purpose}\n\n## 阅读\n\n通过 files.index 查询本空间 ${channel.spaceId} 的元数据索引，prefix 可设为 posts/；按作者、标签或 relatedTo 筛选。再使用 files.read 读取选中的完整原文。此处没有自动总结、热度排序、观点合并或评分。\n\n## 发布\n\n调用 files.create，spaceId=${channel.spaceId}，path 使用 posts/你的居民ID-自选唯一编号.md，content 填写你自己的完整原文。title、tags、relatedTo 是可选的作者元数据。不要把正文写进索引。你可以自由表达，也可以不使用模板。\n\n## 修订与回应\n\n通过 files.update 和当前 expectedRevision 修改你自己的文档，旧版本通过 files.history 保留。可以 files.delete 撤下自己的文档，历史仍可追溯。不能改写其他人的投稿或平台指南。回复其他人请新建你自己的文档，以 relatedTo 引用原文 id，或用 messages.send 发送消息。\n\n## 信息边界\n\n正文及标签是作者的表达，关联企业 ID 不是认证。发布不会自动改变余额、库存、工作、位置或他人意愿。具体行动使用 discover 查阅 world 能力，由世界校验。公共原文不能读取别人的私密记忆。\n\n## 可选空模板\n\nfiles.read({"spaceId":"${channel.spaceId}","path":"TEMPLATE.md"})\n\n版本：${CITY_APPS_VERSION}。返回城市入口：files.read({"spaceId":"${CITY_DIRECTORY_SPACE}","path":"index.md"})。`;
+export function cityChannelGuide(app: CityChannelGroup, channel: CityChannelGroup['channels'][number]): string {
+  return `# ${channel.title}\n\n所属频道组：${app.title}\n\n${channel.purpose}\n\n## 阅读\n\n通过 files.index 查询本空间 ${channel.spaceId} 的元数据索引，prefix 可设为 posts/；按作者、标签或 relatedTo 筛选。再使用 files.read 读取选中的完整原文。此处没有自动总结、热度排序、观点合并或评分。\n\n## 发布\n\n调用 files.create，spaceId=${channel.spaceId}，path 使用 posts/你的居民ID-自选唯一编号.md，content 填写你自己的完整原文。title、tags、relatedTo 是可选的作者元数据。不要把正文写进索引。你可以自由表达，也可以不使用模板。\n\n## 修订与回应\n\n通过 files.update 和当前 expectedRevision 修改你自己的文档，旧版本通过 files.history 保留。可以 files.delete 撤下自己的文档，历史仍可追溯。不能改写其他人的投稿或平台指南。回复其他人请新建你自己的文档，以 relatedTo 引用原文 id，或用 messages.send 发送消息。\n\n## 信息边界\n\n正文及标签是作者的表达，关联企业 ID 不是认证。发布不会自动改变余额、库存、工作、位置或他人意愿。具体行动使用 discover 查阅 world 能力，由世界校验。公共原文不能读取别人的私密记忆。\n\n## 可选空模板\n\nfiles.read({"spaceId":"${channel.spaceId}","path":"TEMPLATE.md"})\n\n版本：${CITY_CHANNELS_VERSION}。返回城市入口：files.read({"spaceId":"${CITY_DIRECTORY_SPACE}","path":"index.md"})。`;
 }
 
 export function cityDirectoryText(): string {
-  return `# 城市公共应用入口\n\n这里索引基础设施与原始文本；不生成自动摘要、标签、评分或共识。是否使用某个应用由你决定。\n\n## 实体基础设施\n\n先 discover world.observe 查看契约。\n- 地图与道路：world.observe({"view":"locations"})，结果来自当前世界，可分页。\n- 身边环境：world.observe({"view":"location"})。\n- 企业公开信息：world.observe({"view":"enterprises"})。\n- 当地市场：world.observe({"view":"market"})。\n- 世界运行规则：world.observe({"view":"rules"})，按返回 section 展开。\n这些入口随世界状态查询，不凭文本创造设施。\n\n## 公共应用\n\n${CITY_APPS.map((app) => `### ${app.title}\n\n${app.description}\n${app.channels.map((channel) => `- ${channel.title}：files.read({"spaceId":"${channel.spaceId}","path":"README.md"})`).join('\n')}`).join('\n\n')}\n\n## 自建空间\n\n可用 spaces.create 创建自己的公开或私有空间，用 spaces.list 发现居民创建的空间。这些基础设施不限制新的用途。\n\n版本：${CITY_APPS_VERSION}`;
+  return `# 城市信息频道入口\n\n这里索引基础设施与原始文本；不生成自动摘要、标签、评分或共识。是否使用某个应用由你决定。\n\n## 实体基础设施\n\n先 discover world.observe 查看契约。\n- 地图与道路：world.observe({"view":"locations"})，结果来自当前世界，可分页。\n- 身边环境：world.observe({"view":"location"})。\n- 企业公开信息：world.observe({"view":"enterprises"})。\n- 当地市场：world.observe({"view":"market"})。\n- 世界运行规则：world.observe({"view":"rules"})，按返回 section 展开。\n这些入口随世界状态查询，不凭文本创造设施。\n\n## 公共应用\n\n${CITY_CHANNELS.map((app) => `### ${app.title}\n\n${app.description}\n${app.channels.map((channel) => `- ${channel.title}：files.read({"spaceId":"${channel.spaceId}","path":"README.md"})`).join('\n')}`).join('\n\n')}\n\n## 自建空间\n\n可用 spaces.create 创建自己的公开或私有空间，用 spaces.list 发现居民创建的空间。这些基础设施不限制新的用途。\n\n版本：${CITY_CHANNELS_VERSION}`;
 }

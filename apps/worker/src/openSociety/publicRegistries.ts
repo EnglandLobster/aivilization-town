@@ -398,7 +398,7 @@ export function publicSignposts(state: OpenSocietyState, actorId: string) {
       line(
         'posts',
         'Resident posts in public spaces: claims in their authors’ words, by time',
-        state.cityApps
+        state.cityChannels
           ? `town files index (the apps: town files read --space-id ${CITY_DIRECTORY_SPACE} --path index.md)`
           : 'town files index',
       ),

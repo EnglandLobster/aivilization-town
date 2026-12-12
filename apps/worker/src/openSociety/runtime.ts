@@ -187,8 +187,8 @@ import {
 } from '@aivilization/agent-runtime';
 import { validInformationId } from '@aivilization/information';
 import { executeCommunicationTool } from './communicationTools';
-import { CITY_APPS_VERSION } from '@aivilization/content';
-import { prepareCityAppInstallation } from './cityApps';
+import { CITY_CHANNELS_VERSION } from '@aivilization/content';
+import { prepareCityChannelInstallation } from './cityChannels';
 import { routeCityAppAct, CITY_APP_TOOLS_BY_NAME_V1 } from './cityApps/cityAppTools';
 import { executeCityAppTool } from './cityApps/cityAppExecute';
 import {
@@ -280,7 +280,7 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.placeReads?.length ||
     effects.inPersonStatements?.length ||
     effects.householdEvents?.length ||
-    effects.cityApps !== undefined ||
+    effects.cityChannels !== undefined ||
     effects.effectOrder !== undefined,
   );
 }
@@ -354,8 +354,8 @@ export class OpenSocietyRuntime {
         journalRevision: this.journal.commitCount,
         townStartAt: this.manifest.initialWorld.clock.now,
       });
-      if (this.manifest.provenance.cityApps !== undefined) {
-        if (this.manifest.provenance.cityApps !== CITY_APPS_VERSION)
+      if (this.manifest.provenance.cityChannels !== undefined) {
+        if (this.manifest.provenance.cityChannels !== CITY_CHANNELS_VERSION)
           throw new Error('unsupported-city-apps-version');
         this.installCityApps();
       }
@@ -732,20 +732,20 @@ export class OpenSocietyRuntime {
     }
   }
   installCityApps(): OpenToolResult {
-    const requestId = `install-${CITY_APPS_VERSION}`;
+    const requestId = `install-${CITY_CHANNELS_VERSION}`;
     const cached = this.journal.lookup('city-services', requestId);
     if (cached !== undefined) return cached.result;
-    if (this.state.cityApps !== undefined) throw new Error('city-app-upgrade-requires-migration');
-    const effects = prepareCityAppInstallation(this.state, this.manifest);
+    if (this.state.cityChannels !== undefined) throw new Error('city-app-upgrade-requires-migration');
+    const effects = prepareCityChannelInstallation(this.state, this.manifest);
     return this.commitToJournal({
       actorId: 'city-services',
       requestId,
-      fingerprint: digest({ version: CITY_APPS_VERSION, effects }),
+      fingerprint: digest({ version: CITY_CHANNELS_VERSION, effects }),
       capability: 'system.install-city-apps',
       effects,
       result: {
         ok: true,
-        data: { ...effects.cityApps, sourceDigest: digest(effects.informationEvents) },
+        data: { ...effects.cityChannels, sourceDigest: digest(effects.informationEvents) },
         revision: this.state.revision + 1,
         simulationTime: this.state.world.clock.now,
       },

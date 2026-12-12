@@ -119,7 +119,7 @@ import {
 } from '@aivilization/commerce';
 import { COLLABORATION_POLICY } from '@aivilization/collaboration';
 import { SOCIETY_KERNEL_POLICY, societyKernelPolicy } from './kernelPolicy';
-import { CITY_APPS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
+import { CITY_CHANNELS_VERSION, TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertTownDefinition,
   DEFAULT_TOWN_MAX_RESIDENTS,
@@ -352,7 +352,7 @@ export function createOpenSocietyManifest(input: {
   count?: number;
   seed?: string;
   policy?: OpenAgentPolicy;
-  cityApps?: boolean;
+  cityChannels?: boolean;
   life?: boolean;
   /**
    * Commit groups (`journal-group-commit-v1`): commits inside one time advance or one tool-call
@@ -1747,7 +1747,7 @@ export function createOpenSocietyManifest(input: {
         ? {}
         : { collectives: COLLECTIVES_POLICY.version }),
       capabilityBoundaries: 'resident-capability-boundaries-v1',
-      ...(input.cityApps === false ? {} : { cityApps: CITY_APPS_VERSION }),
+      ...(input.cityChannels === false ? {} : { cityChannels: CITY_CHANNELS_VERSION }),
       documentIndex: 'document-index-v1',
       documentMetadata: DOCUMENT_METADATA_POLICY.version,
     },

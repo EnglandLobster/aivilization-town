@@ -112,6 +112,34 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     ],
   },
   {
+    id: 'shift',
+    label: '排班（按班上工）',
+    description:
+      '你（东家或经理）请对方按班上工：每天到点去干活，干到点回家。对方答应后这就是对方自己的习惯，身体照班去；工钱照雇佣关系发。',
+    example: '请李四每天 8:00 到面馆做帮厨，干到 14:00',
+    parameters: [
+      { name: 'occupation', label: '做什么工', unit: 'text' },
+      { name: 'place', label: '在哪儿上工（场所 ID）', unit: 'text' },
+      { name: 'leaveAt', label: '几点出门（HH:MM）', unit: 'text' },
+      { name: 'workUntil', label: '干到几点（HH:MM）', unit: 'text' },
+    ],
+    legs: [
+      {
+        kind: 'habit',
+        from: 'counterparty',
+        spec: {
+          kind: 'commute-work',
+          occupationName: '$occupation',
+          placeId: '$place',
+          leaveAt: '$leaveAt',
+          workUntil: '$workUntil',
+          returnHome: true,
+        },
+        summary: '每天 $leaveAt 出门去 $place 做$occupation，干到 $workUntil',
+      },
+    ],
+  },
+  {
     id: 'meet',
     label: '约见',
     description: '双方答应在某时某地见面。',

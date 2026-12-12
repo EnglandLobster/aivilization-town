@@ -2,7 +2,7 @@
  * The W5 city-app read views (W5 Wave 0, RFC W5 §6 S14): one table, filtered by the town's enabled
  * W5 keys. A view is a read over this town's own committed facts and the envelopes delivered here
  * (D11), never another town's state. Wave 0 lists the slots; a block fills the read behind its own.
- * `cityApps.ts` re-exports `interTownCityViewsFor` (its one W5 line).
+ * `cityChannels.ts` re-exports `interTownCityViewsFor` (its one W5 line).
  */
 import type { OpenSocietyManifest } from './types';
 import type { W5FeatureKey } from './featureRegistry';

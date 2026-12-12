@@ -55,7 +55,7 @@ export function verifyCityAppsChain(runtime: OpenSocietyRuntime) {
         (actor) => actor.indexed && actor.readDirectory && actor.readGuide && actor.published,
       ) &&
       actors.some((actor) => actor.readPeer),
-    appCount: runtime.state.cityApps?.apps.length ?? 0,
+    appCount: runtime.state.cityChannels?.apps.length ?? 0,
     postCount: posts.length,
     actors,
   };

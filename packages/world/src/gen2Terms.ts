@@ -73,6 +73,17 @@ export type AgreementTemplateLeg =
     }
   | {
       /**
+       * A habit the `from` side takes on (a shift a manager proposes, an employee accepts): its
+       * fields as `habits.set` takes them, each a literal or a `$name` parameter; `summary` is the
+       * line both read (`$name` inside it is filled in).
+       */
+      readonly kind: 'habit';
+      readonly from: AgreementSide;
+      readonly spec: Readonly<Record<string, string | number | boolean>>;
+      readonly summary: string;
+    }
+  | {
+      /**
        * A security right on goods (`commodity`, `quantity`) or a property (`property`) for what the
        * same side owes later; enforced only after a default on it.
        */
@@ -333,6 +344,11 @@ function assertTemplate(template: AgreementTemplate): void {
     } else if (leg.kind === 'deed') {
       reference(leg.text, 'text');
       reference(leg.due, 'due');
+    } else if (leg.kind === 'habit') {
+      if (!isRecord(leg.spec) || typeof leg.spec['kind'] !== 'string') throw at('habit-spec');
+      for (const [field, value] of Object.entries(leg.spec))
+        if (typeof value === 'string') reference(value, field);
+      if (!name(leg.summary)) throw at('habit-summary');
     } else if (leg.kind === 'pledge') {
       if (leg.property !== undefined) reference(leg.property, 'property');
       else {

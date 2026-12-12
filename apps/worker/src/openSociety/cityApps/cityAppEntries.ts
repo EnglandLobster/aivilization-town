@@ -123,11 +123,8 @@ export const CITY_APP_ENTRIES: readonly CityAppEntry[] = [
   act('government', 'create-register', 'registers.create'),
   act('government', 'put-record', 'records.put'),
   act('government', 'pay-fee', 'payments.transfer'),
-  // Body intents: the resident acts in person; these are not a seventh app.
-  act('government', 'travel', 'world.move'),
-  act('government', 'study', 'world.study'),
-  act('government', 'see-doctor', 'world.doctor'),
-  act('government', 'ride', 'transit.ride'),
+  // In-person acts (travel, study, seeing a doctor, riding) are not in any app: the resident does
+  // them where they are (their own capabilities, and the place menus of a generation-2 town).
   review('government', 'review-office-act', 'reviews.attach'),
   review('government', 'review-ruling', 'reviews.attach'),
 ];
@@ -149,9 +146,8 @@ const routeOf = (app: CityAppId, route: string, action: CityAppEntry['action']) 
 export const CITY_INFRASTRUCTURE_ROUTES: readonly CityInfrastructureRoute[] = [
   {
     infrastructure: 'transit',
-    label: '交通：班次、票价、座位、账目；办是身体的出行意图',
+    label: '交通：班次、票价、座位、账目；出行是身体在场的事，不在 App 里办',
     query: routeOf('government', 'transit', 'query'),
-    act: { ...routeOf('government', 'travel', 'act'), intent: 'body' },
   },
   {
     infrastructure: 'logistics',
@@ -187,16 +183,14 @@ export const CITY_INFRASTRUCTURE_ROUTES: readonly CityInfrastructureRoute[] = [
   },
   {
     infrastructure: 'school',
-    label: '学校：课程、学费、在岗教师、账目；办是身体的上学意图',
+    label: '学校：课程、学费、在岗教师、账目；上学是身体在场的事，不在 App 里办',
     query: routeOf('government', 'education', 'query'),
-    act: { ...routeOf('government', 'study', 'act'), intent: 'body' },
     review: routeOf('reviews', 'attach', 'review'),
   },
   {
     infrastructure: 'hospital',
-    label: '医院：收费、在岗医护、账目；办是身体的看病意图，不公开病情',
+    label: '医院：收费、在岗医护、账目；看病是身体在场的事，不在 App 里办，不公开病情',
     query: routeOf('government', 'health', 'query'),
-    act: { ...routeOf('government', 'see-doctor', 'act'), intent: 'body' },
     review: routeOf('reviews', 'attach', 'review'),
   },
   {

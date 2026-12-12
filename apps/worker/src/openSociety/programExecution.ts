@@ -45,7 +45,7 @@ export function mergeProgramEffects(
   a: OpenSocietyEffects,
   b: OpenSocietyEffects,
 ): OpenSocietyEffects {
-  if (a.cityApps || b.cityApps) throw Error('cannot-merge-domain-enablement');
+  if (a.cityChannels || b.cityChannels) throw Error('cannot-merge-domain-enablement');
   const families: OpenSocietyEffects = {};
   for (const family of ORDERED_EFFECT_FAMILIES)
     if (a[family] !== undefined || b[family] !== undefined)
@@ -93,7 +93,7 @@ export function mergeProgramEffectsInOrder(
   let entries: SocietyEffectOrder['entries'][number][] | undefined;
   absorb(first);
   for (const [index, batch] of rest.entries()) {
-    if ((index === 0 && first.cityApps) || batch.cityApps)
+    if ((index === 0 && first.cityChannels) || batch.cityChannels)
       throw Error('cannot-merge-domain-enablement');
     if (entries !== undefined || first.effectOrder || batch.effectOrder) {
       entries ??= first.effectOrder

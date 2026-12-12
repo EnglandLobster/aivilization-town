@@ -13,7 +13,6 @@ export * from './handlers/banking';
 export * from './handlers/bankLiquidity';
 export * from './handlers/depositInsurance';
 export * from './handlers/bankResolution';
-export * from './handlers/pledgeEnforcement';
 export {
   bankResolutionGround,
   insolvencyFilingFact,

@@ -276,7 +276,6 @@ export function countyTown2024DefinitionFor(
           graceMs: 86_400_000,
         },
       },
-      credit: { version: 'secured-credit-v1', maxLtvBps: 6_000, minPledgeValue: 500 },
       port: COUNTY_PORT,
       transfers: countyTown2024Transfers(opening),
       sectorTax: COUNTY_SECTOR_TAX,

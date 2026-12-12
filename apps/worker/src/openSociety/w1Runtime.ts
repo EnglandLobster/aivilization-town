@@ -5,19 +5,10 @@
  * snapshot bytes are unchanged.
  *
  * The ledgers are rebuilt by the same appliers the handlers use (`applySkillTierEvent`,
- * `applyPledgeEvent`, `applyBilateralLoanEvent`, `applyStandingOrder*`, `applyLandLeaseEvent`).
+ * `applyStandingOrder*`, `applyLandLeaseEvent`).
  * Nothing here decides a rule; it only reads a committed fact back into the owner's ledger.
  */
-import { createPledgeLedger, type PledgeLedger } from '@aivilization/credit';
 import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivilization/economy';
-import {
-  applyBilateralLoanEvent,
-  applyBilateralLoanPledgeBindings,
-  applyPledgeEvent,
-  createBilateralLoanLedger,
-  type BilateralLoanLedger,
-  type BilateralLoanTerms,
-} from '@aivilization/credit';
 import { createStandingOrderLedger, type StandingOrderLedger } from '@aivilization/commerce';
 import {
   applyLandLeaseEvent,
@@ -29,7 +20,6 @@ import {
   createSkillTierLedger,
   type SkillTierLedger,
 } from '@aivilization/society';
-import { SECURED_CREDIT_VERSION } from '@aivilization/credit';
 import {
   applyStandingOrderChanged,
   applyStandingOrderExecuted,
@@ -38,12 +28,9 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyW1State } from './types';
 import { skillTiersV1PolicyOf } from './skillTiersV1';
-import { openingLoanRecords } from './gen2/openingObligations';
 
 function initialLedgers(manifest: OpenSocietyManifest): {
   skills: SkillTierLedger;
-  pledges: PledgeLedger;
-  loans: BilateralLoanLedger;
   standingOrders: StandingOrderLedger;
   leases: LandTenureLedger;
 } {
@@ -61,9 +48,6 @@ function initialLedgers(manifest: OpenSocietyManifest): {
       revocations: [],
       practiceHours: {},
     },
-    pledges: createPledgeLedger(),
-    // gen2 opening circumstances: the town opens with its named obligations on the loan book.
-    loans: { ...createBilateralLoanLedger(), loans: openingLoanRecords(definition) },
     standingOrders: createStandingOrderLedger(),
     leases:
       land === undefined
@@ -83,63 +67,6 @@ export function initialW1State(manifest: OpenSocietyManifest): OpenSocietyW1Stat
     lastRentCheckpointAt: 0,
     lastTransferAt: 0,
   };
-}
-
-function pledgeEventOf(event: WorldEvent): Parameters<typeof applyPledgeEvent>[1] | undefined {
-  if (event.type === 'PledgeRegistered') {
-    const payload = event.payload;
-    return {
-      type: 'PledgeRegistered',
-      pledge: {
-        version: SECURED_CREDIT_VERSION,
-        pledgeId: payload.pledgeId,
-        assetId: payload.assetId,
-        assetKind: payload.assetKind,
-        debtorId: payload.debtorId,
-        lenderId: payload.lenderId,
-        value: payload.value ?? 1,
-        registeredAt: payload.at,
-        status: 'active',
-      },
-    };
-  }
-  if (event.type === 'PledgeReleased') {
-    const payload = event.payload;
-    return {
-      type: 'PledgeReleased',
-      pledge: {
-        version: SECURED_CREDIT_VERSION,
-        pledgeId: payload.pledgeId,
-        assetId: payload.assetId,
-        assetKind: payload.assetKind,
-        debtorId: payload.debtorId,
-        lenderId: payload.lenderId,
-        value: payload.value ?? 1,
-        registeredAt: payload.at,
-        status: 'released',
-      },
-      at: payload.releasedAt ?? payload.at,
-      reason: payload.reason ?? 'manual',
-      ...(payload.contractId === undefined ? {} : { contractId: payload.contractId }),
-    };
-  }
-  if (event.type === 'PledgeDefaultTransferred') {
-    const transfer = event.payload;
-    return {
-      type: 'PledgeDefaultTransferred',
-      transfer: {
-        version: SECURED_CREDIT_VERSION,
-        contractId: transfer.contractId,
-        pledgeId: transfer.pledgeId,
-        assetId: transfer.assetId,
-        fromId: transfer.fromId,
-        toId: transfer.toId,
-        at: transfer.at,
-      },
-      assetKind: transfer.assetKind,
-    };
-  }
-  return undefined;
 }
 
 /** Fold one committed W1 event into the application ledgers. Unknown facts are ignored. */
@@ -164,90 +91,6 @@ export function applyW1StateEvent(
             }
           : { type: event.type, revocation: event.payload.revocation };
     next = { ...next, skills: applySkillTierEvent(next.skills, skillEvent) };
-  } else if (
-    event.type === 'PledgeRegistered' ||
-    event.type === 'PledgeReleased' ||
-    event.type === 'PledgeDefaultTransferred'
-  ) {
-    const pledgeEvent = pledgeEventOf(event);
-    if (pledgeEvent !== undefined)
-      next = { ...next, pledges: applyPledgeEvent(next.pledges, pledgeEvent) };
-  } else if (event.type === 'BilateralLoanIssued') {
-    const { contract, due, consent, issuedAt } = event.payload;
-    const terms: BilateralLoanTerms = {
-      version: SECURED_CREDIT_VERSION,
-      contract,
-      due: structuredClone(due),
-      consent: structuredClone(consent),
-    };
-    const loan = {
-      terms,
-      status: 'active' as const,
-      principalOutstanding: contract.principal,
-      accruedInterest: 0,
-      interestPaid: 0,
-      principalPaid: 0,
-      missedMovements: 0,
-      lastSettledAt: issuedAt,
-      issuedAt,
-    };
-    const loanEvent = { type: 'BilateralLoanIssued' as const, loan };
-    let loans: BilateralLoanLedger;
-    try {
-      loans = applyBilateralLoanEvent(next.loans, loanEvent);
-    } catch {
-      // A historical fact whose clause shapes are outside this reader is left untranslated; the
-      // other W1 ledgers keep folding.
-      loans = next.loans;
-    }
-    next = {
-      ...next,
-      loans,
-      pledges: applyBilateralLoanPledgeBindings(next.pledges, loanEvent),
-    };
-  } else if (event.type === 'BilateralLoanPaid') {
-    const payload = event.payload;
-    const loanEvent = {
-      type: 'BilateralLoanPaid' as const,
-      contractId: payload.contractId,
-      at: payload.at,
-      amount: payload.amount,
-      interestPaid: payload.interestPaid,
-      principalPaid: payload.principalPaid,
-      status: payload.status,
-      releasedPledgeIds: payload.releasedPledgeIds,
-    };
-    next = {
-      ...next,
-      loans: applyBilateralLoanEvent(next.loans, loanEvent),
-      pledges: applyBilateralLoanPledgeBindings(next.pledges, loanEvent),
-    };
-  } else if (event.type === 'BilateralLoanBreached') {
-    const payload = event.payload;
-    next = {
-      ...next,
-      loans: applyBilateralLoanEvent(next.loans, {
-        type: 'BilateralLoanBreached',
-        contractId: payload.contractId,
-        breach: payload.breach,
-        missedMovements: payload.missedMovements,
-        accruedInterest: payload.accruedInterest,
-      }),
-    };
-  } else if (event.type === 'BilateralLoanDefaulted') {
-    const payload = event.payload;
-    const loanEvent = {
-      type: 'BilateralLoanDefaulted' as const,
-      contractId: payload.contractId,
-      at: payload.at,
-      missedMovements: payload.missedMovements,
-      transfers: payload.transfers,
-    };
-    next = {
-      ...next,
-      loans: applyBilateralLoanEvent(next.loans, loanEvent),
-      pledges: applyBilateralLoanPledgeBindings(next.pledges, loanEvent),
-    };
   } else if (event.type === 'StandingOrderChanged') {
     next = { ...next, standingOrders: applyStandingOrderChanged(next.standingOrders, event) };
   } else if (event.type === 'StandingOrderExecuted' || event.type === 'StandingOrderStopped') {

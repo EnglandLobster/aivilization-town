@@ -21,7 +21,6 @@ export function enabledW4FeaturesOfDefinition(
   if (banking?.liquidity !== undefined) on.add('bank-liquidity-v1');
   if (banking?.depositInsurance !== undefined) on.add('deposit-insurance-v1');
   if (banking?.bankResolution !== undefined) on.add('bank-resolution-v1');
-  if (banking?.pledgeEnforcement !== undefined) on.add('pledge-enforcement-v1');
   const metro = w4.metro;
   if (metro?.tax !== undefined) on.add('tax-collection-v1');
   if (metro?.publicServices !== undefined) on.add('tiered-public-services-v1');

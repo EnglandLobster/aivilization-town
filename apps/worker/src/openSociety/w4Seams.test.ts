@@ -67,7 +67,6 @@ function withoutW4Key(
     'bank-liquidity-v1': ['banking', 'liquidity'],
     'deposit-insurance-v1': ['banking', 'depositInsurance'],
     'bank-resolution-v1': ['banking', 'bankResolution'],
-    'pledge-enforcement-v1': ['banking', 'pledgeEnforcement'],
     'tax-collection-v1': ['metro', 'tax'],
     'tiered-public-services-v1': ['metro', 'publicServices'],
     'multi-branch-enterprise-v1': ['metro', 'branches'],

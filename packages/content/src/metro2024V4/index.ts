@@ -12,7 +12,6 @@ export * from './spatial';
 export * from './opening';
 export * from './definition';
 export * from './clauses/banking';
-export * from './clauses/insolvency';
 export * from './clauses/fiscal';
 export * from './clauses/services';
 export * from './clauses/branches';

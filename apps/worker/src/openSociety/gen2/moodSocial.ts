@@ -25,8 +25,12 @@ export function moodSocialByAgent(
   if (manifest.policy.mood?.version !== RESIDENT_MOOD_V3_POLICY_VERSION) return undefined;
   const rules = RESIDENT_MOOD_V3_TERMS.social;
   const now = state.world.clock.now;
-  const loans = Object.values(state.w1?.loans.loans ?? {});
-  const breaches = state.w1?.loans.breaches ?? [];
+  const agreements = state.agreements;
+  const obligations = (agreements?.openObligations ?? []).map((id) => agreements!.obligations[id]!);
+  // A setback: an obligation of theirs that defaulted within the window (a fact that stays).
+  const defaults = Object.values(agreements?.obligations ?? {}).filter(
+    (o) => o.defaultedAt !== undefined,
+  );
   const circumstances = definition.gen2?.circumstances;
   const kindOf = new Map(
     (circumstances?.obligations ?? []).map((entry) => [entry.contractId, entry.kind]),
@@ -44,16 +48,15 @@ export function moodSocialByAgent(
     let owedSoon = 0;
     let overdue = false;
     let householdOwed = 0;
-    for (const loan of loans) {
-      if (loan.status !== 'active' || loan.terms.contract.borrowerId !== actorId) continue;
-      const outstanding = loan.principalOutstanding + loan.accruedInterest;
-      const pressing = loan.terms.contract.dueAt - now <= rules.dueHorizonMs;
-      const late = loan.missedMovements > 0;
+    for (const o of obligations) {
+      if (o.debtorId !== actorId || o.content.kind !== 'money') continue;
+      const outstanding = o.content.amountCents / 100;
+      const pressing = o.dueAt - now <= rules.dueHorizonMs;
+      const late = o.status === 'defaulted';
       if (!pressing && !late) continue;
       owedSoon += outstanding;
       if (late) overdue = true;
-      if (HOUSEHOLD_KINDS.has(kindOf.get(loan.terms.contract.contractId) ?? 'private-loan'))
-        householdOwed += outstanding;
+      if (HOUSEHOLD_KINDS.has(kindOf.get(o.id) ?? 'private-loan')) householdOwed += outstanding;
     }
     const reference = references.get(actorId);
     const earned = earningsWithin(state.gen2, actorId, now, rules.incomeWindowMs);
@@ -67,8 +70,8 @@ export function moodSocialByAgent(
       ...(reference === undefined || !(reference > 0) || elapsed < DAY_MS
         ? {}
         : { incomeVsReference: (earned * (30 * DAY_MS)) / elapsed / reference - 1 }),
-      recentSetback: breaches.some(
-        (breach) => breach.partyId === actorId && breach.at > now - rules.setback.windowMs,
+      recentSetback: defaults.some(
+        (o) => o.debtorId === actorId && o.defaultedAt! > now - rules.setback.windowMs,
       ),
     };
   }

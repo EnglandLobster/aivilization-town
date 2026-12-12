@@ -62,6 +62,7 @@ export function scorecardInputOf(root: string): ScorecardInput {
   const interventions: ScorecardInput['interventions'][number][] = [];
   const appointments = { attended: 0, missed: 0 };
   const loansIssued: { id: string; at: number }[] = [];
+  const LOAN_TEMPLATES = new Set(['loan', 'secured-loan', 'mortgage', 'iou']);
   const dueSettlements: { contractId: string; at: number; paid: boolean }[] = [];
   let defaults = 0;
   let deaths = 0;
@@ -86,24 +87,27 @@ export function scorecardInputOf(root: string): ScorecardInput {
     if (commit.result.ok && commit.capability === 'orders.dispute') orderDisputes++;
     if (residents.has(commit.actorId) && MUTATES.get(commit.capability) === true)
       acts[commit.result.ok ? 'accepted' : 'refused']++;
+    // agreements-v1: an accepted loan, a money obligation met at its due instant or defaulted.
+    for (const event of commit.agreementEvents ?? []) {
+      if (
+        event.type === 'AgreementChanged' &&
+        event.change === 'accepted' &&
+        LOAN_TEMPLATES.has(event.agreement.templateId ?? '')
+      )
+        loansIssued.push({ id: event.agreement.id, at: commit.at });
+      else if (event.type === 'ObligationChanged' && event.obligation.content.kind === 'money') {
+        if (event.change === 'fulfilled' && event.by === 'auto')
+          dueSettlements.push({ contractId: event.obligation.id, at: commit.at, paid: true });
+        else if (event.change === 'defaulted') {
+          dueSettlements.push({ contractId: event.obligation.id, at: commit.at, paid: false });
+          defaults++;
+        }
+      }
+    }
     for (const event of commit.worldEvents ?? []) {
       const payload = event.payload as Record<string, unknown>;
-      if (event.type === 'BilateralLoanIssued' || event.type === 'LoanIssued')
-        loansIssued.push({ id: event.id, at: event.occurredAt });
-      else if (event.type === 'BilateralLoanPaid' && event.id.includes(':loan-due-'))
-        dueSettlements.push({
-          contractId: String(payload.contractId),
-          at: event.occurredAt,
-          paid: true,
-        });
-      else if (event.type === 'BilateralLoanBreached')
-        dueSettlements.push({
-          contractId: String(payload.contractId),
-          at: event.occurredAt,
-          paid: false,
-        });
-      else if (event.type === 'BilateralLoanDefaulted' || event.type === 'LoanDefaulted')
-        defaults++;
+      if (event.type === 'LoanIssued') loansIssued.push({ id: event.id, at: event.occurredAt });
+      else if (event.type === 'LoanDefaulted') defaults++;
       else if (event.type === 'AgentDied') deaths++;
       else if (event.type === 'ResidentLaborCommitted' || event.type === 'PublicLaborCommitted') {
         const found: { id: string; elapsedMs: number }[] = [];

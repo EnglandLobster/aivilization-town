@@ -51,23 +51,6 @@ const w2bOperation = (
  * reads, so a town sees exactly what it enabled and a v0 town sees nothing.
  */
 export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
-  {
-    name: 'pledge.register',
-    feature: 'secured-credit-v1',
-    description: 'Register a pledge over your own asset.',
-  },
-  {
-    name: 'pledge.release',
-    feature: 'secured-credit-v1',
-    description: 'Release a pledge you registered.',
-  },
-  {
-    name: 'loan.issue',
-    feature: 'secured-credit-v1',
-    description: 'Issue a bilateral secured loan.',
-  },
-  { name: 'loan.repay', feature: 'secured-credit-v1', description: 'Repay a bilateral loan.' },
-  { name: 'port.trade', feature: 'outside-port-v3', description: 'Trade through the county port.' },
   { name: 'lease.sign', feature: 'land-tenure-v1', description: 'Sign or grant a land lease.' },
   {
     name: 'report.period',
@@ -119,11 +102,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     name: 'partnership.distribute',
     feature: 'partnership-v1',
     description: 'Distribute partnership surplus by shares.',
-  },
-  {
-    name: 'guarantee.give',
-    feature: 'credit-guarantee-v1',
-    description: 'Give a guarantee on a loan.',
   },
   {
     name: 'presence.reserve',
@@ -356,7 +334,7 @@ export function enabledFeatureOperations(enabled: readonly string[]): readonly F
 /** The operation names for the tool description, or the baseline four when nothing is enabled. */
 export function featureOperationNames(enabled: readonly string[]): readonly string[] {
   const names = enabledFeatureOperations(enabled).map((operation) => operation.name);
-  return names.length === 0 ? ['pledge.register', 'port.trade', 'attributes.reveal'] : names;
+  return names.length === 0 ? ['lease.sign', 'report.period', 'attributes.reveal'] : names;
 }
 
 /** Every feature key the manifest enabled, across the waves, in wave order. */

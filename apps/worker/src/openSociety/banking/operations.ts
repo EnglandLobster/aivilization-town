@@ -1,9 +1,9 @@
 /**
- * W4 block Ⅰ's 22 `feature.invoke` operations (RFC W4 §6): commercial banks, the liquidity window,
- * deposit insurance, bank resolution and pledge enforcement.
+ * W4 block Ⅰ's `feature.invoke` operations (RFC W4 §6): commercial banks, the liquidity window,
+ * deposit insurance and bank resolution.
  *
  * Each operation parses its payload, reads what only committed state can tell (the town's clauses,
- * which party the actor may act for, the W1 pledge ledgers) and calls the owning `world` handler,
+ * which party the actor may act for) and calls the owning `world` handler,
  * which composes the `credit` decision into one commit. A malformed or unauthorised call is refused
  * by name and commits nothing. Every `bank.*` call names its commercial bank explicitly and never
  * resolves to the public town bank (whose static `town bank` commands stay as they are).
@@ -30,7 +30,6 @@ import {
   handleInterbankAcceptCommand,
   handleLiquidityDrawCommand,
   handleLiquidityRepayCommand,
-  handlePledgeEnforceCommand,
   propertyRegistryOf,
   w4BankingStateOf,
   type W4BankingTerms,
@@ -678,51 +677,6 @@ function bankResolutionBid(context: FeatureOperationContext): FeatureOperationOu
   );
 }
 
-function pledgeEnforce(context: FeatureOperationContext): FeatureOperationOutcome {
-  const terms = bankingOf(context)?.pledgeEnforcement;
-  if (terms === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  if (!isName(p['pledgeId'])) return refuse('pledge:pledgeId');
-  if (p['method'] !== 'automatic-transfer' && p['method'] !== 'judicial-auction')
-    return refuse('pledge:method');
-  const lines: { commodity: string; quantity: number }[] = [];
-  if (p['lines'] !== undefined) {
-    if (!Array.isArray(p['lines'])) return refuse('pledge:lines');
-    for (const line of p['lines'] as unknown[]) {
-      if (
-        !isRecord(line) ||
-        !isName(line['commodity']) ||
-        typeof line['quantity'] !== 'number' ||
-        !(line['quantity'] > 0)
-      )
-        return refuse('pledge:lines');
-      lines.push({ commodity: line['commodity'], quantity: line['quantity'] });
-    }
-  }
-  if (p['placeId'] !== undefined && !isName(p['placeId'])) return refuse('pledge:placeId');
-  const w1 = context.state.w1;
-  if (w1 === undefined) return refuse('pledge:no-default-fact');
-  const custody = context.definition.w3?.custody;
-  return commitOf(
-    context,
-    'pledge-enforce',
-  )(
-    handlePledgeEnforceCommand({
-      command: w3Command(context),
-      projection: context.state.world,
-      terms,
-      ...(custody === undefined ? {} : { custody }),
-      pledges: w1.pledges,
-      loans: w1.loans,
-      pledgeId: p['pledgeId'],
-      method: p['method'],
-      ...(lines.length === 0 ? {} : { lines }),
-      ...(p['placeId'] === undefined ? {} : { placeId: p['placeId'] }),
-      definition: context.definition,
-    }),
-  );
-}
-
 export const W4_BANKING_OPERATION_TABLE: Readonly<
   Record<string, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
@@ -747,5 +701,4 @@ export const W4_BANKING_OPERATION_TABLE: Readonly<
   'bank.window.repay': bankWindowRepay,
   'bank.insurance.status': bankInsuranceStatus,
   'bank.resolution.bid': bankResolutionBid,
-  'pledge.enforce': pledgeEnforce,
 };

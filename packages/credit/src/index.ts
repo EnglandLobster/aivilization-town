@@ -13,10 +13,6 @@ export * from './estateCustomers';
 export * from './publicBank';
 export * from './creditV2';
 export * from './liquidAssets';
-export * from './securedCredit';
-export * from './secured';
-export * from './guarantee';
-export * from './guarantee/guaranteeRegister';
 
 // W3 Wave 0 contracts: the insolvency procedure, assignable claims and the public-bond instrument.
 export * from './insolvency/contracts';
@@ -29,19 +25,17 @@ export * from './claims/register';
 export * from './bonds/schedule';
 
 // W4 Wave 0 contracts (block Ⅰ): the commercial bank ledger, the outside liquidity window, the
-// outside deposit-insurance fund, bank resolution and pledge enforcement; the bank-resolution
+// outside deposit-insurance fund and bank resolution; the bank-resolution
 // waterfall's tiers are in `insolvency/contracts.ts` above. Block Ⅰ adds its folds and decisions beside these.
 export * from './commercialBank/contracts';
 export * from './liquidity/contracts';
 export * from './depositInsurance/contracts';
 export * from './bankResolution/contracts';
-export * from './pledgeEnforcement/contracts';
 
 // W4 block Ⅰ: the folds and decisions beside the Wave 0 contracts above (the ledger, BC2/BC3 and
-// the charter decision; the window; the fund; the resolution; the enforcement decision).
+// the charter decision; the window; the fund; the resolution).
 export * from './commercialBank/ledger';
 export * from './commercialBank/charter';
 export * from './liquidity/window';
 export * from './depositInsurance/fund';
 export * from './bankResolution/resolution';
-export * from './pledgeEnforcement/enforcement';

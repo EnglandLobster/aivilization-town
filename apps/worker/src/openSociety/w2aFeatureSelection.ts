@@ -32,7 +32,6 @@ export function enabledW2aFeaturesOfDefinition(
   add('life-course-v2');
   if (w2.skillTiers !== undefined) add('skill-tiers-v2');
   if (w2.partnership !== undefined) add('partnership-v1');
-  if (w2.guarantee !== undefined) add('credit-guarantee-v1');
   if (w2.presenceService !== undefined) add('presence-service-v2');
   // Durables wear only a coordinate the attribute space defines; the two ship together.
   add('household-durables-v1');

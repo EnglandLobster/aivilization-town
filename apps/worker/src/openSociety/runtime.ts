@@ -115,7 +115,6 @@ import {
   handleVocationalTrainingCommand,
   handlePartnershipFormCommand,
   handlePartnershipDistributionCommand,
-  handleGuaranteeGivenCommand,
   handleHouseholdDurableRepairCommand,
   planPensionTransfer,
 } from '@aivilization/world';
@@ -168,20 +167,7 @@ import type {
   WorldEvent,
   WorldProjection,
 } from '@aivilization/world';
-import {
-  handleAgentRegisterPledgeCommand,
-  handleAgentStartProcessCommand,
-  handleAgentTradePortCommand,
-  handleStandingOrderCheckpoint,
-  lienAllowsQuantityMove,
-  planDefinitionTransferEvents,
-  w1RealPorts,
-  w1StationSlotsOf,
-  withOverlayDrafts,
-  withPreciseBatchNarrowing,
-  withoutProjectionDraft,
-} from '@aivilization/world';
-import { rollPortDayState } from '@aivilization/economy';
+import { handleAgentStartProcessCommand, handleStandingOrderCheckpoint, planDefinitionTransferEvents, w1RealPorts, w1StationSlotsOf, withOverlayDrafts, withPreciseBatchNarrowing, withoutProjectionDraft } from '@aivilization/world';
 import type { StandingOrderLedger } from '@aivilization/commerce';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
@@ -429,13 +415,13 @@ export class OpenSocietyRuntime {
    * script and a replay take one path.
    *
    * `actorId` is the authenticated caller; every command acts as that caller and nobody else. A
-   * payload naming another person (a process worker, a pledge debtor) is refused, never obeyed,
+   * payload naming another person (a process worker) is refused, never obeyed,
    * and an enterprise account is used only with the caller's management authority over it.
    */
   w1Command(input: {
     readonly actorId: string;
     readonly requestId: string;
-    readonly command: 'start-process' | 'register-pledge' | 'trade-port';
+    readonly command: 'start-process';
     readonly payload: unknown;
     /**
      * The fingerprint of the request as its entry received it. `feature.invoke` passes its own
@@ -460,11 +446,7 @@ export class OpenSocietyRuntime {
       this.systemCommit(input.actorId, input.requestId, capability, effects, data, fingerprint);
     try {
       const at = this.state.world.clock.now;
-      const ports = w1RealPorts({
-        skills: w1.skills,
-        pledges: w1.pledges,
-        world: this.state.world,
-      });
+      const ports = w1RealPorts({ skills: w1.skills, world: this.state.world });
       if (input.command === 'start-process') {
         const request = input.payload as ProcessV2Command;
         if (request === null || typeof request !== 'object' || request.type !== 'start-process')
@@ -478,7 +460,6 @@ export class OpenSocietyRuntime {
           nextSequence: this.state.worldSequence + 1,
           at,
           qualifications: ports.qualifications,
-          lien: ports.lien,
           stationSlots: w1StationSlotsOf(this.townDefinition),
           ...(ports.processSessions === undefined
             ? {}
@@ -491,104 +472,10 @@ export class OpenSocietyRuntime {
           { events: result.events.map((event) => event.type) },
         );
       }
-      if (input.command === 'register-pledge') {
-        const claimed = input.payload as { debtorId?: unknown; assetId?: unknown } | null;
-        // The caller pledges their own asset; a lien on someone else's asset is theirs to grant.
-        if (claimed === null || typeof claimed !== 'object' || claimed.debtorId !== input.actorId)
-          return this.failure('w1-actor-mismatch');
-        const assetOwnerId = this.w1AssetOwner(w1, claimed.assetId);
-        if (assetOwnerId === undefined) return this.failure('w1-pledge-asset-unknown');
-        const result = handleAgentRegisterPledgeCommand({
-          command: {
-            id: input.requestId,
-            issuedAt: at,
-            payload: input.payload,
-          },
-          ledger: w1.pledges,
-          assetOwnerId,
-          minPledgeValue: this.townDefinition.w1?.credit.minPledgeValue ?? 0,
-        });
-        if (!result.accepted) return this.failure(result.reason);
-        const registered = result.events.flatMap((event) =>
-          event.type === 'PledgeRegistered' ? [event.pledge] : [],
-        );
-        const events = registered.map((pledge) =>
-          createEventEnvelope({
-            id: `${input.requestId}:pledge`,
-            simulationId: this.manifest.simulationId,
-            type: 'PledgeRegistered' as const,
-            occurredAt: at,
-            sequence: this.state.worldSequence + 1,
-            payload: {
-              pledgeId: pledge.pledgeId,
-              assetId: pledge.assetId,
-              assetKind: pledge.assetKind,
-              debtorId: pledge.debtorId,
-              lenderId: pledge.lenderId,
-              value: pledge.value,
-              at: pledge.registeredAt,
-            },
-          }),
-        );
-        // The receipt is this registration only: the town's other liens are not the caller's.
-        return commit('w1.register-pledge', { worldEvents: events }, { pledges: registered });
-      }
-      const payload = input.payload as {
-        commodity?: unknown;
-        direction?: unknown;
-        quantity?: unknown;
-        asEnterpriseId?: unknown;
-      };
-      if (
-        typeof payload?.commodity !== 'string' ||
-        (payload.direction !== 'import' && payload.direction !== 'export') ||
-        typeof payload.quantity !== 'number'
-      )
-        return this.failure('w1-invalid-port-command');
-      const terms = this.townDefinition.w1?.port;
-      if (terms === undefined) return this.failure('w1-port-not-defined');
-      const decision = handleAgentTradePortCommand({
-        command: {
-          id: input.requestId,
-          simulationId: this.manifest.simulationId,
-          issuedAt: at,
-          actorId: input.actorId,
-          payload: {
-            commodity: payload.commodity,
-            direction: payload.direction,
-            quantity: payload.quantity,
-            ...(typeof payload.asEnterpriseId === 'string'
-              ? { asEnterpriseId: payload.asEnterpriseId }
-              : {}),
-          },
-        },
-        projection: this.state.world,
-        nextSequence: this.state.worldSequence + 1,
-        terms,
-        seed: this.manifest.seed,
-        // The day's depth: usage folded on an earlier simulated day is not today's.
-        usage: rollPortDayState(w1.portDay, at).usage,
-        lien: ports.lien,
-      });
-      if (decision.status !== 'accepted') return this.failure(decision.reason);
-      return commit(
-        'w1.trade-port',
-        { worldEvents: [decision.event] },
-        { total: decision.event.payload.total, direction: decision.event.payload.direction },
-      );
+      return this.failure('w1-unknown-command');
     } catch (error) {
       return this.failure(error instanceof Error ? error.message : 'w1-command-failed');
     }
-  }
-  /** Who holds a pledgeable asset now, from the context that owns it; `undefined` if none does. */
-  private w1AssetOwner(w1: OpenSocietyW1State, assetId: unknown): string | undefined {
-    if (typeof assetId !== 'string') return undefined;
-    const processV2 = this.state.world.materials?.processV2;
-    return (
-      processV2?.durableBatches[assetId]?.ownerId ??
-      processV2?.perishableBatches[assetId]?.ownerId ??
-      w1.leases.leases[assetId]?.lesseeId
-    );
   }
   /**
    * The W1 process checkpoint due at the step's end: process completion and the daily spoilage
@@ -605,7 +492,7 @@ export class OpenSocietyRuntime {
     if (w1 === undefined || processState === undefined) return {};
     const at = working.world.clock.now;
     if (at <= w1.lastSpoilageCheckpointAt) return {};
-    const ports = w1RealPorts({ skills: w1.skills, pledges: w1.pledges, world: working.world });
+    const ports = w1RealPorts({ skills: w1.skills, world: working.world });
     const decision = decideProcessV2(processState, { type: 'advance-processes', at }, at, {
       inventoryOf: (actorId) => working.world.agents[actorId]?.inventory ?? {},
       present: (actorId, stationId) => working.world.agents[actorId]?.locationId === stationId,
@@ -618,8 +505,6 @@ export class OpenSocietyRuntime {
           (batch.ownerId === actorId || (batch.leasedTo ?? []).includes(actorId))
         );
       },
-      mayConsume: (assetId, remainingQuantity, wholeQuantity) =>
-        lienAllowsQuantityMove(ports.lien, assetId, remainingQuantity, wholeQuantity),
     });
     if (!decision.accepted || decision.events.length === 0) return {};
     return {
@@ -659,7 +544,6 @@ export class OpenSocietyRuntime {
     if (Object.keys(active).length === 0) return {};
     const now = working.world.clock.now;
     const start = Math.max(from, w1.lastOrderCheckpointAt);
-    const ports = w1RealPorts({ skills: w1.skills, pledges: w1.pledges, world: working.world });
     let ledger: StandingOrderLedger = { version: w1.standingOrders.version, orders: active };
     let projection = working.world;
     let sequence = working.worldSequence + 1;
@@ -675,7 +559,6 @@ export class OpenSocietyRuntime {
         accountOf: (partyId) =>
           projection.enterprises[partyId] !== undefined ? 'enterprise' : 'agent',
         unitPriceOf: (record) => record.terms.maxUnitPrice,
-        lien: ports.lien,
       });
       for (const event of settled.events) {
         // A scratch fold outside any commit draft: the committed tables are never written here.
@@ -717,23 +600,6 @@ export class OpenSocietyRuntime {
       projection: working.world,
     });
     return planned.length === 0 ? {} : { worldEvents: planned };
-  }
-  /** gen2 `loan-due-settlement-v1`: the due instants of bilateral loans in `(from, now]`. */
-  private gen2LoanDueEffects(
-    working: OpenSocietyState,
-    requestId: string,
-    ordinal: number,
-    from: number,
-  ): OpenSocietyEffects {
-    const worldEvents = loanDueEvents({
-      state: working,
-      definition: this.townDefinition,
-      simulationId: this.manifest.simulationId,
-      requestId: `${requestId}:dues-${ordinal}`,
-      from,
-      now: working.world.clock.now,
-    });
-    return worldEvents.length === 0 ? {} : { worldEvents: [...worldEvents] };
   }
   /** The resident history store: experiences, reminder and cognition versions, read from disk. */
   get history() {
@@ -2270,7 +2136,6 @@ export class OpenSocietyRuntime {
         nextOpenPremisesBoundary(working) ?? target,
         nextProgramBoundary(working.coordination) ?? target,
         nextCollectiveBoundary(working.collectives) ?? target,
-        nextLoanDueBoundary(working, this.townDefinition) ?? target,
         // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
         // (for example when a session starts part-way), so re-read it at every boundary.
         nextBodyBoundary(
@@ -2363,7 +2228,6 @@ export class OpenSocietyRuntime {
       appendEffects(this.w1OrderEffects(working, requestId, events.length, stepFrom));
       appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
       // gen2 loan-due-settlement-v1: every bilateral loan settles at its due instants.
-      appendEffects(this.gen2LoanDueEffects(working, requestId, events.length, stepFrom));
       // W3 cadences: one call point. Wave 0 returns nothing; a block fills its own entry.
       const w3CadenceEffects = advanceW3Cadences({
         state: working,
@@ -3411,26 +3275,6 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (operation === 'pledge.register') {
-      if (!w1.includes('secured-credit-v1')) return this.failure('feature-not-enabled');
-      return this.w1Command({
-        actorId,
-        requestId: request.requestId,
-        fingerprint,
-        command: 'register-pledge',
-        payload: { ...payload, debtorId: payload['debtorId'] ?? actorId },
-      });
-    }
-    if (operation === 'port.trade') {
-      if (!w1.includes('outside-port-v3')) return this.failure('feature-not-enabled');
-      return this.w1Command({
-        actorId,
-        requestId: request.requestId,
-        fingerprint,
-        command: 'trade-port',
-        payload,
-      });
-    }
     if (operation === 'attributes.reveal') {
       if (!this.manifest.enabledW2aFeatures?.includes('attribute-space-v1'))
         return this.failure('feature-not-enabled');
@@ -3562,22 +3406,6 @@ export class OpenSocietyRuntime {
             });
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents(result.events, `feature.${operation}`, { operation });
-    }
-    if (operation === 'guarantee.give') {
-      if (!w2a.includes('credit-guarantee-v1')) return this.failure('feature-not-enabled');
-      const result = handleGuaranteeGivenCommand({
-        command: {
-          id: request.requestId,
-          simulationId: this.manifest.simulationId,
-          issuedAt: this.state.world.clock.now,
-          actorId,
-          payload,
-        },
-        projection: this.state.world,
-        nextSequence: this.state.worldSequence + 1,
-      });
-      if (result.status !== 'accepted') return this.failure(result.reason);
-      return commitEvents(result.events, 'feature.guarantee-give', { operation });
     }
     if (operation === 'durable.repair') {
       if (!w2a.includes('household-durables-v1')) return this.failure('feature-not-enabled');
@@ -3978,5 +3806,4 @@ import {
 import { executeCourtsTool } from './courtsTools';
 import { executeHistoryTool } from './townArchive';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';
-import { loanDueEvents, nextLoanDueBoundary } from './gen2/loanDues';
 import { moodSocialByAgent } from './gen2/moodSocial';

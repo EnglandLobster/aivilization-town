@@ -26,10 +26,6 @@ const W3_PROPERTY_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'PropertyTransferred',
   'PropertyLienRegistered',
   'PropertyLienReleased',
-  'MortgageIssued',
-  'MortgageInstallmentPaid',
-  'MortgageDefaulted',
-  'MortgageEnforced',
   // Block Ⅱ's additive vocabulary (`w3PropertyEvents.ts`).
   'CompositeProduced',
   'PatentRoyaltyPaid',
@@ -292,50 +288,6 @@ function translateOne(input: W3TranslateInput): W3FactInput[] {
           change: input.type === 'PropertyLienRegistered' ? 'lien-registered' : 'lien-released',
           status: str(p['kind']),
           amount: num(p['amount']),
-        }),
-      ];
-    case 'MortgageIssued': {
-      const terms = rec(p['terms']);
-      return [
-        fact({
-          kind: 'mortgage',
-          origin,
-          residentId: str(terms['borrowerId']),
-          subjectId: str(terms['lenderId']),
-          entityId: str(terms['mortgageId']),
-          propertyId: str(terms['collateralId']),
-          change: 'issued',
-          amount: num(terms['principal']),
-        }),
-      ];
-    }
-    case 'MortgageInstallmentPaid': {
-      const installment = rec(p['installment']);
-      const principal = num(installment['principal']) ?? 0;
-      const interest = num(installment['interest']) ?? 0;
-      return [
-        fact({
-          kind: 'mortgage',
-          origin,
-          entityId: str(installment['mortgageId']),
-          change: 'installment-paid',
-          period: String(num(installment['index']) ?? 0),
-          amount: Math.round((principal + interest) * 100) / 100,
-        }),
-      ];
-    }
-    case 'MortgageDefaulted':
-      return [
-        fact({ kind: 'mortgage', origin, entityId: str(p['mortgageId']), change: 'defaulted' }),
-      ];
-    case 'MortgageEnforced':
-      return [
-        fact({
-          kind: 'mortgage',
-          origin,
-          entityId: str(p['mortgageId']),
-          caseId: str(p['auctionId']),
-          change: 'enforced',
         }),
       ];
     default:

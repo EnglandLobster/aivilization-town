@@ -20,7 +20,6 @@ const CLAUSE_KEYS: Readonly<
   land: ['land-tenure-v1'],
   skills: ['skill-tiers-v1'],
   orders: ['standing-orders-v1'],
-  credit: ['secured-credit-v1'],
   port: ['outside-port-v3'],
   transfers: ['enterprise-pnl-v1', 'household-ledger-v1'],
   sectorTax: ['sector-tax-v1'],

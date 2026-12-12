@@ -63,7 +63,6 @@ import { charterProjectionOf } from '../gApplier';
 import type {
   BankInterestLine,
   BankLoanOfferedPayload,
-  PledgeEnforcedPayload,
 } from '../w4BankingEvents';
 import {
   eventBuilder,
@@ -126,7 +125,6 @@ export type W4BankingState = {
   readonly facilities: Readonly<Record<string, LiquidityFacility>>;
   readonly insurance: Readonly<Record<string, DepositInsuranceAccount>>;
   readonly resolutions: Readonly<Record<string, BankResolutionCase>>;
-  readonly pledgeEnforcements: Readonly<Record<string, PledgeEnforcedPayload>>;
   /**
    * W4.F: committed refusals by `<bankId>/<accountId>` (D4: a default fact a depositor cites as
    * `bank-refusal:<bankId>/<accountId>` to file insolvency on the W3 path). `firstAt` is the first
@@ -155,7 +153,6 @@ export const EMPTY_W4_BANKING_STATE: W4BankingState = {
   facilities: {},
   insurance: {},
   resolutions: {},
-  pledgeEnforcements: {},
 };
 
 /** The slice, or undefined on every town that never applied a banking fact. */

@@ -35,7 +35,6 @@ export const W2A_FEATURE_KEYS = [
   'life-course-v2',
   'skill-tiers-v2',
   'partnership-v1',
-  'credit-guarantee-v1',
   'presence-service-v2',
   'household-durables-v1',
   'visitors-v1',
@@ -112,11 +111,6 @@ export const W2A_FEATURE_REGISTRY = [
     catalogFragment: 'partnership',
     skillPages: ['enterprise'],
     dependsOn: ['charter-kernel-v1'],
-  }),
-  w2a('credit-guarantee-v1', 'credit-guarantee-v1', 'w2.guarantee', {
-    projectionReducers: ['guarantees'],
-    catalogFragment: 'guarantee',
-    skillPages: ['credit'],
   }),
   w2a('presence-service-v2', 'presence-service-v2', 'w2.presenceService', {
     projectionReducers: ['presenceReservations'],
@@ -380,13 +374,12 @@ const W3_FEATURE_REGISTRY = [
   w3('subscriptions-v1', 'w3.subscriptions', { catalogFragment: 'subscriptions' }),
 ] as const satisfies readonly FeatureRegistration[];
 
-/** The 12 W4 keys: W0 0, block Ⅰ 6, block Ⅱ 4, block Ⅲ 2 (RFC W4 §3). */
+/** The W4 keys (RFC W4 §3; pledge enforcement and the insolvency switch left at gen2). */
 export const W4_FEATURE_KEYS = [
   'local-commercial-bank-v1',
   'bank-liquidity-v1',
   'deposit-insurance-v1',
   'bank-resolution-v1',
-  'pledge-enforcement-v1',
   'tax-collection-v1',
   'tiered-public-services-v1',
   'multi-branch-enterprise-v1',
@@ -402,7 +395,6 @@ export const W4_FEATURE_BLOCKS: Readonly<Record<W4FeatureKey, 'banking' | 'metro
   'bank-liquidity-v1': 'banking',
   'deposit-insurance-v1': 'banking',
   'bank-resolution-v1': 'banking',
-  'pledge-enforcement-v1': 'banking',
   'tax-collection-v1': 'metro',
   'tiered-public-services-v1': 'metro',
   'multi-branch-enterprise-v1': 'metro',
@@ -440,7 +432,7 @@ export const W4_FEATURE_REGISTRY = [
   }),
   w4('bank-liquidity-v1', 'w4.liquidity', {
     catalogFragment: 'bankLiquidity',
-    dependsOn: ['local-commercial-bank-v1', 'pledge-enforcement-v1'],
+    dependsOn: ['local-commercial-bank-v1'],
   }),
   w4('deposit-insurance-v1', 'w4.depositInsurance', {
     catalogFragment: 'depositInsurance',
@@ -449,11 +441,6 @@ export const W4_FEATURE_REGISTRY = [
   w4('bank-resolution-v1', 'w4.bankResolution', {
     catalogFragment: 'bankResolution',
     dependsOn: ['local-commercial-bank-v1', 'insolvency-procedure-v2'],
-  }),
-  w4('pledge-enforcement-v1', 'w4.pledgeEnforcement', {
-    catalogFragment: 'pledgeEnforcement',
-    dependsOn: ['court-custody-v1'],
-    skillPages: ['credit'],
   }),
   w4('tax-collection-v1', 'w4.tax', {
     catalogFragment: 'taxCollection',
@@ -584,7 +571,6 @@ export const G2_FEATURE_KEYS = [
   'overhearing-v1',
   'stakes-feed-v1',
   'opening-circumstances-v1',
-  'loan-due-settlement-v1',
   'stakes-v1',
   'resident-mood-v3',
   'wake-window-v1',
@@ -615,10 +601,9 @@ export const G2_FEATURE_REGISTRY = [
   g2('human-units-v1', 'gen2.units', []),
   g2('overhearing-v1', 'gen2.overhearing', []),
   g2('stakes-feed-v1', 'gen2.stakesFeed', []),
-  // Track ④, the experiment substrate: the opening's obligations sit on the bilateral loan book
-  // and settle by loan-due-settlement-v1; mood v3 reads the stakes the ledger folds.
-  g2('opening-circumstances-v1', 'gen2.circumstances', ['loan-due-settlement-v1']),
-  g2('loan-due-settlement-v1', 'gen2.loanDues', []),
+  // Track ④, the experiment substrate: the opening's obligations are agreements-v1 obligations
+  // that settle at their due instant; mood v3 reads the stakes the ledger folds.
+  g2('opening-circumstances-v1', 'gen2.circumstances', ['agreements-v1']),
   g2('stakes-v1', 'gen2.stakes', []),
   g2('resident-mood-v3', 'gen2.mood', []),
   // The scheduler only: when the clock may move and who starts first, never what anyone may do.

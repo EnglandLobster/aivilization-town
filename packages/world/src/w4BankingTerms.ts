@@ -2,8 +2,8 @@
  * W4 block Ⅰ's definition clauses: `w4.banking` (W4 Wave 0, RFC W4 §3 and §6 S2).
  *
  * The regulator (the outside central bank's parameters), the bank charter, the liquidity window,
- * deposit insurance, bank resolution, pledge enforcement and insolvency v2. Every sub-clause is
- * optional; a banking clause other than pledge enforcement needs the regulator beside it. Block Ⅰ
+ * deposit insurance and bank resolution. Every sub-clause is optional and needs the regulator
+ * beside it. Block Ⅰ
  * owns this file after Wave 0 and only appends optional fields.
  */
 import {
@@ -12,13 +12,11 @@ import {
   assertCommercialBankCharterTerms,
   assertDepositInsuranceTerms,
   assertLiquidityWindowTerms,
-  assertPledgeEnforcementTerms,
   type BankRegulatorTerms,
   type BankResolutionTerms,
   type CommercialBankCharterTerms,
   type DepositInsuranceTerms,
   type LiquidityWindowTerms,
-  type PledgeEnforcementTerms,
 } from '@aivilization/credit';
 
 export type W4BankingTerms = {
@@ -28,7 +26,6 @@ export type W4BankingTerms = {
   readonly liquidity?: LiquidityWindowTerms;
   readonly depositInsurance?: DepositInsuranceTerms;
   readonly bankResolution?: BankResolutionTerms;
-  readonly pledgeEnforcement?: PledgeEnforcementTerms;
 };
 
 export const W4_BANKING_KEYS = [
@@ -37,7 +34,6 @@ export const W4_BANKING_KEYS = [
   'liquidity',
   'depositInsurance',
   'bankResolution',
-  'pledgeEnforcement',
 ] as const satisfies readonly (keyof W4BankingTerms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -64,8 +60,6 @@ export function assertW4BankingTerms(terms: W4BankingTerms): void {
     part('depositInsurance', () => assertDepositInsuranceTerms(terms.depositInsurance!));
   if (terms.bankResolution !== undefined)
     part('bankResolution', () => assertBankResolutionTerms(terms.bankResolution!));
-  if (terms.pledgeEnforcement !== undefined)
-    part('pledgeEnforcement', () => assertPledgeEnforcementTerms(terms.pledgeEnforcement!));
   // A commercial bank is regulated from outside: every bank clause names the regulator beside it.
   if (
     terms.regulator === undefined &&

@@ -25,7 +25,6 @@ import type { TownDefinition, W4MetroTerms, W4Terms } from '@aivilization/world'
 import { countyTownV2DefinitionFor } from '../countyTown2024V2';
 import { deepFreeze } from '../deepFreeze';
 import { METRO_V4_BANKING_CALIBRATION } from './clauses/banking';
-import { METRO_V4_INSOLVENCY_CALIBRATION } from './clauses/insolvency';
 import { metroV4FiscalClause } from './clauses/fiscal';
 import { METRO_V4_SERVICES_CLAUSE } from './clauses/services';
 import { metroV4BranchesClause } from './clauses/branches';
@@ -137,7 +136,6 @@ export function metroV4W4Terms(
         ...METRO_V4_BANKING_CALIBRATION.bank,
         openingBanks,
       },
-      ...METRO_V4_INSOLVENCY_CALIBRATION,
     },
     metro: metroV4MetroTerms(metroV4SectorWithBanks(sector, openingBanks)),
     brain: METRO_V4_BRAIN_TERMS,

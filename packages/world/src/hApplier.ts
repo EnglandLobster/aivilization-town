@@ -1,15 +1,14 @@
 /**
- * The Track H world-event appliers (`skill-tiers-v2`, `partnership-v1`, `credit-guarantee-v1`
- * and the enterprise `remind-only` lifecycle mode).
+ * The Track H world-event appliers (`skill-tiers-v2`, `partnership-v1` and the enterprise
+ * `remind-only` lifecycle mode).
  *
- * Four optional slices are created only by their own facts, so a town with the features off — and
+ * Three optional slices are created only by their own facts, so a town with the features off — and
  * every v0/county-v1 journal — serializes byte-for-byte as before. The applier validates what it
  * records and folds it; it never decides who earns a tier, who may act for a firm or whether a firm
  * should close (AGENTS.md §1, §2).
  *
  * Money: partnership contributions and distributions are balanced domestic transfers (the event
- * carries the transaction); guarantee recourse moves the same amount from the guarantor's existing
- * balance to the creditor. Every move is checked to keep circulating money unchanged.
+ * carries the transaction). Every move is checked to keep circulating money unchanged.
  *
  * `projection.ts` is not edited: this family registers itself in the central registry through
  * `worldAppliers.ts` (RFC §8).
@@ -30,8 +29,6 @@ import {
 } from '@aivilization/society';
 import type { PartnershipTerms } from '@aivilization/enterprise';
 import { assertPartnershipTerms } from '@aivilization/enterprise';
-import type { GuaranteeTerms } from '@aivilization/credit';
-import { assertGuaranteeTerms, canViewGuarantee } from '@aivilization/credit';
 import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -78,20 +75,6 @@ export type PartnershipProjectionState = {
   }[];
 };
 
-/** Committed guarantees and their recourse facts. */
-export type GuaranteeProjectionState = {
-  readonly guarantees: Readonly<Record<string, GuaranteeTerms>>;
-  readonly recourses: readonly {
-    readonly guaranteeId: string;
-    readonly contractId: string;
-    readonly debtorId: string;
-    readonly guarantorId: string;
-    readonly creditorId: string;
-    readonly amount: number;
-    readonly at: number;
-  }[];
-};
-
 /** Private low-cash reminders and the last instant each firm was reminded. */
 export type LowCashReminderProjectionState = {
   readonly reminders: Readonly<
@@ -113,7 +96,6 @@ export type LowCashReminderProjectionState = {
 export type HProjectionSlice = {
   readonly w2aSkillTiersV2?: SkillTierV2ProjectionState;
   readonly w2aPartnerships?: PartnershipProjectionState;
-  readonly w2aGuarantees?: GuaranteeProjectionState;
   readonly w2aLowCashReminders?: LowCashReminderProjectionState;
 };
 
@@ -134,7 +116,6 @@ const emptyPartnerships = (): PartnershipProjectionState => ({
   distributions: [],
 });
 
-const emptyGuarantees = (): GuaranteeProjectionState => ({ guarantees: {}, recourses: [] });
 
 const emptyReminders = (): LowCashReminderProjectionState => ({
   reminders: {},
@@ -155,32 +136,12 @@ export function partnershipProjectionOf(
   return asH(projection).w2aPartnerships;
 }
 
-/** The committed guarantee slice, or `undefined` while the feature has produced no fact. */
-export function guaranteeProjectionOf(
-  projection: WorldProjection,
-): GuaranteeProjectionState | undefined {
-  return asH(projection).w2aGuarantees;
-}
 
 /** The committed reminder slice, or `undefined` while the feature has produced no fact. */
 export function lowCashReminderProjectionOf(
   projection: WorldProjection,
 ): LowCashReminderProjectionState | undefined {
   return asH(projection).w2aLowCashReminders;
-}
-
-/** Every guarantee visible to one viewer: only contracts that viewer is a party to. */
-export function guaranteesVisibleTo(
-  projection: WorldProjection,
-  viewerId: string,
-): readonly GuaranteeTerms[] {
-  const state = guaranteeProjectionOf(projection);
-  if (state === undefined) return [];
-  return Object.values(state.guarantees)
-    .filter((terms) => canViewGuarantee(terms, viewerId))
-    .sort((left, right) =>
-      left.guaranteeId < right.guaranteeId ? -1 : left.guaranteeId > right.guaranteeId ? 1 : 0,
-    );
 }
 
 /** Every low-cash reminder visible to one viewer: only reminders for firms that viewer owns. */
@@ -530,112 +491,6 @@ function applyPartnershipEvent(
   return undefined;
 }
 
-function applyGuaranteeGiven(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'GuaranteeGiven' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.change !== 'given') throw new Error('h-guarantee:given-change');
-  if (payload.terms === undefined) throw new Error('h-guarantee:given-terms-missing');
-  assertGuaranteeTerms(payload.terms);
-  if (payload.guaranteeId !== payload.terms.guaranteeId) throw new Error('h-guarantee:id-mismatch');
-  if (payload.contractId !== payload.terms.contractId)
-    throw new Error('h-guarantee:contract-mismatch');
-  const state = guaranteeProjectionOf(projection) ?? emptyGuarantees();
-  if (state.guarantees[payload.guaranteeId] !== undefined)
-    throw new Error(`h-guarantee:duplicate:${payload.guaranteeId}`);
-  const next: HProjection = {
-    ...projection,
-    w2aGuarantees: {
-      ...state,
-      guarantees: {
-        ...state.guarantees,
-        [payload.guaranteeId]: structuredClone(payload.terms),
-      },
-    },
-  };
-  return next;
-}
-
-function applyGuaranteeRecourse(
-  projection: WorldProjection,
-  event: Extract<WorldEvent, { type: 'GuaranteeRecourseTaken' }>,
-): WorldProjection {
-  const payload = event.payload;
-  if (payload.change !== 'recourse') throw new Error('h-guarantee:recourse-change');
-  if (!isFinite(payload.amount) || payload.amount <= 0)
-    throw new Error('h-guarantee:recourse-amount');
-  if (!isTime(payload.at)) throw new Error('h-guarantee:recourse-at');
-  const state = guaranteeProjectionOf(projection) ?? emptyGuarantees();
-  const terms = state.guarantees[payload.guaranteeId];
-  if (terms === undefined) throw new Error(`h-guarantee:unknown:${payload.guaranteeId}`);
-  if (payload.contractId !== terms.contractId) throw new Error('h-guarantee:contract-mismatch');
-  const taken = state.recourses
-    .filter((record) => record.guaranteeId === payload.guaranteeId)
-    .reduce((sum, record) => sum + record.amount, 0);
-  if (taken + payload.amount - terms.maxAmount > EPSILON)
-    throw new Error('h-guarantee:recourse-above-cap');
-  const moved = applyBalancedTransactionH(
-    projection,
-    {
-      transactionId: `${payload.guaranteeId}:recourse:${payload.at}`,
-      reason: 'guarantee-recourse',
-      entries: [
-        {
-          account: accountForH(projection, terms.guarantorId),
-          amount: -payload.amount,
-        },
-        {
-          account: accountForH(projection, terms.creditorId),
-          amount: payload.amount,
-        },
-      ],
-    },
-    'guarantee-recourse',
-  );
-  const nextState = guaranteeProjectionOf(moved) ?? emptyGuarantees();
-  const recorded: HProjection = {
-    ...moved,
-    w2aGuarantees: {
-      ...nextState,
-      recourses: [
-        ...nextState.recourses,
-        {
-          guaranteeId: payload.guaranteeId,
-          contractId: payload.contractId,
-          debtorId: terms.debtorId,
-          guarantorId: terms.guarantorId,
-          creditorId: terms.creditorId,
-          amount: payload.amount,
-          at: payload.at,
-        },
-      ],
-    },
-  };
-  return recorded;
-}
-
-function accountForH(
-  projection: WorldProjection,
-  ownerId: string,
-): { readonly accountId: string; readonly sector: EconomicAccountSector } {
-  if (projection.agents[ownerId] !== undefined)
-    return { accountId: `agent:${ownerId}`, sector: 'agent' };
-  if (projection.enterprises[ownerId] !== undefined)
-    return { accountId: `enterprise:${ownerId}`, sector: 'enterprise' };
-  if (ownerId === 'treasury') return { accountId: 'treasury:treasury', sector: 'treasury' };
-  throw new Error(`h-guarantee-creditor-unknown:${ownerId}`);
-}
-
-function applyGuaranteeEvent(
-  projection: WorldProjection,
-  event: WorldEvent,
-): WorldProjection | undefined {
-  if (event.type === 'GuaranteeGiven') return applyGuaranteeGiven(projection, event);
-  if (event.type === 'GuaranteeRecourseTaken') return applyGuaranteeRecourse(projection, event);
-  return undefined;
-}
-
 function applyLowCashReminder(
   projection: WorldProjection,
   event: Extract<WorldEvent, { type: 'LowCashReminded' }>,
@@ -688,8 +543,6 @@ export function applyHProjectionEvent(
   if (skill !== undefined) return skill;
   const partnership = applyPartnershipEvent(projection, event);
   if (partnership !== undefined) return partnership;
-  const guarantee = applyGuaranteeEvent(projection, event);
-  if (guarantee !== undefined) return guarantee;
   return applyLowCashEvent(projection, event);
 }
 

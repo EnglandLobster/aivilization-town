@@ -6,4 +6,3 @@
  * consumers through the `@aivilization/content/metro2024V4` entry instead.)
  */
 export { METRO_V4_BANKING_CALIBRATION, METRO_V4_REGULATOR } from './metro2024V4/clauses/banking';
-export { METRO_V4_INSOLVENCY_CALIBRATION } from './metro2024V4/clauses/insolvency';

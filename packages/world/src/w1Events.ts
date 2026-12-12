@@ -1,15 +1,5 @@
 import type { AccountingTransaction } from '@aivilization/economy';
 import type {
-  AgreementBreachFact,
-  DueSchedule,
-  ExactRevisionConsent,
-} from '@aivilization/authority';
-import type {
-  BilateralLoanContract,
-  PledgeDefaultTransfer,
-  PledgeableAssetKind,
-} from '@aivilization/credit';
-import type {
   QualificationRevocationFact,
   SkillTierEvidence,
   SkillTierQualificationFact,
@@ -168,26 +158,6 @@ export type SectorTaxChargedPayload = {
   readonly transaction?: AccountingTransaction;
 };
 
-/** A pledge registered, released, or transferred because its contract defaulted. */
-export type PledgeEventPayload = {
-  readonly pledgeId: string;
-  readonly assetId: string;
-  readonly assetKind: 'durable-batch' | 'inventory-batch' | 'lease';
-  readonly debtorId: string;
-  readonly lenderId: string;
-  readonly value?: number;
-  readonly contractId?: string;
-  readonly at: number;
-  readonly releasedAt?: number;
-  /** Why the lien ended, when the release fact carried it; absent on older facts. */
-  readonly reason?: 'repaid' | 'manual' | 'cancelled';
-};
-
-/** A pledged asset moved to the lender because its contract defaulted (secured-credit-v1). */
-export type PledgeDefaultTransferredPayload = PledgeDefaultTransfer & {
-  readonly assetKind: PledgeableAssetKind;
-};
-
 /** Practice hours accumulated toward a qualification (skill-tiers-v1). */
 export type SkillTierPracticeRecordedPayload = {
   readonly residentId: string;
@@ -206,48 +176,6 @@ export type SkillTierQualificationGrantedPayload = {
 /** An explicit revocation, the only way a tier goes down (skill-tiers-v1). */
 export type SkillTierQualificationRevokedPayload = {
   readonly revocation: QualificationRevocationFact;
-};
-
-/** A bilateral loan issued between two named parties (secured-credit-v1). */
-export type BilateralLoanIssuedPayload = {
-  readonly contract: BilateralLoanContract;
-  readonly due: DueSchedule;
-  readonly consent: ExactRevisionConsent;
-  readonly issuedAt: number;
-  /**
-   * The principal's lender-to-borrower movement, committed with the loan. Absent on a fact
-   * committed before the loan moved money with it; replay then keeps the historical meaning.
-   */
-  readonly transaction?: AccountingTransaction;
-};
-
-/** A bilateral loan payment: interest first, then principal (secured-credit-v1). */
-export type BilateralLoanPaidPayload = {
-  readonly contractId: string;
-  readonly at: number;
-  readonly amount: number;
-  readonly interestPaid: number;
-  readonly principalPaid: number;
-  readonly status: 'active' | 'repaid';
-  readonly releasedPledgeIds: readonly string[];
-  /** The borrower-to-lender movement of this payment; absent on an older fact (no money). */
-  readonly transaction?: AccountingTransaction;
-};
-
-/** One missed due movement recorded as an agreement breach fact (secured-credit-v1). */
-export type BilateralLoanBreachedPayload = {
-  readonly contractId: string;
-  readonly breach: AgreementBreachFact;
-  readonly missedMovements: number;
-  readonly accruedInterest: number;
-};
-
-/** The contract's default clause ran; only its pledged assets moved (secured-credit-v1). */
-export type BilateralLoanDefaultedPayload = {
-  readonly contractId: string;
-  readonly at: number;
-  readonly missedMovements: number;
-  readonly transfers: readonly PledgeDefaultTransfer[];
 };
 
 /**
@@ -337,16 +265,9 @@ export const W1_EVENT_TYPES = [
   'LeaseRentDue',
   'LeaseBreached',
   'SectorTaxCharged',
-  'PledgeRegistered',
-  'PledgeReleased',
-  'PledgeDefaultTransferred',
   'SkillTierPracticeRecorded',
   'SkillTierQualificationGranted',
   'SkillTierQualificationRevoked',
-  'BilateralLoanIssued',
-  'BilateralLoanPaid',
-  'BilateralLoanBreached',
-  'BilateralLoanDefaulted',
   'PortTradeSettledV3',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -361,16 +282,9 @@ export type W1EventType = (typeof W1_EVENT_TYPES)[number];
 export type W1EventPayloadByType = {
   readonly PortTradeSettledV3: PortTradeSettledV3Payload;
   readonly DefinitionTransferPosted: DefinitionTransferPostedPayload;
-  readonly PledgeRegistered: PledgeEventPayload;
-  readonly PledgeReleased: PledgeEventPayload;
-  readonly PledgeDefaultTransferred: PledgeDefaultTransferredPayload;
   readonly SkillTierPracticeRecorded: SkillTierPracticeRecordedPayload;
   readonly SkillTierQualificationGranted: SkillTierQualificationGrantedPayload;
   readonly SkillTierQualificationRevoked: SkillTierQualificationRevokedPayload;
-  readonly BilateralLoanIssued: BilateralLoanIssuedPayload;
-  readonly BilateralLoanPaid: BilateralLoanPaidPayload;
-  readonly BilateralLoanBreached: BilateralLoanBreachedPayload;
-  readonly BilateralLoanDefaulted: BilateralLoanDefaultedPayload;
   readonly StandingOrderExecuted: StandingOrderEventPayload;
   readonly StandingOrderStopped: StandingOrderEventPayload;
   readonly StandingOrderChanged: StandingOrderChangedPayload;

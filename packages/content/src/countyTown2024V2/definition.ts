@@ -330,7 +330,6 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
           graceMs: 86_400_000,
         },
       },
-      credit: { version: 'secured-credit-v1', maxLtvBps: 6_000, minPledgeValue: 500 },
       port: COUNTY_V2_PORT,
       transfers: {
         version: 'definition-transfers-v1',

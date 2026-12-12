@@ -1,6 +1,6 @@
 /**
  * W4 block Ⅰ's world-event family: commercial banks, the liquidity window, deposit insurance, bank
- * resolution and pledge enforcement (27 types, RFC W4 §5).
+ * resolution (RFC W4 §5; pledge enforcement went into agreements-v1 security rights at gen2).
  *
  * Registered once in `worldAppliers.ts` (`projection.ts` never moves). Z2: every type outside
  * `W4_BANKING_EVENT_TYPES` returns `undefined`, so no other family is shadowed and no legacy replay
@@ -29,9 +29,8 @@ import {
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
 import { registerWorldEventApplier } from './applierRegistry';
-import { cowSet } from './projectionDraft';
 import { readW3InstitutionState, writeW3InstitutionState } from './w3InstitutionSidecar';
-import { moveHolderStock, moveLocatedHolderStock, settleFiscalTaxClaims } from './w4MetroApplier';
+import { settleFiscalTaxClaims } from './w4MetroApplier';
 import {
   W4_BANKING_EVENT_TYPES,
   type W4BankingEventPayloadByType,
@@ -160,46 +159,6 @@ function insuranceOf(state: W4BankingState, bankId: string): DepositInsuranceAcc
 
 function withInsurance(state: W4BankingState, account: DepositInsuranceAccount): W4BankingState {
   return { ...state, insurance: { ...state.insurance, [account.bankId]: account } };
-}
-
-/** Move goods between two holders (`enterprise:<id>[@branch]`, an enterprise id or a resident). */
-function moveGoods(
-  projection: WorldProjection,
-  fromHolder: string,
-  toId: string,
-  lines: readonly { readonly commodity: string; readonly quantity: number }[],
-  type: string,
-): WorldProjection {
-  const fromId = fromHolder.startsWith('enterprise:')
-    ? fromHolder.slice('enterprise:'.length).split('@')[0]!
-    : fromHolder;
-  let next = projection;
-  const adjust = (partyId: string, commodity: string, delta: number) => {
-    const agent = next.agents[partyId];
-    if (agent !== undefined) {
-      const quantity = (agent.inventory[commodity] ?? 0) + delta;
-      if (quantity < -1e-9) throw new Error(`w4-pledge-goods-overdrawn:${type}:${partyId}`);
-      const inventory = { ...agent.inventory, [commodity]: quantity };
-      if (Math.abs(quantity) <= 1e-9) delete inventory[commodity];
-      next = { ...next, agents: cowSet('agents', next.agents, partyId, { ...agent, inventory }) };
-      return;
-    }
-    const enterprise = next.enterprises[partyId];
-    if (enterprise === undefined) throw new Error(`w4-pledge-unknown-holder:${type}:${partyId}`);
-    const quantity = (enterprise.inventory[commodity] ?? 0) + delta;
-    if (quantity < -1e-9) throw new Error(`w4-pledge-goods-overdrawn:${type}:${partyId}`);
-    const inventory = { ...enterprise.inventory, [commodity]: quantity };
-    if (Math.abs(quantity) <= 1e-9) delete inventory[commodity];
-    next = {
-      ...next,
-      enterprises: cowSet('enterprises', next.enterprises, partyId, { ...enterprise, inventory }),
-    };
-  };
-  for (const line of lines) {
-    adjust(fromId, line.commodity, -line.quantity);
-    adjust(toId, line.commodity, line.quantity);
-  }
-  return next;
 }
 
 /**
@@ -775,28 +734,6 @@ function applyBankingFact(projection: WorldProjection, event: WorldEvent): World
       );
       next = applyW4BankingTransfer(next, p.transaction, type);
       return next;
-    }
-    case 'PledgeEnforced': {
-      const p = raw as Payload<'PledgeEnforced'>;
-      const state = w4BankingStateOf(projection);
-      if (state.pledgeEnforcements[p.pledgeId] !== undefined)
-        throw new Error(`w4-pledge-already-enforced:${p.pledgeId}`);
-      const next = writeW4BankingState(projection, {
-        ...state,
-        pledgeEnforcements: { ...state.pledgeEnforcements, [p.pledgeId]: p },
-      });
-      if (p.method !== 'automatic-transfer' || p.lines === undefined || p.lines.length === 0)
-        return next;
-      // A located holder (`enterprise:<id>@<branchId>`, W4.F) gives up that branch's own stock.
-      if (p.holderId.includes('@'))
-        return moveHolderStock(
-          moveLocatedHolderStock(next, p.holderId, p.lines, -1, type),
-          p.securedPartyId,
-          p.lines,
-          1,
-          type,
-        );
-      return moveGoods(next, p.holderId, p.securedPartyId, p.lines, type);
     }
   }
 }

@@ -53,7 +53,6 @@ const defaultSeed = (n: CountyG2Size) =>
 
 /** The track ④ clauses every g2 town carries beside `GEN2_CLAUSES`. */
 const SUBSTRATE_CLAUSES = {
-  loanDues: { version: 'loan-due-settlement-v1' },
   stakes: { version: 'stakes-v1' },
   mood: { version: 'resident-mood-v3' },
 } as const satisfies Partial<Gen2Terms>;

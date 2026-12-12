@@ -115,18 +115,18 @@ export function verifyDefaultFacts(
     const [kind, ...rest] = ref.split(':');
     const id = rest.join(':');
     let ok = false;
-    if (kind === 'loan') {
-      const loan = context.state.w1?.loans.loans[id];
-      const contract = loan?.terms.contract;
+    if (kind === 'obligation') {
+      // An agreements-v1 money obligation the debtor owes the applicant, fallen due.
+      const o = context.state.agreements?.obligations[id];
       if (
-        contract !== undefined &&
-        contract.borrowerId === input.debtorId &&
-        contract.lenderId === input.applicantId &&
-        loan!.status !== 'repaid' &&
-        contract.dueAt <= now
+        o !== undefined &&
+        o.debtorId === input.debtorId &&
+        o.creditorId === input.applicantId &&
+        (o.status === 'open' || o.status === 'defaulted') &&
+        o.dueAt <= now
       ) {
         ok = true;
-        if (contract.dueAt + grace <= now) overdue = true;
+        if (o.status === 'defaulted' || o.dueAt + grace <= now) overdue = true;
       }
     } else if (kind === 'wages') {
       const enterprise = context.state.world.enterprises[id];

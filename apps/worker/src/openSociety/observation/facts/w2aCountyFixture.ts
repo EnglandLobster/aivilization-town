@@ -239,28 +239,6 @@ export function w2aScriptedEvents(): readonly W2aScriptedEvent[] {
       },
     },
     {
-      type: 'GuaranteeGiven',
-      at: 3 * HOUR,
-      payload: {
-        guaranteeId: 'g-noodle-flour',
-        contractId: 'loan-1',
-        at: 3 * HOUR,
-        change: 'given',
-        amount: 300,
-      },
-    },
-    {
-      type: 'GuaranteeRecourseTaken',
-      at: 9 * DAY,
-      payload: {
-        guaranteeId: 'g-noodle-flour',
-        contractId: 'loan-1',
-        at: 9 * DAY,
-        change: 'recourse',
-        amount: 300,
-      },
-    },
-    {
       type: 'PresenceServiceReserved',
       at: 11 * HOUR,
       payload: {

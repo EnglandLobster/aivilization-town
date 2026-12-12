@@ -31,7 +31,6 @@ export const W4_BANKING_FEATURE_OPERATION_KEYS = {
   'bank.window.repay': 'bank-liquidity-v1',
   'bank.insurance.status': 'deposit-insurance-v1',
   'bank.resolution.bid': 'bank-resolution-v1',
-  'pledge.enforce': 'pledge-enforcement-v1',
 } as const satisfies Readonly<Record<string, W4FeatureKey>>;
 type W4BankingFeatureOperation = keyof typeof W4_BANKING_FEATURE_OPERATION_KEYS;
 
@@ -119,9 +118,5 @@ export const W4_BANKING_OPERATION_HELP: Readonly<
   'bank.resolution.bid': [
     'As a bank officer, bid for a failed bank’s deposit book and assets at its resolution auction.',
     '{"bankId": text, "resolutionId": text, "bidCents": integer}',
-  ],
-  'pledge.enforce': [
-    'As the secured party of a defaulted pledge, enforce it by the contract’s method.',
-    '{"pledgeId": text, "method": "automatic-transfer"|"judicial-auction"}',
   ],
 };

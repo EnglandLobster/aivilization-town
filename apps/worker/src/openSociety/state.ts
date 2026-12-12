@@ -1,4 +1,5 @@
-import { applyAgreementEvents, EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
+import { applyAgreementEvents } from '@aivilization/agreements';
+import { foundingAgreementsState } from './gen2/openingObligations';
 import { g2Enabled } from './g2FeatureSelection';
 import { openingWakeAt } from './scheduling/wakeWindow';
 import { canonicalCognitiveExperiences } from './canonicalCognition';
@@ -243,7 +244,9 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       ? { follow: manifest.policy.follow, followEdges: emptyFollowState() }
       : {}),
     ...(manifest.policy.appointments ? { appointments: emptyAppointmentsState() } : {}),
-    ...(g2Enabled(manifest, 'agreements-v1') ? { agreements: EMPTY_AGREEMENTS_STATE } : {}),
+    ...(g2Enabled(manifest, 'agreements-v1')
+      ? { agreements: foundingAgreementsState(manifest.townDefinition) }
+      : {}),
     ...(g2Enabled(manifest, 'habit-v2') && manifest.townDefinition?.gen2?.habits !== undefined
       ? { habitTerms: manifest.townDefinition.gen2.habits }
       : {}),

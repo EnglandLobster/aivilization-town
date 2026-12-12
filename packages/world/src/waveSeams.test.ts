@@ -185,16 +185,6 @@ const terms = (): W2Terms => ({
     ],
     jointLiability: true,
   },
-  guarantee: {
-    version: 'credit-guarantee-v1',
-    guaranteeId: 'g-1',
-    contractId: 'loan-1',
-    guarantorId: 'r-manager',
-    debtorId: 'r-chef',
-    creditorId: 'bank',
-    maxAmount: 1_000,
-    agreedAt: 0,
-  },
   presenceService: presence(),
   visitors: [
     {
@@ -455,7 +445,7 @@ describe('W4 event vocabulary (Z1, Z2, Z4)', () => {
   test('43 frozen types: 27 banking + 16 metro, disjoint, and new to the repository', () => {
     expect(W4_BANKING_EVENT_TYPES).toHaveLength(27);
     expect(W4_METRO_EVENT_TYPES).toHaveLength(16);
-    expect(W4_EVENT_TYPES).toHaveLength(43);
+    expect(W4_EVENT_TYPES).toHaveLength(42);
     expect(new Set(W4_EVENT_TYPES).size).toBe(43);
     const banking = new Set<string>(W4_BANKING_EVENT_TYPES);
     expect(W4_METRO_EVENT_TYPES.filter((type) => banking.has(type))).toEqual([]);
@@ -495,11 +485,6 @@ describe('W4 definition part', () => {
   const terms = (): W4Terms => ({
     banking: {
       regulator,
-      pledgeEnforcement: {
-        version: 'pledge-enforcement-v1',
-        methods: ['automatic-transfer', 'judicial-auction'],
-        graceDays: 3,
-      },
     },
     brain: {
       brainTiers: {

@@ -10,12 +10,10 @@ import {
 import {
   runTrackHGoldenTownScenario,
   trackHSkillTerms,
-  TRACK_H_FIRST_GUARANTOR,
   TRACK_H_LOW_CASH_ENTERPRISE,
   TRACK_H_LOW_CASH_OWNER,
   TRACK_H_MASTER,
   TRACK_H_MANAGER,
-  TRACK_H_SECOND_GUARANTOR,
   TRACK_H_SECOND_LAYER_GUARANTOR,
 } from './goldenTownScenario';
 
@@ -33,7 +31,7 @@ describe('golden town v2: Track H human capital and capital', () => {
   });
 
   test('every Track H feature is off by default and the H applier is registered', () => {
-    for (const key of ['skill-tiers-v2', 'partnership-v1', 'credit-guarantee-v1']) {
+    for (const key of ['skill-tiers-v2', 'partnership-v1']) {
       const row = W2A_FEATURE_REGISTRY.find((feature) => feature.key === key);
       expect(row?.enabledByDefault, key).toBe(false);
     }
@@ -92,39 +90,6 @@ describe('golden town v2: Track H human capital and capital', () => {
     expect(scenario.partnership.managerBalanceAfter).toBe(3_200);
     expect(scenario.partnership.masterBalanceAfter).toBe(1_800);
     expect(scenario.partnership.refusal).toMatch(/^charter:/);
-  });
-
-  test('guarantee recourse crosses a real two-hop chain, capped by each agreement', () => {
-    expect(scenario.guarantee.steps).toEqual([
-      {
-        guaranteeId: 'g-noodle-flour',
-        guarantorId: TRACK_H_FIRST_GUARANTOR,
-        creditorId: 'r-zheng-xiaopu',
-        amount: 150,
-      },
-      {
-        guaranteeId: 'g-flour-backstop',
-        guarantorId: TRACK_H_SECOND_GUARANTOR,
-        creditorId: 'r-zheng-xiaopu',
-        amount: 150,
-      },
-    ]);
-    expect(scenario.guarantee.unpayable).toBe(0);
-    expect(scenario.guarantee.firstGuarantorBalanceAfter).toBe(0);
-    expect(scenario.guarantee.secondGuarantorBalanceAfter).toBe(170);
-    expect(scenario.guarantee.creditorBalanceAfter).toBe(1_300);
-  });
-
-  test('visibility: a guarantor sees their own contract and backstop, never the debtor’s other guarantee', () => {
-    expect(scenario.guarantee.visibleToFirstGuarantor).toEqual([
-      'g-flour-backstop',
-      'g-noodle-flour',
-    ]);
-    expect(scenario.guarantee.firstGuarantorOwnGuarantees).toEqual(['g-noodle-flour']);
-    expect(scenario.guarantee.secondLayerVisibleToFirstGuarantor).toBe(false);
-    expect(scenario.guarantee.visibleToSecondLayerGuarantor).toEqual(['g-noodle-second']);
-    // The second-layer guarantor does not learn about the first contract either.
-    expect(scenario.guarantee.visibleToSecondLayerGuarantor.includes('g-noodle-flour')).toBe(false);
   });
 
   test('low cash is one owner-only reminder with no consequence', () => {

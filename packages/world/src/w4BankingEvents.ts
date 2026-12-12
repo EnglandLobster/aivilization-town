@@ -1,8 +1,8 @@
 /**
  * W4 block Ⅰ's event vocabulary: commercial banks, the liquidity window, deposit insurance, bank
- * resolution and pledge enforcement (W4 Wave 0, RFC W4 §5).
+ * resolution (W4 Wave 0, RFC W4 §5).
  *
- * 27 types, frozen in Wave 0; a block may only append optional fields afterwards. The one applier
+ * A block may only append optional fields afterwards. The one applier
  * is `w4BankingApplier.ts`. A payload carries every final fact a replay needs: amounts are integer
  * cents (D2), and a money movement carries its balanced `AccountingTransaction` (cents divided by
  * 100 there). A deposit is a ledger liability and never a money account, so issuing a loan, moving
@@ -20,7 +20,6 @@ import type {
   InterbankPosition,
   LiquidityCollateral,
   LiquidityFacility,
-  PledgeEnforcementMethod,
 } from '@aivilization/credit';
 
 export type BankCharteredPayload = {
@@ -302,22 +301,8 @@ export type BankDepositsAssumedPayload = {
   /** Block Ⅰ: the W3 case this assumption closes (the same commit carries `InsolvencyClosed`). */
   readonly closesCaseId?: string;
 };
-export type PledgeEnforcedPayload = {
-  readonly pledgeId: string;
-  readonly securedPartyId: string;
-  readonly pledgorId: string;
-  readonly method: PledgeEnforcementMethod;
-  readonly defaultFactId: string;
-  /** Where the collateral sat (`LocatedStockPort`). */
-  readonly holderId: string;
-  readonly lines?: readonly { readonly commodity: string; readonly quantity: number }[];
-  readonly auctionId?: string;
-  readonly at: number;
-  /** Block Ⅰ: the loan contract whose default the enforcement rests on. */
-  readonly contractId?: string;
-};
 
-/** The 27 banking types, frozen (RFC W4 §5). */
+/** The banking types (RFC W4 §5). */
 export const W4_BANKING_EVENT_TYPES = [
   'BankChartered',
   'BankDepositAccountOpened',
@@ -345,7 +330,6 @@ export const W4_BANKING_EVENT_TYPES = [
   'DepositInsurancePaid',
   'BankResolutionFiled',
   'BankDepositsAssumed',
-  'PledgeEnforced',
 ] as const;
 export type W4BankingEventType = (typeof W4_BANKING_EVENT_TYPES)[number];
 
@@ -376,7 +360,6 @@ export type W4BankingEventPayloadByType = {
   readonly DepositInsurancePaid: DepositInsurancePaidPayload;
   readonly BankResolutionFiled: BankResolutionFiledPayload;
   readonly BankDepositsAssumed: BankDepositsAssumedPayload;
-  readonly PledgeEnforced: PledgeEnforcedPayload;
 };
 
 export type W4BankingEventOf<TType extends W4BankingEventType> = EventEnvelope<

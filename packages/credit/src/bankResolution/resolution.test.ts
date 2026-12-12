@@ -5,7 +5,6 @@ import {
   bankPayoutWaterfall,
   bankResolutionTriggerOf,
   decideLiquidityDraw,
-  decidePledgeEnforcement,
   decidePurchaseAndAssumption,
   depositInsurancePayoutPlan,
   emptyCommercialBankLedger,
@@ -281,41 +280,3 @@ describe('the liquidity window (D5)', () => {
   });
 });
 
-describe('pledge enforcement (D9)', () => {
-  const TERMS = {
-    version: 'pledge-enforcement-v1',
-    methods: ['automatic-transfer'],
-    graceDays: 1,
-  } as const;
-  const base = {
-    terms: TERMS,
-    pledgeActive: true,
-    securedPartyId: 'lender',
-    actorId: 'lender',
-    method: 'automatic-transfer',
-    defaultedAt: 0,
-    pledgorUnderStay: false,
-    at: 86_400_000,
-  };
-  test('the secured party after the grace days, never under the stay', () => {
-    expect(decidePledgeEnforcement(base)).toEqual({ accepted: true });
-    expect(decidePledgeEnforcement({ ...base, pledgorUnderStay: true })).toMatchObject({
-      reason: 'pledge:insolvency-stay',
-    });
-    expect(decidePledgeEnforcement({ ...base, actorId: 'other' })).toMatchObject({
-      reason: 'pledge:not-secured-party',
-    });
-    expect(decidePledgeEnforcement({ ...base, defaultedAt: undefined })).toMatchObject({
-      reason: 'pledge:no-default-fact',
-    });
-    expect(decidePledgeEnforcement({ ...base, pledgeActive: false })).toMatchObject({
-      reason: 'pledge:no-default-fact',
-    });
-    expect(decidePledgeEnforcement({ ...base, method: 'judicial-auction' })).toMatchObject({
-      reason: 'pledge:method-not-in-contract',
-    });
-    expect(decidePledgeEnforcement({ ...base, at: 1 })).toMatchObject({
-      reason: 'pledge:grace-period',
-    });
-  });
-});

@@ -44,13 +44,6 @@ export type StandingOrderCalibration = {
   readonly defaultDue: DueSchedule;
 };
 
-/** The secured-credit mechanism's town-wide calibration. */
-export type SecuredCreditCalibration = {
-  readonly version: 'secured-credit-v1';
-  readonly maxLtvBps: number;
-  readonly minPledgeValue: number;
-};
-
 /** The skill-tier mechanism's calibration: which industry tags exist and the practice thresholds. */
 export type SkillTierCalibration = {
   readonly version: typeof SKILL_TIERS_VERSION;
@@ -102,7 +95,6 @@ export type W1Terms = {
   readonly land: LandTenureTerms;
   readonly skills: SkillTierCalibration;
   readonly orders: StandingOrderCalibration;
-  readonly credit: SecuredCreditCalibration;
   readonly port: OutsidePortV3Terms;
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
@@ -118,7 +110,6 @@ const W1_KEYS = [
   'land',
   'skills',
   'orders',
-  'credit',
   'port',
   'transfers',
   'sectorTax',
@@ -232,18 +223,6 @@ export function assertW1Terms(terms: W1Terms): void {
     if (!positiveInteger(orders.maxOpenPerResident)) throw new Error('max-open');
     if (!positiveInteger(orders.executionCadenceMs)) throw new Error('cadence');
     assertDueSchedule(orders.defaultDue);
-  });
-
-  part('credit', () => {
-    const credit = terms.credit;
-    if (!isRecord(credit) || credit.version !== 'secured-credit-v1') throw new Error('version');
-    if (
-      !Number.isSafeInteger(credit.maxLtvBps) ||
-      credit.maxLtvBps < 0 ||
-      credit.maxLtvBps > 10_000
-    )
-      throw new Error('ltv');
-    if (!nonNegative(credit.minPledgeValue)) throw new Error('min-value');
   });
 
   part('port', () => assertOutsidePortV3Terms(terms.port));

@@ -28,26 +28,7 @@ import {
   type EmergencyCategory,
   type InterruptFilterPreferences,
 } from '@aivilization/society';
-import {
-  builtStockLedgerOf,
-  charterKernelWithCommitted,
-  handleAgentIssueBilateralLoanCommand,
-  handleAgentReleasePledgeCommand,
-  handleAgentSignLeaseCommand,
-  handleBilateralLoanRepayCommand,
-  handleIssueDirectiveCommand,
-  handlePresenceServiceReleaseCommand,
-  handlePresenceServiceReserveCommand,
-  insolvencyStayActiveFor,
-  presenceProjectionOf,
-  redirectToRegisteredHolder,
-  utilityNetworkLedgerOf,
-  wasteRemovalFact,
-  wasteStockLedgerOf,
-  type IssueDirectivePayload,
-  type TownDefinition,
-  type WorldEvent,
-} from '@aivilization/world';
+import { builtStockLedgerOf, charterKernelWithCommitted, handleAgentSignLeaseCommand, handleIssueDirectiveCommand, handlePresenceServiceReleaseCommand, handlePresenceServiceReserveCommand, presenceProjectionOf, utilityNetworkLedgerOf, wasteRemovalFact, wasteStockLedgerOf, type IssueDirectivePayload, type TownDefinition, type WorldEvent } from '@aivilization/world';
 import { countyOpeningOfDefinition } from './countyV2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { constructionComplete, landGrant } from './property/land';
@@ -58,7 +39,6 @@ import {
 } from './interrupts/interruptFilter';
 import { lifeCourseV2PolicyOf } from './lifeCourseV2/policy';
 import { startPregnancy } from './lifeCourseV2/service';
-import { securedCreditV1PolicyOf } from './securedCreditV1';
 import { ledgerStatementsFor } from './institutions/ledgerReports';
 import type {
   FeatureConsent,
@@ -69,9 +49,6 @@ import type {
 
 /** The operations this module performs; the runtime dispatches the other fourteen itself. */
 export const BATCH4_FEATURE_OPERATIONS = [
-  'pledge.release',
-  'loan.issue',
-  'loan.repay',
   'lease.sign',
   'report.period',
   'directive.issue',
@@ -295,203 +272,6 @@ export function consentGate(
 }
 
 // --- W1: secured credit and land -------------------------------------------------------------
-
-function pledgeRelease(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w1 = context.state.w1;
-  if (w1 === undefined) return refuse('w1-not-enabled');
-  const pledgeId = context.payload['pledgeId'];
-  if (!isName(pledgeId)) return refuse('pledge:pledgeId');
-  const pledge = w1.pledges.pledges[pledgeId];
-  if (pledge === undefined) return refuse(`pledge:unknown:${pledgeId}`);
-  // The lien protects the lender, so the lender may give it up; the debtor may only withdraw a
-  // lien no contract relies on yet (a bound lien ends with its contract, never by hand).
-  const bound = (w1.pledges.bindings ?? {})[pledgeId] !== undefined;
-  const reason =
-    pledge.lenderId === context.actorId
-      ? ('manual' as const)
-      : pledge.debtorId === context.actorId && !bound
-        ? ('cancelled' as const)
-        : undefined;
-  if (reason === undefined) return refuse('pledge:release-not-authorized');
-  const at = context.state.world.clock.now;
-  const result = handleAgentReleasePledgeCommand({ ledger: w1.pledges, pledgeId, at, reason });
-  if (!result.accepted) return refuse(result.reason);
-  const events = envelopes(
-    context,
-    result.events.flatMap((event) =>
-      event.type === 'PledgeReleased'
-        ? [
-            {
-              type: 'PledgeReleased',
-              payload: {
-                pledgeId: event.pledge.pledgeId,
-                assetId: event.pledge.assetId,
-                assetKind: event.pledge.assetKind,
-                debtorId: event.pledge.debtorId,
-                lenderId: event.pledge.lenderId,
-                value: event.pledge.value,
-                at: event.pledge.registeredAt,
-                releasedAt: event.at,
-                reason: event.reason,
-              },
-            },
-          ]
-        : [],
-    ),
-  );
-  return commit('feature.pledge-release', { worldEvents: events }, { pledgeId, reason });
-}
-
-function loanIssue(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w1 = context.state.w1;
-  if (w1 === undefined) return refuse('w1-not-enabled');
-  const policy = securedCreditV1PolicyOf(context.definition);
-  if (policy === undefined) return refuse('feature-not-defined');
-  const contract = context.payload['contract'];
-  const due = context.payload['due'];
-  if (!isRecord(contract) || !isRecord(due)) return refuse('bilateral-loan:shape');
-  const lenderId = contract['lenderId'];
-  const borrowerId = contract['borrowerId'];
-  const contractId = contract['contractId'];
-  if (!isName(lenderId) || !isName(borrowerId) || !isName(contractId))
-    return refuse('bilateral-loan:parties');
-  if (lenderId === borrowerId) return refuse('bilateral-loan:self-dealing');
-  if (context.actorId !== lenderId && context.actorId !== borrowerId)
-    return refuse('bilateral-loan:caller-not-a-party');
-  for (const partyId of [lenderId, borrowerId])
-    if (context.state.world.agents[partyId] === undefined)
-      return refuse(`bilateral-loan:unknown-party:${partyId}`);
-  const counterpartyId = context.actorId === lenderId ? borrowerId : lenderId;
-  const gate = consentGate(context, 'loan.issue', counterpartyId, { contract, due });
-  if (!gate.ready) return gate.outcome;
-  const lender = gate.own.actorId === lenderId ? gate.own : gate.other;
-  const borrower = gate.own.actorId === borrowerId ? gate.own : gate.other;
-  const at = context.state.world.clock.now;
-  const result = handleAgentIssueBilateralLoanCommand({
-    command: {
-      id: context.requestId,
-      issuedAt: at,
-      payload: {
-        contract,
-        due,
-        consent: {
-          version: 'exact-revision-consent-v1',
-          agreementId: contractId,
-          revision: 1,
-          partyIds: [lenderId, borrowerId],
-          consentedAt: [lender.at, borrower.at],
-        },
-      },
-    },
-    ledger: w1.loans,
-    pledges: w1.pledges,
-    policy,
-    lenderBalance: context.state.world.agents[lenderId]!.balance,
-  });
-  if (!result.accepted) return refuse(result.reason);
-  const issued = result.events.find((event) => event.type === 'BilateralLoanIssued');
-  if (issued === undefined || issued.type !== 'BilateralLoanIssued')
-    return refuse('bilateral-loan:not-issued');
-  const terms = issued.loan.terms;
-  const events = envelopes(context, [
-    {
-      type: 'BilateralLoanIssued',
-      payload: {
-        contract: terms.contract,
-        due: terms.due,
-        consent: terms.consent,
-        issuedAt: issued.loan.issuedAt,
-        ...(result.transaction === undefined ? {} : { transaction: result.transaction }),
-      },
-    },
-  ]);
-  return commit(
-    'feature.loan-issue',
-    { worldEvents: events },
-    { contractId, principal: terms.contract.principal, lenderId, borrowerId },
-  );
-}
-
-function loanRepay(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w1 = context.state.w1;
-  if (w1 === undefined) return refuse('w1-not-enabled');
-  const policy = securedCreditV1PolicyOf(context.definition);
-  if (policy === undefined) return refuse('feature-not-defined');
-  const contractId = context.payload['contractId'];
-  const amount = context.payload['amount'];
-  if (!isName(contractId)) return refuse('bilateral-loan:contractId');
-  if (!isPositive(amount)) return refuse('bilateral-loan:amount');
-  const loan = w1.loans.loans[contractId];
-  if (loan === undefined) return refuse(`bilateral-loan:unknown:${contractId}`);
-  // Only the borrower pays a loan back, from their own balance.
-  if (loan.terms.contract.borrowerId !== context.actorId)
-    return refuse('bilateral-loan:caller-not-borrower');
-  // W3 insolvency: an accepted case stays every individual payment by the debtor.
-  if (insolvencyStayActiveFor(context.state.world, context.actorId))
-    return refuse('bilateral-loan:insolvency-stay');
-  const result = handleBilateralLoanRepayCommand({
-    ledger: w1.loans,
-    pledges: w1.pledges,
-    contractId,
-    at: context.state.world.clock.now,
-    amount,
-    payerBalance: context.state.world.agents[context.actorId]?.balance ?? 0,
-    policy,
-    transactionId: `${context.requestId}:repayment`,
-  });
-  if (!result.accepted) return refuse(result.reason);
-  const facts: { type: string; payload: unknown }[] = [];
-  for (const event of result.events)
-    if (event.type === 'BilateralLoanPaid')
-      facts.push({
-        type: 'BilateralLoanPaid',
-        payload: {
-          contractId: event.contractId,
-          at: event.at,
-          amount: event.amount,
-          interestPaid: event.interestPaid,
-          principalPaid: event.principalPaid,
-          status: event.status,
-          releasedPledgeIds: event.releasedPledgeIds,
-          // W3 assignable claims: an assigned receivable pays its registered holder only.
-          ...(result.transaction === undefined
-            ? {}
-            : {
-                transaction: redirectToRegisteredHolder(
-                  context.state.world,
-                  result.transaction,
-                  `loan:${contractId}`,
-                  loan.terms.contract.lenderId,
-                )!,
-              }),
-        },
-      });
-  if (facts.length === 0) return refuse('bilateral-loan:no-payment');
-  // A full payoff releases every lien of the contract in the same commit.
-  for (const event of result.pledgeEvents)
-    if (event.type === 'PledgeReleased')
-      facts.push({
-        type: 'PledgeReleased',
-        payload: {
-          pledgeId: event.pledge.pledgeId,
-          assetId: event.pledge.assetId,
-          assetKind: event.pledge.assetKind,
-          debtorId: event.pledge.debtorId,
-          lenderId: event.pledge.lenderId,
-          value: event.pledge.value,
-          at: event.pledge.registeredAt,
-          releasedAt: event.at,
-          reason: event.reason,
-          ...(event.contractId === undefined ? {} : { contractId: event.contractId }),
-        },
-      });
-  const paid = facts[0]!.payload as { status: string; amount: number };
-  return commit(
-    'feature.loan-repay',
-    { worldEvents: envelopes(context, facts) },
-    { contractId, amount: paid.amount, status: paid.status },
-  );
-}
 
 function leaseSign(context: FeatureOperationContext): FeatureOperationOutcome {
   const w1 = context.state.w1;
@@ -1051,9 +831,6 @@ function interruptPreferences(context: FeatureOperationContext): FeatureOperatio
 const OPERATIONS: Readonly<
   Record<Batch4FeatureOperation, (context: FeatureOperationContext) => FeatureOperationOutcome>
 > = {
-  'pledge.release': pledgeRelease,
-  'loan.issue': loanIssue,
-  'loan.repay': loanRepay,
   'lease.sign': leaseSign,
   'report.period': reportPeriod,
   'directive.issue': directiveIssue,

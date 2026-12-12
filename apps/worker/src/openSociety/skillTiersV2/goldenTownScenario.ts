@@ -10,9 +10,6 @@
  *   non-exam tier;
  * - the partnership moves real contributions in, distributes a surplus by the charter shares, and
  *   keeps circulating money unchanged;
- * - a guarantee default is recovered along a real two-hop chain, capped by each agreement;
- * - a guarantor can see their own contract and their own backstop, never the debtor's other
- *   guarantee;
  * - a low-cash firm produces one owner-only reminder and is never closed.
  *
  * The committed events are replayed from genesis and compared byte for byte. This is script
@@ -22,9 +19,6 @@ import type { CharterKernel } from '@aivilization/authority';
 import type { PartnershipTerms } from '@aivilization/enterprise';
 import type { LowCashReminderPolicy } from '@aivilization/enterprise';
 import {
-  canViewGuarantee,
-  guaranteesGuaranteedBy,
-  type GuaranteeTerms,
 } from '@aivilization/credit';
 import {
   apprenticeshipKey,
@@ -35,11 +29,7 @@ import {
 import { canonicalJsonDigest } from '@aivilization/sim-core';
 import {
   applyWorldEvent,
-  guaranteeLedgerOf,
-  guaranteesVisibleTo,
   handleApprenticePracticeV2Command,
-  handleGuaranteeGivenCommand,
-  handleGuaranteeRecourseCommand,
   handleLowCashReminderScanCommand,
   handlePartnershipDistributionCommand,
   handlePartnershipFormCommand,
@@ -65,9 +55,6 @@ const TRACK_H_APPRENTICE = 'r-zhou-xiaoman';
 export const TRACK_H_MASTER = 'r-wu-tang';
 const TRACK_H_STUDENT = 'r-chen-xiaohe';
 export const TRACK_H_MANAGER = 'r-zhou-mianxiang';
-const TRACK_H_CREDITOR = 'r-zheng-xiaopu';
-export const TRACK_H_FIRST_GUARANTOR = 'r-chen-dashan';
-export const TRACK_H_SECOND_GUARANTOR = 'r-li-qi';
 export const TRACK_H_SECOND_LAYER_GUARANTOR = 'r-wang-xiu';
 export const TRACK_H_LOW_CASH_OWNER = 'r-wang-xiu';
 export const TRACK_H_LOW_CASH_ENTERPRISE = 'e-repair';
@@ -102,39 +89,6 @@ const trackHPartnershipTerms = (): PartnershipTerms => ({
   ],
   jointLiability: true,
 });
-
-const trackHGuarantees = (at: number): readonly GuaranteeTerms[] => [
-  {
-    version: 'credit-guarantee-v1',
-    guaranteeId: 'g-noodle-flour',
-    contractId: 'loan-flour',
-    guarantorId: TRACK_H_FIRST_GUARANTOR,
-    debtorId: 'e-noodle',
-    creditorId: TRACK_H_CREDITOR,
-    maxAmount: 300,
-    agreedAt: at,
-  },
-  {
-    version: 'credit-guarantee-v1',
-    guaranteeId: 'g-flour-backstop',
-    contractId: 'loan-flour-backstop',
-    guarantorId: TRACK_H_SECOND_GUARANTOR,
-    debtorId: TRACK_H_FIRST_GUARANTOR,
-    creditorId: TRACK_H_CREDITOR,
-    maxAmount: 300,
-    agreedAt: at,
-  },
-  {
-    version: 'credit-guarantee-v1',
-    guaranteeId: 'g-noodle-second',
-    contractId: 'loan-second',
-    guarantorId: TRACK_H_SECOND_LAYER_GUARANTOR,
-    debtorId: 'e-noodle',
-    creditorId: 'r-sun-lv',
-    maxAmount: 200,
-    agreedAt: at,
-  },
-];
 
 const trackHLowCashPolicy = (): LowCashReminderPolicy => ({
   version: 'enterprise-lifecycle-reminder-v1',
@@ -208,22 +162,6 @@ type TrackHGoldenTownScenario = {
     readonly managerBalanceAfter: number;
     readonly masterBalanceAfter: number;
     readonly refusal: string;
-  };
-  readonly guarantee: {
-    readonly steps: readonly {
-      readonly guaranteeId: string;
-      readonly guarantorId: string;
-      readonly creditorId: string;
-      readonly amount: number;
-    }[];
-    readonly unpayable: number;
-    readonly firstGuarantorBalanceAfter: number;
-    readonly secondGuarantorBalanceAfter: number;
-    readonly creditorBalanceAfter: number;
-    readonly visibleToFirstGuarantor: readonly string[];
-    readonly firstGuarantorOwnGuarantees: readonly string[];
-    readonly secondLayerVisibleToFirstGuarantor: boolean;
-    readonly visibleToSecondLayerGuarantor: readonly string[];
   };
   readonly reminder: {
     readonly emitted: number;
@@ -429,49 +367,7 @@ export function runTrackHGoldenTownScenario(): TrackHGoldenTownScenario {
   record(distribution.events);
   const distributionRecord = partnershipProjectionOf(live)?.distributions.at(-1);
 
-  // 6. Three guarantees: the first, a backstop where its guarantor is the debtor, and a second
-  //    guarantee of the same debtor that the first guarantor must never see.
-  const guarantees = trackHGuarantees(4 * DAY_MS);
-  for (const [index, terms] of guarantees.entries()) {
-    const given = accept(
-      handleGuaranteeGivenCommand({
-        command: command(`guarantee-${index}`, terms.guarantorId, 4 * DAY_MS + index, terms),
-        projection: live,
-        nextSequence: sequence,
-      }),
-    );
-    record(given.events);
-  }
-
-  // 7. Recover the default along the real two-hop chain.
-  const recourse = accept(
-    handleGuaranteeRecourseCommand({
-      command: command('guarantee-recourse', TRACK_H_CREDITOR, 4 * DAY_MS + 10, {
-        guaranteeId: 'g-noodle-flour',
-        amount: 300,
-      }),
-      projection: live,
-      nextSequence: sequence,
-    }),
-  );
-  record(recourse.events);
-  const guaranteeLedger = guaranteeLedgerOf(live);
-  const visibleToFirstGuarantor = guaranteesVisibleTo(live, TRACK_H_FIRST_GUARANTOR).map(
-    (terms) => terms.guaranteeId,
-  );
-  const firstGuarantorOwnGuarantees = guaranteesGuaranteedBy(
-    guaranteeLedger,
-    TRACK_H_FIRST_GUARANTOR,
-  ).map((terms) => terms.guaranteeId);
-  const secondLayer = guaranteeLedger.guarantees['g-noodle-second'];
-  const secondLayerVisibleToFirstGuarantor =
-    secondLayer === undefined ? false : canViewGuarantee(secondLayer, TRACK_H_FIRST_GUARANTOR);
-  const visibleToSecondLayerGuarantor = guaranteesVisibleTo(
-    live,
-    TRACK_H_SECOND_LAYER_GUARANTOR,
-  ).map((terms) => terms.guaranteeId);
-
-  // 8. Low-cash scan twice: one owner-only reminder, no closure, idempotent at the same instant.
+  // 6. Low-cash scan twice: one owner-only reminder, no closure, idempotent at the same instant.
   const policy = trackHLowCashPolicy();
   const scan = accept(
     handleLowCashReminderScanCommand({
@@ -530,17 +426,6 @@ export function runTrackHGoldenTownScenario(): TrackHGoldenTownScenario {
       managerBalanceAfter: live.agents[TRACK_H_MANAGER]?.balance ?? 0,
       masterBalanceAfter: live.agents[TRACK_H_MASTER]?.balance ?? 0,
       refusal: unauthorized.status === 'rejected' ? unauthorized.reason : 'accepted',
-    },
-    guarantee: {
-      steps: recourse.steps,
-      unpayable: recourse.unpayable,
-      firstGuarantorBalanceAfter: live.agents[TRACK_H_FIRST_GUARANTOR]?.balance ?? 0,
-      secondGuarantorBalanceAfter: live.agents[TRACK_H_SECOND_GUARANTOR]?.balance ?? 0,
-      creditorBalanceAfter: live.agents[TRACK_H_CREDITOR]?.balance ?? 0,
-      visibleToFirstGuarantor,
-      firstGuarantorOwnGuarantees,
-      secondLayerVisibleToFirstGuarantor,
-      visibleToSecondLayerGuarantor,
     },
     reminder: {
       emitted: scan.events.length,

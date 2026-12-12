@@ -1,72 +1,52 @@
 import {
-  SECURED_CREDIT_VERSION,
-  type BilateralLoanRecord,
-  type BilateralLoanTerms,
-} from '@aivilization/credit';
+  applyAgreementEvents,
+  EMPTY_AGREEMENTS_STATE,
+  type AgreementsState,
+  type Obligation,
+} from '@aivilization/agreements';
 import type { OpeningObligation, TownDefinition } from '@aivilization/world';
+import { centsOfYuan } from '../units/humanUnits';
+
+const YEAR_MS = 365 * 86_400_000;
 
 /**
- * `opening-circumstances-v1`: the obligations a town opens with, as the ordinary bilateral loans
- * the credit aggregate keeps (`secured-credit-v1`). The principal moved before the town's records
- * begin, so no money moves at founding: the loan book starts with these records, exactly as the
- * lease book starts with the definition's leases. Each settles at its due instant like any loan
- * (`loan-due-settlement-v1`); a miss is a breach fact and the debt stays owed (two misses would be
- * needed to run the default clause, and a one-off due has one instant).
+ * What an opening debt comes to at its due instant: the principal plus simple interest at its
+ * annual rate from the opening (instant 0) to the due instant, in whole cents.
  */
-export function openingObligationTerms(
-  obligation: OpeningObligation,
-  currency: string,
-): BilateralLoanTerms {
-  return {
-    version: SECURED_CREDIT_VERSION,
-    contract: {
-      version: SECURED_CREDIT_VERSION,
-      contractId: obligation.contractId,
-      lenderId: obligation.creditorId,
-      borrowerId: obligation.debtorId,
-      principal: obligation.principal,
-      currency,
-      interestRateBps: obligation.interestRateBps,
-      dueAt: obligation.dueAt,
-      pledgeIds: [],
-      defaultAfterMissed: 2,
-    },
-    due: {
-      version: 'due-schedule-v1',
-      cadence: 'one-off',
-      firstDueAt: obligation.dueAt,
-      graceMs: 0,
-    },
-    consent: {
-      version: 'exact-revision-consent-v1',
-      agreementId: obligation.contractId,
-      revision: 1,
-      partyIds: [obligation.creditorId, obligation.debtorId],
-      consentedAt: [0, 0],
-    },
-  };
+export function openingAmountDueCents(obligation: OpeningObligation): number {
+  const interest = (obligation.principal * obligation.interestRateBps * obligation.dueAt) / 10_000;
+  return centsOfYuan(obligation.principal + interest / YEAR_MS);
 }
 
-/** The opening loan records of a definition (none without opening circumstances). */
-export function openingLoanRecords(
-  definition: TownDefinition | undefined,
-): Readonly<Record<string, BilateralLoanRecord>> {
-  const obligations = definition?.gen2?.circumstances?.obligations ?? [];
-  const currency = definition?.w1?.openingBalanceSheet.currency ?? 'CNY';
-  return Object.fromEntries(
-    obligations.map((obligation) => [
-      obligation.contractId,
-      {
-        terms: openingObligationTerms(obligation, currency),
-        status: 'active' as const,
-        principalOutstanding: obligation.principal,
-        accruedInterest: 0,
-        interestPaid: 0,
-        principalPaid: 0,
-        missedMovements: 0,
-        lastSettledAt: 0,
-        issuedAt: 0,
-      },
-    ]),
+/**
+ * `opening-circumstances-v1`: the obligations a town opens with, as agreements-v1 obligations whose
+ * source is the opening (the money moved before the town's records begin, so none moves at
+ * founding). Each settles at its due instant like any money obligation: from the debtor's cash
+ * when it is there, retried through the grace, then a default fact, the debt still owed.
+ */
+export function openingObligations(definition: TownDefinition | undefined): readonly Obligation[] {
+  const graceHours = definition?.gen2?.agreements?.defaultGraceHours ?? 24;
+  return (definition?.gen2?.circumstances?.obligations ?? []).map((obligation) => ({
+    id: obligation.contractId,
+    source: { kind: 'opening', id: obligation.contractId },
+    debtorId: obligation.debtorId,
+    creditorId: obligation.creditorId,
+    content: { kind: 'money', amountCents: openingAmountDueCents(obligation) },
+    dueAt: obligation.dueAt,
+    graceUntil: obligation.dueAt + graceHours * 3_600_000,
+    status: 'open',
+    createdAt: 0,
+  }));
+}
+
+/** The agreements state a town founds with: its opening obligations, nothing else. */
+export function foundingAgreementsState(definition: TownDefinition | undefined): AgreementsState {
+  return applyAgreementEvents(
+    EMPTY_AGREEMENTS_STATE,
+    openingObligations(definition).map((obligation) => ({
+      type: 'ObligationChanged' as const,
+      change: 'created' as const,
+      obligation,
+    })),
   );
 }

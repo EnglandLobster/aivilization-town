@@ -4,7 +4,7 @@
  * Seven entries, frozen by id and order. The registry (`w4Cadences.ts`) concatenates this file with
  * block Ⅱ's and never changes. The advance settles day by day: at each midnight in `(from, now]`
  * the daily entries run in entry order (interest with carried remainders, term maturity, window
- * maturity with seizure and the supervisor's filing, pledge default facts), and at a month boundary
+ * maturity with seizure and the supervisor's filing), and at a month boundary
  * the monthly ones follow (the sheet, the premium, the capital reading that files on a trigger,
  * the run-off division of a closed bank). An accepted resolution whose auction window ended is paid
  * out at the first midnight after the window. Each step's facts are applied before the next step
@@ -23,7 +23,6 @@ import {
   liquidityMaturityFacts,
   midnightsBetween,
   openResolutionOf,
-  pledgeDefaultFacts,
   termMaturityFacts,
   w4BankingStateOf,
   BANK_MONTH_MS,
@@ -60,15 +59,6 @@ export const W4_BANKING_CADENCE_ENTRIES = [
     boundary: 'midnight',
     description:
       'Collect a due window draw; if unpaid, seize the collateral and file a resolution in the same commit.',
-    implemented: true,
-  },
-  {
-    id: 'pledge-default-day-end',
-    block: 'banking',
-    feature: 'pledge-enforcement-v1',
-    period: 'day',
-    boundary: 'midnight',
-    description: 'Record a pledge default fact only; enforcement is the secured party’s act.',
     implemented: true,
   },
   {
@@ -113,7 +103,6 @@ export const advanceW4BankingCadences: W4BlockCadenceAdvance = (input) => {
   const banksOn = on('local-commercial-bank-v1') && banking.bank !== undefined;
   const events: WorldEvent[] = [];
   let world: WorldProjection = input.state.world;
-  const emittedDefaults = new Set<string>();
   /** Run one step against the current world and apply its facts before the next step. */
   const step = (
     id: string,
@@ -167,21 +156,6 @@ export const advanceW4BankingCadences: W4BlockCadenceAdvance = (input) => {
             at: entry.at,
           });
         }
-      });
-    if (on('pledge-enforcement-v1') && banking.pledgeEnforcement !== undefined)
-      step('pledge-default-day-end', midnight, (builder) => {
-        const loans = input.state.w1?.loans;
-        if (loans === undefined) return;
-        const pending = {
-          ...loans,
-          loans: Object.fromEntries(
-            Object.entries(loans.loans).filter(([contractId]) => !emittedDefaults.has(contractId)),
-          ),
-        };
-        const before = builder.events.length;
-        pledgeDefaultFacts(builder, { loans: pending, now: midnight });
-        for (const event of builder.events.slice(before))
-          emittedDefaults.add((event.payload as { readonly contractId: string }).contractId);
       });
     if (midnight % BANK_MONTH_MS === 0) {
       if (banksOn)

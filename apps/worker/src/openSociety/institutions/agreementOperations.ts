@@ -114,21 +114,12 @@ export function auctionBuy(context: FeatureOperationContext): FeatureOperationOu
 
 // --- assignable claims -----------------------------------------------------------------------
 
-/** A right not yet in the register, resolved from committed facts (loan or insolvency claim). */
+/**
+ * A right not yet in the register, resolved from committed facts (an insolvency claim). A debt
+ * under an agreement moves with its own assignment (`obligations.release act=assign`).
+ */
 function unregisteredRight(context: FeatureOperationContext, claimId: string) {
   const restricted = false;
-  if (claimId.startsWith('loan:')) {
-    const loan = context.state.w1?.loans.loans[claimId.slice('loan:'.length)];
-    if (loan === undefined || loan.status === 'repaid') return undefined;
-    return {
-      claimId,
-      kind: 'receivable' as const,
-      obligorId: loan.terms.contract.borrowerId,
-      originalCreditorId: loan.terms.contract.lenderId,
-      face: loan.principalOutstanding,
-      transferRestricted: restricted,
-    };
-  }
   for (const entry of Object.values(sidecar(context).insolvency ?? {})) {
     const claim = entry.claims[claimId];
     if (claim !== undefined)
@@ -223,8 +214,8 @@ function resolvesFact(
   switch (kind) {
     case 'opening':
       return id === enterpriseId && (state.ledgers?.[enterpriseId]?.entries.length ?? 0) === 0;
-    case 'loan':
-      return context.state.w1?.loans.loans[id] !== undefined;
+    case 'obligation':
+      return context.state.agreements?.obligations[id] !== undefined;
     case 'wages':
       return id === enterpriseId && (context.state.world.enterprises[id]?.wageArrears ?? 0) > 0;
     case 'insolvency':

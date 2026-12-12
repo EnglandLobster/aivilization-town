@@ -48,7 +48,6 @@ import {
 } from '@aivilization/society';
 import { assertPartnershipTerms, type PartnershipTerms } from '@aivilization/enterprise';
 import { assertLowCashReminderPolicy, type LowCashReminderPolicy } from '@aivilization/enterprise';
-import { assertGuaranteeTerms, type GuaranteeTerms } from '@aivilization/credit';
 import {
   assertPresenceServiceCatalogV2,
   type PresenceServiceCatalogV2,
@@ -65,7 +64,6 @@ export type W2Terms = {
   readonly lifeCourse: LifeCourseTerms;
   readonly skillTiers: SkillTiersV2Terms;
   readonly partnership: PartnershipTerms;
-  readonly guarantee: GuaranteeTerms;
   readonly presenceService: PresenceServiceCatalogV2;
   readonly visitors: readonly VisitorIdentity[];
   readonly utilityNetwork: UtilityNetworkTerms;
@@ -86,7 +84,6 @@ const W2_KEYS = [
   'lifeCourse',
   'skillTiers',
   'partnership',
-  'guarantee',
   'presenceService',
   'visitors',
   'utilityNetwork',
@@ -152,7 +149,6 @@ export function assertW2Terms(terms: W2Terms): void {
   part('lifeCourse', () => assertLifeCourseTerms(terms.lifeCourse));
   part('skillTiers', () => assertSkillTiersV2Terms(terms.skillTiers));
   part('partnership', () => assertPartnershipTerms(terms.partnership));
-  part('guarantee', () => assertGuaranteeTerms(terms.guarantee));
   part('presenceService', () => assertPresenceServiceCatalogV2(terms.presenceService));
   part('visitors', () => {
     if (!isArrayOf(terms.visitors)) throw new Error('visitors');

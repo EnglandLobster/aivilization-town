@@ -482,25 +482,6 @@ function subsidyRefused(input: W2aTranslateInput): W2aTranslateResult {
   };
 }
 
-function guarantee(input: W2aTranslateInput, change: 'given' | 'recourse'): W2aTranslateResult {
-  const { payload } = input;
-  const guaranteeId = str(payload.guaranteeId);
-  const contractId = str(payload.contractId);
-  if (guaranteeId === undefined || contractId === undefined) return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'guarantee',
-        guaranteeId,
-        contractId,
-        change,
-        ...(num(payload.amount) === undefined ? {} : { amount: num(payload.amount)! }),
-      },
-    ],
-  };
-}
-
 function presenceService(
   input: W2aTranslateInput,
   change: 'reserved' | 'released',
@@ -828,10 +809,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return transferSchedule(input);
     case 'SectorSubsidyRefused':
       return subsidyRefused(input);
-    case 'GuaranteeGiven':
-      return guarantee(input, 'given');
-    case 'GuaranteeRecourseTaken':
-      return guarantee(input, 'recourse');
     case 'PresenceServiceReserved':
       return presenceService(input, 'reserved');
     case 'PresenceServiceReleased':

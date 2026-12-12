@@ -310,10 +310,8 @@ export function applyW1ProjectionEvent(
     }
     case 'DiningServiceServed':
       return applyDiningReservation(projection, event);
-    case 'LeaseSigned':
-    case 'BilateralLoanIssued':
-    case 'BilateralLoanPaid': {
-      // The owning aggregate keeps the lease or loan; the money it moved in the same commit is a
+    case 'LeaseSigned': {
+      // The owning aggregate keeps the lease; the money it moved in the same commit is a
       // domestic balanced transaction the projection applies, so a later event sees the balances.
       const transaction = event.payload.transaction;
       return transaction === undefined
@@ -325,14 +323,9 @@ export function applyW1ProjectionEvent(
     case 'LeaseTransferred':
     case 'LeaseRentDue':
     case 'LeaseBreached':
-    case 'PledgeRegistered':
-    case 'PledgeReleased':
-    case 'PledgeDefaultTransferred':
     case 'SkillTierPracticeRecorded':
     case 'SkillTierQualificationGranted':
     case 'SkillTierQualificationRevoked':
-    case 'BilateralLoanBreached':
-    case 'BilateralLoanDefaulted':
       // Fact-only for the world projection; the owning aggregate applies it in its own context.
       return projection;
     case 'SectorTaxCharged': {

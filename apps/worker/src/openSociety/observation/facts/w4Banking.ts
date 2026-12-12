@@ -355,15 +355,6 @@ function bankingFactsOf(type: string, payload: Record<string, unknown>): W4FactI
           status: 'purchase-and-assumption',
         }),
       ];
-    case 'PledgeEnforced':
-      return [
-        fact('pledge-enforcement', 'enforced', {
-          residentId: p['securedPartyId'],
-          subjectId: p['pledgeId'],
-          accountId: p['holderId'],
-          status: p['method'],
-        }),
-      ];
     default:
       return [];
   }

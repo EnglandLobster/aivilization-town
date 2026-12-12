@@ -5,9 +5,7 @@
  *
  * Owned by block Ⅰ: every key the block owns has at least one success beat and one named refusal.
  * `banking/w4BankingReplay.test.ts` runs the script these beats describe (the operation and cadence trace
- * each beat names) and checks that every refusal below is reproduced by name with no commit; the
- * pledge-enforcement and insolvency-v2 beats that need W1 pledges or W3 property are reproduced by
- * the block tests named in their trace.
+ * each beat names) and checks that every refusal below is reproduced by name with no commit.
  */
 import type { W4ScenarioBeat } from './w4BeatTypes';
 
@@ -117,20 +115,5 @@ export const W4_BANKING_BEATS: readonly W4ScenarioBeat[] = [
     summary: 'A bid above the failed bank’s gap is refused.',
     refusal: 'bank-resolution:bid-above-gap',
     trace: { operation: 'bank.resolution.bid' },
-  },
-  {
-    beat: 'pledge-enforced',
-    feature: 'pledge-enforcement-v1',
-    kind: 'success',
-    summary: 'The day-end records the default; the secured party enforces by automatic transfer.',
-    trace: { operation: 'pledge.enforce', test: 'banking/pledgeEnforcement.test.ts' },
-  },
-  {
-    beat: 'pledge-no-default',
-    feature: 'pledge-enforcement-v1',
-    kind: 'refusal',
-    summary: 'Enforcement without a committed default fact is refused by name.',
-    refusal: 'pledge:no-default-fact',
-    trace: { operation: 'pledge.enforce' },
   },
 ];

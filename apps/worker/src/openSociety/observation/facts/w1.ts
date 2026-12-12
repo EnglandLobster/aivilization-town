@@ -12,11 +12,7 @@
  * them under the write-side type. A v1 reader never sees any of this: the translation runs only
  * when the caller asked for `observation-facts-v2`.
  */
-import type {
-  ObservationFactV2,
-  ObservationLeaseFact,
-  ObservationPledgeFact,
-} from '@aivilization/observability';
+import type { ObservationFactV2, ObservationLeaseFact } from '@aivilization/observability';
 import type { OpenSocietyState } from '../../types';
 import { partyOf } from './parties';
 
@@ -61,16 +57,9 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'LeaseTransferred',
   'LeaseRentDue',
   'LeaseBreached',
-  'PledgeRegistered',
-  'PledgeReleased',
-  'PledgeDefaultTransferred',
   'SkillTierPracticeRecorded',
   'SkillTierQualificationGranted',
   'SkillTierQualificationRevoked',
-  'BilateralLoanIssued',
-  'BilateralLoanPaid',
-  'BilateralLoanBreached',
-  'BilateralLoanDefaulted',
   'PortTradeSettledV3',
   'DefinitionTransferPosted',
   'ReportPeriodClosed',
@@ -95,11 +84,6 @@ const LEASE_CHANGES: Readonly<Record<string, ObservationLeaseFact['change']>> = 
   LeaseTransferred: 'transferred',
   LeaseRentDue: 'rent-due',
   LeaseBreached: 'breached',
-};
-
-const PLEDGE_CHANGES: Readonly<Record<string, ObservationPledgeFact['change']>> = {
-  PledgeRegistered: 'registered',
-  PledgeReleased: 'released',
 };
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -264,61 +248,6 @@ function lease(input: W1TranslateInput, type: string): W1TranslateResult {
   return { recognized: true, facts: [fact] };
 }
 
-function pledge(input: W1TranslateInput, type: string): W1TranslateResult {
-  const change = PLEDGE_CHANGES[type];
-  const pledgeId = str(input.payload.pledgeId);
-  const assetId = str(input.payload.assetId);
-  const assetKind = str(input.payload.assetKind);
-  const debtorId = str(input.payload.debtorId);
-  const lenderId = str(input.payload.lenderId);
-  if (
-    change === undefined ||
-    pledgeId === undefined ||
-    assetId === undefined ||
-    debtorId === undefined ||
-    lenderId === undefined ||
-    (assetKind !== 'durable-batch' && assetKind !== 'inventory-batch' && assetKind !== 'lease')
-  )
-    return missing(true);
-  const value = num(input.payload.value);
-  const fact: W1FactInput = {
-    kind: 'pledge',
-    pledgeId,
-    assetId,
-    assetKind,
-    debtorId,
-    lenderId,
-    change,
-    ...(value > 0 ? { value } : {}),
-  };
-  return { recognized: true, facts: [fact] };
-}
-
-function defaultTransfer(input: W1TranslateInput): W1TranslateResult {
-  const pledgeId = str(input.payload.pledgeId);
-  const assetId = str(input.payload.assetId);
-  const contractId = str(input.payload.contractId);
-  const fromId = str(input.payload.fromId);
-  const toId = str(input.payload.toId);
-  if (
-    pledgeId === undefined ||
-    assetId === undefined ||
-    contractId === undefined ||
-    fromId === undefined ||
-    toId === undefined
-  )
-    return missing(true);
-  const fact: W1FactInput = {
-    kind: 'default-transfer',
-    contractId,
-    pledgeId,
-    assetId,
-    fromId,
-    toId,
-  };
-  return { recognized: true, facts: [fact] };
-}
-
 /**
  * Port v3 settlement: one `port-trade-v3` fact. It is not duplicated as a v1 trade fact: the v3
  * family is the neutral record of the reference price, unit price and freight, and the vitality
@@ -407,21 +336,11 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
     case 'LeaseRentDue':
     case 'LeaseBreached':
       return lease(input, type);
-    case 'PledgeRegistered':
-    case 'PledgeReleased':
-      return pledge(input, type);
-    case 'PledgeDefaultTransferred':
-      return defaultTransfer(input);
     case 'SkillTierPracticeRecorded':
     case 'SkillTierQualificationGranted':
     case 'SkillTierQualificationRevoked':
-    case 'BilateralLoanIssued':
-    case 'BilateralLoanPaid':
-    case 'BilateralLoanBreached':
-    case 'BilateralLoanDefaulted':
-      // Qualifications and loans have no neutral observation fact family yet. They are understood
-      // (and therefore not reported as an ACL gap); their money movement is a domestic transfer
-      // carried by the accounting stream, and their pledge default is `PledgeDefaultTransferred`.
+      // Qualifications have no neutral observation fact family yet. They are understood (and
+      // therefore not reported as an ACL gap).
       return empty(true);
     case 'PortTradeSettledV3':
       return portTrade(input);

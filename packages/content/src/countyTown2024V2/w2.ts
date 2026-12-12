@@ -1,6 +1,6 @@
 /**
  * The `w2` part of `county-town-2024-v2`: every W2a clause the track's data must carry, assembled
- * from the opening so the charter, directive scope, partnership, guarantee and interrupt filter
+ * from the opening so the charter, directive scope, partnership and interrupt filter
  * name real residents and real firms rather than placeholders.
  */
 import type { W2Terms } from '@aivilization/world';
@@ -44,7 +44,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
   const employeeId = manager.employeeIds[0] ?? managerId;
   const ownerIds = opening.enterprises.map((enterprise) => enterprise.ownerId);
   const clerkId = firstAdult(opening, (id) => !ownerIds.includes(id));
-  const guarantorId = ownerIds.find((id) => id !== managerId) ?? clerkId;
   const filteredResidentId = firstAdult(opening);
   const familyIds = opening.relationships
     .filter(
@@ -206,17 +205,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     jointLiability: true,
   };
 
-  const guarantee = {
-    version: 'credit-guarantee-v1' as const,
-    guaranteeId: 'ctv2-guarantee-noodle-supplier',
-    contractId: 'ctv2-loan-noodle-supplier',
-    guarantorId,
-    debtorId: managerId,
-    creditorId: 'county-bank',
-    maxAmount: 20_000,
-    agreedAt: 0,
-  };
-
   const visitors = opening.visitors.map((visitor) => ({
     version: 'visitors-v1' as const,
     visitorId: visitor.visitorId,
@@ -255,7 +243,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     lifeCourse,
     skillTiers,
     partnership,
-    guarantee,
     presenceService: COUNTY_V2_PRESENCE_SERVICES,
     visitors,
     utilityNetwork,

@@ -31,11 +31,10 @@
  *     opening finds it here, never by guessing from the population.
  *   - `circumstances` (`opening-circumstances-v1`): each resident's situation when the town opens,
  *     as facts, never as traits: named obligations with amounts and due instants (booked as
- *     ordinary bilateral loans at founding, no money moving), competitions over the same goods,
+ *     agreements-v1 obligations at founding, no money moving, settled at their due instant like
+ *     any obligation), competitions over the same goods,
  *     place or post, each adult's own income in the month before (their reference point) and
  *     unsettled disputes with each side's own account. Nothing here says what anyone wants.
- *   - `loanDues` (`loan-due-settlement-v1`): every bilateral loan settles at its due instants (paid
- *     from the borrower's cash when it covers the amount due, else an honest breach fact).
  *   - `stakes` (`stakes-v1`): each resident reads their own stakes ledger.
  *   - `mood` (`resident-mood-v3`, "mood v2" in the architecture text; the policy name
  *     `resident-mood-v2` was already the W1 meal-experience slice): mood and stress also feel debt
@@ -174,7 +173,6 @@ export type StakesFeedTerms = {
 };
 
 export const OPENING_CIRCUMSTANCES_VERSION = 'opening-circumstances-v1';
-export const LOAN_DUE_SETTLEMENT_VERSION = 'loan-due-settlement-v1';
 export const STAKES_VERSION = 'stakes-v1';
 export const RESIDENT_MOOD_V3_VERSION = 'resident-mood-v3';
 
@@ -257,7 +255,6 @@ export type Gen2Terms = {
   readonly scheduling?: Gen2SchedulingTerms;
   readonly opening?: CountyOpeningTerms;
   readonly circumstances?: OpeningCircumstancesTerms;
-  readonly loanDues?: { readonly version: typeof LOAN_DUE_SETTLEMENT_VERSION };
   readonly stakes?: { readonly version: typeof STAKES_VERSION };
   readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
 };
@@ -273,7 +270,6 @@ export const GEN2_TERM_CLAUSES = [
   'scheduling',
   'opening',
   'circumstances',
-  'loanDues',
   'stakes',
   'mood',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -434,8 +430,6 @@ export function assertGen2Terms(terms: Gen2Terms): void {
       throw new Error('opening:generator');
     if (!positiveInteger(o.size) || !name(o.seed)) throw new Error('opening:size-or-seed');
   }
-  if (terms.loanDues !== undefined)
-    versioned(terms.loanDues, LOAN_DUE_SETTLEMENT_VERSION, 'loanDues');
   if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
   if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
   if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);

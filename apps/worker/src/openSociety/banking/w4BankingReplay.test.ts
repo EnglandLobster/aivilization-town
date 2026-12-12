@@ -101,11 +101,6 @@ function terms(officerB: string, officerC: string): W4BankingTerms {
       supervisorId: 'outside:bank-supervisor',
       auctionWindowDays: 7,
     },
-    pledgeEnforcement: {
-      version: 'pledge-enforcement-v1',
-      methods: ['automatic-transfer', 'judicial-auction'],
-      graceDays: 0,
-    },
   };
 }
 

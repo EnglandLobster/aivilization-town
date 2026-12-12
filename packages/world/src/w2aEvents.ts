@@ -24,7 +24,6 @@ import type {
   SkillTierV2QualificationFact,
 } from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
-import type { GuaranteeTerms } from '@aivilization/credit';
 import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import type { PresenceSlotKind } from '@aivilization/commerce';
 
@@ -220,16 +219,6 @@ export type VocationalTrainingCompletedPayload = {
   readonly transaction?: AccountingTransaction;
   /** Present when the process also awarded the target certificate. */
   readonly qualification?: SkillTierV2QualificationFact;
-};
-
-/** A guarantee given or recourse taken against the guarantor's existing balance. */
-export type GuaranteeEventPayload = {
-  readonly guaranteeId: string;
-  readonly contractId: string;
-  readonly at: number;
-  readonly change: 'given' | 'recourse';
-  readonly terms?: GuaranteeTerms;
-  readonly amount?: number;
 };
 
 /** A presence service slot reserved or released; a failed step releases atomically. */
@@ -503,8 +492,6 @@ export const W2A_EVENT_TYPES = [
   'PartnershipFormed',
   'PartnershipContributionTransferred',
   'PartnershipProfitDistributed',
-  'GuaranteeGiven',
-  'GuaranteeRecourseTaken',
   'ApprenticeshipAgreed',
   'SkillTierPracticeV2Recorded',
   'SkillTierCertificateV2Granted',
@@ -561,8 +548,6 @@ export type W2AEventPayloadByType = {
   readonly PartnershipFormed: PartnershipFormedEventPayload;
   readonly PartnershipContributionTransferred: PartnershipContributionTransferredPayload;
   readonly PartnershipProfitDistributed: PartnershipProfitDistributedPayload;
-  readonly GuaranteeGiven: GuaranteeEventPayload;
-  readonly GuaranteeRecourseTaken: GuaranteeEventPayload;
   readonly ApprenticeshipAgreed: ApprenticeshipAgreedEventPayload;
   readonly SkillTierPracticeV2Recorded: SkillTierPracticeV2RecordedPayload;
   readonly SkillTierCertificateV2Granted: SkillTierCertificateV2GrantedPayload;

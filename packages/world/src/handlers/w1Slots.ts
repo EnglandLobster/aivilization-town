@@ -40,29 +40,12 @@ export const W1_HANDLER_SLOTS = [
     track: 'E',
   },
   {
-    family: 'pledge',
-    module: 'securedCredit',
-    eventTypes: ['PledgeRegistered', 'PledgeReleased', 'PledgeDefaultTransferred'],
-    track: 'C',
-  },
-  {
     family: 'skill-tier',
     module: 'skillTiers',
     eventTypes: [
       'SkillTierPracticeRecorded',
       'SkillTierQualificationGranted',
       'SkillTierQualificationRevoked',
-    ],
-    track: 'C',
-  },
-  {
-    family: 'bilateral-loan',
-    module: 'securedCredit',
-    eventTypes: [
-      'BilateralLoanIssued',
-      'BilateralLoanPaid',
-      'BilateralLoanBreached',
-      'BilateralLoanDefaulted',
     ],
     track: 'C',
   },

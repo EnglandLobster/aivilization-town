@@ -6,7 +6,8 @@ import { earningsWithin } from './earnings';
 
 /**
  * `stakes-v1`: one resident's own stakes ledger, folded from committed facts and the town's
- * opening circumstances: what they owe and are owed (with due instants, by due time), the
+ * opening circumstances: the money obligations they owe and are owed (agreements-v1, the opening's
+ * included; with due instants, by due time), the
  * competitions they are in and with whom, unsettled disputes with each side's own words, and
  * their earnings against their own reference month. No scores, no ranking, no advice; only the
  * resident sees it. Its first-person lines (`stakesLines`) are the brief's "账" block; the
@@ -65,18 +66,19 @@ export function stakesFor(
   const labels = new Map((circumstances?.obligations ?? []).map((o) => [o.contractId, o.label]));
   const iOwe: StakesDebt[] = [];
   const owedToMe: StakesDebt[] = [];
-  for (const loan of Object.values(state.w1?.loans.loans ?? {})) {
-    if (loan.status !== 'active') continue;
-    const contract = loan.terms.contract;
-    const mine = contract.borrowerId === actorId;
-    if (!mine && contract.lenderId !== actorId) continue;
-    const label = labels.get(contract.contractId);
+  const agreements = state.agreements;
+  for (const id of agreements?.openObligations ?? []) {
+    const o = agreements!.obligations[id]!;
+    if (o.content.kind !== 'money') continue;
+    const mine = o.debtorId === actorId;
+    if (!mine && o.creditorId !== actorId) continue;
+    const label = labels.get(o.id);
     const entry: StakesDebt = {
-      contractId: contract.contractId,
-      counterparty: party(mine ? contract.lenderId : contract.borrowerId),
-      outstanding: round(loan.principalOutstanding + loan.accruedInterest),
-      dueAt: contract.dueAt,
-      overdue: loan.missedMovements > 0 || contract.dueAt < now,
+      contractId: o.id,
+      counterparty: party(mine ? o.creditorId : o.debtorId),
+      outstanding: round(o.content.amountCents / 100),
+      dueAt: o.dueAt,
+      overdue: o.status === 'defaulted' || o.dueAt < now,
       ...(label === undefined ? {} : { label }),
     };
     (mine ? iOwe : owedToMe).push(entry);

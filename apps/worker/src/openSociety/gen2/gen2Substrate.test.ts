@@ -33,9 +33,10 @@ test('fishbowl obligations: on the book at founding, settled at their due instan
   let open = true;
   clean.push(() => open && runtime.close());
 
-  // Founding books every obligation as an active loan and moves no money.
-  const book = runtime.state.w1!.loans.loans;
+  // Founding books every obligation as an agreements-v1 obligation and moves no money.
+  const book = runtime.state.agreements!.obligations;
   expect(Object.keys(book).sort()).toEqual(obligations.map((o) => o.contractId).sort());
+  expect(Object.values(book).every((o) => o.source.kind === 'opening')).toBe(true);
   for (const [id, balance] of Object.entries(founded))
     expect(runtime.state.world.agents[id]!.balance, id).toBe(balance);
 
@@ -45,20 +46,19 @@ test('fishbowl obligations: on the book at founding, settled at their due instan
     const step = Math.min(day / 4, end - runtime.state.world.clock.now);
     expect(runtime.advanceTime(step, `g2-${runtime.state.world.clock.now}`).ok).toBe(true);
   }
-  const due = obligations.filter((o) => o.dueAt <= end);
+  // Past their grace, every due obligation is met or a default fact, never silently dropped.
+  const grace = 24 * 3_600_000;
+  const due = obligations.filter((o) => o.dueAt + grace <= end);
   expect(due.length).toBeGreaterThan(3);
-  const loans = runtime.state.w1!.loans;
+  const after = runtime.state.agreements!.obligations;
   for (const obligation of due) {
-    const loan = loans.loans[obligation.contractId]!;
-    const breached = loans.breaches.some((b) => b.agreementId === obligation.contractId);
-    // Paid in full, or recorded as breached and still owed: never silently dropped.
-    if (breached) {
-      expect(loan.status).toBe('active');
-      expect(loan.missedMovements).toBe(1);
+    const o = after[obligation.contractId]!;
+    if (o.status === 'defaulted') {
+      expect(o.defaultedAt).toBeDefined();
       const ledger = stakesFor(runtime.state, runtime.manifest, obligation.debtorId)!;
       const line = stakesLines(ledger).find((text) => text.includes(obligation.label))!;
       expect(line).toContain('已到期未清');
-    } else expect(loan.status).toBe('repaid');
+    } else expect(o.status).toBe('fulfilled');
   }
   // Obligations not yet due stay on both parties' ledgers.
   const later = obligations.find((o) => o.dueAt > end)!;

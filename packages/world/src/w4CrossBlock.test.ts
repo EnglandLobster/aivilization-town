@@ -14,7 +14,6 @@ import { asAgentId, createEventEnvelope } from '@aivilization/sim-core';
 import { economicAccount } from '@aivilization/economy';
 import { EMPTY_FISCAL_LEDGER, outstandingArrears } from '@aivilization/governance';
 import { bankBalanceSheetGap, emptyCommercialBankLedger } from '@aivilization/credit';
-import { MULTI_BRANCH_ENTERPRISE_VERSION } from '@aivilization/enterprise';
 import type { WorldEvent } from './events';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
 import {
@@ -32,7 +31,6 @@ import {
   type W4BankRecord,
 } from './handlers/banking';
 import { partyAccount } from './handlers/custody';
-import { handlePledgeEnforceCommand } from './handlers/pledgeEnforcement';
 import { createW4PortBindings } from './w4PortBindings';
 import { PER_TRANSACTION_TAX_EVENT_TYPES } from './w4TaxObservation';
 import { registeredWorldEventAppliers } from './worldAppliers';
@@ -167,84 +165,6 @@ describe('W4.F tax observation and fiscal claim settlement', () => {
   });
 });
 
-describe('W4.F pledge enforcement on located branch stock', () => {
-  test('the real LocatedStockPort names the branch holder and the goods leave that branch', () => {
-    const branchTerms = {
-      version: MULTI_BRANCH_ENTERPRISE_VERSION,
-      locatedStockFromBranches: 2,
-      maximumBranches: 64,
-    };
-    const projection = writeW4MetroState(base(), {
-      branches: {
-        chain: {
-          version: MULTI_BRANCH_ENTERPRISE_VERSION,
-          enterpriseId: 'chain',
-          branches: {
-            head: { branchId: 'head', enterpriseId: 'chain', placeId: 'p-head', openedAt: 0 },
-            west: { branchId: 'west', enterpriseId: 'chain', placeId: 'p-west', openedAt: 1 },
-          },
-          located: { west: { rice: 6 } },
-        },
-      },
-    });
-    const definition = { w4: { metro: { branches: branchTerms } } } as never;
-    expect(
-      createW4PortBindings(projection, definition).locatedStock.stockHolderOf('chain', 'p-west'),
-    ).toBe('enterprise:chain@west');
-    // Without the definition's branch terms the port falls back to the single pool (Wave 0).
-    expect(createW4PortBindings(projection, {}).locatedStock.stockHolderOf('chain', 'p-west')).toBe(
-      'enterprise:chain',
-    );
-    const pledge = {
-      pledgeId: 'pl-1',
-      lenderId: 'lender',
-      debtorId: 'chain',
-      assetId: 'asset-1',
-      assetKind: 'goods',
-      value: 60,
-      status: 'active',
-    };
-    const loan = {
-      status: 'defaulted',
-      terms: { contract: { contractId: 'c-1', pledgeIds: ['pl-1'], dueAt: 30 * DAY } },
-    };
-    const run = (quantity: number) =>
-      handlePledgeEnforceCommand({
-        command: {
-          id: 'cmd',
-          simulationId: 's',
-          issuedAt: projection.clock.now,
-          actorId: 'lender',
-          nextSequence: 1,
-        },
-        projection,
-        terms: {
-          version: 'pledge-enforcement-v1',
-          methods: ['automatic-transfer'],
-          graceDays: 0,
-        },
-        pledges: { pledges: { 'pl-1': pledge } } as never,
-        loans: { loans: { 'c-1': loan } } as never,
-        pledgeId: 'pl-1',
-        method: 'automatic-transfer',
-        lines: [{ commodity: 'rice', quantity }],
-        placeId: 'p-west',
-        definition,
-      });
-    // The branch holds 6: asking for 8 is refused by name even though the pool holds 10.
-    expect(run(8)).toEqual({ status: 'rejected', reason: 'pledge:goods-not-held:rice' });
-    const accepted = run(4);
-    expect(accepted.status).toBe('accepted');
-    if (accepted.status !== 'accepted') return;
-    const enforced = accepted.events.find((event) => event.type === 'PledgeEnforced')!;
-    expect((enforced.payload as { holderId: string }).holderId).toBe('enterprise:chain@west');
-    const after = applyWorldEvent(projection, enforced);
-    expect(readW4MetroState(after)!.branches!['chain']!.located!['west']).toEqual({ rice: 2 });
-    expect(after.enterprises['chain']!.inventory).toEqual({ rice: 10 });
-    expect(after.agents[asAgentId('lender')]!.inventory).toEqual({ rice: 4 });
-  });
-});
-
 describe('W4.F a commercial bank vault as a W3 party (municipal bonds)', () => {
   test('the vault is payable, the bond position follows subscription and principal, BC2 exact', () => {
     const bank: W4BankRecord = {
@@ -297,7 +217,7 @@ describe('W4.F a commercial bank vault as a W3 party (municipal bonds)', () => {
 });
 
 describe('W4.F Z3: every W4 event type has exactly one registered owner', () => {
-  test('43 types, each claimed by one applier (an owner applies or rejects a blank payload)', () => {
+  test('42 types, each claimed by one applier (an owner applies or rejects a blank payload)', () => {
     const projection = base();
     const appliers = registeredWorldEventAppliers();
     const owners = new Map<string, number>();
@@ -313,7 +233,7 @@ describe('W4.F Z3: every W4 event type has exactly one registered owner', () => 
       }
       owners.set(type, count);
     }
-    expect(W4_EVENT_TYPES).toHaveLength(43);
+    expect(W4_EVENT_TYPES).toHaveLength(42);
     expect([...owners.entries()].filter(([, count]) => count !== 1)).toEqual([]);
   });
 });

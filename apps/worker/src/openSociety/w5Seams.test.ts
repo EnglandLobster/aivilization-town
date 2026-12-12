@@ -223,7 +223,9 @@ describe('W5 vocabulary (S4, S6, Z1, Z2)', () => {
     }
     for (const type of INTER_TOWN_EVENT_TYPES)
       expect(owners.get(type), type).toEqual([`${INTER_TOWN_EVENT_OWNERS[type]}.ts`]);
-    expect(source('packages/world/src/projection.ts')).not.toMatch(/InterTown|TownGazette|FromTown/);
+    expect(source('packages/world/src/projection.ts')).not.toMatch(
+      /InterTown|TownGazette|FromTown/,
+    );
     for (const type of INTER_TOWN_EVENT_TYPES) expect(isInterTownObservedType(type)).toBe(true);
     expect(isInterTownObservedType('TradeExecuted')).toBe(false);
   });
@@ -283,7 +285,10 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
       'town-gazette-publish',
     ]);
     expect(
-      dueDomainCadences({ enabledW3Features: ['live-cadences-v1'], enabledW5Features: [] } as never),
+      dueDomainCadences({
+        enabledW3Features: ['live-cadences-v1'],
+        enabledW5Features: [],
+      } as never),
     ).toEqual([]);
     expect(dueDomainCadences({ enabledW5Features: [...W5_FEATURE_KEYS] } as never)).toEqual([]);
     const runtime = source('apps/worker/src/openSociety/runtime.ts');

@@ -197,7 +197,7 @@ export function derivePresenceAfter(input: {
   // than the changed residents, may use that view; anything else rebuilds from `next`).
   const beforeResidents =
     inPlace && replaced.size > 0
-      ? new Proxy(before.residents as Record<string, ResidentRuntimeState>, {
+      ? new Proxy(before.residents, {
           get: (table, key) =>
             typeof key === 'string' && replaced.has(key)
               ? replaced.get(key)

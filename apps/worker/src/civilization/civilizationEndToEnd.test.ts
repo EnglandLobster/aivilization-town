@@ -18,6 +18,7 @@
  *   live state digest (CV5a).
  */
 import { createHash } from 'node:crypto';
+import { asLocationId } from '@aivilization/sim-core';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -49,7 +50,7 @@ import { openSocietyTownHandle } from './townHandle';
 import { observeCivilization } from './observatory/index';
 
 const HOUR = 3_600_000;
-const TOWNS = CIV_V5_TOWNS.map((town) => town.townId) as CivV5TownId[];
+const TOWNS = CIV_V5_TOWNS.map<CivV5TownId>((town) => town.townId);
 const SELLER = 'bl:r-wang-xiu';
 const MERCHANT = 'bl:r-li-qi';
 const BUYER = 'dd:r-li-qi';
@@ -68,7 +69,7 @@ function manifests(): Record<CivV5TownId, OpenSocietyManifest> {
   const fixture = civFederationFixture();
   const members = civV5MemberDefinitions();
   return Object.fromEntries(
-    TOWNS.map((townId) => {
+    TOWNS.map((townId): [CivV5TownId, OpenSocietyManifest] => {
       const definition = goldenMemberDefinition(
         members[townId],
         fixture.towns.find((town) => town.townId === townId)!,
@@ -97,12 +98,12 @@ function manifests(): Record<CivV5TownId, OpenSocietyManifest> {
               ...world.agents,
               [SELLER]: {
                 ...seller,
-                locationId: 'bl:freight-station',
+                locationId: asLocationId('bl:freight-station'),
                 inventory: { ...seller.inventory, [GOOD]: 500 },
               },
             },
           },
-        } as OpenSocietyManifest,
+        },
       ];
     }),
   ) as Record<CivV5TownId, OpenSocietyManifest>;
@@ -179,7 +180,7 @@ beforeAll(async () => {
     }),
   ) as Record<CivV5TownId, OpenSocietyRuntime>;
   const civ = civilization2024V5Definition(
-    Object.fromEntries(TOWNS.map((townId) => [townId, runtimes[townId].townDefinition!])) as Record<
+    Object.fromEntries(TOWNS.map((townId) => [townId, runtimes[townId].townDefinition])) as Record<
       CivV5TownId,
       NonNullable<OpenSocietyRuntime['townDefinition']>
     >,
@@ -296,11 +297,14 @@ afterAll(() => {
 
 describe('W5.F: three real towns, one civilization', () => {
   test('trade settles and the ledger is quiescent: Beiling net export = Dongdu net import', () => {
-    const { contract, merchantContract } = seen['contracts'] as Record<string, string>;
+    const { contract, merchantContract } = seen['contracts'] as {
+      readonly contract: string;
+      readonly merchantContract: string;
+    };
     const beiling = readInterTownTradeState(runtimes.beiling.state.world)!;
     const dongdu = readInterTownTradeState(runtimes.dongdu.state.world)!;
-    expect(beiling.contracts[contract]!.status).toBe('settled');
-    expect(beiling.contracts[merchantContract]!.status).toBe('settled');
+    const status = (id: string) => (beiling.contracts[id] as { readonly status?: string })?.status;
+    expect([status(contract), status(merchantContract)]).toEqual(['settled', 'settled']);
     expect(runtimes.dongdu.state.world.agents[BUYER]!.inventory[GOOD]).toBe(100);
     expect(runtimes.dongdu.state.world.agents[MERCHANT]!.inventory[GOOD]).toBe(40);
     // CV3 at quiescence: goods and money mirror exactly between the two towns.

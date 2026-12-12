@@ -29,7 +29,8 @@ export const isCents = (value: unknown): value is number =>
 
 /** Throws unless `value` is a whole number of cents. */
 export function assertCents(value: number, name: string): number {
-  if (!isCents(value)) throw new Error(`${name} must be a whole number of cents, got ${String(value)}`);
+  if (!isCents(value))
+    throw new Error(`${name} must be a whole number of cents, got ${String(value)}`);
   return value;
 }
 

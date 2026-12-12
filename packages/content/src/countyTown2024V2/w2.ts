@@ -1,6 +1,6 @@
 /**
  * The `w2` part of `county-town-2024-v2`: every W2a clause the track's data must carry, assembled
- * from the opening so the charter, directive scope, partnership and interrupt filter
+ * from the opening so the charter, partnership and interrupt filter
  * name real residents and real firms rather than placeholders.
  */
 import type { W2Terms } from '@aivilization/world';
@@ -17,12 +17,7 @@ import {
   COUNTY_V2_UTILITY,
   COUNTY_V2_WASTE,
 } from './premises';
-import {
-  COUNTY_V2_DAILY_WAGE_ANCHORS,
-  COUNTY_V2_INDUSTRY_TAGS,
-  COUNTY_V2_OCCUPATIONS,
-  COUNTY_V2_SECTOR_TAX,
-} from './society';
+import { COUNTY_V2_DAILY_WAGE_ANCHORS, COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX } from './society';
 import type { CountyV2Opening } from './types';
 
 function firstAdult(opening: CountyV2Opening, predicate?: (id: string) => boolean): string {
@@ -54,7 +49,7 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     .map((relation) => (relation.fromId === filteredResidentId ? relation.toId : relation.fromId));
 
   // The noodle shop's own charter. Operation ids are the ones the owning contexts publish: the
-  // charter context (`issue-grant` …), the employment directive (`issue-directive`) and the
+  // charter context (`issue-grant` …), a manager's shifts (`propose-shift`, proposed to an employee as an agreement) and the
   // partnership (`form-partnership`, `distribute-partnership-profit`). The kernel never grows a
   // role by a grant, so a role that does not bundle an operation can never be granted it.
   const subjectId = manager.id;
@@ -64,7 +59,7 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     'appoint-role',
     'register-holding',
     'amend-charter',
-    'issue-directive',
+    'propose-shift',
     'form-partnership',
     'distribute-partnership-profit',
   ];
@@ -74,7 +69,7 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     revision: 1,
     roles: [
       { roleId: 'owner', subjectId, operationIds: ownerOperations, delegable: true },
-      { roleId: 'manager', subjectId, operationIds: ['issue-directive'], delegable: true },
+      { roleId: 'manager', subjectId, operationIds: ['propose-shift'], delegable: true },
       {
         roleId: 'clerk',
         subjectId,
@@ -99,7 +94,7 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
         roleId: 'manager',
         actorId: managerId,
         subjectId,
-        operationIds: ['issue-directive'],
+        operationIds: ['propose-shift'],
         source: 'charter-grant' as const,
         status: 'active' as const,
         grantedAt: 0,
@@ -118,33 +113,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
       consentBps: 5_000,
       maxDelegationDepth: 1,
     },
-  };
-
-  const directiveScope = {
-    version: 'directive-scope-v1' as const,
-    occupations: ['面馆厨师', '磨坊工', '纺织工', '成衣工', '五金工', '家电维修工'],
-    shifts: [
-      {
-        weekdays: [1, 2, 3, 4, 5],
-        startMinute: 8 * 60,
-        endMinute: 12 * 60,
-        locationIds: ['county-noodle-shop', 'county-mill'],
-      },
-      {
-        weekdays: [1, 2, 3, 4, 5],
-        startMinute: 13 * 60 + 30,
-        endMinute: 17 * 60 + 30,
-        locationIds: ['county-noodle-shop', 'county-mill'],
-      },
-      {
-        weekdays: [6],
-        startMinute: 9 * 60,
-        endMinute: 13 * 60,
-        locationIds: ['county-noodle-shop'],
-      },
-    ],
-    maxOvertimeMs: 40 * 3_600_000,
-    industryTags: [...COUNTY_V2_INDUSTRY_TAGS],
   };
 
   const lifeCourse = {
@@ -238,7 +206,6 @@ export function countyV2W2Terms(opening: CountyV2Opening): W2Terms {
     hedonicPricing: COUNTY_V2_HEDONIC_PRICING,
     combinationLaws: COUNTY_V2_COMBINATION_LAWS,
     charter,
-    directiveScope,
     builtStock: COUNTY_V2_BUILT_STOCK,
     lifeCourse,
     skillTiers,

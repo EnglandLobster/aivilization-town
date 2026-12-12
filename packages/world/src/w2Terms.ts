@@ -16,9 +16,7 @@ import {
 import { assertSectorTaxScheduleV2, type SectorTaxScheduleV2 } from '@aivilization/economy';
 import {
   assertCharterKernel,
-  assertDirectiveScope,
   type CharterKernel,
-  type DirectiveScope,
 } from '@aivilization/authority';
 import {
   assertCombinationLaw,
@@ -59,7 +57,6 @@ export type W2Terms = {
   readonly hedonicPricing: HedonicPricing;
   readonly combinationLaws: readonly CombinationLaw[];
   readonly charter: CharterKernel;
-  readonly directiveScope: DirectiveScope;
   readonly builtStock: BuiltStockTerms;
   readonly lifeCourse: LifeCourseTerms;
   readonly skillTiers: SkillTiersV2Terms;
@@ -79,7 +76,6 @@ const W2_KEYS = [
   'hedonicPricing',
   'combinationLaws',
   'charter',
-  'directiveScope',
   'builtStock',
   'lifeCourse',
   'skillTiers',
@@ -144,7 +140,6 @@ export function assertW2Terms(terms: W2Terms): void {
     }
   });
   part('charter', () => assertCharterKernel(terms.charter));
-  part('directiveScope', () => assertDirectiveScope(terms.directiveScope));
   part('builtStock', () => assertBuiltStockTerms(terms.builtStock));
   part('lifeCourse', () => assertLifeCourseTerms(terms.lifeCourse));
   part('skillTiers', () => assertSkillTiersV2Terms(terms.skillTiers));
@@ -185,7 +180,6 @@ export function w2IndustryTags(terms: W2Terms): string[] {
   return [
     ...new Set([
       ...terms.sectorTax.items.map((item) => item.industryTag),
-      ...terms.directiveScope.industryTags,
       ...terms.skillTiers.apprenticeships.map((apprenticeship) => apprenticeship.industryTag),
     ]),
   ];

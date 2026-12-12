@@ -27,7 +27,6 @@ export function enabledW2aFeaturesOfDefinition(
   add('attribute-space-v1');
   add('definition-audit-v3');
   add('charter-kernel-v1');
-  add('employment-directive-v1');
   add('built-stock-v1');
   add('life-course-v2');
   if (w2.skillTiers !== undefined) add('skill-tiers-v2');

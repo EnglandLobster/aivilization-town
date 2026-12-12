@@ -306,7 +306,7 @@ export const COUNTY_V2_OCCUPATIONS: OccupationCatalog = deepFreeze({
   ],
 });
 
-/** Industry tags shared by recipes, skill qualifications, the directive scope and the sector tax. */
+/** Industry tags shared by recipes, skill qualifications and the sector tax. */
 export const COUNTY_V2_INDUSTRY_TAGS: readonly string[] = deepFreeze([
   'agriculture',
   'food-processing',

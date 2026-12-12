@@ -53,7 +53,7 @@ const POWER_WORDS: Readonly<Record<string, string>> = {
   'bank.lend': '放贷审批',
   'bank.rates': '存贷利率',
   'bank.liquidity': '准备金与流动性',
-  'issue-directive': '下达经理指令',
+  'propose-shift': '给员工排班（对方答应才算）',
   'set-budget': '公共预算',
   pay: '公共支付',
   'set-employment': '公共岗位',

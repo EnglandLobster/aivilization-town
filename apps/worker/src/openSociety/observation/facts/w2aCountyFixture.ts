@@ -98,31 +98,6 @@ export function w2aScriptedEvents(): readonly W2aScriptedEvent[] {
       },
     },
     {
-      type: 'DirectiveIssued',
-      at: 9 * HOUR,
-      payload: {
-        directiveId: 'd-1',
-        managerId: 'r-zhou-mianxiang',
-        workerId: 'r-wu-tang',
-        agreementId: 'a-1',
-        at: 9 * HOUR,
-        withinScope: true,
-      },
-    },
-    {
-      type: 'DirectiveReturned',
-      at: 10 * HOUR,
-      payload: {
-        directiveId: 'd-2',
-        managerId: 'r-zhou-mianxiang',
-        workerId: 'r-zhou-xiaoman',
-        agreementId: 'a-2',
-        at: 10 * HOUR,
-        withinScope: false,
-        reason: 'overtime-above-scope',
-      },
-    },
-    {
       type: 'BuiltStockCompleted',
       at: 4 * HOUR,
       payload: {

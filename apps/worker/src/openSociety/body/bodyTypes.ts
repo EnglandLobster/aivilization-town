@@ -1,8 +1,8 @@
 
 /**
  * Stage 1 body executor contract (`resident-body-v1`). A `BodyIntent` is the only execution unit:
- * an intent written by the resident (`body.plan`), a routine occurrence, an appointment or a
- * manager's directive is compiled into the same legs and carried out as ordinary admitted capability calls
+ * an intent written by the resident (`body.plan`), a routine occurrence (a habit included: a
+ * shift a manager proposed and the resident accepted is their own habit) or an appointment is compiled into the same legs and carried out as ordinary admitted capability calls
  * under the resident's own identity. Shapes here are fixed for Wave 1; only implementations fill
  * in later.
  *
@@ -112,15 +112,6 @@ export type BodyIntentOrigin =
       readonly routineRevision: number;
       /** Occurrence key, for example `day-4`. */
       readonly occurrence: string;
-    }
-  /**
-   * W2a Track G: a manager's in-scope directive compiled into inertia. The body executes it at a
-   * checkpoint the worker already had; it never wakes the worker.
-   */
-  | {
-      readonly kind: 'directive';
-      readonly directiveId: string;
-      readonly managerId: string;
     }
   /** appointments-v1: the walk to an appointment the resident agreed to (or organized). */
   | { readonly kind: 'appointment'; readonly appointmentId: string };

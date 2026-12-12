@@ -5,11 +5,10 @@
  * snapshot bytes are unchanged.
  *
  * The ledgers are rebuilt by the same appliers the handlers use (`applySkillTierEvent`,
- * `applyStandingOrder*`, `applyLandLeaseEvent`).
+ * `applyLandLeaseEvent`).
  * Nothing here decides a rule; it only reads a committed fact back into the owner's ledger.
  */
 import { addPortDepthUsage, initialPortDayState, rollPortDayState } from '@aivilization/economy';
-import { createStandingOrderLedger, type StandingOrderLedger } from '@aivilization/commerce';
 import {
   applyLandLeaseEvent,
   createLandTenureLedger,
@@ -21,8 +20,6 @@ import {
   type SkillTierLedger,
 } from '@aivilization/society';
 import {
-  applyStandingOrderChanged,
-  applyStandingOrderExecuted,
   type TownDefinition,
   type WorldEvent,
 } from '@aivilization/world';
@@ -31,7 +28,6 @@ import { skillTiersV1PolicyOf } from './skillTiersV1';
 
 function initialLedgers(manifest: OpenSocietyManifest): {
   skills: SkillTierLedger;
-  standingOrders: StandingOrderLedger;
   leases: LandTenureLedger;
 } {
   const definition: TownDefinition | undefined = manifest.townDefinition;
@@ -48,7 +44,6 @@ function initialLedgers(manifest: OpenSocietyManifest): {
       revocations: [],
       practiceHours: {},
     },
-    standingOrders: createStandingOrderLedger(),
     leases:
       land === undefined
         ? createLandTenureLedger([])
@@ -63,7 +58,6 @@ export function initialW1State(manifest: OpenSocietyManifest): OpenSocietyW1Stat
     ...ledgers,
     portDay: initialPortDayState(0),
     lastSpoilageCheckpointAt: 0,
-    lastOrderCheckpointAt: 0,
     lastRentCheckpointAt: 0,
     lastTransferAt: 0,
   };
@@ -91,15 +85,6 @@ export function applyW1StateEvent(
             }
           : { type: event.type, revocation: event.payload.revocation };
     next = { ...next, skills: applySkillTierEvent(next.skills, skillEvent) };
-  } else if (event.type === 'StandingOrderChanged') {
-    next = { ...next, standingOrders: applyStandingOrderChanged(next.standingOrders, event) };
-  } else if (event.type === 'StandingOrderExecuted' || event.type === 'StandingOrderStopped') {
-    if (event.type === 'StandingOrderExecuted')
-      next = { ...next, standingOrders: applyStandingOrderExecuted(next.standingOrders, event) };
-    next = {
-      ...next,
-      lastOrderCheckpointAt: Math.max(next.lastOrderCheckpointAt, event.payload.at),
-    };
   } else if (event.type === 'DefinitionTransferPosted') {
     // An operator's intervention is not a period of the definition's schedule.
     if (event.payload.kind !== 'intervention')

@@ -265,17 +265,6 @@ export function countyTown2024DefinitionFor(
         practiceHoursToTier: [800, 3_000],
         foundingQualifications: countyTown2024SkillFacts(opening),
       },
-      orders: {
-        version: 'standing-orders-v1',
-        maxOpenPerResident: 4,
-        executionCadenceMs: 3_600_000,
-        defaultDue: {
-          version: 'due-schedule-v1',
-          cadence: 'monthly',
-          firstDueAt: 30 * 86_400_000,
-          graceMs: 86_400_000,
-        },
-      },
       port: COUNTY_PORT,
       transfers: countyTown2024Transfers(opening),
       sectorTax: COUNTY_SECTOR_TAX,

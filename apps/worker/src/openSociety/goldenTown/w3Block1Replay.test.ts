@@ -130,7 +130,7 @@ function grantFact(grantId: string, subjectId: string, actorId: string) {
         roleId: 'owner',
         actorId,
         subjectId,
-        operationIds: ['issue-directive'],
+        operationIds: ['propose-shift'],
         source: 'charter-grant',
         status: 'active',
         grantedAt: 0,

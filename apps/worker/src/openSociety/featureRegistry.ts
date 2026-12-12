@@ -30,7 +30,6 @@ export const W2A_FEATURE_KEYS = [
   'attribute-space-v1',
   'definition-audit-v3',
   'charter-kernel-v1',
-  'employment-directive-v1',
   'built-stock-v1',
   'life-course-v2',
   'skill-tiers-v2',
@@ -84,12 +83,6 @@ export const W2A_FEATURE_REGISTRY = [
     projectionReducers: ['charterGrants'],
     catalogFragment: 'charterKernel',
     skillPages: ['enterprise'],
-  }),
-  w2a('employment-directive-v1', 'employment-directive-v1', 'w2.directiveScope', {
-    projectionReducers: ['directives'],
-    catalogFragment: 'employmentDirective',
-    skillPages: ['work'],
-    dependsOn: ['charter-kernel-v1'],
   }),
   w2a('built-stock-v1', 'built-stock-v1', 'w2.builtStock', {
     projectionReducers: ['builtStock'],

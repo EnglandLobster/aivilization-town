@@ -19,7 +19,6 @@ const CLAUSE_KEYS: Readonly<
   capacity: ['premises-capacity-v2'],
   land: ['land-tenure-v1'],
   skills: ['skill-tiers-v1'],
-  orders: ['standing-orders-v1'],
   port: ['outside-port-v3'],
   transfers: ['enterprise-pnl-v1', 'household-ledger-v1'],
   sectorTax: ['sector-tax-v1'],
@@ -34,6 +33,5 @@ export function enabledW1FeaturesOfDefinition(
   for (const [clause, keys] of Object.entries(CLAUSE_KEYS))
     if (definition.w1[clause as keyof typeof CLAUSE_KEYS] !== undefined)
       for (const key of keys) selected.add(key);
-  if (definition.w1.dining !== undefined) selected.add('standing-orders-v1');
   return W1_FEATURE_KEYS.filter((key) => selected.has(key));
 }

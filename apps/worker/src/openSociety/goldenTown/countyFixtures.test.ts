@@ -119,8 +119,6 @@ describe('w2aCountyFixture', () => {
     test('covers every RFC §7 script beat exactly once', () => {
       const beats = fixture().scenario.map((entry) => entry.beat);
       for (const beat of [
-        'directive-within-scope',
-        'directive-outside-scope',
         'birth',
         'brain-threshold',
         'pension-posting',

@@ -65,13 +65,7 @@ import {
   planWindfall,
   type WindfallInput,
 } from './counterfactual/intervention';
-import {
-  bodyPolicyOf,
-  bodyStateWithIntent,
-  reconcileStartedEffects,
-  submitBodyIntent,
-} from './body/bodyContract';
-import { directiveBodyIntentInput } from './routines/directiveInertia';
+import { reconcileStartedEffects } from './body/bodyContract';
 import {
   isBatch4FeatureOperation,
   runBatch4FeatureOperation,
@@ -105,7 +99,6 @@ import {
   registerConstructionSiteEvent,
   residentArrivalsEvaluatedEvent,
   residentArrivedEvent,
-  directiveProjectionOf,
   transferScheduleProjectionOf,
   handleLowCashReminderScanCommand,
   handleAttributeRevealCommand,
@@ -167,8 +160,7 @@ import type {
   WorldEvent,
   WorldProjection,
 } from '@aivilization/world';
-import { handleAgentStartProcessCommand, handleStandingOrderCheckpoint, planDefinitionTransferEvents, w1RealPorts, w1StationSlotsOf, withOverlayDrafts, withPreciseBatchNarrowing, withoutProjectionDraft } from '@aivilization/world';
-import type { StandingOrderLedger } from '@aivilization/commerce';
+import { handleAgentStartProcessCommand, planDefinitionTransferEvents, w1RealPorts, w1StationSlotsOf, withOverlayDrafts, withPreciseBatchNarrowing } from '@aivilization/world';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
 import { createEventEnvelope, type CivEnvelope } from '@aivilization/sim-core';
@@ -522,53 +514,6 @@ export class OpenSocietyRuntime {
         }),
       ],
     };
-  }
-  /**
-   * Every standing-order checkpoint the definition's cadence puts in `(from, now]`, in order. Each
-   * checkpoint decides on the projection the previous checkpoint's deliveries left, and the daily
-   * budget follows the checkpoint's own simulated day. Only active orders are visited: a draft,
-   * paused or cancelled order cannot act.
-   */
-  private w1OrderEffects(
-    working: OpenSocietyState,
-    requestId: string,
-    ordinal: number,
-    from: number,
-  ): OpenSocietyEffects {
-    const w1 = working.w1;
-    const cadence = this.townDefinition.w1?.orders.executionCadenceMs;
-    if (w1 === undefined || cadence === undefined || !(cadence > 0)) return {};
-    const active = Object.fromEntries(
-      Object.entries(w1.standingOrders.orders).filter(([, record]) => record.status === 'active'),
-    );
-    if (Object.keys(active).length === 0) return {};
-    const now = working.world.clock.now;
-    const start = Math.max(from, w1.lastOrderCheckpointAt);
-    let ledger: StandingOrderLedger = { version: w1.standingOrders.version, orders: active };
-    let projection = working.world;
-    let sequence = working.worldSequence + 1;
-    const events: WorldEvent[] = [];
-    for (let at = (Math.floor(start / cadence) + 1) * cadence; at <= now; at += cadence) {
-      const settled = handleStandingOrderCheckpoint({
-        ledger,
-        at,
-        simulationId: this.manifest.simulationId,
-        requestId: `${requestId}:orders-${ordinal}-${at}`,
-        nextSequence: sequence,
-        projection,
-        accountOf: (partyId) =>
-          projection.enterprises[partyId] !== undefined ? 'enterprise' : 'agent',
-        unitPriceOf: (record) => record.terms.maxUnitPrice,
-      });
-      for (const event of settled.events) {
-        // A scratch fold outside any commit draft: the committed tables are never written here.
-        projection = withoutProjectionDraft(() => applyWorldEvent(projection, event));
-        events.push(event);
-        sequence += 1;
-      }
-      ledger = settled.next;
-    }
-    return events.length === 0 ? {} : { worldEvents: events };
   }
   /** Every definition-transfer boundary in `(from, now]`, each paid once, in order. */
   private w1TransferEffects(
@@ -1039,10 +984,6 @@ export class OpenSocietyRuntime {
    */
   runDueBody(): void {
     if (this.state.body === undefined) return;
-    // A manager's in-scope directive is compiled into the worker's ordinary body inertia at a
-    // checkpoint the worker already had, so the schedule costs zero wakes; an out-of-scope request
-    // stays a DirectiveReturned fact and is never executed here (Track G, RFC §4 D5).
-    this.seedDirectiveIntents();
     // appointments-v1: a party whose walk must start now sets off, through the same executor.
     seedAppointmentDepartures(this.appointmentPorts());
     const stateOf = () => this.state;
@@ -1063,47 +1004,6 @@ export class OpenSocietyRuntime {
               this.residentDue!.visit('body', stateOf, run),
           }),
     });
-  }
-  /**
-   * Turn due directive inertia into body intents before the executor runs. Deterministic and
-   * idempotent: the directive's memorandum id is the intent id, a resident with an active intent
-   * or a completed memorandum is skipped, and an expired window compiles nothing.
-   */
-  private seedDirectiveIntents(): void {
-    const policy = bodyPolicyOf(this.manifest);
-    if (policy === undefined || this.state.body === undefined) return;
-    const directives = directiveProjectionOf(this.state.world);
-    if (directives === undefined) return;
-    const now = this.state.world.clock.now;
-    const records = Object.values(directives.directives).sort((left, right) =>
-      left.directiveId.localeCompare(right.directiveId, 'en'),
-    );
-    for (const record of records) {
-      const inertia = record.inertia;
-      if (inertia === undefined || !record.withinScope) continue;
-      if (now < inertia.from || now >= inertia.until) continue;
-      const resident = this.state.residents[inertia.workerId];
-      if (resident === undefined) continue;
-      if (resident.body?.intent?.status === 'active') continue;
-      if (resident.body?.lastIntentId === inertia.memorandumId) continue;
-      const submitted = submitBodyIntent(
-        this.state,
-        inertia.workerId,
-        directiveBodyIntentInput(inertia),
-        policy,
-        inertia.memorandumId,
-      );
-      if (!submitted.ok) continue;
-      this.systemCommit(
-        inertia.workerId,
-        inertia.memorandumId,
-        'body.directive',
-        {
-          residents: [{ ...resident, body: bodyStateWithIntent(resident.body, submitted.intent) }],
-        },
-        { directiveId: inertia.directiveId, memorandumId: inertia.memorandumId },
-      );
-    }
   }
   /**
    * Recovery barrier: a reopened town may hold a step that was prepared (or even committed) before
@@ -2225,7 +2125,6 @@ export class OpenSocietyRuntime {
       // W1 cadences, each built on the state the previous one committed: process completion and
       // spoilage first, then the standing-order checkpoints, then the definition transfers.
       appendEffects(this.w1ProcessEffects(working, requestId, events.length));
-      appendEffects(this.w1OrderEffects(working, requestId, events.length, stepFrom));
       appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
       // gen2 loan-due-settlement-v1: every bilateral loan settles at its due instants.
       // W3 cadences: one call point. Wave 0 returns nothing; a block fills its own entry.

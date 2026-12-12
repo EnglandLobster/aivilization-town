@@ -51,7 +51,6 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       'format.*',
       'franchise.*',
       'charter.*',
-      'directive.*',
     ],
   },
   {

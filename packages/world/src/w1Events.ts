@@ -4,7 +4,6 @@ import type {
   SkillTierEvidence,
   SkillTierQualificationFact,
 } from '@aivilization/society';
-import type { StandingOrderTerms } from '@aivilization/commerce';
 import type { EventEnvelope } from '@aivilization/sim-core';
 
 /**
@@ -43,56 +42,6 @@ export type BatchSpoiledEventPayload = {
   readonly quantity: number;
   readonly at: number;
   readonly processId?: string;
-};
-
-/** A standing order executed one purchase or stopped for one closed-set reason. */
-export type StandingOrderEventPayload = {
-  readonly orderId: string;
-  readonly at: number;
-  /** The checkpoint that decided this fact; the applier uses it to keep the daily spend bucket. */
-  readonly dayIndex?: number;
-  readonly buyerId?: string;
-  readonly sellerId?: string;
-  readonly commodity?: string;
-  readonly executed?: {
-    readonly quantity: number;
-    readonly unitPrice: number;
-    readonly total: number;
-  };
-  readonly stoppedBecause?: string;
-  readonly detail?: string;
-  /**
-   * The goods the execution delivered in the same commit as the money. Absent on an execution
-   * committed before a handler delivered stock: replay keeps the historical meaning (money only)
-   * instead of inventing a delivery.
-   */
-  readonly delivery?: {
-    readonly commodity: string;
-    readonly quantity: number;
-    readonly sellerId: string;
-    readonly buyerId: string;
-    /**
-     * The seller's tracked batches the delivery moved, FIFO, in the same commit: each consumed
-     * batch names the batch the buyer receives with the same dates, and a batch that spoiled at
-     * the touch is the seller's loss. Absent on a delivery of untracked stock and on an execution
-     * committed before batch-aware delivery; replay then moves only the commodity totals.
-     */
-    readonly batchMovements?: readonly StandingOrderBatchMovement[];
-  };
-  /** The balanced buyer-to-seller movement; replay reads the same amounts from the payload. */
-  readonly transaction?: AccountingTransaction;
-};
-
-/** A standing order written, confirmed, paused or cancelled by its buyer. */
-export type StandingOrderChangedPayload = {
-  readonly orderId: string;
-  readonly at: number;
-  readonly status: 'draft' | 'active' | 'paused' | 'cancelled';
-  readonly revision: number;
-  readonly origin?: 'resident' | 'founding-draft';
-  readonly terms?: StandingOrderTerms;
-  /** The instant the resident confirmed the exact revision; absent only for an unconfirmed draft. */
-  readonly confirmedAt?: number;
 };
 
 /** A served meal consumed on the spot (dining is a process with a customer present). */
@@ -192,15 +141,6 @@ export type PortBatchMovement = {
   readonly ownerId: string;
 };
 
-/** One seller batch a standing-order delivery moved; a consumed batch reappears with the buyer. */
-export type StandingOrderBatchMovement = PortBatchMovement & {
-  readonly received?: {
-    readonly batchId: string;
-    readonly producedAt: number;
-    readonly expiresAt?: number;
-  };
-};
-
 /** A port v3 trade settled (outside-port-v3). */
 export type PortTradeSettledV3Payload = {
   /** The resident or enterprise whose balance and inventory moved. */
@@ -256,9 +196,6 @@ export const W1_EVENT_TYPES = [
   'ProcessSessionInterrupted',
   'ProcessSessionCompleted',
   'BatchSpoiled',
-  'StandingOrderExecuted',
-  'StandingOrderStopped',
-  'StandingOrderChanged',
   'DiningServiceServed',
   'LeaseSigned',
   'LeaseTransferred',
@@ -285,9 +222,6 @@ export type W1EventPayloadByType = {
   readonly SkillTierPracticeRecorded: SkillTierPracticeRecordedPayload;
   readonly SkillTierQualificationGranted: SkillTierQualificationGrantedPayload;
   readonly SkillTierQualificationRevoked: SkillTierQualificationRevokedPayload;
-  readonly StandingOrderExecuted: StandingOrderEventPayload;
-  readonly StandingOrderStopped: StandingOrderEventPayload;
-  readonly StandingOrderChanged: StandingOrderChangedPayload;
   readonly DiningServiceServed: DiningServiceServedPayload;
   readonly ReportPeriodClosed: ReportPeriodClosedPayload;
   readonly LeaseSigned: LeaseEventPayload;

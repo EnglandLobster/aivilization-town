@@ -319,17 +319,6 @@ export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): 
         practiceHoursToTier: [800, 3_000],
         foundingQualifications: skillFacts(opening),
       },
-      orders: {
-        version: 'standing-orders-v1',
-        maxOpenPerResident: 4,
-        executionCadenceMs: 3_600_000,
-        defaultDue: {
-          version: 'due-schedule-v1',
-          cadence: 'monthly',
-          firstDueAt: 30 * 86_400_000,
-          graceMs: 86_400_000,
-        },
-      },
       port: COUNTY_V2_PORT,
       transfers: {
         version: 'definition-transfers-v1',

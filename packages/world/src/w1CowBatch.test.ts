@@ -85,29 +85,6 @@ function events(): WorldEvent[] {
     }),
     tax('tax-b', 'b', 5, 3),
     createEventEnvelope({
-      id: 'order',
-      simulationId: 'sim',
-      type: 'StandingOrderExecuted',
-      occurredAt: 4,
-      sequence: 4,
-      payload: {
-        orderId: 'o1',
-        at: 4,
-        buyerId: 'a',
-        sellerId: 'b',
-        commodity: 'Wool',
-        executed: { quantity: 2, unitPrice: 4, total: 8 },
-        delivery: { commodity: 'Wool', quantity: 2, sellerId: 'b', buyerId: 'a' },
-        transaction: createMoneyTransfer({
-          transactionId: 'order:txn',
-          reason: 'standing-order.purchase',
-          from: economicAccount('agent', 'a'),
-          to: economicAccount('agent', 'b'),
-          amount: 8,
-        }),
-      },
-    }),
-    createEventEnvelope({
       id: 'port',
       simulationId: 'sim',
       type: 'PortTradeSettledV3',
@@ -159,7 +136,7 @@ function events(): WorldEvent[] {
 }
 
 describe('W1 commit draft equivalence', () => {
-  test('two payers, a delivery, a port trade and a transfer are byte-identical either way', () => {
+  test('two payers, a port trade and a transfer are byte-identical either way', () => {
     const stream = events();
     const perEvent = stream.reduce<WorldProjection>(applyWorldEvent, projection());
     const draft = beginProjectionDraft();

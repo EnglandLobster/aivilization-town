@@ -24,13 +24,6 @@ export const W1_AGENT_ACTION_SLOTS = [
     track: 'A',
   },
   {
-    command: 'set-standing-order',
-    handler: 'handleAgentSetStandingOrderCommand',
-    module: 'standingOrders',
-    toolGroup: 'commerce',
-    track: 'B',
-  },
-  {
     command: 'sign-lease',
     handler: 'handleAgentSignLeaseCommand',
     module: 'landTenure',

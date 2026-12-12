@@ -100,7 +100,7 @@ export type TownDefinition = {
   readonly w1?: W1Terms;
   /**
    * The W2a clauses (Wave 0): the attribute space and hedonic pricing, the combination laws, the
-   * charter kernel and directive scope, built stock, life course, five skill tiers, partnership,
+   * charter kernel, built stock, life course, five skill tiers, partnership,
    * guarantee, presence services, visitors, utility network, environment fields, sector tax v2,
    * the interrupt filter and the low-cash reminder. Optional and absent from every earlier
    * definition; a town that carries it records each mechanism's version in its manifest.
@@ -311,21 +311,23 @@ export function assertTownDefinition(definition: TownDefinition): void {
   }
   if (definition.w2 !== undefined) {
     const tags = new Set(
-      definition.w1?.skills.industryTags ?? definition.w2.directiveScope.industryTags,
+      definition.w1?.skills.industryTags ?? w2IndustryTags(definition.w2),
     );
     for (const tag of w2IndustryTags(definition.w2))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2:${tag}`);
   }
   if (definition.w2b !== undefined) {
     const tags = new Set(
-      definition.w1?.skills.industryTags ?? definition.w2?.directiveScope.industryTags ?? [],
+      definition.w1?.skills.industryTags ??
+        (definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
     );
     for (const tag of w2bIndustryTags(definition.w2b))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2b:${tag}`);
   }
   if (definition.w3 !== undefined) {
     const tags = new Set(
-      definition.w1?.skills.industryTags ?? definition.w2?.directiveScope.industryTags ?? [],
+      definition.w1?.skills.industryTags ??
+        (definition.w2 === undefined ? [] : w2IndustryTags(definition.w2)),
     );
     for (const tag of w3IndustryTags(definition.w3))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w3:${tag}`);

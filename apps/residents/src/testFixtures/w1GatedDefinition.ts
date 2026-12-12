@@ -71,12 +71,6 @@ function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
       practiceHoursToTier: [100, 500],
       foundingQualifications: [],
     },
-    orders: {
-      version: 'standing-orders-v1',
-      maxOpenPerResident: 3,
-      executionCadenceMs: 1_000,
-      defaultDue: { version: 'due-schedule-v1', cadence: 'daily', firstDueAt: 1_000, graceMs: 0 },
-    },
     port: {
       version: 'outside-port-v3',
       currency: 'CNY',

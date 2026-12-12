@@ -11,7 +11,6 @@
 import type { EventEnvelope } from '@aivilization/sim-core';
 import type { AccountingTransaction } from '@aivilization/economy';
 import type { CharterGrant, SubjectHolding } from '@aivilization/authority';
-import type { DirectiveScope } from '@aivilization/authority';
 import type { QuantifiedAttributeBatchKey } from '@aivilization/materials';
 import type { BuiltFloor, BuiltFloorUse } from '@aivilization/premises';
 import type { EnvironmentFieldKind, NetworkConnectionMode } from '@aivilization/premises';
@@ -24,7 +23,6 @@ import type {
   SkillTierV2QualificationFact,
 } from '@aivilization/society';
 import type { PartnershipMember, PartnershipTerms } from '@aivilization/enterprise';
-import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import type { PresenceSlotKind } from '@aivilization/commerce';
 
 /** A charter grant was issued, suspended or amended (charter-kernel-v1). */
@@ -35,24 +33,6 @@ export type CharterEventPayload = {
   readonly grant?: CharterGrant;
   readonly holdings?: readonly SubjectHolding[];
   readonly reason?: string;
-};
-
-/** A manager issued one directive, or a directive outside the agreed scope returned to the person. */
-export type DirectiveEventPayload = {
-  readonly directiveId: string;
-  readonly managerId: string;
-  readonly workerId: string;
-  readonly agreementId: string;
-  readonly at: number;
-  readonly scope?: DirectiveScope;
-  readonly withinScope?: boolean;
-  readonly reason?: string;
-  /**
-   * The compiled inertia an issued directive carries (integration wiring). Optional so a Wave 0
-   * outcome without it still replays; the runtime only turns a directive into body work when the
-   * fact names the window.
-   */
-  readonly inertia?: DirectiveInertiaSpec;
 };
 
 /** The built stock changed: completed, renovated, an extra floor, a use change, or demolition. */
@@ -477,8 +457,6 @@ export const W2A_EVENT_TYPES = [
   'CharterGrantIssued',
   'CharterGrantSuspended',
   'CharterAmended',
-  'DirectiveIssued',
-  'DirectiveReturned',
   'BuiltStockCompleted',
   'BuiltStockRenovated',
   'BuiltStockDemolished',
@@ -533,8 +511,6 @@ export type W2AEventPayloadByType = {
   readonly CharterGrantIssued: CharterEventPayload;
   readonly CharterGrantSuspended: CharterEventPayload;
   readonly CharterAmended: CharterEventPayload;
-  readonly DirectiveIssued: DirectiveEventPayload;
-  readonly DirectiveReturned: DirectiveEventPayload;
   readonly BuiltStockCompleted: BuiltStockEventPayload;
   readonly BuiltStockRenovated: BuiltStockEventPayload;
   readonly BuiltStockDemolished: BuiltStockEventPayload;

@@ -22,12 +22,6 @@ export const W1_HANDLER_SLOTS = [
     track: 'A',
   },
   {
-    family: 'standing-order',
-    module: 'standingOrders',
-    eventTypes: ['StandingOrderExecuted', 'StandingOrderStopped'],
-    track: 'B',
-  },
-  {
     family: 'lease',
     module: 'landTenure',
     eventTypes: ['LeaseSigned', 'LeaseTransferred', 'LeaseRentDue', 'LeaseBreached'],

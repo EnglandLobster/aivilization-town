@@ -3,7 +3,6 @@
  *
  * Six questions a later track must not answer itself:
  * - may this actor act for this subject in this role under a charter grant (`authority`)?
- * - is one manager directive inside the agreed employment scope (`authority`)?
  * - who is a ward's statutory guardian, and may the guardian act for them (`society`/`authority`)?
  * - how much of a network good is available to a connection right now (`premises`)?
  * - what is the place-level field reading right now (`premises`)?
@@ -13,7 +12,6 @@
  * freezes the interfaces; each owning context supplies its own real binding without editing another
  * context's handler.
  */
-import type { DirectiveScope } from '@aivilization/authority';
 import type { EnvironmentFieldKind } from '@aivilization/premises';
 import type { EmergencyCategory } from '@aivilization/society';
 
@@ -28,25 +26,6 @@ export type CharterAuthorizationRequest = {
 export type CharterAuthorizationPort = {
   /** True only when an active grant covers the actor, role and operation for this subject. */
   authorize(request: CharterAuthorizationRequest): boolean;
-};
-
-export type DirectiveRequest = {
-  readonly agreementId: string;
-  readonly managerId: string;
-  readonly workerId: string;
-  readonly occupation: string;
-  readonly industryTag: string;
-  readonly weekday: number;
-  readonly startMinute: number;
-  readonly endMinute: number;
-  readonly locationId: string;
-  readonly overtimeMs: number;
-};
-
-export type DirectiveScopePort = {
-  scopeFor(agreementId: string): DirectiveScope | undefined;
-  /** True only when every clause of the request falls inside the agreement's written scope. */
-  isWithinScope(request: DirectiveRequest): boolean;
 };
 
 export type GuardianshipRequest = {

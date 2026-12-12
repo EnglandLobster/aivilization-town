@@ -489,20 +489,6 @@ const relations: readonly W2aRelation[] = [
 
 const scenario: readonly W2aScenarioBeat[] = [
   {
-    beat: 'directive-within-scope',
-    at: 9 * 3_600_000,
-    summary: '经理按签约范围排好面馆当天班次，编译为员工惯性',
-    factKind: 'DirectiveIssued',
-    trace: { managerId: 'r-zhou-mianxiang', workerId: 'r-wu-tang', withinScope: true },
-  },
-  {
-    beat: 'directive-outside-scope',
-    at: 10 * 3_600_000,
-    summary: '一条超出工时上限的排班不执行，交回员工本人',
-    factKind: 'DirectiveReturned',
-    trace: { workerId: 'r-zhou-xiaoman', withinScope: false, reason: 'overtime-above-scope' },
-  },
-  {
     beat: 'birth',
     at: 2 * DAY_MS,
     summary: '登记伴侣双方同意后出生，新居民经登记进入',

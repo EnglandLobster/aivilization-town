@@ -536,7 +536,7 @@ const declarations: readonly Declaration[] = [
       'appointments',
     ]),
     changes:
-      "The enabled mechanism performs its own ordinary command (a pledge, a lease, a directive, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act proposes an agreement to the other party and runs only when they accept it.",
+      "The enabled mechanism performs its own ordinary command (a lease, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act proposes an agreement to the other party and runs only when they accept it.",
     neverImplies:
       "An enabled-catalog entry is not permission: the mechanism re-checks its own policy, the caller's identity, location, resources and authorization.",
   }),

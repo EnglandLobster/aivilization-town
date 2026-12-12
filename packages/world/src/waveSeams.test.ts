@@ -117,15 +117,6 @@ const terms = (): W2Terms => ({
   },
   combinationLaws: [law()],
   charter: charter(),
-  directiveScope: {
-    version: 'directive-scope-v1',
-    occupations: ['chef'],
-    shifts: [
-      { weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 840, locationIds: ['noodle-shop'] },
-    ],
-    maxOvertimeMs: 3_600_000,
-    industryTags: ['food'],
-  },
   builtStock: {
     version: 'built-stock-v1',
     specs: [

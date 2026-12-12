@@ -1,6 +1,6 @@
 /**
  * The thirteen `feature.invoke` operations of integration batch 4 (W1 credit/land/reports and the
- * W2a directive, built stock, birth, presence, interrupt filter, utility and waste acts).
+ * W2a built stock, birth, presence, interrupt filter, utility and waste acts).
  *
  * Each operation calls the owning track's real handler over committed state and returns either a
  * refusal (a stable reason, never a silent success), a read, or the effects one ordinary commit
@@ -21,14 +21,13 @@ import {
   type PresenceCapacityRequest,
   type PresenceServiceTerms,
 } from '@aivilization/commerce';
-import type { EmploymentAgreement } from '@aivilization/enterprise';
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
   EMERGENCY_CATEGORIES,
   type EmergencyCategory,
   type InterruptFilterPreferences,
 } from '@aivilization/society';
-import { builtStockLedgerOf, charterKernelWithCommitted, handleAgentSignLeaseCommand, handleIssueDirectiveCommand, handlePresenceServiceReleaseCommand, handlePresenceServiceReserveCommand, presenceProjectionOf, utilityNetworkLedgerOf, wasteRemovalFact, wasteStockLedgerOf, type IssueDirectivePayload, type TownDefinition, type WorldEvent } from '@aivilization/world';
+import { builtStockLedgerOf, handleAgentSignLeaseCommand, handlePresenceServiceReleaseCommand, handlePresenceServiceReserveCommand, presenceProjectionOf, utilityNetworkLedgerOf, wasteRemovalFact, wasteStockLedgerOf, type TownDefinition, type WorldEvent } from '@aivilization/world';
 import { countyOpeningOfDefinition } from './countyV2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { constructionComplete, landGrant } from './property/land';
@@ -51,7 +50,6 @@ import type {
 export const BATCH4_FEATURE_OPERATIONS = [
   'lease.sign',
   'report.period',
-  'directive.issue',
   'built-stock.complete',
   'birth.agree',
   'presence.reserve',
@@ -358,81 +356,6 @@ function leaseSign(context: FeatureOperationContext): FeatureOperationOutcome {
       worldEvents: envelopes(context, facts),
     },
     { leaseId: command.leaseId, parentLeaseId },
-  );
-}
-
-// --- W2a: employment directive ---------------------------------------------------------------
-
-function directiveIssue(context: FeatureOperationContext): FeatureOperationOutcome {
-  const w2 = context.definition.w2;
-  if (w2 === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const enterpriseId = p['enterpriseId'];
-  const workerId = p['workerId'];
-  const directiveId = p['directiveId'];
-  if (!isName(enterpriseId) || !isName(workerId) || !isName(directiveId))
-    return refuse('invalid-directive-command');
-  const world = context.state.world;
-  const enterprise = world.enterprises[enterpriseId];
-  if (enterprise === undefined) return refuse(`directive-unknown-enterprise:${enterpriseId}`);
-  // The agreement is the committed employment: the worker must be on the enterprise's payroll.
-  // Its written scope is the town's contract scope (the definition's `directiveScope`).
-  if (!enterprise.employeeAgentIds.includes(workerId as never))
-    return refuse('directive-worker-not-employed');
-  const agreement: EmploymentAgreement = {
-    agreementId: `employment:${enterpriseId}:${workerId}`,
-    enterpriseId,
-    workerId,
-    occupation: enterprise.occupationName,
-    wageOffer: enterprise.employeeWageOffers?.[workerId] ?? enterprise.jobPosting?.wageOffer ?? 0,
-    revision: 1,
-    status: 'active',
-    directiveScope: w2.directiveScope,
-  };
-  if (
-    (world as { w2aDirectives?: { directives: Record<string, unknown> } }).w2aDirectives
-      ?.directives[directiveId] !== undefined
-  )
-    return refuse(`directive-duplicate:${directiveId}`);
-  const now = world.clock.now;
-  const result = handleIssueDirectiveCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      actorId: context.actorId,
-      issuedAt: now,
-      payload: {
-        managerRoleId: p['managerRoleId'],
-        enterpriseId,
-        directiveId,
-        workerId,
-        agreementId: agreement.agreementId,
-        occupation: p['occupation'] ?? agreement.occupation,
-        industryTag: p['industryTag'],
-        weekday: p['weekday'],
-        startMinute: p['startMinute'],
-        endMinute: p['endMinute'],
-        locationId: p['locationId'],
-        overtimeMs: p['overtimeMs'] ?? 0,
-        from: p['from'],
-        until: p['until'],
-      } as IssueDirectivePayload,
-    },
-    kernel: charterKernelWithCommitted(w2.charter, world),
-    agreement,
-    nextSequence: context.state.worldSequence + 1,
-  });
-  if (result.status !== 'accepted') return refuse(result.reason);
-  const events = sequenced(context, result.events);
-  const issued = events[0]?.type === 'DirectiveIssued';
-  return commit(
-    'feature.directive-issue',
-    { worldEvents: events },
-    {
-      directiveId,
-      outcome: issued ? 'issued' : 'returned-to-worker',
-      ...(issued ? {} : { reason: (events[0]?.payload as { reason?: string }).reason }),
-    },
   );
 }
 
@@ -833,7 +756,6 @@ const OPERATIONS: Readonly<
 > = {
   'lease.sign': leaseSign,
   'report.period': reportPeriod,
-  'directive.issue': directiveIssue,
   'built-stock.complete': builtStockComplete,
   'birth.agree': birthAgree,
   'presence.reserve': presenceReserve,

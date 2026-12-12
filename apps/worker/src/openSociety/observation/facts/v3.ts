@@ -41,8 +41,7 @@ export type W2aTranslateResult = {
 export const W2A_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set(W2A_EVENT_TYPES);
 
 /**
- * W2a types that are understood but carry no observation fact of their own:
- * `DirectiveIssued`/`DirectiveReturned` are intentionally translated below, so this set stays empty
+ * W2a types that are understood but carry no observation fact of their own: the set is empty
  * today. It exists so a later additive event can be declared known-ignored without silently
  * disappearing into `untranslated`.
  */
@@ -266,36 +265,6 @@ function charter(input: W2aTranslateInput, change: 'granted' | 'suspended' | 'am
         change,
         ...(source === undefined ? {} : { source }),
         ...(status === undefined ? {} : { status }),
-      },
-    ],
-  };
-}
-
-function directive(input: W2aTranslateInput, change: 'issued' | 'returned') {
-  const { payload } = input;
-  const directiveId = str(payload.directiveId);
-  const managerId = str(payload.managerId);
-  const workerId = str(payload.workerId);
-  const agreementId = str(payload.agreementId);
-  if (
-    directiveId === undefined ||
-    managerId === undefined ||
-    workerId === undefined ||
-    agreementId === undefined
-  )
-    return missing(true);
-  return {
-    recognized: true,
-    facts: [
-      {
-        kind: 'directive' as const,
-        directiveId,
-        managerId,
-        workerId,
-        agreementId,
-        change,
-        ...(typeof payload.withinScope === 'boolean' ? { withinScope: payload.withinScope } : {}),
-        ...(str(payload.reason) === undefined ? {} : { reason: str(payload.reason)! }),
       },
     ],
   };
@@ -777,10 +746,6 @@ function translateOne(input: W2aTranslateInput, type: string): W2aTranslateResul
       return charter(input, 'suspended');
     case 'CharterAmended':
       return charter(input, 'amended');
-    case 'DirectiveIssued':
-      return directive(input, 'issued');
-    case 'DirectiveReturned':
-      return directive(input, 'returned');
     case 'PartnershipFormed':
       return partnership(input, 'formed');
     case 'PartnershipContributionTransferred':

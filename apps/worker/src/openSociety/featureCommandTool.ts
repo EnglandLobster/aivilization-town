@@ -64,11 +64,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   },
   { name: 'charter.grant', feature: 'charter-kernel-v1', description: 'Issue a charter grant.' },
   {
-    name: 'directive.issue',
-    feature: 'employment-directive-v1',
-    description: 'Issue an in-scope manager directive.',
-  },
-  {
     name: 'built-stock.complete',
     feature: 'built-stock-v1',
     description: 'Complete a built-stock process.',

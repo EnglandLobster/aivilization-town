@@ -6,20 +6,17 @@
 import { describe, expect, test } from 'vitest';
 import { asAgentId, replayEvents } from '@aivilization/sim-core';
 import type { CharterKernel } from '@aivilization/authority';
-import type { DirectiveScope } from '@aivilization/authority';
-import { EMPLOYMENT_DIRECTIVE_OPERATION, type EmploymentAgreement } from '@aivilization/enterprise';
+const EMPLOYMENT_DIRECTIVE_OPERATION = 'schedule-shifts';
 import type { CommonAccount } from '@aivilization/economy';
 import { applyWorldEvent, createWorldProjection, type WorldProjection } from './projection';
-import { applyGProjectionEvent, charterProjectionOf, directiveProjectionOf } from './gApplier';
+import { applyGProjectionEvent, charterProjectionOf } from './gApplier';
 import {
   handleCharterIssueGrantCommand,
   handleCharterRegisterHoldingCommand,
   handleCharterSuspendGrantCommand,
 } from './handlers/charter';
-import { handleIssueDirectiveCommand } from './handlers/directive';
 import {
   createCharterAuthorizationPort,
-  createDirectiveScopePort,
   createGRealPorts,
 } from './handlers/charterPorts';
 import { commonAccountAuthorityAccepted } from './handlers/charterCommonAccounts';
@@ -101,33 +98,6 @@ const kernel = (): CharterKernel => ({
   amendment: { revision: 1, proposerRoles: ['manager'], consentBps: 5_000, maxDelegationDepth: 0 },
 });
 
-const scope = (): DirectiveScope => ({
-  version: 'directive-scope-v1',
-  occupations: ['chef'],
-  shifts: [
-    {
-      weekdays: [1, 2, 3, 4, 5],
-      startMinute: 540,
-      endMinute: 840,
-      locationIds: ['kitchen'],
-    },
-  ],
-  maxOvertimeMs: 3_600_000,
-  industryTags: ['food'],
-});
-
-const agreement = (overrides: Partial<EmploymentAgreement> = {}): EmploymentAgreement => ({
-  agreementId: 'agreement-1',
-  enterpriseId: 'e-1',
-  workerId: 'r-worker',
-  occupation: 'chef',
-  wageOffer: 100,
-  revision: 1,
-  status: 'active',
-  directiveScope: scope(),
-  ...overrides,
-});
-
 const command = <TPayload>(payload: TPayload, actorId = 'r-manager', at = 10) => ({
   id: `cmd-${at}`,
   simulationId: 'sim-1',
@@ -136,40 +106,19 @@ const command = <TPayload>(payload: TPayload, actorId = 'r-manager', at = 10) =>
   payload,
 });
 
-const directivePayload = (overrides: Record<string, unknown> = {}) => ({
-  managerRoleId: 'manager',
-  enterpriseId: 'e-1',
-  directiveId: 'd-1',
-  workerId: 'r-worker',
-  agreementId: 'agreement-1',
-  occupation: 'chef',
-  industryTag: 'food',
-  weekday: 1,
-  startMinute: 600,
-  endMinute: 700,
-  locationId: 'kitchen',
-  overtimeMs: 0,
-  from: 1_000,
-  to: 2_000,
-  until: 2_000,
-  ...overrides,
-});
-
 describe('Track G applier', () => {
   test('remains absent and intercepts nothing when no Track G fact exists', () => {
     const before = projection();
     expect(charterProjectionOf(before)).toBeUndefined();
-    expect(directiveProjectionOf(before)).toBeUndefined();
     const legacy = {
       type: 'SimulationTimeAdvanced',
     } as unknown as WorldEvent;
     expect(applyGProjectionEvent(before, legacy)).toBeUndefined();
     expect(charterProjectionOf(before)).toBeUndefined();
     expect(Object.hasOwn(before, 'w2aCharter')).toBe(false);
-    expect(Object.hasOwn(before, 'w2aDirectives')).toBe(false);
   });
 
-  test('a grant, a suspension and a directive replay to the same bytes as live application', () => {
+  test('a grant and a suspension replay to the same bytes as live application', () => {
     const genesis = projection();
     const grant = handleCharterIssueGrantCommand({
       command: command(
@@ -202,21 +151,11 @@ describe('Track G applier', () => {
     expect(suspended.status).toBe('accepted');
     if (suspended.status !== 'accepted') return;
 
-    const issued = handleIssueDirectiveCommand({
-      command: command(directivePayload(), 'r-manager', 12),
-      kernel: kernel(),
-      agreement: agreement(),
-      scope: scope(),
-      nextSequence: 3,
-    });
-    expect(issued.status).toBe('accepted');
-    if (issued.status !== 'accepted') return;
-    const events = [...grant.events, ...suspended.events, ...issued.events];
+    const events = [...grant.events, ...suspended.events];
     const live = applyEvents(events, genesis);
     const replay = replayEvents(genesis, events, applyWorldEvent);
     expect(JSON.stringify(live)).toBe(JSON.stringify(replay));
     expect(charterProjectionOf(live)?.grants['g-lead']?.status).toBe('suspended');
-    expect(directiveProjectionOf(live)?.directives['d-1']?.withinScope).toBe(true);
   });
 
   test('a malformed or duplicate fact fails the replay instead of inventing state', () => {
@@ -299,8 +238,8 @@ describe('Track G handlers and ports', () => {
     expect(closing).toEqual({ status: 'rejected', reason: 'charter-holding-cycle' });
   });
 
-  test('the real charter and directive ports answer the frozen questions', () => {
-    const ports = createGRealPorts({ kernel: kernel(), scopes: { 'agreement-1': scope() } });
+  test('the real charter port answers the frozen question', () => {
+    const ports = createGRealPorts({ kernel: kernel() });
     expect(
       ports.charter.authorize({
         subjectId: 'e-1',
@@ -319,21 +258,6 @@ describe('Track G handlers and ports', () => {
         at: 1,
       }),
     ).toBe(false);
-    expect(ports.directiveScope.scopeFor('agreement-1')?.version).toBe('directive-scope-v1');
-    expect(
-      ports.directiveScope.isWithinScope({
-        agreementId: 'agreement-1',
-        managerId: 'r-manager',
-        workerId: 'r-worker',
-        occupation: 'chef',
-        industryTag: 'food',
-        weekday: 1,
-        startMinute: 600,
-        endMinute: 700,
-        locationId: 'kitchen',
-        overtimeMs: 0,
-      }),
-    ).toBe(true);
     expect(
       createCharterAuthorizationPort(kernel()).authorize({
         subjectId: 'e-1',
@@ -343,7 +267,6 @@ describe('Track G handlers and ports', () => {
         at: 1,
       }),
     ).toBe(false);
-    expect(createDirectiveScopePort({}).scopeFor('missing')).toBeUndefined();
   });
 });
 

@@ -1,16 +1,14 @@
 /**
- * The Track G world-event appliers (`charter-kernel-v1`, `employment-directive-v1`).
+ * The Track G world-event applier (`charter-kernel-v1`).
  *
- * The two families keep only the facts the projection must answer later: committed charter grants
- * and subject holdings, and the directives a manager issued or that returned to a person. Facts are
- * validated on replay; nothing is recomputed from current policy. Both slices are optional and are
- * created only by their own events, so a town whose features are off (and every v0/county-v1
+ * It keeps only the facts the projection must answer later: committed charter grants and subject
+ * holdings. Facts are validated on replay; nothing is recomputed from current policy. The slice is
+ * optional and is created only by its own events, so a town whose features are off (and every v0/county-v1
  * journal) serializes byte-for-byte as before.
  *
  * `projection.ts` is not edited: this family registers itself in the central registry through
  * `worldAppliers.ts` (RFC §8).
  */
-import type { DirectiveInertiaSpec } from '@aivilization/enterprise';
 import {
   assertNoHoldingCycle,
   isAuthorizationSource,
@@ -18,7 +16,6 @@ import {
   type CharterGrant,
   type SubjectHolding,
 } from '@aivilization/authority';
-import type { DirectiveScope } from '@aivilization/authority';
 import { registerWorldEventApplier } from './applierRegistry';
 import type { WorldEvent } from './events';
 import type { WorldProjection } from './projection';
@@ -30,28 +27,9 @@ export type CharterProjectionState = {
   readonly holdings: readonly SubjectHolding[];
 };
 
-/** Committed directive facts: issued (inertia) and returned (ordinary request) alike. */
-export type DirectiveProjectionRecord = {
-  readonly directiveId: string;
-  readonly managerId: string;
-  readonly workerId: string;
-  readonly agreementId: string;
-  readonly at: number;
-  readonly withinScope: boolean;
-  readonly scope?: DirectiveScope;
-  readonly reason?: string;
-  /** The compiled work window an issued directive carries; absent on a returned directive. */
-  readonly inertia?: DirectiveInertiaSpec;
-};
-
-export type DirectiveProjectionState = {
-  readonly directives: Readonly<Record<string, DirectiveProjectionRecord>>;
-};
-
 /** The optional Track G slices; absence is the feature-off state. */
 export type GProjectionSlice = {
   readonly w2aCharter?: CharterProjectionState;
-  readonly w2aDirectives?: DirectiveProjectionState;
 };
 
 export type GProjection = WorldProjection & GProjectionSlice;
@@ -115,13 +93,6 @@ export function charterProjectionOf(
   projection: WorldProjection,
 ): CharterProjectionState | undefined {
   return asG(projection).w2aCharter;
-}
-
-/** The committed directive slice, or `undefined` while the feature has produced no fact. */
-export function directiveProjectionOf(
-  projection: WorldProjection,
-): DirectiveProjectionState | undefined {
-  return asG(projection).w2aDirectives;
 }
 
 /** One Track G event applied to the projection; `undefined` means "not a Track G event". */
@@ -189,38 +160,6 @@ export function applyGProjectionEvent(
         holdings,
       };
       return { ...projection, w2aCharter: next } as GProjection;
-    }
-    case 'DirectiveIssued':
-    case 'DirectiveReturned': {
-      const payload = event.payload;
-      const directiveId = requireName(payload.directiveId, 'directive-id');
-      requireName(payload.managerId, 'directive-manager');
-      requireName(payload.workerId, 'directive-worker');
-      requireName(payload.agreementId, 'directive-agreement');
-      requireTime(payload.at, 'directive-at');
-      const withinScope = event.type === 'DirectiveIssued';
-      if (payload.withinScope !== undefined && payload.withinScope !== withinScope)
-        throw new Error(`g-event-field-invalid:directive-scope-flag:${event.type}`);
-      if (!withinScope && !isName(payload.reason))
-        throw new Error('g-event-field-missing:directive-return-reason');
-      const current = directiveProjectionOf(projection) ?? { directives: {} };
-      if (current.directives[directiveId] !== undefined)
-        throw new Error(`g-event-duplicate-directive:${directiveId}`);
-      const record: DirectiveProjectionRecord = {
-        directiveId,
-        managerId: payload.managerId,
-        workerId: payload.workerId,
-        agreementId: payload.agreementId,
-        at: payload.at,
-        withinScope,
-        ...(payload.scope === undefined ? {} : { scope: payload.scope }),
-        ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        ...(payload.inertia === undefined ? {} : { inertia: payload.inertia }),
-      };
-      const next: DirectiveProjectionState = {
-        directives: { ...current.directives, [directiveId]: record },
-      };
-      return { ...projection, w2aDirectives: next } as GProjection;
     }
     default:
       return undefined;

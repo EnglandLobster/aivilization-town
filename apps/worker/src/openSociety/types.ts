@@ -73,7 +73,6 @@ import type { CognitiveEvent, CognitiveState } from '@aivilization/memory';
 import type { PlaceRead, PublicRegistriesPolicy, PublicRegistriesState } from './publicRegistries';
 import type { TownArchivePolicy, TownArchiveState } from './townArchive';
 import type { TownDefinition, WorldEvent, WorldProjection } from '@aivilization/world';
-import type { StandingOrderLedger } from '@aivilization/commerce';
 import type { LandTenureLedger } from '@aivilization/premises';
 import type { SkillTierLedger } from '@aivilization/society';
 import type { PortDayState } from '@aivilization/economy';
@@ -269,12 +268,10 @@ export type ResidentMemories = {
  */
 export type OpenSocietyW1State = {
   readonly skills: SkillTierLedger;
-  readonly standingOrders: StandingOrderLedger;
   readonly leases: LandTenureLedger;
   /** The port depth used on the simulated day the last trade fell in; a later day starts empty. */
   readonly portDay: PortDayState;
   readonly lastSpoilageCheckpointAt: number;
-  readonly lastOrderCheckpointAt: number;
   readonly lastRentCheckpointAt: number;
   readonly lastTransferAt: number;
 };

@@ -33,17 +33,9 @@ import {
   SKILL_TIERS_VERSION,
   type SkillTierQualificationFact,
 } from '@aivilization/society';
-import { assertDueSchedule, type DueSchedule } from '@aivilization/authority';
 import type { TownDefinition } from './townDefinition';
 
 /** The standing-order mechanism's town-wide calibration (per-order terms live on the order). */
-export type StandingOrderCalibration = {
-  readonly version: 'standing-orders-v1';
-  readonly maxOpenPerResident: number;
-  readonly executionCadenceMs: number;
-  readonly defaultDue: DueSchedule;
-};
-
 /** The skill-tier mechanism's calibration: which industry tags exist and the practice thresholds. */
 export type SkillTierCalibration = {
   readonly version: typeof SKILL_TIERS_VERSION;
@@ -94,7 +86,6 @@ export type W1Terms = {
   readonly capacity: PremisesCapacityTermsV2;
   readonly land: LandTenureTerms;
   readonly skills: SkillTierCalibration;
-  readonly orders: StandingOrderCalibration;
   readonly port: OutsidePortV3Terms;
   readonly transfers: DefinitionTransferSchedule;
   readonly sectorTax: SectorTaxSchedule;
@@ -109,7 +100,6 @@ const W1_KEYS = [
   'capacity',
   'land',
   'skills',
-  'orders',
   'port',
   'transfers',
   'sectorTax',
@@ -126,9 +116,6 @@ const isName = (value: unknown): value is string =>
 
 const nonNegative = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-const positiveInteger = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 const isArrayOf = <T>(value: unknown): value is readonly T[] => Array.isArray(value);
 
@@ -215,14 +202,6 @@ export function assertW1Terms(terms: W1Terms): void {
       if (!skills.industryTags.includes(fact.industryTag))
         throw new Error(`unknown-tag:${fact.industryTag}`);
     }
-  });
-
-  part('orders', () => {
-    const orders = terms.orders;
-    if (!isRecord(orders) || orders.version !== 'standing-orders-v1') throw new Error('version');
-    if (!positiveInteger(orders.maxOpenPerResident)) throw new Error('max-open');
-    if (!positiveInteger(orders.executionCadenceMs)) throw new Error('cadence');
-    assertDueSchedule(orders.defaultDue);
   });
 
   part('port', () => assertOutsidePortV3Terms(terms.port));

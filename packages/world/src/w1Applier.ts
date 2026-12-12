@@ -12,7 +12,7 @@
  *
  * The remaining W1 events are facts of aggregates that are not part of the world projection: the
  * qualification register, pledges and bilateral loans (`society`/`credit`), leases (`premises`),
- * standing orders (`commerce`) and dining/experience (`commerce`/`society`). Their handlers own
+ * dining/experience (`commerce`/`society`). Their handlers own
  * those ledgers; replaying the world projection must validate the fact, not create a second copy
  * of a ledger it does not own. A domestic balanced transaction carried by such an event (a
  * standing-order purchase, a sector-tax assessment, a lease premium, a loan's principal or a loan
@@ -22,18 +22,11 @@
  * Every resident/enterprise table write goes through `cowSet`: a payload spread here would break
  * the commit draft's table identity and roll an earlier event's debit back (RFC W1 D15).
  */
-import {
-  addInventory,
-  calculateCirculatingMoneyDelta,
-  removeInventory,
-  type AccountingTransaction,
-  type EconomicAccountSector,
-} from '@aivilization/economy';
+import { calculateCirculatingMoneyDelta, type AccountingTransaction, type EconomicAccountSector } from '@aivilization/economy';
 import type { WorldProjection, W1DiningReservation } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';
 import { applyPortTradeSettledV3 } from './handlers/outsidePort';
-import { applyDeliveryBatches } from './handlers/standingOrders';
 import { applyReportPeriodClosed } from './handlers/reports';
 import type { WorldEvent } from './events';
 import { registerWorldEventApplier } from './applierRegistry';
@@ -126,119 +119,6 @@ function requireName(value: unknown, field: string, eventType: string): void {
   if (!nonEmpty(value)) throw new Error(`w1-event-field-missing:${eventType}:${field}`);
 }
 
-/** The stock owner a standing-order delivery names: an enterprise when one exists, else an agent. */
-type InventoryParty = {
-  readonly kind: 'agent' | 'enterprise';
-  readonly inventory: Readonly<Record<string, number>>;
-};
-
-function inventoryPartyOf(
-  projection: WorldProjection,
-  id: string,
-  eventType: string,
-): InventoryParty | undefined {
-  const enterprise = projection.enterprises[id];
-  if (enterprise !== undefined) return { kind: 'enterprise', inventory: enterprise.inventory };
-  const agent = projection.agents[id];
-  if (agent !== undefined) return { kind: 'agent', inventory: agent.inventory };
-  throw new Error(`w1-unknown-inventory-party:${eventType}:${id}`);
-}
-
-function setInventoryParty(
-  projection: WorldProjection,
-  party: InventoryParty,
-  id: string,
-  inventory: Readonly<Record<string, number>>,
-): WorldProjection {
-  if (party.kind === 'enterprise') {
-    const enterprise = projection.enterprises[id];
-    if (enterprise === undefined) throw new Error(`w1-unknown-enterprise:inventory:${id}`);
-    return {
-      ...projection,
-      enterprises: cowSet('enterprises', projection.enterprises, id, { ...enterprise, inventory }),
-    };
-  }
-  const agent = projection.agents[id];
-  if (agent === undefined) throw new Error(`w1-unknown-agent:inventory:${id}`);
-  return {
-    ...projection,
-    agents: cowSet('agents', projection.agents, id, { ...agent, inventory }),
-  };
-}
-
-/**
- * Move exactly the delivered quantity from the seller to the buyer in the same event as the cash.
- * A seller that never held the stock fails the replay instead of silently delivering goods it did
- * not have.
- */
-function applyStandingOrderDelivery(
-  projection: WorldProjection,
-  delivery: NonNullable<
-    Extract<WorldEvent, { type: 'StandingOrderExecuted' }>['payload']['delivery']
-  >,
-): WorldProjection {
-  const { commodity, quantity, sellerId, buyerId } = delivery;
-  if (!nonEmpty(commodity) || !Number.isFinite(quantity) || quantity <= 0)
-    throw new Error('w1-standing-order-delivery-invalid');
-  let next = projection;
-  const movements = delivery.batchMovements ?? [];
-  if (movements.length > 0) {
-    // The seller's tracked batches move with the goods in the same event: a consumed batch
-    // becomes the buyer's batch, a batch spoiled at the touch is the seller's extra loss. The
-    // batch store and the inventory totals therefore never disagree after a delivery.
-    const materials = next.materials;
-    const state = materials?.processV2;
-    if (materials === undefined || state === undefined)
-      throw new Error('w1-standing-order-batches-without-process-state');
-    let delivered = 0;
-    let spoiled = 0;
-    for (const movement of movements) {
-      if (movement.ownerId !== sellerId) throw new Error('w1-standing-order-batch-owner-mismatch');
-      if (!Number.isFinite(movement.quantity) || movement.quantity <= 0)
-        throw new Error('w1-standing-order-batch-quantity-invalid');
-      if (movement.type === 'BatchSpoiled') spoiled += movement.quantity;
-      else delivered += movement.quantity;
-    }
-    if (delivered > quantity + 1e-9) throw new Error('w1-standing-order-batches-exceed-delivery');
-    next = {
-      ...next,
-      materials: {
-        ...materials,
-        processV2: applyDeliveryBatches(state, movements, buyerId, commodity),
-      },
-    };
-    if (spoiled > 0) {
-      const loser = inventoryPartyOf(next, sellerId, 'StandingOrderExecuted');
-      if (loser === undefined) throw new Error(`w1-unknown-inventory-party:${sellerId}`);
-      next = setInventoryParty(
-        next,
-        loser,
-        sellerId,
-        removeInventory(loser.inventory, commodity, spoiled),
-      );
-    }
-  }
-  const seller = inventoryPartyOf(next, sellerId, 'StandingOrderExecuted');
-  if (seller === undefined) throw new Error(`w1-unknown-inventory-party:${sellerId}`);
-  if ((seller.inventory[commodity] ?? 0) < quantity - 1e-9)
-    throw new Error(`w1-standing-order-seller-out-of-stock:${commodity}`);
-  next = setInventoryParty(
-    next,
-    seller,
-    sellerId,
-    removeInventory(seller.inventory, commodity, quantity),
-  );
-  const buyer = inventoryPartyOf(next, buyerId, 'StandingOrderExecuted');
-  if (buyer === undefined) throw new Error(`w1-unknown-inventory-party:${buyerId}`);
-  next = setInventoryParty(
-    next,
-    buyer,
-    buyerId,
-    addInventory(buyer.inventory, commodity, quantity),
-  );
-  return next;
-}
-
 /** Apply one served-meal fact's seat and kitchen reservations to the committed calendar. */
 function applyDiningReservation(
   projection: WorldProjection,
@@ -299,15 +179,6 @@ export function applyW1ProjectionEvent(
       return applyDefinitionTransferPosted(projection, event);
     case 'ReportPeriodClosed':
       return applyReportPeriodClosed(projection, event);
-    case 'StandingOrderExecuted': {
-      const payload = event.payload;
-      requireName(payload.orderId, 'orderId', event.type);
-      if (payload.transaction === undefined) throw new Error('w1-event-field-missing:order-txn');
-      const paid = applyDomesticTransaction(projection, payload.transaction, event.type);
-      return payload.delivery === undefined
-        ? paid
-        : applyStandingOrderDelivery(paid, payload.delivery);
-    }
     case 'DiningServiceServed':
       return applyDiningReservation(projection, event);
     case 'LeaseSigned': {
@@ -318,8 +189,6 @@ export function applyW1ProjectionEvent(
         ? projection
         : applyDomesticTransaction(projection, transaction, event.type);
     }
-    case 'StandingOrderStopped':
-    case 'StandingOrderChanged':
     case 'LeaseTransferred':
     case 'LeaseRentDue':
     case 'LeaseBreached':

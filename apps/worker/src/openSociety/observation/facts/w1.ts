@@ -3,7 +3,7 @@
  * `observation-facts-v2` facts out.
  *
  * `translate.ts` treats this module as the one place that knows `production-process-v2`,
- * `standing-orders-v1`, `land-tenure-v1`, `secured-credit-v1`, `outside-port-v3`,
+ * `land-tenure-v1`, `outside-port-v3`,
  * `definition-transfers-v1` and report periods. It is pure: it reads the replay's already-applied
  * state, the event payload and the simulation clock, and returns neutral facts. It never writes,
  * never decides anything and never invents a number a payload did not record.
@@ -49,9 +49,6 @@ export const W1_OBSERVED_EVENT_TYPES = new Set([
   'ProcessSessionInterrupted',
   'ProcessSessionCompleted',
   'BatchSpoiled',
-  'StandingOrderExecuted',
-  'StandingOrderStopped',
-  'StandingOrderChanged',
   'DiningServiceServed',
   'LeaseSigned',
   'LeaseTransferred',
@@ -187,38 +184,6 @@ function diningService(input: W1TranslateInput): W1TranslateResult {
   return { recognized: true, facts: [fact] };
 }
 
-function standingOrder(input: W1TranslateInput, type: string): W1TranslateResult {
-  const terms = record(input.payload.order) ?? record(input.payload.terms);
-  const orderId = str(input.payload.orderId);
-  const buyerId = str(input.payload.buyerId) ?? str(terms?.buyerId);
-  const sellerId = str(input.payload.sellerId) ?? str(terms?.sellerId);
-  const commodity = str(input.payload.commodity) ?? str(terms?.commodity);
-  if (orderId === undefined || buyerId === undefined || sellerId === undefined)
-    return missing(true);
-  const executed = record(input.payload.executed);
-  const stopped = type === 'StandingOrderStopped';
-  const reason = stopped
-    ? (str(input.payload.stoppedBecause) ?? str(input.payload.reason))
-    : undefined;
-  const fact: W1FactInput = {
-    kind: 'standing-order',
-    orderId,
-    buyerId,
-    sellerId,
-    change: stopped ? 'stopped' : 'executed',
-    ...(commodity === undefined ? {} : { commodity }),
-    ...(reason === undefined ? {} : { reason }),
-    ...(executed === undefined
-      ? {}
-      : {
-          quantity: num(executed.quantity),
-          unitPrice: num(executed.unitPrice),
-          total: num(executed.total),
-        }),
-  };
-  return { recognized: true, facts: [fact] };
-}
-
 function lease(input: W1TranslateInput, type: string): W1TranslateResult {
   const change = LEASE_CHANGES[type];
   if (change === undefined) return empty(true);
@@ -322,13 +287,6 @@ function translateOne(input: W1TranslateInput, type: string): W1TranslateResult 
       return empty(true);
     case 'BatchSpoiled':
       return batchSpoiled(input);
-    case 'StandingOrderExecuted':
-    case 'StandingOrderStopped':
-      return standingOrder(input, type);
-    case 'StandingOrderChanged':
-      // The written status/revision is order state, not an observation fact; executions and stops
-      // carry the facts the viewer shows.
-      return empty(true);
     case 'DiningServiceServed':
       return diningService(input);
     case 'LeaseSigned':

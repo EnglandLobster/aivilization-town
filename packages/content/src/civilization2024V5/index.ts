@@ -5,3 +5,6 @@
 export * from './civilization';
 export * from './namespace';
 export * from './routes';
+// Block Ⅱ (approved W0 seam gap): the three member towns and their calibration.
+export * from './towns/index';
+export * from './calibration/index';

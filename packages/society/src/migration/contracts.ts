@@ -27,6 +27,10 @@ export const MIGRATION_REFUSAL_REASONS = [
   'migration:quota-full',
   'migration:not-away',
   'migration:in-journey',
+  // Block Ⅱ appends (append-only):
+  'migration:sojourning',
+  'migration:no-dwelling',
+  'migration:invalid-request',
 ] as const;
 export type MigrationRefusalReason = (typeof MIGRATION_REFUSAL_REASONS)[number];
 
@@ -52,4 +56,27 @@ export type MigrationJourney = {
   /** Digest of `portable`; equal at departure and arrival (CV4). */
   readonly portableDigest: string;
   readonly memorySummary: string;
+  /**
+   * Block Ⅱ (optional, appended): the person a newcomer town founds a record from (D5: the
+   * receiving town replays alone). Absent only on a journey whose traveller already has a record
+   * at the destination.
+   */
+  readonly person?: MigrantPerson;
 };
+
+/** The body and public identity a traveller brings; never property, deposits or debts. */
+export type MigrantPerson = {
+  readonly displayName: string;
+  readonly background: string;
+  readonly physiology: {
+    readonly energy: number;
+    readonly satiety: number;
+    readonly health: number;
+  };
+  readonly educationScore: number;
+  readonly educationLevel?: number;
+  readonly residentialTier: number;
+};
+
+// Block Ⅱ's pure rules (eligibility, the portable bundle, the quota ruling, CV4) live beside this file.
+export * from './rules';

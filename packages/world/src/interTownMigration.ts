@@ -5,3 +5,5 @@
  * here and nowhere else, so the shared index never changes during W5.
  */
 export { applyInterTownMigrationEvent } from './interTownMigrationApplier';
+export * from './handlers/migration';
+export * from './handlers/gazette';

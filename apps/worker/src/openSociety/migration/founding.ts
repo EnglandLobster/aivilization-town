@@ -1,8 +1,16 @@
 /**
- * W5 block Ⅱ's founding slice (W5 Wave 0 seam, RFC W5 §6 S8). `foundCivWorldSlices` calls this
- * once for a federated town; block Ⅱ owns this file. Empty in Wave 0: the world is unchanged.
+ * W5 block Ⅱ's founding slice (RFC W5 §6 S8). `foundCivWorldSlices` calls this once for a federated
+ * town. A town that enabled `inter-town-migration-v1` or `town-gazette-v1` records its own
+ * federation terms and which of the two keys it enabled in the `civMigration` sidecar, so every
+ * receipt and every cadence is decided from this town's state alone (D5, CV5). A federated town
+ * with neither key keeps its world unchanged.
  */
-import type { TownDefinition, WorldProjection } from '@aivilization/world';
+import {
+  EMPTY_CIV_MIGRATION_SLICE,
+  writeCivMigration,
+  type TownDefinition,
+  type WorldProjection,
+} from '@aivilization/world';
 import type { W5FeatureKey } from '../featureRegistry';
 
 export function foundMigrationWorldSlice(
@@ -10,7 +18,13 @@ export function foundMigrationWorldSlice(
   definition: TownDefinition,
   enabled: readonly W5FeatureKey[],
 ): WorldProjection {
-  void definition;
-  void enabled;
-  return world;
+  const migration = enabled.includes('inter-town-migration-v1');
+  const gazette = enabled.includes('town-gazette-v1');
+  const federation = definition.civ?.trade?.federation;
+  if ((!migration && !gazette) || federation === undefined) return world;
+  return writeCivMigration(world, {
+    ...EMPTY_CIV_MIGRATION_SLICE,
+    federation,
+    enabled: { migration, gazette },
+  });
 }

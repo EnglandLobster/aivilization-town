@@ -6,3 +6,7 @@
 export function isCivSocietyView(search: string): boolean {
   return new URLSearchParams(search).get('civ') === '1';
 }
+
+// Block Ⅱ: the comparison read model and its table.
+export * from './model';
+export { CivView } from './CivView';

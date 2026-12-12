@@ -23,7 +23,7 @@ import {
   wakesByHistoricalRule,
   type BrainTierSeats,
 } from './brainTier/tier';
-import { MENTION } from './publicRegistries';
+import { MENTION, mentionedMember } from './publicRegistries';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
 
 /**
@@ -163,10 +163,10 @@ export function addressedRequests(
     if (e.type === 'GroupMessageSent' && state.publicRegistries && state.communication) {
       const members = state.communication.groups[e.message.groupId]?.members ?? [];
       const named = [...e.message.content.matchAll(MENTION)]
-        .map((m) => m[1]!)
+        .map((m) => mentionedMember(m[1]!, members))
         .filter(
-          (id) =>
-            members.includes(id) && !state.communication?.blocked[id]?.includes(e.message.authorId),
+          (id): id is string =>
+            id !== undefined && !state.communication?.blocked[id]?.includes(e.message.authorId),
         );
       if (named.length)
         out.push({

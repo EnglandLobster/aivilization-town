@@ -75,7 +75,7 @@ const exact = (v: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const id = (v: unknown): v is string =>
   typeof v === 'string' &&
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v) &&
+  /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(v) &&
   !Object.hasOwn(Object.prototype, v);
 const revision = (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 1;

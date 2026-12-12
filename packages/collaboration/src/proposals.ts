@@ -85,7 +85,7 @@ export function decideCollaboration(input: {
   const text = (v: string) => v.trim().length > 0 && v.length <= s.policy.maxText;
   const future = (n: number) => Number.isSafeInteger(n) && n > at;
   if (!input.exists(a) || !Number.isSafeInteger(at) || at < 0) return no('invalid-actor-or-time');
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(c.id) || c.id === 'constructor')
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.id) || c.id === 'constructor')
     return no('invalid-id');
   if (c.type === 'create') {
     const participants = [a, ...c.participants];

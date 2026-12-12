@@ -163,7 +163,7 @@ export type CoordinationDecision =
   | { accepted: true; events: readonly CoordinationEvent[] }
   | { accepted: false; reason: string };
 export const coordinationId = (id: string) =>
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(id) && !Object.hasOwn(Object.prototype, id);
+  /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(id) && !Object.hasOwn(Object.prototype, id);
 export const programPrincipals = (p: ResidentProgram) => [
   ...new Set(p.steps.map((s) => s.principalId)),
 ];

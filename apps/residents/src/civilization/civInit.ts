@@ -15,11 +15,41 @@ import {
   civilizationPaths,
   civilizationPreset,
   writeCivilizationManifest,
+  type OpenSocietyManifest,
+  type TownDefinition,
 } from '@aivilization/worker';
 import { integer, print } from '../operator/command';
 import { foundingManifest } from '../operator/founding';
+import type { OperatorValues } from '../operator/options';
 import { openOperatorRuntime } from '../operator/runtime';
 import type { CivSubcommand } from './civCli';
+
+/** One member town's founding manifest, exactly as `civ init` founds it. */
+export function civMemberManifest(
+  civilizationId: string,
+  townId: string,
+  definition: TownDefinition,
+  values: OperatorValues,
+): OpenSocietyManifest {
+  const { count: _count, ...rest } = values;
+  void _count;
+  return foundingManifest(
+    {
+      ...rest,
+      // The member's county seed is the preset's; the town's own seed names the member.
+      seed: `${civilizationId}/${townId}:${values.seed ?? 'default'}`,
+      life: true,
+      vitality: true,
+      'reply-wake': true,
+      appointments: true,
+      'social-need': true,
+      'bank-distribution-guard': true,
+      'body-input-v2': true,
+      engine: 'scale-engine-v3',
+    },
+    definition,
+  );
+}
 
 export const civInit: CivSubcommand = ({ root, values }) => {
   if (values.preset === undefined) throw new Error('civ-init-needs-preset');
@@ -36,24 +66,7 @@ export const civInit: CivSubcommand = ({ root, values }) => {
   for (const [townId, definition] of Object.entries(preset.towns).sort(([a], [b]) =>
     a < b ? -1 : 1,
   )) {
-    const { count: _count, ...rest } = values;
-    void _count;
-    const manifest = foundingManifest(
-      {
-        ...rest,
-        // The member's county seed is the preset's; the town's own seed names the member.
-        seed: `${preset.definition.id}/${townId}:${values.seed ?? 'default'}`,
-        life: true,
-        vitality: true,
-        'reply-wake': true,
-        appointments: true,
-        'social-need': true,
-        'bank-distribution-guard': true,
-        'body-input-v2': true,
-        engine: 'scale-engine-v3',
-      },
-      definition,
-    );
+    const manifest = civMemberManifest(preset.definition.id, townId, definition, values);
     const { runtime } = openOperatorRuntime(paths.town(townId), manifest);
     try {
       keys.push(...(runtime.manifest.enabledW5Features ?? []));

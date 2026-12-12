@@ -337,7 +337,7 @@ export type MaterialDecision =
     }
   | { readonly accepted: false; readonly reason: string };
 export const materialId = (v: string) =>
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v) && !Object.hasOwn(Object.prototype, v);
+  /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(v) && !Object.hasOwn(Object.prototype, v);
 export const quantity = (n: number) => Number.isFinite(n) && n > 0;
 export const validInventory = (
   v: Inventory,

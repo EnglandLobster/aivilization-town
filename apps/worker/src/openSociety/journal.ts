@@ -66,46 +66,9 @@ import {
   type ScaleEngineV3Switches,
 } from './scaleEngine/policy';
 import { preserveAndReplaceJournal, type JournalRecoveryReport } from './journalRecovery';
+import { acquireWriterLock } from './writerLock';
 
 export { stableJson, digest } from './jsonCommitments';
-
-function acquireWriterLock(path: string): void {
-  const ownLock = () =>
-    writeFileSync(path, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 });
-  if (!existsSync(path)) {
-    ownLock();
-    return;
-  }
-  // Serialize recovery so two starters cannot unlink each other's replacement lock.
-  const recoveryPath = `${path}.recovery`;
-  writeFileSync(recoveryPath, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 });
-  try {
-    if (existsSync(path)) {
-      const lock: unknown = JSON.parse(readFileSync(path, 'utf8'));
-      if (
-        lock === null ||
-        typeof lock !== 'object' ||
-        !('pid' in lock) ||
-        typeof lock.pid !== 'number' ||
-        !Number.isSafeInteger(lock.pid) ||
-        lock.pid < 1
-      )
-        throw new Error('invalid-writer-lock');
-      let alive = true;
-      try {
-        process.kill(lock.pid, 0);
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ESRCH') alive = false;
-        else throw error;
-      }
-      if (alive) throw new Error('open-society-writer-already-running');
-      rmSync(path);
-    }
-    ownLock();
-  } finally {
-    rmSync(recoveryPath);
-  }
-}
 
 /** What an idempotent retry needs from an earlier commit with the same request ID. */
 type JournalRequestRecord = Pick<OpenSocietyCommit, 'fingerprint' | 'result'>;

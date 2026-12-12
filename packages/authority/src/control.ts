@@ -50,7 +50,7 @@ export type ControlCommand =
 /** Application binds this port to one exact resource/operation and authenticated execution. Never a CLI argument. */
 export type ControlAuthorizationPort = (controller: Controller) => ControlAuthorization | undefined;
 export const validControllerId = (id: string) =>
-  /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(id) && !Object.hasOwn(Object.prototype, id);
+  /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(id) && !Object.hasOwn(Object.prototype, id);
 export const validController = (c: Controller) =>
   ['resident', 'collective'].includes(c.kind) && validControllerId(c.id);
 export const sameController = (a: ResourcePrincipal, b: ResourcePrincipal) =>

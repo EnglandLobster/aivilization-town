@@ -126,9 +126,18 @@ export function chargeReplyWake(
   return { ...current, day, steps };
 }
 
+/**
+ * The speaker an in-person key names after its `speaker:` prefix: `<id>` or `<id>:<statement>`. A
+ * speaker id may itself hold `:` (a civilization member's `bl:ctv2-r052`), so only the trailing
+ * statement id (`spk-<hex>`, never a colon) is cut, not everything after the first colon.
+ */
+export function speakerOfKey(rest: string): string {
+  return rest.replace(/:spk-[0-9a-f]+$/u, '');
+}
+
 /** The speaker this reply-wake reason names (`interrupt:in-person:speaker:<id>:<statement>`). */
 export function replyWakeSpeaker(reason: string | undefined): string | undefined {
   return reason?.startsWith('interrupt:in-person:speaker:')
-    ? reason.slice('interrupt:in-person:speaker:'.length).split(':')[0]
+    ? speakerOfKey(reason.slice('interrupt:in-person:speaker:'.length))
     : undefined;
 }

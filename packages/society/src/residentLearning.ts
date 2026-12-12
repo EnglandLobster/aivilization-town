@@ -25,7 +25,7 @@ export function decideLearningAssessment(
   if (!evidence?.completed || evidence.teacherId !== a)
     return { accepted: false, reason: 'completed-course-teacher-required' };
   if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(input.id) ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(input.id) ||
     Object.hasOwn(s.assessments, input.id) ||
     !input.content.trim() ||
     input.content.length > RESIDENT_LEARNING_POLICY.maxText

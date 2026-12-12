@@ -129,7 +129,7 @@ export function assertInformationPolicy(policy: InformationPolicy): void {
   }
 }
 export function validInformationId(value: string): boolean {
-  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value) && !Object.hasOwn(Object.prototype, value);
+  return /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(value) && !Object.hasOwn(Object.prototype, value);
 }
 export function validDocumentPath(value: string): boolean {
   return (

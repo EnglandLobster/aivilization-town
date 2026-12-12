@@ -17,6 +17,7 @@
  */
 import { formatTownClock } from '@aivilization/society';
 import type { WorldCommandPolicies } from '@aivilization/world';
+import { speakerOfKey } from '../interrupts/replyWake';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 
@@ -83,8 +84,8 @@ type Sightings = Readonly<
 /** The resident ID a wake reason names as its cause: a speaker, or a message's sender. */
 export function wakeCausePerson(state: OpenSocietyState, reason: string | undefined) {
   if (reason === undefined) return undefined;
-  const speaker = /(?:^|:)speaker:([^:]+)$/u.exec(reason)?.[1];
-  if (speaker !== undefined) return speaker;
+  const speaker = /(?:^|:)speaker:(.+)$/u.exec(reason)?.[1];
+  if (speaker !== undefined) return speakerOfKey(speaker);
   const message = /(?:^|:)message:([^:]+)$/u.exec(reason)?.[1];
   return message === undefined ? undefined : state.information.messages[message]?.senderId;
 }

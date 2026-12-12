@@ -129,7 +129,7 @@ export type CollectiveResult =
 export type CollectiveResourceAction = Extract<CollectiveAction, { kind: 'resource' }>;
 export const collectiveId = (v: unknown): v is string =>
   typeof v === 'string' &&
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v) &&
+  /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(v) &&
   !Object.hasOwn(Object.prototype, v);
 export const collectiveText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max;

@@ -56,7 +56,7 @@ export function validUsePrice(s: PremisesState, a: PremisesAccess): boolean {
     a.usePricePerHour > 0 &&
     a.usePricePerHour <= s.townFacilities.maxUsePricePerHour &&
     (a.usePriceAccountId === undefined ||
-      /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(a.usePriceAccountId))
+      /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(a.usePriceAccountId))
   );
 }
 /** What a user owes for station time here: the posted price, except for whoever operates it. */

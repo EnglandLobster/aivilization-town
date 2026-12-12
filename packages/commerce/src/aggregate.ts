@@ -48,7 +48,7 @@ export function decideCommerce(
       amount,
     });
   if (!p.exists(a) || !Number.isSafeInteger(at) || at < 0) return no('invalid-actor-or-time');
-  if ('id' in c && (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(c.id) || c.id === 'constructor'))
+  if ('id' in c && (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.id) || c.id === 'constructor'))
     return no('invalid-id');
   if (c.type === 'reviews.post' || c.type === 'reviews.reply')
     return decideMarketReview(s, a, at, c, p);
@@ -81,7 +81,7 @@ export function decideCommerce(
       ? { sellerId: a, sellerAccount: { kind: 'enterprise', id: c.asEnterpriseId } }
       : { sellerId: a };
     if (c.asEnterpriseId !== undefined) {
-      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(c.asEnterpriseId)) return no('invalid-id');
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(c.asEnterpriseId)) return no('invalid-id');
       const refused = enterpriseSellerRefusal(s, p, a, c.asEnterpriseId);
       if (refused) return no(refused);
     }

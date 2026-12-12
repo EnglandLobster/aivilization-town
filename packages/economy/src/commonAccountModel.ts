@@ -101,7 +101,7 @@ export type CommonAccountDecision =
   | { readonly accepted: false; readonly reason: string };
 export const commonAccountId = (v: unknown): v is string =>
   typeof v === 'string' &&
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v) &&
+  /^[A-Za-z0-9][A-Za-z0-9_:-]{0,95}$/.test(v) &&
   !Object.hasOwn(Object.prototype, v);
 export function assertCommonAccountsPolicy(p: CommonAccountsPolicy) {
   if (

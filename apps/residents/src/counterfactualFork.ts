@@ -19,7 +19,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { forEachCommittedRecord } from '@aivilization/worker';
+import {
+  forEachCommittedRecord,
+  readWriterLock,
+  writerLockHolderAlive,
+} from '@aivilization/worker';
 
 export const FORK_RECORD_VERSION = 'counterfactual-lab-v1';
 const LOCK = 'writer.lock';
@@ -49,20 +53,13 @@ export const listingDigest = (listing: readonly (readonly [string, string])[]) =
 function assertStopped(root: string): void {
   const path = join(root, LOCK);
   if (!existsSync(path)) return;
-  let pid: unknown;
+  let lock: ReturnType<typeof readWriterLock>;
   try {
-    pid = (JSON.parse(readFileSync(path, 'utf8')) as { pid?: unknown }).pid;
+    lock = readWriterLock(path);
   } catch {
     throw new Error('fork-source-lock-unreadable');
   }
-  if (typeof pid !== 'number') throw new Error('fork-source-lock-unreadable');
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return;
-    throw error;
-  }
-  throw new Error('fork-source-town-is-running');
+  if (writerLockHolderAlive(lock)) throw new Error('fork-source-town-is-running');
 }
 
 export type ForkRecord = {

@@ -89,6 +89,7 @@ export {
   digest,
 } from './openSociety/journal';
 export type { JournalVerificationReport, OpenSocietyJournalStorage } from './openSociety/journal';
+export { readWriterLock, writerLockHolderAlive } from './openSociety/writerLock';
 export {
   latestVersions,
   type HistoryReader,

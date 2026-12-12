@@ -147,8 +147,23 @@ function orderFact(order: Order, previous: Order['status'] | undefined, actorId:
       : {}),
   };
 }
-/** `@resident-id` in a group message names that member. */
-export const MENTION = /@([A-Za-z0-9][A-Za-z0-9_-]{0,95})/g;
+/**
+ * `@resident-id` in a group message names that member. A civilization member's id holds `:`
+ * (`@bl:ctv2-r052`), so a colon joins the mention when a letter or digit follows it; `@bob: hi`
+ * still names `bob`.
+ */
+export const MENTION = /@([A-Za-z0-9](?:[A-Za-z0-9_-]|:(?=[A-Za-z0-9])){0,95})/g;
+
+/**
+ * The member a mention names: the longest of its colon-joined prefixes that is a member, so
+ * `@bob:hi` names `bob` exactly as before colons could join a mention.
+ */
+export function mentionedMember(mention: string, members: readonly string[]): string | undefined {
+  for (let id = mention; ; id = id.slice(0, id.lastIndexOf(':'))) {
+    if (members.includes(id)) return id;
+    if (!id.includes(':')) return undefined;
+  }
+}
 
 /**
  * Records the public facts of one commit and moves the cursors it carries. `before` is the state
@@ -271,7 +286,8 @@ export function recordPublicFacts(
     const named = new Set<string>();
     for (const match of m.content.matchAll(MENTION)) {
       if (named.size >= policy.mentionsPerMessage) break;
-      if (members.includes(match[1]!)) named.add(match[1]!);
+      const member = mentionedMember(match[1]!, members);
+      if (member !== undefined) named.add(member);
     }
     if (named.size) {
       const kept: Record<string, readonly string[]> = { ...mentions };

@@ -35,7 +35,7 @@ export function decideCognitiveUpdate(input: {
   const { update, state, ownerId, at } = input;
   const reject = (reason: string) => ({ accepted: false as const, reason });
   if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(update.key) ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,95}$/.test(update.key) ||
     update.key === 'constructor' ||
     update.statement.trim().length === 0 ||
     update.statement.length > 8_000 ||

@@ -26,9 +26,9 @@ import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
-export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v93';
+export const OPEN_CAPABILITY_CATALOG_VERSION = 'open-capabilities-v95';
 /** The catalog version a town records when it explicitly enables `balance-of-payments-v1`. */
-export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v94';
+export const OPEN_CAPABILITY_CATALOG_VERSION_BALANCE_OF_PAYMENTS = 'open-capabilities-v96';
 
 import { text, number, integer, choice, strings, tool, page } from './capabilitySchema';
 export { text, tool } from './capabilitySchema';

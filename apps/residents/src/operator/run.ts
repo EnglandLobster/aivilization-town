@@ -131,6 +131,12 @@ export const runCommand: OperatorCommand = {
     '          wake opens a new conversation; a wake reaching AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS (default 220000; set both lower for a model with a window under 256k) is closed',
     '          AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES=keep|drop (default keep): drop leaves the reasoning text of finished',
     '          wakes out of the saved conversation',
+    '          AIVILIZATION_RESIDENT_PROMPT_POLICY=continuing-v1|dossier-v1 (default continuing-v1): dossier-v1 (small models)',
+    '          gives every wake a bounded dossier instead of a conversation: one shared prefix for every resident, then',
+    '          the dossier and the wake as plain text; the cold first request within AIVILIZATION_RESIDENT_COLD_TOKENS',
+    '          (default 8000), later requests only append, up to ..._REQUEST_TOKENS (default 16000); also',
+    '          ..._DOSSIER_TOKENS 2600, ..._WAKE_TOKENS 1500, ..._TOOL_RESULT_CHARS 3000, ..._WAKE_STEPS 12,',
+    '          ..._REFERENCE index|full (default index: the town reference as a topic index)',
     '          [--timeout MS] (default 180000) aborts a wake; a step that ends past 80% of it closes the wake with a handoff',
     "          [--town-reference on|off] (or AIVILIZATION_TOWN_REFERENCE; default on): lead each conversation with the town's",
     '          stable facts (town-reference-v1); off only to compare runs without it',
@@ -147,7 +153,8 @@ export const runCommand: OperatorCommand = {
     '          verification modes: one resident at a time; the first provider failure ends the run',
     '          SIGINT/SIGTERM: running wakes are aborted, their turns finished (or handed back), the report written',
     '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
-    "          routes each wake to its tier's model; [--brain-routing uniform] one model for every tier (wake rules unchanged)",
+    '          routes each wake to its tier\'s model (optional "promptPolicies":{"C":"dossier-v1"} per tier);',
+    '          [--brain-routing uniform] one model for every tier (wake rules unchanged)',
   ],
   async run({ root, values }) {
     // Resolved before the town is opened or anyone's opportunity is taken.

@@ -81,6 +81,13 @@ export type InPersonStatement = {
    * projection (the nearby view, another resident's tools) omits it.
    */
   readonly content: string;
+  /** overhearing-v1: said low; the bystanders know only that it was said. */
+  readonly whisper?: true;
+  /**
+   * overhearing-v1: the bystanders who heard it (or, for a whisper, saw it said), fixed when it was
+   * said: awake, not travelling, at the place, in arrival order up to the policy's cap.
+   */
+  readonly overheardBy?: readonly string[];
 };
 
 /** The durable face-to-face statements of a town with `resident-nearby-v1`. */

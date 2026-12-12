@@ -1,0 +1,270 @@
+/**
+ * dossier-v1 moats (owner-approved 2026-12-12, scripted evidence): every request of a small-model
+ * wake fits its budget and stays well formed; the shared prefix is byte-identical for every resident
+ * of a town; nothing of a wake carries into the next; the text residents read carries no control
+ * vocabulary (versions, revision numbers, wake-reason codes).
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import type {
+  ChatAssistantMessage,
+  ChatCompletionClient,
+  ChatMessage,
+  ChatTool,
+} from '@aivilization/llm';
+import { resolveResidentDriver, createResidentDriver } from '../residentDriver';
+import { DEFAULT_DOSSIER_BUDGET, renderDossier, renderWake } from './dossier';
+import { createDossierResidentDriver, fitToBudget, requestTokens } from './dossierDriver';
+import {
+  RESIDENT_DOSSIER_PROMPT_SHA256,
+  RESIDENT_DOSSIER_PROMPT_VERSION,
+  RESIDENT_DOSSIER_SYSTEM_PROMPT,
+  RESIDENT_DOSSIER_TOOLS,
+} from './dossierPrompt';
+import { plainReference, wakeReasonText } from './plainText';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const REFERENCE =
+  'TOWN REFERENCE (town-reference-v1; employmentRules 3, catalog open-capabilities-v95)\n\nSame for every resident; complete for each topic as of these revisions.\nPUBLIC JOBS [governance_employment] (employment rules revision 3, open-labor-v1): a recruitment cycle is 86400000 ms.\nOFFICES [governance_offices] (public-offices-v4): elected seats.';
+const standing = (name: string) => ({
+  version: 'resident-standing-v1',
+  name,
+  now: 'Day 2 · 09:00',
+  day: 2,
+  place: { id: 'tea', name: '茶馆' },
+  residence: { id: 'home', name: '住宅' },
+  body: { energy: 80, satiety: 70, health: 100 },
+  balance: 120,
+  job: null,
+  roles: [],
+  rolesTotal: 0,
+  household: [],
+  householdTotal: 0,
+  educationScore: 50,
+  inTownSince: 'founding',
+  acquaintances: [],
+  acquaintancesTotal: 0,
+  provenance: 'world-fact',
+});
+const context = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  identity: { id, displayName: name, background: '', provenance: 'initial-background' },
+  wakeReason: 'interrupt:in-person:speaker:r2:spk-0123',
+  simulationTime: 120_600_000,
+  revision: 1797,
+  clock: { now: 'Day 2 · 09:30', nowMs: 120_600_000, dayLengthMs: 86_400_000 },
+  budget: { maxCallsPerTurn: 40, usedCalls: 0 },
+  standing: standing(name),
+  memories: {
+    items: [{ at: 120_000_000, kind: 'message', summary: 'r2 said to you: 周三还钱' }],
+    total: 1,
+  },
+  personCards: [
+    {
+      id: 'r2',
+      name: '王二',
+      why: ['woke-you'],
+      facts: [{ at: 'Day 2 · 09:00', kind: 'message', fact: 'r2 said to you: 周三还钱' }],
+    },
+  ],
+  stakes: { version: 'stake-relations-v1', lines: [{ text: '你欠 王二（r2） 30 元：茶钱' }] },
+  overheard: {
+    version: 'overhearing-v1',
+    items: [{ at: 120_500_000, text: '王二 对 张三 说：「明天涨价」' }],
+    total: 1,
+  },
+  previousHandoff: '去茶馆找王二说清楚茶钱。',
+  ...extra,
+});
+
+/** A provider whose every reply calls one tool until the script ends. */
+function provider(replies: number) {
+  const requests: { messages: ChatMessage[]; tools: readonly ChatTool[] }[] = [];
+  let left = replies;
+  const client: ChatCompletionClient = {
+    url: 'https://llm.example.test/v1/chat/completions',
+    complete: (request) => {
+      requests.push({
+        messages: structuredClone([...request.messages]),
+        tools: request.tools ?? [],
+      });
+      const call = left-- > 0;
+      const message: ChatAssistantMessage = call
+        ? {
+            role: 'assistant',
+            content: null,
+            toolCalls: [{ id: `c${left}`, name: 'city_observe', arguments: '{"view":"market"}' }],
+          }
+        : { role: 'assistant', content: '交接：茶钱还没付。' };
+      return Promise.resolve({
+        model: 'm',
+        message,
+        finishReason: call ? 'tool_calls' : 'stop',
+        usage: { promptTokens: 100, cachedPromptTokens: 0, completionTokens: 10 },
+        attempts: 1,
+      });
+    },
+  };
+  return { client, requests };
+}
+
+function driver(client: ChatCompletionClient, budget = DEFAULT_DOSSIER_BUDGET) {
+  const directory = mkdtempSync(join(tmpdir(), 'dossier-'));
+  dirs.push(directory);
+  return createDossierResidentDriver({
+    connection: { endpoint: 'http://127.0.0.1:1', token: 't' },
+    client,
+    model: 'small',
+    directory,
+    budget,
+    loadTownReference: () =>
+      Promise.resolve({ version: 'town-reference-v1', digest: 'd', text: REFERENCE }),
+    // Every call answers with a result far larger than a wake may keep.
+    invoke: () =>
+      Promise.resolve({
+        ok: true,
+        data: { rows: 'x'.repeat(30_000) },
+        revision: 1,
+        simulationTime: 1,
+      }),
+  });
+}
+const wake = (run: ReturnType<typeof driver>, ctx: Record<string, unknown>, turn: string) =>
+  run.run({
+    actorId: String((ctx.identity as { id: string }).id),
+    turnId: turn,
+    context: ctx,
+    signal: new AbortController().signal,
+    invoke: () => Promise.reject(new Error('unused')),
+  });
+
+test('a long wake: the cold request fits its budget, later ones append, and a rewrite only past the cap', async () => {
+  const budget = {
+    ...DEFAULT_DOSSIER_BUDGET,
+    coldTokens: 6_000,
+    requestTokens: 12_000,
+    maxSteps: 30,
+  };
+  const p = provider(25);
+  const result = await wake(driver(p.client, budget), context('r1', '李四'), 'turn-1');
+  expect(result.status).toBe('completed');
+  const sizes = p.requests.map(({ messages }) => requestTokens(messages));
+  expect(sizes[0]).toBeLessThanOrEqual(budget.coldTokens * 0.95);
+  let rewrites = 0;
+  for (const [index, { messages }] of p.requests.entries()) {
+    expect(sizes[index]).toBeLessThanOrEqual(budget.requestTokens * 0.95);
+    expect(messages[1]!.content).toContain('【我是谁】');
+    // Well formed: every call has its answer, every answer its call.
+    const calls = messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []) : []));
+    const answers = messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId);
+    expect(answers).toEqual(calls.map((call) => call.id));
+    // Append-only unless this request had to be rewritten to fit.
+    const before = p.requests[index - 1]?.messages;
+    if (
+      before !== undefined &&
+      JSON.stringify(messages.slice(0, before.length)) !== JSON.stringify(before)
+    )
+      rewrites++;
+  }
+  // A rewrite brings the wake down to the cold budget, so most requests append.
+  expect(rewrites).toBeGreaterThan(0);
+  expect(rewrites).toBeLessThan(p.requests.length / 3);
+  const last = p.requests.at(-1)!.messages.filter((m) => m.role === 'tool');
+  expect(last[0]!.content).toMatch(/^\[earlier result removed/u);
+});
+
+test('the shared prefix is byte-identical for every resident; nothing of a wake carries into the next', async () => {
+  const p = provider(1);
+  const run = driver(p.client);
+  await wake(run, context('r1', '李四'), 'turn-1');
+  await wake(run, context('r3', '赵六', { wakeReason: 'free-activity' }), 'turn-2');
+  const [first, , second] = p.requests;
+  expect(second!.messages[0]).toEqual(first!.messages[0]);
+  expect(JSON.stringify(second!.tools)).toBe(JSON.stringify(first!.tools));
+  expect(second!.messages[1]!.content).not.toEqual(first!.messages[1]!.content);
+  // The second wake starts from its own dossier only.
+  expect(second!.messages).toHaveLength(2);
+});
+
+test('what residents read carries no versions, revision numbers or wake-reason codes', () => {
+  const plain = plainReference(REFERENCE);
+  expect(plain).not.toMatch(/-v\d|revision|revisions/u);
+  expect(plain).toContain('a recruitment cycle is 86400000 ms');
+  const ctx = context('r1', '李四');
+  const text = `${renderDossier(ctx, 3_600).text}\n${renderWake(ctx, 2_000).text}`;
+  expect(text).not.toMatch(/-v\d|revision|simulationTime|interrupt:|spk-/u);
+  expect(text).toContain('王二（r2）当面对你说了话');
+  expect(text).toContain('你欠 王二（r2） 30 元');
+  expect(text).toContain('明天涨价');
+  expect(wakeReasonText('addressed-proposal:p-1', (id) => id)).toBe('有一份提议等你同意或拒绝');
+});
+
+test('the dossier tier is chosen by its prompt policy and refuses budgets without it', () => {
+  const env = {
+    AIVILIZATION_LLM_API_KEY: 'k',
+    AIVILIZATION_RESIDENT_PROMPT_POLICY: 'dossier-v1',
+    AIVILIZATION_RESIDENT_REQUEST_TOKENS: '12000',
+  };
+  const config = resolveResidentDriver({ model: 'small', endpoint: 'http://127.0.0.1:1/v1' }, env);
+  expect(config).toMatchObject({
+    promptPolicy: 'dossier-v1',
+    dossierBudget: { requestTokens: 12_000, coldTokens: 8_000, reference: 'index' },
+  });
+  const directory = mkdtempSync(join(tmpdir(), 'dossier-policy-'));
+  dirs.push(directory);
+  expect(
+    createResidentDriver(config, { connection: { endpoint: 'http://x', token: 't' }, directory })
+      .id,
+  ).toBe('agent:small');
+  expect(() =>
+    resolveResidentDriver(
+      { model: 'm', endpoint: 'http://127.0.0.1:1/v1' },
+      { AIVILIZATION_LLM_API_KEY: 'k', AIVILIZATION_RESIDENT_REQUEST_TOKENS: '12000' },
+    ),
+  ).toThrow(/need dossier-v1/u);
+});
+
+test('when removing results is not enough, the earliest whole steps go, with a note on the dossier', () => {
+  const step = (n: number): ChatMessage[] => [
+    {
+      role: 'assistant',
+      content: '想'.repeat(1_500),
+      toolCalls: [{ id: `c${n}`, name: 'city_observe', arguments: '{}' }],
+    },
+    { role: 'tool', toolCallId: `c${n}`, content: 'ok' },
+  ];
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 'prefix' },
+    { role: 'user', content: '【我是谁】' },
+    ...[1, 2, 3, 4, 5].flatMap(step),
+  ];
+  fitToBudget(messages, 5_000);
+  expect(requestTokens(messages)).toBeLessThanOrEqual(5_000);
+  expect(messages[1]!.content).toMatch(/较早的 \d 步已从上下文移除/u);
+  const calls = messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []) : []));
+  expect(messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(
+    calls.map((call) => call.id),
+  );
+  expect(calls.at(-1)!.id).toBe('c5');
+});
+
+test('the dossier prompt and tools are pinned to their version and snapshotted', async () => {
+  expect({
+    version: RESIDENT_DOSSIER_PROMPT_VERSION,
+    sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+  }).toEqual({
+    version: 'resident-dossier-prompt-v1',
+    sha256: '3b2d8860cd79e5e8d7136661455c04dde8cfe1be22c0ddaec515b25b9248bfc5',
+  });
+  await expect(RESIDENT_DOSSIER_SYSTEM_PROMPT).toMatchFileSnapshot(
+    `./__snapshots__/${RESIDENT_DOSSIER_PROMPT_VERSION}.txt`,
+  );
+  await expect(`${JSON.stringify(RESIDENT_DOSSIER_TOOLS, null, 2)}\n`).toMatchFileSnapshot(
+    `./__snapshots__/${RESIDENT_DOSSIER_PROMPT_VERSION}-tools.json`,
+  );
+});

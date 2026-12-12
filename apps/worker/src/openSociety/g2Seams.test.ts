@@ -14,7 +14,7 @@ import { enabledG2FeaturesOf } from './g2FeatureSelection';
 import { createTownManifest } from './runProfile';
 
 describe('generation-2 seam', () => {
-  test('four g2 rows, off by default, keyed by their gen2 clause', () => {
+  test('the g2 rows, off by default, keyed by their gen2 clause', () => {
     expect(G2_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...G2_FEATURE_KEYS]);
     expect(G2_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
     expect(G2_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('gen2.'))).toBe(

@@ -44,6 +44,8 @@ import { moodSelfContext } from './mood/moodTypes';
 import { socialNeedView } from './socialNeed/socialNeed';
 import { tieredHistoryView } from './tieredHistory/tieredHistory';
 import { appointmentsContext } from './appointments/appointmentContext';
+import { overheardContext } from './nearby/overheard';
+import { residentStakes, stakesFeed } from './stakes/residentStakes';
 
 /**
  * `resident-readable-time-v1`: the only context paths that gain a human-readable `…Label`
@@ -69,6 +71,8 @@ const TIME_LABEL_PATHS = [
   'routines.routines[].lastOccurrence.at',
   'interrupts.pending[].deliverAt',
   'interrupts.nextCheckpointAt',
+  'overheard.items[].at',
+  'stakesFeed.items[].at',
 ] as const;
 
 const simulatedHours = (dayLengthMs: number): string => {
@@ -177,6 +181,21 @@ export function buildOpenResidentContext(
     state.appointments === undefined
       ? undefined
       : appointmentsContext(state, manifest, actorId, policies.calendar?.dayLengthMs);
+  // overhearing-v1 and stakes-feed-v1 read what happened since the resident's last wake began.
+  const sinceLastWake = lastTurn?.startedAt ?? 0;
+  const nameOf = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
+  const overheardView =
+    policy.overhearing === undefined
+      ? undefined
+      : overheardContext(state, actorId, policy.overhearing, sinceLastWake, nameOf);
+  const stakesView =
+    policy.stakesFeed === undefined
+      ? undefined
+      : residentStakes(state, manifest, actorId, policy.stakesFeed);
+  const stakesFeedView =
+    policy.stakesFeed === undefined || stakesView === undefined
+      ? undefined
+      : stakesFeed(state, manifest, actorId, stakesView, sinceLastWake, policy.stakesFeed);
   const selfFragments = residentSelfContextFragments(state, actorId);
   const self = {
     ...residentPresentSelf(state, actorId, policies),
@@ -201,6 +220,17 @@ export function buildOpenResidentContext(
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
+    ...(overheardView === undefined ? {} : { overheard: overheardView }),
+    ...(stakesView === undefined
+      ? {}
+      : {
+          stakes: {
+            version: stakesView.version,
+            lines: stakesView.lines.map((line) => ({ text: line.text })),
+            total: stakesView.totalLines,
+          },
+        }),
+    ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),
     ...(appointmentsView === undefined ? {} : { appointments: appointmentsView }),
     ...(followView === undefined ? {} : { follow: followView }),
     ...(householdView === undefined ? {} : { household: householdView }),

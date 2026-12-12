@@ -245,14 +245,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       ? { household: manifest.policy.household, households: emptyHouseholdRegistry() }
       : {}),
     ...(manifest.policy.interrupts ? { interruptClock: initialInterruptClock(manifest) } : {}),
-    ...(manifest.governanceRollCallPolicy
-      ? {
-          governanceRollCall: {
-            policy: manifest.governanceRollCallPolicy,
-            state: { called: {}, recent: {} },
-          },
-        }
-      : {}),
     ...(manifest.collectivesPolicy
       ? { collectives: emptyCollectivesState(manifest.collectivesPolicy) }
       : {}),
@@ -748,13 +740,6 @@ function applyUnorderedSocietyEffects(
   return {
     ...state,
     ...(effects.cityApps === undefined ? {} : { cityApps: effects.cityApps }),
-    ...(effects.governanceRollCall === undefined
-      ? {}
-      : {
-          governanceRollCall: state.governanceRollCall
-            ? { ...state.governanceRollCall, state: effects.governanceRollCall }
-            : state.governanceRollCall,
-        }),
     world,
     worldSequence,
     information,

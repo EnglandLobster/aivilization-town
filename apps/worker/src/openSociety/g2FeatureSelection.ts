@@ -17,6 +17,8 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2.affordances !== undefined) on.add('affordance-menu-v1');
   if (gen2.habits !== undefined) on.add('habit-v2');
   if (gen2.units !== undefined) on.add('human-units-v1');
+  if (gen2.overhearing !== undefined) on.add('overhearing-v1');
+  if (gen2.stakesFeed !== undefined) on.add('stakes-feed-v1');
   return G2_FEATURE_KEYS.filter((key) => on.has(key));
 }
 

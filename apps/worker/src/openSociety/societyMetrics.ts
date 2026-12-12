@@ -218,7 +218,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
     counterRevenue: 0,
     noticesInForce: 0,
     noticesLapsed: 0,
-    rollCalls: 0,
   };
   // town-logistics-v1: parcels sent and collected; what is still in custody comes from the state.
   const parcelSender = new Map<string, string>();
@@ -547,8 +546,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
       firstAt ??= commit.at;
       lastAt = Math.max(lastAt, commit.at);
       const isResident = residents.has(commit.actorId);
-      if (commit.capability === 'system.governance-roll-call')
-        phaseB.rollCalls += num(record(commit.result.data)?.calls);
       if (commit.capability === 'turn.started') {
         for (const turn of commit.turns ?? []) {
           const reason = turn.reason.split(':')[0] ?? turn.reason;
@@ -774,8 +771,7 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
         manifest.provenance.enterpriseSellers ||
         manifest.provenance.counter ||
         manifest.provenance.liveElectorate ||
-        manifest.provenance.officeNotice ||
-        manifest.provenance.governanceRollCall
+        manifest.provenance.officeNotice
           ? {
               phaseB: {
                 ...(manifest.provenance.publicServiceProvision &&
@@ -826,14 +822,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
                   : {}),
                 ...(manifest.provenance.liveElectorate
                   ? { liveElectorate: manifest.provenance.liveElectorate }
-                  : {}),
-                ...(manifest.provenance.governanceRollCall
-                  ? {
-                      governanceRollCall: {
-                        policyVersion: manifest.provenance.governanceRollCall,
-                        calls: phaseB.rollCalls,
-                      },
-                    }
                   : {}),
               },
             }

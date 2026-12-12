@@ -1,7 +1,7 @@
 /**
  * The generation-2 clauses (`gen2`, owner decision 2026-12-12) as data: the agreement templates a
  * resident can start from, the remedies a resident judge may order, the menu bound, the habit
- * tolerance caps and the human-units port. Every generation-2 definition mounts these (a size
+ * tolerance caps, the human-units port, overhearing and the stakes feed. Every generation-2 definition mounts these (a size
  * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
  */
 import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
@@ -127,4 +127,8 @@ export const GEN2_CLAUSES: Gen2Terms = {
     maxNearbyWalkMinutes: 20,
   },
   units: { version: 'human-units-v1' },
+  // Track ②: up to six bystanders, in arrival order, hear one statement; a wake shows the last
+  // eight it overheard; twelve ledger lines and twelve feed items. Repository choices.
+  overhearing: { version: 'overhearing-v1', maxOverhearers: 6, maxShown: 8 },
+  stakesFeed: { version: 'stakes-feed-v1', maxLines: 12, maxItems: 12 },
 };

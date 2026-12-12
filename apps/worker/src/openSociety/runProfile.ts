@@ -189,7 +189,6 @@ export const TOWN_V2_PHASE_B = {
   counterSales: true,
   liveElectorate: true,
   officeNotice: true,
-  governanceRollCall: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /**
  * What county-v2 adds to the town-v1 features so its residents can run a business the way the
@@ -372,7 +371,6 @@ export function createTownManifest(
     readonly counterSales?: boolean;
     readonly liveElectorate?: boolean;
     readonly officeNotice?: boolean;
-    readonly governanceRollCall?: boolean;
     /** Off unless given (journal-group-commit-v1); no profile enables it yet. */
     readonly journalGroupCommit?: boolean;
     /**

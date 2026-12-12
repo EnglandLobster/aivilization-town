@@ -1,7 +1,6 @@
 import type { OutsideDirectionalFeePolicy } from '@aivilization/economy';
 import type { LiveElectorateRule, OfficeNotice } from '@aivilization/governance';
 import type { PublicServiceProvisionTerms } from '@aivilization/society';
-import { GOVERNANCE_ROLL_CALL_POLICY } from './governanceRollCall';
 
 /**
  * Phase B baselines for founding inputs the town definition may also carry. These are repository
@@ -49,6 +48,4 @@ export const TOWN_PHASE_B_TERMS = {
     turnoutShare: 0.5,
     yesShare: 0.5,
   } as LiveElectorateRule,
-  /** governance-roll-call-v1: six hours before a close, fifteen minutes minimum, three a day. */
-  governanceRollCall: { ...GOVERNANCE_ROLL_CALL_POLICY },
 } as const;

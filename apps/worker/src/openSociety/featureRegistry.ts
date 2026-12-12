@@ -600,6 +600,8 @@ export const G2_FEATURE_KEYS = [
   'affordance-menu-v1',
   'habit-v2',
   'human-units-v1',
+  'overhearing-v1',
+  'stakes-feed-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -625,6 +627,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('affordance-menu-v1', 'gen2.affordances', ['human-units-v1']),
   g2('habit-v2', 'gen2.habits', ['human-units-v1']),
   g2('human-units-v1', 'gen2.units', []),
+  g2('overhearing-v1', 'gen2.overhearing', []),
+  g2('stakes-feed-v1', 'gen2.stakesFeed', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

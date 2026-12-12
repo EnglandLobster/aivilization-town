@@ -87,7 +87,6 @@ export const OPERATOR_OPTIONS = {
   'counter-sales': { type: 'boolean' },
   'live-electorate': { type: 'boolean' },
   'office-notice': { type: 'boolean' },
-  'governance-roll-call': { type: 'boolean' },
   initialization: { type: 'string' },
   profile: { type: 'string' },
   body: { type: 'boolean' },

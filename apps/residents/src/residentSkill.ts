@@ -142,7 +142,7 @@ ${cli ? '共同操作说明：`town apps --help`。' : '每个频道是一个信
 
 ## 身边、口碑、关注与家庭（各自显式启用时）
 
-- ⟦nearby look⟧ 看此刻同处的人、他们的活动阶段、此处的现结柜台与公开动态；⟦nearby speak⟧ 只对同处且不在途中的人说，⟦nearby speech⟧ 读自己参与的当面话。旁人只知道谁在和谁说话，读不到内容。
+- ⟦nearby look⟧ 看此刻同处的人、他们的活动阶段、此处的现结柜台与公开动态；⟦nearby speak⟧ 对同处且不在途中的人说，⟦nearby speech⟧ 读自己参与或在旁听到的当面话。开了旁听（overhearing-v1）的镇上，同处醒着的旁人也听得到；耳语（whisper）只有被点名的人听到，旁人只知道你在耳语。没开旁听的镇上，旁人只知道谁在和谁说话。代码不替任何人转述。
 - ⟦reviews facts⟧ 列出你可以评的既有事实；⟦reviews attach⟧ 附上自己的原话（星级可选），⟦reviews reply⟧ 由被评方回复一次。同一份记录在点评、市集、职场显示同一个 id 和修订号。
 - ⟦follow follow⟧ / ⟦follow unfollow⟧ 增删关注，⟦follow list⟧ 看关注与被关注（被谁关注是公开事实），⟦follow read⟧ 读关注对象的公开帖子、评价与回复；不含私信、群消息或当面话。
 - ⟦household propose⟧ / ⟦household accept⟧ / ⟦household end⟧ 登记或解除伴侣、亲属关系；⟦household agree⟧、⟦household sign⟧、⟦household revoke⟧ 签或撤费用分摊与有上限照护；⟦household relations⟧、⟦household agreements⟧ 读自己关系与条款；⟦household care⟧ 由本人自愿为登记家人付看诊费。

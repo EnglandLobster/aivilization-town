@@ -22,7 +22,6 @@ export const PHASE_B_FLAGS = [
   ['counter-sales', 'counterSales'],
   ['live-electorate', 'liveElectorate'],
   ['office-notice', 'officeNotice'],
-  ['governance-roll-call', 'governanceRollCall'],
 ] as const;
 
 /** Phase A safeguard flags and the town-founding input each one sets (every one off unless given). */

@@ -9,6 +9,7 @@ import { emptyInPersonState, type InPersonState, type InPersonStatement } from '
 import { nearbyAt, presentResidentIdsAt } from './nearbyIndex';
 import type {
   OpenAgentInterruptsPolicy,
+  OpenAgentOverhearingPolicy,
   OpenAgentReplyWakePolicy,
 } from '@aivilization/agent-runtime';
 import { residentActivityStage } from '../body/activityStage';
@@ -35,7 +36,7 @@ export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'nearby.speak',
-    'Say something face to face to up to the town limit of people who are standing here with you and not travelling. The words are private to you and the named recipients; anyone else nearby can see only that you are speaking with them, never the text. This is not a direct message and does not wake sleeping recipients until their next checkpoint. Leave recipientIds out to speak to everyone here who is not travelling and has not blocked you.',
+    'Say something face to face to up to the town limit of people who are standing here with you and not travelling. Where overhearing is on, the others here who are awake hear your words too, unless you whisper: a whisper reaches only the named recipients, and the others see only that you whispered. Where it is off, the words reach only the recipients and others see only that you are speaking with them. This is not a direct message and does not wake sleeping recipients until their next checkpoint. Leave recipientIds out to speak to everyone here who is not travelling and has not blocked you.',
     true,
     {
       recipientIds: {
@@ -46,12 +47,16 @@ export const NEARBY_TOOLS: readonly OpenToolDefinition[] = [
         description: 'Resident IDs present at your place; leave it out for everyone here',
       },
       content: text('Your words'),
+      whisper: {
+        type: 'boolean',
+        description: 'Only the named recipients hear the words (where overhearing is on)',
+      },
     },
     ['content'],
   ),
   tool(
     'nearby.speech',
-    'Read face-to-face statements you took part in (as speaker or recipient), newest first. Another resident’s statements are private; a nearby look only shows who is speaking with whom.',
+    'Read face-to-face statements you took part in (as speaker or recipient) or overheard where you stood, newest first. A whisper you were not named in shows no words.',
     false,
     { id: text('One statement ID', 200), ...page },
     [],
@@ -81,6 +86,13 @@ const inPersonTable = (state: OpenSocietyState): InPersonState =>
 
 const participates = (statement: InPersonStatement, actorId: string): boolean =>
   statement.speakerId === actorId || statement.recipientIds.includes(actorId);
+/** overhearing-v1: what a bystander may read of a statement they stood beside. */
+const overheardBy = (statement: InPersonStatement, actorId: string): boolean =>
+  statement.overheardBy?.includes(actorId) === true;
+const asHeardBy = (statement: InPersonStatement, actorId: string): InPersonStatement =>
+  participates(statement, actorId) || statement.whisper !== true
+    ? statement
+    : { ...statement, content: '', chars: 0 };
 
 /** Newest first; ties by statement ID ascending (the town's one deterministic order). */
 const byNewest = (a: InPersonStatement, b: InPersonStatement): number =>
@@ -101,6 +113,7 @@ export function executeNearbyTool(
   args: Readonly<Record<string, unknown>>,
   requestId: string,
   reply?: NearbyReplyTerms,
+  overhearing?: OpenAgentOverhearingPolicy,
 ): ToolExecution {
   if (state.nearby === undefined) throw new ToolRefusal('nearby-not-enabled');
   const locationId = standingAt(state, actorId);
@@ -117,8 +130,9 @@ export function executeNearbyTool(
   }
   if (name === 'nearby.speech') {
     const statements = Object.values(inPersonTable(state).statements)
-      .filter((statement) => participates(statement, actorId))
-      .sort(byNewest);
+      .filter((statement) => participates(statement, actorId) || overheardBy(statement, actorId))
+      .sort(byNewest)
+      .map((statement) => asHeardBy(statement, actorId));
     const id = stringArg(args, 'id');
     if (id.length > 0) {
       const statement = statements.find((entry) => entry.id === id);
@@ -173,6 +187,19 @@ export function executeNearbyTool(
       throw new ToolRefusal(`communication-blocked:${recipientId}`);
   }
   const at = state.world.clock.now;
+  const whisper = args.whisper === true;
+  // overhearing-v1: the others here who are awake and not travelling, in arrival order.
+  const bystanders =
+    overhearing === undefined
+      ? []
+      : presentResidentIdsAt(state, locationId, actorId)
+          .filter(
+            (id) =>
+              !recipientIds.includes(id) &&
+              state.residents[id]?.deceased === undefined &&
+              residentActivityStage(state, id).stage !== 'sleeping',
+          )
+          .slice(0, overhearing.maxOverhearers);
   const statement: InPersonStatement = {
     id: `spk-${digest([actorId, requestId]).slice(0, 24)}`,
     speakerId: actorId,
@@ -181,8 +208,23 @@ export function executeNearbyTool(
     at,
     chars: content.length,
     content,
+    ...(overhearing !== undefined && whisper ? { whisper: true as const } : {}),
+    ...(bystanders.length === 0 ? {} : { overheardBy: bystanders }),
   };
   const people = [actorId, ...recipientIds];
+  const heard = bystanders.map((ownerId) => ({
+    id: `overheard-${statement.id}-${ownerId}`,
+    ownerId,
+    at,
+    kind: 'message' as const,
+    summary: whisper
+      ? `${actorId} whispered to ${recipientIds.join(', ')} beside you; you did not catch the words`
+      : `${actorId} said to ${recipientIds.join(', ')} beside you: ${content}`,
+    sourceIds: [statement.id],
+    people: [actorId, ...recipientIds],
+    locationIds: [locationId],
+    provenance: 'message-claim' as const,
+  }));
   const experiences = people.map((ownerId) => ({
     id: `experience-${statement.id}-${ownerId}`,
     ownerId,
@@ -198,7 +240,7 @@ export function executeNearbyTool(
   }));
   return {
     data: reply === undefined ? statement : { ...statement, ...whenHeard(state, statement, reply) },
-    effects: { inPersonStatements: [statement], experiences },
+    effects: { inPersonStatements: [statement], experiences: [...experiences, ...heard] },
   };
 }
 

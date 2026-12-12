@@ -10,7 +10,6 @@ import {
   openBrainAttention,
   residentBusyUntil,
   withAddressedWakes,
-  withRollCallWakes,
   type BrainAttention,
 } from './attention';
 import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
@@ -284,7 +283,6 @@ function domainChanged(effects: OpenSocietyEffects): boolean {
     effects.inPersonStatements?.length ||
     effects.householdEvents?.length ||
     effects.cityApps !== undefined ||
-    effects.governanceRollCall !== undefined ||
     effects.effectOrder !== undefined,
   );
 }
@@ -1792,6 +1790,7 @@ export class OpenSocietyRuntime {
                     dayLengthMs: this.interruptClock().dayLengthMs,
                     quantumMs: this.interruptClock().wakeGridQuantumMs,
                   },
+              this.manifest.policy.overhearing,
             );
       // [STAGE2-T3-ANCHOR] Track T3 only: attested-reviews-v1 tools. Their effect family is
       // `reviewEvents`; eligibility is decided by the one FactRef resolver before the domain
@@ -2210,7 +2209,6 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();
-    this.settleGovernanceRollCall();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -2250,14 +2248,6 @@ export class OpenSocietyRuntime {
       nextOrderConfirmationBoundary(working.world) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
-      // governance-roll-call-v1: a call falls due before a public item closes.
-      working.governanceRollCall
-        ? (nextGovernanceRollCallAt(
-            working.world,
-            working.governanceRollCall.state,
-            working.governanceRollCall.policy,
-          ) ?? requested)
-        : requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
       nextBodyBoundary(
         working,
@@ -2555,7 +2545,6 @@ export class OpenSocietyRuntime {
     this.settleDeaths();
     this.settleOffices();
     this.settleOfficeNotices();
-    this.settleGovernanceRollCall();
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
@@ -2966,34 +2955,6 @@ export class OpenSocietyRuntime {
         at,
         notices: events.length,
       },
-    );
-  }
-  /**
-   * governance-roll-call-v1: consumes every call due at this instant and wakes the residents the
-   * policy chose under message pacing. Items are marked called even when nobody is woken, so the
-   * next call time always moves forward; nothing happens without the policy or when none is due.
-   */
-  private settleGovernanceRollCall(): void {
-    const roll = this.state.governanceRollCall;
-    if (!roll) return;
-    const at = this.state.world.clock.now;
-    const decision = decideGovernanceRollCall(this.state.world, roll.state, roll.policy, at);
-    const changed =
-      decision.calls.length > 0 || JSON.stringify(decision.next) !== JSON.stringify(roll.state);
-    if (!changed) return;
-    const requestId = `roll-call-${at}-${this.state.revision}`;
-    this.systemCommit(
-      'system',
-      requestId,
-      'system.governance-roll-call',
-      withRollCallWakes(
-        this.state,
-        this.manifest.policy,
-        { governanceRollCall: decision.next },
-        decision.calls,
-        at,
-      ),
-      { at, calls: decision.calls.length },
     );
   }
   /**
@@ -3981,7 +3942,6 @@ import {
   publicOfficeNoticesDueEvents,
   publicTermsCatalogsOf,
 } from '@aivilization/world';
-import { decideGovernanceRollCall, nextGovernanceRollCallAt } from './governanceRollCall';
 import { nextPublicReliefBoundary, publicReliefSettledEvent } from '@aivilization/world';
 import { nextPublicTransitBoundary, publicTransitSettledEvents } from '@aivilization/world';
 import { executeTransitTool } from './transitTools';

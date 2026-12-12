@@ -9,7 +9,7 @@ import { OpenSocietyRuntime } from './runtime';
 /**
  * Phase B end to end through the resident commands on the default one-district `town-v2` town:
  * a nurse on duty and a treated patient, an enterprise sale, a one-step counter sale, the price
- * comparison order, a directional outside trade, a published tax taking effect, a roll-call wake,
+ * comparison order, a directional outside trade, a published tax taking effect,
  * a two-district town and a reopen replay. Scripted evidence only (`脚本`).
  */
 const clean: (() => void)[] = [];
@@ -87,41 +87,6 @@ test('phase B runs in the default one-district town-v2 through resident commands
   t.ok(mayor, 'governance.stand', { office: 'treasurer', statement: 'I stand to set the tax.' });
   for (const id of [mayor, voter, nurse, patient, buyer])
     t.ok(id, 'governance.elect', { office: 'treasurer', candidate: mayor });
-
-  // F. A closing vote wakes the residents who have not acted, through the roll call. This runs
-  // before day one's election calls so each resident's daily allowance is still free.
-  const openingStatus = t.ok(mayor, 'governance.status', {}) as {
-    currentPolicyRevision: number;
-    enacted: { tax: Record<string, unknown> };
-  };
-  const openingTax = openingStatus.enacted.tax as {
-    neutralRate: number;
-    incomeTaxBrackets: { upToAmount: number | null; rate: number }[];
-    tradeTaxRate: number;
-    dividendTaxRate?: number;
-  };
-  t.ok(mayor, 'governance.propose', {
-    id: 'phase-b-vote',
-    action: {
-      kind: 'set-tax',
-      expectedRevision: openingStatus.currentPolicyRevision,
-      terms: {
-        neutralRate: openingTax.neutralRate,
-        incomeTaxBrackets: openingTax.incomeTaxBrackets,
-        tradeTaxRate: openingTax.tradeTaxRate,
-        ...(openingTax.dividendTaxRate === undefined
-          ? {}
-          : { dividendTaxRate: openingTax.dividendTaxRate }),
-      },
-    },
-    text: 'Keep the tax as it is.',
-    closesAt: t.r.state.world.clock.now + 6 * HOUR,
-    expectedProcedureRevision: t.r.state.world.publicGovernance!.authority.procedureRevision,
-  });
-  t.advance(1000, 'roll-call');
-  const rollCall = t.r.state.governanceRollCall!.state;
-  expect(rollCall.called['vote:phase-b-vote']).toBe(true);
-  expect(Object.keys(rollCall.recent).length).toBeGreaterThan(0);
 
   // A. The nurse takes a public post at the clinic and works; the patient is treated there.
   // The v0 Nurse rung asks for one Pure Silicon; buy it before applying.

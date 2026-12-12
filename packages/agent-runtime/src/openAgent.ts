@@ -68,6 +68,17 @@ export type OpenAgentPolicy = {
   /** tiered-history-v1: own experiences folded by day, week and month. Absent: the raw list. */
   readonly tieredHistory?: OpenAgentTieredHistoryPolicy;
   /**
+   * overhearing-v1: face-to-face words reach the others awake at the same place (front stage); a
+   * whisper reaches only the named listeners (back stage). Requires nearby. Absent: words reach
+   * only the named listeners.
+   */
+  readonly overhearing?: OpenAgentOverhearingPolicy;
+  /**
+   * stakes-feed-v1: the resident's objective stakes (debts, orders, employer, rivals for the same
+   * thing) and the public facts about those parties since their last wake, by time. Absent: none.
+   */
+  readonly stakesFeed?: OpenAgentStakesFeedPolicy;
+  /**
    * bank-capital-distribution-v1 (W5 Wave 0 contract): a bank dividend may not exceed retained
    * earnings. A founding-time town policy, not a resident one. Absent: BC3 alone (W4 behaviour).
    */
@@ -139,6 +150,36 @@ export type OpenAgentSocialNeedPolicy = {
   readonly perAppointment: number;
   /** The fold covers this many simulated hours before now, starting from 0. */
   readonly windowHours: number;
+};
+/**
+ * `overhearing-v1` (owner-approved 2026-12-12): speech is physical. Words said face to face are also
+ * heard by the others standing at the same place who are not asleep or travelling, in arrival order
+ * up to a cap; a whisper is heard by its named listeners only, and the others learn only that it
+ * happened. Code never passes words on: retelling is a resident's own act.
+ */
+export const OVERHEARING_POLICY_VERSION = 'overhearing-v1';
+export type OpenAgentOverhearingPolicy = {
+  readonly version: typeof OVERHEARING_POLICY_VERSION;
+  /** Bystanders who hear one statement, in arrival order. */
+  readonly maxOverhearers: number;
+  /** Overheard statements shown in one wake's context, newest first. */
+  readonly maxShown: number;
+};
+/**
+ * `stakes-feed-v1` (owner-approved 2026-12-12, architecture §5): the signpost layer widened from
+ * "addressed to me" to "touching my stakes". A resident's stake parties are chosen by objective
+ * relations only (counterparties of open debts, orders and deposits, employer and employees, other
+ * sellers of a good they sell, rivals in an election or for a public job they applied to, the other
+ * side of a court case, household); the feed lists the public facts about those parties since the
+ * resident's last wake, newest first and capped. Nothing is scored, ranked or recommended.
+ */
+export const STAKES_FEED_POLICY_VERSION = 'stakes-feed-v1';
+export type OpenAgentStakesFeedPolicy = {
+  readonly version: typeof STAKES_FEED_POLICY_VERSION;
+  /** Lines of the stakes ledger in one context, in the order the town folds them. */
+  readonly maxLines: number;
+  /** Feed items in one context, newest first. */
+  readonly maxItems: number;
 };
 const finitePositive = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -778,7 +819,19 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.tieredHistory.monthDays < policy.tieredHistory.weekDays)) ||
     // An appointment is kept by the body; company is folded from face-to-face talk.
     (policy.appointments !== undefined && policy.body === undefined) ||
-    (policy.socialNeed !== undefined && policy.nearby === undefined)
+    (policy.socialNeed !== undefined && policy.nearby === undefined) ||
+    // Overhearing is a property of face-to-face talk.
+    (policy.overhearing !== undefined &&
+      (policy.nearby === undefined ||
+        policy.overhearing.version !== OVERHEARING_POLICY_VERSION ||
+        ![policy.overhearing.maxOverhearers, policy.overhearing.maxShown].every(
+          (value) => Number.isSafeInteger(value) && value >= 1 && value <= 100,
+        ))) ||
+    (policy.stakesFeed !== undefined &&
+      (policy.stakesFeed.version !== STAKES_FEED_POLICY_VERSION ||
+        ![policy.stakesFeed.maxLines, policy.stakesFeed.maxItems].every(
+          (value) => Number.isSafeInteger(value) && value >= 1 && value <= 100,
+        )))
   )
     throw new Error('invalid-open-agent-policy');
 }

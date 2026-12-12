@@ -38,9 +38,8 @@ Harness v2 真跑报告。借的是方法，不借结论。四条不借：不用
 - `tiered-history-v1`（`init --tiered-history`，任何档案都不默认）：本人经历按天折叠计数（种类、提到最多
   的人和地点），上下文给最近 3 天逐日、4–28 天按周、到 120 天按 30 天；原始经历列表只留 5 条。只计数，
   不挑重点。
-- 同日精简（`AIVILIZATION_RESIDENT_SLIM_SAME_DAY=on`，默认 off）：同一对话里同一模拟日的后续醒来，状态头
-  只给时间地点、身体与钱、陪伴三行，加一句"工作、家人与职权与今天早些时候相同"；职权或工作有变化、
-  换日或新开对话时照旧给完整状态头。
+- 同日精简（`AIVILIZATION_RESIDENT_SLIM_SAME_DAY`）已于 2026-12-12 删除，由小模型档的有界档案
+  （`dossier-v1`，`RESIDENT_DOSSIER_V1.md`）取代。
 - `verify:model-replay`（`model-replay-v1`）：从存档对话重建居民真实发出的请求，按种子抽样原样发给目标
   端点，统计格式合法、工具调用、工具名命中、参数 JSON 合法、与居民原调用首个工具相同、拒答、长度截断
   与延迟分位。`pnpm --filter @aivilization/residents verify:model-replay` 是自检；真用时加

@@ -99,7 +99,6 @@ export type ResidentIdentity = {
   readonly background: string;
   readonly acquaintances?: readonly string[];
 };
-import type { GovernanceRollCallPolicy, GovernanceRollCallState } from './governanceRollCall';
 
 export type OpenSocietyManifest = {
   readonly canonicalRequestHistory?: CanonicalRequestHistory;
@@ -172,8 +171,6 @@ export type OpenSocietyManifest = {
   readonly rhythm?: ResidentRhythmPolicy;
   readonly initialization?: 'settled' | 'newcomers';
   readonly informationPolicy: InformationPolicy;
-  /** governance-roll-call-v1: when and whom the runtime may wake before a public item closes. */
-  readonly governanceRollCallPolicy?: GovernanceRollCallPolicy;
   readonly collaborationPolicy?: CollaborationPolicy;
   readonly communicationPolicy?: CommunicationPolicy;
   readonly cognitionVersion: string;
@@ -375,11 +372,6 @@ export type OpenSocietyState = {
    * round planner and `advanceTime` read. Present exactly when the interrupt policy is enabled.
    */
   readonly interruptClock?: InterruptClock;
-  /** governance-roll-call-v1: the calls made and each resident's recent ones (state record only). */
-  readonly governanceRollCall?: {
-    readonly policy: GovernanceRollCallPolicy;
-    readonly state: GovernanceRollCallState;
-  };
   readonly resourceControlPolicy?: ResourceControlPolicy;
   readonly collectives?: CollectivesState;
   readonly sharedRecords?: SharedRecordsState;
@@ -444,8 +436,6 @@ export type OpenSocietyEffects = {
    * so the town's sequence continues after it and never issues one of them again.
    */
   readonly worldSequenceThrough?: number;
-  /** governance-roll-call-v1: the next record of calls already consumed. */
-  readonly governanceRollCall?: GovernanceRollCallState;
   readonly collectiveEvents?: readonly CollectiveEvent[];
   /** attested-reviews-v1: attributed statements attached to already-resolved facts. */
   readonly reviewEvents?: readonly ReviewEvent[];

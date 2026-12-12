@@ -58,24 +58,31 @@ export function traceMessages(input: {
   });
 }
 
+/** A static prompt and tools, stored once per digest beside the residents' directories. */
+export type StaticPrompt = {
+  readonly sha256: string;
+  readonly system: string;
+  readonly tools: readonly unknown[];
+};
+const CONTINUING_PROMPT: StaticPrompt = {
+  sha256: RESIDENT_AGENT_PROMPT_SHA256,
+  system: RESIDENT_AGENT_SYSTEM_PROMPT,
+  tools: RESIDENT_AGENT_TOOLS,
+};
+
 export function writeResidentAgentTrace(
   directory: string,
   token: string,
   turnId: string,
   trace: Record<string, unknown>,
+  prompt: StaticPrompt = CONTINUING_PROMPT,
 ) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   // The static system prompt and tools are stored once per version beside the residents' directories.
-  const promptFile = join(
-    dirname(directory),
-    `system-prompt-${RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16)}.txt`,
-  );
-  if (!existsSync(promptFile)) createFileOnce(promptFile, RESIDENT_AGENT_SYSTEM_PROMPT);
-  const toolsFile = join(
-    dirname(directory),
-    `tools-${RESIDENT_AGENT_PROMPT_SHA256.slice(0, 16)}.json`,
-  );
-  if (!existsSync(toolsFile)) createFileOnce(toolsFile, JSON.stringify(RESIDENT_AGENT_TOOLS));
+  const promptFile = join(dirname(directory), `system-prompt-${prompt.sha256.slice(0, 16)}.txt`);
+  if (!existsSync(promptFile)) createFileOnce(promptFile, prompt.system);
+  const toolsFile = join(dirname(directory), `tools-${prompt.sha256.slice(0, 16)}.json`);
+  if (!existsSync(toolsFile)) createFileOnce(toolsFile, JSON.stringify(prompt.tools));
   // The resident token is never placed in prompts; redact anyway in case a result echoes it.
   const text = JSON.stringify(trace, null, 2).replaceAll(token, '[REDACTED]');
   // A retried turn (the same turn handed back) keeps every attempt's trace.

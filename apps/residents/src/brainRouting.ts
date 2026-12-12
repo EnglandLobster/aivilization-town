@@ -4,8 +4,10 @@
  * A tier chooses only which model a wake runs on. The runner asks the runtime for the wake's
  * routing assignment (the cap applied), picks the model from the run's `--brain-tiers FILE` (or one
  * model for every tier with `--brain-routing uniform`), records one wake line in the operator
- * ledger and creates the driver exactly as before with that model. The resident's prompt, tools
- * and context are the same for every tier (AC1/AC2): the driver never learns the tier.
+ * ledger and creates the driver exactly as before with that model. The town's context and tools
+ * are the same for every tier (AC1/AC2); since 2026-12-12 (owner-approved) a tiers file may name
+ * what each tier reads (`promptPolicies`: a small-model tier's bounded dossier, a large-model
+ * tier's continuing conversation). The driver never learns the tier.
  *
  * A town without brain tiers, or a run without a tiers file, uses the run's one model and writes
  * nothing to the ledger.
@@ -15,6 +17,7 @@ import {
   brainRoutingId,
   modelForAssignment,
   parseBrainTierRouting,
+  promptPolicyForAssignment,
   uniformBrainTierRouting,
   wakeReasonCategory,
   type BrainTierRouting,
@@ -52,6 +55,7 @@ export function describeBrainRouting(routing: BrainTierRouting) {
     brainRoutingId: brainRoutingId(routing),
     models: routing.models,
     ...(routing.uniform ? { uniform: true } : {}),
+    ...(routing.promptPolicies === undefined ? {} : { promptPolicies: routing.promptPolicies }),
   };
 }
 
@@ -71,7 +75,13 @@ export function brainRoutedDriverFactory(
     const assignment = runtime.brainTierAssignment(input.actorId);
     if (assignment === undefined) return plain(input);
     const model = modelForAssignment(routing, assignment);
-    const driver = residentDriverFactory({ ...config, model })(input);
+    // A tier may read a bounded dossier (small models) or keep its conversation (large ones).
+    const promptPolicy = promptPolicyForAssignment(routing, assignment);
+    const driver = residentDriverFactory(
+      config.kind === 'agent' && promptPolicy !== undefined
+        ? { ...config, model, promptPolicy }
+        : { ...config, model },
+    )(input);
     // One ledger line per wake, written when it ends: its reason, calls and tokens (brain-cost).
     return {
       ...driver,

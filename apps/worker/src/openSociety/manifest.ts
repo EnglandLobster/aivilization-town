@@ -170,7 +170,9 @@ import {
   type OpenAgentFollowPolicy,
   type OpenAgentHouseholdPolicy,
   type OpenAgentAppointmentsPolicy,
+  type OpenAgentOverhearingPolicy,
   type OpenAgentSocialNeedPolicy,
+  type OpenAgentStakesFeedPolicy,
   type OpenAgentTieredHistoryPolicy,
   BANK_DISTRIBUTION_POLICY_VERSION,
   BODY_INPUT_TOLERANCE_V2,
@@ -203,7 +205,6 @@ import {
   TOWN_TIERED_HISTORY,
   TOWN_LIFE_TERMS,
 } from './townLifeTerms';
-import { GOVERNANCE_ROLL_CALL_VERSION } from './governanceRollCall';
 import { PUBLIC_SERVICE_PROVISION_VERSION } from '@aivilization/society';
 import {
   OUTSIDE_DIRECTIONAL_FEE_VERSION,
@@ -600,8 +601,6 @@ export function createOpenSocietyManifest(input: {
   liveElectorate?: boolean;
   /** public-offices-v4: setting acts and large payments wait out a published notice. */
   officeNotice?: boolean;
-  /** governance-roll-call-v1: wake eligible residents before a public item closes. */
-  governanceRollCall?: boolean;
   /**
    * The parcel network (town-logistics-v1): a pickup point at every place; residents send goods to
    * a named recipient's pickup point for a fee to the treasury, standard or express, within a daily
@@ -713,8 +712,6 @@ export function createOpenSocietyManifest(input: {
     throw Error('live-electorate-requires-public-governance');
   if (input.officeNotice && !input.officeChecks)
     throw Error('office-notice-requires-office-checks');
-  if (input.governanceRollCall && (!input.addressedWake || !input.publicGovernance))
-    throw Error('governance-roll-call-requires-addressed-wake-and-public-governance');
   if (input.logistics && (!input.publicGovernance || input.life === false))
     throw Error('logistics-requires-public-governance-and-commerce');
   if (input.openLabor && !input.publicEmployment)
@@ -1322,6 +1319,15 @@ export function createOpenSocietyManifest(input: {
   const appointmentsPolicy = enabledPolicy(input.appointments, TOWN_APPOINTMENTS);
   const socialNeedPolicy = enabledPolicy(input.socialNeed, TOWN_SOCIAL_NEED);
   const tieredHistoryPolicy = enabledPolicy(input.tieredHistory, TOWN_TIERED_HISTORY);
+  // Generation 2 (track ②): the definition's clauses are the switch. Overhearing is a property of
+  // face-to-face talk, so a town without nearby has none to hear.
+  const gen2 = definition?.gen2;
+  const overhearingPolicy: OpenAgentOverhearingPolicy | undefined =
+    gen2?.overhearing === undefined || nearbyPolicy === undefined
+      ? undefined
+      : { ...gen2.overhearing };
+  const stakesFeedPolicy: OpenAgentStakesFeedPolicy | undefined =
+    gen2?.stakesFeed === undefined ? undefined : { ...gen2.stakesFeed };
   const balanceOfPaymentsPolicy = enabledPolicy(
     input.balanceOfPayments,
     BALANCE_OF_PAYMENTS_POLICY,
@@ -1406,6 +1412,8 @@ export function createOpenSocietyManifest(input: {
       ...(appointmentsPolicy ? { appointments: appointmentsPolicy } : {}),
       ...(socialNeedPolicy ? { socialNeed: socialNeedPolicy } : {}),
       ...(tieredHistoryPolicy ? { tieredHistory: tieredHistoryPolicy } : {}),
+      ...(overhearingPolicy ? { overhearing: overhearingPolicy } : {}),
+      ...(stakesFeedPolicy ? { stakesFeed: stakesFeedPolicy } : {}),
       // heterogeneous-brain-v1 tiers only a town with the interrupt hook (`--life`): the guaranteed
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
@@ -1413,9 +1421,6 @@ export function createOpenSocietyManifest(input: {
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,
-    ...(input.governanceRollCall
-      ? { governanceRollCallPolicy: TOWN_PHASE_B_TERMS.governanceRollCall }
-      : {}),
     ...(input.life === false
       ? {}
       : {
@@ -1515,9 +1520,6 @@ export function createOpenSocietyManifest(input: {
                 }
               : {}),
             ...(input.liveElectorate ? { liveElectorate: LIVE_ELECTORATE_VERSION } : {}),
-            ...(input.governanceRollCall
-              ? { governanceRollCall: GOVERNANCE_ROLL_CALL_VERSION }
-              : {}),
           }
         : {}),
       ...(input.physicalProduction

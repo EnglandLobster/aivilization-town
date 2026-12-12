@@ -20,6 +20,9 @@ const PINNED: Record<string, string> = {
   // resident-harness-v2: `city.mine` (town mine), every role a resident holds.
   'open-capabilities-v93+open-capabilities-v94':
     'fbee0aa840cac7b364a720f3833a5a4ecea7764ef1eb4b42d7f79fdfc3dbab67',
+  // overhearing-v1: `nearby.speak` takes `whisper`.
+  'open-capabilities-v95+open-capabilities-v96':
+    'c29c4dc549707cb62f332d7aede078545864a3bab392e7e65929872dac5c3b76',
 };
 
 /**

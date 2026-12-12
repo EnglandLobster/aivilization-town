@@ -40,6 +40,8 @@ const PINNED: Record<string, string> = {
   'resident-agent-prompt-v16': '847296224f230a9aa3a6fdb78b2f756f4b3a7298797708578909379d11ab8206',
   'resident-agent-prompt-v17': '5c0f26840310e88b7ad0c7a1fac8adf1f65bd8fb467a2b8b18cb79cf37c8d59d',
   'resident-agent-prompt-v18': 'ee641659afe27a9c04a6dcb5e9711628f730ff0ee987025bf1981f7da10a8325',
+  // overhearing-v1 and whispers in the face-to-face line; no town revision in the wake line.
+  'resident-agent-prompt-v19': 'cb248d36d33479ec939788b501daecbcd52c50a2410f30cbf0da1568a28d73cb',
 };
 
 test('the static system prompt and tools are pinned to their version and snapshotted', async () => {
@@ -141,7 +143,7 @@ test('a later wake states only the time, why, notes and what changed', () => {
       changes: '',
     }),
   ).toBe(
-    'WAKE: simulationTime 7200000, town revision 41\nWHY YOU ARE AWAKE NOW: scheduled-wake\nNOTHING ELSE CHANGED IN YOUR CONTEXT since your last wake.',
+    'WAKE: simulationTime 7200000\nWHY YOU ARE AWAKE NOW: scheduled-wake\nNOTHING ELSE CHANGED IN YOUR CONTEXT since your last wake.',
   );
   const busy = residentAgentWakeMessage({
     simulationTime: 1,
@@ -153,7 +155,7 @@ test('a later wake states only the time, why, notes and what changed', () => {
     task: 'TASK',
   }).split('\n');
   expect(busy).toEqual([
-    'WAKE: simulationTime 1, town revision 2',
+    'WAKE: simulationTime 1',
     'WHY YOU ARE AWAKE NOW: message:m1',
     'NOTE: cut off',
     'TOWN REFERENCE CHANGED ("-" line no longer holds, "+" new line):',

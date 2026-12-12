@@ -5,6 +5,7 @@ import {
   type ChatCompletionClient,
   type ChatCompletionUsage,
   type ChatMessage,
+  type ChatTool,
 } from '@aivilization/llm';
 import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
@@ -168,6 +169,16 @@ type WakeInput = {
   readonly onStep?: (step: WakeStep) => void;
   /** The town explicitly enabled the read-only balance-of-payments view. */
   readonly balanceOfPayments?: boolean;
+  /** The tools offered (default the full set, `RESIDENT_AGENT_TOOLS`). */
+  readonly tools?: readonly ChatTool[];
+  /** Cap on one tool result kept in the messages (default `MAX_TOOL_OUTPUT_CHARS`). */
+  readonly maxToolOutputChars?: number;
+  /**
+   * The messages one request sends, from the wake's messages: a bounded wake (dossier-v1) sends a
+   * shortened copy within its budget; the wake's own messages, and so its trace, stay whole.
+   * Absent: the messages as they are (a continuing conversation never rewrites them).
+   */
+  readonly fit?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -204,12 +215,16 @@ type WakeStep = {
   readonly heldCalls: readonly HeldCall[];
 };
 
-const requestChars = (messages: readonly ChatMessage[]) =>
-  JSON.stringify(messages).length + JSON.stringify(RESIDENT_AGENT_TOOLS).length;
-const sizeOf = (usage: ChatCompletionUsage | undefined, messages: readonly ChatMessage[]) =>
+const requestChars = (messages: readonly ChatMessage[], tools: readonly ChatTool[]) =>
+  JSON.stringify(messages).length + JSON.stringify(tools).length;
+const sizeOf = (
+  usage: ChatCompletionUsage | undefined,
+  messages: readonly ChatMessage[],
+  tools: readonly ChatTool[],
+) =>
   usage !== undefined && usage.promptTokens > 0
     ? usage.promptTokens + usage.completionTokens
-    : Math.ceil(requestChars(messages) / CHARS_PER_TOKEN);
+    : Math.ceil(requestChars(messages, tools) / CHARS_PER_TOKEN);
 const errorOf = (content: string): unknown => {
   try {
     return (JSON.parse(content) as { error?: unknown } | null)?.error;
@@ -223,9 +238,9 @@ function addUsage(total: WakeUsage, usage: ChatCompletionUsage | undefined) {
   total.cachedPromptTokens += usage?.cachedPromptTokens ?? 0;
   total.completionTokens += usage?.completionTokens ?? 0;
 }
-const capped = (content: string) =>
-  content.length > MAX_TOOL_OUTPUT_CHARS
-    ? `${content.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n[output truncated: ${content.length - MAX_TOOL_OUTPUT_CHARS} more characters; narrow the query]`
+const cappedAt = (max: number) => (content: string) =>
+  content.length > max
+    ? `${content.slice(0, max)}\n[output truncated: ${content.length - max} more characters; narrow the query]`
     : content;
 
 /**
@@ -239,6 +254,8 @@ export async function runResidentAgentWake(
 ): Promise<WakeOutcome> {
   // Tool results with their full output by message index, for the trace.
   const tools = new Map<number, ToolTrace>();
+  const offered = input.tools ?? RESIDENT_AGENT_TOOLS;
+  const capped = cappedAt(input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS);
   const steps: Record<string, unknown>[] = [];
   const usage: WakeUsage = {
     completions: 0,
@@ -282,13 +299,14 @@ export async function runResidentAgentWake(
     for (const call of calls) append({ role: 'tool', toolCallId: call.id, content });
   };
   const complete = async (toolChoice: 'none' | undefined) => {
+    const sent = input.fit?.(messages) ?? messages;
     const from = input.now();
     let result: Awaited<ReturnType<ChatCompletionClient['complete']>>;
     try {
       result = await input.client.complete({
         model: input.model,
-        messages,
-        tools: RESIDENT_AGENT_TOOLS,
+        messages: sent,
+        tools: offered,
         ...(toolChoice ? { toolChoice } : {}),
         signal: input.signal,
         ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
@@ -297,7 +315,7 @@ export async function runResidentAgentWake(
       throw new ProviderFailure(failure);
     }
     addUsage(usage, result.usage);
-    sizeTokens = sizeOf(result.usage, messages);
+    sizeTokens = sizeOf(result.usage, sent, offered);
     const message: ChatAssistantMessage = result.message;
     messages.push(keepable(message));
     const text = message.content?.trim() ?? '';

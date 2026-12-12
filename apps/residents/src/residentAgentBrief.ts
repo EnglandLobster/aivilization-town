@@ -129,41 +129,6 @@ export function companyLine(social: unknown, now: unknown): string | undefined {
 }
 
 /**
- * Small-model mode, a later wake of the same simulated day: the first two lines of the status
- * header (time and place; body, mood and money), company, and one line saying the rest is as
- * this conversation showed it earlier that day.
- */
-export function compactStatusHeader(
-  context: Readonly<Record<string, unknown>>,
-): string | undefined {
-  const full = statusHeader(context);
-  if (full === undefined) return undefined;
-  const lines = full.split('\n');
-  const social = lines.find((line) => line.startsWith('与人来往：'));
-  return [
-    ...lines.slice(0, 2),
-    ...(social === undefined ? [] : [social]),
-    '工作、家人与职权：与今天早些时候本对话里写的相同（未变）',
-  ].join('\n');
-}
-
-/** Both contexts fall on the same simulated day of the town's calendar (24 h without one). */
-export function sameSimulatedDay(
-  before: Readonly<Record<string, unknown>>,
-  after: Readonly<Record<string, unknown>>,
-): boolean {
-  const clock = isObject(after.clock) ? after.clock : {};
-  const dayLengthMs = typeof clock.dayLengthMs === 'number' ? clock.dayLengthMs : 86_400_000;
-  const a = before.simulationTime;
-  const b = after.simulationTime;
-  return (
-    typeof a === 'number' &&
-    typeof b === 'number' &&
-    Math.floor(a / dayLengthMs) === Math.floor(b / dayLengthMs)
-  );
-}
-
-/**
  * The identity brief that opens a conversation (about 600–1,000 characters): name and life stage,
  * home, work, roles, schooling, money, how long in town, household and acquaintances by name.
  */

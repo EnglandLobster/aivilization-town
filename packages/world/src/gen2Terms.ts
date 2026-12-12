@@ -15,6 +15,10 @@
  *   resident's own written tolerance.
  * - `units` (`human-units-v1`): one boundary port where residents read and write 元, %, durations
  *   and "Day N HH:MM"; inside, amounts keep their domain units.
+ * - `overhearing` (`overhearing-v1`, track ②): words said face to face are heard by the others
+ *   awake at the place; a whisper only by the named. Inert in a town without face-to-face talk.
+ * - `stakesFeed` (`stakes-feed-v1`, track ②): the public facts about one's stake parties since one's
+ *   last wake reach one's context, newest first and capped; parties by objective relation only.
  * - `scheduling` (track ①: wake-window-v1), `circumstances`, `stakes` and `mood` (track ④: the
  *   opening circumstances, stakes-v1, resident-mood-v2): owned by those tracks and kept opaque
  *   records here until each lands its typed clause in this file.
@@ -115,12 +119,30 @@ export type HumanUnitsTerms = {
   readonly version: 'human-units-v1';
 };
 
+export type OverhearingTerms = {
+  readonly version: 'overhearing-v1';
+  /** Bystanders who hear one statement, in arrival order. */
+  readonly maxOverhearers: number;
+  /** Overheard statements one wake's context shows, newest first. */
+  readonly maxShown: number;
+};
+
+export type StakesFeedTerms = {
+  readonly version: 'stakes-feed-v1';
+  /** Lines of the stakes ledger one context shows. */
+  readonly maxLines: number;
+  /** Feed items one context shows, newest first. */
+  readonly maxItems: number;
+};
+
 export type Gen2Terms = {
   readonly version: typeof GEN2_TERMS_VERSION;
   readonly agreements?: AgreementTerms;
   readonly affordances?: AffordanceTerms;
   readonly habits?: HabitTerms;
   readonly units?: HumanUnitsTerms;
+  readonly overhearing?: OverhearingTerms;
+  readonly stakesFeed?: StakesFeedTerms;
   /** Track ① (wake-window-v1); typed and validated when it lands. */
   readonly scheduling?: Readonly<Record<string, unknown>>;
   /** Track ④ (opening circumstances, stakes-v1, resident-mood-v2); typed when each lands. */
@@ -135,6 +157,8 @@ export const GEN2_TERM_CLAUSES = [
   'affordances',
   'habits',
   'units',
+  'overhearing',
+  'stakesFeed',
   'scheduling',
   'circumstances',
   'stakes',
@@ -239,6 +263,18 @@ export function assertGen2Terms(terms: Gen2Terms): void {
   const u = terms.units;
   if (u !== undefined) {
     if (u.version !== 'human-units-v1') throw new Error('units:version');
+  }
+  const smallCount = (value: unknown) => positiveInteger(value) && (value as number) <= 100;
+  const o = terms.overhearing;
+  if (o !== undefined) {
+    if (o.version !== 'overhearing-v1') throw new Error('overhearing:version');
+    if (!smallCount(o.maxOverhearers) || !smallCount(o.maxShown))
+      throw new Error('overhearing:counts');
+  }
+  const s = terms.stakesFeed;
+  if (s !== undefined) {
+    if (s.version !== 'stakes-feed-v1') throw new Error('stakes-feed:version');
+    if (!smallCount(s.maxLines) || !smallCount(s.maxItems)) throw new Error('stakes-feed:counts');
   }
   for (const opaque of ['scheduling', 'circumstances', 'stakes', 'mood'] as const)
     if (terms[opaque] !== undefined && !isRecord(terms[opaque])) throw new Error(`${opaque}:shape`);

@@ -1,0 +1,342 @@
+import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
+import { allFollowableSpeech } from '../follow/followIndex';
+import { householdContext } from '../household/householdContext';
+import { residentIdentity } from '../residentIdentity';
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+
+/**
+ * stakes-feed-v1 (owner-approved 2026-12-12; architecture §5, audit C §3 C1/C3): a resident's
+ * stakes as the town's committed facts show them, and the public facts about the parties of those
+ * stakes since their last wake.
+ *
+ * A party is chosen by an objective relation only, never a score: the other side of an open
+ * payment request, order or deposit; my employer and the people I employ; another seller of a good
+ * I sell; a rival candidate for a seat I stand for or an applicant for the same public job in the
+ * same cycle; the other side of a court case; my household. The ledger lists those relations; the
+ * feed lists what those parties did in public (posts, reviews and replies, archive lines naming
+ * them, their offers of the goods I sell, cases filed with them) since my last wake, newest first,
+ * capped, with the real total. Read side only: nothing here is written back to the world, and the
+ * observer's analyses never enter it.
+ */
+export const STAKES_VERSION = 'stake-relations-v1';
+
+type Relation =
+  | 'owes-me'
+  | 'i-owe'
+  | 'order'
+  | 'deposit'
+  | 'employer'
+  | 'employee'
+  | 'same-good-seller'
+  | 'election-rival'
+  | 'job-rival'
+  | 'court'
+  | 'household';
+export type StakeLine = {
+  readonly relation: Relation;
+  readonly at?: number;
+  readonly text: string;
+};
+export type ResidentStakes = {
+  readonly version: typeof STAKES_VERSION;
+  /** Ledger lines, in a fixed order of relation, each by time then record ID. */
+  readonly lines: readonly StakeLine[];
+  readonly totalLines: number;
+  /** Every stake party, by ID (the feed's selection). */
+  readonly parties: readonly string[];
+};
+export type StakesFeedItem = {
+  readonly at: number;
+  readonly kind: 'speech' | 'archive' | 'offer' | 'court-case';
+  readonly partyId: string;
+  readonly text: string;
+  readonly id: string;
+};
+export type StakesFeed = {
+  readonly version: 'stakes-feed-v1';
+  readonly since: number;
+  readonly items: readonly StakesFeedItem[];
+  readonly total: number;
+};
+
+const OPEN_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
+const amount = (value: number) => String(Number(value.toFixed(2)));
+
+/** My stakes: the ledger lines and the party set, from committed state only. */
+export function residentStakes(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  policy: OpenAgentStakesFeedPolicy,
+): ResidentStakes {
+  const name = (id: string) => {
+    const display = residentIdentity(state, manifest, id)?.displayName;
+    return display === undefined || display === id ? id : `${display}（${id}）`;
+  };
+  const lines: StakeLine[] = [];
+  const parties = new Set<string>();
+  const party = (id: string | undefined) => {
+    if (id !== undefined && id !== actorId) parties.add(id);
+  };
+  const commerce = state.world.residentCommerce;
+  if (commerce !== undefined) {
+    for (const request of Object.values(commerce.requests).sort(byAtThenId)) {
+      if (request.closed) continue;
+      if (request.payers.includes(actorId) && !request.paidBy.includes(actorId)) {
+        party(request.requesterId);
+        lines.push({
+          relation: 'i-owe',
+          at: request.at,
+          text: `你欠 ${name(request.requesterId)} ${amount(request.amountEach)} 元：${request.description}（收款请求 ${request.id}）`,
+        });
+      } else if (request.requesterId === actorId) {
+        const unpaid = request.payers.filter((id) => !request.paidBy.includes(id));
+        unpaid.forEach(party);
+        if (unpaid.length > 0)
+          lines.push({
+            relation: 'owes-me',
+            at: request.at,
+            text: `${unpaid.map(name).join('、')} 各欠你 ${amount(request.amountEach)} 元：${request.description}（收款请求 ${request.id}）`,
+          });
+      }
+    }
+    for (const order of Object.values(commerce.orders).sort(byAtThenId)) {
+      if (OPEN_ORDER.has(order.status)) continue;
+      const buyer = order.buyerId === actorId;
+      if (!buyer && order.sellerId !== actorId) continue;
+      const other = buyer ? order.sellerId : order.buyerId;
+      party(other);
+      lines.push({
+        relation: 'order',
+        at: order.at,
+        text: `你${buyer ? '向' : '卖给'} ${name(other)}${buyer ? '买' : ''} ${order.commodity} ×${order.quantity}，共 ${amount(order.total)} 元，状态 ${order.status}（订单 ${order.id}）`,
+      });
+    }
+    for (const deposit of Object.values(commerce.deposits).sort(byAtThenId)) {
+      if (deposit.status !== 'held') continue;
+      if (deposit.payerId !== actorId && deposit.beneficiaryId !== actorId) continue;
+      const mine = deposit.payerId === actorId;
+      const other = mine ? deposit.beneficiaryId : deposit.payerId;
+      party(other);
+      lines.push({
+        relation: 'deposit',
+        at: deposit.at,
+        text: `${mine ? `你押在 ${name(other)} 处` : `${name(other)} 押在你处`} ${amount(deposit.held)} 元：${deposit.purpose}（押金 ${deposit.id}）`,
+      });
+    }
+  }
+  for (const enterprise of Object.values(state.world.enterprises).sort((a, b) =>
+    a.enterpriseId.localeCompare(b.enterpriseId, 'en'),
+  )) {
+    if (enterprise.status === 'closed') continue;
+    const employees: readonly string[] = enterprise.employeeAgentIds;
+    if (employees.includes(actorId) && enterprise.ownerAgentId !== actorId) {
+      party(enterprise.ownerAgentId);
+      lines.push({
+        relation: 'employer',
+        text: `你受雇于 ${enterprise.name}，东家 ${name(enterprise.ownerAgentId)}`,
+      });
+    }
+    if (enterprise.ownerAgentId === actorId) {
+      const staff = employees.filter((id) => id !== actorId);
+      staff.forEach(party);
+      if (staff.length > 0)
+        lines.push({
+          relation: 'employee',
+          text: `你的 ${enterprise.name} 雇着：${staff.map(name).join('、')}`,
+        });
+    }
+  }
+  if (commerce !== undefined) {
+    const mine = new Set(
+      Object.values(commerce.offers)
+        .filter((offer) => offer.active && offer.sellerId === actorId)
+        .map((offer) => offer.commodity),
+    );
+    for (const commodity of [...mine].sort()) {
+      const rivals = [
+        ...new Set(
+          Object.values(commerce.offers)
+            .filter(
+              (offer) =>
+                offer.active && offer.commodity === commodity && offer.sellerId !== actorId,
+            )
+            .map((offer) => offer.sellerId),
+        ),
+      ].sort();
+      rivals.forEach(party);
+      if (rivals.length > 0)
+        lines.push({
+          relation: 'same-good-seller',
+          text: `和你同卖 ${commodity} 的：${rivals.map(name).join('、')}`,
+        });
+    }
+  }
+  const offices = state.world.publicGovernance?.authority.offices;
+  for (const seat of Object.values(offices?.seats ?? {}).sort((a, b) =>
+    a.officeId.localeCompare(b.officeId, 'en'),
+  ))
+    if (Object.hasOwn(seat.candidates, actorId)) {
+      const rivals = Object.keys(seat.candidates)
+        .filter((id) => id !== actorId)
+        .sort();
+      rivals.forEach(party);
+      lines.push({
+        relation: 'election-rival',
+        at: seat.electionClosesAt,
+        text: `你在竞选 ${seat.officeId}，${rivals.length === 0 ? '暂无对手' : `对手：${rivals.map(name).join('、')}`}；模拟时刻 ${seat.electionClosesAt} 截止`,
+      });
+    }
+  const applications = state.world.jobApplications.filter((a) => a.status === 'pending');
+  for (const own of applications.filter((a) => a.agentId === actorId)) {
+    const rivals = applications
+      .filter(
+        (a) =>
+          a.agentId !== actorId &&
+          a.occupationName === own.occupationName &&
+          a.cycleNumber === own.cycleNumber,
+      )
+      .map((a) => String(a.agentId))
+      .sort();
+    rivals.forEach(party);
+    lines.push({
+      relation: 'job-rival',
+      at: own.submittedAt,
+      text: `你申请了 ${own.occupationName}（第 ${own.cycleNumber} 轮），同轮申请的还有 ${rivals.length} 人${rivals.length === 0 ? '' : `：${rivals.map(name).join('、')}`}`,
+    });
+  }
+  for (const courtCase of Object.values(state.world.publicCourts?.cases ?? {}).sort(
+    (a, b) => a.n - b.n,
+  )) {
+    if (courtCase.status !== 'pending') continue;
+    if (courtCase.filerId !== actorId && courtCase.respondentId !== actorId) continue;
+    const filer = courtCase.filerId === actorId;
+    const other = filer ? courtCase.respondentId : courtCase.filerId;
+    party(other);
+    lines.push({
+      relation: 'court',
+      at: courtCase.filedAt,
+      text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${courtCase.id}）`,
+    });
+  }
+  const household = householdContext(state, actorId);
+  for (const id of [
+    ...(household?.partners.map((p) => p.id) ?? []),
+    ...(household?.kin.flatMap((k) => k.members) ?? []),
+  ])
+    if (id !== actorId) parties.add(id);
+  return {
+    version: STAKES_VERSION,
+    lines: lines.slice(0, policy.maxLines),
+    totalLines: lines.length,
+    parties: [...parties].sort(),
+  };
+}
+
+function byAtThenId<T extends { readonly at: number; readonly id: string }>(a: T, b: T): number {
+  return a.at - b.at || a.id.localeCompare(b.id, 'en');
+}
+
+/** Every public speech record of a state, newest first (one scan per committed state). */
+const speechOf = new WeakMap<OpenSocietyState, ReturnType<typeof allFollowableSpeech>>();
+function publicSpeech(state: OpenSocietyState) {
+  let speech = speechOf.get(state);
+  if (speech === undefined) {
+    speech = allFollowableSpeech(state);
+    speechOf.set(state, speech);
+  }
+  return speech;
+}
+
+/**
+ * The public facts about my stake parties since `since`, newest first (ties by record ID),
+ * at most `policy.maxItems`, with the real total.
+ */
+export function stakesFeed(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+  stakes: ResidentStakes,
+  since: number,
+  policy: OpenAgentStakesFeedPolicy,
+): StakesFeed {
+  const parties = new Set(stakes.parties);
+  const name = (id: string) => residentIdentity(state, manifest, id)?.displayName ?? id;
+  const items: StakesFeedItem[] = [];
+  if (parties.size > 0) {
+    for (const speech of publicSpeech(state)) {
+      if (speech.at < since) break;
+      if (!parties.has(speech.authorId)) continue;
+      items.push({
+        at: speech.at,
+        kind: 'speech',
+        partyId: speech.authorId,
+        id: speech.id,
+        text: `${name(speech.authorId)} 公开${speech.kind === 'post' ? '发帖' : speech.kind === 'review' ? '写了评价' : '回复了评价'}：「${speech.summary}」`,
+      });
+    }
+    const archive = state.townArchive;
+    if (archive !== undefined) {
+      const seen = new Set<number>();
+      const size = archive.policy.itemsPerPage;
+      for (const id of parties) {
+        const index = archive.byPerson[id];
+        if (index === undefined) continue;
+        // Newest first within the person's index until the lines are older than `since`.
+        for (let i = index.total - 1; i >= 0; i--) {
+          const n = index.pages[String(Math.floor(i / size))]?.[i % size];
+          if (n === undefined) continue;
+          // The index holds each line's number, 1-based; the log holds line n at position n - 1.
+          const item = archive.items.pages[String(Math.floor((n - 1) / size))]?.[(n - 1) % size];
+          if (item === undefined || item.at < since) break;
+          if (seen.has(n) || item.people.includes(actorId)) continue;
+          seen.add(n);
+          items.push({ at: item.at, kind: 'archive', partyId: id, id: item.id, text: item.fact });
+        }
+      }
+    }
+    const commerce = state.world.residentCommerce;
+    if (commerce !== undefined) {
+      const mine = new Set(
+        Object.values(commerce.offers)
+          .filter((offer) => offer.active && offer.sellerId === actorId)
+          .map((offer) => offer.commodity),
+      );
+      for (const offer of Object.values(commerce.offers))
+        if (
+          offer.at >= since &&
+          offer.sellerId !== actorId &&
+          mine.has(offer.commodity) &&
+          parties.has(offer.sellerId)
+        )
+          items.push({
+            at: offer.at,
+            kind: 'offer',
+            partyId: offer.sellerId,
+            id: offer.id,
+            text: `${name(offer.sellerId)} ${offer.active ? `挂出 ${offer.commodity}，${amount(offer.unitPrice)} 元一份` : `撤下了 ${offer.commodity} 的报价`}（报价 ${offer.id}）`,
+          });
+    }
+    for (const courtCase of Object.values(state.world.publicCourts?.cases ?? {}))
+      if (
+        courtCase.filedAt >= since &&
+        courtCase.filerId !== actorId &&
+        courtCase.respondentId !== actorId &&
+        (parties.has(courtCase.filerId) || parties.has(courtCase.respondentId))
+      )
+        items.push({
+          at: courtCase.filedAt,
+          kind: 'court-case',
+          partyId: parties.has(courtCase.respondentId) ? courtCase.respondentId : courtCase.filerId,
+          id: courtCase.id,
+          text: `${name(courtCase.filerId)} 起诉了 ${name(courtCase.respondentId)}（案件 ${courtCase.id}）`,
+        });
+  }
+  items.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id, 'en'));
+  return {
+    version: 'stakes-feed-v1',
+    since,
+    items: items.slice(0, policy.maxItems),
+    total: items.length,
+  };
+}

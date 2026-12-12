@@ -14,7 +14,7 @@ export { toolAreas };
  * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
  * work, never what to want or do. Changing any byte of (a) requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v18';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v19';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
@@ -50,7 +50,7 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 - Think within your budget. Never claim an action without a successful result. Your final reply is your handoff to your next wake: respond in Chinese with a brief factual handoff, not private reasoning.
 
 # Life in a town with stage 2
-- Where enabled, you can look around the place you are standing (nearby_look): who is here, in arrival order, what stage of activity they are in, this place's counters and its public posts. Speaking face to face (nearby_speak) reaches only named people who are here now and not travelling; a sleeping listener hears it at their next checkpoint. Only you and the recipients may read the words.
+- Where enabled, you can look around the place you are standing (nearby_look): who is here, in arrival order, what stage of activity they are in, this place's counters and its public posts. Speaking face to face (nearby_speak) reaches named people who are here now and not travelling; a sleeping listener hears it at their next checkpoint. Where overhearing is on, the others here who are awake hear the words too, and you hear others the same way (your context lists what you overheard since your last wake); a whisper (whisper true) reaches only the named people, and the others see only that you whispered. Where it is off, only you and the recipients read the words. Nobody passes words on for you.
 - Where reply wakes are on, speaking takes a little of the listener's time before they can answer, and someone awake and with you whom you speak to may get a reply wake: a short wake of at most 3 steps, added to their conversation. Not answering is allowed; the speaker then sees silence. Reply wakes come out of a daily attention allowance (larger for people whose office or business means being sought out); beyond it, and after many lines between the same two people in a short time, words wait for the listener's next ordinary wake, and the speaker is told so. Speech to more than a few people and public posts wake nobody.
 - Mood and stress are your own body's facts, shown only in your own self context; they multiply real work, production and study time. Overwork and stress raise the risk of becoming ill. An illness is a continuous state: you may see a doctor yourself to end it; nothing is done automatically and nobody else sees your condition.
 - The six city apps are a facade over the same commands: market, reviews, work, life, bank and government. city_query reads one app view, city_act runs the exact existing capability named by the app entry (same checks, same events), and city_review writes one review to the one shared record. Lists are newest first, ties by record id, with a total and the page's start and end.
@@ -132,7 +132,7 @@ export function residentAgentWakeMessage(input: {
       : '';
   const changedStanding = input.standingChanges ?? [];
   return [
-    `WAKE: simulationTime ${JSON.stringify(input.simulationTime)}${clockLabel}, town revision ${JSON.stringify(input.revision)}`,
+    `WAKE: simulationTime ${JSON.stringify(input.simulationTime)}${clockLabel}`,
     ...(input.header === undefined ? [] : [`(1) WHO YOU ARE NOW:\n${input.header}`]),
     `${input.header === undefined ? '' : '(2) '}WHY YOU ARE AWAKE NOW: ${typeof input.wakeReason === 'string' ? input.wakeReason : 'unknown'}`,
     ...(input.reply === undefined

@@ -15,6 +15,13 @@ import {
   type ReasoningAcrossWakes,
 } from './residentAgent';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
+import { DEFAULT_DOSSIER_BUDGET, type DossierBudget } from './brainInput/dossier';
+import {
+  createDossierResidentDriver,
+  RESIDENT_PROMPT_POLICIES,
+  type ResidentPromptPolicy,
+} from './brainInput/dossierDriver';
+import { RESIDENT_DOSSIER_PROMPT_VERSION } from './brainInput/dossierPrompt';
 import type { TownConnection } from './townConnection';
 import type { ResidentDriver } from './residentWakeResult';
 
@@ -39,8 +46,13 @@ export type ResidentDriverConfig =
       readonly hardLimitTokens?: number;
       /** Reasoning text of finished wakes: kept in the conversation (default) or dropped. */
       readonly reasoningAcrossWakes?: ReasoningAcrossWakes;
-      /** A later wake on the same simulated day leads with the compact status (default off). */
-      readonly slimSameDay?: boolean;
+      /**
+       * What a wake reads: the continuing conversation (`continuing-v1`, the large-model tier,
+       * default) or a bounded dossier per wake (`dossier-v1`, the small-model tier).
+       */
+      readonly promptPolicy?: ResidentPromptPolicy;
+      /** The dossier tier's budget; its defaults otherwise. */
+      readonly dossierBudget?: DossierBudget;
       /** The client's limits on requests per minute and in flight, when set (for the record). */
       readonly requestLimits?: RequestLimits;
     }
@@ -119,9 +131,12 @@ export function resolveResidentDriver(
   const reasoning = env.AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES || 'keep';
   if (!(REASONING_ACROSS_WAKES as readonly string[]).includes(reasoning))
     throw new Error('AIVILIZATION_RESIDENT_REASONING_ACROSS_WAKES must be keep or drop');
-  const slim = env.AIVILIZATION_RESIDENT_SLIM_SAME_DAY || 'off';
-  if (slim !== 'on' && slim !== 'off')
-    throw new Error('AIVILIZATION_RESIDENT_SLIM_SAME_DAY must be on or off');
+  const promptPolicy = env.AIVILIZATION_RESIDENT_PROMPT_POLICY || 'continuing-v1';
+  if (!(RESIDENT_PROMPT_POLICIES as readonly string[]).includes(promptPolicy))
+    throw new Error('AIVILIZATION_RESIDENT_PROMPT_POLICY must be continuing-v1 or dossier-v1');
+  const dossierBudget = dossierBudgetFrom(env);
+  if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')
+    throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
   if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
     throw new Error(
       'AIVILIZATION_RESIDENT_COMPACT_TOKENS must be below AIVILIZATION_RESIDENT_HARD_LIMIT_TOKENS',
@@ -133,7 +148,8 @@ export function resolveResidentDriver(
     ...(compactTokens === undefined ? {} : { compactTokens }),
     ...(hardLimitTokens === undefined ? {} : { hardLimitTokens }),
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
-    ...(slim === 'on' ? { slimSameDay: true } : {}),
+    ...(promptPolicy === 'dossier-v1' ? { promptPolicy: 'dossier-v1' as const } : {}),
+    ...(dossierBudget === undefined ? {} : { dossierBudget }),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     client: createChatCompletionClient({
       endpoint: endpoint!,
@@ -144,6 +160,42 @@ export function resolveResidentDriver(
       ...(requestLimits === undefined ? {} : { limiter: createRequestLimiter(requestLimits) }),
     }),
   };
+}
+/**
+ * The dossier tier's budget from the environment, when any of it is set: the cold first request
+ * (AIVILIZATION_RESIDENT_COLD_TOKENS), any request (..._REQUEST_TOKENS), the most the dossier and
+ * the wake may take (..._DOSSIER_TOKENS, ..._WAKE_TOKENS), one tool result's characters
+ * (..._TOOL_RESULT_CHARS), the steps of a wake (..._WAKE_STEPS) and the reference's form
+ * (..._REFERENCE index|full). Unset parts keep their defaults.
+ */
+function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
+  const read = (name: string) =>
+    positive(env[`AIVILIZATION_RESIDENT_${name}`], `AIVILIZATION_RESIDENT_${name}`);
+  const parts = {
+    coldTokens: read('COLD_TOKENS'),
+    requestTokens: read('REQUEST_TOKENS'),
+    dossierTokens: read('DOSSIER_TOKENS'),
+    wakeTokens: read('WAKE_TOKENS'),
+    toolResultChars: read('TOOL_RESULT_CHARS'),
+    maxSteps: read('WAKE_STEPS'),
+  };
+  const reference = env.AIVILIZATION_RESIDENT_REFERENCE || undefined;
+  if (reference !== undefined && reference !== 'index' && reference !== 'full')
+    throw new Error('AIVILIZATION_RESIDENT_REFERENCE must be index or full');
+  if (reference === undefined && Object.values(parts).every((value) => value === undefined))
+    return undefined;
+  const budget: DossierBudget = {
+    coldTokens: parts.coldTokens ?? DEFAULT_DOSSIER_BUDGET.coldTokens,
+    requestTokens: parts.requestTokens ?? DEFAULT_DOSSIER_BUDGET.requestTokens,
+    dossierTokens: parts.dossierTokens ?? DEFAULT_DOSSIER_BUDGET.dossierTokens,
+    wakeTokens: parts.wakeTokens ?? DEFAULT_DOSSIER_BUDGET.wakeTokens,
+    toolResultChars: parts.toolResultChars ?? DEFAULT_DOSSIER_BUDGET.toolResultChars,
+    maxSteps: parts.maxSteps ?? DEFAULT_DOSSIER_BUDGET.maxSteps,
+    reference: reference ?? DEFAULT_DOSSIER_BUDGET.reference,
+  };
+  if (budget.coldTokens > budget.requestTokens)
+    throw new Error('AIVILIZATION_RESIDENT_COLD_TOKENS must not exceed ..._REQUEST_TOKENS');
+  return budget;
 }
 /** Evidence directory of one resident under a town root: `agent/<id>` or `opencode/<id>`. */
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
@@ -162,7 +214,13 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
         compactTokens: config.compactTokens ?? DEFAULT_COMPACT_TOKENS,
         hardLimitTokens: config.hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS,
         reasoningAcrossWakes: config.reasoningAcrossWakes ?? 'keep',
-        slimSameDay: config.slimSameDay === true ? 'on' : 'off',
+        promptPolicy: config.promptPolicy ?? 'continuing-v1',
+        ...(config.promptPolicy === 'dossier-v1'
+          ? {
+              dossierPromptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+              dossierBudget: config.dossierBudget ?? DEFAULT_DOSSIER_BUDGET,
+            }
+          : {}),
         ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
       }
     : { driver: config.kind, model: config.model };
@@ -178,6 +236,16 @@ export function createResidentDriver(
   },
 ): ResidentDriver {
   const task = input.task === undefined ? {} : { task: input.task };
+  if (config.kind === 'agent' && config.promptPolicy === 'dossier-v1')
+    // Each wake reads a bounded dossier; nothing of a wake continues into the next.
+    return createDossierResidentDriver({
+      connection: input.connection,
+      client: config.client,
+      model: config.model,
+      directory: input.directory,
+      ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
+      ...task,
+    });
   if (config.kind === 'agent')
     // The resident's conversation continues from its file in `directory`; provider sessions are
     // not used.
@@ -192,7 +260,6 @@ export function createResidentDriver(
       ...(config.reasoningAcrossWakes === undefined
         ? {}
         : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
-      ...(config.slimSameDay === true ? { slimSameDay: true } : {}),
       ...task,
     });
   return createOpenCodeResidentDriver({

@@ -1,0 +1,305 @@
+import { createHash } from 'node:crypto';
+import type { ChatCompletionClient, ChatMessage } from '@aivilization/llm';
+import { RESIDENT_CLI_VERSION } from '../cliCatalog';
+import {
+  balanceOfPaymentsFromContext,
+  residentCliContext,
+  residentSkillVersionForContext,
+} from '../cliContext';
+import { fetchTownReference, RESIDENT_AGENT_DRIVER_VERSION } from '../residentAgent';
+import type { ResidentAgentInvoke } from '../residentAgentTools';
+import { storeTownReference, traceMessages, writeResidentAgentTrace } from '../residentAgentTrace';
+import { runResidentAgentWake } from '../residentAgentWake';
+import type { TownReferenceText } from '../residentConversation';
+import type { RequestRejection, ResidentDriver } from '../residentWakeResult';
+import type { TownConnection } from '../townConnection';
+import {
+  DEFAULT_DOSSIER_BUDGET,
+  partBudgets,
+  renderDossier,
+  renderWake,
+  RESIDENT_DOSSIER_VERSION,
+  type DossierBudget,
+} from './dossier';
+import {
+  dossierSystemMessage,
+  RESIDENT_DOSSIER_PROMPT_SHA256,
+  RESIDENT_DOSSIER_PROMPT_VERSION,
+  RESIDENT_DOSSIER_SYSTEM_PROMPT,
+  RESIDENT_DOSSIER_TOOLS,
+} from './dossierPrompt';
+import { cutToTokens, estimateTokens } from './tokens';
+
+/**
+ * The small-model tier of the native resident (`dossier-v1`, owner-approved 2026-12-12): every wake
+ * is one bounded request sequence, never a continuing conversation. A request is the shared prefix
+ * (system message with the town's plain reference, and the tools: byte-identical for every resident
+ * of a town), then one user message (the dossier and the wake, plain text), then this wake's own
+ * steps. The first request is read cold and stays within `coldTokens`. Later requests of the wake
+ * only append (a server's slot-local prefix cache then holds); when one would pass `requestTokens`,
+ * the wake's older tool results are removed, oldest first, down to the cold budget at once, so the
+ * requests after it append again. When the wake ends its steps are dropped: what carries over is
+ * the notebook, the handoff and the town's records (architecture §6).
+ *
+ * The large-model tier keeps the continuing conversation (`continuing-v1`, `residentAgent.ts`).
+ * Both drive the same tools against the same town API; only what is read differs.
+ */
+export const RESIDENT_PROMPT_POLICIES = ['continuing-v1', 'dossier-v1'] as const;
+export type ResidentPromptPolicy = (typeof RESIDENT_PROMPT_POLICIES)[number];
+
+/** What a removed tool result says in its place. */
+export const ELIDED_RESULT =
+  '[earlier result removed to keep this wake within its size; call again if you need it]';
+/** The estimate runs about 3% under a provider's count (track ② report): fit to 95% of the budget. */
+const ESTIMATE_MARGIN = 0.95;
+/** Per-message framing a chat template adds, in tokens. */
+const MESSAGE_OVERHEAD = 4;
+
+const toolsTokens = estimateTokens(JSON.stringify(RESIDENT_DOSSIER_TOOLS));
+const messageTokens = (message: ChatMessage) =>
+  MESSAGE_OVERHEAD +
+  estimateTokens(message.content ?? '') +
+  (message.role === 'assistant' && message.toolCalls !== undefined
+    ? estimateTokens(JSON.stringify(message.toolCalls))
+    : 0);
+/** The estimated prompt tokens of a request with these messages and the dossier tools. */
+export const requestTokens = (messages: readonly ChatMessage[]) =>
+  toolsTokens + messages.reduce((sum, message) => sum + messageTokens(message), 0);
+
+/** What the dossier message says once earlier steps of the wake have been dropped. */
+const droppedNote = (steps: number) =>
+  `\n\n（这次醒来较早的 ${steps} 步已从上下文移除，以免超出大小；需要时重新查询。）`;
+
+/**
+ * Shortens `messages` in place to `budget` estimated tokens, keeping every request well formed
+ * (each call keeps its answer): first the results of earlier steps are removed, oldest first; then
+ * whole earliest steps (a reply and its results), with a note on the dossier message saying how
+ * many; last, the newest step's results are cut. The system message and the dossier stay.
+ */
+export function fitToBudget(messages: ChatMessage[], budget: number): void {
+  if (requestTokens(messages) <= budget) return;
+  const lastAssistant = () => {
+    let index = messages.length - 1;
+    while (index >= 0 && messages[index]!.role !== 'assistant') index--;
+    return index;
+  };
+  for (let index = 2; index < lastAssistant(); index++) {
+    const message = messages[index]!;
+    if (message.role !== 'tool' || message.content === ELIDED_RESULT) continue;
+    messages[index] = { ...message, content: ELIDED_RESULT };
+    if (requestTokens(messages) <= budget) return;
+  }
+  const dossier = messages[1]!;
+  const base = String(dossier.content ?? '').replace(
+    /\n\n（这次醒来较早的 \d+ 步已从上下文移除[^）]*）$/u,
+    '',
+  );
+  let dropped = Number(/较早的 (\d+) 步/u.exec(String(dossier.content ?? ''))?.[1] ?? 0);
+  while (requestTokens(messages) > budget && lastAssistant() > 2) {
+    // The earliest step: its reply at index 2 and the answers that follow it.
+    let end = 3;
+    while (end < messages.length && messages[end]!.role === 'tool') end++;
+    messages.splice(2, end - 2);
+    dropped++;
+    messages[1] = { ...dossier, content: `${base}${droppedNote(dropped)}` };
+  }
+  const newest = lastAssistant();
+  for (let index = newest + 1; index < messages.length; index++) {
+    const message = messages[index]!;
+    if (message.role !== 'tool') continue;
+    const over = requestTokens(messages) - budget;
+    if (over <= 0) return;
+    const content = message.content ?? '';
+    const keep = Math.max(0, estimateTokens(content) - over - 20);
+    messages[index] = {
+      ...message,
+      content: keep <= 0 ? ELIDED_RESULT : `${cutToTokens(content, keep)}\n[cut to fit this wake]`,
+    };
+  }
+}
+
+export type DossierDriverOptions = {
+  readonly connection: TownConnection;
+  readonly client: ChatCompletionClient;
+  readonly model: string;
+  /** This resident's directory: one trace per wake (no conversation file). */
+  readonly directory: string;
+  readonly task?: string;
+  readonly budget?: DossierBudget;
+  readonly invoke?: ResidentAgentInvoke;
+  readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
+  readonly now?: () => number;
+};
+
+export function createDossierResidentDriver(options: DossierDriverOptions): ResidentDriver {
+  const budget = options.budget ?? DEFAULT_DOSSIER_BUDGET;
+  const now = options.now ?? Date.now;
+  const cap = Math.floor(budget.requestTokens * ESTIMATE_MARGIN);
+  const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
+  return {
+    id: `agent:${options.model}`,
+    run: async (input) => {
+      const started = now();
+      const context: Readonly<Record<string, unknown>> = residentCliContext(
+        input.context,
+        'function',
+      );
+      const contextBudget = (input.context as { budget?: { maxCallsPerTurn?: unknown } }).budget;
+      const maxSteps = Math.min(
+        budget.maxSteps,
+        typeof contextBudget?.maxCallsPerTurn === 'number'
+          ? contextBudget.maxCallsPerTurn
+          : budget.maxSteps,
+      );
+      let reference: TownReferenceText | undefined;
+      let referenceError: string | undefined;
+      try {
+        reference = await (options.loadTownReference ?? fetchTownReference)(options.connection);
+      } catch (caught) {
+        referenceError = caught instanceof Error ? caught.message : String(caught);
+      }
+      const system = dossierSystemMessage(reference?.text, budget.reference);
+      const parts = partBudgets(budget, requestTokens([{ role: 'system', content: system }]));
+      const dossier = renderDossier(context, parts.dossier);
+      const wakePart = renderWake(context, parts.wake);
+      const user = [
+        dossier.text,
+        wakePart.text,
+        ...(options.task === undefined ? [] : [options.task]),
+      ].join('\n\n');
+      const messages: ChatMessage[] = [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ];
+      const requests: number[] = [];
+      // What the provider has been sent, and how many of the wake's messages it covers.
+      const sent: ChatMessage[] = [];
+      let taken = 0;
+      const wake = await runResidentAgentWake(
+        {
+          client: options.client,
+          // One provider session per wake: nothing of a wake continues into the next.
+          sessionId: createHash('sha256')
+            .update(`${options.directory}\n${input.turnId}`)
+            .digest('hex')
+            .slice(0, 32),
+          model: options.model,
+          connection: options.connection,
+          invoke: options.invoke,
+          actorId: input.actorId,
+          signal: input.signal,
+          softDeadlineAt: input.softDeadlineAt,
+          now,
+          maxSteps,
+          // The budget is held by `fit`; no conversation is compacted or closed for its size.
+          compactTokens: Number.MAX_SAFE_INTEGER,
+          hardLimitTokens: Number.MAX_SAFE_INTEGER,
+          balanceOfPayments: balanceOfPaymentsFromContext(context),
+          tools: RESIDENT_DOSSIER_TOOLS,
+          maxToolOutputChars: budget.toolResultChars,
+          fit: (all) => {
+            // Append what the wake added since the last request; rewrite only past the cap.
+            sent.push(...all.slice(taken));
+            taken = all.length;
+            if (requestTokens(sent) > cap) fitToBudget(sent, lowWater);
+            requests.push(requestTokens(sent));
+            return [...sent];
+          },
+        },
+        messages,
+      );
+      const { end, error, usage, commands } = wake;
+      const previousHandoff =
+        typeof context.previousHandoff === 'string' ? context.previousHandoff : '';
+      const failed = end === 'aborted' || end === 'provider-error' || end === 'context-overflow';
+      const status = failed ? 'provider-error' : 'completed';
+      const summary = failed
+        ? wake.lastText || previousHandoff || `(no handoff: ${end} after ${commands} tool calls)`
+        : wake.summary || previousHandoff;
+      const rejected = wake.rejection === 'access' ? error : undefined;
+      const requestRejected: RequestRejection | undefined =
+        wake.rejection === 'request' || end === 'context-overflow'
+          ? { error: error ?? end, freshConversation: true }
+          : undefined;
+      if (reference !== undefined) storeTownReference(options.directory, reference);
+      writeResidentAgentTrace(
+        options.directory,
+        options.connection.token,
+        input.turnId,
+        {
+          driver: 'agent',
+          driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+          promptPolicy: 'dossier-v1',
+          promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+          promptSha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+          dossierVersion: RESIDENT_DOSSIER_VERSION,
+          budget,
+          transport: RESIDENT_CLI_VERSION,
+          skillVersion: residentSkillVersionForContext(context),
+          townReference:
+            reference === undefined
+              ? { error: referenceError }
+              : {
+                  version: reference.version,
+                  digest: reference.digest,
+                  chars: reference.text.length,
+                },
+          model: options.model,
+          endpointHost: new URL(options.client.url).host,
+          actorId: input.actorId,
+          turnId: input.turnId,
+          mode: options.task === undefined ? 'free' : 'verification',
+          startedAt: new Date(started).toISOString(),
+          elapsedMs: now() - started,
+          ...(input.softDeadlineAt === undefined
+            ? {}
+            : { softDeadlineAt: new Date(input.softDeadlineAt).toISOString() }),
+          status,
+          end,
+          ...(error === undefined ? {} : { error }),
+          sharedPrefix: {
+            sha256: createHash('sha256')
+              .update(JSON.stringify({ system, tools: RESIDENT_DOSSIER_TOOLS }))
+              .digest('hex'),
+            estimatedTokens: requestTokens([{ role: 'system', content: system }]),
+          },
+          dossier: {
+            budget: parts.dossier,
+            estimatedTokens: dossier.tokens,
+            sections: dossier.sections,
+          },
+          wake: {
+            budget: parts.wake,
+            estimatedTokens: wakePart.tokens,
+            sections: wakePart.sections,
+          },
+          // Estimated prompt tokens of each request, after fitting.
+          requests,
+          usage: { ...usage, townCommands: commands },
+          steps: wake.steps,
+          messages: [
+            {
+              role: 'system',
+              promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+              townReference: reference?.digest ?? null,
+            },
+            { role: 'user', content: user },
+            ...traceMessages({ messages, startIndex: 2, tools: wake.tools, openedWith: null }),
+          ],
+        },
+        {
+          sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+          system: RESIDENT_DOSSIER_SYSTEM_PROMPT,
+          tools: RESIDENT_DOSSIER_TOOLS,
+        },
+      );
+      return {
+        status,
+        summary: (summary || 'No textual handoff.').slice(-4000),
+        usage: { ...usage, townCommands: commands },
+        ...(rejected === undefined ? {} : { rejected }),
+        ...(requestRejected === undefined ? {} : { requestRejected }),
+      };
+    },
+  };
+}

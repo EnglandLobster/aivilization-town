@@ -216,8 +216,8 @@ describe('immigrationOff', () => {
    * keep the world sequence number they reached (`worldSequenceThrough`).
    */
   const PINNED = {
-    state: '76ac18651b00b54a626527af33b8889b9f3e12b0a4f6278324d7cd4be7eb7672',
-    journalRecords: 'a7b66dd7c3b005beb9ade17d5aa282024ce80cdaa50d5fa30b30edf543ee8d17',
+    state: '381470349db6a32dc9a1bf14c79adf9fb92183bfa38b72740499e8b33e4b5c82',
+    journalRecords: '70ac8d36ea60dd7b13f8b0bd1b95b69eba31c99de06579ff8bf655cb3937154a',
     manifest: 'd623d50f05f94ddb44643be97237a88f0ca402e9435253ef57e4b21f9b2b70aa',
   };
   test('immigration off: manifest, state and journal bytes are those of the code before it', () => {

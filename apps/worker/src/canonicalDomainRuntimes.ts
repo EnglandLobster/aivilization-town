@@ -337,8 +337,12 @@ function createGovernanceActionProposal(input: {
           allocation.service === targetService
             ? {
                 ...allocation,
-                amountPerCadence: roundPolicyNumber(
-                  clamp(allocation.amountPerCadence + direction * 10, 0, maximum),
+                amountPerCadence: Math.round(
+                  clamp(
+                    allocation.amountPerCadence + direction * POLICY_MONEY_STEP_CENTS,
+                    0,
+                    maximum,
+                  ),
                 ),
               }
             : { ...allocation },
@@ -358,10 +362,12 @@ function createGovernanceActionProposal(input: {
     description: `Enact the threshold petition ${petition.petitionId} as a subsidy policy change.`,
     commandType: 'SetSubsidyPolicy',
     payload: {
-      minimumBalance: roundPolicyNumber(
-        clamp(current.minimumBalance + direction * 10, 0, maximumFloor),
+      minimumBalance: Math.round(
+        clamp(current.minimumBalance + direction * POLICY_MONEY_STEP_CENTS, 0, maximumFloor),
       ),
-      maxSubsidy: roundPolicyNumber(clamp(current.maxSubsidy + direction * 10, 0, maximumAmount)),
+      maxSubsidy: Math.round(
+        clamp(current.maxSubsidy + direction * POLICY_MONEY_STEP_CENTS, 0, maximumAmount),
+      ),
       reason: petition.statement,
       petitionId: petition.petitionId,
       expectedGovernanceRevision: governance.revision,
@@ -375,6 +381,9 @@ function governanceChangeDirection(statement: string): -1 | 1 {
     ? -1
     : 1;
 }
+
+/** One petition moves a money term by ten yuan, in whole cents (money-cents-v1). */
+const POLICY_MONEY_STEP_CENTS = 1_000;
 
 function roundPolicyNumber(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
@@ -1418,7 +1427,7 @@ export type BankingActionProposerPolicy = {
 
 export const DEFAULT_BANKING_ACTION_PROPOSER_POLICY: BankingActionProposerPolicy = {
   policyVersion: BANKING_ACTION_PROPOSER_POLICY_VERSION,
-  survivalBalanceFloor: 50,
+  survivalBalanceFloor: 5_000,
 };
 
 export function assertValidBankingActionProposerPolicy(policy: BankingActionProposerPolicy): void {
@@ -1444,7 +1453,7 @@ export type EnterpriseDomainRuntimeConfig = {
   readonly hiringOpenSlots?: number;
 };
 
-const DEFAULT_ENTERPRISE_FUNDING_OWNER_BALANCE_FLOOR = 100;
+const DEFAULT_ENTERPRISE_FUNDING_OWNER_BALANCE_FLOOR = 10_000;
 export const ENTERPRISE_ACTION_PROPOSER_POLICY_VERSION = 'enterprise-action-proposer-v3';
 export type EnterpriseActionProposerPolicy = {
   readonly policyVersion: string;

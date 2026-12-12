@@ -83,7 +83,7 @@ export function publishedGazetteValues(input: {
   const vacant = residentDwellingVacancies(world).reduce((sum, entry) => sum + entry.vacant, 0);
   const values: Partial<Record<GazetteField, number | undefined>> = {
     population: present,
-    medianWageCents: wage === undefined ? undefined : Math.round(wage * 100),
+    medianWageCents: wage === undefined ? undefined : Math.round(wage),
     cpiIndex: latest?.priceIndex,
     personalTaxScale: bps(topIncome),
     businessTaxScale: bps(tax?.tradeTaxRate),

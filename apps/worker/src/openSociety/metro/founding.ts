@@ -74,7 +74,7 @@ function foundMetroOpeningSector(
     ...world,
     agents,
     enterprises,
-    moneySupply: Math.round((world.moneySupply + endowment) * 100) / 100,
+    moneySupply: world.moneySupply + endowment,
   };
 }
 

@@ -10,7 +10,8 @@ import { quoteOutsideTrade, townOutsideAnchors, type WorldProjection } from '@ai
 export const OUTSIDE_MARKET_SIGNPOST =
   'town city observe --view market: outside bid/ask, outside events, recent prices of completed orders between residents';
 
-const money = (value: number) => Math.round(value * 100) / 100;
+/** Whole cents (the resident boundary shows them in yuan). */
+const money = (value: number) => Math.round(value);
 
 function shockFact(shock: OutsideShock | undefined) {
   return shock

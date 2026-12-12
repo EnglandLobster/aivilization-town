@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 import { CITY_DIRECTORY_SPACE, CITY_SERVICES_AUTHOR } from '@aivilization/content';
 import { canReadGroup, reviewsOfSubject } from '@aivilization/information';
 import type { Order } from '@aivilization/commerce';
@@ -534,7 +535,6 @@ function commerceLines(r: PublicRegistriesState, numbers: readonly number[] | un
 function isParty(line: CommerceFact, actorId: string) {
   return line.buyerId === actorId || line.sellerId === actorId || line.borrowerId === actorId;
 }
-const roundPrice = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * D7 (`city-apps-v2`): the public register line as a non-party sees it. Only the anonymous price
@@ -555,7 +555,7 @@ function publicCommerceLine(
   const order = state.world.residentCommerce?.orders[line.orderId];
   if (order === undefined)
     return { id: line.id, n: line.n, kind: line.kind, at: line.at, revision: line.revision };
-  const unitPrice = order.quantity > 0 ? roundPrice(order.total / order.quantity) : undefined;
+  const unitPrice = order.quantity > 0 ? roundCents(order.total / order.quantity) : undefined;
   return {
     id: line.id,
     n: line.n,

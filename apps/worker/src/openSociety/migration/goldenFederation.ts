@@ -24,7 +24,8 @@ import { COUNTY_V2_COMMERCE, TOWN_FEATURES } from '../runProfile';
 import type { OpenSocietyManifest } from '../types';
 import { civFederationFixture, type CivFixtureTown } from '../goldenTown/civFederationFixture';
 
-export const GOLDEN_FEDERATION_OPENING_BALANCE = 3_000;
+/** Every golden-federation resident opens with 3,000 元 (whole cents). */
+export const GOLDEN_FEDERATION_OPENING_BALANCE = 300_000;
 
 function newcomerSeries(prefix: string): GeneratedPopulationTerms {
   const v0 = TOWN_DEFINITION_V0.founding.population;

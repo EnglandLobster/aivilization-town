@@ -235,7 +235,7 @@ function migratePlan(context: FeatureOperationContext): FeatureOperationOutcome 
     toTown,
     mode,
     line,
-    cashOnHandCents: Math.round(agent.balance * 100),
+    cashOnHandCents: agent.balance,
     canDepartNow: preview.kind === 'event',
     ...(preview.kind === 'refused' ? { refusal: preview.reason } : {}),
     officesHeld: officesHeldBy(context.state.world, context.actorId),

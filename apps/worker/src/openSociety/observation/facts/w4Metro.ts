@@ -33,7 +33,7 @@ function defined(fields: Readonly<Record<string, unknown>>): Fields {
 
 function withAmount(amount: unknown): { amount?: number; amountCents?: number } {
   const value = money(amount);
-  return value === undefined ? {} : { amount: value, amountCents: Math.round(value * 100) };
+  return value === undefined ? {} : { amount: value, amountCents: Math.round(value) };
 }
 
 function facts(

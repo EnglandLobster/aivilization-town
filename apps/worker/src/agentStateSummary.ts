@@ -1,3 +1,5 @@
+import { formatYuan } from '@aivilization/economy';
+
 export type ObservedAgentStateSummaryInput = {
   readonly physiology: {
     readonly energy: number;
@@ -17,7 +19,8 @@ export function summarizeObservedAgentState(agent: ObservedAgentStateSummaryInpu
     `satiety=${agent.physiology.satiety}`,
     `health=${agent.physiology.health}`,
     `education=${agent.educationScore}`,
-    `balance=${agent.balance}`,
+    // money-cents-v1: the world holds cents; the agent reads 元.
+    `balance=${formatYuan(agent.balance)}`,
     `residentialTier=${agent.residentialTier}`,
     `job=${agent.job ?? 'unemployed'}`,
     `inventory=${summarizeInventory(agent.inventory)}`,

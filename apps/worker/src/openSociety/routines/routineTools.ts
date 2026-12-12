@@ -142,7 +142,7 @@ function habitBuyArguments(
     throw new ToolRefusal('habit-tolerance-above-cap', {
       unitPrice: offer.unitPrice,
       maxPriceRisePercent: terms.maxPriceRisePercent,
-      highestAllowed: Math.floor(cap * 100) / 100,
+      highestAllowed: Math.floor(cap),
     });
   return { ...args, commodity: offer.commodity, placeId: offer.placeId };
 }

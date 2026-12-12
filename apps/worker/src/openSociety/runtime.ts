@@ -43,6 +43,11 @@ import {
 } from './affordances/affordanceTools';
 import { g2Enabled } from './g2FeatureSelection';
 import { humanize, readableInputs } from './units/humanUnits';
+import {
+  residentFeaturePayload,
+  residentMoneyArguments,
+  residentMoneyView,
+} from './units/residentMoney';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { residentMine, residentRoles, roleHolders } from './standing/residentStanding';
 import { featureGateOf, featureGroupOf } from './featureGroups';
@@ -705,7 +710,14 @@ export class OpenSocietyRuntime {
     });
   }
   context(actorId: string) {
-    return buildOpenResidentContext(this.state, this.manifest, actorId, this.policies());
+    const context = buildOpenResidentContext(this.state, this.manifest, actorId, this.policies());
+    // money-cents-v1: the resident reads world amounts in 元.
+    return residentMoneyView(
+      context,
+      g2Enabled(this.manifest, 'human-units-v1')
+        ? { kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' }
+        : { kind: 'number' },
+    ) as typeof context;
   }
   private reference?: { readonly inputs: readonly unknown[]; readonly value: TownReference };
   private get capabilityCatalogVersion(): string {
@@ -1138,9 +1150,11 @@ export class OpenSocietyRuntime {
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
     if (cached !== undefined)
-      return cached.fingerprint === fingerprint
-        ? cached.result
-        : this.failure('request-id-conflict');
+      return cached.fingerprint !== fingerprint
+        ? this.failure('request-id-conflict')
+        : request.name === 'feature.invoke'
+          ? this.featureMoneyView(cached.result)
+          : cached.result;
     if (request.name === 'feature.invoke') return this.featureInvoke(actorId, request);
     const resident = this.state.residents[actorId]!;
     const activeTurn =
@@ -1196,11 +1210,16 @@ export class OpenSocietyRuntime {
           throw new ToolRefusal('reserved-record-id');
       const invalid = validateOpenToolArguments(definition, request.arguments);
       if (invalid !== undefined) throw new ToolRefusal(invalid);
+      // money-cents-v1: a resident writes money in 元 (the schemas describe what they write); the
+      // capability takes cents. A body step replays legs its owner already wrote through here.
+      const written = unattended
+        ? request.arguments
+        : residentMoneyArguments(request.name, request.arguments);
       const limited =
         definition.inputSchema.properties.limit === undefined
-          ? request.arguments
+          ? written
           : {
-              ...request.arguments,
+              ...written,
               limit: Math.min(
                 Number(request.arguments.limit ?? 10),
                 this.manifest.policy.maxQueryItems,
@@ -2926,10 +2945,19 @@ export class OpenSocietyRuntime {
         performAgreedAct({ ...input, manifest: this.manifest, definition: this.townDefinition }),
     };
   }
-  /** human-units-v1 (gen2): what a resident reads, in 元, % and town times. */
+  /**
+   * What a resident reads: world amounts in 元 (`money-cents-v1`, every town), and with
+   * human-units-v1 (gen2) also `…Cents` fields, % and town times.
+   */
   private humanized(data: unknown): unknown {
-    if (!g2Enabled(this.manifest, 'human-units-v1')) return data;
-    return humanize(data, dayLengthOf(this.policies()), this.townDefinition.currencyUnit ?? '元');
+    const currency = this.townDefinition.currencyUnit ?? '元';
+    if (!g2Enabled(this.manifest, 'human-units-v1'))
+      return residentMoneyView(data, { kind: 'number' });
+    return humanize(
+      residentMoneyView(data, { kind: 'text', currency }),
+      dayLengthOf(this.policies()),
+      currency,
+    );
   }
   /**
    * order-settlement-v2: at the instant delivered orders fall due, the town confirms each one the
@@ -3090,7 +3118,7 @@ export class OpenSocietyRuntime {
     // `agreements.respond`; a migrant's light session accepts this way too.
     const accepted = this.acceptByMatchingCall(actorId, request);
     if (accepted !== undefined) return accepted;
-    const result = this.featureInvokeOperation(actorId, request);
+    const result = this.featureMoneyView(this.featureInvokeOperation(actorId, request));
     const operation = request.arguments['operation'];
     if (result.ok || typeof operation !== 'string') return result;
     const entry = FEATURE_OPERATIONS.find((candidate) => candidate.name === operation);
@@ -3117,6 +3145,14 @@ export class OpenSocietyRuntime {
       data: { ...data, requires: gate.label, ...(holders === undefined ? {} : { holders }) },
     };
   }
+  /** A feature result's world amounts in 元, as every other tool result reads (money-cents-v1). */
+  private featureMoneyView(result: OpenToolResult): OpenToolResult {
+    if (result.data === undefined) return result;
+    const style = g2Enabled(this.manifest, 'human-units-v1')
+      ? ({ kind: 'text', currency: this.townDefinition.currencyUnit ?? '元' } as const)
+      : ({ kind: 'number' } as const);
+    return { ...result, data: residentMoneyView(result.data, style) };
+  }
   private featureInvokeOperation(
     actorId: string,
     request: OpenToolRequest & { readonly name: string },
@@ -3134,7 +3170,8 @@ export class OpenSocietyRuntime {
         const parsed = JSON.parse(raw) as unknown;
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
           return this.failure('feature-payload-must-be-object');
-        payload = parsed as Record<string, unknown>;
+        // money-cents-v1: the payload's money fields are written in 元, the operations take cents.
+        payload = residentFeaturePayload(parsed as Record<string, unknown>);
       } catch {
         return this.failure('feature-payload-invalid-json');
       }

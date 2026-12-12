@@ -407,7 +407,7 @@ export function bindLegTerms(
           reason: `refused:${station.reason}`,
           facts: { reason: station.reason, locationId },
         };
-      const tuition = quote.terms.allocation.residentCents / 1e6;
+      const tuition = quote.terms.allocation.residentCents;
       const charge = station?.accepted && station.charge ? station.charge.amount : 0;
       return {
         ok: true,
@@ -796,7 +796,7 @@ export function checkLegTerms(
       };
       const changed = changedFields(exact ?? {}, current);
       if (changed.length) return termsChanged(changed);
-      const tuition = quote.terms.allocation.residentCents / 1e6;
+      const tuition = quote.terms.allocation.residentCents;
       const charge = station?.accepted && station.charge ? station.charge.amount : 0;
       const maxTuition = bound?.bounds.maxTuition;
       if (maxTuition !== undefined && tuition + charge > maxTuition)

@@ -7,7 +7,7 @@ import { getSpotPrice, outsideQuote } from '@aivilization/economy';
 import { readW4BankingState } from '@aivilization/world';
 import { countyOpeningOfDefinition } from '../countyV2Founding';
 import { countersIn } from '../nearby/nearbyIndex';
-import { yuanText, centsOfYuan } from '../units/humanUnits';
+import { yuanText } from '../units/humanUnits';
 import {
   nameOf,
   type Affordance,
@@ -36,8 +36,8 @@ const counters: AffordanceProvider = {
         (o): Affordance => ({
           identity: ['counter', o.id],
           snapshot: [o.revision, o.unitPrice],
-          unitPriceCents: centsOfYuan(o.unitPrice),
-          label: `买 ${o.commodity}，每份 ${yuanText(centsOfYuan(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
+          unitPriceCents: Math.round(o.unitPrice),
+          label: `买 ${o.commodity}，每份 ${yuanText(Math.round(o.unitPrice))}（${nameOf(c, o.sellerId)}${o.shelf === undefined ? '' : `，架上 ${o.shelf}`}）`,
           needs: 'quantity',
           call: ({ quantity, newId }) => ({
             name: 'orders.buy-now',
@@ -183,7 +183,7 @@ const market: AffordanceProvider = {
       )) {
         const step =
           o.buyerId === c.actorId && o.status === 'accepted'
-            ? (['orders.pay', `付款 ${yuanText(centsOfYuan(o.total))}`] as const)
+            ? (['orders.pay', `付款 ${yuanText(Math.round(o.total))}`] as const)
             : o.buyerId === c.actorId && o.status === 'delivered'
               ? (['orders.confirm', '确认收货'] as const)
               : o.sellerId === c.actorId && o.status === 'pending'
@@ -193,7 +193,7 @@ const market: AffordanceProvider = {
         out.push({
           identity: ['order', o.id, step[0]],
           snapshot: [o.revision],
-          unitPriceCents: centsOfYuan(o.total),
+          unitPriceCents: Math.round(o.total),
           label: `订单 ${o.commodity} ${o.quantity}（${nameOf(c, o.buyerId === c.actorId ? o.sellerId : o.buyerId)}）：${step[1]}`,
           call: () => ({ name: step[0], arguments: { id: o.id, expectedRevision: o.revision } }),
         });
@@ -252,8 +252,8 @@ const jobs: AffordanceProvider = {
         out.push({
           identity: ['join', e.enterpriseId],
           snapshot: [posting.wageOffer, posting.openSlots],
-          unitPriceCents: centsOfYuan(posting.wageOffer),
-          label: `应聘 ${e.name} 的${e.occupationName}，工钱 ${yuanText(centsOfYuan(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人）`,
+          unitPriceCents: Math.round(posting.wageOffer),
+          label: `应聘 ${e.name} 的${e.occupationName}，工钱 ${yuanText(Math.round(posting.wageOffer))}（还缺 ${posting.openSlots - e.employeeAgentIds.length} 人）`,
           call: () => ({
             name: 'world.join_enterprise',
             arguments: { enterpriseId: e.enterpriseId },
@@ -350,8 +350,8 @@ const outside: AffordanceProvider = {
         const spot = getSpotPrice(pool);
         const q =
           trader === undefined ? { ask: spot, bid: spot } : outsideQuote(pool, trader.policy);
-        const ask = centsOfYuan(q.ask);
-        const bid = centsOfYuan(q.bid);
+        const ask = Math.round(q.ask);
+        const bid = Math.round(q.bid);
         out.push({
           identity: ['outside-buy', pool.commodity],
           snapshot: [ask],

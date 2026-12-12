@@ -1,3 +1,4 @@
+import { MONEY_UNIT } from '@aivilization/economy';
 import { TOWN_DEFINITION_V0 } from '@aivilization/content';
 import {
   assertTownDefinition,
@@ -29,6 +30,9 @@ export function verifiedTownDefinition(
     'townDefinition' | 'provenance' | 'canonicalPolicyContinuation'
   >,
 ): TownDefinition {
+  // money-cents-v1: a town founded before every amount was whole cents replays at the
+  // `society-gen1` tag; reading its yuan as cents here would be silently wrong.
+  if (manifest.provenance.money !== MONEY_UNIT) throw new Error('town-predates-money-cents-v1');
   const recorded = manifest.townDefinition;
   const reference = manifest.provenance.townDefinition;
   if (recorded === undefined) {

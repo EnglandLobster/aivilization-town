@@ -17,7 +17,7 @@ import { ToolRefusal } from '../arguments';
 import { digest } from '../jsonCommitments';
 import { residentIdentity } from '../residentIdentity';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
-import { centsOfYuan, readCents, readQuantity, yuanText } from '../units/humanUnits';
+import { readCents, readQuantity } from '../units/humanUnits';
 
 export type Affordance = {
   /** What the action is, stable across price changes. */
@@ -160,5 +160,3 @@ export function resolveHandle(input: {
     ...(priceChanged === undefined ? {} : { priceChanged }),
   };
 }
-
-export const priceLabel = (yuan: number) => yuanText(centsOfYuan(yuan));

@@ -101,6 +101,7 @@ import {
   COMMON_ACCOUNTS_POLICY,
   emptyCommonAccountsState,
   INVENTORY_REQUEST_PRECISION,
+  MONEY_UNIT,
   roundCents,
 } from '@aivilization/economy';
 import { COLLECTIVES_POLICY } from '@aivilization/collaboration';
@@ -1478,6 +1479,8 @@ export function createOpenSocietyManifest(input: {
     ...(recordsDefinition ? { townDefinition: definition } : {}),
     provenance: {
       ...(recordsDefinition ? { townDefinition: townDefinitionReference(definition) } : {}),
+      // money-cents-v1: every amount this town records is whole cents.
+      money: MONEY_UNIT,
       rejectedActionRing: WORLD_REJECTED_ACTION_RING_VERSION,
       ...(input.materialGrowth
         ? {

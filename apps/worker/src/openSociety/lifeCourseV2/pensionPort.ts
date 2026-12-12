@@ -20,7 +20,7 @@ type PensionPolicy = {
 const DEFAULT_PENSION_POLICY: PensionPolicy = {
   version: PENSION_TRIGGER_VERSION,
   periodDays: 30,
-  amountPerPeriod: 120,
+  amountPerPeriod: 12_000,
 };
 
 export type PensionTransfer = {

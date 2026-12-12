@@ -25,8 +25,6 @@ import type { CivTownHandle, CivTownReading } from './epochLoop';
 
 export type CivTownDrive = (runtime: OpenSocietyRuntime, untilMs: number) => Promise<void>;
 
-const cents = (yuan: number): number => Math.round(yuan * 100);
-
 export function openSocietyTownHandle(input: {
   readonly townId: string;
   readonly runtime: OpenSocietyRuntime;
@@ -91,8 +89,8 @@ export function openSocietyTownHandle(input: {
         for (const [commodity, quantity] of Object.entries(flow.dispatched))
           addGoods(commodity, -quantity);
       }
-      const m0Cents = cents(world.moneySupply);
-      const openingM0Cents = cents(opening.moneySupply);
+      const m0Cents = world.moneySupply;
+      const openingM0Cents = opening.moneySupply;
       const population = civPopulationOf(world);
       return {
         checkpoint: {

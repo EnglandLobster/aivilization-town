@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import { personallyControls } from '@aivilization/authority';
 import type { OpenAgentRoutinesPolicy } from '@aivilization/agent-runtime';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
@@ -244,9 +245,9 @@ function routineNote(routine: ResidentRoutine): string {
     case 'commute-work':
       return `go to ${spec.placeId} and work as ${spec.occupationName} until ${spec.workUntil}`;
     case 'watch':
-      return `watch ${spec.commodity} ${spec.crosses} ${spec.value}`;
+      return `watch ${spec.commodity} ${spec.crosses} ${formatYuan(spec.value)}`;
     case 'buy':
-      return `buy ${spec.commodity} up to ${spec.upTo} at no more than ${spec.maxUnitPrice} a unit`;
+      return `buy ${spec.commodity} up to ${spec.upTo} at no more than ${formatYuan(spec.maxUnitPrice)} a unit`;
     case 'open-shop':
       return 'open the shop (reserved extension)';
   }

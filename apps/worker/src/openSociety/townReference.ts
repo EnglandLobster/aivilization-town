@@ -1,3 +1,4 @@
+import { yuanForDisplay } from '@aivilization/economy';
 import { createHash } from 'node:crypto';
 import {
   publicEmploymentAtCycle,
@@ -34,6 +35,8 @@ export type TownReference = {
 };
 
 const n = (value: number) => String(Number(value.toPrecision(6)));
+/** Money (cents, `money-cents-v1`) as the resident reads it, in yuan. */
+const y = (cents: number) => n(yuanForDisplay(cents));
 const perHour = (perSecond: number) => n(perSecond * 3600);
 const byName = <T>([a]: readonly [string, T], [b]: readonly [string, T]) =>
   a.localeCompare(b, 'en');
@@ -206,7 +209,7 @@ function publicJobs(world: WorldProjection): string[] {
   // public-services-v1: the wage residents set; otherwise the founding wage.
   const wage = (name: string) => {
     const w = labor ? publicLaborQuotedWage(world, name) : undefined;
-    return w === undefined ? '-' : n(w);
+    return w === undefined ? '-' : y(w);
   };
   if (world.openLabor) return openPublicJobs(world, active, overrides, wage);
   return [
@@ -257,7 +260,7 @@ function education(world: WorldProjection, policies: WorldCommandPolicies): stri
     ([a], [b]) => Number(a) - Number(b),
   );
   return [
-    `EDUCATION [city_observe {"view":"rules","section":"education"} and {"view":"rules","section":"study"}] (${e.policyVersion}): score for levels 1-${e.levelScoreThresholds.length}: ${e.levelScoreThresholds.join('/')}; compulsory levels ${(e.compulsoryLevels ?? []).join(', ') || '-'}; tuition per hour at current level ${levels.join('/')}: ${levels.map((l) => n(e.levelTuitionPerHour[Number(l)]!)).join('/')}.${study ? ` Study at ${placeList(study.locationIds)}: ${perHour(study.source.educationRatePerSecond)} score per hour${e.employedStudyEfficiencyRatio === undefined ? '' : `, x${n(e.employedStudyEfficiencyRatio)} while employed`}.` : ''}${e.examCycleDurationMs === undefined ? '' : ` Exams decided each ${n(e.examCycleDurationMs)} ms cycle`}${quotas.length ? `; admitted share by target level ${quotas.map(([l, q]) => `${l}: ${n(q)}`).join(', ')}` : ''}${e.vocationalTrackShare === undefined ? '' : `; vocational track share ${n(e.vocationalTrackShare)}`}.`,
+    `EDUCATION [city_observe {"view":"rules","section":"education"} and {"view":"rules","section":"study"}] (${e.policyVersion}): score for levels 1-${e.levelScoreThresholds.length}: ${e.levelScoreThresholds.join('/')}; compulsory levels ${(e.compulsoryLevels ?? []).join(', ') || '-'}; tuition per hour at current level ${levels.join('/')}: ${levels.map((l) => y(e.levelTuitionPerHour[Number(l)]!)).join('/')}.${study ? ` Study at ${placeList(study.locationIds)}: ${perHour(study.source.educationRatePerSecond)} score per hour${e.employedStudyEfficiencyRatio === undefined ? '' : `, x${n(e.employedStudyEfficiencyRatio)} while employed`}.` : ''}${e.examCycleDurationMs === undefined ? '' : ` Exams decided each ${n(e.examCycleDurationMs)} ms cycle`}${quotas.length ? `; admitted share by target level ${quotas.map(([l, q]) => `${l}: ${n(q)}`).join(', ')}` : ''}${e.vocationalTrackShare === undefined ? '' : `; vocational track share ${n(e.vocationalTrackShare)}`}.`,
   ];
 }
 
@@ -270,18 +273,18 @@ function housing(world: WorldProjection, units: GoodUnits = {}): string[] {
     active.terms.standards.every((s) => !s.upgrade || s.upgrade.minEducationScore === 0)
   )
     return [
-      `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. Upgrading one tier costs only its price. tier: rate; upgrade cost: ${active.terms.standards
+      `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${y(active.terms.landValueCoefficientPerHour)} x land value index of your residence. Upgrading one tier costs only its price. tier: rate; upgrade cost: ${active.terms.standards
         .map(
           (s) =>
-            `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}` : ''}`,
+            `${s.tier}: ${y(s.upkeepPerHour)}${s.upgrade ? `; ${y(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}` : ''}`,
         )
         .join(' | ')}`,
     ];
   return [
-    `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${n(active.terms.landValueCoefficientPerHour)} x land value index of your residence. tier: rate; upgrade cost, minimum education score: ${active.terms.standards
+    `HOUSING [governance_housing] (housing rules revision ${active.revision}): upkeep per hour = tier rate + ${y(active.terms.landValueCoefficientPerHour)} x land value index of your residence. tier: rate; upgrade cost, minimum education score: ${active.terms.standards
       .map(
         (s) =>
-          `${s.tier}: ${n(s.upkeepPerHour)}${s.upgrade ? `; ${n(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}, ${n(s.upgrade.minEducationScore)}` : ''}`,
+          `${s.tier}: ${y(s.upkeepPerHour)}${s.upgrade ? `; ${y(s.upgrade.currencyCost)}${Object.keys(s.upgrade.inventoryCosts).length ? ` + ${goods(s.upgrade.inventoryCosts, units)}` : ''}, ${n(s.upgrade.minEducationScore)}` : ''}`,
       )
       .join(' | ')}`,
   ];
@@ -299,7 +302,7 @@ function money(world: WorldProjection, policies: WorldCommandPolicies): string[]
     ...outsideTrader(world),
     ...(tax
       ? [
-          `TAX [governance_status] (${tax.policyVersion}, public policy revision ${world.governance?.revision ?? 0}): trade ${n(tax.tradeTaxRate)} of sale proceeds; income ${tax.incomeTaxBrackets.map((b) => `${n(b.rate)} ${b.upToAmount === null ? 'above' : `up to ${n(b.upToAmount)}`}`).join(', ')}${tax.dividendTaxRate === undefined ? '' : `; dividends ${n(tax.dividendTaxRate)}`}.`,
+          `TAX [governance_status] (${tax.policyVersion}, public policy revision ${world.governance?.revision ?? 0}): trade ${n(tax.tradeTaxRate)} of sale proceeds; income ${tax.incomeTaxBrackets.map((b) => `${n(b.rate)} ${b.upToAmount === null ? 'above' : `up to ${y(b.upToAmount)}`}`).join(', ')}${tax.dividendTaxRate === undefined ? '' : `; dividends ${n(tax.dividendTaxRate)}`}.`,
         ]
       : []),
   ];
@@ -326,7 +329,7 @@ function publicOffices(world: WorldProjection): string[] {
   const notice = officeNoticeOf(o.policy);
   const live = world.publicGovernance?.authority.procedure.electorateRule;
   return [
-    `OFFICES [governance_offices] (${o.policy.version}): elected seats; the holder issues the listed actions with governance_act, each a public act checked like a voted decision.${notice ? ` Published acts (public-offices-v4): a setting act waits ${n(notice.settingNoticeMs / 3_600_000)} h, a payment of at least ${n(notice.largePaymentShare)} of the treasury waits ${n(notice.largePaymentNoticeMs / 3_600_000)} h, and a new holder takes the seat ${n(notice.seatingNoticeMs / 3_600_000)} h after winning; a pending act can be reversed by invalidate-decision before it takes effect.` : ' A holder acts alone and at once.'} ${o.offices.map((x) => `${x.id} ${x.title}: ${x.actions.join(', ')}; term ${n(x.termMs / day)} days; salary ${n(x.salaryPerDay)} per day from the treasury (unpaid part lapses)`).join(' | ')}.${live ? ` Direct votes (${live.version}) count the residents still in town: a proposal needs turnout and yes votes above ${n(live.turnoutShare)} and ${n(live.yesShare)} of them; its electorate is the snapshot of who was in town when it opened.` : ''}`,
+    `OFFICES [governance_offices] (${o.policy.version}): elected seats; the holder issues the listed actions with governance_act, each a public act checked like a voted decision.${notice ? ` Published acts (public-offices-v4): a setting act waits ${n(notice.settingNoticeMs / 3_600_000)} h, a payment of at least ${n(notice.largePaymentShare)} of the treasury waits ${n(notice.largePaymentNoticeMs / 3_600_000)} h, and a new holder takes the seat ${n(notice.seatingNoticeMs / 3_600_000)} h after winning; a pending act can be reversed by invalidate-decision before it takes effect.` : ' A holder acts alone and at once.'} ${o.offices.map((x) => `${x.id} ${x.title}: ${x.actions.join(', ')}; term ${n(x.termMs / day)} days; salary ${y(x.salaryPerDay)} per day from the treasury (unpaid part lapses)`).join(' | ')}.${live ? ` Direct votes (${live.version}) count the residents still in town: a proposal needs turnout and yes votes above ${n(live.turnoutShare)} and ${n(live.yesShare)} of them; its electorate is the snapshot of who was in town when it opened.` : ''}`,
     `ELECTIONS [governance_offices, governance_stand, governance_elect]: each seat's first election closes at simulation time ${o.foundedAt + o.policy.firstCloseAfterMs}, then at each term end; a seat without a holder (nobody stood, removal, death) elects ${n(o.policy.vacancyCloseAfterMs / day)} day later. Any living resident may stand and has one changeable ballot per seat; no quorum, most valid ballots wins, earlier candidacy breaks a tie; one seat per resident. A holder cannot pay themself. Residents reverse an act by a direct invalidate-decision naming the act (a standing setting returns; money paid is not returned) or vacate a seat by remove-officer.`,
     ...(bank
       ? [
@@ -350,8 +353,8 @@ function courts(world: WorldProjection): string[] {
     .filter((o) => o.actions.includes('set-courts'))
     .map((o) => o.id);
   return [
-    `COURTS [courts_cases, courts_read, courts_file, courts_answer, courts_rule] (${c.policy.version} terms revision ${c.terms.revision}): a party to an order, deposit or payment request files a case against the other party, paying a filing fee of ${n(t.filingFee)} to the treasury; one open case per record; at most ${t.docketCapacity} cases pending at once (a filing beyond is refused). The other party is told and may answer once. ${judge ? `The elected ${judge.id}` : 'The judge'} rules on a pending case they are not a party to: dismiss; divide what the order or deposit holds in escrow at that moment between the parties (held goods return to the seller); or order one party to pay the other at most ${n(t.maxOrderedPayment)}, paid from what the payer has, the rest recorded as shortfall and not owed. The ruling is executed at once and is a public office act; residents reverse it by a direct invalidate-decision naming the act (money moved is not returned) and can remove the judge. With no judge, cases wait; a case not ruled within ${n(t.pendingLimitMs / day)} days of filing lapses and its escrow follows its normal rules.`,
-    `COURT TERMS [governance_propose set-courts${setters?.length ? `; governance_act by ${setters.join(', ')}` : ''}]: filingFee ${n(b.filingFee.min)}-${n(b.filingFee.max)}, maxOrderedPayment ${n(b.maxOrderedPayment.min)}-${n(b.maxOrderedPayment.max)}, pendingLimitMs ${b.pendingLimitMs.min}-${b.pendingLimitMs.max}, docketCapacity ${b.docketCapacity.min}-${b.docketCapacity.max} (whole numbers for the last two); new terms apply to cases filed after them.`,
+    `COURTS [courts_cases, courts_read, courts_file, courts_answer, courts_rule] (${c.policy.version} terms revision ${c.terms.revision}): a party to an order, deposit or payment request files a case against the other party, paying a filing fee of ${y(t.filingFee)} to the treasury; one open case per record; at most ${t.docketCapacity} cases pending at once (a filing beyond is refused). The other party is told and may answer once. ${judge ? `The elected ${judge.id}` : 'The judge'} rules on a pending case they are not a party to: dismiss; divide what the order or deposit holds in escrow at that moment between the parties (held goods return to the seller); or order one party to pay the other at most ${y(t.maxOrderedPayment)}, paid from what the payer has, the rest recorded as shortfall and not owed. The ruling is executed at once and is a public office act; residents reverse it by a direct invalidate-decision naming the act (money moved is not returned) and can remove the judge. With no judge, cases wait; a case not ruled within ${n(t.pendingLimitMs / day)} days of filing lapses and its escrow follows its normal rules.`,
+    `COURT TERMS [governance_propose set-courts${setters?.length ? `; governance_act by ${setters.join(', ')}` : ''}]: filingFee ${y(b.filingFee.min)}-${y(b.filingFee.max)}, maxOrderedPayment ${y(b.maxOrderedPayment.min)}-${y(b.maxOrderedPayment.max)}, pendingLimitMs ${b.pendingLimitMs.min}-${b.pendingLimitMs.max}, docketCapacity ${b.docketCapacity.min}-${b.docketCapacity.max} (whole numbers for the last two); new terms apply to cases filed after them.`,
   ];
 }
 
@@ -361,7 +364,7 @@ function relief(world: WorldProjection): string[] {
   if (!r) return [];
   const t = r.current.terms;
   return [
-    `RELIEF [governance_status] (${r.policy.version} revision ${r.current.revision}): nothing feeds a body for free. Relief is a public setting residents enact (set-relief by direct procedure${world.publicGovernance?.authority.offices?.offices.some((o) => o.actions.includes('set-relief')) ? ' or the office that lists it' : ''}): at each daily boundary every living resident whose axis is below the threshold is paid the amount from the treasury, whole, in resident-ID order; what the treasury cannot pay lapses. Bounds: threshold 0-${n(r.policy.maxBelow)}, amount 0-${n(r.policy.maxAmount)} (0 is off). In force: ${publicReliefOn(t) ? `${t.axis} below ${n(t.below)} -> ${n(t.amount)} per day` : 'off'}.`,
+    `RELIEF [governance_status] (${r.policy.version} revision ${r.current.revision}): nothing feeds a body for free. Relief is a public setting residents enact (set-relief by direct procedure${world.publicGovernance?.authority.offices?.offices.some((o) => o.actions.includes('set-relief')) ? ' or the office that lists it' : ''}): at each daily boundary every living resident whose axis is below the threshold is paid the amount from the treasury, whole, in resident-ID order; what the treasury cannot pay lapses. Bounds: threshold 0-${n(r.policy.maxBelow)}, amount 0-${y(r.policy.maxAmount)} (0 is off). In force: ${publicReliefOn(t) ? `${t.axis} below ${n(t.below)} -> ${y(t.amount)} per day` : 'off'}.`,
   ];
 }
 
@@ -376,7 +379,7 @@ function transit(world: WorldProjection): string[] {
     o.actions.includes('set-transit'),
   );
   return [
-    `TRANSIT [transit_departures, transit_ride] (${s.policy.version} revision ${s.current.revision}): stops ${placeList(s.stops)}. ${t.headwayMinutes ? `Every ${n(t.headwayMinutes)} minutes from simulation time ${s.foundedAt} one departure leaves each stop with ${n(t.seats)} seats (first come, first served) and takes its riders straight to the stop each named in walking time / ${n(t.speedFactor)}.` : 'Service is suspended (headway 0): no departures.'} At a stop you pay the fare (${n(t.fare)}; held until departure, then the treasury's), wait for the first departure with a free seat among the next ${p.lookAheadDepartures} (refused if all are full) and ride; you can do nothing else until you arrive. Stop to stop, then walk. Each departure costs ${n(t.costPerDeparture)} to run (${n(departuresPerDay)} departures, ${n(operatingCostPerDay)} a day), paid when due from the ${p.budgetService} budget account, then the treasury; a departure they cannot pay is cancelled, its riders refunded. Terms are set by set-transit (direct procedure${mayor ? ' or the office that lists it' : ''}); booked rides keep their departure. Bounds: fare 0-${p.maxFare} whole; headway 0 or a multiple of ${n(p.gridMs / 60_000)} up to ${p.maxHeadwayMinutes} minutes; seats 1-${p.maxSeats}; speed ${n(p.minSpeedFactor)}-${n(p.maxSpeedFactor)} in steps of ${n(p.speedFactorStep)}; operating cost whole, at least ceil(seats x speed x ${n(p.costPerSeatSpeed)}) (now ${publicTransitCostFloor(t)}), at most ${p.maxCostPerDeparture}.`,
+    `TRANSIT [transit_departures, transit_ride] (${s.policy.version} revision ${s.current.revision}): stops ${placeList(s.stops)}. ${t.headwayMinutes ? `Every ${n(t.headwayMinutes)} minutes from simulation time ${s.foundedAt} one departure leaves each stop with ${n(t.seats)} seats (first come, first served) and takes its riders straight to the stop each named in walking time / ${n(t.speedFactor)}.` : 'Service is suspended (headway 0): no departures.'} At a stop you pay the fare (${y(t.fare)}; held until departure, then the treasury's), wait for the first departure with a free seat among the next ${p.lookAheadDepartures} (refused if all are full) and ride; you can do nothing else until you arrive. Stop to stop, then walk. Each departure costs ${y(t.costPerDeparture)} to run (${n(departuresPerDay)} departures, ${y(operatingCostPerDay)} a day), paid when due from the ${p.budgetService} budget account, then the treasury; a departure they cannot pay is cancelled, its riders refunded. Terms are set by set-transit (direct procedure${mayor ? ' or the office that lists it' : ''}); booked rides keep their departure. Bounds: fare 0-${y(p.maxFare)} in whole cents; headway 0 or a multiple of ${n(p.gridMs / 60_000)} up to ${p.maxHeadwayMinutes} minutes; seats 1-${p.maxSeats}; speed ${n(p.minSpeedFactor)}-${n(p.maxSpeedFactor)} in steps of ${n(p.speedFactorStep)}; operating cost in whole cents, at least ceil(seats x speed x ${y(p.costPerSeatSpeed)}) (now ${y(publicTransitCostFloor(t))}), at most ${y(p.maxCostPerDeparture)}.`,
   ];
 }
 
@@ -390,7 +393,7 @@ function services(world: WorldProjection): string[] {
     o.actions.includes('set-services'),
   );
   return [
-    `PUBLIC SERVICES [governance_status; city_observe {"view":"fiscal"}] (${p.version} revision ${s.current.revision}): each budget account pays the service it is named for, then the treasury pays. Tuition: the public share of a compulsory level is paid by the ${p.accounts.tuition} account, then the treasury, as far as they can now; the student pays the rest, and a course is refused only if the student cannot pay that. Care: ${n(c.feePerHour)} per hour of treatment; ${n(c.publicShare)} of it paid by the ${p.accounts.care} account, then the treasury; the patient pays the rest; at most ${n(c.capacityPerHour)} admissions per clock hour, then refused until the next hour. Infrastructure costs: the ${p.accounts.infrastructure} account, then the treasury.${s.provision ? ` Staffed posts (${s.provision.policy.version}): ${s.provision.policy.posts.map((post) => `${post.service} at ${post.placeKind} by ${post.occupations.join('/')} (${n(post.perStaff)} per staff member)`).join('; ')}. A resident at the service's place with a post on duty provides it there: the fee (less the public share for care, nothing for compulsory study) goes to the service's own account, and a post's wage is paid from that account as the work happens; ${s.provision.policy.treasuryBackstop ? 'the treasury tops up what it cannot pay' : 'the treasury is not used when it cannot pay (the unpaid time lapses, never owed)'}. Public posts exist only for those services.` : ''} Public wages (PUBLIC JOBS public-wage column) ${s.provision ? 'of a service post are paid from that service account as work happens; other public work is refused' : 'are paid from the treasury as the work happens, at each settlement; nothing is reserved; when the treasury cannot pay, the work ends there and the unpaid part lapses (never owed)'}. Wages and care terms are set by set-services (direct procedure${office ? ` or ${office.id}` : ''}); bounds: wage 0-${n(p.maxWagePerHour)} per hour each, fee 0-${n(p.maxCareFeePerHour)} per hour, share 0-1, admissions 0-${n(p.maxCareCapacityPerHour)} per hour.`,
+    `PUBLIC SERVICES [governance_status; city_observe {"view":"fiscal"}] (${p.version} revision ${s.current.revision}): each budget account pays the service it is named for, then the treasury pays. Tuition: the public share of a compulsory level is paid by the ${p.accounts.tuition} account, then the treasury, as far as they can now; the student pays the rest, and a course is refused only if the student cannot pay that. Care: ${y(c.feePerHour)} per hour of treatment; ${n(c.publicShare)} of it paid by the ${p.accounts.care} account, then the treasury; the patient pays the rest; at most ${n(c.capacityPerHour)} admissions per clock hour, then refused until the next hour. Infrastructure costs: the ${p.accounts.infrastructure} account, then the treasury.${s.provision ? ` Staffed posts (${s.provision.policy.version}): ${s.provision.policy.posts.map((post) => `${post.service} at ${post.placeKind} by ${post.occupations.join('/')} (${n(post.perStaff)} per staff member)`).join('; ')}. A resident at the service's place with a post on duty provides it there: the fee (less the public share for care, nothing for compulsory study) goes to the service's own account, and a post's wage is paid from that account as the work happens; ${s.provision.policy.treasuryBackstop ? 'the treasury tops up what it cannot pay' : 'the treasury is not used when it cannot pay (the unpaid time lapses, never owed)'}. Public posts exist only for those services.` : ''} Public wages (PUBLIC JOBS public-wage column) ${s.provision ? 'of a service post are paid from that service account as work happens; other public work is refused' : 'are paid from the treasury as the work happens, at each settlement; nothing is reserved; when the treasury cannot pay, the work ends there and the unpaid part lapses (never owed)'}. Wages and care terms are set by set-services (direct procedure${office ? ` or ${office.id}` : ''}); bounds: wage 0-${y(p.maxWagePerHour)} per hour each, fee 0-${y(p.maxCareFeePerHour)} per hour, share 0-1, admissions 0-${n(p.maxCareCapacityPerHour)} per hour.`,
   ];
 }
 
@@ -402,14 +405,14 @@ function logistics(world: WorldProjection): string[] {
   const b = s.policy.bounds;
   const tier = (name: 'standard' | 'express') => {
     const x = t[name];
-    return `${name}: ${n(x.baseFee)} + ${n(x.feePerMinute)}/min + ${n(x.feePerUnit)}/unit, transit x${n(x.speedFactor)}, ${x.dailyCapacityUnits ? `${n(x.dailyCapacityUnits)} units/day` : 'closed'}`;
+    return `${name}: ${y(x.baseFee)} + ${y(x.feePerMinute)}/min + ${y(x.feePerUnit)}/unit, transit x${n(x.speedFactor)}, ${x.dailyCapacityUnits ? `${n(x.dailyCapacityUnits)} units/day` : 'closed'}`;
   };
   const mayor = world.publicGovernance?.authority.offices?.offices.some((o) =>
     o.actions.includes('set-logistics'),
   );
   return [
     `LOGISTICS [parcels_quote, parcels_list; governance_status] (${s.policy.version} revision ${s.current.revision}): every place is a pickup point. Present and idle at one, you send goods you carry (or from a stock there you may withdraw from) to a named recipient at any pickup point; you pay fee = base + per-minute x uncongested travel minutes + per-unit x units to the treasury; transit = travel time x the tier factor (same place: at once). The goods are in custody until collected: the recipient collects there, idle, until the holding period ends; then the parcel goes back free, taking as long as it took, and waits at its origin for the sender. Each tier's daily capacity in units resets on the day grid from ${s.foundedAt}; a full tier refuses until then. An offer may have deliveryMode shipped (goods): the buyer names a pickup point in orders_create, the seller ships the paid order by parcel at the seller's cost, and collection is delivery (then confirm as usual); if the parcel goes back, either side may cancel and the payment returns.`,
-    `In force: ${tier('standard')}; ${tier('express')}; holding ${n(t.holdingMs / 3_600_000)} h. Set by set-logistics (direct procedure${mayor ? ' or the mayor' : ''}) for parcels sent afterwards. Bounds: base ${n(b.baseFee.min)}-${n(b.baseFee.max)}, per-minute ${n(b.feePerMinute.min)}-${n(b.feePerMinute.max)}, per-unit ${n(b.feePerUnit.min)}-${n(b.feePerUnit.max)}, factor ${n(b.speedFactor.min)}-${n(b.speedFactor.max)}, capacity ${n(b.dailyCapacityUnits.min)}-${n(b.dailyCapacityUnits.max)} units/day (0 closes a tier), holding ${n(b.holdingMs.min / 3_600_000)}-${n(b.holdingMs.max / 3_600_000)} h.`,
+    `In force: ${tier('standard')}; ${tier('express')}; holding ${n(t.holdingMs / 3_600_000)} h. Set by set-logistics (direct procedure${mayor ? ' or the mayor' : ''}) for parcels sent afterwards. Bounds: base ${y(b.baseFee.min)}-${y(b.baseFee.max)}, per-minute ${y(b.feePerMinute.min)}-${y(b.feePerMinute.max)}, per-unit ${y(b.feePerUnit.min)}-${y(b.feePerUnit.max)}, factor ${n(b.speedFactor.min)}-${n(b.speedFactor.max)}, capacity ${n(b.dailyCapacityUnits.min)}-${n(b.dailyCapacityUnits.max)} units/day (0 closes a tier), holding ${n(b.holdingMs.min / 3_600_000)}-${n(b.holdingMs.max / 3_600_000)} h.`,
   ];
 }
 

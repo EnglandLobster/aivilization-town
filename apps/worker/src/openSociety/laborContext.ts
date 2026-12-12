@@ -29,14 +29,14 @@ export function ownLaborContext(world: WorldProjection, actorId: string) {
           until: s.until,
           settledAt: s.settledAt,
           elapsedMs: s.elapsedMs,
-          earned: (claim?.earnedCents ?? 0) / 1e6,
-          paidGross: (claim?.paidCents ?? 0) / 1e6,
+          earned: claim?.earnedCents ?? 0,
+          paidGross: claim?.paidCents ?? 0,
           stopWith: 'town life stop-work',
         }
       : (activePublicLaborContext(world, actorId) ??
         activeProductiveLaborContext(world, actorId) ??
         null),
-    ownUnpaid: unpaidCents / 1e6,
+    ownUnpaid: unpaidCents,
     readWith: 'town city observe --view labor',
     rulesWith: 'town city observe --view rules --section labor',
     claimWith: 'town business claim-wage',

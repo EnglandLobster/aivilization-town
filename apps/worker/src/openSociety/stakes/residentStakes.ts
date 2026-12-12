@@ -1,3 +1,4 @@
+import { yuanForDisplay } from '@aivilization/economy';
 import type { OpenAgentStakesFeedPolicy } from '@aivilization/agent-runtime';
 import { allFollowableSpeech } from '../follow/followIndex';
 import { householdContext } from '../household/householdContext';
@@ -60,7 +61,8 @@ export type StakesFeed = {
 };
 
 const OPEN_ORDER = new Set(['completed', 'cancelled', 'refunded', 'settled']);
-const amount = (value: number) => String(Number(value.toFixed(2)));
+/** World money (cents) as yuan in a line a resident reads. */
+const amount = (cents: number) => String(Number(yuanForDisplay(cents).toFixed(2)));
 
 /** My stakes: the ledger lines and the party set, from committed state only. */
 export function residentStakes(
@@ -229,7 +231,7 @@ export function residentStakes(
     party(other);
     const what =
       o.content.kind === 'money'
-        ? `${amount(o.content.amountCents / 100)} 元`
+        ? `${amount(o.content.amountCents)} 元`
         : o.content.kind === 'goods'
           ? `${o.content.commodity} ×${o.content.quantity}`
           : `「${o.content.text}」`;

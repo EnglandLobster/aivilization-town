@@ -12,7 +12,7 @@ import type { WorkerDomainRuntimeFactoryInput } from './domainRuntimeRegistry';
 
 export const SOCIAL_PLANNING_POLICY_VERSION = 'contextual-social-planning-v1';
 
-const LOW_BALANCE_THRESHOLD = 50;
+const LOW_BALANCE_THRESHOLD = 5_000;
 const EDUCATION_GAP_NORMALIZATION = 100;
 const targetWeights = {
   relationshipHistory: 1,

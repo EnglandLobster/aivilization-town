@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import type {
   WorldDecisionContext,
   WorldDecisionOccupationRule,
@@ -144,7 +145,7 @@ export function createAutonomousLifeCourseCandidates(input: {
         affinityTags: ['work', 'job', 'career', 'apply', bestEligibleOccupation.occupationName],
         planningDomains: ['work'],
         score: scores.occupationApplication + bestEligibleOccupation.jobTier,
-        rationale: `The occupation is currently eligible and pays ${readWage(bestEligibleOccupation)}, compared with the current wage ${currentWage}.`,
+        rationale: `The occupation is currently eligible and pays ${formatYuan(readWage(bestEligibleOccupation))} yuan, compared with the current wage ${formatYuan(currentWage)} yuan.`,
       }),
     );
   }
@@ -178,7 +179,7 @@ export function createAutonomousLifeCourseCandidates(input: {
       missingInventory: residentialUpgrade.missingInventory,
       preservedBalance: residentialUpgrade.currencyCost,
       score: scores.progressionAcquisition + residentialUpgrade.targetResidentialTier,
-      rationaleSuffix: `while preserving ${residentialUpgrade.currencyCost} currency for the residential upgrade`,
+      rationaleSuffix: `while preserving ${formatYuan(residentialUpgrade.currencyCost)} yuan for the residential upgrade`,
       context: input.worldDecisionContext,
     });
     if (acquisition !== undefined) {
@@ -194,7 +195,8 @@ export function createAutonomousLifeCourseCandidates(input: {
       idPrefix: `occupation-prerequisite:${occupationBlockedOnlyByPrerequisite.occupationName}`,
       missingInventory: { [occupationBlockedOnlyByPrerequisite.prerequisiteCommodity]: 1 },
       preservedBalance:
-        rules.educationOpportunityCost?.minimumBalanceReserve ?? Math.max(20, currentWage * 0.1),
+        rules.educationOpportunityCost?.minimumBalanceReserve ??
+        Math.max(2_000, Math.round(currentWage * 0.1)),
       score: scores.progressionAcquisition + occupationBlockedOnlyByPrerequisite.jobTier,
       rationaleSuffix: `to qualify for ${occupationBlockedOnlyByPrerequisite.occupationName}`,
       context: input.worldDecisionContext,
@@ -222,7 +224,7 @@ export function createAutonomousLifeCourseCandidates(input: {
         affinityTags: ['study', 'education', 'learn', `education-target-${educationTarget}`],
         planningDomains: ['study'],
         score: scores.educationInvestment + Math.min(5, educationTarget / 100),
-        rationale: `The nearest reachable progression threshold is ${educationTarget}; a ${educationOpportunityCost.studyDurationSeconds}-second study action adds at most ${educationOpportunityCost.expectedEducationGain} education and costs ${educationOpportunityCost.totalCurrencyOpportunityCost} including foregone income while preserving the configured balance reserve.`,
+        rationale: `The nearest reachable progression threshold is ${educationTarget}; a ${educationOpportunityCost.studyDurationSeconds}-second study action adds at most ${educationOpportunityCost.expectedEducationGain} education and costs ${formatYuan(educationOpportunityCost.totalCurrencyOpportunityCost)} yuan including foregone income while preserving the configured balance reserve.`,
       }),
     );
   }
@@ -291,8 +293,9 @@ export function createAutonomousLifeCourseCandidates(input: {
         statement: `Sell one ${sale.commodity} through the town market to realize production income.`,
         affinityTags: ['trade', 'market', 'sell', sale.commodity],
         planningDomains: ['trade'],
-        score: scores.inventorySale + Math.min(5, sale.spotPrice / 100),
-        rationale: `The Agent can sell ${sale.quantity} ${sale.commodity} above a reserved quantity of ${sale.reservedQuantity}; its current spot price is ${sale.spotPrice}.`,
+        // The spot price in yuan (cents / 100) scores the sale, as it did before money-cents-v1.
+        score: scores.inventorySale + Math.min(5, sale.spotPrice / 10_000),
+        rationale: `The Agent can sell ${sale.quantity} ${sale.commodity} above a reserved quantity of ${sale.reservedQuantity}; its current spot price is ${formatYuan(sale.spotPrice)} yuan.`,
       }),
     );
   }
@@ -429,7 +432,7 @@ function createAcquisitionCandidate(input: {
     affinityTags: ['trade', 'market', 'buy', commodity, 'progression'],
     planningDomains: ['trade'],
     score: input.score,
-    rationale: `The Agent is missing ${missingQuantity} ${commodity}; the estimated purchase reserve is ${estimatedTradeCost} ${input.rationaleSuffix}.`,
+    rationale: `The Agent is missing ${missingQuantity} ${commodity}; the estimated purchase reserve is ${formatYuan(estimatedTradeCost)} yuan ${input.rationaleSuffix}.`,
   });
 }
 

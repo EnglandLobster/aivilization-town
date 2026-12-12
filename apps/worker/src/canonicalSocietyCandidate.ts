@@ -5,6 +5,7 @@ import {
   type CanonicalRequestHistory,
 } from './canonicalRequestHistory';
 import { DEFAULT_OPEN_AGENT_POLICY } from '@aivilization/agent-runtime';
+import { MONEY_UNIT } from '@aivilization/economy';
 import { DEFAULT_INFORMATION_POLICY } from '@aivilization/information';
 import { COGNITION_POLICY_VERSION } from '@aivilization/memory';
 import type { CanonicalMemoryContinuation } from './canonicalMemoryContinuation';
@@ -95,6 +96,8 @@ export function createCanonicalSocietyCandidate(input: {
     ),
     provenance: {
       mode: 'canonical-migration-candidate',
+      // money-cents-v1: the canonical world it continues keeps whole cents.
+      money: MONEY_UNIT,
       worldPolicyAdapter: input.policies.version,
       information: DEFAULT_INFORMATION_POLICY.version,
       cognition: COGNITION_POLICY_VERSION,

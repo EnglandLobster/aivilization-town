@@ -1,4 +1,4 @@
-import { getSpotPrice } from '@aivilization/economy';
+import { formatYuan, getSpotPrice } from '@aivilization/economy';
 import { resolveAgentRegion, resolveMarketPool, type WorldProjection } from '@aivilization/world';
 import type { OpenSocietyState } from '../types';
 import { sortedResidentIds } from '../interrupts/sortedResidents';
@@ -123,7 +123,7 @@ export const selfConditionInterruptSource: InterruptSource = {
           signal: {
             key: `self-condition:${routine.id}:${routine.spec.crosses}:day-${day ?? 'unknown'}`,
             detectedAt: at,
-            summary: `${routine.spec.commodity} is ${price}, at or ${routine.spec.crosses} your line ${routine.spec.value} for a ${routine.spec.side} decision. The routine only reports the crossing; it does not trade.`,
+            summary: `${routine.spec.commodity} is ${formatYuan(price)}, at or ${routine.spec.crosses} your line ${formatYuan(routine.spec.value)} for a ${routine.spec.side} decision. The routine only reports the crossing; it does not trade.`,
             sourceIds: [routine.id],
           },
         });
@@ -148,7 +148,7 @@ function routineSummary(spec: RoutineSpec): string {
     case 'watch':
       return `watch ${spec.commodity} ${spec.crosses} ${spec.value} for a ${spec.side} decision`;
     case 'buy':
-      return `keep ${spec.commodity}: below ${spec.whenBelow}, buy up to ${spec.upTo} at no more than ${spec.maxUnitPrice} a unit${spec.orSamePlace ? ', or another counter of it at the same place' : ''}`;
+      return `keep ${spec.commodity}: below ${spec.whenBelow}, buy up to ${spec.upTo} at no more than ${formatYuan(spec.maxUnitPrice)} a unit${spec.orSamePlace ? ', or another counter of it at the same place' : ''}`;
     case 'open-shop':
       return 'open the shop (reserved extension)';
   }

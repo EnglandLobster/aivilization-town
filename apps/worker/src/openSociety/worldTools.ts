@@ -315,12 +315,12 @@ function personalEventPayload(event: WorldEvent, ownerId: string): unknown {
           id: session.id,
           status: session.status,
           source: session.terms.sourceKind,
-          earned: session.earnedCents / 1e6,
-          paidGross: session.paidCents / 1e6,
+          earned: session.earnedCents,
+          paidGross: session.paidCents,
           ...(session.endReason === 'public-funds-exhausted'
             ? {
                 endReason: session.endReason,
-                lapsed: (session.lapsedCents ?? 0) / 1e6,
+                lapsed: session.lapsedCents ?? 0,
                 rule: 'public money could not pay the elapsed wage: the work ended here; the unpaid part lapsed and is not owed',
               }
             : {}),

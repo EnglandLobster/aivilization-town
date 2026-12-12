@@ -1,10 +1,11 @@
 /**
  * `human-units-v1` (gen2): the one boundary port where residents read and write money, rates,
- * durations and times. Inside, every domain keeps its own unit (world balances in yuan, the
- * agreements context and W4 banking in integer cents, rates in basis points, times and durations in
- * simulated milliseconds); a resident sees and writes 元 with two decimals, %, hours and days, and
- * "第 N 天 HH:MM". Nothing else converts units for residents.
+ * durations and times. Inside, every domain keeps its own unit (money in whole cents everywhere,
+ * `money-cents-v1`; rates in basis points, times and durations in simulated milliseconds); a
+ * resident sees and writes 元 with two decimals, %, hours and days, and "第 N 天 HH:MM". The money
+ * parameters of the typed tools are read in 元 for every town by `residentMoney.ts`.
  */
+import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock, parseTownClock } from '@aivilization/society';
 
 const YUAN = /^\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块|yuan|CNY)?\s*$/iu;
@@ -22,16 +23,11 @@ export function readCents(value: unknown): number | undefined {
   return Number.isSafeInteger(cents) && Math.abs(cents - yuan * 100) < 1e-6 ? cents : undefined;
 }
 
-/** World amounts are yuan; agreement amounts are cents. */
-export const yuanOfCents = (cents: number): number => cents / 100;
-export const centsOfYuan = (yuan: number): number => Math.round(yuan * 100);
-
-/** "500 元", "12.50 元" (the definition's currency name, 元 by default). */
+/** "500 元", "12.50 元" from cents (the definition's currency name, 元 by default). */
 export function yuanText(cents: number, currency = '元'): string {
-  const whole = cents % 100 === 0;
-  return `${whole ? String(cents / 100) : (cents / 100).toFixed(2)} ${currency}`;
+  const yuan = yuanForDisplay(cents);
+  return `${cents % 100 === 0 ? String(yuan) : yuan.toFixed(2)} ${currency}`;
 }
-export const amountText = (yuan: number, currency = '元') => yuanText(centsOfYuan(yuan), currency);
 
 /** "1.5%" from basis points. */
 export function percentText(bps: number): string {

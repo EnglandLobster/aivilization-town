@@ -11,7 +11,9 @@ import {
   type WorldCommandPolicies,
   type WorldProjection,
 } from '@aivilization/world';
+import { yuanForDisplay } from '@aivilization/economy';
 import { ToolRefusal, pageItems } from './arguments';
+import { isResidentMoneyPath } from './units/residentMoney';
 
 const READ_ACTS = 5;
 const TALLY_PREVIEW = 10;
@@ -136,11 +138,16 @@ export function officeStepAdvice(
   }
   const h = changesAt === undefined ? 0 : Math.floor((changesAt - at) / 3_600_000),
     m = changesAt === undefined ? 0 : Math.floor(((changesAt - at) % 3_600_000) / 60_000);
+  // money-cents-v1: a money setting is explained in the 元 its holder writes.
+  const money = isResidentMoneyPath(field) ? (cents: number) => yuanForDisplay(cents) : undefined;
   return {
     field,
-    measuredFrom,
+    measuredFrom: money && measuredFrom !== null ? money(measuredFrom) : measuredFrom,
     maxStep: checks.maxParameterStep,
-    allowedNow,
+    allowedNow:
+      money && allowedNow !== null
+        ? { min: money(allowedNow.min), max: money(allowedNow.max) }
+        : allowedNow,
     ...(changesAt === undefined
       ? {}
       : { baselineChangesAt: changesAt, baselineChangesIn: `${h}h ${m}m` }),

@@ -1,3 +1,4 @@
+import { yuanForDisplay } from '@aivilization/economy';
 import { formatTownClock } from '@aivilization/society';
 import { STAKES_VERSION } from '@aivilization/world';
 import { residentIdentity } from '../residentIdentity';
@@ -48,7 +49,6 @@ export type StakesLedger = {
 };
 
 const DAY_MS = 86_400_000;
-const round = (value: number) => Math.round(value * 100) / 100;
 
 export function stakesFor(
   state: OpenSocietyState,
@@ -76,7 +76,7 @@ export function stakesFor(
     const entry: StakesDebt = {
       contractId: o.id,
       counterparty: party(mine ? o.creditorId : o.debtorId),
-      outstanding: round(o.content.amountCents / 100),
+      outstanding: o.content.amountCents,
       dueAt: o.dueAt,
       overdue: o.status === 'defaulted' || o.dueAt < now,
       ...(label === undefined ? {} : { label }),
@@ -117,7 +117,7 @@ export function stakesFor(
     earnings: {
       ...(reference === undefined ? {} : { referenceMonthly: reference.monthlyIncome }),
       lastDays,
-      amount: round(earningsWithin(state.gen2, actorId, now, lastDays * DAY_MS)),
+      amount: Math.round(earningsWithin(state.gen2, actorId, now, lastDays * DAY_MS)),
     },
   };
 }
@@ -145,7 +145,8 @@ export function stakesLines(
   limit = 6,
 ): readonly string[] {
   const when = (at: number) => formatTownClock(at, dayLengthMs).label;
-  const yuan = (amount: number) => `${amount.toLocaleString('en-US')} 元`;
+  // The ledger holds cents (money-cents-v1); a line reads in yuan.
+  const yuan = (cents: number) => `${yuanForDisplay(cents).toLocaleString('en-US')} 元`;
   const debt = (entry: StakesDebt, owe: boolean) => {
     const who = `${entry.counterparty.name}（${entry.counterparty.id}）`;
     const what = entry.label === undefined ? '' : `（${entry.label}）`;

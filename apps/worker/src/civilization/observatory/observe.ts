@@ -209,8 +209,8 @@ function observeTown(townId: string, root: string): TownRead {
       commits: commits.length,
       population: context.population,
       m0Cents: {
-        initial: Math.round(context.initialMoneySupply * 100),
-        final: Math.round(context.finalMoneySupply * 100),
+        initial: context.initialMoneySupply,
+        final: context.finalMoneySupply,
       },
       untranslated: stream.untranslated.total,
       unattributed: context.unattributed.length,

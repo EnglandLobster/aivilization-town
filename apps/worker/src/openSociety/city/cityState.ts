@@ -150,7 +150,7 @@ export function periodReceipts(
     for (const [accountId, cell] of Object.entries(family.receipts[dayKey(day)] ?? {})) {
       const prior = out[accountId] ?? { sum: 0, count: 0 };
       out[accountId] = {
-        sum: Math.round((prior.sum + cell.sum) * 100) / 100,
+        sum: prior.sum + cell.sum,
         count: prior.count + cell.count,
       };
     }
@@ -238,7 +238,7 @@ function flowsOf(transaction: AccountingTransaction): readonly {
       const toSector = statisticsSectorOf(credit.entry.account.sector);
       if (fromSector !== undefined && toSector !== undefined && amount > 1e-9)
         out.push({
-          amount: Math.round(amount * 100) / 100,
+          amount: Math.round(amount),
           from: { sector: fromSector, accountId: debit.entry.account.accountId },
           to: { sector: toSector, accountId: credit.entry.account.accountId },
         });
@@ -285,7 +285,7 @@ export function applyCityLedgerStateEvent(
       if (flow.to.sector !== 'rest-of-world') {
         const cell = receipts[flow.to.accountId] ?? { sum: 0, count: 0 };
         receipts[flow.to.accountId] = {
-          sum: Math.round((cell.sum + flow.amount) * 100) / 100,
+          sum: cell.sum + flow.amount,
           count: cell.count + 1,
         };
       }

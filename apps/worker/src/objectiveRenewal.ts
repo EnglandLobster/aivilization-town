@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import {
   compileStrategicObjectiveToBranchPlan,
   normalizeStrategicPlanCompilerOutput,
@@ -619,7 +620,7 @@ function scoreObjectiveCandidates(
 
   const incomeBalanceTarget =
     educationOpportunityCost === undefined
-      ? 50
+      ? 5_000
       : educationOpportunityCost.directCurrencyCost +
         educationOpportunityCost.minimumBalanceReserve;
   const incomePressureScore =
@@ -777,7 +778,7 @@ function createEndogenousEnterpriseObjectiveCandidates(
       affinityTags: ['enterprise', 'trade', 'market', 'sell', listedInventory.commodity],
       planningDomains: ['trade'],
       score: ENTERPRISE_SALE_SCORE,
-      rationale: `The enterprise owns market-listed ${listedInventory.commodity} inventory at spot price ${listedInventory.price}.`,
+      rationale: `The enterprise owns market-listed ${listedInventory.commodity} inventory at spot price ${formatYuan(listedInventory.price)} yuan.`,
       shortTermMemoryContextIds: [],
       profileEntryKeys: [],
       profileEvidenceRecordIds: [],
@@ -1164,11 +1165,11 @@ function createEducationOpportunityCostRationale(
 ): string {
   return [
     'Education is below the growth threshold.',
-    `The next study action costs ${opportunityCost.directCurrencyCost} currency directly`,
-    `and foregoes ${opportunityCost.foregoneLaborIncome} currency of current labor income.`,
+    `The next study action costs ${formatYuan(opportunityCost.directCurrencyCost)} yuan directly`,
+    `and foregoes ${formatYuan(opportunityCost.foregoneLaborIncome)} yuan of current labor income.`,
     opportunityCost.preservesMinimumBalanceReserve
-      ? `The post-study balance preserves the ${opportunityCost.minimumBalanceReserve} currency reserve.`
-      : `The post-study balance does not preserve the ${opportunityCost.minimumBalanceReserve} currency reserve.`,
+      ? `The post-study balance preserves the ${formatYuan(opportunityCost.minimumBalanceReserve)} yuan reserve.`
+      : `The post-study balance does not preserve the ${formatYuan(opportunityCost.minimumBalanceReserve)} yuan reserve.`,
   ].join(' ');
 }
 

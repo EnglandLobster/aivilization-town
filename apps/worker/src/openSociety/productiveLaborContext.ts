@@ -34,8 +34,8 @@ export function activeProductiveLaborContext(w: WorldProjection, actorId: string
     until: c.until,
     settledAt: claim.settledAt,
     elapsedMs: claim.elapsedMs,
-    earned: claim.earnedCents / 1e6,
-    paidGross: claim.paidCents / 1e6,
+    earned: claim.earnedCents,
+    paidGross: claim.paidCents,
     stopWith: `town production leave --id ${c.productionId} --expected-revision ${job.revision}`,
   };
 }

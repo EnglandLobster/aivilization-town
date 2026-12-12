@@ -29,8 +29,9 @@ const BANKING_KEYS = new Set([
 ]);
 const FISCAL_KEYS = new Set(['tax-collection-v1', 'district-administration-v1']);
 
+/** World money (cents, `money-cents-v1`); the web shows it in yuan. */
 const cents = (value: number | undefined): number | null =>
-  value === undefined ? null : Math.round(value) / 100;
+  value === undefined ? null : Math.round(value);
 const round = (value: number, digits = 6) => Math.round(value * 10 ** digits) / 10 ** digits;
 const isW4 = (fact: ObservationFactV6): fact is ObservationW4Fact =>
   typeof (fact as { kind?: unknown }).kind === 'string' &&
@@ -114,7 +115,7 @@ export function buildW4FiscalPanel(input: {
   const budgets = new Map<string, number>();
   for (const fact of input.facts) {
     if (!isW4(fact)) continue;
-    const amount = fact.amount ?? (fact.amountCents === undefined ? 0 : fact.amountCents / 100);
+    const amount = fact.amount ?? fact.amountCents ?? 0;
     // A withheld tax is collected revenue as much as a paid one (block Ⅱ's `TaxPaid` collections).
     if (
       fact.kind === 'tax' &&

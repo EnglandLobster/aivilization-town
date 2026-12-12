@@ -72,8 +72,9 @@ const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() === value && value.length > 0;
 const isPositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
+/** A price or amount of money: whole cents (`money-cents-v1`), zero allowed. */
 const isAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isWhole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
@@ -486,7 +487,8 @@ function migrantBrief(context: FeatureOperationContext): FeatureOperationOutcome
   const rents: Record<string, number[]> = {};
   for (const fact of Object.values(city.rents ?? {}))
     (rents[fact.districtId] ??= []).push(
-      Math.round((fact.monthlyRent / fact.floorAreaM2) * 100) / 100,
+      // Shown in yuan per m² (rents are recorded in cents).
+      Math.round(fact.monthlyRent / fact.floorAreaM2) / 100,
     );
   return read({
     ...(candidate === undefined ? {} : { candidate }),
@@ -537,7 +539,7 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
   const visitorId = p['visitorId'];
   const employerId = p['employerId'];
   const wagePerDay = p['wagePerDay'];
-  if (!isName(visitorId) || !isName(employerId) || !isPositive(wagePerDay))
+  if (!isName(visitorId) || !isName(employerId) || !isWhole(wagePerDay))
     return refuse('migrant:hire-payload');
   if (context.actorId !== visitorId && context.actorId !== employerId)
     return refuse('migrant:not-a-party');
@@ -597,7 +599,7 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
     !isName(visitorId) ||
     !isName(landlordId) ||
     !isName(placeId) ||
-    !isPositive(monthlyRent) ||
+    !isWhole(monthlyRent) ||
     !isPositive(floorAreaM2)
   )
     return refuse('migrant:rent-payload');
@@ -630,7 +632,7 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
 
 function migrantRemit(context: FeatureOperationContext): FeatureOperationOutcome {
   const amount = context.payload['amount'];
-  if (!isPositive(amount)) return refuse('migrant:remit-payload');
+  if (!isWhole(amount)) return refuse('migrant:remit-payload');
   const plan = planMigrantRemittance({
     projection: context.state.world,
     visitorId: context.actorId,

@@ -50,7 +50,7 @@ export function moodSocialByAgent(
     let householdOwed = 0;
     for (const o of obligations) {
       if (o.debtorId !== actorId || o.content.kind !== 'money') continue;
-      const outstanding = o.content.amountCents / 100;
+      const outstanding = o.content.amountCents;
       const pressing = o.dueAt - now <= rules.dueHorizonMs;
       const late = o.status === 'defaulted';
       if (!pressing && !late) continue;

@@ -108,7 +108,7 @@ function countyG2Definition(
 }
 export const INTERDEPENDENT_ECONOMY = {
   /** Per settlement (a district of town-districts-v1). */
-  treasury: 3_000,
+  treasury: 300_000,
   outsideMarket: 'raw-materials-only',
 } as const;
 /** Everything a current town has. Optional features need a reviewed change here, never implicit enabling. */

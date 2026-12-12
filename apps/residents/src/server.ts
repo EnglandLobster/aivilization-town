@@ -11,12 +11,6 @@ import {
 import { HttpRequestError, httpErrorBody, httpStatusOf } from './httpErrors';
 import { createServer as createHttpsServer } from 'node:https';
 import { resolveResidentListener, type ResidentListenerOptions } from './residentListener';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import {
-  ResidentPartitionExecution,
-  type ResidentPartitionConfiguration,
-} from './partitionExecution';
 import {
   createServer,
   type IncomingMessage,
@@ -83,7 +77,6 @@ export async function startResidentServer(
   port = 0,
   options: ResidentListenerOptions & {
     readonly ownsScheduling?: boolean;
-    readonly partitions?: ResidentPartitionConfiguration;
     /**
      * Track C integration: its money-flow and brain-layer read modules. Absent, the observer
      * document carries the honest fallback; wiring them is one assignment at this composition
@@ -98,20 +91,6 @@ export async function startResidentServer(
   } = {},
 ) {
   const listener = resolveResidentListener(options);
-  if (!options.partitions && existsSync(join(runtime.journal.rootDir, 'partition-bindings.json')))
-    throw Error('partition-configuration-required');
-  const partitions = options.partitions
-    ? new ResidentPartitionExecution(runtime, options.partitions)
-    : undefined;
-  if (options.partitions) {
-    const tokens = [
-      credentials.admin,
-      ...(credentials.observer === undefined ? [] : [credentials.observer]),
-      ...Object.values(credentials.residents),
-      ...options.partitions.partitions.map((p) => p.token),
-    ];
-    if (new Set(tokens).size !== tokens.length) throw Error('partition-credential-collision');
-  }
   let observation: TownObserver | undefined;
   const observerProvidersUsed =
     options.observerProviders?.moneyFlowProvider === undefined ||
@@ -180,16 +159,12 @@ export async function startResidentServer(
       }
       const bearer = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
       const admin = equal(bearer, credentials.admin);
-      const partition = partitions?.partition(bearer);
-      const actor = partitions ? partitions.actor(bearer) : credentials.actor(bearer);
+      const actor = credentials.actor(bearer);
       const observer = credentials.observer !== undefined && equal(bearer, credentials.observer);
       if (isObserverPath(url.pathname)) {
         if (!observer) {
-          respond(response, admin || actor !== undefined || partition !== undefined ? 403 : 401, {
-            error:
-              admin || actor !== undefined || partition !== undefined
-                ? 'observer-required'
-                : 'unauthorized',
+          respond(response, admin || actor !== undefined ? 403 : 401, {
+            error: admin || actor !== undefined ? 'observer-required' : 'unauthorized',
           });
           return;
         }
@@ -213,56 +188,9 @@ export async function startResidentServer(
         respond(response, 403, { error: 'observer-scope' });
         return;
       }
-      if (!admin && actor === undefined && partition === undefined) {
+      if (!admin && actor === undefined) {
         respond(response, 401, { error: 'unauthorized' });
         return;
-      }
-      if (url.pathname.startsWith('/partition/')) {
-        if (!partitions || !partition) {
-          respond(response, 403, { error: 'partition-required' });
-          return;
-        }
-        if (request.method === 'GET' && url.pathname === '/partition/identity') {
-          respond(response, 200, partitions.identity(partition));
-          return;
-        }
-        if (request.method === 'POST' && url.pathname === '/partition/claim') {
-          const value = await body(request);
-          if (Object.keys(value).some((k) => !['claimId', 'authorityId'].includes(k)))
-            throw Error('unknown-request-field');
-          respond(
-            response,
-            200,
-            partitions.claim(
-              partition,
-              string(value.claimId),
-              value.authorityId === undefined ? undefined : string(value.authorityId),
-            ),
-          );
-          return;
-        }
-        if (request.method === 'POST' && url.pathname === '/partition/finish') {
-          const value = await body(request);
-          if (
-            Object.keys(value).some(
-              (k) => !['token', 'summary', 'status', 'sessionId', 'handBack'].includes(k),
-            ) ||
-            !['completed', 'provider-error'].includes(string(value.status)) ||
-            (value.handBack !== undefined && value.handBack !== false)
-          )
-            throw Error('invalid-partition-finish');
-          respond(
-            response,
-            200,
-            partitions.finish(partition, string(value.token), {
-              summary: string(value.summary),
-              status: value.status as 'completed' | 'provider-error',
-              ...(value.sessionId === undefined ? {} : { sessionId: string(value.sessionId) }),
-              ...(value.handBack === false ? { handBack: false as const } : {}),
-            }),
-          );
-          return;
-        }
       }
       if (url.pathname.startsWith('/admin/')) {
         if (!admin) {
@@ -343,7 +271,7 @@ export async function startResidentServer(
         // it is refused, so a refresh cannot stall their calls; the result is reused until the
         // town changes.
         if (request.method === 'GET' && url.pathname === '/admin/report') {
-          if ((options.ownsScheduling || partitions) && activeTurns(runtime) > 0) {
+          if (options.ownsScheduling && activeTurns(runtime) > 0) {
             respond(response, 409, {
               error: 'full-report-while-residents-run',
               use: ['/admin/summary', '/admin/commits', '/admin/residents/<id>'],
@@ -357,7 +285,7 @@ export async function startResidentServer(
         }
         if (request.method === 'POST') {
           if (
-            (options.ownsScheduling || partitions) &&
+            options.ownsScheduling &&
             ['/admin/start', '/admin/finish', '/admin/advance'].includes(url.pathname)
           ) {
             respond(response, 409, { error: 'daemon-owns-scheduling' });
@@ -398,8 +326,6 @@ export async function startResidentServer(
         }
         if (request.method === 'POST' && url.pathname === '/invoke') {
           const value = await body(request);
-          if (partitions && partitions.actor(bearer) !== actor)
-            throw Error('expired-partition-grant');
           if (Object.keys(value).some((key) => !['name', 'arguments', 'requestId'].includes(key)))
             throw new Error('unknown-request-field');
           respond(

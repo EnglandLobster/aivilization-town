@@ -3,14 +3,20 @@ import { isResidentPresent } from '@aivilization/world';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
 import { sameInstantOrderOf } from './scheduleOrder';
+import { heldAtPlace, placesHeld, windowHorizon } from './scheduling/wakeWindow';
 
 /**
- * The one scheduling decision every runner shares (`run`, the daemon, partition execution): who
+ * The one scheduling decision every runner shares (`run`, the daemon, a civilization's towns): who
  * acts next, or how far the clock moves first. A runner may plan while some of its own turns are
- * still running (a rolling pool) by naming them as `inFlight`: they are not due again, and the
- * clock does not move until they have finished (`busy`). So everyone who acts at an instant
- * decides on the world at that instant, and the clock moves only when nobody is running and
- * nobody is due.
+ * still running (a rolling pool) by naming them as `inFlight`: they are not due again. Without a
+ * wake window the clock does not move until they have finished (`busy`): everyone who acts at an
+ * instant decides on the world at that instant, and the clock moves only when nobody is running
+ * and nobody is due (the barrier schedule).
+ *
+ * With `wake-window-v1` (`scheduling/wakeWindow.ts`) the clock may move while wakes run, to an
+ * instant at most the lookahead past the start of the oldest running wake, and with `holdAtPlace`
+ * a resident due at a place where an earlier wake still runs waits for it. Residents due at one instant are ordered
+ * by the town's same-instant ordering port (`scheduleOrder.ts`, `schedule-order-v1`).
  *
  * With `resident-wake-grid-v1`, opportunities start only at multiples of the quantum. A resident
  * whose wake falls between grid instants is due at the next one, and when nobody is due the clock
@@ -26,7 +32,10 @@ export type ResidentRoundPlan =
   /** `actorIds`: at most `limit` of the `due` residents, longest-waiting first. */
   | { readonly kind: 'round'; readonly actorIds: readonly string[]; readonly due: number }
   | { readonly kind: 'advance'; readonly deltaMs: number }
-  /** Nobody else is due and turns named in flight are still running: wait for one to finish. */
+  /**
+   * Nobody else may start and turns named in flight are still running: wait for one to finish
+   * (without a wake window, or when the next instant is beyond its horizon).
+   */
   | { readonly kind: 'busy' }
   /** Nothing will ever wake anyone: no resident in the world, reminder or activity ahead. */
   | { readonly kind: 'idle' };
@@ -76,10 +85,15 @@ export function planResidentRound(
   limit: number,
   inFlight: ReadonlySet<string> = NONE,
 ): ResidentRoundPlan {
-  const due = dueResidents(state, policy, inFlight);
+  const window = policy.wakeWindow;
+  let due = dueResidents(state, policy, inFlight);
+  if (window?.holdAtPlace === true && inFlight.size > 0 && due.length > 0) {
+    const held = placesHeld(state, inFlight);
+    if (held.size > 0) due = due.filter((actorId) => !heldAtPlace(state, actorId, held));
+  }
   if (due.length > 0) return { kind: 'round', actorIds: due.slice(0, limit), due: due.length };
-  // The clock barrier: time never moves under a running turn.
-  if (inFlight.size > 0) return { kind: 'busy' };
+  // The clock barrier: without a window, time never moves under a running turn.
+  if (inFlight.size > 0 && window === undefined) return { kind: 'busy' };
   const now = state.world.clock.now;
   const quantum = policy.wakeGrid?.quantumMs;
   const align = (at: number) => (quantum === undefined ? at : Math.ceil(at / quantum) * quantum);
@@ -109,6 +123,13 @@ export function planResidentRound(
     if (!reminder.done) consider(align(reminder.at));
   for (const activity of Object.values(state.world.activityTimeByAgent))
     consider(align(activity.availableAt));
+  if (window !== undefined && inFlight.size > 0) {
+    // Running wakes keep the town from going idle, and the clock moves only within the window.
+    const horizon = windowHorizon(state, window, inFlight)!;
+    return next === Infinity || next > horizon
+      ? { kind: 'busy' }
+      : { kind: 'advance', deltaMs: next - now };
+  }
   return next === Infinity
     ? { kind: 'idle' }
     : { kind: 'advance', deltaMs: Math.min(MAX_ADVANCE_MS, next - now) };
@@ -120,6 +141,9 @@ export function postRoundAdvanceMs(policy: OpenAgentPolicy): number | undefined 
     ? Math.min(policy.opportunityCadenceMs ?? 1000, MAX_ADVANCE_MS)
     : undefined;
 }
+
+// The scheduling context's runner side: how the gateway ranks a wake and the window's horizon.
+export { wakeClassOf, windowHorizon } from './scheduling/wakeWindow';
 
 // heterogeneous-brain-v1: the runner's side of the tiers (RFC W4 §4 AC3). The resident runner
 // reaches `brainTier/` only through these re-exports: it routes a wake's model and reads the

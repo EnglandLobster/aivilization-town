@@ -126,8 +126,6 @@ async function main() {
   )
     throw Error('listener-options-require-serve');
   if (!!values['tls-key'] !== !!values['tls-cert']) throw Error('tls-key-and-cert-required');
-  if (values['partition-config'] && command !== 'serve')
-    throw Error('partition-config-requires-serve');
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
     throw new Error('out-option-requires-vitality-diagnostics-scorecard-fork-or-lab');

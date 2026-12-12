@@ -6,6 +6,7 @@ import {
   type ChatCompletionUsage,
   type ChatMessage,
   type ChatTool,
+  type ModelAdmission,
 } from '@aivilization/llm';
 import { toolCallRecordSource } from '@aivilization/worker';
 import { holdsAnswer, type HeldCall } from './conversationRecords';
@@ -157,10 +158,12 @@ type WakeInput = {
   readonly actorId: string;
   readonly signal: AbortSignal;
   /**
-   * Wall-clock time (ms since the epoch, on `now`) past which no new step starts: a step that
-   * completes after it closes the wake as the step limit does. A step in progress runs on.
+   * True once the wake's soft deadline has passed: a step that completes after it closes the wake
+   * as the step limit does. A step in progress runs on. Undefined: no soft deadline.
    */
-  readonly softDeadlineAt: number | undefined;
+  readonly softDeadlinePassed: (() => boolean) | undefined;
+  /** The wake's class and admission clock at the model gateway (`model-gateway-v1`). */
+  readonly admission?: ModelAdmission;
   readonly now: () => number;
   readonly maxSteps: number;
   readonly compactTokens: number;
@@ -324,6 +327,7 @@ export async function runResidentAgentWake(
         tools: offered,
         ...(toolChoice ? { toolChoice } : {}),
         signal: input.signal,
+        ...(input.admission === undefined ? {} : { admission: input.admission }),
         ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
       });
     } catch (failure) {
@@ -458,7 +462,7 @@ export async function runResidentAgentWake(
       } else if (stop === 'budget-exhausted' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
         messages.push({ role: 'user', content: wakeEnded(closing) });
-      } else if (input.softDeadlineAt !== undefined && input.now() >= input.softDeadlineAt) {
+      } else if (input.softDeadlinePassed?.() === true) {
         closing = 'time-limit';
         messages.push({ role: 'user', content: wakeEnded(closing) });
       }

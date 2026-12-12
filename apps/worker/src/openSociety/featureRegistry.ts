@@ -606,6 +606,7 @@ export const G2_FEATURE_KEYS = [
   'loan-due-settlement-v1',
   'stakes-v1',
   'resident-mood-v3',
+  'wake-window-v1',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -639,6 +640,8 @@ export const G2_FEATURE_REGISTRY = [
   g2('loan-due-settlement-v1', 'gen2.loanDues', []),
   g2('stakes-v1', 'gen2.stakes', []),
   g2('resident-mood-v3', 'gen2.mood', []),
+  // The scheduler only: when the clock may move and who starts first, never what anyone may do.
+  g2('wake-window-v1', 'gen2.scheduling', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

@@ -1,5 +1,5 @@
 import type { OpenAiCompatibleFetch } from './openAiCompatibleProvider';
-import type { RequestLimiter } from './requestLimiter';
+import type { GatewayLease, ModelAdmission, ModelGateway } from './modelGateway';
 
 /**
  * A provider-agnostic client for OpenAI-compatible `/chat/completions` with function tools: one
@@ -43,6 +43,8 @@ export type ChatCompletionRequest = {
    * without it.
    */
   readonly sessionId?: string;
+  /** Its class and admission clock at the client's gateway (default: a scheduled request). */
+  readonly admission?: ModelAdmission;
 };
 export type ChatCompletionUsage = {
   readonly promptTokens: number;
@@ -79,19 +81,40 @@ export type ChatCompletionClientConfig = {
   readonly timeoutMs?: number;
   /** Header that carries a request's `sessionId`, e.g. `x-opencode-session` (default: none). */
   readonly sessionHeader?: string;
+  /**
+   * A top-level body field that carries the request's `sessionId` too (default: none), for a
+   * server that keeps a conversation on one slot by a body hint (prefix-cache affinity).
+   */
+  readonly sessionField?: string;
+  /**
+   * Fields every request body carries besides the client's own, for a provider's options such as
+   * `{"chat_template_kwargs": {"enable_thinking": false}}`. The client's fields win on a clash.
+   */
+  readonly extraBody?: Readonly<Record<string, unknown>>;
+  /**
+   * Backpressure: an answer of 429 or 503 with a stated retry delay (a full queue) is waited out
+   * and retried without using an attempt, for at most this long per completion in total (default
+   * 600,000 ms); the wait is told to the request's admission as waiting, so a wake's budget does
+   * not count it. Past it, the answer counts as an ordinary failure.
+   */
+  readonly maxBackpressureMs?: number;
+  /** Told each time a full queue is waited out (an endpoint router steers new wakes away). */
+  readonly onBackpressure?: (retryAfterMs: number) => void;
   /** Uniform in [0, 1) for retry jitter (default `Math.random`; tests inject it). */
   readonly random?: () => number;
   /** Waits between attempts, rejecting when `signal` aborts (default: a timer; tests inject it). */
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /**
-   * Limits requests per minute and in flight across every caller of this client (default: no
-   * limit). Each attempt, a retry included, waits for its turn; the per-request timeout starts
-   * once it has one.
+   * The slot pool every caller of this client shares (default: none, nothing waits). Each
+   * attempt, a retry included, waits for a slot by the request's admission class; the per-request
+   * timeout starts once it has one. With hedging on, an attempt still running past the gateway's
+   * latency quantile is sent once more on a free slot and the first good answer is kept.
    */
-  readonly limiter?: RequestLimiter;
+  readonly gateway?: ModelGateway;
 };
 /** Longest wait between two attempts, whatever the provider asks. */
 const MAX_RETRY_DELAY_MS = 60_000;
+const DEFAULT_MAX_BACKPRESSURE_MS = 600_000;
 export class ChatCompletionError extends Error {
   constructor(
     message: string,
@@ -226,16 +249,31 @@ export function createChatCompletionClient(
   return {
     url,
     complete: async (request) => {
-      const body = JSON.stringify(requestBody(request));
-      for (let attempt = 1; ; attempt++) {
-        request.signal?.throwIfAborted();
-        let failure: ChatCompletionError;
-        let retryAfterMs: number | undefined;
-        let release: (() => void) | undefined;
+      const body = JSON.stringify({
+        ...config.extraBody,
+        ...(config.sessionField === undefined || request.sessionId === undefined
+          ? {}
+          : { [config.sessionField]: request.sessionId }),
+        ...requestBody(request),
+      });
+      type Sent =
+        | { readonly ok: true; readonly result: Omit<ChatCompletionResult, 'attempts'> }
+        | {
+            readonly ok: false;
+            readonly failure: ChatCompletionError;
+            readonly retryAfterMs?: number;
+            /** 429 or 503 with a stated delay: the server's queue is full, nothing is wrong. */
+            readonly backpressure?: true;
+          };
+      // One send on a held slot. The lease is released with what the provider's answer says of
+      // its load; a send aborted by the caller or by a winning hedge tells the gateway nothing.
+      const send = async (lease: GatewayLease | undefined, abort: AbortSignal): Promise<Sent> => {
+        const startedAt = Date.now();
+        let overloaded = false;
+        let settled = false;
         try {
-          release = await config.limiter?.acquire(request.signal);
           const signals = [
-            ...(request.signal ? [request.signal] : []),
+            abort,
             ...(config.timeoutMs === undefined ? [] : [AbortSignal.timeout(config.timeoutMs)]),
           ];
           const response = await fetchImplementation(url, {
@@ -245,45 +283,132 @@ export function createChatCompletionClient(
                 ? headers
                 : { ...headers, [sessionHeader]: request.sessionId },
             body,
-            ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }),
+            signal: AbortSignal.any(signals),
           });
           if (response.ok) {
             const text = await response.text();
+            settled = true;
             try {
               return {
-                ...parseResponse(JSON.parse(text) as unknown, request.model),
-                attempts: attempt,
+                ok: true,
+                result: parseResponse(JSON.parse(text) as unknown, request.model),
               };
             } catch (error) {
-              failure = new ChatCompletionError(
-                `unreadable chat completion: ${error instanceof Error ? error.message : 'invalid'}`,
-                true,
-                response.status,
-              );
+              return {
+                ok: false,
+                failure: new ChatCompletionError(
+                  `unreadable chat completion: ${error instanceof Error ? error.message : 'invalid'}`,
+                  true,
+                  response.status,
+                ),
+              };
             }
-          } else {
-            const answer = await response.text().catch(() => '');
-            const text = redact(answer.slice(0, 500));
-            const status = response.status;
-            const overflow = isContextOverflowAnswer(status, answer.slice(0, 4000));
-            failure = new ChatCompletionError(
+          }
+          const answer = await response.text().catch(() => '');
+          settled = true;
+          const text = redact(answer.slice(0, 500));
+          const status = response.status;
+          overloaded = status === 429 || status === 503;
+          const overflow = isContextOverflowAnswer(status, answer.slice(0, 4000));
+          const retryAfterMs = statedRetryDelayMs(response.headers);
+          return {
+            ok: false,
+            failure: new ChatCompletionError(
               `chat completion failed with HTTP ${status}${text ? `: ${text}` : ''}`,
               !overflow && retryableAnswer(status, response.headers),
               status,
               1,
               overflow,
-            );
-            retryAfterMs = statedRetryDelayMs(response.headers);
-          }
+            ),
+            ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+            ...(overloaded && retryAfterMs !== undefined ? { backpressure: true as const } : {}),
+          };
         } catch (error) {
           // The caller's own abort ends the request; it is not a provider failure to retry.
           if (request.signal?.aborted) throw error;
-          failure = new ChatCompletionError(
-            `chat completion request failed: ${redact(error instanceof Error ? error.message : String(error))}`,
-            true,
-          );
+          settled = !abort.aborted;
+          return {
+            ok: false,
+            failure: new ChatCompletionError(
+              `chat completion request failed: ${redact(error instanceof Error ? error.message : String(error))}`,
+              true,
+            ),
+          };
         } finally {
-          release?.();
+          lease?.release(settled ? { latencyMs: Date.now() - startedAt, overloaded } : undefined);
+        }
+      };
+      // One attempt: the send, and with hedging a second send once it has run past the quantile;
+      // the first good answer wins and the other is aborted.
+      const attemptOnce = async (): Promise<Sent> => {
+        const gateway = config.gateway;
+        const lease = await gateway?.acquire(request.admission, request.signal);
+        const controllers: AbortController[] = [];
+        const start = (held: GatewayLease | undefined) => {
+          const controller = new AbortController();
+          controllers.push(controller);
+          return send(
+            held,
+            request.signal
+              ? AbortSignal.any([request.signal, controller.signal])
+              : controller.signal,
+          );
+        };
+        const primary = start(lease);
+        const hedgeAfter = gateway?.hedgeAfterMs();
+        if (gateway === undefined || hedgeAfter === undefined) return primary;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const due = new Promise<'hedge'>((resolve) => {
+          timer = setTimeout(() => resolve('hedge'), hedgeAfter);
+        });
+        try {
+          const first = await Promise.race([primary, due]);
+          if (first !== 'hedge') return first;
+          const extra = gateway.tryAcquireHedge();
+          if (extra === undefined) return await primary;
+          const sends = [primary, start(extra)];
+          const winner = await new Promise<Sent>((resolve, reject) => {
+            let pending = sends.length;
+            const failed: Sent[] = [];
+            sends.forEach((sent, index) => {
+              void sent.then((outcome) => {
+                if (outcome.ok) return resolve(outcome);
+                failed[index] = outcome;
+                if (--pending === 0) resolve(failed[0]!);
+              }, reject);
+            });
+          });
+          return winner;
+        } finally {
+          clearTimeout(timer);
+          for (const controller of controllers) controller.abort('hedge-settled');
+        }
+      };
+      let backpressureMs = 0;
+      for (let attempt = 1; ; attempt++) {
+        request.signal?.throwIfAborted();
+        const sent = await attemptOnce();
+        if (sent.ok) return { ...sent.result, attempts: attempt };
+        const { failure, retryAfterMs } = sent;
+        if (
+          sent.backpressure &&
+          failure.retryable &&
+          retryAfterMs !== undefined &&
+          backpressureMs < (config.maxBackpressureMs ?? DEFAULT_MAX_BACKPRESSURE_MS)
+        ) {
+          // A full queue is not a failure: wait as told (stretched by up to 25% so clients told
+          // together do not return together), off the wake's budget, and ask again.
+          const wait = Math.min(retryAfterMs * (1 + 0.25 * random()), MAX_RETRY_DELAY_MS);
+          backpressureMs += wait;
+          config.onBackpressure?.(retryAfterMs);
+          request.admission?.waiting?.(true);
+          try {
+            await sleep(wait, request.signal);
+          } finally {
+            request.admission?.waiting?.(false);
+          }
+          attempt--;
+          continue;
         }
         if (!failure.retryable || attempt >= maxAttempts)
           throw new ChatCompletionError(

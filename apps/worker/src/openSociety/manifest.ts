@@ -180,6 +180,7 @@ import {
   BANK_DISTRIBUTION_POLICY_VERSION,
   BODY_INPUT_TOLERANCE_V2,
   type SCALE_ENGINE_V3_POLICY_VERSION,
+  WAKE_WINDOW_POLICY_VERSION,
 } from '@aivilization/agent-runtime';
 import {
   GROUP_CONTROL_POLICY,
@@ -188,7 +189,12 @@ import {
   DOCUMENT_METADATA_POLICY,
 } from '@aivilization/information';
 import { COGNITION_POLICY_VERSION, CONTINUOUS_COGNITION_VERSION } from '@aivilization/memory';
-import type { TownDefinition, WorldCommandPolicies, WorldProjection } from '@aivilization/world';
+import type {
+  Gen2SchedulingTerms,
+  TownDefinition,
+  WorldCommandPolicies,
+  WorldProjection,
+} from '@aivilization/world';
 import { createAivilizationWorldCommandPolicies } from '../aivilizationWorldPolicies';
 import {
   JOURNAL_GROUP_COMMIT_VERSION,
@@ -1299,6 +1305,11 @@ export function createOpenSocietyManifest(input: {
     policy: { ...w5Policy, ...(bodyPolicy ? { body: bodyPolicy } : {}) },
   });
   world = foundCivWorldSlices(world, definition, enabledW5Features);
+  // gen2 scheduling (wake-window-v1): a founding policy from the definition's terms only.
+  const schedulingPolicy = gen2SchedulingPolicy(
+    definition.gen2?.scheduling,
+    input.wakeGrid === true,
+  );
   const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
   // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
   const routinesPolicy =
@@ -1447,6 +1458,7 @@ export function createOpenSocietyManifest(input: {
       // promotion (AC5) rides on it, so a town founded without interrupts runs untiered.
       ...(brainTiers === undefined || interruptsPolicy === undefined ? {} : { brainTiers }),
       ...w5Policy,
+      ...schedulingPolicy,
     },
     ...(rhythm ? { rhythm, initialization } : {}),
     informationPolicy: DEFAULT_INFORMATION_POLICY,
@@ -2059,3 +2071,24 @@ import { ORDER_SETTLEMENT_POLICY } from '@aivilization/commerce';
 import { TOWN_COURTS_CHECKED_VERSION, type OfficeChecks } from '@aivilization/governance';
 import { PUBLIC_TRANSIT_DEMAND_VERSION } from '@aivilization/society';
 import { TOWN_SAFEGUARD_TERMS } from './townSafeguardTerms';
+
+/**
+ * The founding policy of gen2 scheduling (`wake-window-v1`) from the
+ * definition's `gen2.scheduling` terms; nothing without them, so a gen1 town keeps the barrier
+ * schedule. The window needs the wake grid; `assertOpenAgentPolicy` checks the spans against it.
+ */
+function gen2SchedulingPolicy(
+  terms: Gen2SchedulingTerms | undefined,
+  wakeGrid: boolean,
+): Pick<OpenAgentPolicy, 'wakeWindow'> {
+  if (terms === undefined) return {};
+  if (!wakeGrid) throw new Error('wake-window-requires-wake-grid');
+  return {
+    wakeWindow: {
+      version: WAKE_WINDOW_POLICY_VERSION,
+      lookaheadMs: terms.wakeWindow.lookaheadMs,
+      holdAtPlace: terms.wakeWindow.holdAtPlace,
+      openingSpreadMs: terms.wakeWindow.openingSpreadMs,
+    },
+  };
+}

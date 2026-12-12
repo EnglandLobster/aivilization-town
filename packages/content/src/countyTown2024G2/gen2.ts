@@ -131,4 +131,10 @@ export const GEN2_CLAUSES: Gen2Terms = {
   // eight it overheard; twelve ledger lines and twelve feed items. Repository choices.
   overhearing: { version: 'overhearing-v1', maxOverhearers: 6, maxShown: 8 },
   stakesFeed: { version: 'stakes-feed-v1', maxLines: 12, maxItems: 12 },
+  // wake-window-v1: the clock runs at most 30 simulated minutes past the oldest running wake; at
+  // one place wakes keep time order; first wakes spread over the opening hour (scheduler bench,
+  // SOCIETY_STATUS §29).
+  scheduling: {
+    wakeWindow: { lookaheadMs: 30 * 60_000, holdAtPlace: true, openingSpreadMs: 60 * 60_000 },
+  },
 };

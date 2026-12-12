@@ -34,8 +34,6 @@ describe('operator command registry', () => {
         'intervene',
         'lab',
         'metrics',
-        'partition-daemon',
-        'partition-run',
         'recover-journal',
         'register-construction-site',
         'replicate',

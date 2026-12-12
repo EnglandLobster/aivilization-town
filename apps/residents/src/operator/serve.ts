@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { resolveResidentListener } from '../residentListener';
-import type { ResidentPartitionConfiguration } from '../partitionExecution';
 import { startResidentServer } from '../server';
 import { integer, print, type OperatorCommand } from './command';
 import { listenerOptions } from './listener';
@@ -11,7 +9,7 @@ import { openOperatorRuntime } from './runtime';
 export const serveCommand: OperatorCommand = {
   name: 'serve',
   help: [
-    '  serve   --root DIR --port 4320 [--partition-config FILE] [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)',
+    '  serve   --root DIR --port 4320 [--host HOST --advertise-host NAME --tls-key FILE --tls-cert FILE] (observer and authenticated API)',
   ],
   async run({ root, values }) {
     const options = listenerOptions(values);
@@ -24,16 +22,7 @@ export const serveCommand: OperatorCommand = {
         runtime,
         credentials,
         integer(values.port, 0, 65535),
-        {
-          ...options,
-          ...(values['partition-config']
-            ? {
-                partitions: JSON.parse(
-                  readFileSync(resolve(values['partition-config']), 'utf8'),
-                ) as ResidentPartitionConfiguration,
-              }
-            : {}),
-        },
+        options,
       );
       print({
         observer: server.url,

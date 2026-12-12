@@ -241,7 +241,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           invoke: options.invoke,
           actorId: input.actorId,
           signal: input.signal,
-          softDeadlineAt: input.softDeadlineAt,
+          softDeadlinePassed:
+            input.budget === undefined ? undefined : () => input.budget!.softPassed(),
+          ...(input.budget === undefined ? {} : { admission: input.budget }),
           now,
           maxSteps,
           // The budget is held by `fit`; no conversation is compacted or closed for its size.
@@ -391,9 +393,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           mode: options.task === undefined ? 'free' : 'verification',
           startedAt: new Date(started).toISOString(),
           elapsedMs: now() - started,
-          ...(input.softDeadlineAt === undefined
+          ...(input.budget === undefined
             ? {}
-            : { softDeadlineAt: new Date(input.softDeadlineAt).toISOString() }),
+            : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
           status,
           end,
           ...(error === undefined ? {} : { error }),

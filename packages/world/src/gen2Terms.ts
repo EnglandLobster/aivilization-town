@@ -19,8 +19,12 @@
  *   awake at the place; a whisper only by the named. Inert in a town without face-to-face talk.
  * - `stakesFeed` (`stakes-feed-v1`, track ②): the public facts about one's stake parties since one's
  *   last wake reach one's context, newest first and capped; parties by objective relation only.
- * - `scheduling` (track ①: wake-window-v1): owned by that track, kept an opaque record here until
- *   it lands its typed clause in this file.
+ * - `scheduling` (`wake-window-v1`, the scheduling context): the clock may move while wakes run,
+ *   at most `lookaheadMs` past the start of the oldest one still running; with `holdAtPlace` a
+ *   resident due at a place where an earlier wake still runs waits for it; the first wakes are
+ *   spread over `openingSpreadMs` after the opening by the town's seed; the same-instant order
+ *   is `schedule-order-v1`'s. Spans are whole multiples of the town's wake grid (checked at
+ *   founding). Without the clause the town keeps the barrier schedule.
  * - Track ④ (the experiment substrate):
  *   - `opening` (`county-opening-v1`): which opening transcript founds the town (the county opening
  *     or the 40-resident fishbowl), with its size and seed: the id stays, so a reader of the
@@ -128,6 +132,15 @@ export type HabitTerms = {
   readonly maxNearbyWalkMinutes: number;
 };
 
+/** `wake-window-v1` founding terms (see the module comment). */
+export type Gen2SchedulingTerms = {
+  readonly wakeWindow: {
+    readonly lookaheadMs: number;
+    readonly holdAtPlace: boolean;
+    readonly openingSpreadMs: number;
+  };
+};
+
 /** The money name residents read is the definition's `currencyUnit`; this clause adds the port. */
 export type HumanUnitsTerms = {
   readonly version: 'human-units-v1';
@@ -230,8 +243,7 @@ export type Gen2Terms = {
   readonly units?: HumanUnitsTerms;
   readonly overhearing?: OverhearingTerms;
   readonly stakesFeed?: StakesFeedTerms;
-  /** Track ① (wake-window-v1); typed and validated when it lands. */
-  readonly scheduling?: Readonly<Record<string, unknown>>;
+  readonly scheduling?: Gen2SchedulingTerms;
   readonly opening?: CountyOpeningTerms;
   readonly circumstances?: OpeningCircumstancesTerms;
   readonly loanDues?: { readonly version: typeof LOAN_DUE_SETTLEMENT_VERSION };
@@ -382,8 +394,21 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (s.version !== 'stakes-feed-v1') throw new Error('stakes-feed:version');
     if (!smallCount(s.maxLines) || !smallCount(s.maxItems)) throw new Error('stakes-feed:counts');
   }
-  if (terms.scheduling !== undefined && !isRecord(terms.scheduling))
-    throw new Error('scheduling:shape');
+  const sc = terms.scheduling;
+  if (sc !== undefined) {
+    const window = sc.wakeWindow;
+    if (!isRecord(sc) || !isRecord(window)) throw new Error('scheduling:wake-window');
+    const DAY_MS = 86_400_000;
+    if (!positiveInteger(window.lookaheadMs) || window.lookaheadMs > DAY_MS)
+      throw new Error('scheduling:lookahead');
+    if (typeof window.holdAtPlace !== 'boolean') throw new Error('scheduling:hold-at-place');
+    if (
+      !Number.isSafeInteger(window.openingSpreadMs) ||
+      window.openingSpreadMs < 0 ||
+      window.openingSpreadMs > DAY_MS
+    )
+      throw new Error('scheduling:opening-spread');
+  }
   const o = terms.opening;
   if (o !== undefined) {
     if (!isRecord(o) || o.version !== COUNTY_OPENING_VERSION) throw new Error('opening:version');

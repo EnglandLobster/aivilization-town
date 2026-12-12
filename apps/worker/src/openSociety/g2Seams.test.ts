@@ -70,9 +70,17 @@ describe('generation-2 seam', () => {
     );
     const fishbowl = createTownManifest({ profile: 'county-g2', count: 40 });
     expect(fishbowl.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
+    // gen2.scheduling founds the wake window; a gen1 town keeps the barrier schedule.
+    expect(g2.policy.wakeWindow).toEqual({
+      version: 'wake-window-v1',
+      lookaheadMs: 1_800_000,
+      holdAtPlace: true,
+      openingSpreadMs: 3_600_000,
+    });
     expect(g2.townDefinition?.id).toBe('county-town-2024-g2');
     const v3 = createTownManifest({ profile: 'county-v3', count: 150 });
     expect('enabledG2Features' in v3).toBe(false);
+    expect(v3.policy.wakeWindow).toBeUndefined();
   });
 
   test('feature.invoke is frozen: gen2 adds no operation and its replaced entries are gone', () => {

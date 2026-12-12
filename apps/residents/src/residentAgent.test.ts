@@ -38,6 +38,7 @@ import { RESIDENT_AGENT_TOOLS } from './residentAgentTools';
 import { runResidentAgentWake } from './residentAgentWake';
 import { startResidentServer } from './server';
 import type { TownConnection } from './townConnection';
+import { WakeBudget } from './wakeBudget';
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -148,14 +149,14 @@ function driverWith(
     signal = new AbortController().signal,
     maxCalls = 40,
     contextExtra: Record<string, unknown> = {},
-    softDeadlineAt?: number,
+    budget?: WakeBudget,
   ) =>
     driver().run({
       actorId: 'r1',
       turnId: `turn-${++turns}`,
       context: context(maxCalls, contextExtra),
       signal,
-      ...(softDeadlineAt === undefined ? {} : { softDeadlineAt }),
+      ...(budget === undefined ? {} : { budget }),
       invoke: () => Promise.reject(new Error('the agent driver uses the town API, not invoke')),
     });
   const trace = (turn = 1) =>
@@ -1515,7 +1516,10 @@ test('a step that ends past the soft deadline closes the wake with a handoff; th
     },
     { now: () => clock },
   );
-  const result = await t.run(undefined, 40, {}, 1_100_000);
+  // 80% of 125 s: the soft deadline falls at 1,100,000 on this clock.
+  const budget = new WakeBudget({ timeoutMs: 125_000, wakeClass: 'scheduled', now: () => clock });
+  const result = await t.run(undefined, 40, {}, budget);
+  budget.close();
   expect(result.status).toBe('completed');
   // The first step ends before the deadline, the second after it: one closing completion.
   expect(t.provider.requests.map((r) => r.toolChoice)).toEqual([undefined, undefined, 'none']);
@@ -1540,7 +1544,9 @@ test('a step that ends past the soft deadline closes the wake with a handoff; th
   expect(last(next)).not.toContain('NOTE:');
   // Without a deadline, or before it, nothing closes early.
   const free = driverWith([say(null, [observe]), say('好。')], undefined, { now: () => 5 });
-  await free.run(undefined, 40, {}, 10);
+  const roomy = new WakeBudget({ timeoutMs: 180_000, wakeClass: 'scheduled', now: () => 5 });
+  await free.run(undefined, 40, {}, roomy);
+  roomy.close();
   expect(free.trace()).toMatchObject({ end: 'reply' });
 });
 
@@ -1595,7 +1601,7 @@ test('a step that cannot be saved (a full disk) is thrown, not reported as a pro
       invoke: town().invoke,
       actorId: 'r1',
       signal: new AbortController().signal,
-      softDeadlineAt: undefined,
+      softDeadlinePassed: undefined,
       now: Date.now,
       maxSteps: 40,
       compactTokens: 160_000,
@@ -1621,7 +1627,7 @@ test('a step that cannot be saved (a full disk) is thrown, not reported as a pro
         invoke: town().invoke,
         actorId: 'r1',
         signal: new AbortController().signal,
-        softDeadlineAt: undefined,
+        softDeadlinePassed: undefined,
         now: Date.now,
         maxSteps: 40,
         compactTokens: 160_000,

@@ -166,11 +166,12 @@ describe('chat completions client', () => {
       },
     );
     const result = await instance.complete(request);
-    expect(result.attempts).toBe(5);
+    // A 429 with a stated delay is a full queue, waited out without using an attempt.
+    expect(result.attempts).toBe(4);
     expect(result.message.content).toBe('ok');
     expect(calls).toHaveLength(5);
-    // The stated 0 s; then 200, 400 and 800 ms backoff, each drawn from its upper half.
-    expect(waits).toEqual([0, 150, 200, 799.6]);
+    // The stated 0 s; then 100, 200 and 400 ms backoff, each drawn from its upper half.
+    expect(waits).toEqual([0, 75, 100, 399.8]);
   });
 
   test('retry-after-ms wins over retry-after; a stated delay is stretched, never shortened; 60 s at most', async () => {
@@ -194,8 +195,9 @@ describe('chat completions client', () => {
       },
     );
     await instance.complete(request);
-    // Unreadable stated delays fall back to the backoff of the fourth attempt (8 s × 0.7).
-    expect(waits).toEqual([275, 2200, 60_000, 5600]);
+    // Stated delays are full queues and use no attempt; unreadable ones fall back to the backoff
+    // of the first attempt (1 s × 0.7).
+    expect(waits).toEqual([275, 2200, 60_000, 700]);
   });
 
   test('x-should-retry overrides the status: false stops a 5xx, true retries a 4xx', async () => {

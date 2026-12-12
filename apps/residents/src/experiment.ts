@@ -1,13 +1,6 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import {
@@ -17,14 +10,29 @@ import {
   type OpenSocietyManifest,
 } from '@aivilization/worker';
 import { RESIDENT_AGENT_PROMPT_VERSION } from './residentAgentPrompt';
-import { describeResidentDriver, resolveResidentDriver } from './residentDriver';
-import { MAX_RESIDENT_CONCURRENCY } from './opportunityRunner';
+import {
+  describeResidentDriver,
+  residentDriverDirectory,
+  resolveResidentDriver,
+  type ResidentDriverConfig,
+} from './residentDriver';
+import {
+  DEFAULT_PROVIDER_OUTAGE_POLICY,
+  MAX_RESIDENT_CONCURRENCY,
+  runResidentOpportunities,
+} from './opportunityRunner';
+import { brainRoutedDriverFactory } from './brainRouting';
+import { residentReport } from './report';
+import { startResidentServer } from './server';
+import { openOperatorRuntime } from './operator/runtime';
 
 /**
- * A free-run experiment: arms (towns) that run in parallel with the same model and settings until
- * each reaches a target number of acted opportunities. Settings that change what is being
- * compared are pinned into each town on the first run; only the target and the outage limit may
- * change later (to extend a run). Every start records which engine build ran.
+ * A free-run experiment: arms (towns, or seeds of one town) that run at once in this process with
+ * the same model and settings until each reaches a target number of acted opportunities. All arms
+ * share the process's model gateway, one slot pool (`AIVILIZATION_LLM_MAX_CONCURRENCY`), so a pool
+ * a single small town cannot fill is filled by the arms together. Settings that change what is
+ * being compared are pinned into each town on the first run; only the target and the outage limit
+ * may change later (to extend a run). Every start records which engine build ran.
  */
 const EXPERIMENT_VERSION = 'open-society-experiment-v1';
 /**
@@ -177,7 +185,7 @@ function prepareExperiment(definition: ExperimentDefinition, cli: string) {
     driver: describeResidentDriver(driver),
   };
   let wakeGrid: string | undefined;
-  return definition.arms.map((arm) => {
+  const prepared = definition.arms.map((arm) => {
     const root = resolve(arm.root);
     if (!existsSync(join(root, 'manifest.json'))) {
       const init = spawnSync(
@@ -208,8 +216,13 @@ function prepareExperiment(definition: ExperimentDefinition, cli: string) {
       manifest.initialization !== arm.initialization
     )
       throw new Error(`experiment-arm-town-mismatch:${arm.name}`);
-    // Arms scheduled on different wake grids are not comparable (see planResidentRound).
-    const grid = JSON.stringify(manifest.policy.wakeGrid ?? null);
+    // Arms scheduled differently (wake grid, wake window, same-instant order) are not comparable
+    // (see planResidentRound).
+    const grid = JSON.stringify([
+      manifest.policy.wakeGrid ?? null,
+      manifest.policy.wakeWindow ?? null,
+      manifest.policy.scheduleOrder ?? null,
+    ]);
     if ((wakeGrid ??= grid) !== grid)
       throw new Error(`experiment-arm-wake-grid-mismatch:${arm.name}`);
     const pinPath = join(root, 'experiment.json');
@@ -219,64 +232,98 @@ function prepareExperiment(definition: ExperimentDefinition, cli: string) {
       throw new Error(`experiment-arm-settings-changed:${arm.name}`);
     return { arm, root, engine };
   });
+  return { driver, arms: prepared };
 }
 
-/** Run every prepared arm in parallel to the target; resolves with each arm's exit code. */
+/**
+ * Run every prepared arm at once, in this process, to the target; resolves with each arm's exit
+ * code (0, or 1 after a provider failure or an error). Each arm writes its run's JSON lines to
+ * `run.log` and its report to `report.json` in its own directory; `onLine` hears when each starts
+ * and finishes.
+ */
 export async function runExperiment(
   definition: ExperimentDefinition,
   cli: string,
   onLine: (line: unknown) => void,
+  signal?: AbortSignal,
 ): Promise<{ readonly arm: string; readonly exitCode: number | null }[]> {
-  const arms = prepareExperiment(definition, cli);
+  const { driver, arms } = prepareExperiment(definition, cli);
   return Promise.all(
-    arms.map(
-      ({ arm, root, engine }) =>
-        new Promise<{ readonly arm: string; readonly exitCode: number | null }>((done) => {
-          appendFileSync(
-            join(root, 'experiment-runs.jsonl'),
-            `${JSON.stringify({
-              startedAt: new Date().toISOString(),
-              experiment: definition.name,
-              targetOpportunities: definition.targetOpportunities,
-              maxOutageMinutes: definition.maxOutageMinutes,
-              engine,
-            })}\n`,
-            { mode: 0o600 },
-          );
-          const log = openSync(join(root, 'run.log'), 'a', 0o600);
-          const child = spawn(
-            process.execPath,
-            [
-              cli,
-              'run',
-              '--root',
-              root,
-              '--mode',
-              'free',
-              '--driver',
-              definition.driver ?? 'agent',
-              '--model',
-              definition.model,
-              ...(definition.endpoint === undefined ? [] : ['--endpoint', definition.endpoint]),
-              '--target-opportunities',
-              String(definition.targetOpportunities),
-              '--concurrency',
-              String(definition.concurrency),
-              '--timeout',
-              String(definition.timeoutMs),
-              '--max-outage-minutes',
-              String(definition.maxOutageMinutes),
-              ...(definition.opencode === undefined ? [] : ['--opencode', definition.opencode]),
-            ],
-            { stdio: ['ignore', log, log] },
-          );
-          onLine({ arm: arm.name, root, status: 'started', pid: child.pid });
-          child.on('exit', (exitCode) => {
-            closeSync(log);
-            onLine({ arm: arm.name, status: 'finished', exitCode });
-            done({ arm: arm.name, exitCode });
-          });
-        }),
-    ),
+    arms.map(async ({ arm, root, engine }) => {
+      appendFileSync(
+        join(root, 'experiment-runs.jsonl'),
+        `${JSON.stringify({
+          startedAt: new Date().toISOString(),
+          experiment: definition.name,
+          targetOpportunities: definition.targetOpportunities,
+          maxOutageMinutes: definition.maxOutageMinutes,
+          engine,
+        })}\n`,
+        { mode: 0o600 },
+      );
+      onLine({ arm: arm.name, root, status: 'started' });
+      const exitCode = await runArm(definition, driver, root, signal).catch((error: unknown) => {
+        appendFileSync(
+          join(root, 'run.log'),
+          `${JSON.stringify({ status: 'failed', error: error instanceof Error ? error.message : String(error) })}\n`,
+          { mode: 0o600 },
+        );
+        return 1;
+      });
+      onLine({ arm: arm.name, status: 'finished', exitCode });
+      return { arm: arm.name, exitCode };
+    }),
   );
+}
+
+/** One arm in free mode to the experiment's target; the exit code `run` would end with. */
+async function runArm(
+  definition: ExperimentDefinition,
+  driver: ResidentDriverConfig,
+  root: string,
+  signal: AbortSignal | undefined,
+): Promise<number> {
+  const log = (line: unknown) =>
+    appendFileSync(join(root, 'run.log'), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  const { runtime, credentials } = openOperatorRuntime(root);
+  try {
+    const server = await startResidentServer(runtime, credentials);
+    try {
+      log({ ...describeResidentDriver(driver), mode: 'free', concurrency: definition.concurrency });
+      const outcome = await runResidentOpportunities({
+        runtime,
+        endpoint: server.url,
+        token: (actorId) => credentials.issue(actorId),
+        directory: (actorId) => residentDriverDirectory(root, driver.kind, actorId),
+        createDriver: brainRoutedDriverFactory(driver, undefined, runtime),
+        concurrency: definition.concurrency,
+        limit: {
+          acted: Math.max(0, definition.targetOpportunities - runtime.state.actedOpportunities),
+        },
+        timeoutMs: definition.timeoutMs,
+        failure: {
+          kind: 'hand-back',
+          outage: {
+            ...DEFAULT_PROVIDER_OUTAGE_POLICY,
+            maxOutageMs: definition.maxOutageMinutes * 60_000,
+          },
+        },
+        ...(signal === undefined ? {} : { signal }),
+        onEvent: log,
+      });
+      log({ status: outcome.status, started: outcome.started, acted: outcome.acted });
+      return outcome.status === 'provider-error' ||
+        outcome.status === 'provider-outage' ||
+        outcome.status === 'provider-rejected'
+        ? 1
+        : 0;
+    } finally {
+      await server.close();
+      writeFileSync(join(root, 'report.json'), JSON.stringify(residentReport(runtime), null, 2), {
+        mode: 0o600,
+      });
+    }
+  } finally {
+    runtime.close();
+  }
 }

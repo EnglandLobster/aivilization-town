@@ -2,9 +2,14 @@ import { RESIDENT_MEMORY_POLICIES, type ResidentMemoryPolicy } from './memory/wo
 import { join } from 'node:path';
 import {
   createChatCompletionClient,
-  createRequestLimiter,
+  backpressureCoolingMs,
+  createEndpointRouter,
+  createModelGateway,
+  type EndpointRouter,
+  type ModelGatewayConfig,
+  type RoutedEndpoint,
   type ChatCompletionClient,
-  type RequestLimits,
+  type ModelGateway,
 } from '@aivilization/llm';
 import { createOpenCodeResidentDriver } from './openCode';
 import {
@@ -67,13 +72,35 @@ export type ResidentDriverConfig =
        * compaction in place of the handoff (`memory/workingMemory.ts`).
        */
       readonly memory?: ResidentMemoryPolicy;
-      /** The client's limits on requests per minute and in flight, when set (for the record). */
-      readonly requestLimits?: RequestLimits;
       /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
       readonly brain?: BrainConfig;
+      /**
+       * The model servers and each one's gateway (its slot pool, shared by every town and seed in
+       * the process), for the record.
+       */
+      readonly endpoints?: readonly {
+        readonly host: string;
+        readonly gateway: ModelGatewayConfig;
+        readonly weight?: number;
+      }[];
+      /** Provider options every request carries (AIVILIZATION_LLM_EXTRA_BODY), for the record. */
+      readonly extraBody?: Readonly<Record<string, unknown>>;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
+/** A JSON object from an environment variable; undefined when unset. */
+const jsonObject = (value: string | undefined, name: string) => {
+  if (value === undefined || value === '') return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`${name} must be a JSON object`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error(`${name} must be a JSON object`);
+  return parsed as Readonly<Record<string, unknown>>;
+};
 const positive = (value: string | undefined, name: string) => {
   if (value === undefined || value === '') return undefined;
   const parsed = Number(value);
@@ -128,11 +155,13 @@ export function resolveResidentDriver(
   if (input.brainSeed !== undefined || input.brainSteps !== undefined)
     throw new Error('--brain-seed and --brain-steps need --brain');
   const model = input.model ?? env.AIVILIZATION_LLM_MODEL;
-  const endpoint = input.endpoint ?? env.AIVILIZATION_LLM_ENDPOINT;
+  const endpoints = endpointsFromEnvironment(input.endpoint, env);
   const apiKey = env.AIVILIZATION_LLM_API_KEY;
   const missing = [
     model ? undefined : '--model (or AIVILIZATION_LLM_MODEL)',
-    endpoint ? undefined : '--endpoint (or AIVILIZATION_LLM_ENDPOINT)',
+    endpoints.length > 0
+      ? undefined
+      : '--endpoint (or AIVILIZATION_LLM_ENDPOINT, or AIVILIZATION_LLM_ENDPOINTS)',
     apiKey ? undefined : 'AIVILIZATION_LLM_API_KEY',
   ].filter((item) => item !== undefined);
   if (missing.length > 0)
@@ -143,20 +172,15 @@ export function resolveResidentDriver(
   const maxAttempts = positive(env.AIVILIZATION_LLM_MAX_ATTEMPTS, 'AIVILIZATION_LLM_MAX_ATTEMPTS');
   const timeoutMs = positive(env.AIVILIZATION_LLM_TIMEOUT_MS, 'AIVILIZATION_LLM_TIMEOUT_MS');
   const sessionHeader = env.AIVILIZATION_LLM_SESSION_HEADER || undefined;
-  // One limiter for the client every resident's driver shares: requests per minute and in flight
-  // across the whole run, below what the provider allows the key.
-  const requestsPerMinute = positive(env.AIVILIZATION_LLM_MAX_RPM, 'AIVILIZATION_LLM_MAX_RPM');
-  const maxConcurrent = positive(
-    env.AIVILIZATION_LLM_MAX_CONCURRENCY,
-    'AIVILIZATION_LLM_MAX_CONCURRENCY',
+  // A body field with the conversation's ID, for a server that keeps it on one slot by it.
+  const sessionField = env.AIVILIZATION_LLM_SESSION_FIELD || undefined;
+  if (sessionField !== undefined && !/^[a-z_][a-z0-9_]*$/.test(sessionField))
+    throw new Error('AIVILIZATION_LLM_SESSION_FIELD must be a lower-case JSON field name');
+  const extraBody = jsonObject(env.AIVILIZATION_LLM_EXTRA_BODY, 'AIVILIZATION_LLM_EXTRA_BODY');
+  const maxBackpressureMs = positive(
+    env.AIVILIZATION_LLM_MAX_BACKPRESSURE_MS,
+    'AIVILIZATION_LLM_MAX_BACKPRESSURE_MS',
   );
-  const requestLimits: RequestLimits | undefined =
-    requestsPerMinute === undefined && maxConcurrent === undefined
-      ? undefined
-      : {
-          ...(requestsPerMinute === undefined ? {} : { requestsPerMinute }),
-          ...(maxConcurrent === undefined ? {} : { maxConcurrent }),
-        };
   const compactTokens = positive(
     env.AIVILIZATION_RESIDENT_COMPACT_TOKENS,
     'AIVILIZATION_RESIDENT_COMPACT_TOKENS',
@@ -191,16 +215,143 @@ export function resolveResidentDriver(
     ...(promptPolicy === 'dossier-v1' ? { promptPolicy: 'dossier-v1' as const } : {}),
     ...(dossierBudget === undefined ? {} : { dossierBudget }),
     ...(memory === undefined ? {} : { memory: memory as ResidentMemoryPolicy }),
-    ...(requestLimits === undefined ? {} : { requestLimits }),
-    client: createChatCompletionClient({
-      endpoint: endpoint!,
-      apiKey: apiKey!,
-      ...(maxAttempts === undefined ? {} : { maxAttempts }),
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      ...(sessionHeader === undefined ? {} : { sessionHeader }),
-      ...(requestLimits === undefined ? {} : { limiter: createRequestLimiter(requestLimits) }),
-    }),
+    ...(extraBody === undefined ? {} : { extraBody }),
+    ...(() => {
+      // One client and one gateway (its own slots and AIMD) per server; a conversation stays on
+      // one server, and new wakes leave a server that is full or failing (model-endpoints-v1).
+      const routing: { router?: EndpointRouter } = {};
+      const routed = endpoints.map((entry, index): RoutedEndpoint => {
+        const gateway = gatewayFromEnvironment(env, entry.maxConcurrent);
+        return {
+          gateway,
+          ...(entry.weight === undefined ? {} : { weight: entry.weight }),
+          client: createChatCompletionClient({
+            endpoint: entry.endpoint,
+            apiKey: apiKey!,
+            ...(maxAttempts === undefined ? {} : { maxAttempts }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            ...(sessionHeader === undefined ? {} : { sessionHeader }),
+            ...(sessionField === undefined ? {} : { sessionField }),
+            ...(extraBody === undefined ? {} : { extraBody }),
+            ...(maxBackpressureMs === undefined ? {} : { maxBackpressureMs }),
+            onBackpressure: (retryAfterMs) =>
+              routing.router?.cool(index, backpressureCoolingMs(retryAfterMs)),
+            gateway,
+          }),
+        };
+      });
+      const router = (routing.router = createEndpointRouter(routed));
+      return {
+        endpoints: routed.map((entry) => ({
+          host: new URL(entry.client.url).host,
+          gateway: entry.gateway.config,
+          ...(entry.weight === undefined ? {} : { weight: entry.weight }),
+        })),
+        client: routed.length === 1 ? routed[0]!.client : router.client,
+      };
+    })(),
   };
+}
+/** The pool's defaults, for a self-hosted server of about 16 slots (Strata on one machine). */
+export const DEFAULT_GATEWAY_MAX_CONCURRENCY = 16;
+export const DEFAULT_GATEWAY_MIN_CONCURRENCY = 8;
+/**
+ * The model gateway (`model-gateway-v1`) every resident's driver in this process shares, from the
+ * environment. Every number is a deployment parameter: a self-hosted high-throughput model is run
+ * by setting them, never by changing code.
+ * - AIVILIZATION_LLM_MAX_CONCURRENCY (default 16): requests in flight at most, the pool's ceiling;
+ * - AIVILIZATION_LLM_MIN_CONCURRENCY (default 8, at most the ceiling): the pool shrinks towards
+ *   it on 429/503 and grows back on success (set it equal to the ceiling for a fixed pool);
+ * - AIVILIZATION_LLM_TARGET_LATENCY_MS: a slower answer also counts as load;
+ * - AIVILIZATION_LLM_MAX_RPM: requests started per minute at most;
+ * - AIVILIZATION_LLM_HEDGE_QUANTILE (e.g. 0.95) and AIVILIZATION_LLM_HEDGE_MIN_SAMPLES (default
+ *   32): a request still running past that quantile of recent latencies is sent once more on a
+ *   free slot (off unless set: a server with few slots gains nothing from it).
+ */
+export function gatewayFromEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+  /** This server's own ceiling (an `AIVILIZATION_LLM_ENDPOINTS` entry's `maxConcurrent`). */
+  ceiling?: number,
+): ModelGateway {
+  const requestsPerMinute = positive(env.AIVILIZATION_LLM_MAX_RPM, 'AIVILIZATION_LLM_MAX_RPM');
+  const maxConcurrent =
+    ceiling ??
+    positive(env.AIVILIZATION_LLM_MAX_CONCURRENCY, 'AIVILIZATION_LLM_MAX_CONCURRENCY') ??
+    DEFAULT_GATEWAY_MAX_CONCURRENCY;
+  const minConcurrent =
+    positive(env.AIVILIZATION_LLM_MIN_CONCURRENCY, 'AIVILIZATION_LLM_MIN_CONCURRENCY') ??
+    Math.min(DEFAULT_GATEWAY_MIN_CONCURRENCY, maxConcurrent);
+  if (minConcurrent > maxConcurrent)
+    throw new Error(
+      'AIVILIZATION_LLM_MIN_CONCURRENCY must not exceed AIVILIZATION_LLM_MAX_CONCURRENCY',
+    );
+  const targetLatencyMs = positive(
+    env.AIVILIZATION_LLM_TARGET_LATENCY_MS,
+    'AIVILIZATION_LLM_TARGET_LATENCY_MS',
+  );
+  const quantileText = env.AIVILIZATION_LLM_HEDGE_QUANTILE || undefined;
+  const quantile = quantileText === undefined ? undefined : Number(quantileText);
+  if (quantile !== undefined && !(quantile > 0 && quantile < 1))
+    throw new Error('AIVILIZATION_LLM_HEDGE_QUANTILE must be between 0 and 1, e.g. 0.95');
+  const minSamples =
+    positive(env.AIVILIZATION_LLM_HEDGE_MIN_SAMPLES, 'AIVILIZATION_LLM_HEDGE_MIN_SAMPLES') ?? 32;
+  return createModelGateway({
+    ...(requestsPerMinute === undefined ? {} : { requestsPerMinute }),
+    maxConcurrent,
+    adaptive: {
+      minConcurrent,
+      ...(targetLatencyMs === undefined ? {} : { targetLatencyMs }),
+    },
+    ...(quantile === undefined ? {} : { hedge: { quantile, minSamples } }),
+  });
+}
+/**
+ * The model servers: `--endpoint` or AIVILIZATION_LLM_ENDPOINT (one), or AIVILIZATION_LLM_ENDPOINTS,
+ * a JSON array of `{"endpoint": URL, "maxConcurrent"?: slots, "weight"?: share}` (several; each
+ * gets its own gateway with that ceiling, default AIVILIZATION_LLM_MAX_CONCURRENCY or 16, and a
+ * share of conversations by `weight`, default its ceiling). Every server serves the same model
+ * with the same key.
+ */
+export function endpointsFromEnvironment(
+  endpoint: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): { readonly endpoint: string; readonly maxConcurrent?: number; readonly weight?: number }[] {
+  const list = env.AIVILIZATION_LLM_ENDPOINTS || undefined;
+  if (list === undefined) {
+    const one = endpoint ?? env.AIVILIZATION_LLM_ENDPOINT;
+    return one ? [{ endpoint: one }] : [];
+  }
+  if (endpoint !== undefined)
+    throw new Error('--endpoint and AIVILIZATION_LLM_ENDPOINTS exclude each other');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(list);
+  } catch {
+    parsed = undefined;
+  }
+  const fail = () =>
+    new Error(
+      'AIVILIZATION_LLM_ENDPOINTS must be a JSON array of {"endpoint": URL, "maxConcurrent"?: N, "weight"?: W}',
+    );
+  if (!Array.isArray(parsed) || parsed.length === 0) throw fail();
+  return parsed.map((entry: unknown) => {
+    if (entry === null || typeof entry !== 'object') throw fail();
+    const { endpoint: url, maxConcurrent, weight, ...rest } = entry as Record<string, unknown>;
+    if (typeof url !== 'string' || Object.keys(rest).length > 0) throw fail();
+    if (
+      maxConcurrent !== undefined &&
+      (typeof maxConcurrent !== 'number' ||
+        !Number.isSafeInteger(maxConcurrent) ||
+        maxConcurrent < 1)
+    )
+      throw fail();
+    if (weight !== undefined && !(typeof weight === 'number' && weight > 0)) throw fail();
+    return {
+      endpoint: url,
+      ...(maxConcurrent === undefined ? {} : { maxConcurrent: maxConcurrent }),
+      ...(weight === undefined ? {} : { weight: weight }),
+    };
+  });
 }
 /**
  * The dossier tier's budget from the environment, when any of it is set: the cold first request
@@ -242,7 +393,7 @@ function dossierBudgetFrom(env: Readonly<Record<string, string | undefined>>) {
 export function residentDriverDirectory(root: string, kind: ResidentDriverKind, actorId: string) {
   return join(root, kind, actorId);
 }
-/** What a run, the daemon or a partition prints and records about the driver (no secrets). */
+/** What a run, the daemon or a civilization run prints and records about the driver (no secrets). */
 export function describeResidentDriver(config: ResidentDriverConfig) {
   return config.kind === 'agent'
     ? {
@@ -263,10 +414,11 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
             }
           : {}),
         ...(config.memory === undefined ? {} : { memory: config.memory }),
-        ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
         ...(config.brain === undefined
           ? {}
           : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
+        ...(config.endpoints === undefined ? {} : { endpoints: config.endpoints }),
+        ...(config.extraBody === undefined ? {} : { extraBody: config.extraBody }),
       }
     : { driver: config.kind, model: config.model };
 }

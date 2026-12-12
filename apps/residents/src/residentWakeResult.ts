@@ -1,4 +1,5 @@
 import type { OpenAgentDriver } from '@aivilization/agent-runtime';
+import type { WakeBudget } from './wakeBudget';
 
 /**
  * What a resident driver reports of one wake: the open-agent result, plus a refusal of this
@@ -24,7 +25,13 @@ export type ResidentWakeResult = Awaited<ReturnType<OpenAgentDriver['run']>> & {
    */
   readonly requestRejected?: RequestRejection;
 };
-/** An open-agent driver whose result may carry `requestRejected`. */
+/**
+ * An open-agent driver whose result may carry `requestRejected`. `budget` is the wake's time
+ * budget and gateway admission (its `signal` is the run's `signal`): a driver that asks the model
+ * gateway passes it with each request and closes the wake with a handoff once `softPassed()`.
+ */
 export type ResidentDriver = Omit<OpenAgentDriver, 'run'> & {
-  run(input: Parameters<OpenAgentDriver['run']>[0]): Promise<ResidentWakeResult>;
+  run(
+    input: Parameters<OpenAgentDriver['run']>[0] & { readonly budget?: WakeBudget },
+  ): Promise<ResidentWakeResult>;
 };

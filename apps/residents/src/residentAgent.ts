@@ -523,7 +523,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             invoke: options.invoke,
             actorId: input.actorId,
             signal: input.signal,
-            softDeadlineAt: input.softDeadlineAt,
+            softDeadlinePassed:
+              input.budget === undefined ? undefined : () => input.budget!.softPassed(),
+            ...(input.budget === undefined ? {} : { admission: input.budget }),
             now,
             maxSteps,
             compactTokens,
@@ -722,9 +724,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
           mode: options.task === undefined ? 'free' : 'verification',
           startedAt: new Date(started).toISOString(),
           elapsedMs: now() - started,
-          ...(input.softDeadlineAt === undefined
+          ...(input.budget === undefined
             ? {}
-            : { softDeadlineAt: new Date(input.softDeadlineAt).toISOString() }),
+            : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
           status,
           end,
           ...(error === undefined ? {} : { error }),

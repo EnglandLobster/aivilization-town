@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { OpenToolRequest, OpenToolResult } from '@aivilization/agent-runtime';
-import { planResidentRound, postRoundAdvanceMs, residentSessionId } from '@aivilization/worker';
+import {
+  planResidentRound,
+  postRoundAdvanceMs,
+  residentSessionId,
+  wakeClassOf,
+} from '@aivilization/worker';
 import type { OpenSocietyRuntime, ResidentTurn } from '@aivilization/worker';
 import { isLocalFault } from './durableFile';
 import { createResidentDriver, type ResidentDriverConfig } from './residentDriver';
@@ -11,18 +16,17 @@ import {
 } from './residentFailures';
 import type { RequestRejection, ResidentDriver, ResidentWakeResult } from './residentWakeResult';
 import type { TownConnection } from './townConnection';
+import { WakeBudget, type WakeClass } from './wakeBudget';
 
 /**
  * The one runner that decides who wakes and runs their wakes in a single writer process: `run`
- * (free and verification modes) and the society daemon. Partition execution has remote
- * claimants and keeps its own claim loop, sharing the wake (`runResidentWake`), the failure
- * classification (`finishResidentWake`) and the outage policy (`ProviderOutage`) from here.
+ * (free and verification modes), the society daemon and each town of a civilization run.
  */
 export const RESIDENT_OPPORTUNITY_RUNNER_VERSION = 'resident-opportunity-runner-v1';
 /**
  * Most wakes one runner keeps in flight: the bound of `run --concurrency`, experiments and the
- * society daemon alike. What the provider allows is a separate limit, set on the client
- * (AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY).
+ * society daemon alike. What the provider allows is a separate limit, the process's model gateway
+ * (`gatewayFromEnvironment`: AIVILIZATION_LLM_MAX_CONCURRENCY and the rest).
  */
 export const MAX_RESIDENT_CONCURRENCY = 1000;
 
@@ -42,19 +46,13 @@ export function residentDriverFactory(config: ResidentDriverConfig): ResidentDri
 }
 
 /**
- * Share of a wake's timeout after which the driver is asked to close the wake with a handoff
- * (`softDeadlineAt`). At 80% of the default 180 s, 36 s remain for the step in progress and the
- * closing completion: in the 2026-12-01 run a completion took 3.7 s at the median and 24 s at
- * p99 (38 s at most), and a closing completion without tools at most 12 s. The timeout stays the
- * hard abort.
- */
-export const RESIDENT_WAKE_SOFT_DEADLINE_SHARE = 0.8;
-
-/**
- * One wake: the driver runs until it hands off, its timeout passes or `signal` aborts. The driver
- * is given a soft deadline at `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of the timeout. A driver that
- * throws is a provider failure, except a local fault (`isLocalFault`: a full disk, an I/O error),
- * which is thrown on; `recover` may add what the caller observed of the session.
+ * One wake: the driver runs until it hands off, its time budget is used up or `signal` aborts.
+ * The budget (`WakeBudget`) counts from when the wake first holds a model slot, never time spent
+ * waiting for one, and asks the driver to close with a handoff at
+ * `RESIDENT_WAKE_SOFT_DEADLINE_SHARE` of it; it is also the wake's admission at the model gateway
+ * (`wakeClass` for the first request, `continuation` after). A driver that throws is a provider
+ * failure, except a local fault (`isLocalFault`: a full disk, an I/O error), which is thrown on;
+ * `recover` may add what the caller observed of the session.
  */
 export async function runResidentWake(input: {
   readonly driver: ResidentDriver;
@@ -63,19 +61,22 @@ export async function runResidentWake(input: {
   readonly context: unknown;
   readonly invoke: (request: OpenToolRequest) => Promise<OpenToolResult>;
   readonly timeoutMs: number;
+  readonly wakeClass: WakeClass;
   readonly signal?: AbortSignal;
   readonly recover?: () => { readonly sessionId?: string };
 }): Promise<ResidentWakeResult> {
+  const budget = new WakeBudget({
+    timeoutMs: input.timeoutMs,
+    wakeClass: input.wakeClass,
+    ...(input.signal === undefined ? {} : { parent: input.signal }),
+  });
   try {
     return await input.driver.run({
       actorId: input.actorId,
       turnId: input.turnId,
       context: input.context,
-      softDeadlineAt: Date.now() + Math.floor(input.timeoutMs * RESIDENT_WAKE_SOFT_DEADLINE_SHARE),
-      signal:
-        input.signal === undefined
-          ? AbortSignal.timeout(input.timeoutMs)
-          : AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs)]),
+      signal: budget.signal,
+      budget,
       invoke: input.invoke,
     });
   } catch (error) {
@@ -87,6 +88,8 @@ export async function runResidentWake(input: {
       status: 'provider-error',
       summary: error instanceof Error ? error.message : 'driver-failed',
     };
+  } finally {
+    budget.close();
   }
 }
 
@@ -280,10 +283,12 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
 
 /**
  * A rolling pool: up to `concurrency` wakes run at once and when one finishes the next due
- * resident starts at once, longest-waiting first. The planner is told who is running, so a
- * running resident is never started twice, on the wake grid nobody gets a second opportunity at
- * one instant, and the clock moves only when nobody is running and nobody is due. Every
- * capability call commits through the runtime, in arrival order.
+ * resident starts at once, in the town's same-instant order. The planner is told who is running,
+ * so a running resident is never started twice and on the wake grid nobody gets a second
+ * opportunity at one instant. Without a wake window the clock moves only when nobody is running
+ * and nobody is due; with `wake-window-v1` it moves while wakes run, never past the window's
+ * horizon, and new wakes start as their instants come. Every capability call commits through the
+ * runtime, in arrival order.
  *
  * A town without the wake grid (historical) is run in rounds as before: up to `concurrency`
  * residents start together, the next round starts when all have finished, and the policy's
@@ -404,6 +409,7 @@ export async function runResidentOpportunities(
         turnId: turn.id,
         context,
         timeoutMs: options.timeoutMs,
+        wakeClass: wakeClassOf(turn),
         signal: wakeSignal,
         invoke: (request) => Promise.resolve(runtime.invoke(actorId, request)),
       });

@@ -103,7 +103,6 @@ export const OPERATOR_OPTIONS = {
   body: { type: 'boolean' },
   source: { type: 'string' },
   'material-endowment': { type: 'string' },
-  'partition-config': { type: 'string' },
   'source-credentials': { type: 'string' },
   pages: { type: 'string', default: '16' },
   'claim-id': { type: 'string' },

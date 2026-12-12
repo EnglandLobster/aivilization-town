@@ -10,8 +10,6 @@ import { interveneCommand } from './intervene';
 import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
-import { partitionDaemonCommand } from './partitionDaemon';
-import { partitionRunCommand } from './partitionRun';
 import { recoverJournalCommand } from './recoverJournal';
 import { registerConstructionSiteCommand } from './registerConstructionSite';
 import { replicateCommand } from './replicate';
@@ -44,8 +42,6 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   recoverJournalCommand,
   verifyJournalCommand,
   replicateCommand,
-  partitionRunCommand,
-  partitionDaemonCommand,
   verifyCommand,
   registerConstructionSiteCommand,
   definitionCommand,

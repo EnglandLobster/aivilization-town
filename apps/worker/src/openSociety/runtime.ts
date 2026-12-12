@@ -239,7 +239,6 @@ import {
   nextHouseholdDueAt,
   planHouseholdSettlements,
 } from './household/householdSettlement';
-import { dueResidents } from './roundSchedule';
 import { applyOpenSocietyEffects } from './state';
 import { advanceW3Cadences } from './w3Cadences';
 import { advanceW4Cadences } from './w4Cadences';
@@ -1380,12 +1379,6 @@ export class OpenSocietyRuntime {
       commit: (actorId, requestId, capability, effects, data) =>
         this.systemCommit(actorId, requestId, capability, effects, data),
     });
-  }
-  /** The longest-waiting due resident (optionally among `eligible`); see `planResidentRound`. */
-  nextResident(eligible?: ReadonlySet<string>): string | undefined {
-    return dueResidents(this.state, this.manifest.policy).find(
-      (actorId) => eligible === undefined || eligible.has(actorId),
-    );
   }
   /**
    * Runs a window of tool calls as one durability group (RFC W2a D15(d)). A caller that collects

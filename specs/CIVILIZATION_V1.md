@@ -18,7 +18,7 @@ names, the 16 event types, the 9 envelope kinds and the founding checks CF1–CF
 
 ## 2. The coordinator (D1–D4)
 
-Per epoch `(T, T+E]` (E = `epochMs`, 1 h in civ-v5), towns in ascending id:
+Per epoch `(T, T+E]` (E = `epochMs`, 1 h in civ-v5), every town at once (CF1 makes them independent within an epoch; since 2026-12-12, before that one after another), readings and the ledger in ascending town id:
 
 0. **Opening sweep**: read every town's committed outbox after its cursor. An act committed at
    exactly `T` after the last barrier is due no earlier than `T+E`, so it is delivered this epoch.
@@ -130,7 +130,8 @@ passes byte for byte); the fixture also reproduces the old hole (a loan-free ban
   and runs whole epochs. Each town is an `openSocietyTownHandle` (`civilization/townHandle.ts`):
   clock, mail, committed outbox (read from the journal index, not the whole file) and the barrier
   reading. `--mode clock` advances with no resident wakes; `--mode free` runs every wake due before
-  each epoch's end through the `run` driver (continuous free mode), towns in ascending id.
+  each epoch's end through the `run` driver (continuous free mode), all towns at once, sharing the
+  process's model gateway (one slot pool).
 - The barrier reading of a real town reports its inter-town boundary: M0 now and at founding, with
   `world` = the M0 change no town counterparty explains (ports, the authority, freight and fares);
   per traded commodity the net inter-town movement. CV1 and CV2 therefore check exactly the

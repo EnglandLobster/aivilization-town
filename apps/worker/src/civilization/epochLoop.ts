@@ -2,7 +2,9 @@
  * The civilization coordinator's epoch loop (W5 block Ⅰ, RFC W5 D1–D4, §4 纪元循环).
  *
  * The coordinator holds no town state and writes no town rule (D1), and has no resident identity
- * (CA4). Per epoch `(T, T + E]` and per town, in ascending town id (deterministic mode), it only:
+ * (CA4). Per epoch `(T, T + E]` it runs every town at once (CF1 makes them independent within an
+ * epoch; the readings, the ledger and the checkpoint are taken in ascending town id), and per
+ * town it only:
  *
  * 0. sweeps the outboxes once more at `T` (an act committed at exactly `T` after the last barrier is
  *    due no earlier than `T + E`, so it belongs to this epoch's deliveries);
@@ -168,16 +170,31 @@ export async function runCivEpoch(input: {
   const opening = collectOutboxes(towns, cursors, window.from);
   let sentCount = ledger.appendEnvelopes(opening).length;
   const pending = civLedgerEnvelopes(ledger.records());
+  // Towns run their epoch at the same time: every kind's latency is at least E (CF1), so nothing
+  // one town does in `(T, T + E]` reaches another before the barrier, and each town's journal is
+  // the same whatever the others do meanwhile. Within a town, deliveries and the run to `T + E`
+  // stay in order. A failure is reported for the first failing town in ascending id, after every
+  // town has stopped, so the outcome does not depend on which finished first.
+  const runs = await Promise.allSettled(
+    towns.map(async (town) => {
+      let received = 0;
+      for (const envelope of deliveriesFor(pending, town.townId, window)) {
+        await town.runUntil(envelope.deliverAt);
+        const [receipt] = town.receive([envelope]);
+        if (receipt?.ok === true) received += 1;
+        else if (!receipt?.reason?.startsWith('civ-envelope-duplicate'))
+          throw new Error(
+            `civ:receipt-refused:${envelope.envelopeId}:${receipt?.reason ?? 'none'}`,
+          );
+      }
+      await town.runUntil(window.to);
+      return received;
+    }),
+  );
   let delivered = 0;
-  for (const town of towns) {
-    for (const envelope of deliveriesFor(pending, town.townId, window)) {
-      await town.runUntil(envelope.deliverAt);
-      const [receipt] = town.receive([envelope]);
-      if (receipt?.ok === true) delivered += 1;
-      else if (!receipt?.reason?.startsWith('civ-envelope-duplicate'))
-        throw new Error(`civ:receipt-refused:${envelope.envelopeId}:${receipt?.reason ?? 'none'}`);
-    }
-    await town.runUntil(window.to);
+  for (const run of runs) {
+    if (run.status === 'rejected') throw run.reason;
+    delivered += run.value;
   }
   // Barrier: every town's committed outbox after its cursor, each due after this epoch (CV5b).
   sentCount += ledger.appendEnvelopes(collectOutboxes(towns, cursors, window.to)).length;

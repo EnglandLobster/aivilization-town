@@ -94,8 +94,11 @@ pnpm --filter @aivilization/residents... build
 export AIVILIZATION_LLM_ENDPOINT=https://example.invalid/v1   # or --endpoint
 export AIVILIZATION_LLM_API_KEY=your-key
 export AIVILIZATION_LLM_MODEL=your-model                      # or --model
-# optional: AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS,
-#           AIVILIZATION_LLM_MAX_RPM, AIVILIZATION_LLM_MAX_CONCURRENCY
+# optional: AIVILIZATION_LLM_MAX_ATTEMPTS, AIVILIZATION_LLM_TIMEOUT_MS, and the model gateway
+#           (one slot pool per process): AIVILIZATION_LLM_MAX_CONCURRENCY, _MIN_CONCURRENCY,
+#           _TARGET_LATENCY_MS, _MAX_RPM, _HEDGE_QUANTILE, _HEDGE_MIN_SAMPLES; provider options:
+#           AIVILIZATION_LLM_EXTRA_BODY (JSON), _SESSION_FIELD, _MAX_BACKPRESSURE_MS; several servers:
+#           AIVILIZATION_LLM_ENDPOINTS (JSON array of {endpoint, maxConcurrent, weight})
 pnpm residents init --root .local/open-residents/my-town --count 2   # --profile town-v1|town-interdependent-v1|town-v2
 pnpm residents run --root .local/open-residents/my-town --mode free --turns 6
 pnpm residents serve --root .local/open-residents/my-town --port 4320
@@ -116,9 +119,12 @@ pnpm residents --help                                                # every ope
   the admin token in `credentials.json` to a resident.
 - The long-running daemon is `node apps/server/dist/localRuntimeTownCliMain.js resident-society --root DIR --port 4320`.
   Operators also have `recover-journal` / `verify-journal` (explicit journal recovery and full
-  replay check), `replicate` (a read replica of committed facts) and `partition-run` /
-  `partition-daemon` (resident compute in separate local processes against one authority; multi-host
-  deployment is not established).
+  replay check) and `replicate` (a read replica of committed facts). Concurrency comes from the
+  scheduler, not from extra processes: a gen2 town (`gen2.scheduling`, `wake-window-v1`) moves its
+  clock while wakes run, a civilization runs its towns' epochs at once, and every town and seed in
+  one process shares the model gateway's slot pool. `node scripts/town-throughput.mjs` (in
+  `apps/residents`) estimates wall time per simulated day from a model's latency or token rates;
+  `node scripts/bench-scheduler.mjs` measures slot use with scripted residents.
 - `pnpm --filter @aivilization/residents verify:<feature>` runs the compiled-CLI acceptance scripts
   against fake providers; `pnpm verify:residents` runs the offline set CI uses.
 

@@ -10,8 +10,6 @@ import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
-import { partitionDaemonCommand } from './partitionDaemon';
-import { partitionRunCommand } from './partitionRun';
 import { recoverJournalCommand } from './recoverJournal';
 import { registerConstructionSiteCommand } from './registerConstructionSite';
 import { replicateCommand } from './replicate';
@@ -37,8 +35,6 @@ export const OPERATOR_HELP =
     ...runCommand.help,
     ...callCommand.help,
     ...advanceCommand.help,
-    ...partitionDaemonCommand.help,
-    ...partitionRunCommand.help,
     ...replicateCommand.help,
     ...recoverJournalCommand.help,
     ...verifyJournalCommand.help,

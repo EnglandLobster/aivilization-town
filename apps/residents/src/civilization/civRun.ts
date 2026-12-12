@@ -10,8 +10,8 @@
  *   bodies, envelopes and the ledger run exactly as under residents.
  * - `--mode free` (the resident driver of `run`): within each epoch every wake due before the
  *   epoch's end runs in that town (continuous free mode, which stops there and never beyond), with
- *   `--concurrency` per town; towns take their turn in ascending id, so one provider pool serves
- *   them all.
+ *   `--concurrency` per town; the towns run their epoch at the same time and share the process's
+ *   model gateway, one slot pool for all of them (`AIVILIZATION_LLM_MAX_CONCURRENCY`).
  *
  * One JSON line per epoch; a refused delivery, an overrun or a CV1–CV3 failure stops the run with
  * the ledger at its last good checkpoint.

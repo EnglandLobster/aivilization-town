@@ -31,6 +31,12 @@ export type OpenAgentPolicy = {
    * actor id (historical behavior).
    */
   readonly scheduleOrder?: OpenAgentScheduleOrderPolicy;
+  /**
+   * wake-window-v1 (gen2): the clock may move while wakes run, at most `lookaheadMs` past the start
+   * of the oldest one still running, and the first wakes are spread over the opening. Requires the
+   * wake grid. Absent: the clock moves only when nobody is running (the barrier schedule).
+   */
+  readonly wakeWindow?: OpenAgentWakeWindowPolicy;
   /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
   readonly memory?: OpenAgentMemoryPolicy;
   /** Absent: of everything addressed to a resident, only direct messages wake them. */
@@ -573,6 +579,23 @@ export type OpenAgentScheduleOrderPolicy = {
   readonly seed: string;
 };
 /**
+ * `wake-window-v1`: conservative asynchronous time with a lookahead window. Every commit is
+ * stamped with the world clock when it is made and checked against the world as it is then; the
+ * clock may move on while wakes run, but never more than `lookaheadMs` past the start of the
+ * oldest wake still running, so a decision takes effect at most that long after the resident woke.
+ * `holdAtPlace`: no lookahead at one place either (talk face to face has no delay): a resident due
+ * there waits while a wake that started there earlier is still running. `openingSpreadMs`: each
+ * resident's first wake falls on a grid instant within this long after the opening, by the
+ * town's seed.
+ */
+export const WAKE_WINDOW_POLICY_VERSION = 'wake-window-v1' as const;
+export type OpenAgentWakeWindowPolicy = {
+  readonly version: typeof WAKE_WINDOW_POLICY_VERSION;
+  readonly lookaheadMs: number;
+  readonly holdAtPlace: boolean;
+  readonly openingSpreadMs: number;
+};
+/**
  * Residents may queue a short sequence of their own actions that the world carries out in order
  * without a new model opportunity per step; they are woken when it finishes, a step is refused,
  * or a paced message arrives. Each step is still an ordinary authorized capability call.
@@ -689,6 +712,14 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         typeof policy.scheduleOrder.seed !== 'string' ||
         policy.scheduleOrder.seed.length === 0 ||
         policy.scheduleOrder.seed.length > 200)) ||
+    (policy.wakeWindow !== undefined &&
+      (policy.wakeWindow.version !== WAKE_WINDOW_POLICY_VERSION ||
+        policy.wakeGrid === undefined ||
+        !isIntegerIn(policy.wakeWindow.lookaheadMs, policy.wakeGrid.quantumMs, 86_400_000) ||
+        policy.wakeWindow.lookaheadMs % policy.wakeGrid.quantumMs !== 0 ||
+        typeof policy.wakeWindow.holdAtPlace !== 'boolean' ||
+        !isIntegerIn(policy.wakeWindow.openingSpreadMs, 0, 86_400_000) ||
+        policy.wakeWindow.openingSpreadMs % policy.wakeGrid.quantumMs !== 0)) ||
     (policy.memory !== undefined &&
       (policy.memory.version !== 'resident-memory-v1' ||
         [
@@ -1037,11 +1068,6 @@ export type OpenAgentDriver = {
     readonly turnId: string;
     readonly context: unknown;
     readonly signal: AbortSignal;
-    /**
-     * Wall-clock time (ms since the epoch) after which the driver should start nothing new and
-     * close the wake with a handoff, before `signal` aborts it. Optional; a driver may ignore it.
-     */
-    readonly softDeadlineAt?: number;
     readonly invoke: (request: OpenToolRequest) => Promise<OpenToolResult>;
   }): Promise<{
     readonly status: 'completed' | 'provider-error';

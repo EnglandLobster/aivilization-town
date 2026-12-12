@@ -1,5 +1,6 @@
 import { applyAgreementEvents, EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
 import { g2Enabled } from './g2FeatureSelection';
+import { openingWakeAt } from './scheduling/wakeWindow';
 import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
 import { principalReplayAuthority } from './principalCollectiveAuthority';
@@ -197,7 +198,17 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
         {
           actorId: resident.id,
           lastTurnOrdinal: 0,
-          nextWakeAt: manifest.initialWorld.clock.now,
+          // wake-window-v1: the first wakes are spread over the opening by the town's seed.
+          nextWakeAt:
+            manifest.policy.wakeWindow === undefined || manifest.policy.wakeGrid === undefined
+              ? manifest.initialWorld.clock.now
+              : openingWakeAt({
+                  opening: manifest.initialWorld.clock.now,
+                  seed: manifest.seed,
+                  actorId: resident.id,
+                  window: manifest.policy.wakeWindow,
+                  quantumMs: manifest.policy.wakeGrid.quantumMs,
+                }),
           wakeReason: 'free-activity',
           unreadMessageIds: [],
           ...(manifest.policy.nearby && locationId !== null && locationId !== undefined

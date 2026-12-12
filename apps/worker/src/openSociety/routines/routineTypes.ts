@@ -42,6 +42,24 @@ export type RoutineSpec =
       readonly crosses: 'above' | 'below';
       readonly value: number;
     }
+  /**
+   * habit-v2 (gen2): keep a good in stock. When the resident holds less than `whenBelow`, once a
+   * day the body goes to the counter and buys up to `upTo`, at no more than `maxUnitPrice` a unit;
+   * with `orSamePlace`, from another counter of the same good at that place when this one is gone,
+   * sold out or dearer. Outside that tolerance it stops and hands back. It replaces the standing
+   * order (one seller, exact price, never partial).
+   */
+  | {
+      readonly kind: 'buy';
+      readonly commodity: string;
+      readonly offerId: string;
+      readonly placeId: string;
+      readonly whenBelow: number;
+      readonly upTo: number;
+      readonly maxUnitPrice: number;
+      readonly orSamePlace: boolean;
+      readonly travel: TravelRule;
+    }
   /** Reserved for a later version; v1 refuses to set it (`routine-kind-not-enabled`). */
   | {
       readonly kind: 'open-shop';

@@ -1,4 +1,6 @@
 import type { OpenSocietyGen2State } from './gen2/earnings';
+import type { AgreementEvent, AgreementsState } from '@aivilization/agreements';
+import type { AffordanceTerms, HabitTerms } from '@aivilization/world';
 import type { TieredHistoryState } from './tieredHistory/tieredHistory';
 import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
@@ -358,11 +360,14 @@ export type OpenSocietyState = {
   /** household-registry-v1: partnerships, kin and agreements; absent when households are off. */
   readonly households?: HouseholdRegistryState;
   /**
-   * feature.invoke: one party's committed consent to a two-party mechanism act (a loan, a
-   * sublease, a pregnancy) that the other party has not matched yet. The act runs only when the
-   * counterparty consents to the same terms; absent while no consent is pending.
+   * agreements-v1 (gen2): every agreement, obligation and case; present exactly when the town
+   * founded with the key. Two-party acts, loans, appointments and promises all live here.
    */
-  readonly featureConsents?: Readonly<Record<string, FeatureConsent>>;
+  readonly agreements?: AgreementsState;
+  /** habit-v2 (gen2): the definition's tolerance caps a habit or body intent may write. */
+  readonly habitTerms?: HabitTerms;
+  /** affordance-menu-v1 (gen2): the menu terms; present exactly when the town founded with it. */
+  readonly affordanceMenu?: AffordanceTerms;
   /**
    * interrupt-filter-v1: each resident's own edited sleep exception list. Absent for a resident
    * who has not edited theirs (the town's seeded list applies).
@@ -469,15 +474,15 @@ export type OpenSocietyEffects = {
   readonly followEdges?: FollowState;
   /** appointments-v1: the complete appointment table after a change. */
   readonly appointments?: AppointmentsState;
-  /** feature.invoke: consents recorded by this commit and consents its act consumed. */
-  readonly featureConsents?: {
-    readonly recorded?: readonly FeatureConsent[];
-    readonly consumed?: readonly string[];
-  };
+  /** agreements-v1 (gen2): agreement, obligation and case changes, each with its whole record. */
+  readonly agreementEvents?: readonly AgreementEvent[];
   /** interrupt-filter-v1: a resident's own edited exception list, as a whole new revision. */
   readonly interruptPreferences?: readonly InterruptFilterPreferences[];
 };
-/** One party's consent to the exact terms of a two-party mechanism act (feature.invoke). */
+/**
+ * One party's consent to the exact terms of a two-party mechanism act, as the act's handler reads it
+ * (gen2: both consents come from one accepted agreement; nothing of it is stored).
+ */
 export type FeatureConsent = {
   readonly key: string;
   readonly operation: string;

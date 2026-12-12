@@ -1,0 +1,483 @@
+/**
+ * `agreements-v1` (gen2): the resident commands of the Agreement / Obligation / Case context.
+ *
+ * Decisions are the domain's (`@aivilization/agreements`); this adapter reads arguments through the
+ * human-units port, numbers records with short ids (A12, A12.2, C3), and settles what moves money,
+ * goods or rights through the town's own commands in the same commit (`settlement.ts`), so the
+ * ledger stays conserved and a refusal anywhere leaves nothing committed.
+ */
+import {
+  answerCase,
+  creditorActs,
+  debtorSettles,
+  fileCase,
+  instantiateTemplate,
+  proposeAgreement,
+  respondToAgreement,
+  ruleCase,
+  withdrawAgreement,
+  withdrawCase,
+  type AgreementEvent,
+  type AgreementLeg,
+  type AgreementsState,
+  type CaseRemedy,
+  type Decision,
+} from '@aivilization/agreements';
+import type { TownDefinition } from '@aivilization/world';
+import { ToolRefusal } from '../arguments';
+import type { ToolExecution } from '../informationTools';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { readCents, readQuantity, readTime } from '../units/humanUnits';
+import { agreementRulesOf, courtJudgeOf, dayLengthOf } from './agreementPolicy';
+import { describeRecord, listFor } from './agreementViews';
+import { nextAgreementId, nextCaseId } from './agreementIds';
+import { settleLegs, settleTransfers, type SettlementPorts } from './settlement';
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = (args: Readonly<Record<string, unknown>>, key: string): string => {
+  const v = args[key];
+  if (typeof v !== 'string' || v.trim() === '') throw new ToolRefusal(`${key}-required`);
+  return v.trim();
+};
+const optional = (args: Readonly<Record<string, unknown>>, key: string): string | undefined => {
+  const v = args[key];
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+};
+
+export function agreementsOf(state: OpenSocietyState): AgreementsState {
+  if (state.agreements === undefined) throw new ToolRefusal('agreements-not-enabled');
+  return state.agreements;
+}
+
+const decided = <T>(d: Decision<T>): Extract<Decision<T>, { ok: true }> => {
+  if (!d.ok) throw new ToolRefusal(d.reason);
+  return d;
+};
+
+/** A leg the resident wrote, sides as me/them, amounts in 元, due as a town time. */
+function writtenLeg(
+  raw: unknown,
+  index: number,
+  me: string,
+  them: string,
+  now: number,
+  dayLengthMs: number,
+): AgreementLeg {
+  const at = `leg-${index + 1}`;
+  if (!isRecord(raw)) throw new ToolRefusal(`${at}:must-be-an-object`);
+  const from = raw.from === 'me' ? me : raw.from === 'them' ? them : undefined;
+  if (from === undefined) throw new ToolRefusal(`${at}:from-is-me-or-them`);
+  const to = from === me ? them : me;
+  const due =
+    raw.due === undefined || raw.due === null || raw.due === ''
+      ? undefined
+      : readTime(raw.due, now, dayLengthMs);
+  if (raw.due !== undefined && raw.due !== null && raw.due !== '' && due === undefined)
+    throw new ToolRefusal(`${at}:due-unreadable`, {
+      example: '第 3 天 18:00 / 3 天后 / 明天 9:00',
+    });
+  const dueField = due === undefined ? {} : { due };
+  if (raw.kind === 'pay') {
+    const amountCents = readCents(raw.amount);
+    if (amountCents === undefined)
+      throw new ToolRefusal(`${at}:amount-in-yuan`, { example: '500 元' });
+    return { kind: 'pay', from, to, amountCents, ...dueField };
+  }
+  if (raw.kind === 'deliver') {
+    const quantity = readQuantity(raw.quantity);
+    if (typeof raw.commodity !== 'string' || quantity === undefined)
+      throw new ToolRefusal(`${at}:commodity-and-quantity`);
+    return { kind: 'deliver', from, to, commodity: raw.commodity, quantity, ...dueField };
+  }
+  if (raw.kind === 'deed') {
+    if (typeof raw.text !== 'string' || due === undefined)
+      throw new ToolRefusal(`${at}:a-deed-needs-text-and-due`);
+    return { kind: 'deed', from, to, text: raw.text, due };
+  }
+  throw new ToolRefusal(`${at}:kind-is-pay-deliver-or-deed`);
+}
+
+/** Template values read by each parameter's unit. */
+function templateValues(
+  template: NonNullable<TownDefinition['gen2']>['agreements'] extends infer A
+    ? A extends { templates: readonly (infer T)[] }
+      ? T
+      : never
+    : never,
+  raw: unknown,
+  now: number,
+  dayLengthMs: number,
+): Record<string, number | string> {
+  if (!isRecord(raw))
+    throw new ToolRefusal('template-values-required', {
+      parameters: template.parameters,
+      example: template.example,
+    });
+  const values: Record<string, number | string> = {};
+  for (const p of template.parameters) {
+    const v = raw[p.name];
+    if (v === undefined) continue;
+    const read =
+      p.unit === 'yuan'
+        ? readCents(v)
+        : p.unit === 'time'
+          ? readTime(v, now, dayLengthMs)
+          : p.unit === 'quantity'
+            ? readQuantity(v)
+            : typeof v === 'string' && v.trim() !== ''
+              ? v.trim()
+              : undefined;
+    if (read === undefined)
+      throw new ToolRefusal(`template-value-unreadable:${p.name}`, {
+        label: p.label,
+        example: template.example,
+      });
+    values[p.name] = read;
+  }
+  return values;
+}
+
+function remediesOf(raw: unknown, now: number, dayLengthMs: number): CaseRemedy[] {
+  if (!Array.isArray(raw)) throw new ToolRefusal('remedies-required');
+  return raw.map((r, index): CaseRemedy => {
+    const at = `remedy-${index + 1}`;
+    if (!isRecord(r)) throw new ToolRefusal(`${at}:must-be-an-object`);
+    const cents = () => {
+      const c = readCents(r.amount);
+      if (c === undefined) throw new ToolRefusal(`${at}:amount-in-yuan`);
+      return c;
+    };
+    const id = (key: string) => {
+      if (typeof r[key] !== 'string') throw new ToolRefusal(`${at}:${key}`);
+      return r[key];
+    };
+    switch (r.kind) {
+      case 'transfer':
+        return { kind: 'transfer', from: id('from'), to: id('to'), amountCents: cents() };
+      case 'fine':
+        return { kind: 'fine', from: id('from'), amountCents: cents() };
+      case 'judgment-obligation': {
+        const dueAt = readTime(r.due, now, dayLengthMs);
+        if (dueAt === undefined) throw new ToolRefusal(`${at}:due-unreadable`);
+        return {
+          kind: 'judgment-obligation',
+          debtorId: id('debtor'),
+          creditorId: id('creditor'),
+          amountCents: cents(),
+          dueAt,
+        };
+      }
+      case 'discharge':
+        return { kind: 'discharge', obligationId: id('obligation') };
+      case 'dismiss':
+        return { kind: 'dismiss' };
+      default:
+        throw new ToolRefusal(`${at}:kind`, {
+          kinds: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
+        });
+    }
+  });
+}
+
+const withAgreementEvents = (
+  effects: OpenSocietyEffects,
+  events: readonly AgreementEvent[],
+): OpenSocietyEffects => ({
+  ...effects,
+  agreementEvents: [...(effects.agreementEvents ?? []), ...events],
+});
+
+export function executeAgreementTool(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly definition: TownDefinition;
+  readonly actorId: string;
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly requestId: string;
+  readonly ports: SettlementPorts;
+}): ToolExecution {
+  const { state, manifest, definition, actorId, name, args, requestId, ports } = input;
+  const agreements = agreementsOf(state);
+  const rules = agreementRulesOf(definition, ports.policies);
+  const dayLengthMs = dayLengthOf(ports.policies);
+  const at = state.world.clock.now;
+  const terms = definition.gen2!.agreements!;
+  switch (name) {
+    case 'agreements.list':
+      return { data: listFor(state, manifest, definition, ports.policies, actorId), effects: {} };
+    case 'agreements.read':
+      return {
+        data: describeRecord(state, manifest, ports.policies, actorId, str(args, 'ref')),
+        effects: {},
+      };
+    case 'agreements.propose': {
+      const to = str(args, 'to');
+      if (state.world.agents[to] === undefined || state.residents[to] === undefined)
+        throw new ToolRefusal('agreement:unknown-resident', { to });
+      const templateId = optional(args, 'template');
+      let legs: readonly AgreementLeg[];
+      if (templateId !== undefined) {
+        const template = terms.templates.find((t) => t.id === templateId);
+        if (template === undefined)
+          throw new ToolRefusal('agreement:unknown-template', {
+            templates: terms.templates.map((t) => t.id),
+          });
+        const filled = instantiateTemplate(
+          template,
+          { proposerId: actorId, counterpartyId: to },
+          templateValues(template, args.values, at, dayLengthMs),
+        );
+        if ('missing' in filled)
+          throw new ToolRefusal('agreement:template-values-missing', {
+            missing: filled.missing,
+            example: template.example,
+          });
+        legs = filled.legs;
+      } else {
+        if (!Array.isArray(args.legs)) throw new ToolRefusal('agreement:template-or-legs');
+        legs = args.legs.map((leg, i) => writtenLeg(leg, i, actorId, to, at, dayLengthMs));
+      }
+      const expiresText = optional(args, 'expires');
+      const expiresAt =
+        expiresText === undefined ? undefined : readTime(expiresText, at, dayLengthMs);
+      if (expiresText !== undefined && expiresAt === undefined)
+        throw new ToolRefusal('agreement:expires-unreadable');
+      const arbitratorId = optional(args, 'arbitrator');
+      if (arbitratorId !== undefined && state.world.agents[arbitratorId] === undefined)
+        throw new ToolRefusal('agreement:unknown-arbitrator');
+      const counterOf = optional(args, 'counter');
+      const d = decided(
+        proposeAgreement({
+          state: agreements,
+          rules,
+          id: nextAgreementId(agreements),
+          at,
+          proposerId: actorId,
+          counterpartyId: to,
+          text: str(args, 'text'),
+          legs,
+          ...(templateId === undefined ? {} : { templateId }),
+          ...(expiresAt === undefined ? {} : { expiresAt }),
+          ...(arbitratorId === undefined ? {} : { arbitratorId }),
+          ...(counterOf === undefined ? {} : { counterOf }),
+        }),
+      );
+      return {
+        data: { proposed: d.agreement.id, status: 'waiting-for-their-answer' },
+        effects: { agreementEvents: d.events },
+      };
+    }
+    case 'agreements.respond': {
+      const accept = args.answer === 'accept';
+      const d = decided(
+        respondToAgreement({
+          state: agreements,
+          rules,
+          agreementId: str(args, 'ref'),
+          actorId,
+          accept,
+          at,
+        }),
+      );
+      if (!accept || d.immediate.length === 0)
+        return {
+          data: { ref: d.agreement.id, status: d.agreement.status },
+          effects: { agreementEvents: d.events },
+        };
+      // What settles now runs as the town's ordinary commands, after the acceptance is recorded,
+      // in this one commit; any refusal refuses the acceptance itself.
+      const settled = settleLegs({
+        state,
+        manifest,
+        legs: d.immediate,
+        agreementId: d.agreement.id,
+        proposerId: d.agreement.proposerId,
+        counterpartyId: d.agreement.counterpartyId,
+        requestId,
+        ports,
+        before: { agreementEvents: d.events },
+      });
+      return {
+        data: {
+          ref: d.agreement.id,
+          status: 'accepted',
+          settled: settled.summary,
+          ...(settled.acts.length === 0 ? {} : { acts: settled.acts }),
+        },
+        effects: settled.effects,
+      };
+    }
+    case 'agreements.withdraw': {
+      const d = decided(
+        withdrawAgreement({ state: agreements, agreementId: str(args, 'ref'), actorId, at }),
+      );
+      return {
+        data: { ref: str(args, 'ref'), status: 'withdrawn' },
+        effects: { agreementEvents: d.events },
+      };
+    }
+    case 'obligations.settle': {
+      const d = decided(
+        debtorSettles({ state: agreements, obligationId: str(args, 'ref'), actorId, at }),
+      );
+      const o = d.obligation;
+      const leg: AgreementLeg =
+        o.content.kind === 'money'
+          ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
+          : {
+              kind: 'deliver',
+              from: o.debtorId,
+              to: o.creditorId,
+              commodity: (o.content as { commodity: string }).commodity,
+              quantity: (o.content as { quantity: number }).quantity,
+            };
+      const settled = settleLegs({
+        state,
+        manifest,
+        legs: [leg],
+        agreementId: o.id,
+        proposerId: o.debtorId,
+        counterpartyId: o.creditorId,
+        requestId,
+        ports,
+        before: { agreementEvents: d.events },
+        reason: 'obligation',
+      });
+      return { data: { ref: o.id, status: 'fulfilled' }, effects: settled.effects };
+    }
+    case 'obligations.release': {
+      const act = args.act;
+      const ref = str(args, 'ref');
+      const d = decided(
+        creditorActs({
+          state: agreements,
+          rules,
+          obligationId: ref,
+          actorId,
+          at,
+          act:
+            act === 'extend'
+              ? (() => {
+                  const dueAt = readTime(args.due, at, dayLengthMs);
+                  if (dueAt === undefined) throw new ToolRefusal('obligation:due-unreadable');
+                  return { kind: 'extend' as const, dueAt };
+                })()
+              : act === 'assign'
+                ? (() => {
+                    const toId = str(args, 'to');
+                    if (state.world.agents[toId] === undefined)
+                      throw new ToolRefusal('obligation:unknown-resident');
+                    return { kind: 'assign' as const, toId };
+                  })()
+                : act === 'forgive'
+                  ? { kind: 'forgive' as const }
+                  : act === 'confirm'
+                    ? { kind: 'confirm' as const }
+                    : (() => {
+                        throw new ToolRefusal('obligation:act');
+                      })(),
+        }),
+      );
+      return { data: { ref, act }, effects: { agreementEvents: d.events } };
+    }
+    case 'cases.file': {
+      const ref = str(args, 'ref');
+      const subject =
+        agreements.obligations[ref] !== undefined
+          ? ({ kind: 'obligation', id: ref } as const)
+          : ({ kind: 'agreement', id: ref } as const);
+      const d = decided(
+        fileCase({
+          state: agreements,
+          id: nextCaseId(agreements),
+          at,
+          filerId: actorId,
+          subject,
+          claim: str(args, 'claim'),
+          ...(courtJudgeOf(state.world, [actorId]) === undefined
+            ? {}
+            : { courtJudgeId: courtJudgeOf(state.world, [actorId])! }),
+        }),
+      );
+      const fee = terms.filingFee;
+      const effects: OpenSocietyEffects = { agreementEvents: d.events };
+      if (fee <= 0 || state.world.treasury === undefined)
+        return {
+          data: { case: d.case.id, judge: d.case.judgeId, judgeKind: d.case.judgeKind },
+          effects,
+        };
+      const paid = settleTransfers({
+        state,
+        manifest,
+        ref: d.case.id,
+        reason: 'filing-fee',
+        transfers: [{ from: actorId, amountCents: Math.round(fee * 100) }],
+        requestId,
+        before: effects,
+      });
+      return {
+        data: { case: d.case.id, judge: d.case.judgeId, judgeKind: d.case.judgeKind, fee },
+        effects: paid,
+      };
+    }
+    case 'cases.answer': {
+      const d = decided(
+        answerCase({
+          state: agreements,
+          caseId: str(args, 'ref'),
+          actorId,
+          answer: str(args, 'text'),
+        }),
+      );
+      return {
+        data: { ref: str(args, 'ref'), status: 'answered' },
+        effects: { agreementEvents: d.events },
+      };
+    }
+    case 'cases.withdraw': {
+      const d = decided(withdrawCase({ state: agreements, caseId: str(args, 'ref'), actorId, at }));
+      return {
+        data: { ref: str(args, 'ref'), status: 'withdrawn' },
+        effects: { agreementEvents: d.events },
+      };
+    }
+    case 'cases.rule': {
+      const ref = str(args, 'ref');
+      const d = decided(
+        ruleCase({
+          state: agreements,
+          rules,
+          caseId: ref,
+          actorId,
+          text: str(args, 'text'),
+          remedies: remediesOf(args.remedies, at, dayLengthMs),
+          at,
+          available: (id) => Math.floor((state.world.agents[id]?.balance ?? 0) * 100),
+          treasury: state.world.treasury !== undefined,
+        }),
+      );
+      const effects: OpenSocietyEffects = { agreementEvents: d.events };
+      return {
+        data: { ref, status: 'ruled', moved: d.transfers.length },
+        effects:
+          d.transfers.length === 0
+            ? effects
+            : settleTransfers({
+                state,
+                manifest,
+                ref,
+                reason: 'case',
+                transfers: d.transfers,
+                requestId,
+                before: effects,
+              }),
+      };
+    }
+    default:
+      throw new ToolRefusal('unknown-agreement-command');
+  }
+}
+
+export { withAgreementEvents };

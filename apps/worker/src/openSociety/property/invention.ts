@@ -24,7 +24,6 @@ import {
 } from '@aivilization/world';
 import {
   consentGate,
-  consumed,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
@@ -199,9 +198,7 @@ export function patentLicense(context: FeatureOperationContext): FeatureOperatio
     license: { version: 'patents-v1', ...terms, grantedAt: nowOf(context) },
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.patent-license', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.patent-license', handled.facts, handled.data, {});
 }
 
 export function patentSue(context: FeatureOperationContext): FeatureOperationOutcome {
@@ -344,9 +341,7 @@ export function franchiseAgree(context: FeatureOperationContext): FeatureOperati
     },
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.franchise-agree', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.franchise-agree', handled.facts, handled.data, {});
 }
 
 export function franchiseSign(context: FeatureOperationContext): FeatureOperationOutcome {

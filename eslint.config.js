@@ -62,6 +62,7 @@ const WORKSPACE_LAYERS = {
   'apps/web': ['observability'],
   'apps/api': ['sim-core', 'observability'],
   'apps/worker': [
+    'agreements',
     'sim-core',
     'authority',
     'economy',

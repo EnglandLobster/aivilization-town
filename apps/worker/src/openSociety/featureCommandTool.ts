@@ -52,21 +52,6 @@ const w2bOperation = (
  */
 export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   {
-    name: 'standing-order.set',
-    feature: 'standing-orders-v1',
-    description: 'Create or amend your own standing order.',
-  },
-  {
-    name: 'standing-order.pause',
-    feature: 'standing-orders-v1',
-    description: 'Pause one of your standing orders.',
-  },
-  {
-    name: 'standing-order.cancel',
-    feature: 'standing-orders-v1',
-    description: 'Cancel one of your standing orders.',
-  },
-  {
     name: 'pledge.register',
     feature: 'secured-credit-v1',
     description: 'Register a pledge over your own asset.',
@@ -109,11 +94,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     name: 'birth.agree',
     feature: 'life-course-v2',
     description: "Start a pregnancy with both partners' consent.",
-  },
-  {
-    name: 'guardianship.list',
-    feature: 'life-course-v2',
-    description: 'Read the guardianships you are part of.',
   },
   {
     name: 'skill.practice',
@@ -174,11 +154,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     name: 'waste.collect',
     feature: 'waste-stock-v1',
     description: 'Collect or process waste at a place.',
-  },
-  {
-    name: 'subsidy.read',
-    feature: 'sector-tax-v2',
-    description: 'Read the county subsidy schedule.',
   },
   // W2b (integration): every resident act of the 19 keys and the commercial-freedom pair.
   w2bOperation(
@@ -286,7 +261,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
   w2bOperation(
     'contacts.exchange',
     'contact-book-v1',
-    'Exchange contacts face to face; both people call while at the same place.',
+    'Give the person in front of you your contact; they give theirs by their own call.',
     '{"otherId": text}',
   ),
   w2bOperation('contacts.list', 'contact-book-v1', 'Read your own contact book.', '{}'),
@@ -405,9 +380,7 @@ export function enabledFeatureOperations(enabled: readonly string[]): readonly F
 /** The operation names for the tool description, or the baseline four when nothing is enabled. */
 export function featureOperationNames(enabled: readonly string[]): readonly string[] {
   const names = enabledFeatureOperations(enabled).map((operation) => operation.name);
-  return names.length === 0
-    ? ['standing-order.set', 'pledge.register', 'port.trade', 'attributes.reveal']
-    : names;
+  return names.length === 0 ? ['pledge.register', 'port.trade', 'attributes.reveal'] : names;
 }
 
 /** Every feature key the manifest enabled, across the waves, in wave order. */

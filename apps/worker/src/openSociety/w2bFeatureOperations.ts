@@ -80,7 +80,6 @@ import { readAttestationFamily } from './attestations/state';
 import { contactsInBook } from './contacts/contactsState';
 import {
   consentGate,
-  consumed,
   envelopes,
   sequenced,
   type FeatureOperationContext,
@@ -559,7 +558,6 @@ function adjudicationOpen(context: FeatureOperationContext): FeatureOperationOut
     'feature.adjudication-open',
     {
       worldEvents: sequenced(context, [...(custody?.ok ? custody.events : []), event, noticeEvent]),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { adjudicationId, termsId },
   );
@@ -1122,7 +1120,6 @@ function knowledgeTransfer(
     `feature.knowledge-${kind}`,
     {
       worldEvents: sequenced(context, handled.events),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { artifactId: record.artifactId, holderId: learnerId },
   );
@@ -1134,6 +1131,10 @@ function contactsFamily(context: FeatureOperationContext) {
   return context.state.w2b?.families['contacts'] ?? {};
 }
 
+/**
+ * Giving the person in front of you your contact (gen2, report A §R8): one-sided, as telling
+ * someone your number is; the other gives theirs by their own call. Face to face only.
+ */
 function contactsExchange(context: FeatureOperationContext): FeatureOperationOutcome {
   const otherId = context.payload['otherId'];
   if (!isName(otherId) || context.state.world.agents[otherId] === undefined)
@@ -1142,32 +1143,23 @@ function contactsExchange(context: FeatureOperationContext): FeatureOperationOut
   const here = hereOf(context);
   if (here === null || here !== hereOf(context, otherId))
     return refuse('contacts:not-face-to-face');
-  const gate = consentGate(context, 'contacts.exchange', otherId, {
-    parties: [context.actorId, otherId].sort((a, b) => a.localeCompare(b, 'en')),
-    placeId: here,
-  });
-  if (!gate.ready) return gate.outcome;
-  const at = context.state.world.clock.now;
-  const added = (ownerId: string, contactId: string) => ({
-    type: 'ContactAdded',
-    payload: {
-      ownerId,
-      contactId,
-      source: 'face-to-face-exchange',
-      sourceFactId: context.requestId,
-      addedAt: at,
-    },
-  });
   return commit(
     'feature.contacts-exchange',
     {
       worldEvents: envelopes(context, [
-        added(context.actorId, otherId),
-        added(otherId, context.actorId),
+        {
+          type: 'ContactAdded',
+          payload: {
+            ownerId: otherId,
+            contactId: context.actorId,
+            source: 'face-to-face-exchange',
+            sourceFactId: context.requestId,
+            addedAt: context.state.world.clock.now,
+          },
+        },
       ]),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
-    { contactId: otherId, placeId: here },
+    { gaveContactTo: otherId, placeId: here },
   );
 }
 
@@ -1248,7 +1240,6 @@ function introductionAccept(context: FeatureOperationContext): FeatureOperationO
           payload: { introductionId, at: context.state.world.clock.now },
         },
       ]),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { introductionId },
   );

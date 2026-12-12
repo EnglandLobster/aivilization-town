@@ -171,7 +171,7 @@ export function respondToAgreement(input: {
       return;
     }
     const obligation: Obligation = {
-      id: `${agreement.id}:o${index + 1}`,
+      id: `${agreement.id}.${index + 1}`,
       source: { kind: 'agreement', id: agreement.id },
       debtorId: leg.from,
       creditorId: leg.to,
@@ -538,7 +538,7 @@ export function ruleCase(input: {
       type: 'ObligationChanged',
       change: 'created',
       obligation: {
-        id: `${c.id}:j${++judgment}`,
+        id: `${c.id}.${++judgment}`,
         source: { kind: 'case', id: c.id },
         debtorId,
         creditorId,

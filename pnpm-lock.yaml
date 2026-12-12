@@ -142,6 +142,9 @@ importers:
       '@aivilization/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
+      '@aivilization/agreements':
+        specifier: workspace:*
+        version: link:../../packages/agreements
       '@aivilization/api':
         specifier: workspace:*
         version: link:../api

@@ -1,0 +1,118 @@
+/**
+ * The clock's part in `agreements-v1`: offers lapse at their expiry; a money or goods obligation
+ * that falls due is settled as agreed when the debtor can (the money is there; for goods, both at
+ * one place), retried until its grace ends, and then recorded as defaulted, a fact both parties
+ * see. Deeds are never settled or defaulted by the clock. One system commit per instant.
+ */
+import {
+  expireAgreements,
+  obligationDefaulted,
+  obligationFulfilled,
+  obligationsToSettle,
+  type AgreementEvent,
+  type AgreementLeg,
+} from '@aivilization/agreements';
+import type { WorldCommandPolicies } from '@aivilization/world';
+import { ToolRefusal } from '../arguments';
+import { applyOpenSocietyEffects } from '../state';
+import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
+import { mergeStepEffects, settleLegs } from './settlement';
+
+/** The next instant something in the context falls due, after now; undefined when nothing does. */
+export function nextAgreementBoundary(state: OpenSocietyState): number | undefined {
+  const s = state.agreements;
+  if (s === undefined) return undefined;
+  const now = state.world.clock.now;
+  let next: number | undefined;
+  const consider = (at: number) => {
+    if (at > now && (next === undefined || at < next)) next = at;
+  };
+  for (const id of s.openAgreements) consider(s.agreements[id]!.expiresAt);
+  for (const id of s.openObligations) {
+    const o = s.obligations[id]!;
+    if (o.status !== 'open' || o.content.kind === 'deed') continue;
+    consider(o.dueAt);
+    consider(o.graceUntil);
+  }
+  return next;
+}
+
+/** The effects of this instant's lapses, settlements and defaults; undefined when none. */
+export function settleAgreementsNow(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly policies: WorldCommandPolicies;
+  readonly requestId: string;
+}): OpenSocietyEffects | undefined {
+  const s = input.state.agreements;
+  if (s === undefined) return undefined;
+  const at = input.state.world.clock.now;
+  const expired = expireAgreements(s, at);
+  const { due, lapsed } = obligationsToSettle(s, at);
+  if (expired.length === 0 && due.length === 0) return undefined;
+  let effects: OpenSocietyEffects = expired.length === 0 ? {} : { agreementEvents: expired };
+  let running = applyOpenSocietyEffects(input.state, effects);
+  const lapsedIds = new Set(lapsed.map((o) => o.id));
+  for (const o of due) {
+    const leg: AgreementLeg =
+      o.content.kind === 'money'
+        ? { kind: 'pay', from: o.debtorId, to: o.creditorId, amountCents: o.content.amountCents }
+        : {
+            kind: 'deliver',
+            from: o.debtorId,
+            to: o.creditorId,
+            commodity: o.content.kind === 'goods' ? o.content.commodity : '',
+            quantity: o.content.kind === 'goods' ? o.content.quantity : 0,
+          };
+    const fulfilled: AgreementEvent[] = [obligationFulfilled(o, at, 'auto')];
+    let step: OpenSocietyEffects | undefined;
+    try {
+      step = settleLegs({
+        state: running,
+        manifest: input.manifest,
+        legs: [leg],
+        agreementId: o.id,
+        proposerId: o.debtorId,
+        counterpartyId: o.creditorId,
+        requestId: `${input.requestId}:${o.id}`,
+        ports: {
+          policies: input.policies,
+          performAct: () => {
+            throw new ToolRefusal('no-act-in-an-obligation');
+          },
+        },
+        before: { agreementEvents: fulfilled },
+        reason: 'obligation',
+      }).effects;
+    } catch (error) {
+      if (!(error instanceof ToolRefusal)) throw error;
+      step = lapsedIds.has(o.id) ? { agreementEvents: [obligationDefaulted(o, at)] } : undefined;
+    }
+    if (step === undefined) continue;
+    effects = mergeStepEffects(effects, step);
+    running = applyOpenSocietyEffects(running, step);
+  }
+  return Object.keys(effects).length === 0 ? undefined : effects;
+}
+
+/** Who a commit's agreement events ask for an answer (the addressed-request port). */
+export function agreementAddressedRequests(
+  events: readonly AgreementEvent[],
+): { readonly kind: string; readonly id: string; readonly to: readonly string[] }[] {
+  const out: { kind: string; id: string; to: string[] }[] = [];
+  for (const e of events) {
+    if (e.type === 'AgreementChanged' && e.change === 'proposed')
+      out.push({ kind: 'agreement', id: e.agreement.id, to: [e.agreement.counterpartyId] });
+    else if (e.type === 'ObligationChanged' && e.change === 'defaulted')
+      out.push({
+        kind: 'obligation-default',
+        id: e.obligation.id,
+        to: [e.obligation.creditorId, e.obligation.debtorId],
+      });
+    else if (e.type === 'CaseChanged' && e.change === 'filed')
+      out.push({ kind: 'case', id: e.case.id, to: [e.case.respondentId, e.case.judgeId] });
+    else if (e.type === 'CaseChanged' && e.change === 'ruled')
+      out.push({ kind: 'case-ruling', id: e.case.id, to: [e.case.filerId, e.case.respondentId] });
+  }
+  return out;
+}

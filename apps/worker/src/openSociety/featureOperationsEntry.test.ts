@@ -22,6 +22,7 @@ import { digest } from './journal';
 import { W2B_FEATURE_OPERATION_KEYS } from './w2bFeatureOperations';
 import { createTownManifest } from './runProfile';
 import { OpenSocietyRuntime } from './runtime';
+import { acceptNewestOffer, withAgreementsClause } from './testFixtures/gen2Agreements';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -33,7 +34,10 @@ const HOUR = 3_600_000;
 function open() {
   const dir = mkdtempSync(join(tmpdir(), 'feature-batch4-'));
   roots.push(dir);
-  const manifest = createTownManifest({ profile: 'county-v2', count: 150, seed: 'batch4' });
+  // gen2: the county-v2 town with the agreements clause, the one way two-party acts run.
+  const manifest = withAgreementsClause(
+    createTownManifest({ profile: 'county-v2', count: 150, seed: 'batch4' }),
+  );
   return { dir, manifest, runtime: new OpenSocietyRuntime(dir, manifest) };
 }
 
@@ -70,9 +74,14 @@ describe('batch-4 feature operations', () => {
     const { runtime } = open();
     const { owner: OWNER, other: OTHER } = cast(runtime);
     try {
+      // gen2: the brief no longer carries the operation list; `list` still names every one.
       const listed = (
-        runtime.context(OWNER) as { features?: { operations?: { name: string }[] } }
-      ).features?.operations?.map((operation) => operation.name);
+        runtime.invoke(OWNER, {
+          name: 'feature.invoke',
+          arguments: { operation: 'list' },
+          requestId: 'b4-list',
+        }).data as { operations?: { name: string }[] }
+      ).operations?.map((operation) => operation.name);
       // county-v2 enables every W1/W2a mechanism, so the town lists that whole part of the
       // registry; the W2b operations appear only in a county-v2b town, the W3 ones only in county-v3.
       const later = new Set([
@@ -155,24 +164,19 @@ describe('batch-4 feature operations', () => {
         refused(OWNER, 'directive.issue', { ...shift, workerId: OTHER, directiveId: 'y' }),
       ).toBe('directive-worker-not-employed');
 
-      // Birth: one partner's consent waits; the other's starts the pregnancy; a stranger cannot.
+      // Birth: one partner proposes; the other's acceptance starts the pregnancy; a stranger cannot.
       expect(
         refused(OTHER, 'birth.agree', { partnerId: PARTNER_A, carryingPartnerId: OTHER }),
       ).toBe('birth-partners-not-registered');
       expect(
         ok(PARTNER_A, 'birth.agree', { partnerId: PARTNER_B, carryingPartnerId: PARTNER_B }),
-      ).toMatchObject({ status: 'awaiting-counterparty' });
-      const pregnancy = ok(PARTNER_B, 'birth.agree', {
-        partnerId: PARTNER_A,
-        carryingPartnerId: PARTNER_B,
-      });
+      ).toMatchObject({ status: 'proposed' });
+      expect(acceptNewestOffer(runtime, PARTNER_B, 'b4-accept-birth').ok).toBe(true);
       expect(
-        runtime.state.lifeCourse?.pregnancies[pregnancy['pregnancyId'] as string],
-      ).toMatchObject({
-        status: 'expecting',
-        carryingPartnerId: PARTNER_B,
-      });
-      expect(runtime.state.featureConsents).toEqual({});
+        Object.values(runtime.state.lifeCourse?.pregnancies ?? {}).some(
+          (p) => p.carryingPartnerId === PARTNER_B && p.status === 'expecting',
+        ),
+      ).toBe(true);
 
       // Presence: a seat is held exclusively for one hour and released by its customer.
       const seat = ok(OTHER, 'presence.reserve', { serviceId: 'tea-seat', slotIndex: 0 });
@@ -235,64 +239,15 @@ describe('batch-4 feature operations', () => {
         to: now + 400 * 24 * HOUR,
         rentPerPeriod: 300,
       };
-      expect(ok(OWNER, 'lease.sign', sublease)).toMatchObject({
-        status: 'awaiting-counterparty',
-      });
+      expect(ok(OWNER, 'lease.sign', sublease)).toMatchObject({ status: 'proposed' });
       expect(refused(OTHER, 'lease.sign', sublease)).toBe('lease:caller-not-a-party');
-      ok(EMPLOYEE, 'lease.sign', sublease);
+      expect(acceptNewestOffer(runtime, EMPLOYEE, 'b4-accept-lease').ok).toBe(true);
       expect(runtime.state.w1?.leases.leases['lease-noodle-back-room']?.lesseeId).toBe(EMPLOYEE);
       expect(
         refused(EMPLOYEE, 'lease.sign', { ...sublease, lessorId: 'public', parentLeaseId: 0 }),
       ).toBe('lease:grant-policy-required');
 
-      // Secured loan: the employee pledges the sublease to the owner; both consent; the
-      // principal moves; a full repayment releases the lien.
-      ok(EMPLOYEE, 'pledge.register', {
-        pledgeId: 'pledge-back-room',
-        assetId: 'lease-noodle-back-room',
-        assetKind: 'lease',
-        lenderId: OWNER,
-        value: 2_000,
-      });
-      const loan = {
-        contract: {
-          contractId: 'loan-back-room',
-          lenderId: OWNER,
-          borrowerId: EMPLOYEE,
-          principal: 500,
-          currency: 'CNY',
-          interestRateBps: 0,
-          dueAt: now + 30 * 24 * HOUR,
-          pledgeIds: ['pledge-back-room'],
-          defaultAfterMissed: 2,
-        },
-        due: {
-          version: 'due-schedule-v1',
-          cadence: 'monthly',
-          firstDueAt: now + 30 * 24 * HOUR,
-          graceMs: 0,
-        },
-      };
-      const lenderBefore = runtime.state.world.agents[OWNER]!.balance;
-      const borrowerBefore = runtime.state.world.agents[EMPLOYEE]!.balance;
-      const supply = runtime.state.world.moneySupply;
-      ok(EMPLOYEE, 'loan.issue', loan);
-      expect(runtime.state.world.agents[OWNER]!.balance).toBe(lenderBefore);
-      ok(OWNER, 'loan.issue', loan);
-      expect(runtime.state.world.agents[OWNER]!.balance).toBe(lenderBefore - 500);
-      expect(runtime.state.world.agents[EMPLOYEE]!.balance).toBe(borrowerBefore + 500);
-      expect(runtime.state.world.moneySupply).toBe(supply);
-      expect(refused(OWNER, 'pledge.release', { pledgeId: 'pledge-back-room' })).toMatch(
-        /bound-to-other-contract/,
-      );
-      expect(refused(OWNER, 'loan.repay', { contractId: 'loan-back-room', amount: 500 })).toBe(
-        'bilateral-loan:caller-not-borrower',
-      );
-      expect(
-        ok(EMPLOYEE, 'loan.repay', { contractId: 'loan-back-room', amount: 500 }),
-      ).toMatchObject({ status: 'repaid' });
-      expect(runtime.state.world.agents[OWNER]!.balance).toBe(lenderBefore);
-      expect(runtime.state.w1?.pledges.pledges['pledge-back-room']?.status).toBe('released');
+      // A pledge with no contract behind it is the debtor's to withdraw (a loan is an agreement now).
       ok(EMPLOYEE, 'pledge.register', {
         pledgeId: 'pledge-unbound',
         assetId: 'lease-noodle-back-room',
@@ -326,13 +281,6 @@ describe('batch-4 feature operations', () => {
       expect(refused(OWNER, 'built-stock.complete', { processId: 'p-1' })).toBe(
         'built-stock-not-enabled',
       );
-      expect(refused(OWNER, 'report.period', { enterpriseIds: ['noodle-shop'] })).toBe(
-        'report-entry-ledger-not-committed',
-      );
-      expect(refused(EMPLOYEE, 'report.period', { enterpriseIds: ['noodle-shop'] })).toBe(
-        'report-not-authorized:enterprise:noodle-shop',
-      );
-
       // An identical retry returns the committed result; another payload is a conflict.
       const once = () =>
         runtime.invoke(OWNER, {
@@ -378,7 +326,6 @@ describe('batch-4 feature operations', () => {
     try {
       // One operation per commit path: the W1 command entry, a W2a handler's events, batch 4.
       const cases = [
-        ['port.trade', { commodity: '面粉', direction: 'import', quantity: 1 }, { quantity: 2 }],
         [
           'charter.grant',
           {

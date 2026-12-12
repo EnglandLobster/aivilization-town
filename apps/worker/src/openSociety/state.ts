@@ -1,3 +1,5 @@
+import { applyAgreementEvents, EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
+import { g2Enabled } from './g2FeatureSelection';
 import { canonicalCognitiveExperiences } from './canonicalCognition';
 import { canonicalMemoryExperiences } from './canonicalMemory';
 import { principalReplayAuthority } from './principalCollectiveAuthority';
@@ -60,7 +62,6 @@ import type {
   OpenSocietyCommit,
   OpenSocietyManifest,
   OpenSocietyState,
-  FeatureConsent,
   OpenSocietyEffects,
   OpenSocietyW1State,
   ResidentExperience,
@@ -232,6 +233,14 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
       ? { follow: manifest.policy.follow, followEdges: emptyFollowState() }
       : {}),
     ...(manifest.policy.appointments ? { appointments: emptyAppointmentsState() } : {}),
+    ...(g2Enabled(manifest, 'agreements-v1') ? { agreements: EMPTY_AGREEMENTS_STATE } : {}),
+    ...(g2Enabled(manifest, 'habit-v2') && manifest.townDefinition?.gen2?.habits !== undefined
+      ? { habitTerms: manifest.townDefinition.gen2.habits }
+      : {}),
+    ...(g2Enabled(manifest, 'affordance-menu-v1') &&
+    manifest.townDefinition?.gen2?.affordances !== undefined
+      ? { affordanceMenu: manifest.townDefinition.gen2.affordances }
+      : {}),
     ...(manifest.policy.tieredHistory
       ? {
           tieredHistory: {
@@ -689,16 +698,11 @@ function applyUnorderedSocietyEffects(
     if (appointments === undefined) throw Error('appointments-require-the-policy');
     appointments = effects.appointments;
   }
-  // feature.invoke two-party acts: a consent waits here until the counterparty matches its terms.
-  let featureConsents = state.featureConsents;
-  if (effects.featureConsents !== undefined) {
-    const next: Record<string, FeatureConsent> = { ...featureConsents };
-    for (const key of effects.featureConsents.consumed ?? []) {
-      if (next[key] === undefined) throw Error('feature-consent-unknown');
-      delete next[key];
-    }
-    for (const consent of effects.featureConsents.recorded ?? []) next[consent.key] = consent;
-    featureConsents = next;
+  // agreements-v1 (gen2): each event carries its record whole; replay folds the same events.
+  let agreements = state.agreements;
+  if (effects.agreementEvents?.length) {
+    if (agreements === undefined) throw Error('agreement-events-require-agreements');
+    agreements = applyAgreementEvents(agreements, effects.agreementEvents);
   }
   // interrupt-filter-v1: a resident's edit replaces their whole list with a newer revision.
   let interruptPreferences = state.interruptPreferences;
@@ -773,7 +777,7 @@ function applyUnorderedSocietyEffects(
     ...(gen2 === state.gen2 ? {} : { gen2 }),
     ...(w2b === undefined ? {} : { w2b }),
     ...(w3 === undefined ? {} : { w3 }),
-    ...(featureConsents === undefined ? {} : { featureConsents }),
+    ...(agreements === undefined ? {} : { agreements }),
     ...(interruptPreferences === undefined ? {} : { interruptPreferences }),
     reminders: pendingReminders(state.reminders, effects.reminders),
     ...referencedTurns(state, viewResidents, effects, lineage),

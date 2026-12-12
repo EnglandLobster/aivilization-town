@@ -279,7 +279,8 @@ export type OpenAgentBodyPolicy = {
  * chooses a counterparty, price or destination beyond what the resident wrote.
  */
 export const RESIDENT_ROUTINES_POLICY_VERSION = 'resident-routines-v1';
-export type OpenAgentRoutineKind = 'eat' | 'sleep' | 'commute-work' | 'watch' | 'open-shop';
+/** `buy` is habit-v2 (gen2): a stock-line purchase within the resident's own tolerance. */
+export type OpenAgentRoutineKind = 'eat' | 'sleep' | 'commute-work' | 'watch' | 'open-shop' | 'buy';
 export type OpenAgentRoutinesPolicy = {
   readonly version: typeof RESIDENT_ROUTINES_POLICY_VERSION;
   /** Routines kept per resident, counting drafts, paused and cancelled ones. */
@@ -743,7 +744,8 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
             kind !== 'sleep' &&
             kind !== 'commute-work' &&
             kind !== 'watch' &&
-            kind !== 'open-shop',
+            kind !== 'open-shop' &&
+            kind !== 'buy',
         ))) ||
     (policy.interrupts !== undefined &&
       (policy.interrupts.version !== RESIDENT_INTERRUPTS_POLICY_VERSION ||

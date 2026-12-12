@@ -13,6 +13,7 @@ import { W2B_FEATURE_KEYS } from './featureRegistry';
 import { digest, verifyOpenSocietyJournal } from './journal';
 import { readObservationFactsV4 } from './observation/facts/translate';
 import { createTownManifest } from './runProfile';
+import { acceptNewestOffer, withAgreementsClause } from './testFixtures/gen2Agreements';
 import { OpenSocietyRuntime } from './runtime';
 import type { OpenSocietyState } from './types';
 
@@ -47,12 +48,10 @@ function goods(state: OpenSocietyState, commodity: string): number {
 function town(contactBook = true) {
   const root = mkdtempSync(join(tmpdir(), 'county-v2b-'));
   roots.push(root);
-  const manifest = createTownManifest({
-    profile: 'county-v2b',
-    count: 150,
-    seed: 'w2b-ship',
-    contactBook,
-  });
+  // gen2: with the agreements clause, the one way two-party acts run on the main line.
+  const manifest = withAgreementsClause(
+    createTownManifest({ profile: 'county-v2b', count: 150, seed: 'w2b-ship', contactBook }),
+  );
   const runtime = new OpenSocietyRuntime(root, manifest);
   let n = 0;
   const call = (actor: string, name: string, args: Record<string, unknown>) => {
@@ -165,11 +164,13 @@ describe('county-town-2024-v2b', () => {
       // Escrow adjudication: both parties consent, the escrow leaves circulation and returns once.
       const terms = { adjudicatorId: c, escrowAmount: 300, fee: 10, consentCap: 300 };
       const aBefore = world().agents[a]!.balance;
-      expect(t.ok(a, 'adjudication.open', { counterpartyId: b, ...terms })['status']).toBe(
-        'awaiting-counterparty',
-      );
-      const opened = t.ok(b, 'adjudication.open', { counterpartyId: a, funderId: a, ...terms });
-      const adjudicationId = opened['adjudicationId'] as string;
+      expect(
+        t.ok(a, 'adjudication.open', { counterpartyId: b, funderId: a, ...terms })['status'],
+      ).toBe('proposed');
+      const accepted = acceptNewestOffer(t.runtime, b, 'v2b-accept-adjudication');
+      expect(accepted.ok, accepted.error).toBe(true);
+      const adjudicationId = (accepted.data as { acts: { adjudicationId: string }[] }).acts[0]!
+        .adjudicationId;
       expect(world().agents[a]!.balance).toBeCloseTo(aBefore - 300, 6);
       t.advance(DAY + 1_000);
       t.ok(c, 'adjudication.decide', {
@@ -215,7 +216,7 @@ describe('county-town-2024-v2b', () => {
       ).toContain(noticeId);
       t.ok(d, 'notice.withdraw', { noticeId });
 
-      // Contacts: a face-to-face exchange needs both at the same place, and both consents.
+      // Contacts: giving your contact is one-sided (gen2) and needs both at the same place.
       const here = world().agents[a]!.locationId;
       const near = residents.find((id) => id !== a && world().agents[id]!.locationId === here);
       if (near !== undefined) {
@@ -302,7 +303,7 @@ describe('county-town-2024-v2b', () => {
         )!;
         t.ok(learner, 'knowledge.teach', { artifactId, counterpartyId: researcher, fee: 10 });
         const teacherCash = world().agents[researcher!]!.balance;
-        t.ok(researcher!, 'knowledge.teach', { artifactId, counterpartyId: learner, fee: 10 });
+        expect(acceptNewestOffer(t.runtime, researcher!, 'v2b-accept-teach').ok).toBe(true);
         expect(world().agents[researcher!]!.balance).toBeCloseTo(teacherCash + 10, 6);
       }
 
@@ -325,7 +326,7 @@ describe('county-town-2024-v2b', () => {
       ] as string;
       t.ok(x, 'introduction.accept', { introductionId });
       expect(entries[`${x}/${y}`]).toBeUndefined();
-      t.ok(y, 'introduction.accept', { introductionId });
+      expect(acceptNewestOffer(t.runtime, y, 'v2b-accept-introduction').ok).toBe(true);
       const after = t.runtime.state.w2b!.families['contacts']!['entries'] as Record<
         string,
         unknown

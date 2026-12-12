@@ -25,6 +25,7 @@ import {
 } from './brainTier/tier';
 import { MENTION, mentionedMember } from './publicRegistries';
 import { deferredMessageWakeAt, nextCheckpointAt } from './interrupts/checkpoints';
+import { agreementAddressedRequests } from './agreements/agreementCadence';
 
 // What each brain tier reads (owner-approved 2026-12-12): the runner reaches it through here.
 export { promptPolicyForAssignment } from './brainTier/routing';
@@ -249,6 +250,9 @@ export function addressedRequests(
         to: [...new Set(p.steps.map((s) => s.principalId))],
       });
     }
+  // agreements-v1 (gen2): offers, defaults and cases, through the one addressed-request port.
+  if (effects.agreementEvents?.length)
+    out.push(...agreementAddressedRequests(effects.agreementEvents));
   for (const e of effects.worldEvents ?? []) {
     // town-courts-v1: a case filed against me, and a ruling on a case I am a party to.
     if (e.type === 'ResidentCourtCommitted' && e.payload.event.type === 'CourtCaseFiled')

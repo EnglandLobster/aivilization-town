@@ -1,3 +1,6 @@
+import { pendingRequestsFor } from './agreements/agreementViews';
+import { placeMenuFor } from './affordances/affordanceTools';
+import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
 import { ACTION_PLAN_HINT, plannableRoutes } from './actionPlans';
 import { ownStudyContext } from './studyContext';
@@ -220,8 +223,19 @@ export function buildOpenResidentContext(
     resident.activeTurnId === undefined ? undefined : state.turns[resident.activeTurnId];
   const wakeReason = activeTurn?.reason ?? resident.wakeReason;
   const featureEnabled = manifestEnabledFeatures(manifest);
+  // gen2: what waits for my answer and what I can do here replace the enabled-operation list (the
+  // `town` tree still documents every operation). Each is `{lines, total}`, already human-readable.
+  const gen2 = manifest.enabledG2Features !== undefined && manifest.enabledG2Features.length > 0;
+  const pendingRequests =
+    state.agreements === undefined
+      ? undefined
+      : pendingRequestsFor(state, manifest, policies, actorId);
+  const placeMenu =
+    state.affordanceMenu === undefined
+      ? undefined
+      : placeMenuFor(state, manifest, townDefinitionOf(manifest), policies, actorId);
   const featureOperations =
-    featureEnabled.length === 0
+    gen2 || featureEnabled.length === 0
       ? undefined
       : enabledFeatureOperations(featureEnabled).map((operation) => ({
           name: operation.name,
@@ -230,6 +244,9 @@ export function buildOpenResidentContext(
           ...(operation.payload === undefined ? {} : { payload: operation.payload }),
         }));
   const context = {
+    ...(gen2 ? { toolSet: 'gen2' as const } : {}),
+    ...(pendingRequests === undefined ? {} : { pendingRequests }),
+    ...(placeMenu === undefined ? {} : { placeMenu }),
     ...(featureOperations === undefined ? {} : { features: { operations: featureOperations } }),
     ...(lifeInbox ? { lifeInbox } : {}),
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),

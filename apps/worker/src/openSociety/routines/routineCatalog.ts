@@ -103,3 +103,32 @@ export const ROUTINE_TOOLS_V1: readonly OpenToolDefinition[] = [
  * Wave 2 (catalog v90): the routine commands are part of the shared capability catalog.
  */
 export const ROUTINE_TOOLS: readonly OpenToolDefinition[] = ROUTINE_TOOLS_V1;
+
+/**
+ * habit-v2 (gen2): `habits.set` writes a routine like `routines.set`, with the habit kinds and
+ * tolerance a generation-2 town allows (`buy`: keep a good in stock within a written unit price,
+ * optionally from another counter of it at the same place). Outside the base catalogue, so a
+ * generation-1 town's tools are byte for byte as before; list, pause, resume and cancel are the
+ * routines' own.
+ */
+export const HABIT_TOOLS: readonly OpenToolDefinition[] = [
+  tool(
+    'habits.set',
+    'Write or change one of your own habits: a routine (eat, sleep, commute-work, watch) or buy: keep a good in stock, buying up to upTo when you hold less than whenBelow, at no more than maxUnitPrice a unit, from the counter offerId names or (orSamePlace) another counter of the same good at that place. Your body runs it until you change it; beyond what you wrote it stops and hands back.',
+    true,
+    {
+      id: routineId,
+      expectedRevision,
+      ...terms,
+      kind: choice(['eat', 'sleep', 'commute-work', 'watch', 'buy']),
+      whenBelow: number('buy: when you hold less than this many', 0),
+      upTo: number('buy: buy up to this many', 0),
+      maxUnitPrice: number('buy: the most you pay for one unit, in yuan', 0),
+      orSamePlace: flag('buy: or another counter of the same good at the same place'),
+    },
+    [],
+  ),
+];
+export const HABIT_TOOLS_BY_NAME: ReadonlyMap<string, OpenToolDefinition> = new Map(
+  HABIT_TOOLS.map((t) => [t.name, t]),
+);

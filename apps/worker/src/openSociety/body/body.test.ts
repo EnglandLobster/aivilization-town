@@ -2371,3 +2371,53 @@ test('a coincident independent walk is not claimed after a departure refund', ()
   expect(t.body(a)?.stopAfterCurrent).toBeUndefined();
   expect(t.r.state.world.transitByAgent?.[a]?.arrivesAt).toBe(journey!.arrivesAt);
 });
+
+test('habit-v2: a written tolerance buys within its price, or the same good next door; never beyond', () => {
+  const t = open(manifestFor({ market: true, at: 'market' }));
+  const [buyer, first, second] = t.ids as [string, string, string, string];
+  const publish = (seller: string, id: string, unitPrice: number) =>
+    t.ok(seller, 'offers.publish', {
+      id,
+      commodity: 'Wheat',
+      description: '小麦',
+      unitPrice,
+      maxQuantity: 5,
+      placeId: 'market',
+      counter: true,
+      shelf: 2,
+    });
+  publish(first, 'noodle-a', 2);
+  publish(second, 'noodle-b', 3);
+  t.call(first, 'offers.withdraw', {
+    id: 'noodle-a',
+    expectedRevision: t.r.state.world.residentCommerce!.offers['noodle-a']!.revision,
+  });
+  const leg = (maxUnitPrice: number) => ({
+    kind: 'buy-counter' as const,
+    offerId: 'noodle-a',
+    offerRevision: 1,
+    quantity: 1,
+    maxTotal: 5,
+    maxUnitPrice,
+    orSamePlace: true,
+  });
+  const now = t.r.state.world.clock.now;
+  const check = (state: typeof t.r.state, maxUnitPrice: number) =>
+    checkLegTerms(state, buyer, leg(maxUnitPrice), null, now, now + 1000, {
+      maxWalkLegMs: 3_600_000,
+    });
+  const habits = {
+    ...t.r.state,
+    habitTerms: {
+      version: 'habit-v2' as const,
+      maxHabits: 12,
+      maxPriceRisePercent: 50,
+      maxNearbyWalkMinutes: 20,
+    },
+  };
+  // The first counter closed; the written "or the same good here" reaches the next one in price.
+  expect(check(habits, 3)).toEqual({ ok: true, fill: { offerId: 'noodle-b', offerRevision: 1 } });
+  // Beyond the written price it stops and hands back; without habit-v2 no tolerance exists.
+  expect(check(habits, 2.5)).toMatchObject({ ok: false, reason: 'price-out-of-bounds' });
+  expect(check(t.r.state, 3)).toMatchObject({ ok: false, facts: { tolerance: 'needs-habit-v2' } });
+});

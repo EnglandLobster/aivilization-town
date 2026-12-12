@@ -1,0 +1,258 @@
+/**
+ * What a resident reads of the agreements context: the brief's "waiting for you" lines (the
+ * addressed-request read model, `pendingRequestsFor`), the list and one record in full. Lines are
+ * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
+ * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
+ */
+import type {
+  Agreement,
+  AgreementLeg,
+  AgreementsState,
+  Case,
+  Obligation,
+} from '@aivilization/agreements';
+import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
+import { ToolRefusal } from '../arguments';
+import { residentIdentity } from '../residentIdentity';
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { timeText, yuanText } from '../units/humanUnits';
+import { dayLengthOf } from './agreementPolicy';
+
+type Names = (id: string) => string;
+const clip = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+function namesOf(state: OpenSocietyState, manifest: OpenSocietyManifest): Names {
+  return (id) => residentIdentity(state, manifest, id)?.displayName ?? id;
+}
+
+/** One leg from the viewer's side: "你付 500 元", "对方第 33 天 18:00 前还你 520 元". */
+export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: number): string {
+  if (leg.kind === 'act') return `办理：${clip(leg.summary, 60)}`;
+  const who = leg.from === viewer ? '你' : name(leg.from);
+  const whom = leg.to === viewer ? '你' : name(leg.to);
+  const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
+  if (leg.kind === 'pay') return `${who}${when}付给${whom} ${yuanText(leg.amountCents)}`;
+  if (leg.kind === 'deliver') return `${who}${when}交给${whom} ${leg.commodity} ${leg.quantity}`;
+  return `${who}${when}为${whom}做到「${clip(leg.text, 40)}」`;
+}
+
+function obligationWhat(o: Obligation): string {
+  return o.content.kind === 'money'
+    ? yuanText(o.content.amountCents)
+    : o.content.kind === 'goods'
+      ? `${o.content.commodity} ${o.content.quantity}`
+      : `「${clip(o.content.text, 40)}」`;
+}
+
+const SOON_DAYS = 3;
+
+/**
+ * Everything waiting for this resident's own answer, oldest first: offers to them, debts due soon
+ * or defaulted, deeds owed to them that fell due (to confirm), cases against them or before them.
+ */
+export function pendingRequestLines(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  actorId: string,
+): string[] {
+  const s = state.agreements;
+  if (s === undefined) return [];
+  const name = namesOf(state, manifest);
+  const day = dayLengthOf(policies);
+  const now = state.world.clock.now;
+  const lines: string[] = [];
+  for (const id of s.openAgreements) {
+    const a = s.agreements[id]!;
+    if (a.counterpartyId !== actorId) continue;
+    lines.push(
+      `[${a.id}] ${name(a.proposerId)}提议「${clip(a.text, 50)}」：${a.legs
+        .map((leg) => legLine(leg, actorId, name, day))
+        .join('；')}。${timeText(a.expiresAt, day)}前答复（答应/拒绝/还价）`,
+    );
+  }
+  for (const id of s.openObligations) {
+    const o = s.obligations[id]!;
+    if (o.debtorId === actorId && o.content.kind !== 'deed') {
+      if (o.status === 'defaulted')
+        lines.push(
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}，已违约（${timeText(o.dueAt, day)}到期）`,
+        );
+      else if (o.dueAt - now <= SOON_DAYS * day)
+        lines.push(
+          `[${o.id}] 你欠${name(o.creditorId)} ${obligationWhat(o)}，${timeText(o.dueAt, day)}到期`,
+        );
+    } else if (o.creditorId === actorId) {
+      if (o.status === 'defaulted')
+        lines.push(
+          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o)}，已违约（可宽限、豁免、转让或起诉）`,
+        );
+      else if (o.content.kind === 'deed' && o.dueAt <= now)
+        lines.push(
+          `[${o.id}] ${name(o.debtorId)}答应为你做到${obligationWhat(o)}，已到期：做到了就确认，没做到可起诉`,
+        );
+    }
+  }
+  for (const id of s.openCases) {
+    const c = s.cases[id]!;
+    if (c.respondentId === actorId && c.answer === undefined)
+      lines.push(
+        `[${c.id}] ${name(c.filerId)}就 ${c.subject.id} 起诉你：「${clip(c.claim, 50)}」，可以答辩`,
+      );
+    else if (c.judgeId === actorId)
+      lines.push(
+        `[${c.id}] 请你裁决：${name(c.filerId)}诉${name(c.respondentId)}（${c.subject.id}）`,
+      );
+  }
+  return lines;
+}
+
+/** The brief's `pendingRequests` block (`{lines, total}`), or undefined when nothing waits. */
+export function pendingRequestsFor(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  actorId: string,
+): { readonly lines: readonly string[]; readonly total: number } | undefined {
+  const lines = pendingRequestLines(state, manifest, policies, actorId);
+  return lines.length === 0 ? undefined : { lines, total: lines.length };
+}
+
+const mine = (s: AgreementsState, actorId: string) => ({
+  agreements: Object.values(s.agreements).filter(
+    (a) => a.proposerId === actorId || a.counterpartyId === actorId,
+  ),
+  obligations: Object.values(s.obligations).filter(
+    (o) => o.debtorId === actorId || o.creditorId === actorId,
+  ),
+  cases: Object.values(s.cases).filter(
+    (c) => c.filerId === actorId || c.respondentId === actorId || c.judgeId === actorId,
+  ),
+});
+
+function agreementView(a: Agreement, viewer: string, name: Names, day: number) {
+  return {
+    ref: a.id,
+    with: name(a.proposerId === viewer ? a.counterpartyId : a.proposerId),
+    youProposed: a.proposerId === viewer,
+    text: a.text,
+    legs: a.legs.map((leg) => legLine(leg, viewer, name, day)),
+    status: a.status,
+    proposed: timeText(a.proposedAt, day),
+    ...(a.status === 'open' ? { answerBy: timeText(a.expiresAt, day) } : {}),
+    ...(a.arbitratorId === undefined ? {} : { arbitrator: name(a.arbitratorId) }),
+    ...(a.counterOf === undefined ? {} : { counters: a.counterOf }),
+    ...(a.counteredBy === undefined ? {} : { counteredBy: a.counteredBy }),
+  };
+}
+function obligationView(o: Obligation, viewer: string, name: Names, day: number) {
+  return {
+    ref: o.id,
+    owes: o.debtorId === viewer ? '你' : name(o.debtorId),
+    to: o.creditorId === viewer ? '你' : name(o.creditorId),
+    what: obligationWhat(o),
+    due: timeText(o.dueAt, day),
+    status: o.status,
+    ...(o.defaultedAt === undefined ? {} : { defaulted: timeText(o.defaultedAt, day) }),
+    ...(o.assignedFrom === undefined ? {} : { assignedFrom: o.assignedFrom.map(name) }),
+  };
+}
+function caseView(c: Case, name: Names, day: number) {
+  return {
+    ref: c.id,
+    filer: name(c.filerId),
+    respondent: name(c.respondentId),
+    judge: name(c.judgeId),
+    judgeKind: c.judgeKind === 'arbitrator' ? '约定的仲裁人' : '镇上的法官',
+    about: c.subject.id,
+    claim: c.claim,
+    ...(c.answer === undefined ? {} : { answer: c.answer }),
+    status: c.status,
+    filed: timeText(c.filedAt, day),
+    ...(c.ruling === undefined
+      ? {}
+      : {
+          ruling: {
+            text: c.ruling.text,
+            remedies: c.ruling.remedies,
+            at: timeText(c.ruling.at, day),
+          },
+        }),
+  };
+}
+
+export function listFor(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  definition: Pick<TownDefinition, 'gen2'>,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  actorId: string,
+) {
+  const s = state.agreements;
+  if (s === undefined) throw new ToolRefusal('agreements-not-enabled');
+  const name = namesOf(state, manifest);
+  const day = dayLengthOf(policies);
+  const own = mine(s, actorId);
+  const open = <T extends { status: string }>(list: T[], keep: (x: T) => boolean) =>
+    list.filter(keep).reverse();
+  return {
+    agreements: open(own.agreements, (a) => a.status === 'open').map((a) =>
+      agreementView(a, actorId, name, day),
+    ),
+    obligations: open(own.obligations, (o) => o.status === 'open' || o.status === 'defaulted').map(
+      (o) => obligationView(o, actorId, name, day),
+    ),
+    cases: open(own.cases, (c) => c.status === 'open').map((c) => caseView(c, name, day)),
+    templates: (definition.gen2?.agreements?.templates ?? []).map((t) => ({
+      template: t.id,
+      label: t.label,
+      description: t.description,
+      values: Object.fromEntries(t.parameters.map((p) => [p.name, p.label])),
+      example: t.example,
+    })),
+  };
+}
+
+export function describeRecord(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  policies: Pick<WorldCommandPolicies, 'calendar'>,
+  actorId: string,
+  ref: string,
+) {
+  const s = state.agreements;
+  if (s === undefined) throw new ToolRefusal('agreements-not-enabled');
+  const name = namesOf(state, manifest);
+  const day = dayLengthOf(policies);
+  const a = s.agreements[ref];
+  if (a !== undefined && (a.proposerId === actorId || a.counterpartyId === actorId))
+    return {
+      ...agreementView(a, actorId, name, day),
+      obligations: Object.values(s.obligations)
+        .filter((o) => o.source.kind === 'agreement' && o.source.id === a.id)
+        .map((o) => obligationView(o, actorId, name, day)),
+    };
+  const o = s.obligations[ref];
+  if (o !== undefined && (o.debtorId === actorId || o.creditorId === actorId))
+    return obligationView(o, actorId, name, day);
+  const c = s.cases[ref];
+  if (
+    c !== undefined &&
+    (c.filerId === actorId || c.respondentId === actorId || c.judgeId === actorId)
+  ) {
+    const subject =
+      c.subject.kind === 'agreement' ? s.agreements[c.subject.id] : s.obligations[c.subject.id];
+    return {
+      ...caseView(c, name, day),
+      // The judge reads the record as written: the agreement's words and legs, or the obligation.
+      record:
+        subject === undefined
+          ? null
+          : 'legs' in subject
+            ? agreementView(subject, c.filerId, name, day)
+            : obligationView(subject, c.filerId, name, day),
+    };
+  }
+  throw new ToolRefusal('agreement:unknown-or-not-yours');
+}

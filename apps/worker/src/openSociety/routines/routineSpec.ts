@@ -158,6 +158,15 @@ export function routineSpecProblems(
       if (spec.crosses !== 'above' && spec.crosses !== 'below') problems.push('crosses');
       if (!positive(spec.value)) problems.push('value');
       break;
+    case 'buy':
+      if (spec.commodity.length === 0) problems.push('commodity');
+      if (spec.offerId.length === 0) problems.push('offerId');
+      if (spec.placeId.length === 0) problems.push('offerId');
+      if (!nonNegative(spec.whenBelow)) problems.push('whenBelow');
+      if (!positive(spec.upTo) || spec.upTo <= spec.whenBelow) problems.push('upTo');
+      if (!positive(spec.maxUnitPrice)) problems.push('maxUnitPrice');
+      problems.push(...travelProblems(spec.travel));
+      break;
     case 'open-shop':
       if (spec.offerId.length === 0) problems.push('offerId');
       if (spec.restockFromStockId.length === 0) problems.push('restockFromStockId');
@@ -193,6 +202,16 @@ export function routineSpecExample(kind: string): Readonly<Record<string, unknow
       };
     case 'watch':
       return { kind: 'watch', commodity: 'Apple', side: 'buy', crosses: 'below', value: 3 };
+    case 'buy':
+      return {
+        kind: 'buy',
+        offerId: 'offer-id',
+        whenBelow: 2,
+        upTo: 10,
+        maxUnitPrice: 4,
+        orSamePlace: true,
+        travelMode: 'walk',
+      };
     case 'open-shop':
       return {
         kind: 'open-shop',
@@ -383,6 +402,38 @@ export function buildRoutineSpec(
         problems: [],
       };
     }
+    case 'buy': {
+      // The good and the place come from the counter the resident names (the caller fills them).
+      const offerId = optionalString(args, 'offerId');
+      const commodity = optionalString(args, 'commodity');
+      const placeId = optionalString(args, 'placeId');
+      const whenBelow = optionalNumber(args, 'whenBelow');
+      const upTo = optionalNumber(args, 'upTo');
+      const maxUnitPrice = optionalNumber(args, 'maxUnitPrice');
+      const orSamePlace = optionalBoolean(args, 'orSamePlace');
+      const travel = buildTravel(args);
+      if (offerId === undefined || commodity === undefined || placeId === undefined)
+        problems.push('offerId');
+      if (whenBelow === undefined) problems.push('whenBelow');
+      if (upTo === undefined) problems.push('upTo');
+      if (maxUnitPrice === undefined) problems.push('maxUnitPrice');
+      problems.push(...travel.problems);
+      if (problems.length) return { problems };
+      return {
+        spec: {
+          kind: 'buy',
+          commodity: commodity!,
+          offerId: offerId!,
+          placeId: placeId!,
+          whenBelow: whenBelow!,
+          upTo: upTo!,
+          maxUnitPrice: maxUnitPrice!,
+          orSamePlace: orSamePlace ?? false,
+          travel: travel.travel!,
+        },
+        problems: [],
+      };
+    }
     case 'open-shop': {
       const offerId = optionalString(args, 'offerId');
       const restockFromStockId = optionalString(args, 'restockFromStockId');
@@ -439,6 +490,10 @@ const ROUTINE_SPEC_ARGUMENTS = [
   'restockFromStockId',
   'quantity',
   'at',
+  'whenBelow',
+  'upTo',
+  'maxUnitPrice',
+  'orSamePlace',
 ] as const;
 
 export function suppliesRoutineTerms(args: Readonly<Record<string, unknown>>): boolean {

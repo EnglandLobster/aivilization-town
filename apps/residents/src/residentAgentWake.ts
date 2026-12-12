@@ -13,6 +13,7 @@ import {
   executeResidentAgentTool,
   invokeTown,
   RESIDENT_AGENT_TOOLS,
+  residentAgentToolsFor,
   toolCallCapability,
   type ResidentAgentInvoke,
 } from './residentAgentTools';
@@ -179,6 +180,8 @@ type WakeInput = {
    * Absent: the messages as they are (a continuing conversation never rewrites them).
    */
   readonly fit?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
+  /** gen2: the town's tool set (its context's `toolSet`). */
+  readonly toolSet?: 'gen2';
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -254,7 +257,7 @@ export async function runResidentAgentWake(
 ): Promise<WakeOutcome> {
   // Tool results with their full output by message index, for the trace.
   const tools = new Map<number, ToolTrace>();
-  const offered = input.tools ?? RESIDENT_AGENT_TOOLS;
+  const offered = input.tools ?? residentAgentToolsFor(input.toolSet);
   const capped = cappedAt(input.maxToolOutputChars ?? MAX_TOOL_OUTPUT_CHARS);
   const steps: Record<string, unknown>[] = [];
   const usage: WakeUsage = {
@@ -346,6 +349,7 @@ export async function runResidentAgentWake(
         const from = input.now();
         const outcome = await executeResidentAgentTool(call, input.connection, invoke, {
           balanceOfPayments: input.balanceOfPayments === true,
+          ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
         });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {
@@ -389,6 +393,7 @@ export async function runResidentAgentWake(
         answered = undefined;
         const outcome = await executeResidentAgentTool(call, input.connection, noting, {
           balanceOfPayments: input.balanceOfPayments === true,
+          ...(input.toolSet === undefined ? {} : { toolSet: input.toolSet }),
         });
         if (outcome.capability !== undefined) commands++;
         tools.set(messages.length, {

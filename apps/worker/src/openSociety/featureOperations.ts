@@ -7,12 +7,15 @@
  * applies. Nothing here reads a clock beyond the world's own `clock.now`, draws randomness or
  * touches I/O; the runtime owns idempotence and the journal.
  *
- * Two-party acts (a bilateral loan, a sublease, a pregnancy) run only when both parties consented
- * to the same exact terms: the first party's call records a consent (`featureConsents`), the
- * counterparty's matching call performs the act and consumes both. Neither party can consent for
- * the other.
+ * Two-party acts (a sublease, a pregnancy, a licence) run only when the other party accepts: the
+ * first party's call proposes an agreement (agreements-v1, gen2) whose one leg is the act, the
+ * counterparty sees it in their brief and accepts it, and the acceptance performs the act through
+ * the same handler. Neither party can consent for the other.
  */
 import { createHash } from 'node:crypto';
+import { proposeAgreement } from '@aivilization/agreements';
+import { agreementRulesOf } from './agreements/agreementPolicy';
+import { nextAgreementId } from './agreements/agreementIds';
 import {
   createPresenceCapacityPort,
   type PresenceCapacityRequest,
@@ -171,8 +174,58 @@ export function sequenced(
 }
 
 /**
- * The consent gate of a two-party act. Returns `ready` with both consents when the counterparty
- * already consented to these exact terms; otherwise the commit that records the caller's consent.
+ * agreements-v1: the agreement whose acceptance is performing an institution's two-party act right
+ * now (set by the settlement port around the act's own handler; everything here is synchronous).
+ */
+let agreedAct:
+  | {
+      readonly agreementId: string;
+      readonly operation: string;
+      readonly proposerId: string;
+      readonly counterpartyId: string;
+    }
+  | undefined;
+
+/**
+ * The act port's runner (`agreements/actPort.ts` registers it on load): runs an operation as an
+ * accepted agreement's act. The gate uses it to try a proposal before making it, so an offer that
+ * could not be carried out now is refused with the institution's own reason instead of proposed.
+ */
+let agreedActRunner:
+  | ((input: {
+      readonly context: FeatureOperationContext;
+      readonly operation: string;
+      readonly counterpartyId: string;
+    }) => FeatureOperationOutcome)
+  | undefined;
+export function registerAgreedActRunner(runner: NonNullable<typeof agreedActRunner>): void {
+  agreedActRunner = runner;
+}
+
+/** Runs `perform` as the accepted agreement's act: its consent gate is open for exactly this act. */
+export function withAgreedAct<T>(act: NonNullable<typeof agreedAct>, perform: () => T): T {
+  const previous = agreedAct;
+  agreedAct = act;
+  try {
+    return perform();
+  } finally {
+    agreedAct = previous;
+  }
+}
+
+/** A short human line for an act leg: the operation and its arguments as the proposer wrote them. */
+function actSummary(operation: string, payload: Readonly<Record<string, unknown>>): string {
+  const args = JSON.stringify(payload);
+  return `${operation} ${args.length > 300 ? `${args.slice(0, 299)}…` : args}`;
+}
+
+/**
+ * The consent gate of a two-party act (gen2, agreements-v1). The first party's call does not
+ * perform the act: it proposes an agreement whose one leg is this act with these arguments,
+ * addressed to the counterparty, who sees it in their brief and answers with one `respond`.
+ * Acceptance performs the act through this same handler, as its proposer; that is the only way
+ * the gate opens. A town without agreements cannot perform two-party acts (generation 1's
+ * byte-identical consent records are gone; gen-1 towns run at tag `society-gen1`).
  */
 export function consentGate(
   context: FeatureOperationContext,
@@ -183,38 +236,61 @@ export function consentGate(
   | { readonly ready: true; readonly own: FeatureConsent; readonly other: FeatureConsent }
   | { readonly ready: false; readonly outcome: FeatureOperationOutcome } {
   const digest = termsDigest(terms);
-  const keyOf = (actorId: string) => `${operation}:${digest}:${actorId}`;
-  const own: FeatureConsent = {
-    key: keyOf(context.actorId),
+  const at = context.state.world.clock.now;
+  const consent = (actorId: string, other: string): FeatureConsent => ({
+    key: `${operation}:${digest}:${actorId}`,
     operation,
-    actorId: context.actorId,
-    counterpartyId,
+    actorId,
+    counterpartyId: other,
     termsDigest: digest,
-    at: context.state.world.clock.now,
-  };
-  const other = context.state.featureConsents?.[keyOf(counterpartyId)];
-  if (other !== undefined && other.counterpartyId === context.actorId)
-    return { ready: true, own: context.state.featureConsents?.[own.key] ?? own, other };
-  if (context.state.featureConsents?.[own.key] !== undefined)
-    return { ready: false, outcome: refuse(`${operation}:consent-already-recorded`) };
+    at,
+  });
+  if (
+    agreedAct !== undefined &&
+    agreedAct.operation === operation &&
+    agreedAct.proposerId === context.actorId &&
+    agreedAct.counterpartyId === counterpartyId
+  )
+    return {
+      ready: true,
+      own: consent(context.actorId, counterpartyId),
+      other: consent(counterpartyId, context.actorId),
+    };
+  const agreements = context.state.agreements;
+  if (agreements === undefined)
+    return { ready: false, outcome: refuse(`${operation}:needs-agreements`) };
+  if (counterpartyId === context.actorId)
+    return { ready: false, outcome: refuse(`${operation}:with-yourself`) };
+  // Try the act as if accepted now: what could not be carried out is refused, not offered.
+  const trial = agreedActRunner?.({ context, operation, counterpartyId });
+  if (trial?.kind === 'refused') return { ready: false, outcome: trial };
+  const summary = actSummary(operation, context.payload);
+  const decided = proposeAgreement({
+    state: agreements,
+    rules: agreementRulesOf(context.definition, {}),
+    id: nextAgreementId(agreements),
+    at,
+    proposerId: context.actorId,
+    counterpartyId,
+    text:
+      typeof context.payload['note'] === 'string' && context.payload['note'].trim() !== ''
+        ? context.payload['note']
+        : summary,
+    legs: [{ kind: 'act', by: context.actorId, operation, payload: context.payload, summary }],
+  });
+  if (!decided.ok) return { ready: false, outcome: refuse(decided.reason) };
   return {
     ready: false,
     outcome: commit(
-      `feature.${operation}.consent`,
-      { featureConsents: { recorded: [own] } },
-      { status: 'awaiting-counterparty', counterpartyId, termsDigest: digest },
+      `feature.${operation}.propose`,
+      { agreementEvents: decided.events },
+      {
+        status: 'proposed',
+        agreement: decided.agreement.id,
+        counterpartyId,
+        note: 'They see it as an agreement in their brief; it is done when they accept.',
+      },
     ),
-  };
-}
-
-/** The effects entry that consumes both consents of a performed two-party act. */
-export function consumed(
-  own: FeatureConsent,
-  other: FeatureConsent,
-  state: OpenSocietyState,
-): NonNullable<OpenSocietyEffects['featureConsents']> {
-  return {
-    consumed: [other.key, ...(state.featureConsents?.[own.key] === undefined ? [] : [own.key])],
   };
 }
 
@@ -331,7 +407,7 @@ function loanIssue(context: FeatureOperationContext): FeatureOperationOutcome {
   ]);
   return commit(
     'feature.loan-issue',
-    { worldEvents: events, featureConsents: consumed(gate.own, gate.other, context.state) },
+    { worldEvents: events },
     { contractId, principal: terms.contract.principal, lenderId, borrowerId },
   );
 }
@@ -500,7 +576,6 @@ function leaseSign(context: FeatureOperationContext): FeatureOperationOutcome {
     'feature.lease-sign',
     {
       worldEvents: envelopes(context, facts),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { leaseId: command.leaseId, parentLeaseId },
   );
@@ -794,7 +869,6 @@ function birthAgree(context: FeatureOperationContext): FeatureOperationOutcome {
     'feature.birth-agree',
     {
       worldEvents: sequenced(context, [result.event]),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     { pregnancyId: payload.pregnancyId, dueAt: payload.dueAt, partnerIds, carryingPartnerId },
   );

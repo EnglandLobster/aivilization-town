@@ -1,0 +1,383 @@
+/**
+ * The generation-2 resident tools (owner decision 2026-12-12; `specs/SOCIETY_GEN2.md`): about ten
+ * typed functions built for a fast small model. Everyday acts are picks from a menu (`look`, then
+ * `do` with a handle); two-party matters are one `propose` and one `respond`; amounts are 元 and
+ * times "第 N 天 HH:MM" or "3 天后". The `town` tree stays as the fallback for rare queries and the
+ * public registers. The array is static, the same for every resident, so it stays in the provider's
+ * cached prefix; what changes (the menu, what waits for an answer) is in the brief.
+ *
+ * Each tool is a thin adapter over the town's own capabilities (identity from the connection's
+ * credential): look/do → affordances, propose/respond/appeal → agreements, obligations and cases,
+ * go → body.plan, say → messages or face-to-face speech, give → payments or world.give, habit →
+ * routines, note → cognition, reminders and memory, org → the organisation areas of the tree.
+ */
+import { randomUUID } from 'node:crypto';
+import type { ChatTool } from '@aivilization/llm';
+import { residentCliResult } from './cliResult';
+import type { TownConnection } from './townConnection';
+import type { ResidentAgentInvoke, ResidentAgentToolOutcome } from './residentAgentTools';
+
+const obj = (properties: Record<string, unknown>, required: readonly string[] = []) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+const s = (description: string, maxLength = 200) => ({ type: 'string', description, maxLength });
+
+export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
+  {
+    name: 'look',
+    description:
+      'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集, 银行).',
+    parameters: obj({ app: { type: 'string', enum: ['市集', '银行'] }, more: { type: 'boolean' } }),
+  },
+  {
+    name: 'do',
+    description:
+      'Do one action from your menu by its handle. quantity for goods or hours; amount in 元 when the line asks; maxPrice: the most you accept per unit if the price changed since you looked.',
+    parameters: obj(
+      {
+        handle: s('e.g. hk3x97q', 16),
+        quantity: s('e.g. 2', 20),
+        amount: s('e.g. 500 元', 20),
+        maxPrice: s('e.g. 15 元', 20),
+        app: { type: 'string', enum: ['市集', '银行'] },
+      },
+      ['handle'],
+    ),
+  },
+  {
+    name: 'go',
+    description:
+      'Go somewhere: your body walks, waits and rides there. how: walk, transit or auto (walk up to 30 minutes, else ride). maxFare in 元 for a ride.',
+    parameters: obj(
+      {
+        to: s('A place ID', 96),
+        how: { type: 'string', enum: ['walk', 'transit', 'auto'] },
+        maxFare: s('e.g. 3 元', 20),
+      },
+      ['to'],
+    ),
+  },
+  {
+    name: 'say',
+    description:
+      'Say something. to: a resident ID for a private message (they get it wherever they are); here=true to speak aloud to whoever is here (others here can overhear).',
+    parameters: obj(
+      { text: s('What you say', 2000), to: s('A resident ID', 96), here: { type: 'boolean' } },
+      ['text'],
+    ),
+  },
+  {
+    name: 'propose',
+    description:
+      'Propose an agreement to one resident: they see it in their brief and accept, decline or counter. Use a template (loan 借钱, sale 买卖, credit-sale 赊账, hire 雇人干活, meet 约见, promise 承诺, iou 欠条) with its values, or write legs. Amounts in 元, times like 第 33 天 18:00 or 3 天后. What is due later becomes an obligation; breaking it is on record and can be taken to a judge.',
+    parameters: obj(
+      {
+        to: s('The resident ID', 96),
+        text: s('The offer in your own words', 2000),
+        template: s('A template id', 48),
+        values: {
+          type: 'object',
+          description: 'e.g. {"amount": "500 元", "repay": "520 元", "due": "第 33 天 18:00"}',
+        },
+        legs: {
+          type: 'array',
+          items: { type: 'object' },
+          maxItems: 8,
+          description:
+            'Without a template: {kind: pay|deliver|deed, from: me|them, amount, commodity, quantity, text, due}',
+        },
+        expires: s('When the offer lapses; default one day', 40),
+        arbitrator: s('A resident both accept as judge of disputes', 96),
+        counter: s('The agreement (A-id) this answers', 40),
+      },
+      ['to', 'text'],
+    ),
+  },
+  {
+    name: 'respond',
+    description:
+      'Answer something waiting for you, by its reference: an offer (A12): accept or decline; a debt you owe (A12.2): pay; a debt owed to you: confirm (the promised deed was done), forgive, extend (with due) or assign (with to).',
+    parameters: obj(
+      {
+        ref: s('A12, A12.2 …', 40),
+        answer: {
+          type: 'string',
+          enum: ['accept', 'decline', 'pay', 'confirm', 'forgive', 'extend', 'assign'],
+        },
+        due: s('answer=extend: the new due time', 40),
+        to: s('answer=assign: the new creditor', 96),
+      },
+      ['ref', 'answer'],
+    ),
+  },
+  {
+    name: 'give',
+    description:
+      'Give money (amount in 元) or goods (commodity and quantity, in person) to a resident. A gift asks nothing back.',
+    parameters: obj(
+      {
+        to: s('The resident ID', 96),
+        amount: s('e.g. 50 元', 20),
+        commodity: s('A good', 96),
+        quantity: s('e.g. 2', 20),
+        note: s('Why', 300),
+      },
+      ['to'],
+    ),
+  },
+  {
+    name: 'appeal',
+    description:
+      "Courts: file a case on an agreement or obligation you are party to (the arbitrator it names judges, else the town's judge); answer a case against you; as the judge, rule with remedies (transfer {from,to,amount}, fine {from,amount}, judgment-obligation {debtor,creditor,amount,due}, discharge {obligation}, dismiss); or withdraw your case.",
+    parameters: obj(
+      {
+        action: { type: 'string', enum: ['file', 'answer', 'rule', 'withdraw'] },
+        ref: s('A12 / A12.2 to file; C3 otherwise', 40),
+        text: s('Your claim, answer or reasons', 2000),
+        remedies: { type: 'array', items: { type: 'object' }, maxItems: 6 },
+      },
+      ['action', 'ref'],
+    ),
+  },
+  {
+    name: 'habit',
+    description:
+      'Your own habits, run by your body until you change them: set one (spec as in routines: eat, sleep, commute-work, buy with your tolerance), list, pause, resume or cancel.',
+    parameters: obj(
+      {
+        action: { type: 'string', enum: ['set', 'list', 'pause', 'resume', 'cancel'] },
+        id: s('The habit ID', 96),
+        spec: {
+          type: 'object',
+          description:
+            'For set: the habit, e.g. {"kind": "buy", "commodity": "大米", "whenBelow": 2, "upTo": 10, "offerId": "…", "maxUnitPrice": 4, "orSamePlace": true}',
+        },
+      },
+      ['action'],
+    ),
+  },
+  {
+    name: 'note',
+    description:
+      'Your own notebook and reminders: write a note (key, text), set a reminder (remind at a town time), or search your memory (search words).',
+    parameters: obj({
+      key: s('A short name', 96),
+      text: s('The note', 4000),
+      remind: s('When, e.g. 明天 9:00', 40),
+      search: s('Words to find', 200),
+    }),
+  },
+  {
+    name: 'wait',
+    description:
+      'End this wake and choose when you are woken next (a town time like 明天 7:00, or leave it out to wait for something to happen). summary is your handoff to your next wake.',
+    parameters: obj(
+      { until: s('e.g. 明天 7:00', 40), summary: s('What to remember next time', 2000) },
+      ['summary'],
+    ),
+  },
+  {
+    name: 'org',
+    description:
+      'Act in an organisation or the town: collectives, governance (vote, propose, run for office), funds, enterprises. command is a path in the town tree under those areas (e.g. "governance vote"); without args it shows the usage.',
+    parameters: obj({ command: s('A path, e.g. governance vote', 200), args: { type: 'object' } }, [
+      'command',
+    ]),
+  },
+];
+
+export const G2_TOOL_NAMES: ReadonlySet<string> = new Set(G2_RESIDENT_TOOLS.map((t) => t.name));
+
+type Call = { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };
+const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+const yuanNumber = (v: unknown): number | undefined => {
+  const n =
+    typeof v === 'number'
+      ? v
+      : Number(/^\s*[¥￥]?\s*(\d+(?:\.\d+)?)/u.exec(typeof v === 'string' ? v : '')?.[1]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/** The town capability call a generation-2 tool makes, or why it cannot be made. */
+export function g2Call(
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): Call | { readonly error: string } {
+  switch (name) {
+    case 'look':
+      return { name: 'affordances.look', arguments: args };
+    case 'do':
+      return { name: 'affordances.do', arguments: args };
+    case 'go': {
+      const to = str(args.to);
+      if (to === undefined) return { error: 'go: to is a place ID' };
+      const how = args.how === 'walk' || args.how === 'transit' ? args.how : 'auto';
+      const maxFare = yuanNumber(args.maxFare) ?? 5;
+      const travel =
+        how === 'walk'
+          ? { mode: 'walk' }
+          : how === 'transit'
+            ? { mode: 'transit', maxFare, ifUnavailable: 'stop' }
+            : { mode: 'auto', walkUpToMinutes: 30, maxFare, ifUnavailable: 'walk' };
+      return {
+        name: 'body.plan',
+        arguments: {
+          note: `go to ${to}`,
+          validUntil: '6 小时后',
+          legs: [{ kind: 'go', to, travel }],
+          replace: true,
+        },
+      };
+    }
+    case 'say': {
+      const text = str(args.text);
+      if (text === undefined) return { error: 'say: text' };
+      const to = str(args.to);
+      if (args.here === true || to === undefined)
+        return {
+          name: 'nearby.speak',
+          arguments: { content: text, ...(to === undefined ? {} : { recipientIds: [to] }) },
+        };
+      return { name: 'messages.send', arguments: { recipientId: to, content: text } };
+    }
+    case 'propose':
+      return { name: 'agreements.propose', arguments: args };
+    case 'respond': {
+      const ref = str(args.ref);
+      if (ref === undefined) return { error: 'respond: ref' };
+      const answer = args.answer;
+      if (answer === 'accept' || answer === 'decline')
+        return { name: 'agreements.respond', arguments: { ref, answer } };
+      if (answer === 'pay') return { name: 'obligations.settle', arguments: { ref } };
+      return {
+        name: 'obligations.release',
+        arguments: {
+          ref,
+          act: answer,
+          ...(str(args.due) === undefined ? {} : { due: str(args.due) }),
+          ...(str(args.to) === undefined ? {} : { to: str(args.to) }),
+        },
+      };
+    }
+    case 'give': {
+      const to = str(args.to);
+      if (to === undefined) return { error: 'give: to' };
+      const note = str(args.note) ?? 'a gift';
+      const amount = yuanNumber(args.amount);
+      if (amount !== undefined)
+        return { name: 'payments.transfer', arguments: { targetId: to, amount, note } };
+      const commodity = str(args.commodity);
+      const quantity = yuanNumber(args.quantity);
+      if (commodity === undefined || quantity === undefined)
+        return { error: 'give: amount, or commodity and quantity' };
+      return {
+        name: 'world.give',
+        arguments: { targetAgentId: to, commodityName: commodity, quantity, note },
+      };
+    }
+    case 'appeal': {
+      const ref = str(args.ref);
+      if (ref === undefined) return { error: 'appeal: ref' };
+      switch (args.action) {
+        case 'file':
+          return { name: 'cases.file', arguments: { ref, claim: str(args.text) ?? '' } };
+        case 'answer':
+          return { name: 'cases.answer', arguments: { ref, text: str(args.text) ?? '' } };
+        case 'rule':
+          return {
+            name: 'cases.rule',
+            arguments: { ref, text: str(args.text) ?? '', remedies: args.remedies ?? [] },
+          };
+        case 'withdraw':
+          return { name: 'cases.withdraw', arguments: { ref } };
+        default:
+          return { error: 'appeal: action is file, answer, rule or withdraw' };
+      }
+    }
+    case 'habit':
+      switch (args.action) {
+        case 'set':
+          return {
+            name: 'habits.set',
+            arguments: {
+              ...(args.spec !== null && typeof args.spec === 'object' ? args.spec : {}),
+              ...(str(args.id) === undefined ? {} : { id: str(args.id) }),
+            },
+          };
+        case 'list':
+          return { name: 'routines.list', arguments: {} };
+        case 'pause':
+        case 'resume':
+        case 'cancel':
+          return str(args.id) === undefined
+            ? { error: `habit: ${String(args.action)} needs id` }
+            : { name: `routines.${String(args.action)}`, arguments: { id: str(args.id) } };
+        default:
+          return { error: 'habit: action is set, list, pause, resume or cancel' };
+      }
+    case 'wait': {
+      const until = str(args.until);
+      return {
+        name: 'schedule.wait',
+        arguments: {
+          summary: str(args.summary) ?? '',
+          ...(until === undefined ? {} : { untilTime: until }),
+        },
+      };
+    }
+    case 'note': {
+      const search = str(args.search);
+      if (search !== undefined) return { name: 'memory.search', arguments: { query: search } };
+      const remind = str(args.remind);
+      if (remind !== undefined)
+        return {
+          name: 'schedule.remind',
+          arguments: { atTime: remind, text: str(args.text) ?? '' },
+        };
+      const key = str(args.key);
+      const text = str(args.text);
+      if (key === undefined || text === undefined)
+        return { error: 'note: key and text, or remind, or search' };
+      return { name: 'cognition.update', arguments: { key, kind: 'note', statement: text } };
+    }
+    default:
+      return { error: `unknown-tool:${name}` };
+  }
+}
+
+/** Runs one generation-2 tool call (all but `org`, which the caller routes through the tree). */
+export async function executeG2Tool(
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  connection: TownConnection,
+  invoke: ResidentAgentInvoke,
+): Promise<ResidentAgentToolOutcome> {
+  const call = g2Call(name, args);
+  if ('error' in call)
+    return { ok: false, content: JSON.stringify({ ok: false, error: call.error }) };
+  try {
+    const result = await invoke({ ...call, requestId: randomUUID() }, connection);
+    const ok =
+      result !== null && typeof result === 'object' && (result as { ok?: unknown }).ok === true;
+    return {
+      capability: call.name,
+      arguments: call.arguments,
+      ok,
+      content: JSON.stringify(residentCliResult(call.name, result as never, 'function')),
+    };
+  } catch (error) {
+    return {
+      capability: call.name,
+      arguments: call.arguments,
+      ok: false,
+      content: JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message : 'transport-error',
+        outcome: 'unknown-check-before-retrying',
+      }),
+    };
+  }
+}

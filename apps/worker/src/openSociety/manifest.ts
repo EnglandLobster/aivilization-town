@@ -1299,7 +1299,14 @@ export function createOpenSocietyManifest(input: {
     policy: { ...w5Policy, ...(bodyPolicy ? { body: bodyPolicy } : {}) },
   });
   world = foundCivWorldSlices(world, definition, enabledW5Features);
-  const routinesPolicy = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
+  const routinesBase = enabledPolicy(input.routines, TOWN_BODY_TERMS.routines);
+  // habit-v2 (gen2): a town whose definition carries habits lets residents write buy habits.
+  const routinesPolicy =
+    routinesBase === undefined ||
+    definition.gen2?.habits === undefined ||
+    routinesBase.kinds.includes('buy')
+      ? routinesBase
+      : { ...routinesBase, kinds: [...routinesBase.kinds, 'buy' as const] };
   const interruptsBase = enabledPolicy(input.interrupts, TOWN_BODY_TERMS.interrupts);
   // interrupt-filter-v1: the definition's filter becomes the sleep-delivery policy (W2a soak §6.2).
   const interruptFilterSeed = enabledW2aFeaturesOfDefinition(definition).includes(

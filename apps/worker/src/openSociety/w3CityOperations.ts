@@ -42,7 +42,6 @@ import {
 import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
 import {
   consentGate,
-  consumed,
   envelopes,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
@@ -268,7 +267,6 @@ function utilityExpand(context: FeatureOperationContext): FeatureOperationOutcom
       },
     ],
     { districtId, carrier, capacityAfter: decision.capacityAfter },
-    { featureConsents: consumed(gate.own, gate.other, context.state) },
   );
 }
 
@@ -450,7 +448,6 @@ function carriageAgree(context: FeatureOperationContext): FeatureOperationOutcom
       weightKg: plan.payload.agreement.weightKg,
       price: plan.payload.agreement.price,
     },
-    { featureConsents: consumed(gate.own, gate.other, context.state) },
   );
 }
 
@@ -564,7 +561,6 @@ function migrantHire(context: FeatureOperationContext): FeatureOperationOutcome 
     'feature.migrant-hire',
     [{ type: 'MigrantEmployed', payload: plan.payload }],
     { contractId: plan.payload.contractId },
-    { featureConsents: consumed(gate.own, gate.other, context.state) },
   );
 }
 
@@ -629,7 +625,6 @@ function migrantRent(context: FeatureOperationContext): FeatureOperationOutcome 
     'feature.migrant-rent',
     [{ type: 'MigrantHoused', payload: plan.payload }],
     { paidThrough: plan.payload.paidThrough },
-    { featureConsents: consumed(gate.own, gate.other, context.state) },
   );
 }
 
@@ -790,7 +785,6 @@ function subscriptionOpen(context: FeatureOperationContext): FeatureOperationOut
       },
     ],
     { subscriptionId: decision.terms.subscriptionId, endsAt: decision.terms.endsAt },
-    { featureConsents: consumed(gate.own, gate.other, context.state) },
   );
 }
 

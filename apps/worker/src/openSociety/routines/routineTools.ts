@@ -122,19 +122,46 @@ function assertNoOverlap(
   }
 }
 
+/**
+ * habit-v2: a buy habit names a counter; its good and place are that counter's, and its price
+ * tolerance may not exceed the definition's cap over today's price (`gen2.habits`).
+ */
+function habitBuyArguments(
+  state: OpenSocietyState,
+  args: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const terms = state.habitTerms;
+  if (terms === undefined) throw new ToolRefusal('routine-kind-not-enabled', { kind: 'buy' });
+  const offerId = args.offerId;
+  const offer =
+    typeof offerId === 'string' ? state.world.residentCommerce?.offers[offerId] : undefined;
+  if (offer === undefined || offer.counter !== true || offer.placeId === undefined)
+    throw new ToolRefusal('habit-buy-needs-a-counter', { offerId });
+  const cap = offer.unitPrice * (1 + terms.maxPriceRisePercent / 100);
+  if (typeof args.maxUnitPrice === 'number' && args.maxUnitPrice > cap + 1e-9)
+    throw new ToolRefusal('habit-tolerance-above-cap', {
+      unitPrice: offer.unitPrice,
+      maxPriceRisePercent: terms.maxPriceRisePercent,
+      highestAllowed: Math.floor(cap * 100) / 100,
+    });
+  return { ...args, commodity: offer.commodity, placeId: offer.placeId };
+}
+
 function buildSpecFromArgs(
   state: OpenSocietyState,
   manifest: OpenSocietyManifest,
-  args: Readonly<Record<string, unknown>>,
+  given: Readonly<Record<string, unknown>>,
   kind: string,
 ): RoutineSpec {
+  let args = given;
   // A one-settlement town with no public transport has one way to get there: walking. A town
   // that did not opt in, or has more than one settlement, still requires the resident's choice.
   const defaultsWalk =
     state.routines?.defaultWalkInSoleSettlement === true &&
-    (kind === 'sleep' || kind === 'commute-work') &&
+    (kind === 'sleep' || kind === 'commute-work' || kind === 'buy') &&
     args.travelMode === undefined &&
     soleSettlementWithoutTransit(manifest, state.world);
+  if (kind === 'buy') args = habitBuyArguments(state, args);
   const built = buildRoutineSpec(kind, defaultsWalk ? { ...args, travelMode: 'walk' } : args);
   if (built.spec === undefined)
     throw new ToolRefusal('routine-spec-incomplete', {
@@ -261,6 +288,10 @@ export function executeRoutineTool(
         },
       };
     }
+    const live = routines.filter((routine) => routine.status !== 'cancelled').length;
+    // habit-v2: the definition's cap on habits a resident keeps, when it is the tighter one.
+    if (state.habitTerms !== undefined && live >= state.habitTerms.maxHabits)
+      throw new ToolRefusal('habit-limit', { maxHabits: state.habitTerms.maxHabits });
     if (routines.length >= policy.maxRoutines)
       throw new ToolRefusal('routine-limit', { maxRoutines: policy.maxRoutines });
     if (kindArg === undefined)

@@ -31,6 +31,7 @@ import type { FeatureOperationOutcome } from '../featureOperations';
 import { translateW3Fact } from '../observation/facts/w3';
 import { createTownManifest } from '../runProfile';
 import { OpenSocietyRuntime } from '../runtime';
+import { acceptNewestOffer, withAgreementsClause } from '../testFixtures/gen2Agreements';
 import { initialOpenSocietyState } from '../state';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
 import { runW3CityFeatureOperation, W3_CITY_OPERATION_NAMES } from '../w3CityOperations';
@@ -108,7 +109,8 @@ function town(seed: string, adjust?: (definition: TownDefinition) => TownDefinit
       provenance: { ...manifest.provenance, townDefinition: townDefinitionReference(definition) },
     };
   }
-  const runtime = new OpenSocietyRuntime(root, manifest);
+  // gen2: with the agreements clause, the one way two-party acts run on the main line.
+  const runtime = new OpenSocietyRuntime(root, withAgreementsClause(manifest));
   let n = 0;
   const context = (actorId: string, payload: Record<string, unknown>) => ({
     state: runtime.state,
@@ -158,17 +160,34 @@ function town(seed: string, adjust?: (definition: TownDefinition) => TownDefinit
     const outcome = op(actorId, operation, payload);
     expect(outcome).toEqual({ kind: 'refused', reason });
   };
-  /** A two-party act: the first call records consent, the second performs. */
+  /** A two-party act: the first call proposes an agreement, the other side accepts it. */
   const both = (
     first: string,
     second: string,
     operation: string,
     payload: Record<string, unknown>,
-  ) => {
-    const consent = ok(first, operation, payload);
-    expect(consent.kind).toBe('commit');
-    expect((consent as { data: { status?: string } }).data.status).toBe('awaiting-counterparty');
-    return ok(second, operation, payload);
+  ): Exclude<FeatureOperationOutcome, { kind: 'refused' }> => {
+    const proposal = ok(first, operation, payload);
+    expect(proposal.kind).toBe('commit');
+    expect((proposal as { data: { status?: string } }).data.status).toBe('proposed');
+    const gap = moneyGap(runtime.state);
+    // A migrant (no resident turn) accepts through its light session's own matching call.
+    const accepted =
+      runtime.state.residents[second] !== undefined
+        ? acceptNewestOffer(runtime, second, `w3-city-${seed}-accept-${++n}`)
+        : runtime.migrantInvoke(second, {
+            requestId: `w3-city-${seed}-accept-${++n}`,
+            operation,
+            payload: JSON.stringify(payload),
+          });
+    expect(accepted.ok, `${operation}: ${accepted.error}`).toBe(true);
+    expect(moneyGap(runtime.state)).toBeCloseTo(gap, 6);
+    return {
+      kind: 'commit',
+      capability: `feature.${operation}`,
+      effects: {},
+      data: (accepted.data as { acts: unknown[] }).acts[0],
+    };
   };
   const feature = (actorId: string, operation: string, payload: Record<string, unknown>) => {
     runtime.beginTurn(actorId);
@@ -443,14 +462,9 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         t.feature(shipper, 'port.trade', { commodity: '大米', direction: 'export', quantity: 50 })
           .ok,
       ).toBe(false);
-      t.ok(shipper, 'carriage.agree', {
-        quoteId: 'trip-1',
-        shipperId: shipper,
-        consigneeId: consignee,
-        cargo: [{ commodity: '大米', quantity: 50 }],
-      });
+      // An offer that could not be carried out now is refused, not proposed (the rice is gone).
       t.refused(
-        carrier,
+        shipper,
         'carriage.agree',
         {
           quoteId: 'trip-1',

@@ -48,8 +48,8 @@ pnpm residents run --root /path/to/town ...          # 续跑
 ## 3. 第一个第二代定义
 
 `county-town-2024-g2`（`packages/content/src/countyTown2024G2/`，profile `county-g2`）是
-`county-town-2024-v3` 加上 `gen2` 部分。规模与种子是建镇参数，id 不变，镇的 `<id>@<digest>` 引用
-区分规模档（40 人鱼缸是同一定义的一个规模档）。建镇默认同 county-v3：`--life --vitality`、回话唤醒、
+`county-town-2024-v3` 加上 `gen2` 部分。规模与种子是建镇参数：id 不变，`gen2.opening` 条款写明开局的生成器、
+规模和种子，开局（企业、家庭、租约）由它读出；镇的 `<id>@<digest>` 引用区分规模档（40 人鱼缸是同一定义的一个规模档）。建镇默认同 county-v3：`--life --vitality`、回话唤醒、
 约见、陪伴需求。
 
 40 人鱼缸（`init --profile county-g2 --count 40 --seed s1`，轨道 ④，`countyTown2024G2/fishbowl.ts`）：

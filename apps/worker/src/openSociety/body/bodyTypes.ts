@@ -69,6 +69,14 @@ export type BodyLeg =
       readonly offerRevision: number;
       readonly quantity: number;
       readonly maxTotal: number;
+      /**
+       * habit-v2 (gen2): the resident's own tolerance. The highest unit price they accept if the
+       * seller changes it; with `orSamePlace`, another counter of the same good at the same place
+       * within that price when this one is gone or sold out (the first in the place's own order,
+       * newest first). Without it the leg is exact, as before.
+       */
+      readonly maxUnitPrice?: number;
+      readonly orSamePlace?: boolean;
     }
   | { readonly kind: 'deliver'; readonly orderId: string; readonly orderRevision: number }
   | {
@@ -132,6 +140,8 @@ export type BoundLegTerms = {
     minCurrencyOut?: number;
     maxCurrencyIn?: number;
     maxTotal?: number;
+    /** habit-v2: the resident's own highest unit price for a tolerant buy-counter leg. */
+    maxUnitPrice?: number;
     /** The most personal tuition this course may charge (study). */
     maxTuition?: number;
     /** The largest single trade spend/paper value a raw step was approved for. */

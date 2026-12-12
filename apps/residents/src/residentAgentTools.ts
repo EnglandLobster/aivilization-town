@@ -13,6 +13,7 @@ import { residentCliResult } from './cliResult';
 import { functionFormText, READ_GUIDE_TOOL, requiresArguments, TOWN_TOOL } from './commandForms';
 import { residentSkillPages } from './residentSkill';
 import { townRequest, type TownConnection } from './townConnection';
+import { executeG2Tool, G2_RESIDENT_TOOLS, G2_TOOL_NAMES } from './residentAgentToolsG2';
 import {
   flagArguments,
   nearestNames,
@@ -252,6 +253,11 @@ export const RESIDENT_AGENT_TOOLS: readonly ChatTool[] = [
   TOWN_TREE_TOOL,
   READ_GUIDE,
 ];
+/** Generation 2 (`county-town-2024-g2` and later): about ten tools plus the tree as a fallback. */
+export const RESIDENT_AGENT_TOOLS_G2: readonly ChatTool[] = [...G2_RESIDENT_TOOLS, TOWN_TREE_TOOL];
+/** The tools of a town's tool set (its context says `toolSet: "gen2"`). */
+export const residentAgentToolsFor = (toolSet: 'gen2' | undefined): readonly ChatTool[] =>
+  toolSet === 'gen2' ? RESIDENT_AGENT_TOOLS_G2 : RESIDENT_AGENT_TOOLS;
 
 /** Posts one capability call to the town as the connection's resident. */
 export type ResidentAgentInvoke = (
@@ -328,12 +334,17 @@ export async function executeResidentAgentTool(
   call: { readonly name: string; readonly arguments: string },
   connection: TownConnection,
   invoke: ResidentAgentInvoke = invokeTown,
-  options: { readonly balanceOfPayments?: boolean } = {},
+  options: { readonly balanceOfPayments?: boolean; readonly toolSet?: 'gen2' } = {},
 ): Promise<ResidentAgentToolOutcome> {
   const args = parseArguments(call.arguments);
   if (args === undefined) return refusal('invalid-tool-arguments-json');
   if (!isObject(args)) return refusal('tool-arguments-must-be-an-object');
   if (call.name === TOWN_TOOL) return runTown(args, connection, invoke);
+  // gen2: the ten tools of the generation-2 surface; `org` is the tree under its own name.
+  if (options.toolSet === 'gen2' && G2_TOOL_NAMES.has(call.name))
+    return call.name === 'org'
+      ? runTown({ command: args.command, args: args.args }, connection, invoke)
+      : executeG2Tool(call.name, args, connection, invoke);
   // The versioned-mechanism entry by its function name (`feature_invoke`), in the tools or not.
   if (loose(call.name) === 'feature-invoke' || call.name === FEATURE_CAPABILITY) {
     const operation = args.operation;

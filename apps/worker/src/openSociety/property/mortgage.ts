@@ -22,7 +22,6 @@ import { outcomeOf, w3Command } from '../institutions/context';
 import { mortgageSchedule } from '@aivilization/credit';
 import {
   consentGate,
-  consumed,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
@@ -113,9 +112,7 @@ export function mortgageIssue(context: FeatureOperationContext): FeatureOperatio
     },
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.mortgage-issue', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.mortgage-issue', handled.facts, handled.data, {});
 }
 
 export function mortgageEnforce(context: FeatureOperationContext): FeatureOperationOutcome {

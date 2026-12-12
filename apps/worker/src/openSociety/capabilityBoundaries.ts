@@ -1,3 +1,6 @@
+import { HABIT_TOOLS } from './routines/routineCatalog';
+import { AGREEMENT_TOOLS } from './agreements/agreementCatalog';
+import { AFFORDANCE_TOOLS } from './affordances/affordanceTools';
 import type { OpenToolDefinition } from '@aivilization/agent-runtime';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { capabilityRuleIds, SOCIETY_RULES } from './ruleDefinitions';
@@ -50,7 +53,9 @@ type Feature =
   | 'city-ledgers'
   | 'attested-reviews'
   | 'resident-follow'
-  | 'household';
+  | 'household'
+  | 'agreements'
+  | 'affordances';
 type Boundary = {
   readonly domain: string;
   readonly feature: Feature;
@@ -527,14 +532,45 @@ const declarations: readonly Declaration[] = [
   declare('feature.invoke', {
     ...authority('world', 'base', [
       'worldEvents',
-      'featureConsents',
+      'agreementEvents',
       'interruptPreferences',
       'appointments',
     ]),
     changes:
-      "The enabled mechanism performs its own ordinary command (a standing order, a pledge, a loan, a lease, a directive, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act records your consent and runs only when the other party consents to the same terms.",
+      "The enabled mechanism performs its own ordinary command (a pledge, a lease, a directive, a reservation, a sleep exception list …) with that mechanism's balances, assets and facts. A two-party act proposes an agreement to the other party and runs only when they accept it.",
     neverImplies:
       "An enabled-catalog entry is not permission: the mechanism re-checks its own policy, the caller's identity, location, resources and authorization.",
+  }),
+  declare(
+    'agreements.list agreements.read',
+    query('agreements', 'agreements', ['consent', 'world-fact']),
+  ),
+  declare('agreements.propose agreements.withdraw cases.answer cases.withdraw', {
+    ...authority('agreements', 'agreements', ['agreementEvents']),
+    changes:
+      'Your own offer, its withdrawal, or your own words in a case; nothing moves until the other party accepts.',
+  }),
+  declare('agreements.respond obligations.settle obligations.release cases.file cases.rule', {
+    ...authority('agreements', 'agreements', ['agreementEvents', 'worldEvents']),
+    changes:
+      "Accepting settles the immediate legs through the town's own commands (money, goods in person, the institution's own act) and records the rest as obligations; meeting, releasing or judging an obligation moves only the money the terms or the ruling name, up to what the payer holds.",
+  }),
+  declare('habits.set', {
+    domain: 'scheduling/routines/world',
+    feature: 'resident-routines',
+    records: ['authority', 'world-fact'],
+    effects: ['residents'],
+    participation: 'personal-authorization',
+    changes:
+      'Only your own habit (a routine with the generation-2 kinds and your written tolerance): terms, revision and status. A due occurrence later compiles an ordinary body intent under the same identity.',
+    neverImplies:
+      'A habit chooses no counterparty or price beyond the tolerance you wrote, grants no authority over resources and never runs while its status is not active.',
+  }),
+  declare('affordances.look', query('affordances', 'affordances', ['world-fact', 'consent'])),
+  declare('affordances.do', {
+    ...authority('affordances', 'affordances', ['worldEvents']),
+    changes:
+      'Nothing of its own: the handle is rewritten into the capability it names before the call is journalled, and that capability decides.',
   }),
   declare('schedule.wait schedule.configure', {
     ...authority('scheduling', 'base', ['residents', 'turns']),
@@ -818,6 +854,9 @@ export function validateCapabilityBoundaries(tools: readonly OpenToolDefinition[
     ...REVIEW_TOOLS_V1,
     ...CITY_APP_CAPABILITY_TOOLS_V1,
     ...HOUSEHOLD_CAPABILITY_TOOLS_V1,
+    ...AGREEMENT_TOOLS,
+    ...AFFORDANCE_TOOLS,
+    ...HABIT_TOOLS,
   ])
     if (!all.some((tool) => tool.name === extra.name)) all.push(extra);
   const names = new Set(all.map((t) => t.name));
@@ -869,6 +908,8 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
     'attested-reviews': !!state.attestedReviews,
     'resident-follow': !!state.follow,
     household: !!state.household,
+    agreements: !!state.agreements,
+    affordances: !!state.affordanceMenu,
   };
   return {
     feature,

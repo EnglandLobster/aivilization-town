@@ -291,7 +291,7 @@ function postsIn(table: DocumentTable): ReadonlyMap<string, readonly DocumentTab
   return grouped;
 }
 
-function countersIn(table: OfferTable): ReadonlyMap<string, readonly OfferTable[string][]> {
+export function countersIn(table: OfferTable): ReadonlyMap<string, readonly OfferTable[string][]> {
   const cached = offersByPlace.get(table);
   if (cached !== undefined) return cached;
   const grouped = groupByPlace(table, (offer) => [offer.placeId]);

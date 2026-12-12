@@ -205,6 +205,9 @@ function inspect(
       needRevision('offerRevision');
       needPositive('quantity');
       needBounded('maxTotal');
+      // habit-v2: optional tolerance (the town decides at the step whether it allows one).
+      if ('maxUnitPrice' in leg && !isPositive(leg.maxUnitPrice)) invalid('maxUnitPrice');
+      if ('orSamePlace' in leg && typeof leg.orSamePlace !== 'boolean') invalid('orSamePlace');
       break;
     case 'deliver':
       needString('orderId');

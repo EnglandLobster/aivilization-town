@@ -147,6 +147,8 @@ function routineSummary(spec: RoutineSpec): string {
       return `leave at ${spec.leaveAt} for ${spec.placeId}, work as ${spec.occupationName} until ${spec.workUntil}${spec.returnHome ? ', then return home' : ''}`;
     case 'watch':
       return `watch ${spec.commodity} ${spec.crosses} ${spec.value} for a ${spec.side} decision`;
+    case 'buy':
+      return `keep ${spec.commodity}: below ${spec.whenBelow}, buy up to ${spec.upTo} at no more than ${spec.maxUnitPrice} a unit${spec.orSamePlace ? ', or another counter of it at the same place' : ''}`;
     case 'open-shop':
       return 'open the shop (reserved extension)';
   }

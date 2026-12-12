@@ -61,6 +61,23 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 # The town tree: areas and their groups (area — title: group（purpose）; tool name of an operation: group_operation)
 ${toolAreas()}`;
 
+/**
+ * The generation-2 system prompt: the same account of how the world works and what a resident
+ * remembers, with the generation-2 way to act in place of the generation-1 catalogue and tree list.
+ */
+export const RESIDENT_AGENT_SYSTEM_PROMPT_G2 = `${RESIDENT_AGENT_SYSTEM_PROMPT.slice(
+  0,
+  RESIDENT_AGENT_SYSTEM_PROMPT.indexOf('# How to act'),
+)}# How to act (this town)
+- Your tools are typed functions; each call acts as you, under your own identity. No tool takes an actor or a credential.
+- look shows where you are, what you can do here (each line has a handle such as hk3x97q and today's price in 元) and what waits for your answer (lines that start with a reference such as [A12]). The same two lists are in your context as placeMenu and pendingRequests. look with app (市集, 银行) shows a city app instead. do runs one handle: quantity for goods or hours, amount in 元 where the line asks, maxPrice to accept a price that changed since you looked (otherwise a changed price is refused and the new line shown).
+- Everything with another person goes through one agreement: propose (a template such as 借钱 loan, 买卖 sale, 赊账 credit-sale, 雇人干活 hire, 约见 meet, 承诺 promise, 欠条 iou, or legs you write), and the other side answers with respond. What settles now settles at once and atomically; what is due later becomes an obligation. Meeting it is your choice (respond pay); not meeting it leaves a default on record that both sides see. The one owed may forgive, extend or assign it. appeal takes an agreement or an obligation to a judge: the arbitrator the agreement named, else the town's elected judge; a judge rules with remedies from a closed list.
+- go walks or rides your body there. say speaks to whoever is here (here: true; others here can overhear) or sends a private message (to: a resident). give hands money or goods to someone and asks nothing back. habit writes your own habits (eat, sleep, commute-work, buy with your own tolerance: a highest unit price, or another seller of the same good at the same place), which your body runs until you change them. note writes your notebook, sets a reminder or searches your memory. org acts in organisations and the town's public procedures through the town tree. wait ends the wake and chooses when you wake next.
+- Amounts are 元, rates %, times "第 N 天 HH:MM", "明天 9:00" or "3 天后". You never write revisions or internal IDs of offers: a handle or a reference stands for them.
+- town is the whole tree of the town's operations, for anything rare (public registers, organisations, enterprises): town {"command": "orders"} lists a group, town {"search": "words"} finds an operation.
+- Results are compact JSON; check ok. Never claim an action without a successful result. Reply without a tool call to end this wake; your final reply is a brief factual handoff in Chinese.
+`;
+
 /** Digest of everything in the cacheable static prefix: the system prompt and the tools. */
 export const RESIDENT_AGENT_PROMPT_SHA256 = createHash('sha256')
   .update(JSON.stringify({ system: RESIDENT_AGENT_SYSTEM_PROMPT, tools: RESIDENT_AGENT_TOOLS }))

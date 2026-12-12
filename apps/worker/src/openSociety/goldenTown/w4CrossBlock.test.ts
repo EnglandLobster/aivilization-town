@@ -47,6 +47,7 @@ import {
   type WorldEvent,
 } from '@aivilization/world';
 import { createTownManifest, townV2LifeFeatures } from '../runProfile';
+import { withAgreementsClause } from '../testFixtures/gen2Agreements';
 import { DAY, bankingScriptRunner, replayBankingFromGenesis } from '../banking/goldenHarness';
 import { translateW4Fact } from '../observation/facts/w4';
 import { W4_OPERATION_NAMES } from '../w4OperationCatalog';
@@ -70,7 +71,8 @@ function foundMetro(): OpenSocietyManifest {
     publicRegistries: true,
     marketStreet: true,
   });
-  return founded;
+  // gen2: with the agreements clause, the one way two-party acts run on the main line.
+  return withAgreementsClause(founded);
 }
 
 /** Give a few residents cash at genesis (part of the opening, supply raised by the same amount). */

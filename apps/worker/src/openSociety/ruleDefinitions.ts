@@ -420,10 +420,15 @@ export function capabilityRuleIds(tool: OpenToolDefinition): readonly string[] {
     // household-registry-v1: the household agreements are consent facts under the existing
     // integrity rule; no new rulebook entry (and no version bump) is created in Wave 1.
     household: ['integrity'],
+    // agreements-v1 (gen2): consent facts and exchanges under the existing rules.
+    agreements: ['integrity', 'exchange'],
+    obligations: ['integrity', 'exchange'],
+    cases: ['public-procedures', 'exchange'],
+    affordances: ['information', 'body-time-space'],
   };
   const matches = added[tool.category]
     ? [...added[tool.category]!]
-    : tool.category === 'body' || tool.category === 'routines'
+    : tool.category === 'body' || tool.category === 'routines' || tool.category === 'habits'
       ? ['body-time-space']
       : tool.category === 'world'
         ? Object.entries(worldGroups)

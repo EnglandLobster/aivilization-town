@@ -132,6 +132,12 @@ export function occurrenceFor(
     return make(`day-${today}`, dayStart, dayEnd, 'due');
   }
 
+  // habit-v2: once a day at most, whenever the stock line is crossed.
+  if (spec.kind === 'buy') {
+    if ((agent.inventory[spec.commodity] ?? 0) >= spec.whenBelow) return undefined;
+    return make(`day-${today}`, dayStart, dayEnd, 'due');
+  }
+
   if (spec.kind === 'sleep') {
     const untilMinutes = parseClockMinutes(spec.until);
     if (untilMinutes === undefined) return undefined;
@@ -239,6 +245,8 @@ function routineNote(routine: ResidentRoutine): string {
       return `go to ${spec.placeId} and work as ${spec.occupationName} until ${spec.workUntil}`;
     case 'watch':
       return `watch ${spec.commodity} ${spec.crosses} ${spec.value}`;
+    case 'buy':
+      return `buy ${spec.commodity} up to ${spec.upTo} at no more than ${spec.maxUnitPrice} a unit`;
     case 'open-shop':
       return 'open the shop (reserved extension)';
   }
@@ -292,6 +300,21 @@ export function compileOccurrence(
       if (residence === undefined || residence === null) return { skipped: 'no-residence' };
       legs.push({ kind: 'go', to: residence, travel: spec.travel });
     }
+  } else if (spec.kind === 'buy') {
+    const held = state.world.agents[actorId]?.inventory[spec.commodity] ?? 0;
+    const quantity = spec.upTo - held;
+    if (!(quantity > 0)) return { skipped: 'stock-already-up' };
+    const offer = state.world.residentCommerce?.offers[spec.offerId];
+    legs.push({ kind: 'go', to: spec.placeId, travel: spec.travel });
+    legs.push({
+      kind: 'buy-counter',
+      offerId: spec.offerId,
+      offerRevision: offer?.revision ?? 0,
+      quantity,
+      maxTotal: spec.maxUnitPrice * quantity,
+      maxUnitPrice: spec.maxUnitPrice,
+      orSamePlace: spec.orSamePlace,
+    });
   } else if (spec.kind === 'watch') {
     return { skipped: 'signal-only' };
   } else {

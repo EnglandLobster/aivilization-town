@@ -277,8 +277,8 @@ describe('W4 operations (S10, R3)', () => {
     expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
       "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v19'",
     );
+    // gen2: the standing-order entry is gone (a buy habit replaces it).
     expect(featureOperationNames([])).toEqual([
-      'standing-order.set',
       'pledge.register',
       'port.trade',
       'attributes.reveal',

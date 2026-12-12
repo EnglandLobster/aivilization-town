@@ -30,7 +30,6 @@ import {
 } from '@aivilization/world';
 import {
   consentGate,
-  consumed,
   envelopes,
   sequenced,
   type FeatureOperationContext,
@@ -206,7 +205,6 @@ export function claimAssign(context: FeatureOperationContext): FeatureOperationO
     capability: 'feature.claim-assign',
     effects: {
       worldEvents: sequenced(context, result.events),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     data: result.data,
   };
@@ -313,7 +311,6 @@ export function covenantRegister(context: FeatureOperationContext): FeatureOpera
     capability: 'feature.covenant-register',
     effects: {
       worldEvents: sequenced(context, result.events),
-      featureConsents: consumed(gate.own, gate.other, context.state),
     },
     data: result.data,
   };

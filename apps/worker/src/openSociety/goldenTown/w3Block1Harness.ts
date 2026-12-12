@@ -1,3 +1,5 @@
+import { matchingAcceptance } from '../agreements/agreedActHarness';
+import { withAgreementsClause } from '../testFixtures/gen2Agreements';
 /**
  * The scripted harness for W3 block Ⅰ on golden town v4 (evidence grade: scripted fixture).
  *
@@ -68,7 +70,10 @@ export function openingManifest(input: {
   readonly enterprises: readonly OpeningEnterprise[];
   readonly topUps?: Readonly<Record<string, number>>;
 }): OpenSocietyManifest {
-  const base = createTownManifest({ profile: 'county-v3', count: 150, seed: input.seed });
+  // gen2: the county-v3 town with the agreements clause, the one way two-party acts run.
+  const base = withAgreementsClause(
+    createTownManifest({ profile: 'county-v3', count: 150, seed: input.seed }),
+  );
   const world = base.initialWorld;
   const enterprises = { ...world.enterprises };
   let added = 0;
@@ -153,6 +158,9 @@ export function scriptRunner(manifest: OpenSocietyManifest) {
     requestId: string,
   ) => {
     const context = { state, manifest, definition, actorId, requestId, payload };
+    // gen2: the counterparty's matching call of a two-party act accepts the open offer.
+    const accepted = matchingAcceptance({ ...context, operation });
+    if (accepted !== undefined) return accepted;
     // Every W3 block's operation (W3.F): the same unified dispatch the runtime uses.
     const w3 = runW3FeatureOperation(operation, context);
     if (w3 !== undefined) return w3;

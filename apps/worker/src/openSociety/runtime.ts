@@ -29,6 +29,21 @@ import {
 import { isW4FeatureOperation, runW4FeatureOperation } from './w4FeatureOperations';
 import { migrantCandidateOf } from '@aivilization/society';
 import { BODY_TOOLS_BY_NAME } from './body/bodyCatalog';
+import { AGREEMENT_TOOLS, AGREEMENT_TOOLS_BY_NAME } from './agreements/agreementCatalog';
+import { HABIT_TOOLS, HABIT_TOOLS_BY_NAME } from './routines/routineCatalog';
+import { executeAgreementTool } from './agreements/agreementTools';
+import { nextAgreementBoundary, settleAgreementsNow } from './agreements/agreementCadence';
+import { performAgreedAct } from './agreements/actPort';
+import type { SettlementPorts } from './agreements/settlement';
+import { dayLengthOf } from './agreements/agreementPolicy';
+import {
+  AFFORDANCE_TOOLS,
+  AFFORDANCE_TOOLS_BY_NAME,
+  lookAround,
+  routeAffordanceDo,
+} from './affordances/affordanceTools';
+import { g2Enabled } from './g2FeatureSelection';
+import { humanize, readableInputs } from './units/humanUnits';
 import { executeNearbyTool } from './nearby/nearbyTools';
 import { residentMine, residentRoles, roleHolders } from './standing/residentStanding';
 import { featureGateOf, featureGroupOf } from './featureGroups';
@@ -156,7 +171,6 @@ import type {
 } from '@aivilization/world';
 import {
   handleAgentRegisterPledgeCommand,
-  handleAgentSetStandingOrderCommand,
   handleAgentStartProcessCommand,
   handleAgentTradePortCommand,
   handleStandingOrderCheckpoint,
@@ -423,7 +437,7 @@ export class OpenSocietyRuntime {
   w1Command(input: {
     readonly actorId: string;
     readonly requestId: string;
-    readonly command: 'start-process' | 'set-standing-order' | 'register-pledge' | 'trade-port';
+    readonly command: 'start-process' | 'register-pledge' | 'trade-port';
     readonly payload: unknown;
     /**
      * The fingerprint of the request as its entry received it. `feature.invoke` passes its own
@@ -477,28 +491,6 @@ export class OpenSocietyRuntime {
           'w1.start-process',
           { worldEvents: result.events },
           { events: result.events.map((event) => event.type) },
-        );
-      }
-      if (input.command === 'set-standing-order') {
-        const result = handleAgentSetStandingOrderCommand({
-          command: {
-            id: input.requestId,
-            simulationId: this.manifest.simulationId,
-            issuedAt: at,
-            actorId: input.actorId,
-            payload: input.payload,
-          },
-          ledger: w1.standingOrders,
-          nextSequence: this.state.worldSequence + 1,
-        });
-        if (!result.accepted) return this.failure(result.reason);
-        return commit(
-          'w1.set-standing-order',
-          { worldEvents: result.events },
-          // The changed order, whichever action wrote it (a `set` names it in its terms).
-          Object.fromEntries(
-            result.events.map((event) => [event.payload.orderId, event.payload.status]),
-          ),
         );
       }
       if (input.command === 'register-pledge') {
@@ -920,8 +912,13 @@ export class OpenSocietyRuntime {
   /** The base catalog plus the shared entry when any mechanism is enabled (none for a v0 town). */
   private get featureCapabilityTools(): readonly OpenToolDefinition[] {
     const enabled = manifestEnabledFeatures(this.manifest);
+    const gen2 = [
+      ...(g2Enabled(this.manifest, 'agreements-v1') ? AGREEMENT_TOOLS : []),
+      ...(g2Enabled(this.manifest, 'affordance-menu-v1') ? AFFORDANCE_TOOLS : []),
+      ...(g2Enabled(this.manifest, 'habit-v2') ? HABIT_TOOLS : []),
+    ];
     return enabled.length > 0
-      ? [...OPEN_SOCIETY_TOOLS, featureCommandToolFor(enabled)]
+      ? [...OPEN_SOCIETY_TOOLS, ...gen2, featureCommandToolFor(enabled)]
       : OPEN_SOCIETY_TOOLS;
   }
   discover(query = '') {
@@ -1435,6 +1432,36 @@ export class OpenSocietyRuntime {
     const routed = request.name === 'city.act' ? routeCityAppAct(request) : undefined;
     if (routed !== undefined && 'error' in routed) return this.failure(routed.error);
     if (routed !== undefined) request = routed.request;
+    // affordance-menu-v1 (gen2): `do(handle)` is the call its handle names, decided on the state
+    // now, rewritten before the request is fingerprinted or journalled (as `city.act` above).
+    if (request.name === 'affordances.do') {
+      if (this.state.affordanceMenu === undefined) return this.failure('affordances-not-enabled');
+      try {
+        request = routeAffordanceDo({
+          state: this.state,
+          manifest: this.manifest,
+          policies: this.policies(),
+          actorId,
+          request,
+        }).request;
+      } catch (error) {
+        if (!(error instanceof ToolRefusal)) throw error;
+        return {
+          ...this.failure(error.reason),
+          ...(error.data === undefined ? {} : { data: this.humanized(error.data) }),
+        };
+      }
+    }
+    // human-units-v1 (gen2): readable town times in, simulated milliseconds to the capability.
+    if (g2Enabled(this.manifest, 'human-units-v1'))
+      request = {
+        ...request,
+        arguments: readableInputs(
+          request.arguments,
+          this.state.world.clock.now,
+          dayLengthOf(this.policies()),
+        ),
+      };
     const fingerprint = digest({ name: request.name, arguments: request.arguments });
     const cached = this.journal.lookup(actorId, request.requestId);
     if (cached !== undefined)
@@ -1487,7 +1514,11 @@ export class OpenSocietyRuntime {
         REVIEW_TOOLS_BY_NAME_V1.get(request.name) ??
         // Track T5: invokable before Wave 2 adds it to the shared catalogue; the executor refuses
         // when the household policy is absent, and the live catalogue/snapshot stay v90.
-        HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name);
+        HOUSEHOLD_TOOLS_BY_NAME_V1.get(request.name) ??
+        // gen2: agreements and the affordance menu, refused by name where the town lacks them.
+        AGREEMENT_TOOLS_BY_NAME.get(request.name) ??
+        AFFORDANCE_TOOLS_BY_NAME.get(request.name) ??
+        HABIT_TOOLS_BY_NAME.get(request.name);
       if (definition === undefined) throw new ToolRefusal('unknown-capability');
       for (const [key, value] of Object.entries(request.arguments))
         if (
@@ -1518,7 +1549,32 @@ export class OpenSocietyRuntime {
       );
       filled = mechanical.filled;
       const args = mechanical.args;
-      if (request.name.startsWith('rules.'))
+      if (AGREEMENT_TOOLS_BY_NAME.has(request.name))
+        execution = executeAgreementTool({
+          state: this.state,
+          manifest: this.manifest,
+          definition: this.townDefinition,
+          actorId,
+          name: request.name,
+          args,
+          requestId: request.requestId,
+          ports: this.agreementPorts(),
+        });
+      else if (request.name === 'affordances.look') {
+        if (this.state.affordanceMenu === undefined)
+          throw new ToolRefusal('affordances-not-enabled');
+        execution = {
+          data: lookAround({
+            state: this.state,
+            manifest: this.manifest,
+            definition: this.townDefinition,
+            policies: this.policies(),
+            actorId,
+            args,
+          }),
+          effects: {},
+        };
+      } else if (request.name.startsWith('rules.'))
         execution = executeRulebookTool(
           this.state,
           this.manifest,
@@ -1536,12 +1592,13 @@ export class OpenSocietyRuntime {
           request.requestId,
           (stopActorId, stopRequest) => this.invoke(stopActorId, stopRequest, { body: true }),
         );
-      else if (request.name.startsWith('routines.'))
+      else if (request.name.startsWith('routines.') || request.name === 'habits.set')
         execution = executeRoutineTool(
           this.state,
           this.manifest,
           actorId,
-          request.name,
+          // habit-v2: a habit is a routine with the generation-2 kinds and tolerance.
+          request.name === 'habits.set' ? 'routines.set' : request.name,
           args,
           request.requestId,
         );
@@ -1947,7 +2004,9 @@ export class OpenSocietyRuntime {
     const clock = (effects.worldEvents ?? [])
       .filter((event) => event.type === 'SimulationTimeAdvanced')
       .at(-1);
-    let data = error === undefined ? withFilled(execution.data, filled) : execution.data;
+    let data = this.humanized(
+      error === undefined ? withFilled(execution.data, filled) : execution.data,
+    );
     if (JSON.stringify(data).length > this.manifest.policy.maxResultChars) {
       data = {
         truncated: true,
@@ -2229,6 +2288,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
@@ -2263,6 +2323,8 @@ export class OpenSocietyRuntime {
       nextPublicCourtsBoundary(working.world) ?? requested,
       // order-settlement-v2: a delivered order confirms itself on the world at its due instant.
       nextOrderConfirmationBoundary(working.world) ?? requested,
+      // agreements-v1 (gen2): an offer lapses, an obligation falls due or its grace ends.
+      nextAgreementBoundary(working) ?? requested,
       // outside-market-trader-v1: the outside's day is decided on the world at its boundary.
       nextOutsideMarketBoundary(working.world) ?? requested,
       // resident-interrupts-v1: stop at a pending delivery checkpoint or a predicted threshold.
@@ -2571,6 +2633,7 @@ export class OpenSocietyRuntime {
     this.settleRelief();
     this.settleTransit();
     this.settleCourts();
+    this.settleAgreements();
     this.settleOrderConfirmations();
     this.settleImmigration();
     this.settleOutsideMarket();
@@ -3119,6 +3182,96 @@ export class OpenSocietyRuntime {
     );
   }
   /**
+   * agreements-v1 (gen2): at an instant something falls due, one system commit: offers lapse, due
+   * money and goods obligations settle as agreed when the debtor can, unmet ones past their grace
+   * are recorded as defaulted (and addressed to both parties).
+   */
+  private settleAgreements(): void {
+    if (this.state.agreements === undefined) return;
+    const requestId = `agreements-${this.state.world.clock.now}-${this.state.revision}`;
+    const effects = settleAgreementsNow({
+      state: this.state,
+      manifest: this.manifest,
+      policies: this.policies(),
+      requestId,
+    });
+    if (effects === undefined) return;
+    this.systemCommit(
+      'system',
+      requestId,
+      'system.agreements',
+      withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        effects,
+        'system',
+        this.state.world.clock.now,
+      ),
+      { at: this.state.world.clock.now },
+    );
+  }
+  private acceptByMatchingCall(
+    actorId: string,
+    request: OpenToolRequest & { readonly name: string },
+  ): OpenToolResult | undefined {
+    const agreements = this.state.agreements;
+    const operation = request.arguments['operation'];
+    if (agreements === undefined || typeof operation !== 'string') return undefined;
+    const offer = [...agreements.openAgreements]
+      .reverse()
+      .map((id) => agreements.agreements[id]!)
+      .find(
+        (a) =>
+          a.counterpartyId === actorId &&
+          a.expiresAt > this.state.world.clock.now &&
+          a.legs.some((leg) => leg.kind === 'act' && leg.operation === operation),
+      );
+    if (offer === undefined) return undefined;
+    let execution: { readonly data: unknown; readonly effects: OpenSocietyEffects };
+    try {
+      execution = executeAgreementTool({
+        state: this.state,
+        manifest: this.manifest,
+        definition: this.townDefinition,
+        actorId,
+        name: 'agreements.respond',
+        args: { ref: offer.id, answer: 'accept' },
+        requestId: request.requestId,
+        ports: this.agreementPorts(),
+      });
+    } catch (error) {
+      if (error instanceof ToolRefusal) return this.failure(error.reason);
+      throw error;
+    }
+    return this.systemCommit(
+      actorId,
+      request.requestId,
+      'agreements.respond',
+      withAddressedWakes(
+        this.state,
+        this.manifest.policy,
+        execution.effects,
+        actorId,
+        this.state.world.clock.now,
+      ),
+      execution.data,
+      digest({ name: request.name, arguments: request.arguments }),
+    );
+  }
+  /** The settlement port of agreements-v1: the town's policies and the institutions' own acts. */
+  private agreementPorts(): SettlementPorts {
+    return {
+      policies: this.policies(),
+      performAct: (input) =>
+        performAgreedAct({ ...input, manifest: this.manifest, definition: this.townDefinition }),
+    };
+  }
+  /** human-units-v1 (gen2): what a resident reads, in 元, % and town times. */
+  private humanized(data: unknown): unknown {
+    if (!g2Enabled(this.manifest, 'human-units-v1')) return data;
+    return humanize(data, dayLengthOf(this.policies()), this.townDefinition.currencyUnit ?? '元');
+  }
+  /**
    * order-settlement-v2: at the instant delivered orders fall due, the town confirms each one the
    * buyer neither confirmed nor disputed and no court case is open on, in one system commit: the
    * escrow goes to the seller. Wakes nobody (each party sees it in their context).
@@ -3272,6 +3425,11 @@ export class OpenSocietyRuntime {
     actorId: string,
     request: OpenToolRequest & { readonly name: string },
   ): OpenToolResult {
+    // agreements-v1 (gen2): the counterparty's own call of a two-party act is their acceptance of
+    // the newest open offer of that act addressed to them (the offer's terms govern), committed as
+    // `agreements.respond`; a migrant's light session accepts this way too.
+    const accepted = this.acceptByMatchingCall(actorId, request);
+    if (accepted !== undefined) return accepted;
     const result = this.featureInvokeOperation(actorId, request);
     const operation = request.arguments['operation'];
     if (result.ok || typeof operation !== 'string') return result;
@@ -3364,16 +3522,6 @@ export class OpenSocietyRuntime {
         fingerprint,
       );
     }
-    if (operation === 'standing-order.set') {
-      if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');
-      return this.w1Command({
-        actorId,
-        requestId: request.requestId,
-        fingerprint,
-        command: 'set-standing-order',
-        payload,
-      });
-    }
     if (operation === 'pledge.register') {
       if (!w1.includes('secured-credit-v1')) return this.failure('feature-not-enabled');
       return this.w1Command({
@@ -3432,19 +3580,6 @@ export class OpenSocietyRuntime {
         { batchId },
         fingerprint,
       );
-    }
-    if (operation === 'standing-order.pause' || operation === 'standing-order.cancel') {
-      if (!w1.includes('standing-orders-v1')) return this.failure('feature-not-enabled');
-      return this.w1Command({
-        actorId,
-        requestId: request.requestId,
-        fingerprint,
-        command: 'set-standing-order',
-        payload: {
-          ...payload,
-          action: operation === 'standing-order.pause' ? 'pause' : 'cancel',
-        },
-      });
     }
     const w2a = this.manifest.enabledW2aFeatures ?? [];
     const definition = this.townDefinition;
@@ -3574,30 +3709,6 @@ export class OpenSocietyRuntime {
       });
       if (result.status !== 'accepted') return this.failure(result.reason);
       return commitEvents([result.event], 'feature.durable-repair', { operation });
-    }
-    if (operation === 'guardianship.list') {
-      if (!w2a.includes('life-course-v2')) return this.failure('feature-not-enabled');
-      const registries = (this.state.lifeCourse?.guardianships ?? {}) as Readonly<
-        Record<string, { readonly guardianId: string; readonly wardId: string }>
-      >;
-      const visible = Object.values(registries).filter(
-        (record) => record.guardianId === actorId || record.wardId === actorId,
-      );
-      return {
-        ok: true,
-        data: { guardianships: visible },
-        revision: this.state.revision,
-        simulationTime: this.state.world.clock.now,
-      };
-    }
-    if (operation === 'subsidy.read') {
-      if (!w2a.includes('sector-tax-v2')) return this.failure('feature-not-enabled');
-      return {
-        ok: true,
-        data: { schedule: definition?.w2?.sectorTax ?? null },
-        revision: this.state.revision,
-        simulationTime: this.state.world.clock.now,
-      };
     }
     if (operation === 'attributes.inspect') {
       if (!w2a.includes('attribute-space-v1')) return this.failure('feature-not-enabled');

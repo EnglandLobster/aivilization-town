@@ -10,6 +10,7 @@ import {
   GEN2_CLAUSES,
 } from '@aivilization/content/countyTown2024G2';
 import { assertFeatureRegistry, G2_FEATURE_KEYS, G2_FEATURE_REGISTRY } from './featureRegistry';
+import { FEATURE_OPERATIONS } from './featureCommandTool';
 import { enabledG2FeaturesOf } from './g2FeatureSelection';
 import { createTownManifest } from './runProfile';
 
@@ -73,4 +74,14 @@ describe('generation-2 seam', () => {
     const v3 = createTownManifest({ profile: 'county-v3', count: 150 });
     expect('enabledG2Features' in v3).toBe(false);
   });
+
+  test('feature.invoke is frozen: gen2 adds no operation and its replaced entries are gone', () => {
+    const names = FEATURE_OPERATIONS.map((operation) => operation.name);
+    expect(names).toHaveLength(FROZEN_FEATURE_OPERATIONS);
+    for (const gone of ['standing-order.set', 'guardianship.list', 'subsidy.read'])
+      expect(names).not.toContain(gone);
+  });
 });
+
+/** The size of `feature.invoke` when generation 2 froze it (2026-12-12); it only shrinks. */
+const FROZEN_FEATURE_OPERATIONS = 192;

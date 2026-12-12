@@ -22,6 +22,7 @@
 import { translateW3Fact } from '../observation/facts/w3';
 import { describe, expect, test } from 'vitest';
 import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
+import { GEN2_CLAUSES } from '@aivilization/content/countyTown2024G2';
 import { canonicalJsonDigest, createEventEnvelope, asAgentId } from '@aivilization/sim-core';
 import {
   artifactContentHash,
@@ -48,6 +49,8 @@ import {
   type WorldProjection,
 } from '@aivilization/world';
 import type { FeatureOperationOutcome } from '../featureOperations';
+import { matchingAcceptance } from '../agreements/agreedActHarness';
+import { applyAgreementEvents, EMPTY_AGREEMENTS_STATE } from '@aivilization/agreements';
 import { advanceW3Cadences } from '../w3Cadences';
 import { compositeContextOf } from '../property/context';
 import type { OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -60,7 +63,11 @@ import { sweepW3RecordValidators, sweepW3Translators } from './w3ContractSweep';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const definition: TownDefinition = COUNTY_TOWN_2024_V3_DEFINITION;
+// gen2: two-party acts are agreements, so the harness reads the agreements clause of generation 2.
+const definition: TownDefinition = {
+  ...COUNTY_TOWN_2024_V3_DEFINITION,
+  gen2: { version: 'gen2-v1', agreements: GEN2_CLAUSES.agreements! },
+};
 const w2 = definition.w2!;
 const w3 = definition.w3!;
 
@@ -252,21 +259,27 @@ function invoke(
   operation: string,
   payload: Record<string, unknown>,
 ): FeatureOperationOutcome {
-  const outcome = runW3PropertyFeatureOperation(operation, {
+  // gen2: a two-party act's first call proposes an agreement; the counterparty's matching call
+  // is its acceptance (the act then runs as the proposer, through the runtime's act port).
+  const requestId = `req-${++run.n}`;
+  if (run.state.agreements === undefined)
+    run.state = { ...run.state, agreements: EMPTY_AGREEMENTS_STATE };
+  const context = {
     state: run.state,
     manifest: run.manifest,
     definition,
     actorId,
-    requestId: `req-${++run.n}`,
+    requestId,
     payload,
-  });
+  };
+  const outcome =
+    matchingAcceptance({ ...context, operation }) ??
+    runW3PropertyFeatureOperation(operation, context);
   if (outcome === undefined) throw new Error(`not-a-block-ii-operation:${operation}`);
   if (outcome.kind !== 'commit') return outcome;
-  const consents = { ...(run.state.featureConsents ?? {}) };
-  for (const consent of outcome.effects.featureConsents?.recorded ?? [])
-    consents[consent.key] = consent;
-  for (const key of outcome.effects.featureConsents?.consumed ?? []) delete consents[key];
-  run.state = { ...run.state, featureConsents: consents };
+  const agreed = outcome.effects.agreementEvents ?? [];
+  if (agreed.length > 0)
+    run.state = { ...run.state, agreements: applyAgreementEvents(run.state.agreements!, agreed) };
   applyEvents(run, outcome.effects.worldEvents ?? []);
   return outcome;
 }
@@ -411,7 +424,7 @@ function runScript(): Script {
     invoke(run, P(2), 'land.grant', { parcelId: 'parcel-grant-west-1', offer: 32_000 }),
   ).toMatchObject({
     kind: 'commit',
-    data: { status: 'awaiting-counterparty' },
+    data: { status: 'proposed' },
   });
   ok(
     invoke(run, MAYOR, 'land.grant', {
@@ -654,13 +667,9 @@ function runScript(): Script {
   );
   const patentId = patent['patentId'] as string;
   const licenseTerms = { patentId, termDays: 30, feeKind: 'per-unit', fee: 2 };
+  // An offer that could not be carried out is refused, not proposed.
   expect(
     invoke(run, P(6), 'patent.license', { ...licenseTerms, counterpartyId: P(7), termDays: 90 }),
-  ).toMatchObject({
-    kind: 'commit',
-  });
-  expect(
-    invoke(run, P(7), 'patent.license', { ...licenseTerms, counterpartyId: P(6), termDays: 90 }),
   ).toMatchObject({
     reason: 'patent:beyond-patent-term',
   });
@@ -701,17 +710,11 @@ function runScript(): Script {
   );
   const templateId = format['templateId'] as string;
   const franchiseTerms = { templateId, termDays: 40, franchiseFee: 1_000, royaltyBps: 500 };
+  // An offer that could not be carried out is refused, not proposed.
   expect(
     invoke(run, P(9), 'franchise.agree', {
       ...franchiseTerms,
       counterpartyId: P(10),
-      royaltyBps: 3_000,
-    }),
-  ).toMatchObject({ kind: 'commit' });
-  expect(
-    invoke(run, P(10), 'franchise.agree', {
-      ...franchiseTerms,
-      counterpartyId: P(9),
       royaltyBps: 3_000,
     }),
   ).toMatchObject({ reason: 'franchise:royalty-above-cap' });

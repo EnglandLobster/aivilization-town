@@ -18,6 +18,7 @@ import {
   RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
+  RESIDENT_AGENT_SYSTEM_PROMPT_G2,
   residentAgentUserMessage,
   residentAgentWakeMessage,
 } from './residentAgentPrompt';
@@ -203,7 +204,13 @@ function wakeStart(input: {
       opening,
       deliveredCards,
       messages: [
-        { role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT },
+        {
+          role: 'system',
+          content:
+            context.toolSet === 'gen2'
+              ? RESIDENT_AGENT_SYSTEM_PROMPT_G2
+              : RESIDENT_AGENT_SYSTEM_PROMPT,
+        },
         {
           role: 'user',
           content: reference === undefined ? opening : `${reference.text}\n\n${opening}`,
@@ -393,6 +400,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
             compactTokens,
             hardLimitTokens,
             balanceOfPayments: balanceOfPaymentsFromContext(context),
+            ...(context.toolSet === 'gen2' ? { toolSet: 'gen2' as const } : {}),
             // Each completed step is saved, so a runner killed mid-wake leaves it in the
             // conversation too.
             onStep: (step) => {

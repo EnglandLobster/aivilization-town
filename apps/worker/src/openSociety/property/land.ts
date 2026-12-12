@@ -35,7 +35,6 @@ import {
 } from '@aivilization/premises';
 import {
   consentGate,
-  consumed,
   type FeatureOperationContext,
   type FeatureOperationOutcome,
 } from '../featureOperations';
@@ -258,9 +257,7 @@ export function landGrant(context: FeatureOperationContext): FeatureOperationOut
     at: nowOf(context),
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.land-grant', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.land-grant', handled.facts, handled.data, {});
 }
 
 /** The parcels on offer with their methods, current asks and whether they are taken. */
@@ -325,9 +322,7 @@ export function propertySell(context: FeatureOperationContext): FeatureOperation
     at: nowOf(context),
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.property-sell', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.property-sell', handled.facts, handled.data, {});
 }
 
 function actingCounterparty(
@@ -374,9 +369,7 @@ export function propertyLien(context: FeatureOperationContext): FeatureOperation
     at: nowOf(context),
   });
   if (!handled.accepted) return refuse(handled.reason);
-  return factsCommit(context, 'feature.property-lien', handled.facts, handled.data, {
-    featureConsents: consumed(gate.own, gate.other, context.state),
-  });
+  return factsCommit(context, 'feature.property-lien', handled.facts, handled.data, {});
 }
 
 export function propertyRelease(context: FeatureOperationContext): FeatureOperationOutcome {

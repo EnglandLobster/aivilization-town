@@ -532,7 +532,8 @@ function requestFor(
         arguments: {
           // Mechanical order ID, stable for this leg so a retry reuses the same record.
           id: `order-${digest([intent.id, intent.createdRevision, intent.leg, 'buy-counter']).slice(0, 16)}`,
-          offerId: leg.offerId,
+          // habit-v2: a tolerant leg buys from the counter its guard found (fill), else its own.
+          offerId: typeof fill.offerId === 'string' ? fill.offerId : leg.offerId,
           offerRevision: fill.offerRevision,
           quantity: leg.quantity,
         },

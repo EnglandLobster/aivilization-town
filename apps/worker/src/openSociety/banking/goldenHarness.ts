@@ -1,3 +1,5 @@
+import { matchingAcceptance } from '../agreements/agreedActHarness';
+import { withAgreementsClause } from '../testFixtures/gen2Agreements';
 /**
  * The scripted harness for W4 block Ⅰ (evidence grade: scripted fixture, never a live town).
  *
@@ -121,7 +123,11 @@ export function bankingManifest(input: {
     ...TOWN_FEATURES,
     ...COUNTY_V2_COMMERCE,
   });
-  const base = { ...founded, provenance: { ...founded.provenance, runProfile: 'county-v3' } };
+  // gen2: with the agreements clause, the one way two-party acts run on the main line.
+  const base = withAgreementsClause({
+    ...founded,
+    provenance: { ...founded.provenance, runProfile: 'county-v3' },
+  });
   const world = base.initialWorld;
   const enterprises = { ...world.enterprises };
   let added = 0;
@@ -227,8 +233,11 @@ export function bankingScriptRunner(manifest: OpenSocietyManifest) {
     requestId: string,
   ): FeatureOperationOutcome => {
     const context = { state, manifest, definition, actorId, requestId, payload };
+    // gen2: the counterparty's matching call of a two-party act accepts the open offer.
     const outcome =
-      runW4FeatureOperation(operation, context) ?? runW3FeatureOperation(operation, context);
+      matchingAcceptance({ ...context, operation }) ??
+      runW4FeatureOperation(operation, context) ??
+      runW3FeatureOperation(operation, context);
     if (outcome !== undefined) return outcome;
     if (isBatch4FeatureOperation(operation)) return runBatch4FeatureOperation(operation, context);
     return { kind: 'refused', reason: `feature-operation-not-wired:${operation}` };

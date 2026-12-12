@@ -91,22 +91,22 @@ describe('agreements-v1 domain', () => {
     ]);
     s = applyAgreementEvents(s, accepted.events);
     expect(s.openAgreements).toEqual([]);
-    expect(s.openObligations).toEqual(['a1:o2']);
+    expect(s.openObligations).toEqual(['a1.2']);
     expect(obligationsToSettle(s, 9 * HOUR)).toEqual({ due: [], lapsed: [] });
     const at = 34 * HOUR;
     const { due, lapsed } = obligationsToSettle(s, at);
-    expect(due.map((o) => o.id)).toEqual(['a1:o2']);
-    expect(lapsed.map((o) => o.id)).toEqual(['a1:o2']);
+    expect(due.map((o) => o.id)).toEqual(['a1.2']);
+    expect(lapsed.map((o) => o.id)).toEqual(['a1.2']);
     s = applyAgreementEvents(s, [obligationDefaulted(lapsed[0]!, at)]);
     // A default is a fact that stays; the debt stays owed until met, forgiven or discharged.
-    expect(s.obligations['a1:o2']).toMatchObject({ status: 'defaulted', defaultedAt: at });
-    expect(s.openObligations).toEqual(['a1:o2']);
+    expect(s.obligations['a1.2']).toMatchObject({ status: 'defaulted', defaultedAt: at });
+    expect(s.openObligations).toEqual(['a1.2']);
     // Only the creditor extends, forgives or assigns; an extension reopens it.
     expect(
       creditorActs({
         state: s,
         rules: RULES,
-        obligationId: 'a1:o2',
+        obligationId: 'a1.2',
         actorId: 'li',
         at,
         act: { kind: 'forgive' },
@@ -117,13 +117,13 @@ describe('agreements-v1 domain', () => {
       creditorActs({
         state: s,
         rules: RULES,
-        obligationId: 'a1:o2',
+        obligationId: 'a1.2',
         actorId: 'zhang',
         at,
         act: { kind: 'assign', toId: 'wang' },
       }),
     );
-    expect(s.obligations['a1:o2']).toMatchObject({ creditorId: 'wang', assignedFrom: ['zhang'] });
+    expect(s.obligations['a1.2']).toMatchObject({ creditorId: 'wang', assignedFrom: ['zhang'] });
   });
 
   test('counter, expiry and the open-proposal bound', () => {
@@ -185,7 +185,7 @@ describe('agreements-v1 domain', () => {
         id: 'c1',
         at: 2 * HOUR,
         filerId: 'li',
-        subject: { kind: 'obligation', id: 'a1:o1' },
+        subject: { kind: 'obligation', id: 'a1.1' },
         claim: '张三没还钱',
         courtJudgeId: 'judge',
       }),
@@ -198,7 +198,7 @@ describe('agreements-v1 domain', () => {
     s = applyAgreementEvents(s, filed.events);
     const remedies = [
       { kind: 'transfer', from: 'zhang', to: 'li', amountCents: 30_000 },
-      { kind: 'discharge', obligationId: 'a1:o1' },
+      { kind: 'discharge', obligationId: 'a1.1' },
     ] as const;
     expect(
       ruleCase({
@@ -228,8 +228,8 @@ describe('agreements-v1 domain', () => {
     );
     expect(ruled.transfers).toEqual([{ from: 'zhang', to: 'li', amountCents: 12_000 }]);
     s = applyAgreementEvents(s, ruled.events);
-    expect(s.obligations['a1:o1']!.status).toBe('discharged');
-    expect(s.obligations['c1:j1']).toMatchObject({
+    expect(s.obligations['a1.1']!.status).toBe('discharged');
+    expect(s.obligations['c1.1']).toMatchObject({
       debtorId: 'zhang',
       creditorId: 'li',
       content: { kind: 'money', amountCents: 18_000 },

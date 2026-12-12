@@ -16,7 +16,7 @@ import { wakeReasonText } from './plainText';
  * section over its share is cut from its tail with a line saying how many more there are and
  * where to read them; the budgets are parameters of the small-model tier (`DossierBudget`).
  */
-export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v1';
+export const RESIDENT_DOSSIER_VERSION = 'resident-dossier-v2';
 
 export type DossierBudget = {
   /**
@@ -357,7 +357,8 @@ export function renderDossier(
             share: 0.12,
           }
         : {
-            title: '【我的记忆】（我自己写的，不是镇上的记录；[E编号] 是我第几次醒来）',
+            title:
+              '【我的记忆】（我自己写的，不是镇上的记录。每次醒来记成一条 E编号：我写的交接、镇上接受的事、牵涉的人；睡前或攒多了会请我把新的几条并进整理过的记忆）',
             lines: memory,
             share: 0.3,
             more: 'memory_search 按时间查原始经历',

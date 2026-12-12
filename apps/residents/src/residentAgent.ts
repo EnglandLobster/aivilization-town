@@ -15,10 +15,7 @@ import {
   type HeldCall,
 } from './conversationRecords';
 import {
-  RESIDENT_AGENT_MEMORY_PROMPT_SHA256,
-  RESIDENT_AGENT_MEMORY_PROMPT_VERSION,
-  RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT,
-  RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT_G2,
+  MEMORY_CONTINUITY_NOTE,
   RESIDENT_AGENT_PROMPT_SHA256,
   RESIDENT_AGENT_PROMPT_VERSION,
   RESIDENT_AGENT_SYSTEM_PROMPT,
@@ -53,7 +50,7 @@ import {
   standingChanges,
   statusHeader,
 } from './residentAgentBrief';
-import { residentAgentToolsFor, type ResidentAgentInvoke } from './residentAgentTools';
+import type { ResidentAgentInvoke } from './residentAgentTools';
 import { storeTownReference, traceMessages, writeResidentAgentTrace } from './residentAgentTrace';
 import { runResidentAgentWake, type WakeOutcome } from './residentAgentWake';
 import {
@@ -332,6 +329,7 @@ function memoryMessages(
   const text = memoryText(sections, input.budget.memoryTokens, input.budget.episodeTokens);
   const tail = memory.checkpoint?.tail;
   const opening = [
+    MEMORY_CONTINUITY_NOTE,
     "MY MEMORY (your own words and acts, not the town's records; [E12] is your twelfth wake; memory_search reads the original records):",
     text === '' ? '（还没有记忆：这是你第一次醒来。）' : text,
     ...(tail === undefined || tail === ''
@@ -363,12 +361,9 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
   const now = options.now ?? Date.now;
   const memoryOn = options.memory !== undefined;
   const memoryBudget = options.memoryBudget ?? LARGE_TIER_MEMORY_BUDGET;
-  const promptVersion = memoryOn
-    ? RESIDENT_AGENT_MEMORY_PROMPT_VERSION
-    : RESIDENT_AGENT_PROMPT_VERSION;
-  const promptSha256 = memoryOn
-    ? RESIDENT_AGENT_MEMORY_PROMPT_SHA256
-    : RESIDENT_AGENT_PROMPT_SHA256;
+  // The system prompt is the same with or without memory (it is the pinned, shared prefix).
+  const promptVersion = RESIDENT_AGENT_PROMPT_VERSION;
+  const promptSha256 = RESIDENT_AGENT_PROMPT_SHA256;
   const key: ConversationKey = {
     driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
     promptSha256,
@@ -403,13 +398,7 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
       const { conversation: saved, quarantined } = readResidentConversation(options.directory, now);
       const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
       const system =
-        context.toolSet === 'gen2'
-          ? memoryOn
-            ? RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT_G2
-            : RESIDENT_AGENT_SYSTEM_PROMPT_G2
-          : memoryOn
-            ? RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT
-            : RESIDENT_AGENT_SYSTEM_PROMPT;
+        context.toolSet === 'gen2' ? RESIDENT_AGENT_SYSTEM_PROMPT_G2 : RESIDENT_AGENT_SYSTEM_PROMPT;
       if (quarantined !== undefined)
         process.emitWarning(
           JSON.stringify({
@@ -705,72 +694,60 @@ export function createResidentAgentDriver(options: ResidentAgentDriverOptions): 
                 digest: reference.digest,
                 chars: reference.text.length,
               };
-      writeResidentAgentTrace(
-        options.directory,
-        options.connection.token,
-        input.turnId,
-        {
-          driver: 'agent',
-          driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
-          promptVersion,
-          promptSha256,
-          transport: RESIDENT_CLI_VERSION,
-          skillVersion: residentSkillVersionForContext(context),
-          townReference,
-          model: options.model,
-          endpointHost: new URL(options.client.url).host,
-          actorId: input.actorId,
-          turnId: input.turnId,
-          mode: options.task === undefined ? 'free' : 'verification',
-          startedAt: new Date(started).toISOString(),
-          elapsedMs: now() - started,
-          ...(input.budget === undefined
+      writeResidentAgentTrace(options.directory, options.connection.token, input.turnId, {
+        driver: 'agent',
+        driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
+        promptVersion,
+        promptSha256,
+        transport: RESIDENT_CLI_VERSION,
+        skillVersion: residentSkillVersionForContext(context),
+        townReference,
+        model: options.model,
+        endpointHost: new URL(options.client.url).host,
+        actorId: input.actorId,
+        turnId: input.turnId,
+        mode: options.task === undefined ? 'free' : 'verification',
+        startedAt: new Date(started).toISOString(),
+        elapsedMs: now() - started,
+        ...(input.budget === undefined
+          ? {}
+          : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
+        status,
+        end,
+        ...(error === undefined ? {} : { error }),
+        conversation: {
+          id: conversationId,
+          startIndex,
+          opened: openReason ?? null,
+          // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
+          // its opening and completed steps, dropping the rest, or nothing before its first.
+          kept: keptLength > startIndex,
+          ...(status === 'completed' && !overflow
             ? {}
-            : { softDeadlineAt: new Date(input.budget.softDeadlineAt()).toISOString() }),
-          status,
-          end,
-          ...(error === undefined ? {} : { error }),
-          conversation: {
-            id: conversationId,
-            startIndex,
-            opened: openReason ?? null,
-            // This wake's messages are in the conversation from startIndex; a cut-off wake keeps
-            // its opening and completed steps, dropping the rest, or nothing before its first.
-            kept: keptLength > startIndex,
-            ...(status === 'completed' && !overflow
-              ? {}
-              : { droppedMessages: messages.length - keptLength }),
-            reasoningAcrossWakes,
-            sizeTokens,
-            compactNext,
-            ...(handoff === undefined ? {} : { handoff }),
-            ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
-            // The conversation this wake began in, which the provider found too large.
-            ...(overflowed === undefined ? {} : { overflowed }),
-            // The saved conversation file that could not be read, and where it was moved.
-            ...(quarantined === undefined ? {} : { quarantined }),
-          },
-          usage: { ...usage, townCommands: commands },
-          ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
-          steps: wake.steps,
-          messages: traceMessages({
-            messages,
-            startIndex,
-            tools: wake.tools,
-            openedWith:
-              continued === undefined && reference !== undefined && opening !== undefined
-                ? { reference, opening }
-                : null,
-          }),
+            : { droppedMessages: messages.length - keptLength }),
+          reasoningAcrossWakes,
+          sizeTokens,
+          compactNext,
+          ...(handoff === undefined ? {} : { handoff }),
+          ...(interrupted === undefined ? {} : { previousCutOff: interrupted }),
+          // The conversation this wake began in, which the provider found too large.
+          ...(overflowed === undefined ? {} : { overflowed }),
+          // The saved conversation file that could not be read, and where it was moved.
+          ...(quarantined === undefined ? {} : { quarantined }),
         },
-        memoryOn
-          ? {
-              sha256: RESIDENT_AGENT_MEMORY_PROMPT_SHA256,
-              system,
-              tools: residentAgentToolsFor(context.toolSet === 'gen2' ? 'gen2' : undefined),
-            }
-          : undefined,
-      );
+        usage: { ...usage, townCommands: commands },
+        ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
+        steps: wake.steps,
+        messages: traceMessages({
+          messages,
+          startIndex,
+          tools: wake.tools,
+          openedWith:
+            continued === undefined && reference !== undefined && opening !== undefined
+              ? { reference, opening }
+              : null,
+        }),
+      });
       return {
         status,
         summary: (summary || 'No textual handoff.').slice(-4000),

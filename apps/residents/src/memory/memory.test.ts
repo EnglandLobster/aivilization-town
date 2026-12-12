@@ -16,10 +16,7 @@ import type {
 import { parseBrainTierRouting } from '@aivilization/worker';
 import { createDossierResidentDriver } from '../brainInput/dossierDriver';
 import { createResidentAgentDriver } from '../residentAgent';
-import {
-  RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT,
-  RESIDENT_AGENT_SYSTEM_PROMPT,
-} from '../residentAgentPrompt';
+import { RESIDENT_AGENT_SYSTEM_PROMPT } from '../residentAgentPrompt';
 import { episodeOf, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
 import {
   CHECKPOINT_HEADINGS,
@@ -226,12 +223,10 @@ test('large tier: the closing updates the checkpoint and the next conversation o
   );
   const opening = provider.requests[4]!;
   expect(opening.messages).toHaveLength(2);
-  expect(opening.messages[0]).toEqual({
-    role: 'system',
-    content: RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT,
-  });
-  expect(RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT).not.toBe(RESIDENT_AGENT_SYSTEM_PROMPT);
+  // The system message is the shared prefix: the same as without memory.
+  expect(opening.messages[0]).toEqual({ role: 'system', content: RESIDENT_AGENT_SYSTEM_PROMPT });
   const text = textOf(opening, 1);
+  expect(text).toContain('HOW YOUR MEMORY WORKS IN THIS TOWN');
   expect(text).toContain('MY MEMORY');
   expect(text).toContain('- 答应明天还 r2 30 元 [msg-abc12345]');
   expect(text).toContain('【上一段对话收起前最后几次醒来】');
@@ -366,4 +361,52 @@ test('generation-2 tools count as acts by the call they make; the wait and the n
   });
   expect(episode.acts).toEqual(['propose template=loan to=r2 amount=30 元 → agreement-0a1b2c3d']);
   expect(episode.people).toEqual(['r2']);
+});
+
+test('the first message is byte-identical across towns, residents and the memory setting', async () => {
+  const reference = (town: string) => () =>
+    Promise.resolve({
+      version: 'town-reference-v1',
+      digest: town,
+      text: `TOWN REFERENCE (town-reference-v1; catalog c)\n\nPLACES [${town}]: ${town} square.`,
+    });
+  const firsts: unknown[] = [];
+  const userHeads: string[] = [];
+  for (const [town, resident, memory] of [
+    ['town-a', 'r1', false],
+    ['town-b', 'r1', true],
+    ['town-b', 'r9', false],
+  ] as const) {
+    // Small tier.
+    const small = scripted(['交接。']);
+    await createDossierResidentDriver({
+      connection,
+      client: small.client,
+      model: 'small',
+      directory: directory(),
+      invoke,
+      loadTownReference: reference(town),
+      ...(memory ? { memory: 'memory-continuity-v1' as const } : {}),
+    }).run({ ...wakeOf('turn-1', context()), actorId: resident });
+    firsts.push(small.requests[0]!.messages[0]);
+    userHeads.push(textOf(small.requests[0], 1));
+    // Large tier: the reference leads the user message, as before.
+    const large = scripted(['你好。']);
+    await createResidentAgentDriver({
+      connection,
+      client: large.client,
+      model: 'big',
+      directory: directory(),
+      invoke,
+      loadTownReference: reference(town),
+      ...(memory ? { memory: 'memory-continuity-v1' as const } : {}),
+    }).run({ ...wakeOf('turn-1', context()), actorId: resident });
+    expect(large.requests[0]!.messages[0]).toEqual({
+      role: 'system',
+      content: RESIDENT_AGENT_SYSTEM_PROMPT,
+    });
+  }
+  expect(new Set(firsts.map((first) => JSON.stringify(first))).size).toBe(1);
+  // The town's facts are in the user message instead.
+  for (const head of userHeads) expect(head).toMatch(/^TOWN REFERENCE/u);
 });

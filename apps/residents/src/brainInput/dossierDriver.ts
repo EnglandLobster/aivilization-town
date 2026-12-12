@@ -22,10 +22,7 @@ import {
   type DossierBudget,
 } from './dossier';
 import {
-  dossierSystemMessage,
-  RESIDENT_DOSSIER_MEMORY_PROMPT_SHA256,
-  RESIDENT_DOSSIER_MEMORY_PROMPT_VERSION,
-  RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT,
+  dossierReference,
   RESIDENT_DOSSIER_PROMPT_SHA256,
   RESIDENT_DOSSIER_PROMPT_VERSION,
   RESIDENT_DOSSIER_SYSTEM_PROMPT,
@@ -163,13 +160,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
   const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
   const memoryOn = options.memory !== undefined;
   const memoryBudget = options.memoryBudget ?? SMALL_TIER_MEMORY_BUDGET;
-  const prompt = memoryOn ? RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT : RESIDENT_DOSSIER_SYSTEM_PROMPT;
-  const promptVersion = memoryOn
-    ? RESIDENT_DOSSIER_MEMORY_PROMPT_VERSION
-    : RESIDENT_DOSSIER_PROMPT_VERSION;
-  const promptSha256 = memoryOn
-    ? RESIDENT_DOSSIER_MEMORY_PROMPT_SHA256
-    : RESIDENT_DOSSIER_PROMPT_SHA256;
+  // The first message is the same everywhere: no town, resident or memory in it.
+  const system = RESIDENT_DOSSIER_SYSTEM_PROMPT;
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
@@ -192,8 +184,12 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       } catch (caught) {
         referenceError = caught instanceof Error ? caught.message : String(caught);
       }
-      const system = dossierSystemMessage(reference?.text, budget.reference, prompt);
-      const parts = partBudgets(budget, requestTokens([{ role: 'system', content: system }]));
+      // The town's stable facts lead the user message; the cold budget counts them as before.
+      const facts = dossierReference(reference?.text, budget.reference);
+      const prefixTokens =
+        requestTokens([{ role: 'system', content: system }]) +
+        (facts === undefined ? 0 : estimateTokens(facts) + 1);
+      const parts = partBudgets(budget, prefixTokens);
       const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
       const people = knownPeople(context);
       const nameOf = (id: string) => {
@@ -216,6 +212,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       const dossier = renderDossier(context, parts.dossier, memoryLines);
       const wakePart = renderWake(context, parts.wake);
       const user = [
+        ...(facts === undefined ? [] : [facts]),
         dossier.text,
         wakePart.text,
         ...(options.task === undefined ? [] : [options.task]),
@@ -340,7 +337,7 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
                 ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
                 text: checkpoint.text,
                 unknownRefs: checkpoint.unknownRefs,
-                promptVersion,
+                promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
               });
             memoryTrace.fold = {
               sleeping,
@@ -372,8 +369,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           driver: 'agent',
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptPolicy: 'dossier-v1',
-          promptVersion,
-          promptSha256,
+          promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+          promptSha256: RESIDENT_DOSSIER_PROMPT_SHA256,
           dossierVersion: RESIDENT_DOSSIER_VERSION,
           budget,
           transport: RESIDENT_CLI_VERSION,
@@ -403,7 +400,9 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
             sha256: createHash('sha256')
               .update(JSON.stringify({ system, tools: RESIDENT_DOSSIER_TOOLS }))
               .digest('hex'),
-            estimatedTokens: requestTokens([{ role: 'system', content: system }]),
+            estimatedTokens: prefixTokens,
+            // Only the system message is pinned and shared; the town's facts lead the user message.
+            pinned: 'system-message',
           },
           dossier: {
             budget: parts.dossier,
@@ -423,14 +422,18 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           messages: [
             {
               role: 'system',
-              promptVersion,
+              promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
               townReference: reference?.digest ?? null,
             },
             { role: 'user', content: user },
             ...traceMessages({ messages, startIndex: 2, tools: wake.tools, openedWith: null }),
           ],
         },
-        { sha256: promptSha256, system: prompt, tools: RESIDENT_DOSSIER_TOOLS },
+        {
+          sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+          system: RESIDENT_DOSSIER_SYSTEM_PROMPT,
+          tools: RESIDENT_DOSSIER_TOOLS,
+        },
       );
       return {
         status,

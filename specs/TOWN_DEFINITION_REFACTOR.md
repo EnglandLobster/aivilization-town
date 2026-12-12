@@ -295,6 +295,9 @@ becomes data at the top of the domain layer.
 
 - `TOWN_DEFINITION_V0` is built from today's tables with no value changes and is **frozen**. A test
   pins its digest. Any fix becomes a new definition id.
+- One exception, agreed with the owner: `money-cents-v1` (2026-12-12) rewrote every definition's
+  amounts in whole cents and added the `money` contract, so every definition digest moved while its
+  id stayed. Towns founded before it replay only at the `society-gen1` tag.
 - Old manifests have no `townDefinition` field and resolve to v0. Their recorded `worldPolicies`
   digest still matches, because `openWorldPolicies(V0, …)` is proven byte-equal to today's output
   (golden tests, step 0).

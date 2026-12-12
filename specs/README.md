@@ -20,6 +20,7 @@ Live specs only. Everything here describes the current code or an open plan; his
 | [RESIDENT_HARNESS_V2](RESIDENT_HARNESS_V2.md)                                     | Self in every wake, one tool entry, person pages, reply wakes (2026-12-11)                |
 | [SOCIAL_LAB_V1](SOCIAL_LAB_V1.md)                                                 | Lab (diagnostics, scorecard, fork, windfall), appointments, company, small models         |
 | [RESIDENT_DOSSIER_V1](RESIDENT_DOSSIER_V1.md)                                     | Small-model bounded dossier, overhearing and whispers, the stakes feed (gen2, 2026-12-12) |
+| [RESIDENT_MEMORY_CONTINUITY_V1](RESIDENT_MEMORY_CONTINUITY_V1.md)                 | Rolling soft compaction of a resident's memory for both tiers (default off, 2026-12-12)   |
 | [RESIDENT_BODY_V1](RESIDENT_BODY_V1.md)                                           | The resident body layer (`resident-body-v1`)                                              |
 | [STAGE2_LIFE_V1](STAGE2_LIFE_V1.md)                                               | Stage 2: everyday life, reviews and city apps (`--life`)                                  |
 | [SOCIETY_BALANCE_OF_PAYMENTS_V1](SOCIETY_BALANCE_OF_PAYMENTS_V1.md)               | Boundary flows and the balance of payments (`balance-of-payments-v1`)                     |

@@ -1,0 +1,369 @@
+/**
+ * memory-continuity-v1 moats: the memory is a pure projection of its log (a replay reproduces it
+ * byte for byte); a large-tier conversation closes by updating the resident's checkpoint and the
+ * next one opens with it (soft compaction); a small-tier wake reads the memory and folds it on the
+ * shared prefix; one memory carries across tiers; a fold missing a heading is not kept.
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import type {
+  ChatAssistantMessage,
+  ChatCompletionClient,
+  ChatCompletionRequest,
+} from '@aivilization/llm';
+import { parseBrainTierRouting } from '@aivilization/worker';
+import { createDossierResidentDriver } from '../brainInput/dossierDriver';
+import { createResidentAgentDriver } from '../residentAgent';
+import {
+  RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT,
+  RESIDENT_AGENT_SYSTEM_PROMPT,
+} from '../residentAgentPrompt';
+import { episodeOf, loadWorkingMemory, memoryLogPath, readMemoryLog } from './memoryLog';
+import {
+  CHECKPOINT_HEADINGS,
+  memorySections,
+  memoryText,
+  parseCheckpoint,
+  projectWorkingMemory,
+  SMALL_TIER_MEMORY_BUDGET,
+  type Episode,
+} from './workingMemory';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const directory = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
+  dirs.push(dir);
+  return join(dir, 'agent', 'r1');
+};
+
+const CHECKPOINT = [
+  CHECKPOINT_HEADINGS[0],
+  '- 攒钱开面包店 [E1]',
+  CHECKPOINT_HEADINGS[1],
+  '- 答应明天还 r2 30 元 [msg-abc12345]',
+  CHECKPOINT_HEADINGS[2],
+  '- r2：借钱给我，靠得住 [E1]',
+  CHECKPOINT_HEADINGS[3],
+  '（无）',
+  CHECKPOINT_HEADINGS[4],
+  '- Day 1 · 09:00 向 r2 借了 30 元 [E1]',
+  CHECKPOINT_HEADINGS[5],
+  '（无）',
+].join('\n');
+
+const context = (extra: Record<string, unknown> = {}) => ({
+  identity: { id: 'r1', displayName: '李四', background: '', provenance: 'initial-background' },
+  wakeReason: 'free-activity',
+  simulationTime: 32_400_000,
+  revision: 1,
+  clock: { now: 'Day 1 · 09:00', nowMs: 32_400_000, dayLengthMs: 86_400_000 },
+  budget: { maxCallsPerTurn: 40, usedCalls: 0 },
+  cognition: { items: [], total: 0 },
+  memories: { items: [], total: 0 },
+  personCards: [{ id: 'r2', name: '王二', why: ['here'], facts: [] }],
+  ...extra,
+});
+
+type Sent = Omit<ChatCompletionRequest, 'signal'>;
+/** A provider answering from a script; each request is recorded. */
+function scripted(replies: (string | ChatAssistantMessage)[]) {
+  const requests: Sent[] = [];
+  const client: ChatCompletionClient = {
+    url: 'https://llm.example.test/v1/chat/completions',
+    complete: (request) => {
+      const { signal, ...sent } = request;
+      void signal;
+      requests.push(structuredClone(sent));
+      const next = replies.shift();
+      if (next === undefined) return Promise.reject(new Error('script exhausted'));
+      const message: ChatAssistantMessage =
+        typeof next === 'string' ? { role: 'assistant', content: next } : next;
+      return Promise.resolve({
+        model: 'm',
+        message,
+        finishReason: message.toolCalls ? 'tool_calls' : 'stop',
+        usage: { promptTokens: 100, cachedPromptTokens: 0, completionTokens: 10 },
+        attempts: 1,
+      });
+    },
+  };
+  return { client, requests };
+}
+const send = (id: string): ChatAssistantMessage => ({
+  role: 'assistant',
+  content: null,
+  toolCalls: [
+    {
+      id,
+      name: 'messages_send',
+      arguments: JSON.stringify({ recipientId: 'r2', content: '明天还你30元' }),
+    },
+  ],
+});
+const invoke = () =>
+  Promise.resolve({ ok: true, data: { id: 'msg-abc12345' }, revision: 1, simulationTime: 1 });
+const wakeOf = (turnId: string, ctx: Record<string, unknown>) => ({
+  actorId: 'r1',
+  turnId,
+  context: ctx,
+  signal: new AbortController().signal,
+  invoke: () => Promise.reject(new Error('unused')),
+});
+const connection = { endpoint: 'http://127.0.0.1:1', token: 't' };
+const textOf = (request: Sent | undefined, index: number) =>
+  String(request?.messages[index]?.content ?? '');
+
+test('the memory is a pure projection of its log: replays agree byte for byte, each turn once', () => {
+  const episode = (seq: number, people: string[]): Episode => ({
+    type: 'episode',
+    seq,
+    turnId: `turn-${seq}`,
+    at: seq * 1_000,
+    atLabel: `Day 1 · 0${seq}:00`,
+    end: 'reply',
+    text: `交接 ${seq}`,
+    acts: [`messages_send recipientIds=${people.join(',')} → msg-${seq}`],
+    people,
+    sources: [],
+    tier: 'dossier',
+  });
+  const events = [
+    episode(1, ['r2']),
+    episode(2, ['r3']),
+    {
+      type: 'checkpoint' as const,
+      through: 2,
+      turnId: 'turn-2',
+      at: 2_000,
+      text: CHECKPOINT,
+      unknownRefs: [],
+      promptVersion: 'p',
+    },
+    episode(3, []),
+    episode(3, []),
+  ];
+  const memory = projectWorkingMemory(events);
+  expect(memory.pending.map((e) => e.seq)).toEqual([3]);
+  expect(memory.nextSeq).toBe(4);
+  const text = memoryText(memorySections(memory, { involved: ['r2'] }), 2_000);
+  expect(text).toBe(
+    memoryText(memorySections(projectWorkingMemory(events), { involved: ['r2'] }), 2_000),
+  );
+  // The checkpoint, then the older entry about the person involved (as written), then the recent one.
+  expect(text.indexOf('【我整理过的记忆】')).toBeLessThan(text.indexOf('[E1]'));
+  expect(text).toContain(
+    '[E1] Day 1 · 01:00｜做成：messages_send recipientIds=r2 → msg-1｜我写的：交接 1',
+  );
+  expect(text).not.toContain('[E2]');
+  expect(text).toContain('[E3]');
+  // A small budget is held.
+  expect(memoryText(memorySections(memory, { involved: ['r2'] }), 120).length).toBeLessThan(400);
+});
+
+test('a fold is kept only with every heading; citations it cannot back are reported', () => {
+  expect(
+    parseCheckpoint(`好的。\n${CHECKPOINT}`, { lastSeq: 1, material: 'msg-abc12345' }),
+  ).toEqual({
+    ok: true,
+    text: CHECKPOINT,
+    unknownRefs: [],
+  });
+  const invented = CHECKPOINT.replace('[E1]', '[E7]').replace('msg-abc12345', 'msg-feedbeef99');
+  expect(parseCheckpoint(invented, { lastSeq: 1, material: 'msg-abc12345' })).toMatchObject({
+    ok: true,
+    unknownRefs: ['E7', 'msg-feedbeef99'],
+  });
+  expect(parseCheckpoint('我记得我要开面包店。', { lastSeq: 1, material: '' })).toMatchObject({
+    ok: false,
+  });
+});
+
+test('large tier: the closing updates the checkpoint and the next conversation opens with the memory', async () => {
+  const dir = directory();
+  const provider = scripted([
+    send('c1'),
+    '交接：答应明天还 r2 30 元。',
+    '', // the notebook-only step
+    CHECKPOINT, // the fold, in place of the handoff
+    '新的一段。',
+  ]);
+  const driver = () =>
+    createResidentAgentDriver({
+      connection,
+      client: provider.client,
+      model: 'm',
+      directory: dir,
+      invoke,
+      townReference: false,
+      compactTokens: 100,
+      memory: 'memory-continuity-v1',
+    });
+  const first = await driver().run(wakeOf('turn-1', context()));
+  // The fold request takes the handoff's place; the wake's own handoff stays its summary.
+  const fold = provider.requests[3]!;
+  expect(fold.toolChoice).toBe('none');
+  expect(String(fold.messages.at(-1)?.content)).toMatch(/^整理记忆/u);
+  expect(first.summary).toBe('交接：答应明天还 r2 30 元。');
+  const memory = loadWorkingMemory(dir);
+  expect(memory.episodes[0]).toMatchObject({
+    seq: 1,
+    text: '交接：答应明天还 r2 30 元。',
+    people: ['r2'],
+    tier: 'continuing',
+  });
+  expect(memory.episodes[0]!.acts[0]).toContain('→ msg-abc12345');
+  expect(memory.checkpoint).toMatchObject({ through: 1, text: CHECKPOINT, unknownRefs: [] });
+  expect(memory.checkpoint!.tail).toContain('明天还你30元');
+  expect(memory.checkpoint!.tail).not.toContain('整理记忆');
+
+  await driver().run(
+    wakeOf('turn-2', context({ previousHandoff: first.summary, simulationTime: 33_000_000 })),
+  );
+  const opening = provider.requests[4]!;
+  expect(opening.messages).toHaveLength(2);
+  expect(opening.messages[0]).toEqual({
+    role: 'system',
+    content: RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT,
+  });
+  expect(RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT).not.toBe(RESIDENT_AGENT_SYSTEM_PROMPT);
+  const text = textOf(opening, 1);
+  expect(text).toContain('MY MEMORY');
+  expect(text).toContain('- 答应明天还 r2 30 元 [msg-abc12345]');
+  expect(text).toContain('【上一段对话收起前最后几次醒来】');
+  expect(text).toContain('MEMORY: this wake is E2.');
+  expect(text).not.toContain('"previousHandoff"');
+  // The log replays to the same memory.
+  expect(projectWorkingMemory(readMemoryLog(dir).events)).toEqual(loadWorkingMemory(dir));
+});
+
+test('small tier: the dossier reads the memory, and a fold runs on the same shared prefix', async () => {
+  const dir = directory();
+  const provider = scripted([send('c1'), '交接一', '交接二', CHECKPOINT, '交接三']);
+  const driver = createDossierResidentDriver({
+    connection,
+    client: provider.client,
+    model: 'small',
+    directory: dir,
+    invoke,
+    loadTownReference: () => Promise.reject(new Error('no reference')),
+    memory: 'memory-continuity-v1',
+    memoryBudget: { ...SMALL_TIER_MEMORY_BUDGET, foldEpisodes: 2 },
+  });
+  await driver.run(wakeOf('turn-1', context()));
+  const second = await driver.run(wakeOf('turn-2', context()));
+  // Wake 2 read wake 1 as its newest entry, with what it got done.
+  const dossier2 = textOf(provider.requests[2], 1);
+  expect(dossier2).toContain('【我的记忆】');
+  expect(dossier2).toContain(
+    '[E1] Day 1 · 09:00｜做成：messages_send recipientId=r2 content=明天还你30元 → msg-abc12345｜我写的：交接一',
+  );
+  expect(dossier2).not.toContain('【上次醒来时你留给自己的交接】');
+  // Two entries wait: the fold follows, on the wake's own system message, without tools.
+  const fold = provider.requests[3]!;
+  expect(fold.messages[0]).toEqual(provider.requests[2]!.messages[0]);
+  expect(fold.toolChoice).toBe('none');
+  expect(textOf(fold, 1)).toMatch(/^整理记忆/u);
+  expect(textOf(fold, 1)).toContain('[E2]');
+  expect(second.usage).toMatchObject({ completions: 2 });
+  await driver.run(wakeOf('turn-3', context()));
+  const dossier3 = textOf(provider.requests[4], 1);
+  expect(dossier3).toContain('答应明天还 r2 30 元');
+  expect(loadWorkingMemory(dir).pending.map((e) => e.seq)).toEqual([3]);
+});
+
+test('one memory across tiers: a continued conversation is told what was lived outside it', async () => {
+  const dir = directory();
+  const large = scripted(['第一次。', '第三次。']);
+  const continuing = () =>
+    createResidentAgentDriver({
+      connection,
+      client: large.client,
+      model: 'big',
+      directory: dir,
+      invoke,
+      townReference: false,
+      memory: 'memory-continuity-v1',
+    });
+  await continuing().run(wakeOf('turn-1', context()));
+  await createDossierResidentDriver({
+    connection,
+    client: scripted(['在小模型档醒了一次，去了市场。']).client,
+    model: 'small',
+    directory: dir,
+    invoke,
+    loadTownReference: () => Promise.reject(new Error('no reference')),
+    memory: 'memory-continuity-v1',
+  }).run(wakeOf('turn-2', context()));
+  await continuing().run(wakeOf('turn-3', context({ simulationTime: 40_000_000 })));
+  const wakeMessage = String(large.requests[1]!.messages.at(-1)?.content);
+  expect(wakeMessage).toContain('LIVED OUTSIDE THIS CONVERSATION');
+  expect(wakeMessage).toContain('[E2] Day 1 · 09:00｜我写的：在小模型档醒了一次，去了市场。');
+  expect(wakeMessage).toContain('MEMORY: this wake is E3.');
+  expect(wakeMessage).not.toContain('[E1]');
+});
+
+test('without the setting nothing changes: no memory log, the plain prompt', async () => {
+  const dir = directory();
+  const provider = scripted(['你好。']);
+  await createResidentAgentDriver({
+    connection,
+    client: provider.client,
+    model: 'm',
+    directory: dir,
+    invoke,
+    townReference: false,
+  }).run(wakeOf('turn-1', context()));
+  expect(existsSync(memoryLogPath(dir))).toBe(false);
+  expect(provider.requests[0]!.messages[0]).toEqual({
+    role: 'system',
+    content: RESIDENT_AGENT_SYSTEM_PROMPT,
+  });
+  expect(readFileSync(join(dir, 'turn-1.json'), 'utf8')).not.toContain('"memory"');
+});
+
+test('a tiers file names one memory policy for every tier, and refuses an unknown one', () => {
+  const models = { A: 'big', B: 'small', C: 'small' };
+  expect(
+    parseBrainTierRouting({
+      version: 'brain-ledger-v2',
+      models,
+      memoryPolicy: 'memory-continuity-v1',
+    }),
+  ).toMatchObject({ memoryPolicy: 'memory-continuity-v1' });
+  expect(() =>
+    parseBrainTierRouting({ version: 'brain-ledger-v2', models, memoryPolicy: 'diary' }),
+  ).toThrow(/memory-policy/u);
+});
+
+test('generation-2 tools count as acts by the call they make; the wait and the notebook do not', () => {
+  const episode = episodeOf({
+    seq: 1,
+    turnId: 'turn-1',
+    context: context({ toolSet: 'gen2' }),
+    end: 'waiting',
+    handoff: '等王二回话。',
+    wake: [
+      {
+        role: 'assistant',
+        content: null,
+        toolCalls: [
+          { id: 'a', name: 'propose', arguments: '{"template":"loan","to":"r2","amount":"30 元"}' },
+          { id: 'b', name: 'note', arguments: '{"write":{"key":"k","statement":"s"}}' },
+          { id: 'c', name: 'wait', arguments: '{"until":"明天 9:00","summary":"等王二回话。"}' },
+        ],
+      },
+      { role: 'tool', toolCallId: 'a', content: '{"ok":true,"data":{"id":"agreement-0a1b2c3d"}}' },
+      { role: 'tool', toolCallId: 'b', content: '{"ok":true,"data":{}}' },
+      { role: 'tool', toolCallId: 'c', content: '{"ok":true,"data":{}}' },
+    ],
+    heldCalls: [],
+    tier: 'continuing',
+  });
+  expect(episode.acts).toEqual(['propose template=loan to=r2 amount=30 元 → agreement-0a1b2c3d']);
+  expect(episode.people).toEqual(['r2']);
+});

@@ -1,0 +1,291 @@
+import { appendFileSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ChatMessage } from '@aivilization/llm';
+import { heldRecordSources, type HeldCall } from '../conversationRecords';
+import { personCardsOf, standingOf } from '../residentAgentBrief';
+import { capabilityFunctionName } from '@aivilization/worker';
+import { residentAgentCapability, toolCallCapability } from '../residentAgentTools';
+import { G2_TOOL_NAMES, g2Call } from '../residentAgentToolsG2';
+import {
+  EPISODE_TEXT_CHARS,
+  type Episode,
+  type MemoryEvent,
+  projectWorkingMemory,
+  type WorkingMemory,
+} from './workingMemory';
+
+/**
+ * The memory log of one resident (`<resident directory>/memory.jsonl`, memory-continuity-v1): one
+ * JSON event per line, appended and flushed, never rewritten. The working memory is a pure
+ * projection of it (`projectWorkingMemory`). A torn last line (a crash mid-append) is skipped and
+ * reported; like the conversation file, the log is the resident's private record, never a town fact.
+ */
+export function memoryLogPath(directory: string) {
+  return join(directory, 'memory.jsonl');
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function readMemoryLog(directory: string): {
+  readonly events: MemoryEvent[];
+  readonly skipped: number;
+} {
+  let text: string;
+  try {
+    text = readFileSync(memoryLogPath(directory), 'utf8');
+  } catch (caught) {
+    if ((caught as NodeJS.ErrnoException).code === 'ENOENT') return { events: [], skipped: 0 };
+    throw caught;
+  }
+  const events: MemoryEvent[] = [];
+  let skipped = 0;
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue;
+    try {
+      const value: unknown = JSON.parse(line);
+      if (isObject(value) && (value.type === 'episode' || value.type === 'checkpoint'))
+        events.push(value as MemoryEvent);
+      else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { events, skipped };
+}
+
+export function loadWorkingMemory(directory: string): WorkingMemory {
+  return projectWorkingMemory(readMemoryLog(directory).events);
+}
+
+export function appendMemoryEvent(directory: string, event: MemoryEvent): void {
+  mkdirSync(directory, { recursive: true });
+  const path = memoryLogPath(directory);
+  appendFileSync(path, `${JSON.stringify(event)}\n`, { mode: 0o600 });
+  const fd = openSync(path, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The people a context names (household, acquaintances, cards, people here, senders), by id. */
+export function knownPeople(context: Readonly<Record<string, unknown>>): Map<string, string> {
+  const names = new Map<string, string>();
+  const add = (id: unknown, name: unknown) => {
+    if (typeof id === 'string' && id !== '')
+      names.set(id, typeof name === 'string' && name !== '' ? name : (names.get(id) ?? id));
+  };
+  const standing = standingOf(context);
+  for (const person of [...(standing?.household ?? []), ...(standing?.acquaintances ?? [])])
+    add(person.id, person.name);
+  for (const card of personCardsOf(context)) add(card.id, card.name);
+  const nearby = isObject(context.nearbyPeople) ? context.nearbyPeople.items : undefined;
+  if (Array.isArray(nearby))
+    for (const person of nearby.filter(isObject)) add(person.id, person.name);
+  const inbox = isObject(context.inbox) ? context.inbox.items : undefined;
+  if (Array.isArray(inbox))
+    for (const message of inbox.filter(isObject)) add(message.senderId, undefined);
+  return names;
+}
+
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+/** Strings anywhere in a value, for finding the people a call addressed. */
+function stringsIn(value: unknown, into: string[] = []): string[] {
+  if (typeof value === 'string') into.push(value);
+  else if (Array.isArray(value)) for (const item of value) stringsIn(item, into);
+  else if (isObject(value)) for (const item of Object.values(value)) stringsIn(item, into);
+  return into;
+}
+/** The main arguments of an act, short: scalars only, long text cut. */
+function brief(args: unknown): string {
+  if (!isObject(args)) return '';
+  return Object.entries(args)
+    .filter(([key, value]) => key !== 'expectedRevision' && value !== null && value !== undefined)
+    .map(([key, value]) => {
+      const text =
+        typeof value === 'string'
+          ? value
+          : Array.isArray(value) && value.every((item) => typeof item !== 'object')
+            ? value.join(',')
+            : typeof value === 'number' || typeof value === 'boolean'
+              ? String(value)
+              : '…';
+      return `${key}=${text.length > 60 ? `${text.slice(0, 59)}…` : text}`;
+    })
+    .join(' ')
+    .slice(0, 200);
+}
+/** The id an accepted call returned (`data.id`, or the id of its first committed event). */
+function returnedId(data: unknown): string | undefined {
+  if (!isObject(data)) return undefined;
+  if (typeof data.id === 'string') return data.id;
+  for (const value of Object.values(data))
+    if (isObject(value) && typeof value.id === 'string') return value.id;
+  return undefined;
+}
+
+/** Not acts: the wait (its summary is the handoff) and the notebook (the resident's own pages). */
+const NOT_ACTS = /^(schedule\.wait|cognition\.)/u;
+/**
+ * The capability a call ran and whether it changes something: a generation-2 tool by the call it
+ * makes (`org` is the tree), any other through the town's catalogue.
+ */
+function capabilityOf(
+  call: { readonly name: string; readonly arguments: string },
+  gen2: boolean,
+): { readonly name: string; readonly mutates: boolean } | undefined {
+  if (gen2 && G2_TOOL_NAMES.has(call.name)) {
+    const args = parsed(call.arguments);
+    if (!isObject(args)) return undefined;
+    if (call.name === 'org')
+      return toolCallCapability('town', JSON.stringify({ command: args.command }));
+    const made = g2Call(call.name, args);
+    if ('error' in made) return undefined;
+    const definition = residentAgentCapability(capabilityFunctionName(made.name));
+    return { name: made.name, mutates: definition?.mutates ?? made.name !== 'affordances.look' };
+  }
+  return toolCallCapability(call.name, call.arguments);
+}
+
+/**
+ * The episode of one wake, from its own messages (`wake`, the wake's part of the conversation or
+ * request) and what it handed off. Acts are the calls the town accepted that change something,
+ * in order, at most ten; reads are left out (they are in the archive by their sources).
+ */
+export function episodeOf(input: {
+  readonly seq: number;
+  readonly turnId: string;
+  readonly context: Readonly<Record<string, unknown>>;
+  readonly end: string;
+  readonly handoff: string;
+  readonly wake: readonly ChatMessage[];
+  /** This wake's held calls, with `message` indices into `wake`. */
+  readonly heldCalls: readonly HeldCall[];
+  readonly tier: Episode['tier'];
+}): Episode {
+  const { context, wake } = input;
+  const known = knownPeople(context);
+  const people = new Set(personCardsOf(context).map((card) => card.id));
+  const answers = new Map<string, string>();
+  for (const message of wake)
+    if (message.role === 'tool') answers.set(message.toolCallId, message.content ?? '');
+  const acts: string[] = [];
+  for (const message of wake) {
+    if (message.role !== 'assistant') continue;
+    for (const call of message.toolCalls ?? []) {
+      const capability = capabilityOf(call, context.toolSet === 'gen2');
+      const answer = parsed(answers.get(call.id) ?? '');
+      if (!capability?.mutates || !isObject(answer) || answer.ok !== true) continue;
+      const args = parsed(call.arguments);
+      for (const text of stringsIn(args)) if (known.has(text)) people.add(text);
+      if (NOT_ACTS.test(capability.name)) continue;
+      if (acts.length >= 10) continue;
+      const id = returnedId(answer.data);
+      const name =
+        call.name !== 'town'
+          ? call.name
+          : isObject(args) && typeof args.command === 'string'
+            ? args.command
+            : capability.name;
+      const shown = brief(call.name === 'town' && isObject(args) ? args.args : args);
+      acts.push(`${name}${shown === '' ? '' : ` ${shown}`}${id === undefined ? '' : ` → ${id}`}`);
+    }
+  }
+  const clock = isObject(context.clock) ? context.clock : undefined;
+  const actorId = isObject(context.identity) ? context.identity.id : undefined;
+  if (typeof actorId === 'string') people.delete(actorId);
+  return {
+    type: 'episode',
+    seq: input.seq,
+    turnId: input.turnId,
+    at: typeof context.simulationTime === 'number' ? context.simulationTime : 0,
+    ...(typeof clock?.now === 'string' ? { atLabel: clock.now } : {}),
+    end: input.end,
+    text: input.handoff.trim().slice(0, EPISODE_TEXT_CHARS),
+    acts,
+    people: [...people].sort(),
+    sources: [...heldRecordSources(wake, input.heldCalls)].slice(0, 12),
+    tier: input.tier,
+  };
+}
+
+/** Whether a wake went to sleep: an accepted sleep, or a body intent that sleeps. */
+export function wentToSleep(wake: readonly ChatMessage[]): boolean {
+  const accepted = new Set<string>();
+  for (const message of wake)
+    if (message.role === 'tool' && (parsed(message.content ?? '') as { ok?: unknown })?.ok === true)
+      accepted.add(message.toolCallId);
+  return wake.some(
+    (message) =>
+      message.role === 'assistant' &&
+      (message.toolCalls ?? []).some((call) => {
+        if (!accepted.has(call.id)) return false;
+        const name = capabilityOf(call, true)?.name;
+        return name === 'world.sleep' || (name === 'body.plan' && /sleep/iu.test(call.arguments));
+      }),
+  );
+}
+
+const WAKE_PREFIX = 'WAKE: ';
+const cut = (text: string, chars: number) =>
+  text.length > chars ? `${text.slice(0, chars)}…（截短）` : text;
+
+/**
+ * Large tier: the last wakes of a conversation as text, nearly verbatim (the resident's own words
+ * whole, calls with their arguments, results cut), newest wakes first until `tokens`, then printed
+ * oldest first. Messages of the closing (the notebook step and the fold request) are left out.
+ */
+export function recentTranscript(
+  messages: readonly ChatMessage[],
+  tokens: number,
+  estimate: (text: string) => number,
+): string {
+  const wakes: ChatMessage[][] = [];
+  let current: ChatMessage[] | undefined;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'system') continue;
+    if (message.role === 'user') {
+      const content = message.content ?? '';
+      if (index <= 1 || content.startsWith(WAKE_PREFIX)) {
+        current = [message];
+        wakes.push(current);
+      }
+      // Notes inside a wake (a limit, the closing) are not the resident's experience.
+      continue;
+    }
+    current?.push(message);
+  }
+  const rendered = wakes.map((wake) => {
+    const [opening, ...rest] = wake;
+    const first = (opening?.content ?? '').split('\n', 1)[0] ?? '';
+    const lines = [
+      `— ${first.startsWith(WAKE_PREFIX) ? first.slice(WAKE_PREFIX.length) : '这段对话开头的醒来'}`,
+    ];
+    for (const message of rest) {
+      if (message.role === 'assistant') {
+        const text = message.content?.trim();
+        if (text) lines.push(`我：${cut(text, 1_200)}`);
+        for (const call of message.toolCalls ?? [])
+          lines.push(`我调用 ${call.name} ${cut(call.arguments, 300)}`);
+      } else if (message.role === 'tool') lines.push(`  结果：${cut(message.content ?? '', 400)}`);
+    }
+    return lines.join('\n');
+  });
+  const kept: string[] = [];
+  let used = 0;
+  for (const text of [...rendered].reverse()) {
+    const cost = estimate(text) + 1;
+    if (used + cost > tokens) break;
+    kept.unshift(text);
+    used += cost;
+  }
+  return kept.join('\n');
+}

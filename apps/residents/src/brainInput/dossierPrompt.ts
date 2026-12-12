@@ -105,6 +105,23 @@ export const RESIDENT_DOSSIER_TOOLS: readonly ChatTool[] = compactTools(
   ),
 );
 
+const CARRIES_OVER = [
+  ['your recent past and the handoff you left last time.', 'your recent past and your memory.'],
+  [
+    "- Nothing of this wake's own steps is kept after it ends. What carries over is your notebook (cognition_update: a self page, goals, notes; tag notes about a person with people), your handoff, and the town's records. Write down what you want to keep.",
+    "- This wake's own steps are not kept after it ends, but the wake becomes one entry of your memory (E1, E2, …): your handoff as you wrote it, what the town accepted from you and who was involved. MY MEMORY in your dossier holds the account you last wrote under fixed headings, your last handoffs as you wrote them, and older entries about the people involved. Before sleep, or when entries pile up, you are asked to fold the newest entries into that account, citing each line's entry or record. Your notebook (cognition_update: a self page, goals, notes; tag notes about a person with people) holds what you choose to write; the town's records hold the facts.",
+  ],
+] as const;
+/**
+ * memory-continuity-v1 (a run setting, default off): the same shared prefix with what carries over
+ * described as memory. Without the setting every byte above is unchanged.
+ */
+export const RESIDENT_DOSSIER_MEMORY_PROMPT_VERSION = `${RESIDENT_DOSSIER_PROMPT_VERSION}+memory-continuity-v1`;
+export const RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT = CARRIES_OVER.reduce((prompt, [from, to]) => {
+  if (!prompt.includes(from)) throw new Error('dossier prompt: a memory paragraph changed');
+  return prompt.replace(from, to);
+}, RESIDENT_DOSSIER_SYSTEM_PROMPT);
+
 /** Digest of the prompt and tools, the parts of the shared prefix that do not depend on a town. */
 export const RESIDENT_DOSSIER_PROMPT_SHA256 = createHash('sha256')
   .update(JSON.stringify({ system: RESIDENT_DOSSIER_SYSTEM_PROMPT, tools: RESIDENT_DOSSIER_TOOLS }))
@@ -117,8 +134,17 @@ export const RESIDENT_DOSSIER_PROMPT_SHA256 = createHash('sha256')
 export function dossierSystemMessage(
   reference: string | undefined,
   form: 'index' | 'full' = 'index',
+  prompt: string = RESIDENT_DOSSIER_SYSTEM_PROMPT,
 ): string {
-  if (reference === undefined) return RESIDENT_DOSSIER_SYSTEM_PROMPT;
+  if (reference === undefined) return prompt;
   const facts = form === 'full' ? plainReference(reference) : referenceIndex(reference);
-  return `${RESIDENT_DOSSIER_SYSTEM_PROMPT}\n\n${facts}`;
+  return `${prompt}\n\n${facts}`;
 }
+export const RESIDENT_DOSSIER_MEMORY_PROMPT_SHA256 = createHash('sha256')
+  .update(
+    JSON.stringify({
+      system: RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT,
+      tools: RESIDENT_DOSSIER_TOOLS,
+    }),
+  )
+  .digest('hex');

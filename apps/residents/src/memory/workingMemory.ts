@@ -1,0 +1,360 @@
+import { cutToTokens, estimateTokens } from '../brainInput/tokens';
+
+/**
+ * memory-continuity-v1: a resident's working memory across wakes, the same for both model tiers
+ * (a run setting, default off). It replaces the hard switch of a handoff with soft compaction, as
+ * coding agents compact a long session (research and design: `specs/RESIDENT_MEMORY_CONTINUITY_V1.md`).
+ *
+ * - Every wake becomes one **episode** (E1, E2, …): the handoff as the resident wrote it, the acts
+ *   the town accepted in that wake (with the ids it returned), the people involved, and the source
+ *   ids `memory_search {"sourceId": …}` reads the original records by.
+ * - Now and then the resident's own model folds the newest episodes into a **checkpoint**: their own
+ *   structured account under fixed headings, each line citing an episode or a record. A fold updates
+ *   the previous checkpoint from the raw episodes (never a summary of a summary only), and a fold
+ *   that misses a heading is not kept: the episodes stay and the next fold tries again.
+ * - A wake reads: the checkpoint, the episodes not yet folded (as written, newest first), older
+ *   episodes about the people this wake involves (as written), and in the large tier the last wakes
+ *   before a conversation was closed, nearly verbatim.
+ *
+ * Everything here is a pure function of the memory log (`memoryLog.ts`), so a replay of the log
+ * reproduces the same memory byte for byte. Nothing here is a town fact: the text is the
+ * resident's, the facts are the town's records.
+ */
+export const MEMORY_CONTINUITY_VERSION = 'memory-continuity-v1';
+export const RESIDENT_MEMORY_POLICIES = [MEMORY_CONTINUITY_VERSION] as const;
+export type ResidentMemoryPolicy = (typeof RESIDENT_MEMORY_POLICIES)[number];
+
+export type Episode = {
+  readonly type: 'episode';
+  /** E<seq>, from 1, in the order the resident lived them. */
+  readonly seq: number;
+  readonly turnId: string;
+  /** Simulation time the wake began, and the town clock's label for it where the town has one. */
+  readonly at: number;
+  readonly atLabel?: string;
+  /** How the wake ended (`reply`, `waiting`, `step-limit`, …). */
+  readonly end: string;
+  /** The handoff as the resident wrote it (cut to `EPISODE_TEXT_CHARS`). */
+  readonly text: string;
+  /** Acts the town accepted in this wake: the function, its main arguments, the id it returned. */
+  readonly acts: readonly string[];
+  /** People this wake involved: those the town brought before the resident and those they addressed. */
+  readonly people: readonly string[];
+  /** Source ids of this wake's records (`memory_search {"sourceId": …}`). */
+  readonly sources: readonly string[];
+  /** Which tier lived it. */
+  readonly tier: 'continuing' | 'dossier';
+};
+export type Checkpoint = {
+  readonly type: 'checkpoint';
+  /** The last episode this checkpoint folds in. */
+  readonly through: number;
+  readonly turnId: string;
+  readonly at: number;
+  readonly atLabel?: string;
+  /** The resident's own text, under the fixed headings. */
+  readonly text: string;
+  /** Large tier: the last wakes of the conversation it closed, nearly verbatim. */
+  readonly tail?: string;
+  /** Citations that name neither a known episode nor an id in the material it was written from. */
+  readonly unknownRefs: readonly string[];
+  readonly promptVersion: string;
+};
+export type MemoryEvent = Episode | Checkpoint;
+
+export type WorkingMemory = {
+  readonly checkpoint: Checkpoint | undefined;
+  /** Every episode, oldest first. */
+  readonly episodes: readonly Episode[];
+  /** Episodes after the checkpoint, oldest first. */
+  readonly pending: readonly Episode[];
+  /** The seq the next episode gets. */
+  readonly nextSeq: number;
+};
+
+/** The memory a log holds: the last checkpoint and the episodes, each turn once. */
+export function projectWorkingMemory(events: readonly MemoryEvent[]): WorkingMemory {
+  const byTurn = new Map<string, Episode>();
+  let checkpoint: Checkpoint | undefined;
+  for (const event of events) {
+    if (event.type === 'episode') {
+      if (!byTurn.has(event.turnId)) byTurn.set(event.turnId, event);
+    } else if (checkpoint === undefined || event.through >= checkpoint.through) checkpoint = event;
+  }
+  const episodes = [...byTurn.values()].sort((a, b) => a.seq - b.seq);
+  const through = checkpoint?.through ?? 0;
+  return {
+    checkpoint,
+    episodes,
+    pending: episodes.filter((episode) => episode.seq > through),
+    nextSeq: (episodes.at(-1)?.seq ?? 0) + 1,
+  };
+}
+
+/** Headings of a checkpoint, in order; a fold whose text lacks one is not kept. */
+export const CHECKPOINT_HEADINGS = [
+  '## 在做的事和打算',
+  '## 欠账与说好的事',
+  '## 对人的看法',
+  '## 摸清的门道',
+  '## 经过',
+  '## 拿不准的',
+] as const;
+export const EPISODE_TEXT_CHARS = 2_000;
+
+/** The budgets of one tier. */
+export type MemoryBudget = {
+  /** Tokens of the memory a wake reads (checkpoint, related and recent episodes). */
+  readonly memoryTokens: number;
+  /** Large tier: tokens of the last wakes kept nearly verbatim at a compaction. */
+  readonly tailTokens: number;
+  /** About how many characters a checkpoint may take (asked of the resident). */
+  readonly checkpointChars: number;
+  /** One episode as a wake reads it or a fold takes it in, in tokens (longer ones are cut). */
+  readonly episodeTokens: number;
+  /**
+   * Small tier: fold once this many episodes wait, or their lines reach `foldTokens` (so the fold
+   * request stays within the cold budget), or before sleep once `sleepFoldEpisodes` do.
+   */
+  readonly foldEpisodes: number;
+  readonly foldTokens: number;
+  readonly sleepFoldEpisodes: number;
+};
+export const LARGE_TIER_MEMORY_BUDGET: MemoryBudget = {
+  memoryTokens: 6_000,
+  tailTokens: 12_000,
+  checkpointChars: 4_000,
+  episodeTokens: 600,
+  foldEpisodes: 8,
+  foldTokens: 12_000,
+  sleepFoldEpisodes: 3,
+};
+export const SMALL_TIER_MEMORY_BUDGET: MemoryBudget = {
+  memoryTokens: 800,
+  tailTokens: 0,
+  checkpointChars: 600,
+  episodeTokens: 180,
+  foldEpisodes: 8,
+  foldTokens: 1_500,
+  sleepFoldEpisodes: 3,
+};
+
+const oneLine = (text: string) => text.replace(/\s*\n+\s*/gu, ' / ').trim();
+const when = (episode: { readonly at: number; readonly atLabel?: string }) =>
+  episode.atLabel ?? `模拟时刻 ${episode.at}`;
+
+const ACTS_SHOWN = 6;
+const ACT_CHARS = 90;
+/**
+ * One episode as a line: when, what the town accepted (the record anchors, first, so a cut line
+ * keeps them), the handoff as written, who was involved.
+ */
+export function episodeLine(episode: Episode, nameOf: (id: string) => string = (id) => id) {
+  const acts = episode.acts
+    .slice(0, ACTS_SHOWN)
+    .map((act) => (act.length > ACT_CHARS ? `${act.slice(0, ACT_CHARS - 1)}…` : act));
+  const more = episode.acts.length - acts.length;
+  const parts = [
+    `[E${episode.seq}] ${when(episode)}`,
+    ...(acts.length === 0 ? [] : [`做成：${acts.join('；')}${more > 0 ? `；另 ${more} 项` : ''}`]),
+    episode.text === '' ? '（没写交接）' : `我写的：${oneLine(episode.text)}`,
+    ...(episode.people.length === 0 ? [] : [`牵涉：${episode.people.map(nameOf).join('、')}`]),
+  ];
+  return parts.join('｜');
+}
+
+export type MemorySection = { readonly title: string; readonly lines: readonly string[] };
+
+/**
+ * What a wake reads of the memory, as sections in priority order: the checkpoint, older episodes
+ * about the people this wake involves (as written, at most two per person and four in all), and
+ * the episodes not yet folded, newest first. Nothing is ranked: the town names the people involved,
+ * and the order is time.
+ */
+export function memorySections(
+  memory: WorkingMemory,
+  input: {
+    readonly involved: readonly string[];
+    readonly nameOf?: (id: string) => string;
+    /** How many pending episodes the recent section shows before pointing at the rest. */
+    readonly recent?: number;
+  },
+): MemorySection[] {
+  const nameOf = input.nameOf ?? ((id: string) => id);
+  const recent = [...memory.pending].reverse().slice(0, input.recent ?? 12);
+  const shown = new Set(recent.map((episode) => episode.seq));
+  const related: Episode[] = [];
+  for (const person of input.involved) {
+    const about = memory.episodes
+      .filter((episode) => !shown.has(episode.seq) && episode.people.includes(person))
+      .slice(-2)
+      .reverse();
+    for (const episode of about)
+      if (related.length < 4 && !related.includes(episode)) related.push(episode);
+  }
+  const sections: MemorySection[] = [];
+  if (memory.checkpoint !== undefined)
+    sections.push({
+      title: `【我整理过的记忆】（我自己写的，截至 E${memory.checkpoint.through}，${when(memory.checkpoint)}；不是镇上的记录）`,
+      lines: memory.checkpoint.text.split('\n').filter((line) => line.trim() !== ''),
+    });
+  if (related.length > 0)
+    sections.push({
+      title: '【和这次牵涉的人有关的旧经历】（当时我写的原话）',
+      lines: related.map((episode) => episodeLine(episode, nameOf)),
+    });
+  const older = memory.pending.length - recent.length;
+  if (recent.length > 0)
+    sections.push({
+      title: '【最近几次醒来】（新→旧，当时我写的原话和做成的事）',
+      lines: [
+        ...recent.map((episode) => episodeLine(episode, nameOf)),
+        ...(older > 0 ? [`（更早还有 ${older} 次没整理进记忆：memory_search 按时间查）`] : []),
+      ],
+    });
+  return sections;
+}
+
+/**
+ * The sections as text within `budget` tokens, in their order. Each first gets up to its share
+ * (the checkpoint 45%, related episodes 15%, recent episodes 40%); what one leaves unused goes to
+ * the recent episodes, then the checkpoint, then the related ones. A section is cut from its tail;
+ * a line longer than `lineTokens` is cut.
+ */
+export function memoryText(
+  input: readonly MemorySection[],
+  budget: number,
+  lineTokens = 400,
+): string {
+  const sections = input.map((section) => ({
+    title: section.title,
+    lines: section.lines.map((line) => cutToTokens(line, lineTokens)),
+  }));
+  const kind = (title: string) =>
+    title.startsWith('【我整理过的记忆】') ? 0 : title.startsWith('【和这次') ? 1 : 2;
+  const SHARE = [0.45, 0.15, 0.4];
+  const costs = sections.map((section) => section.lines.map((line) => estimateTokens(line) + 1));
+  const base = sections.map((section) => estimateTokens(section.title) + 1);
+  const taken = sections.map(() => 0);
+  const grant = (index: number, cap: number) => {
+    let used = taken[index] === 0 ? base[index]! : 0;
+    for (const cost of costs[index]!.slice(taken[index])) {
+      if (used + cost > cap) break;
+      used += cost;
+      taken[index]!++;
+    }
+    return taken[index] === 0 ? 0 : used;
+  };
+  let left = budget;
+  for (const [index, section] of sections.entries())
+    left -= grant(index, Math.floor(budget * SHARE[kind(section.title)]!));
+  for (const wanted of [2, 0, 1])
+    for (const [index, section] of sections.entries())
+      if (kind(section.title) === wanted && left > 0) left -= grant(index, left);
+  return sections
+    .flatMap((section, index) =>
+      taken[index] === 0
+        ? []
+        : [
+            [
+              section.title,
+              ...section.lines.slice(0, taken[index]),
+              ...(taken[index]! < section.lines.length
+                ? [`（这一栏另有 ${section.lines.length - taken[index]!} 行没放下）`]
+                : []),
+            ].join('\n'),
+          ],
+    )
+    .join('\n\n');
+}
+
+/** The fold request: the previous checkpoint and the raw episodes it is to take in. */
+export function foldRequest(
+  memory: WorkingMemory,
+  input: {
+    readonly checkpointChars: number;
+    /** Each episode line is cut to this many tokens. */
+    readonly episodeTokens: number;
+    readonly nameOf?: (id: string) => string;
+    /** Large tier: the conversation above holds these wakes in full. */
+    readonly inConversation?: boolean;
+  },
+): string {
+  const nameOf = input.nameOf ?? ((id: string) => id);
+  const previous = memory.checkpoint;
+  const pending = memory.pending;
+  return [
+    `整理记忆：把${input.inConversation ? '这段对话里的经历和下面' : '下面'}这些经历并进你自己的记忆。之后醒来时，你面前是这份记忆、最近几次醒来你写的交接原文，以及和当时牵涉的人有关的旧经历原文${input.inConversation ? '；这段对话里较早的内容会收起' : ''}。这是你的记忆，不是镇上的记录：事实以镇上的记录为准。`,
+    '',
+    '格式：按下面六节写，每节都写，没有内容写“（无）”。每条一行。',
+    ...CHECKPOINT_HEADINGS,
+    '',
+    '规则：',
+    '- 每条行末用方括号写出处：[E编号]（下面列出的经历），或镇上记录的 id（例如订单、消息、意图的 id）。听来的、没核实的放进“拿不准的”，写明是谁说的。',
+    '- 欠账与说好的事：写清谁欠谁、对方 id、什么、多少、什么时候；我对别人说过要做的事和别人对我说过的也算。已了结的移到“经过”。',
+    '- 对人的看法：每人一行，以对方 id 开头。',
+    '- 以经历原文为准：旧记忆里仍然成立的条目连同出处原样保留；被新经历推翻、办完或过时的改写或移走。不要写经历里没有的事。',
+    '- “经过”按时间从旧到新；太长时把最旧的几条并成一条，保留它们的出处。',
+    `- 总长不超过约 ${input.checkpointChars} 字。只输出这六节，不调用工具，不写别的话。`,
+    '',
+    previous === undefined
+      ? '你以前整理过的记忆：还没有。'
+      : `你以前整理过的记忆（截至 E${previous.through}，${when(previous)}）：\n${previous.text}`,
+    '',
+    pending.length === 0
+      ? '要并进来的经历：没有新的。'
+      : `要并进来的经历（原样：当时你写给自己的交接、那次醒来做成的事和牵涉的人）：\n${pending
+          .map((episode) => cutToTokens(episodeLine(episode, nameOf), input.episodeTokens))
+          .join('\n')}`,
+  ].join('\n');
+}
+
+/** Ids a citation may name: a prefix, a dash and a run of hex or digits (order-…, msg-…). */
+const RECORD_ID = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9a-f]{6,}\b/gu;
+
+export type ParsedCheckpoint =
+  | { readonly ok: true; readonly text: string; readonly unknownRefs: readonly string[] }
+  | { readonly ok: false; readonly missing: readonly string[] };
+
+/**
+ * A fold's reply as a checkpoint: from its first heading on, with every heading present. Citations
+ * of episodes the memory does not have, and record ids that appear nowhere in the material the
+ * fold was written from, are reported (the checkpoint is kept, marked by them).
+ */
+export function parseCheckpoint(
+  reply: string,
+  input: { readonly lastSeq: number; readonly material: string },
+): ParsedCheckpoint {
+  const start = reply.indexOf(CHECKPOINT_HEADINGS[0]);
+  const text = (start < 0 ? reply : reply.slice(start)).trim();
+  const lines = new Set(text.split('\n').map((line) => line.trim()));
+  const missing = CHECKPOINT_HEADINGS.filter((heading) => !lines.has(heading));
+  if (missing.length > 0) return { ok: false, missing };
+  const unknown = new Set<string>();
+  for (const match of text.matchAll(/\[E(\d+)\]/gu))
+    if (Number(match[1]) < 1 || Number(match[1]) > input.lastSeq) unknown.add(`E${match[1]}`);
+  for (const bracket of text.matchAll(/\[([^\]]*)\]/gu))
+    for (const id of bracket[1]!.matchAll(RECORD_ID))
+      if (!input.material.includes(id[0])) unknown.add(id[0]);
+  return { ok: true, text, unknownRefs: [...unknown].sort() };
+}
+
+/**
+ * Whether the small tier folds after this wake: once `foldEpisodes` episodes or `foldTokens` of
+ * them wait, or before sleep once `sleepFoldEpisodes` do.
+ */
+export function foldDue(
+  memory: WorkingMemory,
+  budget: MemoryBudget,
+  input: { readonly sleeping: boolean },
+): boolean {
+  const tokens = memory.pending.reduce(
+    (sum, episode) => sum + Math.min(budget.episodeTokens, estimateTokens(episodeLine(episode))),
+    0,
+  );
+  return (
+    memory.pending.length >= budget.foldEpisodes ||
+    tokens >= budget.foldTokens ||
+    (input.sleeping && memory.pending.length >= budget.sleepFoldEpisodes)
+  );
+}

@@ -83,6 +83,31 @@ export const RESIDENT_AGENT_PROMPT_SHA256 = createHash('sha256')
   .update(JSON.stringify({ system: RESIDENT_AGENT_SYSTEM_PROMPT, tools: RESIDENT_AGENT_TOOLS }))
   .digest('hex');
 
+const HARD_RESET =
+  "- When the conversation grows too long it is closed: first comes one step in which only your notebook can be written, then you are asked for a handoff. The next you starts a new conversation with your full context and that handoff. Only your notebook, your handoffs and the town's records cross that reset.";
+const SOFT_RESET =
+  "- Each wake is kept in your memory as one entry (E1, E2, …): your handoff as you wrote it, what the town accepted from you and who was involved. When the conversation grows too long, first comes one step in which only your notebook can be written, then you update your memory: your own account under fixed headings (what you are doing and intend, what you owe and were promised, what you think of people, what you have learned, what happened, what you are unsure of), each line citing its entry or record. The next conversation opens with your full context and MY MEMORY: that account, your last handoffs as you wrote them, older entries about the people involved, and your last wakes before the reset nearly verbatim. Your memory is yours, not the town's record; facts are the town's records.";
+/**
+ * memory-continuity-v1 (a run setting, default off): the same prompt with the reset described as
+ * soft compaction. Without the setting every byte of the prompt above is unchanged.
+ */
+export const RESIDENT_AGENT_MEMORY_PROMPT_VERSION = `${RESIDENT_AGENT_PROMPT_VERSION}+memory-continuity-v1`;
+export const RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT = (() => {
+  if (!RESIDENT_AGENT_SYSTEM_PROMPT.includes(HARD_RESET))
+    throw new Error('resident prompt: the reset paragraph changed');
+  return RESIDENT_AGENT_SYSTEM_PROMPT.replace(HARD_RESET, SOFT_RESET);
+})();
+/** The generation-2 prompt with the same paragraph replaced. */
+export const RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT_G2 = RESIDENT_AGENT_SYSTEM_PROMPT_G2.replace(
+  HARD_RESET,
+  SOFT_RESET,
+);
+export const RESIDENT_AGENT_MEMORY_PROMPT_SHA256 = createHash('sha256')
+  .update(
+    JSON.stringify({ system: RESIDENT_AGENT_MEMORY_SYSTEM_PROMPT, tools: RESIDENT_AGENT_TOOLS }),
+  )
+  .digest('hex');
+
 /** Context keys the opening and the wake messages state in words, not in the context JSON. */
 export const STATED_IN_WORDS = ['identity', 'standing', 'personCards', 'wakeReason'] as const;
 

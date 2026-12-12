@@ -23,11 +23,33 @@ import {
 } from './dossier';
 import {
   dossierSystemMessage,
+  RESIDENT_DOSSIER_MEMORY_PROMPT_SHA256,
+  RESIDENT_DOSSIER_MEMORY_PROMPT_VERSION,
+  RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT,
   RESIDENT_DOSSIER_PROMPT_SHA256,
   RESIDENT_DOSSIER_PROMPT_VERSION,
   RESIDENT_DOSSIER_SYSTEM_PROMPT,
   RESIDENT_DOSSIER_TOOLS,
 } from './dossierPrompt';
+import {
+  appendMemoryEvent,
+  episodeOf,
+  knownPeople,
+  loadWorkingMemory,
+  wentToSleep,
+} from '../memory/memoryLog';
+import {
+  foldDue,
+  foldRequest,
+  memorySections,
+  memoryText,
+  parseCheckpoint,
+  projectWorkingMemory,
+  SMALL_TIER_MEMORY_BUDGET,
+  type MemoryBudget,
+  type ResidentMemoryPolicy,
+} from '../memory/workingMemory';
+import { personCardsOf } from '../residentAgentBrief';
 import { cutToTokens, estimateTokens } from './tokens';
 
 /**
@@ -129,6 +151,9 @@ export type DossierDriverOptions = {
   readonly invoke?: ResidentAgentInvoke;
   readonly loadTownReference?: (connection: TownConnection) => Promise<TownReferenceText>;
   readonly now?: () => number;
+  /** memory-continuity-v1: the dossier shows the resident's memory, and wakes are folded into it. */
+  readonly memory?: ResidentMemoryPolicy;
+  readonly memoryBudget?: MemoryBudget;
 };
 
 export function createDossierResidentDriver(options: DossierDriverOptions): ResidentDriver {
@@ -136,6 +161,15 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
   const now = options.now ?? Date.now;
   const cap = Math.floor(budget.requestTokens * ESTIMATE_MARGIN);
   const lowWater = Math.min(cap, Math.floor(budget.coldTokens * ESTIMATE_MARGIN));
+  const memoryOn = options.memory !== undefined;
+  const memoryBudget = options.memoryBudget ?? SMALL_TIER_MEMORY_BUDGET;
+  const prompt = memoryOn ? RESIDENT_DOSSIER_MEMORY_SYSTEM_PROMPT : RESIDENT_DOSSIER_SYSTEM_PROMPT;
+  const promptVersion = memoryOn
+    ? RESIDENT_DOSSIER_MEMORY_PROMPT_VERSION
+    : RESIDENT_DOSSIER_PROMPT_VERSION;
+  const promptSha256 = memoryOn
+    ? RESIDENT_DOSSIER_MEMORY_PROMPT_SHA256
+    : RESIDENT_DOSSIER_PROMPT_SHA256;
   return {
     id: `agent:${options.model}`,
     run: async (input) => {
@@ -158,9 +192,28 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
       } catch (caught) {
         referenceError = caught instanceof Error ? caught.message : String(caught);
       }
-      const system = dossierSystemMessage(reference?.text, budget.reference);
+      const system = dossierSystemMessage(reference?.text, budget.reference, prompt);
       const parts = partBudgets(budget, requestTokens([{ role: 'system', content: system }]));
-      const dossier = renderDossier(context, parts.dossier);
+      const memory = memoryOn ? loadWorkingMemory(options.directory) : undefined;
+      const people = knownPeople(context);
+      const nameOf = (id: string) => {
+        const name = people.get(id);
+        return name === undefined || name === id ? id : `${name}（${id}）`;
+      };
+      const memoryLines =
+        memory === undefined
+          ? undefined
+          : memoryText(
+              memorySections(memory, {
+                involved: personCardsOf(context).map((card) => card.id),
+                nameOf,
+              }),
+              Math.min(memoryBudget.memoryTokens, Math.floor(parts.dossier * 0.3) - 20),
+              memoryBudget.episodeTokens,
+            )
+              .split('\n')
+              .filter((line) => line !== '');
+      const dossier = renderDossier(context, parts.dossier, memoryLines);
       const wakePart = renderWake(context, parts.wake);
       const user = [
         dossier.text,
@@ -208,7 +261,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         },
         messages,
       );
-      const { end, error, usage, commands } = wake;
+      const { end, error, commands } = wake;
+      const usage = { ...wake.usage };
       const previousHandoff =
         typeof context.previousHandoff === 'string' ? context.previousHandoff : '';
       const failed = end === 'aborted' || end === 'provider-error' || end === 'context-overflow';
@@ -221,6 +275,92 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
         wake.rejection === 'request' || end === 'context-overflow'
           ? { error: error ?? end, freshConversation: true }
           : undefined;
+      // memory-continuity-v1: the wake becomes an episode; a fold follows before sleep or once
+      // episodes pile up, as one more request on the same shared prefix, counted in this wake.
+      let memoryTrace: Record<string, unknown> | undefined;
+      if (memory !== undefined && usage.completions > 0) {
+        const own = messages.slice(2);
+        const episode = episodeOf({
+          seq: memory.nextSeq,
+          turnId: input.turnId,
+          context,
+          end,
+          // The wake's own words only: the earlier handoff is an episode already.
+          handoff: failed ? wake.lastText : wake.summary,
+          wake: own,
+          heldCalls: wake.heldCalls.map((call) => ({ ...call, message: call.message - 2 })),
+          tier: 'dossier',
+        });
+        appendMemoryEvent(options.directory, episode);
+        const after = projectWorkingMemory([
+          ...(memory.checkpoint === undefined ? [] : [memory.checkpoint]),
+          ...memory.episodes,
+          episode,
+        ]);
+        const sleeping = wentToSleep(own);
+        memoryTrace = {
+          policy: options.memory,
+          episode: episode.seq,
+          renderedLines: memoryLines?.length ?? 0,
+          pending: after.pending.length,
+        };
+        if (!failed && foldDue(after, memoryBudget, { sleeping })) {
+          const request = foldRequest(after, {
+            checkpointChars: memoryBudget.checkpointChars,
+            episodeTokens: memoryBudget.episodeTokens,
+            nameOf,
+          });
+          try {
+            const folded = await options.client.complete({
+              model: options.model,
+              messages: [
+                { role: 'system', content: system },
+                { role: 'user', content: request },
+              ],
+              tools: RESIDENT_DOSSIER_TOOLS,
+              toolChoice: 'none',
+              signal: input.signal,
+            });
+            usage.completions++;
+            usage.promptTokens += folded.usage?.promptTokens ?? 0;
+            usage.cachedPromptTokens += folded.usage?.cachedPromptTokens ?? 0;
+            usage.completionTokens += folded.usage?.completionTokens ?? 0;
+            const checkpoint = parseCheckpoint(folded.message.content ?? '', {
+              lastSeq: episode.seq,
+              material: `${after.checkpoint?.text ?? ''}\n${request}`,
+            });
+            if (checkpoint.ok)
+              appendMemoryEvent(options.directory, {
+                type: 'checkpoint',
+                through: episode.seq,
+                turnId: input.turnId,
+                at: episode.at,
+                ...(episode.atLabel === undefined ? {} : { atLabel: episode.atLabel }),
+                text: checkpoint.text,
+                unknownRefs: checkpoint.unknownRefs,
+                promptVersion,
+              });
+            memoryTrace.fold = {
+              sleeping,
+              requestTokens: requestTokens([
+                { role: 'system', content: system },
+                { role: 'user', content: request },
+              ]),
+              usage: folded.usage ?? null,
+              reply: folded.message.content ?? '',
+              ...(checkpoint.ok
+                ? { kept: true, unknownRefs: checkpoint.unknownRefs }
+                : { kept: false, missing: checkpoint.missing }),
+            };
+          } catch (caught) {
+            memoryTrace.fold = {
+              sleeping,
+              kept: false,
+              error: caught instanceof Error ? caught.message : String(caught),
+            };
+          }
+        }
+      }
       if (reference !== undefined) storeTownReference(options.directory, reference);
       writeResidentAgentTrace(
         options.directory,
@@ -230,8 +370,8 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           driver: 'agent',
           driverVersion: RESIDENT_AGENT_DRIVER_VERSION,
           promptPolicy: 'dossier-v1',
-          promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
-          promptSha256: RESIDENT_DOSSIER_PROMPT_SHA256,
+          promptVersion,
+          promptSha256,
           dossierVersion: RESIDENT_DOSSIER_VERSION,
           budget,
           transport: RESIDENT_CLI_VERSION,
@@ -276,22 +416,19 @@ export function createDossierResidentDriver(options: DossierDriverOptions): Resi
           // Estimated prompt tokens of each request, after fitting.
           requests,
           usage: { ...usage, townCommands: commands },
+          ...(memoryTrace === undefined ? {} : { memory: memoryTrace }),
           steps: wake.steps,
           messages: [
             {
               role: 'system',
-              promptVersion: RESIDENT_DOSSIER_PROMPT_VERSION,
+              promptVersion,
               townReference: reference?.digest ?? null,
             },
             { role: 'user', content: user },
             ...traceMessages({ messages, startIndex: 2, tools: wake.tools, openedWith: null }),
           ],
         },
-        {
-          sha256: RESIDENT_DOSSIER_PROMPT_SHA256,
-          system: RESIDENT_DOSSIER_SYSTEM_PROMPT,
-          tools: RESIDENT_DOSSIER_TOOLS,
-        },
+        { sha256: promptSha256, system: prompt, tools: RESIDENT_DOSSIER_TOOLS },
       );
       return {
         status,

@@ -1,3 +1,4 @@
+import { RESIDENT_MEMORY_POLICIES, type ResidentMemoryPolicy } from './memory/workingMemory';
 import { join } from 'node:path';
 import {
   createChatCompletionClient,
@@ -61,6 +62,11 @@ export type ResidentDriverConfig =
       readonly promptPolicy?: ResidentPromptPolicy;
       /** The dossier tier's budget; its defaults otherwise. */
       readonly dossierBudget?: DossierBudget;
+      /**
+       * memory-continuity-v1 (default off): one memory per resident for both tiers, soft
+       * compaction in place of the handoff (`memory/workingMemory.ts`).
+       */
+      readonly memory?: ResidentMemoryPolicy;
       /** The client's limits on requests per minute and in flight, when set (for the record). */
       readonly requestLimits?: RequestLimits;
       /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
@@ -166,6 +172,9 @@ export function resolveResidentDriver(
   if (!(RESIDENT_PROMPT_POLICIES as readonly string[]).includes(promptPolicy))
     throw new Error('AIVILIZATION_RESIDENT_PROMPT_POLICY must be continuing-v1 or dossier-v1');
   const dossierBudget = dossierBudgetFrom(env);
+  const memory = env.AIVILIZATION_RESIDENT_MEMORY || undefined;
+  if (memory !== undefined && !(RESIDENT_MEMORY_POLICIES as readonly string[]).includes(memory))
+    throw new Error('AIVILIZATION_RESIDENT_MEMORY must be memory-continuity-v1');
   if (dossierBudget !== undefined && promptPolicy !== 'dossier-v1')
     throw new Error('AIVILIZATION_RESIDENT_REQUEST_TOKENS and the like need dossier-v1');
   if ((compactTokens ?? DEFAULT_COMPACT_TOKENS) >= (hardLimitTokens ?? DEFAULT_HARD_LIMIT_TOKENS))
@@ -181,6 +190,7 @@ export function resolveResidentDriver(
     ...(reasoning === 'drop' ? { reasoningAcrossWakes: 'drop' as const } : {}),
     ...(promptPolicy === 'dossier-v1' ? { promptPolicy: 'dossier-v1' as const } : {}),
     ...(dossierBudget === undefined ? {} : { dossierBudget }),
+    ...(memory === undefined ? {} : { memory: memory as ResidentMemoryPolicy }),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     client: createChatCompletionClient({
       endpoint: endpoint!,
@@ -252,6 +262,7 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
               dossierBudget: config.dossierBudget ?? DEFAULT_DOSSIER_BUDGET,
             }
           : {}),
+        ...(config.memory === undefined ? {} : { memory: config.memory }),
         ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
         ...(config.brain === undefined
           ? {}
@@ -278,6 +289,7 @@ export function createResidentDriver(
       model: config.model,
       directory: input.directory,
       ...(config.dossierBudget === undefined ? {} : { budget: config.dossierBudget }),
+      ...(config.memory === undefined ? {} : { memory: config.memory }),
       ...task,
     });
   if (config.kind === 'agent')
@@ -294,6 +306,7 @@ export function createResidentDriver(
       ...(config.reasoningAcrossWakes === undefined
         ? {}
         : { reasoningAcrossWakes: config.reasoningAcrossWakes }),
+      ...(config.memory === undefined ? {} : { memory: config.memory }),
       ...task,
     });
   return createOpenCodeResidentDriver({

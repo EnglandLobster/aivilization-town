@@ -56,6 +56,7 @@ export function describeBrainRouting(routing: BrainTierRouting) {
     models: routing.models,
     ...(routing.uniform ? { uniform: true } : {}),
     ...(routing.promptPolicies === undefined ? {} : { promptPolicies: routing.promptPolicies }),
+    ...(routing.memoryPolicy === undefined ? {} : { memoryPolicy: routing.memoryPolicy }),
   };
 }
 
@@ -77,9 +78,16 @@ export function brainRoutedDriverFactory(
     const model = modelForAssignment(routing, assignment);
     // A tier may read a bounded dossier (small models) or keep its conversation (large ones).
     const promptPolicy = promptPolicyForAssignment(routing, assignment);
+    // A memory policy in the tiers file holds for every tier: one memory per resident.
+    const memory = routing.memoryPolicy;
     const driver = residentDriverFactory(
-      config.kind === 'agent' && promptPolicy !== undefined
-        ? { ...config, model, promptPolicy }
+      config.kind === 'agent'
+        ? {
+            ...config,
+            model,
+            ...(promptPolicy === undefined ? {} : { promptPolicy }),
+            ...(memory === undefined ? {} : { memory }),
+          }
         : { ...config, model },
     )(input);
     // One ledger line per wake, written when it ends: its reason, calls and tokens (brain-cost).

@@ -303,10 +303,16 @@ function historyLines(context: Readonly<Record<string, unknown>>): string[] {
   return lines;
 }
 
-/** The dossier part (who I am … my last handoff) within `budget` tokens. */
+/**
+ * The dossier part (who I am … my last handoff) within `budget` tokens. With `memory`
+ * (memory-continuity-v1: the lines of `memoryText`) the last handoff gives way to the memory,
+ * which holds it as its newest entry. The memory comes last, so when the whole is over budget it
+ * gives up lines first: the town's facts and the notebook keep their room.
+ */
 export function renderDossier(
   context: Readonly<Record<string, unknown>>,
   budget: number,
+  memory?: readonly string[],
 ): RenderedPart {
   const identity = identityBrief(context);
   const handoff = str(context.previousHandoff);
@@ -340,14 +346,22 @@ export function renderDossier(
       {
         title: '【近来经历】（新→旧）',
         lines: historyLines(context),
-        share: 0.1,
+        // With memory, the resident's own entries carry their acts; the archive keeps less room.
+        share: memory === undefined ? 0.1 : 0.06,
         more: 'memory_search / memory_read',
       },
-      {
-        title: '【上次醒来时你留给自己的交接】',
-        lines: handoff === undefined ? [] : [cutToTokens(handoff, Math.floor(budget * 0.12))],
-        share: 0.12,
-      },
+      memory === undefined
+        ? {
+            title: '【上次醒来时你留给自己的交接】',
+            lines: handoff === undefined ? [] : [cutToTokens(handoff, Math.floor(budget * 0.12))],
+            share: 0.12,
+          }
+        : {
+            title: '【我的记忆】（我自己写的，不是镇上的记录；[E编号] 是我第几次醒来）',
+            lines: memory,
+            share: 0.3,
+            more: 'memory_search 按时间查原始经历',
+          },
     ],
     budget,
   );

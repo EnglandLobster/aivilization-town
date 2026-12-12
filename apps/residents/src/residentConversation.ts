@@ -55,6 +55,8 @@ export type ResidentConversation = {
   readonly inFlight?: { readonly turnId: string; readonly keptSteps?: number };
   /** The last wake was cut off; the next wake message says so. */
   readonly interrupted?: ConversationCutOff;
+  /** memory-continuity-v1: the last memory entry (E<seq>) this conversation holds. */
+  readonly memoryThrough?: number;
 };
 export type ConversationCutOff = {
   readonly turnId: string;

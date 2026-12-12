@@ -8,6 +8,7 @@
  */
 import { digest } from '../jsonCommitments';
 import {
+  BRAIN_MEMORY_POLICIES,
   BRAIN_PROMPT_POLICIES,
   BRAIN_TIER_LEDGER_VERSION,
   type BrainPromptPolicy,
@@ -51,6 +52,12 @@ export function parseBrainTierRouting(value: unknown): BrainTierRouting {
       ))
   )
     throw new Error('invalid-brain-tiers:prompt-policies');
+  const memoryPolicy = record['memoryPolicy'];
+  if (
+    memoryPolicy !== undefined &&
+    !(BRAIN_MEMORY_POLICIES as readonly unknown[]).includes(memoryPolicy)
+  )
+    throw new Error('invalid-brain-tiers:memory-policy');
   return {
     version: BRAIN_TIER_LEDGER_VERSION,
     models: { A: byTier['A'] as string, B: byTier['B'] as string, C: byTier['C'] as string },
@@ -60,6 +67,9 @@ export function parseBrainTierRouting(value: unknown): BrainTierRouting {
       : {
           promptPolicies: policies,
         }),
+    ...(memoryPolicy === undefined
+      ? {}
+      : { memoryPolicy: memoryPolicy as (typeof BRAIN_MEMORY_POLICIES)[number] }),
   };
 }
 

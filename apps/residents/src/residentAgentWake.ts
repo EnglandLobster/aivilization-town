@@ -181,6 +181,12 @@ type WakeInput = {
   readonly fit?: (messages: readonly ChatMessage[]) => readonly ChatMessage[];
   /** gen2: the town's tool set (its context's `toolSet`). */
   readonly toolSet?: 'gen2';
+  /**
+   * memory-continuity-v1: what the resident is asked for when the conversation closes, in place
+   * of the handoff (`CONVERSATION_FULL`). Its reply is `closingText`; the wake's own handoff stays
+   * the summary.
+   */
+  readonly closingPrompt?: string;
 };
 export type WakeOutcome = {
   readonly end: WakeEnd;
@@ -209,6 +215,10 @@ export type WakeOutcome = {
   readonly sizeAtComplete: number;
   /** This wake's calls whose answer the conversation holds (index into `messages`). */
   readonly heldCalls: readonly HeldCall[];
+  /** With `closingPrompt`: the reply to it, when one was written. */
+  readonly closingText?: string;
+  /** Length of `messages` before the closing began (the notebook step), when it did. */
+  readonly closingAt?: number;
 };
 type WakeStep = {
   readonly completeAt: number;
@@ -277,6 +287,9 @@ export async function runResidentAgentWake(
   let completeAt: number | undefined;
   let sizeAtComplete = 0;
   const heldCalls: HeldCall[] = [];
+  const closingPrompt = input.closingPrompt ?? CONVERSATION_FULL;
+  let closingText: string | undefined;
+  let closingAt: number | undefined;
   // The request ID of the call being run, once the town has answered it. The driver generates
   // every request ID, so it knows the source of the town's record of the call.
   let answered: string | undefined;
@@ -371,11 +384,15 @@ export async function runResidentAgentWake(
   };
   try {
     for (let step = 1; ; step++) {
+      const before = lastText;
       const { message, text, cut } = await complete(closing ? 'none' : undefined);
       const calls = message.toolCalls ?? [];
       if (closing || calls.length === 0) {
         answerUnrun(calls);
-        summary = text || lastText;
+        if (closing === 'conversation-full' && input.closingPrompt !== undefined) {
+          closingText = text;
+          summary = before;
+        } else summary = text || lastText;
         end = closing ?? 'reply';
         break;
       }
@@ -435,8 +452,9 @@ export async function runResidentAgentWake(
       if (sizeTokens >= input.hardLimitTokens) {
         closing = 'conversation-full';
         compactNext = true;
+        closingAt = messages.length;
         await notebookStep();
-        messages.push({ role: 'user', content: CONVERSATION_FULL });
+        messages.push({ role: 'user', content: closingPrompt });
       } else if (stop === 'budget-exhausted' || step >= input.maxSteps) {
         closing = stop ?? 'step-limit';
         messages.push({ role: 'user', content: wakeEnded(closing) });
@@ -450,17 +468,20 @@ export async function runResidentAgentWake(
       // Over the threshold: the resident writes the handoff the next conversation opens with.
       compactNext = true;
       const before = messages.length;
+      closingAt = before;
       await notebookStep();
-      messages.push({ role: 'user', content: CONVERSATION_FULL });
+      messages.push({ role: 'user', content: closingPrompt });
       try {
         const { message, text } = await complete('none');
         answerUnrun(message.toolCalls ?? []);
-        if (text) summary = text;
+        if (input.closingPrompt !== undefined) closingText = text;
+        else if (text) summary = text;
         handoff = 'written';
       } catch (caught) {
         if (!(caught instanceof ProviderFailure)) throw caught;
         // The wake itself completed; the next conversation opens with the earlier handoff.
         messages.length = before;
+        closingAt = undefined;
         handoff = 'failed';
       }
     }
@@ -515,5 +536,7 @@ export async function runResidentAgentWake(
     completeAt,
     sizeAtComplete,
     heldCalls,
+    ...(closingText === undefined ? {} : { closingText }),
+    ...(closingAt === undefined ? {} : { closingAt }),
   };
 }

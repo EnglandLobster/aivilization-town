@@ -18,8 +18,7 @@ export * from './secured';
 export * from './guarantee';
 export * from './guarantee/guaranteeRegister';
 
-// W3 Wave 0 contracts: the insolvency procedure, assignable claims, the public-bond instrument and
-// instalment mortgages.
+// W3 Wave 0 contracts: the insolvency procedure, assignable claims and the public-bond instrument.
 export * from './insolvency/contracts';
 export * from './claims/transferableClaims';
 export * from './bonds/bondTerms';
@@ -28,12 +27,10 @@ export * from './insolvency/procedure';
 export * from './insolvency/distribution';
 export * from './claims/register';
 export * from './bonds/schedule';
-export * from './mortgage/contracts';
-export * from './mortgage/ledger';
 
 // W4 Wave 0 contracts (block Ⅰ): the commercial bank ledger, the outside liquidity window, the
-// outside deposit-insurance fund, bank resolution and pledge enforcement; insolvency v2 is appended
-// to `insolvency/contracts.ts` above. Block Ⅰ adds its folds and decisions beside these.
+// outside deposit-insurance fund, bank resolution and pledge enforcement; the bank-resolution
+// waterfall's tiers are in `insolvency/contracts.ts` above. Block Ⅰ adds its folds and decisions beside these.
 export * from './commercialBank/contracts';
 export * from './liquidity/contracts';
 export * from './depositInsurance/contracts';

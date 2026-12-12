@@ -117,7 +117,7 @@ export type TownDefinition = {
   /**
    * The W3 clauses (Wave 0): custody, insolvency, assignable claims, the constitution and
    * higher law, bounded public debt, the ledger, composite artifacts, patents, formats, permits,
-   * land grants, property, mortgages, functional districts, transit, diffusion, carriage, migrant
+   * land grants, property, functional districts, transit, diffusion, carriage, migrant
    * labour, naturalization and subscriptions. Optional and absent from every earlier definition;
    * each sub-clause is optional too, and `w2`/`w2b` are untouched.
    */

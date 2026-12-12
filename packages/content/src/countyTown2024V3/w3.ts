@@ -20,7 +20,6 @@ import {
   COUNTY_V3_PERMITS,
   COUNTY_V3_PROPERTY,
 } from './clauses/land';
-import { COUNTY_V3_MORTGAGE } from './clauses/mortgage';
 import { COUNTY_V3_COMPOSITE, COUNTY_V3_FRANCHISE, COUNTY_V3_PATENTS } from './clauses/invention';
 import {
   COUNTY_V3_CLAIMS,
@@ -46,7 +45,6 @@ export const COUNTY_V3_W3 = deepFreeze({
   permits: COUNTY_V3_PERMITS,
   landGrant: COUNTY_V3_LAND_GRANT,
   property: COUNTY_V3_PROPERTY,
-  mortgage: COUNTY_V3_MORTGAGE,
   constructionLedger: COUNTY_V3_CONSTRUCTION_LEDGER,
   districts: COUNTY_V3_DISTRICTS,
   transit: COUNTY_V3_TRANSIT,

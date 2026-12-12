@@ -842,7 +842,7 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
     const beats = w3CountyFixture().scenario.filter((beat) =>
       [
         'court-custody-v1',
-        'insolvency-procedure-v1',
+        'insolvency-procedure-v2',
         'transferable-claims-v1',
         'constitution-grammar-v1',
         'public-debt-v1',

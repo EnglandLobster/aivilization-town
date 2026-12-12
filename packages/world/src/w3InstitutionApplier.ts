@@ -413,9 +413,8 @@ export function applyW3InstitutionEvent(
       const p = payload as InsolvencyDistributionFact;
       const entry = caseOf(working, p.distribution.caseId, type);
       for (const transaction of p.transactions ?? []) moveMoney(working, transaction, type);
-      // v2 (W4.F): `TaxClaimPort` claims the distribution paid are paid in the fiscal ledger.
-      if ((p as { readonly priorityVersion?: string }).priorityVersion === 'v2')
-        working.projection = settleFiscalTaxClaims(
+      // `TaxClaimPort` claims the distribution paid are paid in the fiscal ledger.
+      working.projection = settleFiscalTaxClaims(
           working.projection,
           p.distribution.lines,
           p.distribution.at,

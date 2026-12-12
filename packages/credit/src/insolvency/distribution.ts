@@ -1,5 +1,5 @@
 /**
- * `insolvency-procedure-v1`: the priority waterfall (RFC W3 §4 D5, invariant 4).
+ * `insolvency-procedure-v2`: the priority waterfall (RFC W3 §4 D5, invariant 4).
  *
  * Procedure costs come first (the administrator's fee, never above its cap), then the secured tier
  * up to what its own collateral realized (the shortfall joins the ordinary tier), then wages, tax,

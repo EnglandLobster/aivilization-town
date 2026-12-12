@@ -11,11 +11,7 @@
  *    (stay, custody), claims are admitted, liquidation is voted, the property is listed on block Ⅰ's
  *    judicial ladder, a buyer takes it (block Ⅱ's title moves in the same commit) and the estate is
  *    distributed in priority order with fee + distributions + residual = what was realized;
- * 2. a mortgage defaults: the lender's enforcement lists the property on block Ⅰ's real ladder with
- *    its own custody account, the ladder steps down on the cadence, the sale pays into custody and
- *    splits between lender and owner, and an enterprise borrower under an insolvency stay cannot
- *    be enforced against; a liened property cannot be listed in its estate (named boundary);
- * 3. municipal bonds are authorized and subscribed, the treasury pays a builder, the builder takes
+ * 2. municipal bonds are authorized and subscribed, the treasury pays a builder, the builder takes
  *    a development permit on the property it bought and builds it through the construction ledger,
  *    while the land fund keeps every grant price and the bond pays its coupon on the cadence;
  *
@@ -95,7 +91,7 @@ function buildTown() {
     ],
     topUps: {
       [roles.builder]: 80_000,
-      [roles.borrower]: 78_000,
+      [roles.borrower]: 108_000,
       [roles.lender]: 60_000,
       [roles.auctionBuyer]: 60_000,
       [roles.lodgeLender]: 30_000,
@@ -219,34 +215,6 @@ function runScript() {
   expect(landFund).toBeCloseTo(45_000 + eastOffer, 6);
   expect(ports().landFund.isDedicated()).toBe(true);
 
-  // --- scenario 2 (part): the borrower mortgages the east lot ----------------------------------
-  const mortgageTerms = {
-    propertyId: EAST_PROPERTY,
-    principal: 30_000,
-    installmentCount: 12,
-    termMonths: 12,
-  };
-  ok(roles.borrower, 'mortgage.issue', { ...mortgageTerms, counterpartyId: roles.lender });
-  const mortgage = ok(roles.lender, 'mortgage.issue', {
-    ...mortgageTerms,
-    counterpartyId: roles.borrower,
-  });
-  const mortgageId = mortgage['mortgageId'] as string;
-  expect(ports().property.isTransferable(EAST_PROPERTY)).toBe(false);
-  // The lodge (an enterprise) mortgages its building too.
-  const lodgeTerms = {
-    propertyId: LODGE_PROPERTY,
-    principal: 10_000,
-    installmentCount: 10,
-    termMonths: 10,
-  };
-  ok(roles.lodgeOwner, 'mortgage.issue', { ...lodgeTerms, counterpartyId: roles.lodgeLender });
-  const lodgeMortgage = ok(roles.lodgeLender, 'mortgage.issue', {
-    ...lodgeTerms,
-    counterpartyId: LODGE,
-  });
-  const lodgeMortgageId = lodgeMortgage['mortgageId'] as string;
-
   // --- scenario 1: the workshop's insolvency, its property sold on the judicial ladder --------
   town.advance(31 * DAY);
   const filed = ok(roles.workshopCook, 'insolvency.file', {
@@ -258,17 +226,11 @@ function runScript() {
   const custodyId = accepted['custodyId'] as string;
   expect(balance(WORKSHOP)).toBe(0);
   expect(ports().insolvency.isIndividualRecoverySuspended(caseId)).toBe(true);
-  // The stay freezes the estate: the debtor can neither sell nor pledge its property.
+  // The stay freezes the estate: the debtor cannot sell its property.
   refused(
     roles.workshopOwner,
     'property.sell',
     { propertyId: CENTRE_PROPERTY, counterpartyId: roles.builder, price: 1 },
-    'insolvency:stay',
-  );
-  refused(
-    roles.workshopOwner,
-    'mortgage.issue',
-    { propertyId: CENTRE_PROPERTY, counterpartyId: roles.lender, principal: 1_000 },
     'insolvency:stay',
   );
   ok(roles.workshopCook, 'insolvency.claim', {
@@ -303,7 +265,7 @@ function runScript() {
     'auction:buyer-insufficient-funds',
   );
   const estateBefore = ports().custody.balanceOf({ custodyId });
-  // The borrower buys the workshop's lot with the mortgage money: block Ⅰ's sale and block Ⅱ's title
+  // The borrower buys the workshop's lot: block Ⅰ's sale and block Ⅱ's title
   // in one commit, the price into the case custody.
   const sale = ok(roles.borrower, 'auction.buy', { auctionId: propertyAuction, bid: 50_000 });
   expect(sale).toMatchObject({ price: 50_000, propertyId: CENTRE_PROPERTY });
@@ -330,79 +292,6 @@ function runScript() {
     enterprise: town.state.world.enterprises[WORKSHOP]?.status,
   };
   expect(sidecar().insolvency![caseId]!.record.status).toBe('closed');
-
-  // --- scenario 2: the mortgage defaults; enforcement on block Ⅰ's real ladder -----------------
-  // The borrower spent the loan on the workshop's lot; the instalments now fail.
-  expect(balance(roles.borrower)).toBeLessThan(3_000);
-  town.advance(61 * DAY, 3);
-  const ledger = () => property().mortgages!.mortgages;
-  expect(['delinquent', 'defaulted']).toContain(ledger()[mortgageId]!.status);
-  refused(roles.auctionBuyer, 'mortgage.enforce', { mortgageId }, 'mortgage:not-the-lender');
-  const enforced = ok(roles.lender, 'mortgage.enforce', { mortgageId });
-  const mortgageAuction = enforced['auctionId'] as string;
-  const reading0 = ports().auction.readingFor(mortgageAuction)!;
-  expect(reading0.status).toBe('listed');
-  const mortgageCustody = `custody:procedure:${mortgageAuction}`;
-  expect(ports().custody.exists(mortgageCustody)).toBe(true);
-  town.advance(8 * DAY);
-  const reading1 = ports().auction.readingFor(mortgageAuction)!;
-  expect(reading1.status).toBe('lowered');
-  expect(reading1.askPrice).toBeLessThan(reading0.askPrice);
-  const ownerBefore = balance(roles.borrower);
-  const lenderBefore = balance(roles.lender);
-  const bought = ok(roles.auctionBuyer, 'mortgage.buy', { mortgageId });
-  expect(bought['price']).toBeCloseTo(reading1.askPrice, 6);
-  expect((bought['toLender'] as number) + (bought['toOwner'] as number)).toBeCloseTo(
-    bought['price'] as number,
-    6,
-  );
-  expect(balance(roles.lender) - lenderBefore).toBeCloseTo(bought['toLender'] as number, 6);
-  expect(balance(roles.borrower) - ownerBefore).toBeCloseTo(bought['toOwner'] as number, 6);
-  expect(ports().custody.balanceOf({ custodyId: mortgageCustody })).toBeCloseTo(0, 6);
-  expect(sidecar().custody![mortgageCustody]!.closedAt).toBeDefined();
-  expect(ports().property.holderOf(EAST_PROPERTY)).toBe(roles.auctionBuyer);
-  expect(ports().property.isTransferable(EAST_PROPERTY)).toBe(true);
-  expect(ledger()[mortgageId]!.status).toBe('settled');
-  trace['mortgage'] = { price: bought['price'], toLender: bought['toLender'] };
-
-  // The lodge falls into insolvency: the stay protects it from its own mortgage lender.
-  const lodgeFiled = ok(roles.lodgeCook, 'insolvency.file', {
-    debtorId: LODGE,
-    factRefs: [`wages:${LODGE}`],
-  });
-  const lodgeCase = lodgeFiled['caseId'] as string;
-  ok(roles.judge, 'insolvency.accept', { caseId: lodgeCase, administratorId: roles.admin });
-  ok(roles.lodgeCook, 'insolvency.claim', {
-    caseId: lodgeCase,
-    tier: 'wages',
-    amount: 8_000,
-    factRefs: [`wages:${LODGE}`],
-  });
-  for (const claimId of Object.keys(sidecar().insolvency![lodgeCase]!.claims).sort())
-    ok(roles.admin, 'insolvency.review', { caseId: lodgeCase, claimId, verdict: 'admit' });
-  // The lodge's cash went into custody at acceptance; its instalments now fail, but the stay
-  // keeps its lender from enforcing individually.
-  town.advance(31 * DAY, 2);
-  expect(['delinquent', 'defaulted']).toContain(ledger()[lodgeMortgageId]!.status);
-  refused(
-    roles.lodgeLender,
-    'mortgage.enforce',
-    { mortgageId: lodgeMortgageId },
-    'insolvency:stay',
-  );
-  ok(roles.admin, 'insolvency.plan', { caseId: lodgeCase, kind: 'liquidation' });
-  ok(roles.lodgeCook, 'insolvency.vote', { caseId: lodgeCase, approve: true });
-  town.advance(15 * DAY);
-  // Named boundary: a liened property is not listed in an estate (its lender is stayed).
-  refused(
-    roles.admin,
-    'insolvency.liquidate',
-    {
-      caseId: lodgeCase,
-      lots: [{ propertyId: LODGE_PROPERTY, startingPrice: 30_000, floorPrice: 10_000 }],
-    },
-    `insolvency:property-lien-outstanding:${LODGE_PROPERTY}`,
-  );
 
   // --- scenario 3: bonds → the treasury pays the builder → permit → construction ------------
   const resolution = ok(roles.mayor, 'debt.propose', {
@@ -479,7 +368,7 @@ function runScript() {
 
 describe('W3.F cross-block end to end on county-town-2024-v3', () => {
   test(
-    'insolvency with real property, mortgage enforcement, bonds to construction; replay is identical',
+    'insolvency with real property, bonds to construction; replay is identical',
     { timeout: 240_000 },
     () => {
       const { town, trace, roles } = runScript();
@@ -510,7 +399,6 @@ describe('W3.F cross-block end to end on county-town-2024-v3', () => {
         ...Object.keys(institutions.auctions ?? {}),
         ...Object.keys(institutions.custody ?? {}),
         ...Object.keys(institutions.claims?.entries ?? {}),
-        ...Object.keys(props.mortgages?.mortgages ?? {}),
         ...Object.keys(props.property?.records ?? {}),
         ...Object.keys(props.permits?.permits ?? {}),
         WORKSHOP,

@@ -127,8 +127,6 @@ export type W4BankingState = {
   readonly insurance: Readonly<Record<string, DepositInsuranceAccount>>;
   readonly resolutions: Readonly<Record<string, BankResolutionCase>>;
   readonly pledgeEnforcements: Readonly<Record<string, PledgeEnforcedPayload>>;
-  /** `insolvency-procedure-v2` was chosen at founding (the v2 switch the W3 handlers read). */
-  readonly insolvencyV2?: true;
   /**
    * W4.F: committed refusals by `<bankId>/<accountId>` (D4: a default fact a depositor cites as
    * `bank-refusal:<bankId>/<accountId>` to file insolvency on the W3 path). `firstAt` is the first
@@ -176,10 +174,6 @@ export function writeW4BankingState(
   return { ...projection, w4Banking: state } as WorldProjectionWithW4Banking;
 }
 
-/** True when the town founded with `insolvency-procedure-v2` (W3 handlers branch on it). */
-export function insolvencyV2Active(projection: WorldProjection): boolean {
-  return readW4BankingState(projection)?.insolvencyV2 === true;
-}
 
 export function commercialBankOf(
   projection: WorldProjection,

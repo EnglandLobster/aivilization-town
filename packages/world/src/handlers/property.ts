@@ -145,7 +145,7 @@ export function handlePropertySale(input: {
   );
 }
 
-/** A lien the holder grants (a pledge or the lien a mortgage commit registers). */
+/** A lien the holder grants (a pledge, or the security an agreement or a bank mortgage registers). */
 export function handlePropertyLien(input: {
   readonly projection: WorldProjection;
   readonly propertyId: string;
@@ -194,12 +194,6 @@ export function handlePropertyLienRelease(input: {
   const lien = record.liens.find((entry) => entry.lienId === input.lienId);
   if (lien === undefined) return w3Refused('property:unknown-lien');
   if (lien.holderId !== input.actorId) return w3Refused('property:not-lien-holder');
-  // A mortgage's lien ends with the mortgage, never by hand while it is outstanding.
-  const mortgage = Object.values(
-    w3PropertyStateOf(input.projection).mortgages?.mortgages ?? {},
-  ).find((entry) => entry.lienId === input.lienId);
-  if (mortgage !== undefined && mortgage.status !== 'settled')
-    return w3Refused('property:mortgage-lien-outstanding');
   return w3Accepted([
     {
       type: 'PropertyLienReleased',

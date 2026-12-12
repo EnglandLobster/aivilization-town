@@ -33,7 +33,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     key: 'credit',
     plain: '担保与借贷：质押与执行、双边借贷、担保、抵押贷款、可转让债权',
-    members: ['pledge.*', 'loan.*', 'guarantee.*', 'mortgage.*', 'claim.*'],
+    members: ['pledge.*', 'loan.*', 'guarantee.*', 'claim.*'],
   },
   {
     key: 'justice',
@@ -202,7 +202,6 @@ const GATES: Readonly<Record<string, FeatureGate>> = {
   'an admitted creditor': { label: '已确认的债权人' },
   'a creditor with a committed default fact': { label: '持有已提交违约事实的债权人' },
   'the secured party of a defaulted pledge': { label: '违约质押的担保权人' },
-  'the lender of a mortgage in default': { label: '违约抵押贷款的贷款人' },
   'a migrant': { label: '外来务工者' },
   'a migrant meeting every published objective condition': { label: '满足公布条件的外来务工者' },
   'a candidate on your light session': { label: '来镇候选人' },

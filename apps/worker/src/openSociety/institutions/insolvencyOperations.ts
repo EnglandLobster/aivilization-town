@@ -1,5 +1,5 @@
 /**
- * `insolvency-procedure-v1` operations: file, accept, dismiss, claim, review, rule, plan, vote,
+ * `insolvency-procedure-v2` operations: file, accept, dismiss, claim, review, rule, plan, vote,
  * tally, liquidate, distribute and read (RFC W3 §4 D5).
  *
  * Each parses its payload, verifies what only committed state can tell (the default facts an

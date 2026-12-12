@@ -268,7 +268,7 @@ export const W2B_FEATURE_REGISTRY = [
 export const W3_FEATURE_KEYS = [
   'live-cadences-v1',
   'court-custody-v1',
-  'insolvency-procedure-v1',
+  'insolvency-procedure-v2',
   'transferable-claims-v1',
   'constitution-grammar-v1',
   'public-debt-v1',
@@ -277,7 +277,6 @@ export const W3_FEATURE_KEYS = [
   'franchise-v1',
   'development-permit-v1',
   'property-transfer-v1',
-  'mortgage-v1',
   'functional-districts-v1',
   'cross-district-transit-v1',
   'field-diffusion-v1',
@@ -312,7 +311,7 @@ const w3 = (
 const W3_FEATURE_REGISTRY = [
   w3('live-cadences-v1', 'w3.liveCadences', { catalogFragment: 'liveCadences' }),
   w3('court-custody-v1', 'w3.custody', { catalogFragment: 'courtCustody' }),
-  w3('insolvency-procedure-v1', 'w3.insolvency', {
+  w3('insolvency-procedure-v2', 'w3.insolvency', {
     catalogFragment: 'insolvencyProcedure',
     dependsOn: ['court-custody-v1', 'charter-kernel-v1'],
     skillPages: ['credit'],
@@ -352,11 +351,6 @@ const W3_FEATURE_REGISTRY = [
     dependsOn: ['land-tenure-v1', 'court-custody-v1'],
     skillPages: ['premises'],
   }),
-  w3('mortgage-v1', 'w3.mortgage', {
-    catalogFragment: 'mortgage',
-    dependsOn: ['property-transfer-v1'],
-    skillPages: ['credit'],
-  }),
   w3('functional-districts-v1', 'w3.districts', {
     catalogFragment: 'functionalDistricts',
     dependsOn: ['utility-network-v1'],
@@ -393,7 +387,6 @@ export const W4_FEATURE_KEYS = [
   'deposit-insurance-v1',
   'bank-resolution-v1',
   'pledge-enforcement-v1',
-  'insolvency-procedure-v2',
   'tax-collection-v1',
   'tiered-public-services-v1',
   'multi-branch-enterprise-v1',
@@ -410,7 +403,6 @@ export const W4_FEATURE_BLOCKS: Readonly<Record<W4FeatureKey, 'banking' | 'metro
   'deposit-insurance-v1': 'banking',
   'bank-resolution-v1': 'banking',
   'pledge-enforcement-v1': 'banking',
-  'insolvency-procedure-v2': 'banking',
   'tax-collection-v1': 'metro',
   'tiered-public-services-v1': 'metro',
   'multi-branch-enterprise-v1': 'metro',
@@ -462,10 +454,6 @@ export const W4_FEATURE_REGISTRY = [
     catalogFragment: 'pledgeEnforcement',
     dependsOn: ['court-custody-v1'],
     skillPages: ['credit'],
-  }),
-  w4('insolvency-procedure-v2', 'w4.insolvencyV2', {
-    catalogFragment: 'insolvencyProcedureV2',
-    dependsOn: ['insolvency-procedure-v1'],
   }),
   w4('tax-collection-v1', 'w4.tax', {
     catalogFragment: 'taxCollection',

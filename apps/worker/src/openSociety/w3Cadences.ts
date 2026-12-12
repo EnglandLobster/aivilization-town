@@ -44,7 +44,7 @@ export function advanceW3Cadences(input: W3CadenceAdvanceInput): OpenSocietyEffe
   // produced: its events are applied before the next block computes, so sequences relay strictly
   // and contiguously after the committed one and a later block sees an earlier block's facts.
   // Block Ⅰ: debt service first (the treasury's first call), then the procedure deadlines.
-  // Block Ⅱ: hazard day-end, mastery month-end, mortgage instalments, patent and sign expiry.
+  // Block Ⅱ: hazard day-end, mastery month-end, patent and sign expiry.
   // Block Ⅲ (city): transit departures, diffusion, statistics and district series, encounters.
   const blocks: readonly ((input: W3CadenceAdvanceInput) => readonly WorldEvent[])[] = [
     (step) => advanceDebtServiceCadence(step)?.worldEvents ?? [],

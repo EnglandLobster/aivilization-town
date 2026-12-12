@@ -7,7 +7,6 @@
 export * from './clauses/institutions';
 export * from './clauses/invention';
 export * from './clauses/land';
-export * from './clauses/mortgage';
 export * from './clauses/districts';
 export * from './clauses/mobility';
 export * from './w3';

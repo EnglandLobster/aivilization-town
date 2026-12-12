@@ -11,25 +11,25 @@ import type { W3FeatureKey } from './featureRegistry';
 
 /**
  * Every operation this block knows, with the feature key that enables it. The ledger is a W2a base
- * debt with no key of its own: its operations ride on `insolvency-procedure-v1` (the procedure
+ * debt with no key of its own: its operations ride on `insolvency-procedure-v2` (the procedure
  * reads its inventory from the ledger) and also need the definition's `w3.enterpriseLedger` clause.
  */
 export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
   'custody.read': 'court-custody-v1',
   'custody.release': 'court-custody-v1',
   'auction.buy': 'court-custody-v1',
-  'insolvency.file': 'insolvency-procedure-v1',
-  'insolvency.accept': 'insolvency-procedure-v1',
-  'insolvency.dismiss': 'insolvency-procedure-v1',
-  'insolvency.claim': 'insolvency-procedure-v1',
-  'insolvency.review': 'insolvency-procedure-v1',
-  'insolvency.rule': 'insolvency-procedure-v1',
-  'insolvency.plan': 'insolvency-procedure-v1',
-  'insolvency.vote': 'insolvency-procedure-v1',
-  'insolvency.tally': 'insolvency-procedure-v1',
-  'insolvency.liquidate': 'insolvency-procedure-v1',
-  'insolvency.distribute': 'insolvency-procedure-v1',
-  'insolvency.read': 'insolvency-procedure-v1',
+  'insolvency.file': 'insolvency-procedure-v2',
+  'insolvency.accept': 'insolvency-procedure-v2',
+  'insolvency.dismiss': 'insolvency-procedure-v2',
+  'insolvency.claim': 'insolvency-procedure-v2',
+  'insolvency.review': 'insolvency-procedure-v2',
+  'insolvency.rule': 'insolvency-procedure-v2',
+  'insolvency.plan': 'insolvency-procedure-v2',
+  'insolvency.vote': 'insolvency-procedure-v2',
+  'insolvency.tally': 'insolvency-procedure-v2',
+  'insolvency.liquidate': 'insolvency-procedure-v2',
+  'insolvency.distribute': 'insolvency-procedure-v2',
+  'insolvency.read': 'insolvency-procedure-v2',
   'claim.assign': 'transferable-claims-v1',
   'claim.read': 'transferable-claims-v1',
   'constitution.propose': 'constitution-grammar-v1',
@@ -42,8 +42,8 @@ export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
   'debt.place-outside': 'public-debt-v1',
   'debt.read': 'public-debt-v1',
   'public.spend': 'public-debt-v1',
-  'ledger.post': 'insolvency-procedure-v1',
-  'ledger.statement': 'insolvency-procedure-v1',
+  'ledger.post': 'insolvency-procedure-v2',
+  'ledger.statement': 'insolvency-procedure-v2',
 } as const satisfies Readonly<Record<string, W3FeatureKey>>;
 
 /** Every operation this block knows, with the W3 key that enables it. */
@@ -68,10 +68,6 @@ export const W3_PROPERTY_FEATURE_OPERATION_KEYS = {
   'property.lien': 'property-transfer-v1',
   'property.release': 'property-transfer-v1',
   'property.read': 'property-transfer-v1',
-  'mortgage.issue': 'mortgage-v1',
-  'mortgage.enforce': 'mortgage-v1',
-  'mortgage.buy': 'mortgage-v1',
-  'mortgage.read': 'mortgage-v1',
 } as const satisfies Readonly<Record<string, W3FeatureKey>>;
 
 /** Every operation this block knows, with the feature key that enables it. */
@@ -252,12 +248,6 @@ const W3_PROPERTY_OPERATION_HELP: Readonly<
     'Register a pledge on a property (holder and lien holder call with the same terms). {"propertyId": text, "counterpartyId": text, "amount": number}',
   'property.release': 'As the lien holder, release a lien. {"propertyId": text, "lienId": text}',
   'property.read': 'Read a property, or the properties you hold. {"propertyId"?: text}',
-  'mortgage.issue':
-    'Agree a mortgage on a registered property (holder and lender call with the same terms). {"propertyId": text, "counterpartyId": text, "principal": number, "annualRateBps"?: integer, "installmentCount"?: integer, "termMonths"?: integer}',
-  'mortgage.enforce':
-    'As the lender of a mortgage in default, ask for a judicial auction. {"mortgageId": text}',
-  'mortgage.buy': 'Buy an enforced property at the auction’s current ask. {"mortgageId": text}',
-  'mortgage.read': 'Read your mortgages as lender or borrower. {}',
 };
 
 /** The payload each operation reads, as a resident writes it (for `list` and the Skill page). */

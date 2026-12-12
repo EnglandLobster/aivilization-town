@@ -22,8 +22,6 @@ import type {
   InsolvencyPlan,
   InsolvencyProcedureRecord,
   PublicBondTerms,
-  MortgageInstallment,
-  MortgageTerms,
 } from '@aivilization/credit';
 import type {
   ConstitutionAmendment,
@@ -229,7 +227,7 @@ export type FranchiseSignWithdrawnPayload = {
   readonly at: number;
 };
 
-/** Permits, land grants, property and mortgages (D10). */
+/** Permits, land grants and property (D10). */
 export type DevelopmentPermitAppliedPayload = {
   readonly permit: DevelopmentPermit;
 };
@@ -257,24 +255,6 @@ export type PropertyLienPayload = {
   readonly amount: number;
   readonly at: number;
 };
-export type MortgageIssuedPayload = {
-  readonly terms: MortgageTerms;
-  readonly transaction: AccountingTransaction;
-};
-export type MortgageInstallmentPaidPayload = {
-  readonly installment: MortgageInstallment;
-  readonly transaction: AccountingTransaction;
-};
-export type MortgageDefaultedPayload = {
-  readonly mortgageId: string;
-  readonly at: number;
-};
-export type MortgageEnforcedPayload = {
-  readonly mortgageId: string;
-  readonly auctionId: string;
-  readonly at: number;
-};
-
 /** Districts, transit, diffusion and carriage (D11–D12). */
 export type DistrictPlanAdoptedPayload = {
   readonly districtIds: readonly string[];
@@ -501,10 +481,6 @@ export const W3_EVENT_TYPES = [
   'PropertyTransferred',
   'PropertyLienRegistered',
   'PropertyLienReleased',
-  'MortgageIssued',
-  'MortgageInstallmentPaid',
-  'MortgageDefaulted',
-  'MortgageEnforced',
   'DistrictPlanAdopted',
   'DistrictSeriesPublished',
   'TransitLineOpened',
@@ -571,10 +547,6 @@ export type W3EventPayloadByType = {
   readonly PropertyTransferred: PropertyTransferredPayload;
   readonly PropertyLienRegistered: PropertyLienPayload;
   readonly PropertyLienReleased: PropertyLienPayload;
-  readonly MortgageIssued: MortgageIssuedPayload;
-  readonly MortgageInstallmentPaid: MortgageInstallmentPaidPayload;
-  readonly MortgageDefaulted: MortgageDefaultedPayload;
-  readonly MortgageEnforced: MortgageEnforcedPayload;
   readonly DistrictPlanAdopted: DistrictPlanAdoptedPayload;
   readonly DistrictSeriesPublished: DistrictSeriesPublishedPayload;
   readonly TransitLineOpened: TransitLineOpenedPayload;

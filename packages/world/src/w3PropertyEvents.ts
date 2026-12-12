@@ -20,7 +20,6 @@ import type {
   CompositeInventionRegisteredPayload,
   FormatTemplateRegisteredPayload,
   LandGrantedPayload,
-  MortgageIssuedPayload,
   PropertyRegisteredPayload,
   PropertyTransferredPayload,
 } from './w3Events';
@@ -91,19 +90,18 @@ export type W3PropertyRegisteredPayload = PropertyRegisteredPayload & {
   readonly price?: { readonly price: number; readonly at: number; readonly factId: string };
 };
 
-/** A sale, or an enforced sale whose proceeds settle a mortgage in the same commit. */
+/**
+ * A sale, or an enforced transfer that ends a lien: a judicial sale whose price is split between
+ * the lien holder and the owner in the same commit, or a security right's foreclosure (the title
+ * goes to the lien holder, no money moves).
+ */
 export type W3PropertyTransferredPayload = PropertyTransferredPayload & {
   readonly enforcement?: {
-    readonly mortgageId: string;
     readonly lienId: string;
     readonly toLender: number;
     readonly toOwner: number;
     readonly shortfall: number;
   };
-};
-
-export type W3MortgageIssuedPayload = MortgageIssuedPayload & {
-  readonly lienId: string;
 };
 
 /**

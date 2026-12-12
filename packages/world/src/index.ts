@@ -211,7 +211,6 @@ export * from './handlers/permits';
 export * from './handlers/composite';
 export * from './handlers/patents';
 export * from './handlers/franchise';
-export * from './handlers/mortgage';
 // W3.F: the judicial sale of real property across blocks Ⅰ and Ⅱ.
 export * from './handlers/judicialPropertySale';
 export { applyW3CityEvent } from './w3CityApplier';

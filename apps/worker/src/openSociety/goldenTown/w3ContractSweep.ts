@@ -21,8 +21,6 @@ import {
   assertInsolvencyClaim,
   assertInsolvencyDistribution,
   assertInsolvencyPlan,
-  assertMortgageInstallment,
-  assertMortgageTerms,
   assertPublicBondTerms,
 } from '@aivilization/credit';
 import {
@@ -67,8 +65,6 @@ const W3_RECORD_VALIDATORS: Readonly<Record<string, Validator>> = {
   assertInsolvencyClaim,
   assertInsolvencyPlan,
   assertInsolvencyDistribution,
-  assertMortgageTerms,
-  assertMortgageInstallment,
   assertPublicBondTerms,
   assertCustodyMoneyReading,
   assertCustodyReclassification,

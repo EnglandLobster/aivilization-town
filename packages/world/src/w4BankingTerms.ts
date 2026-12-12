@@ -11,14 +11,12 @@ import {
   assertBankResolutionTerms,
   assertCommercialBankCharterTerms,
   assertDepositInsuranceTerms,
-  assertInsolvencyProcedureV2Terms,
   assertLiquidityWindowTerms,
   assertPledgeEnforcementTerms,
   type BankRegulatorTerms,
   type BankResolutionTerms,
   type CommercialBankCharterTerms,
   type DepositInsuranceTerms,
-  type InsolvencyProcedureV2Terms,
   type LiquidityWindowTerms,
   type PledgeEnforcementTerms,
 } from '@aivilization/credit';
@@ -31,7 +29,6 @@ export type W4BankingTerms = {
   readonly depositInsurance?: DepositInsuranceTerms;
   readonly bankResolution?: BankResolutionTerms;
   readonly pledgeEnforcement?: PledgeEnforcementTerms;
-  readonly insolvencyV2?: InsolvencyProcedureV2Terms;
 };
 
 export const W4_BANKING_KEYS = [
@@ -41,7 +38,6 @@ export const W4_BANKING_KEYS = [
   'depositInsurance',
   'bankResolution',
   'pledgeEnforcement',
-  'insolvencyV2',
 ] as const satisfies readonly (keyof W4BankingTerms)[];
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -70,8 +66,6 @@ export function assertW4BankingTerms(terms: W4BankingTerms): void {
     part('bankResolution', () => assertBankResolutionTerms(terms.bankResolution!));
   if (terms.pledgeEnforcement !== undefined)
     part('pledgeEnforcement', () => assertPledgeEnforcementTerms(terms.pledgeEnforcement!));
-  if (terms.insolvencyV2 !== undefined)
-    part('insolvencyV2', () => assertInsolvencyProcedureV2Terms(terms.insolvencyV2!));
   // A commercial bank is regulated from outside: every bank clause names the regulator beside it.
   if (
     terms.regulator === undefined &&

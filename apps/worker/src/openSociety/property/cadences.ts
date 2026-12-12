@@ -8,7 +8,6 @@
  *   building and the day;
  * - `mastery-month-end` (W2b base debt): at each thirty-day month start, settle every committed
  *   mastery reading (`handleSettleMasteryMonth`);
- * - `mortgage-installment`: at each midnight, collect every instalment due in the day that ended;
  * - `patent-expiry`: at each midnight, move every patent that expired in the day that ended to the
  *   public domain and take down every franchise sign whose agreement ended (the two licences that
  *   lapse by time).
@@ -24,7 +23,6 @@ import {
   applyWorldEvent,
   franchiseSignWithdrawalFacts,
   handleSettleMasteryMonth,
-  mortgageInstallmentFacts,
   patentExpiryFacts,
   settleBuildingHazardWindow,
   type TownDefinition,
@@ -42,7 +40,6 @@ const enabled = (manifest: OpenSocietyManifest) => {
   return {
     hazard: w2b.includes('hazard-physics-v1'),
     mastery: w2b.includes('craft-mastery-v1'),
-    mortgage: w3.includes('mortgage-v1'),
     patents: w3.includes('patents-v1'),
     franchise: w3.includes('franchise-v1'),
   };
@@ -123,24 +120,6 @@ function boundaryFacts(
           key: `mastery-month-end:${period}`,
         });
   }
-  if (on.mortgage) {
-    for (const [index, fact] of mortgageInstallmentFacts(
-      world,
-      boundary - DAY_MS,
-      boundary,
-      (mortgageId, installment) => `cadence:mortgage:${mortgageId}:${installment}`,
-    ).entries()) {
-      const at =
-        (fact.payload as { installment?: { dueAt: number }; at?: number }).installment?.dueAt ??
-        (fact.payload as { at: number }).at;
-      facts.push({
-        type: fact.type,
-        payload: fact.payload,
-        at,
-        key: `mortgage-installment:${dayIndex}:${index}`,
-      });
-    }
-  }
   if (on.patents)
     for (const fact of patentExpiryFacts(world, boundary - DAY_MS, boundary))
       facts.push({ ...fact, at: fact.payload.at, key: `patent-expiry:${fact.payload.patentId}` });
@@ -174,7 +153,7 @@ export function advanceBlockIICadences(input: {
   const on = enabled(input.manifest);
   if (
     definition === undefined ||
-    !(on.hazard || on.mastery || on.mortgage || on.patents || on.franchise)
+    !(on.hazard || on.mastery || on.patents || on.franchise)
   )
     return { events: [], world: input.state.world };
   let world = input.state.world;

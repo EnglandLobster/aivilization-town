@@ -98,7 +98,7 @@ export function w4CrossPartFailures(w4: W4Terms, w3: W3Terms | undefined): strin
     }
   }
   if (
-    (w4.banking?.insolvencyV2 !== undefined || w4.banking?.bankResolution !== undefined) &&
+    w4.banking?.bankResolution !== undefined &&
     w3?.insolvency === undefined
   )
     failures.push('insolvency:w3-procedure-required');

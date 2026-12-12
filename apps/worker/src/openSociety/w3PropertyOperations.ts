@@ -1,6 +1,6 @@
 /**
  * W3 block Ⅱ's `feature.invoke` operations: composite artifacts, patents, formats and franchise,
- * permits and the construction ledger, land grants, property and mortgages (RFC W3 §4 D9–D10).
+ * permits and the construction ledger, land grants and property (RFC W3 §4 D9–D10).
  *
  * Each operation names the W3 key that enables it; a town whose manifest did not enable the key is
  * refused by name before any argument is read. No operation is a direct function tool: they are
@@ -34,7 +34,6 @@ import {
   propertyRelease,
   propertySell,
 } from './property/land';
-import { mortgageBuy, mortgageEnforce, mortgageIssue, mortgageRead } from './property/mortgage';
 
 type W3PropertyFeatureOperation = keyof typeof W3_PROPERTY_FEATURE_OPERATION_KEYS;
 
@@ -69,10 +68,6 @@ const OPERATIONS: Readonly<
   'property.lien': propertyLien,
   'property.release': propertyRelease,
   'property.read': propertyRead,
-  'mortgage.issue': mortgageIssue,
-  'mortgage.enforce': mortgageEnforce,
-  'mortgage.buy': mortgageBuy,
-  'mortgage.read': mortgageRead,
 };
 
 /**

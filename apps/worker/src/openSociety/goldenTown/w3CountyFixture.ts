@@ -87,7 +87,7 @@ const beats: readonly Omit<W3ScenarioBeat, 'at'>[] = [
   },
   {
     beat: 'insolvency-accept-and-liquidate',
-    feature: 'insolvency-procedure-v1',
+    feature: 'insolvency-procedure-v2',
     summary: '债权人申请、法官受理、原授权暂停、管理人获裁定授予，清算分组表决后按顺位分配。',
     trace: {
       suspended: true,
@@ -159,12 +159,6 @@ const beats: readonly Omit<W3ScenarioBeat, 'at'>[] = [
     feature: 'property-transfer-v1',
     summary: '使用权与房屋买卖经托管户原子交割，被押产权拒绝转移。',
     trace: { custodySettled: true, lienBlocks: true, refusal: 'lien-blocks-transfer' },
-  },
-  {
-    beat: 'mortgage-installment-and-auction',
-    feature: 'mortgage-v1',
-    summary: '按揭分期划扣、违约后司法拍卖，余款归业主、不足转普通债权。',
-    trace: { installments: true, surplusToOwner: true, refusal: 'margin-call-without-comparable' },
   },
   {
     beat: 'three-district-opening',

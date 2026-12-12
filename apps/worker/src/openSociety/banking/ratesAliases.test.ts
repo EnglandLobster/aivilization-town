@@ -7,7 +7,6 @@
  */
 import { expect, test } from 'vitest';
 import { commercialBankOf, w4BankingStateOf } from '@aivilization/world';
-import { INSOLVENCY_PRIORITY_TIERS_V2 } from '@aivilization/credit';
 import { METRO_V4_REGULATOR } from '@aivilization/content/metro2024V4';
 import { bankingDefinition, bankingManifest, bankingScriptRunner, DAY } from './goldenHarness';
 import { canonicalBankProduct } from './operations';
@@ -48,11 +47,6 @@ test('a post in Chinese product names applies, and the receipt says what each li
             officerIds: [officer!],
           },
         ],
-      },
-      insolvencyV2: {
-        version: 'insolvency-procedure-v2',
-        tiers: [...INSOLVENCY_PRIORITY_TIERS_V2],
-        lienedPropertyInEstate: true,
       },
     }),
     topUps: { [depositor!]: 200_000 },

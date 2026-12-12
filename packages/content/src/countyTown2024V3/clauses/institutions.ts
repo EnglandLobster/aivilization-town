@@ -17,7 +17,7 @@ export const COUNTY_V3_CUSTODY = deepFreeze({
 } satisfies NonNullable<W3Terms['custody']>);
 
 export const COUNTY_V3_INSOLVENCY = deepFreeze({
-  version: 'insolvency-procedure-v1',
+  version: 'insolvency-procedure-v2',
   claimFilingDays: 30,
   votingDays: 14,
   smallEstateThreshold: 50_000,

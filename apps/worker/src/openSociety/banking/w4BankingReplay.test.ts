@@ -40,7 +40,6 @@ import {
 import {
   bankBalanceSheetOf,
   bankDepositAccountIdOf,
-  INSOLVENCY_PRIORITY_TIERS_V2,
 } from '@aivilization/credit';
 import { METRO_V4_REGULATOR } from '@aivilization/content/metro2024V4';
 import { W4_BANKING_EVENT_TYPES } from '@aivilization/world';
@@ -109,11 +108,6 @@ function terms(officerB: string, officerC: string): W4BankingTerms {
       version: 'pledge-enforcement-v1',
       methods: ['automatic-transfer', 'judicial-auction'],
       graceDays: 0,
-    },
-    insolvencyV2: {
-      version: 'insolvency-procedure-v2',
-      tiers: [...INSOLVENCY_PRIORITY_TIERS_V2],
-      lienedPropertyInEstate: true,
     },
   };
 }

@@ -1,6 +1,6 @@
 /**
  * W3 block Ⅱ's world-event family: composite artifacts, patents, formats, permits, construction,
- * land grants, property and mortgages (RFC W3 §4 D9–D10).
+ * land grants and property (RFC W3 §4 D9–D10).
  *
  * Every fact here was decided by a block Ⅱ handler before it was committed; the applier only binds
  * the committed values to the optional `w3Property` slice, moves the balanced transactions and the
@@ -14,14 +14,6 @@ import {
   withFranchiseSign,
   withFranchiseSignWithdrawn,
 } from '@aivilization/commerce';
-import {
-  emptyMortgageLedger,
-  withMortgageDefaulted,
-  withMortgageEnforced,
-  withMortgageInstallmentPaid,
-  withMortgageIssued,
-  withMortgageSettledByAuction,
-} from '@aivilization/credit';
 import {
   emptyCompositeRegistry,
   emptyFormatLedger,
@@ -69,7 +61,6 @@ import type {
   W3CompositeRegisteredPayload,
   W3FormatTemplateRegisteredPayload,
   W3LandGrantedPayload,
-  W3MortgageIssuedPayload,
   W3PropertyRegisteredPayload,
   W3PropertyTransferredPayload,
 } from './w3PropertyEvents';
@@ -358,20 +349,6 @@ export function applyW3PropertyEvent(
         throw new Error(`property-lien-blocks-transfer:${p.transfer.propertyId}`);
       if (p.record.holderId !== p.transfer.buyerId || p.record.liens.length > 0)
         throw new Error(`property-transfer-record:${p.transfer.propertyId}`);
-      let mortgages = state.mortgages;
-      if (p.enforcement !== undefined) {
-        mortgages = withMortgageSettledByAuction(
-          mortgages ?? emptyMortgageLedger(),
-          p.enforcement.mortgageId,
-          {
-            salePrice: p.transfer.price,
-            toLender: p.enforcement.toLender,
-            toOwner: p.enforcement.toOwner,
-            shortfall: p.enforcement.shortfall,
-            at: p.transfer.at,
-          },
-        );
-      }
       const next = writeW3PropertyProjection(projection, {
         ...state,
         property: withTransferredProperty(registry, p.record, {
@@ -379,7 +356,6 @@ export function applyW3PropertyEvent(
           at: p.transfer.at,
           factId: p.transfer.transferId,
         }),
-        ...(mortgages === undefined ? {} : { mortgages }),
       });
       return applyW3PropertyTransfer(next, p.transaction, type);
     }
@@ -403,49 +379,6 @@ export function applyW3PropertyEvent(
           state.property ?? emptyPropertyRegistry(),
           p.propertyId,
           p.lienId,
-        ),
-      }));
-    }
-    // --- mortgages --------------------------------------------------------------------------------
-    case 'MortgageIssued': {
-      const p = payload as W3MortgageIssuedPayload;
-      const next = update(projection, (state) => ({
-        ...state,
-        mortgages: withMortgageIssued(state.mortgages ?? emptyMortgageLedger(), p.terms, p.lienId),
-      }));
-      return applyW3PropertyTransfer(next, p.transaction, type);
-    }
-    case 'MortgageInstallmentPaid': {
-      const p = payload as W3EventPayloadByType['MortgageInstallmentPaid'];
-      const next = update(projection, (state) => ({
-        ...state,
-        mortgages: withMortgageInstallmentPaid(
-          state.mortgages ?? emptyMortgageLedger(),
-          p.installment,
-        ),
-      }));
-      return applyW3PropertyTransfer(next, p.transaction, type);
-    }
-    case 'MortgageDefaulted': {
-      const p = payload as W3EventPayloadByType['MortgageDefaulted'];
-      return update(projection, (state) => ({
-        ...state,
-        mortgages: withMortgageDefaulted(
-          state.mortgages ?? emptyMortgageLedger(),
-          p.mortgageId,
-          p.at,
-        ),
-      }));
-    }
-    case 'MortgageEnforced': {
-      const p = payload as W3EventPayloadByType['MortgageEnforced'];
-      return update(projection, (state) => ({
-        ...state,
-        mortgages: withMortgageEnforced(
-          state.mortgages ?? emptyMortgageLedger(),
-          p.mortgageId,
-          p.auctionId,
-          p.at,
         ),
       }));
     }

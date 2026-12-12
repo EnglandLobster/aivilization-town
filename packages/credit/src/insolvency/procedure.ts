@@ -1,5 +1,5 @@
 /**
- * `insolvency-procedure-v1`: the case aggregate and its decisions (RFC W3 §4 D5, invariants 4–5).
+ * `insolvency-procedure-v2`: the case aggregate and its decisions (RFC W3 §4 D5, invariants 4–5).
  *
  * The code only runs the procedure. A creditor holding a verified default fact (or the debtor)
  * files; a sitting judge who is not a party accepts on procedural grounds; the claims window opens;

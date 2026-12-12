@@ -74,7 +74,7 @@ export function advanceInsolvencyDeadlineCadence(
   let count = 0;
   if (
     w3?.insolvency !== undefined &&
-    enabled.includes('insolvency-procedure-v1') &&
+    enabled.includes('insolvency-procedure-v2') &&
     cutoff > Math.floor(input.from / DAY_MS) * DAY_MS
   )
     count += insolvencyDeadlineFacts(input.state.world, builder, {

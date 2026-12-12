@@ -22,7 +22,7 @@ export function enabledW3FeaturesOfDefinition(
   if (w3 === undefined) return [];
   const on = new Set<string>();
   if (w3.custody !== undefined) on.add('court-custody-v1');
-  if (w3.insolvency !== undefined) on.add('insolvency-procedure-v1');
+  if (w3.insolvency !== undefined) on.add('insolvency-procedure-v2');
   if (w3.claims !== undefined) on.add('transferable-claims-v1');
   if (w3.constitution !== undefined) on.add('constitution-grammar-v1');
   if (w3.publicDebt !== undefined) on.add('public-debt-v1');
@@ -31,7 +31,6 @@ export function enabledW3FeaturesOfDefinition(
   if (w3.franchise !== undefined) on.add('franchise-v1');
   if (w3.permits !== undefined) on.add('development-permit-v1');
   if (w3.property !== undefined) on.add('property-transfer-v1');
-  if (w3.mortgage !== undefined) on.add('mortgage-v1');
   if (w3.districts !== undefined) on.add('functional-districts-v1');
   if (w3.transit !== undefined) on.add('cross-district-transit-v1');
   if (w3.diffusion !== undefined) on.add('field-diffusion-v1');

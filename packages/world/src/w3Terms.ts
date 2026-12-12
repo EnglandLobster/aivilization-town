@@ -17,10 +17,8 @@ import {
 import {
   assertClaimAssignment,
   assertInsolvencyProcedureTerms,
-  assertMortgageTerms,
   assertPublicBondTerms,
   type InsolvencyProcedureTerms,
-  type MortgageTerms,
   type PublicBondTerms,
 } from '@aivilization/credit';
 import {
@@ -117,14 +115,6 @@ export type PropertyTerms = {
   readonly transferFeeBps: number;
 };
 
-export type MortgageClauseTerms = Pick<
-  MortgageTerms,
-  'version' | 'minimumEquityBps' | 'annualRateBps' | 'termMonths' | 'installmentCount'
-> & {
-  /** The public bank's maximum loan-to-value share; private lenders set their own. */
-  readonly maximumLoanToValueBps: number;
-};
-
 export type ConstructionLedgerTerms = {
   readonly version: 'built-stock-process-v1';
   readonly maximumWasteBps: number;
@@ -216,7 +206,6 @@ export type W3Terms = {
   readonly permits?: DevelopmentPermitTerms;
   readonly landGrant?: LandGrantTerms;
   readonly property?: PropertyTerms;
-  readonly mortgage?: MortgageClauseTerms;
   readonly districts?: FunctionalDistrictsTerms;
   readonly transit?: CrossDistrictTransitTerms;
   readonly diffusion?: FieldDiffusionTerms;
@@ -241,7 +230,6 @@ const W3_KEYS = [
   'permits',
   'landGrant',
   'property',
-  'mortgage',
   'districts',
   'transit',
   'diffusion',
@@ -359,15 +347,6 @@ function assertPropertyTerms(terms: PropertyTerms): void {
   )
     throw new Error('fee');
   if (!isBps(terms.transferFeeBps)) throw new Error('transfer-fee');
-}
-
-function assertMortgageClause(terms: MortgageClauseTerms): void {
-  if (!isRecord(terms) || terms.version !== 'mortgage-v1') throw new Error('version');
-  if (!isBps(terms.minimumEquityBps) || !isBps(terms.annualRateBps)) throw new Error('rate');
-  if (!Number.isSafeInteger(terms.termMonths) || terms.termMonths <= 0) throw new Error('term');
-  if (!Number.isSafeInteger(terms.installmentCount) || terms.installmentCount <= 0)
-    throw new Error('installments');
-  if (!isBps(terms.maximumLoanToValueBps)) throw new Error('ltv');
 }
 
 function assertDistrictsTerms(terms: FunctionalDistrictsTerms): void {
@@ -517,7 +496,6 @@ export function assertW3Terms(terms: W3Terms): void {
   if (terms.landGrant !== undefined)
     part('landGrant', () => assertLandGrantTerms(terms.landGrant!));
   if (terms.property !== undefined) part('property', () => assertPropertyTerms(terms.property!));
-  if (terms.mortgage !== undefined) part('mortgage', () => assertMortgageClause(terms.mortgage!));
   if (terms.districts !== undefined)
     part('districts', () => assertDistrictsTerms(terms.districts!));
   if (terms.transit !== undefined)
@@ -565,7 +543,6 @@ export function assertW3ClauseRecord(input: {
   readonly claimAssignment?: Parameters<typeof assertClaimAssignment>[0];
   readonly journalEntry?: JournalEntry;
   readonly bond?: PublicBondTerms;
-  readonly mortgage?: MortgageTerms;
   readonly composite?: Parameters<typeof assertCompositeInventionSpec>[0];
   readonly patent?: Parameters<typeof assertPatentGrant>[0];
   readonly license?: Parameters<typeof assertPatentLicense>[0];
@@ -580,7 +557,6 @@ export function assertW3ClauseRecord(input: {
   if (input.claimAssignment !== undefined) assertClaimAssignment(input.claimAssignment);
   if (input.journalEntry !== undefined) assertJournalEntry(input.journalEntry);
   if (input.bond !== undefined) assertPublicBondTerms(input.bond);
-  if (input.mortgage !== undefined) assertMortgageTerms(input.mortgage);
   if (input.composite !== undefined) assertCompositeInventionSpec(input.composite);
   if (input.patent !== undefined) assertPatentGrant(input.patent);
   if (input.license !== undefined) assertPatentLicense(input.license);

@@ -1,5 +1,5 @@
 /**
- * `insolvency-procedure-v1` world handlers: the cross-aggregate orchestration (RFC W3 §4 D5).
+ * `insolvency-procedure-v2` world handlers: the cross-aggregate orchestration (RFC W3 §4 D5).
  *
  * Acceptance is one commit that succeeds or fails whole: the custody account opens and receives
  * the debtor's cash, every active charter grant of the debtor is suspended, the administrator's
@@ -58,8 +58,7 @@ import {
 } from '../w3InstitutionSidecar';
 import type { CourtCustodyTerms } from '../w3Terms';
 import { propertyRegistryOf } from './property';
-import { mortgagesOf } from './mortgage';
-import { insolvencyV2Active, readW4BankingState } from './banking';
+import { readW4BankingState } from './banking';
 import { createW4PortBindings } from '../w4PortBindings';
 import {
   auctionListFact,
@@ -629,7 +628,7 @@ export function handleInsolvencyLiquidateCommand(input: {
       const record = registry.records[lot.propertyId];
       if (record === undefined || record.holderId !== debtorId || properties.has(lot.propertyId))
         return rejected(`insolvency:lot-not-held:${lot.propertyId}`);
-      if (record.liens.length > 0 && !lienedPropertyInEstate(input.projection, record))
+      if (record.liens.length > 0 && !lienedPropertyInEstate(record))
         return rejected(`insolvency:property-lien-outstanding:${lot.propertyId}`);
       properties.add(lot.propertyId);
       continue;
@@ -687,21 +686,15 @@ export function handleInsolvencyLiquidateCommand(input: {
 }
 
 /**
- * `insolvency-procedure-v2` (W4 block Ⅰ, D8; W3 base debt "liened property outside the estate"):
- * a property carrying exactly one mortgage lien is part of the estate and is sold inside the
- * procedure; the mortgage is settled in the sale's commit and its lender is paid as a secured claim
- * up to the realisation (the shortfall joins the ordinary tier). A v1 town never takes this path.
+ * A property carrying exactly one lien (a security right an agreement registered, or a bank
+ * mortgage) is part of the estate and is sold inside the procedure; the lien is released in the
+ * sale's commit and its holder is paid as a secured claim up to the realisation (the shortfall
+ * joins the ordinary tier).
  */
-export function lienedPropertyInEstate(
-  projection: WorldProjection,
-  record: { readonly liens: readonly { readonly kind: string; readonly lienId: string }[] },
-): boolean {
-  if (!insolvencyV2Active(projection)) return false;
-  if (record.liens.length !== 1 || record.liens[0]!.kind !== 'mortgage') return false;
-  const lienId = record.liens[0]!.lienId;
-  return Object.values(mortgagesOf(projection).mortgages).some(
-    (mortgage) => mortgage.lienId === lienId && mortgage.status !== 'settled',
-  );
+export function lienedPropertyInEstate(record: {
+  readonly liens: readonly { readonly kind: string; readonly lienId: string }[];
+}): boolean {
+  return record.liens.length === 1;
 }
 
 /** What each auction lot sold for; a withdrawn or unsold lot realized nothing. */
@@ -795,10 +788,9 @@ export function handleInsolvencyDistributeCommand(input: {
             }
           : {}),
       }));
-  // `insolvency-procedure-v2` (D8): the tax tier also reads `TaxClaimPort` (block Ⅱ's fiscal
-  // ledger once bound); a claim the case already holds is never counted twice.
-  const v2 = insolvencyV2Active(input.projection);
-  if (v2 && !reorganizing) {
+  // The tax tier also reads `TaxClaimPort` (block Ⅱ's fiscal ledger once bound); a claim the case
+  // already holds is never counted twice.
+  if (!reorganizing) {
     const filed = new Set(claims.map((claim) => claim.claimId));
     const port = createW4PortBindings(input.projection, {}).taxClaims;
     for (const reading of port.outstandingTaxClaims(
@@ -868,9 +860,7 @@ export function handleInsolvencyDistributeCommand(input: {
     lines: [],
     at: input.command.issuedAt,
   };
-  const v2Marker = v2 ? { priorityVersion: 'v2' as const } : {};
   const fact: InsolvencyDistributionFact = {
-    ...v2Marker,
     distribution,
     ...(transaction === undefined ? {} : { transactions: [transaction] }),
     fee: result.fee,

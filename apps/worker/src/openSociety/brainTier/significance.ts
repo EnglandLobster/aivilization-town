@@ -191,11 +191,6 @@ export function significantEventsOf(input: {
         if (isRecord(p['loss']))
           ownerOrController(str(p['loss']['subjectId']), 'own-property-loss');
         break;
-      case 'MortgageDefaulted': {
-        const mortgage = mortgageBorrower(before, str(p['mortgageId']));
-        ownerOrController(mortgage, 'own-mortgage-default');
-        break;
-      }
       case 'LoanDefaulted':
         hit(str(p['borrowerAgentId']), 'own-mortgage-default');
         break;
@@ -239,21 +234,3 @@ function depositorsOf(state: OpenSocietyState, bankId: string | undefined): read
   return [...holders].sort();
 }
 
-/**
- * The borrower of a W3 mortgage: the world's property sidecar keeps the ledger (`terms.borrowerId`,
- * W4.F correction); older states that kept a W3 family copy are still read as a fallback.
- */
-function mortgageBorrower(state: OpenSocietyState, mortgageId: string | undefined) {
-  if (mortgageId === undefined) return undefined;
-  const record = w3PropertyStateOf(state.world).mortgages?.mortgages[mortgageId];
-  if (record !== undefined) return record.terms.borrowerId;
-  const families = state.w3?.families as Readonly<Record<string, unknown>> | undefined;
-  for (const family of Object.values(families ?? {})) {
-    if (!isRecord(family)) continue;
-    const mortgages = family['mortgages'];
-    if (!isRecord(mortgages)) continue;
-    const mortgage = mortgages[mortgageId];
-    if (isRecord(mortgage)) return str(mortgage['borrowerId']);
-  }
-  return undefined;
-}

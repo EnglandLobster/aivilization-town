@@ -133,20 +133,4 @@ export const W4_BANKING_BEATS: readonly W4ScenarioBeat[] = [
     refusal: 'pledge:no-default-fact',
     trace: { operation: 'pledge.enforce' },
   },
-  {
-    beat: 'liened-property-in-estate',
-    feature: 'insolvency-procedure-v2',
-    kind: 'success',
-    summary:
-      'Under v2 a mortgaged property is listed in the estate, sold, its mortgage settled in the same commit.',
-    trace: { operation: 'insolvency.liquidate', test: 'banking/insolvencyV2.test.ts' },
-  },
-  {
-    beat: 'liened-property-v1',
-    feature: 'insolvency-procedure-v2',
-    kind: 'refusal',
-    summary: 'Without v2 the same liened property is refused from the estate (v1 unchanged).',
-    refusal: 'insolvency:property-lien-outstanding',
-    trace: { operation: 'insolvency.liquidate', test: 'banking/insolvencyV2.test.ts' },
-  },
 ];

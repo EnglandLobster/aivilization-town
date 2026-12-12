@@ -16,7 +16,6 @@ import type {
   PatentLedgerState,
 } from '@aivilization/knowledge';
 import type { FranchiseSignBoard } from '@aivilization/commerce';
-import type { MortgageLedgerState } from '@aivilization/credit';
 import type { ConstructionLedger } from '@aivilization/materials';
 import type { DevelopmentPermit, LandGrant, PropertyRegistryState } from '@aivilization/premises';
 import type { WorldProjection } from './projection';
@@ -48,7 +47,6 @@ export type W3PropertyState = {
   /** Land fund balances by fund id (the `public-service` account owner). */
   readonly landFunds?: Readonly<Record<string, number>>;
   readonly property?: PropertyRegistryState;
-  readonly mortgages?: MortgageLedgerState;
 };
 
 type WorldProjectionWithW3Property = WorldProjection & { readonly w3Property?: W3PropertyState };

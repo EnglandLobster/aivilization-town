@@ -22,7 +22,6 @@ export function enabledW4FeaturesOfDefinition(
   if (banking?.depositInsurance !== undefined) on.add('deposit-insurance-v1');
   if (banking?.bankResolution !== undefined) on.add('bank-resolution-v1');
   if (banking?.pledgeEnforcement !== undefined) on.add('pledge-enforcement-v1');
-  if (banking?.insolvencyV2 !== undefined) on.add('insolvency-procedure-v2');
   const metro = w4.metro;
   if (metro?.tax !== undefined) on.add('tax-collection-v1');
   if (metro?.publicServices !== undefined) on.add('tiered-public-services-v1');

@@ -719,7 +719,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
     const enabled = enabledW3FeaturesOfDefinition(removed);
     for (const key of CITY_KEYS) expect(enabled).not.toContain(key);
     // Blocks Ⅰ and Ⅱ keep their keys: the city keys pull out without touching them.
-    expect(enabled).toContain('insolvency-procedure-v1');
+    expect(enabled).toContain('insolvency-procedure-v2');
     expect(enabled).toContain('mortgage-v1');
     expect(w3CityFoundingInput(removed, enabled)).toBeUndefined();
     const opening = initialOpenSocietyState(canonical).world;

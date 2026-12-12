@@ -43,8 +43,6 @@ export function foundW4BankingWorldSlice(
   const banking = definition.w4?.banking;
   if (banking === undefined) return world;
   let next = world;
-  if (enabled.includes('insolvency-procedure-v2') && banking.insolvencyV2 !== undefined)
-    next = writeW4BankingState(next, { ...w4BankingStateOf(next), insolvencyV2: true });
   if (!enabled.includes('local-commercial-bank-v1')) return next;
   let sequence = 1;
   for (const opening of banking.bank?.openingBanks ?? []) {

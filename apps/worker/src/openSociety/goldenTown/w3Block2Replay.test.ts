@@ -10,8 +10,7 @@
  * the public domain by cadence; a format, a franchise with a fee and a royalty on committed takings,
  * the sign coming down by cadence; a permit applied for, refused by name and granted, a
  * construction booked and completed with every unit of material accounted for; the three land
- * grant methods paying into the land fund; an atomic sale; a mortgage with a cadence instalment, a
- * default, an enforcement and a judicial-auction sale whose surplus goes to the owner; hazard and
+ * grant methods paying into the land fund; an atomic sale; hazard and
  * mastery cadences equal in one advance and in segments; malformed and unauthorised calls refused
  * by name with nothing committed; the key-off teardown drill.
  *
@@ -74,15 +73,13 @@ const w3 = definition.w3!;
 
 const BLOCK_II_KEYS = [
   'live-cadences-v1',
-  // property-transfer-v1 depends on court-custody-v1: since W3.F a mortgage auction is block Ⅰ's
-  // real ladder with its own custody account.
+  // property-transfer-v1 depends on court-custody-v1 (a judicial sale is block Ⅰ's ladder).
   'court-custody-v1',
   'composite-invention-v1',
   'patents-v1',
   'franchise-v1',
   'development-permit-v1',
   'property-transfer-v1',
-  'mortgage-v1',
 ] as const;
 
 const lawOutput = (lawId: string) => {
@@ -159,8 +156,8 @@ function baseWorld(): WorldProjection {
     0: 50_000, // auction buyer of the east lot
     1: 60_000, // listed centre lot, builder
     2: 33_000, // negotiated west lot, later seller
-    3: 36_000, // buyer of the west lot, mortgage borrower
-    4: 60_000, // mortgage lender
+    3: 36_000, // buyer of the west lot
+    4: 60_000,
     5: 40_000, // auction buyer
     6: 2_000, // composite inventor and patent holder
     7: 1_000, // licensee
@@ -515,7 +512,7 @@ function runScript(): Script {
     kind: 'refused',
   });
 
-  // --- atomic sale of the west use right, then a mortgage, a default and an auction ------------
+  // --- atomic sale of the west use right, then the buyer's second purchase --------------------
   const west = 'property:use-right:parcel-grant-west-1';
   invoke(run, P(2), 'property.sell', { propertyId: west, counterpartyId: P(3), price: 35_000 });
   const sale = ok(
@@ -523,32 +520,8 @@ function runScript(): Script {
   );
   expect(sale).toMatchObject({ price: 35_000, fee: 700 });
   expect(run.state.world.agents[P(2)]!.balance).toBe(1_000 + 34_300);
-  invoke(run, P(4), 'mortgage.issue', {
-    propertyId: west,
-    counterpartyId: P(3),
-    principal: 30_000,
-    annualRateBps: 1_200,
-    installmentCount: 12,
-    termMonths: 12,
-  });
-  const mortgage = ok(
-    invoke(run, P(3), 'mortgage.issue', {
-      propertyId: west,
-      counterpartyId: P(4),
-      principal: 30_000,
-      annualRateBps: 1_200,
-      installmentCount: 12,
-      termMonths: 12,
-    }),
-  );
-  const mortgageId = mortgage['mortgageId'] as string;
   const propertyPort = createW3PropertyPort(run.state.world);
-  expect([propertyPort.holderOf(west), propertyPort.isTransferable(west)]).toEqual([P(3), false]);
-  expect(
-    invoke(run, P(3), 'property.sell', { propertyId: west, counterpartyId: P(5), price: 1 }),
-  ).toMatchObject({
-    reason: 'property:lien-blocks-transfer',
-  });
+  expect([propertyPort.holderOf(west), propertyPort.isTransferable(west)]).toEqual([P(3), true]);
   // The borrower spends the proceeds on the centre building (an ordinary second sale).
   const building = checkpoints['building'] as string;
   invoke(run, P(1), 'property.sell', { propertyId: building, counterpartyId: P(3), price: 28_000 });
@@ -560,36 +533,6 @@ function runScript(): Script {
     }),
   );
   expect(run.state.world.agents[P(3)]!.balance).toBe(3_000);
-  const startedAt = run.state.world.clock.now;
-  advance(run, startedAt + 31 * DAY);
-  advance(run, startedAt + 61 * DAY);
-  const ledgerAfter = readW3PropertyProjection(run.state.world)!.mortgages!.mortgages[mortgageId]!;
-  expect(ledgerAfter).toMatchObject({ status: 'delinquent', paidInstallments: 1 });
-  expect(invoke(run, P(5), 'mortgage.enforce', { mortgageId })).toMatchObject({
-    reason: 'mortgage:not-the-lender',
-  });
-  ok(invoke(run, P(4), 'mortgage.enforce', { mortgageId }));
-  advance(run, run.state.world.clock.now + 7 * DAY);
-  const ownerBefore = run.state.world.agents[P(3)]!.balance;
-  const lenderBefore = run.state.world.agents[P(4)]!.balance;
-  const auction = ok(invoke(run, P(5), 'mortgage.buy', { mortgageId }));
-  expect(auction['price']).toBe(31_500);
-  expect((auction['toLender'] as number) + (auction['toOwner'] as number)).toBeCloseTo(31_500, 9);
-  expect(auction['toOwner']).toBeGreaterThan(0);
-  expect(run.state.world.agents[P(3)]!.balance - ownerBefore).toBeCloseTo(
-    auction['toOwner'] as number,
-    6,
-  );
-  expect(run.state.world.agents[P(4)]!.balance - lenderBefore).toBeCloseTo(
-    auction['toLender'] as number,
-    6,
-  );
-  const registry = readW3PropertyProjection(run.state.world)!.property!;
-  expect(registry.records[west]).toMatchObject({ holderId: P(5), liens: [] });
-  expect(readW3PropertyProjection(run.state.world)!.mortgages!.mortgages[mortgageId]!.status).toBe(
-    'settled',
-  );
-  checkpoints['auction'] = auction;
   expect(heldMoney(run.state.world)).toBe(money0);
 
   // --- composite, patent, licence, infringement, suit, expiry -----------------------------------
@@ -819,11 +762,7 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
           'ConstructionCompleted',
           'BuiltStockCompleted',
           'PropertyTransferred',
-          'MortgageIssued',
           'PropertyLienRegistered',
-          'MortgageInstallmentPaid',
-          'MortgageDefaulted',
-          'MortgageEnforced',
           'PropertyLienReleased',
           'CompositeInventionRefused',
           'CompositeInventionRegistered',
@@ -870,7 +809,7 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
       floor: 0.55,
       at: 0,
     });
-    // A building for the fire hazard and a mortgage for the instalments.
+    // A building for the fire hazard.
     ok(invoke(base, P(1), 'land.grant', { parcelId: 'parcel-grant-centre-1', offer: 45_000 }));
     ok(
       invoke(base, P(1), 'permit.apply', {
@@ -897,24 +836,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
     };
     ok(invoke(base, P(1), 'build.complete', { processId: 'b1' }));
     const title = 'property:building-title:parcel-grant-centre-1';
-    invoke(base, P(4), 'mortgage.issue', {
-      propertyId: title,
-      counterpartyId: P(1),
-      principal: 9_000,
-      installmentCount: 3,
-      termMonths: 3,
-      annualRateBps: 600,
-    });
-    ok(
-      invoke(base, P(1), 'mortgage.issue', {
-        propertyId: title,
-        counterpartyId: P(4),
-        principal: 9_000,
-        installmentCount: 3,
-        termMonths: 3,
-        annualRateBps: 600,
-      }),
-    );
     const start = base.state.world.clock.now;
     const end = start + 95 * DAY;
 
@@ -938,7 +859,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
     expect(wholeEvents.length).toBeGreaterThan(90);
     expect(wholeEvents.some((event) => event.type === 'HazardSettled')).toBe(true);
     expect(wholeEvents.filter((event) => event.type === 'MasterySettled')).toHaveLength(3);
-    expect(wholeEvents.filter((event) => event.type === 'MortgageInstallmentPaid')).toHaveLength(3);
     expect(canonicalJsonDigest(segmentEvents)).toBe(canonicalJsonDigest(wholeEvents));
     expect(canonicalJsonDigest(segmented.state.world)).toBe(canonicalJsonDigest(whole.state.world));
   });
@@ -982,14 +902,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
         'property:unknown-property',
       ],
       [P(1), 'property.release', { propertyId: 'nope' }, 'property:lienId'],
-      [
-        P(1),
-        'mortgage.issue',
-        { propertyId: 'nope', counterpartyId: P(2), principal: 5 },
-        'mortgage:unknown-collateral',
-      ],
-      [P(1), 'mortgage.enforce', {}, 'mortgage:mortgageId'],
-      [P(1), 'mortgage.buy', { mortgageId: 'nope' }, 'mortgage:unknown-mortgage'],
       [P(1), 'composite.register', { parents: 'x' }, 'composite:parents'],
       [
         P(1),

@@ -10,7 +10,7 @@
  * - W3's district `function` closed set gained the metro's two functions at W4.F
  *   (`central-business`, `south-science-education`), so every district keeps its own function.
  * - Clauses that need the W1/W2 parts the skeleton does not mount (composites, patents, franchise,
- *   permits, land grants, property transfer, mortgages, construction, field diffusion) are left out.
+ *   permits, land grants, property transfer, construction, field diffusion) are left out.
  */
 import type { FunctionalDistrictFunction, W3Terms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';

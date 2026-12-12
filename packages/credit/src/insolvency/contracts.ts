@@ -1,5 +1,5 @@
 /**
- * `insolvency-procedure-v1`: the creditor-driven procedure (RFC W3 §4 D5).
+ * `insolvency-procedure-v2`: the creditor-driven procedure (RFC W3 §4 D5).
  *
  * The code never decides whether a debtor *should* fail. A creditor holding a committed default
  * fact (or the debtor) files; a sitting judge accepts on procedural grounds only; acceptance
@@ -12,7 +12,7 @@
  */
 import type { AdjudicatedGrant } from '@aivilization/authority';
 
-export const INSOLVENCY_PROCEDURE_VERSION = 'insolvency-procedure-v1' as const;
+export const INSOLVENCY_PROCEDURE_VERSION = 'insolvency-procedure-v2' as const;
 export type InsolvencyProcedureVersion = typeof INSOLVENCY_PROCEDURE_VERSION;
 
 /** The closed procedure states; a plan decision moves only from `plan-voted`. */
@@ -264,13 +264,8 @@ export function assertInsolvencyDistribution(distribution: InsolvencyDistributio
 }
 
 // ---------------------------------------------------------------------------------------------
-// W4 Wave 0 (append-only): `insolvency-procedure-v2` (RFC W4 §1 D8). The v1 constant above, its
-// validators and every v3 town stay byte-for-byte; v2 adds no event type, only the optional
-// `priorityVersion: 'v2'` and the `depositors` tier on the W3 distribution facts.
+// The bank-resolution waterfall's tier order (W4 block Ⅰ, RFC W4 §1 D8), in integer cents.
 // ---------------------------------------------------------------------------------------------
-
-export const INSOLVENCY_PROCEDURE_V2_VERSION = 'insolvency-procedure-v2' as const;
-export type InsolvencyProcedureV2Version = typeof INSOLVENCY_PROCEDURE_V2_VERSION;
 
 /**
  * The v2 priority order, highest first: procedure costs, secured (collateral realised by judicial
@@ -289,30 +284,3 @@ export const INSOLVENCY_PRIORITY_TIERS_V2 = [
   'equity',
 ] as const;
 export type InsolvencyPriorityTierV2 = (typeof INSOLVENCY_PRIORITY_TIERS_V2)[number];
-
-/** Which priority order a distribution fact follows; absent on every v1 fact. */
-export type InsolvencyPriorityVersion = 'v1' | 'v2';
-
-/** `w4.insolvencyV2`: the v2 procedure's switch and its liened-property rule. */
-export type InsolvencyProcedureV2Terms = {
-  readonly version: typeof INSOLVENCY_PROCEDURE_V2_VERSION;
-  readonly tiers: readonly InsolvencyPriorityTierV2[];
-  /** True: a liened property is part of the estate and is sold inside the procedure. */
-  readonly lienedPropertyInEstate: true;
-};
-
-/** Throws `invalid-insolvency-v2-terms:<detail>`. */
-export function assertInsolvencyProcedureV2Terms(terms: InsolvencyProcedureV2Terms): void {
-  if (typeof terms !== 'object' || terms === null || Array.isArray(terms))
-    throw new Error('invalid-insolvency-v2-terms:shape');
-  if (terms.version !== INSOLVENCY_PROCEDURE_V2_VERSION)
-    throw new Error('invalid-insolvency-v2-terms:version');
-  if (
-    !Array.isArray(terms.tiers) ||
-    terms.tiers.length !== INSOLVENCY_PRIORITY_TIERS_V2.length ||
-    terms.tiers.some((tier, index) => tier !== INSOLVENCY_PRIORITY_TIERS_V2[index])
-  )
-    throw new Error('invalid-insolvency-v2-terms:tiers');
-  if (terms.lienedPropertyInEstate !== true)
-    throw new Error('invalid-insolvency-v2-terms:liened-property');
-}

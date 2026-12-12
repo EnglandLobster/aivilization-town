@@ -264,10 +264,10 @@ export function describeRecord(
         c.subject.kind === 'wrong'
           ? { cited: c.subject.refs }
           : subject === undefined
-          ? null
-          : 'legs' in subject
-            ? agreementView(subject, c.filerId, name, day)
-            : obligationView(subject, c.filerId, name, day),
+            ? null
+            : 'legs' in subject
+              ? agreementView(subject, c.filerId, name, day)
+              : obligationView(subject, c.filerId, name, day),
     };
   }
   throw new ToolRefusal('agreement:unknown-or-not-yours');

@@ -131,8 +131,8 @@ const legText = (leg: AgreementLeg) =>
         : leg.kind === 'habit'
           ? leg.summary
           : leg.kind === 'pledge'
-          ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
-          : leg.text;
+            ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
+            : leg.text;
 
 /** The lien a property security right registers in the property registry. */
 export const securityLienId = (securityId: string) => `lien:security:${securityId}`;
@@ -251,7 +251,10 @@ export function settleLegs(input: {
       if (record.holderId !== leg.from) throw new ToolRefusal('pledged-property-not-the-grantors');
       const securedCents = (input.agreementLegs ?? []).reduce(
         (sum, other) =>
-          other.kind === 'pay' && other.from === leg.from && other.to === leg.to && other.due !== undefined
+          other.kind === 'pay' &&
+          other.from === leg.from &&
+          other.to === leg.to &&
+          other.due !== undefined
             ? sum + other.amountCents
             : sum,
         0,
@@ -299,7 +302,8 @@ export function withSecurityReleases(input: {
 }): OpenSocietyEffects {
   let running = applyOpenSocietyEffects(input.state, input.before);
   const agreements = running.agreements;
-  if (agreements === undefined || (agreements.openSecurities ?? []).length === 0) return input.before;
+  if (agreements === undefined || (agreements.openSecurities ?? []).length === 0)
+    return input.before;
   const released = securitiesToRelease(agreements, running.world.clock.now);
   if (released.length === 0) return input.before;
   let effects = mergeStepEffects(input.before, { agreementEvents: released });
@@ -308,8 +312,9 @@ export function withSecurityReleases(input: {
     if (event.type !== 'SecurityChanged' || event.security.asset.kind !== 'property') continue;
     const r = event.security;
     const propertyId = (r.asset as { propertyId: string }).propertyId;
-    const registered = propertyRegistryOf(running.world)
-      .records[propertyId]?.liens.find((entry) => entry.lienId === securityLienId(r.id));
+    const registered = propertyRegistryOf(running.world).records[propertyId]?.liens.find(
+      (entry) => entry.lienId === securityLienId(r.id),
+    );
     if (registered === undefined) continue;
     const lien = handlePropertyLienRelease({
       projection: running.world,
@@ -319,7 +324,12 @@ export function withSecurityReleases(input: {
       at: running.world.clock.now,
     });
     if (!lien.accepted) continue;
-    const step = propertyFacts(running, input.manifest, `${input.requestId}:release-${r.id}`, lien.facts);
+    const step = propertyFacts(
+      running,
+      input.manifest,
+      `${input.requestId}:release-${r.id}`,
+      lien.facts,
+    );
     effects = mergeStepEffects(effects, step);
     running = applyOpenSocietyEffects(running, step);
   }
@@ -369,10 +379,11 @@ export function enforcementEffects(input: {
     at: running.world.clock.now,
   });
   if (!foreclosed.accepted) throw new ToolRefusal(foreclosed.reason);
-  const step = propertyFacts(running, input.manifest, `${input.requestId}:foreclosure`, [foreclosed]);
+  const step = propertyFacts(running, input.manifest, `${input.requestId}:foreclosure`, [
+    foreclosed,
+  ]);
   return {
     effects: mergeStepEffects(input.before, step),
     taken: { property: r.asset.propertyId },
   };
 }
-

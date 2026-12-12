@@ -199,7 +199,6 @@ export function patentLicense(context: FeatureOperationContext): FeatureOperatio
   return factsCommit(context, 'feature.patent-license', handled.facts, handled.data, {});
 }
 
-
 /** Patents and licences are public facts (a patent publishes its full specification). */
 export function patentRead(context: FeatureOperationContext): FeatureOperationOutcome {
   const patents = patentsOf(context.state.world);

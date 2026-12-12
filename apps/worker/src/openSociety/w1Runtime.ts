@@ -19,10 +19,7 @@ import {
   createSkillTierLedger,
   type SkillTierLedger,
 } from '@aivilization/society';
-import {
-  type TownDefinition,
-  type WorldEvent,
-} from '@aivilization/world';
+import { type TownDefinition, type WorldEvent } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyW1State } from './types';
 import { skillTiersV1PolicyOf } from './skillTiersV1';
 

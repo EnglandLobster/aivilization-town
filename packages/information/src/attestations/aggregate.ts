@@ -75,8 +75,7 @@ export function issueAttestation(
     return refused('duplicate-attestation');
   const factRefs = input.factRefs ?? [];
   const caseIds = input.caseIds ?? [];
-  if (factRefs.length + caseIds.length > input.terms.maxFactRefs)
-    return refused('too-many-facts');
+  if (factRefs.length + caseIds.length > input.terms.maxFactRefs) return refused('too-many-facts');
   if (input.text !== undefined && input.text.length > input.terms.maxTextChars)
     return refused('text-too-long');
   if (input.polarity === 'negative' && factRefs.length + caseIds.length === 0)

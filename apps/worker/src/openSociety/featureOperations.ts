@@ -27,7 +27,18 @@ import {
   type EmergencyCategory,
   type InterruptFilterPreferences,
 } from '@aivilization/society';
-import { builtStockLedgerOf, handleAgentSignLeaseCommand, handlePresenceServiceReleaseCommand, handlePresenceServiceReserveCommand, presenceProjectionOf, utilityNetworkLedgerOf, wasteRemovalFact, wasteStockLedgerOf, type TownDefinition, type WorldEvent } from '@aivilization/world';
+import {
+  builtStockLedgerOf,
+  handleAgentSignLeaseCommand,
+  handlePresenceServiceReleaseCommand,
+  handlePresenceServiceReserveCommand,
+  presenceProjectionOf,
+  utilityNetworkLedgerOf,
+  wasteRemovalFact,
+  wasteStockLedgerOf,
+  type TownDefinition,
+  type WorldEvent,
+} from '@aivilization/world';
 import { countyOpeningOfDefinition } from './countyV2Founding';
 import { activePartnersOf } from './household/householdRegistry';
 import { constructionComplete, landGrant } from './property/land';

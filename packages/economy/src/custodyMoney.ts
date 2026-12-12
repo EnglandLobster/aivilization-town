@@ -45,4 +45,3 @@ export function custodyMoneyGap(input: {
 }): number {
   return moneyHeldWithCustody(input) - input.moneySupply;
 }
-

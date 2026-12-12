@@ -1,4 +1,3 @@
-
 /**
  * Stage 1 body executor contract (`resident-body-v1`). A `BodyIntent` is the only execution unit:
  * an intent written by the resident (`body.plan`), a routine occurrence (a habit included: a
@@ -101,8 +100,7 @@ export type BodyLeg =
       readonly forSeconds: number;
     }
   /** `production.start` until complete. */
-  | { readonly kind: 'produce'; readonly productionId: string }
-;
+  | { readonly kind: 'produce'; readonly productionId: string };
 
 export type BodyIntentOrigin =
   | { readonly kind: 'resident' }

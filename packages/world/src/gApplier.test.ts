@@ -15,10 +15,7 @@ import {
   handleCharterRegisterHoldingCommand,
   handleCharterSuspendGrantCommand,
 } from './handlers/charter';
-import {
-  createCharterAuthorizationPort,
-  createGRealPorts,
-} from './handlers/charterPorts';
+import { createCharterAuthorizationPort, createGRealPorts } from './handlers/charterPorts';
 import { commonAccountAuthorityAccepted } from './handlers/charterCommonAccounts';
 import type { WorldEvent } from './events';
 

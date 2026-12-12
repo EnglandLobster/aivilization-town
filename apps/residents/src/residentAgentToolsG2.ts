@@ -30,7 +30,10 @@ export const G2_RESIDENT_TOOLS: readonly ChatTool[] = [
     name: 'look',
     description:
       'Look around: where you are, what you can do here (each line has a handle like hk3x97q and today’s price), and what waits for your answer. app: one city app instead (市集 market, 银行 bank, 职场 jobs, 政务 town hall, 外地 outside market, 组织 your firms).',
-    parameters: obj({ app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] }, more: { type: 'boolean' } }),
+    parameters: obj({
+      app: { type: 'string', enum: ['市集', '银行', '职场', '政务', '外地', '组织'] },
+      more: { type: 'boolean' },
+    }),
   },
   {
     name: 'do',

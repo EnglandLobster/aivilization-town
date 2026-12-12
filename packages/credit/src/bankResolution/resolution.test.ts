@@ -279,4 +279,3 @@ describe('the liquidity window (D5)', () => {
     expect(draw(1, { at: 2_000 })).toMatchObject({ reason: 'liquidity:collateral-not-eligible:m' });
   });
 });
-

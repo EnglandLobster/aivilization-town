@@ -329,4 +329,3 @@ export function translateW3InstitutionFact(input: W3TranslateInput): W3Translate
   }
   return { recognized: true, facts };
 }
-

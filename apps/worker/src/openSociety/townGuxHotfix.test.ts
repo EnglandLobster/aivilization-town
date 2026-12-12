@@ -669,7 +669,6 @@ describe('mechanical argument shapes', () => {
     expect(typeof example.validUntil).toBe('string');
     expect(example.validUntil as string).toMatch(/^Day \d+ · \d\d:\d\d$/);
   });
-
 });
 
 /** A town whose residents are all standing at the workshop unless `at` says otherwise. */

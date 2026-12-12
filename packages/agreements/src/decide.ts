@@ -223,7 +223,9 @@ export function respondToAgreement(input: {
       holderId: leg.to,
       asset: leg.asset,
       secures: created
-        .filter((o) => o.debtorId === leg.from && o.creditorId === leg.to && o.content.kind !== 'deed')
+        .filter(
+          (o) => o.debtorId === leg.from && o.creditorId === leg.to && o.content.kind !== 'deed',
+        )
         .map((o) => o.id),
       status: 'active',
       createdAt: input.at,
@@ -404,7 +406,9 @@ export function creditorActs(input: {
   if (
     r !== undefined &&
     r.secures.every(
-      (id) => id === o.id || closed(input.state.obligations[id]) ||
+      (id) =>
+        id === o.id ||
+        closed(input.state.obligations[id]) ||
         input.state.obligations[id]?.creditorId === act.toId,
     )
   )
@@ -424,7 +428,11 @@ function subjectParties(
 ): { readonly respondentId: string; readonly arbitratorId?: string } | string {
   if (subject.kind === 'wrong') {
     if (subject.respondentId === filerId) return 'case:against-yourself';
-    if (subject.refs.length === 0 || subject.refs.length > 20 || !subject.refs.every((r) => isText(r, 200)))
+    if (
+      subject.refs.length === 0 ||
+      subject.refs.length > 20 ||
+      !subject.refs.every((r) => isText(r, 200))
+    )
       return 'case:wrong-needs-refs';
     return { respondentId: subject.respondentId };
   }
@@ -725,7 +733,9 @@ export function enforceSecurity(input: {
   if (r.holderId !== input.actorId) return refuse('security:not-the-holder');
   if (o.status !== 'defaulted') return refuse('security:no-default-fact');
   const enforced: SecurityRight = { ...r, status: 'enforced', closedAt: input.at };
-  const events: AgreementEvent[] = [{ type: 'SecurityChanged', change: 'enforced', security: enforced }];
+  const events: AgreementEvent[] = [
+    { type: 'SecurityChanged', change: 'enforced', security: enforced },
+  ];
   for (const id of r.secures) {
     const secured = input.state.obligations[id];
     if (closed(secured)) continue;

@@ -14,10 +14,7 @@ import {
   type HedonicPricing,
 } from '@aivilization/economy';
 import { assertSectorTaxScheduleV2, type SectorTaxScheduleV2 } from '@aivilization/economy';
-import {
-  assertCharterKernel,
-  type CharterKernel,
-} from '@aivilization/authority';
+import { assertCharterKernel, type CharterKernel } from '@aivilization/authority';
 import {
   assertCombinationLaw,
   assertWasteStockTerms,

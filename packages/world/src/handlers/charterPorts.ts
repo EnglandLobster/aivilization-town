@@ -8,10 +8,7 @@
  * scopes passed in; no clock, randomness or I/O. A town binds its own kernel (definition plus
  * committed grants) at its composition root.
  */
-import {
-  decideCharterOperation,
-  type CharterKernel,
-} from '@aivilization/authority';
+import { decideCharterOperation, type CharterKernel } from '@aivilization/authority';
 import type { WorldProjection } from '../projection';
 import type { CharterAuthorizationPort } from '../w2aPorts';
 import { charterKernelWithCommitted } from './charter';

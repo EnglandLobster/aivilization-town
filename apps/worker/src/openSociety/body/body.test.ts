@@ -1858,9 +1858,7 @@ test('an immediate stop in the invoke commit keeps the started production genera
       createdAt: now,
       createdRevision: t.r.state.revision,
       validUntil: now + 3_600_000,
-      legs: [
-        { kind: 'produce', productionId: 'flour-batch' },
-      ],
+      legs: [{ kind: 'produce', productionId: 'flour-batch' }],
       bound: [null],
       leg: 0,
       step: 0,

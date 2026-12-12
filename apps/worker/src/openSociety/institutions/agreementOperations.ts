@@ -38,7 +38,6 @@ import {
   w3Of,
 } from './context';
 
-
 function sidecar(context: FeatureOperationContext): W3InstitutionState {
   return readW3InstitutionState(context.state.world) ?? {};
 }

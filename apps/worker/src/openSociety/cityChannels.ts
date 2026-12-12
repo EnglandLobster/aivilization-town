@@ -17,7 +17,10 @@ import type { CityChannelDirectory, OpenSocietyManifest, OpenSocietyState } from
 export { interTownCityViewsFor } from './interTownCityViews';
 
 /** Preflight all commands on a private immutable state, then commit the full installation once. */
-export function prepareCityChannelInstallation(state: OpenSocietyState, manifest: OpenSocietyManifest) {
+export function prepareCityChannelInstallation(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+) {
   let information = state.information;
   const informationEvents: InformationEvent[] = [];
   const execute = (command: InformationCommand) => {

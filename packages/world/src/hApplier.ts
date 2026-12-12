@@ -116,7 +116,6 @@ const emptyPartnerships = (): PartnershipProjectionState => ({
   distributions: [],
 });
 
-
 const emptyReminders = (): LowCashReminderProjectionState => ({
   reminders: {},
   lastRemindedAt: {},
@@ -135,7 +134,6 @@ export function partnershipProjectionOf(
 ): PartnershipProjectionState | undefined {
   return asH(projection).w2aPartnerships;
 }
-
 
 /** The committed reminder slice, or `undefined` while the feature has produced no fact. */
 export function lowCashReminderProjectionOf(

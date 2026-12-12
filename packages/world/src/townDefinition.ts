@@ -310,9 +310,7 @@ export function assertTownDefinition(definition: TownDefinition): void {
       if (!tags.has(item.industryTag)) fail(`unknown-industry-tag:sector-tax:${item.industryTag}`);
   }
   if (definition.w2 !== undefined) {
-    const tags = new Set(
-      definition.w1?.skills.industryTags ?? w2IndustryTags(definition.w2),
-    );
+    const tags = new Set(definition.w1?.skills.industryTags ?? w2IndustryTags(definition.w2));
     for (const tag of w2IndustryTags(definition.w2))
       if (!tags.has(tag)) fail(`unknown-industry-tag:w2:${tag}`);
   }

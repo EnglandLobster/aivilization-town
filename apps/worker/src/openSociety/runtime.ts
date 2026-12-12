@@ -160,7 +160,14 @@ import type {
   WorldEvent,
   WorldProjection,
 } from '@aivilization/world';
-import { handleAgentStartProcessCommand, planDefinitionTransferEvents, w1RealPorts, w1StationSlotsOf, withOverlayDrafts, withPreciseBatchNarrowing } from '@aivilization/world';
+import {
+  handleAgentStartProcessCommand,
+  planDefinitionTransferEvents,
+  w1RealPorts,
+  w1StationSlotsOf,
+  withOverlayDrafts,
+  withPreciseBatchNarrowing,
+} from '@aivilization/world';
 import { decideProcessV2, type ProcessV2Command } from '@aivilization/materials';
 import { productionProcessV2PolicyOf } from './productionProcessV2/policy';
 import { createEventEnvelope, type CivEnvelope } from '@aivilization/sim-core';
@@ -680,7 +687,8 @@ export class OpenSocietyRuntime {
     const requestId = `install-${CITY_CHANNELS_VERSION}`;
     const cached = this.journal.lookup('city-services', requestId);
     if (cached !== undefined) return cached.result;
-    if (this.state.cityChannels !== undefined) throw new Error('city-app-upgrade-requires-migration');
+    if (this.state.cityChannels !== undefined)
+      throw new Error('city-app-upgrade-requires-migration');
     const effects = prepareCityChannelInstallation(this.state, this.manifest);
     return this.commitToJournal({
       actorId: 'city-services',

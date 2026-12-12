@@ -119,7 +119,10 @@ export const CITY_CHANNELS: readonly CityChannelGroup[] = [
   },
 ];
 
-export function cityChannelGuide(app: CityChannelGroup, channel: CityChannelGroup['channels'][number]): string {
+export function cityChannelGuide(
+  app: CityChannelGroup,
+  channel: CityChannelGroup['channels'][number],
+): string {
   return `# ${channel.title}\n\n所属频道组：${app.title}\n\n${channel.purpose}\n\n## 阅读\n\n通过 files.index 查询本空间 ${channel.spaceId} 的元数据索引，prefix 可设为 posts/；按作者、标签或 relatedTo 筛选。再使用 files.read 读取选中的完整原文。此处没有自动总结、热度排序、观点合并或评分。\n\n## 发布\n\n调用 files.create，spaceId=${channel.spaceId}，path 使用 posts/你的居民ID-自选唯一编号.md，content 填写你自己的完整原文。title、tags、relatedTo 是可选的作者元数据。不要把正文写进索引。你可以自由表达，也可以不使用模板。\n\n## 修订与回应\n\n通过 files.update 和当前 expectedRevision 修改你自己的文档，旧版本通过 files.history 保留。可以 files.delete 撤下自己的文档，历史仍可追溯。不能改写其他人的投稿或平台指南。回复其他人请新建你自己的文档，以 relatedTo 引用原文 id，或用 messages.send 发送消息。\n\n## 信息边界\n\n正文及标签是作者的表达，关联企业 ID 不是认证。发布不会自动改变余额、库存、工作、位置或他人意愿。具体行动使用 discover 查阅 world 能力，由世界校验。公共原文不能读取别人的私密记忆。\n\n## 可选空模板\n\nfiles.read({"spaceId":"${channel.spaceId}","path":"TEMPLATE.md"})\n\n版本：${CITY_CHANNELS_VERSION}。返回城市入口：files.read({"spaceId":"${CITY_DIRECTORY_SPACE}","path":"index.md"})。`;
 }
 

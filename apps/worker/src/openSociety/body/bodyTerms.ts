@@ -495,7 +495,6 @@ export function bindLegTerms(
   }
 }
 
-
 const fail = (reason: BodyStopReason, facts: Readonly<Record<string, unknown>>): BodyRefusal => ({
   ok: false,
   reason,
@@ -856,4 +855,3 @@ export function checkLegTerms(
     }
   }
 }
-

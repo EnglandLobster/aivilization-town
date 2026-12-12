@@ -352,9 +352,7 @@ export function applyW3PropertyEvent(
       const next = writeW3PropertyProjection(projection, {
         ...state,
         property: ((next) =>
-          p.enforcement?.foreclosure === true
-            ? { ...next, lastPrice: registry.lastPrice }
-            : next)(
+          p.enforcement?.foreclosure === true ? { ...next, lastPrice: registry.lastPrice } : next)(
           withTransferredProperty(registry, p.record, {
             price: p.transfer.price,
             at: p.transfer.at,

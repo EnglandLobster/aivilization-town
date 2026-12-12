@@ -496,7 +496,6 @@ async function runTown(
 const groupOf = (operation: TreeOperation) =>
   TOWN_TREE.flatMap((area) => area.groups).find((group) => group.operations.includes(operation))!;
 
-
 async function runCapability(
   definition: OpenToolDefinition,
   given: Record<string, unknown>,

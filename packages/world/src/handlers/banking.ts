@@ -60,10 +60,7 @@ import {
 import type { WorldProjection } from '../projection';
 import { cowSet } from '../projectionDraft';
 import { charterProjectionOf } from '../gApplier';
-import type {
-  BankInterestLine,
-  BankLoanOfferedPayload,
-} from '../w4BankingEvents';
+import type { BankInterestLine, BankLoanOfferedPayload } from '../w4BankingEvents';
 import {
   eventBuilder,
   knownParty,

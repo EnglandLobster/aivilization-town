@@ -18,8 +18,7 @@
 import type { CharterKernel } from '@aivilization/authority';
 import type { PartnershipTerms } from '@aivilization/enterprise';
 import type { LowCashReminderPolicy } from '@aivilization/enterprise';
-import {
-} from '@aivilization/credit';
+import {} from '@aivilization/credit';
 import {
   apprenticeshipKey,
   heldTierV2,

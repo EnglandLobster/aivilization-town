@@ -17,7 +17,11 @@ import {
   COUNTY_V2_UTILITY,
   COUNTY_V2_WASTE,
 } from './premises';
-import { COUNTY_V2_DAILY_WAGE_ANCHORS, COUNTY_V2_OCCUPATIONS, COUNTY_V2_SECTOR_TAX } from './society';
+import {
+  COUNTY_V2_DAILY_WAGE_ANCHORS,
+  COUNTY_V2_OCCUPATIONS,
+  COUNTY_V2_SECTOR_TAX,
+} from './society';
 import type { CountyV2Opening } from './types';
 
 function firstAdult(opening: CountyV2Opening, predicate?: (id: string) => boolean): string {

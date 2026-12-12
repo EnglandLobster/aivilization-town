@@ -106,18 +106,37 @@ function writtenLeg(
   if (raw.kind === 'habit') {
     if (!isRecord(raw.habit) || typeof raw.habit.kind !== 'string')
       throw new ToolRefusal(`${at}:a-habit-leg-names-the-habit`, {
-        example: { kind: 'commute-work', occupationName: '帮厨', placeId: 'noodle-shop', leaveAt: '08:00', workUntil: '14:00' },
+        example: {
+          kind: 'commute-work',
+          occupationName: '帮厨',
+          placeId: 'noodle-shop',
+          leaveAt: '08:00',
+          workUntil: '14:00',
+        },
       });
-    const summary = typeof raw.text === 'string' && raw.text.trim() !== '' ? raw.text.trim() : `习惯 ${raw.habit.kind}`;
+    const summary =
+      typeof raw.text === 'string' && raw.text.trim() !== ''
+        ? raw.text.trim()
+        : `习惯 ${raw.habit.kind}`;
     return { kind: 'habit', from, to, spec: raw.habit, summary };
   }
   if (raw.kind === 'pledge') {
     if (typeof raw.property === 'string' && raw.property.trim() !== '')
-      return { kind: 'pledge', from, to, asset: { kind: 'property', propertyId: raw.property.trim() } };
+      return {
+        kind: 'pledge',
+        from,
+        to,
+        asset: { kind: 'property', propertyId: raw.property.trim() },
+      };
     const quantity = readQuantity(raw.quantity);
     if (typeof raw.commodity !== 'string' || quantity === undefined)
       throw new ToolRefusal(`${at}:a-pledge-names-goods-or-a-property`);
-    return { kind: 'pledge', from, to, asset: { kind: 'goods', commodity: raw.commodity, quantity } };
+    return {
+      kind: 'pledge',
+      from,
+      to,
+      asset: { kind: 'goods', commodity: raw.commodity, quantity },
+    };
   }
   throw new ToolRefusal(`${at}:kind-is-pay-deliver-deed-or-pledge`);
 }
@@ -402,7 +421,10 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
           requestId,
           before: { agreementEvents: e.events },
         });
-        return { data: { ref, act, security: e.security.id, taken: enforced.taken }, effects: enforced.effects };
+        return {
+          data: { ref, act, security: e.security.id, taken: enforced.taken },
+          effects: enforced.effects,
+        };
       }
       const d = decided(
         creditorActs({
@@ -443,7 +465,8 @@ function executeAgreementCall(input: AgreementToolInput): ToolExecution {
         : [];
       let subject: CaseSubject;
       if (against !== undefined) {
-        if (state.world.agents[against] === undefined) throw new ToolRefusal('case:unknown-respondent');
+        if (state.world.agents[against] === undefined)
+          throw new ToolRefusal('case:unknown-respondent');
         subject = { kind: 'wrong', respondentId: against, refs: cite.map((c) => c.trim()) };
       } else {
         const ref = str(args, 'ref');

@@ -444,14 +444,7 @@ export function validateBodyIntent(
   let boundPlannedLocationId: string | undefined =
     state.world.agents[actorId]?.locationId ?? undefined;
   const bound = legs.map((leg) => {
-    const terms = bindLegTerms(
-      state,
-      actorId,
-      leg,
-      now,
-      dayLengthMs,
-      boundPlannedLocationId,
-    );
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, boundPlannedLocationId);
     const next = nextPlanned(leg);
     if (next !== undefined) boundPlannedLocationId = next;
     return terms.ok ? terms.terms : null;

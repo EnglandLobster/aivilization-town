@@ -210,7 +210,10 @@ const workplace: AffordanceProvider = {
     const agent = c.state.world.agents[c.actorId];
     if (agent === undefined || agent.job === null) return [];
     const employer = Object.values(c.state.world.enterprises)
-      .filter((e) => e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(c.actorId))
+      .filter(
+        (e) =>
+          e.status === 'active' && (e.employeeAgentIds as readonly string[]).includes(c.actorId),
+      )
       .sort((a, b) => a.enterpriseId.localeCompare(b.enterpriseId, 'en'))[0];
     const placeId = employer === undefined ? undefined : enterprisePlace(c, employer.enterpriseId);
     if (placeId === undefined || placeId === placeOf(c)) return [];
@@ -286,8 +289,11 @@ const government: AffordanceProvider = {
       if (authority === undefined) return [];
       const now = c.state.world.clock.now;
       const out: Affordance[] = [];
-      for (const p of Object.values(authority.proposals).sort((a, b) => a.createdAt - b.createdAt)) {
-        if (p.status !== 'voting' || p.closesAt <= now || p.votes[c.actorId] !== undefined) continue;
+      for (const p of Object.values(authority.proposals).sort(
+        (a, b) => a.createdAt - b.createdAt,
+      )) {
+        if (p.status !== 'voting' || p.closesAt <= now || p.votes[c.actorId] !== undefined)
+          continue;
         for (const choice of ['yes', 'no'] as const)
           out.push({
             identity: ['vote', p.id, choice],
@@ -342,7 +348,8 @@ const outside: AffordanceProvider = {
         if (seen.has(pool.commodity) || !(getSpotPrice(pool) > 0)) continue;
         seen.add(pool.commodity);
         const spot = getSpotPrice(pool);
-        const q = trader === undefined ? { ask: spot, bid: spot } : outsideQuote(pool, trader.policy);
+        const q =
+          trader === undefined ? { ask: spot, bid: spot } : outsideQuote(pool, trader.policy);
         const ask = centsOfYuan(q.ask);
         const bid = centsOfYuan(q.bid);
         out.push({
@@ -409,7 +416,11 @@ const organisation: AffordanceProvider = {
           needs: 'amount',
           call: ({ amountCents }) => ({
             name: 'world.post_job',
-            arguments: { enterpriseId: e.enterpriseId, wageOffer: amountCents / 100, openSlots: slots },
+            arguments: {
+              enterpriseId: e.enterpriseId,
+              wageOffer: amountCents / 100,
+              openSlots: slots,
+            },
           }),
         });
       }

@@ -61,7 +61,8 @@ function settle(
   for (const g of goods) {
     const from = agents[g.from];
     const to = agents[g.to];
-    if (from === undefined || to === undefined || g.from === g.to) return 'settlement-goods-parties';
+    if (from === undefined || to === undefined || g.from === g.to)
+      return 'settlement-goods-parties';
     if (!(Number.isFinite(g.quantity) && g.quantity > 0)) return 'settlement-goods-quantity';
     const held = from.inventory[g.commodity] ?? 0;
     if (held + 1e-9 < g.quantity) return 'settlement-goods-not-held';

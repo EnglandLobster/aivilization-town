@@ -72,16 +72,19 @@ describe('gen2 app menus', { timeout: 120_000 }, () => {
       expect(world().enterprises[firm.enterpriseId]!.employeeAgentIds).toContain(seeker);
 
       // The outside market: a buy at the posted price moves goods in and money out.
-      const outside = (ok(seeker, 'affordances.look', { app: '外地', more: true }) as {
-        menu: string[];
-      }).menu;
+      const outside = (
+        ok(seeker, 'affordances.look', { app: '外地', more: true }) as {
+          menu: string[];
+        }
+      ).menu;
       expect(outside.length).toBeGreaterThan(0);
 
       // No app offers an in-person act.
       for (const app of GEN2_APPS) {
         const menu = (ok(seeker, 'affordances.look', { app, more: true }) as { menu: string[] })
           .menu;
-        for (const line of menu) expect(line).not.toMatch(/^\[h[0-9a-z]+\] (在家睡觉|上班做|在这里学习|吃自己的)/u);
+        for (const line of menu)
+          expect(line).not.toMatch(/^\[h[0-9a-z]+\] (在家睡觉|上班做|在这里学习|吃自己的)/u);
       }
 
       // A shift: the manager proposes it, the employee accepts, and it is their own habit.

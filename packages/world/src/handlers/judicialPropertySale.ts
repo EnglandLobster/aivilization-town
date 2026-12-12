@@ -178,8 +178,18 @@ export function handlePropertySecurityForeclosure(input: {
         at: input.at,
       },
       record: enforced.value,
-      transaction: { transactionId: `${input.transferId}:title`, reason: 'foreclosure', entries: [] },
-      enforcement: { lienId: input.lienId, toLender: 0, toOwner: 0, shortfall: 0, foreclosure: true },
+      transaction: {
+        transactionId: `${input.transferId}:title`,
+        reason: 'foreclosure',
+        entries: [],
+      },
+      enforcement: {
+        lienId: input.lienId,
+        toLender: 0,
+        toOwner: 0,
+        shortfall: 0,
+        foreclosure: true,
+      },
     },
   };
 }

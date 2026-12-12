@@ -69,10 +69,7 @@ import { aggregateLossFor, priorClaimsFor } from './insurance/book';
 import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
-import {
-  custodyEnabled,
-  meteredDepositCustody,
-} from './institutions/w2bCustody';
+import { custodyEnabled, meteredDepositCustody } from './institutions/w2bCustody';
 import type { OpenSocietyEffects } from './types';
 
 const DAY_MS = 86_400_000;

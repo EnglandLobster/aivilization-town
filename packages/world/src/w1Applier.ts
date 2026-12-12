@@ -22,7 +22,11 @@
  * Every resident/enterprise table write goes through `cowSet`: a payload spread here would break
  * the commit draft's table identity and roll an earlier event's debit back (RFC W1 D15).
  */
-import { calculateCirculatingMoneyDelta, type AccountingTransaction, type EconomicAccountSector } from '@aivilization/economy';
+import {
+  calculateCirculatingMoneyDelta,
+  type AccountingTransaction,
+  type EconomicAccountSector,
+} from '@aivilization/economy';
 import type { WorldProjection, W1DiningReservation } from './projection';
 import { cowSet } from './projectionDraft';
 import { applyDefinitionTransferPosted } from './handlers/definitionTransfers';

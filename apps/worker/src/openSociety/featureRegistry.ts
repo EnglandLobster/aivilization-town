@@ -15,7 +15,7 @@ import { W1_FEATURE_REGISTRY, type W1FeatureRegistration } from './w1FeatureRegi
 /** One row in the wave-agnostic registry. */
 export type FeatureRegistration = {
   readonly key: string;
-  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab' | 'w5';
+  readonly wave: 'w1' | 'w2a' | 'w2b' | 'w3' | 'w4' | 'social-lab' | 'w5' | 'g2';
   readonly policyVersion: string;
   readonly manifestParameter: string;
   readonly projectionReducers: readonly string[];
@@ -590,6 +590,43 @@ export const SOCIAL_LAB_FEATURE_REGISTRY = [
   },
 ] as const satisfies readonly FeatureRegistration[];
 
+/**
+ * The generation-2 keys (owner decision 2026-12-12). A town enables them only at founding, from its
+ * definition's `gen2` clauses (`g2FeatureSelection.ts`); the definition is the one switch, so a
+ * generation-2 town carries the generation's contracts together.
+ */
+export const G2_FEATURE_KEYS = [
+  'agreements-v1',
+  'affordance-menu-v1',
+  'habit-v2',
+  'human-units-v1',
+] as const;
+export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
+
+const g2 = (
+  key: G2FeatureKey,
+  manifestParameter: string,
+  dependsOn: readonly string[],
+  projectionReducers: readonly string[] = [],
+): FeatureRegistration => ({
+  key,
+  wave: 'g2',
+  policyVersion: key,
+  manifestParameter,
+  projectionReducers,
+  skillPages: [],
+  dependsOn,
+  enabledByDefault: false,
+});
+
+/** Every generation-2 row, all off until a `gen2` definition founds a town. */
+export const G2_FEATURE_REGISTRY = [
+  g2('agreements-v1', 'gen2.agreements', [], ['agreements']),
+  g2('affordance-menu-v1', 'gen2.affordances', ['human-units-v1']),
+  g2('habit-v2', 'gen2.habits', ['human-units-v1']),
+  g2('human-units-v1', 'gen2.units', []),
+] as const satisfies readonly FeatureRegistration[];
+
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */
 const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] = W1_FEATURE_REGISTRY.map(
   (feature: W1FeatureRegistration) => ({
@@ -605,7 +642,7 @@ const GENERALIZED_W1_FEATURE_REGISTRY: readonly FeatureRegistration[] = W1_FEATU
   }),
 );
 
-/** Every feature row, W1 first, then W2a, W2b, W3, W4, social-lab and W5. The order is stable. */
+/** Every feature row, W1 first, then W2a, W2b, W3, W4, social-lab, W5 and g2. The order is stable. */
 export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...GENERALIZED_W1_FEATURE_REGISTRY,
   ...W2A_FEATURE_REGISTRY,
@@ -614,6 +651,7 @@ export const FEATURE_REGISTRY: readonly FeatureRegistration[] = [
   ...W4_FEATURE_REGISTRY,
   ...SOCIAL_LAB_FEATURE_REGISTRY,
   ...W5_FEATURE_REGISTRY,
+  ...G2_FEATURE_REGISTRY,
 ];
 
 /** One row by key; a missing key is a programming error. */

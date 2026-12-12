@@ -1,0 +1,218 @@
+/**
+ * The Agreement / Obligation / Case language (`agreements-v1`, owner decision 2026-12-12).
+ *
+ * An agreement is one party's offer to another, in words (`text`, kept verbatim: it is the fact of
+ * what was offered) plus legs from a closed set. The counterparty accepts, declines or counters.
+ * On acceptance the immediate legs settle atomically (the worker's settlement port runs them as
+ * the town's ordinary commands, so money and goods stay conserved) and every leg that falls due
+ * later becomes an obligation. An obligation can be met, defaulted, forgiven, extended or assigned;
+ * a default is a fact. A case puts an obligation or an agreement before a resident judge (the
+ * town's judge, or the arbitrator both parties named), who picks remedies from a closed list that
+ * the engine carries out.
+ *
+ * Amounts are integer cents inside this context; the resident boundary reads and writes yuan.
+ * Nothing here reads a clock, draws randomness or touches balances: callers pass `at` and ports.
+ */
+
+/** One leg of an agreement: what one party owes the other. */
+export type AgreementLeg =
+  | {
+      readonly kind: 'pay';
+      readonly from: string;
+      readonly to: string;
+      readonly amountCents: number;
+      /** Absent: settles on acceptance. Present: an obligation due then. */
+      readonly due?: number;
+    }
+  | {
+      readonly kind: 'deliver';
+      readonly from: string;
+      readonly to: string;
+      readonly commodity: string;
+      readonly quantity: number;
+      readonly due?: number;
+    }
+  | {
+      /** A promised act in words; whether it happened is the creditor's word or a judge's finding. */
+      readonly kind: 'deed';
+      readonly from: string;
+      readonly to: string;
+      readonly text: string;
+      readonly due: number;
+    }
+  | {
+      /**
+       * An institution's own two-party act (a lease, a land grant, a licence …), performed on
+       * acceptance by the institution's handler with the proposer's arguments. The counterparty's
+       * acceptance of this agreement is their consent to exactly these arguments.
+       */
+      readonly kind: 'act';
+      readonly by: string;
+      readonly operation: string;
+      readonly payload: Readonly<Record<string, unknown>>;
+      readonly summary: string;
+    };
+
+export type AgreementStatus =
+  | 'open'
+  | 'accepted'
+  | 'declined'
+  | 'countered'
+  | 'withdrawn'
+  | 'expired';
+
+export type Agreement = {
+  readonly id: string;
+  readonly proposerId: string;
+  readonly counterpartyId: string;
+  /** The words of the offer, verbatim. */
+  readonly text: string;
+  readonly templateId?: string;
+  readonly legs: readonly AgreementLeg[];
+  /** Named by the proposer; accepting the agreement accepts them as the judge of its disputes. */
+  readonly arbitratorId?: string;
+  /** The agreement this one counters. */
+  readonly counterOf?: string;
+  readonly status: AgreementStatus;
+  readonly proposedAt: number;
+  readonly expiresAt: number;
+  readonly decidedAt?: number;
+  /** A counter-offer that answered this one. */
+  readonly counteredBy?: string;
+};
+
+export type ObligationContent =
+  | { readonly kind: 'money'; readonly amountCents: number }
+  | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
+  | { readonly kind: 'deed'; readonly text: string };
+
+export type ObligationStatus = 'open' | 'fulfilled' | 'defaulted' | 'forgiven' | 'discharged';
+
+export type Obligation = {
+  readonly id: string;
+  /** The agreement it came from, or the case whose ruling set it. */
+  readonly source: { readonly kind: 'agreement' | 'case'; readonly id: string };
+  readonly debtorId: string;
+  readonly creditorId: string;
+  readonly content: ObligationContent;
+  readonly dueAt: number;
+  /** After this, an unmet money or goods obligation is recorded as defaulted. */
+  readonly graceUntil: number;
+  readonly status: ObligationStatus;
+  readonly createdAt: number;
+  /** When it was met, defaulted, forgiven or discharged. */
+  readonly closedAt?: number;
+  /** A default stays a fact even when the debt is met later. */
+  readonly defaultedAt?: number;
+  /** Earlier creditors, oldest first (an assignment moves the claim, not the debt). */
+  readonly assignedFrom?: readonly string[];
+};
+
+export type CaseRemedy =
+  /** From one party to the other, up to what the payer holds; the rest becomes a judgment debt. */
+  | {
+      readonly kind: 'transfer';
+      readonly from: string;
+      readonly to: string;
+      readonly amountCents: number;
+    }
+  /** From one party to the public treasury, up to what they hold. */
+  | { readonly kind: 'fine'; readonly from: string; readonly amountCents: number }
+  | {
+      readonly kind: 'judgment-obligation';
+      readonly debtorId: string;
+      readonly creditorId: string;
+      readonly amountCents: number;
+      readonly dueAt: number;
+    }
+  /** Releases an open or defaulted obligation of the case's subject. */
+  | { readonly kind: 'discharge'; readonly obligationId: string }
+  | { readonly kind: 'dismiss' };
+
+export type CaseSubject = { readonly kind: 'agreement' | 'obligation'; readonly id: string };
+
+export type Case = {
+  readonly id: string;
+  readonly filerId: string;
+  readonly respondentId: string;
+  readonly subject: CaseSubject;
+  readonly claim: string;
+  readonly answer?: string;
+  /** The arbitrator the agreement named, else the judge in office when the case was filed. */
+  readonly judgeId: string;
+  readonly judgeKind: 'arbitrator' | 'court';
+  readonly status: 'open' | 'ruled' | 'withdrawn';
+  readonly filedAt: number;
+  readonly ruling?: {
+    readonly text: string;
+    readonly remedies: readonly CaseRemedy[];
+    readonly at: number;
+  };
+};
+
+export type AgreementChange =
+  | 'proposed'
+  | 'accepted'
+  | 'declined'
+  | 'countered'
+  | 'withdrawn'
+  | 'expired';
+export type ObligationChange =
+  | 'created'
+  | 'fulfilled'
+  | 'defaulted'
+  | 'forgiven'
+  | 'extended'
+  | 'assigned'
+  | 'discharged';
+export type CaseChange = 'filed' | 'answered' | 'ruled' | 'withdrawn';
+
+/** Each event carries the whole record after the change. */
+export type AgreementEvent =
+  | {
+      readonly type: 'AgreementChanged';
+      readonly change: AgreementChange;
+      readonly agreement: Agreement;
+    }
+  | {
+      readonly type: 'ObligationChanged';
+      readonly change: ObligationChange;
+      readonly obligation: Obligation;
+      /** fulfilled: who met it (`auto` is the agreed settlement at the due time). */
+      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge';
+    }
+  | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case };
+
+export type AgreementsState = {
+  readonly agreements: Readonly<Record<string, Agreement>>;
+  readonly obligations: Readonly<Record<string, Obligation>>;
+  readonly cases: Readonly<Record<string, Case>>;
+  /** IDs still open, in the order they opened: what a time step or a brief has to look at. */
+  readonly openAgreements: readonly string[];
+  readonly openObligations: readonly string[];
+  readonly openCases: readonly string[];
+};
+
+export const EMPTY_AGREEMENTS_STATE: AgreementsState = {
+  agreements: {},
+  obligations: {},
+  cases: {},
+  openAgreements: [],
+  openObligations: [],
+  openCases: [],
+};
+
+/** The definition's numbers this context reads (`gen2.agreements`), in engine units. */
+export type AgreementRules = {
+  readonly maxOpenProposals: number;
+  readonly defaultProposalMs: number;
+  readonly maxProposalMs: number;
+  readonly graceMs: number;
+  readonly remedies: readonly CaseRemedy['kind'][];
+};
+
+/** The parties an agreement binds. */
+export const agreementParties = (agreement: Agreement): readonly [string, string] => [
+  agreement.proposerId,
+  agreement.counterpartyId,
+];

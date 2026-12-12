@@ -7,6 +7,7 @@ import {
 } from '@aivilization/content/countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
 import { countyTownV3DefinitionFor } from '@aivilization/content/countyTown2024V3';
+import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
 import {
   METRO_V4_CANONICAL_SIZE,
   METRO_V4_DEFAULT_SEED,
@@ -61,6 +62,13 @@ export const COUNTY_V3_PROFILE = 'county-v3';
  * Existing profiles are untouched.
  */
 export const METRO_V4_PROFILE = 'metro-v4';
+/**
+ * `county-town-2024-g2` as a profile: the first generation-2 town (owner decision 2026-12-12). The
+ * county-v3 founding with the definition's `gen2` part, so the town founds with agreements,
+ * affordance menus, habits and human units on. Founding defaults are those of county-v3 (life,
+ * vitality, reply wake, appointments, social need; `apps/residents/src/operator/founding.ts`).
+ */
+export const COUNTY_G2_PROFILE = 'county-g2';
 const PROFILES = [
   TOWN_PROFILE,
   TOWN_INTERDEPENDENT_PROFILE,
@@ -69,6 +77,7 @@ const PROFILES = [
   COUNTY_V2B_PROFILE,
   COUNTY_V3_PROFILE,
   METRO_V4_PROFILE,
+  COUNTY_G2_PROFILE,
 ] as const;
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
@@ -423,13 +432,16 @@ export function createTownManifest(
           })
         : profile === COUNTY_V3_PROFILE
           ? countyTownV3DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
-          : profile === METRO_V4_PROFILE && isMetroV4Size(metroSize)
-            ? metroTownV4DefinitionFor(metroSize, seed.seed ?? METRO_V4_DEFAULT_SEED)
-            : undefined;
+          : profile === COUNTY_G2_PROFILE
+            ? countyTownG2DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
+            : profile === METRO_V4_PROFILE && isMetroV4Size(metroSize)
+              ? metroTownV4DefinitionFor(metroSize, seed.seed ?? METRO_V4_DEFAULT_SEED)
+              : undefined;
   const county =
     profile === COUNTY_V2_PROFILE ||
     profile === COUNTY_V2B_PROFILE ||
     profile === COUNTY_V3_PROFILE ||
+    profile === COUNTY_G2_PROFILE ||
     profile === METRO_V4_PROFILE;
   const manifest = createOpenSocietyManifest({
     ...seed,

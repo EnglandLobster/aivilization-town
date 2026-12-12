@@ -76,6 +76,7 @@ import { enabledW3FeaturesOfDefinition } from './w3FeatureSelection';
 import { foundW3CityWorldSlices } from './city/founding';
 import { enabledW4FeaturesOfDefinition } from './w4FeatureSelection';
 import { enabledW5FeaturesOf, foundCivWorldSlices } from './w5FeatureSelection';
+import { enabledG2FeaturesOf } from './g2FeatureSelection';
 import { foundW4WorldSlices } from './w4Founding';
 import { brainTierPolicyOf } from './brainTier/policy';
 import { scaleEnginePolicyOf } from './scaleEngine/policy';
@@ -1364,6 +1365,9 @@ export function createOpenSocietyManifest(input: {
       : { enabledW3Features: enabledW3FeaturesOfDefinition(definition) }),
     ...(enabledW4Features.length === 0 ? {} : { enabledW4Features }),
     ...(enabledW5Features.length === 0 ? {} : { enabledW5Features }),
+    ...(enabledG2FeaturesOf(definition).length === 0
+      ? {}
+      : { enabledG2Features: enabledG2FeaturesOf(definition) }),
     ...(scaleEnginePolicy === undefined ? {} : { scaleEnginePolicy }),
     ...(input.journalGroupCommit === true
       ? { journalPolicy: { version: JOURNAL_GROUP_COMMIT_VERSION } }

@@ -83,7 +83,7 @@ import type { BalanceOfPaymentsPolicy } from './boundary/policy';
 import type { OpenSocietyW2bState } from './w2bStateAppliers';
 import type { W2bEnabledFeature } from './w2bFeatureSelection';
 import type { OpenSocietyW3State } from './w3StateAppliers';
-import type { W3FeatureKey, W4FeatureKey, W5FeatureKey } from './featureRegistry';
+import type { G2FeatureKey, W3FeatureKey, W4FeatureKey, W5FeatureKey } from './featureRegistry';
 import type { ScaleEnginePolicy } from './scaleEngine/policy';
 
 export const OPEN_SOCIETY_SCHEMA_VERSION = 'open-society-v1';
@@ -154,6 +154,11 @@ export type OpenSocietyManifest = {
    * Present only when at least one is on; absent keeps every earlier manifest byte identical.
    */
   readonly enabledW5Features?: readonly W5FeatureKey[];
+  /**
+   * The generation-2 features this town founded with, from its definition's `gen2` clauses.
+   * Present only when at least one is on; absent keeps every generation-1 manifest byte identical.
+   */
+  readonly enabledG2Features?: readonly G2FeatureKey[];
   /**
    * `scale-engine-v2` (W4 block Ⅲ): the engine optimisations this town runs. Absent (every town,
    * Wave 0 included) runs the W2a S2 engine; present or absent, logs and snapshots are identical.

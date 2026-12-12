@@ -238,6 +238,7 @@ export * from './w4Metro';
 // only to their own barrel (`interTownTrade.ts`, `interTownMigration.ts`); this index does not change
 // during W5.
 export * from './civTerms';
+export * from './gen2Terms';
 export * from './interTownEvents';
 export * from './civilizationDefinition';
 export * from './civPresence';

@@ -1,0 +1,69 @@
+/**
+ * Generation-2 seam pins (owner decision 2026-12-12): the `gen2` definition part, its registry rows
+ * and the founding of `county-town-2024-g2`. Generation-1 definitions found exactly as before.
+ */
+import { describe, expect, test } from 'vitest';
+import { assertTownDefinition, type TownDefinition } from '@aivilization/world';
+import { COUNTY_TOWN_2024_V3_DEFINITION } from '@aivilization/content/countyTown2024V3';
+import {
+  COUNTY_TOWN_2024_G2_DEFINITION,
+  GEN2_CLAUSES,
+} from '@aivilization/content/countyTown2024G2';
+import { assertFeatureRegistry, G2_FEATURE_KEYS, G2_FEATURE_REGISTRY } from './featureRegistry';
+import { enabledG2FeaturesOf } from './g2FeatureSelection';
+import { createTownManifest } from './runProfile';
+
+describe('generation-2 seam', () => {
+  test('four g2 rows, off by default, keyed by their gen2 clause', () => {
+    expect(G2_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...G2_FEATURE_KEYS]);
+    expect(G2_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
+    expect(G2_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('gen2.'))).toBe(
+      true,
+    );
+    expect(() => assertFeatureRegistry()).not.toThrow();
+  });
+
+  test('county-town-2024-g2 is v3 plus the gen2 part, and only it enables g2 keys', () => {
+    const g2 = COUNTY_TOWN_2024_G2_DEFINITION;
+    expect(() => assertTownDefinition(g2)).not.toThrow();
+    expect(g2.id).toBe('county-town-2024-g2');
+    expect({ ...g2, id: 'v3', gen2: undefined }).toEqual({
+      ...COUNTY_TOWN_2024_V3_DEFINITION,
+      id: 'v3',
+      gen2: undefined,
+    });
+    expect(g2.gen2).toEqual(GEN2_CLAUSES);
+    expect(enabledG2FeaturesOf(g2)).toEqual([...G2_FEATURE_KEYS]);
+    expect(enabledG2FeaturesOf(COUNTY_TOWN_2024_V3_DEFINITION)).toEqual([]);
+  });
+
+  test('a bad gen2 clause fails the definition with its clause named', () => {
+    const bad = (gen2: unknown) => ({ ...COUNTY_TOWN_2024_G2_DEFINITION, gen2 }) as TownDefinition;
+    expect(() => assertTownDefinition(bad({ ...GEN2_CLAUSES, version: 'gen3' }))).toThrow(
+      /gen2:version/u,
+    );
+    expect(() => assertTownDefinition(bad({ ...GEN2_CLAUSES, extra: {} }))).toThrow(
+      /gen2:unknown-clause:extra/u,
+    );
+    expect(() => assertTownDefinition(bad({ ...GEN2_CLAUSES, units: undefined }))).toThrow(
+      /gen2:habits:needs-units/u,
+    );
+    const template = GEN2_CLAUSES.agreements!.templates[0]!;
+    const broken = {
+      ...GEN2_CLAUSES,
+      agreements: {
+        ...GEN2_CLAUSES.agreements!,
+        templates: [{ ...template, legs: [{ kind: 'pay', from: 'proposer', amount: '$nope' }] }],
+      },
+    };
+    expect(() => assertTownDefinition(bad(broken))).toThrow(/unknown-parameter:amount:\$nope/u);
+  });
+
+  test('the county-g2 profile founds with every g2 key; county-v3 records none', () => {
+    const g2 = createTownManifest({ profile: 'county-g2', count: 150 });
+    expect(g2.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
+    expect(g2.townDefinition?.id).toBe('county-town-2024-g2');
+    const v3 = createTownManifest({ profile: 'county-v3', count: 150 });
+    expect('enabledG2Features' in v3).toBe(false);
+  });
+});

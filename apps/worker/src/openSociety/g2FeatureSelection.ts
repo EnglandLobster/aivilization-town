@@ -1,0 +1,29 @@
+/**
+ * Generation-2 feature selection (owner decision 2026-12-12). A town enables a g2 key only at
+ * founding, from its definition's `gen2` clauses; the keys are written to `enabledG2Features` only
+ * when at least one is on, and an existing town is never upgraded. A generation-1 definition (no
+ * `gen2`) keeps its manifest bytes and tool table.
+ */
+import type { TownDefinition } from '@aivilization/world';
+import { G2_FEATURE_KEYS, type G2FeatureKey } from './featureRegistry';
+import type { OpenSocietyManifest } from './types';
+
+/** The keys a definition's `gen2` clauses enable, in registry order. */
+export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G2FeatureKey[] {
+  const gen2 = definition.gen2;
+  if (gen2 === undefined) return [];
+  const on = new Set<G2FeatureKey>();
+  if (gen2.agreements !== undefined) on.add('agreements-v1');
+  if (gen2.affordances !== undefined) on.add('affordance-menu-v1');
+  if (gen2.habits !== undefined) on.add('habit-v2');
+  if (gen2.units !== undefined) on.add('human-units-v1');
+  return G2_FEATURE_KEYS.filter((key) => on.has(key));
+}
+
+/** Whether a town founded with this generation-2 key. */
+export function g2Enabled(
+  manifest: Pick<OpenSocietyManifest, 'enabledG2Features'>,
+  key: G2FeatureKey,
+): boolean {
+  return manifest.enabledG2Features?.includes(key) === true;
+}

@@ -71,6 +71,7 @@ import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from '.
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
+import { assertGen2Terms, type Gen2Terms } from './gen2Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -135,6 +136,12 @@ export type TownDefinition = {
    * from every earlier definition; each block and clause is optional too.
    */
   readonly civ?: CivTownTerms;
+  /**
+   * The generation-2 clauses (`gen2Terms.ts`, owner decision 2026-12-12): agreements, affordance
+   * menus, habits, human units and the scheduler's terms. Optional and absent from every
+   * generation-1 definition, which serializes byte for byte as before.
+   */
+  readonly gen2?: Gen2Terms;
   /**
    * The name residents read money in (`元`), shown beside amounts; amounts stay unit-free numbers.
    * Absent (v0 and every definition before it): money is shown without a unit, as before. Goods
@@ -249,6 +256,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
     part('civ', () => assertCivTownTerms(civ));
     const crossPart = civCrossPartFailures(civ);
     if (crossPart.length > 0) fail(`civ:${crossPart[0]!}`);
+  }
+  if (definition.gen2 !== undefined) {
+    const gen2 = definition.gen2;
+    part('gen2', () => assertGen2Terms(gen2));
+    if (gen2.units !== undefined && definition.currencyUnit === undefined)
+      fail('gen2:units-needs-currency-unit');
   }
 
   const goods = new Set(definition.economy.goods.goods.map((good) => good.name));

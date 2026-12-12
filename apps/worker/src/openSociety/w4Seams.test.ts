@@ -148,7 +148,7 @@ describe('W4 registry (S7, R5)', () => {
     expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('w4.'))).toBe(true);
     // W5 Wave 0 appends its 7 rows after these (pinned in `w5Seams.test.ts`): 82 + 7.
-    expect(FEATURE_REGISTRY).toHaveLength(89);
+    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(89);
     const perWave = (wave: string) => FEATURE_REGISTRY.filter((row) => row.wave === wave).length;
     expect(['w1', 'w2a', 'w2b', 'w3', 'w4', 'social-lab'].map((wave) => perWave(wave))).toEqual([
       10, 18, 19, 20, 12, 3,

@@ -129,6 +129,7 @@ describe('workspace packages', () => {
       './countyTown2024V2',
       './countyTown2024V2b',
       './countyTown2024V3',
+      './countyTown2024G2',
       './metro2024V4',
       './civilization2024V5',
     ],

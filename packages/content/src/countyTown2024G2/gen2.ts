@@ -1,0 +1,130 @@
+/**
+ * The generation-2 clauses (`gen2`, owner decision 2026-12-12) as data: the agreement templates a
+ * resident can start from, the remedies a resident judge may order, the menu bound, the habit
+ * tolerance caps and the human-units port. Every generation-2 definition mounts these (a size
+ * band of `county-town-2024-g2` included); a definition that needs other numbers writes its own.
+ */
+import type { AgreementTemplate, Gen2Terms } from '@aivilization/world';
+
+/** Starting forms; a resident may also write the legs out without one. */
+export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
+  {
+    id: 'loan',
+    label: '借钱',
+    description: '你现在借给对方一笔钱，对方到期还你约定的数目。',
+    example: '借给李四 500 元，第 33 天 18:00 前还 520 元',
+    parameters: [
+      { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
+      { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
+      { name: 'due', label: '还款期限', unit: 'time' },
+    ],
+    legs: [
+      { kind: 'pay', from: 'proposer', amount: '$amount' },
+      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
+    ],
+  },
+  {
+    id: 'sale',
+    label: '买卖（钱货两清）',
+    description: '你交给对方一批货，对方当场付钱。',
+    example: '卖给王五 大米 10 斤，共 32 元',
+    parameters: [
+      { name: 'commodity', label: '货品', unit: 'commodity' },
+      { name: 'quantity', label: '数量', unit: 'quantity' },
+      { name: 'price', label: '总价（元）', unit: 'yuan' },
+    ],
+    legs: [
+      { kind: 'deliver', from: 'proposer', commodity: '$commodity', quantity: '$quantity' },
+      { kind: 'pay', from: 'counterparty', amount: '$price' },
+    ],
+  },
+  {
+    id: 'credit-sale',
+    label: '赊账',
+    description: '你现在交货，对方到期付钱。',
+    example: '赊给王五 面粉 5 斤，第 30 天前付 20 元',
+    parameters: [
+      { name: 'commodity', label: '货品', unit: 'commodity' },
+      { name: 'quantity', label: '数量', unit: 'quantity' },
+      { name: 'price', label: '总价（元）', unit: 'yuan' },
+      { name: 'due', label: '付款期限', unit: 'time' },
+    ],
+    legs: [
+      { kind: 'deliver', from: 'proposer', commodity: '$commodity', quantity: '$quantity' },
+      { kind: 'pay', from: 'counterparty', amount: '$price', due: '$due' },
+    ],
+  },
+  {
+    id: 'hire',
+    label: '雇人干活',
+    description: '对方到期前替你做一件事，你到期付工钱。',
+    example: '请赵六 第 12 天帮忙看店一天，付 150 元',
+    parameters: [
+      { name: 'task', label: '要做的事', unit: 'text' },
+      { name: 'wage', label: '工钱（元）', unit: 'yuan' },
+      { name: 'due', label: '期限', unit: 'time' },
+    ],
+    legs: [
+      { kind: 'deed', from: 'counterparty', text: '$task', due: '$due' },
+      { kind: 'pay', from: 'proposer', amount: '$wage', due: '$due' },
+    ],
+  },
+  {
+    id: 'meet',
+    label: '约见',
+    description: '双方答应在某时某地见面。',
+    example: '约李四 第 5 天 19:00 在老街面馆吃饭',
+    parameters: [
+      { name: 'plan', label: '在哪见、做什么', unit: 'text' },
+      { name: 'at', label: '时间', unit: 'time' },
+    ],
+    legs: [
+      { kind: 'deed', from: 'proposer', text: '$plan', due: '$at' },
+      { kind: 'deed', from: 'counterparty', text: '$plan', due: '$at' },
+    ],
+  },
+  {
+    id: 'promise',
+    label: '承诺',
+    description: '你答应对方到期做到一件事；做不到会留下违约记录。',
+    example: '答应李四 第 8 天前把账本还给他',
+    parameters: [
+      { name: 'what', label: '答应做的事', unit: 'text' },
+      { name: 'due', label: '期限', unit: 'time' },
+    ],
+    legs: [{ kind: 'deed', from: 'proposer', text: '$what', due: '$due' }],
+  },
+  {
+    id: 'iou',
+    label: '欠条',
+    description: '你承认欠对方一笔钱，到期归还。',
+    example: '欠张三 300 元，第 20 天前还清',
+    parameters: [
+      { name: 'amount', label: '金额（元）', unit: 'yuan' },
+      { name: 'due', label: '期限', unit: 'time' },
+    ],
+    legs: [{ kind: 'pay', from: 'proposer', amount: '$amount', due: '$due' }],
+  },
+];
+
+export const GEN2_CLAUSES: Gen2Terms = {
+  version: 'gen2-v1',
+  agreements: {
+    version: 'agreements-v1',
+    maxOpenProposals: 8,
+    defaultProposalHours: 24,
+    maxProposalHours: 24 * 14,
+    defaultGraceHours: 24,
+    filingFee: 20,
+    remedies: ['transfer', 'fine', 'judgment-obligation', 'discharge', 'dismiss'],
+    templates: GEN2_AGREEMENT_TEMPLATES,
+  },
+  affordances: { version: 'affordance-menu-v1', maxItems: 7 },
+  habits: {
+    version: 'habit-v2',
+    maxHabits: 12,
+    maxPriceRisePercent: 50,
+    maxNearbyWalkMinutes: 20,
+  },
+  units: { version: 'human-units-v1' },
+};

@@ -6,6 +6,7 @@ Live specs only. Everything here describes the current code or an open plan; his
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [SOCIETY_ARCHITECTURE](SOCIETY_ARCHITECTURE.md)                                   | The agreed architecture of the society (read first; revisable agreement)          |
 | [SOCIETY_STATUS](SOCIETY_STATUS.md)                                               | Per-facet status: flag, evidence class; updated when a package merges             |
+| [SOCIETY_GEN2](SOCIETY_GEN2.md)                                                   | Generation boundary (tag `society-gen1`), the `gen2` definition part, county-g2   |
 | [OPEN_SOCIETY_DESIGN_PRINCIPLES](OPEN_SOCIETY_DESIGN_PRINCIPLES.md)               | Rules versus freedom: the layering the architecture builds on                     |
 | [TOWN_DEFINITION_REFACTOR](TOWN_DEFINITION_REFACTOR.md)                           | "What this town is" as data: plan, decisions, remaining items                     |
 | [TOWN_SNAPSHOT_2024](TOWN_SNAPSHOT_2024.md), [data/](data/)                       | Design draft and calibration data for a 2024 county-town definition               |

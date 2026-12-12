@@ -1,0 +1,55 @@
+import type { AgreementEvent, AgreementsState } from './model';
+
+const withOpen = (list: readonly string[], id: string, open: boolean): readonly string[] => {
+  const has = list.includes(id);
+  if (open === has) return list;
+  return open ? [...list, id] : list.filter((entry) => entry !== id);
+};
+
+/**
+ * Folds one event. Each event carries the record after its change, so replay needs nothing but the
+ * events: the same log folds to the same state, byte for byte.
+ */
+export function applyAgreementEvent(
+  state: AgreementsState,
+  event: AgreementEvent,
+): AgreementsState {
+  switch (event.type) {
+    case 'AgreementChanged': {
+      const a = event.agreement;
+      return {
+        ...state,
+        agreements: { ...state.agreements, [a.id]: a },
+        openAgreements: withOpen(state.openAgreements, a.id, a.status === 'open'),
+      };
+    }
+    case 'ObligationChanged': {
+      const o = event.obligation;
+      return {
+        ...state,
+        obligations: { ...state.obligations, [o.id]: o },
+        // A defaulted obligation is still owed: it stays open until met, forgiven or discharged.
+        openObligations: withOpen(
+          state.openObligations,
+          o.id,
+          o.status === 'open' || o.status === 'defaulted',
+        ),
+      };
+    }
+    case 'CaseChanged': {
+      const c = event.case;
+      return {
+        ...state,
+        cases: { ...state.cases, [c.id]: c },
+        openCases: withOpen(state.openCases, c.id, c.status === 'open'),
+      };
+    }
+  }
+}
+
+export function applyAgreementEvents(
+  state: AgreementsState,
+  events: readonly AgreementEvent[],
+): AgreementsState {
+  return events.reduce(applyAgreementEvent, state);
+}

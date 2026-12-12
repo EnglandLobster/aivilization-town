@@ -116,7 +116,8 @@ describe('W5 registry (S8, R5)', () => {
       true,
     );
     expect(W5_FEATURE_REGISTRY.some((row) => row.catalogFragment !== undefined)).toBe(false);
-    expect(FEATURE_REGISTRY).toHaveLength(89);
+    // Generation 1 ends here; generation-2 rows are pinned in `g2Seams.test.ts`.
+    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(89);
     const perBlock = (block: string) =>
       W5_FEATURE_KEYS.filter((key) => W5_FEATURE_BLOCKS[key] === block).length;
     expect([perBlock('trade'), perBlock('migration'), perBlock('engine')]).toEqual([3, 2, 2]);

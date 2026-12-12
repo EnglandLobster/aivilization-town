@@ -1,0 +1,604 @@
+/**
+ * Pure decisions of the agreements context. Each returns the events to commit or a stable refusal
+ * reason; none moves money. Settlement of the legs that move money, goods or rights is the
+ * caller's, through the town's ordinary commands, in the same commit as these events.
+ */
+import type {
+  Agreement,
+  AgreementEvent,
+  AgreementLeg,
+  AgreementRules,
+  AgreementsState,
+  Case,
+  CaseRemedy,
+  CaseSubject,
+  Obligation,
+  ObligationContent,
+} from './model';
+
+export type Decision<T = object> =
+  | ({ readonly ok: true; readonly events: readonly AgreementEvent[] } & T)
+  | { readonly ok: false; readonly reason: string };
+
+const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+const cents = (value: number) => Number.isSafeInteger(value) && value > 0;
+const isText = (value: string, max: number) =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+
+export const MAX_AGREEMENT_TEXT = 2000;
+export const MAX_AGREEMENT_LEGS = 8;
+
+/** Why a leg list cannot bind these two parties, or undefined. */
+export function legProblem(
+  legs: readonly AgreementLeg[],
+  proposerId: string,
+  counterpartyId: string,
+  at: number,
+): string | undefined {
+  if (legs.length === 0) return 'agreement:no-legs';
+  if (legs.length > MAX_AGREEMENT_LEGS) return 'agreement:too-many-legs';
+  const parties = new Set([proposerId, counterpartyId]);
+  for (const [index, leg] of legs.entries()) {
+    const at_ = `agreement:leg-${index + 1}`;
+    if (leg.kind === 'act') {
+      if (leg.by !== proposerId) return `${at_}:act-by-proposer-only`;
+      if (!isText(leg.operation, 96) || !isText(leg.summary, 400)) return `${at_}:act-shape`;
+      continue;
+    }
+    if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
+      return `${at_}:parties`;
+    if (leg.due !== undefined && (!Number.isSafeInteger(leg.due) || leg.due <= at))
+      return `${at_}:due-in-the-past`;
+    if (leg.kind === 'pay' && !cents(leg.amountCents)) return `${at_}:amount`;
+    if (leg.kind === 'deliver') {
+      if (!isText(leg.commodity, 96)) return `${at_}:commodity`;
+      if (!(Number.isFinite(leg.quantity) && leg.quantity > 0)) return `${at_}:quantity`;
+    }
+    if (leg.kind === 'deed' && !isText(leg.text, 400)) return `${at_}:text`;
+  }
+  return undefined;
+}
+
+export function proposeAgreement(input: {
+  readonly state: AgreementsState;
+  readonly rules: AgreementRules;
+  readonly id: string;
+  readonly at: number;
+  readonly proposerId: string;
+  readonly counterpartyId: string;
+  readonly text: string;
+  readonly legs: readonly AgreementLeg[];
+  readonly templateId?: string;
+  readonly expiresAt?: number;
+  readonly arbitratorId?: string;
+  readonly counterOf?: string;
+}): Decision<{ readonly agreement: Agreement }> {
+  const { state, rules, at } = input;
+  if (state.agreements[input.id] !== undefined) return refuse('agreement:id-taken');
+  if (input.counterpartyId === input.proposerId) return refuse('agreement:with-yourself');
+  if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('agreement:text');
+  const problem = legProblem(input.legs, input.proposerId, input.counterpartyId, at);
+  if (problem !== undefined) return refuse(problem);
+  if (
+    input.arbitratorId !== undefined &&
+    (input.arbitratorId === input.proposerId || input.arbitratorId === input.counterpartyId)
+  )
+    return refuse('agreement:arbitrator-is-a-party');
+  const open = state.openAgreements.filter(
+    (id) => state.agreements[id]?.proposerId === input.proposerId,
+  ).length;
+  if (open >= rules.maxOpenProposals) return refuse('agreement:too-many-open-proposals');
+  const expiresAt = input.expiresAt ?? at + rules.defaultProposalMs;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= at || expiresAt > at + rules.maxProposalMs)
+    return refuse('agreement:expiry');
+  const events: AgreementEvent[] = [];
+  if (input.counterOf !== undefined) {
+    const countered = state.agreements[input.counterOf];
+    if (
+      countered === undefined ||
+      countered.status !== 'open' ||
+      countered.counterpartyId !== input.proposerId ||
+      countered.proposerId !== input.counterpartyId
+    )
+      return refuse('agreement:counter-needs-an-open-offer-to-you');
+    events.push({
+      type: 'AgreementChanged',
+      change: 'countered',
+      agreement: { ...countered, status: 'countered', decidedAt: at, counteredBy: input.id },
+    });
+  }
+  const agreement: Agreement = {
+    id: input.id,
+    proposerId: input.proposerId,
+    counterpartyId: input.counterpartyId,
+    text: input.text,
+    ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
+    legs: input.legs,
+    ...(input.arbitratorId === undefined ? {} : { arbitratorId: input.arbitratorId }),
+    ...(input.counterOf === undefined ? {} : { counterOf: input.counterOf }),
+    status: 'open',
+    proposedAt: at,
+    expiresAt,
+  };
+  events.push({ type: 'AgreementChanged', change: 'proposed', agreement });
+  return { ok: true, events, agreement };
+}
+
+const obligationContent = (leg: AgreementLeg): ObligationContent | undefined =>
+  leg.kind === 'pay'
+    ? { kind: 'money', amountCents: leg.amountCents }
+    : leg.kind === 'deliver'
+      ? { kind: 'goods', commodity: leg.commodity, quantity: leg.quantity }
+      : leg.kind === 'deed'
+        ? { kind: 'deed', text: leg.text }
+        : undefined;
+
+/**
+ * The counterparty's answer. Accepting returns the legs to settle now (in order) and the
+ * obligations created for the rest; the caller commits both or neither.
+ */
+export function respondToAgreement(input: {
+  readonly state: AgreementsState;
+  readonly rules: AgreementRules;
+  readonly agreementId: string;
+  readonly actorId: string;
+  readonly accept: boolean;
+  readonly at: number;
+}): Decision<{ readonly immediate: readonly AgreementLeg[]; readonly agreement: Agreement }> {
+  const agreement = input.state.agreements[input.agreementId];
+  if (agreement === undefined) return refuse('agreement:unknown');
+  if (agreement.counterpartyId !== input.actorId) return refuse('agreement:not-addressed-to-you');
+  if (agreement.status !== 'open') return refuse(`agreement:already-${agreement.status}`);
+  if (agreement.expiresAt <= input.at) return refuse('agreement:expired');
+  if (!input.accept) {
+    const declined: Agreement = { ...agreement, status: 'declined', decidedAt: input.at };
+    return {
+      ok: true,
+      events: [{ type: 'AgreementChanged', change: 'declined', agreement: declined }],
+      immediate: [],
+      agreement: declined,
+    };
+  }
+  const accepted: Agreement = { ...agreement, status: 'accepted', decidedAt: input.at };
+  const events: AgreementEvent[] = [
+    { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
+  ];
+  const immediate: AgreementLeg[] = [];
+  agreement.legs.forEach((leg, index) => {
+    const content = obligationContent(leg);
+    if (leg.kind === 'act' || content === undefined || leg.due === undefined) {
+      immediate.push(leg);
+      return;
+    }
+    const obligation: Obligation = {
+      id: `${agreement.id}:o${index + 1}`,
+      source: { kind: 'agreement', id: agreement.id },
+      debtorId: leg.from,
+      creditorId: leg.to,
+      content,
+      dueAt: leg.due,
+      graceUntil: leg.due + input.rules.graceMs,
+      status: 'open',
+      createdAt: input.at,
+    };
+    events.push({ type: 'ObligationChanged', change: 'created', obligation });
+  });
+  return { ok: true, events, immediate, agreement: accepted };
+}
+
+export function withdrawAgreement(input: {
+  readonly state: AgreementsState;
+  readonly agreementId: string;
+  readonly actorId: string;
+  readonly at: number;
+}): Decision {
+  const agreement = input.state.agreements[input.agreementId];
+  if (agreement === undefined) return refuse('agreement:unknown');
+  if (agreement.proposerId !== input.actorId) return refuse('agreement:not-yours');
+  if (agreement.status !== 'open') return refuse(`agreement:already-${agreement.status}`);
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'AgreementChanged',
+        change: 'withdrawn',
+        agreement: { ...agreement, status: 'withdrawn', decidedAt: input.at },
+      },
+    ],
+  };
+}
+
+/** Open proposals past their expiry, closed as expired. */
+export function expireAgreements(state: AgreementsState, at: number): AgreementEvent[] {
+  return state.openAgreements.flatMap((id) => {
+    const agreement = state.agreements[id]!;
+    return agreement.expiresAt <= at
+      ? [
+          {
+            type: 'AgreementChanged' as const,
+            change: 'expired' as const,
+            agreement: { ...agreement, status: 'expired' as const, decidedAt: at },
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * What a time step owes the open obligations: money and goods ones that are due (to settle as
+ * agreed, when the debtor can), and those past their grace that are still unmet (to record as
+ * defaulted). Deeds are never settled or defaulted by the clock: the creditor confirms them, or a
+ * judge finds them broken.
+ */
+export function obligationsToSettle(
+  state: AgreementsState,
+  at: number,
+): { readonly due: readonly Obligation[]; readonly lapsed: readonly Obligation[] } {
+  const due: Obligation[] = [];
+  const lapsed: Obligation[] = [];
+  for (const id of state.openObligations) {
+    const o = state.obligations[id]!;
+    if (o.status !== 'open' || o.content.kind === 'deed' || o.dueAt > at) continue;
+    due.push(o);
+    if (o.graceUntil <= at) lapsed.push(o);
+  }
+  return { due, lapsed };
+}
+
+export function obligationFulfilled(
+  obligation: Obligation,
+  at: number,
+  by: 'auto' | 'debtor' | 'creditor',
+): AgreementEvent {
+  return {
+    type: 'ObligationChanged',
+    change: 'fulfilled',
+    obligation: { ...obligation, status: 'fulfilled', closedAt: at },
+    by,
+  };
+}
+
+export function obligationDefaulted(obligation: Obligation, at: number): AgreementEvent {
+  return {
+    type: 'ObligationChanged',
+    change: 'defaulted',
+    obligation: { ...obligation, status: 'defaulted', defaultedAt: at },
+  };
+}
+
+/** The debtor meets an obligation now (money or goods; late after a default is still meeting it). */
+export function debtorSettles(input: {
+  readonly state: AgreementsState;
+  readonly obligationId: string;
+  readonly actorId: string;
+  readonly at: number;
+}): Decision<{ readonly obligation: Obligation }> {
+  const o = input.state.obligations[input.obligationId];
+  if (o === undefined) return refuse('obligation:unknown');
+  if (o.debtorId !== input.actorId) return refuse('obligation:not-your-debt');
+  if (o.status !== 'open' && o.status !== 'defaulted')
+    return refuse(`obligation:already-${o.status}`);
+  if (o.content.kind === 'deed') return refuse('obligation:a-deed-is-confirmed-by-the-creditor');
+  return { ok: true, events: [obligationFulfilled(o, input.at, 'debtor')], obligation: o };
+}
+
+type CreditorAct =
+  | { readonly kind: 'confirm' }
+  | { readonly kind: 'forgive' }
+  | { readonly kind: 'extend'; readonly dueAt: number }
+  | { readonly kind: 'assign'; readonly toId: string };
+
+/** What only the creditor may do: confirm a deed done, forgive, extend, assign the claim. */
+export function creditorActs(input: {
+  readonly state: AgreementsState;
+  readonly rules: AgreementRules;
+  readonly obligationId: string;
+  readonly actorId: string;
+  readonly at: number;
+  readonly act: CreditorAct;
+}): Decision {
+  const o = input.state.obligations[input.obligationId];
+  if (o === undefined) return refuse('obligation:unknown');
+  if (o.creditorId !== input.actorId) return refuse('obligation:not-your-claim');
+  if (o.status !== 'open' && o.status !== 'defaulted')
+    return refuse(`obligation:already-${o.status}`);
+  const act = input.act;
+  if (act.kind === 'confirm')
+    return o.content.kind === 'deed'
+      ? { ok: true, events: [obligationFulfilled(o, input.at, 'creditor')] }
+      : refuse('obligation:money-and-goods-are-settled-not-confirmed');
+  if (act.kind === 'forgive')
+    return {
+      ok: true,
+      events: [
+        {
+          type: 'ObligationChanged',
+          change: 'forgiven',
+          obligation: { ...o, status: 'forgiven', closedAt: input.at },
+        },
+      ],
+    };
+  if (act.kind === 'extend') {
+    if (!Number.isSafeInteger(act.dueAt) || act.dueAt <= Math.max(input.at, o.dueAt))
+      return refuse('obligation:extension-must-be-later');
+    return {
+      ok: true,
+      events: [
+        {
+          type: 'ObligationChanged',
+          change: 'extended',
+          // An extension reopens a defaulted debt; the default it had stays recorded.
+          obligation: {
+            ...o,
+            status: 'open',
+            dueAt: act.dueAt,
+            graceUntil: act.dueAt + input.rules.graceMs,
+          },
+        },
+      ],
+    };
+  }
+  if (act.toId === o.creditorId || act.toId === o.debtorId)
+    return refuse('obligation:assign-to-a-third-party');
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'ObligationChanged',
+        change: 'assigned',
+        obligation: {
+          ...o,
+          creditorId: act.toId,
+          assignedFrom: [...(o.assignedFrom ?? []), o.creditorId],
+        },
+      },
+    ],
+  };
+}
+
+/** The two parties of a subject, filer first, or a refusal. */
+function subjectParties(
+  state: AgreementsState,
+  subject: CaseSubject,
+  filerId: string,
+): { readonly respondentId: string; readonly arbitratorId?: string } | string {
+  if (subject.kind === 'agreement') {
+    const a = state.agreements[subject.id];
+    if (a === undefined) return 'case:unknown-agreement';
+    if (a.status !== 'accepted') return 'case:agreement-not-in-force';
+    if (filerId !== a.proposerId && filerId !== a.counterpartyId) return 'case:not-a-party';
+    return {
+      respondentId: filerId === a.proposerId ? a.counterpartyId : a.proposerId,
+      ...(a.arbitratorId === undefined ? {} : { arbitratorId: a.arbitratorId }),
+    };
+  }
+  const o = state.obligations[subject.id];
+  if (o === undefined) return 'case:unknown-obligation';
+  if (filerId !== o.creditorId && filerId !== o.debtorId) return 'case:not-a-party';
+  const arbitratorId =
+    o.source.kind === 'agreement' ? state.agreements[o.source.id]?.arbitratorId : undefined;
+  return {
+    respondentId: filerId === o.creditorId ? o.debtorId : o.creditorId,
+    ...(arbitratorId === undefined ? {} : { arbitratorId }),
+  };
+}
+
+/** The judge a case would go to, or why it cannot be filed. */
+export function caseJudge(input: {
+  readonly state: AgreementsState;
+  readonly subject: CaseSubject;
+  readonly filerId: string;
+  /** The judge in office now, if the town has one. */
+  readonly courtJudgeId?: string;
+}):
+  | {
+      readonly respondentId: string;
+      readonly judgeId: string;
+      readonly judgeKind: 'arbitrator' | 'court';
+    }
+  | string {
+  const parties = subjectParties(input.state, input.subject, input.filerId);
+  if (typeof parties === 'string') return parties;
+  const judgeId = parties.arbitratorId ?? input.courtJudgeId;
+  if (judgeId === undefined) return 'case:no-judge';
+  if (judgeId === input.filerId || judgeId === parties.respondentId) return 'case:judge-is-a-party';
+  return {
+    respondentId: parties.respondentId,
+    judgeId,
+    judgeKind: parties.arbitratorId === undefined ? 'court' : 'arbitrator',
+  };
+}
+
+export function fileCase(input: {
+  readonly state: AgreementsState;
+  readonly id: string;
+  readonly at: number;
+  readonly filerId: string;
+  readonly subject: CaseSubject;
+  readonly claim: string;
+  readonly courtJudgeId?: string;
+}): Decision<{ readonly case: Case }> {
+  const { state } = input;
+  if (state.cases[input.id] !== undefined) return refuse('case:id-taken');
+  if (!isText(input.claim, MAX_AGREEMENT_TEXT)) return refuse('case:claim');
+  const judge = caseJudge(input);
+  if (typeof judge === 'string') return refuse(judge);
+  if (
+    state.openCases.some(
+      (id) =>
+        state.cases[id]!.subject.kind === input.subject.kind &&
+        state.cases[id]!.subject.id === input.subject.id,
+    )
+  )
+    return refuse('case:already-open-on-this-subject');
+  const filed: Case = {
+    id: input.id,
+    filerId: input.filerId,
+    respondentId: judge.respondentId,
+    subject: input.subject,
+    claim: input.claim,
+    judgeId: judge.judgeId,
+    judgeKind: judge.judgeKind,
+    status: 'open',
+    filedAt: input.at,
+  };
+  return { ok: true, events: [{ type: 'CaseChanged', change: 'filed', case: filed }], case: filed };
+}
+
+export function answerCase(input: {
+  readonly state: AgreementsState;
+  readonly caseId: string;
+  readonly actorId: string;
+  readonly answer: string;
+}): Decision {
+  const c = input.state.cases[input.caseId];
+  if (c === undefined) return refuse('case:unknown');
+  if (c.respondentId !== input.actorId) return refuse('case:not-the-respondent');
+  if (c.status !== 'open') return refuse(`case:already-${c.status}`);
+  if (!isText(input.answer, MAX_AGREEMENT_TEXT)) return refuse('case:answer');
+  return {
+    ok: true,
+    events: [{ type: 'CaseChanged', change: 'answered', case: { ...c, answer: input.answer } }],
+  };
+}
+
+export function withdrawCase(input: {
+  readonly state: AgreementsState;
+  readonly caseId: string;
+  readonly actorId: string;
+  readonly at: number;
+}): Decision {
+  const c = input.state.cases[input.caseId];
+  if (c === undefined) return refuse('case:unknown');
+  if (c.filerId !== input.actorId) return refuse('case:not-the-filer');
+  if (c.status !== 'open') return refuse(`case:already-${c.status}`);
+  return {
+    ok: true,
+    events: [{ type: 'CaseChanged', change: 'withdrawn', case: { ...c, status: 'withdrawn' } }],
+  };
+}
+
+/** The obligations a ruling may discharge: the subject obligation, or the subject agreement's. */
+function dischargeable(state: AgreementsState, subject: CaseSubject): ReadonlySet<string> {
+  if (subject.kind === 'obligation') return new Set([subject.id]);
+  return new Set(
+    Object.values(state.obligations)
+      .filter((o) => o.source.kind === 'agreement' && o.source.id === subject.id)
+      .map((o) => o.id),
+  );
+}
+
+/**
+ * A ruling: the judge's words and remedies from the closed list. Money remedies are returned for
+ * the caller to carry out up to what the payer holds (`available`); whatever a transfer cannot
+ * cover becomes a judgment obligation due at once, so a ruling never creates money and never
+ * leaves a debt unrecorded. A fine is carried out up to what the payer holds, the rest lapses.
+ */
+export function ruleCase(input: {
+  readonly state: AgreementsState;
+  readonly rules: AgreementRules;
+  readonly caseId: string;
+  readonly actorId: string;
+  readonly text: string;
+  readonly remedies: readonly CaseRemedy[];
+  readonly at: number;
+  /** Cents a party holds now, for carrying out money remedies. */
+  readonly available: (partyId: string) => number;
+  /** Whether the town has a treasury fines can go to. */
+  readonly treasury: boolean;
+}): Decision<{
+  readonly transfers: readonly {
+    readonly from: string;
+    /** A party, or absent: the public treasury (a fine). */
+    readonly to?: string;
+    readonly amountCents: number;
+  }[];
+}> {
+  const c = input.state.cases[input.caseId];
+  if (c === undefined) return refuse('case:unknown');
+  if (c.judgeId !== input.actorId) return refuse('case:not-the-judge');
+  if (c.status !== 'open') return refuse(`case:already-${c.status}`);
+  if (!isText(input.text, MAX_AGREEMENT_TEXT)) return refuse('case:ruling-text');
+  if (input.remedies.length === 0 || input.remedies.length > 6) return refuse('case:remedies');
+  const parties = new Set([c.filerId, c.respondentId]);
+  const allowed = new Set(input.rules.remedies);
+  const canDischarge = dischargeable(input.state, c.subject);
+  const events: AgreementEvent[] = [];
+  const transfers: { from: string; to?: string; amountCents: number }[] = [];
+  const held = new Map<string, number>();
+  const take = (party: string, amount: number) => {
+    const left = held.get(party) ?? Math.max(0, Math.floor(input.available(party)));
+    const paid = Math.min(left, amount);
+    held.set(party, left - paid);
+    return paid;
+  };
+  let judgment = 0;
+  const judgmentDebt = (debtorId: string, creditorId: string, amountCents: number, dueAt: number) =>
+    events.push({
+      type: 'ObligationChanged',
+      change: 'created',
+      obligation: {
+        id: `${c.id}:j${++judgment}`,
+        source: { kind: 'case', id: c.id },
+        debtorId,
+        creditorId,
+        content: { kind: 'money', amountCents },
+        dueAt,
+        graceUntil: dueAt + input.rules.graceMs,
+        status: 'open',
+        createdAt: input.at,
+      },
+    });
+  if (input.remedies.some((r) => r.kind === 'dismiss') && input.remedies.length > 1)
+    return refuse('case:dismiss-stands-alone');
+  for (const remedy of input.remedies) {
+    if (!allowed.has(remedy.kind)) return refuse(`case:remedy-not-allowed:${remedy.kind}`);
+    if (remedy.kind === 'transfer') {
+      if (!parties.has(remedy.from) || !parties.has(remedy.to) || remedy.from === remedy.to)
+        return refuse('case:transfer-parties');
+      if (!cents(remedy.amountCents)) return refuse('case:amount');
+      const paid = take(remedy.from, remedy.amountCents);
+      if (paid > 0) transfers.push({ from: remedy.from, to: remedy.to, amountCents: paid });
+      if (paid < remedy.amountCents)
+        judgmentDebt(remedy.from, remedy.to, remedy.amountCents - paid, input.at);
+    } else if (remedy.kind === 'fine') {
+      if (!input.treasury) return refuse('case:no-treasury-for-a-fine');
+      if (!parties.has(remedy.from)) return refuse('case:fine-party');
+      if (!cents(remedy.amountCents)) return refuse('case:amount');
+      const paid = take(remedy.from, remedy.amountCents);
+      if (paid > 0) transfers.push({ from: remedy.from, amountCents: paid });
+    } else if (remedy.kind === 'judgment-obligation') {
+      if (
+        !parties.has(remedy.debtorId) ||
+        !parties.has(remedy.creditorId) ||
+        remedy.debtorId === remedy.creditorId
+      )
+        return refuse('case:judgment-parties');
+      if (!cents(remedy.amountCents)) return refuse('case:amount');
+      if (!Number.isSafeInteger(remedy.dueAt) || remedy.dueAt < input.at)
+        return refuse('case:judgment-due');
+      judgmentDebt(remedy.debtorId, remedy.creditorId, remedy.amountCents, remedy.dueAt);
+    } else if (remedy.kind === 'discharge') {
+      const o = input.state.obligations[remedy.obligationId];
+      if (o === undefined || !canDischarge.has(o.id)) return refuse('case:discharge-subject');
+      if (o.status !== 'open' && o.status !== 'defaulted')
+        return refuse(`case:discharge-already-${o.status}`);
+      events.push({
+        type: 'ObligationChanged',
+        change: 'discharged',
+        obligation: { ...o, status: 'discharged', closedAt: input.at },
+        by: 'judge',
+      });
+    }
+  }
+  const ruled: Case = {
+    ...c,
+    status: 'ruled',
+    ruling: { text: input.text, remedies: input.remedies, at: input.at },
+  };
+  return {
+    ok: true,
+    events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
+    transfers,
+  };
+}

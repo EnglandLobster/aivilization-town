@@ -1,0 +1,3 @@
+/** `county-town-2024-g2`: the first generation-2 definition and the generation-2 clauses. */
+export * from './gen2';
+export * from './definition';

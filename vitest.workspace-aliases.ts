@@ -34,6 +34,9 @@ export const workspaceAliases = {
   '@aivilization/content/countyTown2024V3': fileURLToPath(
     new URL('packages/content/src/countyTown2024V3/index.ts', workspaceRoot),
   ),
+  '@aivilization/content/countyTown2024G2': fileURLToPath(
+    new URL('packages/content/src/countyTown2024G2/index.ts', workspaceRoot),
+  ),
   '@aivilization/content/metro2024V4': fileURLToPath(
     new URL('packages/content/src/metro2024V4/index.ts', workspaceRoot),
   ),
@@ -44,6 +47,9 @@ export const workspaceAliases = {
     new URL('packages/content/src/countyTown2024V2/index.ts', workspaceRoot),
   ),
   '@aivilization/content': fileURLToPath(new URL('packages/content/src/index.ts', workspaceRoot)),
+  '@aivilization/agreements': fileURLToPath(
+    new URL('packages/agreements/src/index.ts', workspaceRoot),
+  ),
   '@aivilization/credit': fileURLToPath(new URL('packages/credit/src/index.ts', workspaceRoot)),
   '@aivilization/economy': fileURLToPath(new URL('packages/economy/src/index.ts', workspaceRoot)),
   '@aivilization/enterprise': fileURLToPath(

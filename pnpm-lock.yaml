@@ -212,6 +212,8 @@ importers:
         specifier: workspace:*
         version: link:../society
 
+  packages/agreements: {}
+
   packages/authority: {}
 
   packages/collaboration:

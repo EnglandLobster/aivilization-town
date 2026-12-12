@@ -10,7 +10,7 @@ export type TemplateShape = {
   readonly id: string;
   readonly parameters: readonly {
     readonly name: string;
-    readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity';
+    readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
   }[];
   readonly legs: readonly (
     | { readonly kind: 'pay'; readonly from: Side; readonly amount: string; readonly due?: string }
@@ -22,12 +22,20 @@ export type TemplateShape = {
         readonly due?: string;
       }
     | { readonly kind: 'deed'; readonly from: Side; readonly text: string; readonly due: string }
+    | {
+        readonly kind: 'pledge';
+        readonly from: Side;
+        /** Goods: a commodity and a quantity; or a property. */
+        readonly commodity?: string;
+        readonly quantity?: string;
+        readonly property?: string;
+      }
   )[];
 };
 
 /**
  * Parameter values already read at the resident boundary: `yuan` as integer cents, `time` as a
- * simulated instant, `quantity` as a number, `text` and `commodity` as strings.
+ * simulated instant, `quantity` as a number, `text`, `commodity` and `property` as strings.
  */
 export type TemplateValues = Readonly<Record<string, number | string>>;
 
@@ -61,6 +69,19 @@ export function instantiateTemplate(
           commodity: str(leg.commodity),
           quantity: num(leg.quantity),
           ...due(leg.due),
+        };
+      if (leg.kind === 'pledge')
+        return {
+          kind: 'pledge',
+          ...side(leg.from),
+          asset:
+            leg.property !== undefined
+              ? { kind: 'property', propertyId: str(leg.property) }
+              : {
+                  kind: 'goods',
+                  commodity: str(leg.commodity ?? ''),
+                  quantity: num(leg.quantity ?? '0'),
+                },
         };
       return { kind: 'deed', ...side(leg.from), text: str(leg.text), due: num(leg.due) };
     }),

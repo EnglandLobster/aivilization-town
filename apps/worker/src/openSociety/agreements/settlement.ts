@@ -5,8 +5,22 @@
  * goods through the world's hand-over (`AgentGiveResource`, both parties at one place), rights
  * through the institution's own two-party act. A refusal at any step refuses the whole step.
  */
-import type { AgreementLeg } from '@aivilization/agreements';
-import { agreementSettlementEvent, type WorldCommandPolicies } from '@aivilization/world';
+import {
+  securitiesToRelease,
+  type AgreementLeg,
+  type SecurityRight,
+} from '@aivilization/agreements';
+import { createEventEnvelope } from '@aivilization/sim-core';
+import {
+  agreementSettlementEvent,
+  handlePropertyLien,
+  handlePropertyLienRelease,
+  handlePropertySecurityForeclosure,
+  propertyRegistryOf,
+  type AgreementSettlementGoods,
+  type WorldCommandPolicies,
+  type WorldEvent,
+} from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
@@ -57,8 +71,9 @@ function settlementEffects(
   manifest: OpenSocietyManifest,
   input: {
     readonly ref: string;
-    readonly reason: 'agreement-leg' | 'obligation' | 'case' | 'filing-fee';
+    readonly reason: 'agreement-leg' | 'obligation' | 'case' | 'filing-fee' | 'security';
     readonly transfers: readonly Transfer[];
+    readonly goods?: readonly AgreementSettlementGoods[];
     readonly requestId: string;
   },
 ): OpenSocietyEffects {
@@ -71,6 +86,7 @@ function settlementEffects(
       ...(t.to === undefined ? {} : { to: t.to }),
       amount: yuanOfCents(t.amountCents),
     })),
+    ...(input.goods === undefined ? {} : { goods: input.goods }),
     requestId: input.requestId,
     simulationId: manifest.simulationId,
     nextSequence: state.worldSequence + 1,
@@ -111,7 +127,34 @@ const legText = (leg: AgreementLeg) =>
       ? `deliver ${leg.quantity} ${leg.commodity}`
       : leg.kind === 'act'
         ? leg.summary
-        : leg.text;
+        : leg.kind === 'pledge'
+          ? `pledge ${leg.asset.kind === 'goods' ? `${leg.asset.quantity} ${leg.asset.commodity}` : leg.asset.propertyId}`
+          : leg.text;
+
+/** The lien a property security right registers in the property registry. */
+export const securityLienId = (securityId: string) => `lien:security:${securityId}`;
+
+/** W3 property facts as world events, sequenced after the running state. */
+function propertyFacts(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  requestId: string,
+  facts: readonly { readonly type: string; readonly payload: unknown }[],
+): OpenSocietyEffects {
+  return {
+    worldEvents: facts.map(
+      (fact, index) =>
+        createEventEnvelope({
+          id: `${requestId}:${index}`,
+          simulationId: manifest.simulationId,
+          type: fact.type,
+          occurredAt: state.world.clock.now,
+          sequence: state.worldSequence + 1 + index,
+          payload: fact.payload,
+        }) as unknown as WorldEvent,
+    ),
+  };
+}
 
 /** The immediate legs of an accepted agreement (or one obligation), after `before`. */
 export function settleLegs(input: {
@@ -125,6 +168,8 @@ export function settleLegs(input: {
   readonly ports: SettlementPorts;
   readonly before: OpenSocietyEffects;
   readonly reason?: 'agreement-leg' | 'obligation';
+  /** Every leg of the agreement (a property pledge's lien carries what it secures). */
+  readonly agreementLegs?: readonly AgreementLeg[];
 }): {
   readonly effects: OpenSocietyEffects;
   readonly summary: readonly string[];
@@ -173,6 +218,42 @@ export function settleLegs(input: {
           note: 'Goods change hands in person: both at one place, and the giver holds them.',
         });
       add({ worldEvents: events });
+    } else if (leg.kind === 'pledge') {
+      const asset = leg.asset;
+      if (asset.kind === 'goods') {
+        // Nothing moves now; the grantor must hold the goods they pledge.
+        const held = running.world.agents[leg.from]?.inventory[asset.commodity] ?? 0;
+        if (held + 1e-9 < asset.quantity)
+          throw new ToolRefusal('pledged-goods-not-held', {
+            commodity: asset.commodity,
+            held,
+            pledged: asset.quantity,
+          });
+        return;
+      }
+      const record = propertyRegistryOf(running.world).records[asset.propertyId];
+      if (record === undefined) throw new ToolRefusal('pledged-property-unknown');
+      if (record.holderId !== leg.from) throw new ToolRefusal('pledged-property-not-the-grantors');
+      const securedCents = (input.agreementLegs ?? []).reduce(
+        (sum, other) =>
+          other.kind === 'pay' && other.from === leg.from && other.to === leg.to && other.due !== undefined
+            ? sum + other.amountCents
+            : sum,
+        0,
+      );
+      const lien = handlePropertyLien({
+        projection: running.world,
+        propertyId: asset.propertyId,
+        lienId: securityLienId(
+          `${input.agreementId}.${(input.agreementLegs ?? input.legs).indexOf(leg) + 1}`,
+        ),
+        kind: 'pledge',
+        holderId: leg.to,
+        amount: yuanOfCents(securedCents),
+        at: running.world.clock.now,
+      });
+      if (!lien.accepted) throw new ToolRefusal(lien.reason);
+      add(propertyFacts(running, input.manifest, `${input.requestId}:lien-${index}`, lien.facts));
     } else if (leg.kind === 'act') {
       const act = input.ports.performAct({
         state: running,
@@ -189,3 +270,94 @@ export function settleLegs(input: {
   });
   return { effects, acts, summary: input.legs.filter((l) => l.kind !== 'deed').map(legText) };
 }
+
+/**
+ * `before` plus the release of every security right whose secured obligations are now all closed
+ * (a property's lien leaves the registry in the same commit). Every commit that can close an
+ * obligation ends here.
+ */
+export function withSecurityReleases(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly requestId: string;
+  readonly before: OpenSocietyEffects;
+}): OpenSocietyEffects {
+  let running = applyOpenSocietyEffects(input.state, input.before);
+  const agreements = running.agreements;
+  if (agreements === undefined || (agreements.openSecurities ?? []).length === 0) return input.before;
+  const released = securitiesToRelease(agreements, running.world.clock.now);
+  if (released.length === 0) return input.before;
+  let effects = mergeStepEffects(input.before, { agreementEvents: released });
+  running = applyOpenSocietyEffects(running, { agreementEvents: released });
+  for (const event of released) {
+    if (event.type !== 'SecurityChanged' || event.security.asset.kind !== 'property') continue;
+    const r = event.security;
+    const propertyId = (r.asset as { propertyId: string }).propertyId;
+    const registered = propertyRegistryOf(running.world)
+      .records[propertyId]?.liens.find((entry) => entry.lienId === securityLienId(r.id));
+    if (registered === undefined) continue;
+    const lien = handlePropertyLienRelease({
+      projection: running.world,
+      propertyId,
+      lienId: registered.lienId,
+      actorId: registered.holderId,
+      at: running.world.clock.now,
+    });
+    if (!lien.accepted) continue;
+    const step = propertyFacts(running, input.manifest, `${input.requestId}:release-${r.id}`, lien.facts);
+    effects = mergeStepEffects(effects, step);
+    running = applyOpenSocietyEffects(running, step);
+  }
+  return effects;
+}
+
+/**
+ * The asset of an enforced security right goes to its holder, after `before` (the enforcement's
+ * agreement events): goods by title, up to what the grantor still holds (none left refuses: the
+ * holder can go to a judge instead); a property's title with its lien released.
+ */
+export function enforcementEffects(input: {
+  readonly state: OpenSocietyState;
+  readonly manifest: OpenSocietyManifest;
+  readonly security: SecurityRight;
+  readonly requestId: string;
+  readonly before: OpenSocietyEffects;
+}): { readonly effects: OpenSocietyEffects; readonly taken: unknown } {
+  const running = applyOpenSocietyEffects(input.state, input.before);
+  const r = input.security;
+  if (r.asset.kind === 'goods') {
+    const held = running.world.agents[r.grantorId]?.inventory[r.asset.commodity] ?? 0;
+    const quantity = Math.min(held, r.asset.quantity);
+    if (!(quantity > 0))
+      throw new ToolRefusal('pledged-goods-gone', {
+        commodity: r.asset.commodity,
+        note: 'The grantor holds none of the pledged goods now; a judge can still hear the debt.',
+      });
+    const step = settlementEffects(running, input.manifest, {
+      ref: r.id,
+      reason: 'security',
+      transfers: [],
+      goods: [{ from: r.grantorId, to: r.holderId, commodity: r.asset.commodity, quantity }],
+      requestId: `${input.requestId}:security`,
+    });
+    return {
+      effects: mergeStepEffects(input.before, step),
+      taken: { commodity: r.asset.commodity, quantity },
+    };
+  }
+  const foreclosed = handlePropertySecurityForeclosure({
+    projection: running.world,
+    propertyId: r.asset.propertyId,
+    lienId: securityLienId(r.id),
+    holderId: r.holderId,
+    transferId: `${input.requestId}:foreclosure`,
+    at: running.world.clock.now,
+  });
+  if (!foreclosed.accepted) throw new ToolRefusal(foreclosed.reason);
+  const step = propertyFacts(running, input.manifest, `${input.requestId}:foreclosure`, [foreclosed]);
+  return {
+    effects: mergeStepEffects(input.before, step),
+    taken: { property: r.asset.propertyId },
+  };
+}
+

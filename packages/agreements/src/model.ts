@@ -42,6 +42,18 @@ export type AgreementLeg =
     }
   | {
       /**
+       * A security right (担保权利): the grantor pledges an asset for every obligation this
+       * agreement leaves them owing the holder. Nothing moves on acceptance (a property is liened in
+       * its registry); the right ends when those obligations close, and after a default the holder
+       * may enforce it: the asset goes to the holder and the secured obligations are satisfied.
+       */
+      readonly kind: 'pledge';
+      readonly from: string;
+      readonly to: string;
+      readonly asset: SecurityAsset;
+    }
+  | {
+      /**
        * An institution's own two-party act (a lease, a land grant, a licence …), performed on
        * acceptance by the institution's handler with the proposer's arguments. The counterparty's
        * acceptance of this agreement is their consent to exactly these arguments.
@@ -52,6 +64,26 @@ export type AgreementLeg =
       readonly payload: Readonly<Record<string, unknown>>;
       readonly summary: string;
     };
+
+export type SecurityAsset =
+  /** Goods the grantor keeps meanwhile; enforcement takes up to this many from what they hold. */
+  | { readonly kind: 'goods'; readonly commodity: string; readonly quantity: number }
+  /** A registered property (the property registry carries the lien). */
+  | { readonly kind: 'property'; readonly propertyId: string };
+
+export type SecurityRight = {
+  /** `${agreementId}.${legIndex}`, like an obligation. */
+  readonly id: string;
+  readonly agreementId: string;
+  readonly grantorId: string;
+  readonly holderId: string;
+  readonly asset: SecurityAsset;
+  /** The grantor's obligations to the holder this right secures. */
+  readonly secures: readonly string[];
+  readonly status: 'active' | 'released' | 'enforced';
+  readonly createdAt: number;
+  readonly closedAt?: number;
+};
 
 export type AgreementStatus =
   | 'open'
@@ -90,8 +122,11 @@ export type ObligationStatus = 'open' | 'fulfilled' | 'defaulted' | 'forgiven' |
 
 export type Obligation = {
   readonly id: string;
-  /** The agreement it came from, or the case whose ruling set it. */
-  readonly source: { readonly kind: 'agreement' | 'case'; readonly id: string };
+  /**
+   * The agreement it came from, the case whose ruling set it, or the town's opening (a debt that
+   * existed before its records begin: the opening circumstances of the definition).
+   */
+  readonly source: { readonly kind: 'agreement' | 'case' | 'opening'; readonly id: string };
   readonly debtorId: string;
   readonly creditorId: string;
   readonly content: ObligationContent;
@@ -173,6 +208,7 @@ export type ObligationChange =
   | 'assigned'
   | 'discharged';
 export type CaseChange = 'filed' | 'answered' | 'ruled' | 'withdrawn';
+export type SecurityChange = 'granted' | 'assigned' | 'released' | 'enforced';
 
 /** Each event carries the whole record after the change. */
 export type AgreementEvent =
@@ -185,10 +221,18 @@ export type AgreementEvent =
       readonly type: 'ObligationChanged';
       readonly change: ObligationChange;
       readonly obligation: Obligation;
-      /** fulfilled: who met it (`auto` is the agreed settlement at the due time). */
-      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge';
+      /**
+       * fulfilled: who met it (`auto` is the agreed settlement at the due time); discharged:
+       * `judge` by a ruling, `security` by the enforcement of the right that secured it.
+       */
+      readonly by?: 'auto' | 'debtor' | 'creditor' | 'judge' | 'security';
     }
-  | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case };
+  | { readonly type: 'CaseChanged'; readonly change: CaseChange; readonly case: Case }
+  | {
+      readonly type: 'SecurityChanged';
+      readonly change: SecurityChange;
+      readonly security: SecurityRight;
+    };
 
 export type AgreementsState = {
   readonly agreements: Readonly<Record<string, Agreement>>;
@@ -198,6 +242,9 @@ export type AgreementsState = {
   readonly openAgreements: readonly string[];
   readonly openObligations: readonly string[];
   readonly openCases: readonly string[];
+  /** Security rights; absent on a state that never had one. */
+  readonly securities?: Readonly<Record<string, SecurityRight>>;
+  readonly openSecurities?: readonly string[];
 };
 
 export const EMPTY_AGREEMENTS_STATE: AgreementsState = {

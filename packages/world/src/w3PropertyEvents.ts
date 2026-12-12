@@ -101,6 +101,8 @@ export type W3PropertyTransferredPayload = PropertyTransferredPayload & {
     readonly toLender: number;
     readonly toOwner: number;
     readonly shortfall: number;
+    /** A security right's foreclosure: no sale, so the last committed price stays. */
+    readonly foreclosure?: true;
   };
 };
 

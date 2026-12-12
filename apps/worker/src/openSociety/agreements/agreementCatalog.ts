@@ -13,7 +13,7 @@ const legItems = {
   maxItems: 8,
   items: { type: 'object' as const },
   description:
-    'Without a template: each leg {kind: pay|deliver|deed, from: me|them, amount (元), commodity, quantity, text, due (a town time; absent: settles on acceptance)}. A pay or deliver leg without due happens at once when they accept; with due it becomes an obligation.',
+    'Without a template: each leg {kind: pay|deliver|deed|pledge, from: me|them, amount (元), commodity, quantity, text, property, due (a town time; absent: settles on acceptance)}. A pay or deliver leg without due happens at once when they accept; with due it becomes an obligation. A pledge (commodity + quantity, or a property) secures what the same side owes later: after a default the other side may take it.',
 };
 
 export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
@@ -69,11 +69,11 @@ export const AGREEMENT_TOOLS: readonly OpenToolDefinition[] = [
   ),
   tool(
     'obligations.release',
-    'As the one owed: confirm a promised deed was done, forgive the debt, extend it to a later due time, or assign the claim to another resident.',
+    'As the one owed: confirm a promised deed was done, forgive the debt, extend it to a later due time, assign the claim to another resident, or (after a default) enforce the pledge that secures it: the pledged goods or property become yours and the secured debt is settled.',
     true,
     {
       ref: ref('The obligation (A12.2)'),
-      act: choice(['confirm', 'forgive', 'extend', 'assign']),
+      act: choice(['confirm', 'forgive', 'extend', 'assign', 'enforce']),
       due: text('act=extend: the new due time', 40),
       to: text('act=assign: the new creditor (ID)', 96),
     },

@@ -14,7 +14,11 @@
  * no value is assumed.
  */
 import { insolvencyStayActive } from '@aivilization/credit';
-import { PROPERTY_TRANSFER_VERSION, type PropertyRecord } from '@aivilization/premises';
+import {
+  decideEnforcedTransfer,
+  PROPERTY_TRANSFER_VERSION,
+  type PropertyRecord,
+} from '@aivilization/premises';
 import type { WorldProjection } from '../projection';
 import { readW3InstitutionState } from '../w3InstitutionSidecar';
 import {
@@ -124,5 +128,58 @@ export function handleJudicialAuctionBuy(input: {
     status: 'accepted',
     events: [...sold.events, ...builder.events],
     data: { auctionId: input.auctionId, price, propertyId: property.propertyId },
+  };
+}
+
+/**
+ * A security right's foreclosure (agreements-v1): after a default the lien holder takes the title
+ * in full satisfaction of what the right secured. The lien is released in the same fact; no money
+ * moves and no price is recorded. Refused while the holder is under an insolvency stay (the estate
+ * sells a liened property instead) or when another lien is on it.
+ */
+export function handlePropertySecurityForeclosure(input: {
+  readonly projection: WorldProjection;
+  readonly propertyId: string;
+  readonly lienId: string;
+  /** Who takes the title: the security right's holder now (a claim may have been assigned). */
+  readonly holderId: string;
+  readonly transferId: string;
+  readonly at: number;
+}):
+  | { readonly accepted: true; readonly type: 'PropertyTransferred'; readonly payload: unknown }
+  | { readonly accepted: false; readonly reason: string } {
+  const registry = propertyRegistryOf(input.projection);
+  const property = registry.records[input.propertyId];
+  if (property === undefined) return { accepted: false, reason: 'property:unknown-property' };
+  const lien = property.liens.find((entry) => entry.lienId === input.lienId);
+  if (lien === undefined) return { accepted: false, reason: 'property:enforcing-lien-missing' };
+  if (debtorUnderStay(input.projection, property.holderId))
+    return { accepted: false, reason: 'insolvency:stay' };
+  const enforced = decideEnforcedTransfer({
+    state: registry,
+    propertyId: input.propertyId,
+    enforcingLienId: input.lienId,
+    buyerId: input.holderId,
+    at: input.at,
+  });
+  if (!enforced.accepted) return { accepted: false, reason: enforced.reason };
+  return {
+    accepted: true,
+    type: 'PropertyTransferred',
+    payload: {
+      transfer: {
+        version: PROPERTY_TRANSFER_VERSION,
+        transferId: input.transferId,
+        propertyId: input.propertyId,
+        sellerId: property.holderId,
+        buyerId: input.holderId,
+        price: 0,
+        custodyId: `custody:foreclosure:${input.transferId}`,
+        at: input.at,
+      },
+      record: enforced.value,
+      transaction: { transactionId: `${input.transferId}:title`, reason: 'foreclosure', entries: [] },
+      enforcement: { lienId: input.lienId, toLender: 0, toOwner: 0, shortfall: 0, foreclosure: true },
+    },
   };
 }

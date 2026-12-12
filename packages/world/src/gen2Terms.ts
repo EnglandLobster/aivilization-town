@@ -71,13 +71,24 @@ export type AgreementTemplateLeg =
       readonly from: AgreementSide;
       readonly text: string;
       readonly due: string;
+    }
+  | {
+      /**
+       * A security right on goods (`commodity`, `quantity`) or a property (`property`) for what the
+       * same side owes later; enforced only after a default on it.
+       */
+      readonly kind: 'pledge';
+      readonly from: AgreementSide;
+      readonly commodity?: string;
+      readonly quantity?: string;
+      readonly property?: string;
     };
 
 /** A template parameter the proposer fills in: its unit decides how it is read and shown. */
 export type AgreementTemplateParameter = {
   readonly name: string;
   readonly label: string;
-  readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity';
+  readonly unit: 'yuan' | 'quantity' | 'time' | 'text' | 'commodity' | 'property';
 };
 
 /** A starting form in the definition's data: a label, an example and leg patterns. */
@@ -302,7 +313,7 @@ function assertTemplate(template: AgreementTemplate): void {
   for (const parameter of template.parameters) {
     if (!/^[a-z][a-zA-Z0-9]{0,31}$/u.test(parameter.name) || parameters.has(parameter.name))
       throw at(`parameter:${parameter.name}`);
-    if (!['yuan', 'quantity', 'time', 'text', 'commodity'].includes(parameter.unit))
+    if (!['yuan', 'quantity', 'time', 'text', 'commodity', 'property'].includes(parameter.unit))
       throw at(`parameter-unit:${parameter.name}`);
     if (!name(parameter.label)) throw at(`parameter-label:${parameter.name}`);
     parameters.add(parameter.name);
@@ -326,6 +337,13 @@ function assertTemplate(template: AgreementTemplate): void {
     } else if (leg.kind === 'deed') {
       reference(leg.text, 'text');
       reference(leg.due, 'due');
+    } else if (leg.kind === 'pledge') {
+      if (leg.property !== undefined) reference(leg.property, 'property');
+      else {
+        if (leg.commodity === undefined || leg.quantity === undefined) throw at('pledge-asset');
+        reference(leg.commodity, 'commodity');
+        reference(leg.quantity, 'quantity');
+      }
     } else throw at('leg-kind');
   }
 }

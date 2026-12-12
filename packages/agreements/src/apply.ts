@@ -36,6 +36,14 @@ export function applyAgreementEvent(
         ),
       };
     }
+    case 'SecurityChanged': {
+      const r = event.security;
+      return {
+        ...state,
+        securities: { ...(state.securities ?? {}), [r.id]: r },
+        openSecurities: withOpen(state.openSecurities ?? [], r.id, r.status === 'active'),
+      };
+    }
     case 'CaseChanged': {
       const c = event.case;
       return {

@@ -5,7 +5,9 @@
  * way: a list of transfers between residents, or from a resident to the public treasury (a fine),
  * committed together or not at all. Each transfer is a balanced double-entry transaction, so the
  * money supply never changes; the applier re-checks every balance on the pre-state as its proof.
- * Goods move through the world's own hand-over command (`AgentGiveResource`), not here.
+ * Goods change hands in person through the world's own hand-over command (`AgentGiveResource`);
+ * the one exception is the enforcement of a security right, which moves the pledged goods by title
+ * (`goods`), up to what the grantor holds, without anyone meeting.
  */
 import { createEventEnvelope } from '@aivilization/sim-core';
 import {
@@ -33,19 +35,50 @@ export type AgreementSettlementPayload = {
   readonly policyVersion: typeof AGREEMENT_SETTLEMENT_VERSION;
   /** What the money settles: an agreement, an obligation or a case, by id. */
   readonly ref: string;
-  readonly reason: 'agreement-leg' | 'obligation' | 'case' | 'filing-fee';
+  readonly reason: 'agreement-leg' | 'obligation' | 'case' | 'filing-fee' | 'security';
   readonly transfers: readonly AgreementSettlementTransfer[];
+  /** Pledged goods taken by title when a security right is enforced. */
+  readonly goods?: readonly AgreementSettlementGoods[];
+};
+
+export type AgreementSettlementGoods = {
+  readonly from: string;
+  readonly to: string;
+  readonly commodity: string;
+  readonly quantity: number;
 };
 
 const no = (reason: string) => ({ accepted: false as const, reason });
 
-/** Balances after the transfers, or why they cannot all be paid. */
+/** Balances (and holdings) after the transfers, or why they cannot all be made. */
 function settle(
   w: WorldProjection,
   transfers: readonly { readonly from: string; readonly to?: string; readonly amount: number }[],
+  goods: readonly AgreementSettlementGoods[] = [],
 ): { readonly agents: WorldProjection['agents']; readonly treasury?: number } | string {
   const agents = { ...w.agents };
   let treasury = w.treasury;
+  for (const g of goods) {
+    const from = agents[g.from];
+    const to = agents[g.to];
+    if (from === undefined || to === undefined || g.from === g.to) return 'settlement-goods-parties';
+    if (!(Number.isFinite(g.quantity) && g.quantity > 0)) return 'settlement-goods-quantity';
+    const held = from.inventory[g.commodity] ?? 0;
+    if (held + 1e-9 < g.quantity) return 'settlement-goods-not-held';
+    const left = held - g.quantity;
+    const fromInventory = { ...from.inventory };
+    if (left <= 1e-9) delete fromInventory[g.commodity];
+    else fromInventory[g.commodity] = left;
+    agents[g.from] = { ...from, inventory: fromInventory };
+    const receiver = agents[g.to]!;
+    agents[g.to] = {
+      ...receiver,
+      inventory: {
+        ...receiver.inventory,
+        [g.commodity]: (receiver.inventory[g.commodity] ?? 0) + g.quantity,
+      },
+    };
+  }
   for (const t of transfers) {
     const from = agents[t.from];
     if (from === undefined) return 'settlement-unknown-payer';
@@ -74,14 +107,16 @@ export function agreementSettlementEvent(input: {
     readonly to?: string;
     readonly amount: number;
   }[];
+  readonly goods?: readonly AgreementSettlementGoods[];
   readonly requestId: string;
   readonly simulationId: string;
   readonly nextSequence: number;
 }):
   | { readonly accepted: true; readonly event: WorldEvent }
   | { readonly accepted: false; readonly reason: string } {
-  if (input.transfers.length === 0) return no('settlement-empty');
-  const outcome = settle(input.projection, input.transfers);
+  const goods = input.goods ?? [];
+  if (input.transfers.length === 0 && goods.length === 0) return no('settlement-empty');
+  const outcome = settle(input.projection, input.transfers, goods);
   if (typeof outcome === 'string') return no(outcome);
   const eventId = `${input.requestId}:settlement`;
   const transfers = input.transfers.map((t, index) => ({
@@ -113,6 +148,7 @@ export function agreementSettlementEvent(input: {
         ref: input.ref,
         reason: input.reason,
         transfers,
+        ...(goods.length === 0 ? {} : { goods }),
       } satisfies AgreementSettlementPayload,
     }) as unknown as WorldEvent,
   };
@@ -138,7 +174,7 @@ export function applyAgreementSettlementProjection(
     )
       throw Error('agreement-settlement-proof-mismatch');
   }
-  const outcome = settle(w, p.transfers);
+  const outcome = settle(w, p.transfers, p.goods ?? []);
   if (typeof outcome === 'string') throw Error(`agreement-settlement-proof-mismatch:${outcome}`);
   return {
     ...w,

@@ -10,6 +10,7 @@ import {
   answerCase,
   creditorActs,
   debtorSettles,
+  enforceSecurity,
   fileCase,
   instantiateTemplate,
   proposeAgreement,
@@ -32,7 +33,13 @@ import { readCents, readQuantity, readTime } from '../units/humanUnits';
 import { agreementRulesOf, courtJudgeOf, dayLengthOf } from './agreementPolicy';
 import { describeRecord, listFor } from './agreementViews';
 import { nextAgreementId, nextCaseId } from './agreementIds';
-import { settleLegs, settleTransfers, type SettlementPorts } from './settlement';
+import {
+  enforcementEffects,
+  settleLegs,
+  settleTransfers,
+  withSecurityReleases,
+  type SettlementPorts,
+} from './settlement';
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -96,7 +103,15 @@ function writtenLeg(
       throw new ToolRefusal(`${at}:a-deed-needs-text-and-due`);
     return { kind: 'deed', from, to, text: raw.text, due };
   }
-  throw new ToolRefusal(`${at}:kind-is-pay-deliver-or-deed`);
+  if (raw.kind === 'pledge') {
+    if (typeof raw.property === 'string' && raw.property.trim() !== '')
+      return { kind: 'pledge', from, to, asset: { kind: 'property', propertyId: raw.property.trim() } };
+    const quantity = readQuantity(raw.quantity);
+    if (typeof raw.commodity !== 'string' || quantity === undefined)
+      throw new ToolRefusal(`${at}:a-pledge-names-goods-or-a-property`);
+    return { kind: 'pledge', from, to, asset: { kind: 'goods', commodity: raw.commodity, quantity } };
+  }
+  throw new ToolRefusal(`${at}:kind-is-pay-deliver-deed-or-pledge`);
 }
 
 /** Template values read by each parameter's unit. */
@@ -189,7 +204,7 @@ const withAgreementEvents = (
   agreementEvents: [...(effects.agreementEvents ?? []), ...events],
 });
 
-export function executeAgreementTool(input: {
+type AgreementToolInput = {
   readonly state: OpenSocietyState;
   readonly manifest: OpenSocietyManifest;
   readonly definition: TownDefinition;
@@ -198,7 +213,24 @@ export function executeAgreementTool(input: {
   readonly args: Readonly<Record<string, unknown>>;
   readonly requestId: string;
   readonly ports: SettlementPorts;
-}): ToolExecution {
+};
+
+/** One agreements-v1 call; a commit that closed the last secured obligation releases its right. */
+export function executeAgreementTool(input: AgreementToolInput): ToolExecution {
+  const out = executeAgreementCall(input);
+  if (out.effects.agreementEvents === undefined) return out;
+  return {
+    ...out,
+    effects: withSecurityReleases({
+      state: input.state,
+      manifest: input.manifest,
+      requestId: input.requestId,
+      before: out.effects,
+    }),
+  };
+}
+
+function executeAgreementCall(input: AgreementToolInput): ToolExecution {
   const { state, manifest, definition, actorId, name, args, requestId, ports } = input;
   const agreements = agreementsOf(state);
   const rules = agreementRulesOf(definition, ports.policies);
@@ -299,6 +331,7 @@ export function executeAgreementTool(input: {
         requestId,
         ports,
         before: { agreementEvents: d.events },
+        agreementLegs: d.agreement.legs,
       });
       return {
         data: {
@@ -351,6 +384,18 @@ export function executeAgreementTool(input: {
     case 'obligations.release': {
       const act = args.act;
       const ref = str(args, 'ref');
+      if (act === 'enforce') {
+        // The holder of a security right, after a default: the asset satisfies what it secured.
+        const e = decided(enforceSecurity({ state: agreements, obligationId: ref, actorId, at }));
+        const enforced = enforcementEffects({
+          state,
+          manifest,
+          security: e.security,
+          requestId,
+          before: { agreementEvents: e.events },
+        });
+        return { data: { ref, act, security: e.security.id, taken: enforced.taken }, effects: enforced.effects };
+      }
       const d = decided(
         creditorActs({
           state: agreements,

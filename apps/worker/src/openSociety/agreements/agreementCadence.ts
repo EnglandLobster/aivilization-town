@@ -16,7 +16,7 @@ import type { WorldCommandPolicies } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
 import { applyOpenSocietyEffects } from '../state';
 import type { OpenSocietyEffects, OpenSocietyManifest, OpenSocietyState } from '../types';
-import { mergeStepEffects, settleLegs } from './settlement';
+import { mergeStepEffects, settleLegs, withSecurityReleases } from './settlement';
 
 /** The next instant something in the context falls due, after now; undefined when nothing does. */
 export function nextAgreementBoundary(state: OpenSocietyState): number | undefined {
@@ -92,7 +92,13 @@ export function settleAgreementsNow(input: {
     effects = mergeStepEffects(effects, step);
     running = applyOpenSocietyEffects(running, step);
   }
-  return Object.keys(effects).length === 0 ? undefined : effects;
+  if (Object.keys(effects).length === 0) return undefined;
+  return withSecurityReleases({
+    state: input.state,
+    manifest: input.manifest,
+    requestId: input.requestId,
+    before: effects,
+  });
 }
 
 /** Who a commit's agreement events ask for an answer (the addressed-request port). */
@@ -111,6 +117,8 @@ export function agreementAddressedRequests(
       });
     else if (e.type === 'CaseChanged' && e.change === 'filed')
       out.push({ kind: 'case', id: e.case.id, to: [e.case.respondentId, e.case.judgeId] });
+    else if (e.type === 'SecurityChanged' && e.change === 'enforced')
+      out.push({ kind: 'security-enforced', id: e.security.id, to: [e.security.grantorId] });
     else if (e.type === 'CaseChanged' && e.change === 'ruled')
       out.push({ kind: 'case-ruling', id: e.case.id, to: [e.case.filerId, e.case.respondentId] });
   }

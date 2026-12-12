@@ -4,12 +4,13 @@
  * short Chinese sentences with the record's short id as the handle; amounts in 元, times as
  * "第 N 天 HH:MM" (the human-units port). Only the parties (and a case's judge) see a record.
  */
-import type {
-  Agreement,
-  AgreementLeg,
-  AgreementsState,
-  Case,
-  Obligation,
+import {
+  securityFor,
+  type Agreement,
+  type AgreementLeg,
+  type AgreementsState,
+  type Case,
+  type Obligation,
 } from '@aivilization/agreements';
 import type { TownDefinition, WorldCommandPolicies } from '@aivilization/world';
 import { ToolRefusal } from '../arguments';
@@ -31,6 +32,8 @@ export function legLine(leg: AgreementLeg, viewer: string, name: Names, day: num
   if (leg.kind === 'act') return `办理：${clip(leg.summary, 60)}`;
   const who = leg.from === viewer ? '你' : name(leg.from);
   const whom = leg.to === viewer ? '你' : name(leg.to);
+  if (leg.kind === 'pledge')
+    return `${who}以${leg.asset.kind === 'goods' ? `${leg.asset.commodity} ${leg.asset.quantity}` : `房产 ${leg.asset.propertyId}`}作押给${whom}（违约后${whom}可收走抵债）`;
   const when = leg.due === undefined ? '当场' : `${timeText(leg.due, day)} 前`;
   if (leg.kind === 'pay') return `${who}${when}付给${whom} ${yuanText(leg.amountCents)}`;
   if (leg.kind === 'deliver') return `${who}${when}交给${whom} ${leg.commodity} ${leg.quantity}`;
@@ -86,7 +89,7 @@ export function pendingRequestLines(
     } else if (o.creditorId === actorId) {
       if (o.status === 'defaulted')
         lines.push(
-          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o)}，已违约（可宽限、豁免、转让或起诉）`,
+          `[${o.id}] ${name(o.debtorId)}欠你 ${obligationWhat(o)}，已违约（可宽限、豁免、转让或起诉${securityFor(s, o.id) === undefined ? '' : '，或收走押品抵债'}）`,
         );
       else if (o.content.kind === 'deed' && o.dueAt <= now)
         lines.push(

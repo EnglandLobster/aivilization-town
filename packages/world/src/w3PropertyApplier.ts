@@ -351,11 +351,16 @@ export function applyW3PropertyEvent(
         throw new Error(`property-transfer-record:${p.transfer.propertyId}`);
       const next = writeW3PropertyProjection(projection, {
         ...state,
-        property: withTransferredProperty(registry, p.record, {
-          price: p.transfer.price,
-          at: p.transfer.at,
-          factId: p.transfer.transferId,
-        }),
+        property: ((next) =>
+          p.enforcement?.foreclosure === true
+            ? { ...next, lastPrice: registry.lastPrice }
+            : next)(
+          withTransferredProperty(registry, p.record, {
+            price: p.transfer.price,
+            at: p.transfer.at,
+            factId: p.transfer.transferId,
+          }),
+        ),
       });
       return applyW3PropertyTransfer(next, p.transaction, type);
     }

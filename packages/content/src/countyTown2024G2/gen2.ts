@@ -24,6 +24,48 @@ export const GEN2_AGREEMENT_TEMPLATES: readonly AgreementTemplate[] = [
     ],
   },
   {
+    id: 'secured-loan',
+    label: '押货借钱',
+    description:
+      '你现在借给对方一笔钱，对方到期还你约定的数目，并拿一批货作押；到期不还，你可以把押的货收走抵债。',
+    example: '借给李四 800 元，第 40 天前还 850 元，押大米 50 斤',
+    parameters: [
+      { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
+      { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
+      { name: 'due', label: '还款期限', unit: 'time' },
+      { name: 'collateral', label: '押的货', unit: 'commodity' },
+      { name: 'collateralQuantity', label: '押的数量', unit: 'quantity' },
+    ],
+    legs: [
+      { kind: 'pay', from: 'proposer', amount: '$amount' },
+      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
+      {
+        kind: 'pledge',
+        from: 'counterparty',
+        commodity: '$collateral',
+        quantity: '$collateralQuantity',
+      },
+    ],
+  },
+  {
+    id: 'mortgage',
+    label: '房产抵押借钱',
+    description:
+      '你现在借给对方一笔钱，对方到期还你约定的数目，并以一处房产作抵押（登记在产权上）；到期不还，房产归你抵债。',
+    example: '借给李四 30000 元，第 200 天前还 33000 元，抵押他的门面房',
+    parameters: [
+      { name: 'amount', label: '借出金额（元）', unit: 'yuan' },
+      { name: 'repay', label: '到期归还（元）', unit: 'yuan' },
+      { name: 'due', label: '还款期限', unit: 'time' },
+      { name: 'property', label: '抵押的房产', unit: 'property' },
+    ],
+    legs: [
+      { kind: 'pay', from: 'proposer', amount: '$amount' },
+      { kind: 'pay', from: 'counterparty', amount: '$repay', due: '$due' },
+      { kind: 'pledge', from: 'counterparty', property: '$property' },
+    ],
+  },
+  {
     id: 'sale',
     label: '买卖（钱货两清）',
     description: '你交给对方一批货，对方当场付钱。',

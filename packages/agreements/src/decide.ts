@@ -14,6 +14,7 @@ import type {
   CaseSubject,
   Obligation,
   ObligationContent,
+  SecurityRight,
 } from './model';
 
 export type Decision<T = object> =
@@ -47,6 +48,23 @@ export function legProblem(
     }
     if (!parties.has(leg.from) || !parties.has(leg.to) || leg.from === leg.to)
       return `${at_}:parties`;
+    if (leg.kind === 'pledge') {
+      const a = leg.asset;
+      if (a.kind === 'goods') {
+        if (!isText(a.commodity, 96)) return `${at_}:commodity`;
+        if (!(Number.isFinite(a.quantity) && a.quantity > 0)) return `${at_}:quantity`;
+      } else if (a.kind !== 'property' || !isText(a.propertyId, 160)) return `${at_}:asset`;
+      // A security secures something: a later money or goods leg the grantor owes the holder.
+      const secured = legs.some(
+        (other) =>
+          (other.kind === 'pay' || other.kind === 'deliver') &&
+          other.from === leg.from &&
+          other.to === leg.to &&
+          other.due !== undefined,
+      );
+      if (!secured) return `${at_}:pledge-secures-nothing`;
+      continue;
+    }
     if (leg.due !== undefined && (!Number.isSafeInteger(leg.due) || leg.due <= at))
       return `${at_}:due-in-the-past`;
     if (leg.kind === 'pay' && !cents(leg.amountCents)) return `${at_}:amount`;
@@ -164,7 +182,12 @@ export function respondToAgreement(input: {
     { type: 'AgreementChanged', change: 'accepted', agreement: accepted },
   ];
   const immediate: AgreementLeg[] = [];
+  const created: Obligation[] = [];
   agreement.legs.forEach((leg, index) => {
+    if (leg.kind === 'pledge') {
+      immediate.push(leg);
+      return;
+    }
     const content = obligationContent(leg);
     if (leg.kind === 'act' || content === undefined || leg.due === undefined) {
       immediate.push(leg);
@@ -181,7 +204,24 @@ export function respondToAgreement(input: {
       status: 'open',
       createdAt: input.at,
     };
+    created.push(obligation);
     events.push({ type: 'ObligationChanged', change: 'created', obligation });
+  });
+  agreement.legs.forEach((leg, index) => {
+    if (leg.kind !== 'pledge') return;
+    const security: SecurityRight = {
+      id: `${agreement.id}.${index + 1}`,
+      agreementId: agreement.id,
+      grantorId: leg.from,
+      holderId: leg.to,
+      asset: leg.asset,
+      secures: created
+        .filter((o) => o.debtorId === leg.from && o.creditorId === leg.to && o.content.kind !== 'deed')
+        .map((o) => o.id),
+      status: 'active',
+      createdAt: input.at,
+    };
+    events.push({ type: 'SecurityChanged', change: 'granted', security });
   });
   return { ok: true, events, immediate, agreement: accepted };
 }
@@ -340,20 +380,33 @@ export function creditorActs(input: {
   }
   if (act.toId === o.creditorId || act.toId === o.debtorId)
     return refuse('obligation:assign-to-a-third-party');
-  return {
-    ok: true,
-    events: [
-      {
-        type: 'ObligationChanged',
-        change: 'assigned',
-        obligation: {
-          ...o,
-          creditorId: act.toId,
-          assignedFrom: [...(o.assignedFrom ?? []), o.creditorId],
-        },
+  const events: AgreementEvent[] = [
+    {
+      type: 'ObligationChanged',
+      change: 'assigned',
+      obligation: {
+        ...o,
+        creditorId: act.toId,
+        assignedFrom: [...(o.assignedFrom ?? []), o.creditorId],
       },
-    ],
-  };
+    },
+  ];
+  // A security right follows the claim it secures (when it secures only claims now held by the
+  // new creditor).
+  const r = securityFor(input.state, o.id);
+  if (
+    r !== undefined &&
+    r.secures.every(
+      (id) => id === o.id || closed(input.state.obligations[id]) ||
+        input.state.obligations[id]?.creditorId === act.toId,
+    )
+  )
+    events.push({
+      type: 'SecurityChanged',
+      change: 'assigned',
+      security: { ...r, holderId: act.toId },
+    });
+  return { ok: true, events };
 }
 
 /** The two parties of a subject, filer first, or a refusal. */
@@ -610,4 +663,71 @@ export function ruleCase(input: {
     events: [{ type: 'CaseChanged', change: 'ruled', case: ruled }, ...events],
     transfers,
   };
+}
+
+const closed = (o: Obligation | undefined) =>
+  o === undefined || (o.status !== 'open' && o.status !== 'defaulted');
+
+/**
+ * Security rights whose secured obligations have all closed (met, forgiven or discharged), as their
+ * release events. The caller appends them to the commit that closed the last one; `state` is the
+ * state after that commit's other events.
+ */
+export function securitiesToRelease(state: AgreementsState, at: number): AgreementEvent[] {
+  return (state.openSecurities ?? []).flatMap((id) => {
+    const r = state.securities![id]!;
+    return r.secures.every((o) => closed(state.obligations[o]))
+      ? [
+          {
+            type: 'SecurityChanged' as const,
+            change: 'released' as const,
+            security: { ...r, status: 'released' as const, closedAt: at },
+          },
+        ]
+      : [];
+  });
+}
+
+/** The active security right that secures an obligation, if any. */
+export function securityFor(
+  state: AgreementsState,
+  obligationId: string,
+): SecurityRight | undefined {
+  for (const id of state.openSecurities ?? []) {
+    const r = state.securities![id]!;
+    if (r.secures.includes(obligationId)) return r;
+  }
+  return undefined;
+}
+
+/**
+ * The holder enforces a security right after a default on an obligation it secures: the right is
+ * enforced (the caller moves the asset to the holder in the same commit) and every still-open
+ * obligation it secures is discharged, satisfied by the asset as the agreement said.
+ */
+export function enforceSecurity(input: {
+  readonly state: AgreementsState;
+  readonly obligationId: string;
+  readonly actorId: string;
+  readonly at: number;
+}): Decision<{ readonly security: SecurityRight }> {
+  const o = input.state.obligations[input.obligationId];
+  if (o === undefined) return refuse('obligation:unknown');
+  const r = securityFor(input.state, o.id);
+  if (r === undefined) return refuse('security:none-on-this-obligation');
+  if (r.holderId !== input.actorId) return refuse('security:not-the-holder');
+  if (o.status !== 'defaulted') return refuse('security:no-default-fact');
+  const enforced: SecurityRight = { ...r, status: 'enforced', closedAt: input.at };
+  const events: AgreementEvent[] = [{ type: 'SecurityChanged', change: 'enforced', security: enforced }];
+  for (const id of r.secures) {
+    const secured = input.state.obligations[id];
+    if (closed(secured)) continue;
+    events.push({
+      type: 'ObligationChanged',
+      change: 'discharged',
+      obligation: { ...secured!, status: 'discharged', closedAt: input.at },
+      by: 'security',
+    });
+  }
+  return { ok: true, events, security: enforced };
 }

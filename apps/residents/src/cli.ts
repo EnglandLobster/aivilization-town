@@ -92,8 +92,17 @@ async function main() {
   }
   const entry = operatorCommand(command);
   if (entry === undefined) throw new Error('unknown-command');
-  if (!['free', 'verification', 'apps-verification'].includes(values.mode))
+  const civSubcommand = command === 'civ' ? positionals[1] : undefined;
+  // `civ run --mode clock` advances the towns with no resident wakes (deterministic, no model).
+  if (
+    !['free', 'verification', 'apps-verification'].includes(values.mode) &&
+    !(values.mode === 'clock' && civSubcommand === 'run')
+  )
     throw new Error('invalid-mode');
+  if (values.preset !== undefined && civSubcommand !== 'init')
+    throw new Error('preset-option-requires-civ-init');
+  if (values.scorecard && civSubcommand !== 'observe')
+    throw new Error('scorecard-option-requires-civ-observe');
   if (
     values.initialization !== undefined &&
     !['settled', 'newcomers'].includes(values.initialization)
@@ -105,7 +114,9 @@ async function main() {
     throw new Error('json-option-requires-definition-audit');
   if (values.profile !== undefined && (command !== 'init' || !isTownProfile(values.profile)))
     throw new Error('invalid-or-conflicting-initialization-profile');
-  if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key)))
+  // `civ init` takes the members' size and county seed; every member's shape is the preset's.
+  const allowed = (key: string) => civSubcommand === 'init' && (key === 'count' || key === 'seed');
+  if (command !== 'init' && INIT_ONLY_OPTIONS.some((key) => commandValue(key) && !allowed(key)))
     throw new Error('town-shape-options-require-init');
   if (
     (values.host || values['advertise-host'] || values['tls-key'] || values['tls-cert']) &&

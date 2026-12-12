@@ -1,6 +1,7 @@
 import type { LocationId } from '@aivilization/sim-core';
 
 import type { WorldAgentTransitState, WorldLocationState } from './projection';
+import { directedEdgeKey } from './locationOccupancy';
 
 export const TOWN_SPATIAL_GRAPH_POLICY_VERSION = 'town-spatial-graph-v2';
 export const TOWN_SPATIAL_CONGESTION_MAX_DELAY_RATIO = 0.5;
@@ -62,8 +63,11 @@ export function resolveSpatialRoute(input: {
   readonly toLocationId: LocationId;
   readonly destinationOccupancy: number;
   readonly activeTransits?: readonly Pick<WorldAgentTransitState, 'routeLocationIds'>[];
+  /** The same flows precomputed (`activeTransitFlows`); takes the place of `activeTransits`. */
+  readonly activeFlowByEdge?: ReadonlyMap<string, number>;
 }): SpatialRoute | null {
-  const activeFlowByEdge = countActiveTransitFlowByEdge(input.activeTransits ?? []);
+  const activeFlowByEdge =
+    input.activeFlowByEdge ?? countActiveTransitFlowByEdge(input.activeTransits ?? []);
   if (input.fromLocationId === null) {
     return createRoute({
       locationIds: [input.toLocationId],
@@ -295,9 +299,8 @@ function countActiveTransitFlowByEdge(
   return flowByEdge;
 }
 
-function createDirectedEdgeKey(fromLocationId: LocationId, toLocationId: LocationId): string {
-  return `${fromLocationId}\u0000${toLocationId}`;
-}
+/** The one edge key the flows use (`locationOccupancy.ts` counts flows under the same key). */
+const createDirectedEdgeKey = directedEdgeKey;
 
 function resolveEdgeCongestionMultiplier(activeTraversalCount: number): number {
   const delayRatio = Math.min(

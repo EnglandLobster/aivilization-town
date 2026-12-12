@@ -47,6 +47,9 @@ export const OPERATOR_OPTIONS = {
   'bank-distribution-guard': { type: 'boolean' },
   'body-input-v2': { type: 'boolean' },
   engine: { type: 'string' },
+  // W5 `civ`: the civilization preset (`civ init`) and the pre-registered scorecard (`civ observe`).
+  preset: { type: 'string' },
+  scorecard: { type: 'boolean' },
   'town-facilities': { type: 'boolean' },
   'public-payments': { type: 'boolean' },
   'public-offices': { type: 'boolean' },

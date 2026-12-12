@@ -9,3 +9,5 @@ export * from './envelopeRouter';
 export * from './epochLoop';
 export * from './conservation/index';
 export * from './observatory/index';
+export * from './townHandle';
+export * from './founding';

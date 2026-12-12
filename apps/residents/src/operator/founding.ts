@@ -6,6 +6,7 @@ import {
   TOWN_INFRASTRUCTURE,
 } from '@aivilization/worker';
 import { integer } from './command';
+import { COUNTY_V2_COMMERCE, type TownDefinition } from '@aivilization/worker';
 import type { OperatorValues } from './options';
 import { townLayerFlags } from '../townLayers';
 import { townSeedOption } from '../seedOption';
@@ -88,12 +89,22 @@ function withProfileDefaults(values: OperatorValues): OperatorValues {
  * Parsed before founding; founding refuses flags that contradict the definition. Absent `--seed`
  * keeps the manifest's own default, so founding without it is unchanged.
  */
-export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
+export function foundingManifest(
+  given: OperatorValues,
+  /**
+   * A civilization member (`civ init`, W5.F): founded on this definition with the county commerce
+   * bundle its county opening needs; `--definition` and `--profile` must not also be given.
+   */
+  member?: TownDefinition,
+): OpenSocietyManifest {
   const values = withProfileDefaults(given);
+  if (member !== undefined && (values.definition !== undefined || values.profile !== undefined))
+    throw new Error('civ-member-definition-is-the-preset');
   const definition =
-    values.definition !== undefined
+    member ??
+    (values.definition !== undefined
       ? readTownDefinitionFile(resolve(values.definition))
-      : undefined;
+      : undefined);
   // Only a definition that declares `w1.auditGate` is gated; v0 and old profiles pass through.
   if (definition !== undefined) assertDefinitionAuditGate(definition);
   if (values['contact-book'] && values['no-contact-book'])
@@ -107,6 +118,7 @@ export function foundingManifest(given: OperatorValues): OpenSocietyManifest {
     throw new Error('contact-book-option-requires-county-v2b');
   return createTownManifest({
     ...(isTownProfile(values.profile) ? { profile: values.profile } : {}),
+    ...(member === undefined ? {} : COUNTY_V2_COMMERCE),
     ...contactBook,
     ...(definition === undefined
       ? {

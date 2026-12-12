@@ -68,6 +68,11 @@ export const CIV_V5_TOWN_PARAMETERS: Readonly<Record<CivV5TownId, CivV5TownParam
     publicBudgetScale: 1,
     publicBank: { depositAnnualRate: 0.015, loanAnnualRate: 0.045 },
     commercialBanks: [{ name: '北岭商业银行', paidInCapitalCents: BANK_CAPITAL_CENTS }],
-    port: { distanceKm: 5, importMarkup: 0.06, exportDiscount: 0.06, depthScale: 3 },
+    // W5.F: the RFC's 5 km and 6 % export discount fail the county definition audit (`init` gate):
+    // at 5 km raw clay and sand export at a profit with no labour (recipe-cost-covering), and a 6 %
+    // export discount opens import-process-export money pumps (quantity-path-no-arbitrage). Beiling
+    // keeps the cheapest imports (6 % against 18 %) and the nearest port at 40 km, the closest
+    // distance with zero audit errors; exports leave at the inland towns' 18 % discount.
+    port: { distanceKm: 40, importMarkup: 0.06, exportDiscount: 0.18, depthScale: 3 },
   },
 };

@@ -105,9 +105,18 @@ function creditDomestic(
   amount: number,
   kind: 'agent' | 'enterprise' | undefined,
 ): WorldProjection {
+  // An account is `<sector>:<id>` or a bare id; a bare id may itself hold a colon (the civ-v5
+  // namespaces, `bl:ctv2-r123`), so only a known sector prefix is stripped. Every id without a
+  // colon reads exactly as before.
+  const prefixed = ['agent', 'enterprise'].find((sector) => accountId.startsWith(`${sector}:`));
   const separator = accountId.indexOf(':');
-  const sector = kind ?? (separator >= 0 ? accountId.slice(0, separator) : 'agent');
-  const id = separator >= 0 ? accountId.slice(separator + 1) : accountId;
+  const sector = kind ?? prefixed ?? (separator >= 0 ? accountId.slice(0, separator) : 'agent');
+  const id =
+    prefixed !== undefined
+      ? accountId.slice(prefixed.length + 1)
+      : separator >= 0 && kind === undefined
+        ? accountId.slice(separator + 1)
+        : accountId;
   if (sector === 'agent') {
     const agent = projection.agents[id];
     if (agent === undefined) throw new Error(`v-unknown-account:agent:${id}`);

@@ -1,6 +1,71 @@
-/** `civ init` (RFC W5 §6 S13). Block Ⅰ owns this file; Wave 0 refuses by name. */
+/**
+ * `civ init --root CIV_DIR --preset civilization-2024-v5 [--count 150|300] [--seed S]` (W5.F, RFC
+ * W5 §3 建镇入口, §4 文明目录).
+ *
+ * Founds every member town of the preset under `towns/<townId>/`, each the ordinary way (`init`'s
+ * own founding path, the member definition, the county commerce bundle and the county-v3 defaults:
+ * life, vitality, reply wake, appointments, social need), plus the W5 founding-time policies the
+ * preset opens: the bank dividend guard, `scale-engine-v3` and `body-input-v2` (the members found
+ * with a body). Then it writes `civilization.json`. The ledger file is created by the first epoch.
+ * A preset that fails CF1–CF6, or a directory that already holds a civilization, is refused.
+ */
+import {
+  assertCivilizationRootFree,
+  civilizationManifestFor,
+  civilizationPaths,
+  civilizationPreset,
+  writeCivilizationManifest,
+} from '@aivilization/worker';
+import { integer, print } from '../operator/command';
+import { foundingManifest } from '../operator/founding';
+import { openOperatorRuntime } from '../operator/runtime';
 import type { CivSubcommand } from './civCli';
 
-export const civInit: CivSubcommand = () => {
-  throw new Error('civ-subcommand-not-wired:init');
+export const civInit: CivSubcommand = ({ root, values }) => {
+  if (values.preset === undefined) throw new Error('civ-init-needs-preset');
+  if (values.definition !== undefined || values.profile !== undefined)
+    throw new Error('civ-member-definition-is-the-preset');
+  assertCivilizationRootFree(root);
+  const preset = civilizationPreset(values.preset, {
+    ...(values.count === undefined ? {} : { count: integer(values.count, 1, 2000) }),
+    ...(values.seed === undefined ? {} : { seed: values.seed }),
+  });
+  const paths = civilizationPaths(root);
+  const keys: string[] = [];
+  const towns: Record<string, { residents: number; townDefinition: unknown }> = {};
+  for (const [townId, definition] of Object.entries(preset.towns).sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  )) {
+    const { count: _count, ...rest } = values;
+    void _count;
+    const manifest = foundingManifest(
+      {
+        ...rest,
+        // The member's county seed is the preset's; the town's own seed names the member.
+        seed: `${preset.definition.id}/${townId}:${values.seed ?? 'default'}`,
+        life: true,
+        vitality: true,
+        'reply-wake': true,
+        appointments: true,
+        'social-need': true,
+        'bank-distribution-guard': true,
+        'body-input-v2': true,
+        engine: 'scale-engine-v3',
+      },
+      definition,
+    );
+    const { runtime } = openOperatorRuntime(paths.town(townId), manifest);
+    try {
+      keys.push(...(runtime.manifest.enabledW5Features ?? []));
+      towns[townId] = {
+        residents: runtime.manifest.residents.length,
+        townDefinition: runtime.manifest.provenance.townDefinition ?? null,
+      };
+    } finally {
+      runtime.close();
+    }
+  }
+  const manifest = civilizationManifestFor(preset, keys);
+  writeCivilizationManifest(root, manifest);
+  print({ root, civilization: manifest, towns });
 };

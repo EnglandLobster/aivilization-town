@@ -18,11 +18,11 @@ the county opening's supported sizes) with:
 2. **Parameters** (`calibration/parameters.ts`, one row per town; the only difference between the
    towns, so the comparison is one factor at a time):
 
-| Town | id                              | Tax (personal / business) | Public budget | Public bank (deposit / loan, yearly) | Commercial banks (opening) | World port             |
-| ---- | ------------------------------- | ------------------------- | ------------- | ------------------------------------ | -------------------------- | ---------------------- |
-| 清水 | `civilization-2024-v5/qingshui` | 1.5× / 1.2×               | 1.5× treasury | 1.5% / 4.5%                          | 1 × 2,000,000 yuan         | 120 km, ±18%, depth 1× |
-| 东渡 | `civilization-2024-v5/dongdu`   | 0.5× / 0.5×               | 0.7×          | 1.8% / 4.2%                          | 2 × 2,000,000 yuan         | 120 km, ±18%, depth 1× |
-| 北岭 | `civilization-2024-v5/beiling`  | 1.0× / 1.0×               | 1.0×          | 1.5% / 4.5%                          | 1 × 2,000,000 yuan         | 5 km, ±6%, depth 3×    |
+| Town | id                              | Tax (personal / business) | Public budget | Public bank (deposit / loan, yearly) | Commercial banks (opening) | World port                                                                                       |
+| ---- | ------------------------------- | ------------------------- | ------------- | ------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------ |
+| 清水 | `civilization-2024-v5/qingshui` | 1.5× / 1.2×               | 1.5× treasury | 1.5% / 4.5%                          | 1 × 2,000,000 yuan         | 120 km, ±18%, depth 1×                                                                           |
+| 东渡 | `civilization-2024-v5/dongdu`   | 0.5× / 0.5×               | 0.7×          | 1.8% / 4.2%                          | 2 × 2,000,000 yuan         | 120 km, ±18%, depth 1×                                                                           |
+| 北岭 | `civilization-2024-v5/beiling`  | 1.0× / 1.0×               | 1.0×          | 1.5% / 4.5%                          | 1 × 2,000,000 yuan         | 40 km, +6% import / −18% export, depth 3× (W5.F: the RFC's 5 km, ±6% fail the county audit gate) |
 
 Personal scale multiplies every income-tax bracket rate; business scale multiplies the trade
 tax and every sector-tax rate. Commercial banks use the metro-v4 regulator, charter, window,

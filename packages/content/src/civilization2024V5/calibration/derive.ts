@@ -10,12 +10,17 @@
  *    the daily gazette at midnight.
  *
  * The definition id is `civilization-2024-v5/<town>` (with `:n<N>:<seed>` off the defaults). The
- * county opening transcript (households, firms, leases) is keyed to county ids and is not
- * re-applied to a namespaced member: that reader lives outside block Ⅱ (a W5.F item), so a member
- * opens with its people, places, public institutions and banks but no private firms.
+ * county opening transcript (households, firms, leases) is the county opening for the same size and
+ * seed under the same resident namespace (`civV5OpeningOfDefinition`), so a member founds with its
+ * private firms, employees and households like the county town it derives from (W5.F).
  */
 import type { TownDefinition } from '@aivilization/world';
-import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '../../countyTown2024V2';
+import {
+  COUNTY_V2_DEFAULT_SEED,
+  countyTownV2Opening,
+  type CountyV2Opening,
+  type CountyV2Size,
+} from '../../countyTown2024V2';
 import { countyTownV3DefinitionFor } from '../../countyTown2024V3';
 import { METRO_V4_BANKING_CALIBRATION } from '../../metro2024V4/clauses/banking';
 import { deepFreeze } from '../../deepFreeze';
@@ -47,6 +52,37 @@ function renamed<T>(value: T, ids: ReadonlyMap<string, string>): T {
   return walk(value) as T;
 }
 
+/** Every county resident id → its namespaced id in `townId`. */
+function residentNamespace(
+  residents: readonly { readonly id: string }[],
+  townId: CivV5TownId,
+): ReadonlyMap<string, string> {
+  const prefix = civV5Prefix(townId);
+  return new Map(residents.map((resident) => [resident.id, namespacedId(prefix, resident.id)]));
+}
+
+const MEMBER_ID = /^civilization-2024-v5\/(qingshui|dongdu|beiling)(?::n(\d+):(.+))?$/u;
+
+/**
+ * The county opening a civ-v5 member was derived from (W5.F): the county opening for the member's
+ * size and seed, with every resident id in the member's namespace, so the county founding reader
+ * materialises the same private firms, employees, households and leases. Any other id (including a
+ * fixture built on a member, such as the golden federation's `+golden-federation-v1`) has none.
+ */
+export function civV5OpeningOfDefinition(definition: TownDefinition): CountyV2Opening | undefined {
+  const match = MEMBER_ID.exec(definition.id);
+  if (match === null) return undefined;
+  const townId = match[1] as CivV5TownId;
+  const population = definition.founding.population;
+  if (population.kind !== 'explicit') return undefined;
+  const n = match[2] === undefined ? CIV_V5_DEFAULT_TOWN_SIZE : Number(match[2]);
+  const seed = match[3] ?? COUNTY_V2_DEFAULT_SEED;
+  if (population.residents.length !== n)
+    throw new Error(`civ-v5-opening-mismatch:${definition.id}`);
+  const opening = countyTownV2Opening(n as CountyV2Size, seed);
+  return renamed(opening, residentNamespace(opening.residents, townId));
+}
+
 const round6 = (value: number): number => Math.round(value * 1e6) / 1e6;
 
 export function civV5TownDefinitionFor(
@@ -59,10 +95,7 @@ export function civV5TownDefinitionFor(
   const parameters = CIV_V5_TOWN_PARAMETERS[townId];
   const population = base.founding.population;
   if (population.kind !== 'explicit') throw new Error('civ-v5-county-population-not-explicit');
-  const ids = new Map(
-    population.residents.map((resident) => [resident.id, namespacedId(prefix, resident.id)]),
-  );
-  const town = renamed(base, ids);
+  const town = renamed(base, residentNamespace(population.residents, townId));
   const federation = civV5FederationTerms(townId);
   const spatial = town.spatial;
   if (spatial.layout !== 'explicit-areas') throw new Error('civ-v5-county-layout');

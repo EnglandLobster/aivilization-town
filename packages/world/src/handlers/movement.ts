@@ -3,7 +3,11 @@ import type { CommandEnvelope } from '@aivilization/sim-core';
 import { assertAgentMoveToPayload, assertAgentObserveLocationPayload } from '../commands';
 import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
-import { countTransitReservations, listAgentsAtLocation } from '../locationOccupancy';
+import {
+  activeTransitFlows,
+  countTransitReservations,
+  listAgentsAtLocation,
+} from '../locationOccupancy';
 import { resolveSpatialRoute, TOWN_SPATIAL_GRAPH_POLICY_VERSION } from '../spatial';
 import type { handleAdvanceSimulationTimeCommand } from './timeAdvance';
 import {
@@ -63,7 +67,7 @@ export function handleAgentMoveToCommand(input: {
     fromLocationId: agent.locationId,
     toLocationId: payload.targetLocationId,
     destinationOccupancy: destinationCapacityUsage,
-    activeTransits: Object.values(input.projection.transitByAgent ?? {}),
+    activeFlowByEdge: activeTransitFlows(input.projection.transitByAgent),
   });
   if (route === null) {
     return rejectCommand(

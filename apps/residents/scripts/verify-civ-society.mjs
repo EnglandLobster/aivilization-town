@@ -101,7 +101,7 @@ try {
   const before = hashes();
   const observed = spawnSync(
     process.execPath,
-    [cli, 'civ', 'observe', 'scorecard', '--root', civRoot],
+    [cli, 'civ', 'observe', '--scorecard', '--root', civRoot],
     {
       encoding: 'utf8',
     },

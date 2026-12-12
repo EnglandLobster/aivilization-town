@@ -19,13 +19,19 @@ import {
   type CountyV2Opening,
 } from '@aivilization/content/countyTown2024V2';
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
+import { civV5OpeningOfDefinition } from '@aivilization/content/civilization2024V5';
 
 /**
- * The county opening a definition was founded on: the v2 reader (v2, v2b and their arms) or the v3
- * reader (`county-town-2024-v3`, the same opening under the W3 id). Every other definition has none.
+ * The county opening a definition was founded on: the v2 reader (v2, v2b and their arms), the v3
+ * reader (`county-town-2024-v3`, the same opening under the W3 id) or the civ-v5 member reader (the
+ * county opening under the member's resident namespace). Every other definition has none.
  */
 export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2Opening | undefined {
-  return countyV2OpeningOfDefinition(definition) ?? countyV3OpeningOfDefinition(definition);
+  return (
+    countyV2OpeningOfDefinition(definition) ??
+    countyV3OpeningOfDefinition(definition) ??
+    civV5OpeningOfDefinition(definition)
+  );
 }
 
 type CountyV2FoundingSeed = {

@@ -100,6 +100,8 @@ export function civV5TownDefinitionFor(
   const spatial = town.spatial;
   if (spatial.layout !== 'explicit-areas') throw new Error('civ-v5-county-layout');
   const seat = spatial.places[0]!;
+  const gateway =
+    spatial.areas.find((area) => area.areaId === seat.areaId)?.gatewayLocationId ?? seat.locationId;
   const bankPlaces = parameters.commercialBanks.map((bank, index) => ({
     locationId: namespacedId(prefix, `bank-${index + 1}`),
     name: bank.name,
@@ -167,6 +169,21 @@ export function civV5TownDefinitionFor(
         stationPlace(federation.passengerStationId, '客运站'),
         stationPlace(federation.freightStationId, '货运站'),
         ...bankPlaces,
+      ],
+      // W5.F: the new places are walkable (CF6): each links to the seat's gateway, as every county
+      // place reaches the rest of the town. Without links a resident could not walk to a station.
+      links: [
+        ...spatial.links,
+        ...[federation.passengerStationId, federation.freightStationId].map((to) => ({
+          from: gateway,
+          to,
+          travelDurationSeconds: 240,
+        })),
+        ...bankPlaces.map((place) => ({
+          from: gateway,
+          to: place.locationId,
+          travelDurationSeconds: 180,
+        })),
       ],
     },
     ...(w1 === undefined

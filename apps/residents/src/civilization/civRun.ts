@@ -37,6 +37,7 @@ import { startResidentServer } from '../server';
 import { integer, print } from '../operator/command';
 import { openOperatorRuntime } from '../operator/runtime';
 import type { CivSubcommand } from './civCli';
+import { journeyOfEnvelope, migrationHandoff } from './migrationHandoff';
 
 export const civRun: CivSubcommand = async ({ root, values }) => {
   if (values.hours === undefined) throw new Error('civ-run-needs-hours');
@@ -68,14 +69,32 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   const opened: { runtime: OpenSocietyRuntime; close: () => Promise<void> }[] = [];
+  const townRootOf = (townId: string) => join(root, civ.towns[townId] ?? `towns/${townId}`);
   try {
     const handles: CivTownHandle[] = [];
     for (const townId of townIds) {
-      const townRoot = join(root, civ.towns[townId]!);
+      const townRoot = townRootOf(townId);
       const { runtime, credentials } = openOperatorRuntime(townRoot);
+      // A person this town admitted brings their driver directory along (migrationHandoff.ts).
+      const onReceived = (envelope: Parameters<typeof journeyOfEnvelope>[0]) => {
+        const journey = journeyOfEnvelope(envelope);
+        if (journey === undefined) return;
+        const [commit] = runtime.journal.readCommits(runtime.state.revision, 1);
+        const arrived = (commit?.worldEvents ?? []).some(
+          (event) => event.type === 'ResidentArrivedFromTown',
+        );
+        if (!arrived) return;
+        print(
+          migrationHandoff({
+            journey,
+            fromRoot: townRootOf(journey.fromTown),
+            toRoot: townRoot,
+          }),
+        );
+      };
       if (config === undefined) {
         opened.push({ runtime, close: () => Promise.resolve() });
-        handles.push(openSocietyTownHandle({ townId, runtime }));
+        handles.push(openSocietyTownHandle({ townId, runtime, onReceived }));
         continue;
       }
       const server = await startResidentServer(runtime, credentials);
@@ -103,7 +122,7 @@ export const civRun: CivSubcommand = async ({ root, values }) => {
         if (outcome.status !== 'until-reached' && outcome.status !== 'idle')
           throw new Error(`civ:town-run-${outcome.status}:${townId}`);
       };
-      handles.push(openSocietyTownHandle({ townId, runtime, drive }));
+      handles.push(openSocietyTownHandle({ townId, runtime, drive, onReceived }));
     }
     let state = recoverCivCoordinator(ledger.records(), townIds);
     const clock = { startsAt: civ.foundedAt, epochMs: civ.epochMs };

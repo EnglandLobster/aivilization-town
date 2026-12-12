@@ -1,4 +1,4 @@
-import { registerTableIndex, type LocationId } from '@aivilization/sim-core';
+import { differenceIndex, registerTableIndex, type LocationId } from '@aivilization/sim-core';
 
 import type { WorldAgentState, WorldAgentTransitState } from './projection';
 
@@ -44,63 +44,56 @@ export function listAgentsAtLocation(
 }
 
 /**
- * In-flight travels, derived once and then kept current by difference (W5.F, RFC W5 §7.1 E5): the
- * per-destination reservations and the per-directed-edge flows every move decision reads. The
- * transit table is replaced by each commit that starts or ends a journey, so a per-identity memo was
- * rebuilt from every route of every traveller on each move. Instead one derived view follows the
- * table last read: a new table is compared entry by entry (same object, skipped) and only changed
- * journeys move their counts. Counts are integers keyed by destination and edge, so the values are
- * exactly the full rebuild's whatever the visiting order. `fresh` is a registered table index, so a
- * table written in place is compared again before its next read.
+ * In-flight travels, kept current by difference (W5.F, RFC W5 §7.1 E5): the per-destination
+ * reservations and the per-directed-edge flows every move decision reads. The transit table is
+ * replaced by each commit that starts or ends a journey, so a per-identity memo was rebuilt from
+ * every route of every traveller on each move; `differenceIndex` moves only the changed journeys'
+ * counts. Counts are integers keyed by destination and edge: exactly the full rebuild's values.
  */
 type TransitDerived = {
-  readonly entries: Map<string, WorldAgentTransitState>;
   readonly reservations: Map<LocationId, number>;
   readonly flows: Map<string, number>;
 };
-let followed: TransitRecord | undefined;
-const derived: TransitDerived = { entries: new Map(), reservations: new Map(), flows: new Map() };
-const fresh = registerTableIndex(new WeakMap<TransitRecord, true>());
 
 /** The key of one directed edge in `activeTransitFlows`. */
 export function directedEdgeKey(fromLocationId: LocationId, toLocationId: LocationId): string {
   return `${fromLocationId}\u0000${toLocationId}`;
 }
 
-function count(transit: WorldAgentTransitState, delta: 1 | -1): void {
-  const bump = <K>(map: Map<K, number>, key: K) => {
-    const next = (map.get(key) ?? 0) + delta;
-    if (next === 0) map.delete(key);
-    else map.set(key, next);
-  };
-  bump(derived.reservations, transit.toLocationId);
+const bump = <K>(map: Map<K, number>, key: K, delta: number): void => {
+  const next = (map.get(key) ?? 0) + delta;
+  if (next === 0) map.delete(key);
+  else map.set(key, next);
+};
+const countTransit = (index: TransitDerived, transit: WorldAgentTransitState, delta: 1 | -1) => {
+  bump(index.reservations, transit.toLocationId, delta);
   const route = transit.routeLocationIds;
-  for (let index = 0; index < route.length - 1; index += 1)
-    bump(derived.flows, directedEdgeKey(route[index]!, route[index + 1]!));
-}
+  for (let step = 0; step < route.length - 1; step += 1)
+    bump(index.flows, directedEdgeKey(route[step]!, route[step + 1]!), delta);
+};
+const transitDerived = differenceIndex<WorldAgentTransitState, TransitDerived>({
+  create: () => ({ reservations: new Map(), flows: new Map() }),
+  add: (index, _id, transit) => countTransit(index, transit, 1),
+  remove: (index, _id, transit) => countTransit(index, transit, -1),
+});
 
-function transitDerived(transitByAgent: TransitRecord): TransitDerived {
-  if (followed === transitByAgent && fresh.has(transitByAgent)) return derived;
-  const { entries } = derived;
-  let size = 0;
-  for (const id of Object.keys(transitByAgent)) {
-    size += 1;
-    const transit = transitByAgent[id]!;
-    const before = entries.get(id);
-    if (before === transit) continue;
-    if (before !== undefined) count(before, -1);
-    count(transit, 1);
-    entries.set(id, transit);
-  }
-  if (entries.size !== size)
-    for (const [id, transit] of entries)
-      if (!Object.hasOwn(transitByAgent, id)) {
-        count(transit, -1);
-        entries.delete(id);
-      }
-  followed = transitByAgent;
-  fresh.set(transitByAgent, true);
-  return derived;
+/**
+ * Agents per current location, kept current by difference: the occupancy a move decision checks
+ * against capacity (a count, so the same as `listAgentsAtLocation(...).length`).
+ */
+const occupancyDerived = differenceIndex<WorldAgentState, Map<LocationId, number>>({
+  create: () => new Map(),
+  add: (index, _id, agent) => {
+    if (agent.locationId !== null) bump(index, agent.locationId, 1);
+  },
+  remove: (index, _id, agent) => {
+    if (agent.locationId !== null) bump(index, agent.locationId, -1);
+  },
+});
+
+/** How many agents are at `locationId` now. */
+export function countAgentsAtLocation(agents: AgentsRecord, locationId: LocationId): number {
+  return occupancyDerived(agents, 'agents').get(locationId) ?? 0;
 }
 
 /** In-flight travels bound for `locationId` (capacity they have already reserved). */
@@ -109,7 +102,7 @@ export function countTransitReservations(
   locationId: LocationId,
 ): number {
   if (transitByAgent === undefined) return 0;
-  return transitDerived(transitByAgent).reservations.get(locationId) ?? 0;
+  return transitDerived(transitByAgent, 'transit').reservations.get(locationId) ?? 0;
 }
 
 /**
@@ -119,5 +112,5 @@ export function countTransitReservations(
 export function activeTransitFlows(
   transitByAgent: TransitRecord | undefined,
 ): ReadonlyMap<string, number> {
-  return transitByAgent === undefined ? new Map() : transitDerived(transitByAgent).flows;
+  return transitByAgent === undefined ? new Map() : transitDerived(transitByAgent, 'transit').flows;
 }

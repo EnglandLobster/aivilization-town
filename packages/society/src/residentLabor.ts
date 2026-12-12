@@ -216,7 +216,7 @@ export function retireResidentLaborSessions(
   actorId: string,
   unpaid: (sessionId: string) => boolean,
 ): ResidentLaborState {
-  const sessions = retireFinishedSessions(state.sessions, actorId, unpaid);
+  const sessions = retireFinishedSessions(state.sessions, actorId, unpaid, undefined, 'labor');
   return sessions === state.sessions ? state : { ...state, sessions };
 }
 function decide(state: ResidentLaborState, event: ResidentLaborEvent): Decision {

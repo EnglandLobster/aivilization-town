@@ -137,7 +137,11 @@ const RESIDENT_ADAPTER_FILES = [
 /** Directories whose own files may import the read side. Excluded from the rule above. */
 /** @type {Record<string, readonly string[] | undefined>} */
 const READ_SIDE_DIRECTORIES = {
-  'apps/worker': ['apps/worker/src/openSociety/observation/**'],
+  'apps/worker': [
+    'apps/worker/src/openSociety/observation/**',
+    // W5: the civilization observatory reads the v7 facts of every town (read only).
+    'apps/worker/src/civilization/observatory/**',
+  ],
   'apps/residents': ['apps/residents/src/observation/**', 'apps/residents/src/observer/**'],
 };
 

@@ -15,10 +15,8 @@ import { canonicalJsonDigest, type CivLedgerRecord } from '@aivilization/sim-cor
 import { journeyCashFailures, type MigrationJourney } from '@aivilization/society';
 import type { TownGazette } from '@aivilization/governance';
 import { forEachCommittedRecord } from '../../openSociety/journal';
-// The observatory is itself read-side (civilization-observatory-v1): it never writes and never
-// flows back into a town. W5.F lists `civilization/observatory/**` among the worker's read-side
-// directories; until then this one import is marked.
-// eslint-disable-next-line no-restricted-imports -- read-side module reading the v7 translator
+// The observatory is itself read-side (civilization-observatory-v1, listed among the worker's
+// read-side directories in `eslint.config.js`): it never writes and never flows back into a town.
 import { observationFactsV7OfCommits } from '../../openSociety/observation/facts/translate';
 import type { OpenSocietyCommit, OpenSocietyManifest } from '../../openSociety/types';
 import {

@@ -18,10 +18,11 @@ import {
   postForService,
   staffedTuitionMicros,
   type ElapsedStudyEvent,
+  type ElapsedStudySession,
   type StudyTerms,
   type ResidentMoodPolicy,
 } from '@aivilization/society';
-import { createEventEnvelope, type CommandEnvelope } from '@aivilization/sim-core';
+import { createEventEnvelope, differenceIndex, type CommandEnvelope } from '@aivilization/sim-core';
 import type { WorldCommandPolicies } from './agentActions';
 import { applyWorldEvent, type WorldProjection } from './projection';
 import { agentMoodEfficiency } from './mood';
@@ -205,6 +206,27 @@ function courseTerms(
     allocation: { ...allocation, educationNanoPoints: Math.round(rate * durationSeconds * 1e9) },
   };
 }
+type StudySessionRecord = ElapsedStudySession;
+const isStaffed = (session: StudySessionRecord): boolean =>
+  session.status === 'active' && session.terms.provider === 'public-staffed';
+/** Active town-run (staffed) courses per place, kept current by difference (W5.F). */
+const staffedByPlace = differenceIndex<StudySessionRecord, Map<string, number>>({
+  create: () => new Map(),
+  add: (index, _id, session) => {
+    if (isStaffed(session) && session.locationId)
+      index.set(session.locationId, (index.get(session.locationId) ?? 0) + 1);
+  },
+  remove: (index, _id, session) => {
+    if (!isStaffed(session) || !session.locationId) return;
+    const next = (index.get(session.locationId) ?? 0) - 1;
+    if (next === 0) index.delete(session.locationId);
+    else index.set(session.locationId, next);
+  },
+});
+const staffedSessionsByPlace = (
+  sessions: Readonly<Record<string, StudySessionRecord>>,
+): ReadonlyMap<string, number> => staffedByPlace(sessions, 'study-staffed');
+
 /**
  * public-services-v1: the public share of a compulsory course is what public money can pay now,
  * the education budget account first, then the treasury; the resident pays the rest. Refused only
@@ -226,12 +248,7 @@ function quoteFundedStudy(
   if (!quote) return { accepted: false, reason: 'study-tuition-undefined' };
   const tuitionMicros = Math.round(quote.tuition * 1e6);
   if (provision && a.locationId && servicePostLocations(w, 'education').includes(a.locationId)) {
-    const active = Object.values(w.residentStudy!.process.sessions).filter(
-      (session) =>
-        session.status === 'active' &&
-        session.terms.provider === 'public-staffed' &&
-        session.locationId === a.locationId,
-    ).length;
+    const active = staffedSessionsByPlace(w.residentStudy!.process.sessions).get(a.locationId) ?? 0;
     const cap =
       postForService(provision.policy, 'education').perStaff *
       onDutyStaff(w, 'education', a.locationId, w.clock.now);

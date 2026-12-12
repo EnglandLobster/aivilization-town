@@ -202,8 +202,12 @@ export function applyResidentRestEvent(
   else delete activeByActor[s.actorId];
   const retained = previous
     ? state.sessions
-    : retireFinishedSessions(state.sessions, s.actorId, undefined, (table) =>
-        cowRecord('residentRest.sessions', table),
+    : retireFinishedSessions(
+        state.sessions,
+        s.actorId,
+        undefined,
+        (table) => cowRecord('residentRest.sessions', table),
+        'rest',
       );
   const sessions = cowRecord('residentRest.sessions', retained);
   sessions[s.id] = s;

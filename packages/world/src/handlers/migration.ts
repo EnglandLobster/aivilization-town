@@ -22,6 +22,7 @@ import {
   portableDigest,
   residentImmigrationPolicyWithLimits,
   returnJourneyOf,
+  type MigrantNotebookPage,
   type MigrantPerson,
   type MigrationJourney,
   type MigrationMode,
@@ -214,6 +215,8 @@ export function residentDepartureEvent(
     readonly dependentIds: readonly string[];
     readonly memorySummary: string;
     readonly person: MigrantPerson;
+    /** The traveller's notebook at departure (W5.F); empty or absent carries none. */
+    readonly notebook?: readonly MigrantNotebookPage[];
   },
 ): MigrationDecision {
   const { projection: w, federation } = input;
@@ -262,6 +265,9 @@ export function residentDepartureEvent(
     portableDigest: portableDigest(portable),
     memorySummary: input.memorySummary,
     person: input.person,
+    ...(input.notebook === undefined || input.notebook.length === 0
+      ? {}
+      : { notebook: input.notebook }),
   };
   const envelope = journeyEnvelope(input, journey);
   const event = createEventEnvelope({

@@ -62,6 +62,24 @@ export type MigrationJourney = {
    * at the destination.
    */
   readonly person?: MigrantPerson;
+  /**
+   * W5.F (optional, appended): the traveller's own notebook as it stood at departure (their active
+   * notes, beliefs, goals and person pages), so the person keeps it in the town they reach. Absent
+   * on journeys committed before it existed and when the notebook is empty.
+   */
+  readonly notebook?: readonly MigrantNotebookPage[];
+};
+
+/** One notebook page a traveller carries: the resident's own words, never a town fact. */
+export type MigrantNotebookPage = {
+  readonly key: string;
+  readonly kind: 'belief' | 'goal' | 'note' | 'self';
+  readonly statement: string;
+  readonly confidence: number;
+  readonly evidenceIds: readonly string[];
+  readonly revision: number;
+  readonly pinned?: boolean;
+  readonly people?: readonly string[];
 };
 
 /** The body and public identity a traveller brings; never property, deposits or debts. */

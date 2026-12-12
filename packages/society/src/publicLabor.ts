@@ -426,7 +426,9 @@ export function applyPublicLaborEvent(
   if (s.status === 'active') activeByActor[s.actorId] = s.id;
   else delete activeByActor[s.actorId];
   // A finished session's escrow is settled (gross = paid + refunded), so retiring it moves no money.
-  const sessions = old ? state.sessions : retireFinishedSessions(state.sessions, s.actorId);
+  const sessions = old
+    ? state.sessions
+    : retireFinishedSessions(state.sessions, s.actorId, undefined, undefined, 'public-labor');
   const next = {
     ...state,
     sessions: { ...sessions, [s.id]: structuredClone(s) },

@@ -1,7 +1,7 @@
 /**
  * The multi-town comparison table of `/ui/society?civ=1` (W5 block Ⅱ, RFC W5 §5). Read-only: it
- * renders an observatory document it is given and never fetches or writes on its own. Mounting it
- * in the society app is a W5.F step (the app shell is not block Ⅱ's).
+ * renders an observatory document it is given and never fetches or writes on its own; `CivApp`
+ * fetches the document and the society app mounts it for `?civ=1`.
  */
 import { civComparisonRows, type CivObservationDocument } from './model';
 

@@ -8,6 +8,7 @@
 export {
   beginProjectionDraft,
   cowRecord,
+  tableWrittenInPlace,
   cowSet,
   createProjectionDraft,
   endProjectionDraft,

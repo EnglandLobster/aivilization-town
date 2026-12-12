@@ -35,7 +35,7 @@ import {
 } from '../featureOperations/catalog';
 import type { FeatureOperationContext, FeatureOperationOutcome } from '../featureOperations';
 import { residentIdentity } from '../residentIdentity';
-import { departureExperience, memorySummaryOf } from './handoff';
+import { departureExperience, memorySummaryOf, notebookOf } from './handoff';
 
 const refuse = (reason: string): FeatureOperationOutcome => ({ kind: 'refused', reason });
 const read = (data: unknown): FeatureOperationOutcome => ({ kind: 'read', data });
@@ -175,6 +175,7 @@ function departure(
     dependentIds: dependentsOf(context),
     memorySummary: memorySummaryOf(context.state, context.actorId),
     person: personOf(context),
+    notebook: notebookOf(context.state, context.actorId),
   });
   if (decision.kind === 'refused') return refuse(decision.reason);
   const { journey } = decision;

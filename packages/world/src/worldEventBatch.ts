@@ -3,6 +3,7 @@ import type { PrincipalCollectivePort } from './principalCollectivePort';
 import { applyWorldEventWithPrincipalAuthority, type WorldProjection } from './projection';
 import {
   cowRecord,
+  tableWrittenInPlace,
   createProjectionDraft,
   hasProjectionDraft,
   overlayDraftsOn,
@@ -347,7 +348,7 @@ export class WorldEventBatch {
       // scale-engine-v3 E3: inside a preview the batch's own table is an overlay, not a copy.
       table = overlayDraftsOn() ? overlayTable(full) : { ...full };
       this.#owned.add(table);
-    }
+    } else tableWrittenInPlace(table);
     for (const id of Object.keys(changed))
       if (!Object.hasOwn(narrowed, id) || narrowed[id] !== changed[id]) table[id] = changed[id];
     for (const id of Object.keys(narrowed)) if (!Object.hasOwn(changed, id)) delete table[id];

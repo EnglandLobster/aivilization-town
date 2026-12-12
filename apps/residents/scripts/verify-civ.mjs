@@ -1,9 +1,10 @@
 // W5 `verify:civ` (RFC W5 §6 S13, §11; block Ⅰ + W5.F). Engineering acceptance only: scripted
 // fixtures and the compiled CLI in deterministic clock mode, no model and no live civilization.
 //
-// 1. The block Ⅰ moats (vitest): the coordinator over the golden federation (trade chain, CV1–CV3
-//    at every checkpoint, crash recovery exactly once, CA1–CA4, each town replays alone) and the
-//    bank dividend guard (Item 27 regression).
+// 1. The block Ⅰ and W5.F moats (vitest): the coordinator over the golden federation (trade
+//    chain, CV1–CV3 at every checkpoint, crash recovery exactly once, CA1–CA4, each town replays
+//    alone), the bank dividend guard (Item 27 regression) and the cross-block run on the real
+//    members (trade + migration + gazette + guard + body-input-v2 + observatory + replay).
 // 2. The compiled CLI on the real preset: `civ init --preset civilization-2024-v5` founds three
 //    150-person member towns with every W5 key; a second init is refused; `civ run --mode clock`
 //    runs 26 one-hour epochs (each town publishes its midnight gazette to both neighbours); a second
@@ -39,7 +40,7 @@ const documents = (text) =>
     .filter((chunk) => chunk.trim().length > 0)
     .map((chunk) => JSON.parse(chunk));
 
-step('block Ⅰ moats (vitest)');
+step('block Ⅰ and W5.F moats (vitest)');
 const tests = spawnSync(
   'pnpm',
   [
@@ -50,10 +51,11 @@ const tests = spawnSync(
     'run',
     'src/civilization/federation.test.ts',
     'src/openSociety/banking/capitalDistribution.test.ts',
+    'src/civilization/civilizationEndToEnd.test.ts',
   ],
   { cwd: repo, stdio: 'inherit', env: { ...process.env, VITEST_MAX_WORKERS: '1' } },
 );
-assert.equal(tests.status, 0, 'block Ⅰ moats failed');
+assert.equal(tests.status, 0, 'block Ⅰ / W5.F moats failed');
 
 const civRoot = mkdtempSync(join(tmpdir(), 'verify-civ-'));
 try {

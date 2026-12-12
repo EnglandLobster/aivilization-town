@@ -31,6 +31,8 @@ export function openSocietyTownHandle(input: {
   readonly townId: string;
   readonly runtime: OpenSocietyRuntime;
   readonly drive?: CivTownDrive;
+  /** Called after each envelope this town committed (the resident CLI moves a migrant's files). */
+  readonly onReceived?: (envelope: CivEnvelope) => void;
 }): CivTownHandle {
   const { townId, runtime } = input;
   let advances = 0;
@@ -65,11 +67,11 @@ export function openSocietyTownHandle(input: {
       advanceTo(at);
     },
     receive(envelopes: readonly CivEnvelope[]) {
-      return runtime
-        .receiveFederationEnvelopes(envelopes)
-        .map((result) =>
-          result.ok ? { ok: true } : { ok: false, reason: result.error ?? 'refused' },
-        );
+      return runtime.receiveFederationEnvelopes(envelopes).map((result, index) => {
+        if (!result.ok) return { ok: false, reason: result.error ?? 'refused' };
+        input.onReceived?.(envelopes[index]!);
+        return { ok: true };
+      });
     },
     committedOutbox(since) {
       return runtime.committedOutbox(since);

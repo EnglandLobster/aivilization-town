@@ -5,8 +5,9 @@
  *
  * - `GET /api/civ/observe` — the comparison (`?scorecard=1` adds `civ-scorecard-v1`).
  *
- * The civilization root is the one the observer was started on. The Wave 0 mount in `server.ts`
- * does not pass it yet (a W5.F item), so until it does every path answers a named 404.
+ * The civilization root is the one the observer was given (`civRoot`), or the civilization the
+ * observed town belongs to (`<civ>/towns/<townId>`); an observer of a town outside any civilization
+ * answers every path with a named 404.
  */
 import { observeCivilization } from '@aivilization/worker';
 import type { ObserverResponse } from './routes';
@@ -21,7 +22,7 @@ export function serveCivObserverRequest(input: {
   readonly method: string;
   readonly url: URL;
   readonly respond: ObserverResponse;
-  /** The civilization directory (absent until W5.F passes the observer's root). */
+  /** The civilization directory; absent when the observed town belongs to none. */
   readonly root?: string;
 }): void {
   if (input.method !== 'GET') {

@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { basename, dirname, join, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -29,7 +31,20 @@ export type ObserverServerOptions = {
   readonly brainLayerProvider?: BrainLayerProvider;
   /** Static front-end assets. The server adds `/ui/society` pointing at the built index when present. */
   readonly assets?: readonly ObserverAsset[];
+  /**
+   * W5 `GET /api/civ/*`: the civilization directory. Absent, a town observed at
+   * `<civ>/towns/<townId>` serves the civilization it belongs to (`civilizationRootOf`).
+   */
+  readonly civRoot?: string;
 };
+
+/** The civilization directory a town directory belongs to (`<civ>/towns/<townId>`), if any. */
+export function civilizationRootOf(townRoot: string): string | undefined {
+  const towns = dirname(resolve(townRoot));
+  if (basename(towns) !== 'towns') return undefined;
+  const civ = dirname(towns);
+  return existsSync(join(civ, 'civilization.json')) ? civ : undefined;
+}
 
 function equal(left: string, right: string): boolean {
   const a = Buffer.from(left);
@@ -88,6 +103,7 @@ export async function startObserverServer(options: ObserverServerOptions) {
       ? {}
       : { brainCostProvider: provided.brainCostProvider }),
   });
+  const civRoot = options.civRoot ?? civilizationRootOf(options.root);
   const assets = new Map<string, ObserverAsset>();
   for (const asset of options.assets ?? []) assets.set(asset.path, asset);
   const indexAsset = assets.get('/ui/') ?? assets.get('/ui') ?? assets.get('/');
@@ -114,6 +130,7 @@ export async function startObserverServer(options: ObserverServerOptions) {
           method: request.method ?? 'GET',
           url,
           respond: (status, value) => respondJson(response, status, value),
+          ...(civRoot === undefined ? {} : { root: civRoot }),
         });
         return;
       }

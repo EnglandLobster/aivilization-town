@@ -5,6 +5,7 @@ import type { WorldEvent } from '../events';
 import type { WorldProjection } from '../projection';
 import {
   activeTransitFlows,
+  countAgentsAtLocation,
   countTransitReservations,
   listAgentsAtLocation,
 } from '../locationOccupancy';
@@ -46,10 +47,10 @@ export function handleAgentMoveToCommand(input: {
     return rejectCommand(input, 'AgentMoveTo', `agent already at ${payload.targetLocationId}`);
   }
 
-  const destinationOccupancy = listAgentsAtLocation(
+  const destinationOccupancy = countAgentsAtLocation(
     input.projection.agents,
     payload.targetLocationId,
-  ).length;
+  );
   const destinationReservations = countTransitReservations(
     input.projection.transitByAgent,
     payload.targetLocationId,

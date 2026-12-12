@@ -298,8 +298,12 @@ export function applyElapsedStudyEvent(
   else delete activeByActor[s.actorId];
   const retained = previous
     ? state.sessions
-    : retireFinishedSessions(state.sessions, s.actorId, undefined, (table) =>
-        cowRecord('residentStudy.process.sessions', table),
+    : retireFinishedSessions(
+        state.sessions,
+        s.actorId,
+        undefined,
+        (table) => cowRecord('residentStudy.process.sessions', table),
+        'study',
       );
   const sessions = cowRecord('residentStudy.process.sessions', retained);
   sessions[s.id] = s;

@@ -6,9 +6,16 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { SocietyScreen } from './components/SocietyScreen';
 import { createSocietyClient } from './store';
+import { CivApp, isCivSocietyView } from './civ';
 import './society.css';
 
 export function SocietyApp() {
+  // W5: `?civ=1` is the multi-town comparison, a separate read-only document.
+  if (isCivSocietyView(window.location.search)) return <CivApp />;
+  return <TownSocietyApp />;
+}
+
+function TownSocietyApp() {
   const [client] = useState(() => createSocietyClient());
   const snapshot = useSyncExternalStore(
     (listener) => client.subscribe(listener),

@@ -83,9 +83,66 @@ export function registerTableIndex<K extends object, V>(index: WeakMap<K, V>): W
   return index;
 }
 
+/**
+ * W5.F (RFC W5 §7.1): an index derived from a keyed table and kept current by difference instead
+ * of rebuilt. Entries are replaced, never changed in place, so a new table is compared entry by
+ * entry (the same object is skipped) and only changed entries are removed and added again: O(N)
+ * identity checks and O(changed) index work, where a rebuild walks and regroups every entry.
+ *
+ * One follower per `family` follows the table of that family read last; a table written in place
+ * is compared again before its next read (the freshness mark is a registered table index). The
+ * index must not depend on visiting order (counts and sets), and its value is read at once: it
+ * follows the next table its family reads.
+ */
+export function differenceIndex<V, D>(spec: {
+  readonly create: () => D;
+  readonly add: (index: D, id: string, value: V) => void;
+  readonly remove: (index: D, id: string, value: V) => void;
+}): (table: Readonly<Record<string, V>>, family?: string) => D {
+  type Follower = { table: object | undefined; entries: Map<string, V>; index: D };
+  const followers = new Map<string, Follower>();
+  const fresh = registerTableIndex(new WeakMap<object, string>());
+  return (table, family = '') => {
+    let follower = followers.get(family);
+    if (follower === undefined) {
+      follower = { table: undefined, entries: new Map(), index: spec.create() };
+      followers.set(family, follower);
+    }
+    if (follower.table === table && fresh.get(table) === family) return follower.index;
+    const { entries, index } = follower;
+    let size = 0;
+    for (const id of Object.keys(table)) {
+      size += 1;
+      const value = table[id] as V;
+      const before = entries.get(id);
+      if (before === value) continue;
+      if (before !== undefined) spec.remove(index, id, before);
+      spec.add(index, id, value);
+      entries.set(id, value);
+    }
+    if (entries.size !== size)
+      for (const [id, value] of entries)
+        if (!Object.hasOwn(table, id)) {
+          spec.remove(index, id, value);
+          entries.delete(id);
+        }
+    follower.table = table;
+    fresh.set(table, family);
+    return index;
+  };
+}
+
 function writableInPlace<T extends object>(table: T): T {
   for (const index of indexes) index.delete(table);
   return table;
+}
+
+/**
+ * A table its owner writes in place outside `cowRecord` (a batch's own table): every registered
+ * index of it is evicted, so the next reader derives it again from the current entries.
+ */
+export function tableWrittenInPlace<T extends object>(table: T): T {
+  return writableInPlace(table);
 }
 
 /**

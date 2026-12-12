@@ -5,3 +5,5 @@
  * and nowhere else, so the shared index never changes during W5.
  */
 export { applyInterTownTradeEvent } from './interTownTradeApplier';
+export * from './handlers/federation';
+export * from './handlers/interTownTrade';

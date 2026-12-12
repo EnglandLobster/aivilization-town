@@ -417,3 +417,6 @@ export function withLenderOfLastResortDelta(
   if (!isCents(next)) throw new Error('bank-ledger:llr');
   return { ...ledger, lenderOfLastResortCents: next };
 }
+
+// W5 block Ⅰ (bank-capital-distribution-v1): the dividend guard lives beside the ledger.
+export * from './distribution';

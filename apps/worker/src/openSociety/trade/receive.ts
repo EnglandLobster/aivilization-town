@@ -1,22 +1,45 @@
 /**
- * W5 block Ⅰ's envelope handler (RFC W5 §5, §6 S11): `federation/receive.ts` dispatches
- * the seven trade.* kinds here. Block Ⅰ owns this file: it lists the kinds it handles and
- * produces only the facts an envelope carries (CA2). Wave 0 handles none, so each kind of this
- * family is refused by name (`envelope-kind-not-wired`) and nothing is committed.
+ * W5 block Ⅰ's envelope handler (RFC W5 §5, §6 S11): `federation/receive.ts` dispatches the seven
+ * `trade.*` kinds here. Each produces only the facts its envelope carries (CA2), as one `system`
+ * commit at the envelope's `deliverAt`; a repeat is refused by the town's own watermark (CA3). The
+ * handler reads the federation clause the town copied into its sidecar at founding, so a town
+ * founded without the trade sidecar has no kind wired.
  */
-import type { CivEnvelope, CivEnvelopeKind } from '@aivilization/sim-core';
-import type { EnvelopeHandlerPort, EnvelopeHandlerResult } from '@aivilization/world';
+import {
+  CIV_TRADE_ENVELOPE_KINDS,
+  type CivEnvelope,
+  type CivEnvelopeKind,
+} from '@aivilization/sim-core';
+import {
+  readInterTownTradeState,
+  receiveInterTownTradeEnvelope,
+  type EnvelopeHandlerPort,
+  type EnvelopeHandlerResult,
+} from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 export const TRADE_ENVELOPE_HANDLER: EnvelopeHandlerPort<OpenSocietyState, OpenSocietyEffects> = {
-  kinds: [],
+  kinds: [...CIV_TRADE_ENVELOPE_KINDS],
   receive(
     kind: CivEnvelopeKind,
     envelope: CivEnvelope,
     state: OpenSocietyState,
   ): EnvelopeHandlerResult<OpenSocietyEffects> {
-    void envelope;
-    void state;
-    return { refused: `envelope-kind-not-wired:${kind}` };
+    const sidecar = state === undefined ? undefined : readInterTownTradeState(state.world);
+    if (sidecar === undefined) return { refused: `envelope-kind-not-wired:${kind}` };
+    const result = receiveInterTownTradeEnvelope({
+      command: {
+        id: `civ-envelope:${envelope.envelopeId}`,
+        // The receipt has no resident and no manifest in reach; its facts name the civilization town.
+        simulationId: `${sidecar.civilizationId}/${sidecar.townId}`,
+        issuedAt: state.world.clock.now,
+        actorId: 'system',
+        nextSequence: state.worldSequence + 1,
+      },
+      projection: state.world,
+      envelope,
+    });
+    if (result.status === 'rejected') return { refused: result.reason };
+    return { worldEvents: [...result.events] };
   },
 };

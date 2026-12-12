@@ -10,6 +10,7 @@
  * last checkpoint, rescans the outboxes and deduplicates by the receivers' watermarks.
  */
 import type { CivEnvelope } from './causalEnvelope';
+import { canonicalJsonDigest } from './canonicalJson';
 
 export const CIVILIZATION_LEDGER_VERSION = 'civilization-ledger-v1' as const;
 export const CIV_LEDGER_RECORD_KINDS = ['envelope', 'epoch'] as const;
@@ -63,3 +64,57 @@ export const EMPTY_CIV_CUSTODY: CivCustodySnapshot = {
   transit: {},
   inJourney: [],
 };
+
+// --- block Ⅰ: the hash chain (pure) ------------------------------------------------------------
+
+/** `hash = digest(record without hash)`: the same digest every reader recomputes. */
+export function civLedgerRecordHash(record: Omit<CivLedgerRecord, 'hash'>): string {
+  return canonicalJsonDigest(record);
+}
+
+/** Link one unhashed record after `previous` (or after the genesis hash for the first record). */
+export function linkCivLedgerRecord<
+  TRecord extends
+    | Omit<CivLedgerEnvelopeRecord, 'version' | 'index' | 'previousHash' | 'hash'>
+    | Omit<CivLedgerEpochRecord, 'version' | 'index' | 'previousHash' | 'hash'>,
+>(
+  body: TRecord,
+  previous: { readonly index: number; readonly hash: string } | undefined,
+  genesisHash: string,
+): CivLedgerRecord {
+  const unhashed = {
+    ...body,
+    version: CIVILIZATION_LEDGER_VERSION,
+    index: previous === undefined ? 0 : previous.index + 1,
+    previousHash: previous === undefined ? genesisHash : previous.hash,
+  } as Omit<CivLedgerRecord, 'hash'>;
+  return { ...unhashed, hash: civLedgerRecordHash(unhashed) } as CivLedgerRecord;
+}
+
+/**
+ * Every chain failure, as `civ-ledger:<detail>`; empty when each record links to the previous one,
+ * its hash is its own digest, and no envelope id appears twice.
+ */
+export function civLedgerChainFailures(
+  records: readonly CivLedgerRecord[],
+  genesisHash: string,
+): string[] {
+  const failures: string[] = [];
+  const seen = new Set<string>();
+  let previousHash = genesisHash;
+  records.forEach((record, index) => {
+    if (record.version !== CIVILIZATION_LEDGER_VERSION)
+      failures.push(`civ-ledger:version:${index}`);
+    if (record.index !== index) failures.push(`civ-ledger:index:${index}`);
+    if (record.previousHash !== previousHash) failures.push(`civ-ledger:link:${index}`);
+    const { hash, ...unhashed } = record;
+    if (civLedgerRecordHash(unhashed) !== hash) failures.push(`civ-ledger:hash:${index}`);
+    if (record.kind === 'envelope') {
+      if (seen.has(record.envelope.envelopeId))
+        failures.push(`civ-ledger:duplicate:${record.envelope.envelopeId}`);
+      seen.add(record.envelope.envelopeId);
+    }
+    previousHash = hash;
+  });
+  return failures;
+}

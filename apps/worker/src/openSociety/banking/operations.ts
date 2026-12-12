@@ -37,6 +37,7 @@ import {
 } from '@aivilization/world';
 import {
   bankCapitalRatioBps,
+  bankDistributableCents,
   bankDepositAccountIdOf,
   insuredDepositsCents,
   requiredReservesCents,
@@ -448,8 +449,29 @@ function bankDividend(context: FeatureOperationContext): FeatureOperationOutcome
       regulator: prepared.terms.regulator!,
       bankId: prepared.bankId,
       amountCents: context.payload['amountCents'],
+      ...(distributionGuarded(context) ? { retainedEarningsOnly: true } : {}),
     }),
   );
+}
+
+/** `bank-capital-distribution-v1` (RFC W5 §7.2): chosen at founding, never implied. */
+function distributionGuarded(context: FeatureOperationContext): boolean {
+  return (context.manifest.enabledW5Features ?? []).includes('bank-capital-distribution-v1');
+}
+
+/** With the guard on, an officer reads what a dividend may pay now (retained earnings). */
+function distributableOf(
+  context: FeatureOperationContext,
+  bank: NonNullable<ReturnType<typeof commercialBankOf>>,
+): { readonly distributableCents?: number } {
+  if (!distributionGuarded(context) || !bank.officerIds.includes(context.actorId)) return {};
+  return {
+    distributableCents: bankDistributableCents(
+      bank.ledger,
+      bank.reservesCents,
+      bank.paidInCapitalCents,
+    ),
+  };
 }
 
 /** The caller's own accounts, term deposits and loans at one bank. */
@@ -474,6 +496,7 @@ function bankStatement(context: FeatureOperationContext): FeatureOperationOutcom
       (offer) => offer.borrowerId === holderId && offer.status === 'open',
     ),
     rates: bank.rates,
+    ...distributableOf(context, bank),
   });
 }
 
@@ -503,6 +526,7 @@ function bankSheet(context: FeatureOperationContext): FeatureOperationOutcome {
           live: commercialBankSheet(bank),
           requiredReservesCents: requiredReservesCents(bank.ledger, regulator),
           capitalRatioBps: bankCapitalRatioBps(bank.ledger, bank.reservesCents, regulator) ?? null,
+          ...distributableOf(context, bank),
         }
       : {}),
   });

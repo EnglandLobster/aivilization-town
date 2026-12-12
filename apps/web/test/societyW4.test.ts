@@ -98,8 +98,9 @@ describe('W4 panels', () => {
   test('money: M0 and C from state, M1/M2 unknown until a bank publishes a sheet', () => {
     const html = render(withW4, 'money');
     expect(html).toContain('货币与银行');
-    expect(html).toContain('1,000,000');
-    expect(html).toContain('880,000');
+    // The facts are cents; the panel shows 元.
+    expect(html).toContain('10,000.00');
+    expect(html).toContain('8,800.00');
     expect(html).toContain('还没有任何银行发布资产负债摘要');
     expect(html).toContain('—');
   });

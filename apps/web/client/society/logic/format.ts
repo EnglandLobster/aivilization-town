@@ -24,17 +24,22 @@ export function formatNumber(value: number, digits = 0): string {
   return `${negative ? '-' : ''}${groupThousands(whole)}${fraction}`;
 }
 
-/** Money amounts keep integer values clean and show two decimals otherwise. */
-export function formatAmount(value: number, currency = ''): string {
-  if (!Number.isFinite(value)) return '—';
+/**
+ * Money: the town records whole cents (`money-cents-v1`) and this is the display boundary, so an
+ * amount is shown in yuan, whole yuan clean and two decimals otherwise.
+ */
+export function formatAmount(cents: number, currency = ''): string {
+  if (!Number.isFinite(cents)) return '—';
+  const value = cents / 100;
   const digits = Number.isInteger(value) ? 0 : 2;
   const amount = formatNumber(value, digits);
   return currency ? `${amount} ${currency}` : amount;
 }
 
-/** `251598.67` → `251.6k`; used where a chart label needs a short magnitude. */
-export function compactAmount(value: number): string {
-  if (!Number.isFinite(value)) return '—';
+/** `25159867` cents → `251.6k` yuan; used where a chart label needs a short money magnitude. */
+export function compactAmount(cents: number): string {
+  if (!Number.isFinite(cents)) return '—';
+  const value = cents / 100;
   const sign = value < 0 ? '-' : '';
   const magnitude = Math.abs(value);
   if (magnitude >= 1_000_000_000) return `${sign}${formatNumber(magnitude / 1_000_000_000, 1)}B`;

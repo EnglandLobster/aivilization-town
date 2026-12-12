@@ -8,6 +8,7 @@
  * outflow, and the two money-supply figures). Everything the check cannot prove stays unasserted.
  */
 import type { FlowSector, SocietyMoneyMatrix } from '../model';
+import { formatAmount } from './format';
 
 export type FlowNodeId = FlowSector | 'monetary-authority' | 'residual';
 
@@ -132,7 +133,7 @@ function findingsFor(matrix: SocietyMoneyMatrix): FlowFinding[] {
     detail:
       supplyGap <= tolerance
         ? 'moneySupply 与 circulatingAccounts 一致。'
-        : `moneySupply 与 circulatingAccounts 相差 ${supplyGap}。`,
+        : `moneySupply 与 circulatingAccounts 相差 ${formatAmount(supplyGap)}。`,
   });
 
   let sectorMismatch = 0;
@@ -163,10 +164,10 @@ function findingsFor(matrix: SocietyMoneyMatrix): FlowFinding[] {
     detail:
       Math.abs(matrix.residual.amount) <= tolerance
         ? '本窗口没有落在五部门之外的记账。'
-        : `五部门之外仍有 ${matrix.residual.amount} 记在具名账户上；没有被折进相邻部门。`,
+        : `五部门之外仍有 ${formatAmount(matrix.residual.amount)} 记在具名账户上；没有被折进相邻部门。`,
     ...(Math.abs(matrix.residual.amount) <= tolerance
       ? {}
-      : { value: String(matrix.residual.amount) }),
+      : { value: formatAmount(matrix.residual.amount) }),
   });
 
   findings.push({

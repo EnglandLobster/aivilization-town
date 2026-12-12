@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode, FormEvent } from 'react';
 import type { Snapshot, TownClient } from '../store';
-import { activity, citizenList, entries, format, record, rows, text, words } from '../model';
+import {
+  activity,
+  citizenList,
+  entries,
+  format,
+  formatYuan,
+  record,
+  rows,
+  text,
+  words,
+} from '../model';
 import type { Row } from '../model';
 import { Avatar, Icon } from './Icon';
 const titles = {
@@ -144,7 +154,7 @@ function Population({ state, client }: { state: Snapshot; client: TownClient }) 
                 </td>
                 <td>{activity(state.town, citizen)}</td>
                 <td>{words(citizen.job)}</td>
-                <td className="numeric">{format(citizen.detail.balance, 1)}</td>
+                <td className="numeric">{formatYuan(citizen.detail.balance)}</td>
                 <td className="numeric">{format(citizen.detail.educationScore)}</td>
               </tr>
             ))}
@@ -194,7 +204,7 @@ function Economy({ state }: { state: Snapshot }) {
       <div className="metrics">
         <Stat
           label="Money supply"
-          value={format(authoritative ? market.moneySupply : state.projection.moneySupply, 1)}
+          value={formatYuan(authoritative ? market.moneySupply : state.projection.moneySupply)}
           note={authoritative ? 'Town authority' : 'Selected partition'}
         />
         <Stat label="Market pools" value={pools.length} />

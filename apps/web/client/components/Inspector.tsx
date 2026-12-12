@@ -1,6 +1,6 @@
 import type { Snapshot, TownClient } from '../store';
 import type { MapHandle } from '../map/renderer';
-import { activity, record, rows, format, words, text } from '../model';
+import { activity, record, rows, format, formatYuan, words, text } from '../model';
 import { Avatar, Icon } from './Icon';
 export function Inspector({
   state,
@@ -55,7 +55,7 @@ export function Inspector({
             <div>
               <span>Balance</span>
               <strong>
-                {format(citizen.detail.balance, 1)} <small>¤</small>
+                {formatYuan(citizen.detail.balance)} <small>¤</small>
               </strong>
             </div>
             <div>

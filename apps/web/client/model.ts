@@ -12,6 +12,9 @@ export const format = (value: unknown, digits = 0): string =>
   typeof value === 'number' && Number.isFinite(value)
     ? new Intl.NumberFormat('en', { maximumFractionDigits: digits }).format(value)
     : '—';
+/** Money: the world records whole cents (`money-cents-v1`); this is the display boundary (元). */
+export const formatYuan = (cents: unknown): string =>
+  typeof cents === 'number' && Number.isFinite(cents) ? format(cents / 100, 2) : '—';
 export const words = (value: unknown): string =>
   text(value)
     .replaceAll('-', ' ')

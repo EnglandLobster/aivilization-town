@@ -7,9 +7,9 @@
   "meta": {
     "townId": "golden-sample-town",
     "seed": "golden-sample-town-v1",
-    "manifestDigest": "60f90827b788d20852afe6ea7d57f0fa9a1cce5c561618a39b3ecbc12fb6ff42",
+    "manifestDigest": "1127696faea6ff6995b552d86f7577c7e1ce9e38f40820248dbfb4cca097ddab",
     "definitionId": "aivilization-v0",
-    "definitionDigest": "8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019",
+    "definitionDigest": "f486561866694f9e8eb6f6f4408e4b306c8f63119f4a276ed437bf466ad883e8",
     "policyVersions": {
       "resident-body-v1": "resident-body-v1",
       "resident-nearby-v1": "resident-nearby-v1",
@@ -36,7 +36,7 @@
       "closed": 0,
       "bankrupt": 0
     },
-    "moneySupply": 251598.66666666666,
+    "moneySupply": 25159867,
     "currency": "unit",
     "trades": {
       "total": 1,
@@ -1042,9 +1042,9 @@
     "sectors": [
       {
         "sector": "household",
-        "balance": 1598.6666666666667,
-        "inflow": 10,
-        "outflow": 23.333333333333332
+        "balance": 159867,
+        "inflow": 1000,
+        "outflow": 2333
       },
       {
         "sector": "enterprise",
@@ -1054,20 +1054,20 @@
       },
       {
         "sector": "treasury",
-        "balance": 49820,
+        "balance": 4982000,
         "inflow": 0,
-        "outflow": 180
+        "outflow": 18000
       },
       {
         "sector": "bank",
-        "balance": 200000,
+        "balance": 20000000,
         "inflow": 0,
         "outflow": 0
       },
       {
         "sector": "outside",
-        "balance": 24000,
-        "inflow": 13.333333333333334,
+        "balance": 2400000,
+        "inflow": 1333,
         "outflow": 0
       }
     ],
@@ -1075,25 +1075,25 @@
       {
         "from": "household",
         "to": "outside",
-        "amount": 13.333333333333334,
+        "amount": 1333,
         "count": 2
       },
       {
         "from": "household",
         "to": "residual",
-        "amount": 10,
+        "amount": 1000,
         "count": 1
       },
       {
         "from": "residual",
         "to": "household",
-        "amount": 10,
+        "amount": 1000,
         "count": 1
       },
       {
         "from": "treasury",
         "to": "residual",
-        "amount": 180,
+        "amount": 18000,
         "count": 18
       }
     ],
@@ -1103,7 +1103,7 @@
       "net": 0
     },
     "residual": {
-      "amount": 180,
+      "amount": 18000,
       "accounts": [
         {
           "sector": "collective",
@@ -1118,14 +1118,14 @@
         {
           "sector": "public-service",
           "accountId": "public-service:*",
-          "balance": 180
+          "balance": 18000
         }
       ]
     },
     "conservation": {
-      "moneySupply": 251598.66666666666,
-      "circulatingAccounts": 251598.66666666666,
-      "boundaryNet": -13.333333333333334,
+      "moneySupply": 25159867,
+      "circulatingAccounts": 25159867,
+      "boundaryNet": -1333,
       "monetaryAuthorityNet": 0,
       "reconciled": true
     }
@@ -1247,7 +1247,7 @@
           {
             "at": 5400000,
             "direction": "out",
-            "amount": 10,
+            "amount": 1000,
             "currency": "unit",
             "counterparty": {
               "sector": "household",
@@ -1259,7 +1259,7 @@
           {
             "at": 10200000,
             "direction": "out",
-            "amount": 3.3333333333333144,
+            "amount": 333,
             "currency": "unit",
             "counterparty": {
               "sector": "unknown"
@@ -1398,7 +1398,7 @@
           {
             "at": 4500000,
             "direction": "out",
-            "amount": 10,
+            "amount": 1000,
             "currency": "unit",
             "counterparty": {
               "sector": "outside"

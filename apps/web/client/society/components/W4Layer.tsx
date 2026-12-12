@@ -14,6 +14,9 @@ type W4LayerId = 'money' | 'fiscal' | 'brainCost';
 
 const dash = (value: number | null | undefined, digits = 2): string =>
   value === null || value === undefined ? '—' : formatNumber(value, digits);
+/** Money: the facts are whole cents (`money-cents-v1`); this is the display boundary (元). */
+const yuan = (cents: number | null | undefined): string =>
+  cents === null || cents === undefined ? '—' : formatNumber(cents / 100, 2);
 const percent = (value: number | null | undefined): string =>
   value === null || value === undefined ? '—' : `${formatNumber(value * 100, 2)}%`;
 
@@ -30,11 +33,11 @@ export function W4Layer({ layer, w4 }: { layer: W4LayerId; w4: SocietyW4Layer })
           aside={<Badge tone="info">世界事实</Badge>}
         />
         <div className="soc-w4-grid">
-          <KeyValue label={`M0（${money.currency}）`}>{dash(money.m0)}</KeyValue>
-          <KeyValue label="银行准备金">{dash(money.reserves)}</KeyValue>
-          <KeyValue label="C = M0 − 准备金">{dash(money.currencyInCirculation)}</KeyValue>
-          <KeyValue label="M1">{dash(money.m1)}</KeyValue>
-          <KeyValue label="M2">{dash(money.m2)}</KeyValue>
+          <KeyValue label={`M0（${money.currency}）`}>{yuan(money.m0)}</KeyValue>
+          <KeyValue label="银行准备金">{yuan(money.reserves)}</KeyValue>
+          <KeyValue label="C = M0 − 准备金">{yuan(money.currencyInCirculation)}</KeyValue>
+          <KeyValue label="M1">{yuan(money.m1)}</KeyValue>
+          <KeyValue label="M2">{yuan(money.m2)}</KeyValue>
           <KeyValue label="乘数 M2/M0">{dash(money.multiplier, 3)}</KeyValue>
         </div>
         {money.banks.length === 0 ? (
@@ -58,8 +61,8 @@ export function W4Layer({ layer, w4 }: { layer: W4LayerId; w4: SocietyW4Layer })
                   <td>{bank.sheetPeriod ?? '—'}</td>
                   <td>{percent(bank.reserveRatio)}</td>
                   <td>{percent(bank.capitalRatio)}</td>
-                  <td>{dash(bank.windowBalance)}</td>
-                  <td>{dash(bank.insuredDeposits)}</td>
+                  <td>{yuan(bank.windowBalance)}</td>
+                  <td>{yuan(bank.insuredDeposits)}</td>
                 </tr>
               ))}
             </tbody>
@@ -81,10 +84,10 @@ export function W4Layer({ layer, w4 }: { layer: W4LayerId; w4: SocietyW4Layer })
         />
         <div className="soc-w4-grid">
           <KeyValue label={`滚动 12 个月收入（${fiscal.currency}）`}>
-            {dash(fiscal.trailingRevenue)}
+            {yuan(fiscal.trailingRevenue)}
           </KeyValue>
           <KeyValue label="欠税笔数">{formatNumber(fiscal.arrears.count)}</KeyValue>
-          <KeyValue label="欠税金额">{dash(fiscal.arrears.amount)}</KeyValue>
+          <KeyValue label="欠税金额">{yuan(fiscal.arrears.amount)}</KeyValue>
         </div>
         {fiscal.months.length === 0 ? (
           <EmptyNote>还没有已缴纳的税款记录。</EmptyNote>
@@ -101,9 +104,9 @@ export function W4Layer({ layer, w4 }: { layer: W4LayerId; w4: SocietyW4Layer })
               {fiscal.months.map((month) => (
                 <tr key={month.period}>
                   <td>{month.period}</td>
-                  <td>{dash(month.total)}</td>
+                  <td>{yuan(month.total)}</td>
                   <td>
-                    {month.byBase.map((base) => `${base.base} ${dash(base.amount)}`).join(' · ')}
+                    {month.byBase.map((base) => `${base.base} ${yuan(base.amount)}`).join(' · ')}
                   </td>
                 </tr>
               ))}
@@ -115,7 +118,7 @@ export function W4Layer({ layer, w4 }: { layer: W4LayerId; w4: SocietyW4Layer })
             {fiscal.districtBudgets.map((budget) => (
               <li key={budget.districtId}>
                 <span>{budget.districtId}</span>
-                <strong>{dash(budget.amount)}</strong>
+                <strong>{yuan(budget.amount)}</strong>
               </li>
             ))}
           </ul>

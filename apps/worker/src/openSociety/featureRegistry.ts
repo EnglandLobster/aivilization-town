@@ -602,6 +602,10 @@ export const G2_FEATURE_KEYS = [
   'human-units-v1',
   'overhearing-v1',
   'stakes-feed-v1',
+  'opening-circumstances-v1',
+  'loan-due-settlement-v1',
+  'stakes-v1',
+  'resident-mood-v3',
 ] as const;
 export type G2FeatureKey = (typeof G2_FEATURE_KEYS)[number];
 
@@ -629,6 +633,12 @@ export const G2_FEATURE_REGISTRY = [
   g2('human-units-v1', 'gen2.units', []),
   g2('overhearing-v1', 'gen2.overhearing', []),
   g2('stakes-feed-v1', 'gen2.stakesFeed', []),
+  // Track ④, the experiment substrate: the opening's obligations sit on the bilateral loan book
+  // and settle by loan-due-settlement-v1; mood v3 reads the stakes the ledger folds.
+  g2('opening-circumstances-v1', 'gen2.circumstances', ['loan-due-settlement-v1']),
+  g2('loan-due-settlement-v1', 'gen2.loanDues', []),
+  g2('stakes-v1', 'gen2.stakes', []),
+  g2('resident-mood-v3', 'gen2.mood', []),
 ] as const satisfies readonly FeatureRegistration[];
 
 /** The W1 rows lifted into the wave-agnostic shape, in their original order. */

@@ -4,6 +4,7 @@ import { ownLaborContext } from './laborContext';
 import { experiencePeople } from './readingExperiences';
 import { ownRestContext } from './restContext';
 import { createCommandEnvelope, type CoreCommandType } from '@aivilization/sim-core';
+import type { ResidentMoodSocialInputs } from '@aivilization/society';
 import {
   dispatchWorldCommand,
   resolveAgentRegion,
@@ -27,11 +28,16 @@ export function dispatchOpenWorldCommand(input: {
   requestId: string;
   commandType: CoreCommandType;
   payload: unknown;
+  /** resident-mood-v3: the residents' social situation, for a time advance. */
+  moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
 }) {
   return dispatchWorldCommand({
     ...(input.enterpriseAuthorization
       ? { enterpriseAuthorization: input.enterpriseAuthorization }
       : {}),
+    ...(input.moodSocialByAgent === undefined
+      ? {}
+      : { moodSocialByAgent: input.moodSocialByAgent }),
     projection: input.state.world,
     policies: input.policies,
     nextSequence: input.state.worldSequence + 1,

@@ -32,6 +32,7 @@ describe('operator command registry', () => {
         'fork',
         'init',
         'intervene',
+        'lab',
         'metrics',
         'partition-daemon',
         'partition-run',

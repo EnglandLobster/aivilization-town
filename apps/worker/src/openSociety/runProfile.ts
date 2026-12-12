@@ -7,7 +7,15 @@ import {
 } from '@aivilization/content/countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '@aivilization/content/countyTown2024V2b';
 import { countyTownV3DefinitionFor } from '@aivilization/content/countyTown2024V3';
-import { countyTownG2DefinitionFor } from '@aivilization/content/countyTown2024G2';
+import {
+  COUNTY_G2_VARIANTS,
+  countyTownG2DefinitionFor,
+  isCountyG2Size,
+  type CountyG2Variant,
+} from '@aivilization/content/countyTown2024G2';
+
+/** The fishbowl's experiment variants, for the operator's `--g2-variant` (re-exported). */
+export { COUNTY_G2_VARIANTS, type CountyG2Variant };
 import {
   METRO_V4_CANONICAL_SIZE,
   METRO_V4_DEFAULT_SEED,
@@ -65,8 +73,11 @@ export const METRO_V4_PROFILE = 'metro-v4';
 /**
  * `county-town-2024-g2` as a profile: the first generation-2 town (owner decision 2026-12-12). The
  * county-v3 founding with the definition's `gen2` part, so the town founds with agreements,
- * affordance menus, habits and human units on. Founding defaults are those of county-v3 (life,
- * vitality, reply wake, appointments, social need; `apps/residents/src/operator/founding.ts`).
+ * affordance menus, habits and human units on, its loans settling at their due instants, each
+ * resident's stakes ledger and mood v3. `--count 40` founds the fishbowl with its opening
+ * circumstances; 150 (default) and 300 the v3 opening; `--seed` is also the definition's seed.
+ * Founding defaults are those of county-v3 (life, vitality, reply wake, appointments, social need;
+ * `apps/residents/src/operator/founding.ts`).
  */
 export const COUNTY_G2_PROFILE = 'county-g2';
 const PROFILES = [
@@ -82,6 +93,18 @@ const PROFILES = [
 export type TownProfile = (typeof PROFILES)[number];
 export function isTownProfile(value: unknown): value is TownProfile {
   return PROFILES.some((profile) => profile === value);
+}
+/** The g2 definition for a founding's count and seed (a seed is also the definition's). */
+function countyG2Definition(
+  count: number,
+  seed: string | undefined,
+  variant: readonly CountyG2Variant[] | undefined,
+) {
+  if (!isCountyG2Size(count)) throw Error(`county-g2-unsupported-size:${count}`);
+  if (variant !== undefined) return countyTownG2DefinitionFor(count, seed ?? 's0', variant);
+  return seed === undefined
+    ? countyTownG2DefinitionFor(count)
+    : countyTownG2DefinitionFor(count, seed);
 }
 export const INTERDEPENDENT_ECONOMY = {
   /** Per settlement (a district of town-districts-v1). */
@@ -410,9 +433,13 @@ export function createTownManifest(
     readonly household?: NonNullable<Parameters<typeof createOpenSocietyManifest>[0]['household']>;
     /** county-v2b only: false founds the control arm without the contact book. Default on. */
     readonly contactBook?: boolean;
+    /** county-g2 at 40 only: experiment variants of the fishbowl (`CountyG2Variant`), applied in order. */
+    readonly g2Variant?: readonly CountyG2Variant[];
   } = {},
 ) {
-  const { profile = TOWN_PROFILE, contactBook, ...seed } = input;
+  const { profile = TOWN_PROFILE, contactBook, g2Variant, ...seed } = input;
+  if (g2Variant !== undefined && profile !== COUNTY_G2_PROFILE)
+    throw Error('g2-variant-requires-county-g2');
   if (!isTownProfile(profile)) throw Error('invalid-town-profile');
   if (contactBook !== undefined && profile !== COUNTY_V2B_PROFILE)
     throw Error('contact-book-option-requires-county-v2b');
@@ -431,7 +458,7 @@ export function createTownManifest(
         : profile === COUNTY_V3_PROFILE
           ? countyTownV3DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
           : profile === COUNTY_G2_PROFILE
-            ? countyTownG2DefinitionFor(countySize, seed.seed ?? COUNTY_V2_DEFAULT_SEED)
+            ? countyG2Definition(seed.count ?? 150, seed.seed, g2Variant)
             : profile === METRO_V4_PROFILE && isMetroV4Size(metroSize)
               ? metroTownV4DefinitionFor(metroSize, seed.seed ?? METRO_V4_DEFAULT_SEED)
               : undefined;

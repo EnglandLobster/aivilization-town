@@ -2,6 +2,7 @@ import type { OpenAgentPolicy } from '@aivilization/agent-runtime';
 import { isResidentPresent } from '@aivilization/world';
 import type { OpenSocietyState, ResidentRuntimeState } from './types';
 import { nextBodyBoundary } from './interrupts/checkpoints';
+import { sameInstantOrderOf } from './scheduleOrder';
 
 /**
  * The one scheduling decision every runner shares (`run`, the daemon, partition execution): who
@@ -45,8 +46,9 @@ function hadOpportunityNow(state: OpenSocietyState, resident: ResidentRuntimeSta
 }
 
 /**
- * Residents who may start an opportunity now, longest-waiting first. `inFlight`: residents whose
- * turns the caller is running right now; they are never due.
+ * Residents who may start an opportunity now, in the town's same-instant order (longest-waiting
+ * first unless the town was founded with `schedule-order-v1`). `inFlight`: residents whose turns
+ * the caller is running right now; they are never due.
  */
 export function dueResidents(
   state: OpenSocietyState,
@@ -56,18 +58,16 @@ export function dueResidents(
   const now = state.world.clock.now;
   const grid = policy.wakeGrid;
   if (grid !== undefined && now % grid.quantumMs !== 0) return [];
-  return Object.values(state.residents)
-    .filter(
-      (resident) =>
-        resident.nextWakeAt <= now &&
-        !inFlight.has(resident.actorId) &&
-        state.world.agents[resident.actorId] !== undefined &&
-        // W5 S5: a resident away from or departed from this town is never due here.
-        isResidentPresent(state.world, resident.actorId) &&
-        (grid === undefined || !hadOpportunityNow(state, resident)),
-    )
-    .sort((a, b) => a.lastTurnOrdinal - b.lastTurnOrdinal || a.actorId.localeCompare(b.actorId))
-    .map((resident) => resident.actorId);
+  const due = Object.values(state.residents).filter(
+    (resident) =>
+      resident.nextWakeAt <= now &&
+      !inFlight.has(resident.actorId) &&
+      state.world.agents[resident.actorId] !== undefined &&
+      // W5 S5: a resident away from or departed from this town is never due here.
+      isResidentPresent(state.world, resident.actorId) &&
+      (grid === undefined || !hadOpportunityNow(state, resident)),
+  );
+  return sameInstantOrderOf(policy)(due, now).map((resident) => resident.actorId);
 }
 
 export function planResidentRound(

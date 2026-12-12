@@ -728,6 +728,23 @@ export class OpenSocietyRuntime {
     });
     return planned.length === 0 ? {} : { worldEvents: planned };
   }
+  /** gen2 `loan-due-settlement-v1`: the due instants of bilateral loans in `(from, now]`. */
+  private gen2LoanDueEffects(
+    working: OpenSocietyState,
+    requestId: string,
+    ordinal: number,
+    from: number,
+  ): OpenSocietyEffects {
+    const worldEvents = loanDueEvents({
+      state: working,
+      definition: this.townDefinition,
+      simulationId: this.manifest.simulationId,
+      requestId: `${requestId}:dues-${ordinal}`,
+      from,
+      now: working.world.clock.now,
+    });
+    return worldEvents.length === 0 ? {} : { worldEvents: [...worldEvents] };
+  }
   /** The resident history store: experiences, reminder and cognition versions, read from disk. */
   get history() {
     return this.journal.history;
@@ -2298,6 +2315,7 @@ export class OpenSocietyRuntime {
         nextOpenPremisesBoundary(working) ?? target,
         nextProgramBoundary(working.coordination) ?? target,
         nextCollectiveBoundary(working.collectives) ?? target,
+        nextLoanDueBoundary(working, this.townDefinition) ?? target,
         // resident-interrupts-v1: a threshold or reflection point can fall inside a step too
         // (for example when a session starts part-way), so re-read it at every boundary.
         nextBodyBoundary(
@@ -2325,6 +2343,8 @@ export class OpenSocietyRuntime {
           if (stepped === undefined) steps.set(to, (stepped = advanceTo(to)));
           return stepped;
         };
+        // resident-mood-v3: the residents' social situation at the step's start.
+        const moodSocial = moodSocialByAgent(before, this.manifest, this.townDefinition);
         const advanceTo = (to: number) => {
           const step = dispatchOpenWorldCommand({
             state: before,
@@ -2334,6 +2354,7 @@ export class OpenSocietyRuntime {
             requestId: `${requestId}-step-${events.length}`,
             commandType: 'AdvanceSimulationTime',
             payload: { deltaMs: to - before.world.clock.now },
+            ...(moodSocial === undefined ? {} : { moodSocialByAgent: moodSocial }),
           });
           return { step, after: applyTimeStep(before, { worldEvents: step }, stepTables) };
         };
@@ -2386,6 +2407,8 @@ export class OpenSocietyRuntime {
       appendEffects(this.w1ProcessEffects(working, requestId, events.length));
       appendEffects(this.w1OrderEffects(working, requestId, events.length, stepFrom));
       appendEffects(this.w1TransferEffects(working, requestId, events.length, stepFrom));
+      // gen2 loan-due-settlement-v1: every bilateral loan settles at its due instants.
+      appendEffects(this.gen2LoanDueEffects(working, requestId, events.length, stepFrom));
       // W3 cadences: one call point. Wave 0 returns nothing; a block fills its own entry.
       const w3CadenceEffects = advanceW3Cadences({
         state: working,
@@ -3955,3 +3978,5 @@ import {
 import { executeCourtsTool } from './courtsTools';
 import { executeHistoryTool } from './townArchive';
 import { nextOutsideMarketBoundary, outsideMarketSettledEvent } from '@aivilization/world';
+import { loanDueEvents, nextLoanDueBoundary } from './gen2/loanDues';
+import { moodSocialByAgent } from './gen2/moodSocial';

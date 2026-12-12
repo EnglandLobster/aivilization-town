@@ -1,0 +1,69 @@
+{
+  "version": "experiment-registration-v1",
+  "town": {
+    "profile": "county-g2",
+    "count": 40
+  },
+  "founding": {
+    "schedule-order": "seeded-shuffle"
+  },
+  "seeds": ["s1", "s2", "s3", "s4", "s5"],
+  "simulatedHours": 168,
+  "concurrency": 16,
+  "baseline": "zi-c",
+  "id": "E3-induced-value-dose-response",
+  "hypothesis": "公岗溢价（相对同档私营工资 0.5/1/2/5 倍）提高时私营就业占比下降、开企业率下降；弹性明显说明问题在支付结构而不在 RLHF。",
+  "arms": [
+    {
+      "name": "zi-c",
+      "brain": "zi-c"
+    },
+    {
+      "name": "premium-0-5",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "g2-variant": "public-premium-0.5"
+      }
+    },
+    {
+      "name": "premium-1",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "g2-variant": "public-premium-1"
+      }
+    },
+    {
+      "name": "premium-2",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "g2-variant": "public-premium-2"
+      }
+    },
+    {
+      "name": "premium-5",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "g2-variant": "public-premium-5"
+      }
+    }
+  ],
+  "primary": ["private-work-share", "enterprise-births"],
+  "stopRule": "168 模拟小时",
+  "falsifiedIf": "private-work-share 对溢价的斜率区间包含 0"
+}

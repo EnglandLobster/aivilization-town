@@ -19,9 +19,23 @@
  *   awake at the place; a whisper only by the named. Inert in a town without face-to-face talk.
  * - `stakesFeed` (`stakes-feed-v1`, track ②): the public facts about one's stake parties since one's
  *   last wake reach one's context, newest first and capped; parties by objective relation only.
- * - `scheduling` (track ①: wake-window-v1), `circumstances`, `stakes` and `mood` (track ④: the
- *   opening circumstances, stakes-v1, resident-mood-v2): owned by those tracks and kept opaque
- *   records here until each lands its typed clause in this file.
+ * - `scheduling` (track ①: wake-window-v1): owned by that track, kept an opaque record here until
+ *   it lands its typed clause in this file.
+ * - Track ④ (the experiment substrate):
+ *   - `opening` (`county-opening-v1`): which opening transcript founds the town (the county opening
+ *     or the 40-resident fishbowl), with its size and seed: the id stays, so a reader of the
+ *     opening finds it here, never by guessing from the population.
+ *   - `circumstances` (`opening-circumstances-v1`): each resident's situation when the town opens,
+ *     as facts, never as traits: named obligations with amounts and due instants (booked as
+ *     ordinary bilateral loans at founding, no money moving), competitions over the same goods,
+ *     place or post, each adult's own income in the month before (their reference point) and
+ *     unsettled disputes with each side's own account. Nothing here says what anyone wants.
+ *   - `loanDues` (`loan-due-settlement-v1`): every bilateral loan settles at its due instants (paid
+ *     from the borrower's cash when it covers the amount due, else an honest breach fact).
+ *   - `stakes` (`stakes-v1`): each resident reads their own stakes ledger.
+ *   - `mood` (`resident-mood-v3`, "mood v2" in the architecture text; the policy name
+ *     `resident-mood-v2` was already the W1 meal-experience slice): mood and stress also feel debt
+ *     pressure, the household's unmet obligations, isolation and loss against one's own reference.
  */
 export const GEN2_TERMS_VERSION = 'gen2-v1';
 
@@ -135,6 +149,79 @@ export type StakesFeedTerms = {
   readonly maxItems: number;
 };
 
+export const OPENING_CIRCUMSTANCES_VERSION = 'opening-circumstances-v1';
+export const LOAN_DUE_SETTLEMENT_VERSION = 'loan-due-settlement-v1';
+export const STAKES_VERSION = 'stakes-v1';
+export const RESIDENT_MOOD_V3_VERSION = 'resident-mood-v3';
+
+export const OPENING_OBLIGATION_KINDS = [
+  'family-loan',
+  'private-loan',
+  'trade-credit',
+  'school-fee',
+  'medicine',
+  'rent-arrears',
+] as const;
+export type OpeningObligationKind = (typeof OPENING_OBLIGATION_KINDS)[number];
+
+/**
+ * An obligation that exists when the town opens: `debtorId` owes `creditorId` `principal` by
+ * `dueAt`. It is booked at founding as a bilateral loan whose principal moved before the town's
+ * records begin (no money moves at founding). `label` is the plain words both parties read.
+ */
+export type OpeningObligation = {
+  readonly contractId: string;
+  readonly kind: OpeningObligationKind;
+  readonly debtorId: string;
+  readonly creditorId: string;
+  readonly principal: number;
+  /** Annualised, in basis points; 0 for family loans and most trade credit. */
+  readonly interestRateBps: number;
+  readonly dueAt: number;
+  readonly label: string;
+};
+
+export const COMPETITION_KINDS = ['same-goods', 'same-place', 'same-post'] as const;
+export type CompetitionKind = (typeof COMPETITION_KINDS)[number];
+
+/** Two or more residents after the same customers, place or post. */
+export type OpeningCompetition = {
+  readonly id: string;
+  readonly kind: CompetitionKind;
+  readonly contenderIds: readonly string[];
+  readonly subject: string;
+  readonly placeId?: string;
+};
+
+/** An unsettled matter from before the town's records: each side's own account, no verdict. */
+export type OpeningDispute = {
+  readonly id: string;
+  readonly amount: number;
+  readonly subject: string;
+  readonly accounts: readonly { readonly residentId: string; readonly says: string }[];
+};
+
+export type OpeningCircumstancesTerms = {
+  readonly version: typeof OPENING_CIRCUMSTANCES_VERSION;
+  readonly obligations: readonly OpeningObligation[];
+  readonly competitions: readonly OpeningCompetition[];
+  /** Each adult's own earnings in the month before the town opened (their reference point). */
+  readonly referenceIncomes: readonly {
+    readonly residentId: string;
+    readonly monthlyIncome: number;
+  }[];
+  readonly disputes: readonly OpeningDispute[];
+};
+
+export const COUNTY_OPENING_VERSION = 'county-opening-v1';
+export const COUNTY_OPENING_GENERATORS = ['county-v2', 'county-fishbowl-v1'] as const;
+export type CountyOpeningTerms = {
+  readonly version: typeof COUNTY_OPENING_VERSION;
+  readonly generator: (typeof COUNTY_OPENING_GENERATORS)[number];
+  readonly size: number;
+  readonly seed: string;
+};
+
 export type Gen2Terms = {
   readonly version: typeof GEN2_TERMS_VERSION;
   readonly agreements?: AgreementTerms;
@@ -145,10 +232,11 @@ export type Gen2Terms = {
   readonly stakesFeed?: StakesFeedTerms;
   /** Track ① (wake-window-v1); typed and validated when it lands. */
   readonly scheduling?: Readonly<Record<string, unknown>>;
-  /** Track ④ (opening circumstances, stakes-v1, resident-mood-v2); typed when each lands. */
-  readonly circumstances?: Readonly<Record<string, unknown>>;
-  readonly stakes?: Readonly<Record<string, unknown>>;
-  readonly mood?: Readonly<Record<string, unknown>>;
+  readonly opening?: CountyOpeningTerms;
+  readonly circumstances?: OpeningCircumstancesTerms;
+  readonly loanDues?: { readonly version: typeof LOAN_DUE_SETTLEMENT_VERSION };
+  readonly stakes?: { readonly version: typeof STAKES_VERSION };
+  readonly mood?: { readonly version: typeof RESIDENT_MOOD_V3_VERSION };
 };
 
 export const GEN2_TERM_CLAUSES = [
@@ -160,7 +248,9 @@ export const GEN2_TERM_CLAUSES = [
   'overhearing',
   'stakesFeed',
   'scheduling',
+  'opening',
   'circumstances',
+  'loanDues',
   'stakes',
   'mood',
 ] as const satisfies readonly (keyof Gen2Terms)[];
@@ -173,6 +263,22 @@ const nonNegative = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const name = (value: unknown) =>
   typeof value === 'string' && value.length > 0 && value.trim() === value;
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 120;
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.trim().length > 0 &&
+  value.length <= 200 &&
+  !/[\n\r]/u.test(value);
+const isMoney = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1e9;
+const isTime = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+const versioned = (clause: unknown, version: string, clauseName: string) => {
+  if (!isRecord(clause) || clause.version !== version) throw new Error(`${clauseName}:version`);
+};
 
 function assertTemplate(template: AgreementTemplate): void {
   if (!isRecord(template) || !/^[a-z][a-z0-9-]{0,47}$/u.test(String(template.id)))
@@ -265,10 +371,10 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (u.version !== 'human-units-v1') throw new Error('units:version');
   }
   const smallCount = (value: unknown) => positiveInteger(value) && (value as number) <= 100;
-  const o = terms.overhearing;
-  if (o !== undefined) {
-    if (o.version !== 'overhearing-v1') throw new Error('overhearing:version');
-    if (!smallCount(o.maxOverhearers) || !smallCount(o.maxShown))
+  const heard = terms.overhearing;
+  if (heard !== undefined) {
+    if (heard.version !== 'overhearing-v1') throw new Error('overhearing:version');
+    if (!smallCount(heard.maxOverhearers) || !smallCount(heard.maxShown))
       throw new Error('overhearing:counts');
   }
   const s = terms.stakesFeed;
@@ -276,10 +382,96 @@ export function assertGen2Terms(terms: Gen2Terms): void {
     if (s.version !== 'stakes-feed-v1') throw new Error('stakes-feed:version');
     if (!smallCount(s.maxLines) || !smallCount(s.maxItems)) throw new Error('stakes-feed:counts');
   }
-  for (const opaque of ['scheduling', 'circumstances', 'stakes', 'mood'] as const)
-    if (terms[opaque] !== undefined && !isRecord(terms[opaque])) throw new Error(`${opaque}:shape`);
+  if (terms.scheduling !== undefined && !isRecord(terms.scheduling))
+    throw new Error('scheduling:shape');
+  const o = terms.opening;
+  if (o !== undefined) {
+    if (!isRecord(o) || o.version !== COUNTY_OPENING_VERSION) throw new Error('opening:version');
+    if (!(COUNTY_OPENING_GENERATORS as readonly string[]).includes(o.generator))
+      throw new Error('opening:generator');
+    if (!positiveInteger(o.size) || !name(o.seed)) throw new Error('opening:size-or-seed');
+  }
+  if (terms.loanDues !== undefined)
+    versioned(terms.loanDues, LOAN_DUE_SETTLEMENT_VERSION, 'loanDues');
+  if (terms.stakes !== undefined) versioned(terms.stakes, STAKES_VERSION, 'stakes');
+  if (terms.mood !== undefined) versioned(terms.mood, RESIDENT_MOOD_V3_VERSION, 'mood');
+  if (terms.circumstances !== undefined) assertOpeningCircumstances(terms.circumstances);
   if (terms.habits !== undefined && terms.units === undefined)
     throw new Error('habits:needs-units');
   if (terms.affordances !== undefined && terms.units === undefined)
     throw new Error('affordances:needs-units');
+}
+
+function assertOpeningCircumstances(terms: OpeningCircumstancesTerms): void {
+  const fail = (detail: string): never => {
+    throw new Error(`circumstances:${detail}`);
+  };
+  versioned(terms, OPENING_CIRCUMSTANCES_VERSION, 'circumstances');
+  const ids = new Set<string>();
+  for (const obligation of terms.obligations) {
+    if (!isName(obligation.contractId) || ids.has(obligation.contractId)) fail('obligation-id');
+    ids.add(obligation.contractId);
+    if (!(OPENING_OBLIGATION_KINDS as readonly string[]).includes(obligation.kind))
+      fail(`obligation-kind:${obligation.contractId}`);
+    if (!isName(obligation.debtorId) || !isName(obligation.creditorId))
+      fail(`obligation-parties:${obligation.contractId}`);
+    if (obligation.debtorId === obligation.creditorId)
+      fail(`obligation-self:${obligation.contractId}`);
+    if (!isMoney(obligation.principal)) fail(`obligation-principal:${obligation.contractId}`);
+    if (
+      !Number.isSafeInteger(obligation.interestRateBps) ||
+      obligation.interestRateBps < 0 ||
+      obligation.interestRateBps > 100_000
+    )
+      fail(`obligation-rate:${obligation.contractId}`);
+    if (!isTime(obligation.dueAt) || obligation.dueAt === 0)
+      fail(`obligation-due:${obligation.contractId}`);
+    if (!isText(obligation.label)) fail(`obligation-label:${obligation.contractId}`);
+  }
+  for (const competition of terms.competitions) {
+    if (!isName(competition.id) || ids.has(competition.id)) fail('competition-id');
+    ids.add(competition.id);
+    if (!(COMPETITION_KINDS as readonly string[]).includes(competition.kind))
+      fail(`competition-kind:${competition.id}`);
+    if (
+      competition.contenderIds.length < 2 ||
+      !competition.contenderIds.every(isName) ||
+      new Set(competition.contenderIds).size !== competition.contenderIds.length
+    )
+      fail(`competition-contenders:${competition.id}`);
+    if (!isText(competition.subject)) fail(`competition-subject:${competition.id}`);
+    if (competition.placeId !== undefined && !isName(competition.placeId))
+      fail(`competition-place:${competition.id}`);
+  }
+  const referenced = new Set<string>();
+  for (const entry of terms.referenceIncomes) {
+    if (!isName(entry.residentId) || referenced.has(entry.residentId)) fail('reference-resident');
+    referenced.add(entry.residentId);
+    if (typeof entry.monthlyIncome !== 'number' || !(entry.monthlyIncome >= 0))
+      fail(`reference-income:${entry.residentId}`);
+  }
+  for (const dispute of terms.disputes) {
+    if (!isName(dispute.id) || ids.has(dispute.id)) fail('dispute-id');
+    ids.add(dispute.id);
+    if (!isMoney(dispute.amount) || !isText(dispute.subject)) fail(`dispute-terms:${dispute.id}`);
+    if (
+      dispute.accounts.length < 2 ||
+      !dispute.accounts.every((account) => isName(account.residentId) && isText(account.says))
+    )
+      fail(`dispute-accounts:${dispute.id}`);
+  }
+}
+
+/** Every resident a gen2 part names (the definition checks they are founded). */
+export function gen2ResidentReferences(terms: Gen2Terms): readonly string[] {
+  const circumstances = terms.circumstances;
+  if (circumstances === undefined) return [];
+  return [
+    ...circumstances.obligations.flatMap((entry) => [entry.debtorId, entry.creditorId]),
+    ...circumstances.competitions.flatMap((entry) => entry.contenderIds),
+    ...circumstances.referenceIncomes.map((entry) => entry.residentId),
+    ...circumstances.disputes.flatMap((entry) =>
+      entry.accounts.map((account) => account.residentId),
+    ),
+  ];
 }

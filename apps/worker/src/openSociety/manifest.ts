@@ -148,6 +148,9 @@ import {
   RESIDENT_ADDRESSED_WAKE_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
   RESIDENT_MEMORY_POLICY,
+  SCHEDULE_ORDER_POLICY_VERSION,
+  RESIDENT_MOOD_V3_POLICY_VERSION,
+  type ScheduleOrder,
   type RESIDENT_BODY_POLICY_VERSION,
   type RESIDENT_INTERRUPTS_POLICY_VERSION,
   type RESIDENT_READABLE_TIME_POLICY_VERSION,
@@ -414,6 +417,11 @@ export function createOpenSocietyManifest(input: {
   addressedWake?: boolean;
   /** Opportunities aligned to a time grid (resident-wake-grid-v1); absent keeps exact wake times. */
   wakeGrid?: boolean;
+  /**
+   * schedule-order-v1: the same-instant ordering of due residents (an experiment arm); absent keeps
+   * longest-waiting first with ties by actor id. The seed defaults to the town's founding seed.
+   */
+  scheduleOrder?: { readonly order: ScheduleOrder; readonly seed?: string };
   /**
    * Residents may queue their own action sequences. `true` is resident-action-plans-v1 (kept for
    * released profiles); later versions are named explicitly.
@@ -1308,7 +1316,12 @@ export function createOpenSocietyManifest(input: {
         };
   const readableTimePolicy = enabledPolicy(input.readableTime, TOWN_BODY_TERMS.readableTime);
   const nearbyPolicy = enabledPolicy(input.nearby, TOWN_LIFE_TERMS.nearby);
-  const moodPolicy = enabledPolicy(input.mood, TOWN_LIFE_TERMS.mood);
+  // resident-mood-v3 is the definition's choice (gen2.mood): the same terms, the social factors on.
+  const moodV1 = enabledPolicy(input.mood, TOWN_LIFE_TERMS.mood);
+  const moodPolicy: OpenAgentMoodPolicy | undefined =
+    moodV1 !== undefined && definition.gen2?.mood !== undefined
+      ? { ...moodV1, version: RESIDENT_MOOD_V3_POLICY_VERSION }
+      : moodV1;
   const cityLedgersPolicy = enabledPolicy(input.cityLedgers, TOWN_LIFE_TERMS.cityLedgers);
   const attestedReviewsPolicy = enabledPolicy(
     input.attestedReviews,
@@ -1393,6 +1406,15 @@ export function createOpenSocietyManifest(input: {
       ...(input.messagePacing ? { messageWake: RESIDENT_MESSAGE_PACING_POLICY } : {}),
       ...(input.addressedWake ? { addressedWake: RESIDENT_ADDRESSED_WAKE_POLICY } : {}),
       ...(input.wakeGrid ? { wakeGrid: RESIDENT_WAKE_GRID_POLICY } : {}),
+      ...(input.scheduleOrder === undefined
+        ? {}
+        : {
+            scheduleOrder: {
+              version: SCHEDULE_ORDER_POLICY_VERSION,
+              order: input.scheduleOrder.order,
+              seed: input.scheduleOrder.seed ?? seed,
+            },
+          }),
       ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
       ...(input.actionPlans === 'resident-action-plans-v2'
         ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY_V2 }

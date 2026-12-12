@@ -24,6 +24,14 @@ import {
 import { RESIDENT_DOSSIER_PROMPT_VERSION } from './brainInput/dossierPrompt';
 import type { TownConnection } from './townConnection';
 import type { ResidentDriver } from './residentWakeResult';
+import {
+  BRAIN_KINDS,
+  BRAIN_PROVIDER_VERSION,
+  createBrainClient,
+  isBrainKind,
+  parseStepsPerWake,
+  type BrainConfig,
+} from './brains';
 
 /**
  * Which program plays the residents. `agent` (default) is the native in-process tool loop against
@@ -55,6 +63,8 @@ export type ResidentDriverConfig =
       readonly dossierBudget?: DossierBudget;
       /** The client's limits on requests per minute and in flight, when set (for the record). */
       readonly requestLimits?: RequestLimits;
+      /** brain-providers-v1: a non-model brain behind the same client (no endpoint, no key). */
+      readonly brain?: BrainConfig;
     }
   | { readonly kind: 'opencode'; readonly model: string; readonly executable?: string };
 
@@ -74,6 +84,11 @@ export function resolveResidentDriver(
     readonly opencode?: string | undefined;
     /** on (default) or off; only with the agent driver. Else AIVILIZATION_TOWN_REFERENCE. */
     readonly townReference?: string | undefined;
+    /** brain-providers-v1: zi-u, zi-c or heuristic-v1 instead of a model (agent driver only). */
+    readonly brain?: string | undefined;
+    readonly brainSeed?: string | undefined;
+    /** A mean acts per wake, or a JSON histogram (`[0, 12, 30]`); the brain's default otherwise. */
+    readonly brainSteps?: string | undefined;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResidentDriverConfig {
@@ -90,6 +105,22 @@ export function resolveResidentDriver(
   }
   if (kind !== 'agent') throw new Error(`unknown driver ${kind}; expected agent or opencode`);
   if (input.opencode !== undefined) throw new Error('--opencode requires --driver opencode');
+  if (input.brain !== undefined) {
+    if (!isBrainKind(input.brain))
+      throw new Error(`unknown brain ${input.brain}; expected ${BRAIN_KINDS.join(', ')}`);
+    if (input.endpoint !== undefined || input.model !== undefined)
+      throw new Error('--brain replaces the model: no --endpoint or --model');
+    const steps = parseStepsPerWake(input.brainSteps);
+    const brain: BrainConfig = {
+      kind: input.brain,
+      seed: input.brainSeed ?? 'brain-v1',
+      ...(steps === undefined ? {} : { stepsPerWake: steps }),
+    };
+    const client = createBrainClient(brain);
+    return { kind, model: `brain:${brain.kind}`, client, brain: client.brain };
+  }
+  if (input.brainSeed !== undefined || input.brainSteps !== undefined)
+    throw new Error('--brain-seed and --brain-steps need --brain');
   const model = input.model ?? env.AIVILIZATION_LLM_MODEL;
   const endpoint = input.endpoint ?? env.AIVILIZATION_LLM_ENDPOINT;
   const apiKey = env.AIVILIZATION_LLM_API_KEY;
@@ -222,6 +253,9 @@ export function describeResidentDriver(config: ResidentDriverConfig) {
             }
           : {}),
         ...(config.requestLimits === undefined ? {} : { requestLimits: config.requestLimits }),
+        ...(config.brain === undefined
+          ? {}
+          : { brain: { version: BRAIN_PROVIDER_VERSION, ...config.brain } }),
       }
     : { driver: config.kind, model: config.model };
 }

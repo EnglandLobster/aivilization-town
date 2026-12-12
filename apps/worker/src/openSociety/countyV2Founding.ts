@@ -20,6 +20,7 @@ import {
 } from '@aivilization/content/countyTown2024V2';
 import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
 import { civV5OpeningOfDefinition } from '@aivilization/content/civilization2024V5';
+import { countyG2OpeningOfDefinition } from '@aivilization/content/countyTown2024G2';
 
 /**
  * The county opening a definition was founded on: the v2 reader (v2, v2b and their arms), the v3
@@ -30,8 +31,20 @@ export function countyOpeningOfDefinition(definition: TownDefinition): CountyV2O
   return (
     countyV2OpeningOfDefinition(definition) ??
     countyV3OpeningOfDefinition(definition) ??
-    civV5OpeningOfDefinition(definition)
+    civV5OpeningOfDefinition(definition) ??
+    countyG2OpeningOfDefinition(definition)
   );
+}
+
+/**
+ * The opening of a definition that carries the W3 county part as the v3 town does: v3 itself and
+ * the second generation built on it (`county-town-2024-g2`, every size). The W3 readers (transit
+ * officials, district connections, the opening fleet) read it.
+ */
+export function countyV3FamilyOpeningOfDefinition(
+  definition: TownDefinition,
+): CountyV2Opening | undefined {
+  return countyV3OpeningOfDefinition(definition) ?? countyG2OpeningOfDefinition(definition);
 }
 
 type CountyV2FoundingSeed = {

@@ -32,8 +32,11 @@ describe('generation-2 seam', () => {
       id: 'v3',
       gen2: undefined,
     });
-    expect(g2.gen2).toEqual(GEN2_CLAUSES);
-    expect(enabledG2FeaturesOf(g2)).toEqual([...G2_FEATURE_KEYS]);
+    expect(g2.gen2).toMatchObject(GEN2_CLAUSES);
+    // The 150 band has no opening circumstances; every other g2 key is on.
+    expect(enabledG2FeaturesOf(g2)).toEqual(
+      G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
+    );
     expect(enabledG2FeaturesOf(COUNTY_TOWN_2024_V3_DEFINITION)).toEqual([]);
   });
 
@@ -59,9 +62,13 @@ describe('generation-2 seam', () => {
     expect(() => assertTownDefinition(bad(broken))).toThrow(/unknown-parameter:amount:\$nope/u);
   });
 
-  test('the county-g2 profile founds with every g2 key; county-v3 records none', () => {
+  test('the county-g2 profile founds with its g2 keys (the fishbowl with all); county-v3 none', () => {
     const g2 = createTownManifest({ profile: 'county-g2', count: 150 });
-    expect(g2.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
+    expect(g2.enabledG2Features).toEqual(
+      G2_FEATURE_KEYS.filter((key) => key !== 'opening-circumstances-v1'),
+    );
+    const fishbowl = createTownManifest({ profile: 'county-g2', count: 40 });
+    expect(fishbowl.enabledG2Features).toEqual([...G2_FEATURE_KEYS]);
     expect(g2.townDefinition?.id).toBe('county-town-2024-g2');
     const v3 = createTownManifest({ profile: 'county-v3', count: 150 });
     expect('enabledG2Features' in v3).toBe(false);

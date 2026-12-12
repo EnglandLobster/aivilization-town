@@ -5,6 +5,7 @@ import { definitionCommand } from './definition';
 import { diagnosticsCommand } from './diagnostics';
 import { forkCommand } from './fork';
 import { interveneCommand } from './intervene';
+import { labCommand } from './lab';
 import { scorecardCommand } from './scorecard';
 import { experimentCommand } from './experiment';
 import { initCommand } from './init';
@@ -49,6 +50,7 @@ export const OPERATOR_HELP =
     ...scorecardCommand.help,
     ...forkCommand.help,
     ...interveneCommand.help,
+    ...labCommand.help,
     ...experimentCommand.help,
     ...verifyCommand.help,
     ...registerConstructionSiteCommand.help,

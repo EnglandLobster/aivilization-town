@@ -19,9 +19,10 @@ import type { TownDefinition, W2bTerms } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_V2_DEFAULT_SEED,
-  countyTownV2DefinitionFor,
+  countyTownV2DefinitionOf,
   countyTownV2Opening,
   type CountyV2Size,
+  type CountyV2Opening,
 } from '../countyTown2024V2';
 import { ESCROW_ADJUDICATOR_CLAUSE } from './clauses/adjudication';
 import { ATTESTATIONS_CLAUSE } from './clauses/attestations';
@@ -114,12 +115,11 @@ export function countyV2bNewcomerHouseholds(
 
 /** The W2b part for one opening; the contact clauses only in the treatment arm. */
 function w2bPart(
-  n: CountyV2Size,
+  opening: CountyV2Opening,
   seed: string,
   contactBook: boolean,
   definitionGoods: ReadonlySet<string>,
 ): W2bTerms {
-  const opening = countyTownV2Opening(n, seed);
   const newcomerHouseholds = countyV2bNewcomerHouseholds(opening.households, seed);
   const newcomers = new Set(
     opening.households
@@ -225,9 +225,19 @@ export function countyTownV2bDefinitionFor(
   options: CountyV2bOptions = {},
 ): TownDefinition {
   const contactBook = options.contactBook !== false;
-  const base = countyTownV2DefinitionFor(n, seed);
   const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
   const id = `${COUNTY_V2B_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}${contactBook ? '' : ':no-contact-book'}`;
+  return countyTownV2bDefinitionOf(countyTownV2Opening(n, seed), seed, id, contactBook);
+}
+
+/** The v2b definition on any opening transcript (see `countyTownV2DefinitionOf`). */
+export function countyTownV2bDefinitionOf(
+  opening: CountyV2Opening,
+  seed: string,
+  id: string,
+  contactBook = true,
+): TownDefinition {
+  const base = countyTownV2DefinitionOf(opening, id);
   const goods = [...base.economy.goods.goods, COUNTY_V2B_SCRAP_GOOD];
   const w1 = base.w1!;
   return deepFreeze({
@@ -254,7 +264,7 @@ export function countyTownV2bDefinitionFor(
         ],
       },
     },
-    w2b: w2bPart(n, seed, contactBook, new Set(goods.map((good) => good.name))),
+    w2b: w2bPart(opening, seed, contactBook, new Set(goods.map((good) => good.name))),
   });
 }
 

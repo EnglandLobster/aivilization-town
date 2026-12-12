@@ -1,0 +1,183 @@
+import { formatTownClock } from '@aivilization/society';
+import { STAKES_VERSION } from '@aivilization/world';
+import { residentIdentity } from '../residentIdentity';
+import type { OpenSocietyManifest, OpenSocietyState } from '../types';
+import { earningsWithin } from './earnings';
+
+/**
+ * `stakes-v1`: one resident's own stakes ledger, folded from committed facts and the town's
+ * opening circumstances: what they owe and are owed (with due instants, by due time), the
+ * competitions they are in and with whom, unsettled disputes with each side's own words, and
+ * their earnings against their own reference month. No scores, no ranking, no advice; only the
+ * resident sees it. Its first-person lines (`stakesLines`) are the brief's "账" block; the
+ * structured ledger is what a bounded dossier embeds.
+ */
+export type StakesParty = { readonly id: string; readonly name: string };
+export type StakesDebt = {
+  readonly contractId: string;
+  readonly counterparty: StakesParty;
+  readonly outstanding: number;
+  readonly dueAt: number;
+  readonly overdue: boolean;
+  readonly label?: string;
+};
+export type StakesLedger = {
+  readonly version: typeof STAKES_VERSION;
+  readonly iOwe: readonly StakesDebt[];
+  readonly owedToMe: readonly StakesDebt[];
+  readonly competitions: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly subject: string;
+    readonly placeId?: string;
+    readonly rivals: readonly StakesParty[];
+  }[];
+  readonly disputes: readonly {
+    readonly id: string;
+    readonly subject: string;
+    readonly amount: number;
+    readonly mine?: string;
+    readonly others: readonly (StakesParty & { readonly says: string })[];
+  }[];
+  readonly earnings: {
+    readonly referenceMonthly?: number;
+    readonly lastDays: number;
+    readonly amount: number;
+  };
+};
+
+const DAY_MS = 86_400_000;
+const round = (value: number) => Math.round(value * 100) / 100;
+
+export function stakesFor(
+  state: OpenSocietyState,
+  manifest: OpenSocietyManifest,
+  actorId: string,
+): StakesLedger | undefined {
+  const definition = manifest.townDefinition;
+  if (definition?.gen2?.stakes === undefined) return undefined;
+  const now = state.world.clock.now;
+  const party = (id: string): StakesParty => ({
+    id,
+    name: residentIdentity(state, manifest, id)?.displayName ?? id,
+  });
+  const circumstances = definition.gen2.circumstances;
+  const labels = new Map((circumstances?.obligations ?? []).map((o) => [o.contractId, o.label]));
+  const iOwe: StakesDebt[] = [];
+  const owedToMe: StakesDebt[] = [];
+  for (const loan of Object.values(state.w1?.loans.loans ?? {})) {
+    if (loan.status !== 'active') continue;
+    const contract = loan.terms.contract;
+    const mine = contract.borrowerId === actorId;
+    if (!mine && contract.lenderId !== actorId) continue;
+    const label = labels.get(contract.contractId);
+    const entry: StakesDebt = {
+      contractId: contract.contractId,
+      counterparty: party(mine ? contract.lenderId : contract.borrowerId),
+      outstanding: round(loan.principalOutstanding + loan.accruedInterest),
+      dueAt: contract.dueAt,
+      overdue: loan.missedMovements > 0 || contract.dueAt < now,
+      ...(label === undefined ? {} : { label }),
+    };
+    (mine ? iOwe : owedToMe).push(entry);
+  }
+  const byDue = (a: StakesDebt, b: StakesDebt) =>
+    a.dueAt - b.dueAt || a.contractId.localeCompare(b.contractId);
+  const reference = circumstances?.referenceIncomes.find((entry) => entry.residentId === actorId);
+  const lastDays = Math.max(1, Math.min(7, Math.ceil(now / DAY_MS)));
+  return {
+    version: STAKES_VERSION,
+    iOwe: iOwe.sort(byDue),
+    owedToMe: owedToMe.sort(byDue),
+    competitions: (circumstances?.competitions ?? [])
+      .filter((entry) => entry.contenderIds.includes(actorId))
+      .map((entry) => ({
+        id: entry.id,
+        kind: entry.kind,
+        subject: entry.subject,
+        ...(entry.placeId === undefined ? {} : { placeId: entry.placeId }),
+        rivals: entry.contenderIds.filter((id) => id !== actorId).map(party),
+      })),
+    disputes: (circumstances?.disputes ?? [])
+      .filter((entry) => entry.accounts.some((account) => account.residentId === actorId))
+      .map((entry) => {
+        const mine = entry.accounts.find((account) => account.residentId === actorId)?.says;
+        return {
+          id: entry.id,
+          subject: entry.subject,
+          amount: entry.amount,
+          ...(mine === undefined ? {} : { mine }),
+          others: entry.accounts
+            .filter((account) => account.residentId !== actorId)
+            .map((account) => ({ ...party(account.residentId), says: account.says })),
+        };
+      }),
+    earnings: {
+      ...(reference === undefined ? {} : { referenceMonthly: reference.monthlyIncome }),
+      lastDays,
+      amount: round(earningsWithin(state.gen2, actorId, now, lastDays * DAY_MS)),
+    },
+  };
+}
+
+/** Everyone the ledger names: the stakes feed follows their public facts. */
+export function stakesParties(ledger: StakesLedger): readonly string[] {
+  return [
+    ...ledger.iOwe.map((debt) => debt.counterparty.id),
+    ...ledger.owedToMe.map((debt) => debt.counterparty.id),
+    ...ledger.competitions.flatMap((entry) => entry.rivals.map((rival) => rival.id)),
+    ...ledger.disputes.flatMap((entry) => entry.others.map((other) => other.id)),
+  ];
+}
+
+const COMPETITION_WORDS: Readonly<Record<string, string>> = {
+  'same-goods': '卖同样的东西',
+  'same-place': '都想要同一个地方',
+  'same-post': '都想要同一个位置',
+};
+
+/** The ledger as first-person lines, in due order; at most `limit` debt lines. */
+export function stakesLines(
+  ledger: StakesLedger,
+  dayLengthMs: number = DAY_MS,
+  limit = 6,
+): readonly string[] {
+  const when = (at: number) => formatTownClock(at, dayLengthMs).label;
+  const yuan = (amount: number) => `${amount.toLocaleString('en-US')} 元`;
+  const debt = (entry: StakesDebt, owe: boolean) => {
+    const who = `${entry.counterparty.name}（${entry.counterparty.id}）`;
+    const what = entry.label === undefined ? '' : `（${entry.label}）`;
+    const due = entry.overdue ? `${when(entry.dueAt)} 已到期未清` : `${when(entry.dueAt)} 到期`;
+    return owe
+      ? `账：你欠${who} ${yuan(entry.outstanding)}${what}，${due}`
+      : `账：${who}欠你 ${yuan(entry.outstanding)}${what}，${due}`;
+  };
+  const lines = [
+    ...[
+      ...ledger.iOwe.map((entry) => ({ entry, owe: true })),
+      ...ledger.owedToMe.map((entry) => ({ entry, owe: false })),
+    ]
+      .sort((a, b) => a.entry.dueAt - b.entry.dueAt)
+      .slice(0, limit)
+      .map(({ entry, owe }) => debt(entry, owe)),
+    ...ledger.competitions.map(
+      (entry) =>
+        `争：你和${entry.rivals.map((rival) => `${rival.name}（${rival.id}）`).join('、')}${
+          COMPETITION_WORDS[entry.kind] ?? ''
+        }：${entry.subject}`,
+    ),
+    ...ledger.disputes.map(
+      (entry) =>
+        `旧账：${entry.subject}，${yuan(entry.amount)}。${
+          entry.mine === undefined ? '' : `你说：${entry.mine}；`
+        }${entry.others.map((other) => `${other.name}说：${other.says}`).join('；')}`,
+    ),
+  ];
+  const earnings = ledger.earnings;
+  lines.push(
+    earnings.referenceMonthly === undefined
+      ? `收入：近 ${earnings.lastDays} 天你挣了 ${yuan(earnings.amount)}`
+      : `收入：开镇前一个月你挣了 ${yuan(earnings.referenceMonthly)}；近 ${earnings.lastDays} 天挣了 ${yuan(earnings.amount)}`,
+  );
+  return lines;
+}

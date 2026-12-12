@@ -114,7 +114,7 @@ const AGE_BUCKETS: readonly {
   { min: 85, max: 95, weight: 2.0 },
 ];
 
-type EnterpriseTemplate = {
+export type CountyV2EnterpriseTemplate = {
   readonly id: string;
   readonly name: string;
   readonly chain: CountyV2Enterprise['chain'];
@@ -131,7 +131,8 @@ type EnterpriseTemplate = {
   readonly buildings: readonly string[];
 };
 
-const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
+/** The opening firms' templates (a later generation's opening picks from them). */
+export const COUNTY_V2_ENTERPRISE_TEMPLATES: readonly CountyV2EnterpriseTemplate[] = [
   {
     id: 'farm-coop',
     name: '丰收种植合作社',
@@ -577,7 +578,7 @@ const ENTERPRISE_TEMPLATES: readonly EnterpriseTemplate[] = [
   },
 ];
 
-type PublicTemplate = {
+export type CountyV2PublicTemplate = {
   readonly id: string;
   readonly name: string;
   readonly industryTag: string;
@@ -586,7 +587,8 @@ type PublicTemplate = {
   readonly posts: readonly { readonly occupationName: string; readonly count: number }[];
 };
 
-const PUBLIC_TEMPLATES: readonly PublicTemplate[] = [
+/** The opening public employers' templates. */
+export const COUNTY_V2_PUBLIC_TEMPLATES: readonly CountyV2PublicTemplate[] = [
   {
     id: 'public-school',
     name: '镇中心小学',
@@ -682,14 +684,14 @@ function lifeStageOf(ageDays: number): CountyV2Resident['lifeStage'] {
   return 'elder';
 }
 
-function occupationWage(name: string | null): number {
+export function countyV2OccupationWage(name: string | null): number {
   if (name === null) return 0;
   const occupation = COUNTY_V2_OCCUPATIONS.occupations.find((entry) => entry.name === name);
   if (occupation === undefined) throw new Error(`unknown-county-v2-occupation:${name}`);
   return occupation.baseWage;
 }
 
-function inventoryValue(inventory: Readonly<Record<string, number>>): number {
+export function countyV2InventoryValue(inventory: Readonly<Record<string, number>>): number {
   let total = 0;
   for (const [good, quantity] of Object.entries(inventory)) {
     const price = COUNTY_V2_WHOLESALE_PRICES[good];
@@ -982,9 +984,9 @@ export function countyTownV2Opening(
     .sort((left, right) => left.id.localeCompare(right.id));
 
   // Owners: a deterministic stride so the same seed always gives the same proprietors.
-  const owners: { template: EnterpriseTemplate; ownerId: string }[] = [];
+  const owners: { template: CountyV2EnterpriseTemplate; ownerId: string }[] = [];
   let cursor = 0;
-  for (const template of ENTERPRISE_TEMPLATES) {
+  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
     const owner = eligible[cursor % eligible.length]!;
     cursor += 3;
     owners.push({ template, ownerId: owner.id });
@@ -997,11 +999,11 @@ export function countyTownV2Opening(
   const employeesByTemplate = new Map<string, string[]>();
   const privateEmployeeIds: string[] = [];
   const ownerOfTemplate = new Map(owners.map((owner) => [owner.template.id, owner.ownerId]));
-  for (const template of ENTERPRISE_TEMPLATES) employeesByTemplate.set(template.id, []);
+  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) employeesByTemplate.set(template.id, []);
   const employeePool = eligible.filter((person) => !ownerIds.has(person.id));
   const assignedEmployees = new Set<string>();
   let poolCursor = 0;
-  for (const template of ENTERPRISE_TEMPLATES) {
+  for (const template of COUNTY_V2_ENTERPRISE_TEMPLATES) {
     const slots = Math.max(1, Math.round(template.employees * 0.05 * scale));
     for (let slot = 0; slot < slots && poolCursor < employeePool.length; slot += 1) {
       while (
@@ -1021,7 +1023,7 @@ export function countyTownV2Opening(
   // Public posts: 10% of the population, scaled by N, filled from the remaining adults.
   const publicTarget = Math.round(n * 0.1);
   const publicEmployeeIds: string[] = [];
-  const templatePosts = PUBLIC_TEMPLATES.flatMap((employer) =>
+  const templatePosts = COUNTY_V2_PUBLIC_TEMPLATES.flatMap((employer) =>
     employer.posts.flatMap((post) =>
       Array.from({ length: Math.max(1, Math.round(post.count * scale)) }, () => ({
         employer,
@@ -1029,16 +1031,16 @@ export function countyTownV2Opening(
       })),
     ),
   );
-  const queues = new Map<string, { employer: PublicTemplate; occupationName: string }[]>();
+  const queues = new Map<string, { employer: CountyV2PublicTemplate; occupationName: string }[]>();
   for (const entry of templatePosts) {
     const queue = queues.get(entry.employer.id) ?? [];
     queue.push(entry);
     queues.set(entry.employer.id, queue);
   }
-  const publicPlan: { employer: PublicTemplate; occupationName: string }[] = [];
+  const publicPlan: { employer: CountyV2PublicTemplate; occupationName: string }[] = [];
   while (publicPlan.length < publicTarget) {
     let added = false;
-    for (const employer of PUBLIC_TEMPLATES) {
+    for (const employer of COUNTY_V2_PUBLIC_TEMPLATES) {
       if (publicPlan.length >= publicTarget) break;
       const next = queues.get(employer.id)?.shift();
       if (next !== undefined) {
@@ -1048,9 +1050,11 @@ export function countyTownV2Opening(
     }
     if (!added) break;
   }
-  const publicTemplateById = new Map(PUBLIC_TEMPLATES.map((employer) => [employer.id, employer]));
+  const publicTemplateById = new Map(
+    COUNTY_V2_PUBLIC_TEMPLATES.map((employer) => [employer.id, employer]),
+  );
   const publicEmployeeLists = new Map<string, string[]>(
-    PUBLIC_TEMPLATES.filter((employer) =>
+    COUNTY_V2_PUBLIC_TEMPLATES.filter((employer) =>
       publicPlan.some((entry) => entry.employer.id === employer.id),
     ).map((employer) => [employer.id, []]),
   );
@@ -1096,7 +1100,7 @@ export function countyTownV2Opening(
   const residents: CountyV2Resident[] = people.map((person) => {
     const household = householdOf.get(person.id)!;
     const owner = owners.find((entry) => entry.ownerId === person.id);
-    const privateEmployer = ENTERPRISE_TEMPLATES.find((template) =>
+    const privateEmployer = COUNTY_V2_ENTERPRISE_TEMPLATES.find((template) =>
       employeesByTemplate.get(template.id)!.includes(person.id),
     );
     const publicPost = publicEmployee.get(person.id);
@@ -1167,7 +1171,7 @@ export function countyTownV2Opening(
   });
 
   // Enterprises with their employment, cash and inventory.
-  const enterprises: CountyV2Enterprise[] = ENTERPRISE_TEMPLATES.map((template) => {
+  const enterprises: CountyV2Enterprise[] = COUNTY_V2_ENTERPRISE_TEMPLATES.map((template) => {
     const ownerId = ownerOfTemplate.get(template.id)!;
     return {
       id: template.id,
@@ -1193,7 +1197,7 @@ export function countyTownV2Opening(
 
   const contracts: CountyV2EmploymentContract[] = [];
   for (const enterprise of enterprises) {
-    const template = ENTERPRISE_TEMPLATES.find((entry) => entry.id === enterprise.id)!;
+    const template = COUNTY_V2_ENTERPRISE_TEMPLATES.find((entry) => entry.id === enterprise.id)!;
     const add = (employeeId: string, occupationName: string) => {
       contracts.push({
         contractId: `ctv2-c-${enterprise.id}-${employeeId}`,
@@ -1203,7 +1207,7 @@ export function countyTownV2Opening(
         occupationName,
         industryTag: enterprise.industryTag,
         workplaceId: enterprise.placeId,
-        dailyWage: occupationWage(occupationName),
+        dailyWage: countyV2OccupationWage(occupationName),
         weeklyHours: 40,
         shift: enterprise.id === 'noodle-shop' ? 'split' : 'day',
         termMs: 2 * YEAR_MS,
@@ -1226,7 +1230,7 @@ export function countyTownV2Opening(
         occupationName,
         industryTag: employer.industryTag,
         workplaceId: employer.placeId,
-        dailyWage: occupationWage(occupationName),
+        dailyWage: countyV2OccupationWage(occupationName),
         weeklyHours: 40,
         shift: 'day',
         termMs: 3 * YEAR_MS,
@@ -1444,7 +1448,7 @@ export function countyTownV2Opening(
         ownerId: enterprise.ownerId,
         employeeIds: enterprise.employeeIds,
         cash: enterprise.cash,
-        inventoryValue: inventoryValue(enterprise.inventory),
+        inventoryValue: countyV2InventoryValue(enterprise.inventory),
         placeId: enterprise.placeId,
       },
     });
@@ -1498,7 +1502,7 @@ export function countyTownV2Opening(
   const householdCash = residents.reduce((sum, resident) => sum + resident.balance, 0);
   const enterpriseCash = enterprises.reduce((sum, enterprise) => sum + enterprise.cash, 0);
   const enterpriseInventory = enterprises.reduce(
-    (sum, enterprise) => sum + inventoryValue(enterprise.inventory),
+    (sum, enterprise) => sum + countyV2InventoryValue(enterprise.inventory),
     0,
   );
   const enterpriseFixed = enterprises.reduce(

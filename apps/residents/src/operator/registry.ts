@@ -7,6 +7,7 @@ import { diagnosticsCommand } from './diagnostics';
 import { experimentCommand } from './experiment';
 import { forkCommand } from './fork';
 import { interveneCommand } from './intervene';
+import { labCommand } from './lab';
 import { initCommand } from './init';
 import { metricsCommand } from './metrics';
 import { partitionDaemonCommand } from './partitionDaemon';
@@ -54,6 +55,7 @@ export const OPERATOR_COMMANDS: readonly OperatorCommand[] = [
   scorecardCommand,
   forkCommand,
   interveneCommand,
+  labCommand,
   civCommand,
 ];
 

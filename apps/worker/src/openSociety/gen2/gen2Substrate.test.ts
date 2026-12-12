@@ -1,0 +1,73 @@
+/**
+ * The experiment substrate's founding facts (track ④): the fishbowl opens with its obligations on
+ * the ordinary loan book and no money moving; each settles at its due instant from the debtor's
+ * cash or as a breach that stays owed; the stakes ledger shows both sides; and a replay from
+ * genesis reproduces the live state byte for byte.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import { digest, verifyOpenSocietyJournal } from '../journal';
+import { OpenSocietyRuntime } from '../runtime';
+import { createTownManifest } from '../runProfile';
+import { stakesFor, stakesLines } from './stakes';
+
+const clean: (() => void)[] = [];
+afterEach(() => {
+  for (const step of clean.reverse()) step();
+  clean.length = 0;
+});
+
+test('fishbowl obligations: on the book at founding, settled at their due instants, replayed exactly', () => {
+  const root = mkdtempSync(join(tmpdir(), 'g2-substrate-'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }));
+  const manifest = createTownManifest({ profile: 'county-g2', count: 40, seed: 's1' });
+  const obligations = manifest.townDefinition!.gen2!.circumstances!.obligations;
+  const founded = Object.fromEntries(
+    manifest.townDefinition!.founding.population.kind === 'explicit'
+      ? manifest.townDefinition!.founding.population.residents.map((r) => [r.id, r.balance])
+      : [],
+  );
+  const runtime = new OpenSocietyRuntime(root, manifest);
+  let open = true;
+  clean.push(() => open && runtime.close());
+
+  // Founding books every obligation as an active loan and moves no money.
+  const book = runtime.state.w1!.loans.loans;
+  expect(Object.keys(book).sort()).toEqual(obligations.map((o) => o.contractId).sort());
+  for (const [id, balance] of Object.entries(founded))
+    expect(runtime.state.world.agents[id]!.balance, id).toBe(balance);
+
+  const day = 86_400_000;
+  const end = 6 * day;
+  while (runtime.state.world.clock.now < end) {
+    const step = Math.min(day / 4, end - runtime.state.world.clock.now);
+    expect(runtime.advanceTime(step, `g2-${runtime.state.world.clock.now}`).ok).toBe(true);
+  }
+  const due = obligations.filter((o) => o.dueAt <= end);
+  expect(due.length).toBeGreaterThan(3);
+  const loans = runtime.state.w1!.loans;
+  for (const obligation of due) {
+    const loan = loans.loans[obligation.contractId]!;
+    const breached = loans.breaches.some((b) => b.agreementId === obligation.contractId);
+    // Paid in full, or recorded as breached and still owed: never silently dropped.
+    if (breached) {
+      expect(loan.status).toBe('active');
+      expect(loan.missedMovements).toBe(1);
+      const ledger = stakesFor(runtime.state, runtime.manifest, obligation.debtorId)!;
+      const line = stakesLines(ledger).find((text) => text.includes(obligation.label))!;
+      expect(line).toContain('已到期未清');
+    } else expect(loan.status).toBe('repaid');
+  }
+  // Obligations not yet due stay on both parties' ledgers.
+  const later = obligations.find((o) => o.dueAt > end)!;
+  expect(
+    stakesFor(runtime.state, runtime.manifest, later.creditorId)!.owedToMe.map((d) => d.contractId),
+  ).toContain(later.contractId);
+
+  const live = digest(runtime.state);
+  runtime.close();
+  open = false;
+  expect(verifyOpenSocietyJournal(root).stateDigest).toBe(live);
+}, 240_000);

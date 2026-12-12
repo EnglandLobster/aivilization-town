@@ -43,6 +43,8 @@ const INIT_ONLY_OPTIONS = [
   'appointments',
   'social-need',
   'tiered-history',
+  'schedule-order',
+  'g2-variant',
   'nearby',
   'mood',
   'city-ledgers',
@@ -78,7 +80,7 @@ const INIT_ONLY_OPTIONS = [
 ] as const;
 
 /** Commands that write their result to `--out` (or, for `fork`, create it). */
-const OUT_COMMANDS: readonly string[] = ['vitality', 'diagnostics', 'scorecard', 'fork'];
+const OUT_COMMANDS: readonly string[] = ['vitality', 'diagnostics', 'scorecard', 'fork', 'lab'];
 
 function commandValue(key: keyof OperatorValues): boolean {
   return values[key] !== undefined;
@@ -128,7 +130,7 @@ async function main() {
     throw Error('partition-config-requires-serve');
   if (roots.length > 1 && command !== 'vitality') throw new Error('root-repeated');
   if (values.out !== undefined && !OUT_COMMANDS.includes(command))
-    throw new Error('out-option-requires-vitality-diagnostics-scorecard-or-fork');
+    throw new Error('out-option-requires-vitality-diagnostics-scorecard-fork-or-lab');
   if (
     (values.id || values['draw-seed'] || values.share || values.amount) &&
     command !== 'intervene'

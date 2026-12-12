@@ -3,7 +3,11 @@ import { publicEmploymentWorldPolicies } from './publicEmployment';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { handlePublicLabor } from './publicLabor';
 import { educationAuthorityFactsEqual, assertEducationAuthorityState } from './educationAuthority';
-import type { LaborPayPolicy, OccupationCatalog } from '@aivilization/society';
+import type {
+  LaborPayPolicy,
+  OccupationCatalog,
+  ResidentMoodSocialInputs,
+} from '@aivilization/society';
 import type { CommandEnvelope, CoreCommandType } from '@aivilization/sim-core';
 import type { RenewableResourcePolicy } from '@aivilization/economy';
 import type {
@@ -414,6 +418,8 @@ export function dispatchWorldCommand(input: {
   readonly nextSequence: number;
   /** Simulation-wide population supplied only when dry-running a global housing action. */
   readonly housingPopulation?: number;
+  /** resident-mood-v3: the social situation of each resident for a time advance. */
+  readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
 }): WorldEvent[] {
   input = {
     ...input,
@@ -520,6 +526,9 @@ export function dispatchWorldCommand(input: {
           ? {}
           : { physiologicalSafetyNet: input.policies.physiologicalSafetyNet }),
         ...(input.policies.mood === undefined ? {} : { mood: input.policies.mood }),
+        ...(input.moodSocialByAgent === undefined
+          ? {}
+          : { moodSocialByAgent: input.moodSocialByAgent }),
         ...(input.policies.timeSettlementAmortization === undefined
           ? {}
           : { timeSettlementAmortization: input.policies.timeSettlementAmortization }),

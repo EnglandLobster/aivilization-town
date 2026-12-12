@@ -71,7 +71,7 @@ import { assertW2bTerms, w2bIndustryTags, w2bNamedGoods, type W2bTerms } from '.
 import { assertW3Terms, w3IndustryTags, w3NamedGoods, type W3Terms } from './w3Terms';
 import { assertW4Terms, w4CrossPartFailures, w4NamedGoods, type W4Terms } from './w4Terms';
 import { assertCivTownTerms, civCrossPartFailures, type CivTownTerms } from './civTerms';
-import { assertGen2Terms, type Gen2Terms } from './gen2Terms';
+import { assertGen2Terms, gen2ResidentReferences, type Gen2Terms } from './gen2Terms';
 
 export const TOWN_DEFINITION_VERSION = 'town-definition-v1';
 
@@ -138,8 +138,9 @@ export type TownDefinition = {
   readonly civ?: CivTownTerms;
   /**
    * The generation-2 clauses (`gen2Terms.ts`, owner decision 2026-12-12): agreements, affordance
-   * menus, habits, human units and the scheduler's terms. Optional and absent from every
-   * generation-1 definition, which serializes byte for byte as before.
+   * menus, habits, human units, the scheduler's terms and the experiment substrate's opening,
+   * circumstances, loan dues, stakes and mood. Optional and absent from every generation-1
+   * definition, which serializes byte for byte as before.
    */
   readonly gen2?: Gen2Terms;
   /**
@@ -366,6 +367,12 @@ export function assertTownDefinition(definition: TownDefinition): void {
     for (const r of population.residents)
       for (const at of [r.locationId, r.residenceLocationId])
         if (at !== null && !places.has(at)) fail(`unknown-place:population:${r.id}:${at}`);
+  }
+  // Every resident the opening circumstances name is founded with the town.
+  if (definition.gen2 !== undefined && population.kind === 'explicit') {
+    const founded = new Set(population.residents.map((resident) => resident.id));
+    for (const id of gen2ResidentReferences(definition.gen2))
+      if (!founded.has(id)) fail(`unknown-resident:gen2:${id}`);
   }
   // A remittance must land in an account the founding creates. Founding does not create household
   // common accounts, so the rule names the resident it reaches; with an explicit population that

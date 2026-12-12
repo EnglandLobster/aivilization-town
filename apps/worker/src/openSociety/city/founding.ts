@@ -9,7 +9,7 @@
  * firms' opening fleet. A definition without these clauses opens nothing, so every earlier town
  * stays byte-identical.
  */
-import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
+import { countyV3FamilyOpeningOfDefinition } from '../countyV2Founding';
 import { diffusionStepMs, type NetworkCustomerKind } from '@aivilization/premises';
 import {
   foundW3CityWorld,
@@ -24,7 +24,7 @@ export const CITY_DAY_MS = 86_400_000;
 
 /** The customer kind of each written connection: a household account or a firm's. */
 function customerKinds(definition: TownDefinition): Record<string, NetworkCustomerKind> {
-  const opening = countyV3OpeningOfDefinition(definition);
+  const opening = countyV3FamilyOpeningOfDefinition(definition);
   const households = new Set(opening?.households.map((household) => household.householdId) ?? []);
   const kinds: Record<string, NetworkCustomerKind> = {};
   for (const connection of definition.w2?.utilityNetwork.connections ?? [])
@@ -39,7 +39,7 @@ function customerKinds(definition: TownDefinition): Record<string, NetworkCustom
 function openingFleet(definition: TownDefinition): readonly CarriageVehicleState[] {
   const fleet = definition.w3?.carriage?.fleet;
   if (fleet === undefined) return [];
-  const opening = countyV3OpeningOfDefinition(definition);
+  const opening = countyV3FamilyOpeningOfDefinition(definition);
   return (opening?.enterprises ?? [])
     .filter((enterprise) => enterprise.industryTag === fleet.industryTag)
     .flatMap((enterprise) =>

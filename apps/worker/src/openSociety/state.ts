@@ -37,6 +37,7 @@ import { initialW2bState } from './w2bFounding';
 import { applyW3StateEvent, initialW3State } from './w3StateAppliers';
 import type { InterruptFilterPreferences } from '@aivilization/society';
 import { applyLifeCourseWorldEvent } from './lifeCourseV2/ledger';
+import { applyGen2StateEvent, initialGen2State } from './gen2/earnings';
 import { initialLifeCourseStateFor } from './lifeCourseRuntime';
 import { portDayOf, type PortDepthUsage } from '@aivilization/economy';
 import { emptyPublicRegistries, recordPublicFacts } from './publicRegistries';
@@ -285,6 +286,10 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     ...(() => {
       const lifeCourse = initialLifeCourseStateFor(manifest);
       return lifeCourse === undefined ? {} : { lifeCourse };
+    })(),
+    ...(() => {
+      const gen2 = initialGen2State(manifest);
+      return gen2 === undefined ? {} : { gen2 };
     })(),
     revision: 0,
     worldSequence: 0,
@@ -568,6 +573,9 @@ function applyUnorderedSocietyEffects(
     for (const event of effects.worldEvents ?? []) w1 = applyW1StateEvent(w1, event);
   // `life-course-v2` is the same kind of fold: the world projection owns the body/stage fields, the
   // application ledger owns pregnancies, guardianships, retirements and the population ledger.
+  let gen2 = state.gen2;
+  if (gen2 !== undefined)
+    for (const event of effects.worldEvents ?? []) gen2 = applyGen2StateEvent(gen2, event);
   let lifeCourse = state.lifeCourse;
   if (lifeCourse !== undefined)
     for (const event of effects.worldEvents ?? [])
@@ -762,6 +770,7 @@ function applyUnorderedSocietyEffects(
     ...(balanceOfPayments === undefined ? {} : { balanceOfPayments }),
     ...(w1 === undefined ? {} : { w1 }),
     ...(lifeCourse === state.lifeCourse ? {} : { lifeCourse }),
+    ...(gen2 === state.gen2 ? {} : { gen2 }),
     ...(w2b === undefined ? {} : { w2b }),
     ...(w3 === undefined ? {} : { w3 }),
     ...(featureConsents === undefined ? {} : { featureConsents }),

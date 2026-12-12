@@ -11,6 +11,7 @@ import { deepFreeze } from '../deepFreeze';
 import {
   COUNTY_V2_DEFAULT_SEED,
   countyTownV2Opening,
+  type CountyV2Opening,
   type CountyV2Size,
 } from '../countyTown2024V2';
 import { countyTownV2bDefinitionFor } from '../countyTown2024V2b';
@@ -55,12 +56,11 @@ function publishedTariffNetwork(base: TownDefinition): Pick<TownDefinition, 'w2'
  */
 function openingFirmsWorkWhereTheyStand(
   base: TownDefinition,
-  n: CountyV3Size,
-  seed: string,
+  opening: CountyV2Opening,
 ): Partial<Pick<TownDefinition, 'spatial'>> {
   const spatial = base.spatial;
   if (spatial.layout !== 'explicit-areas') return {};
-  const firmPlaces = new Set(countyTownV2Opening(n, seed).enterprises.map((firm) => firm.placeId));
+  const firmPlaces = new Set(opening.enterprises.map((firm) => firm.placeId));
   const firmTypes = new Set(
     spatial.places.filter((place) => firmPlaces.has(place.locationId)).map((place) => place.type),
   );
@@ -80,14 +80,26 @@ export function countyTownV3DefinitionFor(
   n: CountyV3Size,
   seed: string = COUNTY_V2_DEFAULT_SEED,
 ): TownDefinition {
-  const base = countyTownV2bDefinitionFor(n, seed);
   const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
   const id = `${COUNTY_V3_DEFINITION_ID}${isBase ? '' : `:n${n}:${seed}`}`;
+  return countyTownV3DefinitionOf(
+    countyTownV2bDefinitionFor(n, seed),
+    countyTownV2Opening(n, seed),
+    id,
+  );
+}
+
+/** The v3 definition on any v2b definition and the opening it was built on. */
+export function countyTownV3DefinitionOf(
+  base: TownDefinition,
+  opening: CountyV2Opening,
+  id: string,
+): TownDefinition {
   return deepFreeze({
     ...base,
     id,
     ...publishedTariffNetwork(base),
-    ...openingFirmsWorkWhereTheyStand(base, n, seed),
+    ...openingFirmsWorkWhereTheyStand(base, opening),
     w3: COUNTY_V3_W3,
   });
 }

@@ -1,0 +1,69 @@
+{
+  "version": "experiment-registration-v1",
+  "town": {
+    "profile": "county-g2",
+    "count": 40
+  },
+  "founding": {
+    "schedule-order": "seeded-shuffle"
+  },
+  "seeds": ["s1", "s2", "s3", "s4", "s5"],
+  "simulatedHours": 168,
+  "concurrency": 16,
+  "baseline": "zi-c",
+  "id": "E5-activation-order",
+  "hypothesis": "同刻排序（按编号、按种子洗牌、反向编号）改变任何一条规律的符号，就说明那条规律是赛制伪影。",
+  "arms": [
+    {
+      "name": "zi-c",
+      "brain": "zi-c"
+    },
+    {
+      "name": "zi-c-id",
+      "brain": "zi-c",
+      "founding": {
+        "schedule-order": false
+      }
+    },
+    {
+      "name": "zi-c-reversed",
+      "brain": "zi-c",
+      "founding": {
+        "schedule-order": "reversed"
+      }
+    },
+    {
+      "name": "small-shuffle",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      }
+    },
+    {
+      "name": "small-id",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "schedule-order": false
+      }
+    },
+    {
+      "name": "small-reversed",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "schedule-order": "reversed"
+      }
+    }
+  ],
+  "primary": ["id-rank-outcome", "endowment-persistence", "wealth-gini-change"],
+  "stopRule": "168 模拟小时",
+  "falsifiedIf": "id-rank-outcome 在三种排序下的差值区间都包含 0（则排序不是伪影来源）"
+}

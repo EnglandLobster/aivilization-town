@@ -1,4 +1,5 @@
 import type { OpenSocietyManifest } from '@aivilization/worker';
+import { SCHEDULE_ORDERS, type ScheduleOrder } from '@aivilization/agent-runtime';
 import {
   createTownManifest,
   isTownProfile,
@@ -6,7 +7,12 @@ import {
   TOWN_INFRASTRUCTURE,
 } from '@aivilization/worker';
 import { integer } from './command';
-import { COUNTY_V2_COMMERCE, type TownDefinition } from '@aivilization/worker';
+import {
+  COUNTY_G2_VARIANTS,
+  COUNTY_V2_COMMERCE,
+  type CountyG2Variant,
+  type TownDefinition,
+} from '@aivilization/worker';
 import type { OperatorValues } from './options';
 import { townLayerFlags } from '../townLayers';
 import { townSeedOption } from '../seedOption';
@@ -149,6 +155,8 @@ export function foundingManifest(
     ...(values['bank-distribution-guard'] ? { bankDistributionGuard: true } : {}),
     ...(values['body-input-v2'] ? { bodyInputV2: true } : {}),
     ...engineOption(values.engine),
+    ...scheduleOrderOption(values['schedule-order']),
+    ...g2VariantOption(values['g2-variant']),
     // Body/life layer: the base bundle is chosen once (see `townLayers.ts`), so an optional
     // `--nearby`/`--mood` cannot replace the `--life` policy objects with bare `true`.
     ...townLayerFlags(
@@ -187,6 +195,35 @@ export function foundingManifest(
     ...(values['office-checks'] ? { publicPayments: true, publicOffices: true } : {}),
     ...(values['court-checks'] ? { publicPayments: true, publicOffices: true, courts: true } : {}),
   });
+}
+
+/**
+ * `--schedule-order seeded-shuffle|reversed[:SEED]` (schedule-order-v1): an experiment arm's
+ * same-instant ordering; the seed defaults to the town's founding seed.
+ */
+function scheduleOrderOption(value: string | undefined): {
+  readonly scheduleOrder?: { readonly order: ScheduleOrder; readonly seed?: string };
+} {
+  if (value === undefined) return {};
+  const [order, ...rest] = value.split(':');
+  if (!(SCHEDULE_ORDERS as readonly string[]).includes(order ?? ''))
+    throw new Error(`invalid-schedule-order:${value}`);
+  const seed = rest.join(':');
+  return {
+    scheduleOrder: { order: order as ScheduleOrder, ...(seed === '' ? {} : { seed }) },
+  };
+}
+
+/** `--g2-variant a[,b]` (county-g2 --count 40): experiment variants of the fishbowl, in order. */
+function g2VariantOption(value: string | undefined): {
+  readonly g2Variant?: readonly CountyG2Variant[];
+} {
+  if (value === undefined) return {};
+  const variants = value.split(',');
+  for (const variant of variants)
+    if (!(COUNTY_G2_VARIANTS as readonly string[]).includes(variant))
+      throw new Error(`invalid-g2-variant:${variant}`);
+  return { g2Variant: variants as CountyG2Variant[] };
 }
 
 /** `--engine scale-engine-v3` (the only value; the W4 engines are chosen by the definition). */

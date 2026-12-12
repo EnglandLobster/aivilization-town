@@ -1,0 +1,44 @@
+{
+  "version": "experiment-registration-v1",
+  "town": {
+    "profile": "county-g2",
+    "count": 40
+  },
+  "founding": {
+    "schedule-order": "seeded-shuffle"
+  },
+  "seeds": ["s1", "s2", "s3", "s4", "s5"],
+  "simulatedHours": 168,
+  "concurrency": 16,
+  "baseline": "zi-c",
+  "id": "E6-information-ablation",
+  "hypothesis": "通讯录门控让交易与对话集中在一跳熟人里（重复伙伴率、圈子模块度更高）；旁听与利害路牌由轨道②的开关加入后，按同一登记格式另增臂。",
+  "arms": [
+    {
+      "name": "zi-c",
+      "brain": "zi-c"
+    },
+    {
+      "name": "contacts",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      }
+    },
+    {
+      "name": "no-contacts",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "founding": {
+        "g2-variant": "no-contact-book"
+      }
+    }
+  ],
+  "primary": ["repeat-partner-rate", "interaction-modularity"],
+  "stopRule": "168 模拟小时",
+  "falsifiedIf": "两臂差值区间包含 0（则考虑删掉通讯录门控）"
+}

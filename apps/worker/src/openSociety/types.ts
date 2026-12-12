@@ -1,3 +1,4 @@
+import type { OpenSocietyGen2State } from './gen2/earnings';
 import type { TieredHistoryState } from './tieredHistory/tieredHistory';
 import type { AppointmentsState } from './appointments/appointmentTypes';
 import type { InterruptFilterPreferences } from '@aivilization/society';
@@ -403,6 +404,11 @@ export type OpenSocietyState = {
    * Present exactly when the manifest's definition enables the feature.
    */
   readonly lifeCourse?: LifeCourseState;
+  /**
+   * gen2 application state (residents' own earnings by day), folded from the committed money
+   * movements. Present exactly when the definition carries `gen2.stakes` or `gen2.mood`.
+   */
+  readonly gen2?: OpenSocietyGen2State;
   readonly revision: number;
   readonly worldSequence: number;
   readonly world: WorldProjection;

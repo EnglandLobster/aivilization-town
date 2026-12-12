@@ -108,7 +108,26 @@ export function statusHeader(context: Readonly<Record<string, unknown>>): string
           `家人：${people(standing.household)}${standing.householdTotal > standing.household.length ? ` 等 ${standing.householdTotal} 人` : ''}`,
         ]),
     ...roleLines(standing),
+    ...stakesLinesOf(context),
   ].join('\n');
+}
+
+/**
+ * gen2 stakes-v1: the resident's own stakes ledger as the worker wrote it, in first person (what
+ * they owe and are owed with due times, competitions, disputes, earnings against their own
+ * reference month). Facts only; empty in a town without the clause.
+ */
+export function stakesLinesOf(context: Readonly<Record<string, unknown>>): readonly string[] {
+  const stakes = context.stakes;
+  if (
+    !isObject(stakes) ||
+    (stakes.version !== 'stakes-v1' && stakes.version !== 'stake-relations-v1') ||
+    !Array.isArray(stakes.lines)
+  )
+    return [];
+  return stakes.lines.flatMap((line: unknown) =>
+    isObject(line) && typeof line.text === 'string' ? [line.text] : [],
+  );
 }
 
 /**

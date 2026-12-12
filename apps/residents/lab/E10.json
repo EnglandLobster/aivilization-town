@@ -1,0 +1,62 @@
+{
+  "version": "experiment-registration-v1",
+  "town": {
+    "profile": "county-g2",
+    "count": 40
+  },
+  "founding": {
+    "schedule-order": "seeded-shuffle"
+  },
+  "seeds": ["s1", "s2", "s3", "s4", "s5"],
+  "simulatedHours": 168,
+  "concurrency": 16,
+  "baseline": "zi-c",
+  "id": "E10-saturated-windfall",
+  "hypothesis": "第 3 天给 20% 或 50% 的在世居民各 2000 元，受助者的边际消费倾向在 [0.05, 0.9]；处理强度不同的臂可分解直接效应与溢出效应。",
+  "arms": [
+    {
+      "name": "zi-c",
+      "brain": "zi-c",
+      "interventions": [
+        {
+          "atHours": 72,
+          "share": 0.2,
+          "amount": 2000
+        }
+      ]
+    },
+    {
+      "name": "small-20",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "interventions": [
+        {
+          "atHours": 72,
+          "share": 0.2,
+          "amount": 2000
+        }
+      ]
+    },
+    {
+      "name": "small-50",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      },
+      "interventions": [
+        {
+          "atHours": 72,
+          "share": 0.5,
+          "amount": 2000
+        }
+      ]
+    }
+  ],
+  "primary": ["wealth-gini-change", "inside-trade-share"],
+  "stopRule": "168 模拟小时",
+  "falsifiedIf": "windfall-spending 规律在两个模型臂都判 fail 或 no-data"
+}

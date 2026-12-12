@@ -24,6 +24,7 @@ import { nearestFirst, travelFromResident } from './nearby';
 import { enabledFeatureOperations, manifestEnabledFeatures } from './featureCommandTool';
 import { residentIdentity } from './residentIdentity';
 import { residentStanding } from './standing/residentStanding';
+import { stakesFor, stakesLines, stakesParties } from './gen2/stakes';
 import { personCards, wakeCausePerson } from './standing/personCards';
 import { lastFinishedTurn } from './residentTurns';
 import { residentVitalityContext } from './vitalityContext';
@@ -188,10 +189,23 @@ export function buildOpenResidentContext(
     policy.overhearing === undefined
       ? undefined
       : overheardContext(state, actorId, policy.overhearing, sinceLastWake, nameOf);
-  const stakesView =
+  // stakes-v1 (track ④: debts both ways with due times, competitions, disputes, earnings) and
+  // stake-relations-v1 (track ②: objective relations) are one ledger: track ④'s lines first, and
+  // its counterparties join the parties whose public facts the stakes feed carries.
+  const ledger = stakesFor(state, manifest, actorId);
+  const relations =
     policy.stakesFeed === undefined
       ? undefined
       : residentStakes(state, manifest, actorId, policy.stakesFeed);
+  const stakesView =
+    relations === undefined || ledger === undefined
+      ? relations
+      : {
+          ...relations,
+          parties: [...new Set([...relations.parties, ...stakesParties(ledger)])].sort(),
+        };
+  const ledgerLines =
+    ledger === undefined ? [] : stakesLines(ledger, manifest.rhythm?.dayLengthMs ?? 86_400_000);
   const stakesFeedView =
     policy.stakesFeed === undefined || stakesView === undefined
       ? undefined
@@ -221,13 +235,16 @@ export function buildOpenResidentContext(
     ...(manifest.balanceOfPaymentsPolicy === undefined ? {} : { balanceOfPayments: true }),
     ...(nearbyView === undefined ? {} : { nearby: nearbyView }),
     ...(overheardView === undefined ? {} : { overheard: overheardView }),
-    ...(stakesView === undefined
+    ...(stakesView === undefined && ledger === undefined
       ? {}
       : {
           stakes: {
-            version: stakesView.version,
-            lines: stakesView.lines.map((line) => ({ text: line.text })),
-            total: stakesView.totalLines,
+            version: ledger?.version ?? stakesView!.version,
+            lines: [
+              ...ledgerLines.map((text) => ({ text })),
+              ...(stakesView?.lines ?? []).map((line) => ({ text: line.text })),
+            ],
+            total: ledgerLines.length + (stakesView?.totalLines ?? 0),
           },
         }),
     ...(stakesFeedView === undefined ? {} : { stakesFeed: stakesFeedView }),

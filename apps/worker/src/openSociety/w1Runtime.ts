@@ -38,6 +38,7 @@ import {
 } from '@aivilization/world';
 import type { OpenSocietyManifest, OpenSocietyW1State } from './types';
 import { skillTiersV1PolicyOf } from './skillTiersV1';
+import { openingLoanRecords } from './gen2/openingObligations';
 
 function initialLedgers(manifest: OpenSocietyManifest): {
   skills: SkillTierLedger;
@@ -61,7 +62,8 @@ function initialLedgers(manifest: OpenSocietyManifest): {
       practiceHours: {},
     },
     pledges: createPledgeLedger(),
-    loans: createBilateralLoanLedger(),
+    // gen2 opening circumstances: the town opens with its named obligations on the loan book.
+    loans: { ...createBilateralLoanLedger(), loans: openingLoanRecords(definition) },
     standingOrders: createStandingOrderLedger(),
     leases:
       land === undefined

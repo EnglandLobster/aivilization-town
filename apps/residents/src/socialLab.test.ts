@@ -18,7 +18,13 @@ import {
 } from '@aivilization/worker';
 import { readObservationFactsV2 } from '@aivilization/worker/observation';
 import { forkTown, listingDigest, townFileDigests } from './counterfactualFork';
-import { computeScorecard, SCORECARD_LAWS_V1, scorecardLawsDigest } from './observation/scorecard';
+import {
+  computeScorecard,
+  SCORECARD_LAWS_V2,
+  SCORECARD_VITALS_V2,
+  scorecardTablesDigest,
+} from './observation/scorecard';
+import { compareArms, parseRegistration, registrationDigest } from './observation/lab';
 import { toolDiagnosticsOfWakes } from './observation/toolDiagnostics';
 
 const roots: string[] = [];
@@ -117,41 +123,47 @@ describe('counterfactual-lab-v1', () => {
   });
 });
 
-describe('experiment-scorecard-v1', () => {
+describe('experiment-scorecard-v2', () => {
   const empty = {
     facts: [],
+    wealthStart: [],
     wealthEnd: [],
     dayLengthMs: 86_400_000,
+    windowStart: 0,
     windowEnd: 0,
+    residentDays: 0,
+    unattributedMoneyChanges: 0,
     interventions: [],
     appointments: { attended: 0, missed: 0 },
+    ledger: {
+      loansIssued: [],
+      dueSettlements: [],
+      defaults: 0,
+      laborHours: { private: 0, public: 0 },
+      courtFilings: 0,
+      orderDisputes: 0,
+      acts: { accepted: 0, refused: 0 },
+      founded: 0,
+      deaths: 0,
+    },
     enabledOperations: ['appointment.propose', 'bank.rates.post'],
     diagnostics: toolDiagnosticsOfWakes([]),
   };
 
-  test('a mechanism nobody used is no-data, never a pass or a fail', () => {
+  test('nothing measured is no-data in every table, never a pass, a fail or a zero', () => {
     const card = computeScorecard(empty);
-    expect(card.laws.map((law) => law.verdict)).toEqual(SCORECARD_LAWS_V1.map(() => 'no-data'));
-    expect(card.summary).toEqual({
-      pass: 0,
-      partial: 0,
-      fail: 0,
-      'no-data': SCORECARD_LAWS_V1.length,
-    });
+    expect(card.laws.map((law) => law.verdict)).toEqual(SCORECARD_LAWS_V2.map(() => 'no-data'));
+    expect(card.vitals.map((row) => [row.verdict, row.value])).toEqual(
+      SCORECARD_VITALS_V2.map(() => ['no-data', null]),
+    );
     expect(card.mechanisms).toMatchObject({ enabled: 2, used: 0 });
-    expect(card.lawsDigest).toBe(scorecardLawsDigest());
-    // Too small a sample is no-data too: four residents are below the inequality law's minimum.
-    const few = computeScorecard({
-      ...empty,
-      wealthEnd: [1, 2, 3, 1000].map((netWorth, i) => ({ residentId: `r${i}`, netWorth })),
-    });
-    expect(few.laws.find((law) => law.id === 'wealth-inequality')).toMatchObject({
-      verdict: 'no-data',
-      sample: 4,
-    });
+    expect(card.tablesDigest).toBe(scorecardTablesDigest());
+    // An unattributed change of the money supply fails its invariant whatever else happened.
+    const broken = computeScorecard({ ...empty, unattributedMoneyChanges: 1 });
+    expect(broken.invariants.find((row) => row.id === 'money-attributed')?.verdict).toBe('fail');
   });
 
-  test('measured laws get a verdict from their registered bands', () => {
+  test('laws keep their bands; vitals report values against the zero-intelligence arm', () => {
     const trade = (buyer: string, at: number, total: number) => ({
       kind: 'trade' as const,
       id: `t-${buyer}-${at}`,
@@ -170,11 +182,76 @@ describe('experiment-scorecard-v1', () => {
       facts: [trade('a', 10, 1500), trade('b', 10, 200), trade('a', 5, 9999)] as never,
       interventions: [{ at: 10, amount: 5000, treated: ['a'], control: ['b'] }],
       appointments: { attended: 3, missed: 1 },
+      residentDays: 40,
+      ledger: {
+        ...empty.ledger,
+        dueSettlements: [
+          { contractId: 'c1', at: 1, paid: true },
+          { contractId: 'c2', at: 2, paid: false },
+        ],
+        laborHours: { private: 30, public: 10 },
+      },
     });
     const law = (id: string) => card.laws.find((entry) => entry.id === id)!;
+    const vital = (id: string) => card.vitals.find((entry) => entry.id === id)!;
     // (1500 − 200) / 5000; the purchase before the windfall does not count.
     expect(law('windfall-spending')).toMatchObject({ verdict: 'pass', value: 0.26 });
     expect(law('appointments-kept')).toMatchObject({ verdict: 'pass', value: 0.75 });
+    expect(vital('private-work-share').value).toBe(0.75);
+    expect(vital('on-time-repayment').value).toBe(0.5);
+    expect(vital('breaches-per-loan').value).toBe(0.5);
+
+    // Paired by seed against the baseline; a vital no seed measured stays no-data.
+    const registration = parseRegistration({
+      version: 'experiment-registration-v1',
+      id: 'E1-test',
+      hypothesis: 'h',
+      town: { profile: 'county-g2', count: 40 },
+      seeds: ['s1', 's2'],
+      simulatedHours: 24,
+      concurrency: 4,
+      baseline: 'zi-c',
+      arms: [
+        { name: 'zi-c', brain: 'zi-c' },
+        { name: 'heuristic', brain: 'heuristic-v1' },
+      ],
+      primary: ['private-work-share'],
+      stopRule: 'window reached',
+      falsifiedIf: 'no difference',
+    });
+    const withShare = (share: number) =>
+      computeScorecard({
+        ...empty,
+        ledger: { ...empty.ledger, laborHours: { private: share * 10, public: (1 - share) * 10 } },
+      });
+    const comparison = compareArms(
+      registration,
+      new Map([
+        [
+          'zi-c',
+          new Map([
+            ['s1', withShare(0.2)],
+            ['s2', withShare(0.4)],
+          ]),
+        ],
+        [
+          'heuristic',
+          new Map([
+            ['s1', withShare(0.5)],
+            ['s2', withShare(0.9)],
+          ]),
+        ],
+      ]),
+    );
+    const row = comparison.rows.find(
+      (entry) => entry.vital === 'private-work-share' && entry.arm === 'heuristic',
+    )!;
+    expect(row).toMatchObject({ verdict: 'measured', seeds: 2, delta: 0.4, primary: true });
+    expect(row.interval![0]).toBeLessThan(0.4);
+    expect(comparison.rows.find((entry) => entry.vital === 'enterprise-births')!.verdict).toBe(
+      'no-data',
+    );
+    expect(registrationDigest(registration)).toMatch(/^[0-9a-f]{64}$/u);
   });
 });
 

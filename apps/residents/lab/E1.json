@@ -1,0 +1,56 @@
+{
+  "version": "experiment-registration-v1",
+  "town": {
+    "profile": "county-g2",
+    "count": 40
+  },
+  "founding": {
+    "schedule-order": "seeded-shuffle"
+  },
+  "seeds": ["s1", "s2", "s3", "s4", "s5"],
+  "simulatedHours": 168,
+  "concurrency": 16,
+  "baseline": "zi-c",
+  "id": "E1-zero-intelligence-ladder",
+  "hypothesis": "在同一 40 人鱼缸、同一组种子下，宏观量（基尼变化、价差、镇内成交）ZI-C 已能解释大半；只有模型组相对 ZI-C 多出来的企业存活、借贷按期归还、冲突与圈子才算认知的贡献。",
+  "arms": [
+    {
+      "name": "zi-u",
+      "brain": "zi-u"
+    },
+    {
+      "name": "zi-c",
+      "brain": "zi-c"
+    },
+    {
+      "name": "heuristic",
+      "brain": "heuristic-v1"
+    },
+    {
+      "name": "small",
+      "model": {
+        "endpointEnv": "AIVILIZATION_SMALL_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_SMALL_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_SMALL_LLM_API_KEY"
+      }
+    },
+    {
+      "name": "large",
+      "model": {
+        "endpointEnv": "AIVILIZATION_LARGE_LLM_ENDPOINT",
+        "modelEnv": "AIVILIZATION_LARGE_LLM_MODEL",
+        "keyEnv": "AIVILIZATION_LARGE_LLM_API_KEY"
+      }
+    }
+  ],
+  "primary": [
+    "enterprise-survival-7d",
+    "on-time-repayment",
+    "loans-issued",
+    "conflict-rate",
+    "interaction-modularity",
+    "repeat-partner-rate"
+  ],
+  "stopRule": "每个臂每个种子跑满 168 模拟小时（7 天）；有苗头再登记续跑到 14–30 天的新登记",
+  "falsifiedIf": "模型组在主指标上与 ZI-C 的差值的 95% 区间全部包含 0，或任一运行的不变量失败/重放不一致"
+}

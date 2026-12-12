@@ -25,6 +25,12 @@ export type OpenAgentPolicy = {
   readonly actionPlans?: OpenAgentActionPlansPolicy;
   /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
+  /**
+   * schedule-order-v1: how residents due at the same instant are ordered before the runner's slots
+   * take them (and so the order their decisions commit in). Absent: longest-waiting first, ties by
+   * actor id (historical behavior).
+   */
+  readonly scheduleOrder?: OpenAgentScheduleOrderPolicy;
   /** Absent: context shows the first `contextCognition` entries as previews (historical behavior). */
   readonly memory?: OpenAgentMemoryPolicy;
   /** Absent: of everything addressed to a resident, only direct messages wake them. */
@@ -421,9 +427,14 @@ export type OpenAgentNearbyPolicy = {
  * further. Overwork is measured over a rolling window, never from wall time.
  */
 export const RESIDENT_MOOD_POLICY_VERSION = 'resident-mood-v1';
+/**
+ * `resident-mood-v3`: the same terms plus the resident's social situation (debt, household,
+ * isolation, relative income, setbacks); chosen at founding by a definition's `gen2.mood` clause.
+ */
+export const RESIDENT_MOOD_V3_POLICY_VERSION = 'resident-mood-v3';
 export type OpenAgentMoodDimension = 'mood' | 'stress';
 export type OpenAgentMoodPolicy = {
-  readonly version: typeof RESIDENT_MOOD_POLICY_VERSION;
+  readonly version: typeof RESIDENT_MOOD_POLICY_VERSION | typeof RESIDENT_MOOD_V3_POLICY_VERSION;
   /** The dimensions carried by this version, in display order. */
   readonly dimensions: readonly OpenAgentMoodDimension[];
   /** Lowest efficiency multiplier a mood/stress state may produce. */
@@ -545,6 +556,21 @@ export const RESIDENT_WAKE_GRID_POLICY: OpenAgentWakeGridPolicy = {
   version: 'resident-wake-grid-v1',
   quantumMs: 300_000,
 };
+export const SCHEDULE_ORDER_POLICY_VERSION = 'schedule-order-v1';
+/** The same-instant orderings a town can be founded with (an experiment's E5 arms). */
+export const SCHEDULE_ORDERS = ['seeded-shuffle', 'reversed'] as const;
+export type ScheduleOrder = (typeof SCHEDULE_ORDERS)[number];
+/**
+ * A founding-time choice of the same-instant ordering (experiment substrate, E5). `seeded-shuffle`
+ * orders the residents due at one instant by a hash of the seed, the instant and the actor id, so
+ * no id is permanently first and the same journal replays the same order; `reversed` keeps
+ * longest-waiting first but breaks ties by descending actor id (a control for the id order).
+ */
+export type OpenAgentScheduleOrderPolicy = {
+  readonly version: typeof SCHEDULE_ORDER_POLICY_VERSION;
+  readonly order: ScheduleOrder;
+  readonly seed: string;
+};
 /**
  * Residents may queue a short sequence of their own actions that the world carries out in order
  * without a new model opportunity per step; they are woken when it finishes, a step is refused,
@@ -656,6 +682,12 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
         policy.wakeGrid.quantumMs < 1000 ||
         86_400_000 % policy.wakeGrid.quantumMs !== 0)) ||
+    (policy.scheduleOrder !== undefined &&
+      (policy.scheduleOrder.version !== SCHEDULE_ORDER_POLICY_VERSION ||
+        !(SCHEDULE_ORDERS as readonly string[]).includes(policy.scheduleOrder.order) ||
+        typeof policy.scheduleOrder.seed !== 'string' ||
+        policy.scheduleOrder.seed.length === 0 ||
+        policy.scheduleOrder.seed.length > 200)) ||
     (policy.memory !== undefined &&
       (policy.memory.version !== 'resident-memory-v1' ||
         [
@@ -770,7 +802,8 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
           policy.nearby.maxSpokenChars,
         ].every((value) => Number.isSafeInteger(value) && value >= 1 && value <= 100_000))) ||
     (policy.mood !== undefined &&
-      (policy.mood.version !== RESIDENT_MOOD_POLICY_VERSION ||
+      ((policy.mood.version !== RESIDENT_MOOD_POLICY_VERSION &&
+        policy.mood.version !== RESIDENT_MOOD_V3_POLICY_VERSION) ||
         !Array.isArray(policy.mood.dimensions) ||
         policy.mood.dimensions.length !== MOOD_DIMENSIONS.length ||
         !MOOD_DIMENSIONS.every((dimension) => policy.mood!.dimensions.includes(dimension)) ||

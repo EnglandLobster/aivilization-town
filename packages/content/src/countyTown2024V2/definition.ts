@@ -31,6 +31,7 @@ import {
   countyV2RemittanceRules,
   type CountyV2Size,
 } from './opening';
+import type { CountyV2Opening } from './types';
 
 const source = 'county-town-2024-v2 (2024 central-China county slice, province-weighted)';
 
@@ -96,7 +97,7 @@ const JOB_TIER: Readonly<Record<string, 'general' | 'skilled' | 'professional'>>
   私营业主: 'professional',
 };
 
-function skillFacts(opening: ReturnType<typeof countyTownV2Opening>) {
+function skillFacts(opening: CountyV2Opening) {
   return opening.residents
     .filter((resident) => resident.job !== null)
     .map((resident) => ({
@@ -159,9 +160,17 @@ export function countyTownV2DefinitionFor(
   n: CountyV2Size,
   seed: string = COUNTY_V2_DEFAULT_SEED,
 ): TownDefinition {
-  const opening = countyTownV2Opening(n, seed);
   const isBase = n === 150 && seed === COUNTY_V2_DEFAULT_SEED;
   const id = isBase ? COUNTY_V2_DEFINITION_ID : `${COUNTY_V2_DEFINITION_ID}:n${n}:${seed}`;
+  return countyTownV2DefinitionOf(countyTownV2Opening(n, seed), id);
+}
+
+/**
+ * The county-v2 definition built on any opening transcript (a v2 slice, or a later generation's
+ * own opening such as the gen2 fishbowl): every part is a function of the opening's data.
+ */
+export function countyTownV2DefinitionOf(opening: CountyV2Opening, id: string): TownDefinition {
+  const n = opening.n;
   const v0 = TOWN_DEFINITION_V0;
   const { outsideTrader: _v0OutsideTrader, ...v0Economy } = v0.economy;
   void _v0OutsideTrader;

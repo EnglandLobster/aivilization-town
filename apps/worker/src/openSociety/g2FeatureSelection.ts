@@ -19,6 +19,10 @@ export function enabledG2FeaturesOf(definition: Pick<TownDefinition, 'gen2'>): G
   if (gen2.units !== undefined) on.add('human-units-v1');
   if (gen2.overhearing !== undefined) on.add('overhearing-v1');
   if (gen2.stakesFeed !== undefined) on.add('stakes-feed-v1');
+  if (gen2.circumstances !== undefined) on.add('opening-circumstances-v1');
+  if (gen2.loanDues !== undefined) on.add('loan-due-settlement-v1');
+  if (gen2.stakes !== undefined) on.add('stakes-v1');
+  if (gen2.mood !== undefined) on.add('resident-mood-v3');
   return G2_FEATURE_KEYS.filter((key) => on.has(key));
 }
 

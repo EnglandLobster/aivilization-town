@@ -155,6 +155,9 @@ export const runCommand: OperatorCommand = {
     '          [--brain-tiers FILE] (heterogeneous-brain-v1 towns): {"version":"brain-ledger-v2","models":{"A":..,"B":..,"C":..}}',
     '          routes each wake to its tier\'s model (optional "promptPolicies":{"C":"dossier-v1"} per tier);',
     '          [--brain-routing uniform] one model for every tier (wake rules unchanged)',
+    '          [--brain zi-u|zi-c|heuristic-v1 [--brain-seed S] [--brain-steps MEAN|JSON_HISTOGRAM]] (brain-providers-v1, agent',
+    '          driver, no model or network): zero-intelligence acts drawn from the capability catalog (zi-c: within the cash,',
+    '          refused acts redrawn) or four myopic rules; acts per wake default to a geometric draw with mean 4.66',
   ],
   async run({ root, values }) {
     // Resolved before the town is opened or anyone's opportunity is taken.
@@ -164,6 +167,9 @@ export const runCommand: OperatorCommand = {
       endpoint: values.endpoint,
       opencode: values.opencode,
       townReference: values['town-reference'],
+      brain: values.brain,
+      brainSeed: values['brain-seed'],
+      brainSteps: values['brain-steps'],
     });
     // heterogeneous-brain-v1: a model per tier is a run setting, resolved before the town opens.
     const routing = resolveBrainRouting({

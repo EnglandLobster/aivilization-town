@@ -109,6 +109,7 @@ import {
   type TownCalendarPolicy,
   type WellbeingPolicy,
   type ResidentMoodPolicy,
+  type ResidentMoodSocialInputs,
 } from '@aivilization/society';
 import { assertAdvanceSimulationTimePayload } from '../commands';
 import type { WorldEvent } from '../events';
@@ -243,6 +244,11 @@ export type AdvanceSimulationTimeInput = {
    * exactly as before: no mood events, no projection keys, the historical illness policy untouched.
    */
   readonly mood?: ResidentMoodPolicy;
+  /**
+   * resident-mood-v3: each resident's social situation, adapted by the application from committed
+   * facts at the start of this advance and constant over it. Ignored by v1; absent means none.
+   */
+  readonly moodSocialByAgent?: Readonly<Record<string, ResidentMoodSocialInputs>>;
   readonly timeSettlementAmortization?: { readonly buckets: number };
   readonly nextSequence: number;
 };
@@ -2857,6 +2863,9 @@ function appendMoodEvents(input: {
         recentLaborMs,
         ill: illness !== undefined,
         elapsedMs: elapsedMoodMs,
+        ...(input.input.moodSocialByAgent?.[agent.agentId] === undefined
+          ? {}
+          : { social: input.input.moodSocialByAgent[agent.agentId] }),
       },
       policy: input.policy,
     });

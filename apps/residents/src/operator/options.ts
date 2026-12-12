@@ -47,6 +47,17 @@ export const OPERATOR_OPTIONS = {
   'bank-distribution-guard': { type: 'boolean' },
   'body-input-v2': { type: 'boolean' },
   engine: { type: 'string' },
+  // schedule-order-v1 (experiment substrate): the same-instant ordering of due residents.
+  'schedule-order': { type: 'string' },
+  // county-g2 --count 40: an experiment variant of the fishbowl (E2, E3, E6 arms).
+  'g2-variant': { type: 'string' },
+  // brain-providers-v1 (run): a non-model brain behind the agent driver.
+  brain: { type: 'string' },
+  'brain-seed': { type: 'string' },
+  'brain-steps': { type: 'string' },
+  // `lab run`: parallel arm × seed runs (each a child CLI), and the internal shard index.
+  jobs: { type: 'string' },
+  shard: { type: 'string' },
   // W5 `civ`: the civilization preset (`civ init`) and the pre-registered scorecard (`civ observe`).
   preset: { type: 'string' },
   scorecard: { type: 'boolean' },

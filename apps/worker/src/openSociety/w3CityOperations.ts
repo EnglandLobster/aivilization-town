@@ -13,7 +13,7 @@
  * merge (W3.F), so no hot file is edited here.
  */
 import { W3_CITY_FEATURE_OPERATION_KEYS } from './w3OperationCatalog';
-import { countyV3OpeningOfDefinition } from '@aivilization/content/countyTown2024V3';
+import { countyV3FamilyOpeningOfDefinition } from './countyV2Founding';
 import { canReadAgreedCounterparty, decideSubscription } from '@aivilization/information';
 import {
   decideNetworkExpansion,
@@ -93,7 +93,7 @@ const worldCommit = (
 function isPublicOfficial(context: FeatureOperationContext, actorId = context.actorId): boolean {
   const employerId = context.definition.w3?.transit?.governingEmployerId;
   if (employerId === undefined) return false;
-  const opening = countyV3OpeningOfDefinition(context.definition);
+  const opening = countyV3FamilyOpeningOfDefinition(context.definition);
   return (
     opening?.publicEmployers
       .find((employer) => employer.id === employerId)
@@ -153,7 +153,7 @@ function connectionDistrict(
   accountId: string,
 ): string | undefined {
   const plan = cityOf(context).districts;
-  const opening = countyV3OpeningOfDefinition(context.definition);
+  const opening = countyV3FamilyOpeningOfDefinition(context.definition);
   const place =
     opening?.households.find((household) => household.householdId === accountId)
       ?.residenceLocationId ??

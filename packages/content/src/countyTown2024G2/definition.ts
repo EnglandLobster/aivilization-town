@@ -2,32 +2,209 @@
  * `county-town-2024-g2`: the first generation-2 definition (owner decision 2026-12-12).
  *
  * It is `county-town-2024-v3` for the same size and seed plus the `gen2` part (`gen2.ts`): the
- * agreements, affordance menus, habits and human units contracts. Generation 1 (v0 … v5) is frozen at
- * git tag `society-gen1`; its towns replay and continue there. Size bands are this module's
- * interface: a band added to the county opening (the 40-resident fishbowl) is a `CountyG2Size`.
+ * agreements, affordance menus, habits and human units contracts, and the experiment substrate's
+ * clauses (loan due settlement, the stakes ledger, mood v3). Generation 1 (v0 … v5) is frozen at
+ * git tag `society-gen1`; its towns replay and continue there.
+ *
  * Size and seed are founding parameters: the id stays `county-town-2024-g2` and the content digest
- * in the town's `<id>@<digest>` reference tells the bands apart.
+ * in the town's `<id>@<digest>` reference tells the bands apart; the `gen2.opening` clause names
+ * the opening transcript, its size and seed, so a reader finds the opening without guessing.
+ *
+ * - 150 (canonical) and 300: the county-v3 opening.
+ * - 40: the fishbowl (`fishbowl.ts`): sixteen households with their opening circumstances
+ *   (`circumstances.ts`), public posts paid below the private trades of the same tier, one public
+ *   opening, and a public purse that can run out.
  */
-import type { TownDefinition } from '@aivilization/world';
+import type { Gen2Terms, TownDefinition } from '@aivilization/world';
 import { deepFreeze } from '../deepFreeze';
-import { COUNTY_V2_DEFAULT_SEED, type CountyV2Size } from '../countyTown2024V2';
-import { countyTownV3DefinitionFor } from '../countyTown2024V3';
+import {
+  COUNTY_V2_DEFAULT_SEED,
+  countyTownV2Opening,
+  type CountyV2Opening,
+  type CountyV2Size,
+} from '../countyTown2024V2';
+import { countyTownV2bDefinitionOf } from '../countyTown2024V2b';
+import { countyTownV3DefinitionFor, countyTownV3DefinitionOf } from '../countyTown2024V3';
+import { fishbowlCircumstances } from './circumstances';
+import {
+  countyFishbowlOpening,
+  FISHBOWL_BANK_RESERVES,
+  FISHBOWL_PUBLIC_OCCUPATIONS,
+  FISHBOWL_PUBLIC_WAGE_SHARE,
+  FISHBOWL_SIZE,
+  FISHBOWL_TREASURY,
+} from './fishbowl';
 import { GEN2_CLAUSES } from './gen2';
+import { V0_RESIDENT_POPULATION } from '../residentInitialization';
 
 export const COUNTY_G2_DEFINITION_ID = 'county-town-2024-g2';
 export const COUNTY_G2_CANONICAL_SIZE = 150;
+export const COUNTY_G2_SIZES = [FISHBOWL_SIZE, 150, 300] as const;
 
-export type CountyG2Size = CountyV2Size;
+export type CountyG2Size = typeof FISHBOWL_SIZE | CountyV2Size;
+
+export const isCountyG2Size = (value: unknown): value is CountyG2Size =>
+  (COUNTY_G2_SIZES as readonly unknown[]).includes(value);
+
+/** The fishbowl's default seed; the 150/300 bands keep the county default. */
+export const COUNTY_G2_FISHBOWL_DEFAULT_SEED = 's0';
+const defaultSeed = (n: CountyG2Size) =>
+  n === FISHBOWL_SIZE ? COUNTY_G2_FISHBOWL_DEFAULT_SEED : COUNTY_V2_DEFAULT_SEED;
+
+/** The track ④ clauses every g2 town carries beside `GEN2_CLAUSES`. */
+const SUBSTRATE_CLAUSES = {
+  loanDues: { version: 'loan-due-settlement-v1' },
+  stakes: { version: 'stakes-v1' },
+  mood: { version: 'resident-mood-v3' },
+} as const satisfies Partial<Gen2Terms>;
+
+/** Public occupations paid at the public share of their tier's anchor; one nurse post open. */
+function fishbowlSociety(base: TownDefinition): TownDefinition['society'] {
+  const occupations = base.society.occupations.occupations.map((occupation) =>
+    (FISHBOWL_PUBLIC_OCCUPATIONS as readonly string[]).includes(occupation.name)
+      ? { ...occupation, baseWage: Math.round(occupation.baseWage * FISHBOWL_PUBLIC_WAGE_SHARE) }
+      : occupation,
+  );
+  // Every public post is filled at opening; the clinic's nurse post is the only public opening
+  // (one admission per recruitment cycle), the post three people without work are after.
+  const recruitment = base.society.jobApplication.recruitmentCycle;
+  const occupationCapacityOverrides = {
+    ...recruitment.occupationCapacityOverrides,
+    ...Object.fromEntries(
+      ['教师', '医生', '公务员', '环卫工', '职教教师'].map((name) => [name, 0] as const),
+    ),
+    护士: 1,
+  };
+  return {
+    ...base.society,
+    occupations: { ...base.society.occupations, occupations },
+    jobApplication: {
+      ...base.society.jobApplication,
+      recruitmentCycle: { ...recruitment, occupationCapacityOverrides },
+    },
+  };
+}
+
+/** The opening a size and seed found with. */
+export function countyG2Opening(n: CountyG2Size, seed: string): CountyV2Opening {
+  return n === FISHBOWL_SIZE ? countyFishbowlOpening(seed).opening : countyTownV2Opening(n, seed);
+}
+
+/**
+ * Experiment variants of the fishbowl (the registration's arms; each a different content digest
+ * under the same id). `no-circumstances`: the opening without its debts, rivals and old quarrel
+ * (E2 A=off). `traits`: every adult's opening background also carries three personality
+ * adjectives from the v0 generator's tables (E2 B=strong). `public-premium-K`: public posts pay K
+ * times the same private tier (E3 dose; the default fishbowl pays 0.85). `no-contact-book`: anyone
+ * may message anyone (E6 information ablation).
+ */
+export type CountyG2Variant =
+  | 'no-circumstances'
+  | 'traits'
+  | 'no-contact-book'
+  | `public-premium-${'0.5' | '1' | '2' | '5'}`;
+export const COUNTY_G2_VARIANTS: readonly CountyG2Variant[] = [
+  'no-circumstances',
+  'traits',
+  'no-contact-book',
+  'public-premium-0.5',
+  'public-premium-1',
+  'public-premium-2',
+  'public-premium-5',
+];
+
+function withVariant(definition: TownDefinition, variant: CountyG2Variant): TownDefinition {
+  if (variant === 'no-circumstances') {
+    const { circumstances: _dropped, ...gen2 } = definition.gen2!;
+    void _dropped;
+    return { ...definition, gen2 };
+  }
+  if (variant === 'no-contact-book') {
+    const information = { ...definition.w2b?.information };
+    delete information['contact-book-v1'];
+    delete information['introductions-v1'];
+    return { ...definition, w2b: { ...definition.w2b!, information } };
+  }
+  if (variant === 'traits') {
+    const population = definition.founding.population;
+    if (population.kind !== 'explicit') return definition;
+    const tables = V0_RESIDENT_POPULATION.background.traits;
+    const residents = population.residents.map((resident, index) =>
+      resident.background === 'dependent'
+        ? resident
+        : {
+            ...resident,
+            background: `${resident.background}；${tables
+              .map((table, column) => table[(index * (column + 3) + column) % table.length]!)
+              .join('，')}`,
+          },
+    );
+    return {
+      ...definition,
+      founding: { ...definition.founding, population: { ...population, residents } },
+    };
+  }
+  const factor = Number(variant.slice('public-premium-'.length));
+  const occupations = definition.society.occupations.occupations.map((occupation) =>
+    (FISHBOWL_PUBLIC_OCCUPATIONS as readonly string[]).includes(occupation.name)
+      ? {
+          ...occupation,
+          baseWage: Math.round((occupation.baseWage / FISHBOWL_PUBLIC_WAGE_SHARE) * factor),
+        }
+      : occupation,
+  );
+  return {
+    ...definition,
+    society: {
+      ...definition.society,
+      occupations: { ...definition.society.occupations, occupations },
+    },
+  };
+}
 
 /** The g2 definition for one opening: v3 plus the generation-2 part. */
 export function countyTownG2DefinitionFor(
   n: CountyG2Size,
-  seed: string = COUNTY_V2_DEFAULT_SEED,
+  seed: string = defaultSeed(n),
+  variant?: CountyG2Variant | readonly CountyG2Variant[],
 ): TownDefinition {
+  if (!isCountyG2Size(n)) throw new Error(`county-g2-unsupported-size:${String(n)}`);
+  if (variant !== undefined) {
+    const variants: readonly CountyG2Variant[] = typeof variant === 'string' ? [variant] : variant;
+    if (n !== FISHBOWL_SIZE || !variants.every((entry) => COUNTY_G2_VARIANTS.includes(entry)))
+      throw new Error(`county-g2-variant-unsupported:${variants.join(',')}`);
+    return deepFreeze(variants.reduce(withVariant, countyTownG2DefinitionFor(n, seed)));
+  }
+  if (n !== FISHBOWL_SIZE)
+    return deepFreeze({
+      ...countyTownV3DefinitionFor(n, seed),
+      id: COUNTY_G2_DEFINITION_ID,
+      gen2: {
+        ...GEN2_CLAUSES,
+        opening: { version: 'county-opening-v1', generator: 'county-v2', size: n, seed },
+        ...SUBSTRATE_CLAUSES,
+      },
+    });
+  const { opening, idOfRole } = countyFishbowlOpening(seed);
+  const id = COUNTY_G2_DEFINITION_ID;
+  const v3 = countyTownV3DefinitionOf(countyTownV2bDefinitionOf(opening, seed, id), opening, id);
   return deepFreeze({
-    ...countyTownV3DefinitionFor(n, seed),
-    id: COUNTY_G2_DEFINITION_ID,
-    gen2: GEN2_CLAUSES,
+    ...v3,
+    society: fishbowlSociety(v3),
+    founding: {
+      ...v3.founding,
+      endowment: {
+        ...v3.founding.endowment,
+        treasury: FISHBOWL_TREASURY,
+        bankReserves: FISHBOWL_BANK_RESERVES,
+      },
+    },
+    gen2: {
+      ...GEN2_CLAUSES,
+      opening: { version: 'county-opening-v1', generator: 'county-fishbowl-v1', size: n, seed },
+      circumstances: fishbowlCircumstances(opening, idOfRole, seed),
+      ...SUBSTRATE_CLAUSES,
+    },
   });
 }
 
@@ -36,3 +213,19 @@ export const COUNTY_TOWN_2024_G2_DEFINITION: TownDefinition = countyTownG2Defini
   COUNTY_G2_CANONICAL_SIZE,
   COUNTY_V2_DEFAULT_SEED,
 );
+
+/** The opening a g2 definition was founded on (any other definition: undefined). */
+export function countyG2OpeningOfDefinition(
+  definition: TownDefinition,
+): CountyV2Opening | undefined {
+  const opening = definition.gen2?.opening;
+  if (definition.id !== COUNTY_G2_DEFINITION_ID || opening === undefined) return undefined;
+  const population = definition.founding.population;
+  if (
+    !isCountyG2Size(opening.size) ||
+    population.kind !== 'explicit' ||
+    population.residents.length !== opening.size
+  )
+    throw new Error(`county-g2-definition-mismatch:${definition.id}`);
+  return countyG2Opening(opening.size, opening.seed);
+}

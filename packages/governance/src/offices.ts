@@ -1,3 +1,4 @@
+import { floorCents, roundCents } from '@aivilization/sim-core';
 import {
   PUBLIC_OFFICES_GRANT,
   type PublicAction,
@@ -436,7 +437,7 @@ const fail = (reason: string): never => {
   throw Error(reason);
 };
 const no = (reason: string) => ({ accepted: false as const, reason });
-const cents = (n: number) => Math.round(n * 100) / 100;
+const cents = (n: number) => roundCents(n);
 
 /** A plain boolean, so a readonly array keeps its element type. */
 const isList = (v: unknown): boolean => Array.isArray(v);
@@ -849,7 +850,7 @@ export function preparePublicOfficeAct(
     if (!contextValid(context)) return no('public-office-pay-context-required');
     if (officePaymentBenefitsHolder(actorId, action.recipient, context))
       return no('public-office-self-payment');
-    const cap = cents(checks.maxDailyPayShare * Math.max(0, context.treasury));
+    const cap = floorCents(checks.maxDailyPayShare * Math.max(0, context.treasury));
     if (officePaidWithinDay(o, officeId, at) + action.amount > cap)
       return no('public-office-daily-pay-limit');
   }

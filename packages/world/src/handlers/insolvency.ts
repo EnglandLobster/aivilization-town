@@ -33,7 +33,6 @@ import {
   insolvencyCaseOpen,
   insolvencyStayActive,
   openCaseOfDebtor,
-  proRataWholeUnits,
   registeredHolder,
   reorganizationCashClaims,
   type ClaimRegisterEntry,
@@ -42,6 +41,7 @@ import {
   type InsolvencyProcedureTerms,
   type WaterfallClaim,
 } from '@aivilization/credit';
+import { allocateCents } from '@aivilization/economy';
 import { insolvencyInventoryFromLedger, type JournalEntry } from '@aivilization/enterprise';
 import type { WorldProjection } from '../projection';
 import { charterProjectionOf } from '../gApplier';
@@ -819,24 +819,27 @@ export function handleInsolvencyDistributeCommand(input: {
       amount: line.amount,
     });
   const residualTo: { partyId: string; amount: number }[] = [];
-  if (result.residual > 1e-9) {
+  if (result.residual > 0) {
     const debtorId = entry.record.debtorId;
     const enterprise = input.projection.enterprises[debtorId];
     if (reorganizing || enterprise === undefined)
       residualTo.push({ partyId: debtorId, amount: result.residual });
     else {
-      // Liquidation: the residual goes to the owners by their shares (whole units, the fraction to
-      // the first owner), never back to a closed entity.
+      // Liquidation: the residual goes to the owners by their shares (whole cents, largest
+      // remainder), never back to a closed entity.
       const shares = enterprise.ownershipShares ?? { [enterprise.ownerAgentId]: 1 };
       const owners = Object.keys(shares)
         .filter((id) => (shares[id] ?? 0) > 0 && knownParty(input.projection, id))
         .sort();
-      const whole = Math.floor(result.residual);
-      const units = owners.map((id) => Math.round((shares[id] ?? 0) * 1_000_000));
-      const split = proRataWholeUnits(whole, units);
+      const split =
+        owners.length === 0
+          ? []
+          : allocateCents(
+              result.residual,
+              owners.map((id) => shares[id] ?? 0),
+            );
       owners.forEach((id, index) => {
-        const amount = split[index]! + (index === 0 ? result.residual - whole : 0);
-        if (amount > 1e-9) residualTo.push({ partyId: id, amount });
+        if (split[index]! > 0) residualTo.push({ partyId: id, amount: split[index]! });
       });
       if (owners.length === 0) residualTo.push({ partyId: debtorId, amount: result.residual });
     }

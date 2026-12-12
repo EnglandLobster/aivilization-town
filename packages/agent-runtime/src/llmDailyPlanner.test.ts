@@ -224,11 +224,12 @@ describe('LLM daily planner seam', () => {
       'energy=45 satiety=30 health=90 education=31 balance=191696904 residentialTier=5 job=Stock Clerk inventory=Fish:46,Transistor:12',
     );
     expect(requestContent).toContain('"worldDecisionContext"');
-    expect(requestContent).toContain('"balance":191696904');
+    // The model reads 元; the decision context holds cents.
+    expect(requestContent).toContain('"balance":1916969.04');
     expect(requestContent).toContain('"educationScore":31');
     expect(requestContent).toContain('"residentialTier":5');
     expect(requestContent).toContain('"Fish":46');
-    expect(requestContent).toContain('"spotPrice":304.5');
+    expect(requestContent).toContain('"spotPrice":3.045');
   });
 
   test('falls back to deterministic daily planning when LLM output is invalid', async () => {

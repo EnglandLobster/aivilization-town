@@ -5,7 +5,7 @@
  * decided. Everything is a pure function of the definition terms, an audit seed and the day
  * index: no clock, no environment, no random source the caller cannot replay.
  */
-import { createSeededRandom } from '@aivilization/sim-core';
+import { createSeededRandom, roundCents } from '@aivilization/sim-core';
 import {
   portFreightPerUnit,
   portUnitPrice,
@@ -176,7 +176,7 @@ export function decidePortTrade(input: {
       referencePrice: input.referencePrice,
       unitPrice,
       freight: portFreightPerUnit(input.terms, good),
-      total: unitPrice * input.quantity,
+      total: roundCents(unitPrice * input.quantity),
       day: portDayOf(input.at),
       depthRemaining: remaining - input.quantity,
     },

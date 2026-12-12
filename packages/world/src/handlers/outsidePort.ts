@@ -14,6 +14,7 @@ import {
   createMoneyTransfer,
   decidePortTrade,
   economicAccount,
+  formatYuan,
   getInventoryQuantity,
   portDayOf,
   portDepthRemaining,
@@ -197,7 +198,7 @@ export function handleAgentTradePortCommand(input: {
     if (actor.balance < quote.total)
       return {
         status: 'rejected',
-        reason: `insufficient balance: required ${quote.total}, available ${actor.balance}`,
+        reason: `insufficient balance: required ${formatYuan(quote.total)}, available ${formatYuan(actor.balance)}`,
         remaining: quote.depthRemaining,
       };
   } else {

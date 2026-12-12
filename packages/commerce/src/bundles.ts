@@ -14,6 +14,7 @@
 import {
   createMoneyTransfer,
   economicAccount,
+  floorCents,
   type AccountingTransaction,
 } from '@aivilization/economy';
 
@@ -297,10 +298,13 @@ export function redeemPrepaidCard(input: {
   });
 }
 
-/** The remaining value a refund or expiry settles; it is not a score or a rating. */
+/**
+ * The remaining value a refund or expiry settles, in whole cents (the unused uses' share, rounded
+ * down: the seller never refunds more than was paid); it is not a score or a rating.
+ */
 export function remainingCardValue(card: PrepaidCard): number {
   if (card.totalUses === 0) return 0;
-  return (card.price * card.remainingUses) / card.totalUses;
+  return floorCents((card.price * card.remainingUses) / card.totalUses);
 }
 
 /** Refund the unused remainder to the buyer as a balanced seller-to-buyer transfer. */

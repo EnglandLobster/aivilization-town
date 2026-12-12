@@ -1,4 +1,4 @@
-import { roundCents } from '@aivilization/economy';
+import { formatYuan, roundCents } from '@aivilization/economy';
 export type EducationAccumulationInput = {
   readonly currentEducationScore: number;
   readonly educationRatePerSecond: number;
@@ -91,7 +91,7 @@ export function evaluateEducationInvestment(input: {
   if (input.agent.balance < requirements.currencyCost) {
     return rejectInvestment(
       'insufficient-balance',
-      `balance requires ${requirements.currencyCost}, available ${input.agent.balance}`,
+      `balance requires ${formatYuan(requirements.currencyCost)}, available ${formatYuan(input.agent.balance)}`,
     );
   }
 

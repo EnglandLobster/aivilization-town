@@ -13,7 +13,7 @@
  * The method and the prices are published parcel data, never a land-price score the code invents.
  * Pure decisions; no clock, randomness or I/O.
  */
-import { roundCents } from '@aivilization/economy';
+import { formatYuan, roundCents } from '@aivilization/economy';
 import {
   LAND_GRANT_METHODS,
   LAND_GRANT_VERSION,
@@ -133,7 +133,8 @@ export function decideLandGrant(input: {
     case 'judicial-auction': {
       if (input.at < (parcel.listedAt ?? 0)) return refuse('land-grant:not-listed-yet');
       const ask = landAuctionAsk(parcel, input.auction, input.at);
-      if (input.offer + 1e-9 < ask) return refuse(`land-grant:below-ask:${ask}`);
+      // The ask is named in 元, as the grantee writes an offer.
+      if (input.offer < ask) return refuse(`land-grant:below-ask:${formatYuan(ask)}`);
       price = ask;
       break;
     }

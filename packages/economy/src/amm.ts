@@ -1,4 +1,4 @@
-import { assertCents } from '@aivilization/sim-core';
+import { assertCents, formatYuan } from '@aivilization/sim-core';
 
 export type AmmPool = {
   readonly commodity: string;
@@ -241,10 +241,12 @@ function refused(
       : reason === 'min-currency-out-not-met'
         ? -quote.currencyDelta
         : -quote.commodityDelta;
+  // Money reads in yuan here: the message is what a trader is shown.
+  const shown = (value: number) => (verb === 'deliver' ? String(value) : formatYuan(value));
   return {
     status: 'refused',
     reason,
-    message: `the pool would ${verb} ${actual}, ${side} the limit ${limit} (spot now ${quote.spotPriceBefore})`,
+    message: `the pool would ${verb} ${shown(actual)}, ${side} the limit ${shown(limit)} (spot now ${formatYuan(quote.spotPriceBefore)})`,
     limit,
     quote,
   };

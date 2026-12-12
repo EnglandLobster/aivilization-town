@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/sim-core';
 import { createAmmPool, type AmmPool } from './amm';
 
 export type ExternalMarketLiquidityPolicy = {
@@ -27,11 +28,14 @@ export function rebalanceMarketPoolLiquidity(input: {
     input.policy.commodityReserveCeiling,
     input.policy.maxAdjustmentRatioPerCadence,
   );
-  const currencyReserveAfter = rebalanceReserve(
-    input.pool.currencyReserve,
-    input.policy.currencyReserveFloor,
-    input.policy.currencyReserveCeiling,
-    input.policy.maxAdjustmentRatioPerCadence,
+  // The currency side is whole cents (money-cents-v1).
+  const currencyReserveAfter = roundCents(
+    rebalanceReserve(
+      input.pool.currencyReserve,
+      input.policy.currencyReserveFloor,
+      input.policy.currencyReserveCeiling,
+      input.policy.maxAdjustmentRatioPerCadence,
+    ),
   );
   return {
     poolAfter: createAmmPool({
@@ -77,8 +81,16 @@ export function rebalanceMarketPoolLiquidityPricePreserving(input: {
   if (lambda === 1) {
     return { poolAfter: pool, commodityReserveDelta: 0, currencyReserveDelta: 0 };
   }
-  const commodityReserve = pool.commodityReserve * lambda;
-  const currencyReserve = pool.currencyReserve * lambda;
+  // money-cents-v1: the currency side moves whole cents, rounded toward no change so the factor
+  // stays inside its bound; the goods side takes the factor the cents give, keeping the spot.
+  const currencyReserve =
+    lambda > 1
+      ? Math.floor(pool.currencyReserve * lambda)
+      : Math.ceil(pool.currencyReserve * lambda);
+  if (currencyReserve === pool.currencyReserve) {
+    return { poolAfter: pool, commodityReserveDelta: 0, currencyReserveDelta: 0 };
+  }
+  const commodityReserve = pool.commodityReserve * (currencyReserve / pool.currencyReserve);
   return {
     poolAfter: createAmmPool({
       ...pool,

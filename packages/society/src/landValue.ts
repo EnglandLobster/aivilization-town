@@ -18,7 +18,7 @@ export type LandValuePolicy = {
   readonly baseline: number;
   /** Weight on sqrt(agentCount) — diminishing returns for population. */
   readonly populationWeight: number;
-  /** Weight on log1p(marketLiquidity) — diminishing returns for liquidity. */
+  /** Weight on log1p(marketLiquidity in 元) — diminishing returns for liquidity. */
   readonly liquidityWeight: number;
   /** Lerp factor toward the raw target per cadence, in (0, 1]. */
   readonly smoothingFactor: number;
@@ -74,7 +74,8 @@ export function evaluateRegionalLandValue(input: {
   const raw = clamp(
     policy.baseline +
       policy.populationWeight * Math.sqrt(input.inputs.agentCount) +
-      policy.liquidityWeight * Math.log1p(input.inputs.marketLiquidity) +
+      // Liquidity is whole cents (`money-cents-v1`); the curve is calibrated on 元.
+      policy.liquidityWeight * Math.log1p(input.inputs.marketLiquidity / 100) +
       (input.inputs.serviceQualityContribution ?? 0),
     policy.minIndex,
     policy.maxIndex,

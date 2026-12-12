@@ -24,8 +24,19 @@ export type IndexCycle = {
   readonly period: number;
 };
 
-/** A seeded draw `minimum + floor(u × range)`. */
-export type DrawnRange = { readonly minimum: number; readonly range: number };
+/**
+ * A seeded draw `minimum + floor(u × range / step) × step`: whole steps of `step` (default 1). A
+ * money draw names its step (100: whole 元 in cents), so the draw stays what it was in 元.
+ */
+export type DrawnRange = {
+  readonly minimum: number;
+  readonly range: number;
+  readonly step?: number;
+};
+const drawIn = (r: DrawnRange, u: number): number => {
+  const step = r.step ?? 1;
+  return r.minimum + Math.floor((u * r.range) / step) * step;
+};
 
 export type GeneratedPopulationTerms = {
   readonly kind: 'generated';
@@ -234,9 +245,9 @@ export function generatePopulation(
     if (initialization === 'settled') {
       const s = terms.settled;
       if (draw() < s.employedShare) job = drawJob(s.jobsByMinimumEducation, educationScore, draw);
-      balance = s.balance.minimum + Math.floor(draw() * s.balance.range);
+      balance = drawIn(s.balance, draw());
       inventory = Object.fromEntries(
-        s.inventory.map(({ good, minimum, range }) => [good, minimum + Math.floor(draw() * range)]),
+        s.inventory.map((entry) => [entry.good, drawIn(entry, draw())]),
       );
     }
     if (index < first) continue;
@@ -364,7 +375,13 @@ function assertGenerated(terms: GeneratedPopulationTerms, fail: (detail: string)
     if (rule.options.some((o) => !(o.share > 0)) || Math.abs(total - 1) > 1e-9) fail('job-shares');
   }
   const ranges = [s.balance, ...s.inventory];
-  if (ranges.some((r) => !(Number.isFinite(r.minimum) && r.minimum >= 0 && r.range >= 0)))
+  if (
+    ranges.some(
+      (r) =>
+        !(Number.isFinite(r.minimum) && r.minimum >= 0 && r.range >= 0) ||
+        !(r.step === undefined || (Number.isSafeInteger(r.step) && r.step > 0)),
+    )
+  )
     fail('settled-ranges');
   if (new Set(s.inventory.map((i) => i.good)).size !== s.inventory.length) fail('settled-goods');
 }

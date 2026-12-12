@@ -1,4 +1,4 @@
-import { roundCents } from '@aivilization/economy';
+import { formatYuan, roundCents } from '@aivilization/economy';
 export type MedicalTreatmentCostPolicy = {
   readonly currencyCostPerSecond: number;
 };
@@ -40,7 +40,10 @@ export function evaluateMedicalTreatmentCost(input: {
     return { status: 'uncharged', reason: 'zero-cost' };
   }
   if (input.balance < amount) {
-    return reject('insufficient-balance', `balance requires ${amount}, available ${input.balance}`);
+    return reject(
+      'insufficient-balance',
+      `balance requires ${formatYuan(amount)}, available ${formatYuan(input.balance)}`,
+    );
   }
 
   return {

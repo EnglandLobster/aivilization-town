@@ -11,6 +11,7 @@
  * Local production is dispatched before the outside fallback; outside purchases never exceed the
  * caller's limit, and if even that cannot meet demand the published rule allocates the shortfall.
  */
+import { roundCents } from '@aivilization/economy';
 import { networkCarrierOf, networkRationingRuleOf, networkTariffOf } from './law';
 import {
   allocateByPriority,
@@ -168,7 +169,7 @@ export function networkBillsFor(
         carrier: connection.carrier,
         mode: connection.mode,
         quantity,
-        amount: quantity * tariff.meteredUnitPrice,
+        amount: roundCents(quantity * tariff.meteredUnitPrice),
       });
     } else {
       drafts.push({

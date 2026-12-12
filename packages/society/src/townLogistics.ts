@@ -12,6 +12,7 @@
  * Capacity is counted in units per tier per day on the founding day grid and refused, with the
  * instant it returns, when full.
  */
+import { roundCents } from '@aivilization/economy';
 export const TOWN_LOGISTICS_POLICY = {
   version: 'town-logistics-v1',
   dayMs: 86_400_000,
@@ -304,7 +305,7 @@ export function applyLogisticsTermsChange(
   return { ...s, current: structuredClone(c.next) };
 }
 
-const cents = (n: number) => Math.round(n * 100) / 100;
+const cents = (n: number) => roundCents(n);
 /** Fee and transit of one parcel under these terms; a distance of 0 arrives at once. */
 export function quoteParcel(
   terms: LogisticsTerms,

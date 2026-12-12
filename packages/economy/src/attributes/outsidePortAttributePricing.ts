@@ -6,6 +6,7 @@
  * pure quote: the caller records the resulting `PortTradeSettledV3` fact, so replay reads the
  * price from the event instead of recomputing it.
  */
+import { roundCents } from '@aivilization/sim-core';
 import type { HedonicPricing, NamedPoint } from '../attributeSpace';
 import { hedonicPointValue, hedonicValue, namedPointFor } from './attributePoints';
 import type { AttributeSpaceTerms } from '../attributeSpace';
@@ -55,7 +56,8 @@ export function quoteAttributeExport(input: {
     nominalTotal: nominalUnitValue * quantity,
     attributePremium: (realUnitValue - nominalUnitValue) * quantity,
     unitPrice,
-    total: unitPrice * quantity,
+    // money-cents-v1: a batch settles whole cents (half to even).
+    total: roundCents(unitPrice * quantity),
   };
 }
 
@@ -81,6 +83,7 @@ export function quoteAttributeImport(input: {
     nominalTotal: nominalUnitValue * quantity,
     attributePremium: 0,
     unitPrice,
-    total: unitPrice * quantity,
+    // money-cents-v1: a batch settles whole cents (half to even).
+    total: roundCents(unitPrice * quantity),
   };
 }

@@ -11,6 +11,7 @@
  *
  * Wave 0 freezes the quote, the agreement and the sign with structural validators only.
  */
+import { roundCents } from '@aivilization/economy';
 
 export const PRIVATE_CARRIAGE_VERSION = 'private-carriage-v1' as const;
 export type PrivateCarriageVersion = typeof PRIVATE_CARRIAGE_VERSION;
@@ -128,8 +129,6 @@ export type CarriageCargoLine = {
   readonly quantity: number;
 };
 
-const roundMoney = (value: number): number => Math.round(value * 100) / 100;
-
 /** Throws `invalid-carriage-vehicle:<detail>`. */
 export function assertCarriageVehicle(vehicle: CarriageVehicle): void {
   if (!isRecord(vehicle)) throw new Error('invalid-carriage-vehicle:shape');
@@ -151,7 +150,7 @@ export function assertCarriageVehicle(vehicle: CarriageVehicle): void {
  */
 export function carriageShare(quote: CarrierQuote, weightKg: number): number {
   if (!isAmount(weightKg) || weightKg <= 0) throw new Error('carriage-share:weight');
-  return roundMoney((quote.pricePerTrip * weightKg) / quote.capacityKg);
+  return roundCents((quote.pricePerTrip * weightKg) / quote.capacityKg);
 }
 
 /** The cargo weight from unit weights; an unknown unit weight refuses rather than guessing. */

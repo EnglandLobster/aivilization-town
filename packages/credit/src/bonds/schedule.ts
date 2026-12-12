@@ -38,7 +38,8 @@ export function bondPaymentAt(
   if (dueAt === undefined) throw new Error('bond-payment-index-out-of-range');
   const previous = index === 0 ? terms.issuedAt : instants[index - 1]!;
   const days = Math.round((dueAt - previous) / DAY_MS);
-  const coupon = Math.floor((principal * terms.couponBps * days * 100) / (10_000 * 365)) / 100;
+  // Whole cents, floored: the issuer never pays a fraction of a cent.
+  const coupon = Math.floor((principal * terms.couponBps * days) / (10_000 * 365));
   const last = index === instants.length - 1;
   return { bondId: terms.bondId, dueAt, coupon, principal: last ? principal : 0 };
 }

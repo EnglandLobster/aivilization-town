@@ -1,4 +1,9 @@
-import { createMoneyTransfer, economicAccount, type EconomicAccount } from '@aivilization/economy';
+import {
+  createMoneyTransfer,
+  economicAccount,
+  roundCents,
+  type EconomicAccount,
+} from '@aivilization/economy';
 import {
   actsForSeller,
   enterpriseBuyerRefusal,
@@ -59,7 +64,7 @@ export function decideOrder(
       if (c.pickupPointId === undefined) return no('shipped-order-needs-pickup-point-id');
       if (!ports.pickupPoint?.(c.pickupPointId)) return no(`not-a-pickup-point:${c.pickupPointId}`);
     } else if (c.pickupPointId !== undefined) return no('pickup-point-only-for-shipped-offers');
-    const total = offer.unitPrice * c.quantity;
+    const total = roundCents(offer.unitPrice * c.quantity);
     if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
     const order: Order = {
       id: c.id,

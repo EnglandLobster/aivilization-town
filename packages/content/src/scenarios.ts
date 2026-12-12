@@ -1056,7 +1056,7 @@ export const TOWN_LIFECYCLE_POLICY_VERSION = 'town-lifecycle-v2';
  * a per-agent pre-rolled lifespan in [90, 130] days, and can die of illness
  * only below health 30 with quadratically concentrated risk (CS2's
  * `(10 − health/10)²` shape). Elderly agents holding a job are forcibly
- * retired and paid an hourly pension from the public treasury (1/hour keeps a
+ * retired and paid an hourly pension from the public treasury (1 元 an hour, 100 cents, keeps a
  * pensioner above the physiological safety net without competing with wages).
  */
 export const aivilizationTownLifecyclePolicyDefaults = {

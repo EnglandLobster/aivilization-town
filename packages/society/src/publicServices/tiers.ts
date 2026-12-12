@@ -9,6 +9,7 @@
  * completes once its programme days have passed. Fees are public parameters; nothing is created:
  * the consumables come out of a named holder's stock and the fee out of the payer's cash.
  */
+import { roundCents } from '@aivilization/sim-core';
 import type {
   PublicServiceTier,
   SchoolEnrollment,
@@ -23,8 +24,6 @@ export type ServiceDecision<T> =
 
 const accept = <T>(value: T): ServiceDecision<T> => ({ accepted: true, value });
 const refuse = <T>(reason: string): ServiceDecision<T> => ({ accepted: false, reason });
-
-const cents = (amount: number): number => Math.round(amount * 100);
 
 /** One referral fact: from the tier that issued it to the tier it admits to. */
 export type ServiceReferral = {
@@ -165,7 +164,7 @@ export function decideServiceAdmission(input: {
   if (input.staff.placeId !== input.placeId) return refuse('service:no-staff-on-shift');
   if (!staffOnShift(tier, input.staff, input.placeId)) return refuse('service:not-qualified-staff');
   if (!consumablesAvailable(tier, input.consumableStock)) return refuse('service:no-consumables');
-  if (cents(input.patientCash) < cents(tier.feePerService)) return refuse('service:cannot-pay');
+  if (input.patientCash < roundCents(tier.feePerService)) return refuse('service:cannot-pay');
   return accept({
     episode: {
       version: TIERED_PUBLIC_SERVICES_VERSION,
@@ -178,7 +177,7 @@ export function decideServiceAdmission(input: {
         : {}),
       admittedAt: input.at,
     },
-    fee: cents(tier.feePerService) / 100,
+    fee: roundCents(tier.feePerService),
   });
 }
 
@@ -229,7 +228,7 @@ export function decideSchoolEnrollment(input: {
     if (priorCompletionFactId === undefined) return refuse('service:no-prior-completion');
   }
   if (input.seatsTaken >= input.seats) return refuse('service:no-seat');
-  if (cents(input.cash) < cents(tier.feePerService)) return refuse('service:cannot-pay');
+  if (input.cash < roundCents(tier.feePerService)) return refuse('service:cannot-pay');
   return accept({
     enrollment: {
       version: TIERED_PUBLIC_SERVICES_VERSION,
@@ -239,7 +238,7 @@ export function decideSchoolEnrollment(input: {
       ...(priorCompletionFactId === undefined ? {} : { priorCompletionFactId }),
       enrolledAt: input.at,
     },
-    fee: cents(tier.feePerService) / 100,
+    fee: roundCents(tier.feePerService),
   });
 }
 
@@ -270,10 +269,10 @@ export function decideDepartureOperatingCost(input: {
   | { readonly kind: 'free' }
   | { readonly kind: 'charge'; readonly amount: number }
   | { readonly kind: 'stop'; readonly shortfall: number } {
-  const cost = cents(input.cost ?? 0);
+  const cost = roundCents(input.cost ?? 0);
   if (cost <= 0) return { kind: 'free' };
-  const balance = cents(input.budgetBalance);
+  const balance = input.budgetBalance;
   return balance >= cost
-    ? { kind: 'charge', amount: cost / 100 }
-    : { kind: 'stop', shortfall: (cost - balance) / 100 };
+    ? { kind: 'charge', amount: cost }
+    : { kind: 'stop', shortfall: cost - balance };
 }

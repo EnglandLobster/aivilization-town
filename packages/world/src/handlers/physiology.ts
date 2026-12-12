@@ -3,9 +3,10 @@ import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import { calculateLaborPay, type LaborPayPolicy } from '@aivilization/society';
 import {
+  formatYuan,
   getInventoryQuantity,
-  resolveInventoryRequest,
   planProduction,
+  resolveInventoryRequest,
   type GoodsCatalog,
   type ProductionEfficiencyPolicy,
   type ProductionRecipeOverride,
@@ -404,10 +405,12 @@ function createEducationSystemStudySummary(input: {
   readonly employed: boolean;
 }): string {
   const funding = input.compulsory
-    ? `the town treasury covered ${input.coveredAmount}${
-        input.selfPaidAmount > 0 ? ` and ${input.selfPaidAmount} was paid from own balance` : ''
+    ? `the town treasury covered ${formatYuan(input.coveredAmount)}${
+        input.selfPaidAmount > 0
+          ? ` and ${formatYuan(input.selfPaidAmount)} was paid from own balance`
+          : ''
       }`
-    : `${input.selfPaidAmount} was paid from own balance`;
+    : `${formatYuan(input.selfPaidAmount)} was paid from own balance`;
   const efficiency = input.employed ? ' while working (reduced study efficiency)' : '';
   return `Studied at education level ${input.level} for ${input.durationSeconds} seconds; ${funding}${efficiency}.`;
 }
@@ -422,7 +425,7 @@ function createStudyInvestmentSummary(input: {
     .map(([itemName, quantity]) => `${quantity} ${itemName}`)
     .join(', ');
   const investmentSummary = [
-    `${input.currencyCost} currency`,
+    `${formatYuan(input.currencyCost)} currency`,
     ...(resourceSummary.length === 0 ? [] : [resourceSummary]),
   ].join(' and ');
   return `Studied for ${input.durationSeconds} seconds by investing ${investmentSummary}.`;
@@ -827,7 +830,7 @@ export function handleAgentWorkCommand(input: {
   if (enterprise !== undefined && paid < wage) {
     events.push(
       makeMemoryEvent(input, events.length, {
-        summary: `Worked as ${payload.occupationName}, but ${wage - paid} of the wage went unpaid by ${enterprise.name} (enterprise wage arrears now ${arrearsAfter ?? 0}).`,
+        summary: `Worked as ${payload.occupationName}, but ${formatYuan(wage - paid)} of the wage went unpaid by ${enterprise.name} (enterprise wage arrears now ${formatYuan(arrearsAfter ?? 0)}).`,
         status: 'succeeded',
         tags: ['work', payload.occupationName, 'wage-arrears', enterprise.enterpriseId],
       }),
@@ -836,7 +839,7 @@ export function handleAgentWorkCommand(input: {
   if (fundingSource === 'treasury' && paid < wage) {
     events.push(
       makeMemoryEvent(input, events.length, {
-        summary: `Worked as ${payload.occupationName}, but the public treasury paid only ${paid} of the ${wage} wage.`,
+        summary: `Worked as ${payload.occupationName}, but the public treasury paid only ${formatYuan(paid)} of the ${formatYuan(wage)} wage.`,
         status: 'succeeded',
         tags: ['work', payload.occupationName, 'treasury-wage-discount'],
       }),

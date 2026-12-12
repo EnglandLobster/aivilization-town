@@ -241,7 +241,7 @@ export function parseProgramDefinition(
         typeof a.amount === 'number' &&
         Number.isFinite(a.amount) &&
         a.amount > 0 &&
-        a.amount <= 1_000_000 &&
+        a.amount <= 100_000_000 &&
         text(a.note);
     else if (c === 'messages.send')
       valid =

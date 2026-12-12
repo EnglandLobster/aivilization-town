@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import {
   applyCreditDomainEvent,
   evaluateDailyCreditAccrual,
@@ -161,7 +162,7 @@ export function appendCreditAccrualEvents(input: {
         input.events.push(
           makeMemoryEvent(input, input.events.length, {
             agentId: domainEvent.borrowerAgentId,
-            summary: `Defaulted on loan ${domainEvent.loanId} after ${domainEvent.missedPayments} missed daily payments; ${domainEvent.outstandingPrincipal} principal remained unpaid.`,
+            summary: `Defaulted on loan ${domainEvent.loanId} after ${domainEvent.missedPayments} missed daily payments; ${formatYuan(domainEvent.outstandingPrincipal)} principal remained unpaid.`,
             status: 'failed',
             sourceEventOffsets: [offset],
             tags: ['bank', 'loan-defaulted'],

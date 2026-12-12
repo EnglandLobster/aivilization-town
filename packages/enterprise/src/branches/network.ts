@@ -334,15 +334,14 @@ export function consolidatedBranchReport(input: {
 } {
   const branches = activeBranches(input.network);
   const head = branches[0];
-  const cents = (amount: number) => Math.round(amount * 100);
   let otherRevenue = 0;
   let otherCosts = 0;
   const segments = branches.map((branch) => {
     const own = input.network.segments?.[branch.branchId];
     const isHead = branch.branchId === head?.branchId;
     if (!isHead) {
-      otherRevenue += cents(own?.revenue ?? 0);
-      otherCosts += cents(own?.costs ?? 0);
+      otherRevenue += own?.revenue ?? 0;
+      otherCosts += own?.costs ?? 0;
     }
     return {
       branchId: branch.branchId,
@@ -356,8 +355,8 @@ export function consolidatedBranchReport(input: {
   });
   const headSegment = segments.find((segment) => segment.head);
   if (headSegment !== undefined) {
-    headSegment.revenue = (cents(input.totals.revenue) - otherRevenue) / 100;
-    headSegment.costs = (cents(input.totals.costs) - otherCosts) / 100;
+    headSegment.revenue = input.totals.revenue - otherRevenue;
+    headSegment.costs = input.totals.costs - otherCosts;
   }
   const inTransit = inTransitStock(input.network);
   let stock: Record<string, number> = {};
@@ -376,8 +375,8 @@ export function consolidatedBranchReport(input: {
     segments,
     consolidated: {
       branchId: 'consolidated',
-      revenue: segments.reduce((sum, segment) => sum + cents(segment.revenue), 0) / 100,
-      costs: segments.reduce((sum, segment) => sum + cents(segment.costs), 0) / 100,
+      revenue: segments.reduce((sum, segment) => sum + segment.revenue, 0),
+      costs: segments.reduce((sum, segment) => sum + segment.costs, 0),
       stock,
     },
     inTransit,

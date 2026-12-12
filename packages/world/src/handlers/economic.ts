@@ -6,15 +6,16 @@ import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilizati
 import {
   buyFromPool,
   buyWithCurrency,
+  economicAccount,
   executeAmmBuy,
   executeAmmSell,
-  type AmmExecutionResult,
-  economicAccount,
+  formatYuan,
   getInventoryQuantity,
   resolveInventoryRequest,
-  type InventoryQuantityResolution,
   sellToPool,
+  type AmmExecutionResult,
   type AmmTradeResult,
+  type InventoryQuantityResolution,
 } from '@aivilization/economy';
 import type { CommandEnvelope } from '@aivilization/sim-core';
 import { isEnterpriseOperational } from '@aivilization/enterprise';
@@ -299,7 +300,7 @@ export function handleAgentTradeCommand(input: {
     if (result.payload.status === 'filled') return { trade: result.payload.trade };
     const quote = result.payload.quote;
     return {
-      refusal: `${result.payload.reason}: ${result.payload.message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${Math.abs(quote.currencyDelta)}, spot after ${quote.spotPriceAfter})`,
+      refusal: `${result.payload.reason}: ${result.payload.message} (quote: ${Math.abs(quote.commodityDelta)} ${payload.commodityName} for ${formatYuan(Math.abs(quote.currencyDelta))}, spot after ${quote.spotPriceAfter})`,
     };
   };
   if (payload.side === 'buy') {
@@ -337,7 +338,7 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(
         input,
         'AgentTrade',
-        `max-currency-in-exceeded: total ${required} (pool ${currencyRequired} + outside fee ${outsideFee}) > ${payload.maxCurrencyIn} (quote includes the outside fee)`,
+        `max-currency-in-exceeded: total ${formatYuan(required)} (pool ${formatYuan(currencyRequired)} + outside fee ${formatYuan(outsideFee)}) > ${formatYuan(payload.maxCurrencyIn)} (quote includes the outside fee)`,
       );
     }
     const availableBalance = enterprise?.balance ?? agent.balance;
@@ -345,7 +346,7 @@ export function handleAgentTradeCommand(input: {
       return rejectCommand(
         input,
         'AgentTrade',
-        `insufficient balance: required ${required}, available ${availableBalance}`,
+        `insufficient balance: required ${formatYuan(required)}, available ${formatYuan(availableBalance)}`,
       );
     }
 
@@ -418,7 +419,7 @@ export function handleAgentTradeCommand(input: {
     return rejectCommand(
       input,
       'AgentTrade',
-      `min-currency-out-not-met: net ${poolProceeds - (outsideSpread?.amount ?? 0)} (pool ${poolProceeds} − outside fee ${outsideSpread?.amount ?? 0}) < ${payload.minCurrencyOut}`,
+      `min-currency-out-not-met: net ${formatYuan(poolProceeds - (outsideSpread?.amount ?? 0))} (pool ${formatYuan(poolProceeds)} − outside fee ${formatYuan(outsideSpread?.amount ?? 0)}) < ${formatYuan(payload.minCurrencyOut)}`,
     );
   }
   return createTradeEvents(

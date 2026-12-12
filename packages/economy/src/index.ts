@@ -7,6 +7,7 @@ export {
   assertCents,
   ceilCents,
   floorCents,
+  formatYuan,
   isCents,
   roundCents,
   yuanForDisplay,

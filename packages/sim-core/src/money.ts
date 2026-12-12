@@ -29,7 +29,7 @@ export const isCents = (value: unknown): value is number =>
 
 /** Throws unless `value` is a whole number of cents. */
 export function assertCents(value: number, name: string): number {
-  if (!isCents(value)) throw new Error(`${name} must be a whole number of cents, got ${value}`);
+  if (!isCents(value)) throw new Error(`${name} must be a whole number of cents, got ${String(value)}`);
   return value;
 }
 
@@ -89,3 +89,9 @@ export function allocateCents(totalCents: number, weights: readonly number[]): n
  * back into the world; residents' input is read back with `human-units-v1`.
  */
 export const yuanForDisplay = (cents: number): number => cents / 100;
+
+/**
+ * Display boundary only: cents written as yuan for a sentence a person reads ("4.33", "250",
+ * "12.5"), as the world's own memories and refusals word amounts.
+ */
+export const formatYuan = (cents: number): string => String(cents / 100);

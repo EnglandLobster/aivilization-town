@@ -8,6 +8,7 @@
  *
  * Wave 0 freezes the agreement shape and structural validator only.
  */
+import { roundCents } from '@aivilization/sim-core';
 
 export const SUBSCRIPTIONS_VERSION = 'subscriptions-v1' as const;
 export type SubscriptionsVersion = typeof SUBSCRIPTIONS_VERSION;
@@ -111,7 +112,7 @@ export function decideSubscription(input: {
   } catch (error) {
     return { accepted: false, reason: error instanceof Error ? error.message : String(error) };
   }
-  const totalFee = Math.round(input.feePerPeriod * input.periods * 100) / 100;
+  const totalFee = roundCents(input.feePerPeriod * input.periods);
   if (input.subscriberBalance + 1e-9 < totalFee)
     return { accepted: false, reason: 'subscription:fee-unaffordable' };
   return { accepted: true, terms, totalFee };

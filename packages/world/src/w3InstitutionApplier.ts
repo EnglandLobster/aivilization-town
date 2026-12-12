@@ -438,7 +438,7 @@ export function applyW3InstitutionEvent(
       if (entry.custodyId !== undefined && working.state.custody?.[entry.custodyId] !== undefined) {
         const custody = working.state.custody;
         const record = custody[entry.custodyId]!;
-        if (record.balance > EPSILON) fail(type, 'custody-not-empty');
+        if (record.balance > EPSILON) fail(type, `custody-not-empty:${record.balance}`);
         putCustody(working, { ...custody, [entry.custodyId]: { ...record, closedAt: p.at } });
       }
       if (p.outcome === 'reorganized') {

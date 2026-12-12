@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import { asLoanId, type CommandEnvelope } from '@aivilization/sim-core';
 import {
   assertAgentDepositPayload,
@@ -51,7 +52,7 @@ export function handleAgentDepositCommand(input: {
     return rejectCommand(
       input,
       'AgentDeposit',
-      `insufficient balance: required ${payload.amount}, available ${agent.balance}`,
+      `insufficient balance: required ${formatYuan(payload.amount)}, available ${formatYuan(agent.balance)}`,
     );
   }
   const bank = input.projection.bank;
@@ -80,7 +81,7 @@ export function handleAgentDepositCommand(input: {
         riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
       }),
       makeMemoryEvent(input, 1, {
-        summary: `Deposited ${payload.amount} into the town bank; interest accrues on the time it stays.`,
+        summary: `Deposited ${formatYuan(payload.amount)} into the town bank; interest accrues on the time it stays.`,
         status: 'succeeded',
         tags: ['bank', 'deposit'],
         sourceEventOffsets: [0],
@@ -102,7 +103,7 @@ export function handleAgentDepositCommand(input: {
       policyVersion: input.policy.policyVersion,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Deposited ${payload.amount} into the town bank.`,
+      summary: `Deposited ${formatYuan(payload.amount)} into the town bank.`,
       status: 'succeeded',
       tags: ['bank', 'deposit'],
       sourceEventOffsets: [0],
@@ -148,7 +149,7 @@ export function handleAgentWithdrawCommand(input: {
         riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
       }),
       makeMemoryEvent(input, 1, {
-        summary: `Withdrew ${payload.amount} from the town bank.`,
+        summary: `Withdrew ${formatYuan(payload.amount)} from the town bank.`,
         status: 'succeeded',
         tags: ['bank', 'withdrawal'],
         sourceEventOffsets: [0],
@@ -170,7 +171,7 @@ export function handleAgentWithdrawCommand(input: {
       policyVersion: input.policy.policyVersion,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Withdrew ${payload.amount} from the town bank.`,
+      summary: `Withdrew ${formatYuan(payload.amount)} from the town bank.`,
       status: 'succeeded',
       tags: ['bank', 'withdrawal'],
       sourceEventOffsets: [0],
@@ -232,7 +233,7 @@ export function handleAgentRequestLoanCommand(input: {
       policyVersion: input.policy.policyVersion,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Borrowed ${payload.amount} from the town bank at a daily interest rate of ${input.policy.loanDailyInterestRate} over ${input.policy.loanTermDays} days.`,
+      summary: `Borrowed ${formatYuan(payload.amount)} from the town bank at a daily interest rate of ${input.policy.loanDailyInterestRate} over ${input.policy.loanTermDays} days.`,
       status: 'succeeded',
       tags: ['bank', 'loan', loanId],
       sourceEventOffsets: [0],
@@ -268,7 +269,7 @@ export function handleAgentRepayDefaultedLoanCommand(input: {
     return rejectCommand(
       input,
       'AgentRepayDefaultedLoan',
-      `insufficient balance: available ${agent.balance}`,
+      `insufficient balance: available ${formatYuan(agent.balance)}`,
     );
   const decision = decideRecoverDefaultedLoan({
     bank,
@@ -298,7 +299,7 @@ export function handleAgentRepayDefaultedLoanCommand(input: {
       riskPolicyVersion: CREDIT_V2_RISK_POLICY.version,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Repaid ${event.paidAmount} of defaulted loan ${event.loanId} to the town bank.`,
+      summary: `Repaid ${formatYuan(event.paidAmount)} of defaulted loan ${event.loanId} to the town bank.`,
       status: 'succeeded',
       tags: ['bank', 'loan', event.loanId],
       sourceEventOffsets: [0],

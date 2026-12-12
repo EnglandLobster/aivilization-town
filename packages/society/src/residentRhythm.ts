@@ -5,7 +5,8 @@ export const RESIDENT_RHYTHM_POLICY = {
   physiologyMaximum: 100,
   sleepRecoveryPerSecond: 100 / 28_800,
   healthRecoveryPerSecond: 40 / 3600,
-  treatmentCurrencyPerSecond: 20 / 3600,
+  /** Cents a second of treatment costs (20 yuan an hour). */
+  treatmentCurrencyPerSecond: 2_000 / 3600,
   laborEnergyPerHour: 5,
   laborSatietyPerHour: 3,
   passiveEnergyPerHour: 1,

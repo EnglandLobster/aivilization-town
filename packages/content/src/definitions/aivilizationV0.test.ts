@@ -39,10 +39,10 @@ import { TOWN_DEFINITION_V0 } from './aivilizationV0';
  * refactoring step adds a part with today's values (step 6a added spatial, founding, materials and
  * premises: cd037ead… → 96a6c54f…; step 6b added institutions and features, and the optional
  * outside-trader and open-labor terms: 96a6c54f… → 8803aedc…; money-cents-v1 records every amount
- * in cents and adds the `money` contract: 8803aedc… → 7ee2d486…); no town records v0's digest, so
+ * in cents and adds the `money` contract: 8803aedc… → f4865618…); no town records v0's digest, so
  * no town is affected.
  */
-const V0_DIGEST = '7ee2d486cac721c12343597962fc5c5e5a5548df0104882167d15432ba8c043d';
+const V0_DIGEST = 'f486561866694f9e8eb6f6f4408e4b306c8f63119f4a276ed437bf466ad883e8';
 
 describe('TOWN_DEFINITION_V0', () => {
   test('is a valid town definition with a pinned digest', () => {

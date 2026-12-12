@@ -153,7 +153,7 @@ describe('town bank commands', () => {
       type: 'ActionRejected',
       payload: {
         commandType: 'AgentDeposit',
-        reason: 'insufficient balance: required 501, available 500',
+        reason: 'insufficient balance: required 5.01, available 5',
       },
     });
 

@@ -1,3 +1,4 @@
+import { formatYuan } from '@aivilization/economy';
 import { closureInventoryValue } from '../townSafeguards';
 import { hasEnterprisePrincipalAssets } from '../principalResourceObligations';
 import { enterpriseRequiresManagement } from '@aivilization/enterprise';
@@ -66,7 +67,7 @@ export function handleAgentFoundEnterpriseCommand(input: {
     return rejectCommand(
       input,
       'AgentFoundEnterprise',
-      `insufficient balance: required ${payload.initialCapital}, available ${owner.balance}`,
+      `insufficient balance: required ${formatYuan(payload.initialCapital)}, available ${formatYuan(owner.balance)}`,
     );
   }
   const decisionResult = parsePayload(() =>
@@ -101,7 +102,7 @@ export function handleAgentFoundEnterpriseCommand(input: {
       policyVersion: input.policy.policyVersion,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Founded ${payload.name} with ${payload.initialCapital} capital.`,
+      summary: `Founded ${payload.name} with ${formatYuan(payload.initialCapital)} capital.`,
       status: 'succeeded',
       tags: ['enterprise', 'founded', payload.enterpriseId, payload.occupationName],
       sourceEventOffsets: [0],
@@ -261,7 +262,7 @@ export function handleAgentSetEnterpriseJobPostingCommand(input: {
       openSlots: payload.openSlots,
     }),
     makeMemoryEvent(input, 1, {
-      summary: `Published a job posting at ${enterprise.name}: wage ${payload.wageOffer}, ${payload.openSlots} open slots.`,
+      summary: `Published a job posting at ${enterprise.name}: wage ${formatYuan(payload.wageOffer)}, ${payload.openSlots} open slots.`,
       status: 'succeeded',
       tags: ['enterprise', 'job-posting', enterprise.enterpriseId],
       sourceEventOffsets: [0],
@@ -394,7 +395,7 @@ export function handleAgentFundEnterpriseCommand(input: {
     return rejectCommand(
       input,
       'AgentFundEnterprise',
-      `insufficient balance: required ${payload.amount}, available ${funder.balance}`,
+      `insufficient balance: required ${formatYuan(payload.amount)}, available ${formatYuan(funder.balance)}`,
     );
   }
   const decision = decideFundEnterprise({ enterprise, amount: payload.amount });
@@ -537,7 +538,7 @@ export function handleAgentCloseEnterpriseCommand(input: {
     }),
     makeMemoryEvent(input, offset + 1, {
       summary: taxed
-        ? `Closed ${enterprise.name} and liquidated its remaining assets after ${closureTax.tax} dividend tax on its returned profit.`
+        ? `Closed ${enterprise.name} and liquidated its remaining assets after ${formatYuan(closureTax.tax)} dividend tax on its returned profit.`
         : `Closed ${enterprise.name} and liquidated its remaining assets.`,
       status: 'succeeded',
       tags: ['enterprise', 'closed', enterprise.enterpriseId],

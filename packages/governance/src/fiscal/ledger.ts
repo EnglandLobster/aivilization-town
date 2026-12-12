@@ -21,8 +21,6 @@ import {
 const DAY_MS = 86_400_000;
 
 /** Money in whole cents (`money-cents-v1`; the ledger never keeps sub-cent residue). */
-const toCents = (amount: number): number => Math.round(amount);
-
 export const EMPTY_FISCAL_LEDGER: FiscalLedger = {
   version: TAX_COLLECTION_VERSION,
   revenueByMonth: {},
@@ -118,7 +116,7 @@ export function decidePropertyHoldingAssessment(input: {
   const assessmentId = `tax:${base}:${input.holding.holdingId}:${input.period}`;
   if (input.ledger.assessments[assessmentId] !== undefined) return refuse('tax:nothing-due');
   const cents = Math.round(
-    (toCents(input.value.value) * holding.assessedShareBps * input.rateBps) / 10_000 / 10_000 / 12,
+    (input.value.value * holding.assessedShareBps * input.rateBps) / 10_000 / 10_000 / 12,
   );
   if (cents <= 0) return refuse('tax:nothing-due');
   return accept({
@@ -128,7 +126,7 @@ export function decidePropertyHoldingAssessment(input: {
     base,
     period: input.period,
     valueFactId: input.value.factId,
-    baseValue: toCents(input.value.value),
+    baseValue: input.value.value,
     amount: cents,
     dueAt: input.assessedAt + input.terms.dueDays * DAY_MS,
   });
@@ -140,7 +138,7 @@ export function decidePropertyHoldingAssessment(input: {
 export function outstandingCents(ledger: FiscalLedger, assessmentId: string): number {
   const assessment = ledger.assessments[assessmentId];
   if (assessment === undefined) return 0;
-  return Math.max(0, toCents(assessment.amount) - toCents(ledger.paid?.[assessmentId] ?? 0));
+  return Math.max(0, assessment.amount - (ledger.paid?.[assessmentId] ?? 0));
 }
 
 /** A voluntary payment by the taxpayer (all of what is owed, or the part they name). */
@@ -156,9 +154,9 @@ export function decideTaxPayment(input: {
   if (assessment.taxpayerId !== input.payerId) return refuse('tax:not-the-taxpayer');
   const owed = outstandingCents(input.ledger, input.assessmentId);
   if (owed === 0) return refuse('tax:nothing-due');
-  const wanted = input.amount === undefined ? owed : Math.min(owed, toCents(input.amount));
+  const wanted = input.amount === undefined ? owed : Math.min(owed, input.amount);
   if (!(wanted > 0)) return refuse('tax:nothing-due');
-  if (toCents(input.cash) < wanted) return refuse('tax:insufficient-cash');
+  if (input.cash < wanted) return refuse('tax:insufficient-cash');
   return accept({ amount: wanted, assessment });
 }
 
@@ -182,7 +180,7 @@ export function decideWithholding(input: {
   if (input.ledger.arrears[input.assessmentId] !== undefined) return undefined;
   const owed = outstandingCents(input.ledger, input.assessmentId);
   if (owed === 0) return undefined;
-  const withheld = Math.max(0, Math.min(owed, toCents(input.cash)));
+  const withheld = Math.max(0, Math.min(owed, input.cash));
   return {
     assessment,
     withheld,
@@ -238,14 +236,13 @@ export function foldTaxRevenue(
   },
 ): FiscalLedger {
   const month = ledger.revenueByMonth[input.period] ?? {};
-  const revenue = toCents(month[input.base] ?? 0) + toCents(input.amount);
+  const revenue = (month[input.base] ?? 0) + input.amount;
   const paid =
     input.assessmentId === undefined
       ? ledger.paid
       : {
           ...(ledger.paid ?? {}),
-          [input.assessmentId]:
-            toCents(ledger.paid?.[input.assessmentId] ?? 0) + toCents(input.amount),
+          [input.assessmentId]: (ledger.paid?.[input.assessmentId] ?? 0) + input.amount,
         };
   return {
     ...ledger,
@@ -316,9 +313,9 @@ export function rollFiscalRevenue(input: {
   for (let offset = 0; offset < coveredMonths; offset += 1) {
     const month =
       input.ledger.revenueByMonth[fiscalPeriodLabel(input.closedIndex - offset, input.basePeriod)];
-    for (const amount of Object.values(month ?? {})) committed += toCents(amount);
+    for (const amount of Object.values(month ?? {})) committed += amount;
   }
-  const blended = Math.round((toCents(input.openingAnnualRevenue) * (12 - coveredMonths)) / 12);
+  const blended = Math.round((input.openingAnnualRevenue * (12 - coveredMonths)) / 12);
   return {
     period,
     revenueByBase: monthRevenue(input.ledger, period),
@@ -354,9 +351,7 @@ export function openingPropertyHoldingYield(terms: TaxCollectionTerms): number {
   for (const registration of terms.openingRegister ?? []) {
     if (registration.residential && holding.residentialExempt) continue;
     cents += Math.round(
-      (toCents(registration.value) * holding.assessedShareBps * holding.annualRateBps) /
-        10_000 /
-        10_000,
+      (registration.value * holding.assessedShareBps * holding.annualRateBps) / 10_000 / 10_000,
     );
   }
   return cents;

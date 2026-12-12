@@ -1,3 +1,4 @@
+import { roundCents } from '@aivilization/economy';
 import { mayOperatePremises } from './access';
 import type { PremisesAccess, PremisesBuilding, PremisesState } from './model';
 export const PREMISES_FACILITY_USE_POLICY = {
@@ -67,7 +68,7 @@ export function premisesUseCharge(
 ): number {
   const price = b?.access.usePricePerHour;
   if (!b || price === undefined || mayOperatePremises(b, userId)) return 0;
-  return Math.round(((price * durationSeconds) / 3600) * 1e6) / 1e6;
+  return roundCents((price * durationSeconds) / 3600);
 }
 export type StationUseDecision =
   | { readonly accepted: false; readonly reason: 'no-station' | 'all-stations-busy' }

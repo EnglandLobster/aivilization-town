@@ -118,7 +118,7 @@ function creditAccount(
     if (balance < -1e-9) throw new Error(`w3-land-fund-overdrawn:${eventType}:${ownerId}`);
     return writeW3PropertyProjection(projection, {
       ...state,
-      landFunds: { ...funds, [ownerId]: Math.round(balance * 100) / 100 },
+      landFunds: { ...funds, [ownerId]: balance },
     });
   }
   if (sector === 'treasury') {

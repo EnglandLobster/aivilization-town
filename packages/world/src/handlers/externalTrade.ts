@@ -2,11 +2,12 @@ import { enterpriseRequiresManagement } from '@aivilization/enterprise';
 import type { ControlAuthorizationPort } from '@aivilization/authority';
 import { enterpriseMayOperate, enterpriseManagementAuthority } from '@aivilization/enterprise';
 import {
+  formatYuan,
   getInventoryQuantity,
+  getSpotPrice,
   isExternalTradePolicyV2,
   quoteExternalTrade,
   resolveInventoryRequest,
-  getSpotPrice,
   type ExternalTradePolicy,
   type ExternalTradePolicyV2,
 } from '@aivilization/economy';
@@ -185,7 +186,7 @@ function settleExternalTrade(
       return rejectCommand(
         input,
         commandType,
-        `insufficient balance: required ${quote.total}, available ${availableBalance}`,
+        `insufficient balance: required ${formatYuan(quote.total)}, available ${formatYuan(availableBalance)}`,
       );
     }
   }
@@ -235,8 +236,8 @@ function settleExternalTrade(
     makeMemoryEvent(input, 1, {
       summary:
         direction === 'export'
-          ? `Exported ${quantity} ${payload.commodityName} to the external market for ${quote.total}.`
-          : `Imported ${quantity} ${payload.commodityName} from the external market for ${quote.total}.`,
+          ? `Exported ${quantity} ${payload.commodityName} to the external market for ${formatYuan(quote.total)}.`
+          : `Imported ${quantity} ${payload.commodityName} from the external market for ${formatYuan(quote.total)}.`,
       status: 'succeeded',
       sourceEventOffsets: [0],
       tags: [

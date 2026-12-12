@@ -1,4 +1,4 @@
-import { createMoneyTransfer, economicAccount } from '@aivilization/economy';
+import { createMoneyTransfer, economicAccount, roundCents } from '@aivilization/economy';
 import {
   actsForSeller,
   enterpriseBuyerRefusal,
@@ -109,7 +109,7 @@ export function decideCounterBuyNow(
     return no(`counter-buyer-must-be-at:${offer.placeId ?? ''}`);
   const enterpriseRefusal = enterpriseBuyerRefusal(s, ports, actorId, offer);
   if (enterpriseRefusal) return no(enterpriseRefusal);
-  const total = offer.unitPrice * c.quantity;
+  const total = roundCents(offer.unitPrice * c.quantity);
   if (!Number.isFinite(total) || total > s.policy.maxAmount) return no('order-total-limit');
   if (ports.balance(actorId) < total) return no('insufficient-balance');
   const nextOffer: Offer = { ...offer, shelf: shelf - c.quantity };

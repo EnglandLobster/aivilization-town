@@ -12,7 +12,7 @@ import {
   DEFINITION_AUDIT_V2_REPORT_VERSION,
 } from './index';
 
-const V0_DIGEST = '7ee2d486cac721c12343597962fc5c5e5a5548df0104882167d15432ba8c043d';
+const V0_DIGEST = 'f486561866694f9e8eb6f6f4408e4b306c8f63119f4a276ed437bf466ad883e8';
 
 describe('auditTownDefinition', () => {
   test('leaves loading validation and the v0 digest exactly as they were', () => {

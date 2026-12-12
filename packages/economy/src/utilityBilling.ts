@@ -11,6 +11,7 @@
  * circulating supply falls by exactly its amount (AGENTS.md §5). This file is arithmetic only: no
  * clock, no ledger, no I/O.
  */
+import { roundCents } from '@aivilization/sim-core';
 import {
   calculateCirculatingMoneyDelta,
   createAccountingTransaction,
@@ -140,7 +141,7 @@ export function createUtilityBillLine(
       at: request.at,
       quantity: request.usage,
       unitPrice: tariff.meteredUnitPrice,
-      amount: tariff.meteredUnitPrice * request.usage,
+      amount: roundCents(tariff.meteredUnitPrice * request.usage),
     };
   }
 

@@ -1,4 +1,4 @@
-import { floorCents, roundCents } from '@aivilization/economy';
+import { floorCents, formatYuan, roundCents } from '@aivilization/economy';
 export type ResidentialTierUpgradeInventory = Readonly<Record<string, number>>;
 
 export type ResidentialTierUpgradeCost = {
@@ -213,7 +213,7 @@ export function evaluateResidentialTierUpgrade(input: {
   if (input.agent.balance < currencyCost) {
     return reject(
       'insufficient-balance',
-      `balance requires ${currencyCost}, available ${input.agent.balance}`,
+      `balance requires ${formatYuan(currencyCost)}, available ${formatYuan(input.agent.balance)}`,
     );
   }
 

@@ -10,6 +10,7 @@
  * Capacity arrives through a port shaped like the world's `ProcessSessionPort`, so this package
  * depends on no integration module and Track A's real session calendar can be supplied unchanged.
  */
+import { roundCents } from '@aivilization/economy';
 export const DINING_SERVICE_VERSION = 'dining-service-v1' as const;
 export type DiningServiceVersion = typeof DINING_SERVICE_VERSION;
 
@@ -257,7 +258,7 @@ export function decideDiningService(
       commodity: terms.outputCommodity,
       quantity: terms.quantity,
       unitPrice: terms.unitPrice,
-      total: terms.quantity * terms.unitPrice,
+      total: roundCents(terms.quantity * terms.unitPrice),
       consumedAt: terms.to,
       seatStationId: terms.seatStationId,
       seatSlot: terms.seatSlot,

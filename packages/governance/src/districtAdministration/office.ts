@@ -7,6 +7,7 @@
  * budget, one twelfth a month), paid only from what the treasury actually holds. A holder must live
  * in the district: an objective, committed qualification (HL3), never a judgement.
  */
+import { roundCents } from '@aivilization/sim-core';
 import {
   DISTRICT_ADMINISTRATION_VERSION,
   DISTRICT_OFFICE_ACTS,
@@ -65,9 +66,8 @@ export function decideDistrictAct(input: {
   if (!input.terms.acts.includes(act)) return refuse('district:act-not-granted');
   if (input.subjectDistrictId !== input.office.districtId) return refuse('district:out-of-scope');
   const cost = Math.max(0, input.cost ?? 0);
-  if (Math.round(cost * 100) > Math.round(input.office.budgetBalance * 100))
-    return refuse('district:budget-exhausted');
-  return accept({ act, cost: Math.round(cost * 100) / 100 });
+  if (roundCents(cost) > input.office.budgetBalance) return refuse('district:budget-exhausted');
+  return accept({ act, cost: roundCents(cost) });
 }
 
 /**
@@ -81,16 +81,15 @@ export function decideDistrictAppropriation(input: {
   readonly alreadyAppropriated: boolean;
 }): DistrictDecision<{ readonly amount: number }> {
   if (input.alreadyAppropriated) return refuse('district:already-appropriated');
-  const monthly = Math.round((Math.max(0, input.annualBudget) * 100) / 12);
-  const available = Math.max(0, Math.floor(input.treasury * 100));
-  const cents = Math.min(monthly, available);
-  if (cents <= 0) return refuse('district:budget-exhausted');
-  return accept({ amount: cents / 100 });
+  const monthly = roundCents(Math.max(0, input.annualBudget) / 12);
+  const amount = Math.min(monthly, Math.max(0, input.treasury));
+  if (amount <= 0) return refuse('district:budget-exhausted');
+  return accept({ amount });
 }
 
 export function withBudget(office: DistrictOffice, delta: number): DistrictOffice {
   return {
     ...office,
-    budgetBalance: Math.round((office.budgetBalance + delta) * 100) / 100,
+    budgetBalance: office.budgetBalance + delta,
   };
 }

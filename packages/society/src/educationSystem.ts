@@ -10,6 +10,7 @@
  * quantile cutoffs, and the academic/vocational split);
  * `evaluateAutomaticPromotion` returns null for those transitions.
  */
+import { roundCents } from '@aivilization/economy';
 
 export type EducationLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -278,7 +279,7 @@ export function quoteStudyTuition(input: {
   ) {
     return undefined;
   }
-  const tuition = (tuitionPerHour * input.durationSeconds) / 3600;
+  const tuition = roundCents((tuitionPerHour * input.durationSeconds) / 3600);
   const treasuryCoveredCost =
     isCompulsoryLevel(input.level, input.policy) && input.treasuryBalance !== null
       ? Math.min(tuition, input.treasuryBalance)

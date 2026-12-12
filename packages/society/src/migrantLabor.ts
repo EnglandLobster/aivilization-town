@@ -185,12 +185,10 @@ export function migrantCandidate(cohort: MigrantPotentialCohort, index: number):
   if (!Number.isSafeInteger(index) || index < 0) throw new Error('migrant-candidate:index');
   const rng = createSeededRandom(`${cohort.seed}:${cohort.cohortId}:${index}`);
   const occupation = cohort.occupations[Math.floor(rng.nextFloat() * cohort.occupations.length)]!;
-  const savings =
-    Math.round(
-      (cohort.savingsRange.minimum +
-        rng.nextFloat() * (cohort.savingsRange.maximum - cohort.savingsRange.minimum)) *
-        100,
-    ) / 100;
+  const savings = Math.round(
+    cohort.savingsRange.minimum +
+      rng.nextFloat() * (cohort.savingsRange.maximum - cohort.savingsRange.minimum),
+  );
   const ageDays = Math.floor(
     cohort.ageRange.minimumDays +
       rng.nextFloat() * (cohort.ageRange.maximumDays - cohort.ageRange.minimumDays),

@@ -60,7 +60,7 @@ export const V0_RESIDENT_POPULATION = {
         ],
       },
     ],
-    balance: { minimum: 30_000, range: 50_000 },
+    balance: { minimum: 30_000, range: 50_000, step: 100 },
     inventory: [{ good: 'Apple', minimum: 4, range: 5 }],
   },
 } as const satisfies GeneratedPopulationTerms;

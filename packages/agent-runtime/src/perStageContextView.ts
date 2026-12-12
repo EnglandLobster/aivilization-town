@@ -171,6 +171,10 @@ export function createPerStageContextView(input: {
   readonly shortTermMemoryContext?: readonly ShortTermMemoryRecord[];
   readonly targetAgentId?: AgentId;
 }): PerStageContextView {
+  return yuanContextView(createStageView(input));
+}
+
+function createStageView(input: Parameters<typeof createPerStageContextView>[0]) {
   const salience = createPerStageContextSalience(input);
   switch (input.stage) {
     case 'subtask-prioritization':
@@ -187,6 +191,67 @@ export function createPerStageContextView(input: {
     case 'daily-planning':
       return createActionableContextView(input, salience);
   }
+}
+
+/**
+ * money-cents-v1: the world keeps whole cents, and an agent reads 元. The model-visible view (and
+ * its trace, which records what the model saw) carries every amount of money in 元; the decision
+ * context itself, which the deterministic planner reads, stays in cents. No model output carries
+ * an amount, so nothing is converted back.
+ */
+const MONEY_FIELDS: ReadonlySet<string> = new Set([
+  'accruedInterest',
+  'amountPerCadence',
+  'balance',
+  'balanceAfterDirectCost',
+  'baseWage',
+  'cumulativeDividends',
+  'cumulativePurchases',
+  'cumulativeSales',
+  'cumulativeWages',
+  'currencyCost',
+  'currentTierWage',
+  'currentWage',
+  'depositBalance',
+  'directCurrencyCost',
+  'exportUnitPrice',
+  'foregoneLaborIncome',
+  'grossMargin',
+  'grossMarginPerSecond',
+  'importUnitPrice',
+  'inputSpotCost',
+  'maxLoanAmount',
+  'maxSubsidy',
+  'maximumInitialCapital',
+  'minimumBalance',
+  'minimumBalanceReserve',
+  'minimumInitialCapital',
+  'minimumTreasuryReserve',
+  'nextLevelMinTierWage',
+  'outputSpotPrice',
+  'principal',
+  'publicBudget',
+  'residentialUpkeepRatePerHour',
+  'retainedEarnings',
+  'spotPrice',
+  'subsidy',
+  'totalCurrencyOpportunityCost',
+  'tuitionPerHour',
+  'upToAmount',
+  'upkeepArrears',
+  'wageArrears',
+  'wageOffer',
+]);
+
+function yuanContextView<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((entry: unknown) => yuanContextView(entry)) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, entry]) => [
+      key,
+      typeof entry === 'number' && MONEY_FIELDS.has(key) ? entry / 100 : yuanContextView(entry),
+    ]),
+  ) as T;
 }
 
 export function createPerStageContextViewTrace(

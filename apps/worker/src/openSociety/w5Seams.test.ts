@@ -4,7 +4,7 @@
  * stand-in changes what its own test sees, never what is pinned here).
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
@@ -57,12 +57,17 @@ import {
   INTER_TOWN_OPERATION_NAMES,
   interTownOperationFeature,
 } from './featureOperations/catalog';
-import { runRegisteredFeatureOperation } from './featureOperations/registry';
+import {
+  FEATURE_OPERATION_REGISTRY,
+  runRegisteredFeatureOperation,
+} from './featureOperations/registry';
+import { TRADE_ENVELOPE_HANDLER } from './trade/receive';
+import { MIGRATION_ENVELOPE_HANDLER } from './migration/receive';
 import { DOMAIN_CADENCE_REGISTRY, dueDomainCadences } from './cadences/registry';
 import { FEATURE_OPERATIONS } from './featureCommandTool';
 import { OPEN_CAPABILITY_CATALOG_VERSION, OPEN_SOCIETY_TOOLS } from './catalog';
 import { receiveFederationEnvelope } from './federation/receive';
-import { isInterTownObservedType, translateInterTownFact } from './observation/facts/interTown';
+import { isInterTownObservedType } from './observation/facts/interTown';
 import { interTownCityViewsFor } from './interTownCityViews';
 import { createTownManifest } from './runProfile';
 import { civFederationFixture } from './goldenTown/civFederationFixture';
@@ -191,20 +196,35 @@ describe('W5 vocabulary (S4, S6, Z1, Z2)', () => {
     expect(() => civWatermarkAdd(watermark, 1)).toThrow('civ-envelope-duplicate:1');
   });
 
-  test('Wave 0 appliers and translators claim nothing; every W5 type stays untranslated', () => {
-    for (const type of [...INTER_TOWN_EVENT_TYPES, 'TradeExecuted']) {
+  test('Z2/Z3: each of the 16 types has exactly one applier case; other types pass through', () => {
+    for (const type of ['TradeExecuted', 'AgentLocationChanged']) {
       const event = { type, payload: {} } as never;
       expect(applyInterTownTradeEvent({} as WorldProjection, event)).toBeUndefined();
       expect(applyInterTownMigrationEvent({} as WorldProjection, event)).toBeUndefined();
     }
-    for (const type of INTER_TOWN_EVENT_TYPES) {
-      expect(isInterTownObservedType(type)).toBe(true);
-      expect(translateInterTownFact({ type, payload: {}, at: 0, eventIndex: 0 })).toEqual({
-        recognized: true,
-        facts: [],
-        untranslated: true,
-      });
+    for (const type of INTER_TOWN_MIGRATION_EVENT_TYPES)
+      expect(applyInterTownTradeEvent({} as WorldProjection, { type, payload: {} } as never)).toBe(
+        undefined,
+      );
+    for (const type of INTER_TOWN_TRADE_EVENT_TYPES)
+      expect(
+        applyInterTownMigrationEvent({} as WorldProjection, { type, payload: {} } as never),
+      ).toBeUndefined();
+    // Z3: scan every non-test module of the world package for `case '<Type>':` labels.
+    const worldSrc = repo('packages/world/src');
+    const modules = readdirSync(worldSrc, { recursive: true, encoding: 'utf8' }).filter(
+      (file) => file.endsWith('.ts') && !file.endsWith('.test.ts'),
+    );
+    const owners = new Map<string, string[]>();
+    for (const file of modules) {
+      const text = readFileSync(`${worldSrc}/${file}`, 'utf8');
+      for (const type of INTER_TOWN_EVENT_TYPES)
+        if (text.includes(`case '${type}':`)) owners.set(type, [...(owners.get(type) ?? []), file]);
     }
+    for (const type of INTER_TOWN_EVENT_TYPES)
+      expect(owners.get(type), type).toEqual([`${INTER_TOWN_EVENT_OWNERS[type]}.ts`]);
+    expect(source('packages/world/src/projection.ts')).not.toMatch(/InterTown|TownGazette|FromTown/);
+    for (const type of INTER_TOWN_EVENT_TYPES) expect(isInterTownObservedType(type)).toBe(true);
     expect(isInterTownObservedType('TradeExecuted')).toBe(false);
   });
 });
@@ -224,7 +244,7 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
       );
   });
 
-  test('a key the town did not enable is refused by name; an enabled one is not wired yet', () => {
+  test('a key the town did not enable is refused by name; every enabled name is wired', () => {
     const context = (enabledW5Features: readonly string[]) =>
       ({
         state: undefined,
@@ -239,15 +259,17 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
         kind: 'refused',
         reason: 'feature-not-enabled',
       });
-      expect(runRegisteredFeatureOperation(name, context([...W5_FEATURE_KEYS]))).toEqual({
-        kind: 'refused',
-        reason: `feature-operation-not-wired:${name}`,
-      });
+      expect(FEATURE_OPERATION_REGISTRY[name]?.key, name).toBe(interTownOperationFeature(name));
     }
+    expect(Object.keys(FEATURE_OPERATION_REGISTRY)).toEqual(FROZEN_OPERATIONS);
+    for (const domain of ['trade', 'migration'])
+      expect(source(`apps/worker/src/openSociety/${domain}/operations.ts`)).not.toContain(
+        'notWiredOperation',
+      );
     expect(runRegisteredFeatureOperation('bank.dividend', context([]))).toBeUndefined();
   });
 
-  test('two cadence slots, unique, run after W3 and W4, and never due in Wave 0', () => {
+  test('two cadence slots, unique, run after W3 and W4, due only with their keys on', () => {
     expect(DOMAIN_CADENCE_REGISTRY.map((entry) => [entry.id, entry.domain])).toEqual([
       ['inter-town-ship-deadline', 'trade'],
       ['town-gazette-publish', 'migration'],
@@ -256,7 +278,14 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
       enabledW3Features: ['live-cadences-v1'],
       enabledW5Features: [...W5_FEATURE_KEYS],
     } as never;
-    expect(dueDomainCadences(manifest)).toEqual([]);
+    expect(dueDomainCadences(manifest).map((entry) => entry.id)).toEqual([
+      'inter-town-ship-deadline',
+      'town-gazette-publish',
+    ]);
+    expect(
+      dueDomainCadences({ enabledW3Features: ['live-cadences-v1'], enabledW5Features: [] } as never),
+    ).toEqual([]);
+    expect(dueDomainCadences({ enabledW5Features: [...W5_FEATURE_KEYS] } as never)).toEqual([]);
     const runtime = source('apps/worker/src/openSociety/runtime.ts');
     const w3 = runtime.indexOf('advanceW3Cadences({');
     const w4 = runtime.indexOf('advanceW4Cadences({');
@@ -265,7 +294,7 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
     expect([w3 < w4, w4 < domain]).toEqual([true, true]);
   });
 
-  test('an envelope reaches no town that did not join a federation, and no unwired kind', () => {
+  test('an envelope reaches no town that did not join a federation; 9 kinds, one handler each', () => {
     const envelope: CivEnvelope = {
       version: 'civ-envelope-v1',
       envelopeId: civEnvelopeId('civilization-2024-v5', 'beiling', 'dongdu', 1),
@@ -291,11 +320,11 @@ describe('W5 operations, cadences and the receive seam (S9–S11, R3)', () => {
       kind: 'refused',
       reason: 'invalid-civ-envelope:deliver-at',
     });
-    for (const kind of CIV_ENVELOPE_KINDS)
-      expect(receive(federated, { ...envelope, kind })).toEqual({
-        kind: 'refused',
-        reason: `envelope-kind-not-wired:${kind}`,
-      });
+    const handled = [...TRADE_ENVELOPE_HANDLER.kinds, ...MIGRATION_ENVELOPE_HANDLER.kinds];
+    expect([...handled].sort()).toEqual([...CIV_ENVELOPE_KINDS].sort());
+    for (const kind of TRADE_ENVELOPE_HANDLER.kinds) expect(civEnvelopeFamily(kind)).toBe('trade');
+    for (const kind of MIGRATION_ENVELOPE_HANDLER.kinds)
+      expect(civEnvelopeFamily(kind)).toBe('migration');
   });
 });
 

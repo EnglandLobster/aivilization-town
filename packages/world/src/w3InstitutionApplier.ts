@@ -1,5 +1,5 @@
 /**
- * W3 block Ⅰ's world-event family: custody, judicial auctions, insolvency, claims, covenants, the
+ * W3 block Ⅰ's world-event family: custody, judicial auctions, insolvency, claims, the
  * constitution, public debt, public spending and enterprise ledger entries.
  *
  * The applier folds each committed fact into the optional sidecar and moves exactly the money and
@@ -46,8 +46,6 @@ import {
   type ClaimAssignedFact,
   type ConstitutionAmendedFact,
   type ConstitutionRefusedFact,
-  type CovenantBreachFact,
-  type CovenantRegisteredFact,
   type CustodyMovedFact,
   type CustodyOpenedFact,
   type InsolvencyAcceptedFact,
@@ -82,8 +80,6 @@ export const W3_INSTITUTION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'InsolvencyDistributionRecorded',
   'InsolvencyClosed',
   'ClaimAssigned',
-  'CovenantRegistered',
-  'CovenantBreachRecorded',
   'ConstitutionAmended',
   'ConstitutionAmendmentRefused',
   'PublicDebtIssued',
@@ -293,25 +289,8 @@ export function applyW3InstitutionEvent(
       const p = payload as CustodyMovedFact;
       if (working.state.custody?.[p.custodyId] === undefined) fail(type, 'unknown-custody');
       moveMoney(working, p.transaction, type);
-      if (p.covenantAward !== undefined) {
-        const covenants = working.state.covenants ?? {};
-        const record = covenants[p.covenantAward.covenantId];
-        if (record === undefined) fail(type, 'unknown-covenant');
-        const { covenantId: _id, ...award } = p.covenantAward;
-        void _id;
-        const awards =
-          type === 'CustodyDeposited'
-            ? [...record.awards, award]
-            : record.awards.map((entry) =>
-                entry.awardId === award.awardId ? { ...entry, enforcedAt: p.at } : entry,
-              );
-        working.state = {
-          ...working.state,
-          covenants: { ...covenants, [p.covenantAward.covenantId]: { ...record, awards } },
-        };
-      }
       if (p.closes === true) {
-        const custody = working.state.custody!;
+        const custody = working.state.custody;
         putCustody(working, {
           ...custody,
           [p.custodyId]: { ...custody[p.custodyId]!, closedAt: p.at },
@@ -502,41 +481,6 @@ export function applyW3InstitutionEvent(
           p.entry,
           p.assignment,
         ),
-      };
-      break;
-    }
-    case 'CovenantRegistered': {
-      const p = payload as CovenantRegisteredFact;
-      const covenants = working.state.covenants ?? {};
-      if (covenants[p.covenant.covenantId] !== undefined) fail(type, 'duplicate-covenant');
-      moveMoney(working, p.transaction, type);
-      working.state = {
-        ...working.state,
-        covenants: {
-          ...covenants,
-          [p.covenant.covenantId]: {
-            covenant: p.covenant,
-            adjudicatorId: p.adjudicatorId,
-            damagesCap: p.damagesCap,
-            consideration: p.consideration,
-            breaches: [],
-            awards: [],
-          },
-        },
-      };
-      break;
-    }
-    case 'CovenantBreachRecorded': {
-      const p = payload as CovenantBreachFact;
-      const covenants = working.state.covenants ?? {};
-      const record = covenants[p.covenantId];
-      if (record === undefined) fail(type, 'unknown-covenant');
-      working.state = {
-        ...working.state,
-        covenants: {
-          ...covenants,
-          [p.covenantId]: { ...record, breaches: [...record.breaches, p.breach] },
-        },
       };
       break;
     }

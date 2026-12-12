@@ -12,7 +12,6 @@
  * rejects that edge); their contracts live in `@aivilization/information` and the worker folds
  * their committed facts.
  */
-import { assertEscrowAdjudicatorTerms, type EscrowAdjudicatorTerms } from '@aivilization/authority';
 import {
   assertOutsideInsuranceTerms,
   assertPublicStatisticsTerms,
@@ -69,7 +68,6 @@ export type W2bTerms = {
   readonly hazard?: HazardPhysicsTerms;
   readonly loss?: LossFactsTerms;
   readonly insurance?: OutsideInsuranceTerms;
-  readonly adjudication?: EscrowAdjudicatorTerms;
   readonly researchTrials?: ResearchTrialsTerms;
   readonly craftMastery?: CraftMasteryTerms;
   readonly knowledgeTransfer?: KnowledgeTransferTerms;
@@ -87,7 +85,6 @@ const W2B_KEYS = [
   'hazard',
   'loss',
   'insurance',
-  'adjudication',
   'researchTrials',
   'craftMastery',
   'knowledgeTransfer',
@@ -122,8 +119,6 @@ export function assertW2bTerms(terms: W2bTerms): void {
   if (terms.loss !== undefined) part('loss', () => assertLossFactsTerms(terms.loss!));
   if (terms.insurance !== undefined)
     part('insurance', () => assertOutsideInsuranceTerms(terms.insurance!));
-  if (terms.adjudication !== undefined)
-    part('adjudication', () => assertEscrowAdjudicatorTerms(terms.adjudication!));
   if (terms.researchTrials !== undefined)
     part('researchTrials', () => assertResearchTrialsTerms(terms.researchTrials!));
   if (terms.craftMastery !== undefined)

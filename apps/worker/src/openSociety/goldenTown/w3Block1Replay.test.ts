@@ -11,11 +11,9 @@
  *   liquidation vote, the auction ladder and a priority distribution whose sum equals the estate;
  * - a tea house self-files and reorganizes under a voted plan that restores its grants;
  * - an assigned insolvency claim and an assigned bond holding pay their new holders;
- * - a non-compete pays its consideration, a breach is recorded, and only the adjudicator's award
- *   (through custody) moves money;
  * - public debt is authorized by the procedure, subscribed at home and outside, refused above the
  *   ceiling, pays coupons, defaults, tightens, enters receivership and recovers;
- * - an escrow adjudication and a metered-access deposit sit in custody;
+ * - a metered-access deposit sits in custody;
  *
  * with money held equal to the recorded supply after every commit, every malformed or unauthorized
  * act refused by name with no commit, and a replay from genesis reaching the same state digest.
@@ -557,31 +555,6 @@ function runScript() {
   });
   const t1Id = (t1['claims'] as { claimId: string }[])[0]!.claimId;
   const t2Id = (t2['claims'] as { claimId: string }[])[0]!.claimId;
-  // A transfer-restriction covenant binds creditor 1's claim: assigning it is refused by name.
-  ok(roles.teaCreditor1, 'covenant.register', {
-    kind: 'transfer-restriction',
-    counterpartyId: roles.teaOwner,
-    restrictedPartyId: roles.teaCreditor1,
-    subjectId: t1Id,
-    termDays: 120,
-    adjudicatorId: roles.adjudicator,
-    damagesCap: 0,
-  });
-  ok(roles.teaOwner, 'covenant.register', {
-    kind: 'transfer-restriction',
-    counterpartyId: roles.teaCreditor1,
-    restrictedPartyId: roles.teaCreditor1,
-    subjectId: t1Id,
-    termDays: 120,
-    adjudicatorId: roles.adjudicator,
-    damagesCap: 0,
-  });
-  refused(
-    roles.teaCreditor1,
-    'claim.assign',
-    { claimId: t1Id, assigneeId: roles.claimBuyer, price: 1 },
-    'claims:transfer-restricted',
-  );
   ok(roles.admin2, 'insolvency.review', { caseId: teaCase, claimId: t1Id, verdict: 'admit' });
   ok(roles.admin2, 'insolvency.review', { caseId: teaCase, claimId: t2Id, verdict: 'admit' });
   town.advance(31 * DAY);
@@ -618,77 +591,6 @@ function runScript() {
   expect(charterProjectionOf(town.state.world)!.grants['grant-tea-owner']!.status).toBe('active');
   expect(sidecar().claims!.entries[`share:${teaCase}:2`]?.holderId).toBe(roles.teaCreditor2);
   trace['reorganization'] = { paid: 3_500, residual: 1_500 };
-
-  // --- a non-compete: consideration, a breach fact, relief only through the adjudicator -------
-  refused(
-    roles.restricted,
-    'covenant.register',
-    {
-      kind: 'non-compete',
-      counterpartyId: roles.beneficiary,
-      restrictedPartyId: roles.restricted,
-      termDays: 180,
-      compensationPerMonth: 150,
-      adjudicatorId: roles.adjudicator,
-      damagesCap: 2_000,
-    },
-    'covenant:scope-required',
-  );
-  const covenantTerms = {
-    kind: 'non-compete',
-    restrictedPartyId: roles.restricted,
-    scope: { occupationTags: ['chef'] },
-    termDays: 180,
-    compensationPerMonth: 150,
-    adjudicatorId: roles.adjudicator,
-    damagesCap: 2_000,
-  };
-  ok(roles.restricted, 'covenant.register', {
-    ...covenantTerms,
-    counterpartyId: roles.beneficiary,
-  });
-  const restrictedBefore = balance(roles.restricted);
-  const covenant = ok(roles.beneficiary, 'covenant.register', {
-    ...covenantTerms,
-    counterpartyId: roles.restricted,
-  });
-  expect(covenant['consideration']).toBe(900);
-  expect(balance(roles.restricted) - restrictedBefore).toBe(900);
-  const covenantId = covenant['covenantId'] as string;
-  const breach = ok(roles.beneficiary, 'covenant.breach', {
-    covenantId,
-    factRefs: ['employment:rival-kitchen'],
-  });
-  expect(balance(roles.restricted) - restrictedBefore).toBe(900); // a breach moves no money
-  refused(
-    roles.beneficiary,
-    'covenant.relief',
-    { covenantId, breachId: breach['breachId'], amount: 800 },
-    'covenant:not-the-adjudicator',
-  );
-  refused(
-    roles.adjudicator,
-    'covenant.relief',
-    { covenantId, breachId: breach['breachId'], amount: 2_500 },
-    'covenant:above-agreed-cap',
-  );
-  const relief = ok(roles.adjudicator, 'covenant.relief', {
-    covenantId,
-    breachId: breach['breachId'],
-    amount: 800,
-  });
-  expect(sidecar().custody![relief['custodyId'] as string]!.balance).toBe(800);
-  refused(
-    roles.beneficiary,
-    'covenant.enforce',
-    { covenantId, breachId: breach['breachId'] },
-    'covenant:appeal-window-open',
-  );
-  town.advance(3 * DAY);
-  const beneficiaryBefore = balance(roles.beneficiary);
-  ok(roles.beneficiary, 'covenant.enforce', { covenantId, breachId: breach['breachId'] });
-  expect(balance(roles.beneficiary) - beneficiaryBefore).toBe(800);
-  expect(balance(roles.restricted) - restrictedBefore).toBe(100);
 
   // --- public debt: resolution, issuance, subscriptions, ceiling, coupons -------------------
   refused(
@@ -858,40 +760,7 @@ function runScript() {
     advance,
   };
 
-  // --- W2b escrow and the metered-access deposit sit in custody -----------------------------
-  const escrowTerms = {
-    adjudicatorId: roles.escrowJudge,
-    escrowAmount: 300,
-    fee: 10,
-    consentCap: 300,
-  };
-  ok(roles.escrowA, 'adjudication.open', { ...escrowTerms, counterpartyId: roles.escrowB });
-  const opened = ok(roles.escrowB, 'adjudication.open', {
-    ...escrowTerms,
-    counterpartyId: roles.escrowA,
-    funderId: roles.escrowA,
-  });
-  const escrowCustody = `custody:adjudication:${opened['adjudicationId'] as string}`;
-  expect(sidecar().custody![escrowCustody]!.balance).toBe(300);
-  town.advance(2 * DAY);
-  ok(roles.escrowJudge, 'adjudication.decide', {
-    adjudicationId: opened['adjudicationId'],
-    allocation: [
-      { partyId: roles.escrowA, amount: 200 },
-      { partyId: roles.escrowB, amount: 100 },
-    ],
-    fee: 10,
-  });
-  refused(
-    roles.escrowA,
-    'adjudication.enforce',
-    { adjudicationId: opened['adjudicationId'] },
-    'adjudication:appeal-window-open',
-  );
-  town.advance(3 * DAY);
-  ok(roles.escrowA, 'adjudication.enforce', { adjudicationId: opened['adjudicationId'] });
-  expect(sidecar().custody![escrowCustody]).toMatchObject({ balance: 0 });
-
+  // --- the metered-access deposit sits in custody -----------------------------------------
   // The metered-access deposit is frozen in custody; only a sitting judge may divide it.
   const licensed = ok(roles.licensee, 'commons.license', {});
   const depositCustody = `custody:case:${licensed['licenseId'] as string}`;
@@ -975,19 +844,17 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
         'court-custody-v1',
         'insolvency-procedure-v1',
         'transferable-claims-v1',
-        'restrictive-covenants-v1',
         'constitution-grammar-v1',
         'public-debt-v1',
       ].includes(beat.feature),
     );
-    expect(beats).toHaveLength(6);
+    expect(beats).toHaveLength(5);
     const used = new Set(run.town.steps.map((step) => step.operation));
     for (const name of [
       'insolvency.file',
       'insolvency.accept',
       'insolvency.distribute',
       'claim.assign',
-      'covenant.relief',
       'constitution.decide',
       'debt.issue',
       'auction.buy',

@@ -161,32 +161,6 @@ describe('county-town-2024-v2b', () => {
       t.ok(b, 'attestation.reply', { attestationId, text: '多谢' });
       t.ok(a, 'attestation.revoke', { attestationId });
 
-      // Escrow adjudication: both parties consent, the escrow leaves circulation and returns once.
-      const terms = { adjudicatorId: c, escrowAmount: 300, fee: 10, consentCap: 300 };
-      const aBefore = world().agents[a]!.balance;
-      expect(
-        t.ok(a, 'adjudication.open', { counterpartyId: b, funderId: a, ...terms })['status'],
-      ).toBe('proposed');
-      const accepted = acceptNewestOffer(t.runtime, b, 'v2b-accept-adjudication');
-      expect(accepted.ok, accepted.error).toBe(true);
-      const adjudicationId = (accepted.data as { acts: { adjudicationId: string }[] }).acts[0]!
-        .adjudicationId;
-      expect(world().agents[a]!.balance).toBeCloseTo(aBefore - 300, 6);
-      t.advance(DAY + 1_000);
-      t.ok(c, 'adjudication.decide', {
-        adjudicationId,
-        allocation: [
-          { partyId: a, amount: 200 },
-          { partyId: b, amount: 100 },
-        ],
-        fee: 10,
-      });
-      expect(t.feature(a, 'adjudication.enforce', { adjudicationId }).ok).toBe(false);
-      t.advance(2 * DAY + 1_000);
-      const bBefore = world().agents[b]!.balance;
-      t.ok(a, 'adjudication.enforce', { adjudicationId });
-      expect(world().agents[b]!.balance).toBeCloseTo(bBefore + 100, 6);
-
       // The commons: a licence, a harvest that conserves wood, a survey.
       t.ok(c, 'commons.license', {});
       const woodBefore = world().agents[c]!.inventory['原木'] ?? 0;

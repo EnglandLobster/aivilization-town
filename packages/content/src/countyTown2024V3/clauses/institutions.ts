@@ -1,5 +1,5 @@
 /**
- * Block Ⅰ clauses for `county-town-2024-v3`: custody, insolvency, assignable claims, covenants, the
+ * Block Ⅰ clauses for `county-town-2024-v3`: custody, insolvency, assignable claims, the
  * constitution with its opening components, public debt and the higher law with its bounds.
  *
  * These are the values a v3 opening carries; each block edits only its own file. They are data plus
@@ -34,13 +34,6 @@ export const COUNTY_V3_CLAIMS = deepFreeze({
   version: 'transferable-claims-v1',
   registerAssignments: true,
 } satisfies NonNullable<W3Terms['claims']>);
-
-export const COUNTY_V3_COVENANTS = deepFreeze({
-  version: 'restrictive-covenants-v1',
-  maximumTermMs: 365 * DAY,
-  minimumMonthlyCompensation: 100,
-  requireScopeForKinds: ['non-compete'],
-} satisfies NonNullable<W3Terms['covenants']>);
 
 export const COUNTY_V3_CONSTITUTION = deepFreeze({
   version: 'constitution-grammar-v1',

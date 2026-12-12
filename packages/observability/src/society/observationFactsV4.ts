@@ -40,7 +40,6 @@ export const OBSERVATION_FACT_KINDS_V4 = [
   'hazard',
   'loss',
   'insurance',
-  'adjudication',
   'attestation',
   'condition-source',
   'visibility',

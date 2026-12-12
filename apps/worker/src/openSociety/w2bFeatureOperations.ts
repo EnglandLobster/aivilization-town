@@ -1,30 +1,15 @@
 /**
- * The W2b `feature.invoke` operations (W2b integration): insurance, attestations, escrow
- * adjudication, the commons licence and harvest, research trials and inventions, knowledge
+ * The W2b `feature.invoke` operations (W2b integration): insurance, attestations, the commons licence and harvest, research trials and inventions, knowledge
  * transfer, the contact book and introductions, place notices, and the commercial-freedom acts
  * (custom venues, bundles, prepaid cards).
  *
  * Each operation reads committed state, calls the owning package's decision or `world` handler and
  * returns a stable refusal, a read, or the effects of one ordinary commit. Money only moves inside
  * the balanced transactions or boundary flows those handlers build; goods only move between named
- * holders; a replay applies the committed facts and never decides again. Two-party acts (opening an
- * adjudication, teaching, licensing, exchanging contacts, accepting an introduction) use the same
+ * holders; a replay applies the committed facts and never decides again. Two-party acts (teaching, licensing, exchanging contacts, accepting an introduction) use the same
  * consent gate as the batch-4 acts: each side's call records its consent to the exact terms and the
  * second matching call performs the act.
  */
-import {
-  ESCROW_ADJUDICATOR_VERSION,
-  decideAdjudication,
-  enforceAdjudication,
-  defendAdjudication,
-  isAdjudicationFrozen,
-  notifyAdjudication,
-  openAdjudication,
-  type AdjudicationDecision,
-  type AdjudicationLedger,
-  type AdjudicationTerms,
-  type EscrowAdjudicatorTerms,
-} from '@aivilization/authority';
 import type { BundleItem, BundleParty, VenuePremisesHolding } from '@aivilization/commerce';
 import {
   harvestNaturalStock,
@@ -48,11 +33,6 @@ import {
   actingParty,
   builtStockLedgerOf,
   commerceFreedomStateOf,
-  handleAdjudicationDecideCommand,
-  handleAdjudicationDefendCommand,
-  handleAdjudicationEnforceCommand,
-  handleAdjudicationNotifyCommand,
-  handleAdjudicationOpenCommand,
   handleBookCustomVenue,
   handleBuyBundle,
   handleBuyPrepaidCard,
@@ -90,9 +70,6 @@ import { readInsuranceFamily } from './insurance/state';
 import { noticesReadableAt } from './placeNotices/placeNoticesState';
 import { reviewInventionSpec } from './research/researchReview';
 import {
-  adjudicationCustodyFunding,
-  adjudicationCustodySettlement,
-  adjudicationInCustody,
   custodyEnabled,
   meteredDepositCustody,
 } from './institutions/w2bCustody';
@@ -108,10 +85,6 @@ export const W2B_FEATURE_OPERATION_KEYS = {
   'attestation.issue': 'attestations-v1',
   'attestation.reply': 'attestations-v1',
   'attestation.revoke': 'attestations-v1',
-  'adjudication.open': 'escrow-adjudicator-v1',
-  'adjudication.defend': 'escrow-adjudicator-v1',
-  'adjudication.decide': 'escrow-adjudicator-v1',
-  'adjudication.enforce': 'escrow-adjudicator-v1',
   'commons.license': 'metered-access-v1',
   'commons.harvest': 'regenerating-stock-v1',
   'commons.survey': 'regenerating-stock-v1',
@@ -303,8 +276,7 @@ function insuranceClaim(context: FeatureOperationContext): FeatureOperationOutco
 function resolvesReference(context: FeatureOperationContext, ref: string): boolean {
   const world = context.state.world;
   if (world.residentCommerce?.orders[ref] !== undefined) return true;
-  const sidecar = readW2bProjection(world);
-  if (sidecar?.adjudications?.[ref] !== undefined) return true;
+  if (context.state.agreements?.cases[ref] !== undefined) return true;
   const insurance = readInsuranceFamily(context.state.w2b?.families['insurance'] ?? {});
   if (insurance.lossFacts[ref] !== undefined) return true;
   if (commerceFreedomStateOf(world)?.sales[ref] !== undefined) return true;
@@ -321,8 +293,8 @@ function attestationIssue(context: FeatureOperationContext): FeatureOperationOut
   if (terms === undefined) return refuse('feature-not-defined');
   const p = context.payload;
   const factRefs = names(p['factRefs']);
-  const adjudicationIds = names(p['adjudicationIds']);
-  if (factRefs === undefined || adjudicationIds === undefined) return refuse('attestation:refs');
+  const caseIds = names(p['caseIds']);
+  if (factRefs === undefined || caseIds === undefined) return refuse('attestation:refs');
   if (!isName(p['subjectId']) || context.state.world.agents[p['subjectId']] === undefined)
     return refuse('attestation:unknown-subject');
   const polarity = p['polarity'] ?? 'neutral';
@@ -335,7 +307,7 @@ function attestationIssue(context: FeatureOperationContext): FeatureOperationOut
     subjectId: p['subjectId'],
     polarity,
     factRefs,
-    adjudicationIds,
+    caseIds,
     ...(p['text'] === undefined ? {} : { text: p['text'] }),
     issuedAt: context.state.world.clock.now,
     terms,
@@ -355,7 +327,7 @@ function attestationIssue(context: FeatureOperationContext): FeatureOperationOut
             subjectId: a.subjectId,
             polarity: a.polarity,
             factRefs: [...factRefs],
-            adjudicationIds: [...adjudicationIds],
+            caseIds: [...caseIds],
             issuedAt: context.state.world.clock.now,
             ...(p['text'] === undefined ? {} : { text: p['text'] }),
           },
@@ -425,300 +397,6 @@ function attestationRevoke(context: FeatureOperationContext): FeatureOperationOu
   );
 }
 
-// --- escrow adjudication ---------------------------------------------------------------------
-
-function adjudicationLedgerOf(context: FeatureOperationContext): AdjudicationLedger {
-  return readW2bProjection(context.state.world)?.adjudicationLedger ?? {};
-}
-
-function adjudicationOpen(context: FeatureOperationContext): FeatureOperationOutcome {
-  const clause = context.definition.w2b?.adjudication;
-  if (clause === undefined) return refuse('feature-not-defined');
-  const p = context.payload;
-  const counterpartyId = p['counterpartyId'];
-  const adjudicatorId = p['adjudicatorId'];
-  if (!isName(counterpartyId) || context.state.world.agents[counterpartyId] === undefined)
-    return refuse('adjudication:unknown-counterparty');
-  if (!isName(adjudicatorId) || context.state.world.agents[adjudicatorId] === undefined)
-    return refuse('adjudication:unknown-adjudicator');
-  if (!isPositive(p['escrowAmount'])) return refuse('adjudication:escrow-amount');
-  if (!isAmount(p['fee']) || !isAmount(p['consentCap'])) return refuse('adjudication:fee');
-  const funderId = p['funderId'] ?? context.actorId;
-  if (funderId !== context.actorId && funderId !== counterpartyId)
-    return refuse('adjudication:funder-must-be-a-party');
-  const hearingWindowMs =
-    p['hearingDays'] === undefined
-      ? clause.minimumHearingWindowMs
-      : (p['hearingDays'] as number) * DAY_MS;
-  const appealWindowMs =
-    p['appealDays'] === undefined
-      ? clause.minimumAppealWindowMs
-      : (p['appealDays'] as number) * DAY_MS;
-  const parties = [context.actorId, counterpartyId].sort((a, b) => a.localeCompare(b, 'en'));
-  // The exact terms both parties consent to; ids derive from them, so both calls agree.
-  const agreed = {
-    parties,
-    adjudicatorId,
-    escrowAmount: p['escrowAmount'],
-    fee: p['fee'],
-    consentCap: p['consentCap'],
-    funderId,
-    hearingWindowMs,
-    appealWindowMs,
-    termsKey: p['termsKey'] ?? 'escrow',
-  };
-  const gate = consentGate(context, 'adjudication.open', counterpartyId, agreed);
-  if (!gate.ready) return gate.outcome;
-  const termsId = `terms:${gate.other.termsDigest}`;
-  const terms: AdjudicationTerms = {
-    version: ESCROW_ADJUDICATOR_VERSION,
-    termsId,
-    escrowId: `escrow:${gate.other.termsDigest}`,
-    escrowKind: 'escrow-order',
-    escrowAmount: p['escrowAmount'],
-    adjudicatorId,
-    partyIds: parties,
-    consentCap: p['consentCap'],
-    hearingWindowMs,
-    appealWindowMs,
-    fee: p['fee'],
-  };
-  if ((context.state.world.agents[funderId]?.balance ?? 0) < terms.escrowAmount)
-    return refuse('adjudication:funder-insufficient-funds');
-  const adjudicationId = `adjudication:${gate.other.termsDigest}`;
-  const ledger = adjudicationLedgerOf(context);
-  const opened = openAdjudication(ledger, {
-    adjudicationId,
-    terms,
-    clause,
-    openedBy: context.actorId,
-    at: context.state.world.clock.now,
-  });
-  if (!opened.accepted) return refuse(`adjudication:${opened.reason}`);
-  const handled = handleAdjudicationOpenCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      issuedAt: context.state.world.clock.now,
-      actorId: context.actorId,
-      nextSequence: nextSequence(context),
-      adjudicationId,
-    },
-    terms,
-    ledger,
-    clause,
-  });
-  if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
-  // W3 court custody: the escrow moves into a domestic custody account instead of leaving
-  // circulation (the opening then carries no out-of-circulation funding).
-  const custody = custodyEnabled(context)
-    ? adjudicationCustodyFunding(context, {
-        adjudicationId,
-        funderId,
-        amount: terms.escrowAmount,
-        adjudicatorId,
-      })
-    : undefined;
-  if (custody !== undefined && !custody.ok) return refuse(`adjudication:${custody.reason}`);
-  const event = {
-    ...handled.event,
-    payload: {
-      ...handled.event.payload,
-      record: opened.value.ledger[adjudicationId],
-      ...(custody === undefined
-        ? { escrowFunding: [{ partyId: funderId, amount: terms.escrowAmount }] }
-        : {}),
-    },
-  } as unknown as WorldEvent;
-  // Both parties consented to these exact terms, so both are notified at the opening instant and
-  // the hearing window starts now.
-  const notified = notifyAdjudication(opened.value.ledger, {
-    adjudicationId,
-    by: context.actorId,
-    at: context.state.world.clock.now,
-  });
-  if (!notified.accepted) return refuse(`adjudication:${notified.reason}`);
-  const notice = handleAdjudicationNotifyCommand({
-    command: {
-      id: `${context.requestId}:notify`,
-      simulationId: context.manifest.simulationId,
-      issuedAt: context.state.world.clock.now,
-      actorId: context.actorId,
-      nextSequence: nextSequence(context) + 1,
-      adjudicationId,
-    },
-    ledger: opened.value.ledger,
-  });
-  if (notice.status !== 'accepted') return refuse(`adjudication:${notice.reason}`);
-  const noticeEvent = {
-    ...notice.event,
-    payload: { ...notice.event.payload, record: notified.value.ledger[adjudicationId] },
-  } as unknown as WorldEvent;
-  return commit(
-    'feature.adjudication-open',
-    {
-      worldEvents: sequenced(context, [...(custody?.ok ? custody.events : []), event, noticeEvent]),
-    },
-    { adjudicationId, termsId },
-  );
-}
-
-function adjudicationDefend(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['adjudicationId'])) return refuse('adjudication:payload');
-  const ledger = adjudicationLedgerOf(context);
-  const clause = context.definition.w2b?.adjudication as EscrowAdjudicatorTerms;
-  const at = context.state.world.clock.now;
-  const next = defendAdjudication(ledger, {
-    adjudicationId: p['adjudicationId'],
-    by: context.actorId,
-    at,
-    hearingWindowMs: clause.minimumHearingWindowMs,
-  });
-  if (!next.accepted) return refuse(`adjudication:${next.reason}`);
-  const handled = handleAdjudicationDefendCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      issuedAt: at,
-      actorId: context.actorId,
-      nextSequence: nextSequence(context),
-      adjudicationId: p['adjudicationId'],
-    },
-    ledger,
-    hearingWindowMs: clause.minimumHearingWindowMs,
-  });
-  if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
-  const event = {
-    ...handled.event,
-    payload: { ...handled.event.payload, record: next.value.ledger[p['adjudicationId']] },
-  } as unknown as WorldEvent;
-  return worldCommit(context, 'feature.adjudication-defend', [event], {
-    adjudicationId: p['adjudicationId'],
-  });
-}
-
-function adjudicationDecide(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['adjudicationId'])) return refuse('adjudication:payload');
-  const ledger = adjudicationLedgerOf(context);
-  const record = ledger[p['adjudicationId']];
-  if (record === undefined) return refuse('adjudication:unknown');
-  if (record.adjudicatorId !== context.actorId) return refuse('adjudication:not-adjudicator');
-  const allocation = p['allocation'];
-  if (
-    !Array.isArray(allocation) ||
-    !allocation.every(
-      (line) =>
-        line !== null &&
-        typeof line === 'object' &&
-        isName((line as Record<string, unknown>)['partyId']) &&
-        isAmount((line as Record<string, unknown>)['amount']),
-    )
-  )
-    return refuse('adjudication:allocation');
-  const at = context.state.world.clock.now;
-  const clause = context.definition.w2b?.adjudication as EscrowAdjudicatorTerms;
-  const hearingWindowMs = clause.minimumHearingWindowMs;
-  const decision: AdjudicationDecision = {
-    version: ESCROW_ADJUDICATOR_VERSION,
-    adjudicationId: p['adjudicationId'],
-    termsId: record.termsId,
-    status: 'decided',
-    allocation: (allocation as { partyId: string; amount: number }[]).map((line) => ({
-      partyId: line.partyId,
-      amount: line.amount,
-    })),
-    fee: isAmount(p['fee']) ? p['fee'] : 0,
-    decidedAt: at,
-  };
-  const next = decideAdjudication(ledger, {
-    adjudicationId: p['adjudicationId'],
-    decision,
-    hearingWindowMs,
-    at,
-  });
-  if (!next.accepted) return refuse(`adjudication:${next.reason}`);
-  const handled = handleAdjudicationDecideCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      issuedAt: at,
-      actorId: context.actorId,
-      nextSequence: nextSequence(context),
-      adjudicationId: p['adjudicationId'],
-    },
-    ledger,
-    decision,
-    hearingWindowMs,
-  });
-  if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
-  const event = {
-    ...handled.event,
-    payload: { ...handled.event.payload, record: next.value.ledger[p['adjudicationId']] },
-  } as unknown as WorldEvent;
-  return worldCommit(context, 'feature.adjudication-decide', [event], {
-    adjudicationId: p['adjudicationId'],
-  });
-}
-
-function adjudicationEnforce(context: FeatureOperationContext): FeatureOperationOutcome {
-  const p = context.payload;
-  if (!isName(p['adjudicationId'])) return refuse('adjudication:payload');
-  const ledger = adjudicationLedgerOf(context);
-  const record = ledger[p['adjudicationId']];
-  if (record === undefined) return refuse('adjudication:unknown');
-  if (!record.partyIds.includes(context.actorId) && record.adjudicatorId !== context.actorId)
-    return refuse('adjudication:not-a-participant');
-  if (isAdjudicationFrozen(record)) return refuse('adjudication:frozen');
-  const clause = context.definition.w2b?.adjudication as EscrowAdjudicatorTerms;
-  const at = context.state.world.clock.now;
-  const next = enforceAdjudication(ledger, {
-    adjudicationId: p['adjudicationId'],
-    appealWindowMs: clause.minimumAppealWindowMs,
-    at,
-  });
-  if (!next.accepted) return refuse(`adjudication:${next.reason}`);
-  const handled = handleAdjudicationEnforceCommand({
-    command: {
-      id: context.requestId,
-      simulationId: context.manifest.simulationId,
-      issuedAt: at,
-      actorId: context.actorId,
-      nextSequence: nextSequence(context),
-      adjudicationId: p['adjudicationId'],
-    },
-    ledger,
-    appealWindowMs: clause.minimumAppealWindowMs,
-  });
-  if (handled.status !== 'accepted') return refuse(`adjudication:${handled.reason}`);
-  const decision = next.value.ledger[p['adjudicationId']]?.decision ?? record.decision;
-  // W3 court custody: the settlement leaves the custody account in this same commit.
-  const settled =
-    adjudicationInCustody(context, p['adjudicationId']) && decision !== undefined
-      ? adjudicationCustodySettlement(context, {
-          adjudicationId: p['adjudicationId'],
-          decision,
-          adjudicatorId: record.adjudicatorId,
-        })
-      : undefined;
-  if (settled !== undefined && !settled.ok) return refuse(`adjudication:${settled.reason}`);
-  const event = {
-    ...handled.event,
-    payload: {
-      ...handled.event.payload,
-      record: next.value.ledger[p['adjudicationId']],
-      ...(settled === undefined ? {} : { settledByCustody: true }),
-    },
-  } as unknown as WorldEvent;
-  return worldCommit(
-    context,
-    'feature.adjudication-enforce',
-    [...(settled?.ok ? settled.events : []), event],
-    { adjudicationId: p['adjudicationId'] },
-  );
-}
-
 // --- commons ---------------------------------------------------------------------------------
 
 function commonsBinding(context: FeatureOperationContext, parcelId: unknown) {
@@ -762,7 +440,7 @@ function commonsLicense(context: FeatureOperationContext): FeatureOperationOutco
       holderId: context.actorId,
       quota,
       // No money moves for a licence in this definition: the fee is zero and the deposit is the
-      // agreed figure a later adjudication may reference, not a held balance.
+      // agreed figure a later case may reference, not a held balance.
       fee: 0,
       deposit: terms.defaultDeposit,
       adjudicationTermsId: 'none',
@@ -1583,10 +1261,6 @@ const OPERATIONS: Readonly<
   'attestation.issue': attestationIssue,
   'attestation.reply': attestationReply,
   'attestation.revoke': attestationRevoke,
-  'adjudication.open': adjudicationOpen,
-  'adjudication.defend': adjudicationDefend,
-  'adjudication.decide': adjudicationDecide,
-  'adjudication.enforce': adjudicationEnforce,
   'commons.license': commonsLicense,
   'commons.harvest': commonsHarvest,
   'commons.survey': commonsSurvey,

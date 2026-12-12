@@ -15,7 +15,7 @@ export const COURT_CUSTODY_VERSION = 'court-custody-v1' as const;
 export type CourtCustodyVersion = typeof COURT_CUSTODY_VERSION;
 
 /** What a custody account is opened for. */
-export const CUSTODY_SUBJECT_KINDS = ['case', 'procedure', 'adjudication'] as const;
+export const CUSTODY_SUBJECT_KINDS = ['case', 'procedure'] as const;
 export type CustodySubjectKind = (typeof CUSTODY_SUBJECT_KINDS)[number];
 
 /** The states a judicial auction listing moves through. */

@@ -242,7 +242,7 @@ function sectionFor(
       };
     }
     case 'institutions': {
-      const optional = ['escrow-adjudicator-v1', 'attestations-v1', 'scoped-visibility-v1'].filter(
+      const optional = ['attestations-v1', 'scoped-visibility-v1'].filter(
         (key) => !enabled.has(key),
       );
       return {
@@ -251,7 +251,6 @@ function sectionFor(
         ...(optional.length === 0 ? {} : { note: `feature-off:${optional.join(',')}` }),
         figures: {
           charters: count(facts, 'charter'),
-          adjudications: count(facts, 'adjudication'),
           attestations: count(facts, 'attestation'),
           'metered-access': count(facts, 'metered-access'),
           publications: count(facts, 'statistics-publication'),

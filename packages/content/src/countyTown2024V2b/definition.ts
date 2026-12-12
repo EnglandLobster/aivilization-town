@@ -3,7 +3,7 @@
  *
  * It is `county-town-2024-v2` for the same size and seed (same opening, firms, contracts, leases,
  * W1/W2a clauses, the deep outside-market pools and public posts of the W2a soak fixes) plus:
- * - the world-side W2b clauses (statistics, hazard, loss, insurance, adjudication, research,
+ * - the world-side W2b clauses (statistics, hazard, loss, insurance, research,
  *   mastery, transfer, regenerating stock with its natural-stock binding, metered access);
  * - the information-side and read-side clauses as data (`w2b.information`), including the
  *   contact book with the ~8% newcomer cohort marked and the opening relations everyone else has;
@@ -24,7 +24,6 @@ import {
   type CountyV2Size,
   type CountyV2Opening,
 } from '../countyTown2024V2';
-import { ESCROW_ADJUDICATOR_CLAUSE } from './clauses/adjudication';
 import { ATTESTATIONS_CLAUSE } from './clauses/attestations';
 import { CONDITION_SOURCES_CLAUSE } from './clauses/conditionSources';
 import { CONTACT_BOOK_CLAUSE } from './clauses/contactBook';
@@ -179,7 +178,6 @@ function w2bPart(
         ),
       ),
     },
-    adjudication: ESCROW_ADJUDICATOR_CLAUSE,
     researchTrials: RESEARCH_TRIALS_CLAUSE,
     craftMastery: CRAFT_MASTERY_CLAUSE,
     knowledgeTransfer: KNOWLEDGE_TRANSFER_CLAUSE,

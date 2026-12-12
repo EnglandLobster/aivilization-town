@@ -9,7 +9,6 @@ export * from './clauses/societyReport';
 export * from './clauses/hazard';
 export * from './clauses/loss';
 export * from './clauses/insurance';
-export * from './clauses/adjudication';
 export * from './clauses/attestations';
 export * from './clauses/conditionSources';
 export * from './clauses/visibility';

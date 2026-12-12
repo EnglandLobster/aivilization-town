@@ -167,14 +167,13 @@ export const W2A_FEATURE_REGISTRY = [
   }),
 ] as const satisfies readonly FeatureRegistration[];
 
-/** The 19 W2b keys: 9 in W2b-1 and 10 in W2b-2 (RFC W2b §5). */
+/** The W2b keys (RFC W2b §5; the escrow adjudicator went into cases at gen2). */
 export const W2B_FEATURE_KEYS = [
   'public-statistics-v1',
   'society-report-v1',
   'hazard-physics-v1',
   'loss-facts-v1',
   'outside-insurance-v1',
-  'escrow-adjudicator-v1',
   'attestations-v1',
   'condition-sources-v2',
   'scoped-visibility-v1',
@@ -227,7 +226,6 @@ export const W2B_FEATURE_REGISTRY = [
     catalogFragment: 'outsideInsurance',
     dependsOn: ['loss-facts-v1'],
   }),
-  w2b('escrow-adjudicator-v1', 'w2b.adjudication', { catalogFragment: 'escrowAdjudicator' }),
   w2b('attestations-v1', 'w2b.attestations', { catalogFragment: 'attestations' }),
   // `resident-program-conditions-v1` is a W0 base policy, not a registry key, so this row depends
   // on no registry key; the founding check still requires the base policy to be present.
@@ -255,7 +253,7 @@ export const W2B_FEATURE_REGISTRY = [
   }),
   w2b('metered-access-v1', 'w2b.meteredAccess', {
     catalogFragment: 'meteredAccess',
-    dependsOn: ['regenerating-stock-v1', 'escrow-adjudicator-v1'],
+    dependsOn: ['regenerating-stock-v1'],
   }),
   w2b('contact-book-v1', 'w2b.contacts', { catalogFragment: 'contactBook' }),
   w2b('introductions-v1', 'w2b.introductions', {
@@ -272,7 +270,6 @@ export const W3_FEATURE_KEYS = [
   'court-custody-v1',
   'insolvency-procedure-v1',
   'transferable-claims-v1',
-  'restrictive-covenants-v1',
   'constitution-grammar-v1',
   'public-debt-v1',
   'composite-invention-v1',
@@ -321,10 +318,6 @@ const W3_FEATURE_REGISTRY = [
     skillPages: ['credit'],
   }),
   w3('transferable-claims-v1', 'w3.claims', { catalogFragment: 'transferableClaims' }),
-  w3('restrictive-covenants-v1', 'w3.covenants', {
-    catalogFragment: 'restrictiveCovenants',
-    dependsOn: ['escrow-adjudicator-v1'],
-  }),
   w3('constitution-grammar-v1', 'w3.constitution', {
     catalogFragment: 'constitutionGrammar',
     dependsOn: ['charter-kernel-v1'],

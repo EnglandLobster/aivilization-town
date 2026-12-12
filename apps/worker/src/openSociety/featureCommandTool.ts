@@ -172,7 +172,7 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'attestation.issue',
     'attestations-v1',
     'Sign a statement about someone; a negative one must cite a committed fact.',
-    '{"subjectId": text, "polarity": "positive"|"negative"|"neutral", "text"?: text, "factRefs"?: [text], "adjudicationIds"?: [text]}',
+    '{"subjectId": text, "polarity": "positive"|"negative"|"neutral", "text"?: text, "factRefs"?: [text], "caseIds"?: [text]}',
   ),
   w2bOperation(
     'attestation.reply',
@@ -185,30 +185,6 @@ export const FEATURE_OPERATIONS: readonly FeatureOperation[] = [
     'attestations-v1',
     'Revoke a statement you signed; the revocation is permanent.',
     '{"attestationId": text}',
-  ),
-  w2bOperation(
-    'adjudication.open',
-    'escrow-adjudicator-v1',
-    'Agree a private adjudicator and fund an escrow; both parties call with the same terms.',
-    '{"counterpartyId": text, "adjudicatorId": text, "escrowAmount": number, "fee": number, "consentCap": number, "funderId"?: text}',
-  ),
-  w2bOperation(
-    'adjudication.defend',
-    'escrow-adjudicator-v1',
-    'As a party, state your defence inside the hearing window.',
-    '{"adjudicationId": text}',
-  ),
-  w2bOperation(
-    'adjudication.decide',
-    'escrow-adjudicator-v1',
-    'As the adjudicator, allocate the escrow between the parties after the hearing window.',
-    '{"adjudicationId": text, "allocation": [{"partyId": text, "amount": number}], "fee"?: number}',
-  ),
-  w2bOperation(
-    'adjudication.enforce',
-    'escrow-adjudicator-v1',
-    'Pay out a decided escrow after the appeal window.',
-    '{"adjudicationId": text}',
   ),
   w2bOperation(
     'commons.license',

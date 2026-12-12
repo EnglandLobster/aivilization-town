@@ -2,7 +2,7 @@
  * `condition-sources-v2`: a condition may cite facts and nothing else (RFC W2b §4 D10).
  *
  * v1 stays exactly as it is. v2 widens the closed source set with committed facts, attestations,
- * adjudications and published statistics, and narrows registry/signature sources to the party's or
+ * cases and published statistics, and narrows registry/signature sources to the party's or
  * author's own record. The set has no rating, mean, vital sign, observer metric or code-made score.
  *
  * Types, version constants and structural validators only.
@@ -19,7 +19,7 @@ export const CONDITION_SOURCE_KINDS_V2 = [
   'resolution',
   'committed-fact',
   'attestation',
-  'adjudication',
+  'case',
   'statistics',
   'own-registry',
   'own-signature',
@@ -29,7 +29,7 @@ export type ConditionSourceKindV2 = (typeof CONDITION_SOURCE_KINDS_V2)[number];
 export type ConditionSourceV2 = {
   readonly version: typeof CONDITION_SOURCES_V2_VERSION;
   readonly kind: ConditionSourceKindV2;
-  /** A fact, attestation, adjudication or release id the source resolves. */
+  /** A fact, attestation, case or release id the source resolves. */
   readonly refId?: string;
   /** A statistics series or cell id; suppressed cells never satisfy a condition. */
   readonly seriesId?: string;

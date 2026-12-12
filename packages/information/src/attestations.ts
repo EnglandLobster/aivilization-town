@@ -2,7 +2,7 @@
  * `attestations-v1`: a signed statement is a signal, never a score (RFC W2b §4 D9).
  *
  * An issuer signs a statement about a subject with one polarity. A negative statement must cite at
- * least one resolvable fact or adjudication id; without one it is rejected. An issuer may revoke
+ * least one resolvable fact or case id; without one it is rejected. An issuer may revoke
  * (the original stays, marked revoked) and a subject may reply. A query returns statements by
  * issuer or subject, ordered by time, with no count, total, rank or derived score.
  *
@@ -21,9 +21,9 @@ export type Attestation = {
   readonly issuerId: string;
   readonly subjectId: string;
   readonly polarity: AttestationPolarity;
-  /** Resolvable committed-fact ids; a negative statement needs at least one of these or an adjudication. */
+  /** Resolvable committed-fact ids; a negative statement needs at least one of these or a case. */
   readonly factRefs: readonly string[];
-  readonly adjudicationIds: readonly string[];
+  readonly caseIds: readonly string[];
   readonly issuedAt: number;
   readonly revokedAt?: number;
   readonly replyTo?: string;
@@ -70,10 +70,10 @@ export function assertAttestation(attestation: Attestation): void {
     if (!isName(value)) throw new Error(`invalid-attestation:${field}`);
   if (!(ATTESTATION_POLARITIES as readonly string[]).includes(attestation.polarity))
     throw new Error('invalid-attestation:polarity');
-  if (!isNameList(attestation.factRefs) || !isNameList(attestation.adjudicationIds))
+  if (!isNameList(attestation.factRefs) || !isNameList(attestation.caseIds))
     throw new Error('invalid-attestation:references');
   if (attestation.polarity === 'negative') {
-    const refs = attestation.factRefs.length + attestation.adjudicationIds.length;
+    const refs = attestation.factRefs.length + attestation.caseIds.length;
     if (refs === 0) throw new Error('invalid-attestation:negative-without-fact');
   }
   if (!isTime(attestation.issuedAt)) throw new Error('invalid-attestation:issued-at');

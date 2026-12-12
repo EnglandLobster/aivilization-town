@@ -24,7 +24,6 @@ export function enabledW3FeaturesOfDefinition(
   if (w3.custody !== undefined) on.add('court-custody-v1');
   if (w3.insolvency !== undefined) on.add('insolvency-procedure-v1');
   if (w3.claims !== undefined) on.add('transferable-claims-v1');
-  if (w3.covenants !== undefined) on.add('restrictive-covenants-v1');
   if (w3.constitution !== undefined) on.add('constitution-grammar-v1');
   if (w3.publicDebt !== undefined) on.add('public-debt-v1');
   if (w3.composite !== undefined) on.add('composite-invention-v1');

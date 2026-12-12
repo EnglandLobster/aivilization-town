@@ -170,10 +170,12 @@ describe('w2bCountyFixture', () => {
       );
     });
 
-    test('carries all 19 W2b clause markers exactly once', () => {
-      expect(fixture().clauses).toHaveLength(19);
+    test('carries every W2b clause marker exactly once', () => {
+      expect(fixture().clauses).toHaveLength(W2B_FEATURE_KEYS.length);
       expect(fixture().clauses.map((clause) => clause.key)).toEqual([...W2B_FEATURE_KEYS]);
-      expect(new Set(fixture().clauses.map((clause) => clause.key)).size).toBe(19);
+      expect(new Set(fixture().clauses.map((clause) => clause.key)).size).toBe(
+        W2B_FEATURE_KEYS.length,
+      );
     });
 
     test('covers every RFC §7 W2b script beat exactly once', () => {
@@ -189,8 +191,6 @@ describe('w2bCountyFixture', () => {
         'attestation-negative-rejected',
         'attestation-revoked-and-replied',
         'member-scope-notice',
-        'adjudication-enforced',
-        'adjudication-court-takeover',
         'condition-cites-statistics-and-attestation',
         'research-trial-and-registration',
         'duplicate-registration-rejected',
@@ -240,10 +240,11 @@ describe('w3CountyFixture', () => {
       expect(fixture().base.digest).toBe(canonicalJsonDigest(base));
     });
 
-    test('carries all 20 W3 clause markers exactly once', () => {
-      expect(fixture().clauses).toHaveLength(20);
+    test('carries every W3 clause marker exactly once', () => {
+      const n = W3_FEATURE_KEYS.length;
+      expect(fixture().clauses).toHaveLength(n);
       expect(fixture().clauses.map((clause) => clause.key)).toEqual([...W3_FEATURE_KEYS]);
-      expect(new Set(fixture().clauses.map((clause) => clause.key)).size).toBe(20);
+      expect(new Set(fixture().clauses.map((clause) => clause.key)).size).toBe(n);
     });
 
     test('splits the 24 people 8/8/8 across the three functional districts', () => {
@@ -259,9 +260,10 @@ describe('w3CountyFixture', () => {
     });
 
     test('covers every W3 key with one scenario beat', () => {
-      expect(fixture().scenario).toHaveLength(20);
+      const n = W3_FEATURE_KEYS.length;
+      expect(fixture().scenario).toHaveLength(n);
       expect(fixture().scenario.map((beat) => beat.feature)).toEqual([...W3_FEATURE_KEYS]);
-      expect(new Set(fixture().scenario.map((beat) => beat.beat)).size).toBe(20);
+      expect(new Set(fixture().scenario.map((beat) => beat.beat)).size).toBe(n);
     });
 
     test('the committed fixture file is exactly what the generator writes', () => {

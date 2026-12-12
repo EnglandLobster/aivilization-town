@@ -550,7 +550,7 @@ describe('W2b golden-town v3 end-to-end script', () => {
 
   test('every block-3 feature stays default-off and the off state carries no W2b slice', () => {
     const rows = FEATURE_REGISTRY.filter((row) => W2B_FEATURE_KEYS.includes(row.key as never));
-    expect(rows).toHaveLength(19);
+    expect(rows).toHaveLength(W2B_FEATURE_KEYS.length);
     for (const row of rows) expect(row.enabledByDefault).toBe(false);
     const world = baseWorld();
     expect(Object.keys(world).filter((key) => key.startsWith('w2b'))).toEqual([]);

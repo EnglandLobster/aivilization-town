@@ -37,7 +37,6 @@ export function enabledW2bFeaturesOfDefinition(
   if (w2b.hazard !== undefined) on.add('hazard-physics-v1');
   if (w2b.loss !== undefined) on.add('loss-facts-v1');
   if (w2b.insurance !== undefined) on.add('outside-insurance-v1');
-  if (w2b.adjudication !== undefined) on.add('escrow-adjudicator-v1');
   if (w2b.researchTrials !== undefined) on.add('research-trials-v1');
   if (w2b.craftMastery !== undefined) on.add('craft-mastery-v1');
   if (w2b.knowledgeTransfer !== undefined) on.add('knowledge-transfer-v1');

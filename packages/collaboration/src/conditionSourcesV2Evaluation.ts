@@ -1,7 +1,7 @@
 /**
  * `condition-sources-v2` evaluation (RFC W2b §4 D10).
  *
- * The closed source set cites committed facts, attestations, adjudications, published statistics
+ * The closed source set cites committed facts, attestations, cases, published statistics
  * and the party's or author's own registration. A statistics cell that is suppressed, unavailable
  * or missing never satisfies a condition. A registry or signature source owned by anyone else is
  * refused. There is no rating, mean, vital sign, observer metric or code-made score: a port that
@@ -23,14 +23,15 @@ export type ConditionV2 = {
   readonly value: ConditionScalar;
 };
 
-/** What a fact, attestation, adjudication, statistics cell or own record resolves to. */
+/** What a fact, attestation, case, statistics cell or own record resolves to. */
 export type ConditionV2Port = {
   /** `undefined` means the fact does not exist; a synthetic value is refused by the caller. */
   readonly resolveFact: (refId: string) => ConditionScalar | undefined;
   readonly resolveAttestation: (
     attestationId: string,
   ) => { readonly revoked: boolean; readonly polarity: string } | undefined;
-  readonly resolveAdjudication: (adjudicationId: string) => string | undefined;
+  /** An agreements-v1 case's status (`open`, `ruled`, `withdrawn`). */
+  readonly resolveCase: (caseId: string) => string | undefined;
   readonly readStatistics: (
     seriesId: string,
     cellId: string | undefined,
@@ -92,10 +93,10 @@ function readSource(
       if (attestation === undefined) return { accepted: true, value: undefined };
       return { accepted: true, value: attestation.revoked ? 'revoked' : attestation.polarity };
     }
-    case 'adjudication':
+    case 'case':
       return {
         accepted: true,
-        value: source.refId === undefined ? undefined : port.resolveAdjudication(source.refId),
+        value: source.refId === undefined ? undefined : port.resolveCase(source.refId),
       };
     case 'statistics': {
       if (source.seriesId === undefined)

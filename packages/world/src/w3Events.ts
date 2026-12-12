@@ -14,7 +14,6 @@ import type {
   CourtCustodyAccount,
   JudicialAuctionReading,
   JudicialAuctionTerms,
-  RestrictiveCovenant,
 } from '@aivilization/authority';
 import type {
   ClaimAssignment,
@@ -123,17 +122,6 @@ export type InsolvencyClosedPayload = {
 /** Assignable claims (D8). */
 export type ClaimAssignedPayload = {
   readonly assignment: ClaimAssignment;
-};
-
-/** Voluntary restrictions (D8). */
-export type CovenantRegisteredPayload = {
-  readonly covenant: RestrictiveCovenant;
-};
-export type CovenantBreachRecordedPayload = {
-  readonly covenantId: string;
-  readonly breachId: string;
-  readonly factRefs: readonly string[];
-  readonly at: number;
 };
 
 /** Constitution and higher law (D6). */
@@ -486,8 +474,6 @@ export const W3_EVENT_TYPES = [
   'InsolvencyDistributionRecorded',
   'InsolvencyClosed',
   'ClaimAssigned',
-  'CovenantRegistered',
-  'CovenantBreachRecorded',
   'ConstitutionAmended',
   'ConstitutionAmendmentRefused',
   'PublicDebtIssued',
@@ -558,8 +544,6 @@ export type W3EventPayloadByType = {
   readonly InsolvencyDistributionRecorded: InsolvencyDistributionRecordedPayload;
   readonly InsolvencyClosed: InsolvencyClosedPayload;
   readonly ClaimAssigned: ClaimAssignedPayload;
-  readonly CovenantRegistered: CovenantRegisteredPayload;
-  readonly CovenantBreachRecorded: CovenantBreachRecordedPayload;
   readonly ConstitutionAmended: ConstitutionAmendedPayload;
   readonly ConstitutionAmendmentRefused: ConstitutionAmendmentRefusedPayload;
   readonly PublicDebtIssued: PublicDebtIssuedPayload;

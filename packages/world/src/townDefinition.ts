@@ -115,7 +115,7 @@ export type TownDefinition = {
    */
   readonly w2b?: W2bTerms;
   /**
-   * The W3 clauses (Wave 0): custody, insolvency, assignable claims, covenants, the constitution and
+   * The W3 clauses (Wave 0): custody, insolvency, assignable claims, the constitution and
    * higher law, bounded public debt, the ledger, composite artifacts, patents, formats, permits,
    * land grants, property, mortgages, functional districts, transit, diffusion, carriage, migrant
    * labour, naturalization and subscriptions. Optional and absent from every earlier definition;
@@ -241,7 +241,6 @@ export function assertTownDefinition(definition: TownDefinition): void {
         w3.publicDebt !== undefined ||
         w3.insolvency !== undefined ||
         w3.claims !== undefined ||
-        w3.covenants !== undefined ||
         w3.custody !== undefined)
     )
       fail('w3:higher-law-required');

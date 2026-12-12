@@ -594,7 +594,7 @@ describe('translateV4', () => {
           issuerId: 'r-2',
           polarity: 'negative',
           factRefs: ['loss-1'],
-          adjudicationIds: [],
+          caseIds: [],
         };
       case 'AttestationRevoked':
         return { attestationId: 'a-1', by: 'r-2' };
@@ -680,7 +680,7 @@ describe('translateV4', () => {
 
   describe('observation-facts-v4 translation', () => {
     test('translates every frozen W2b event type without an untranslated count', () => {
-      expect(W2B_EVENT_TYPES).toHaveLength(34);
+      expect(W2B_EVENT_TYPES).toHaveLength(28);
       for (const type of W2B_EVENT_TYPES) {
         const result = translateW2bEvent({
           type,

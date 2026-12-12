@@ -3,7 +3,7 @@
  *
  * The v1–v4 readers stay exactly as they are. This contract adds one fact family for each W3
  * mechanism that becomes a committed fact (custody and judicial auctions, insolvency, assignments,
- * covenants, the constitution, public debt, ledger entries, composite artifacts, patents, formats,
+ * the constitution, public debt, ledger entries, composite artifacts, patents, formats,
  * permits, land grants, property, mortgages, districts, transit, diffusion, carriage, migrant
  * labour, naturalization and subscriptions). It also reclassifies the old v2b "leaves circulation"
  * fact pair as domestic custody on the read side, so the observer and BoP reconciliations close
@@ -43,7 +43,6 @@ export const OBSERVATION_FACT_KINDS_V5 = [
   'judicial-auction',
   'insolvency',
   'claim-assignment',
-  'covenant',
   'constitution',
   'public-debt',
   'ledger-entry',

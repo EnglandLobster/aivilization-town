@@ -16,7 +16,6 @@ import type { FunctionalDistrictFunction, W3Terms } from '@aivilization/world';
 import { deepFreeze } from '../../deepFreeze';
 import {
   COUNTY_V3_CLAIMS,
-  COUNTY_V3_COVENANTS,
   COUNTY_V3_CUSTODY,
   COUNTY_V3_ENTERPRISE_LEDGER,
   COUNTY_V3_HIGHER_LAW,
@@ -132,7 +131,6 @@ export function metroV4W3Clause(
     custody: COUNTY_V3_CUSTODY,
     insolvency: COUNTY_V3_INSOLVENCY,
     claims: COUNTY_V3_CLAIMS,
-    covenants: COUNTY_V3_COVENANTS,
     constitution: {
       version: 'constitution-grammar-v1',
       minimumNoticeDays: 7,

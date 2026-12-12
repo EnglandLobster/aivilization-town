@@ -11,9 +11,6 @@
  * decides again (AGENTS.md §4). The additive fields are declared here, next to the state they fill.
  */
 import type {
-  CovenantAward,
-  CovenantBreach,
-  CovenantRegister,
   CustodyAllocationLine,
   CustodyLedger,
   GrantSuspension,
@@ -44,8 +41,6 @@ import type {
   ClaimAssignedPayload,
   ConstitutionAmendedPayload,
   ConstitutionAmendmentRefusedPayload,
-  CovenantBreachRecordedPayload,
-  CovenantRegisteredPayload,
   CustodyMovedPayload,
   CustodyOpenedPayload,
   InsolvencyAcceptedPayload,
@@ -88,7 +83,6 @@ export type W3InstitutionState = {
   readonly insolvency?: InsolvencyCases;
   readonly suspensions?: Readonly<Record<string, W3SuspensionState>>;
   readonly claims?: ClaimRegister;
-  readonly covenants?: CovenantRegister;
   readonly constitution?: ConstitutionState;
   readonly publicDebt?: PublicDebtLedger;
   readonly ledgers?: Readonly<Record<string, EnterpriseLedger>>;
@@ -133,8 +127,6 @@ export type CustodyMovedFact = CustodyMovedPayload & {
   readonly allocation?: readonly CustodyAllocationLine[];
   /** The account closes after this movement. */
   readonly closes?: true;
-  /** A covenant award paid into custody (deposit) or out of it (withdrawal). */
-  readonly covenantAward?: CovenantAward & { readonly covenantId: string };
 };
 export type AuctionListedFact = JudicialAuctionListedPayload & {
   readonly reading: JudicialAuctionReading;
@@ -178,15 +170,6 @@ export type InsolvencyClosedFact = InsolvencyClosedPayload & {
 export type ClaimAssignedFact = ClaimAssignedPayload & {
   readonly entry: ClaimRegisterEntry;
   readonly transaction?: AccountingTransaction;
-};
-export type CovenantRegisteredFact = CovenantRegisteredPayload & {
-  readonly adjudicatorId: string;
-  readonly damagesCap: number;
-  readonly consideration: number;
-  readonly transaction?: AccountingTransaction;
-};
-export type CovenantBreachFact = CovenantBreachRecordedPayload & {
-  readonly breach: CovenantBreach;
 };
 export type ConstitutionAmendedFact = ConstitutionAmendedPayload & {
   /** The opening constitution, carried by the town's first constitution fact only. */

@@ -1,14 +1,13 @@
 /**
  * W3 block Ⅰ's observation translator (`observation-facts-v5`, read side only).
  *
- * Custody, judicial auctions, insolvency, assignments, covenants, the constitution, public debt and
+ * Custody, judicial auctions, insolvency, assignments, the constitution, public debt and
  * spending, and ledger entries become neutral facts: who, what changed, how much. The translator
  * copies committed fields; it never evaluates a rule and never flows back into resident context.
  * It also reclassifies a v2b town's "escrow leaves circulation / returns at enforcement" pair as
  * domestic custody, so the observer's money reconciliation closes inside the window without the
  * write side being rewritten. The translator is split by block so the blocks never edit one file.
  */
-import { reclassifyV2bEscrowPairs, type V2bEscrowFact } from '@aivilization/economy';
 import type { ObservationW3Fact } from '@aivilization/observability';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -48,8 +47,6 @@ const W3_INSTITUTION_OBSERVED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'InsolvencyDistributionRecorded',
   'InsolvencyClosed',
   'ClaimAssigned',
-  'CovenantRegistered',
-  'CovenantBreachRecorded',
   'ConstitutionAmended',
   'ConstitutionAmendmentRefused',
   'PublicDebtIssued',
@@ -238,25 +235,6 @@ export function translateW3InstitutionFact(input: W3TranslateInput): W3Translate
       });
       break;
     }
-    case 'CovenantRegistered': {
-      const covenant = rec(p['covenant']);
-      push({
-        kind: 'covenant',
-        entityId: str(covenant['covenantId']),
-        change: 'registered',
-        status: str(covenant['kind']),
-        amount: num(p['consideration']),
-      });
-      break;
-    }
-    case 'CovenantBreachRecorded':
-      push({
-        kind: 'covenant',
-        entityId: str(p['covenantId']),
-        residentId: str(rec(p['breach'])['recordedBy']),
-        change: 'breach-recorded',
-      });
-      break;
     case 'ConstitutionAmended': {
       const measure = rec(p['measure']);
       push({
@@ -352,64 +330,3 @@ export function translateW3InstitutionFact(input: W3TranslateInput): W3Translate
   return { recognized: true, facts };
 }
 
-/**
- * The v2b escrow pair as domestic custody, on the read side only: one custody fact per funded
- * adjudication (and its return when enforced), flagged as a reclassification. `events` are the
- * committed v2b adjudication facts in commit order.
- */
-export function reclassifyV2bEscrow(
-  events: readonly {
-    readonly type: string;
-    readonly payload: Payload;
-    readonly eventIndex: number;
-    readonly id: string;
-  }[],
-): readonly W3FactInput[] {
-  const pairs: V2bEscrowFact[] = [];
-  const indexOf = new Map<string, number>();
-  for (const event of events) {
-    const adjudicationId = str(event.payload['adjudicationId']);
-    if (adjudicationId === undefined) continue;
-    if (event.type === 'AdjudicationOpened' && Array.isArray(event.payload['escrowFunding'])) {
-      const amount = (event.payload['escrowFunding'] as Payload[]).reduce(
-        (sum, line) => sum + (num(line['amount']) ?? 0),
-        0,
-      );
-      if (amount > 0) {
-        pairs.push({ kind: 'funded', factId: event.id, adjudicationId, amount });
-        indexOf.set(event.id, event.eventIndex);
-      }
-    } else if (
-      event.type === 'AdjudicationEnforced' &&
-      event.payload['settledByCustody'] !== true
-    ) {
-      pairs.push({ kind: 'returned', factId: event.id, adjudicationId, amount: 0 });
-      indexOf.set(event.id, event.eventIndex);
-    }
-  }
-  return reclassifyV2bEscrowPairs(pairs).flatMap((entry) => {
-    const base = {
-      kind: 'custody' as const,
-      entityId: entry.custodyId,
-      amount: entry.amount,
-      readSideReclassification: true as const,
-    };
-    const opened: W3FactInput = {
-      ...base,
-      change: 'deposited',
-      origin: {
-        eventIndex: indexOf.get(entry.outOfCirculationFactId)!,
-        eventType: 'AdjudicationOpened',
-      },
-    };
-    if (entry.returnFactId === undefined) return [opened];
-    return [
-      opened,
-      {
-        ...base,
-        change: 'withdrawn',
-        origin: { eventIndex: indexOf.get(entry.returnFactId)!, eventType: 'AdjudicationEnforced' },
-      },
-    ];
-  });
-}

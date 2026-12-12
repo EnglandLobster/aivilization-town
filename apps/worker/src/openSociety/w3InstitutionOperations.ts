@@ -1,6 +1,6 @@
 /**
  * W3 block Ⅰ's `feature.invoke` operations: custody and judicial auctions, insolvency, assignable
- * claims, covenants, the constitution, public debt and spending, and the enterprise ledger.
+ * claims, the constitution, public debt and spending, and the enterprise ledger.
  *
  * The table is split from the other two blocks so they never edit one file. No direct function and
  * no tool is added: every act is an operation of `feature.invoke` / `town feature`, listed only in a
@@ -14,11 +14,6 @@ import {
   auctionBuy,
   claimAssign,
   claimRead,
-  covenantBreach,
-  covenantEnforce,
-  covenantRead,
-  covenantRegister,
-  covenantRelief,
   custodyRead,
   custodyRelease,
   ledgerPost,
@@ -87,11 +82,6 @@ const OPERATIONS: Readonly<
   'insolvency.read': insolvencyRead,
   'claim.assign': claimAssign,
   'claim.read': claimRead,
-  'covenant.register': covenantRegister,
-  'covenant.breach': covenantBreach,
-  'covenant.relief': covenantRelief,
-  'covenant.enforce': covenantEnforce,
-  'covenant.read': covenantRead,
   'constitution.propose': constitutionPropose,
   'constitution.vote': constitutionVote,
   'constitution.decide': constitutionDecide,

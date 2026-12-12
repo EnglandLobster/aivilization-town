@@ -7,24 +7,9 @@
  * digest are unchanged; an enabled town persists it like any other projection slice and a replay
  * rebuilds it from the same committed events.
  */
-import type {
-  AdjudicationDecision,
-  AdjudicationLedger,
-  AdjudicationStatus,
-} from '@aivilization/authority';
 import type { NaturalStockLedger, MeteredAccessLedger } from '@aivilization/premises';
 import type { NaturalStockSurvey } from '@aivilization/economy';
 import type { WorldProjection } from './projection';
-
-export type W2bAdjudicationState = {
-  readonly termsId: string;
-  readonly adjudicatorId?: string;
-  readonly status: AdjudicationStatus;
-  readonly courtCaseId?: string;
-  readonly frozen: boolean;
-  readonly enforced: boolean;
-  readonly decision?: AdjudicationDecision;
-};
 
 export type W2bCommonsState = {
   readonly stock: NaturalStockLedger;
@@ -35,9 +20,6 @@ export type W2bCommonsState = {
 };
 
 export type W2bProjectionState = {
-  readonly adjudications?: Readonly<Record<string, W2bAdjudicationState>>;
-  /** The full procedure records carried by the facts (additive), for the next decision. */
-  readonly adjudicationLedger?: AdjudicationLedger;
   readonly commons?: W2bCommonsState;
 };
 

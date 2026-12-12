@@ -104,18 +104,6 @@ const beats: readonly Omit<W2bScenarioBeat, 'at'>[] = [
     trace: { scope: 'member-scope' },
   },
   {
-    beat: 'adjudication-enforced',
-    feature: 'escrow-adjudicator-v1',
-    summary: '私人裁决在上限内分配托管并执行，分配和等于托管额。',
-    trace: { withinCap: true, appealWindowOpen: false },
-  },
-  {
-    beat: 'adjudication-court-takeover',
-    feature: 'escrow-adjudicator-v1',
-    summary: '上诉窗内公共法院受理并冻结托管，判决覆盖私人裁决。',
-    trace: { status: 'superseded', frozen: true },
-  },
-  {
     beat: 'condition-cites-statistics-and-attestation',
     feature: 'condition-sources-v2',
     summary: '一个条件同时引用已发布统计的一格与一份未撤销证明。',

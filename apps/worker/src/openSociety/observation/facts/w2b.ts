@@ -88,15 +88,6 @@ const empty = (recognized: boolean): W2bTranslateResult => ({ recognized, facts:
 
 const one = (fact: W2bFactInput): W2bTranslateResult => ({ recognized: true, facts: [fact] });
 
-const ADJUDICATION_CHANGES: Readonly<Record<string, string>> = {
-  AdjudicationOpened: 'opened',
-  AdjudicationNotified: 'notified',
-  AdjudicationDecided: 'decided',
-  AdjudicationAppealed: 'appealed',
-  AdjudicationEnforced: 'enforced',
-  AdjudicationSuperseded: 'superseded',
-};
-
 export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult {
   const { payload, type } = input;
   const origin = { eventIndex: input.eventIndex, eventType: type };
@@ -208,30 +199,6 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
         }),
       );
     }
-    case 'AdjudicationOpened':
-    case 'AdjudicationNotified':
-    case 'AdjudicationDecided':
-    case 'AdjudicationAppealed':
-    case 'AdjudicationEnforced':
-    case 'AdjudicationSuperseded': {
-      const adjudicationId = str(payload.adjudicationId);
-      if (adjudicationId === undefined) return missing(true);
-      const decision = record(payload.decision);
-      const allocation = array(decision?.allocation);
-      const amount = allocation.reduce<number>(
-        (sum, entry) => sum + (num(record(entry)?.amount) ?? 0),
-        0,
-      );
-      return one(
-        emit({
-          kind: 'adjudication',
-          subjectId: adjudicationId,
-          change: ADJUDICATION_CHANGES[type] ?? 'changed',
-          ...optionalField('status', payload.status),
-          ...(decision === undefined ? {} : { amount, quantity: allocation.length }),
-        }),
-      );
-    }
     case 'AttestationIssued': {
       const subjectId = str(payload.subjectId);
       const issuerId = str(payload.issuerId);
@@ -245,7 +212,7 @@ export function translateW2bEvent(input: W2bTranslateInput): W2bTranslateResult 
           residentId: issuerId,
           change: 'issued',
           status: polarity,
-          quantity: array(payload.factRefs).length + array(payload.adjudicationIds).length,
+          quantity: array(payload.factRefs).length + array(payload.caseIds).length,
         }),
       );
     }

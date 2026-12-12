@@ -3,8 +3,7 @@
  *
  * A format template is the second registrable artifact kind: a custom venue format, bundle and
  * prepaid-card templates, a price table and a name. A franchise agreement is a template licence
- * plus use of the name plus a fee and a royalty on committed sales, optionally with restrictive
- * covenants. A franchise outlet is opened by the franchisee's own subject; "加盟 X" is a public
+ * plus use of the name plus a fee and a royalty on committed sales. A franchise outlet is opened by the franchisee's own subject; "加盟 X" is a public
  * fact only while the agreement is valid. Direct chains need no new code.
  *
  * Wave 0 freezes the template and agreement shapes and structural validators only.
@@ -34,7 +33,6 @@ export type FranchiseAgreement = {
   readonly royaltyBps: number;
   readonly startsAt: number;
   readonly endsAt: number;
-  readonly covenantIds?: readonly string[];
 };
 
 /** A public "加盟 X" sign; it exists only while the agreement is valid. */
@@ -99,9 +97,4 @@ export function assertFranchiseAgreement(agreement: FranchiseAgreement): void {
   if (!isTime(agreement.startsAt) || !isTime(agreement.endsAt))
     throw new Error('invalid-franchise-agreement:time');
   if (agreement.endsAt <= agreement.startsAt) throw new Error('invalid-franchise-agreement:window');
-  if (
-    agreement.covenantIds !== undefined &&
-    (!isArrayOf<string>(agreement.covenantIds) || !agreement.covenantIds.every(isName))
-  )
-    throw new Error('invalid-franchise-agreement:covenants');
 }

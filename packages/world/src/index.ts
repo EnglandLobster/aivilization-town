@@ -180,10 +180,8 @@ export * from './handlers/presenceServiceV2';
 export * from './handlers/householdDurables';
 
 // W2b block 2: adjudication and commons handlers, real port bindings and the optional sidecar.
-export * from './handlers/adjudication';
 export * from './handlers/commons';
 export * from './w2bSidecar';
-export { applyW2bAdjudicationEvent } from './w2bAdjudicationApplier';
 export { applyW2bCommonsEvent } from './w2bCommonsApplier';
 
 // W3 Wave 0 contracts and the three block applier seams.
@@ -198,7 +196,6 @@ export * from './w3InstitutionPortBindings';
 export * from './handlers/custody';
 export * from './handlers/insolvency';
 export * from './handlers/claims';
-export * from './handlers/covenants';
 export * from './handlers/constitution';
 export * from './handlers/publicDebt';
 export { applyW3PropertyEvent } from './w3PropertyApplier';

@@ -38,7 +38,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
   {
     key: 'justice',
     plain: '司法：托管账户、司法拍卖、破产程序、限制性契约、私人仲裁',
-    members: ['custody.*', 'auction.*', 'insolvency.*', 'covenant.*', 'adjudication.*'],
+    members: ['custody.*', 'auction.*', 'insolvency.*'],
   },
   {
     key: 'enterprise',

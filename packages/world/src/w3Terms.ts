@@ -13,8 +13,6 @@
 import {
   assertCourtCustodyAccount,
   assertJudicialAuctionTerms,
-  assertRestrictiveCovenantTerms,
-  type RestrictiveCovenantTerms,
 } from '@aivilization/authority';
 import {
   assertClaimAssignment,
@@ -208,7 +206,6 @@ export type W3Terms = {
   readonly custody?: CourtCustodyTerms;
   readonly insolvency?: InsolvencyProcedureTerms;
   readonly claims?: TransferableClaimsTerms;
-  readonly covenants?: RestrictiveCovenantTerms;
   readonly constitution?: ConstitutionTerms;
   readonly publicDebt?: PublicDebtTerms;
   readonly higherLaw?: HigherLawTerms;
@@ -234,7 +231,6 @@ const W3_KEYS = [
   'custody',
   'insolvency',
   'claims',
-  'covenants',
   'constitution',
   'publicDebt',
   'higherLaw',
@@ -495,8 +491,6 @@ export function assertW3Terms(terms: W3Terms): void {
   if (terms.insolvency !== undefined)
     part('insolvency', () => assertInsolvencyProcedureTerms(terms.insolvency!));
   if (terms.claims !== undefined) part('claims', () => assertClaimsTerms(terms.claims!));
-  if (terms.covenants !== undefined)
-    part('covenants', () => assertRestrictiveCovenantTerms(terms.covenants!));
   if (terms.constitution !== undefined)
     part('constitution', () => assertConstitutionTerms(terms.constitution!));
   if (terms.publicDebt !== undefined)

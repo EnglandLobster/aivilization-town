@@ -71,7 +71,7 @@ import { partyOf, sectorOfId } from './parties';
 import { isW1ObservedType, translateW1Event, type W1FactInput } from './w1';
 import { isW2aObservedType, translateW2aEvent, type W2aFactInput } from './v3';
 import { isW2bObservedType, translateW2bEvent, type W2bFactInput } from './w2b';
-import { isW3ObservedType, reclassifyV2bEscrow, translateW3Fact, type W3FactInput } from './w3';
+import { isW3ObservedType, translateW3Fact, type W3FactInput } from './w3';
 import { isW4ObservedType, translateW4Fact, type W4FactInput } from './w4';
 import {
   isInterTownObservedType,
@@ -712,7 +712,6 @@ function translateJournal(
   const publicOccupations = publicOccupationNames(manifest);
   const lastStage = new Map<string, { stage: ObservationActivityStage; since: number }>();
   const localProduction = new Map<string, number>();
-  const escrowOpenings: TranslateContext['escrowOpenings'] = new Map();
 
   for (const commit of commits) {
     const commitTime = commitSimulationTime(commit);
@@ -748,7 +747,6 @@ function translateJournal(
       publicOccupations,
       lastStage,
       localProduction,
-      escrowOpenings,
     });
   }
 
@@ -984,16 +982,6 @@ type TranslateContext = {
   readonly publicOccupations: readonly string[];
   readonly lastStage: Map<string, { stage: ObservationActivityStage; since: number }>;
   readonly localProduction: Map<string, number>;
-  /** v5: the v2b escrow openings still waiting for their enforcement return, by adjudication. */
-  readonly escrowOpenings: Map<
-    string,
-    {
-      readonly type: string;
-      readonly payload: Record<string, unknown>;
-      readonly eventIndex: number;
-      readonly id: string;
-    }
-  >;
 };
 
 function translateCommit(context: TranslateContext): void {
@@ -1209,36 +1197,6 @@ function bankLoanFacts(type: string, payload: Record<string, unknown>): readonly
   ];
 }
 
-/**
- * The v2b escrow pair as domestic custody (v5 read side). A funding opening is remembered by its
- * adjudication; its enforcement return is emitted as the paired withdrawal. A custody town's
- * opening carries no out-of-circulation funding and its enforcement is settled by custody, so it
- * yields nothing here (its own custody facts already say it).
- */
-function reclassifyEscrow(
-  context: TranslateContext,
-  event: Record<string, unknown>,
-  index: number,
-  payload: Record<string, unknown>,
-): void {
-  const type = str(event.type) ?? '';
-  const adjudicationId = str(payload.adjudicationId);
-  if (adjudicationId === undefined) return;
-  const entry = { type, payload, eventIndex: index, id: str(event.id) ?? `${type}:${index}` };
-  if (type === 'AdjudicationOpened') {
-    const facts = reclassifyV2bEscrow([entry]);
-    if (facts.length > 0) context.escrowOpenings.set(adjudicationId, entry);
-    for (const fact of facts) context.writer.emit(fact);
-    return;
-  }
-  if (type !== 'AdjudicationEnforced') return;
-  const opening = context.escrowOpenings.get(adjudicationId);
-  if (opening === undefined) return;
-  const facts = reclassifyV2bEscrow([opening, entry]).filter((fact) => fact.change === 'withdrawn');
-  for (const fact of facts) context.writer.emit(fact);
-  context.escrowOpenings.delete(adjudicationId);
-}
-
 function translateWorldEvent(
   context: TranslateContext,
   event: Record<string, unknown>,
@@ -1290,7 +1248,6 @@ function translateWorldEvent(
     });
     for (const fact of translated.facts) writer.emit({ ...fact, origin });
     // v5 also reads a v2b escrow pair as domestic custody (read side only, W3 §4 D4).
-    if (readsW3(context.format)) reclassifyEscrow(context, event, index, payload);
     return translated.untranslated === true ? { untranslated: true } : {};
   }
   if (readsW3(context.format) && isW3ObservedType(type)) {

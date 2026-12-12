@@ -19,7 +19,6 @@ import type { MeteredAccessLicense, MeteredAccessMeasurement } from '@aivilizati
 import type { ResearchSubstitution, ResearchTrialSetting } from '@aivilization/materials';
 import type { LossFact } from '@aivilization/materials';
 import type { MasteryReading } from '@aivilization/society';
-import type { AdjudicationDecision, AdjudicationRecord } from '@aivilization/authority';
 import type { InventionRecord, KnowledgeCopy } from '@aivilization/knowledge';
 
 /** One publication of a method's monthly statistics. */
@@ -77,31 +76,6 @@ export type InsuranceClaimRefusedPayload = {
   readonly at: number;
 };
 
-/** A private adjudication moved through its states. */
-export type AdjudicationEventPayload = {
-  readonly adjudicationId: string;
-  readonly termsId: string;
-  /** The adjudicator who may receive the agreed fee; additive and optional for old payloads. */
-  readonly adjudicatorId?: string;
-  readonly at: number;
-  readonly status: string;
-  readonly decision?: AdjudicationDecision;
-  readonly courtCaseId?: string;
-  readonly reason?: string;
-  /** The procedure's record after this fact, so the next decision reads committed state (additive). */
-  readonly record?: AdjudicationRecord;
-  /**
-   * On opening only: who funded the escrow and how much. The amount leaves circulation here and
-   * returns exactly once at enforcement (additive; absent means funded before this fact).
-   */
-  readonly escrowFunding?: readonly { readonly partyId: string; readonly amount: number }[];
-  /**
-   * W3 `court-custody-v1` (additive): the escrow sits in a domestic custody account and the
-   * enforcement's payouts are the custody facts of the same commit, so this fact moves no money.
-   */
-  readonly settledByCustody?: true;
-};
-
 /** The information-side attestation fact, as ordinary data. */
 export type AttestationFactPayload = {
   readonly attestationId: string;
@@ -109,7 +83,7 @@ export type AttestationFactPayload = {
   readonly subjectId: string;
   readonly polarity: 'positive' | 'negative' | 'neutral';
   readonly factRefs: readonly string[];
-  readonly adjudicationIds: readonly string[];
+  readonly caseIds: readonly string[];
   readonly issuedAt: number;
   readonly text?: string;
 };
@@ -281,12 +255,6 @@ export const W2B_EVENT_TYPES = [
   'InsurancePolicyIssued',
   'InsuranceClaimSettled',
   'InsuranceClaimRefused',
-  'AdjudicationOpened',
-  'AdjudicationNotified',
-  'AdjudicationDecided',
-  'AdjudicationAppealed',
-  'AdjudicationEnforced',
-  'AdjudicationSuperseded',
   'AttestationIssued',
   'AttestationRevoked',
   'AttestationReplied',
@@ -319,12 +287,6 @@ export type W2BEventPayloadByType = {
   readonly InsurancePolicyIssued: InsurancePolicyIssuedPayload;
   readonly InsuranceClaimSettled: InsuranceClaimSettledPayload;
   readonly InsuranceClaimRefused: InsuranceClaimRefusedPayload;
-  readonly AdjudicationOpened: AdjudicationEventPayload;
-  readonly AdjudicationNotified: AdjudicationEventPayload;
-  readonly AdjudicationDecided: AdjudicationEventPayload;
-  readonly AdjudicationAppealed: AdjudicationEventPayload;
-  readonly AdjudicationEnforced: AdjudicationEventPayload;
-  readonly AdjudicationSuperseded: AdjudicationEventPayload;
   readonly AttestationIssued: AttestationFactPayload;
   readonly AttestationRevoked: AttestationRevokedPayload;
   readonly AttestationReplied: AttestationReplyPayload;

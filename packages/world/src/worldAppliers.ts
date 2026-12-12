@@ -20,7 +20,7 @@ import './w2bStatisticsApplier';
 import './w2bHazardApplier';
 import './w2bLossApplier';
 import './w2bInsuranceApplier';
-import './w2bAdjudicationApplier';
+import './w2bInformationApplier';
 import './w2bResearchApplier';
 import './w2bRegistryApplier';
 import './w2bMasteryApplier';

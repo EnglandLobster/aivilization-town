@@ -32,11 +32,6 @@ export const W3_INSTITUTION_FEATURE_OPERATION_KEYS = {
   'insolvency.read': 'insolvency-procedure-v1',
   'claim.assign': 'transferable-claims-v1',
   'claim.read': 'transferable-claims-v1',
-  'covenant.register': 'restrictive-covenants-v1',
-  'covenant.breach': 'restrictive-covenants-v1',
-  'covenant.relief': 'restrictive-covenants-v1',
-  'covenant.enforce': 'restrictive-covenants-v1',
-  'covenant.read': 'restrictive-covenants-v1',
   'constitution.propose': 'constitution-grammar-v1',
   'constitution.vote': 'constitution-grammar-v1',
   'constitution.decide': 'constitution-grammar-v1',
@@ -170,23 +165,6 @@ const W3_INSTITUTION_OPERATION_HELP: Readonly<
     '{"claimId": text, "price": number, "assigneeId"?: text, "assignorId"?: text}',
   ],
   'claim.read': ['Read one registered claim, or the claims you hold or owe.', '{"claimId"?: text}'],
-  'covenant.register': [
-    'Agree a restrictive covenant (both sides call with the same terms); the beneficiary pays any consideration.',
-    '{"kind": "non-compete"|"confidentiality"|"exclusivity"|"non-solicitation"|"transfer-restriction", "counterpartyId": text, "restrictedPartyId": text, "adjudicatorId": text, "damagesCap": number, "termDays": integer, "scope"?: {"occupationTags"?: [text], "districtIds"?: [text], "productFamilies"?: [text]}, "subjectId"?: text, "compensationPerMonth"?: number}',
-  ],
-  'covenant.breach': [
-    'Record a breach with the committed facts that show it; nothing is blocked or fined.',
-    '{"covenantId": text, "factRefs": [text]}',
-  ],
-  'covenant.relief': [
-    'As the agreed adjudicator (or a judge not a party), award relief within the agreed cap; it waits in custody.',
-    '{"covenantId": text, "breachId": text, "amount": number}',
-  ],
-  'covenant.enforce': [
-    'Pay out a relief award once its appeal window has passed.',
-    '{"covenantId": text, "breachId": text}',
-  ],
-  'covenant.read': ['Read the covenants you are a party to or adjudicate.', '{}'],
   'constitution.propose': [
     'Propose a constitutional amendment from the closed component kinds; it is checked against the higher law.',
     '{"components": [object], "repeals"?: [text], "publicNoticeDays"?: integer, "supermajorityBps"?: integer}',

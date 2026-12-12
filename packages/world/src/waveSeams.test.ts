@@ -16,7 +16,6 @@ import { applyW2bHazardEvent } from './w2bHazardApplier';
 import { applyW2bLossEvent } from './w2bLossApplier';
 import { applyW2bStatisticsEvent } from './w2bStatisticsApplier';
 import { applyW2bInsuranceEvent } from './w2bInsuranceApplier';
-import { applyW2bAdjudicationEvent } from './w2bAdjudicationApplier';
 import { applyW2bResearchEvent } from './w2bResearchApplier';
 import { applyW2bRegistryEvent } from './w2bRegistryApplier';
 import { applyW2bMasteryEvent } from './w2bMasteryApplier';
@@ -364,7 +363,6 @@ describe('W2b ports and applier registry', () => {
       applyW2bHazardEvent,
       applyW2bLossEvent,
       applyW2bInsuranceEvent,
-      applyW2bAdjudicationEvent,
       applyW2bResearchEvent,
       applyW2bRegistryEvent,
       applyW2bMasteryEvent,

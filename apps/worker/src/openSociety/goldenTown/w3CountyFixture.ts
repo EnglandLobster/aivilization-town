@@ -103,17 +103,6 @@ const beats: readonly Omit<W3ScenarioBeat, 'at'>[] = [
     trace: { registered: true, paysRegisteredHolder: true, refusal: 'transfer-restricted' },
   },
   {
-    beat: 'non-compete-adjudicated',
-    feature: 'restrictive-covenants-v1',
-    summary: '竞业条款有范围、期限与按月补偿；违约事实留下，赔付只经托管裁决。',
-    trace: {
-      scope: 'occupation',
-      compensated: true,
-      automaticPenalty: false,
-      refusal: 'scope-required',
-    },
-  },
-  {
     beat: 'constitution-amendment',
     feature: 'constitution-grammar-v1',
     summary: '一次新设机构加新税基的修宪经公示与超多数生效；一次越上级法被拒并留事实。',

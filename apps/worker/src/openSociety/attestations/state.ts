@@ -52,7 +52,7 @@ export function applyAttestationFamilyEvent(
       subjectId: payload.subjectId,
       polarity: payload.polarity,
       factRefs: payload.factRefs,
-      adjudicationIds: payload.adjudicationIds,
+      caseIds: payload.caseIds,
       issuedAt: payload.issuedAt,
       ...(payload.text === undefined ? {} : { text: payload.text }),
     });

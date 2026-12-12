@@ -1,5 +1,5 @@
 /**
- * The W2b block 2 golden-town v3 replay: a scripted end-to-end run of A1, E1, C2 and the two
+ * The W2b block 2 golden-town v3 replay: a scripted end-to-end run of A1, C2 and the two
  * commercial-freedom primitives on the 24-person v3 fixture, then a fresh replay of every committed
  * fact to a byte-identical digest.
  *
@@ -26,16 +26,6 @@ import {
   publicEligibilityRefusal,
   type AttestationLedger,
 } from '@aivilization/information';
-import {
-  courtTakesOverAdjudication,
-  decideAdjudication,
-  enforceAdjudication,
-  notifyAdjudication,
-  openAdjudication,
-  type AdjudicationDecision,
-  type AdjudicationLedger,
-  type AdjudicationTerms,
-} from '@aivilization/authority';
 import {
   evaluateConditionSourcesV2,
   type ConditionV2,
@@ -70,9 +60,6 @@ import {
 import {
   applyWorldEvent,
   createWorldProjection,
-  handleAdjudicationCourtTakeoverCommand,
-  handleAdjudicationDecideCommand,
-  handleAdjudicationEnforceCommand,
   handleMeteredAccessLicenseCommand,
   handleMeteredAccessMeasureCommand,
   handleNaturalStockSettleCommand,
@@ -101,12 +88,6 @@ const SCOPED_VISIBILITY_CLAUSE = {
   version: 'scoped-visibility-v1',
   defaultScope: 'public',
 } as const;
-const ESCROW_ADJUDICATOR_CLAUSE = {
-  version: 'escrow-adjudicator-v1',
-  minimumHearingWindowMs: 86_400_000,
-  minimumAppealWindowMs: 172_800_000,
-  feeCapBps: 500,
-} as const;
 const CONDITION_SOURCES_CLAUSE = {
   version: 'condition-sources-v2',
   allowedKinds: [
@@ -116,7 +97,7 @@ const CONDITION_SOURCES_CLAUSE = {
     'resolution',
     'committed-fact',
     'attestation',
-    'adjudication',
+    'case',
     'statistics',
     'own-registry',
     'own-signature',
@@ -160,42 +141,11 @@ const METERED_ACCESS_CLAUSE = {
 } as const;
 
 const simulationId = asSimulationId('w2b-block-2');
-const TERMS: AdjudicationTerms = {
-  version: 'escrow-adjudicator-v1',
-  termsId: 'terms-1',
-  escrowId: 'escrow-1',
-  escrowKind: 'access-deposit',
-  escrowAmount: 100,
-  adjudicatorId: 'adj-1',
-  partyIds: ['r-a', 'r-b'],
-  consentCap: 100,
-  hearingWindowMs: ESCROW_ADJUDICATOR_CLAUSE.minimumHearingWindowMs,
-  appealWindowMs: ESCROW_ADJUDICATOR_CLAUSE.minimumAppealWindowMs,
-  fee: 5,
-};
-const HEARING = ESCROW_ADJUDICATOR_CLAUSE.minimumHearingWindowMs;
-const APPEAL = ESCROW_ADJUDICATOR_CLAUSE.minimumAppealWindowMs;
-const ENFORCE_AT = HEARING + APPEAL + 1;
-
-const DECISION: AdjudicationDecision = {
-  version: 'escrow-adjudicator-v1',
-  adjudicationId: 'case-1',
-  termsId: 'terms-1',
-  status: 'decided',
-  allocation: [
-    { partyId: 'r-a', amount: 60 },
-    { partyId: 'r-b', amount: 40 },
-  ],
-  fee: 5,
-  decidedAt: 100,
-};
-
 type Script = {
   readonly world: WorldProjection;
   readonly state: OpenSocietyW2bState;
   readonly events: readonly WorldEvent[];
   readonly attestations: AttestationLedger;
-  readonly adjudications: AdjudicationLedger;
   readonly bundle: BundleState;
   readonly venue: CustomVenueState;
   readonly inventory: Readonly<Record<string, number>>;
@@ -204,7 +154,7 @@ type Script = {
 
 function baseWorld(): WorldProjection {
   // The 24 scripted residents of the v3 fixture are registered as real agents, plus the handful of
-  // actors this block's script needs (the adjudicator and the scripted counterparties).
+  // actors this block's script needs (the scripted counterparties).
   const town = w2bCountyFixture().people.map((person) => ({
     agentId: asAgentId(person.id),
     physiology: { energy: 100, satiety: 100, health: 100 },
@@ -278,7 +228,7 @@ function runScript(): Script {
       subjectId: 'r-b',
       polarity: 'positive',
       factRefs: ['loss-1'],
-      adjudicationIds: [],
+      caseIds: [],
       issuedAt: 10,
     },
     10,
@@ -347,246 +297,6 @@ function runScript(): Script {
   expect(publicEligibilityRefusal({ visibility: scope.scope })).toBe(
     'public-eligibility-rejects-member-scope',
   );
-
-  // E1: open, notify, decide and enforce within the cap; the escrow is already funded.
-  let adjudications: AdjudicationLedger = {};
-  const open = openAdjudication(adjudications, {
-    adjudicationId: 'case-1',
-    terms: TERMS,
-    clause: ESCROW_ADJUDICATOR_CLAUSE,
-    openedBy: 'r-a',
-    at: 0,
-  });
-  if (!open.accepted) throw new Error(open.reason);
-  adjudications = open.value.ledger;
-  commit(
-    fact(
-      'AdjudicationOpened',
-      {
-        adjudicationId: 'case-1',
-        termsId: TERMS.termsId,
-        adjudicatorId: 'adj-1',
-        at: 0,
-        status: 'opened',
-      },
-      0,
-    ),
-  );
-  const notified = notifyAdjudication(adjudications, {
-    adjudicationId: 'case-1',
-    by: 'r-a',
-    at: 0,
-  });
-  if (!notified.accepted) throw new Error(notified.reason);
-  adjudications = notified.value.ledger;
-  commit(
-    fact(
-      'AdjudicationNotified',
-      {
-        adjudicationId: 'case-1',
-        termsId: TERMS.termsId,
-        adjudicatorId: 'adj-1',
-        at: 0,
-        status: 'notified',
-      },
-      0,
-    ),
-  );
-  expect(
-    decideAdjudication(adjudications, {
-      adjudicationId: 'case-1',
-      decision: DECISION,
-      hearingWindowMs: HEARING,
-      at: HEARING - 1,
-    }),
-  ).toEqual({ accepted: false, reason: 'hearing-window-open' });
-  const decided = decideAdjudication(adjudications, {
-    adjudicationId: 'case-1',
-    decision: DECISION,
-    hearingWindowMs: HEARING,
-    at: HEARING,
-  });
-  if (!decided.accepted) throw new Error(decided.reason);
-  adjudications = decided.value.ledger;
-  const decidedEvent = fact(
-    'AdjudicationDecided',
-    {
-      adjudicationId: 'case-1',
-      termsId: TERMS.termsId,
-      adjudicatorId: 'adj-1',
-      at: HEARING,
-      status: 'decided',
-      decision: DECISION,
-    },
-    HEARING,
-  );
-  commit(decidedEvent);
-  const enforced = enforceAdjudication(adjudications, {
-    adjudicationId: 'case-1',
-    at: ENFORCE_AT,
-    appealWindowMs: APPEAL,
-  });
-  if (!enforced.accepted) throw new Error(enforced.reason);
-  adjudications = enforced.value.ledger;
-  commit(
-    fact(
-      'AdjudicationEnforced',
-      {
-        adjudicationId: 'case-1',
-        termsId: TERMS.termsId,
-        adjudicatorId: 'adj-1',
-        at: ENFORCE_AT,
-        status: 'enforced',
-        decision: DECISION,
-      },
-      300,
-    ),
-  );
-  expect(enforced.value.settlement.total).toBe(100);
-  expect(world.agents['r-a']?.balance).toBe(205);
-  expect(world.agents['r-b']?.balance).toBe(190);
-  expect(world.agents['adj-1']?.balance).toBe(5);
-
-  // E1 refusals: a self-dealing adjudicator and a decision over the consent cap.
-  expect(
-    openAdjudication(
-      {},
-      {
-        adjudicationId: 'case-self',
-        terms: { ...TERMS, adjudicatorId: 'r-a' },
-        openedBy: 'r-a',
-        at: 0,
-      },
-    ).accepted,
-  ).toBe(false);
-  const strict = openAdjudication(
-    {},
-    {
-      adjudicationId: 'case-strict',
-      terms: { ...TERMS, termsId: 'terms-strict', consentCap: 5 },
-      openedBy: 'r-a',
-      at: 0,
-    },
-  );
-  if (!strict.accepted) throw new Error(strict.reason);
-  const strictNotified = notifyAdjudication(strict.value.ledger, {
-    adjudicationId: 'case-strict',
-    by: 'r-a',
-    at: 0,
-  });
-  if (!strictNotified.accepted) throw new Error(strictNotified.reason);
-  const strictDecision = decideAdjudication(strictNotified.value.ledger, {
-    adjudicationId: 'case-strict',
-    decision: { ...DECISION, adjudicationId: 'case-strict', termsId: 'terms-strict' },
-    hearingWindowMs: HEARING,
-    at: HEARING,
-  });
-  expect(strictDecision.accepted).toBe(false);
-
-  // E1: a public court takes over inside the appeal window and freezes the escrow.
-  const second = openAdjudication(
-    {},
-    {
-      adjudicationId: 'case-2',
-      terms: { ...TERMS, termsId: 'terms-2' },
-      openedBy: 'r-a',
-      at: 0,
-    },
-  );
-  if (!second.accepted) throw new Error(second.reason);
-  const secondNotified = notifyAdjudication(second.value.ledger, {
-    adjudicationId: 'case-2',
-    by: 'r-a',
-    at: 0,
-  });
-  if (!secondNotified.accepted) throw new Error(secondNotified.reason);
-  commit(
-    fact(
-      'AdjudicationOpened',
-      {
-        adjudicationId: 'case-2',
-        termsId: 'terms-2',
-        adjudicatorId: 'adj-1',
-        at: 0,
-        status: 'opened',
-      },
-      0,
-    ),
-  );
-  const secondDecided = decideAdjudication(secondNotified.value.ledger, {
-    adjudicationId: 'case-2',
-    decision: { ...DECISION, adjudicationId: 'case-2', termsId: 'terms-2' },
-    hearingWindowMs: HEARING,
-    at: HEARING,
-  });
-  if (!secondDecided.accepted) throw new Error(secondDecided.reason);
-  commit(
-    fact(
-      'AdjudicationDecided',
-      {
-        adjudicationId: 'case-2',
-        termsId: 'terms-2',
-        adjudicatorId: 'adj-1',
-        at: HEARING,
-        status: 'decided',
-        decision: { ...DECISION, adjudicationId: 'case-2', termsId: 'terms-2' },
-      },
-      100,
-    ),
-  );
-  const takeover = handleAdjudicationCourtTakeoverCommand({
-    command: {
-      id: 'cmd-takeover',
-      simulationId,
-      issuedAt: HEARING + 1,
-      actorId: 'r-b',
-      nextSequence: sequence++,
-      adjudicationId: 'case-2',
-    },
-    ledger: secondDecided.value.ledger,
-    courtCaseId: 'court-case-2',
-    appealWindowMs: APPEAL,
-  });
-  if (takeover.status !== 'accepted') throw new Error(takeover.reason);
-  commit(takeover.event);
-  expect(readW2bProjection(world)?.adjudications?.['case-2']?.frozen).toBe(true);
-  const takenLedger = courtTakesOverAdjudication(secondDecided.value.ledger, {
-    adjudicationId: 'case-2',
-    courtCaseId: 'court-case-2',
-    at: HEARING + 1,
-    appealWindowMs: APPEAL,
-  });
-  if (!takenLedger.accepted) throw new Error(takenLedger.reason);
-  adjudications = { ...adjudications, 'case-2': takenLedger.value.record };
-  const enforcementAfterTakeover = handleAdjudicationEnforceCommand({
-    command: {
-      id: 'cmd-takeover-enforce',
-      simulationId,
-      issuedAt: ENFORCE_AT,
-      actorId: 'r-a',
-      nextSequence: sequence++,
-      adjudicationId: 'case-2',
-    },
-    ledger: takenLedger.value.ledger,
-    appealWindowMs: APPEAL,
-  });
-  expect(enforcementAfterTakeover).toEqual({ status: 'rejected', reason: 'court-took-over' });
-
-  // E1 handlers: the same path through the public command edge.
-  const viaHandler = handleAdjudicationDecideCommand({
-    command: {
-      id: 'cmd-decide-2',
-      simulationId,
-      issuedAt: HEARING,
-      actorId: 'adj-1',
-      nextSequence: sequence++,
-      adjudicationId: 'case-strict',
-    },
-    ledger: strictNotified.value.ledger,
-    decision: { ...DECISION, adjudicationId: 'case-strict', termsId: 'terms-strict' },
-    hearingWindowMs: HEARING,
-  });
-  expect(viaHandler.status).toBe('rejected');
 
   // C2: three harvest regimes, a survey, a licence and an over-quota measurement.
   const stockTerms = {
@@ -699,9 +409,9 @@ function runScript(): Script {
   // Conditions v2: a published statistics cell and a live attestation; no score source.
   const conditionPort: ConditionV2Port = {
     resolveFact: () => undefined,
+    resolveCase: () => undefined,
     resolveAttestation: (id) =>
       id === 'att-1' ? { revoked: false, polarity: 'positive' } : undefined,
-    resolveAdjudication: (id) => (id === 'case-1' ? 'enforced' : undefined),
     readStatistics: (series, cell) =>
       series === 'work-hours' && cell === 'x'
         ? { available: true, suppressed: false, value: 100 }
@@ -946,12 +656,11 @@ function runScript(): Script {
   bundleState = expired.value.state;
 
   // The v3 fixture's clause markers are all present and all six keys stay off by default.
-  expect(fixture.clauses).toHaveLength(19);
+  expect(fixture.clauses).toHaveLength(W2B_FEATURE_REGISTRY.length);
   expect(fixture.clauses.some((clause) => clause.key === 'attestations-v1')).toBe(true);
   for (const key of [
     'attestations-v1',
     'scoped-visibility-v1',
-    'escrow-adjudicator-v1',
     'condition-sources-v2',
     'regenerating-stock-v1',
     'metered-access-v1',
@@ -965,7 +674,6 @@ function runScript(): Script {
     state,
     events,
     attestations,
-    adjudications,
     bundle: bundleState,
     venue: seat1.value.state,
     inventory,
@@ -1009,8 +717,7 @@ describe('W2b block 2 golden-town v3 replay', () => {
     expect(scopes.scopes['att-1']?.scope).toBe('public');
     expect(first.inventory).toEqual({ 'commodity-a': 3, 'commodity-b': 1 });
     expect(first.bundle.cards['card-2']?.status).toBe('expired');
-    expect(readW2bProjection(first.world)?.adjudications?.['case-2']?.frozen).toBe(true);
-    expect(first.world.moneySupply).toBe(600);
+    expect(first.world.moneySupply).toBe(500);
     expect(first.events.length).toBeGreaterThan(10);
     expect(SCOPED_VISIBILITY_CLAUSE.defaultScope).toBe('public');
     expect(ATTESTATIONS_CLAUSE.maxFactRefs).toBeGreaterThan(0);

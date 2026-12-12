@@ -46,7 +46,7 @@ export type IssueAttestationInput = {
   readonly subjectId: string;
   readonly polarity: AttestationPolarity;
   readonly factRefs?: readonly string[];
-  readonly adjudicationIds?: readonly string[];
+  readonly caseIds?: readonly string[];
   readonly text?: string;
   readonly issuedAt: number;
   readonly terms: AttestationsTerms;
@@ -74,18 +74,18 @@ export function issueAttestation(
   if (ledger.attestations[input.attestationId] !== undefined)
     return refused('duplicate-attestation');
   const factRefs = input.factRefs ?? [];
-  const adjudicationIds = input.adjudicationIds ?? [];
-  if (factRefs.length + adjudicationIds.length > input.terms.maxFactRefs)
+  const caseIds = input.caseIds ?? [];
+  if (factRefs.length + caseIds.length > input.terms.maxFactRefs)
     return refused('too-many-facts');
   if (input.text !== undefined && input.text.length > input.terms.maxTextChars)
     return refused('text-too-long');
-  if (input.polarity === 'negative' && factRefs.length + adjudicationIds.length === 0)
+  if (input.polarity === 'negative' && factRefs.length + caseIds.length === 0)
     return refused('negative-without-fact');
   if (input.resolveReference !== undefined) {
     for (const ref of factRefs)
       if (!input.resolveReference(ref)) return refused(`unresolvable-fact:${ref}`);
-    for (const ref of adjudicationIds)
-      if (!input.resolveReference(ref)) return refused(`unresolvable-adjudication:${ref}`);
+    for (const ref of caseIds)
+      if (!input.resolveReference(ref)) return refused(`unresolvable-case:${ref}`);
   }
   const attestation: Attestation = {
     version: ATTESTATIONS_VERSION,
@@ -94,7 +94,7 @@ export function issueAttestation(
     subjectId: input.subjectId,
     polarity: input.polarity,
     factRefs: [...factRefs],
-    adjudicationIds: [...adjudicationIds],
+    caseIds: [...caseIds],
     issuedAt: input.issuedAt,
     ...(input.text === undefined ? {} : { text: input.text }),
   };

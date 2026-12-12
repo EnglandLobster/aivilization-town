@@ -119,14 +119,27 @@ cumulative flows by neighbour (its side of CV3), freight paid.
 passes byte for byte); the fixture also reproduces the old hole (a loan-free bank pays out its whole
 2,000,000-yuan capital) with the key off.
 
-## 7. Open (W5.F)
+## 7. W5.F: the `civ` commands over real towns
 
-- `civ init` / `civ run` and `verify:civ`: need block Ⅱ's member definitions and a runtime-backed
-  town handle (`OpenSocietyRuntime.advanceTime` + `receiveFederationEnvelopes` + `committedOutbox` +
-  a reading); the golden fixture drives v0-derived towns through a script handle.
-- The fixture's v0-derived towns carry no W3 part, so `live-cadences-v1` (a registry dependency of
-  the federation key) is off there and the script calls the trade cadence at the runtime's call
-  point; real member towns (county-v3-derived) run it through `advanceDomainCadences`.
-- CV1's world term counts only the trunk freight; towns with ports or an authority need their BoP
-  v4 world flows folded in. CV2's local net is 0 by construction in the fixture.
-- Pickup stock at the freight station (goods currently go to the buyer's inventory at arrival).
+- `civ init --root CIV_DIR --preset civilization-2024-v5 [--count 150|300] [--seed S]` founds the
+  three members under `towns/<townId>/` through `init`'s own founding path (member definition, the
+  county commerce bundle, the county-v3 defaults: life, vitality, reply wake, appointments, social
+  need) with all seven W5 keys, then writes `civilization.json`. CF1–CF6 failures and an existing
+  civilization are refused by name.
+- `civ run --root CIV_DIR --hours H --mode clock|free` resumes from the ledger's last checkpoint
+  and runs whole epochs. Each town is an `openSocietyTownHandle` (`civilization/townHandle.ts`):
+  clock, mail, committed outbox (read from the journal index, not the whole file) and the barrier
+  reading. `--mode clock` advances with no resident wakes; `--mode free` runs every wake due before
+  each epoch's end through the `run` driver (continuous free mode), towns in ascending id.
+- The barrier reading of a real town reports its inter-town boundary: M0 now and at founding, with
+  `world` = the M0 change no town counterparty explains (ports, the authority, freight and fares);
+  per traded commodity the net inter-town movement. CV1 and CV2 therefore check exactly the
+  inter-town part (money and goods leaving towns equal the ledger's escrow, travel and transit);
+  each town's own production, consumption and port trade stay in its own identities. CV3 reads the
+  trade sidecar's per-counterparty flows.
+- `verify:civ` runs the moats, then the compiled CLI: init, a refused second init, 24 + 2 epochs
+  with resume, status and verify, each member `verify-journal`, and a tampered ledger refused.
+- Evidence: scripted and the compiled CLI in clock mode. No model has run a civilization yet.
+
+Still open: pickup stock at the freight station (goods go to the buyer's inventory at arrival);
+trade in an enterprise's name; per-key R1–R5 removal drills (R2/R3 are pinned by `w5Seams`).

@@ -523,6 +523,17 @@ function applyEffectsInDraft(
     throw Error('program-ordered-transaction-required');
   return applyUnorderedSocietyEffects(state, effects, draft, lineage);
 }
+/**
+ * W5.F (scale-engine-v3 E5): the residents copies one commit's ordered packets made, by the
+ * commit's draft. A copy belongs to its commit alone, so a later packet of the same commit may
+ * write it in place; the next commit has a new draft and copies again.
+ */
+const residentCopies = new WeakMap<ProjectionDraft, WeakSet<object>>();
+function residentCopiesOf(draft: ProjectionDraft): WeakSet<object> {
+  let owned = residentCopies.get(draft);
+  if (owned === undefined) residentCopies.set(draft, (owned = new WeakSet()));
+  return owned;
+}
 function applyUnorderedSocietyEffects(
   state: OpenSocietyState,
   effects: OpenSocietyEffects,
@@ -725,7 +736,9 @@ function applyUnorderedSocietyEffects(
       ? { writable: () => residents }
       : overlayDraftsOn()
         ? { writable: () => overlayTable(residents) }
-        : {}),
+        : orderedPacket && engineV3Switch('incrementalPresenceIndex')
+          ? { ownedCopies: residentCopiesOf(draft) }
+          : {}),
   });
   // What this commit reads of its residents, and what it commits (deferred when in place).
   const viewResidents = presence?.residents ?? residents;

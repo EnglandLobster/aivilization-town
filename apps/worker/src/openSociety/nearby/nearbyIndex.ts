@@ -4,6 +4,7 @@ import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from 
 import { ENGINE_SHADOW } from '../scaleEngine/policy';
 import {
   forgetPresenceIndex,
+  isKnownPresenceIndex,
   knowPresenceIndex,
   updatedPresenceIndex,
 } from './presenceIncremental';
@@ -102,6 +103,12 @@ export function derivePresenceAfter(input: {
    * absent, a copy of `residents`.
    */
   readonly writable?: () => Record<string, ResidentRuntimeState>;
+  /**
+   * W5.F (scale-engine-v3 E5): the residents copies this commit made. A packet whose residents
+   * table is one of them writes its stays in place; a copy it makes joins the set. Absent: every
+   * packet copies.
+   */
+  readonly ownedCopies?: WeakSet<object>;
 }): PresenceUpdate | undefined {
   const { before, world, residents, effects } = input;
   if (before.nearby === undefined) return undefined;
@@ -137,15 +144,32 @@ export function derivePresenceAfter(input: {
 
   let next: Record<string, ResidentRuntimeState> | undefined;
   const current = (id: string): ResidentRuntimeState | undefined => next?.[id] ?? residents[id];
-  const writable = (): Record<string, ResidentRuntimeState> =>
-    next ?? (next = input.writable?.() ?? { ...residents });
+  // W5.F (scale-engine-v3 E5): the packets of one ordered commit (a time advance is one packet per
+  // event) write stays into one copy of the residents table that this commit made, instead of a
+  // copy per packet. The records it replaces are kept, so `before` still reads as it was.
+  const owned = input.ownedCopies;
+  const inPlace = owned !== undefined && input.writable === undefined && owned.has(residents);
+  const replaced = new Map<string, ResidentRuntimeState | undefined>();
+  const writable = (): Record<string, ResidentRuntimeState> => {
+    if (next !== undefined) return next;
+    if (input.writable !== undefined) return (next = input.writable());
+    if (inPlace) return (next = residents as Record<string, ResidentRuntimeState>);
+    next = { ...residents };
+    owned?.add(next);
+    return next;
+  };
+  const put = (id: string, value: ResidentRuntimeState): void => {
+    const table = writable();
+    if (inPlace && !replaced.has(id)) replaced.set(id, residents[id]);
+    table[id] = value;
+  };
 
   for (const id of departed) {
     const resident = current(id);
     if (resident?.presence === undefined) continue;
     const rest = { ...resident };
     delete rest.presence;
-    writable()[id] = rest;
+    put(id, rest);
   }
   for (const [id, arrivedAt] of arrivals) {
     const agent = world.agents[id];
@@ -154,10 +178,7 @@ export function derivePresenceAfter(input: {
     if (resident === undefined) continue;
     const presence = resident.presence;
     if (presence?.locationId === agent.locationId && presence.arrivedAt === arrivedAt) continue;
-    writable()[id] = {
-      ...resident,
-      presence: { locationId: agent.locationId, arrivedAt },
-    };
+    put(id, { ...resident, presence: { locationId: agent.locationId, arrivedAt } });
   }
   if (next === undefined) {
     // Nothing moved; keep the stored index unless a partial state never built one.
@@ -172,7 +193,23 @@ export function derivePresenceAfter(input: {
     }
     return { residents, presenceIndex: presenceIndexFromResidents(residents) };
   }
-  if (input.incremental && before.presenceIndex !== undefined && !effects.arrivals?.length) {
+  // Written in place: `before` reads the replaced records (only a known index, which reads no more
+  // than the changed residents, may use that view; anything else rebuilds from `next`).
+  const beforeResidents =
+    inPlace && replaced.size > 0
+      ? new Proxy(before.residents as Record<string, ResidentRuntimeState>, {
+          get: (table, key) =>
+            typeof key === 'string' && replaced.has(key)
+              ? replaced.get(key)
+              : (table as Record<PropertyKey, unknown>)[key],
+        })
+      : before.residents;
+  if (
+    input.incremental &&
+    before.presenceIndex !== undefined &&
+    !effects.arrivals?.length &&
+    (!inPlace || isKnownPresenceIndex(before.presenceIndex))
+  ) {
     const changed = [
       ...(effects.residents ?? []).map((r) => r.actorId),
       ...departed,
@@ -180,7 +217,7 @@ export function derivePresenceAfter(input: {
     ];
     const updated = updatedPresenceIndex({
       index: before.presenceIndex,
-      before: before.residents,
+      before: beforeResidents,
       next,
       changed,
       verify: (index) =>

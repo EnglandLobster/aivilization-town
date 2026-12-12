@@ -39,12 +39,16 @@ pass on the three members (checked in `verify:civ-society`).
 - Sizes. The county opening generator supports N = 150 and 300 only, so the preset exists at those
   sizes; the RFC's 8/50/100/1,000 per-town table does not apply to the real members. The golden
   federation (§4) is 3 × 8 on the real member definitions.
-- Private sector. The county opening transcript (households, firms, leases) is regenerated from the
-  county definition id by `content/countyTown2024V3/opening.ts` and applied by
-  `worker/openSociety/countyV2Founding.ts`; neither reads a namespaced member, so a member opens with
-  its people, places, public institutions and banks but no private firms. Industry weights
-  (education/services, retail/catering, manufacturing/energy) are therefore not yet expressed.
-  W5.F item: route a civ-v5 member to a namespaced county opening.
+- Private sector (fixed at W5.F). `civV5OpeningOfDefinition` returns the county opening for the
+  member's size and seed under the member's resident namespace, and `countyOpeningOfDefinition`
+  reads it, so a member founds with the county's private firms, employees, households and leases
+  (qingshui 25 enterprises at N = 150).
+- Beiling's port (changed at W5.F). The RFC's 5 km and ±6% fail the county definition audit that
+  `init` enforces: at 5 km raw clay and sand export at a profit (recipe-cost-covering) and a 6%
+  export discount opens import–process–export money pumps (quantity-path-no-arbitrage). Beiling is
+  40 km away, imports at +6% and exports at −18%: still the nearest port and the cheapest imports.
+- Walkable stations (fixed at W5.F). The stations and bank head offices had no links, so no resident
+  could walk to them (`route-unavailable`); each now links to the seat gateway (240 s, 180 s).
 - No property tax exists in county-v3, so Dongdu's "no property tax" is vacuous.
 
 ## 2. Inter-town migration (`inter-town-migration-v1`)
@@ -121,6 +125,18 @@ stream does not carry yet and L3 needs a published rent, so they answer no-data 
 input named; L4 computes once there are ten registrations. `observatory.test.ts` pins zero side
 effects (SHA-256 of every file equal before and after), untranslated 0, unattributed 0.
 
-Exits: `pnpm residents civ observe --root CIV_DIR [scorecard]`; `GET /api/civ/observe`
-(`civRoutes.ts`; needs the observer's root from `server.ts`, a W5.F item); the web table
-`apps/web/client/society/civ/` (mounting it in the society app is W5.F).
+Exits: `pnpm residents civ observe --root CIV_DIR [--scorecard]`; `GET /api/civ/observe`
+(`civRoutes.ts`; the observer serves the civilization the observed town belongs to, or
+`civRoot`); `/ui/society?civ=1` (`civ/CivApp.tsx`, mounted by the society app; `&scorecard=1`).
+
+## 6. W5.F: the person moves whole
+
+- The journey carries the traveller's notebook (active notes, beliefs, goals and person pages); the
+  receiving town writes it as theirs (a page they no longer keep is archived there), so their own
+  words survive the move and replay from the receiving town's journal alone (D5).
+- `apps/residents/src/civilization/migrationHandoff.ts`: when a town commits an arrival, `civ run`
+  moves the person's driver directory (`agent/<id>/`, the continuing conversation) from the town
+  they left; the next wake continues it, told what changed by the ordinary context diff. A directory
+  from an earlier stay is moved aside, never deleted.
+- `civilizationEndToEnd.test.ts` pins the cross-block run on the real members (see SOCIETY_STATUS
+  §24).

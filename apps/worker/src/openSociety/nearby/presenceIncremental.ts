@@ -37,6 +37,11 @@ export function forgetPresenceIndex(index: NearbyPresenceIndex | undefined): voi
   if (index !== undefined) known.delete(index);
 }
 
+/** Whether `index` has a known lineage (it can be updated without reading the whole table). */
+export function isKnownPresenceIndex(index: NearbyPresenceIndex | undefined): boolean {
+  return index !== undefined && known.has(index);
+}
+
 /** Records a rebuilt index as matching `residents` (its lineage starts here). */
 export function knowPresenceIndex(index: NearbyPresenceIndex, residents: Residents): void {
   const ordinal = new Map<string, number>();

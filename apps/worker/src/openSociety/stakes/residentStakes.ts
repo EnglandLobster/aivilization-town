@@ -219,6 +219,38 @@ export function residentStakes(
       text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${courtCase.id}）`,
     });
   }
+  // agreements-v1 (gen2): obligations still owed (defaults included) and open cases, by record.
+  const agreements = state.agreements;
+  for (const id of agreements?.openObligations ?? []) {
+    const o = agreements!.obligations[id]!;
+    if (o.debtorId !== actorId && o.creditorId !== actorId) continue;
+    const owe = o.debtorId === actorId;
+    const other = owe ? o.creditorId : o.debtorId;
+    party(other);
+    const what =
+      o.content.kind === 'money'
+        ? `${amount(o.content.amountCents / 100)} 元`
+        : o.content.kind === 'goods'
+          ? `${o.content.commodity} ×${o.content.quantity}`
+          : `「${o.content.text}」`;
+    lines.push({
+      relation: owe ? 'i-owe' : 'owes-me',
+      at: o.dueAt,
+      text: `${owe ? `你欠 ${name(other)}` : `${name(other)} 欠你`} ${what}${o.status === 'defaulted' ? '，已违约' : `，模拟时刻 ${o.dueAt} 到期`}（义务 ${o.id}）`,
+    });
+  }
+  for (const id of agreements?.openCases ?? []) {
+    const c = agreements!.cases[id]!;
+    if (c.filerId !== actorId && c.respondentId !== actorId) continue;
+    const filer = c.filerId === actorId;
+    const other = filer ? c.respondentId : c.filerId;
+    party(other);
+    lines.push({
+      relation: 'court',
+      at: c.filedAt,
+      text: `${filer ? `你起诉了 ${name(other)}` : `${name(other)} 起诉了你`}，待裁（案件 ${c.id}，关于 ${c.subject.id}）`,
+    });
+  }
   const household = householdContext(state, actorId);
   for (const id of [
     ...(household?.partners.map((p) => p.id) ?? []),

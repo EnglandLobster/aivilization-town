@@ -116,6 +116,11 @@ describe('gen2 agreements', () => {
         pendingRequests?: { lines: readonly string[] };
       };
       expect(creditorBrief.pendingRequests?.lines.join('\n')).toMatch(/\[A2\.1\].*已违约/u);
+      // The stakes ledger (track ②) names the defaulted debt as a relation of both parties.
+      const stakes = (
+        runtime.context(lender!) as { stakes?: { lines: readonly { text: string }[] } }
+      ).stakes;
+      expect(stakes?.lines.map((line) => line.text).join('\n')).toMatch(/已违约（义务 A2\.1）/u);
 
       // The arbitrator the IOU named judges it; money moves up to what the debtor holds and the
       // rest becomes a judgment debt, so nothing is created or lost.

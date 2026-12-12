@@ -11,7 +11,10 @@ import {
   type EventEnvelope,
 } from '@aivilization/sim-core';
 import { afterEach, describe, expect, test } from 'vitest';
-import { inspectLocalRuntimeTownDataCompatibility } from './localRuntimeTownDataCompatibility';
+import {
+  assertLocalRuntimeTownDataMoneyUnit,
+  inspectLocalRuntimeTownDataCompatibility,
+} from './localRuntimeTownDataCompatibility';
 import { migrateLocalRuntimeTownDataV1ToV2 } from './localRuntimeTownDataMigration';
 import { resolveLocalRuntimeTownDataMigrationCliConfig } from './localRuntimeTownDataMigrationCli';
 
@@ -111,6 +114,13 @@ describe('local runtime town data migration v1 to v2', () => {
       origin: 'migrated-v1-copy',
       migrationArtifactId: artifact.artifactId,
     });
+    // A v1 copy predates money-cents-v1: the runtime refuses to start on it (society-gen1 only).
+    expect(() =>
+      assertLocalRuntimeTownDataMoneyUnit(
+        inspectLocalRuntimeTownDataCompatibility({ rootDir: targetRootDir }),
+        targetRootDir,
+      ),
+    ).toThrow('runtime-data-predates-money-cents-v1');
     const migratedEventRoot = fixture.eventRoot.replace(sourceRootDir, targetRootDir);
     expect(readFileSync(join(migratedEventRoot, 'idempotency.jsonl'), 'utf8')).toBe('');
     expect(readFileSync(join(migratedEventRoot, 'idempotency.deflate')).byteLength).toBeGreaterThan(

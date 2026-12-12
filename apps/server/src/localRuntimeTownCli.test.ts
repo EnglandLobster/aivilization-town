@@ -487,8 +487,8 @@ describe('local runtime town executable composition', () => {
     expect(survivalInput.marketMetrics).toMatchObject({
       baselineAt: 0,
       baselineProjection: {
-        treasury: 50_000,
-        bank: { balance: 200_000 },
+        treasury: 5_000_000,
+        bank: { balance: 20_000_000 },
       },
       educationSystemPolicy: { enabled: true },
     });

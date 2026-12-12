@@ -32,6 +32,7 @@ import {
 } from './localRuntimeTownOrchestration';
 import { createCanonicalLocalRuntimeTownResolvedRunManifest } from './localRuntimeTownResolvedRunManifest';
 import {
+  assertLocalRuntimeTownDataMoneyUnit,
   inspectLocalRuntimeTownDataCompatibility,
   registerLocalRuntimeTownDataCompatibility,
 } from './localRuntimeTownDataCompatibility';
@@ -448,6 +449,7 @@ export async function startLocalRuntimeTownCli(
   const dataCompatibility = inspectLocalRuntimeTownDataCompatibility({
     rootDir: config.rootDir,
   });
+  assertLocalRuntimeTownDataMoneyUnit(dataCompatibility, config.rootDir);
   const serverInput = createCanonicalLocalRuntimeTownServerInput(config, Date.now(), options);
   const resolvedRunManifest = serverInput.resolvedRunManifest;
   if (resolvedRunManifest === undefined) {

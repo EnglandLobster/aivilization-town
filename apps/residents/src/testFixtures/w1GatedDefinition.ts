@@ -2,7 +2,8 @@ import { TOWN_DEFINITION_V0, type TownDefinition, type W1Terms } from '@aiviliza
 
 /**
  * A complete W1 clause set over the frozen v0 catalog, used only by tests that exercise the
- * `definition-audit-v2` gate. It is deliberately a scripted fixture, not a town definition.
+ * `definition-audit-v2` gate. It is deliberately a scripted fixture, not a town definition. Amounts
+ * are whole cents (`money-cents-v1`).
  */
 function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
   const terms: W1Terms = {
@@ -58,7 +59,7 @@ function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
           use: 'shop',
           from: 0,
           to: 100,
-          rentPerPeriod: 10,
+          rentPerPeriod: 1_000,
           due: { version: 'due-schedule-v1', cadence: 'monthly', firstDueAt: 30, graceMs: 0 },
           transferable: true,
           subleaseAllowed: true,
@@ -80,7 +81,7 @@ function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
         {
           commodity: 'Wheat',
           unitWeightKg: 1,
-          path: { referencePrice: 10, meanReversion: 0.1, volatility: 0, min: 5, max: 20 },
+          path: { referencePrice: 1_000, meanReversion: 0.1, volatility: 0, min: 500, max: 2_000 },
           importMarkup: 0.1,
           exportDiscount: 0.1,
           dailyImportDepth: 100,
@@ -89,7 +90,13 @@ function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
         {
           commodity: 'Flour',
           unitWeightKg: 1,
-          path: { referencePrice: 100, meanReversion: 0.1, volatility: 0, min: 50, max: 200 },
+          path: {
+            referencePrice: 10_000,
+            meanReversion: 0.1,
+            volatility: 0,
+            min: 5_000,
+            max: 20_000,
+          },
           importMarkup: 0.1,
           exportDiscount: 0.1,
           dailyImportDepth: 100,
@@ -98,7 +105,13 @@ function w1Fixture(overrides: Partial<W1Terms> = {}): W1Terms {
         {
           commodity: 'Bread',
           unitWeightKg: 1,
-          path: { referencePrice: 300, meanReversion: 0.1, volatility: 0, min: 100, max: 600 },
+          path: {
+            referencePrice: 30_000,
+            meanReversion: 0.1,
+            volatility: 0,
+            min: 10_000,
+            max: 60_000,
+          },
           importMarkup: 0.1,
           exportDiscount: 0.1,
           dailyImportDepth: 100,
@@ -170,7 +183,7 @@ export function failingDefinition(): TownDefinition {
         good.commodity === 'Bread'
           ? {
               ...good,
-              path: { ...good.path, referencePrice: 10_000, min: 1_000, max: 20_000 },
+              path: { ...good.path, referencePrice: 1_000_000, min: 100_000, max: 2_000_000 },
             }
           : good,
       ),

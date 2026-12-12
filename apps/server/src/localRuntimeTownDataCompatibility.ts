@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertSourceWorkspaceFingerprint } from '@aivilization/sim-core';
+import { assertSourceWorkspaceFingerprint, MONEY_UNIT } from '@aivilization/sim-core';
 import type { LocalRuntimeTownSourceRevision } from './localRuntimeTownCli';
 
 export const LOCAL_RUNTIME_TOWN_DATA_COMPATIBILITY_POLICY_VERSION =
@@ -27,6 +27,11 @@ export type LocalRuntimeTownDataCompatibilityMarker = {
   readonly registeredAt: number;
   readonly registeredBySourceRevision: LocalRuntimeTownSourceRevision;
   readonly migrationArtifactId?: string;
+  /**
+   * money-cents-v1: the root records every amount in whole cents. Absent on roots written before
+   * it (and on v1 copies, which predate it): those replay at the `society-gen1` tag only.
+   */
+  readonly money?: typeof MONEY_UNIT;
 };
 
 export type LocalRuntimeTownDataCompatibilityInspection = {
@@ -90,6 +95,7 @@ export function registerLocalRuntimeTownDataCompatibility(input: {
       origin: 'initialized-empty-v2',
       registeredAt: input.registeredAt,
       registeredBySourceRevision: { ...input.sourceRevision },
+      money: MONEY_UNIT,
     },
     allowExisting: true,
   });
@@ -177,6 +183,9 @@ function parseMarker(
   }
   assertTimestamp(marker.registeredAt, 'marker.registeredAt');
   assertSourceRevision(marker.registeredBySourceRevision);
+  if (marker.money !== undefined && marker.money !== MONEY_UNIT) {
+    throw new Error(`runtime data compatibility marker has an unknown money unit: ${markerPath}`);
+  }
   return {
     schemaVersion: LOCAL_RUNTIME_TOWN_DATA_COMPATIBILITY_POLICY_VERSION,
     dataLayoutVersion: LOCAL_RUNTIME_TOWN_DATA_LAYOUT_VERSION,
@@ -186,7 +195,19 @@ function parseMarker(
     ...(marker.migrationArtifactId === undefined
       ? {}
       : { migrationArtifactId: marker.migrationArtifactId as string }),
+    ...(marker.money === undefined ? {} : { money: MONEY_UNIT }),
   };
+}
+
+/** Refuses a root whose amounts are not whole cents: reading its 元 as cents would be wrong. */
+export function assertLocalRuntimeTownDataMoneyUnit(
+  inspection: LocalRuntimeTownDataCompatibilityInspection,
+  rootDir: string,
+): void {
+  if (inspection.marker !== undefined && inspection.marker.money !== MONEY_UNIT)
+    throw new Error(
+      `runtime-data-predates-money-cents-v1: ${rootDir} records amounts in 元; replay it at the society-gen1 tag`,
+    );
 }
 
 function incompatibleMarkerError(

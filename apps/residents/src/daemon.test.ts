@@ -68,7 +68,7 @@ test('daemon runs independent authenticated actors over one complete authority a
   await d.stop();
   const r = new OpenSocietyRuntime(t.root);
   const state = structuredClone(r.state);
-  expect(state.world.bank!.balance).toBe(t.manifest.initialWorld.bank!.balance + 18);
+  expect(state.world.bank!.balance).toBe(t.manifest.initialWorld.bank!.balance + 1_800); // 18 元 deposited, in cents
   expect(state.world.moneySupply).toBe(t.manifest.initialWorld.moneySupply);
   expect(Object.keys(state.information.spaces)).toEqual(expect.arrayContaining(actors));
   expect(Object.values(state.turns).map((t) => t.sessionId)).toEqual(
@@ -256,7 +256,7 @@ test('restart resumes the original interrupted turn and same request receipt wit
   await d.stop();
   const recovered = new OpenSocietyRuntime(t.root);
   try {
-    expect(recovered.state.world.bank!.balance).toBe(t.manifest.initialWorld.bank!.balance + 9);
+    expect(recovered.state.world.bank!.balance).toBe(t.manifest.initialWorld.bank!.balance + 900);
     expect(Object.keys(recovered.state.turns)).toEqual([turn.id]);
   } finally {
     recovered.close();

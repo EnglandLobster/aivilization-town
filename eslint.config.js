@@ -29,10 +29,10 @@ const WORKSPACE_LAYERS = {
   'packages/collaboration': ['authority'],
   // gen2 (owner decision 2026-12-12): agreements, obligations and cases; a dependency-free leaf.
   'packages/agreements': [],
-  'packages/information': ['authority'],
+  'packages/information': ['authority', 'sim-core'],
   'packages/materials': ['authority', 'economy'],
   'packages/premises': ['authority', 'economy', 'materials'],
-  'packages/governance': ['authority', 'credit', 'society'],
+  'packages/governance': ['authority', 'credit', 'society', 'sim-core'],
   'packages/memory': ['sim-core', 'llm'],
   // W2b: a new language (non-rival, copyable, secretable knowledge) that depends only on the two
   // dependency-free foundation packages. The edges world -> knowledge and apps/worker -> knowledge

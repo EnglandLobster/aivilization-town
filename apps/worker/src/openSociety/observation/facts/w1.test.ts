@@ -159,39 +159,6 @@ describe('W1 event translation', () => {
     });
   });
 
-  test('pledges and the default transfer keep the asset identity', () => {
-    const pledge = {
-      pledgeId: 'pledge-1',
-      assetId: 'batch-oven-1',
-      assetKind: 'durable-batch',
-      debtorId: 'resident-1',
-      lenderId: 'bank',
-      value: 2_000,
-    };
-    expect(translate('PledgeRegistered', pledge).facts[0]).toMatchObject({
-      kind: 'pledge',
-      change: 'registered',
-      assetKind: 'durable-batch',
-      value: 2_000,
-    });
-    expect(translate('PledgeReleased', pledge).facts[0]).toMatchObject({ change: 'released' });
-    expect(
-      translate('PledgeDefaultTransferred', {
-        ...pledge,
-        contractId: 'loan-1',
-        fromId: 'resident-1',
-        toId: 'bank',
-      }).facts[0],
-    ).toEqual({
-      kind: 'default-transfer',
-      contractId: 'loan-1',
-      pledgeId: 'pledge-1',
-      assetId: 'batch-oven-1',
-      fromId: 'resident-1',
-      toId: 'bank',
-    });
-  });
-
   test('port v3 emits one faithful settlement fact', () => {
     const result = translate('PortTradeSettledV3', {
       actorId: 'resident-1',

@@ -113,7 +113,7 @@ describe('golden town v2: Track H human capital and capital', () => {
   test('the whole committed event list replays from genesis byte for byte', () => {
     expect(scenario.byteIdentical).toBe(true);
     expect(scenario.replayDigest).toBe(scenario.liveDigest);
-    expect(scenario.eventCount).toBe(14);
+    expect(scenario.eventCount).toBe(9);
     expect(scenario.eventTypes).toEqual(
       expect.arrayContaining([
         'SkillTierPracticeV2Recorded',
@@ -122,8 +122,6 @@ describe('golden town v2: Track H human capital and capital', () => {
         'PartnershipFormed',
         'PartnershipContributionTransferred',
         'PartnershipProfitDistributed',
-        'GuaranteeGiven',
-        'GuaranteeRecourseTaken',
         'LowCashReminded',
       ]),
     );

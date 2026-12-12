@@ -1,5 +1,5 @@
 /**
- * The thirteen batch-4 `feature.invoke` operations end to end on a founded county-v2 town
+ * The batch-4 `feature.invoke` operations end to end on a founded county-v2 town
  * (integration wiring, W2a batch 4). Script evidence over a real journal: no model, no live run.
  *
  * Each operation runs through the resident entry and the owning track's handler; the town is then
@@ -109,7 +109,7 @@ describe('batch-4 feature operations', () => {
     }
   });
 
-  test('directive, birth, presence, filter, credit, lease and waste acts commit and replay', () => {
+  test('directive, birth, presence, filter, lease and waste acts commit and replay', () => {
     const { dir, runtime } = open();
     const { owner: OWNER, employee: EMPLOYEE, couple, filter, other: OTHER } = cast(runtime);
     const [PARTNER_A, PARTNER_B] = couple;
@@ -246,18 +246,6 @@ describe('batch-4 feature operations', () => {
       expect(
         refused(EMPLOYEE, 'lease.sign', { ...sublease, lessorId: 'public', parentLeaseId: 0 }),
       ).toBe('lease:grant-policy-required');
-
-      // A pledge with no contract behind it is the debtor's to withdraw (a loan is an agreement now).
-      ok(EMPLOYEE, 'pledge.register', {
-        pledgeId: 'pledge-unbound',
-        assetId: 'lease-noodle-back-room',
-        assetKind: 'lease',
-        lenderId: OWNER,
-        value: 1_000,
-      });
-      expect(ok(EMPLOYEE, 'pledge.release', { pledgeId: 'pledge-unbound' })).toMatchObject({
-        reason: 'cancelled',
-      });
 
       // Waste: the collector stands at the pile; elsewhere they cannot collect it.
       expect(refused(OTHER, 'waste.collect', { locationId: 'county-noodle-shop' })).toBe(

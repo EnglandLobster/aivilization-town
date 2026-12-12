@@ -92,7 +92,14 @@ type Systemic = {
   ): { ok: boolean; error?: string };
 };
 
-function town(seed: string, adjust?: (definition: TownDefinition) => TownDefinition) {
+/** Goods a script's importers would have bought at the county port, in everyone's hands at founding. */
+const STOCK: Readonly<Record<string, number>> = { 钢材: 2, 柴油: 5, 大米: 50, 面粉: 30 };
+
+function town(
+  seed: string,
+  adjust?: (definition: TownDefinition) => TownDefinition,
+  stock?: Readonly<Record<string, number>>,
+) {
   const root = mkdtempSync(join(tmpdir(), 'county-v3-city-'));
   roots.push(root);
   let manifest: OpenSocietyManifest = createTownManifest({
@@ -109,6 +116,27 @@ function town(seed: string, adjust?: (definition: TownDefinition) => TownDefinit
       provenance: { ...manifest.provenance, townDefinition: townDefinitionReference(definition) },
     };
   }
+  if (stock !== undefined)
+    manifest = {
+      ...manifest,
+      initialWorld: {
+        ...manifest.initialWorld,
+        agents: Object.fromEntries(
+          Object.entries(manifest.initialWorld.agents).map(([id, agent]) => [
+            id,
+            {
+              ...agent,
+              inventory: Object.fromEntries(
+                [...Object.keys(agent.inventory), ...Object.keys(stock)].map((good) => [
+                  good,
+                  (agent.inventory[good] ?? 0) + (stock[good] ?? 0),
+                ]),
+              ),
+            },
+          ]),
+        ),
+      },
+    };
   // gen2: with the agreements clause, the one way two-party acts run on the main line.
   const runtime = new OpenSocietyRuntime(root, withAgreementsClause(manifest));
   let n = 0;
@@ -322,7 +350,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
   }, 120_000);
 
   test('transit, carriage, migrants, subscriptions, diffusion and encounters commit, conserve and replay', () => {
-    const t = town('w3-city-acts');
+    const t = town('w3-city-acts', undefined, STOCK);
     const world = () => t.runtime.state.world;
     const opening = countyV3OpeningOfDefinition(t.runtime.townDefinition)!;
     const officials = opening.publicEmployers.find(
@@ -341,10 +369,6 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
     expect(contractor).toBeDefined();
     try {
       // --- network expansion: the official commissions, the contractor agrees and builds ----------
-      expect(
-        t.feature(contractor, 'port.trade', { commodity: '钢材', direction: 'import', quantity: 2 })
-          .ok,
-      ).toBe(true);
       t.refused(
         shipper,
         'utility.expand',
@@ -405,18 +429,6 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
       });
 
       // --- private carriage with consolidation -----------------------------------------------------
-      expect(
-        t.feature(carrier, 'port.trade', { commodity: '柴油', direction: 'import', quantity: 5 })
-          .ok,
-      ).toBe(true);
-      expect(
-        t.feature(shipper, 'port.trade', { commodity: '大米', direction: 'import', quantity: 50 })
-          .ok,
-      ).toBe(true);
-      expect(
-        t.feature(shipper2, 'port.trade', { commodity: '面粉', direction: 'import', quantity: 30 })
-          .ok,
-      ).toBe(true);
       t.refused(
         shipper,
         'carriage.quote',
@@ -456,12 +468,8 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
         consigneeId: consignee,
         cargo: [{ commodity: '面粉', quantity: 30 }],
       });
-      // Goods in transit can be neither sold nor shipped twice.
+      // Goods in transit cannot be shipped twice.
       expect(world().agents[shipper]!.inventory['大米'] ?? 0).toBeCloseTo(ownRice - 50, 6);
-      expect(
-        t.feature(shipper, 'port.trade', { commodity: '大米', direction: 'export', quantity: 50 })
-          .ok,
-      ).toBe(false);
       // An offer that could not be carried out now is refused, not proposed (the rice is gone).
       t.refused(
         shipper,
@@ -720,7 +728,7 @@ describe('golden town v4 (county-town-2024-v3): W3 block Ⅲ city acts', () => {
     for (const key of CITY_KEYS) expect(enabled).not.toContain(key);
     // Blocks Ⅰ and Ⅱ keep their keys: the city keys pull out without touching them.
     expect(enabled).toContain('insolvency-procedure-v2');
-    expect(enabled).toContain('mortgage-v1');
+    expect(enabled).toContain('property-transfer-v1');
     expect(w3CityFoundingInput(removed, enabled)).toBeUndefined();
     const opening = initialOpenSocietyState(canonical).world;
     const bare = { ...opening } as Record<string, unknown>;

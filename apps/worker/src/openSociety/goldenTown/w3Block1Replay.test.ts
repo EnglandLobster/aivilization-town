@@ -794,7 +794,7 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
 
   test('every refusal is named and commits nothing', () => {
     const refusals = run.town.steps.filter((step) => !step.ok);
-    expect(refusals.length).toBeGreaterThan(30);
+    expect(refusals.length).toBeGreaterThan(25);
     for (const step of refusals) {
       expect(step.committed).toBe(false);
       expect(step.reason).toMatch(/^[a-z0-9.:-]+(:[A-Za-z0-9.:-]+)*$/);
@@ -860,7 +860,7 @@ describe('W3 block Ⅰ on golden town v4 (scripted fixture)', () => {
       'auction.buy',
     ])
       expect(used.has(name)).toBe(true);
-    expect(W3_INSTITUTION_OPERATION_NAMES.length).toBeGreaterThanOrEqual(30);
+    expect(W3_INSTITUTION_OPERATION_NAMES.length).toBeGreaterThanOrEqual(25);
     expect(run.trace).toMatchObject({
       liquidation: { fee: 200 },
       reorganization: { paid: 3_500, residual: 1_500 },

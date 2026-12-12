@@ -177,8 +177,6 @@ function runScript() {
     'bank-liquidity-v1',
     'deposit-insurance-v1',
     'bank-resolution-v1',
-    'pledge-enforcement-v1',
-    'insolvency-procedure-v2',
   ]);
 
   // --- charter: objective conditions only ------------------------------------------------------
@@ -576,13 +574,6 @@ function runScript() {
   expect(sheet(BANK_C).equityCents).toBeLessThan(0);
   const statement = ok(r.d5, 'bank.statement', { bankId: BANK_C });
   expect((statement['account'] as { balanceCents: number }).balanceCents).toBe(15_000_000);
-  refused(
-    r.d5,
-    'pledge.enforce',
-    { pledgeId: 'pledge:none', method: 'automatic-transfer' },
-    'pledge:no-default-fact',
-  );
-  refused(r.d5, 'pledge.enforce', { pledgeId: 'pledge:none', method: 'seize' }, 'pledge:method');
 
   // To the month boundary in one advance (daily interest, sheets, premiums, the capital reading).
   town.advance(30 * DAY - town.state.world.clock.now);
@@ -699,9 +690,8 @@ describe('W4 block Ⅰ golden replay (scripted fixture)', { timeout: 120_000 }, 
         expect(result?.untranslated, event.type).toBeUndefined();
         expect(result?.facts.length, event.type).toBeGreaterThan(0);
       }
-    // PledgeEnforced is reproduced by the world-level pledge test (it needs W1 pledges).
     const missing = W4_BANKING_EVENT_TYPES.filter((type) => !seen.has(type));
-    expect(missing).toEqual(['PledgeEnforced']);
+    expect(missing).toEqual([]);
   });
 
   test('the bank books close: every closed bank holds nothing, the survivor balances', () => {

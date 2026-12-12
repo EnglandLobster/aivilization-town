@@ -156,7 +156,7 @@ function baseWorld(): WorldProjection {
     0: 50_000, // auction buyer of the east lot
     1: 60_000, // listed centre lot, builder
     2: 33_000, // negotiated west lot, later seller
-    3: 36_000, // buyer of the west lot
+    3: 66_000, // buyer of the west lot
     4: 60_000,
     5: 40_000, // auction buyer
     6: 2_000, // composite inventor and patent holder
@@ -762,8 +762,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
           'ConstructionCompleted',
           'BuiltStockCompleted',
           'PropertyTransferred',
-          'PropertyLienRegistered',
-          'PropertyLienReleased',
           'CompositeInventionRefused',
           'CompositeInventionRegistered',
           'PatentGranted',

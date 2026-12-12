@@ -12,7 +12,6 @@ import { holdsAnswer, type HeldCall } from './conversationRecords';
 import {
   executeResidentAgentTool,
   invokeTown,
-  RESIDENT_AGENT_TOOLS,
   residentAgentToolsFor,
   toolCallCapability,
   type ResidentAgentInvoke,

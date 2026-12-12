@@ -22,7 +22,6 @@ import { REVIEW_CAPABILITY_TOOLS } from './reviews/reviewCatalog';
 import { CITY_APP_CAPABILITY_TOOLS } from './cityApps/cityAppCatalog';
 import { HOUSEHOLD_CAPABILITY_TOOLS } from './household/householdCatalog';
 import { STANDING_TOOLS } from './standing/standingCatalog';
-import { OPEN_TOOL_CALL_ITEMS } from '@aivilization/agent-runtime';
 import type { OpenToolDefinition, OpenToolProperty } from '@aivilization/agent-runtime';
 import type { CoreCommandType } from '@aivilization/sim-core';
 import { DOCUMENT_METADATA_POLICY } from '@aivilization/information';
@@ -285,31 +284,6 @@ export const OPEN_INFORMATION_TOOLS: readonly OpenToolDefinition[] = withOptiona
       193,
     ),
   }),
-  tool(
-    'schedule.plan',
-    'Queue up to eight of your own actions to be carried out one after another without a new opportunity per step. You are woken when the plan finishes, a step is refused, or a paced message arrives. Replaces your current plan. Each step is an ordinary authorized command.',
-    true,
-    {
-      id: text('Your plan ID; left out: one is made', 96),
-      note: text('Why you are doing this, in your own words', 1000),
-      steps: {
-        type: 'array',
-        items: OPEN_TOOL_CALL_ITEMS,
-        minItems: 1,
-        maxItems: 8,
-        description:
-          'One action per step: {"tool": "travel_go", "arguments": {"targetLocationId": "workshop"}}, or the same as one command line: town travel go --target-location-id workshop. Only your own actions; plannable in your context lists which commands this town allows. Leave out revisions of your own stock or batch (they are read when the step runs); town production gather with forSeconds gathers and works in one step.',
-      },
-    },
-    ['note', 'steps'],
-  ),
-  tool(
-    'schedule.plan-cancel',
-    'Stop your current plan before its next step. Steps already carried out stay done.',
-    true,
-    {},
-    [],
-  ),
 ]);
 
 export type WorldToolDefinition = OpenToolDefinition & { readonly commandType: CoreCommandType };

@@ -54,7 +54,6 @@ export const RESIDENT_AGENT_EVERYDAY_CAPABILITIES = [
   'cognition.list',
   'cognition.update',
   'schedule.wait',
-  'schedule.plan',
   'body.plan',
   'body.stop',
   'routines.set',
@@ -497,42 +496,6 @@ async function runTown(
 const groupOf = (operation: TreeOperation) =>
   TOWN_TREE.flatMap((area) => area.groups).find((group) => group.operations.includes(operation))!;
 
-/**
- * A plan step written as a call of the native agent's own `town` tree names a capability: expand it
- * to that capability's call. It is expanded only where a direct `town` call would run it: the same
- * input rules apply (one spelling of the arguments, an object, no search, no argument given
- * differently in the command and in args), and anything else is left for the worker to refuse.
- */
-function expandPlanStep(step: unknown): unknown {
-  if (!isObject(step) || step.tool !== TOWN_TOOL || !isObject(step.arguments)) return step;
-  const inner = step.arguments;
-  if (inner.args !== undefined && inner.arguments !== undefined) return step;
-  const stated = inner.args ?? inner.arguments;
-  if (stated !== undefined && !isObject(stated)) return step;
-  if (
-    inner.search !== undefined &&
-    (typeof inner.search !== 'string' || inner.search.trim() !== '')
-  )
-    return step;
-  const command = commandOf(inner.command);
-  if (command === undefined) return step;
-  const parsed = parseTownCommand(command);
-  if (parsed.kind !== 'operation' || parsed.help) return step;
-  let flags: Record<string, unknown>;
-  try {
-    flags = flagArguments(parsed.operation, parsed.rest);
-  } catch {
-    return step;
-  }
-  const args = stated ?? {};
-  for (const [name, value] of Object.entries(flags))
-    if (Object.hasOwn(args, name) && JSON.stringify(args[name]) !== JSON.stringify(value))
-      return step;
-  return {
-    tool: capabilityFunctionName(parsed.operation.definition.name),
-    arguments: { ...flags, ...args },
-  };
-}
 
 async function runCapability(
   definition: OpenToolDefinition,
@@ -541,13 +504,8 @@ async function runCapability(
   invoke: ResidentAgentInvoke,
   refused: (error: string) => ResidentAgentToolOutcome,
 ): Promise<ResidentAgentToolOutcome> {
-  // schedule.plan: a step that calls the `town` tree is the capability its command names.
-  const input =
-    definition.name === 'schedule.plan' && Array.isArray(given.steps)
-      ? { ...given, steps: given.steps.map(expandPlanStep) }
-      : given;
   // As the `town` CLI does: a required list that may be empty can be left out.
-  const args = withOmittedArrays(definition, input);
+  const args = withOmittedArrays(definition, given);
   const invalid = validateOpenToolArguments(definition, args);
   if (invalid !== undefined) return refused(invalid);
   const reached = { capability: definition.name, arguments: args };

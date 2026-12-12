@@ -4,7 +4,6 @@ import type { OpenAgentBodyPolicy } from '@aivilization/agent-runtime';
 import type { BodyIntent, BodyIntentOrigin, BodyLeg, TownTimeInput } from './bodyTypes';
 import type { OpenSocietyState } from '../types';
 import { digest } from '../journal';
-import { plannableCapabilities } from '../actionPlans';
 import { bindLegTerms, resolveTownTime } from './bodyTerms';
 import { chooseTransitPair, walkMsBetween } from './bodyRoute';
 import { personallyControls } from '@aivilization/authority';
@@ -60,7 +59,6 @@ const LEG_KINDS = [
   'study',
   'gather',
   'produce',
-  'raw',
 ] as const;
 type LegKind = (typeof LEG_KINDS)[number];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -242,33 +240,7 @@ function inspect(
     case 'produce':
       needString('productionId');
       break;
-    case 'raw': {
-      if (!('step' in leg)) {
-        missing('step');
-        break;
-      }
-      if (!isRecord(leg.step)) {
-        invalid('step');
-        break;
-      }
-      if (!isId(leg.step.capability)) missing('step.capability');
-      if (!isRecord(leg.step.arguments)) missing('step.arguments');
-      break;
-    }
   }
-}
-
-/**
- * `raw` legs are the schedule-plan adapter's parsed steps; their capability must be one the
- * action-plan policy allows, exactly as a queued plan step would be.
- */
-function rawCapabilityAllowed(state: OpenSocietyState, leg: BodyLeg): string | undefined {
-  if (leg.kind !== 'raw') return undefined;
-  const policy = state.actionPlans;
-  if (!policy) return 'action-plans-not-enabled';
-  return plannableCapabilities(policy.version).has(leg.step.capability)
-    ? undefined
-    : `body-step-not-allowed:${leg.step.capability}`;
 }
 
 export function validateBodyIntent(
@@ -362,13 +334,7 @@ export function validateBodyIntent(
   // Feasibility: only what is certainly impossible now, never a change to what was asked. A leg's
   // planned origin is the previous `go` destination, not the resident's current place.
   const nextPlanned = (leg: (typeof legs)[number]): string | undefined =>
-    leg.kind === 'go'
-      ? leg.to
-      : leg.kind === 'raw' &&
-          leg.step.capability === 'world.move' &&
-          typeof leg.step.arguments.targetLocationId === 'string'
-        ? leg.step.arguments.targetLocationId
-        : undefined;
+    leg.kind === 'go' ? leg.to : undefined;
   let plannedLocationId: string | undefined = state.world.agents[actorId]?.locationId ?? undefined;
   for (const [index, leg] of legs.entries()) {
     if (leg.kind === 'go') {
@@ -459,17 +425,7 @@ export function validateBodyIntent(
         facts: { leg: index, to: leg.to, missing: true },
         data: { leg: index, to: leg.to, missing: true },
       };
-    if (leg.kind === 'raw') {
-      const refusal = rawCapabilityAllowed(state, leg);
-      if (refusal !== undefined)
-        return {
-          ok: false,
-          reason: refusal,
-          facts: { leg: index, capability: leg.step.capability },
-          data: { leg: index, capability: leg.step.capability },
-        };
-    }
-    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, policy, plannedLocationId);
+    const terms = bindLegTerms(state, actorId, leg, now, dayLengthMs, plannedLocationId);
     if (!terms.ok)
       return {
         ok: false,
@@ -494,7 +450,6 @@ export function validateBodyIntent(
       leg,
       now,
       dayLengthMs,
-      policy,
       boundPlannedLocationId,
     );
     const next = nextPlanned(leg);

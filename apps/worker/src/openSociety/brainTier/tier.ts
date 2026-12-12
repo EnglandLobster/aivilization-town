@@ -94,12 +94,11 @@ export function brainTierSeats(
   return { publicOffice, bankSeat, organisationSeat };
 }
 
-/** Whether the resident's own inertia is in force: an active routine, plan or body intent. */
+/** Whether the resident's own inertia is in force: an active routine or body intent. */
 function ownInertiaInForce(state: OpenSocietyState, residentId: string): boolean {
   const resident = state.residents[residentId];
   if (resident === undefined) return false;
   if (resident.routines?.some((routine) => routine.status === 'active')) return true;
-  if (resident.plan?.status === 'active') return true;
   return resident.body?.intent?.status === 'active';
 }
 

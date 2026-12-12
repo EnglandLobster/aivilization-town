@@ -330,12 +330,7 @@ export function townHelp(options: TownHelpOptions) {
     name: string,
     property: OpenToolProperty,
   ): string {
-    const item =
-      property.items === undefined
-        ? undefined
-        : 'anyOf' in property.items
-          ? 'tool call {tool, arguments}'
-          : property.items.type;
+    const item = property.items?.type;
     const parts = [
       property.enum !== undefined
         ? property.enum.join('|')

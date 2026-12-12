@@ -1,8 +1,8 @@
 /**
- * `scale-engine-v3` E6 (RFC W5 §7.1): the residents with something due, so the body executor and
- * the action-plan runner visit those instead of sorting and reading the whole town after every
- * turn. A resident is visited only if their committed record holds an active body intent (or an
- * active action plan); every other resident is a no-op for those runners, by their first test.
+ * `scale-engine-v3` E6 (RFC W5 §7.1): the residents with something due, so the body executor visits
+ * those instead of sorting and reading the whole town after every
+ * turn. A resident is visited only if their committed record holds an active body intent;
+ * every other resident is a no-op for the executor, by its first test.
  *
  * The index follows every committed resident record (`touch`, from the runtime's one commit path)
  * and is built from the town once, the first time it is read. `visit` keeps the scan's order and
@@ -11,10 +11,9 @@
  */
 import type { OpenSocietyEffects, OpenSocietyState, ResidentRuntimeState } from '../types';
 
-type Due = 'body' | 'plan' | 'started';
+type Due = 'body' | 'started';
 const isDue: Record<Due, (resident: ResidentRuntimeState) => boolean> = {
   body: (resident) => resident.body?.intent?.status === 'active',
-  plan: (resident) => resident.plan?.status === 'active',
   // An intent holding a started activity: the only records `reconcileStartedEffects` can change.
   started: (resident) => resident.body?.intent?.started !== undefined,
 };
@@ -23,15 +22,14 @@ const byId = (a: string, b: string) => a.localeCompare(b, 'en');
 export class ResidentDueIndex {
   readonly #due: Record<Due, Set<string> | undefined> = {
     body: undefined,
-    plan: undefined,
     started: undefined,
   };
   /** Residents that became due since the pass in progress last looked. */
-  readonly #added: Record<Due, string[]> = { body: [], plan: [], started: [] };
+  readonly #added: Record<Due, string[]> = { body: [], started: [] };
 
   touch(effects: OpenSocietyEffects): void {
     for (const resident of effects.residents ?? [])
-      for (const kind of ['body', 'plan', 'started'] as const) {
+      for (const kind of ['body', 'started'] as const) {
         const set = this.#due[kind];
         if (set === undefined) continue;
         if (isDue[kind](resident)) {

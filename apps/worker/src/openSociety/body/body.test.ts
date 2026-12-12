@@ -179,7 +179,6 @@ test('every leg kind reports all of its missing required fields at once', () => 
     [{ kind: 'study' }, ['legs[0].until']],
     [{ kind: 'gather' }, ['legs[0].sourceId', 'legs[0].forSeconds']],
     [{ kind: 'produce' }, ['legs[0].productionId']],
-    [{ kind: 'raw' }, ['legs[0].step']],
   ];
   for (const [leg, missing] of cases) {
     const result = t.call(a, 'body.plan', {
@@ -668,20 +667,6 @@ test('a time leg is checked before every step: an expired binding stops without 
     { maxWalkLegMs: 3_600_000 },
   );
   expect(guard).toMatchObject({ ok: false, reason: 'expired' });
-});
-
-test('the schedule.plan adapter compiles raw legs through the same executor', () => {
-  const t = open(manifestFor());
-  const a = t.ids[0]!;
-  t.ok(a, 'schedule.plan', {
-    id: 'sched',
-    note: '去市场',
-    steps: ['town travel go --target-location-id market'],
-  });
-  expect(t.body(a)?.origin).toEqual({ kind: 'schedule-plan' });
-  t.run();
-  expect(t.body(a)?.status).toBe('completed');
-  expect(t.r.state.world.agents[a]!.locationId).toBe('market');
 });
 
 test('crash after prepared and after invoke both recover to the same world with no request conflict', () => {
@@ -1419,40 +1404,6 @@ test('delivering refuses an order revision the resident did not read', () => {
   expect(t.r.state.world.residentCommerce!.orders['order']!.status).toBe('paid');
 });
 
-test('a raw trade without an amount bound is refused instead of debiting silently', () => {
-  const t = open(manifestFor());
-  const a = t.ids[0]!;
-  const result = t.call(a, 'schedule.plan', {
-    id: 'raw-trade',
-    note: '没有上限',
-    steps: ['town market trade --commodity-name Wheat --quantity 1 --side buy'],
-  });
-  expect(result.ok).toBe(false);
-  expect(result.error).toMatch(/raw-trade-needs-max-currency-in/);
-});
-
-test('a raw step keeps an explicit revision and never refills it', () => {
-  const t = open(manifestFor());
-  const a = t.ids[0]!;
-  t.ok(a, 'stocks.create', { id: 'shed', locationId: 'workshop' });
-  const stock = t.r.state.world.materials!.stocks['shed']!;
-  const leg = {
-    kind: 'raw' as const,
-    step: {
-      command: 'town stocks withdraw --id shed --items {"Wheat":1}',
-      capability: 'stocks.withdraw',
-      arguments: { id: 'shed', items: { Wheat: 1 }, expectedRevision: stock.revision + 999 },
-    },
-  };
-  const now = t.r.state.world.clock.now;
-  const bound = bindLegTerms(t.r.state, a, leg, now, undefined, { maxWalkLegMs: 3_600_000 });
-  if (!bound.ok) throw new Error(bound.reason);
-  const checked = checkLegTerms(t.r.state, a, leg, bound.terms, now, now + 3_600_000, {
-    maxWalkLegMs: 3_600_000,
-  });
-  expect(checked).toMatchObject({ ok: true, fill: {} });
-});
-
 test('an auto transit leg keeps its chosen route through arrival and takes the final walk', () => {
   const t = open(manifestFor({ districts: 2, at: 'town-square', inventory: {} }));
   const a = t.ids[0]!;
@@ -1606,7 +1557,7 @@ test('a study leg binds its place, provider and tuition ceiling', () => {
   expect(t.r.state.world.residentStudy).toBeDefined();
   const now = t.r.state.world.clock.now;
   const leg = { kind: 'study' as const, until: now + 3_600_000 };
-  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000, { maxWalkLegMs: 3_600_000 });
+  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000);
   expect(bound.ok, bound.ok ? undefined : bound.reason).toBe(true);
   if (!bound.ok || bound.terms === null) throw new Error('study terms not bound');
   expect(bound.terms.exact).toMatchObject({ locationId: 'school' });
@@ -1625,7 +1576,7 @@ test('boarding goes back to the bound stop instead of riding from wherever the r
     travel: { mode: 'transit' as const, maxFare: 10, ifUnavailable: 'stop' as const },
   };
   const now = t.r.state.world.clock.now;
-  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000, { maxWalkLegMs: 86_400_000 });
+  const bound = bindLegTerms(t.r.state, a, leg, now, 86_400_000);
   if (!bound.ok || bound.terms === null) throw new Error('transit terms not bound');
   const fromStopId = bound.terms.exact.fromStopId;
   const mutable = t.r.state as unknown as {
@@ -1635,23 +1586,6 @@ test('boarding goes back to the bound stop instead of riding from wherever the r
   const plan = compileGo(t.r.state, a, 0, leg, bound.terms, 1, { maxWalkLegMs: 86_400_000 });
   expect('plan' in plan && plan.plan?.name).toBe('world.move');
   if ('plan' in plan && plan.plan) expect(plan.plan.arguments.targetLocationId).toBe(fromStopId);
-});
-
-test('raw world.work uses the authoritative laborSeconds argument', () => {
-  const t = open(manifestFor());
-  const a = t.ids[0]!;
-  const result = t.call(a, 'schedule.plan', {
-    id: 'raw-work',
-    note: '上班',
-    steps: [
-      {
-        tool: 'business_work',
-        arguments: { occupationName: 'Teacher', laborSeconds: 3600 },
-      },
-    ],
-  });
-  expect(result.ok, result.error).toBe(true);
-  expect(t.body(a)?.legs[0]).toMatchObject({ kind: 'raw' });
 });
 
 test('go school then study binds the planned destination, not the submission location', () => {
@@ -1925,7 +1859,7 @@ test('an immediate stop in the invoke commit keeps the started production genera
       createdRevision: t.r.state.revision,
       validUntil: now + 3_600_000,
       legs: [
-        { kind: 'raw', step: { capability: 'production.create', command: 'x', arguments: {} } },
+        { kind: 'produce', productionId: 'flour-batch' },
       ],
       bound: [null],
       leg: 0,
@@ -1995,26 +1929,6 @@ test('townFacilities study binds the planned school, then studies there', () => 
   });
   expect(result.ok, result.error).toBe(true);
   expect(t.body(a)?.bound[1]).toMatchObject({ exact: { locationId: 'school' } });
-  t.run(60);
-  expect(t.r.state.world.agents[a]!.locationId).toBe('school');
-  const intent = t.body(a)!;
-  expect(JSON.stringify(intent.stop ?? null)).not.toContain('terms-changed');
-});
-
-test('raw world.move advances the planned location for a following raw study', () => {
-  const t = open(
-    manifestFor({ at: 'workshop', publicServices: true, townFacilities: true, inventory: {} }),
-  );
-  const a = t.ids[0]!;
-  const result = t.call(a, 'schedule.plan', {
-    id: 'raw-study',
-    note: '走到学校再上课',
-    steps: [
-      'town travel go --target-location-id school',
-      'town education study --duration-seconds 600',
-    ],
-  });
-  expect(result.ok, result.error).toBe(true);
   t.run(60);
   expect(t.r.state.world.agents[a]!.locationId).toBe('school');
   const intent = t.body(a)!;

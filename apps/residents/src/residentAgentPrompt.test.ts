@@ -111,9 +111,6 @@ test('every capability has a valid, unique function name; everyday tools carry t
       expect(parameters.properties[name]).toEqual(expected);
     }
   }
-  // schedule.plan steps are typed calls (or command lines).
-  const plan = RESIDENT_AGENT_TOOLS.find((tool) => tool.name === 'schedule_plan')!;
-  expect(JSON.stringify(plan.parameters)).toContain('"anyOf"');
 });
 
 test('identity and context come after the static part; the wake reason is stated', () => {

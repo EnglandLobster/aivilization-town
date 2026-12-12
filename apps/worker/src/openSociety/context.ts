@@ -2,7 +2,6 @@ import { pendingRequestsFor } from './agreements/agreementViews';
 import { placeMenuFor } from './affordances/affordanceTools';
 import { townDefinitionOf } from './townDefinition';
 import { ownPublicTransitRide } from './transitTools';
-import { ACTION_PLAN_HINT, plannableRoutes } from './actionPlans';
 import { ownStudyContext } from './studyContext';
 import { ownLaborContext, readOwnLabor } from './laborContext';
 import { physicalProductionContext } from './physicalProductionContext';
@@ -426,22 +425,7 @@ export function buildOpenResidentContext(
     })),
     reminderIndex: { total: reminders.length, expandedBy: 'town schedule list' },
     freeActivityIntervalMs: resident.freeActivityIntervalMs ?? policy.freeActivityIntervalMs,
-    ...(state.body !== undefined
-      ? body === undefined
-        ? {}
-        : { body }
-      : state.actionPlans
-        ? {
-            plan: resident.plan
-              ? {
-                  ...resident.plan,
-                  steps: resident.plan.steps.map((step) => step.command),
-                }
-              : null,
-            planWith: ACTION_PLAN_HINT,
-            plannable: plannableRoutes(state.actionPlans.version),
-          }
-        : {}),
+    ...(state.body === undefined || body === undefined ? {} : { body }),
     ...(routines === undefined ? {} : { routines }),
     ...(interrupts === undefined ? {} : { interrupts }),
     ...(clock === undefined

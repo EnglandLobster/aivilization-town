@@ -124,7 +124,6 @@ export function residentActivityStage(state: OpenSocietyState, actorId: string):
     case 'study':
       return view('studying');
     case 'give':
-    case 'raw':
       return view('leaving');
   }
 }

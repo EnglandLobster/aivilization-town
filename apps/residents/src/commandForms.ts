@@ -123,16 +123,6 @@ function capabilityCall(argv: readonly string[]): Call {
         flags.some((flag) => flagProperty(definition, flag)?.[0] === name),
     ),
   );
-  // Plan steps given as command lines are typed calls in function form.
-  const steps = definition.inputSchema.properties.steps;
-  if (steps?.items !== undefined && 'anyOf' in steps.items && Array.isArray(args.steps)) {
-    args.steps = args.steps.map((step: unknown) => {
-      if (typeof step !== 'string' || !step.startsWith('town ')) return step;
-      const call = capabilityCall(parseResidentCommand(step));
-      for (const slot of call.slots) slots.add(slot);
-      return { tool: call.tool, arguments: call.arguments };
-    });
-  }
   return { tool: capabilityFunctionName(definition.name), arguments: args, slots };
 }
 

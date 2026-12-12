@@ -1,9 +1,8 @@
-import type { ResidentActionPlanStep } from '../types';
 
 /**
  * Stage 1 body executor contract (`resident-body-v1`). A `BodyIntent` is the only execution unit:
- * an intent written by the resident (`body.plan`), a routine occurrence, or the schedule-plan
- * adapter is compiled into the same legs and carried out as ordinary admitted capability calls
+ * an intent written by the resident (`body.plan`), a routine occurrence, an appointment or a
+ * manager's directive is compiled into the same legs and carried out as ordinary admitted capability calls
  * under the resident's own identity. Shapes here are fixed for Wave 1; only implementations fill
  * in later.
  *
@@ -103,12 +102,10 @@ export type BodyLeg =
     }
   /** `production.start` until complete. */
   | { readonly kind: 'produce'; readonly productionId: string }
-  /** Only the schedule-plan adapter produces this leg. */
-  | { readonly kind: 'raw'; readonly step: ResidentActionPlanStep };
+;
 
 export type BodyIntentOrigin =
   | { readonly kind: 'resident' }
-  | { readonly kind: 'schedule-plan' }
   | {
       readonly kind: 'routine';
       readonly routineId: string;
@@ -144,9 +141,6 @@ export type BoundLegTerms = {
     maxUnitPrice?: number;
     /** The most personal tuition this course may charge (study). */
     maxTuition?: number;
-    /** The largest single trade spend/paper value a raw step was approved for. */
-    maxTradeCurrencyIn?: number;
-    minTradeCurrencyOut?: number;
   }>;
 };
 

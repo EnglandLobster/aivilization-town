@@ -359,7 +359,6 @@ const FRESH_IDS: Readonly<Record<string, string>> = {
   'orders.create': 'order',
   'payments.request': 'payment',
   'deposits.lock': 'deposit',
-  'schedule.plan': 'plan',
   'schedule.remind': 'reminder',
 };
 /** Stable for the request, so a retried call makes the same ID. */

@@ -319,7 +319,6 @@ const requestOf = (
 function stepCompletesLeg(intent: BodyIntent, step: number, name: string): boolean {
   const leg = intent.legs[intent.leg];
   if (leg === undefined) return true;
-  if (leg.kind === 'raw' && name === 'world.move') return false;
   if (leg.kind !== 'go') return true;
   if (name === 'transit.ride') return false;
   if (name === 'world.move') {

@@ -39,12 +39,6 @@ test('a command line becomes the call it parses to, by the CLI grammar', () => {
   expect(functionCommand('town stocks deposit --items \'{"Wood":2}\'')).toBe(
     'stocks_deposit {"items":{"Wood":2}}',
   );
-  // Plan steps written as command lines are typed steps.
-  expect(
-    functionCommand("town schedule plan --note n --steps 'town travel go --target-location-id w'"),
-  ).toBe(
-    'schedule_plan {"note":"n","steps":[{"tool":"travel_go","arguments":{"targetLocationId":"w"}}]}',
-  );
   expect(functionCommand('town wiki apps/index.md')).toBe('read_guide {"page":"apps/index.md"}');
   // Navigation is the native agent's tree tool.
   expect(functionCommand('town help business')).toBe('town {"command":"business"}');

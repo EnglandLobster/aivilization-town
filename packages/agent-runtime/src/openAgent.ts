@@ -21,8 +21,6 @@ export type OpenAgentPolicy = {
   readonly opportunityCadenceMs?: number;
   /** Absent: every direct message wakes its recipient immediately (historical behavior). */
   readonly messageWake?: OpenAgentMessageWakePolicy;
-  /** Absent: residents cannot queue their own actions; every step needs a new opportunity. */
-  readonly actionPlans?: OpenAgentActionPlansPolicy;
   /** Absent: an opportunity starts at the resident's exact wake time (historical behavior). */
   readonly wakeGrid?: OpenAgentWakeGridPolicy;
   /**
@@ -248,7 +246,7 @@ export type OpenAgentBrainTiersPolicy = {
 };
 /**
  * `resident-body-v1`: one executor for body intents. A body intent is written once (by the
- * resident, a routine or a schedule-plan adapter) and then carried out as ordinary admitted
+ * resident or a routine) and then carried out as ordinary admitted
  * capability calls under the resident's own identity. The bounds below cap what one intent may
  * hold and how long it stays valid; the terms guard still decides each step.
  */
@@ -596,24 +594,6 @@ export type OpenAgentWakeWindowPolicy = {
   readonly openingSpreadMs: number;
 };
 /**
- * Residents may queue a short sequence of their own actions that the world carries out in order
- * without a new model opportunity per step; they are woken when it finishes, a step is refused,
- * or a paced message arrives. Each step is still an ordinary authorized capability call.
- */
-export type OpenAgentActionPlansPolicy = {
-  readonly version: 'resident-action-plans-v1' | 'resident-action-plans-v2';
-  readonly maxSteps: number;
-};
-export const RESIDENT_ACTION_PLANS_POLICY: OpenAgentActionPlansPolicy = {
-  version: 'resident-action-plans-v1',
-  maxSteps: 8,
-};
-/** v1 plus using goods you own (`life consume`), which v1 left out. */
-export const RESIDENT_ACTION_PLANS_POLICY_V2: OpenAgentActionPlansPolicy = {
-  version: 'resident-action-plans-v2',
-  maxSteps: 8,
-};
-/**
  * Attention pacing for direct messages. People notice messages when they finish what they are
  * doing and do not answer every message the instant it arrives; residents can still choose a
  * nearer `schedule wait` themselves when they want a reply sooner.
@@ -695,12 +675,6 @@ export function assertOpenAgentPolicy(policy: OpenAgentPolicy): void {
         policy.messageWake.minIntervalMs < 0 ||
         policy.messageWake.minIntervalMs > 86_400_000 ||
         typeof policy.messageWake.deferDuringActivity !== 'boolean')) ||
-    (policy.actionPlans !== undefined &&
-      ((policy.actionPlans.version !== 'resident-action-plans-v1' &&
-        policy.actionPlans.version !== 'resident-action-plans-v2') ||
-        !Number.isSafeInteger(policy.actionPlans.maxSteps) ||
-        policy.actionPlans.maxSteps < 1 ||
-        policy.actionPlans.maxSteps > 16)) ||
     (policy.wakeGrid !== undefined &&
       (policy.wakeGrid.version !== 'resident-wake-grid-v1' ||
         !Number.isSafeInteger(policy.wakeGrid.quantumMs) ||
@@ -916,41 +890,10 @@ export type OpenToolProperty = {
   readonly maxLength?: number;
   readonly minItems?: number;
   readonly maxItems?: number;
-  readonly items?: { readonly type: 'string' } | { readonly type: 'object' } | OpenToolCallItems;
+  readonly items?: { readonly type: 'string' } | { readonly type: 'object' };
 };
-/**
- * Array items that are each one tool call: `{tool, arguments}` with typed arguments, or a town
- * command line (the form a terminal resident types). Used by queued plan steps.
- */
-export const OPEN_TOOL_CALL_ITEMS = {
-  anyOf: [
-    {
-      type: 'object',
-      properties: {
-        tool: { type: 'string', description: 'Tool name, e.g. travel_go' },
-        arguments: { type: 'object', description: "That tool's arguments" },
-      },
-      required: ['tool', 'arguments'],
-      additionalProperties: false,
-    },
-    { type: 'string', description: 'One town command line' },
-  ],
-} as const;
-export type OpenToolCallItems = typeof OPEN_TOOL_CALL_ITEMS;
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-/** One item of an `OPEN_TOOL_CALL_ITEMS` array: a string, or exactly {tool: string, arguments: {}}. */
-export function isOpenToolCallItem(value: unknown): boolean {
-  if (typeof value === 'string') return true;
-  if (!isPlainObject(value)) return false;
-  const keys = Object.keys(value);
-  return (
-    keys.length === 2 &&
-    typeof value.tool === 'string' &&
-    value.tool.length <= 200 &&
-    isPlainObject(value.arguments)
-  );
-}
 export type OpenToolDefinition = {
   readonly name: string;
   readonly description: string;
@@ -1007,20 +950,12 @@ export function validateOpenToolArguments(
     if (property === undefined) return `unknown-argument:${key}`;
     const type = property.type;
     if (type === 'array') {
-      const callItems = property.items !== undefined && 'anyOf' in property.items;
-      const objectItems =
-        property.items !== undefined &&
-        'type' in property.items &&
-        property.items.type === 'object';
+      const objectItems = property.items?.type === 'object';
       if (
         !Array.isArray(item) ||
         item.length > 100 ||
         item.some((entry: unknown) =>
-          callItems
-            ? !isOpenToolCallItem(entry)
-            : objectItems
-              ? !isPlainObject(entry)
-              : typeof entry !== 'string',
+          objectItems ? !isPlainObject(entry) : typeof entry !== 'string',
         )
       )
         return `invalid-array:${key}`;

@@ -224,7 +224,6 @@ export function initialOpenSocietyState(manifest: OpenSocietyManifest): OpenSoci
     }),
   );
   return {
-    ...(manifest.policy.actionPlans ? { actionPlans: manifest.policy.actionPlans } : {}),
     ...(manifest.policy.body ? { body: manifest.policy.body } : {}),
     ...(manifest.policy.routines ? { routines: manifest.policy.routines } : {}),
     ...(manifest.policy.interrupts ? { interrupts: manifest.policy.interrupts } : {}),

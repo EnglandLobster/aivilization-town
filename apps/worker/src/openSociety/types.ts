@@ -33,7 +33,6 @@ import type {
   CollaborationState,
 } from '@aivilization/collaboration';
 import type {
-  OpenAgentActionPlansPolicy,
   OpenAgentAttestedReviewsPolicy,
   OpenAgentBodyPolicy,
   OpenAgentCityLedgersPolicy,
@@ -225,37 +224,7 @@ export type ResidentTurn = {
   /** reply-wake-v1: a short wake to answer face-to-face speech, at most `maxSteps` calls. */
   readonly replyWake?: { readonly speakerId: string; readonly maxSteps: number };
 };
-export type ResidentActionPlanStep = {
-  /** The resident's own command text, kept verbatim for their context. */
-  readonly command: string;
-  readonly capability: string;
-  /** Parsed arguments; may hold placeholders such as `current` resolved at execution time. */
-  readonly arguments: Readonly<Record<string, unknown>>;
-};
-export type ResidentActionPlan = {
-  readonly version: OpenAgentActionPlansPolicy['version'];
-  readonly id: string;
-  readonly note: string;
-  readonly createdAt: number;
-  /**
-   * Journal revision the plan was created on. Unique per plan, so a plan re-queued under the same
-   * ID at the same time gets its own step request IDs.
-   */
-  readonly createdRevision: number;
-  readonly steps: readonly ResidentActionPlanStep[];
-  /** Index of the next step to run. */
-  readonly next: number;
-  readonly status: 'active' | 'completed' | 'stopped' | 'cancelled';
-  readonly lastResult?: {
-    readonly step: number;
-    readonly capability: string;
-    readonly ok: boolean;
-    readonly error?: string;
-    readonly at: number;
-  };
-};
 export type ResidentRuntimeState = {
-  readonly plan?: ResidentActionPlan;
   readonly actorId: string;
   readonly lastTurnOrdinal: number;
   readonly nextWakeAt: number;
@@ -315,7 +284,6 @@ export type OpenSocietyW1State = {
 
 export type OpenSocietyState = {
   /** Copied from the manifest policy so capability availability can be read from state. */
-  readonly actionPlans?: OpenAgentActionPlansPolicy;
   /** resident-body-v1: copied from the manifest policy; absent in towns without the body layer. */
   readonly body?: OpenAgentBodyPolicy;
   /** resident-routines-v1: copied from the manifest policy; absent when routines are off. */

@@ -18,7 +18,6 @@ type EffectFamily = keyof OpenSocietyEffects;
 type Meaning = 'world-fact' | 'attributed-claim' | 'consent' | 'authority' | 'interpretation';
 type Feature =
   | 'base'
-  | 'action-plans'
   | 'public-housing'
   | 'housing-occupancy'
   | 'resource-principals'
@@ -577,11 +576,6 @@ const declarations: readonly Declaration[] = [
     changes: 'Your own next opportunity or waiting state; does not itself advance simulation time.',
   }),
   declare('schedule.remind schedule.cancel', authority('scheduling', 'base', ['reminders'])),
-  declare('schedule.plan schedule.plan-cancel', {
-    ...authority('scheduling', 'action-plans', ['residents']),
-    changes:
-      'Only your own queued actions, written as town command lines or typed {tool, arguments} calls; each step later runs as your ordinary authorized command and can be refused.',
-  }),
   declare(
     'notifications.settings groups.list groups.invitations groups.members blocks.list',
     query('information', 'communication', ['authority', 'consent']),
@@ -872,7 +866,6 @@ export function boundaryAvailability(tool: OpenToolDefinition, state: OpenSociet
   const { feature } = capabilityBoundary(tool);
   const enabled: Record<Feature, boolean> = {
     base: true,
-    'action-plans': !!state.actionPlans,
     'public-housing': !!state.world.publicHousing,
     'housing-occupancy': !!state.world.housingOccupancy,
     'resource-principals': !!state.world.materials?.resourcePrincipals,

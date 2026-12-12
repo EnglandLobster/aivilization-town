@@ -159,17 +159,8 @@ export function parseCapabilityFlags(
     else if (property.type === 'array')
       args[name] = [
         ...((args[name] as unknown[] | undefined) ?? []),
-        // A tool-call item may be typed as one JSON object; a typed leg item is one JSON object;
-        // anything else is a command line.
-        property.items !== undefined &&
-        'anyOf' in property.items &&
-        value.trimStart().startsWith('{')
-          ? callItem(value, name)
-          : property.items !== undefined &&
-              'type' in property.items &&
-              property.items.type === 'object'
-            ? objectItem(value, name)
-            : value,
+        // A typed leg item is one JSON object; anything else is one string.
+        property.items?.type === 'object' ? objectItem(value, name) : value,
       ];
     else if (property.type === 'boolean') {
       if (value !== 'true' && value !== 'false') throw new Error(`invalid-boolean:${flag}`);

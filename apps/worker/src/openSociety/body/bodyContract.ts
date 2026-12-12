@@ -1,4 +1,3 @@
-import { resolveActionPlanArguments } from '../actionPlans';
 import { residentBusyUntil } from '../attention';
 import type {
   OpenSocietyEffects,
@@ -433,13 +432,6 @@ export function nextBodyStep(
     policyBits,
   );
   if (!guard.ok) return guard;
-  if (
-    leg.kind === 'raw' &&
-    leg.step.capability === 'world.move' &&
-    typeof leg.step.arguments.targetLocationId === 'string' &&
-    state.world.agents[actorId]?.locationId === leg.step.arguments.targetLocationId
-  )
-    return { ok: true, done: true };
   const request = requestFor(state, actorId, intent, leg, guard.fill, now);
   if (!request.ok) return request;
   return {
@@ -634,22 +626,6 @@ function requestFor(
           until: fill.until,
         },
       };
-    case 'raw': {
-      let resolved: Record<string, unknown>;
-      try {
-        resolved = resolveActionPlanArguments(state, leg.step, now);
-      } catch (error) {
-        return missing('refused:plan-step-unresolved', {
-          capability: leg.step.capability,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      return {
-        ok: true,
-        name: leg.step.capability,
-        arguments: { ...resolved, ...fill },
-      };
-    }
   }
 }
 

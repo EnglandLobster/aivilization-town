@@ -12,7 +12,6 @@ import {
   withAddressedWakes,
   type BrainAttention,
 } from './attention';
-import { plannableCapabilities, resolveActionPlanArguments } from './actionPlans';
 import { executeBodyTool } from './body/bodyTools';
 import {
   enabledFeatureOperations,
@@ -1165,101 +1164,8 @@ export class OpenSocietyRuntime {
       },
       next,
     );
-    this.runDuePlans();
     this.runDueBody();
     return next;
-  }
-  /**
-   * Carry out queued action-plan steps for every resident who is idle, not in a live opportunity
-   * and not holding an unanswered paced message. Each step is an ordinary authorized call committed
-   * under the resident's identity; plan progress is committed separately. Deterministic request IDs
-   * make a retried run reuse the journaled results instead of acting twice.
-   */
-  runDuePlans(): void {
-    if (!this.state.actionPlans) return;
-    // scale-engine-v3 E6: only residents with an active plan, in the same order.
-    if (this.residentDue !== undefined) {
-      this.residentDue.visit(
-        'plan',
-        () => this.state,
-        (actorId) => this.runPlan(actorId),
-      );
-      return;
-    }
-    const ids = Object.keys(this.state.residents).sort((a, b) => a.localeCompare(b, 'en'));
-    for (const actorId of ids) this.runPlan(actorId);
-  }
-  private runPlan(actorId: string) {
-    for (let guard = 0; guard <= (this.state.actionPlans?.maxSteps ?? 0); guard++) {
-      const resident = this.state.residents[actorId]!;
-      const plan = resident.plan;
-      const now = this.state.world.clock.now;
-      if (plan?.status !== 'active') return;
-      const live = resident.activeTurnId && this.state.turns[resident.activeTurnId];
-      if (live && live.status === 'running') return;
-      if (residentBusyUntil(this.state, actorId) > now) return;
-      if (isAttentionWake(resident.wakeReason) && resident.nextWakeAt <= now) return;
-      const index = plan.next;
-      const step = plan.steps[index]!;
-      const requestId = `plan-${digest([actorId, plan.id, plan.createdRevision, index]).slice(0, 32)}`;
-      let result: OpenToolResult;
-      try {
-        result = this.invoke(
-          actorId,
-          {
-            name: step.capability,
-            arguments: resolveActionPlanArguments(this.state, step, now),
-            requestId,
-          },
-          { plan: true },
-        );
-      } catch (error) {
-        if (!(error instanceof ToolRefusal)) throw error;
-        result = this.failure(error.reason);
-      }
-      const after = this.state.residents[actorId]!;
-      const done = index + 1 >= plan.steps.length;
-      const stopped = !result.ok;
-      const updated = {
-        ...plan,
-        next: stopped ? index : index + 1,
-        status: stopped
-          ? ('stopped' as const)
-          : done
-            ? ('completed' as const)
-            : ('active' as const),
-        lastResult: {
-          step: index,
-          capability: step.capability,
-          ok: result.ok,
-          ...(result.error === undefined ? {} : { error: result.error }),
-          at: now,
-        },
-      };
-      const busyUntil = residentBusyUntil(this.state, actorId);
-      // Finishing or failing wakes the resident once they are free; a pending paced message keeps
-      // its own earlier time. Otherwise the next step waits for the current activity to end.
-      const wake =
-        stopped || done
-          ? {
-              nextWakeAt: Math.min(
-                isAttentionWake(after.wakeReason) ? after.nextWakeAt : Infinity,
-                Math.max(now, busyUntil),
-              ),
-              wakeReason: stopped ? `plan-stopped:${result.error ?? 'refused'}` : 'plan-completed',
-            }
-          : isAttentionWake(after.wakeReason)
-            ? {}
-            : { nextWakeAt: Math.max(now, busyUntil), wakeReason: 'plan-step' };
-      this.systemCommit(
-        actorId,
-        `${requestId}-progress`,
-        'plan.progressed',
-        { residents: [{ ...after, ...wake, plan: updated }] },
-        { planId: plan.id, step: index, ok: result.ok, status: updated.status },
-      );
-      if (updated.status !== 'active' || busyUntil > now) return;
-    }
   }
   /**
    * Stage 1 body hook: carry out due body intents. Track 1 fills `body/bodyExecutor.ts`; without
@@ -1398,7 +1304,7 @@ export class OpenSocietyRuntime {
      * `body`: a step of the resident's own body intent, likewise (the allowed set is the body
      * policy's).
      */
-    options: { readonly plan?: true; readonly body?: true } = {},
+    options: { readonly body?: true } = {},
   ): OpenToolResult {
     // scale-engine-v3 E3: the decision and the preview of its effects read overlays, not copies;
     // E4: declared resident-keyed events are applied narrowed there too.
@@ -1465,14 +1371,8 @@ export class OpenSocietyRuntime {
     const resident = this.state.residents[actorId]!;
     const activeTurn =
       resident.activeTurnId === undefined ? undefined : this.state.turns[resident.activeTurnId];
-    if (
-      options.plan &&
-      (!this.state.actionPlans ||
-        !plannableCapabilities(this.state.actionPlans.version).has(request.name))
-    )
-      return this.failure('plan-step-not-plannable');
     if (options.body && this.state.body === undefined) return this.failure('body-not-enabled');
-    const unattended = options.plan === true || options.body === true;
+    const unattended = options.body === true;
     const turn = unattended ? undefined : activeTurn;
     if (!unattended && (turn === undefined || turn.status !== 'running'))
       return this.failure('no-active-turn');
@@ -2633,7 +2533,6 @@ export class OpenSocietyRuntime {
     this.settleLifeCourse();
     this.settleLowCashReminders();
     settleAppointments(this.appointmentPorts());
-    this.runDuePlans();
     // Fire due routine occurrences first: they only record `routine.fired` and a bound body
     // intent, which the one body executor then carries out at this same boundary.
     this.fireDueRoutines();
@@ -2907,9 +2806,6 @@ export class OpenSocietyRuntime {
       residents.push({
         ...resident,
         deceased: { at, cause: d.cause },
-        ...(resident.plan?.status === 'active'
-          ? { plan: { ...resident.plan, status: 'stopped' as const } }
-          : {}),
       });
     }
     const dead = new Set(due);

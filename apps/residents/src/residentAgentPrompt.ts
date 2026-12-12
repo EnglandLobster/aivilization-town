@@ -14,7 +14,7 @@ export { toolAreas };
  * woke and what changed (`residentAgentWakeMessage`). It describes how the world and the tools
  * work, never what to want or do. Changing any byte of (a) requires a new version.
  */
-export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v19';
+export const RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v20';
 
 /** The free-activity task text, as the OpenCode driver words it. */
 export const FREE_ACTIVITY_TASK =
@@ -46,7 +46,7 @@ export const RESIDENT_AGENT_SYSTEM_PROMPT = `You are one resident of a simulated
 - Your context, the guide, the reference and results name a call as name {"argument": value}, e.g. orders_confirm {"id": "order-1", "expectedRevision": 3}. A name that is not one of your direct functions runs through town with the name as the command: town {"command": "orders_confirm", "args": {"id": "order-1", "expectedRevision": 3}}.
 - Results of running a capability are compact JSON; check ok. A call refused for its arguments returns the operation's usage (for a direct function, its schema).
 - Cite your own evidence IDs in notebook pages, or leave evidence empty for new ideas.
-- Reply without a tool call to end this wake. To choose when you are woken next, call schedule_wait with until and summary; it ends the wake, so call nothing after it. Where enabled, schedule_plan queues a few of your own steps to run in order after this wake, each step {"tool": "travel_go", "arguments": {"targetLocationId": "..."}}; body_plan writes one intent your body carries out under the terms you set, body_stop stops what you are doing now, and routines_set writes a standing routine that only fires inside its own written window.
+- Reply without a tool call to end this wake. To choose when you are woken next, call schedule_wait with until and summary; it ends the wake, so call nothing after it. Where enabled, body_plan writes one intent your body carries out under the terms you set, body_stop stops what you are doing now, and routines_set writes a standing routine that only fires inside its own written window.
 - Think within your budget. Never claim an action without a successful result. Your final reply is your handoff to your next wake: respond in Chinese with a brief factual handoff, not private reasoning.
 
 # Life in a town with stage 2

@@ -11,8 +11,6 @@ import { TOWN_BODY_TERMS } from './townBodyTerms';
 import { TOWN_LIFE_BODY, TOWN_LIFE_INTERRUPTS, TOWN_LIFE_ROUTINES } from './townLifeTerms';
 import type { OpenSocietyEffects, OpenSocietyState } from './types';
 import { consumeDeliveredInterrupts, withInterruptSignals } from './interrupts/interruptDelivery';
-import { ToolRefusal } from './arguments';
-import { parseActionPlanStep } from './actionPlans';
 
 /**
  * Town G real-model experience hotfix (`脚本` evidence). It fixes the mechanical friction the
@@ -26,7 +24,6 @@ const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const QUANTUM = 300_000;
 const DAY = 24 * HOUR;
-const HINT = 'Call this single-step action directly instead of placing it in a plan.';
 
 const clean: (() => void)[] = [];
 afterEach(() => {
@@ -673,20 +670,6 @@ describe('mechanical argument shapes', () => {
     expect(example.validUntil as string).toMatch(/^Day \d+ · \d\d:\d\d$/);
   });
 
-  test('an unplannable step carries a neutral hint', () => {
-    let refusal: ToolRefusal | undefined;
-    try {
-      parseActionPlanStep(
-        'town offers publish --id o --commodity Bread',
-        'resident-action-plans-v1',
-      );
-    } catch (error) {
-      refusal = error as ToolRefusal;
-    }
-    expect(refusal).toBeInstanceOf(ToolRefusal);
-    expect(refusal!.reason).toMatch(/^plan-step-not-plannable:/);
-    expect(refusal!.data).toEqual({ hint: HINT });
-  });
 });
 
 /** A town whose residents are all standing at the workshop unless `at` says otherwise. */

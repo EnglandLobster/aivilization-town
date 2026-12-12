@@ -143,7 +143,6 @@ export const TOWN_FEATURES = {
   premises: true,
   facilityUse: true,
   messagePacing: true,
-  actionPlans: 'resident-action-plans-v2',
   wakeGrid: true,
 } as const satisfies Parameters<typeof createOpenSocietyManifest>[0];
 /**

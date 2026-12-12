@@ -142,8 +142,6 @@ import {
 } from './townFounding';
 import {
   DEFAULT_OPEN_AGENT_POLICY,
-  RESIDENT_ACTION_PLANS_POLICY,
-  RESIDENT_ACTION_PLANS_POLICY_V2,
   RESIDENT_MESSAGE_PACING_POLICY,
   RESIDENT_ADDRESSED_WAKE_POLICY,
   RESIDENT_WAKE_GRID_POLICY,
@@ -428,11 +426,6 @@ export function createOpenSocietyManifest(input: {
    * longest-waiting first with ties by actor id. The seed defaults to the town's founding seed.
    */
   scheduleOrder?: { readonly order: ScheduleOrder; readonly seed?: string };
-  /**
-   * Residents may queue their own action sequences. `true` is resident-action-plans-v1 (kept for
-   * released profiles); later versions are named explicitly.
-   */
-  actionPlans?: boolean | 'resident-action-plans-v2';
   /**
    * The body executor (resident-body-v1): intents are compiled once and their steps are ordinary
    * own calls, each guarded by the terms fixed when the intent was submitted. Requires
@@ -1434,11 +1427,6 @@ export function createOpenSocietyManifest(input: {
             },
           }),
       ...(input.residentMemory ? { memory: RESIDENT_MEMORY_POLICY } : {}),
-      ...(input.actionPlans === 'resident-action-plans-v2'
-        ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY_V2 }
-        : input.actionPlans
-          ? { actionPlans: RESIDENT_ACTION_PLANS_POLICY }
-          : {}),
       ...(bodyPolicy ? { body: bodyPolicy } : {}),
       ...(routinesPolicy ? { routines: routinesPolicy } : {}),
       ...(interruptsPolicy ? { interrupts: interruptsPolicy } : {}),

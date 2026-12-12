@@ -291,7 +291,7 @@ describe('the tier function', () => {
         ...state.residents,
         [id]: {
           ...state.residents[id]!,
-          plan: { status: 'active' } as never,
+          body: { intent: { status: 'active' } } as never,
         },
       },
     };

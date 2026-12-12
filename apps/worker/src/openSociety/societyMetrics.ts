@@ -139,7 +139,6 @@ function roundBag(bag: Bag): Bag {
 }
 
 /** Request IDs the runtime gives the steps it runs from a resident's action plan. */
-const PLAN_STEP_REQUEST = /^plan-[0-9a-f]{32}$/;
 export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   const residents = new Set(manifest.residents.map((resident) => resident.id));
   const initialPopulation = residents.size;
@@ -232,12 +231,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
   };
   // Action plans: steps the world ran for a resident between opportunities, kept apart from the
   // calls residents made themselves.
-  let plansCreated = 0;
-  let planSteps = 0;
-  let planStepRefusals = 0;
-  const planStepsByCapability: Bag = {};
-  const planEndings: Bag = {};
-  const planStopReasons: Bag = {};
   const funnels: Record<string, Record<string, FunnelStep>> = Object.fromEntries(
     Object.entries(FUNNELS).map(([flow, steps]) => [
       flow,
@@ -560,22 +553,9 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           add(opportunities, turn.actorId, -1);
           add(wakeReasons, turnReasons.get(turn.id) ?? turn.reason.split(':')[0]!, -1);
         }
-      } else if (isResident && commit.capability === 'plan.progressed') {
-        const plan = commit.residents?.find((r) => r.actorId === commit.actorId)?.plan;
-        if (plan && plan.status !== 'active') add(planEndings, plan.status);
-        if (plan?.status === 'stopped')
-          add(planStopReasons, plan.lastResult?.error?.split(':')[0] ?? 'refused');
-      } else if (isResident && PLAN_STEP_REQUEST.test(commit.requestId)) {
-        funnelAttempt(commit);
-        planSteps++;
-        if (!commit.result.ok) planStepRefusals++;
-        add(planStepsByCapability, commit.capability);
       } else if (isResident && !commit.capability.startsWith('turn.')) {
         funnelAttempt(commit);
         residentCalls++;
-        if (commit.capability === 'schedule.plan' && commit.result.ok) plansCreated++;
-        if (commit.capability === 'schedule.plan-cancel' && commit.result.ok)
-          add(planEndings, 'cancelled');
         if (!commit.result.ok) refusals++;
         capabilities.add(commit.capability);
         add(callsByGroup, commit.capability.split('.')[0] ?? commit.capability);
@@ -682,14 +662,6 @@ export function createSocietyMetrics(manifest: OpenSocietyManifest) {
           wakeReasons,
           endedWithWait: waits,
           requeuedProviderFailures: requeued,
-          plans: {
-            created: plansCreated,
-            stepsRun: planSteps,
-            stepRefusals: planStepRefusals,
-            stepsByCapability: planStepsByCapability,
-            endings: planEndings,
-            stopReasons: planStopReasons,
-          },
         },
         agency: {
           residentCalls,

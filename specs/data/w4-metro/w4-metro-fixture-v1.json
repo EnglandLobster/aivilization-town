@@ -5,7 +5,7 @@
   "definitionId": "metro-town-2024-v4",
   "base": {
     "fixtureVersion": "w3-county-fixture-v1",
-    "digest": "406d9a0366c32c24d2e248eeebb13db6e96c203351115b7347d97afaba08a4a1",
+    "digest": "eed0a1c4cc1da29a5cfccf7d421b7eeec26bae492b99d75d7a463c56f70b0e9c",
     "people": 24
   },
   "people": [
@@ -580,14 +580,6 @@
     },
     {
       "key": "bank-resolution-v1",
-      "present": true
-    },
-    {
-      "key": "pledge-enforcement-v1",
-      "present": true
-    },
-    {
-      "key": "insolvency-procedure-v2",
       "present": true
     },
     {

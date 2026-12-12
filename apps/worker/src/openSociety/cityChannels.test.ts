@@ -220,7 +220,7 @@ function completedOrder(
 }
 
 test('the catalogue covers all six apps and every §4.4 infrastructure row, live at v92', () => {
-  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v95');
+  expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
   expect(CITY_APP_TOOLS).toEqual(CITY_APP_CAPABILITY_TOOLS_V1);
   expect(CITY_APP_CAPABILITY_TOOLS_V1.map((tool) => tool.name)).toEqual([
     'city.query',
@@ -253,12 +253,14 @@ test('the catalogue covers all six apps and every §4.4 infrastructure row, live
     if (row.act) expect(entryOf(row.act.app, row.act.route, 'act')).toBeTruthy();
     if (row.review) expect(entryOf(row.review.app, row.review.route, 'review')).toBeTruthy();
   }
-  // Transit, school and hospital are read in government but physically operated by the body.
+  // Transit, school and hospital are read in government; using them is in person, never in an app.
   for (const infrastructure of ['transit', 'school', 'hospital'] as const) {
     const row = CITY_INFRASTRUCTURE_ROUTES.find((item) => item.infrastructure === infrastructure)!;
     expect(row.query!.app).toBe('government');
-    expect(row.act!.intent).toBe('body');
+    expect(row.act).toBeUndefined();
   }
+  for (const capability of ['world.move', 'world.study', 'world.doctor', 'transit.ride'])
+    expect(CITY_APP_ENTRIES.some((entry) => entry.aliasOf === capability)).toBe(false);
   const courts = CITY_INFRASTRUCTURE_ROUTES.find((row) => row.infrastructure === 'courts')!;
   expect(courts.query).toEqual({ app: 'government', route: 'courts' });
   expect(courts.review).toEqual({ app: 'government', route: 'review-ruling' });
@@ -764,9 +766,9 @@ test('the review facade writes and reads the one shared record through T3 ports'
 test('city app signposts merge into the life inbox only where city-apps-v2 runs', () => {
   const enabled = ledgerTown(ledgerManifest('signposts-on'));
   const inbox = residentLifeInbox(enabled.runtime.state, enabled.a, 6) as unknown as {
-    cityChannels?: { signposts: { app: string; count: number }[] };
+    cityApps?: { signposts: { app: string; count: number }[] };
   };
-  expect(inbox.cityChannels?.signposts.map((line) => line.app)).toEqual([
+  expect(inbox.cityApps?.signposts.map((line) => line.app)).toEqual([
     'market',
     'reviews',
     'work',
@@ -777,5 +779,5 @@ test('city app signposts merge into the life inbox only where city-apps-v2 runs'
   const disabled = ledgerTown(
     createTownManifest({ profile: 'town-v2', count: 3, seed: 'signposts-off' }),
   );
-  expect(residentLifeInbox(disabled.runtime.state, disabled.a, 6)).not.toHaveProperty('cityChannels');
+  expect(residentLifeInbox(disabled.runtime.state, disabled.a, 6)).not.toHaveProperty('cityApps');
 });

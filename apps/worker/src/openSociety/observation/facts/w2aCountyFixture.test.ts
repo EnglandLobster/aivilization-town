@@ -96,8 +96,8 @@ describe('hand-computed W2a metrics', () => {
   test('six-source five: talk/action, interrupt share, wakes per full resident-day', () => {
     expect(layer.metrics.sixSource.talkAction).toEqual({
       communications: 6,
-      actions: 14,
-      ratio: 0.428571,
+      actions: 12,
+      ratio: 0.5,
     });
     expect(layer.metrics.sixSource.interrupt).toEqual({
       interruptWakes: 1,

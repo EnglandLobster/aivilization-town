@@ -1320,8 +1320,8 @@
       "sixSource": {
         "talkAction": {
           "communications": 6,
-          "actions": 14,
-          "ratio": 0.428571
+          "actions": 12,
+          "ratio": 0.5
         },
         "interrupt": {
           "interruptWakes": 1,

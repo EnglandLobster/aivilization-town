@@ -26,7 +26,7 @@ const PINNED = {
   journalBytes: '89bbd7967dff5d12d34c8f6c3b51af2bea34e7639c018f1097e476587cdd0be5',
   /** The replayed world projection, and the whole replayed runtime state that contains it. */
   world: 'bf289854d92dbfdef78391b193205d2138b030e542005e0beadf12ddefe6310c',
-  state: 'b306e7256c3490c22cec275a0a80dc6fc75ec32177aba8679aa15e3d47bcc051',
+  state: '53e83c3bdae6c3e743b208683e2a37e690bd57b68043e9296118956f63c64f0b',
 };
 
 const cleanup: (() => void)[] = [];

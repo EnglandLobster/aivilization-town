@@ -55,7 +55,7 @@ const repo = (path: string): string =>
 
 /** The canonical slice (N = 500, default seed) published at W4.F. */
 const METRO_V4_CANONICAL_DIGEST =
-  'cf731bb19baf2d0cbe0324a6fea83d4c53fab68bdcf27aba8e87863a884bcaba';
+  '5affa4ec221df9158060da1cfda29da8ef47ecda96291258ab19ee560a0bf3cb';
 
 /** The metro definition with one W4 key's clause removed (the withdrawal drill). */
 function withoutW4Key(
@@ -104,7 +104,6 @@ const FROZEN_OPERATIONS = [
   'bank.window.repay',
   'bank.insurance.status',
   'bank.resolution.bid',
-  'pledge.enforce',
   'tax.statement',
   'tax.pay',
   'tax.ledger',
@@ -127,7 +126,6 @@ const FROZEN_CADENCES = [
   'bank-interest-day-end',
   'term-deposit-maturity',
   'liquidity-window-maturity',
-  'pledge-default-day-end',
   'bank-sheet-month-end',
   'deposit-insurance-premium-month-end',
   'bank-capital-month-end',
@@ -139,25 +137,27 @@ const FROZEN_CADENCES = [
 ];
 
 describe('W4 registry (S7, R5)', () => {
-  test('12 W4 rows, all off by default; the registry holds 79 keys', () => {
-    expect(W4_FEATURE_REGISTRY).toHaveLength(12);
+  test('the W4 rows, all off by default; the registry holds 80 keys', () => {
+    expect(W4_FEATURE_REGISTRY).toHaveLength(10);
     expect(W4_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...W4_FEATURE_KEYS]);
     expect(W4_FEATURE_REGISTRY.every((row) => row.wave === 'w4')).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
     expect(W4_FEATURE_REGISTRY.every((row) => row.manifestParameter.startsWith('w4.'))).toBe(true);
-    // W5 Wave 0 appends its 7 rows after these (pinned in `w5Seams.test.ts`): 82 + 7.
-    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(89);
+    // W5 appends its 7 rows (pinned in `w5Seams.test.ts`). Gen2 removed W1 secured credit and
+    // standing orders, W2a guarantees and directives, the W2b adjudicator, W3 covenants and
+    // mortgages, W4 pledge enforcement and the insolvency switch.
+    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(80);
     const perWave = (wave: string) => FEATURE_REGISTRY.filter((row) => row.wave === wave).length;
     expect(['w1', 'w2a', 'w2b', 'w3', 'w4', 'social-lab'].map((wave) => perWave(wave))).toEqual([
-      10, 18, 19, 20, 12, 3,
+      8, 16, 18, 18, 10, 3,
     ]);
     expect(() => assertFeatureRegistry()).not.toThrow();
   });
 
-  test('blocks own 6 / 4 / 2 keys and every dependency closure stays inside the registry', () => {
+  test('blocks own 4 / 4 / 2 keys and every dependency closure stays inside the registry', () => {
     const count = (block: string) =>
       W4_FEATURE_KEYS.filter((key) => W4_FEATURE_BLOCKS[key] === block).length;
-    expect([count('banking'), count('metro'), count('brain')]).toEqual([6, 4, 2]);
+    expect([count('banking'), count('metro'), count('brain')]).toEqual([4, 4, 2]);
     for (const key of W4_FEATURE_KEYS) {
       const closure = new Set<string>();
       const visit = (current: string) => {
@@ -220,8 +220,8 @@ describe('W4 registry (S7, R5)', () => {
 });
 
 describe('W4 vocabulary seen from the worker (Z1)', () => {
-  test('43 world-event types in two disjoint families', () => {
-    expect(W4_EVENT_TYPES).toHaveLength(43);
+  test('42 world-event types in two disjoint families', () => {
+    expect(W4_EVENT_TYPES).toHaveLength(42);
     const banking = new Set<string>(W4_BANKING_EVENT_TYPES);
     expect(W4_METRO_EVENT_TYPES.some((type) => banking.has(type))).toBe(false);
   });
@@ -237,16 +237,16 @@ describe('W4 vocabulary seen from the worker (Z1)', () => {
 });
 
 describe('W4 operations (S10, R3)', () => {
-  test('37 frozen names behind feature.invoke: unique, new and appended after every earlier row', () => {
+  test('36 frozen names behind feature.invoke: unique, new and appended after every earlier row', () => {
     expect(W4_OPERATION_NAMES).toEqual(FROZEN_OPERATIONS);
-    expect(Object.keys(W4_BANKING_FEATURE_OPERATION_KEYS)).toHaveLength(22);
+    expect(Object.keys(W4_BANKING_FEATURE_OPERATION_KEYS)).toHaveLength(21);
     expect(Object.keys(W4_METRO_FEATURE_OPERATION_KEYS)).toHaveLength(15);
-    expect(new Set(W4_OPERATION_NAMES).size).toBe(37);
+    expect(new Set(W4_OPERATION_NAMES).size).toBe(36);
     // W5 Wave 0 appends its 13 names after these (pinned in `w5Seams.test.ts`).
     const shared = FEATURE_OPERATIONS.map((entry) => entry.name).slice(0, -13);
     expect(new Set(shared).size).toBe(shared.length);
-    expect(shared.slice(-37)).toEqual(FROZEN_OPERATIONS);
-    const earlier = new Set(shared.slice(0, -37));
+    expect(shared.slice(-36)).toEqual(FROZEN_OPERATIONS);
+    const earlier = new Set(shared.slice(0, -36));
     expect(FROZEN_OPERATIONS.filter((name) => earlier.has(name))).toEqual([]);
     expect(W4_FEATURE_OPERATIONS.map((entry) => entry.name)).toEqual(FROZEN_OPERATIONS);
   });
@@ -269,18 +269,15 @@ describe('W4 operations (S10, R3)', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => W4_OPERATION_NAMES.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      '72b91e9d2ac6511d570c1ac8d9d05ff97c02de2b1d11bea6938abbfd7a2d3d2d',
+      'd63189f908ad246402856c89594cc2706a3f8e7e5dccb1ca894f87bef543a015',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v95');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
     expect(readFileSync(repo('apps/residents/src/residentAgentPrompt.ts'), 'utf8')).toContain(
-      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v19'",
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v20'",
     );
-    // gen2: the standing-order entry is gone (a buy habit replaces it).
-    expect(featureOperationNames([])).toEqual([
-      'pledge.register',
-      'port.trade',
-      'attributes.reveal',
-    ]);
+    // gen2: standing orders (a buy habit), pledges and loans (agreements) and the port entry
+    // (the outside-market menu) are gone.
+    expect(featureOperationNames([])).toEqual(['lease.sign', 'report.period', 'attributes.reveal']);
   });
 
   test('a town that did not enable a W4 key lists none and is refused by name, reading no state', () => {
@@ -307,10 +304,10 @@ describe('W4 operations (S10, R3)', () => {
 });
 
 describe('W4 cadences, views and policy seams (S8, S9, S11, S13)', () => {
-  test('twelve cadence ids, unique, block Ⅰ before block Ⅱ, each owned by its block’s key', () => {
+  test('eleven cadence ids, unique, block Ⅰ before block Ⅱ, each owned by its block’s key', () => {
     expect(W4_CADENCE_REGISTRY.map((entry) => entry.id)).toEqual(FROZEN_CADENCES);
     expect(W4_CADENCE_REGISTRY.map((entry) => entry.block)).toEqual([
-      ...Array<string>(7).fill('banking'),
+      ...Array<string>(6).fill('banking'),
       ...Array<string>(5).fill('metro'),
     ]);
     for (const entry of W4_CADENCE_REGISTRY)
@@ -349,10 +346,10 @@ describe('W4 zero drift (R2) and red lines', () => {
       v3: townDefinitionDigest(COUNTY_TOWN_2024_V3_DEFINITION),
     }).toEqual({
       v0: '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019',
-      v1: '885f12b5114d6b14eab598e08f8b53425b68f6ba718ea438ced85de4b4bd0f44',
-      v2: '390abce175a777d9dd91ef9ead6aded38752b036ddf0fec01a3f50f1fa95d845',
-      v2b: 'a17f367b20514666298598a2294668645c13ac319850e34e02740c7dd1d45347',
-      v3: '988ae6c1594639d4c9dd2bb4128020f982c5876d2c22806d9b5c04e895d8b1c0',
+      v1: '436f08ddbcf73467d38d16de24d713bce6ea05face52fa123e35e71e4282f197',
+      v2: '089367deefb4cf38da2678455f4634218f556390972694e579e3582df74efe2c',
+      v2b: 'b0a530c54e9952d304055670c28370e5c556907b2de86076db60fad263396edb',
+      v3: '8162037c109dbc912a1e19b5ebeaba10c9e0c06ece1951ff806f8c05e128155f',
     });
   });
 

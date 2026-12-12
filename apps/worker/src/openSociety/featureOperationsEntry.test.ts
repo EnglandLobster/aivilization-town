@@ -109,7 +109,7 @@ describe('batch-4 feature operations', () => {
     }
   });
 
-  test('directive, birth, presence, filter, lease and waste acts commit and replay', () => {
+  test('birth, presence, filter, lease and waste acts commit and replay', () => {
     const { dir, runtime } = open();
     const { owner: OWNER, employee: EMPLOYEE, couple, filter, other: OTHER } = cast(runtime);
     const [PARTNER_A, PARTNER_B] = couple;
@@ -132,37 +132,6 @@ describe('batch-4 feature operations', () => {
     };
     try {
       const now = runtime.state.world.clock.now;
-
-      // Manager directive: inside the written scope it is compiled inertia; outside it returns
-      // to the worker; the worker cannot direct anyone.
-      const shift = {
-        managerRoleId: 'manager',
-        enterpriseId: 'noodle-shop',
-        workerId: EMPLOYEE,
-        industryTag: 'catering',
-        weekday: 1,
-        startMinute: 9 * 60,
-        endMinute: 11 * 60,
-        locationId: 'county-noodle-shop',
-        from: now + HOUR,
-        until: now + 3 * HOUR,
-      };
-      expect(ok(OWNER, 'directive.issue', { ...shift, directiveId: 'd-in' })).toMatchObject({
-        outcome: 'issued',
-      });
-      expect(
-        ok(OWNER, 'directive.issue', {
-          ...shift,
-          directiveId: 'd-out',
-          locationId: 'county-market',
-        }),
-      ).toMatchObject({ outcome: 'returned-to-worker', reason: 'location-outside-scope' });
-      expect(refused(EMPLOYEE, 'directive.issue', { ...shift, directiveId: 'd-x' })).toMatch(
-        /^charter-/,
-      );
-      expect(
-        refused(OWNER, 'directive.issue', { ...shift, workerId: OTHER, directiveId: 'y' }),
-      ).toBe('directive-worker-not-employed');
 
       // Birth: one partner proposes; the other's acceptance starts the pregnancy; a stranger cannot.
       expect(
@@ -321,7 +290,7 @@ describe('batch-4 feature operations', () => {
             grantId: 'grant-retry',
             roleId: 'manager',
             actorId: EMPLOYEE,
-            operationIds: ['issue-directive'],
+            operationIds: ['propose-shift'],
             source: 'charter-grant',
             grantedAt: 0,
           },

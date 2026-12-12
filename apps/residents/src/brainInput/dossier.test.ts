@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 const REFERENCE =
-  'TOWN REFERENCE (town-reference-v1; employmentRules 3, catalog open-capabilities-v95)\n\nSame for every resident; complete for each topic as of these revisions.\nPUBLIC JOBS [governance_employment] (employment rules revision 3, open-labor-v1): a recruitment cycle is 86400000 ms.\nOFFICES [governance_offices] (public-offices-v4): elected seats.';
+  'TOWN REFERENCE (town-reference-v1; employmentRules 3, catalog open-capabilities-v97)\n\nSame for every resident; complete for each topic as of these revisions.\nPUBLIC JOBS [governance_employment] (employment rules revision 3, open-labor-v1): a recruitment cycle is 86400000 ms.\nOFFICES [governance_offices] (public-offices-v4): elected seats.';
 const standing = (name: string) => ({
   version: 'resident-standing-v1',
   name,

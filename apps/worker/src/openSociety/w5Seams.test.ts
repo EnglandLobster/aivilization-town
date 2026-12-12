@@ -108,7 +108,7 @@ const member = (townId: CivV5TownId): TownDefinition => ({
 });
 
 describe('W5 registry (S8, R5)', () => {
-  test('7 W5 rows, all off by default, 3/2/2 by block; the registry holds 89 keys', () => {
+  test('7 W5 rows, all off by default, 3/2/2 by block; the registry holds 80 keys', () => {
     expect(W5_FEATURE_REGISTRY.map((row) => row.key)).toEqual([...W5_FEATURE_KEYS]);
     expect(W5_FEATURE_REGISTRY.every((row) => row.wave === 'w5')).toBe(true);
     expect(W5_FEATURE_REGISTRY.every((row) => row.enabledByDefault === false)).toBe(true);
@@ -117,7 +117,7 @@ describe('W5 registry (S8, R5)', () => {
     );
     expect(W5_FEATURE_REGISTRY.some((row) => row.catalogFragment !== undefined)).toBe(false);
     // Generation 1 ends here; generation-2 rows are pinned in `g2Seams.test.ts`.
-    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(89);
+    expect(FEATURE_REGISTRY.filter((row) => row.wave !== 'g2')).toHaveLength(80);
     const perBlock = (block: string) =>
       W5_FEATURE_KEYS.filter((key) => W5_FEATURE_BLOCKS[key] === block).length;
     expect([perBlock('trade'), perBlock('migration'), perBlock('engine')]).toEqual([3, 2, 2]);
@@ -415,11 +415,11 @@ describe('W5 zero drift (R2) and red lines', () => {
       metroV4: townDefinitionDigest(metroTownV4DefinitionFor(500)),
     }).toEqual({
       v0: '8803aedc95f300d70831824e60dd4c923897eb5f87774d85422114766a11d019',
-      v1: '885f12b5114d6b14eab598e08f8b53425b68f6ba718ea438ced85de4b4bd0f44',
-      v2: '390abce175a777d9dd91ef9ead6aded38752b036ddf0fec01a3f50f1fa95d845',
-      v2b: 'a17f367b20514666298598a2294668645c13ac319850e34e02740c7dd1d45347',
-      v3: '988ae6c1594639d4c9dd2bb4128020f982c5876d2c22806d9b5c04e895d8b1c0',
-      metroV4: 'cf731bb19baf2d0cbe0324a6fea83d4c53fab68bdcf27aba8e87863a884bcaba',
+      v1: '436f08ddbcf73467d38d16de24d713bce6ea05face52fa123e35e71e4282f197',
+      v2: '089367deefb4cf38da2678455f4634218f556390972694e579e3582df74efe2c',
+      v2b: 'b0a530c54e9952d304055670c28370e5c556907b2de86076db60fad263396edb',
+      v3: '8162037c109dbc912a1e19b5ebeaba10c9e0c06ece1951ff806f8c05e128155f',
+      metroV4: '5affa4ec221df9158060da1cfda29da8ef47ecda96291258ab19ee560a0bf3cb',
     });
   });
 
@@ -444,11 +444,11 @@ describe('W5 zero drift (R2) and red lines', () => {
   test('zero new static tools; the tool table, catalog and prompt versions do not move', () => {
     expect(OPEN_SOCIETY_TOOLS.some((tool) => FROZEN_OPERATIONS.includes(tool.name))).toBe(false);
     expect(canonicalJsonDigest(OPEN_SOCIETY_TOOLS)).toBe(
-      '72b91e9d2ac6511d570c1ac8d9d05ff97c02de2b1d11bea6938abbfd7a2d3d2d',
+      'd63189f908ad246402856c89594cc2706a3f8e7e5dccb1ca894f87bef543a015',
     );
-    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v95');
+    expect(OPEN_CAPABILITY_CATALOG_VERSION).toBe('open-capabilities-v97');
     expect(source('apps/residents/src/residentAgentPrompt.ts')).toContain(
-      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v19'",
+      "RESIDENT_AGENT_PROMPT_VERSION = 'resident-agent-prompt-v20'",
     );
   });
 

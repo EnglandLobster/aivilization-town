@@ -86,10 +86,31 @@ describe('generation-2 seam', () => {
   test('feature.invoke is frozen: gen2 adds no operation and its replaced entries are gone', () => {
     const names = FEATURE_OPERATIONS.map((operation) => operation.name);
     expect(names).toHaveLength(FROZEN_FEATURE_OPERATIONS);
-    for (const gone of ['standing-order.set', 'guardianship.list', 'subsidy.read'])
+    for (const gone of [
+      'standing-order.set',
+      'guardianship.list',
+      'subsidy.read',
+      // Track ③ consolidation: one credit path, cases for every dispute, habits for shifts.
+      'loan.issue',
+      'loan.repay',
+      'pledge.register',
+      'pledge.release',
+      'pledge.enforce',
+      'guarantee.give',
+      'port.trade',
+      'mortgage.issue',
+      'covenant.register',
+      'adjudication.open',
+      'patent.sue',
+      'patent.rule',
+      'directive.issue',
+    ])
       expect(names).not.toContain(gone);
   });
 });
 
-/** The size of `feature.invoke` when generation 2 froze it (2026-12-12); it only shrinks. */
-const FROZEN_FEATURE_OPERATIONS = 192;
+/**
+ * The size of `feature.invoke`: 192 when generation 2 froze it (2026-12-12), 169 after the track ③
+ * consolidation. It only shrinks.
+ */
+const FROZEN_FEATURE_OPERATIONS = 169;

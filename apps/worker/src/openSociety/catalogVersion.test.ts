@@ -23,6 +23,9 @@ const PINNED: Record<string, string> = {
   // overhearing-v1: `nearby.speak` takes `whisper`.
   'open-capabilities-v95+open-capabilities-v96':
     'c29c4dc549707cb62f332d7aede078545864a3bab392e7e65929872dac5c3b76',
+  // gen2 track ③ consolidation: `schedule.plan` and its cancel removed (habits replace plans).
+  'open-capabilities-v97+open-capabilities-v98':
+    '5e43a96fb3499778b3ea332a6b10b3b042c499cfe47c5d929ec0b118a41ae9ba',
 };
 
 /**

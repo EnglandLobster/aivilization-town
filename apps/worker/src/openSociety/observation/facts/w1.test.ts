@@ -83,48 +83,6 @@ describe('W1 event translation', () => {
     ]);
   });
 
-  test('standing orders translate execution and the closed-set stop reason', () => {
-    const executed = translate('StandingOrderExecuted', {
-      orderId: 'order-1',
-      buyerId: 'resident-1',
-      sellerId: 'resident-2',
-      commodity: 'flour',
-      executed: { quantity: 5, unitPrice: 6, total: 30 },
-    }).facts[0];
-    expect(executed).toEqual({
-      kind: 'standing-order',
-      orderId: 'order-1',
-      buyerId: 'resident-1',
-      sellerId: 'resident-2',
-      change: 'executed',
-      commodity: 'flour',
-      quantity: 5,
-      unitPrice: 6,
-      total: 30,
-    });
-    const stopped = translate('StandingOrderStopped', {
-      orderId: 'order-2',
-      order: { buyerId: 'resident-1', sellerId: 'resident-2', commodity: 'grain' },
-      stoppedBecause: 'price-above-limit',
-    }).facts[0];
-    expect(stopped).toMatchObject({
-      kind: 'standing-order',
-      orderId: 'order-2',
-      change: 'stopped',
-      reason: 'price-above-limit',
-    });
-  });
-
-  test('an order with no written counterparty is an honest untranslated gap, not a guess', () => {
-    const result = translate('StandingOrderExecuted', {
-      orderId: 'order-3',
-      executed: { quantity: 1, unitPrice: 1, total: 1 },
-    });
-    expect(result.recognized).toBe(true);
-    expect(result.untranslated).toBe(true);
-    expect(result.facts).toEqual([]);
-  });
-
   test('lease facts map every event onto the neutral change set', () => {
     const lease = {
       leaseId: 'lease-1',

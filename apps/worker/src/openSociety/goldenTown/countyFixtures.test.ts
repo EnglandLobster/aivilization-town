@@ -164,7 +164,7 @@ describe('w2bCountyFixture', () => {
       expect(fixture().base.fixtureVersion).toBe('w2a-county-fixture-v1');
       expect(fixture().base.digest).toBe(canonicalJsonDigest(base));
       expect(fixture().base.digest).toBe(
-        'd6f871dbfda6d464b7aae75083911e90a07b755a4d28f0443915b3d819ee3008',
+        'b76fa53445af743067f9cb5fe1ea09f3bfab73b329f20913c07961803bcbad14',
       );
     });
 

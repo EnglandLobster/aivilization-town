@@ -382,24 +382,6 @@
   "expandedBy": "town schedule list"
  },
  "freeActivityIntervalMs": 900000,
- "plan": null,
- "planWith": "town schedule plan --id ID --note 'why' --steps 'town travel go --target-location-id LOCATION' --steps 'town business work --occupation-name OCCUPATION --labor-seconds 7200' — up to 8 of your own actions run in order without waking you; you are woken when it finishes or a step is refused",
- "plannable": [
-  "travel go",
-  "life eat",
-  "life sleep",
-  "market trade",
-  "business work",
-  "education study",
-  "market give",
-  "production gather",
-  "production create",
-  "production start",
-  "stocks deposit",
-  "stocks withdraw",
-  "messages send",
-  "life consume"
- ],
  "messageWake": {
   "deferDuringActivity": true,
   "minIntervalMs": 1800000,
@@ -414,7 +396,7 @@
  "previousHandoff": "写下了自我、目标和对 B 的笔记；明天去打工。",
  "previousHandoffTruncated": false,
  "publicServices": {
-  "version": "city-apps-v1",
+  "version": "city-channels-v1",
   "index": {
    "path": "index.md",
    "spaceId": "city-directory"

@@ -5,7 +5,7 @@
   "definitionId": "county-town-2024-v3",
   "base": {
     "fixtureVersion": "w2b-county-fixture-v1",
-    "digest": "bf2d10fc07747dcd705e2d441731701f5573df0cbb928a83278c25fc8a791a6c",
+    "digest": "fc78e4b4679025e73093e97a63207bc236a3715bd989f5b707065d9c658c6751",
     "people": 24,
     "visitors": 2
   },
@@ -344,15 +344,11 @@
       "present": true
     },
     {
-      "key": "insolvency-procedure-v1",
+      "key": "insolvency-procedure-v2",
       "present": true
     },
     {
       "key": "transferable-claims-v1",
-      "present": true
-    },
-    {
-      "key": "restrictive-covenants-v1",
       "present": true
     },
     {
@@ -381,10 +377,6 @@
     },
     {
       "key": "property-transfer-v1",
-      "present": true
-    },
-    {
-      "key": "mortgage-v1",
       "present": true
     },
     {
@@ -441,7 +433,7 @@
     },
     {
       "beat": "insolvency-accept-and-liquidate",
-      "feature": "insolvency-procedure-v1",
+      "feature": "insolvency-procedure-v2",
       "summary": "债权人申请、法官受理、原授权暂停、管理人获裁定授予，清算分组表决后按顺位分配。",
       "trace": {
         "suspended": true,
@@ -463,18 +455,6 @@
       "at": 345600000
     },
     {
-      "beat": "non-compete-adjudicated",
-      "feature": "restrictive-covenants-v1",
-      "summary": "竞业条款有范围、期限与按月补偿；违约事实留下，赔付只经托管裁决。",
-      "trace": {
-        "scope": "occupation",
-        "compensated": true,
-        "automaticPenalty": false,
-        "refusal": "scope-required"
-      },
-      "at": 432000000
-    },
-    {
       "beat": "constitution-amendment",
       "feature": "constitution-grammar-v1",
       "summary": "一次新设机构加新税基的修宪经公示与超多数生效；一次越上级法被拒并留事实。",
@@ -484,7 +464,7 @@
         "higherLawRefused": true,
         "refusal": "component-not-in-closed-set"
       },
-      "at": 518400000
+      "at": 432000000
     },
     {
       "beat": "public-debt-cap-and-recovery",
@@ -497,7 +477,7 @@
         "recovered": true,
         "refusal": "above-ceiling"
       },
-      "at": 604800000
+      "at": 518400000
     },
     {
       "beat": "composite-registration",
@@ -509,7 +489,7 @@
         "audit": "T11/T12",
         "refusal": "same-family-parents"
       },
-      "at": 691200000
+      "at": 604800000
     },
     {
       "beat": "patent-licence-expiry",
@@ -521,7 +501,7 @@
         "expiredToPublicDomain": true,
         "refusal": "beyond-patent-term"
       },
-      "at": 777600000
+      "at": 691200000
     },
     {
       "beat": "franchise-sign",
@@ -532,7 +512,7 @@
         "signWithdrawn": true,
         "refusal": "sign-after-expiry"
       },
-      "at": 864000000
+      "at": 777600000
     },
     {
       "beat": "permit-build-register",
@@ -543,7 +523,7 @@
         "materialConserved": true,
         "refusal": "permit-required"
       },
-      "at": 950400000
+      "at": 864000000
     },
     {
       "beat": "property-sale-atomic",
@@ -554,18 +534,7 @@
         "lienBlocks": true,
         "refusal": "lien-blocks-transfer"
       },
-      "at": 1036800000
-    },
-    {
-      "beat": "mortgage-installment-and-auction",
-      "feature": "mortgage-v1",
-      "summary": "按揭分期划扣、违约后司法拍卖，余款归业主、不足转普通债权。",
-      "trace": {
-        "installments": true,
-        "surplusToOwner": true,
-        "refusal": "margin-call-without-comparable"
-      },
-      "at": 1123200000
+      "at": 950400000
     },
     {
       "beat": "three-district-opening",
@@ -577,7 +546,7 @@
         "suppressionK": 3,
         "refusal": "land-price-score-not-allowed"
       },
-      "at": 1209600000
+      "at": 1036800000
     },
     {
       "beat": "cross-district-commute",
@@ -588,7 +557,7 @@
         "fareChanged": true,
         "refusal": "line-requires-two-districts"
       },
-      "at": 1296000000
+      "at": 1123200000
     },
     {
       "beat": "diffusion-day-equivalence",
@@ -599,7 +568,7 @@
         "segmentedEqualsWhole": true,
         "refusal": "df1-ratio-not-below-one"
       },
-      "at": 1382400000
+      "at": 1209600000
     },
     {
       "beat": "private-carriage-consolidated",
@@ -610,7 +579,7 @@
         "inTransitNotResold": true,
         "refusal": "capacity-exceeded"
       },
-      "at": 1468800000
+      "at": 1296000000
     },
     {
       "beat": "migrant-hired-and-remits",
@@ -621,7 +590,7 @@
         "remitted": true,
         "refusal": "non-resident-cannot-vote"
       },
-      "at": 1555200000
+      "at": 1382400000
     },
     {
       "beat": "naturalization-objective",
@@ -632,7 +601,7 @@
         "walletConverted": true,
         "refusal": "conditions-not-met"
       },
-      "at": 1641600000
+      "at": 1468800000
     },
     {
       "beat": "subscription-visibility",
@@ -643,7 +612,7 @@
         "readableInWindow": true,
         "refusal": "subscription-expired"
       },
-      "at": 1728000000
+      "at": 1555200000
     }
   ],
   "nameTables": {

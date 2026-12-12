@@ -5,7 +5,7 @@
   "definitionId": "county-town-2024-v2b",
   "base": {
     "fixtureVersion": "w2a-county-fixture-v1",
-    "digest": "d6f871dbfda6d464b7aae75083911e90a07b755a4d28f0443915b3d819ee3008",
+    "digest": "b76fa53445af743067f9cb5fe1ea09f3bfab73b329f20913c07961803bcbad14",
     "people": 24,
     "visitors": 2
   },
@@ -309,10 +309,6 @@
       "present": true
     },
     {
-      "key": "escrow-adjudicator-v1",
-      "present": true
-    },
-    {
       "key": "attestations-v1",
       "present": true
     },
@@ -468,26 +464,6 @@
       "at": 864000000
     },
     {
-      "beat": "adjudication-enforced",
-      "feature": "escrow-adjudicator-v1",
-      "summary": "私人裁决在上限内分配托管并执行，分配和等于托管额。",
-      "trace": {
-        "withinCap": true,
-        "appealWindowOpen": false
-      },
-      "at": 950400000
-    },
-    {
-      "beat": "adjudication-court-takeover",
-      "feature": "escrow-adjudicator-v1",
-      "summary": "上诉窗内公共法院受理并冻结托管，判决覆盖私人裁决。",
-      "trace": {
-        "status": "superseded",
-        "frozen": true
-      },
-      "at": 1036800000
-    },
-    {
       "beat": "condition-cites-statistics-and-attestation",
       "feature": "condition-sources-v2",
       "summary": "一个条件同时引用已发布统计的一格与一份未撤销证明。",
@@ -495,7 +471,7 @@
         "sources": 2,
         "hasScore": false
       },
-      "at": 1123200000
+      "at": 950400000
     },
     {
       "beat": "research-trial-and-registration",
@@ -505,7 +481,7 @@
         "kind": "recipe-variant",
         "secrecy": "public"
       },
-      "at": 1209600000
+      "at": 1036800000
     },
     {
       "beat": "duplicate-registration-rejected",
@@ -515,7 +491,7 @@
         "duplicate": true,
         "outcome": "rejected"
       },
-      "at": 1296000000
+      "at": 1123200000
     },
     {
       "beat": "registration-audit-rejected",
@@ -526,7 +502,7 @@
         "outcome": "rejected",
         "feeCharged": false
       },
-      "at": 1382400000
+      "at": 1209600000
     },
     {
       "beat": "knowledge-transfer-replay",
@@ -536,7 +512,7 @@
         "channel": "teaching",
         "replayIdentical": true
       },
-      "at": 1468800000
+      "at": 1296000000
     },
     {
       "beat": "mastery-month-end",
@@ -546,7 +522,7 @@
         "floorKept": true,
         "tierNeverFalls": true
       },
-      "at": 1555200000
+      "at": 1382400000
     },
     {
       "beat": "commons-collapse-and-metered-quota",
@@ -556,7 +532,7 @@
         "openAccessCollapsed": true,
         "overQuotaMeasured": true
       },
-      "at": 1641600000
+      "at": 1468800000
     },
     {
       "beat": "metered-deposit-adjudicated",
@@ -566,7 +542,7 @@
         "depositAdjudicated": true,
         "automaticPenalty": false
       },
-      "at": 1728000000
+      "at": 1555200000
     },
     {
       "beat": "contact-required-and-fallbacks",
@@ -577,7 +553,7 @@
         "counterReached": true,
         "replyRight": true
       },
-      "at": 1814400000
+      "at": 1641600000
     },
     {
       "beat": "introduction-accepted",
@@ -586,7 +562,7 @@
       "trace": {
         "bothAccepted": true
       },
-      "at": 1900800000
+      "at": 1728000000
     },
     {
       "beat": "notice-with-contact",
@@ -595,7 +571,7 @@
       "trace": {
         "contactAttached": true
       },
-      "at": 1987200000
+      "at": 1814400000
     },
     {
       "beat": "encounter-recall",
@@ -605,7 +581,7 @@
         "fields": 2,
         "score": false
       },
-      "at": 2073600000
+      "at": 1900800000
     }
   ],
   "nameTables": {

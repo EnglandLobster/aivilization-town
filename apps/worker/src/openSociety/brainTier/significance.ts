@@ -11,11 +11,7 @@
  * for the quiet days) and, for a tier-C resident, brings the next wake forward (AC5).
  */
 import type { OpenAgentBrainTiersPolicy } from '@aivilization/agent-runtime';
-import {
-  readW4BankingState,
-  w3PropertyStateOf,
-  type W4SignificantEventKind,
-} from '@aivilization/world';
+import { readW4BankingState, type W4SignificantEventKind } from '@aivilization/world';
 import type { OpenSocietyEffects, OpenSocietyState } from '../types';
 
 export type SignificantHit = {
@@ -233,4 +229,3 @@ function depositorsOf(state: OpenSocietyState, bankId: string | undefined): read
     if (term.principalCents > 0) holders.add(term.holderId);
   return [...holders].sort();
 }
-

@@ -835,7 +835,6 @@ describe('W3 block Ⅱ golden-town v4 replay', () => {
       world: { ...base.state.world, clock: { ...base.state.world.clock, now: 2 * DAY } },
     };
     ok(invoke(base, P(1), 'build.complete', { processId: 'b1' }));
-    const title = 'property:building-title:parcel-grant-centre-1';
     const start = base.state.world.clock.now;
     const end = start + 95 * DAY;
 

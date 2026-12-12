@@ -15,8 +15,6 @@ import {
   applyWorldEvent,
   bankOfficerGrantId,
   BANK_OFFICER_GRANT_SCOPES,
-  w4BankingStateOf,
-  writeW4BankingState,
   type TownDefinition,
   type WorldEvent,
   type WorldProjection,

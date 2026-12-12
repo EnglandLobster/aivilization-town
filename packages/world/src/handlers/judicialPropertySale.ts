@@ -13,20 +13,11 @@
  * Money is conserved at every fact: buyer to custody, custody to creditors; nothing is minted and
  * no value is assumed.
  */
-import type { JudicialAuctionTerms } from '@aivilization/authority';
 import { insolvencyStayActive } from '@aivilization/credit';
-import {
-  decideEnforcedTransfer,
-  PROPERTY_TRANSFER_VERSION,
-  type PropertyRecord,
-} from '@aivilization/premises';
+import { PROPERTY_TRANSFER_VERSION, type PropertyRecord } from '@aivilization/premises';
 import type { WorldProjection } from '../projection';
-import type { CourtCustodyTerms } from '../w3Terms';
 import { readW3InstitutionState } from '../w3InstitutionSidecar';
 import {
-  auctionListFact,
-  custodyOpenFacts,
-  custodyReleaseFact,
   eventBuilder,
   handleAuctionBuyCommand,
   rejected,

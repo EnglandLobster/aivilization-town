@@ -97,10 +97,7 @@ export function w4CrossPartFailures(w4: W4Terms, w3: W3Terms | undefined): strin
         failures.push(`districtAdmin:scoped-institution-required:${office.officeId}`);
     }
   }
-  if (
-    w4.banking?.bankResolution !== undefined &&
-    w3?.insolvency === undefined
-  )
+  if (w4.banking?.bankResolution !== undefined && w3?.insolvency === undefined)
     failures.push('insolvency:w3-procedure-required');
   return failures;
 }

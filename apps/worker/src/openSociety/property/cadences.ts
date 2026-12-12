@@ -151,10 +151,7 @@ export function advanceBlockIICadences(input: {
 }): BlockIICadenceResult {
   const definition = input.manifest.townDefinition;
   const on = enabled(input.manifest);
-  if (
-    definition === undefined ||
-    !(on.hazard || on.mastery || on.patents || on.franchise)
-  )
+  if (definition === undefined || !(on.hazard || on.mastery || on.patents || on.franchise))
     return { events: [], world: input.state.world };
   let world = input.state.world;
   const events: WorldEvent[] = [];

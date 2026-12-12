@@ -37,10 +37,7 @@ import {
   readW3InstitutionState,
   w4BankingStateOf,
 } from '@aivilization/world';
-import {
-  bankBalanceSheetOf,
-  bankDepositAccountIdOf,
-} from '@aivilization/credit';
+import { bankBalanceSheetOf, bankDepositAccountIdOf } from '@aivilization/credit';
 import { METRO_V4_REGULATOR } from '@aivilization/content/metro2024V4';
 import { W4_BANKING_EVENT_TYPES } from '@aivilization/world';
 import {

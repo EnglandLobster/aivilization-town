@@ -415,10 +415,10 @@ export function applyW3InstitutionEvent(
       for (const transaction of p.transactions ?? []) moveMoney(working, transaction, type);
       // `TaxClaimPort` claims the distribution paid are paid in the fiscal ledger.
       working.projection = settleFiscalTaxClaims(
-          working.projection,
-          p.distribution.lines,
-          p.distribution.at,
-        );
+        working.projection,
+        p.distribution.lines,
+        p.distribution.at,
+      );
       putCase(working, {
         ...entry,
         record: { ...entry.record, status: 'distributing' },

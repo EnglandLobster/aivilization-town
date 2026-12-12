@@ -10,10 +10,7 @@
  * owning block supplies later. Named-good and industry-tag cross checks reuse the definition's
  * own tables.
  */
-import {
-  assertCourtCustodyAccount,
-  assertJudicialAuctionTerms,
-} from '@aivilization/authority';
+import { assertCourtCustodyAccount, assertJudicialAuctionTerms } from '@aivilization/authority';
 import {
   assertClaimAssignment,
   assertInsolvencyProcedureTerms,

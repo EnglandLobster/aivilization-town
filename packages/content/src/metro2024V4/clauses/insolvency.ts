@@ -15,6 +15,5 @@ export const METRO_V4_INSOLVENCY_CALIBRATION = {
 } as const satisfies Pick<W4BankingTerms, 'pledgeEnforcement'>;
 
 /** Mounted by W4.F in the canonical definition. */
-export const METRO_V4_INSOLVENCY:
-  | Pick<W4BankingTerms, 'pledgeEnforcement'>
-  | undefined = METRO_V4_INSOLVENCY_CALIBRATION;
+export const METRO_V4_INSOLVENCY: Pick<W4BankingTerms, 'pledgeEnforcement'> | undefined =
+  METRO_V4_INSOLVENCY_CALIBRATION;

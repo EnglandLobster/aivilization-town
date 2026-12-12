@@ -174,7 +174,6 @@ export function writeW4BankingState(
   return { ...projection, w4Banking: state } as WorldProjectionWithW4Banking;
 }
 
-
 export function commercialBankOf(
   projection: WorldProjection,
   bankId: string,

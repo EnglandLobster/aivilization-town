@@ -8,19 +8,17 @@
  * The final merge composes these into `w3PortBindings.ts` beside the other blocks' bindings. Every
  * binding reads committed state only.
  */
-import type { JudicialAuctionReading, JudicialAuctionTerms } from '@aivilization/authority';
 import type { CompositeInventionSpec } from '@aivilization/knowledge';
 import type { WorldProjection } from './projection';
-import type { CourtCustodyTerms, LandGrantTerms } from './w3Terms';
+import type { LandGrantTerms } from './w3Terms';
 import type {
   CompositeExecutability,
   CompositeExecutabilityPort,
-  JudicialAuctionPort,
   LandFundPort,
   PropertyPort,
 } from './w3Ports';
 import { landFundBalance, landFundIdOf } from './handlers/landGrant';
-import { propertyRegistryOf, round2 } from './handlers/property';
+import { propertyRegistryOf } from './handlers/property';
 import { compositeParentOf, compositeReview, type CompositeContext } from './handlers/composite';
 
 export function createW3LandFundPort(

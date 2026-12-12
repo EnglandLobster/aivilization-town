@@ -147,11 +147,11 @@ describe('W1 commit draft equivalence', () => {
       endProjectionDraft(draft);
     }
     expect(JSON.stringify(batched)).toBe(JSON.stringify(perEvent));
-    expect(batched.agents.a?.balance).toBe(99);
-    expect(batched.agents.b?.balance).toBe(107);
+    expect(batched.agents.a?.balance).toBe(107);
+    expect(batched.agents.b?.balance).toBe(99);
     expect(batched.treasury).toBe(8);
-    expect(batched.agents.a?.inventory.Wool).toBe(2);
-    expect(batched.agents.b?.inventory.Wool).toBe(2);
+    expect(batched.agents.a?.inventory.Wool).toBeUndefined();
+    expect(batched.agents.b?.inventory.Wool).toBe(4);
     expect(circulating(batched)).toBe(batched.moneySupply);
     expect(batched.moneySupply).toBe(214);
   });

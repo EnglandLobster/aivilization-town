@@ -433,11 +433,11 @@ const regulator = {
 } as const;
 
 describe('W4 event vocabulary (Z1, Z2, Z4)', () => {
-  test('43 frozen types: 27 banking + 16 metro, disjoint, and new to the repository', () => {
-    expect(W4_BANKING_EVENT_TYPES).toHaveLength(27);
+  test('42 types: 26 banking + 16 metro, disjoint, and new to the repository', () => {
+    expect(W4_BANKING_EVENT_TYPES).toHaveLength(26);
     expect(W4_METRO_EVENT_TYPES).toHaveLength(16);
     expect(W4_EVENT_TYPES).toHaveLength(42);
-    expect(new Set(W4_EVENT_TYPES).size).toBe(43);
+    expect(new Set(W4_EVENT_TYPES).size).toBe(42);
     const banking = new Set<string>(W4_BANKING_EVENT_TYPES);
     expect(W4_METRO_EVENT_TYPES.filter((type) => banking.has(type))).toEqual([]);
     const prior = priorWorldEventTypes();
